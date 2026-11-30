@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 10 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 0 available (0%) · 1 in progress (5%) · 21 planned (95%) · 22 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 0 available (0%) · 2 in progress (9%) · 20 planned (91%) · 22 capabilities</p>
 
 Launchway keeps working when a database machine fails, loses no work it has acknowledged, and treats a change to your own databases as a first-class, checked, reversible part of a release.
 
@@ -44,7 +44,7 @@ flowchart TD
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
 | [Launchway’s own database stays up](#g-launchway-s-own-database-stays-up) | 9 | 0 | 1 | 8 |
-| [Database changes as a delivery step](#g-database-changes-as-a-delivery-step) | 13 | 0 | 0 | 13 |
+| [Database changes as a delivery step](#g-database-changes-as-a-delivery-step) | 13 | 0 | 1 | 12 |
 
 ### Launchway’s own database stays up {#g-launchway-s-own-database-stays-up}
 
@@ -152,15 +152,15 @@ A database is a known connection in an environment, with its engine, version and
 
 [Area page](databases.md)
 
-#### A database change step with Liquibase {#a-database-change-step-with-liquibase}
+#### A built-in database change step {#a-database-change-step-with-liquibase}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Apply a change set from your repository with Liquibase first, with dry run, apply and status. Other standard tools sit behind the same interface.
+A step applies the pending migrations of one database through its own migration engine, with dry run, apply and status, and leaves a result file saying what it did. Built: the `launchway-db` step for PostgreSQL with Alembic migrations, a least-privilege role, timeouts, a lock so two changes cannot run at once, no secret in any output, and secret stores limited to the branches and kinds of Flight that may read them. It is tested against real Alembic and PostgreSQL. Not built, and following in order: a check of whether a change is safe on a busy table, a fingerprint of the schema, a database as a kind of connection, release phases, a rehearsal on a copy, a rollback that knows the floor, and a section in the change record. Other engines sit behind the same result format.
 
 **Depends on:** Databases in environments.
 
-[Area page](databases.md)
+[Read the documentation](../howto/database-changes-from-a-step.md) · [Area page](databases.md)
 
 #### Checks and Clearance {#checks-and-clearance}
 
@@ -168,7 +168,7 @@ Apply a change set from your repository with Liquibase first, with dry run, appl
 
 See what the change will run and lock, and clear it; the clearance is void if the file changes afterward. A checksum is carried through every promotion.
 
-**Depends on:** A database change step with Liquibase.
+**Depends on:** A built-in database change step.
 
 [Area page](databases.md)
 
@@ -218,7 +218,7 @@ Estimate how long a change will lock a table and how large it is, from the engin
 
 Take a backup or snapshot before a change using your operator’s own mechanism, with the PostgreSQL operator most used on Kubernetes first. A restore is always a person’s decision.
 
-**Depends on:** A database change step with Liquibase.
+**Depends on:** A built-in database change step.
 
 [Area page](databases.md)
 
@@ -248,7 +248,7 @@ Show where one environment’s schema differs from another’s and from Git. Dri
 
 Other standard change tools and online-change methods for large tables, behind the same interface. A customer’s own tool image can be used.
 
-**Depends on:** A database change step with Liquibase.
+**Depends on:** A built-in database change step.
 
 [Area page](databases.md)
 

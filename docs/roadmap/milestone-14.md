@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 14 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 0 available (0%) · 0 in progress (0%) · 10 planned (100%) · 10 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 0 available (0%) · 1 in progress (10%) · 9 planned (90%) · 10 capabilities</p>
 
 Developers use Launchway from the editor they already have, and companies connect their own systems through published extension points, so nothing in the product only its authors can use.
 
@@ -40,7 +40,7 @@ flowchart LR
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
 | [The editor](#g-the-editor) | 3 | 0 | 0 | 3 |
-| [Extension points](#g-extension-points) | 6 | 0 | 0 | 6 |
+| [Extension points](#g-extension-points) | 6 | 0 | 1 | 5 |
 | [Your phone](#g-your-phone) | 1 | 0 | 0 | 1 |
 
 ### The editor {#g-the-editor}
@@ -101,13 +101,13 @@ Identities, events and notifications are the first extension points; richer card
 
 #### Workers that claim work {#workers-that-claim-work}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-An outside program takes typed work from Launchway the way a runner takes a step, with its own identity, a lease and a result it must report. Runners already work this way. The same lease, heartbeat and refusal rules let an agent, a site agent or a team's own system do a job without any code inside the server, and every claim and result is on the record.
+An outside program takes typed work from Launchway the way a runner takes a step, with its own identity, a lease and a result it must report. Runners already work this way. The same lease, heartbeat and refusal rules let an agent, a site agent or a team's own system do a job without any code inside the server, and every claim and result is on the record. Built in part. Not built: generic typed work for site agents and outside systems; agents already claim, heartbeat and hand back work items.
 
 **Depends on:** Published extension points.
 
-[Area page](developer-experience.md)
+[Read the documentation](../guide/working-with-agents.md) · [Area page](developer-experience.md)
 
 #### Providers Launchway calls for a capability {#providers-launchway-calls-for-a-capability}
 
@@ -158,4 +158,4 @@ This milestone is done when all of these are true.
 
 ---
 
-[← Milestone 13: Work, releases and health](milestone-13.md) · [Beyond: Beyond →](beyond.md)
+[← Milestone 13: Work, releases and health](milestone-13.md) · [Milestone 15: Foundation →](milestone-15.md)

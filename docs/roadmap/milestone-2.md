@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 2 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 15 available (10%) · 13 in progress (9%) · 122 planned (81%) · 150 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 16 available (10%) · 27 in progress (18%) · 112 planned (72%) · 155 capabilities</p>
 
 Pipelines can be as dynamic as real code needs, and a team running an automation server can move its jobs without losing what it relies on.
 
@@ -16,7 +16,7 @@ Milestone 2 makes pipelines as dynamic as real code needs without giving up chec
 
 ## What you will be able to do
 
-- You write a deployment step in the language your team already uses, test it on your laptop, and share it as a pinned version.
+- You write a deployment step in the language your team already uses, test it on your own machine, and share it as a pinned version.
 - A step looks at the repository and prints the extra steps it needs; Launchway checks them and shows them on the Flight.
 - You drag a step onto a pipeline and see the exact lines it will change in Git before you save.
 - A message on a queue starts a pipeline, and a rejected message is visible with the reason.
@@ -46,20 +46,20 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Write pipelines your way](#g-write-pipelines-your-way) | 31 | 6 | 7 | 18 |
-| [Builds use every machine sensibly](#g-builds-use-every-machine-sensibly) | 13 | 0 | 2 | 11 |
-| [Reports people want to read](#g-reports-people-want-to-read) | 11 | 1 | 0 | 10 |
+| [Write pipelines your way](#g-write-pipelines-your-way) | 31 | 6 | 9 | 16 |
+| [Builds use every machine sensibly](#g-builds-use-every-machine-sensibly) | 13 | 0 | 3 | 10 |
+| [Reports people want to read](#g-reports-people-want-to-read) | 11 | 1 | 4 | 6 |
 | [Design visually](#g-design-visually) | 4 | 0 | 0 | 4 |
 | [Move off a self-hosted automation server](#g-move-off-a-self-hosted-automation-server) | 3 | 0 | 0 | 3 |
 | [Share and reuse across projects](#g-share-and-reuse-across-projects) | 16 | 2 | 2 | 12 |
-| [Every popular build tool, with a cache that is never stale](#g-every-popular-build-tool-with-a-cache-that-is-never-stale) | 14 | 5 | 0 | 9 |
-| [The developer comes first](#g-the-developer-comes-first) | 20 | 1 | 1 | 18 |
+| [Every popular build tool, with a cache that is never stale](#g-every-popular-build-tool-with-a-cache-that-is-never-stale) | 14 | 6 | 1 | 7 |
+| [The developer comes first](#g-the-developer-comes-first) | 20 | 1 | 2 | 17 |
 | [One record for everything](#g-one-record-for-everything) | 4 | 0 | 0 | 4 |
-| [Bring work in from any system](#g-bring-work-in-from-any-system) | 13 | 0 | 0 | 13 |
+| [Bring work in from any system](#g-bring-work-in-from-any-system) | 13 | 0 | 3 | 10 |
 | [Run forms, complete](#g-run-forms-complete) | 2 | 0 | 0 | 2 |
-| [The fastest safe path](#g-the-fastest-safe-path) | 7 | 0 | 0 | 7 |
-| [A cleaner pipeline syntax](#g-a-cleaner-pipeline-syntax) | 4 | 0 | 0 | 4 |
-| [What starts a Flight](#g-what-starts-a-flight) | 8 | 0 | 1 | 7 |
+| [The fastest safe path](#g-the-fastest-safe-path) | 7 | 0 | 2 | 5 |
+| [A cleaner pipeline syntax](#g-a-cleaner-pipeline-syntax) | 8 | 0 | 0 | 8 |
+| [What starts a Flight](#g-what-starts-a-flight) | 9 | 0 | 1 | 8 |
 
 ### Write pipelines your way {#g-write-pipelines-your-way}
 
@@ -249,9 +249,9 @@ Each typed kind of failure on a step gets its own declared response: retry, wait
 
 #### Retries by kind of failure, with back-off {#retries-by-kind-of-failure-with-back-off}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Retries answer the failures worth retrying, by default only when the machinery failed, with a growing pause and a cap. Available today: retry with times, wait, backoff and on: [exit, timeout, infrastructure], and lost runners retried up to max_lost. Adds: station_lost and contract as kinds a pipeline can name; max_wait as the cap on the pause (today a fixed hour); retry.if, a test on the failure (failure.kind, failure.exit_code, failure.attempt); and, under the next schema version, a retry that does not write on retries only infrastructure and station_lost. Files on today's schema keep today's meaning, and launchway validate offers to write the old meaning out explicitly. A retried exit that passes is recorded as a flaky result.
+Retries answer the failures worth retrying, by default only when the machinery failed, with a growing pause and a cap. Available today: retry with times, wait, backoff and on: [exit, timeout, infrastructure], and lost runners retried up to max_lost. Adds: station_lost and contract as kinds a pipeline can name; max_wait as the cap on the pause (today a fixed hour); retry.if, a test on the failure (failure.kind, failure.exit_code, failure.attempt); and, under the next schema version, a retry that does not write on retries only infrastructure and station_lost. Files on today's schema keep today's meaning, and launchway validate offers to write the old meaning out explicitly. A retried exit that passes is recorded as a flaky result. Built in part. Not built: retry rules by condition, the lost-Runner and contract kinds and a flaky record; exit, timeout and infrastructure kinds exist.
 
 **Depends on:** Declared responses to each kind of failure.
 
@@ -299,13 +299,13 @@ A short run block can be written in Python or any other interpreter the step's i
 
 #### A stand-in step context in every kit {#a-stand-in-step-context-in-every-kit}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A unit test gives a custom step chosen inputs and secrets and reads back its outputs, results and failure, with no runner, network or secret store. Each kit (Go, Python, TypeScript, shell) has one, built from the step contract so it cannot drift from the real context. The scaffold's test shows it, and shows passing outside clients into the step so a test can use fakes.
+A unit test gives a custom step chosen inputs and secrets and reads back its outputs, results and failure, with no runner, network or secret store. Each kit (Go, Python, TypeScript, shell) has one, built from the step contract so it cannot drift from the real context. The scaffold's test shows it, and shows passing outside clients into the step so a test can use fakes. Built in part. Not built: an in-process stand-in context with fakes and injected clients; a command-line test runner and kits exist.
 
 **Depends on:** A step contract and starter kits.
 
-[Area page](pipelines.md)
+[Read the documentation](../guide/write-your-own-step.md) · [Area page](pipelines.md)
 
 #### Values known before a Flight starts and while it runs {#values-known-before-a-flight-starts-and-while-it-runs}
 
@@ -357,7 +357,7 @@ Event source filters, input mappings, deduplication keys and result trigger filt
 
 ### Builds use every machine sensibly {#g-builds-use-every-machine-sensibly}
 
-A team’s machines share the work by what is free, and nobody’s laptop is taken over.
+A team’s machines share the work by what is free, and nobody’s own machine is taken over.
 
 #### Builds placed by free processor and memory {#builds-placed-by-free-processor-and-memory}
 
@@ -391,13 +391,13 @@ The parallel steps of one build can run on different machines, with their shared
 
 #### Size hints for steps {#size-hints-for-steps}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A step can say how much processor and memory it needs, and Launchway uses that, and what it has learned from earlier Flights, to place it. The hints are advice; a wrong hint wastes time but never breaks a build. Launchway already measures each attempt's peak memory and processor use and shows it on the step. Next it reserves what recent successful attempts really used plus headroom, so nobody has to write numbers: a written size is a floor, a step killed for memory runs once more with more and the new figure is kept, and a second kill fails the step with a plain message instead of a loop.
+A step can say how much processor and memory it needs, and Launchway uses that, and what it has learned from earlier Flights, to place it. The hints are advice; a wrong hint wastes time but never breaks a build. Launchway already measures each attempt's peak memory and processor use and shows it on the step. Next it reserves what recent successful attempts really used plus headroom, so nobody has to write numbers: a written size is a floor, a step killed for memory runs once more with more and the new figure is kept, and a second kill fails the step with a plain message instead of a loop. Built in part. Not built: learning sizes from earlier attempts and retrying with more memory.
 
 **Depends on:** Builds placed by free processor and memory.
 
-[Area page](pipelines.md)
+[Read the documentation](../reference/runner-config.md) · [Area page](pipelines.md)
 
 #### Windows and macOS runners {#windows-and-macos-runners}
 
@@ -423,7 +423,7 @@ Work is shared out so that no one person’s machines carry the whole team, and 
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A runner pool grows when steps wait for a runner and shrinks when runners sit idle, inside a ceiling you set. Built: a built-in scaler for a Kubernetes runner pool, with a leader lock, and an optional event-driven autoscaler; a runner chosen for removal stops taking steps, finishes what it holds and leaves, and busy runners are removed last. Not built: sizing the number from what the waiting steps used in earlier Flights.
+A runner pool grows when steps wait for a runner and shrinks when runners sit idle, inside a ceiling you set. Built: a built-in scaler for a Kubernetes runner pool, with a leader lock, and an optional event-driven autoscaler; a runner chosen for removal stops taking steps, finishes what it holds and leaves, and busy runners are removed last. Planned: a Runner that is running a step is never removed; the server works out how many Runners the waiting steps need from what those steps used in earlier Flights and publishes the figure, the built-in scaler acts on it by default, and a team that prefers its cluster’s autoscaler sets the pool to read the figure instead.
 
 **Depends on:** Size hints for steps.
 
@@ -441,7 +441,7 @@ Short steps that run one after another can share one pod and one workspace, each
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-When a Flight is created, the images its steps will use are fetched ahead onto the machines likely to run them. Built: a runner asks the server every thirty seconds which images are worth keeping (those of steps waiting for a runner, steps waiting on other steps of a running Flight, and what its pool used most lately) and keeps them, with limits on count and size; on Kubernetes it also keeps idle step pods ready. Warming never pulls what a step could not, and is only a head start. Not built: choosing the machine for a Flight when the Flight is created.
+When a Flight is created, the images its steps will use are fetched ahead onto the machines likely to run them. Built: a runner asks the server every thirty seconds which images are worth keeping (those of steps waiting for a runner, steps waiting on other steps of a running Flight, and what its pool used most lately) and keeps them, with limits on count and size; on Kubernetes it also keeps idle step pods ready. Warming never pulls what a step could not, and is only a head start. Planned: warming fetches the digest each step resolved to, never a moving tag. Not built: choosing the machine for a Flight when the Flight is created.
 
 [Read the documentation](../guide/fast-start.md) · [Area page](pipelines.md)
 
@@ -507,13 +507,13 @@ Every step, including a plain script, can write a summary and typed notes on fil
 
 #### One test report for everything known about a change {#one-test-report-for-everything-known-about-a-change}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Tests, coverage, flaky history, performance, code quality, security scan findings, licenses and accessibility in one test report, each as new, existing or fixed against the last good run. Each kind is a capability slot with a built-in default and a connection, one in charge, shown as served by; every number opens on the step, file and tool behind it.
+Tests, coverage, flaky history, performance, code quality, security scan findings, licenses and accessibility in one test report, each as new, existing or fixed against the last good run. Each kind is a capability slot with a built-in default and a connection, one in charge, shown as served by; every number opens on the step, file and tool behind it. Built in part. Not built: performance, quality, licenses, accessibility and the served-by line in the same report.
 
 **Depends on:** Test, coverage and HTML reports.
 
-[Area page](quality-and-reports.md)
+[Read the documentation](../guide/the-test-report.md) · [Area page](quality-and-reports.md)
 
 #### Code quality measures in the test report {#code-quality-measures-in-the-test-report}
 
@@ -537,33 +537,33 @@ An accessibility check runs against a preview environment or built pages and rep
 
 #### Coverage of changed lines on the diff {#coverage-of-changed-lines-on-the-diff}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Each changed line of a pull request is marked covered, not covered or not counted, beside the changed-line figure and its floor. Worked out from the line data coverage reports already carry; a report that cannot be read is cannot tell, never a pass.
+Each changed line of a pull request is marked covered, not covered or not counted, beside the changed-line figure and its floor. Worked out from the line data coverage reports already carry; a report that cannot be read is cannot tell, never a pass. Built in part. Not built: marking lines on the diff itself and a “not counted” state.
 
 **Depends on:** Test, coverage and HTML reports.
 
-[Area page](quality-and-reports.md)
+[Read the documentation](../guide/the-test-report.md) · [Area page](quality-and-reports.md)
 
 #### A report for every Flight, in one file {#a-report-for-every-flight-in-one-file}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-The whole test report, with what changed, what ran and what was reused, every kind of result and every policy verdict, as one HTML file with no script. Works offline, reads on a phone, accessible; extends the HTML export of test results that exists today.
+The whole test report, with what changed, what ran and what was reused, every kind of result and every policy verdict, as one HTML file with no script. Works offline, reads on a phone, accessible; extends the HTML export of test results that exists today. Built in part. Not built: the whole Flight: what changed, what was reused and every policy verdict.
 
 **Depends on:** One test report for everything known about a change.
 
-[Area page](quality-and-reports.md)
+[Read the documentation](../guide/the-test-report.md) · [Area page](quality-and-reports.md)
 
 #### A release report from commit to behavior in production {#a-release-report-from-commit-to-behavior-in-production}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-One page per release: what changed, what was tested, what passed and failed with evidence, the comparison with what it replaced, who cleared it, where it launched and how it behaved. One self-contained file, offline, phone and accessible; compared with what it replaced in each environment; the same facts as the evidence pack.
+One page per release: what changed, what was tested, what passed and failed with evidence, the comparison with what it replaced, who cleared it, where it launched and how it behaved. One self-contained file, offline, phone and accessible; compared with what it replaced in each environment; the same facts as the evidence pack. Built in part. Not built: a page for each release with tests, evidence, a comparison and the Clearance; a delivery report over a period exists.
 
 **Depends on:** A report for every Flight, in one file; Releases that are promoted.
 
-[Area page](quality-and-reports.md)
+[Read the documentation](../guide/measuring-delivery.md) · [Area page](quality-and-reports.md)
 
 #### Reports that prove they are unedited {#reports-that-prove-they-are-unedited}
 
@@ -878,11 +878,11 @@ Run a build with and without cache and compare the results, or run without cache
 
 #### Recipes for the popular tools {#recipes-for-the-popular-tools}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
 Maven, Gradle, npm, pnpm, yarn, Go, Python (pip, uv and Poetry) and container images are detected, get a ready pipeline template, a correct cache and test reports. No hand-written cache keys. First phase of the recipes.
 
-[Area page](build-tools-caches.md)
+[Read the documentation](../guide/starters.md) · [Area page](build-tools-caches.md)
 
 #### Shared build caches Launchway hosts {#shared-build-caches-launchway-hosts}
 
@@ -894,11 +894,11 @@ Where a tool has a build cache that verifies its inputs, such as Gradle, Bazel a
 
 #### More build tools {#more-build-tools}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Bazel, sbt, .NET, Rust, C and C++, Ruby, PHP, Helm and Terraform follow the first recipes. Later phases.
+Bazel, sbt, .NET, Rust, C and C++, Ruby, PHP, Helm and Terraform follow the first recipes. Later phases. Built in part. Not built: recipes for Bazel, sbt, .NET, Rust, C and C++, Ruby and PHP.
 
-[Area page](build-tools-caches.md)
+[Read the documentation](../guide/starters.md) · [Area page](build-tools-caches.md)
 
 #### Android builds {#android-builds}
 
@@ -954,11 +954,11 @@ Pipeline files get completion and inline checks in any editor that speaks the la
 
 #### Assistant tools shaped by jobs {#assistant-tools-shaped-by-jobs}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-AI coding assistants get tools for jobs such as explaining a failure, checking a pull request and opening one, instead of one tool per API call. Each assistant is exactly as powerful as its user and no more.
+AI coding assistants get tools for jobs such as explaining a failure, checking a pull request and opening one, instead of one tool per API call. Each assistant is exactly as powerful as its user and no more. Built in part. Not built: job-shaped tools beyond a few, and a check-a-pull-request tool; most tools are one per API call.
 
-[Area page](developer-experience.md)
+[Read the documentation](../guide/agents.md) · [Area page](developer-experience.md)
 
 #### Instruction files kept current {#instruction-files-kept-current}
 
@@ -1156,13 +1156,13 @@ Point Launchway at what you have and see it running here, with an honest account
 
 #### Import of existing jobs {#import-of-existing-jobs}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Convert job definitions and shared libraries, with a report of what needs a person, and none of the file-first configuration or fragile plug-ins. The import produces ordinary pipelines in Git and tells you what it could not convert. It covers declarative and scripted pipeline files (scripted ones read without running them), shared libraries (to a Launchway library at the same tag), and jobs kept only in the server's settings, read from its exported job configuration together with the names of its plug-ins and credentials.
+Convert job definitions and shared libraries, with a report of what needs a person, and none of the file-first configuration or fragile plug-ins. The import produces ordinary pipelines in Git and tells you what it could not convert. It covers declarative and scripted pipeline files (scripted ones read without running them), shared libraries (to a Launchway library at the same tag), and jobs kept only in the server's settings, read from its exported job configuration together with the names of its plug-ins and credentials. Built in part. Not built: scripted pipelines and shared libraries, which are reported for manual work.
 
 **Depends on:** A verified gap analysis.
 
-[Area page](pipelines.md)
+[Read the documentation](../guide/move-your-pipelines.md) · [Area page](pipelines.md)
 
 #### Scan a Group before converting anything {#scan-a-group-before-converting-anything}
 
@@ -1176,13 +1176,13 @@ Before anything is converted, see every pipeline in a Group, which system it was
 
 #### Import findings kept on the record {#import-findings-kept-on-the-record}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Every import finding is an event on the record and an open item on its Repository until it is finished or accepted with a reason. The open-findings count is read from the record by the web interface, the command line, the API and the agent endpoint alike. A finding closes when the marked place is gone and the checker passes, or when a person with merge rights accepts it as is, with a recorded reason.
+Every import finding is an event on the record and an open item on its Repository until it is finished or accepted with a reason. The open-findings count is read from the record by the web interface, the command line, the API and the agent endpoint alike. A finding closes when the marked place is gone and the checker passes, or when a person with merge rights accepts it as is, with a recorded reason. Built in part. Not built: keeping them as events, an open-findings count and accepting one with a reason.
 
 **Depends on:** A converter and a move-over guide.
 
-[Area page](importing.md)
+[Read the documentation](../guide/move-your-pipelines.md) · [Area page](importing.md)
 
 #### No Launch from an unfinished import {#no-launch-from-an-unfinished-import}
 
@@ -1216,13 +1216,13 @@ Reusable pipelines, reusable pieces and shared libraries from other systems beco
 
 #### A catalog that maps packaged steps {#a-catalog-that-maps-packaged-steps}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Packaged steps from other systems map to a built-in step kind, a library step template or a library step, or become a skeleton that says what must be written. The catalog is data, matched by name and version range, with a test for every entry and an outcome stated per entry. The step's own metadata file is read when supplied to make the skeleton's manifest; the packaged step is never downloaded. The inventory shows how many uses in a Group the catalog covers.
+Packaged steps from other systems map to a built-in step kind, a library step template or a library step, or become a skeleton that says what must be written. The catalog is data, matched by name and version range, with a test for every entry and an outcome stated per entry. The step's own metadata file is read when supplied to make the skeleton's manifest; the packaged step is never downloaded. The inventory shows how many uses in a Group the catalog covers. Built in part. Not built: a catalog kept as data with version ranges and a coverage count; a small built-in table exists.
 
 **Depends on:** Imported templates and libraries become Launchway libraries.
 
-[Area page](importing.md)
+[Read the documentation](../guide/move-your-pipelines.md) · [Area page](importing.md)
 
 #### Imported policies kept or matched to Launchway policies {#imported-policies-kept-or-matched-to-launchway-policies}
 
@@ -1334,13 +1334,13 @@ A step can say which paths, outputs, variables and secret references its result 
 
 #### Only what a change can affect is built and tested {#only-what-a-change-can-affect-is-built-and-tested}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Launchway works out from the software graph and declared reads which steps and tests a change can affect, shows the reason for each, and lets a person widen it. Will run, reused or will not run, with the files and graph links behind each verdict; a change that cannot be known runs everything; test selection on the default branch is followed by the full set, and a miss is reported.
+Launchway works out from the software graph and declared reads which steps and tests a change can affect, shows the reason for each, and lets a person widen it. Will run, reused or will not run, with the files and graph links behind each verdict; a change that cannot be known runs everything; test selection on the default branch is followed by the full set, and a miss is reported. Built in part. Not built: calling the planner from the server, a dependency graph, test selection and widening.
 
 **Depends on:** Steps that declare what they read; One dependency graph, with where each link came from.
 
-[Area page](speed.md)
+[Read the documentation](../reference/pipeline.md) · [Area page](speed.md)
 
 #### Results reused when nothing they read has changed {#results-reused-when-nothing-they-read-has-changed}
 
@@ -1354,13 +1354,13 @@ A step whose declared inputs, image digest and upstream outputs match a recorded
 
 #### Tests split across Runners by their timing {#tests-split-across-runners-by-their-timing}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A test step names a target time and Launchway splits its tests into shares by recorded duration, choosing how many from the free runners. Re-balanced every Flight from history; new tests get the average; shares can take batches live where the tool allows; one test report for all shares. Builds on the split command that exists today.
+A test step names a target time and Launchway splits its tests into shares by recorded duration, choosing how many from the free runners. Re-balanced every Flight from history; new tests get the average; shares can take batches live where the tool allows; one test report for all shares. Builds on the split command that exists today. Built in part. Not built: a target time per step, an automatic share count, live batches and one merged report.
 
 **Depends on:** Pipeline history and flaky tests.
 
-[Area page](speed.md)
+[Read the documentation](../guide/the-test-report.md#splitting-tests-among-shards) · [Area page](speed.md)
 
 #### A speed budget for every pipeline {#a-speed-budget-for-every-pipeline}
 
@@ -1419,6 +1419,38 @@ A pipeline file says which other pipeline’s result starts it, beside its other
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
 A pipeline can use templates and steps kept in its own repository, not only shared ones, with the same checks. A small team gets reuse without publishing a library first.
+
+[Area page](pipelines.md)
+
+#### One expression language for every field {#one-expression-language-for-every-field}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Every field of a pipeline takes the same expression language, written one way and checked before a Flight starts. Today a decision uses one language and a value another. Moving to one is confirmed and waits for the foundation.
+
+[Area page](pipelines.md)
+
+#### Inputs everywhere {#inputs-everywhere}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Inputs are available to every part of a pipeline, so a value is declared once and used wherever it is needed. Part of the planned order; its details are written when it is next in line.
+
+[Area page](pipelines.md)
+
+#### Change and add steps in a template, and split a pipeline {#change-and-add-steps-in-a-template-and-split-a-pipeline}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A pipeline changes or adds to the steps of a template at fixed places, and a long pipeline splits into several files. Part of the planned order; its details are written when it is next in line.
+
+[Area page](pipelines.md)
+
+#### Templates as contracts, pinned by exact tag {#templates-as-contracts-pinned-by-exact-tag}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A template states what it needs and gives, and a pipeline uses an exact tag of it. Part of the planned order; its details are written when it is next in line.
 
 [Area page](pipelines.md)
 
@@ -1501,6 +1533,14 @@ A step can start a pipeline of another Repository with typed inputs, wait withou
 Pick a past event or a sample and see what each trigger of a pipeline, as it is or as a change would make it, would decide and which inputs it would map, without starting anything. It works in the web, the command line, the API and the agent endpoint, and is the trigger half of testing a pipeline without running it. Event sources can already be tested with a sample body today.
 
 **Depends on:** One condition for every trigger.
+
+[Area page](triggers.md)
+
+#### Schedules wait, never drop {#schedules-wait-never-drop}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A scheduled Flight is created at its scheduled time and Launchway tries to start it then. When fair sharing or capacity delays it, the Flight says exactly why it did not start on time and for how long, and it is never dropped. The number of schedules an Organization may have can be limited, but a limit is never a reason to change when a schedule fires.
 
 [Area page](triggers.md)
 

@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Traffic · <a href="../roadmap-list.html">as a list</a></p>
 
-Watch how a system behaves, protect it, and know whether it is meeting its targets, in views that link to each other. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 18 milestone items on this page: 0 available, 1 in progress, 17 planned. <!-- /roadmap-status --> **In short:** planned, in [Milestone 3](milestone-3.md#g-watch-and-protect). Each page answers one question.
+Watch how a system behaves, protect it, and know whether it is meeting its targets, in views that link to each other. <!-- roadmap-status --> **Status.** As of 29 November 2026. Of the 18 milestone items on this page: 0 available, 1 in progress, 17 planned. <!-- /roadmap-status --> **In short:** planned, in [Milestone 3](milestone-3.md#g-watch-and-protect). Each page answers one question.
 
 ## One question each
 

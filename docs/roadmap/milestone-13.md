@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 13 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 4 available (17%) · 2 in progress (8%) · 18 planned (75%) · 24 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 4 available (17%) · 3 in progress (12%) · 17 planned (71%) · 24 capabilities</p>
 
 Work is planned and tracked beside the code, releases are managed as things that move through environments, and the services Launchway delivers are watched, diagnosed and, where you allow it, fixed.
 
@@ -45,7 +45,7 @@ flowchart TD
 | [Work tracking](#g-work-tracking) | 7 | 1 | 1 | 5 |
 | [Release management](#g-release-management) | 2 | 1 | 0 | 1 |
 | [Keep it healthy](#g-keep-it-healthy) | 6 | 1 | 0 | 5 |
-| [One home for insight and health](#g-one-home-for-insight-and-health) | 9 | 1 | 1 | 7 |
+| [One home for insight and health](#g-one-home-for-insight-and-health) | 9 | 1 | 2 | 6 |
 
 ### Work tracking {#g-work-tracking}
 
@@ -273,9 +273,9 @@ Every measure on Insights has a written definition you can read, is worked out t
 
 #### One dashboard at every level {#one-dashboard-at-every-level}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Home, each Group, each Project and each Repository show the same kind of dashboard of widgets, each answering one question, so what you learn at one level works at the next. Home is a page of widgets today, with a shared layout and your own on top; the widget grid on Group, Project, Repository and Pipeline pages is planned.
+Home, each Group, each Project and each Repository show the same kind of dashboard of widgets, each answering one question, so what you learn at one level works at the next. Home is a page of widgets today, with a shared layout and your own on top; the widget grid on Group, Project, Repository and Pipeline pages is planned. Built in part. Not built: the widget grid on the Project, Repository and pipeline pages and the Group level.
 
 **Depends on:** Home as a page of widgets.
 

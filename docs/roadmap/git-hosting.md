@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Git hosting · <a href="../roadmap-list.html">as a list</a></p>
 
-Launchway can host your Git repositories itself, so that one product and a database are enough. Hosting is optional: a connected Git host is first-class and looks the same to everything else. This page explains how it is meant to work. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 62 milestone items on this page: 25 available, 10 in progress, 27 planned. <!-- /roadmap-status --> **In short:** serving over HTTPS and Git over SSH, pull requests with review, the merge queue and code owners, work items, releases, mirrors and moving repositories in are available today; safe storage and failover, repository maintenance, large files, a wiki and more are in progress or planned. The capabilities are listed in [Milestone 1](milestone-1.md#g-host-your-code).
+Launchway can host your Git repositories itself, so that one product and a database are enough. Hosting is optional: a connected Git host is first-class and looks the same to everything else. This page explains how it is meant to work. <!-- roadmap-status --> **Status.** As of 29 November 2026. Of the 62 milestone items on this page: 28 available, 15 in progress, 19 planned. <!-- /roadmap-status --> **In short:** serving over HTTPS and Git over SSH, pull requests with review, the merge queue and code owners, work items, releases, mirrors and moving repositories in are available today; safe storage and failover, repository maintenance, large files, a wiki and more are in progress or planned. The capabilities are listed in [Milestone 1](milestone-1.md#g-host-your-code).
 
 ## How a push travels
 

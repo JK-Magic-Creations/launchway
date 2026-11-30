@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Developer experience · <a href="../roadmap-list.html">as a list</a></p>
 
-Push code, and Launchway does the rest. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 41 milestone items on this page: 11 available, 2 in progress, 28 planned. <!-- /roadmap-status --> **In short:** change records and Freezes are available today (see [changes](../guide/changes.md)) and waiting reasons are in progress; the rest is planned in [Milestone 3](milestone-3.md) and [Milestone 2](milestone-2.md).
+Push code, and Launchway does the rest. <!-- roadmap-status --> **Status.** As of 29 November 2026. Of the 41 milestone items on this page: 11 available, 4 in progress, 26 planned. <!-- /roadmap-status --> **In short:** change records and Freezes are available today (see [changes](../guide/changes.md)) and waiting reasons are in progress; the rest is planned in [Milestone 3](milestone-3.md) and [Milestone 2](milestone-2.md).
 
 ## The golden path
 

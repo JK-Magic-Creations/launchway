@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 8 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 2 available (3%) · 2 in progress (3%) · 66 planned (94%) · 70 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 2 available (3%) · 10 in progress (14%) · 58 planned (83%) · 70 capabilities</p>
 
 Every deployment, whatever it is made of, brings the new version up beside the old one, proves it, moves traffic or work over in steps you can see and control, keeps watching afterward and returns to the last good state by itself if things get worse.
 
@@ -48,12 +48,12 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [One model for every deployment](#g-one-model-for-every-deployment) | 11 | 0 | 1 | 10 |
-| [Rollouts: every strategy, with an assistant](#g-rollouts-every-strategy-with-an-assistant) | 7 | 1 | 0 | 6 |
-| [Guarded after the Launch, and back to stable by itself](#g-guarded-after-the-deploy-and-back-to-stable-by-itself) | 6 | 1 | 0 | 5 |
+| [One model for every deployment](#g-one-model-for-every-deployment) | 11 | 0 | 4 | 7 |
+| [Rollouts: every strategy, with an assistant](#g-rollouts-every-strategy-with-an-assistant) | 7 | 1 | 1 | 5 |
+| [Guarded after the Launch, and back to stable by itself](#g-guarded-after-the-deploy-and-back-to-stable-by-itself) | 6 | 1 | 1 | 4 |
 | [Levers: toggles, configuration and secrets](#g-levers-toggles-configuration-and-secrets) | 4 | 0 | 1 | 3 |
-| [Hosts, serverless and other workloads](#g-hosts-serverless-and-other-workloads) | 13 | 0 | 0 | 13 |
-| [Argo CD, first class](#g-argo-cd-first-class) | 11 | 0 | 0 | 11 |
+| [Hosts, serverless and other workloads](#g-hosts-serverless-and-other-workloads) | 13 | 0 | 1 | 12 |
+| [Argo CD, first class](#g-argo-cd-first-class) | 11 | 0 | 2 | 9 |
 | [Prove it: chaos, performance and temporary capacity](#g-prove-it-chaos-performance-and-temporary-capacity) | 9 | 0 | 0 | 9 |
 | [Serverless, one kind of target](#g-serverless-one-kind-of-target) | 9 | 0 | 0 | 9 |
 
@@ -63,19 +63,19 @@ First phase. A plan, a shifter, a proof, controls and a stable state, the same f
 
 #### Delivery plans {#delivery-plans}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Describe how a release rolls out as a plan kept in Git: the steps, how much at each, what to check and how careful to be. You will be able to read a plan as a picture, review it like code, and reuse a standard plan from your organization.
+Describe how a release rolls out as a plan kept in Git: the steps, how much at each, what to check and how careful to be. You will be able to read a plan as a picture, review it like code, and reuse a standard plan from your organization. Built in part. Not built: a plan format kept in Git, with a picture and reuse across the Organization.
 
 **Depends on:** Rollout control inside a Flight.
 
-[Area page](zero-downtime.md)
+[Read the documentation](../guide/testing-before-real-traffic.md) · [Area page](zero-downtime.md)
 
 #### Shifters {#shifters}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-The part of a plan that moves traffic or work to the new version: a traffic split, a load balancer pool, a queue reader or a function alias. One interface lets every kind of workload take the same journey and show the same controls.
+The part of a plan that moves traffic or work to the new version: a traffic split, a load balancer pool, a queue reader or a function alias. One interface lets every kind of workload take the same journey and show the same controls. Built in part. Not built: one interface for traffic splits, queue readers and function aliases; hosts can be drained, admitted and weighted.
 
 **Depends on:** Delivery plans.
 
@@ -83,13 +83,13 @@ The part of a plan that moves traffic or work to the new version: a traffic spli
 
 #### Proofs {#proofs}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Checks that say whether a step is safe: metrics, test transactions, network health and database health, each with a verdict in a sentence. A proof says not enough data rather than pass when a signal is too thin to judge.
+Checks that say whether a step is safe: metrics, test transactions, network health and database health, each with a verdict in a sentence. A proof says not enough data rather than pass when a signal is too thin to judge. Built in part. Not built: test transactions and named proof kinds with a sentence for each verdict; metrics, logs, HTTP, TCP and SQL checks exist.
 
 **Depends on:** Delivery plans; guarded queries for monitoring data.
 
-[Area page](zero-downtime.md)
+[Read the documentation](../guide/verification.md) · [Area page](zero-downtime.md)
 
 #### Guarded queries for monitoring data {#guarded-queries-for-monitoring-data}
 
@@ -213,15 +213,15 @@ Try a rollout in a short-lived environment with a traffic generator and injected
 
 [Area page](zero-downtime.md)
 
-#### Return to any earlier version {#return-to-any-earlier-version}
+#### Return to one of the last 50 versions {#return-to-any-earlier-version}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Choose an earlier version and return to it, with what that will change spelled out first. A return by Git revert is the default; the engine’s own history is the emergency exit.
+Choose any of the most recent 50 versions of an application in an Environment and return to it, with what that will change spelled out first. A return by Git revert is the default; the engine’s own history is the emergency exit. An older version is launched as a normal Launch, and the plan says why it is not offered as a return. Built in part. Not built: the limit of the last 50 versions; returning to an earlier version works today.
 
 **Depends on:** The stable state.
 
-[Area page](zero-downtime.md)
+[Read the documentation](../guide/rollback-after-success.md) · [Area page](zero-downtime.md)
 
 #### A Clearance between canary steps {#a-clearance-between-canary-steps}
 
@@ -259,13 +259,13 @@ An emergency button that returns to the last stable state even after a rollout h
 
 #### The watch {#the-watch}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-After the last step, keep watching for a set time (30 minutes, for example) against a baseline of how the service normally behaves. The watch is the existing verification running after the final shift, with a plain “starting the return” decision if signals worsen.
+After the last step, keep watching for a set time (30 minutes, for example) against a baseline of how the service normally behaves. The watch is the existing verification running after the final shift, with a plain “starting the return” decision if signals worsen. Built in part. Not built: a dedicated watch after the last step that starts the return by itself.
 
 **Depends on:** Proofs; the stable state.
 
-[Area page](zero-downtime.md)
+[Read the documentation](../guide/verification.md) · [Area page](zero-downtime.md)
 
 #### Automatic return to stable {#automatic-return-to-stable}
 
@@ -375,9 +375,9 @@ Send test requests to a new host before any user reaches it, and read the result
 
 #### Fleets of bootable-image hosts {#fleets-of-bootable-image-hosts}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Roll a new host image across a fleet in batches with a watch and a return. The image is staged on every host first, then hosts reboot in batches inside the fleet's reboot window, drained first, checked after boot, and admitted or booted back into the previous image. A fleet of one says it will drop requests while it reboots. It joins the image work in Milestone 3.
+Roll a new host image across a fleet in batches with a watch and a return. The image is staged on every host first, then hosts reboot in batches inside the fleet's reboot window, drained first, checked after boot, and admitted or booted back into the previous image. A fleet of one says it will drop requests while it reboots. It joins the image work in Milestone 3. Built in part. Not built: the reboot window and wiring into the product’s delivery plans; the staged roll, drain, check and return are built in code.
 
 **Depends on:** Hosts and pools; Image-based hosts.
 
@@ -489,13 +489,13 @@ First phase for seeing and diagnosing, later for control and creating. Launchway
 
 #### See every application and its tree {#see-every-application-and-its-tree}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-All applications from root to leaf, with a problem rolled up so a parent that looks fine while its children are not stands out first. You will be able to switch between a tree, a table and a by-environment view of the same nodes.
+All applications from root to leaf, with a problem rolled up so a parent that looks fine while its children are not stands out first. You will be able to switch between a tree, a table and a by-environment view of the same nodes. Built in part. Not built: a view of all applications from root to leaf with parent roll-ups; one delivery’s resource tree exists.
 
 **Depends on:** Argo CD in depth.
 
-[Area page](delivery.md)
+[Read the documentation](../guide/watching-and-steering-a-launch.md) · [Area page](delivery.md)
 
 #### Every application in context {#every-application-in-context}
 
@@ -519,13 +519,13 @@ A diagnosis such as “Argo CD cannot build this application: a link points outs
 
 #### Every item and its logs {#every-item-and-its-logs}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Open any resource to see its events, manifest, desired against live, and logs including the previous container. Secrets appear by name only, and the access Launchway has is stated in a self-check.
+Open any resource to see its events, manifest, desired against live, and logs including the previous container. Secrets appear by name only, and the access Launchway has is stated in a self-check. Built in part. Not built: the desired state compared with the live one; events, live manifest and logs are shown.
 
 **Depends on:** A problem in one sentence.
 
-[Area page](delivery.md)
+[Read the documentation](../guide/access-to-workloads.md) · [Area page](delivery.md)
 
 #### Safe sync and control {#safe-sync-and-control}
 

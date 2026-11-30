@@ -1,8 +1,8 @@
 {
-  "updated": "2026-11-28",
+  "updated": "2026-11-29",
   "vision": [
     "Launchway launches applications into the future: one place to host your code, build it, test it, scan it and launch it to wherever it runs, a Kubernetes cluster, a virtual machine, a physical server, an image-based host or a serverless platform, on servers you control or as a hosted service.",
-    "It aims to be complete without being complicated: every task is a guided wizard, every capability is also in the API, the command line, the agent endpoint and Terraform, and the only things it needs are a database and Git.",
+    "It aims to be complete without being complicated: every task is a guided wizard, every capability is also in the API, the command line, the agent endpoint and Terraform, and what it needs is a Kubernetes cluster, PostgreSQL, an S3-compatible object store and Git.",
     "AI helps where you ask for it and stays off where you do not, and every Flight, change and approval is a durable record you can audit."
   ],
   "available": [
@@ -21,7 +21,7 @@
     {
       "theme": "Pipelines",
       "title": "Build caches",
-      "value": "Dependencies kept between runs in the database, with entries a pull request can write but the default branch never reads.",
+      "value": "Dependencies kept between runs, with entries a pull request can write but the default branch never reads. Today they are kept in the database; they are moving to the object store.",
       "link": "guide/build-caches"
     },
     {
@@ -75,7 +75,7 @@
     {
       "theme": "Platform",
       "title": "High availability",
-      "value": "Several servers on one PostgreSQL database with no leader; a Flight survives a server or a runner dying. SQLite for a single server.",
+      "value": "Several servers on one PostgreSQL database with no leader; a Flight survives a server or a runner dying. PostgreSQL is the supported database; the embedded single-server mode is being removed (see Changed direction).",
       "link": "guide/high-availability"
     },
     {
@@ -159,7 +159,7 @@
     {
       "theme": "Reports",
       "title": "Built-in artifact storage",
-      "value": "Artifacts and hosted reports live in the database by default, so several servers need nothing else; S3 or a shared folder are optional.",
+      "value": "Launchway stores Artifacts and hosted reports with limits and retention. Today they live in the database by default, with S3 or a shared folder optional; every installation is moving to an object store, encrypted per Organization (see Changed direction).",
       "link": "artifacts"
     },
     {
@@ -272,7 +272,7 @@
     {
       "theme": "Platform",
       "title": "A guided installer",
-      "value": "`launchway install` asks plain questions, shows what it will do, and sets up a laptop, a server or a Kubernetes cluster; a first-run guide follows in the browser.",
+      "value": "`launchway install` asks plain questions, shows what it will do and sets up Launchway on a Kubernetes cluster; a first-run guide follows in the browser. Today it can also set up a single machine with no cluster; that mode is being removed, and the chart becomes the install, with this guidance on top.",
       "link": "howto/install-in-ten-minutes"
     },
     {
@@ -481,7 +481,7 @@
       "when": "now",
       "name": "Host your code and run your pipelines in one place",
       "short": "Host and run",
-      "promise": "A team can keep its repositories in Launchway, review and merge there, and run every pipeline it has, with everything a hosted CI service offers and nothing else to install.",
+      "promise": "A team can keep its repositories in Launchway, review and merge there, and run every pipeline it has, with everything a hosted CI service offers and nothing extra to run beside Launchway.",
       "audience": "Teams that want one product for their code and their builds, and teams that keep their code on another host but want Launchway to run the pipelines and report back.",
       "what": "Milestone 1 makes Launchway a complete home for day-to-day engineering. Code can live in Launchway or stay where it is; either way people review changes, see every check on the change, and run every pipeline they had on a hosted CI service. The interface follows a change from idea to running software so a beginner can find their way.",
       "scenarios": [
@@ -535,7 +535,7 @@
               "status": "available",
               "title": "Built-in Git hosting",
               "value": "Launchway stores your repositories and serves them over HTTPS and SSH, with storage designed so that no acknowledged push is ever lost.",
-              "detail": "A push, over HTTPS or SSH, is acknowledged only once it is durable, and any server in a group can serve any repository because servers keep nothing that matters on their own disks. This is the Organization every other hosting item stands on. Today repositories are served over HTTPS and SSH, and a push starts a Flight.",
+              "detail": "A push, over HTTPS or SSH, is acknowledged only once it is durable, and any server in a group can serve any repository because servers keep nothing that matters on their own disks. This is the foundation every other hosting item stands on. Today repositories are served over HTTPS and SSH, and a push starts a Flight.",
               "area": "git-hosting",
               "link": "guide/git-over-ssh"
             },
@@ -614,12 +614,13 @@
               "link": "guide/verified-commits"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Repository maintenance and health",
               "value": "Scheduled housekeeping, an integrity check, a size report and a health note on the home.",
-              "detail": "Problems appear in the same attention list as everything else instead of being found when a push is slow. Dependency updates runs as separate programs, not inside the server.",
+              "detail": "Problems appear in the same attention list as everything else instead of being found when a push is slow. Dependency updates runs as separate programs, not inside the server. Built in part. Not built: a schedule, an entry in the attention list and a health note on the Repository.",
               "needs": "Built-in Git hosting.",
-              "area": "git-hosting"
+              "area": "git-hosting",
+              "link": "development/forge-storage"
             },
             {
               "status": "available",
@@ -654,12 +655,13 @@
               "area": "git-hosting"
             },
             {
-              "status": "planned",
+              "status": "available",
               "title": "Branch and tag manager",
               "value": "List, rename, delete and restore branches, set the default, and delete merged branches automatically.",
               "detail": "It also shows the last pipeline result on every branch, so stale or broken branches are easy to spot.",
               "needs": "Built-in Git hosting.",
-              "area": "git-hosting"
+              "area": "git-hosting",
+              "link": "guide/browsing-code"
             },
             {
               "status": "planned",
@@ -687,12 +689,13 @@
               "area": "git-hosting"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Activity, language and topic information",
               "value": "Contributor activity, commit graphs, languages, topics and a repository picture.",
-              "detail": "Delivery information such as deployment frequency and lead time sits on the same page, because Launchway already knows it.",
+              "detail": "Delivery information such as deployment frequency and lead time sits on the same page, because Launchway already knows it. Built in part. Not built: topics, a commit graph, a Repository picture and delivery measures on the overview.",
               "needs": "Built-in Git hosting.",
-              "area": "git-hosting"
+              "area": "git-hosting",
+              "link": "guide/browsing-code#the-overview-activity-languages-and-contributors"
             },
             {
               "status": "available",
@@ -801,11 +804,12 @@
               "link": "guide/pull-requests"
             },
             {
-              "status": "planned",
+              "status": "available",
               "title": "Pull-request status everywhere",
               "value": "Report each Flight back to the pull request as a status and block a merge that does not pass, on the built-in host and on every connected one.",
               "detail": "Each run is reported back to the pull request as a status that can block a merge, on built-in and connected hosts. Built-in pull requests already show the latest Flight and the required checks.",
-              "needs": "Every Git host, equally."
+              "needs": "Every Git host, equally.",
+              "link": "guide/outside-host"
             },
             {
               "status": "planned",
@@ -854,12 +858,13 @@
               "area": "git-hosting"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Decision records",
               "value": "A question, the options, a recommendation, what it blocks, and the answer with who gave it and when.",
-              "detail": "Decisions are reviewed and answered in bulk in the interface. They are first-class records, so months later you can find why something was done.",
+              "detail": "Decisions are reviewed and answered in bulk in the interface. They are first-class records, so months later you can find why something was done. Built in part. Not built: a web page to review and answer decisions; the API, command line and agent tools exist.",
               "needs": "Issues and work items.",
-              "area": "git-hosting"
+              "area": "git-hosting",
+              "link": "guide/tracking-work#decision-records"
             },
             {
               "status": "planned",
@@ -924,12 +929,13 @@
               "area": "git-hosting"
             },
             {
-              "status": "planned",
+              "status": "available",
               "title": "Tokens and scoped access",
               "value": "Personal and service tokens limited to chosen repositories and actions.",
               "detail": "Tokens use the same audit log and limits as sign-in sessions. Service accounts are for tools, not people.",
               "needs": "Built-in Git hosting.",
-              "area": "git-hosting"
+              "area": "git-hosting",
+              "link": "guide/access"
             },
             {
               "status": "planned",
@@ -939,11 +945,12 @@
               "area": "git-hosting"
             },
             {
-              "status": "planned",
+              "status": "available",
               "title": "Access tokens for one repository",
               "value": "A token that works on one repository only, with the actions it may take, and a list of source addresses it may be used from.",
               "detail": "A stolen token then opens one repository, from the places you named, and nothing else. Today a token can be limited to a role and to Repositories.",
-              "area": "git-hosting"
+              "area": "git-hosting",
+              "link": "guide/credentials-for-machines"
             },
             {
               "status": "planned",
@@ -1006,11 +1013,12 @@
               "needs": "Built-in Git hosting."
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "A complete Git forge",
               "value": "Discussions, snippets, notifications, activity feeds and the rest of a hosted Git service, in order of value, with an interface that is better integrated than a stand-alone one.",
-              "detail": "Everything here is optional and off until chosen. The point is that people who want a single place do not have to give up the usual features.",
-              "needs": "Built-in Git hosting."
+              "detail": "Everything here is optional and off until chosen. The point is that people who want a single place do not have to give up the usual features. Built in part. Not built: discussions, snippets and activity feeds.",
+              "needs": "Built-in Git hosting.",
+              "link": "guide/pull-requests"
             },
             {
               "status": "planned",
@@ -1062,17 +1070,19 @@
               "needs": "Every Git host, equally."
             },
             {
-              "status": "planned",
+              "status": "available",
               "title": "A common provider model",
               "value": "One internal contract every host, including the built-in one, must satisfy.",
-              "detail": "The built-in host is a provider like the others, so a feature that works on one works on all, or the docs say it does not."
+              "detail": "The built-in host is a provider like the others, so a feature that works on one works on all, or the docs say it does not.",
+              "link": "guide/outside-host-matrix"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Connect your repositories without moving them",
               "value": "Sign in with your code host account, pick repositories, and Launchway runs pipelines on your own machines and reports checks back to the pull request there.",
-              "detail": "Moving the code into Launchway stays optional and can come later.",
-              "area": "git-hosting"
+              "detail": "Moving the code into Launchway stays optional and can come later. Built in part. Not built: signing in with your code host account instead of a service token.",
+              "area": "git-hosting",
+              "link": "guide/outside-host"
             },
             {
               "status": "planned",
@@ -1082,10 +1092,10 @@
               "area": "pipelines"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "The code host a Repository uses, shown as served by",
               "value": "Each Repository's code page says which provider serves its code, the built-in host or a named connection, what that provider adds and what it cannot do.",
-              "detail": "Exactly one provider is in charge of a Repository's code. A second place is allowed only in a named role: a push mirror kept alongside for one stated purpose, or an import that is migrating and ends. Pipelines say pull_request and push, never the name of a host. Moving from one provider to the other is a guided step with a dry run and counts one for one.",
+              "detail": "Exactly one provider is in charge of a Repository's code. A second place is allowed only in a named role: a push mirror kept alongside for one stated purpose, or an import that is migrating and ends. Pipelines say pull_request and push, never the name of a host. Moving from one provider to the other is a guided step with a dry run and counts one for one. Built in part. Not built: a guided move between providers with a dry run and one-for-one counts.",
               "needs": "One provider in charge for each capability; A common provider model.",
               "area": "git-hosting",
               "link": "guide/outside-host"
@@ -1301,13 +1311,14 @@
               "area": "guided-interface"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "No capability lost in a redesign",
-              "value": "When a screen is redesigned, everything you could do on it stays possible; the screens and widgets themselves may change.",
-              "detail": "Each capability of today has a recorded place in the new layout, and a check confirms none has been dropped.",
+              "value": "When a screen is redesigned, everything the current interface shows stays available; the screens and widgets themselves may change and gain more.",
+              "detail": "Nothing is lost for a nicer look. Each capability of today has a recorded place in the new layout, and a check confirms none has been dropped. Built in part. Not built: the screen-by-screen mapping to the new layout; a list of known gaps is still open.",
               "needs": "A guided interface.",
               "area": "guided-interface",
-              "anchor": "nothing-lost-for-a-nicer-look"
+              "anchor": "nothing-lost-for-a-nicer-look",
+              "link": "contributing/views-have-addresses"
             },
             {
               "status": "in-progress",
@@ -1326,20 +1337,22 @@
               "area": "guided-interface"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Pipelines drawn as living lines",
               "value": "A pipeline appears as stations on tracks, with parallel steps splitting and joining, live while it runs.",
-              "detail": "Parallel steps are already drawn side by side on the Flight page. The rest, stations on tracks with live motion, is still to come.",
+              "detail": "Parallel steps are already drawn side by side on the Flight page. The rest, stations on tracks with live motion, is still to come. Built in part. Not built: parallel steps drawn splitting and joining, and live motion.",
               "needs": "A guided interface.",
-              "area": "guided-interface"
+              "area": "guided-interface",
+              "link": "guide/watching-runs"
             },
             {
-              "status": "planned",
+              "status": "available",
               "title": "Light, dark and phone widths",
               "value": "The same interface in light and dark and on a phone, with an accessibility check as a build gate.",
               "detail": "Charts say where they came from and never rely on color alone.",
               "needs": "A guided interface.",
-              "area": "guided-interface"
+              "area": "guided-interface",
+              "link": "guide/accessibility"
             }
           ]
         },
@@ -1462,7 +1475,7 @@
               "status": "available",
               "title": "A published description of the HTTP API",
               "value": "Every release publishes a description of the HTTP API in the open standard format for describing HTTP APIs, generated from the server’s route table, so tools can read it, generate clients and check calls.",
-              "detail": "Each route carries its access class, its audit log action and its other ways in. The parity test fails when a route is missing from the description or an entry has no route. The description is published on the documentation site.",
+              "detail": "Each route carries its access class, its audit log action and its other ways in. The parity test fails when a route is missing from the description or an entry has no route. The description is published on the documentation site. Planned: the API tests are checked against the description, so it matches what the server really does.",
               "needs": "One capability, every interface.",
               "area": "developer-experience",
               "link": "reference/http-api"
@@ -1494,21 +1507,21 @@
             {
               "status": "available",
               "title": "Retention, archive and search of finished Flights",
-              "value": "Finished Flights are kept for a time you set, then archived or removed in small steps; a Flight that was kept, is on hold or is in use is never removed; old Flights and their logs can be searched.",
-              "detail": "Audit entries have their own retention and chain. Pruning stays off after an upgrade until an administrator turns it on, with a preview of what would go.",
+              "value": "Finished Flights are kept for a set period, 90 days by default, then archived or removed in small steps; a Flight that was kept, is on hold or is in use is never removed; old Flights and their logs can be searched.",
+              "detail": "The 90 days is a default, and an administrator can change it; a Repository may keep longer. Today individual test results are kept for 180 days by default and audit entries for 400. On the hosted service detailed test results and Launch records are kept for stated periods and then archived. Audit entries have their own retention and chain. Pruning stays off after an upgrade until an administrator turns it on, with a preview of what would go.",
               "link": "guide/history"
             }
           ]
         },
         {
           "name": "Install Launchway in minutes",
-          "blurb": "One command and a few plain questions on a laptop, a server or Kubernetes, then a guided first sign-in in the browser. Nothing else is assumed to be installed.",
+          "blurb": "A Helm chart on a Kubernetes cluster, with plain questions, checks before anything changes and sensible defaults, then a guided first sign-in in the browser. A cluster is assumed; nothing else is.",
           "items": [
             {
               "status": "available",
               "title": "A few values and nothing else",
-              "value": "The chart starts a secure working installation from about ten lines or fewer: the address, the database choice and high availability on or off.",
-              "detail": "Being built. Everything else is a secure default or is set in the product after first sign-in.",
+              "value": "The chart starts a secure working installation from about ten lines or fewer: the address and high availability on or off. PostgreSQL is the database.",
+              "detail": "Everything else is a secure default or is set in the product after first sign-in. Today the chart can still start with an embedded single-server database; that choice is being removed.",
               "area": "installing"
             },
             {
@@ -1534,16 +1547,9 @@
             },
             {
               "status": "available",
-              "title": "One command, three targets",
-              "value": "launchway install asks the same few plain questions for a laptop, a single server or Kubernetes, and ends by printing the address and the one-time step.",
-              "detail": "On the main branch: `launchway install` for this machine or a Kubernetes cluster. It is safe to run again and never regenerates keys.",
-              "area": "installing"
-            },
-            {
-              "status": "available",
               "title": "Asks before it touches a cluster",
               "value": "On Kubernetes the installer shows the cluster it will change and asks by name, then writes a small values file and runs Helm, or writes files to commit where a GitOps controller manages the cluster.",
-              "detail": "On the main branch: the installer shows what it is about to do and asks first.",
+              "detail": "On the main branch: the guidance shows what it is about to do and asks first. It sits on top of the chart; the chart is the install.",
               "area": "installing"
             },
             {
@@ -1562,22 +1568,24 @@
             },
             {
               "status": "in-progress",
-              "title": "Nothing else to install",
-              "value": "The installer carries the chart, the exact image references of its own release and what it needs to talk to a cluster, so no other tool is required.",
-              "detail": "Partly there: the installer needs no other tool, and a release image carries the chart. The single offline bundle is not built yet.",
-              "area": "installing"
+              "title": "The chart is the install",
+              "value": "Each release carries the chart and the exact image references of its own release, so installing needs a Kubernetes cluster and Helm and no other tool.",
+              "detail": "Partly there: the chart is published with each release and the guidance needs no other tool. The single offline bundle is not built yet, and the object store the installation needs is not yet part of the chart.",
+              "area": "installing",
+              "anchor": "nothing-else-to-install"
             },
             {
               "status": "planned",
-              "title": "A small Kubernetes on a server with none",
-              "value": "On a server with no cluster the installer offers to run Launchway by itself or to set up a small bundled Kubernetes.",
-              "detail": "Next in line after the three targets.",
-              "area": "installing"
+              "title": "Help for a server with no cluster",
+              "value": "On a machine with no cluster, Launchway points at a supported small Kubernetes and checks that it is ready. It has no cluster installer of its own.",
+              "detail": "A cluster installer of its own is not offered, so there is nothing of ours to keep stable. Where we can help without adding something hard to maintain, we do, and a single machine can run a small cluster.",
+              "area": "installing",
+              "anchor": "a-small-kubernetes-on-a-server-with-none"
             },
             {
               "status": "planned",
               "title": "Every cluster feature checked",
-              "value": "On an existing cluster the installer checks storage, a way in, certificates, a name, policy enforcement and rights, and offers a fix or a labeled trial option for each one missing.",
+              "value": "On an existing cluster the guidance checks storage, a way in, certificates, a name, policy enforcement and rights, and offers a fix or a labeled trial option for each one missing.",
               "detail": "Never a dead end; anything not yet built is shown as coming.",
               "area": "installing"
             },
@@ -1585,15 +1593,7 @@
               "status": "planned",
               "title": "An offline bundle",
               "value": "One file with everything Launchway needs, for networks with no internet.",
-              "detail": "The same walk-through, ending in the browser. The bundle holds the signed program and runner images for each architecture, the chart and installer, the optional small Kubernetes, the step images of the built-in steps and starters, the scanners with dated advisory data, learn, and a manifest, checksums, a bill of materials and a signature checked before anything installs. Images load into the built-in artifacts. A release is not cut unless the bundle installs and runs a first Flight on a cluster with outbound network denied.",
-              "area": "installing"
-            },
-            {
-              "status": "planned",
-              "title": "From one server to several, guided",
-              "value": "Move a single server from its built-in database to PostgreSQL, and then to several servers on Kubernetes, with a check at every step and a way back until the end.",
-              "detail": "The wizard copies the data, verifies every Repository, Flight, setting and repository against the source, switches in one step and keeps the old server ready to take back over until you confirm. The root key moves with it and is never generated a second time. Today the way up is a backup and a restore by hand.",
-              "needs": "One command, three targets.",
+              "detail": "The same walk-through, ending in the browser. The bundle holds the signed program and runner images for each architecture, the chart and installer, the step images of the built-in steps and starters, the scanners with dated advisory data, learn, and a manifest, checksums, a bill of materials and a signature checked before anything installs. Images load into the built-in artifacts. A release is not cut unless the bundle installs and runs a first Flight on a cluster with outbound network denied.",
               "area": "installing"
             },
             {
@@ -1608,8 +1608,22 @@
               "status": "planned",
               "title": "Scheduled backups with a restore drill, on any installation",
               "value": "Back up the database and stored files on a schedule to storage you name, and prove every backup by restoring it into a throwaway installation that can run and send nothing.",
-              "detail": "Works on SQLite and PostgreSQL before the highly available mode exists. The drill checks the schema, opens every sealed secret with the root key kept apart, verifies the record's chain to its recorded head, finds every stored file the record refers to and resolves every Git ref; it measures time to restore and how much would be lost, records a verdict, and shows it on the System page. A missing or failed drill is shown as 'Not proven' and sends a notice. Clean-up of stored files waits until no backup in the window can refer to them.",
+              "detail": "Works on PostgreSQL, before the highly available mode exists. The drill checks the schema, opens every sealed secret with the root key kept apart, verifies the record's chain to its recorded head, finds every stored file the record refers to and resolves every Git ref; it measures time to restore and how much would be lost, records a verdict, and shows it on the System page. A missing or failed drill is shown as 'Not proven' and sends a notice. Clean-up of stored files waits until no backup in the window can refer to them.",
               "needs": "Configuration in the database; Rides through outages.",
+              "area": "installing"
+            },
+            {
+              "status": "planned",
+              "title": "Plain questions, pre-flight checks and sensible defaults",
+              "value": "Installing asks plain questions, checks the cluster before it changes anything, and chooses sensible defaults for a small cluster and for a highly available one.",
+              "detail": "The Helm chart is the install; this is guidance on top of it, so a person with a cluster is never left to write values by hand.",
+              "area": "installing"
+            },
+            {
+              "status": "planned",
+              "title": "Launchway installs the products it needs",
+              "value": "Once Launchway is running it can install the products it needs itself, such as its GitOps controller, in a way that stays highly available and flexible.",
+              "detail": "Nothing here is a second installer for clusters: Launchway uses the cluster it already runs on.",
               "area": "installing"
             }
           ]
@@ -1689,11 +1703,12 @@
               "area": "guided-interface"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "You can approve what you started, if policy allows",
               "value": "A person who starts a run on a one-person team can be allowed to approve it, with a plain note in the record; larger teams keep separation of duties.",
-              "detail": "Pending approvals show up in the running list, so nothing waits where nobody looks, and the page says who can approve and why.",
-              "area": "guided-interface"
+              "detail": "Pending approvals show up in the running list, so nothing waits where nobody looks, and the page says who can approve and why. Built in part. Not built: a rule that depends on team size and a plain note; today one switch for the installation, and change Clearances know about one-person teams.",
+              "area": "guided-interface",
+              "link": "guide/approvals-and-reruns"
             },
             {
               "status": "available",
@@ -1711,10 +1726,10 @@
               "link": "guide/projects"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "A connected inventory system, both ways",
               "value": "Connect an outside inventory or configuration database so that the records in Launchway and in the inventory agree, and a change on either side shows on the other.",
-              "detail": "Built: reading applications, owners and support groups from a connected configuration database, making missing components there, and opening change records and incidents there. Not built: keeping both sides in step as either changes, and updating change records as a change moves.",
+              "detail": "Built: reading applications, owners and support groups from a connected configuration database, making missing components there, and opening change records and incidents there. Not built: keeping both sides in step as either changes, and updating change records as a change moves. Built in part. Not built: updating change records as a change moves.",
               "needs": "Projects as application services.",
               "link": "guide/projects"
             }
@@ -1757,7 +1772,7 @@
       "audience": "Teams whose pipelines need real code, many repositories sharing logic, or a move away from a self-hosted automation server.",
       "what": "Milestone 2 makes pipelines as dynamic as real code needs without giving up checking. Steps become programs you test, pipelines can be generated, conditions are typed, and you can design visually. Teams on automation servers get a tested gap analysis and an importer.",
       "scenarios": [
-        "You write a deployment step in the language your team already uses, test it on your laptop, and share it as a pinned version.",
+        "You write a deployment step in the language your team already uses, test it on your own machine, and share it as a pinned version.",
         "A step looks at the repository and prints the extra steps it needs; Launchway checks them and shows them on the Flight.",
         "You drag a step onto a pipeline and see the exact lines it will change in Git before you save.",
         "A message on a queue starts a pipeline, and a rejected message is visible with the reason.",
@@ -1956,10 +1971,10 @@
               "link": "reference/pipeline#retry"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Retries by kind of failure, with back-off",
               "value": "Retries answer the failures worth retrying, by default only when the machinery failed, with a growing pause and a cap.",
-              "detail": "Available today: retry with times, wait, backoff and on: [exit, timeout, infrastructure], and lost runners retried up to max_lost. Adds: station_lost and contract as kinds a pipeline can name; max_wait as the cap on the pause (today a fixed hour); retry.if, a test on the failure (failure.kind, failure.exit_code, failure.attempt); and, under the next schema version, a retry that does not write on retries only infrastructure and station_lost. Files on today's schema keep today's meaning, and launchway validate offers to write the old meaning out explicitly. A retried exit that passes is recorded as a flaky result.",
+              "detail": "Available today: retry with times, wait, backoff and on: [exit, timeout, infrastructure], and lost runners retried up to max_lost. Adds: station_lost and contract as kinds a pipeline can name; max_wait as the cap on the pause (today a fixed hour); retry.if, a test on the failure (failure.kind, failure.exit_code, failure.attempt); and, under the next schema version, a retry that does not write on retries only infrastructure and station_lost. Files on today's schema keep today's meaning, and launchway validate offers to write the old meaning out explicitly. A retried exit that passes is recorded as a flaky result. Built in part. Not built: retry rules by condition, the lost-Runner and contract kinds and a flaky record; exit, timeout and infrastructure kinds exist.",
               "needs": "Declared responses to each kind of failure.",
               "area": "pipelines",
               "link": "reference/pipeline#retry"
@@ -1997,12 +2012,13 @@
               "area": "pipelines"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "A stand-in step context in every kit",
               "value": "A unit test gives a custom step chosen inputs and secrets and reads back its outputs, results and failure, with no runner, network or secret store.",
-              "detail": "Each kit (Go, Python, TypeScript, shell) has one, built from the step contract so it cannot drift from the real context. The scaffold's test shows it, and shows passing outside clients into the step so a test can use fakes.",
+              "detail": "Each kit (Go, Python, TypeScript, shell) has one, built from the step contract so it cannot drift from the real context. The scaffold's test shows it, and shows passing outside clients into the step so a test can use fakes. Built in part. Not built: an in-process stand-in context with fakes and injected clients; a command-line test runner and kits exist.",
               "needs": "A step contract and starter kits.",
-              "area": "pipelines"
+              "area": "pipelines",
+              "link": "guide/write-your-own-step"
             },
             {
               "status": "planned",
@@ -2049,7 +2065,7 @@
         },
         {
           "name": "Builds use every machine sensibly",
-          "blurb": "A team’s machines share the work by what is free, and nobody’s laptop is taken over.",
+          "blurb": "A team’s machines share the work by what is free, and nobody’s own machine is taken over.",
           "items": [
             {
               "status": "planned",
@@ -2076,12 +2092,13 @@
               "area": "pipelines"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Size hints for steps",
               "value": "A step can say how much processor and memory it needs, and Launchway uses that, and what it has learned from earlier Flights, to place it.",
-              "detail": "The hints are advice; a wrong hint wastes time but never breaks a build. Launchway already measures each attempt's peak memory and processor use and shows it on the step. Next it reserves what recent successful attempts really used plus headroom, so nobody has to write numbers: a written size is a floor, a step killed for memory runs once more with more and the new figure is kept, and a second kill fails the step with a plain message instead of a loop.",
+              "detail": "The hints are advice; a wrong hint wastes time but never breaks a build. Launchway already measures each attempt's peak memory and processor use and shows it on the step. Next it reserves what recent successful attempts really used plus headroom, so nobody has to write numbers: a written size is a floor, a step killed for memory runs once more with more and the new figure is kept, and a second kill fails the step with a plain message instead of a loop. Built in part. Not built: learning sizes from earlier attempts and retrying with more memory.",
               "needs": "Builds placed by free processor and memory.",
-              "area": "pipelines"
+              "area": "pipelines",
+              "link": "reference/runner-config"
             },
             {
               "status": "planned",
@@ -2103,7 +2120,7 @@
               "status": "in-progress",
               "title": "Runners added and removed by the steps waiting",
               "value": "A runner pool grows when steps wait for a runner and shrinks when runners sit idle, inside a ceiling you set.",
-              "detail": "Built: a built-in scaler for a Kubernetes runner pool, with a leader lock, and an optional event-driven autoscaler; a runner chosen for removal stops taking steps, finishes what it holds and leaves, and busy runners are removed last. Not built: sizing the number from what the waiting steps used in earlier Flights.",
+              "detail": "Built: a built-in scaler for a Kubernetes runner pool, with a leader lock, and an optional event-driven autoscaler; a runner chosen for removal stops taking steps, finishes what it holds and leaves, and busy runners are removed last. Planned: a Runner that is running a step is never removed; the server works out how many Runners the waiting steps need from what those steps used in earlier Flights and publishes the figure, the built-in scaler acts on it by default, and a team that prefers its cluster’s autoscaler sets the pool to read the figure instead.",
               "needs": "Size hints for steps.",
               "area": "pipelines",
               "link": "guide/scaling-runners"
@@ -2119,7 +2136,7 @@
               "status": "in-progress",
               "title": "Images warmed when a Flight is planned",
               "value": "When a Flight is created, the images its steps will use are fetched ahead onto the machines likely to run them.",
-              "detail": "Built: a runner asks the server every thirty seconds which images are worth keeping (those of steps waiting for a runner, steps waiting on other steps of a running Flight, and what its pool used most lately) and keeps them, with limits on count and size; on Kubernetes it also keeps idle step pods ready. Warming never pulls what a step could not, and is only a head start. Not built: choosing the machine for a Flight when the Flight is created.",
+              "detail": "Built: a runner asks the server every thirty seconds which images are worth keeping (those of steps waiting for a runner, steps waiting on other steps of a running Flight, and what its pool used most lately) and keeps them, with limits on count and size; on Kubernetes it also keeps idle step pods ready. Warming never pulls what a step could not, and is only a head start. Planned: warming fetches the digest each step resolved to, never a moving tag. Not built: choosing the machine for a Flight when the Flight is created.",
               "area": "pipelines",
               "link": "guide/fast-start"
             },
@@ -2176,12 +2193,13 @@
               "area": "quality-and-reports"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "One test report for everything known about a change",
               "value": "Tests, coverage, flaky history, performance, code quality, security scan findings, licenses and accessibility in one test report, each as new, existing or fixed against the last good run.",
-              "detail": "Each kind is a capability slot with a built-in default and a connection, one in charge, shown as served by; every number opens on the step, file and tool behind it.",
+              "detail": "Each kind is a capability slot with a built-in default and a connection, one in charge, shown as served by; every number opens on the step, file and tool behind it. Built in part. Not built: performance, quality, licenses, accessibility and the served-by line in the same report.",
               "needs": "Test, coverage and HTML reports.",
-              "area": "quality-and-reports"
+              "area": "quality-and-reports",
+              "link": "guide/the-test-report"
             },
             {
               "status": "planned",
@@ -2200,28 +2218,31 @@
               "area": "quality-and-reports"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Coverage of changed lines on the diff",
               "value": "Each changed line of a pull request is marked covered, not covered or not counted, beside the changed-line figure and its floor.",
-              "detail": "Worked out from the line data coverage reports already carry; a report that cannot be read is cannot tell, never a pass.",
+              "detail": "Worked out from the line data coverage reports already carry; a report that cannot be read is cannot tell, never a pass. Built in part. Not built: marking lines on the diff itself and a “not counted” state.",
               "needs": "Test, coverage and HTML reports.",
-              "area": "quality-and-reports"
+              "area": "quality-and-reports",
+              "link": "guide/the-test-report"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "A report for every Flight, in one file",
               "value": "The whole test report, with what changed, what ran and what was reused, every kind of result and every policy verdict, as one HTML file with no script.",
-              "detail": "Works offline, reads on a phone, accessible; extends the HTML export of test results that exists today.",
+              "detail": "Works offline, reads on a phone, accessible; extends the HTML export of test results that exists today. Built in part. Not built: the whole Flight: what changed, what was reused and every policy verdict.",
               "needs": "One test report for everything known about a change.",
-              "area": "quality-and-reports"
+              "area": "quality-and-reports",
+              "link": "guide/the-test-report"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "A release report from commit to behavior in production",
               "value": "One page per release: what changed, what was tested, what passed and failed with evidence, the comparison with what it replaced, who cleared it, where it launched and how it behaved.",
-              "detail": "One self-contained file, offline, phone and accessible; compared with what it replaced in each environment; the same facts as the evidence pack.",
+              "detail": "One self-contained file, offline, phone and accessible; compared with what it replaced in each environment; the same facts as the evidence pack. Built in part. Not built: a page for each release with tests, evidence, a comparison and the Clearance; a delivery report over a period exists.",
               "needs": "A report for every Flight, in one file; Releases that are promoted.",
-              "area": "quality-and-reports"
+              "area": "quality-and-reports",
+              "link": "guide/measuring-delivery"
             },
             {
               "status": "planned",
@@ -2495,11 +2516,12 @@
               "area": "build-tools-caches"
             },
             {
-              "status": "planned",
+              "status": "available",
               "title": "Recipes for the popular tools",
               "value": "Maven, Gradle, npm, pnpm, yarn, Go, Python (pip, uv and Poetry) and container images are detected, get a ready pipeline template, a correct cache and test reports.",
               "detail": "No hand-written cache keys. First phase of the recipes.",
-              "area": "build-tools-caches"
+              "area": "build-tools-caches",
+              "link": "guide/starters"
             },
             {
               "status": "planned",
@@ -2509,11 +2531,12 @@
               "area": "build-tools-caches"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "More build tools",
               "value": "Bazel, sbt, .NET, Rust, C and C++, Ruby, PHP, Helm and Terraform follow the first recipes.",
-              "detail": "Later phases.",
-              "area": "build-tools-caches"
+              "detail": "Later phases. Built in part. Not built: recipes for Bazel, sbt, .NET, Rust, C and C++, Ruby and PHP.",
+              "area": "build-tools-caches",
+              "link": "guide/starters"
             },
             {
               "status": "planned",
@@ -2564,11 +2587,12 @@
               "area": "developer-experience"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Assistant tools shaped by jobs",
               "value": "AI coding assistants get tools for jobs such as explaining a failure, checking a pull request and opening one, instead of one tool per API call.",
-              "detail": "Each assistant is exactly as powerful as its user and no more.",
-              "area": "developer-experience"
+              "detail": "Each assistant is exactly as powerful as its user and no more. Built in part. Not built: job-shaped tools beyond a few, and a check-a-pull-request tool; most tools are one per API call.",
+              "area": "developer-experience",
+              "link": "guide/agents"
             },
             {
               "status": "planned",
@@ -2739,12 +2763,13 @@
           "blurb": "Point Launchway at what you have and see it running here, with an honest account of what came across.",
           "items": [
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Import of existing jobs",
               "value": "Convert job definitions and shared libraries, with a report of what needs a person, and none of the file-first configuration or fragile plug-ins.",
-              "detail": "The import produces ordinary pipelines in Git and tells you what it could not convert. It covers declarative and scripted pipeline files (scripted ones read without running them), shared libraries (to a Launchway library at the same tag), and jobs kept only in the server's settings, read from its exported job configuration together with the names of its plug-ins and credentials.",
+              "detail": "The import produces ordinary pipelines in Git and tells you what it could not convert. It covers declarative and scripted pipeline files (scripted ones read without running them), shared libraries (to a Launchway library at the same tag), and jobs kept only in the server's settings, read from its exported job configuration together with the names of its plug-ins and credentials. Built in part. Not built: scripted pipelines and shared libraries, which are reported for manual work.",
               "needs": "A verified gap analysis.",
-              "area": "pipelines"
+              "area": "pipelines",
+              "link": "guide/move-your-pipelines"
             },
             {
               "status": "planned",
@@ -2755,12 +2780,13 @@
               "area": "importing"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Import findings kept on the record",
               "value": "Every import finding is an event on the record and an open item on its Repository until it is finished or accepted with a reason.",
-              "detail": "The open-findings count is read from the record by the web interface, the command line, the API and the agent endpoint alike. A finding closes when the marked place is gone and the checker passes, or when a person with merge rights accepts it as is, with a recorded reason.",
+              "detail": "The open-findings count is read from the record by the web interface, the command line, the API and the agent endpoint alike. A finding closes when the marked place is gone and the checker passes, or when a person with merge rights accepts it as is, with a recorded reason. Built in part. Not built: keeping them as events, an open-findings count and accepting one with a reason.",
               "needs": "A converter and a move-over guide.",
-              "area": "importing"
+              "area": "importing",
+              "link": "guide/move-your-pipelines"
             },
             {
               "status": "planned",
@@ -2787,12 +2813,13 @@
               "area": "importing"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "A catalog that maps packaged steps",
               "value": "Packaged steps from other systems map to a built-in step kind, a library step template or a library step, or become a skeleton that says what must be written.",
-              "detail": "The catalog is data, matched by name and version range, with a test for every entry and an outcome stated per entry. The step's own metadata file is read when supplied to make the skeleton's manifest; the packaged step is never downloaded. The inventory shows how many uses in a Group the catalog covers.",
+              "detail": "The catalog is data, matched by name and version range, with a test for every entry and an outcome stated per entry. The step's own metadata file is read when supplied to make the skeleton's manifest; the packaged step is never downloaded. The inventory shows how many uses in a Group the catalog covers. Built in part. Not built: a catalog kept as data with version ranges and a coverage count; a small built-in table exists.",
               "needs": "Imported templates and libraries become Launchway libraries.",
-              "area": "importing"
+              "area": "importing",
+              "link": "guide/move-your-pipelines"
             },
             {
               "status": "planned",
@@ -2887,12 +2914,13 @@
               "area": "speed"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Only what a change can affect is built and tested",
               "value": "Launchway works out from the software graph and declared reads which steps and tests a change can affect, shows the reason for each, and lets a person widen it.",
-              "detail": "Will run, reused or will not run, with the files and graph links behind each verdict; a change that cannot be known runs everything; test selection on the default branch is followed by the full set, and a miss is reported.",
+              "detail": "Will run, reused or will not run, with the files and graph links behind each verdict; a change that cannot be known runs everything; test selection on the default branch is followed by the full set, and a miss is reported. Built in part. Not built: calling the planner from the server, a dependency graph, test selection and widening.",
               "needs": "Steps that declare what they read; One dependency graph, with where each link came from.",
-              "area": "speed"
+              "area": "speed",
+              "link": "reference/pipeline"
             },
             {
               "status": "planned",
@@ -2903,12 +2931,13 @@
               "area": "speed"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Tests split across Runners by their timing",
               "value": "A test step names a target time and Launchway splits its tests into shares by recorded duration, choosing how many from the free runners.",
-              "detail": "Re-balanced every Flight from history; new tests get the average; shares can take batches live where the tool allows; one test report for all shares. Builds on the split command that exists today.",
+              "detail": "Re-balanced every Flight from history; new tests get the average; shares can take batches live where the tool allows; one test report for all shares. Builds on the split command that exists today. Built in part. Not built: a target time per step, an automatic share count, live batches and one merged report.",
               "needs": "Pipeline history and flaky tests.",
-              "area": "speed"
+              "area": "speed",
+              "link": "guide/the-test-report#splitting-tests-among-shards"
             },
             {
               "status": "planned",
@@ -2961,6 +2990,34 @@
               "title": "Local templates",
               "value": "A pipeline can use templates and steps kept in its own repository, not only shared ones, with the same checks.",
               "detail": "A small team gets reuse without publishing a library first.",
+              "area": "pipelines"
+            },
+            {
+              "status": "planned",
+              "title": "One expression language for every field",
+              "value": "Every field of a pipeline takes the same expression language, written one way and checked before a Flight starts.",
+              "detail": "Today a decision uses one language and a value another. Moving to one is confirmed and waits for the foundation.",
+              "area": "pipelines"
+            },
+            {
+              "status": "planned",
+              "title": "Inputs everywhere",
+              "value": "Inputs are available to every part of a pipeline, so a value is declared once and used wherever it is needed.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "pipelines"
+            },
+            {
+              "status": "planned",
+              "title": "Change and add steps in a template, and split a pipeline",
+              "value": "A pipeline changes or adds to the steps of a template at fixed places, and a long pipeline splits into several files.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "pipelines"
+            },
+            {
+              "status": "planned",
+              "title": "Templates as contracts, pinned by exact tag",
+              "value": "A template states what it needs and gives, and a pipeline uses an exact tag of it.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
               "area": "pipelines"
             }
           ]
@@ -3032,6 +3089,13 @@
               "value": "Pick a past event or a sample and see what each trigger of a pipeline, as it is or as a change would make it, would decide and which inputs it would map, without starting anything.",
               "detail": "It works in the web, the command line, the API and the agent endpoint, and is the trigger half of testing a pipeline without running it. Event sources can already be tested with a sample body today.",
               "needs": "One condition for every trigger.",
+              "area": "triggers"
+            },
+            {
+              "status": "planned",
+              "title": "Schedules wait, never drop",
+              "value": "A scheduled Flight is created at its scheduled time and Launchway tries to start it then. When fair sharing or capacity delays it, the Flight says exactly why it did not start on time and for how long, and it is never dropped.",
+              "detail": "The number of schedules an Organization may have can be limited, but a limit is never a reason to change when a schedule fires.",
               "area": "triggers"
             }
           ]
@@ -3151,12 +3215,13 @@
               "area": "delivery"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Promotion across environments",
               "value": "Move a version from one environment to the next with checks and approvals in between.",
-              "detail": "The matrix shows what runs where, which places are behind, and a button to move a version. Promotion to a protected Environment can be a pull request that carries a change record.",
+              "detail": "The matrix shows what runs where, which places are behind, and a button to move a version. Promotion to a protected Environment can be a pull request that carries a change record. Built in part. Not built: promotion to a protected Environment as a pull request with a change record; the promote button, checklist and Clearance exist.",
               "needs": "Releases across services.",
-              "area": "delivery"
+              "area": "delivery",
+              "link": "guide/promoting-releases"
             },
             {
               "status": "in-progress",
@@ -3250,12 +3315,31 @@
               "area": "delivery"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Approver and merge rules by Environment, branch and path",
               "value": "For a protected Environment, who must approve and how a change may merge are set by Environment, by branch and by path, so the rule that guards production is written once and shown on the pull request.",
-              "detail": "It is the same rule on every Repository that launches there.",
+              "detail": "It is the same rule on every Repository that launches there. Built in part. Not built: rules by Environment and path and sharing across Repositories; rules by branch pattern for one Repository exist.",
               "needs": "Promotion across environments.",
-              "area": "delivery"
+              "area": "delivery",
+              "link": "guide/pull-requests#checks-and-rules"
+            },
+            {
+              "status": "available",
+              "title": "A Launch waits out a restart of the Git host",
+              "value": "When the Git host a Launch needs is briefly unreachable, a restart for example, the step waits and retries with back-off instead of failing.",
+              "detail": "Failures that show a transport fault, such as a refused or reset connection, an unresolved host or a timeout, are retried; a real refusal still fails at once.",
+              "link": "guide/gitops-write-back",
+              "area": "delivery",
+              "anchor": "a-deploy-waits-out-a-restart-of-the-git-host"
+            },
+            {
+              "status": "available",
+              "title": "Launch rules held to an Environment",
+              "value": "A rule for a path or an application can be held to the Environments it is for, so a step for another Environment is refused.",
+              "detail": "Rules without the setting behave as before.",
+              "link": "guide/deployments",
+              "area": "delivery",
+              "anchor": "deploy-rules-bound-to-an-environment"
             }
           ]
         },
@@ -3321,11 +3405,12 @@
               "link": "guide/projects#applications"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Launches organized by Project and application",
               "value": "Launches are listed under the Project and the application they belong to, so a Launch is found by what it is for.",
-              "detail": "The same organization is used on the Project page and the Launches page.",
-              "area": "delivery"
+              "detail": "The same organization is used on the Project page and the Launches page. Built in part. Not built: grouping on the Launches page.",
+              "area": "delivery",
+              "link": "guide/deployments"
             },
             {
               "status": "planned",
@@ -3361,8 +3446,8 @@
             {
               "status": "planned",
               "title": "Preview environments for pull requests",
-              "value": "Every pull request or branch gets its own short-lived environment and address, tested and cleaned up on merge.",
-              "detail": "The pull request page shows the address and the verification result, and when the preview expires. A preview is an environment made from a template environment the platform team names, with a time limit, a cost cap and a rule for pull requests from forks (no secrets and no Launch until a person approves). On Kubernetes a preview is a namespace; on a serverless target it is a version with no share of live traffic and its own address, so it costs almost nothing until it is used; machines and image-based hosts use a throwaway virtual machine. The link is posted on the pull request with the preview’s spend against its cost cap, updated while it runs; at the cap the preview scales to zero and wakes on the next visit. Static site starters with quality reports come with it.",
+              "value": "Every pull request or branch gets its own short-lived environment and address, tested and cleaned up on merge; a mobile app gets an install link per pull request.",
+              "detail": "The pull request page shows the address and the verification result, and when the preview expires. A preview is an environment made from a template environment the platform team names, with a time limit, a cost cap and a rule for pull requests from forks (no secrets and no Launch until a person approves). On Kubernetes a preview is a namespace; on a serverless target it is a version with no share of live traffic and its own address, so it costs almost nothing until it is used; machines and image-based hosts use a throwaway virtual machine. The link is posted on the pull request with the preview’s spend against its cost cap, updated while it runs; at the cap the preview scales to zero and wakes on the next visit or push, keeping its data until it expires. At 80 percent of the cost cap the line on the pull request becomes a warning. Each pull request also gets a live address for a site, hosted by a static-host provider where you choose one. Static site starters with quality reports come with it.",
               "needs": "Built-in Helm and Kubernetes Launches.",
               "area": "delivery",
               "later": true,
@@ -3815,7 +3900,7 @@
               "status": "available",
               "title": "Delivery metrics",
               "value": "Deployment frequency, lead time, change failure rate and time to restore, each with a rating, a trend and the Flights behind the number.",
-              "detail": "Shown per Repository, Project and Environment on Insights and as a widget on Home and on a Project; never a ranking of people. Some measures are known to be wrong today (lead time can show zero) and are being rebuilt on written definitions (see Insights with written definitions). Not built: executive dashboards for people who do not use Launchway daily.",
+              "detail": "Shown per Repository, Project, Group and Organization, and per Environment, on Insights and as a widget on Home and on a Project, with where lead time goes; never a ranking of people. Some measures are known to be wrong today (lead time can show zero) and are being rebuilt on written definitions (see Insights with written definitions). Not built: executive dashboards for people who do not use Launchway daily, and the Group and Organization levels.",
               "area": "delivery",
               "link": "guide/measuring-delivery",
               "anchor": "delivery-metrics-and-executive-dashboards"
@@ -4023,7 +4108,7 @@
               "status": "in-progress",
               "title": "Toggles keep working when Launchway is down",
               "value": "Providers keep the last known values and verify signed rules, so an outage never flips a feature.",
-              "detail": "Built: the Go and JavaScript libraries evaluate toggles in the application, so a toggle costs no call and keeps working when Launchway cannot be reached. Not built: signed rules and last-known values kept by every provider.",
+              "detail": "Built: the Go and JavaScript libraries evaluate toggles in the application, so a toggle costs no call and keeps working when Launchway cannot be reached. Not built: signed rules and last-known values kept by every provider. Planned: counts of evaluations, kept for hygiene.",
               "area": "platform-services",
               "link": "guide/toggles-sdks"
             },
@@ -4143,12 +4228,13 @@
               "area": "policy-and-governance"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Require a Clearance as a verdict",
               "value": "A rule can route a risky change to a person instead of stopping it.",
-              "detail": "Four answers: allow, warn, require a Clearance, deny; the strictest wins.",
+              "detail": "Four answers: allow, warn, require a Clearance, deny; the strictest wins. Built in part. Not built: a policy answer that requires a Clearance, with the strictest answer winning.",
               "needs": "Policy gates.",
-              "area": "policy-and-governance"
+              "area": "policy-and-governance",
+              "link": "guide/policies"
             },
             {
               "status": "planned",
@@ -4211,6 +4297,13 @@
               "value": "A trigger, connection, secret store or token is judged by the policies when it is saved, and again when a Flight first uses it.",
               "detail": "Adds the save point and the connections, secret_release, triggers and token_lifetime rules; facts include the identity a trigger runs as, the Repositories, environments and runner pools a connection serves, and a token's life and address limits.",
               "needs": "Policies judged when a setting changes.",
+              "area": "policy-and-governance"
+            },
+            {
+              "status": "planned",
+              "title": "Policies on the kind of Flight",
+              "value": "A policy can require a kind of Flight, such as a normal one, a re-run, a restricted one or a debug one, before something may happen.",
+              "detail": "Today the kind of Flight limits which secret stores a step may read; a policy that names the kind is not built.",
               "area": "policy-and-governance"
             }
           ]
@@ -4332,7 +4425,7 @@
       "name": "A built-in registry",
       "short": "Registry",
       "promise": "Images, Helm charts and other OCI artifacts stored beside the code, under the same permissions and policies.",
-      "audience": "Teams that want images and charts stored beside the code, with the same permissions, policy and audit and nothing else to run.",
+      "audience": "Teams that want images and charts stored beside the code, with the same permissions, policy and audit and no separate registry to run.",
       "what": "Milestone 4 adds an artifacts to the binary. Images, charts and other artifacts are stored in the same database and blob store as everything else, promoted by digest, cleaned up without ever deleting what is deployed, and checked by policy on the way in and on the way out. Any other registry stays equally supported.",
       "scenarios": [
         "A build pushes an image; policy refuses it because it is unsigned.",
@@ -4371,7 +4464,7 @@
               "status": "in-progress",
               "title": "A built-in OCI registry",
               "value": "Store container images, Helm charts and other OCI artifacts in Launchway, passing the OCI conformance suite, with nothing else to run.",
-              "detail": "It lives in the same database and blob store as everything else, so permissions, audit, quotas and retention are one model. The protocol is small and well specified, so the hard parts are cleanup, tenancy and policy. Tested with the common command-line clients for images and charts, a client library, and every endpoint class, on SQLite and PostgreSQL. The official OCI conformance suite has not been run yet; running it is the next step before conformance is claimed.",
+              "detail": "Permissions, audit, quotas and retention are one model with everything else. The protocol is small and well specified, so the hard parts are cleanup, tenancy and policy. Tested with the common command-line clients for images and charts, a client library, and every endpoint class. Today its content lives in the database; it is moving to the object store with all other stored files. The official OCI conformance suite has not been run yet; running it is the next step before conformance is claimed.",
               "needs": "Built-in artifact storage.",
               "area": "registry",
               "link": "guide/registry"
@@ -4720,12 +4813,13 @@
           "blurb": "Patch as a normal change, with checks and a controlled rollout.",
           "items": [
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Automated patching",
               "value": "Off by default and turned on per zone: updates open as changes, pass tests and change management, and roll out through Argo CD or any other way a Repository launches, until post-launch watch sees the fixed version healthy in every affected environment.",
-              "detail": "The loop is propose, test, approve, roll out and verify, and every step is recorded. A finding closes only when the fixed digest is seen running and post-launch watch has passed, in each environment where the vulnerable one ran. Production may require a person; a Freeze stops the Launch and never the roll back.",
+              "detail": "The loop is propose, test, approve, roll out and verify, and every step is recorded. A finding closes only when the fixed digest is seen running and post-launch watch has passed, in each environment where the vulnerable one ran. Production may require a person; a Freeze stops the Launch and never the roll back. Built in part. Not built: a rollout by zone, checks after the Launch and closing the finding; update pull requests exist.",
               "needs": "What is launched where.",
-              "area": "software-graph"
+              "area": "software-graph",
+              "link": "guide/dependency-updates"
             },
             {
               "status": "available",
@@ -4922,12 +5016,13 @@
               "area": "ai"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Local and self-hosted models",
               "value": "Run and serve open models on your own machines and use them like any other.",
-              "detail": "Useful where data cannot leave the building.",
+              "detail": "Useful where data cannot leave the building. Built in part. Not built: Launchway running or serving open models itself; any OpenAI-compatible local endpoint works.",
               "needs": "A built-in model gateway.",
-              "area": "ai"
+              "area": "ai",
+              "link": "guide/ai#a-local-model-step-by-step"
             },
             {
               "status": "planned",
@@ -5001,12 +5096,13 @@
               "area": "ai"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "AI help with failures",
               "value": "Explain why a Launch failed as well as a step, with the evidence used. Explaining a failed step already works.",
-              "detail": "Always shows the facts first.",
+              "detail": "Always shows the facts first. Built in part. Not built: an explanation of a failed Launch; failed steps are explained.",
               "needs": "Why did a Launch fail.",
-              "area": "ai"
+              "area": "ai",
+              "link": "guide/ai"
             },
             {
               "status": "planned",
@@ -5090,12 +5186,13 @@
               "area": "ai"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Ticket to code agent",
               "value": "An agent that takes a work item to a proposed change.",
-              "detail": "A person always reviews. Moves from Beyond, because assigning a story to an agent is already in progress.",
+              "detail": "A person always reviews. Moves from Beyond, because assigning a story to an agent is already in progress. Built in part. Not built: a built-in agent that produces a change; the registry, claims, leases and review rules exist.",
               "needs": "Agents as users.",
-              "area": "ai"
+              "area": "ai",
+              "link": "guide/working-with-agents"
             },
             {
               "status": "planned",
@@ -5106,12 +5203,13 @@
               "area": "ai"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "A custom step written with its tests",
               "value": "Describe a step and the assistant writes it as a real program with its manifest and unit tests, runs them, and proposes it in Git.",
-              "detail": "Keeps logic out of YAML, within the inline-code limits, and never publishes to a library without review.",
+              "detail": "Keeps logic out of YAML, within the inline-code limits, and never publishes to a library without review. Built in part. Not built: the assistant writing the step, running its tests and proposing it in Git; a scaffold with a test exists.",
               "needs": "A built-in model gateway.",
-              "area": "ai"
+              "area": "ai",
+              "link": "guide/write-your-own-step"
             },
             {
               "status": "planned",
@@ -5128,6 +5226,13 @@
               "detail": "Asking a person sends a decision card; every answer is on the record.",
               "needs": "Agents as users.",
               "area": "ai"
+            },
+            {
+              "status": "planned",
+              "title": "A sandboxed agent machine",
+              "value": "An agent works in its own isolated machine with only the access its task needs, and its result comes back as a change for review.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "ai"
             }
           ]
         }
@@ -5141,7 +5246,7 @@
       "short": "Hosted service",
       "promise": "Sign up and go, or keep your files on your own machines; Shared hosted, Dedicated hosted, Hybrid, Self-hosted or Everything in one public cloud, with easy moves between them, and a wall around every customer’s Organization.",
       "audience": "Start-ups, freelancers and small teams first, then enterprises and regulated teams that must keep everything on their side.",
-      "what": "Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product: Shared hosted, Dedicated hosted (one installation per customer), Hybrid (a hosted or self-hosted control plane with your Runners in your own datacenters and clouds), Self-hosted (including air-gapped) and Everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.",
+      "what": "Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product (the first hosted version is for people who bring their own Runners, and some areas arrive after it): Shared hosted, Dedicated hosted (one installation per customer), Hybrid (a hosted or self-hosted control plane with your Runners in your own datacenters and clouds), Self-hosted (including air-gapped) and Everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.",
       "scenarios": [
         "Two friends at two houses sign up, protect their accounts with a passkey, and have a first green build in minutes, with no network set-up on either side.",
         "A team that does not want its files on anyone else’s server chooses to keep them on its own machines, and both people reach them through Launchway over an encrypted relay that cannot read them.",
@@ -5184,8 +5289,8 @@
             {
               "status": "planned",
               "title": "Hosted service",
-              "value": "Launchway as a service: sign-up, quotas, usage metering, a free plan with every feature on, pay for use, and data residency.",
-              "detail": "Price follows your choices, such as availability and users, and no feature is held back by plan.",
+              "value": "Launchway as a service: sign-up, quotas, usage metering, a free plan, pay for use, and data residency.",
+              "detail": "Price follows your choices, such as availability and users, and a plan changes limits, never features. The first hosted version is for people who bring their own Runners; shared Runners and some areas arrive after it.",
               "needs": "Every customer has its own Organization.",
               "area": "hosted-service"
             },
@@ -5206,18 +5311,19 @@
               "area": "hosted-service"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Runners on your machines",
               "value": "Runners on your own servers or clusters connect out to the hosted engine, so code and secrets never leave your network.",
-              "detail": "Only outbound connections are needed, and the same runner command works from a laptop. Builds are placed across a team’s machines as described in Milestone 2.",
+              "detail": "Only outbound connections are needed, and the same runner command works from a laptop. Builds are placed across a team’s machines as described in Milestone 2. Built in part. Not built: the hosted engine they connect out to; they connect to a server you run today.",
               "needs": "Runner identity and pools.",
-              "area": "hosted-service"
+              "area": "hosted-service",
+              "link": "howto/connect-runner"
             },
             {
               "status": "planned",
               "title": "Sandboxed hosted runners",
               "value": "Each step in its own isolated machine, with no route to anything but the internet and firm quotas; the same profile available to any self-hosted server.",
-              "detail": "Layers of isolation back each other up, and a kill switch exists at the network.",
+              "detail": "Layers of isolation back each other up, and a kill switch exists at the network. They arrive after the first hosted version, which has your own Runners only.",
               "needs": "Hosted service.",
               "area": "hosted-service"
             },
@@ -5247,11 +5353,12 @@
             },
             {
               "status": "planned",
-              "title": "Roles you can scale apart, in one program",
-              "value": "Tell each server which parts of Launchway to run, so the web interface and API, the engine, the Git host, the artifacts and the schedulers each grow on their own signal.",
-              "detail": "Today every server runs every role. A role is a setting of the same program and version, never a separate program, and the default stays all roles. Servers that run only some roles still share one database and one record and answer their readiness check for the roles they run. A role is split out only when measured load, the blast radius of a fault or a different network reach justify it; a different release rhythm never does.",
+              "title": "Roles you can scale apart",
+              "value": "Each part of Launchway, the web interface and API, the engine, the Git host, the artifacts and the schedulers, runs as its own image and grows on its own signal.",
+              "detail": "Today every server runs every role from one program, and a setting chooses which. Separate images for each role replace that; they share one PostgreSQL database and answer their readiness check for the roles they run. A role is split out only when measured load, the blast radius of a fault or a different network reach justify it; a different release rhythm never does.",
               "needs": "Launchway's own footprint, measured.",
-              "area": "installing"
+              "area": "installing",
+              "anchor": "roles-you-can-scale-apart-in-one-program"
             }
           ]
         },
@@ -5307,7 +5414,7 @@
             {
               "status": "planned",
               "title": "Leave completely",
-              "value": "Export a whole Organization in an open format, then delete it: after a grace period its keys are destroyed, which makes every copy, including backups, unreadable, and a certificate says so.",
+              "value": "Export a whole Organization in an open format, then delete it. It becomes unavailable at once and a visible countdown shows when it will be gone from every system; until then it can be recovered on request. After that it is gone everywhere, backups included, and a certificate says so.",
               "detail": "The export imports into a self-hosted installation, so leaving is a move, not a loss.",
               "area": "hosted-service"
             },
@@ -5327,7 +5434,7 @@
             {
               "status": "planned",
               "title": "Shared hosted",
-              "value": "The default: repositories, pipelines, runners, secrets, artifacts and reports all on the hosted service, which many customers use, each in an Organization walled off from the others, with nothing to install.",
+              "value": "The default: repositories, pipelines, secrets, artifacts and reports all on the hosted service, which many customers use, each in an Organization walled off from the others, with nothing to install. The first version runs on Runners you bring.",
               "detail": "The honest trade will be stated at sign-up: the service stores your code and secrets, in your own Organization, encrypted, walled off and never readable by the vendor console. Secrets will be held on the platform, sealed with the Organization’s own key.",
               "needs": "Every customer has its own Organization.",
               "area": "hosted-service",
@@ -5379,13 +5486,14 @@
               "area": "hosted-service"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Self-hosted",
-              "value": "Everything on your own machines, installed with the guided installer, with the same features and the same export format, including on networks with no outside access.",
-              "detail": "Everything on your own machines, including networks with no outside access. Nothing about the hosted service is needed to run it. The offline pieces are described under Air-gapped and restricted networks.",
-              "needs": "One command, three targets.",
+              "value": "Everything on your own machines, installed with the Helm chart on a Kubernetes cluster, with the same features and the same export format, including on networks with no outside access.",
+              "detail": "Everything on your own machines, including networks with no outside access. Nothing about the hosted service is needed to run it. The offline pieces are described under Air-gapped and restricted networks. Built in part. Not built: the offline bundle and the relay for networks with no outside access.",
+              "needs": "The chart is the install.",
               "area": "installing",
-              "anchor": "self-hosted-the-same-product"
+              "anchor": "self-hosted-the-same-product",
+              "link": "howto/install-kubernetes"
             },
             {
               "status": "planned",
@@ -5404,7 +5512,7 @@
               "status": "planned",
               "title": "Guided moves between the ways to run",
               "value": "Move one Repository or a whole Organization, in either direction, from a button or one command, after a preview that lists what will move and what you must decide.",
-              "detail": "A move mirrors first, verifies every reference and object, switches in seconds, keeps the old address redirecting and offers a roll back window before the source is deleted. The record moves whole with its hash chain checked; artifacts and images by digest, caches not at all; runners are never moved and are enrolled again with new join tokens; connections and extension point credentials are re-granted; the switch waits for no Launch in progress; roll back runs at the source until the switch and at the destination after.",
+              "detail": "A move is an export and an import with a short planned pause, not an instant switch. It exports the Organization, imports it at the destination and verifies every reference and object, keeps the old address redirecting and offers a roll back window before the source is deleted. The record moves whole with its hash chain checked; artifacts and images by digest, caches not at all; runners are never moved and are enrolled again with new join tokens; connections and extension point credentials are re-granted; the move waits for no Launch in progress; roll back runs at the source until the switch and at the destination after.",
               "needs": "Leave completely.",
               "area": "hosted-service",
               "anchor": "guided-moves-between-the-three"
@@ -5412,7 +5520,7 @@
             {
               "status": "planned",
               "title": "Secrets move without being exposed",
-              "value": "Secret values are re-sealed to the destination’s key, exported under a passphrase only you know, or re-entered and rotated; a secret you keep in your own vault does not move at all.",
+              "value": "Secret values are re-sealed to the destination’s key, exported under a passphrase only you know, or re-entered and rotated, so they are never in the clear on the way; a secret you keep in your own vault does not move at all.",
               "detail": "You choose the way in the preview.",
               "needs": "Guided moves between the ways to run.",
               "area": "hosted-service"
@@ -5525,11 +5633,12 @@
           "items": [
             {
               "status": "planned",
-              "title": "Every feature on, the spend limit at zero",
-              "value": "The free plan turns every feature on. A plan changes limits, never features, and a new account’s spend limit starts at zero, so nothing can be charged until its owner raises it.",
+              "title": "A plan changes limits, never features, and spending starts at zero",
+              "value": "A plan changes limits, never features, and a new account’s spend limit starts at zero, so nothing can be charged until its owner raises it. Every area that exists on the hosted service is on in every plan; some areas arrive after the first hosted version.",
               "detail": "Prices and numeric limits are not decided and are not published here. The limits a plan may set are the people in an Organization, private repositories and their size, other storage, hosted runner minutes, the Organization's size ceiling, and how the hosted side runs (shared or dedicated, one site or two). Every Organization is walled off on every plan; verified domains and the dedicated shape change no feature.",
               "needs": "Hosted service.",
-              "area": "hosted-service"
+              "area": "hosted-service",
+              "anchor": "every-feature-on-the-spend-limit-at-zero"
             }
           ]
         },
@@ -5612,7 +5721,7 @@
             {
               "status": "planned",
               "title": "Self-hosted is the same shape",
-              "value": "The same site agent serves a self-hosted installation, so moving between them is a configuration change.",
+              "value": "The same site agent serves a self-hosted installation, so moving between them is an export and an import, with a pause.",
               "detail": "Leaving is complete: export, move, destroy the hosted copy with a recorded key destruction.",
               "needs": "The site agent.",
               "area": "hosted-service"
@@ -5753,10 +5862,11 @@
               "detail": "A list of the paths that answer without a sign-in is checked by a test, so a new one cannot appear unnoticed."
             },
             {
-              "status": "planned",
+              "status": "available",
               "title": "The real client address behind a web edge",
               "value": "When Launchway sits behind a web edge or proxy, lockout and rate limits count the address of the person, not of the proxy.",
-              "detail": "An address is trusted only from the proxies you name, so it cannot be forged by the caller."
+              "detail": "An address is trusted only from the proxies you name, so it cannot be forged by the caller.",
+              "link": "guide/access"
             },
             {
               "status": "planned",
@@ -5812,11 +5922,12 @@
               "link": "development/the-wall"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "The operator’s own Organization is walled off",
               "value": "The service operator’s own Organization is a separate Organization that no customer or demonstration visitor can see, list, search or guess.",
-              "detail": "Nothing flows down from it: shared starters and libraries are published by the product, public by nature.",
-              "area": "hosted-service"
+              "detail": "Nothing flows down from it: shared starters and libraries are published by the product, public by nature. Built in part. Not built: a separate, hidden Organization for the operator; the wall between Organizations is built.",
+              "area": "hosted-service",
+              "link": "development/the-wall"
             },
             {
               "status": "in-progress",
@@ -5945,28 +6056,30 @@
           "blurb": "First phase. A plan, a shifter, a proof, controls and a stable state, the same for every kind of workload.",
           "items": [
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Delivery plans",
               "value": "Describe how a release rolls out as a plan kept in Git: the steps, how much at each, what to check and how careful to be.",
-              "detail": "You will be able to read a plan as a picture, review it like code, and reuse a standard plan from your organization.",
+              "detail": "You will be able to read a plan as a picture, review it like code, and reuse a standard plan from your organization. Built in part. Not built: a plan format kept in Git, with a picture and reuse across the Organization.",
               "needs": "Rollout control inside a Flight.",
-              "area": "zero-downtime"
+              "area": "zero-downtime",
+              "link": "guide/testing-before-real-traffic"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Shifters",
               "value": "The part of a plan that moves traffic or work to the new version: a traffic split, a load balancer pool, a queue reader or a function alias.",
-              "detail": "One interface lets every kind of workload take the same journey and show the same controls.",
+              "detail": "One interface lets every kind of workload take the same journey and show the same controls. Built in part. Not built: one interface for traffic splits, queue readers and function aliases; hosts can be drained, admitted and weighted.",
               "needs": "Delivery plans.",
               "area": "zero-downtime"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Proofs",
               "value": "Checks that say whether a step is safe: metrics, test transactions, network health and database health, each with a verdict in a sentence.",
-              "detail": "A proof says not enough data rather than pass when a signal is too thin to judge.",
+              "detail": "A proof says not enough data rather than pass when a signal is too thin to judge. Built in part. Not built: test transactions and named proof kinds with a sentence for each verdict; metrics, logs, HTTP, TCP and SQL checks exist.",
               "needs": "Delivery plans; guarded queries for monitoring data.",
-              "area": "zero-downtime"
+              "area": "zero-downtime",
+              "link": "guide/verification"
             },
             {
               "status": "in-progress",
@@ -6070,12 +6183,14 @@
               "area": "zero-downtime"
             },
             {
-              "status": "planned",
-              "title": "Return to any earlier version",
-              "value": "Choose an earlier version and return to it, with what that will change spelled out first.",
-              "detail": "A return by Git revert is the default; the engine’s own history is the emergency exit.",
+              "status": "in-progress",
+              "title": "Return to one of the last 50 versions",
+              "value": "Choose any of the most recent 50 versions of an application in an Environment and return to it, with what that will change spelled out first.",
+              "detail": "A return by Git revert is the default; the engine’s own history is the emergency exit. An older version is launched as a normal Launch, and the plan says why it is not offered as a return. Built in part. Not built: the limit of the last 50 versions; returning to an earlier version works today.",
               "needs": "The stable state.",
-              "area": "zero-downtime"
+              "area": "zero-downtime",
+              "anchor": "return-to-any-earlier-version",
+              "link": "guide/rollback-after-success"
             },
             {
               "status": "planned",
@@ -6109,12 +6224,13 @@
               "link": "guide/rollback-after-success"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "The watch",
               "value": "After the last step, keep watching for a set time (30 minutes, for example) against a baseline of how the service normally behaves.",
-              "detail": "The watch is the existing verification running after the final shift, with a plain “starting the return” decision if signals worsen.",
+              "detail": "The watch is the existing verification running after the final shift, with a plain “starting the return” decision if signals worsen. Built in part. Not built: a dedicated watch after the last step that starts the return by itself.",
               "needs": "Proofs; the stable state.",
-              "area": "zero-downtime"
+              "area": "zero-downtime",
+              "link": "guide/verification"
             },
             {
               "status": "planned",
@@ -6209,10 +6325,10 @@
               "area": "zero-downtime"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Fleets of bootable-image hosts",
               "value": "Roll a new host image across a fleet in batches with a watch and a return.",
-              "detail": "The image is staged on every host first, then hosts reboot in batches inside the fleet's reboot window, drained first, checked after boot, and admitted or booted back into the previous image. A fleet of one says it will drop requests while it reboots. It joins the image work in Milestone 3.",
+              "detail": "The image is staged on every host first, then hosts reboot in batches inside the fleet's reboot window, drained first, checked after boot, and admitted or booted back into the previous image. A fleet of one says it will drop requests while it reboots. It joins the image work in Milestone 3. Built in part. Not built: the reboot window and wiring into the product’s delivery plans; the staged roll, drain, check and return are built in code.",
               "needs": "Hosts and pools; Image-based hosts.",
               "area": "zero-downtime"
             },
@@ -6303,12 +6419,13 @@
           "blurb": "First phase for seeing and diagnosing, later for control and creating. Launchway does not replace Argo CD; it adds what no single Argo CD screen knows.",
           "items": [
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "See every application and its tree",
               "value": "All applications from root to leaf, with a problem rolled up so a parent that looks fine while its children are not stands out first.",
-              "detail": "You will be able to switch between a tree, a table and a by-environment view of the same nodes.",
+              "detail": "You will be able to switch between a tree, a table and a by-environment view of the same nodes. Built in part. Not built: a view of all applications from root to leaf with parent roll-ups; one delivery’s resource tree exists.",
               "needs": "Argo CD in depth.",
-              "area": "delivery"
+              "area": "delivery",
+              "link": "guide/watching-and-steering-a-launch"
             },
             {
               "status": "planned",
@@ -6327,12 +6444,13 @@
               "area": "delivery"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Every item and its logs",
               "value": "Open any resource to see its events, manifest, desired against live, and logs including the previous container.",
-              "detail": "Secrets appear by name only, and the access Launchway has is stated in a self-check.",
+              "detail": "Secrets appear by name only, and the access Launchway has is stated in a self-check. Built in part. Not built: the desired state compared with the live one; events, live manifest and logs are shown.",
               "needs": "A problem in one sentence.",
-              "area": "delivery"
+              "area": "delivery",
+              "link": "guide/access-to-workloads"
             },
             {
               "status": "planned",
@@ -7007,19 +7125,21 @@
               "area": "databases"
             },
             {
-              "status": "planned",
-              "title": "A database change step with Liquibase",
-              "value": "Apply a change set from your repository with Liquibase first, with dry run, apply and status.",
-              "detail": "Other standard tools sit behind the same interface.",
+              "status": "in-progress",
+              "title": "A built-in database change step",
+              "value": "A step applies the pending migrations of one database through its own migration engine, with dry run, apply and status, and leaves a result file saying what it did.",
+              "detail": "Built: the `launchway-db` step for PostgreSQL with Alembic migrations, a least-privilege role, timeouts, a lock so two changes cannot run at once, no secret in any output, and secret stores limited to the branches and kinds of Flight that may read them. It is tested against real Alembic and PostgreSQL. Not built, and following in order: a check of whether a change is safe on a busy table, a fingerprint of the schema, a database as a kind of connection, release phases, a rehearsal on a copy, a rollback that knows the floor, and a section in the change record. Other engines sit behind the same result format.",
               "needs": "Databases in environments.",
-              "area": "databases"
+              "area": "databases",
+              "anchor": "a-database-change-step-with-liquibase",
+              "link": "howto/database-changes-from-a-step"
             },
             {
               "status": "planned",
               "title": "Checks and Clearance",
               "value": "See what the change will run and lock, and clear it; the clearance is void if the file changes afterward.",
               "detail": "A checksum is carried through every promotion.",
-              "needs": "A database change step with Liquibase.",
+              "needs": "A built-in database change step.",
               "area": "databases"
             },
             {
@@ -7059,7 +7179,7 @@
               "title": "Backup before change",
               "value": "Take a backup or snapshot before a change using your operator’s own mechanism, with the PostgreSQL operator most used on Kubernetes first.",
               "detail": "A restore is always a person’s decision.",
-              "needs": "A database change step with Liquibase.",
+              "needs": "A built-in database change step.",
               "area": "databases"
             },
             {
@@ -7083,7 +7203,7 @@
               "title": "More change tools and online changes",
               "value": "Other standard change tools and online-change methods for large tables, behind the same interface.",
               "detail": "A customer’s own tool image can be used.",
-              "needs": "A database change step with Liquibase.",
+              "needs": "A built-in database change step.",
               "area": "databases"
             },
             {
@@ -7381,8 +7501,8 @@
             {
               "status": "planned",
               "title": "Encrypt stored files, logs and caches",
-              "value": "Artifacts, caches, repository data and logs are encrypted as streams, re-encrypted lazily.",
-              "detail": "Large files are never loaded whole.",
+              "value": "Artifacts, caches, repository data, logs and reports are encrypted as streams under each Organization’s own key, re-encrypted lazily.",
+              "detail": "Large files are never loaded whole. The rule is that everything sensitive is encrypted at rest for as long as it exists; what is not sensitive need not be, and every kind of stored data is classed as one or the other.",
               "needs": "Encrypt stored secrets and tokens.",
               "area": "security-trust"
             },
@@ -7390,7 +7510,7 @@
               "status": "available",
               "title": "Rotation without downtime",
               "value": "Rotate keys, re-wrap them and re-encrypt over time while Launchway keeps serving.",
-              "detail": "Built: a new key-encryption key re-wraps every data key, and an option also makes new data keys and re-seals every stored value; both run online with no restart, old key versions stay readable until nothing needs them, and each rotation is in the audit log. The doctor warns when the oldest key is over a year old. Stored files, logs and caches are not yet encrypted by Launchway, so they are not rotated.",
+              "detail": "Built: a new key-encryption key re-wraps every data key, and an option also makes new data keys and re-seals every stored value; both run online with no restart, old key versions stay readable until nothing needs them, and each rotation is in the audit log. The doctor warns when the oldest key is over a year old. Stored files, logs and caches are not yet encrypted by Launchway, so they are not rotated. Planned: backups and restores keep working across rotations, shown by a restore drill that follows a rotation.",
               "needs": "Encrypt stored files, logs and caches.",
               "area": "security-trust",
               "link": "guide/encryption-at-rest"
@@ -7466,12 +7586,13 @@
               "needs": "A built-in secret store; The site agent."
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Popular backends instead",
               "value": "Use a popular secret backend instead, with the same behavior through one interface and a published parity matrix.",
-              "detail": "Vault and OpenBao work today for runners; this widens it. One store interface on the runner (resolve, list names, versions, health, lease and revoke); a script-backed store for anything else; every backend passes one conformance suite and the parity matrix is generated from its results at each release.",
+              "detail": "Vault and OpenBao work today for runners; this widens it. One store interface on the runner (resolve, list names, versions, health, lease and revoke); a script-backed store for anything else; every backend passes one conformance suite and the parity matrix is generated from its results at each release. Built in part. Not built: backends beyond environment, file and Vault, a conformance suite and a parity matrix.",
               "needs": "A built-in secret store.",
-              "area": "security-trust"
+              "area": "security-trust",
+              "link": "guide/secrets"
             },
             {
               "status": "planned",
@@ -7489,12 +7610,13 @@
               "area": "security-trust"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Secret release rules by branch and kind of Flight",
               "value": "A store releases a secret only to the branches, environments and kinds of Flight its rule names, judged on the runner.",
-              "detail": "A condition in the decision expression language over branch, protection, kind of Flight (restricted, re-run, draft, debug, schedule), trigger and environment; facts arrive signed in the lease and the runner's accept section stays the hard limit; a refusal names the store, key and condition.",
+              "detail": "A condition in the decision expression language over branch, protection, kind of Flight (restricted, re-run, draft, debug, schedule), trigger and environment; facts arrive signed in the lease and the runner's accept section stays the hard limit; a refusal names the store, key and condition. Built in part: a limited secret store is released only to Flights started by a push to a listed branch, and the server marks every Flight with its branch and event so a Flight cannot claim another. Not built: rules over the other kinds of Flight, which a policy can require.",
               "needs": "Secrets as references, read on the Runner.",
-              "area": "security-trust"
+              "area": "security-trust",
+              "link": "howto/secrets"
             }
           ]
         },
@@ -7545,17 +7667,18 @@
           "blurb": "Practices first, then certificates earned. Launchway never claims one it has not earned.",
           "items": [
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Open source security badges and a scorecard",
               "value": "The open-source security best-practices badge and a public scorecard with a target.",
-              "detail": "Some checks need people and time and will lag honestly.",
-              "area": "security-trust"
+              "detail": "Some checks need people and time and will lag honestly. Built in part. Not built: the best-practices badge and a public target; the scorecard runs and is informational.",
+              "area": "security-trust",
+              "link": "security/how-launchway-is-scanned#openssf-scorecard"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Build provenance, level two now and three next",
               "value": "Signed provenance for every release, then a build platform that isolates runs and keeps signing keys from build steps.",
-              "detail": "Anyone can verify it. Level three: the build record is written from what the server observed and signed by a signer role no build runner can reach; level-three builds run on isolated runner pools whose runners take one Flight and are destroyed; the record is attached to the image in the artifacts and the trust policy can require it at Launch and admission; optionally a second isolated runner rebuilds and compares digests.",
+              "detail": "Anyone can verify it. Level three: the build record is written from what the server observed and signed by a signer role no build runner can reach; level-three builds run on isolated runner pools whose runners take one Flight and are destroyed; the record is attached to the image in the artifacts and the trust policy can require it at Launch and admission; optionally a second isolated runner rebuilds and compares digests. Built in part. Not built: level three: a record the server observes, a separate signer and one-use isolated Runners.",
               "area": "security-trust",
               "link": "security/supply-chain"
             },
@@ -7626,11 +7749,12 @@
               "area": "repository-standards"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Findings in one list",
               "value": "Every check reports into one findings list with what it is, where, how serious, how sure the tool is, how to fix it and when it was first seen.",
-              "detail": "Findings show on the pull request and in the repository, team and Group views.",
-              "area": "repository-standards"
+              "detail": "Findings show on the pull request and in the repository, team and Group views. Built in part. Not built: a confidence field and team and Group views; scanner findings are listed with run, pull request and Repository.",
+              "area": "repository-standards",
+              "link": "guide/security-findings"
             },
             {
               "status": "planned",
@@ -7647,11 +7771,12 @@
               "area": "repository-standards"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Exceptions with an owner and an expiry",
               "value": "Waive a finding with a reason, an owner and an end date, and optionally say why it cannot be exploited, in a format you can publish.",
-              "detail": "When an exception expires the finding counts again. One exception model for findings and policy rules: a kind picked from a list, an owner, a work item, an end; when it ends the finding or rule counts again.",
-              "area": "repository-standards"
+              "detail": "When an exception expires the finding counts again. One exception model for findings and policy rules: a kind picked from a list, an owner, a work item, an end; when it ends the finding or rule counts again. Built in part. Not built: a named owner, a work item and a publishable not-exploitable statement; waivers already have a reason, a granter and an expiry.",
+              "area": "repository-standards",
+              "link": "guide/policies"
             },
             {
               "status": "planned",
@@ -7714,10 +7839,10 @@
               "area": "repository-standards"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Steps a level adds to every Flight",
               "value": "A level adds its own pinned steps to every Flight below it, as the security scan's steps are added today.",
-              "detail": "A policy names a pinned step template and its place (start, after image steps, before deploy steps, end); the steps are marked on the graph, cannot be removed or reordered below, run in the sandbox and see no secret unless declared and released.",
+              "detail": "A policy names a pinned step template and its place (start, after image steps, before deploy steps, end); the steps are marked on the graph, cannot be removed or reordered below, run in the sandbox and see no secret unless declared and released. Built in part. Not built: a policy that names the template, a choice of placement and inheritance by level; the server already adds pinned scan steps and a gate.",
               "needs": "Policies for every repository.",
               "area": "repository-standards"
             },
@@ -7752,11 +7877,12 @@
           "blurb": "Every executor enforces the same sandbox, every runner proves who it is, and builds reach only what they need, with every refusal shown.",
           "items": [
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Every Runner proves who it is",
               "value": "No shared token: every runner pool requires each runner's own key by default.",
-              "detail": "Runners on the shared token are listed with the one step to enroll them; the token is retired after a stated notice.",
-              "area": "pipelines"
+              "detail": "Runners on the shared token are listed with the one step to enroll them; the token is retired after a stated notice. Built in part. Not built: making it the default and retiring the shared token by notice; per-Runner keys work and are opt-in.",
+              "area": "pipelines",
+              "link": "guide/runner-identity"
             }
           ]
         }
@@ -7991,10 +8117,10 @@
               "link": "guide/measuring-delivery"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "One dashboard at every level",
               "value": "Home, each Group, each Project and each Repository show the same kind of dashboard of widgets, each answering one question, so what you learn at one level works at the next.",
-              "detail": "Home is a page of widgets today, with a shared layout and your own on top; the widget grid on Group, Project, Repository and Pipeline pages is planned.",
+              "detail": "Home is a page of widgets today, with a shared layout and your own on top; the widget grid on Group, Project, Repository and Pipeline pages is planned. Built in part. Not built: the widget grid on the Project, Repository and pipeline pages and the Group level.",
               "needs": "Home as a page of widgets.",
               "link": "guide/home-page"
             }
@@ -8084,12 +8210,13 @@
               "area": "developer-experience"
             },
             {
-              "status": "planned",
+              "status": "in-progress",
               "title": "Workers that claim work",
               "value": "An outside program takes typed work from Launchway the way a runner takes a step, with its own identity, a lease and a result it must report.",
-              "detail": "Runners already work this way. The same lease, heartbeat and refusal rules let an agent, a site agent or a team's own system do a job without any code inside the server, and every claim and result is on the record.",
+              "detail": "Runners already work this way. The same lease, heartbeat and refusal rules let an agent, a site agent or a team's own system do a job without any code inside the server, and every claim and result is on the record. Built in part. Not built: generic typed work for site agents and outside systems; agents already claim, heartbeat and hand back work items.",
               "needs": "Published extension points.",
-              "area": "developer-experience"
+              "area": "developer-experience",
+              "link": "guide/working-with-agents"
             },
             {
               "status": "planned",
@@ -8120,6 +8247,337 @@
               "detail": "Same permissions and record as the web; a Clearance from the phone may ask for a fresh second factor where a level requires it.",
               "needs": "Decision cards that read on a phone; Light, dark and phone widths.",
               "area": "guided-interface"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m15",
+      "number": 15,
+      "when": "now",
+      "name": "The foundation: kept apart, queued fairly, stored safely",
+      "short": "Foundation",
+      "promise": "Every Organization is kept apart from every other, work waits in a fair queue, large files live in object storage, and every record is per Organization, so Launchway can grow without being rebuilt.",
+      "audience": "Everyone: this is what makes the hosted service and a very large installation safe, fast and honest.",
+      "what": "Milestone 15 is the foundation the other milestones stand on. It is done before new features are added, because separation, a real queue, object storage and per-Organization records are much harder to add afterward than to build first.",
+      "scenarios": [
+        "An Organization is renamed, and nothing that pointed at it breaks.",
+        "A busy Organization fills the queue, and every other Organization still gets its share.",
+        "A Runner dies mid-step, and the step is picked up once, by another.",
+        "A test generated from the list of routes fails the build when a new route can reach another Organization."
+      ],
+      "diagram": "flowchart TD\n  Org[\"Organization\"] --> Queue[\"Fair queue\"]\n  Queue --> Runner[\"Runner\"]\n  Runner --> Store[\"Object storage<br/>encrypted per Organization\"]\n  Org --> Audit[\"Audit log<br/>per Organization\"]\n  Org --> Metrics[\"Running totals<br/>and usage records\"]",
+      "diagramNote": "Everything is keyed by Organization, and everything large is stored outside the database.",
+      "done": [
+        "Generated tests prove that no route or table reaches another Organization.",
+        "A seeded load shows the queue sharing fairly and history staying fast.",
+        "Logs, Artifacts and registry content are in object storage and encrypted per Organization."
+      ],
+      "notIncluded": [
+        "New features: they wait until the foundation is done.",
+        "A promise about very large scale before it has been measured."
+      ],
+      "buildsOn": [
+        "m1"
+      ],
+      "groups": [
+        {
+          "name": "Organizations kept apart",
+          "blurb": "Several Organizations can share one installation or one cell without seeing each other, and the proof is generated, not hand-written.",
+          "items": [
+            {
+              "status": "in-progress",
+              "title": "Every Organization fully separated from every other",
+              "value": "No page, route, table, file or background job can reach another Organization’s data, and tests generated from the list of tables and the list of routes prove it.",
+              "detail": "Built: identity, configuration, keys, Git hosting, pull requests and Runner identities are kept apart per Organization and tested. Not built: every table and route, and the generated tests that fail the build when one is missed.",
+              "area": "hosted-service",
+              "link": "development/the-wall"
+            },
+            {
+              "status": "planned",
+              "title": "Stable ids, so names can change safely",
+              "value": "Projects, Repositories, Environments and people have an id that never changes, so any of them can be renamed without breaking a link, a rule or a record.",
+              "detail": "Names stay what people read and type; ids are what the system keeps.",
+              "area": "hosted-service"
+            },
+            {
+              "status": "planned",
+              "title": "Create, suspend and resume an Organization through the API",
+              "value": "A new Organization is created with zero setup through the API, and can be suspended and resumed, with every loop and queue skipping a suspended one.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "hosted-service"
+            },
+            {
+              "status": "planned",
+              "title": "Limits per Organization, in bytes as well",
+              "value": "Each Organization has limits on what it may use, including how many bytes it stores, so one cannot crowd out another.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "hosted-service"
+            },
+            {
+              "status": "planned",
+              "title": "A host name and a certificate for each Organization",
+              "value": "Each Organization is reached at its own address with its own certificate.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "hosted-service"
+            }
+          ]
+        },
+        {
+          "name": "A real queue, and history that stays fast",
+          "blurb": "Work waits in an ordered, fair queue, and the record of Flights stays quick to read when there are very many.",
+          "items": [
+            {
+              "status": "planned",
+              "title": "A real queue, with fair sharing between Organizations",
+              "value": "Steps wait in one queue that shares capacity fairly between Organizations, then Projects, then pipelines, so a busy one never starves the others.",
+              "detail": "A step is claimed for a limited time and the claim is checked on every report, so a lost Runner’s work is picked up once.",
+              "area": "speed"
+            },
+            {
+              "status": "planned",
+              "title": "Flights and their history that stay fast at very large scale",
+              "value": "Flights, their steps and their events are stored so that reading and cleaning up stay fast with a very large number of Flights.",
+              "detail": "Old history is archived by whole periods instead of row by row.",
+              "area": "speed"
+            },
+            {
+              "status": "planned",
+              "title": "Safer re-runs",
+              "value": "A re-run says plainly that it is a re-run, cannot borrow a protection from the Flight it repeats, and cannot reach what a normal Flight on that branch could not.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "pipelines"
+            }
+          ]
+        },
+        {
+          "name": "Stored files, records and measures",
+          "blurb": "Everything large is kept in an object store, and every record is per Organization.",
+          "items": [
+            {
+              "status": "planned",
+              "title": "Logs, artifacts and registry content in object storage, encrypted per Organization",
+              "value": "Logs, Artifacts, caches, reports and registry content are kept in an S3-compatible object store, each Organization’s under its own key; nothing large is kept in the database.",
+              "detail": "Logs are stored in pieces about every minute, so if a Runner dies the last minute of its log can be lost.",
+              "area": "security-trust"
+            },
+            {
+              "status": "planned",
+              "title": "An audit log for each Organization that cannot be quietly altered",
+              "value": "Every Organization has its own audit log, written in the same step as the action it records, sealed into blocks, and checked against copies kept outside the installation.",
+              "detail": "Today one chain covers the installation and shows any edit.",
+              "area": "security-trust",
+              "anchor": "an-audit-trail-for-each-organization-that-cannot-be-quietly-altered"
+            },
+            {
+              "status": "planned",
+              "title": "Delivery metrics kept as running totals",
+              "value": "Deployment frequency, lead time, change failure rate and time to restore are kept as running totals at Repository, Project, Group and Organization level, so reading them is instant.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "delivery"
+            },
+            {
+              "status": "planned",
+              "title": "Usage records",
+              "value": "Every Organization’s use of Flights, storage and Runner time is recorded exactly, for limits, plans and a clear bill.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "hosted-service"
+            }
+          ]
+        },
+        {
+          "name": "Identity, keys and change",
+          "blurb": "Steps carry no stored cloud keys, and you choose where the sensitive keys live.",
+          "items": [
+            {
+              "status": "planned",
+              "title": "Short-lived identity for every step",
+              "value": "A step proves who it is with a short-lived token for that Flight and step, so no cloud key needs to be stored.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "security-trust"
+            },
+            {
+              "status": "planned",
+              "title": "You choose where sensitive keys are kept",
+              "value": "The key that protects an Organization can be held by the platform, in your own cloud key service or on your own premises.",
+              "detail": "Custody on your own premises relies on your Runner enforcing the rules you set.",
+              "area": "security-trust"
+            },
+            {
+              "status": "planned",
+              "title": "Everything sensitive is encrypted at rest, for as long as it exists",
+              "value": "Every kind of stored data is classed as sensitive or not; everything sensitive is encrypted at rest until the moment it is deleted.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "security-trust"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m16",
+      "number": 16,
+      "when": "next",
+      "name": "The hosted service as cells, and the first version",
+      "short": "Cells",
+      "promise": "Launchway as a service is made of cells you can manage by automation; the first hosted version is for people who bring their own Runners.",
+      "audience": "People who want Launchway run for them, and people who run it themselves.",
+      "what": "Milestone 16 is how the hosted service is built and run: cells, one product for hosted and self-hosted, and management by API and infrastructure as code. The first hosted version has your own Runners only, and some areas arrive after it.",
+      "scenarios": [
+        "A new cell is created by automation and joins the service.",
+        "An Organization is moved between cells by export and import, with a short planned pause.",
+        "The person who runs the service sees every cell’s health and delivery metrics."
+      ],
+      "diagram": "flowchart TD\n  Owner[\"The operator\"] -->|API and Terraform| Cell1[\"Cell\"]\n  Owner --> Cell2[\"Cell\"]\n  Cell1 --> Organizations[\"Organizations\"]",
+      "diagramNote": "One product, run as many cells.",
+      "done": [
+        "Cells are created and removed by automation.",
+        "A move between cells is an export and an import with a pause."
+      ],
+      "notIncluded": [
+        "Shared hosted Runners, which come after the first version.",
+        "Instant moves between cells."
+      ],
+      "buildsOn": [
+        "m15",
+        "m7"
+      ],
+      "groups": [
+        {
+          "name": "A hosted service made of cells",
+          "blurb": "Hosting is made of independent cells that are created, upgraded, watched and removed by automation, and self-hosting is the same product.",
+          "items": [
+            {
+              "status": "planned",
+              "title": "A hosted service made of cells",
+              "value": "Each cell is a complete Launchway installation that holds a share of the Organizations, so the service grows by adding cells.",
+              "detail": "A cell is created, upgraded, watched, drained and removed by automation.",
+              "area": "hosted-service"
+            },
+            {
+              "status": "planned",
+              "title": "Self-hosting is the same product",
+              "value": "Whatever runs on the hosted service runs the same way when you host it yourself, from the same releases.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "hosted-service"
+            },
+            {
+              "status": "planned",
+              "title": "Manage installations, Organizations and Projects through an API and infrastructure as code",
+              "value": "Cells, Organizations and Projects are created and changed through the API and Terraform, and the person who runs the service sees every cell’s health, capacity and delivery metrics.",
+              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "area": "hosted-service"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m17",
+      "number": 17,
+      "when": "later",
+      "name": "Designed for, later",
+      "short": "Designed for",
+      "promise": "The wider direction of Launchway, listed so the foundation leaves room for it. Nothing here is started.",
+      "audience": "Everyone who wants Launchway to reach further than delivery.",
+      "what": "Milestone 17 lists what the foundation is built to allow. Each item is one line, planned, and says nothing about its shape that has not been decided.",
+      "scenarios": [
+        "Nothing here can be done yet; each line is a promise to keep the way open."
+      ],
+      "diagram": "flowchart TD\n  Core[\"The foundation\"] -.-> Later[\"Designed for, later\"]",
+      "diagramNote": "The foundation leaves room for these.",
+      "done": [
+        "Each is started only after the foundation and the hosted version are done and people are using them."
+      ],
+      "notIncluded": [
+        "Anything with a date."
+      ],
+      "buildsOn": [
+        "m15"
+      ],
+      "groups": [
+        {
+          "name": "Designed for, later",
+          "blurb": "Each of these is part of where Launchway is going. None is started, and none changes what is built now.",
+          "items": [
+            {
+              "status": "planned",
+              "title": "Device management",
+              "value": "Enrolling and managing devices, with profiles, inventory, lock and wipe, and compliance.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+            },
+            {
+              "status": "planned",
+              "title": "An identity provider role",
+              "value": "Launchway acts as the sign-in for other applications, with directory provisioning and access reviews.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+            },
+            {
+              "status": "planned",
+              "title": "Network monitoring and network functions",
+              "value": "Watching and running the network that carries your applications.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+            },
+            {
+              "status": "planned",
+              "title": "Artifact repository parity",
+              "value": "Proxy and group repositories and replication, as a full artifact repository offers.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+            },
+            {
+              "status": "planned",
+              "title": "Connecting and indexing outside systems",
+              "value": "Listing what exists in outside systems and enriching the software graph from them.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+            },
+            {
+              "status": "planned",
+              "title": "Sitting in front of other build systems",
+              "value": "Launchway as the single front for pipelines that still run elsewhere.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+            },
+            {
+              "status": "planned",
+              "title": "Event sources with actions, dead letters and fan-out",
+              "value": "Event-driven workflows with actions, a place for events that failed and fan-out to many.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+            },
+            {
+              "status": "planned",
+              "title": "Serverless, image-based hosts and several clouds",
+              "value": "One launch model for serverless, image-based hosts and more than one cloud.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+            },
+            {
+              "status": "planned",
+              "title": "Performance testing of applications and of Launchway itself",
+              "value": "A load step with baselines and temporary capacity, applied to your applications and to Launchway.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+            },
+            {
+              "status": "planned",
+              "title": "Wider security scans and test selection",
+              "value": "Scans of a running application and of infrastructure code in depth, and choosing which tests a change needs.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+            },
+            {
+              "status": "planned",
+              "title": "Wider change management",
+              "value": "Two-way change records with outside systems, change windows and alert receivers.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+            },
+            {
+              "status": "planned",
+              "title": "Access to machines, and development sessions",
+              "value": "Time-boxed access to virtual machines and servers, and preview and development sessions.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+            },
+            {
+              "status": "planned",
+              "title": "A site agent on your side",
+              "value": "A small program on your side that reaches what the service cannot.",
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
             }
           ]
         }
@@ -8237,12 +8695,12 @@
       "value": "A wizard for each task, with the same operation in the HTTP API, the agent endpoint, the command line and Terraform."
     },
     {
-      "title": "Only a database and Git",
-      "value": "Everything else is built in; outside integrations stay optional."
+      "title": "Only what it must have",
+      "value": "Launchway runs on Kubernetes and needs PostgreSQL, an S3-compatible object store and Git. Everything else is built in; outside integrations stay optional. A small installation can use a bundled object store."
     },
     {
       "title": "Boring upgrades",
-      "value": "One binary and a database, additive migrations, an older binary running on a newer schema, and roll back by image."
+      "value": "One chart, separate images for each role, additive migrations, an older version running on a newer schema, and roll back by image."
     },
     {
       "title": "High availability and security are part of done",
@@ -8254,7 +8712,7 @@
     },
     {
       "title": "Security first",
-      "value": "The aim is that secrets are encrypted at all times except the moment of use; today stored secrets and tokens are sealed under a key outside the database. Every part runs with least privilege, and the secure choice is the default."
+      "value": "Everything sensitive is encrypted at rest for as long as it exists, and what is not sensitive need not be. Today stored secrets and tokens are sealed under a key outside the database; files, logs and caches are not yet. Every part runs with least privilege, and the secure choice is the default."
     },
     {
       "title": "Help, never enforce or overwrite",
@@ -8274,7 +8732,7 @@
     },
     {
       "title": "Secrets are encrypted, and held where you choose",
-      "value": "The aim in every setup is that secrets are encrypted at all times except the moment of use. On the hosted service, shared or dedicated, secrets will be held on the platform, sealed with the Organization’s own key. With your own Runners you will be able to keep every secret in your own cloud or on your own premises, and the hosted service then never holds the values. Self-hosted keeps everything on your side. Today a secret read from a file or the environment on a Runner is as safe as that Runner."
+      "value": "The aim in every setup is that everything sensitive is encrypted at rest for as long as it exists, and secrets until the moment of use. On the hosted service, shared or dedicated, secrets will be held on the platform, sealed with the Organization’s own key. With your own Runners you will be able to keep every secret in your own cloud or on your own premises, and the hosted service then never holds the values. Self-hosted keeps everything on your side. Today a secret read from a file or the environment on a Runner is as safe as that Runner."
     },
     {
       "title": "Accessible to everyone",
@@ -8282,7 +8740,7 @@
     },
     {
       "title": "Simple to install, nothing assumed",
-      "value": "A handful of values, no secrets manager or identity provider required, and a guided first sign-in that is the same for everyone."
+      "value": "A Helm chart on a Kubernetes cluster, with plain questions, pre-flight checks and sensible defaults for a small cluster and for a highly available one. No secrets manager or identity provider is required, and the first sign-in is guided and the same for everyone."
     },
     {
       "title": "Every customer’s Organization is walled off, and proven",
@@ -8297,8 +8755,8 @@
       "value": "Build order, release order and branching patterns are worked out from your code, shown with their reasons, and open to correction."
     },
     {
-      "title": "An expression language for each field",
-      "value": "Each field takes one expression language, and the field decides which, never the person writing it. Today a decision uses one language and a value uses another; where each is used is written in the expressions reference. A field given the wrong one is refused when it is saved."
+      "title": "One expression language",
+      "value": "The aim, confirmed, is one expression language for every field of a pipeline, written one way and checked before a Flight starts. Today a decision uses one language and a value uses another, and the expressions reference says where each is used; a field given the wrong one is refused when it is saved."
     },
     {
       "title": "Logic is tested code; YAML holds only glue",
@@ -8322,17 +8780,14 @@
     }
   ],
   "whatChanged": {
-    "date": "28 November 2026",
+    "date": "29 November 2026",
     "items": [
-      "Statuses were checked against what is built. The tamper-evident audit log, change records with Freezes, incidents, delivery metrics, application configuration and toggles, widgets at every level, a terminal and port-forward on running workloads, Projects as application services, retention and archive of Flights, and a published description of the API are now listed as available.",
-      "Run forms that offer real values, image warming, runner scaling, event sources from queues and the walls between Organizations are listed as in progress, each with what is built and what is not.",
-      "The words follow the product’s vocabulary everywhere, including titles and the pages for each area, and the check that keeps them there now covers the roadmap’s titles too.",
-      "The promise of one expression language is replaced by the truth: each field takes one language and the field decides which; today decisions and values use different ones, and where each is used is written down. Promises that old syntax keeps working are gone.",
-      "Secrets are described for each way to run, in the future tense where the hosted service is concerned: the aim is encryption at all times except the moment of use, held on the platform when hosted, or in your own vault or on your own premises when you run your own Runners. There are now five ways to run instead of three: Shared hosted, Dedicated hosted, Hybrid, Self-hosted and Everything in one public cloud.",
-      "Access control is described as one catalog of permissions with seven built-in roles, custom roles, groups, an Access view, time-boxed access and access reviews, with an organization’s own identity system connected rather than replaced.",
-      "New planned themes: one Connection model for every outside system, secrets kept at your site, Sites, one build published to many places, a catalog of everything stored or reached, Launches by Project and application, Projects as business application records, one dashboard at every level, and a cleaner pipeline syntax.",
-      "The order we are building in is replaced with the current one. Work that is parked for later is marked Later, and the three preview items became one.",
-      "Every area page now carries a status line generated from this data, with its date, so a page cannot say nothing is available when it is."
+      "Added: milestones for the foundation (Organizations kept apart and proven by generated tests, stable ids, a fair queue, history that stays fast, object storage encrypted per Organization, an audit log and delivery totals per Organization, short-lived identity for steps, a choice of where keys are kept), for the hosted service made of cells, and for what is designed for later. Each item says what you get.",
+      "Moved forward: eight items are now listed as available and many more as in progress, each with what is built and what is not, after being checked against the code. A built-in database change step, limited secret stores, a Launch that waits out a restart of the Git host and rules held to an Environment are now listed.",
+      "Changed direction, said plainly in its own section: the single-server mode on an embedded database, installing as one self-contained program, the guided move from one server to several, a small Kubernetes bundled by Launchway, and artifacts and reports kept in the database by default. PostgreSQL, a Helm chart on Kubernetes and an object store replace them. Where the product still contains the old code, the documentation says so.",
+      "Accepted limits are now stated: finished Flights are kept for 90 days by default, which is a default; detailed test results and Launch records are kept for stated periods and then archived; a return is offered to the last 50 versions; moving an Organization is an export and an import with a pause; a deleted Organization is unavailable at once and recoverable during a visible countdown; everything sensitive is encrypted at rest for as long as it exists; a schedule creates its Flight on time, says why it started late and is never dropped; the first hosted version has your own Runners only.",
+      "Wording restored where the renaming had made it weaker: a Runner that is running a step is never removed, backups and restores keep working across rotations, images are warmed by digest, the details of preview environments, delivery metrics by level, and secrets that are never in the clear while they move.",
+      "The counts and percentages are now computed from the items, per milestone and in all, and the data cannot type them. Nothing was dropped silently."
     ]
   },
   "standsToday": {
@@ -8340,8 +8795,8 @@
       "Delivery with verification and roll back: a deployment is checked, and you can return to the last good state even after it succeeded.",
       "Failures that explain themselves: a failed Flight says why, with the evidence, and re-runs from the failed step.",
       "Pipelines you can see: steps drawn the way they run, and a change followed from idea to running software.",
-      "Runs on your own hardware: one program and a database, with no outside service required.",
-      "Install, secrets and sign-in: a guided installer, secrets sealed under a key kept outside the database, built-in accounts with a second factor, and an audit log whose chain shows any edit.",
+      "Runs on your own hardware: a Helm chart on a Kubernetes cluster with PostgreSQL, and no outside service required. Today the product can also still start as a single program with an embedded database; that is being replaced.",
+      "Install, secrets and sign-in: guidance that asks plain questions and checks the cluster, secrets sealed under a key kept outside the database, built-in accounts with a second factor, and an audit log whose chain shows any edit.",
       "Work and code together: hosted repositories, review in depth, work tracking with agents, and releases promoted through environments.",
       "Change records, incidents and Freezes: a Launch to a protected Environment makes its own record, and an incident is tied to the change that likely caused it.",
       "Walls inside one installation: identity, configuration, keys, Git hosting, pull requests and Runner identities are already kept apart per Organization and tested."
@@ -8359,51 +8814,36 @@
   },
   "buildQueue": [
     {
-      "title": "Finishing isolation between Organizations",
-      "value": "Every table and route scoped and proven by tests, so several Organizations can share one installation without seeing each other.",
+      "title": "The foundation",
+      "value": "Every Organization kept apart and proven by generated tests, stable ids, a fair queue, history that stays fast, object storage encrypted per Organization, an audit log and delivery totals per Organization. New features wait until it is done.",
       "area": "hosted-service"
     },
     {
-      "title": "Walking every page of the interface",
-      "value": "Each page reviewed against the guided design, so what you see is consistent, plain and complete.",
-      "area": "guided-interface"
-    },
-    {
-      "title": "Hardening what is built",
-      "value": "Checks in the pipeline, availability, backups and access control, so what exists is dependable before more is added.",
-      "area": "security-trust"
-    },
-    {
-      "title": "Connections, secrets and identity",
-      "value": "One model for every outside system, a built-in secret store, short-lived identity for Flights, and access control with custom roles and groups.",
-      "area": "platform-services"
-    },
-    {
-      "title": "Sites and the ways to run",
-      "value": "Dedicated hosting, hybrid with your own Runners, air-gapped installs and guided moves between the five ways to run.",
+      "title": "The first hosted version",
+      "value": "Hosting made of cells, managed by API and infrastructure as code, with sign-up, for people who bring their own Runners. Some areas arrive after it.",
       "area": "hosted-service"
     },
     {
-      "title": "Publishing, promotion and Artifacts",
-      "value": "One build published to many places, promotion to protected Environments through a pull request and a change record, and one catalog of everything stored or reached.",
-      "area": "registry"
+      "title": "Installing by chart",
+      "value": "The chart as the install, with plain questions, checks and sensible defaults, PostgreSQL only and an object store.",
+      "area": "installing"
     },
     {
-      "title": "Launches, Projects and dashboards",
-      "value": "Launches organized by Project and application, controlled terminal access, Projects as business application records, and one dashboard of widgets at every level.",
-      "area": "delivery"
+      "title": "After the foundation, in this order of value",
+      "value": "One expression language and the rest of the cleaner pipeline syntax, database changes delivered like code, walking every page of the interface, Windows and macOS Runners, editor plug-ins, the model gateway and a sandboxed agent machine, preview environments, and working alongside a hosted code host.",
+      "area": "build-order"
     },
     {
-      "title": "A cleaner pipeline syntax",
-      "value": "One meaning per key, outcome tests per step, triggers from another pipeline written in the file, and local templates.",
-      "area": "pipelines"
+      "title": "Designed for, later",
+      "value": "Device management, an identity provider role, network monitoring and the wider direction. Each is listed, none is started.",
+      "area": "build-order"
     }
   ],
   "whoFor": [
     {
       "who": "Self-hosting",
-      "wants": "One small machine runs everything, stable and low cost, with nothing leaving the house. Delivery, backup and restore you can trust.",
-      "today": "A good fit now; the guided installer is on the main branch."
+      "wants": "One small Kubernetes cluster, which can be a single machine, runs everything, stable and low cost, with nothing leaving the house. Delivery, backup and restore you can trust.",
+      "today": "A good fit now; installation is a Helm chart, with guidance on top, and the single-machine mode without a cluster is being removed."
     },
     {
       "who": "The small team",
@@ -8426,5 +8866,35 @@
       "today": "Partly; high availability, policy gates, Clearances, change records, incidents and a tamper-evident audit log exist, while directory groups, custom roles and connections for every capability are planned."
     }
   ],
-  "whoForNote": "These four come first. After them the aim is a product that larger companies would also choose to use."
+  "whoForNote": "These four come first. After them the aim is a product that larger companies would also choose to use.",
+  "changedDirection": [
+    {
+      "title": "A single-server mode on an embedded database",
+      "was": "Launchway could run on a single server with an embedded database (SQLite).",
+      "now": "PostgreSQL is the supported database; a small installation runs PostgreSQL too. Nothing is offered to move from the old mode. Today the product still contains that code, and it is being removed.",
+      "link": "reference/database-engines"
+    },
+    {
+      "title": "Installing as a single self-contained program",
+      "was": "One command could install Launchway as one program on a laptop or a single server, with no cluster.",
+      "now": "Installation is a Helm chart on a Kubernetes cluster, which can be a small cluster on one machine, with plain questions, pre-flight checks and sensible defaults on top. Launchway has no cluster installer of its own, and once it is running it can install the products it needs itself. Today the single-program install still works; it is being removed.",
+      "link": "howto/install-kubernetes"
+    },
+    {
+      "title": "Moving from one server to several, guided",
+      "was": "A wizard moved a single server from its built-in database to PostgreSQL.",
+      "now": "There is nothing to move from, because PostgreSQL is the only database."
+    },
+    {
+      "title": "A small Kubernetes bundled by Launchway",
+      "was": "On a server with no cluster the installer offered to set up a small bundled Kubernetes.",
+      "now": "Launchway points at a supported small Kubernetes and checks that it is ready, and does not ship a cluster installer of its own."
+    },
+    {
+      "title": "Artifacts and reports in the database by default",
+      "was": "Artifacts, hosted reports and caches lived in the database by default, so several servers needed nothing else.",
+      "now": "An installation uses an S3-compatible object store for artifacts, caches, logs and reports, encrypted per Organization; a small installation can use a bundled one. Today the database default still exists, and it is being replaced.",
+      "link": "guide/artifacts"
+    }
+  ]
 }

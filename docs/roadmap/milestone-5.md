@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 5 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-later">Later</span> 5 available (19%) · 6 in progress (22%) · 16 planned (59%) · 27 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-later">Later</span> 5 available (18%) · 7 in progress (26%) · 15 planned (56%) · 27 capabilities</p>
 
 One connected picture of code, dependencies, images and deployments, so you always know what runs where and can fix it safely.
 
@@ -48,7 +48,7 @@ flowchart TD
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
 | [Know what you run](#g-know-what-you-run) | 11 | 2 | 3 | 6 |
-| [Fix it safely](#g-fix-it-safely) | 6 | 2 | 0 | 4 |
+| [Fix it safely](#g-fix-it-safely) | 6 | 2 | 1 | 3 |
 | [Build and release in dependency order](#g-build-and-release-in-dependency-order) | 10 | 1 | 3 | 6 |
 
 ### Know what you run {#g-know-what-you-run}
@@ -167,13 +167,13 @@ Patch as a normal change, with checks and a controlled rollout.
 
 #### Automated patching {#automated-patching}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Off by default and turned on per zone: updates open as changes, pass tests and change management, and roll out through Argo CD or any other way a Repository launches, until post-launch watch sees the fixed version healthy in every affected environment. The loop is propose, test, approve, roll out and verify, and every step is recorded. A finding closes only when the fixed digest is seen running and post-launch watch has passed, in each environment where the vulnerable one ran. Production may require a person; a Freeze stops the Launch and never the roll back.
+Off by default and turned on per zone: updates open as changes, pass tests and change management, and roll out through Argo CD or any other way a Repository launches, until post-launch watch sees the fixed version healthy in every affected environment. The loop is propose, test, approve, roll out and verify, and every step is recorded. A finding closes only when the fixed digest is seen running and post-launch watch has passed, in each environment where the vulnerable one ran. Production may require a person; a Freeze stops the Launch and never the roll back. Built in part. Not built: a rollout by zone, checks after the Launch and closing the finding; update pull requests exist.
 
 **Depends on:** What is launched where.
 
-[Area page](software-graph.md)
+[Read the documentation](../guide/dependency-updates.md) · [Area page](software-graph.md)
 
 #### Built-in dependency updates {#built-in-dependency-updates}
 

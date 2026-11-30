@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 12 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 12 available (25%) · 3 in progress (6%) · 34 planned (69%) · 49 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 12 available (25%) · 11 in progress (22%) · 26 planned (53%) · 49 capabilities</p>
 
 Everything Launchway holds is encrypted at rest with a key kept outside the database, an installation needs the fewest possible extra tools, and what is claimed about security is only what is true that day.
 
@@ -45,11 +45,11 @@ flowchart TD
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
 | [Encryption at rest](#g-encryption-at-rest) | 11 | 5 | 3 | 3 |
-| [Launchway’s own vault](#g-launchway-s-own-vault) | 6 | 0 | 0 | 6 |
+| [Launchway’s own vault](#g-launchway-s-own-vault) | 6 | 0 | 2 | 4 |
 | [The security program](#g-the-security-program) | 5 | 2 | 0 | 3 |
-| [Certification, in an honest order](#g-certification-in-an-honest-order) | 6 | 0 | 0 | 6 |
-| [The same standards for every repository](#g-the-same-standards-for-every-repository) | 20 | 5 | 0 | 15 |
-| [Hardening every Runner](#g-hardening-every-runner) | 1 | 0 | 0 | 1 |
+| [Certification, in an honest order](#g-certification-in-an-honest-order) | 6 | 0 | 2 | 4 |
+| [The same standards for every repository](#g-the-same-standards-for-every-repository) | 20 | 5 | 3 | 12 |
+| [Hardening every Runner](#g-hardening-every-runner) | 1 | 0 | 1 | 0 |
 
 ### Encryption at rest {#g-encryption-at-rest}
 
@@ -87,7 +87,7 @@ The keys that sat in plaintext in the database are sealed under the hierarchy, i
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Artifacts, caches, repository data and logs are encrypted as streams, re-encrypted lazily. Large files are never loaded whole.
+Artifacts, caches, repository data, logs and reports are encrypted as streams under each Organization’s own key, re-encrypted lazily. Large files are never loaded whole. The rule is that everything sensitive is encrypted at rest for as long as it exists; what is not sensitive need not be, and every kind of stored data is classed as one or the other.
 
 **Depends on:** Encrypt stored secrets and tokens.
 
@@ -97,7 +97,7 @@ Artifacts, caches, repository data and logs are encrypted as streams, re-encrypt
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Rotate keys, re-wrap them and re-encrypt over time while Launchway keeps serving. Built: a new key-encryption key re-wraps every data key, and an option also makes new data keys and re-seals every stored value; both run online with no restart, old key versions stay readable until nothing needs them, and each rotation is in the audit log. The doctor warns when the oldest key is over a year old. Stored files, logs and caches are not yet encrypted by Launchway, so they are not rotated.
+Rotate keys, re-wrap them and re-encrypt over time while Launchway keeps serving. Built: a new key-encryption key re-wraps every data key, and an option also makes new data keys and re-seals every stored value; both run online with no restart, old key versions stay readable until nothing needs them, and each rotation is in the audit log. The doctor warns when the oldest key is over a year old. Stored files, logs and caches are not yet encrypted by Launchway, so they are not rotated. Planned: backups and restores keep working across rotations, shown by a restore drill that follows a rotation.
 
 **Depends on:** Encrypt stored files, logs and caches.
 
@@ -185,13 +185,13 @@ A secret store can be placed at your site, so the values never leave your side w
 
 #### Popular backends instead {#popular-backends-instead}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Use a popular secret backend instead, with the same behavior through one interface and a published parity matrix. Vault and OpenBao work today for runners; this widens it. One store interface on the runner (resolve, list names, versions, health, lease and revoke); a script-backed store for anything else; every backend passes one conformance suite and the parity matrix is generated from its results at each release.
+Use a popular secret backend instead, with the same behavior through one interface and a published parity matrix. Vault and OpenBao work today for runners; this widens it. One store interface on the runner (resolve, list names, versions, health, lease and revoke); a script-backed store for anything else; every backend passes one conformance suite and the parity matrix is generated from its results at each release. Built in part. Not built: backends beyond environment, file and Vault, a conformance suite and a parity matrix.
 
 **Depends on:** A built-in secret store.
 
-[Area page](security-trust.md)
+[Read the documentation](../guide/secrets.md) · [Area page](security-trust.md)
 
 #### Workload identity and dynamic credentials {#workload-identity-and-dynamic-credentials}
 
@@ -213,13 +213,13 @@ Every dependency has a built-in default and a popular external option, with the 
 
 #### Secret release rules by branch and kind of Flight {#secret-release-rules-by-branch-and-kind-of-flight}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A store releases a secret only to the branches, environments and kinds of Flight its rule names, judged on the runner. A condition in the decision expression language over branch, protection, kind of Flight (restricted, re-run, draft, debug, schedule), trigger and environment; facts arrive signed in the lease and the runner's accept section stays the hard limit; a refusal names the store, key and condition.
+A store releases a secret only to the branches, environments and kinds of Flight its rule names, judged on the runner. A condition in the decision expression language over branch, protection, kind of Flight (restricted, re-run, draft, debug, schedule), trigger and environment; facts arrive signed in the lease and the runner's accept section stays the hard limit; a refusal names the store, key and condition. Built in part: a limited secret store is released only to Flights started by a push to a listed branch, and the server marks every Flight with its branch and event so a Flight cannot claim another. Not built: rules over the other kinds of Flight, which a policy can require.
 
 **Depends on:** Secrets as references, read on the Runner.
 
-[Area page](security-trust.md)
+[Read the documentation](../howto/secrets.md) · [Area page](security-trust.md)
 
 ### The security program {#g-the-security-program}
 
@@ -273,17 +273,17 @@ Practices first, then certificates earned. Launchway never claims one it has not
 
 #### Open source security badges and a scorecard {#open-source-security-badges-and-a-scorecard}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-The open-source security best-practices badge and a public scorecard with a target. Some checks need people and time and will lag honestly.
+The open-source security best-practices badge and a public scorecard with a target. Some checks need people and time and will lag honestly. Built in part. Not built: the best-practices badge and a public target; the scorecard runs and is informational.
 
-[Area page](security-trust.md)
+[Read the documentation](../security/how-launchway-is-scanned.md#openssf-scorecard) · [Area page](security-trust.md)
 
 #### Build provenance, level two now and three next {#build-provenance-level-two-now-and-three-next}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Signed provenance for every release, then a build platform that isolates runs and keeps signing keys from build steps. Anyone can verify it. Level three: the build record is written from what the server observed and signed by a signer role no build runner can reach; level-three builds run on isolated runner pools whose runners take one Flight and are destroyed; the record is attached to the image in the artifacts and the trust policy can require it at Launch and admission; optionally a second isolated runner rebuilds and compares digests.
+Signed provenance for every release, then a build platform that isolates runs and keeps signing keys from build steps. Anyone can verify it. Level three: the build record is written from what the server observed and signed by a signer role no build runner can reach; level-three builds run on isolated runner pools whose runners take one Flight and are destroyed; the record is attached to the image in the artifacts and the trust policy can require it at Launch and admission; optionally a second isolated runner rebuilds and compares digests. Built in part. Not built: level three: a record the server observes, a separate signer and one-use isolated Runners.
 
 [Read the documentation](../security/supply-chain.md) · [Area page](security-trust.md)
 
@@ -363,11 +363,11 @@ Go, Python, JavaScript and TypeScript, Java, Dockerfile and Helm come first; Kot
 
 #### Findings in one list {#findings-in-one-list}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Every check reports into one findings list with what it is, where, how serious, how sure the tool is, how to fix it and when it was first seen. Findings show on the pull request and in the repository, team and Group views.
+Every check reports into one findings list with what it is, where, how serious, how sure the tool is, how to fix it and when it was first seen. Findings show on the pull request and in the repository, team and Group views. Built in part. Not built: a confidence field and team and Group views; scanner findings are listed with run, pull request and Repository.
 
-[Area page](repository-standards.md)
+[Read the documentation](../guide/security-findings.md) · [Area page](repository-standards.md)
 
 #### Fix proposals as pull requests {#fix-proposals-as-pull-requests}
 
@@ -387,11 +387,11 @@ A new critical or high vulnerability with a fix, or a secret, blocks a merge to 
 
 #### Exceptions with an owner and an expiry {#exceptions-with-an-owner-and-an-expiry}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Waive a finding with a reason, an owner and an end date, and optionally say why it cannot be exploited, in a format you can publish. When an exception expires the finding counts again. One exception model for findings and policy rules: a kind picked from a list, an owner, a work item, an end; when it ends the finding or rule counts again.
+Waive a finding with a reason, an owner and an end date, and optionally say why it cannot be exploited, in a format you can publish. When an exception expires the finding counts again. One exception model for findings and policy rules: a kind picked from a list, an owner, a work item, an end; when it ends the finding or rule counts again. Built in part. Not built: a named owner, a work item and a publishable not-exploitable statement; waivers already have a reason, a granter and an expiry.
 
-[Area page](repository-standards.md)
+[Read the documentation](../guide/policies.md) · [Area page](repository-standards.md)
 
 #### Stored parts lists rechecked against new advisories {#stored-parts-lists-rechecked-against-new-advisories}
 
@@ -467,9 +467,9 @@ The security scan scans built images and reports into the same findings list and
 
 #### Steps a level adds to every Flight {#steps-a-level-adds-to-every-flight}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A level adds its own pinned steps to every Flight below it, as the security scan's steps are added today. A policy names a pinned step template and its place (start, after image steps, before deploy steps, end); the steps are marked on the graph, cannot be removed or reordered below, run in the sandbox and see no secret unless declared and released.
+A level adds its own pinned steps to every Flight below it, as the security scan's steps are added today. A policy names a pinned step template and its place (start, after image steps, before deploy steps, end); the steps are marked on the graph, cannot be removed or reordered below, run in the sandbox and see no secret unless declared and released. Built in part. Not built: a policy that names the template, a choice of placement and inheritance by level; the server already adds pinned scan steps and a gate.
 
 **Depends on:** Policies for every repository.
 
@@ -511,11 +511,11 @@ Every executor enforces the same sandbox, every runner proves who it is, and bui
 
 #### Every Runner proves who it is {#every-runner-proves-who-it-is}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-No shared token: every runner pool requires each runner's own key by default. Runners on the shared token are listed with the one step to enroll them; the token is retired after a stated notice.
+No shared token: every runner pool requires each runner's own key by default. Runners on the shared token are listed with the one step to enroll them; the token is retired after a stated notice. Built in part. Not built: making it the default and retiring the shared token by notice; per-Runner keys work and are opt-in.
 
-[Area page](pipelines.md)
+[Read the documentation](../guide/runner-identity.md) · [Area page](pipelines.md)
 
 ## What done means
 

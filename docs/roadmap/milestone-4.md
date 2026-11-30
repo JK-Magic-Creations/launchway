@@ -12,7 +12,7 @@ Images, Helm charts and other OCI artifacts stored beside the code, under the sa
 
 Milestone 4 adds an artifacts to the binary. Images, charts and other artifacts are stored in the same database and blob store as everything else, promoted by digest, cleaned up without ever deleting what is deployed, and checked by policy on the way in and on the way out. Any other registry stays equally supported.
 
-**Who it is for.** Teams that want images and charts stored beside the code, with the same permissions, policy and audit and nothing else to run.
+**Who it is for.** Teams that want images and charts stored beside the code, with the same permissions, policy and audit and no separate registry to run.
 
 ## What you will be able to do
 
@@ -56,7 +56,7 @@ Images, charts and other artifacts stored beside the code, under the same permis
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Store container images, Helm charts and other OCI artifacts in Launchway, passing the OCI conformance suite, with nothing else to run. It lives in the same database and blob store as everything else, so permissions, audit, quotas and retention are one model. The protocol is small and well specified, so the hard parts are cleanup, tenancy and policy. Tested with the common command-line clients for images and charts, a client library, and every endpoint class, on SQLite and PostgreSQL. The official OCI conformance suite has not been run yet; running it is the next step before conformance is claimed.
+Store container images, Helm charts and other OCI artifacts in Launchway, passing the OCI conformance suite, with nothing else to run. Permissions, audit, quotas and retention are one model with everything else. The protocol is small and well specified, so the hard parts are cleanup, tenancy and policy. Tested with the common command-line clients for images and charts, a client library, and every endpoint class. Today its content lives in the database; it is moving to the object store with all other stored files. The official OCI conformance suite has not been run yet; running it is the next step before conformance is claimed.
 
 **Depends on:** Built-in artifact storage.
 

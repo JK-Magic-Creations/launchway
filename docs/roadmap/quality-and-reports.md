@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Quality and reports · <a href="../roadmap-list.html">as a list</a></p>
 
-The test report becomes the one place where everything known about a change's quality comes together, judged by the same policies as everything else, and written out as one report for every Flight (run) and every release. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 14 milestone items on this page: 0 available, 0 in progress, 14 planned. <!-- /roadmap-status --> **In short:** Test reports from 13 formats, coverage, flaky-test history and hosted HTML reports are **available today** (see [the test report](../guide/the-test-report.md) and [test results](../guide/test-reports.md)); coverage of changed lines, quality gates as policies, one-file reports and trends are planned in [Milestone 2](milestone-2.md).
+The test report becomes the one place where everything known about a change's quality comes together, judged by the same policies as everything else, and written out as one report for every Flight (run) and every release. <!-- roadmap-status --> **Status.** As of 29 November 2026. Of the 14 milestone items on this page: 0 available, 4 in progress, 10 planned. <!-- /roadmap-status --> **In short:** Test reports from 13 formats, coverage, flaky-test history and hosted HTML reports are **available today** (see [the test report](../guide/the-test-report.md) and [test results](../guide/test-reports.md)); coverage of changed lines, quality gates as policies, one-file reports and trends are planned in [Milestone 2](milestone-2.md).
 
 ## What flows into the test report {#what-flows-into-the-debrief}
 

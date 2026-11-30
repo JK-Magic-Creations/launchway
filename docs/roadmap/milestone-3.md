@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 3 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 28 available (19%) · 13 in progress (9%) · 106 planned (72%) · 147 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 30 available (20%) · 17 in progress (11%) · 103 planned (69%) · 150 capabilities</p>
 
 See and control everything you run, whether it is an application in a cluster, a virtual machine or an image-based host, and deliver to it safely.
 
@@ -50,8 +50,8 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Applications and rollouts](#g-applications-and-rollouts) | 19 | 7 | 3 | 9 |
-| [Debug a deployment, then see everything](#g-debug-a-deployment-then-see-everything) | 10 | 3 | 3 | 4 |
+| [Applications and rollouts](#g-applications-and-rollouts) | 21 | 9 | 5 | 7 |
+| [Debug a deployment, then see everything](#g-debug-a-deployment-then-see-everything) | 10 | 3 | 4 | 3 |
 | [Where Launches go](#g-where-it-deploys) | 25 | 0 | 3 | 22 |
 | [Infrastructure as code](#g-infrastructure-as-code) | 12 | 4 | 0 | 8 |
 | [Runtime configuration](#g-runtime-configuration) | 7 | 2 | 1 | 4 |
@@ -61,7 +61,7 @@ flowchart TD
 | [The golden path](#g-the-golden-path) | 13 | 4 | 0 | 9 |
 | [Built-in platform services](#g-built-in-platform-services) | 8 | 0 | 1 | 7 |
 | [Configuration as code and the automation control center](#g-configuration-as-code-and-the-automation-control-center) | 10 | 4 | 0 | 6 |
-| [Policies: one choke point, no side doors](#g-policies-one-choke-point-no-side-doors) | 12 | 0 | 0 | 12 |
+| [Policies: one choke point, no side doors](#g-policies-one-choke-point-no-side-doors) | 13 | 0 | 1 | 12 |
 | [Every way of branching](#g-every-way-of-branching) | 4 | 0 | 0 | 4 |
 | [Switches](#g-switches) | 8 | 2 | 1 | 5 |
 
@@ -131,13 +131,13 @@ Ship several services as one ordered, gated release with a promotion view across
 
 #### Promotion across environments {#promotion-across-environments}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Move a version from one environment to the next with checks and approvals in between. The matrix shows what runs where, which places are behind, and a button to move a version. Promotion to a protected Environment can be a pull request that carries a change record.
+Move a version from one environment to the next with checks and approvals in between. The matrix shows what runs where, which places are behind, and a button to move a version. Promotion to a protected Environment can be a pull request that carries a change record. Built in part. Not built: promotion to a protected Environment as a pull request with a change record; the promote button, checklist and Clearance exist.
 
 **Depends on:** Releases across services.
 
-[Area page](delivery.md)
+[Read the documentation](../guide/promoting-releases.md) · [Area page](delivery.md)
 
 #### Post-launch watch and incidents {#post-deploy-watch-and-incidents}
 
@@ -243,13 +243,29 @@ A single build is published to several Environments, registries and clouds witho
 
 #### Approver and merge rules by Environment, branch and path {#approver-and-merge-rules-by-environment-branch-and-path}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-For a protected Environment, who must approve and how a change may merge are set by Environment, by branch and by path, so the rule that guards production is written once and shown on the pull request. It is the same rule on every Repository that launches there.
+For a protected Environment, who must approve and how a change may merge are set by Environment, by branch and by path, so the rule that guards production is written once and shown on the pull request. It is the same rule on every Repository that launches there. Built in part. Not built: rules by Environment and path and sharing across Repositories; rules by branch pattern for one Repository exist.
 
 **Depends on:** Promotion across environments.
 
-[Area page](delivery.md)
+[Read the documentation](../guide/pull-requests.md#checks-and-rules) · [Area page](delivery.md)
+
+#### A Launch waits out a restart of the Git host {#a-deploy-waits-out-a-restart-of-the-git-host}
+
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
+
+When the Git host a Launch needs is briefly unreachable, a restart for example, the step waits and retries with back-off instead of failing. Failures that show a transport fault, such as a refused or reset connection, an unresolved host or a timeout, are retried; a real refusal still fails at once.
+
+[Read the documentation](../guide/gitops-write-back.md) · [Area page](delivery.md)
+
+#### Launch rules held to an Environment {#deploy-rules-bound-to-an-environment}
+
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
+
+A rule for a path or an application can be held to the Environments it is for, so a step for another Environment is refused. Rules without the setting behave as before.
+
+[Read the documentation](../guide/deployments.md) · [Area page](delivery.md)
 
 ### Debug a deployment, then see everything {#g-debug-a-deployment-then-see-everything}
 
@@ -323,11 +339,11 @@ Each Project lists its applications; an application page shows its resources, lo
 
 #### Launches organized by Project and application {#launches-organized-by-project-and-application}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Launches are listed under the Project and the application they belong to, so a Launch is found by what it is for. The same organization is used on the Project page and the Launches page.
+Launches are listed under the Project and the application they belong to, so a Launch is found by what it is for. The same organization is used on the Project page and the Launches page. Built in part. Not built: grouping on the Launches page.
 
-[Area page](delivery.md)
+[Read the documentation](../guide/deployments.md) · [Area page](delivery.md)
 
 #### Rich detail for each kind of target {#rich-detail-for-each-kind-of-target}
 
@@ -365,7 +381,7 @@ Launch and roll back without Argo CD, from a chart or plain manifests with or wi
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span> <span class="rm-chip st-planned">Later</span></p>
 
-Every pull request or branch gets its own short-lived environment and address, tested and cleaned up on merge. The pull request page shows the address and the verification result, and when the preview expires. A preview is an environment made from a template environment the platform team names, with a time limit, a cost cap and a rule for pull requests from forks (no secrets and no Launch until a person approves). On Kubernetes a preview is a namespace; on a serverless target it is a version with no share of live traffic and its own address, so it costs almost nothing until it is used; machines and image-based hosts use a throwaway virtual machine. The link is posted on the pull request with the preview’s spend against its cost cap, updated while it runs; at the cap the preview scales to zero and wakes on the next visit. Static site starters with quality reports come with it.
+Every pull request or branch gets its own short-lived environment and address, tested and cleaned up on merge; a mobile app gets an install link per pull request. The pull request page shows the address and the verification result, and when the preview expires. A preview is an environment made from a template environment the platform team names, with a time limit, a cost cap and a rule for pull requests from forks (no secrets and no Launch until a person approves). On Kubernetes a preview is a namespace; on a serverless target it is a version with no share of live traffic and its own address, so it costs almost nothing until it is used; machines and image-based hosts use a throwaway virtual machine. The link is posted on the pull request with the preview’s spend against its cost cap, updated while it runs; at the cap the preview scales to zero and wakes on the next visit or push, keeping its data until it expires. At 80 percent of the cost cap the line on the pull request becomes a warning. Each pull request also gets a live address for a site, hosted by a static-host provider where you choose one. Static site starters with quality reports come with it.
 
 **Depends on:** Built-in Helm and Kubernetes Launches.
 
@@ -895,7 +911,7 @@ Open change records and incidents in ServiceNow, and make missing components the
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Deployment frequency, lead time, change failure rate and time to restore, each with a rating, a trend and the Flights behind the number. Shown per Repository, Project and Environment on Insights and as a widget on Home and on a Project; never a ranking of people. Some measures are known to be wrong today (lead time can show zero) and are being rebuilt on written definitions (see Insights with written definitions). Not built: executive dashboards for people who do not use Launchway daily.
+Deployment frequency, lead time, change failure rate and time to restore, each with a rating, a trend and the Flights behind the number. Shown per Repository, Project, Group and Organization, and per Environment, on Insights and as a widget on Home and on a Project, with where lead time goes; never a ranking of people. Some measures are known to be wrong today (lead time can show zero) and are being rebuilt on written definitions (see Insights with written definitions). Not built: executive dashboards for people who do not use Launchway daily, and the Group and Organization levels.
 
 [Read the documentation](../guide/measuring-delivery.md) · [Area page](delivery.md)
 
@@ -1122,7 +1138,7 @@ The same pattern provisions a cache, a database, a queue or object storage for a
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Providers keep the last known values and verify signed rules, so an outage never flips a feature. Built: the Go and JavaScript libraries evaluate toggles in the application, so a toggle costs no call and keeps working when Launchway cannot be reached. Not built: signed rules and last-known values kept by every provider.
+Providers keep the last known values and verify signed rules, so an outage never flips a feature. Built: the Go and JavaScript libraries evaluate toggles in the application, so a toggle costs no call and keeps working when Launchway cannot be reached. Not built: signed rules and last-known values kept by every provider. Planned: counts of evaluations, kept for hygiene.
 
 [Read the documentation](../guide/toggles-sdks.md) · [Area page](platform-services.md)
 
@@ -1258,13 +1274,13 @@ The cluster itself refuses images the Organization's policies would refuse, whoe
 
 #### Require a Clearance as a verdict {#require-a-clearance-as-a-verdict}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A rule can route a risky change to a person instead of stopping it. Four answers: allow, warn, require a Clearance, deny; the strictest wins.
+A rule can route a risky change to a person instead of stopping it. Four answers: allow, warn, require a Clearance, deny; the strictest wins. Built in part. Not built: a policy answer that requires a Clearance, with the strictest answer winning.
 
 **Depends on:** Policy gates.
 
-[Area page](policy-and-governance.md)
+[Read the documentation](../guide/policies.md) · [Area page](policy-and-governance.md)
 
 #### Try a rule against the record {#try-a-rule-against-the-record}
 
@@ -1341,6 +1357,14 @@ A level imposes a schedule on every Repository below it, such as a nightly full 
 A trigger, connection, secret store or token is judged by the policies when it is saved, and again when a Flight first uses it. Adds the save point and the connections, secret_release, triggers and token_lifetime rules; facts include the identity a trigger runs as, the Repositories, environments and runner pools a connection serves, and a token's life and address limits.
 
 **Depends on:** Policies judged when a setting changes.
+
+[Area page](policy-and-governance.md)
+
+#### Policies on the kind of Flight {#policies-on-the-kind-of-flight}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A policy can require a kind of Flight, such as a normal one, a re-run, a restricted one or a debug one, before something may happen. Today the kind of Flight limits which secret stores a step may read; a policy that names the kind is not built.
 
 [Area page](policy-and-governance.md)
 

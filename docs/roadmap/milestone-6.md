@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 6 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 3 available (10%) · 2 in progress (7%) · 24 planned (83%) · 29 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 3 available (10%) · 6 in progress (20%) · 21 planned (70%) · 30 capabilities</p>
 
 AI wherever it saves effort, always optional, always off until an administrator turns a purpose on, and never able to hide a failure.
 
@@ -45,8 +45,8 @@ flowchart TD
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
 | [Today](#g-today) | 2 | 2 | 0 | 0 |
-| [A gateway of your own](#g-a-gateway-of-your-own) | 17 | 0 | 0 | 17 |
-| [Agents that deliver](#g-agents-that-deliver) | 10 | 1 | 2 | 7 |
+| [A gateway of your own](#g-a-gateway-of-your-own) | 17 | 0 | 2 | 15 |
+| [Agents that deliver](#g-agents-that-deliver) | 11 | 1 | 4 | 6 |
 
 ### Today {#g-today}
 
@@ -84,13 +84,13 @@ One endpoint that routes to any hosted or self-hosted model, with usage monitori
 
 #### Local and self-hosted models {#local-and-self-hosted-models}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Run and serve open models on your own machines and use them like any other. Useful where data cannot leave the building.
+Run and serve open models on your own machines and use them like any other. Useful where data cannot leave the building. Built in part. Not built: Launchway running or serving open models itself; any OpenAI-compatible local endpoint works.
 
 **Depends on:** A built-in model gateway.
 
-[Area page](ai.md)
+[Read the documentation](../guide/ai.md#a-local-model-step-by-step) · [Area page](ai.md)
 
 #### Provider switching and fallbacks {#provider-switching-and-fallbacks}
 
@@ -182,13 +182,13 @@ Optional summaries and review comments on pull requests, labelled as AI. It neve
 
 #### AI help with failures {#ai-help-with-failures}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Explain why a Launch failed as well as a step, with the evidence used. Explaining a failed step already works. Always shows the facts first.
+Explain why a Launch failed as well as a step, with the evidence used. Explaining a failed step already works. Always shows the facts first. Built in part. Not built: an explanation of a failed Launch; failed steps are explained.
 
 **Depends on:** Why did a Launch fail.
 
-[Area page](ai.md)
+[Read the documentation](../guide/ai.md) · [Area page](ai.md)
 
 #### Agent guidance and an agent catalog {#agent-guidance-and-an-agent-catalog}
 
@@ -286,13 +286,13 @@ Assign, review and watch agent work, spend and results in one place, with the sa
 
 #### Ticket to code agent {#ticket-to-code-agent}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-An agent that takes a work item to a proposed change. A person always reviews. Moves from Beyond, because assigning a story to an agent is already in progress.
+An agent that takes a work item to a proposed change. A person always reviews. Moves from Beyond, because assigning a story to an agent is already in progress. Built in part. Not built: a built-in agent that produces a change; the registry, claims, leases and review rules exist.
 
 **Depends on:** Agents as users.
 
-[Area page](ai.md)
+[Read the documentation](../guide/working-with-agents.md) · [Area page](ai.md)
 
 #### Outside agent tools through the gateway {#outside-agent-tools-through-the-gateway}
 
@@ -306,13 +306,13 @@ Launchway's own AI can call tools that other systems offer over the open agent p
 
 #### A custom step written with its tests {#a-custom-step-written-with-its-tests}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Describe a step and the assistant writes it as a real program with its manifest and unit tests, runs them, and proposes it in Git. Keeps logic out of YAML, within the inline-code limits, and never publishes to a library without review.
+Describe a step and the assistant writes it as a real program with its manifest and unit tests, runs them, and proposes it in Git. Keeps logic out of YAML, within the inline-code limits, and never publishes to a library without review. Built in part. Not built: the assistant writing the step, running its tests and proposing it in Git; a scaffold with a test exists.
 
 **Depends on:** A built-in model gateway.
 
-[Area page](ai.md)
+[Read the documentation](../guide/write-your-own-step.md) · [Area page](ai.md)
 
 #### Checks for AI-written changes {#checks-for-ai-written-changes}
 
@@ -331,6 +331,14 @@ Typed policies for pull requests by agents or marked AI-assisted: tests with cod
 For each tool of the agent endpoint a level chooses allow, ask a person, or refuse, on top of what the token allows. Asking a person sends a decision card; every answer is on the record.
 
 **Depends on:** Agents as users.
+
+[Area page](ai.md)
+
+#### A sandboxed agent machine {#a-sandboxed-agent-machine}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+An agent works in its own isolated machine with only the access its task needs, and its result comes back as a change for review. Part of the planned order; its details are written when it is next in line.
 
 [Area page](ai.md)
 

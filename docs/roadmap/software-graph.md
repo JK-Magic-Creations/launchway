@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Software graph · <a href="../roadmap-list.html">as a list</a></p>
 
-Launchway already records the facts needed to answer what is running, where, built from what, containing what, and is any of it vulnerable. The graph keys those facts by image digest and by deployment so one question can span code, packages, images and deployments. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 16 milestone items on this page: 2 available, 3 in progress, 11 planned. <!-- /roadmap-status --> **In short:** findings and bills of materials per Flight (run) are available today; what is launched where and who owns what are in progress, and the rest of the graph and patching are planned in [Milestone 5](milestone-5.md).
+Launchway already records the facts needed to answer what is running, where, built from what, containing what, and is any of it vulnerable. The graph keys those facts by image digest and by deployment so one question can span code, packages, images and deployments. <!-- roadmap-status --> **Status.** As of 29 November 2026. Of the 16 milestone items on this page: 2 available, 4 in progress, 10 planned. <!-- /roadmap-status --> **In short:** findings and bills of materials per Flight (run) are available today; what is launched where and who owns what are in progress, and the rest of the graph and patching are planned in [Milestone 5](milestone-5.md).
 
 ## What is connected
 

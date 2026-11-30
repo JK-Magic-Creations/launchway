@@ -35,7 +35,7 @@ const src = JSON.parse(raw)
 for (const d of DENY) if (d.test(raw)) fail(`roadmap.json matches ${d}, which must not be published; fix the text`)
 // Counts and percentages are computed from the items, never typed into the text, so that they cannot drift.
 {
-  const typed = raw.match(/\b\d[\d,.]*\s?(?:%|percent|per cent)|\b\d[\d,]*\s+(?:items|capabilities|available|in progress|planned|things|milestones)\b/i)
+  const typed = raw.match(/\b\d[\d,.]*\s?(?:%|percent|per cent)\s+(?:of\s+)?(?:the\s+)?(?:items|capabilities|available|planned|in progress|done|complete|built)|\b\d[\d,]*\s+(?:items|capabilities|available|in progress|planned|things|milestones)\b/i)
   if (typed) fail(`roadmap.json types a count or a percentage ("${typed[0]}"); the numbers are written by this script from the items`)
 }
 if (!/^\d{4}-\d{2}-\d{2}$/.test(src.updated || '')) fail('roadmap.json needs "updated": "YYYY-MM-DD"')

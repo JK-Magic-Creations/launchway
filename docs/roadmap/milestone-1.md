@@ -4,9 +4,9 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 1 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-now">Now</span> 66 available (44%) · 26 in progress (18%) · 57 planned (38%) · 149 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-now">Now</span> 71 available (48%) · 36 in progress (24%) · 42 planned (28%) · 149 capabilities</p>
 
-A team can keep its repositories in Launchway, review and merge there, and run every pipeline it has, with everything a hosted CI service offers and nothing else to install.
+A team can keep its repositories in Launchway, review and merge there, and run every pipeline it has, with everything a hosted CI service offers and nothing extra to run beside Launchway.
 
 ## What it is, and who it is for
 
@@ -40,7 +40,7 @@ flowchart TD
 
 *A change from push to merge. The built-in host and a connected host look the same to the pipeline engine.*
 
-**Builds on:** nothing; this is where it starts. **Leads to:** [Milestone 2: Pipeline power](milestone-2.md), [Milestone 3: Delivery depth](milestone-3.md), [Milestone 4: Registry](milestone-4.md), [Milestone 6: AI helper](milestone-6.md), [Milestone 7: Hosted service](milestone-7.md), [Milestone 12: Security and trust](milestone-12.md), [Milestone 13: Work, releases and health](milestone-13.md), [Milestone 14: Editors and extension points](milestone-14.md).
+**Builds on:** nothing; this is where it starts. **Leads to:** [Milestone 2: Pipeline power](milestone-2.md), [Milestone 3: Delivery depth](milestone-3.md), [Milestone 4: Registry](milestone-4.md), [Milestone 6: AI helper](milestone-6.md), [Milestone 7: Hosted service](milestone-7.md), [Milestone 12: Security and trust](milestone-12.md), [Milestone 13: Work, releases and health](milestone-13.md), [Milestone 14: Editors and extension points](milestone-14.md), [Milestone 15: Foundation](milestone-15.md).
 
 **Go deeper:** [Git hosting and change review](git-hosting.md) · [Pipelines and flow control](pipelines.md) · [The guided interface](guided-interface.md) · [Installing Launchway](installing.md).
 
@@ -48,19 +48,19 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Host your code](#g-host-your-code) | 23 | 11 | 2 | 10 |
-| [Review and merge changes](#g-review-and-merge-changes) | 11 | 5 | 3 | 3 |
-| [Work items and decisions](#g-work-items-and-decisions) | 11 | 5 | 2 | 4 |
-| [People and access on the host](#g-people-and-access-on-the-host) | 9 | 0 | 1 | 8 |
-| [Move your repositories in](#g-move-your-repositories-in) | 5 | 2 | 1 | 2 |
-| [Keep your Git host, if you prefer](#g-keep-your-git-host-if-you-prefer) | 8 | 0 | 3 | 5 |
+| [Host your code](#g-host-your-code) | 23 | 12 | 4 | 7 |
+| [Review and merge changes](#g-review-and-merge-changes) | 11 | 6 | 3 | 2 |
+| [Work items and decisions](#g-work-items-and-decisions) | 11 | 5 | 3 | 3 |
+| [People and access on the host](#g-people-and-access-on-the-host) | 9 | 2 | 1 | 6 |
+| [Move your repositories in](#g-move-your-repositories-in) | 5 | 2 | 2 | 1 |
+| [Keep your Git host, if you prefer](#g-keep-your-git-host-if-you-prefer) | 8 | 1 | 5 | 2 |
 | [Pipelines that match what teams expect from hosted CI](#g-pipelines-that-match-what-teams-expect-from-hosted-ci) | 14 | 11 | 1 | 2 |
 | [Easy to start, easy to write](#g-easy-to-start-easy-to-write) | 8 | 6 | 2 | 0 |
-| [A guided interface a complete beginner can use](#g-a-guided-interface-a-complete-beginner-can-use) | 9 | 3 | 2 | 4 |
+| [A guided interface a complete beginner can use](#g-a-guided-interface-a-complete-beginner-can-use) | 9 | 4 | 4 | 1 |
 | [Move your existing pipelines over](#g-move-your-existing-pipelines-over) | 2 | 1 | 1 | 0 |
 | [Foundations that finish alongside](#g-foundations-that-finish-alongside) | 18 | 6 | 4 | 8 |
-| [Install Launchway in minutes](#g-install-launchway-in-minutes) | 15 | 8 | 1 | 6 |
-| [Organized, and yours to arrange](#g-organized-and-yours-to-arrange) | 14 | 8 | 1 | 5 |
+| [Install Launchway in minutes](#g-install-launchway-in-minutes) | 15 | 7 | 1 | 7 |
+| [Organized, and yours to arrange](#g-organized-and-yours-to-arrange) | 14 | 8 | 3 | 3 |
 | [Run forms that offer, not ask](#g-run-forms-that-offer-not-ask) | 2 | 0 | 2 | 0 |
 
 ### Host your code {#g-host-your-code}
@@ -71,7 +71,7 @@ Launchway stores your repositories and serves them, so one product and a databas
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Launchway stores your repositories and serves them over HTTPS and SSH, with storage designed so that no acknowledged push is ever lost. A push, over HTTPS or SSH, is acknowledged only once it is durable, and any server in a group can serve any repository because servers keep nothing that matters on their own disks. This is the Organization every other hosting item stands on. Today repositories are served over HTTPS and SSH, and a push starts a Flight.
+Launchway stores your repositories and serves them over HTTPS and SSH, with storage designed so that no acknowledged push is ever lost. A push, over HTTPS or SSH, is acknowledged only once it is durable, and any server in a group can serve any repository because servers keep nothing that matters on their own disks. This is the foundation every other hosting item stands on. Today repositories are served over HTTPS and SSH, and a push starts a Flight.
 
 [Read the documentation](../guide/git-over-ssh.md) · [Area page](git-hosting.md)
 
@@ -165,13 +165,13 @@ Verify signatures on commits and tags, manage signing keys, and let a rule requi
 
 #### Repository maintenance and health {#repository-maintenance-and-health}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Scheduled housekeeping, an integrity check, a size report and a health note on the home. Problems appear in the same attention list as everything else instead of being found when a push is slow. Dependency updates runs as separate programs, not inside the server.
+Scheduled housekeeping, an integrity check, a size report and a health note on the home. Problems appear in the same attention list as everything else instead of being found when a push is slow. Dependency updates runs as separate programs, not inside the server. Built in part. Not built: a schedule, an entry in the attention list and a health note on the Repository.
 
 **Depends on:** Built-in Git hosting.
 
-[Area page](git-hosting.md)
+[Read the documentation](../development/forge-storage.md) · [Area page](git-hosting.md)
 
 #### Repository trash {#repository-trash}
 
@@ -213,13 +213,13 @@ Collaborators, access, tokens, webhooks, merge options and feature switches, eac
 
 #### Branch and tag manager {#branch-and-tag-manager}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
 List, rename, delete and restore branches, set the default, and delete merged branches automatically. It also shows the last pipeline result on every branch, so stale or broken branches are easy to spot.
 
 **Depends on:** Built-in Git hosting.
 
-[Area page](git-hosting.md)
+[Read the documentation](../guide/browsing-code.md) · [Area page](git-hosting.md)
 
 #### Large files {#large-files}
 
@@ -253,13 +253,13 @@ Limits on repository size, large-file storage and per-organization usage, shared
 
 #### Activity, language and topic information {#activity-language-and-topic-information}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Contributor activity, commit graphs, languages, topics and a repository picture. Delivery information such as deployment frequency and lead time sits on the same page, because Launchway already knows it.
+Contributor activity, commit graphs, languages, topics and a repository picture. Delivery information such as deployment frequency and lead time sits on the same page, because Launchway already knows it. Built in part. Not built: topics, a commit graph, a Repository picture and delivery measures on the overview.
 
 **Depends on:** Built-in Git hosting.
 
-[Area page](git-hosting.md)
+[Read the documentation](../guide/browsing-code.md#the-overview-activity-languages-and-contributors) · [Area page](git-hosting.md)
 
 #### Webhooks to other tools {#webhooks-to-other-tools}
 
@@ -387,12 +387,13 @@ Templates that pre-fill the description of a pull request or work item, and issu
 
 #### Pull-request status everywhere {#pull-request-status-everywhere}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
 Report each Flight back to the pull request as a status and block a merge that does not pass, on the built-in host and on every connected one. Each run is reported back to the pull request as a status that can block a merge, on built-in and connected hosts. Built-in pull requests already show the latest Flight and the required checks.
 
 **Depends on:** Every Git host, equally.
 
+[Read the documentation](../guide/outside-host.md)
 
 #### Required results from outside tools {#required-results-from-outside-tools}
 
@@ -450,13 +451,13 @@ A board with custom columns whose cards show where the change is: in review, bui
 
 #### Decision records {#decision-records}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A question, the options, a recommendation, what it blocks, and the answer with who gave it and when. Decisions are reviewed and answered in bulk in the interface. They are first-class records, so months later you can find why something was done.
+A question, the options, a recommendation, what it blocks, and the answer with who gave it and when. Decisions are reviewed and answered in bulk in the interface. They are first-class records, so months later you can find why something was done. Built in part. Not built: a web page to review and answer decisions; the API, command line and agent tools exist.
 
 **Depends on:** Issues and work items.
 
-[Area page](git-hosting.md)
+[Read the documentation](../guide/tracking-work.md#decision-records) · [Area page](git-hosting.md)
 
 #### Import and sync from other trackers {#import-and-sync-from-other-trackers}
 
@@ -534,13 +535,13 @@ Teams with their own permissions on repositories, and invitations for people fro
 
 #### Tokens and scoped access {#tokens-and-scoped-access}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
 Personal and service tokens limited to chosen repositories and actions. Tokens use the same audit log and limits as sign-in sessions. Service accounts are for tools, not people.
 
 **Depends on:** Built-in Git hosting.
 
-[Area page](git-hosting.md)
+[Read the documentation](../guide/access.md) · [Area page](git-hosting.md)
 
 #### Personal settings in one place {#personal-settings-in-one-place}
 
@@ -552,11 +553,11 @@ Your keys, and your tokens with their scopes and expiry, together on one page, w
 
 #### Access tokens for one repository {#access-tokens-for-one-repository}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
 A token that works on one repository only, with the actions it may take, and a list of source addresses it may be used from. A stolen token then opens one repository, from the places you named, and nothing else. Today a token can be limited to a role and to Repositories.
 
-[Area page](git-hosting.md)
+[Read the documentation](../guide/credentials-for-machines.md) · [Area page](git-hosting.md)
 
 #### Launchway as a sign-in provider {#launchway-as-a-sign-in-provider}
 
@@ -631,12 +632,13 @@ A written end-to-end suite that hosting must pass before it is called ready, so 
 
 #### A complete Git forge {#a-complete-git-forge}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Discussions, snippets, notifications, activity feeds and the rest of a hosted Git service, in order of value, with an interface that is better integrated than a stand-alone one. Everything here is optional and off until chosen. The point is that people who want a single place do not have to give up the usual features.
+Discussions, snippets, notifications, activity feeds and the rest of a hosted Git service, in order of value, with an interface that is better integrated than a stand-alone one. Everything here is optional and off until chosen. The point is that people who want a single place do not have to give up the usual features. Built in part. Not built: discussions, snippets and activity feeds.
 
 **Depends on:** Built-in Git hosting.
 
+[Read the documentation](../guide/pull-requests.md)
 
 #### Replacing a self-hosted Git server {#replacing-a-self-hosted-git-server}
 
@@ -698,18 +700,19 @@ Map the same person on different hosts to one Launchway user. Reviews, approvals
 
 #### A common provider model {#a-common-provider-model}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
 One internal contract every host, including the built-in one, must satisfy. The built-in host is a provider like the others, so a feature that works on one works on all, or the docs say it does not.
 
+[Read the documentation](../guide/outside-host-matrix.md)
 
 #### Connect your repositories without moving them {#connect-your-repositories-without-moving-them}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Sign in with your code host account, pick repositories, and Launchway runs pipelines on your own machines and reports checks back to the pull request there. Moving the code into Launchway stays optional and can come later.
+Sign in with your code host account, pick repositories, and Launchway runs pipelines on your own machines and reports checks back to the pull request there. Moving the code into Launchway stays optional and can come later. Built in part. Not built: signing in with your code host account instead of a service token.
 
-[Area page](git-hosting.md)
+[Read the documentation](../guide/outside-host.md) · [Area page](git-hosting.md)
 
 #### Run the hosted-CI workflow files you already have {#run-the-hosted-ci-workflow-files-you-already-have}
 
@@ -721,9 +724,9 @@ Read the common hosted workflow format and run the usual cases as they are, or c
 
 #### The code host a Repository uses, shown as served by {#the-code-host-a-repository-uses-shown-as-served-by}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Each Repository's code page says which provider serves its code, the built-in host or a named connection, what that provider adds and what it cannot do. Exactly one provider is in charge of a Repository's code. A second place is allowed only in a named role: a push mirror kept alongside for one stated purpose, or an import that is migrating and ends. Pipelines say pull_request and push, never the name of a host. Moving from one provider to the other is a guided step with a dry run and counts one for one.
+Each Repository's code page says which provider serves its code, the built-in host or a named connection, what that provider adds and what it cannot do. Exactly one provider is in charge of a Repository's code. A second place is allowed only in a named role: a push mirror kept alongside for one stated purpose, or an import that is migrating and ends. Pipelines say pull_request and push, never the name of a host. Moving from one provider to the other is a guided step with a dry run and counts one for one. Built in part. Not built: a guided move between providers with a dry run and one-for-one counts.
 
 **Depends on:** One provider in charge for each capability; A common provider model.
 
@@ -957,13 +960,13 @@ Every topic follows one pattern: a picture of what is going on, one thing in foc
 
 #### No capability lost in a redesign {#nothing-lost-for-a-nicer-look}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-When a screen is redesigned, everything you could do on it stays possible; the screens and widgets themselves may change. Each capability of today has a recorded place in the new layout, and a check confirms none has been dropped.
+When a screen is redesigned, everything the current interface shows stays available; the screens and widgets themselves may change and gain more. Nothing is lost for a nicer look. Each capability of today has a recorded place in the new layout, and a check confirms none has been dropped. Built in part. Not built: the screen-by-screen mapping to the new layout; a list of known gaps is still open.
 
 **Depends on:** A guided interface.
 
-[Area page](guided-interface.md)
+[Read the documentation](../contributing/views-have-addresses.md) · [Area page](guided-interface.md)
 
 #### A do bar for every task {#a-do-bar-for-every-task}
 
@@ -987,23 +990,23 @@ An approval is a card with what, who, risk, evidence and what happens next, read
 
 #### Pipelines drawn as living lines {#pipelines-drawn-as-living-lines}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A pipeline appears as stations on tracks, with parallel steps splitting and joining, live while it runs. Parallel steps are already drawn side by side on the Flight page. The rest, stations on tracks with live motion, is still to come.
+A pipeline appears as stations on tracks, with parallel steps splitting and joining, live while it runs. Parallel steps are already drawn side by side on the Flight page. The rest, stations on tracks with live motion, is still to come. Built in part. Not built: parallel steps drawn splitting and joining, and live motion.
 
 **Depends on:** A guided interface.
 
-[Area page](guided-interface.md)
+[Read the documentation](../guide/watching-runs.md) · [Area page](guided-interface.md)
 
 #### Light, dark and phone widths {#light-dark-and-phone-widths}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
 The same interface in light and dark and on a phone, with an accessibility check as a build gate. Charts say where they came from and never rely on color alone.
 
 **Depends on:** A guided interface.
 
-[Area page](guided-interface.md)
+[Read the documentation](../guide/accessibility.md) · [Area page](guided-interface.md)
 
 ### Move your existing pipelines over {#g-move-your-existing-pipelines-over}
 
@@ -1138,7 +1141,7 @@ Real numbers for what Launchway itself uses: each server, the database and each 
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Every release publishes a description of the HTTP API in the open standard format for describing HTTP APIs, generated from the server’s route table, so tools can read it, generate clients and check calls. Each route carries its access class, its audit log action and its other ways in. The parity test fails when a route is missing from the description or an entry has no route. The description is published on the documentation site.
+Every release publishes a description of the HTTP API in the open standard format for describing HTTP APIs, generated from the server’s route table, so tools can read it, generate clients and check calls. Each route carries its access class, its audit log action and its other ways in. The parity test fails when a route is missing from the description or an entry has no route. The description is published on the documentation site. Planned: the API tests are checked against the description, so it matches what the server really does.
 
 **Depends on:** One capability, every interface.
 
@@ -1175,19 +1178,19 @@ A release is published only when its accessibility record is complete: the autom
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Finished Flights are kept for a time you set, then archived or removed in small steps; a Flight that was kept, is on hold or is in use is never removed; old Flights and their logs can be searched. Audit entries have their own retention and chain. Pruning stays off after an upgrade until an administrator turns it on, with a preview of what would go.
+Finished Flights are kept for a set period, 90 days by default, then archived or removed in small steps; a Flight that was kept, is on hold or is in use is never removed; old Flights and their logs can be searched. The 90 days is a default, and an administrator can change it; a Repository may keep longer. Today individual test results are kept for 180 days by default and audit entries for 400. On the hosted service detailed test results and Launch records are kept for stated periods and then archived. Audit entries have their own retention and chain. Pruning stays off after an upgrade until an administrator turns it on, with a preview of what would go.
 
 [Read the documentation](../guide/history.md)
 
 ### Install Launchway in minutes {#g-install-launchway-in-minutes}
 
-One command and a few plain questions on a laptop, a server or Kubernetes, then a guided first sign-in in the browser. Nothing else is assumed to be installed.
+A Helm chart on a Kubernetes cluster, with plain questions, checks before anything changes and sensible defaults, then a guided first sign-in in the browser. A cluster is assumed; nothing else is.
 
 #### A few values and nothing else {#a-few-values-and-nothing-else}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-The chart starts a secure working installation from about ten lines or fewer: the address, the database choice and high availability on or off. Being built. Everything else is a secure default or is set in the product after first sign-in.
+The chart starts a secure working installation from about ten lines or fewer: the address and high availability on or off. PostgreSQL is the database. Everything else is a secure default or is set in the product after first sign-in. Today the chart can still start with an embedded single-server database; that choice is being removed.
 
 [Area page](installing.md)
 
@@ -1215,19 +1218,11 @@ A new installation requires sign-in from the first moment and offers a built-in 
 
 [Area page](installing.md)
 
-#### One command, three targets {#one-command-three-targets}
-
-<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
-
-launchway install asks the same few plain questions for a laptop, a single server or Kubernetes, and ends by printing the address and the one-time step. On the main branch: `launchway install` for this machine or a Kubernetes cluster. It is safe to run again and never regenerates keys.
-
-[Area page](installing.md)
-
 #### Asks before it touches a cluster {#asks-before-it-touches-a-cluster}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-On Kubernetes the installer shows the cluster it will change and asks by name, then writes a small values file and runs Helm, or writes files to commit where a GitOps controller manages the cluster. On the main branch: the installer shows what it is about to do and asks first.
+On Kubernetes the installer shows the cluster it will change and asks by name, then writes a small values file and runs Helm, or writes files to commit where a GitOps controller manages the cluster. On the main branch: the guidance shows what it is about to do and asks first. It sits on top of the chart; the chart is the install.
 
 [Area page](installing.md)
 
@@ -1247,19 +1242,19 @@ The installer finishes with a plain checklist of what is protected and what to d
 
 [Area page](installing.md)
 
-#### Nothing else to install {#nothing-else-to-install}
+#### The chart is the install {#nothing-else-to-install}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-The installer carries the chart, the exact image references of its own release and what it needs to talk to a cluster, so no other tool is required. Partly there: the installer needs no other tool, and a release image carries the chart. The single offline bundle is not built yet.
+Each release carries the chart and the exact image references of its own release, so installing needs a Kubernetes cluster and Helm and no other tool. Partly there: the chart is published with each release and the guidance needs no other tool. The single offline bundle is not built yet, and the object store the installation needs is not yet part of the chart.
 
 [Area page](installing.md)
 
-#### A small Kubernetes on a server with none {#a-small-kubernetes-on-a-server-with-none}
+#### Help for a server with no cluster {#a-small-kubernetes-on-a-server-with-none}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-On a server with no cluster the installer offers to run Launchway by itself or to set up a small bundled Kubernetes. Next in line after the three targets.
+On a machine with no cluster, Launchway points at a supported small Kubernetes and checks that it is ready. It has no cluster installer of its own. A cluster installer of its own is not offered, so there is nothing of ours to keep stable. Where we can help without adding something hard to maintain, we do, and a single machine can run a small cluster.
 
 [Area page](installing.md)
 
@@ -1267,7 +1262,7 @@ On a server with no cluster the installer offers to run Launchway by itself or t
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-On an existing cluster the installer checks storage, a way in, certificates, a name, policy enforcement and rights, and offers a fix or a labeled trial option for each one missing. Never a dead end; anything not yet built is shown as coming.
+On an existing cluster the guidance checks storage, a way in, certificates, a name, policy enforcement and rights, and offers a fix or a labeled trial option for each one missing. Never a dead end; anything not yet built is shown as coming.
 
 [Area page](installing.md)
 
@@ -1275,17 +1270,7 @@ On an existing cluster the installer checks storage, a way in, certificates, a n
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-One file with everything Launchway needs, for networks with no internet. The same walk-through, ending in the browser. The bundle holds the signed program and runner images for each architecture, the chart and installer, the optional small Kubernetes, the step images of the built-in steps and starters, the scanners with dated advisory data, learn, and a manifest, checksums, a bill of materials and a signature checked before anything installs. Images load into the built-in artifacts. A release is not cut unless the bundle installs and runs a first Flight on a cluster with outbound network denied.
-
-[Area page](installing.md)
-
-#### From one server to several, guided {#from-one-server-to-several-guided}
-
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
-
-Move a single server from its built-in database to PostgreSQL, and then to several servers on Kubernetes, with a check at every step and a way back until the end. The wizard copies the data, verifies every Repository, Flight, setting and repository against the source, switches in one step and keeps the old server ready to take back over until you confirm. The root key moves with it and is never generated a second time. Today the way up is a backup and a restore by hand.
-
-**Depends on:** One command, three targets.
+One file with everything Launchway needs, for networks with no internet. The same walk-through, ending in the browser. The bundle holds the signed program and runner images for each architecture, the chart and installer, the step images of the built-in steps and starters, the scanners with dated advisory data, learn, and a manifest, checksums, a bill of materials and a signature checked before anything installs. Images load into the built-in artifacts. A release is not cut unless the bundle installs and runs a first Flight on a cluster with outbound network denied.
 
 [Area page](installing.md)
 
@@ -1303,9 +1288,25 @@ Before an upgrade, see the version you run, the signed release you will get, whe
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Back up the database and stored files on a schedule to storage you name, and prove every backup by restoring it into a throwaway installation that can run and send nothing. Works on SQLite and PostgreSQL before the highly available mode exists. The drill checks the schema, opens every sealed secret with the root key kept apart, verifies the record's chain to its recorded head, finds every stored file the record refers to and resolves every Git ref; it measures time to restore and how much would be lost, records a verdict, and shows it on the System page. A missing or failed drill is shown as 'Not proven' and sends a notice. Clean-up of stored files waits until no backup in the window can refer to them.
+Back up the database and stored files on a schedule to storage you name, and prove every backup by restoring it into a throwaway installation that can run and send nothing. Works on PostgreSQL, before the highly available mode exists. The drill checks the schema, opens every sealed secret with the root key kept apart, verifies the record's chain to its recorded head, finds every stored file the record refers to and resolves every Git ref; it measures time to restore and how much would be lost, records a verdict, and shows it on the System page. A missing or failed drill is shown as 'Not proven' and sends a notice. Clean-up of stored files waits until no backup in the window can refer to them.
 
 **Depends on:** Configuration in the database; Rides through outages.
+
+[Area page](installing.md)
+
+#### Plain questions, pre-flight checks and sensible defaults {#plain-questions-pre-flight-checks-and-sensible-defaults}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Installing asks plain questions, checks the cluster before it changes anything, and chooses sensible defaults for a small cluster and for a highly available one. The Helm chart is the install; this is guidance on top of it, so a person with a cluster is never left to write values by hand.
+
+[Area page](installing.md)
+
+#### Launchway installs the products it needs {#launchway-installs-the-products-it-needs}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Once Launchway is running it can install the products it needs itself, such as its GitOps controller, in a way that stays highly available and flexible. Nothing here is a second installer for clusters: Launchway uses the cluster it already runs on.
 
 [Area page](installing.md)
 
@@ -1395,11 +1396,11 @@ Less green, more meaning in color, an overview first and detail one click down; 
 
 #### You can approve what you started, if policy allows {#you-can-approve-what-you-started-if-policy-allows}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A person who starts a run on a one-person team can be allowed to approve it, with a plain note in the record; larger teams keep separation of duties. Pending approvals show up in the running list, so nothing waits where nobody looks, and the page says who can approve and why.
+A person who starts a run on a one-person team can be allowed to approve it, with a plain note in the record; larger teams keep separation of duties. Pending approvals show up in the running list, so nothing waits where nobody looks, and the page says who can approve and why. Built in part. Not built: a rule that depends on team size and a plain note; today one switch for the installation, and change Clearances know about one-person teams.
 
-[Area page](guided-interface.md)
+[Read the documentation](../guide/approvals-and-reruns.md) · [Area page](guided-interface.md)
 
 #### Projects as application services {#projects-as-application-services}
 
@@ -1421,9 +1422,9 @@ A short wizard turns a Project into a business application record: the owner, th
 
 #### A connected inventory system, both ways {#a-connected-inventory-system-both-ways}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Connect an outside inventory or configuration database so that the records in Launchway and in the inventory agree, and a change on either side shows on the other. Built: reading applications, owners and support groups from a connected configuration database, making missing components there, and opening change records and incidents there. Not built: keeping both sides in step as either changes, and updating change records as a change moves.
+Connect an outside inventory or configuration database so that the records in Launchway and in the inventory agree, and a change on either side shows on the other. Built: reading applications, owners and support groups from a connected configuration database, making missing components there, and opening change records and incidents there. Not built: keeping both sides in step as either changes, and updating change records as a change moves. Built in part. Not built: updating change records as a change moves.
 
 **Depends on:** Projects as application services.
 

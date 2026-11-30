@@ -4,13 +4,13 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 7 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 1 available (1%) · 5 in progress (6%) · 79 planned (93%) · 85 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 2 available (2%) · 8 in progress (10%) · 75 planned (88%) · 85 capabilities</p>
 
 Sign up and go, or keep your files on your own machines; Shared hosted, Dedicated hosted, Hybrid, Self-hosted or Everything in one public cloud, with easy moves between them, and a wall around every customer’s Organization.
 
 ## What it is, and who it is for
 
-Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product: Shared hosted, Dedicated hosted (one installation per customer), Hybrid (a hosted or self-hosted control plane with your Runners in your own datacenters and clouds), Self-hosted (including air-gapped) and Everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.
+Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product (the first hosted version is for people who bring their own Runners, and some areas arrive after it): Shared hosted, Dedicated hosted (one installation per customer), Hybrid (a hosted or self-hosted control plane with your Runners in your own datacenters and clouds), Self-hosted (including air-gapped) and Everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.
 
 **Who it is for.** Start-ups, freelancers and small teams first, then enterprises and regulated teams that must keep everything on their side.
 
@@ -38,7 +38,7 @@ flowchart TD
 
 *Two ways to run steps: hosted in a sandbox, or on your own machines connected outward.*
 
-**Builds on:** [Milestone 1: Host and run](milestone-1.md). 
+**Builds on:** [Milestone 1: Host and run](milestone-1.md). **Leads to:** [Milestone 16: Cells](milestone-16.md).
 
 **Go deeper:** [The hosted service and sandboxed runners](hosted-service.md).
 
@@ -46,17 +46,17 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Hosted service and demo](#g-hosted-service-and-demo) | 9 | 0 | 0 | 9 |
+| [Hosted service and demo](#g-hosted-service-and-demo) | 9 | 0 | 1 | 8 |
 | [Sign up and go](#g-sign-up-and-go) | 8 | 0 | 0 | 8 |
-| [Five ways to run, and easy moves between them](#g-three-ways-to-run-and-easy-moves-between-them) | 12 | 0 | 0 | 12 |
+| [Five ways to run, and easy moves between them](#g-three-ways-to-run-and-easy-moves-between-them) | 12 | 0 | 1 | 11 |
 | [A size ceiling, with notices, and nothing held hostage](#g-a-size-ceiling-with-notices-and-nothing-held-hostage) | 2 | 0 | 0 | 2 |
 | [Never a place to park files](#g-never-a-place-to-park-files) | 5 | 0 | 0 | 5 |
 | [Opening in stages](#g-opening-in-stages) | 4 | 0 | 0 | 4 |
 | [Plans that follow your choices](#g-plans-that-follow-your-choices) | 1 | 0 | 0 | 1 |
 | [Keeping your network and secrets on your side](#g-keeping-your-network-and-secrets-on-your-side) | 11 | 0 | 1 | 10 |
 | [A protected demonstration](#g-a-protected-demonstration) | 4 | 0 | 0 | 4 |
-| [Identity, audit and compliance](#g-identity-audit-and-compliance) | 17 | 1 | 2 | 14 |
-| [Your own Organization, and what the service sees](#g-your-own-organization-and-what-the-service-sees) | 12 | 0 | 2 | 10 |
+| [Identity, audit and compliance](#g-identity-audit-and-compliance) | 17 | 2 | 2 | 13 |
+| [Your own Organization, and what the service sees](#g-your-own-organization-and-what-the-service-sees) | 12 | 0 | 3 | 9 |
 
 ### Hosted service and demo {#g-hosted-service-and-demo}
 
@@ -66,7 +66,7 @@ Use Launchway without running it, on a plan that follows your choices.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Launchway as a service: sign-up, quotas, usage metering, a free plan with every feature on, pay for use, and data residency. Price follows your choices, such as availability and users, and no feature is held back by plan.
+Launchway as a service: sign-up, quotas, usage metering, a free plan, pay for use, and data residency. Price follows your choices, such as availability and users, and a plan changes limits, never features. The first hosted version is for people who bring their own Runners; shared Runners and some areas arrive after it.
 
 **Depends on:** Every customer has its own Organization.
 
@@ -94,19 +94,19 @@ Choose where your data lives. Region choices are shown at sign-up and recorded. 
 
 #### Runners on your machines {#runners-on-your-machines}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Runners on your own servers or clusters connect out to the hosted engine, so code and secrets never leave your network. Only outbound connections are needed, and the same runner command works from a laptop. Builds are placed across a team’s machines as described in Milestone 2.
+Runners on your own servers or clusters connect out to the hosted engine, so code and secrets never leave your network. Only outbound connections are needed, and the same runner command works from a laptop. Builds are placed across a team’s machines as described in Milestone 2. Built in part. Not built: the hosted engine they connect out to; they connect to a server you run today.
 
 **Depends on:** Runner identity and pools.
 
-[Area page](hosted-service.md)
+[Read the documentation](../howto/connect-runner.md) · [Area page](hosted-service.md)
 
 #### Sandboxed hosted runners {#sandboxed-hosted-runners}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each step in its own isolated machine, with no route to anything but the internet and firm quotas; the same profile available to any self-hosted server. Layers of isolation back each other up, and a kill switch exists at the network.
+Each step in its own isolated machine, with no route to anything but the internet and firm quotas; the same profile available to any self-hosted server. Layers of isolation back each other up, and a kill switch exists at the network. They arrive after the first hosted version, which has your own Runners only.
 
 **Depends on:** Hosted service.
 
@@ -140,11 +140,11 @@ Several Groups on one installation, isolated from each other, with the level nam
 
 [Area page](hosted-service.md)
 
-#### Roles you can scale apart, in one program {#roles-you-can-scale-apart-in-one-program}
+#### Roles you can scale apart {#roles-you-can-scale-apart-in-one-program}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Tell each server which parts of Launchway to run, so the web interface and API, the engine, the Git host, the artifacts and the schedulers each grow on their own signal. Today every server runs every role. A role is a setting of the same program and version, never a separate program, and the default stays all roles. Servers that run only some roles still share one database and one record and answer their readiness check for the roles they run. A role is split out only when measured load, the blast radius of a fault or a different network reach justify it; a different release rhythm never does.
+Each part of Launchway, the web interface and API, the engine, the Git host, the artifacts and the schedulers, runs as its own image and grows on its own signal. Today every server runs every role from one program, and a setting chooses which. Separate images for each role replace that; they share one PostgreSQL database and answer their readiness check for the roles they run. A role is split out only when measured load, the blast radius of a fault or a different network reach justify it; a different release rhythm never does.
 
 **Depends on:** Launchway's own footprint, measured.
 
@@ -212,7 +212,7 @@ The service is protected from its customers’ code and content, and customers a
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Export a whole Organization in an open format, then delete it: after a grace period its keys are destroyed, which makes every copy, including backups, unreadable, and a certificate says so. The export imports into a self-hosted installation, so leaving is a move, not a loss.
+Export a whole Organization in an open format, then delete it. It becomes unavailable at once and a visible countdown shows when it will be gone from every system; until then it can be recovered on request. After that it is gone everywhere, backups included, and a certificate says so. The export imports into a self-hosted installation, so leaving is a move, not a loss.
 
 [Area page](hosted-service.md)
 
@@ -232,7 +232,7 @@ One product, five ways to run it. Choose at sign-up, change your mind later, and
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The default: repositories, pipelines, runners, secrets, artifacts and reports all on the hosted service, which many customers use, each in an Organization walled off from the others, with nothing to install. The honest trade will be stated at sign-up: the service stores your code and secrets, in your own Organization, encrypted, walled off and never readable by the vendor console. Secrets will be held on the platform, sealed with the Organization’s own key.
+The default: repositories, pipelines, secrets, artifacts and reports all on the hosted service, which many customers use, each in an Organization walled off from the others, with nothing to install. The first version runs on Runners you bring. The honest trade will be stated at sign-up: the service stores your code and secrets, in your own Organization, encrypted, walled off and never readable by the vendor console. Secrets will be held on the platform, sealed with the Organization’s own key.
 
 **Depends on:** Every customer has its own Organization.
 
@@ -295,13 +295,13 @@ The second machine is a live copy, and an optional encrypted backup goes to stor
 
 #### Self-hosted {#self-hosted-the-same-product}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Everything on your own machines, installed with the guided installer, with the same features and the same export format, including on networks with no outside access. Everything on your own machines, including networks with no outside access. Nothing about the hosted service is needed to run it. The offline pieces are described under Air-gapped and restricted networks.
+Everything on your own machines, installed with the Helm chart on a Kubernetes cluster, with the same features and the same export format, including on networks with no outside access. Everything on your own machines, including networks with no outside access. Nothing about the hosted service is needed to run it. The offline pieces are described under Air-gapped and restricted networks. Built in part. Not built: the offline bundle and the relay for networks with no outside access.
 
-**Depends on:** One command, three targets.
+**Depends on:** The chart is the install.
 
-[Area page](installing.md)
+[Read the documentation](../howto/install-kubernetes.md) · [Area page](installing.md)
 
 #### Everything in one public cloud {#everything-in-one-public-cloud}
 
@@ -323,7 +323,7 @@ A Site is a named place where you run things, such as a datacenter, a cloud acco
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Move one Repository or a whole Organization, in either direction, from a button or one command, after a preview that lists what will move and what you must decide. A move mirrors first, verifies every reference and object, switches in seconds, keeps the old address redirecting and offers a roll back window before the source is deleted. The record moves whole with its hash chain checked; artifacts and images by digest, caches not at all; runners are never moved and are enrolled again with new join tokens; connections and extension point credentials are re-granted; the switch waits for no Launch in progress; roll back runs at the source until the switch and at the destination after.
+Move one Repository or a whole Organization, in either direction, from a button or one command, after a preview that lists what will move and what you must decide. A move is an export and an import with a short planned pause, not an instant switch. It exports the Organization, imports it at the destination and verifies every reference and object, keeps the old address redirecting and offers a roll back window before the source is deleted. The record moves whole with its hash chain checked; artifacts and images by digest, caches not at all; runners are never moved and are enrolled again with new join tokens; connections and extension point credentials are re-granted; the move waits for no Launch in progress; roll back runs at the source until the switch and at the destination after.
 
 **Depends on:** Leave completely.
 
@@ -333,7 +333,7 @@ Move one Repository or a whole Organization, in either direction, from a button 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Secret values are re-sealed to the destination’s key, exported under a passphrase only you know, or re-entered and rotated; a secret you keep in your own vault does not move at all. You choose the way in the preview.
+Secret values are re-sealed to the destination’s key, exported under a passphrase only you know, or re-entered and rotated, so they are never in the clear on the way; a secret you keep in your own vault does not move at all. You choose the way in the preview.
 
 **Depends on:** Guided moves between the ways to run.
 
@@ -451,11 +451,11 @@ Public sign-up with sandboxed runners run by the service. It requires the runner
 
 A free plan with every feature, and no surprises on the bill.
 
-#### Every feature on, the spend limit at zero {#every-feature-on-the-spend-limit-at-zero}
+#### A plan changes limits, never features, and spending starts at zero {#every-feature-on-the-spend-limit-at-zero}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The free plan turns every feature on. A plan changes limits, never features, and a new account’s spend limit starts at zero, so nothing can be charged until its owner raises it. Prices and numeric limits are not decided and are not published here. The limits a plan may set are the people in an Organization, private repositories and their size, other storage, hosted runner minutes, the Organization's size ceiling, and how the hosted side runs (shared or dedicated, one site or two). Every Organization is walled off on every plan; verified domains and the dedicated shape change no feature.
+A plan changes limits, never features, and a new account’s spend limit starts at zero, so nothing can be charged until its owner raises it. Every area that exists on the hosted service is on in every plan; some areas arrive after the first hosted version. Prices and numeric limits are not decided and are not published here. The limits a plan may set are the people in an Organization, private repositories and their size, other storage, hosted runner minutes, the Organization's size ceiling, and how the hosted side runs (shared or dedicated, one site or two). Every Organization is walled off on every plan; verified domains and the dedicated shape change no feature.
 
 **Depends on:** Hosted service.
 
@@ -559,7 +559,7 @@ Ways to check the boundary: the wire format is closed, a canary test shows nothi
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The same site agent serves a self-hosted installation, so moving between them is a configuration change. Leaving is complete: export, move, destroy the hosted copy with a recorded key destruction.
+The same site agent serves a self-hosted installation, so moving between them is an export and an import, with a pause. Leaving is complete: export, move, destroy the hosted copy with a recorded key destruction.
 
 **Depends on:** The site agent.
 
@@ -720,10 +720,11 @@ Every HTTP path is either public or internal, and only the public ones can be re
 
 #### The real client address behind a web edge {#the-real-client-address-behind-a-web-edge}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
 When Launchway sits behind a web edge or proxy, lockout and rate limits count the address of the person, not of the proxy. An address is trusted only from the proxies you name, so it cannot be forged by the caller.
 
+[Read the documentation](../guide/access.md)
 
 #### An evidence pack for every release {#an-evidence-pack-for-every-release}
 
@@ -787,11 +788,11 @@ A customer’s top level is its own complete, private Organization, and the high
 
 #### The operator’s own Organization is walled off {#the-operator-s-own-organization-is-walled-off}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-The service operator’s own Organization is a separate Organization that no customer or demonstration visitor can see, list, search or guess. Nothing flows down from it: shared starters and libraries are published by the product, public by nature.
+The service operator’s own Organization is a separate Organization that no customer or demonstration visitor can see, list, search or guess. Nothing flows down from it: shared starters and libraries are published by the product, public by nature. Built in part. Not built: a separate, hidden Organization for the operator; the wall between Organizations is built.
 
-[Area page](hosted-service.md)
+[Read the documentation](../development/the-wall.md) · [Area page](hosted-service.md)
 
 #### Nothing crosses between Organizations {#nothing-crosses-between-organizations}
 
