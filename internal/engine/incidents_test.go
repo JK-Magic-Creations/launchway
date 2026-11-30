@@ -28,7 +28,7 @@ func failVerification(t *testing.T, e *Engine, clk *clock) string {
 	report(t, e, clk, j, 0, 0.003, 0.003)
 	report(t, e, clk, j, 1, 0.042, 0.003)
 	report(t, e, clk, j, 2, 0.044, 0.003)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
 		t.Fatal(err)
 	}
 	return id

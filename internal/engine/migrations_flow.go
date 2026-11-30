@@ -81,7 +81,3 @@ CREATE TABLE lane_waiting (
 );
 CREATE INDEX lane_waiting_lane ON lane_waiting(project, lane_key, position);
 `}
-
-func init() {
-	migrations = append(migrations, migrationFlow)
-}

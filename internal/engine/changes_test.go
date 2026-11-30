@@ -84,7 +84,7 @@ func TestRolledBackLaunchClosesItsChange(t *testing.T) {
 	deployToHealthy(t, e, id, "1.1.0", "c2")
 	fail(t, e, take(t, e)) // smoke fails
 	j := leaseDeploy(t, e, deployer)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{Commit: "c2", Revert: "r2", Reverted: true, Changed: true}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{Commit: "c2", Revert: "r2", Reverted: true, Changed: true}}); err != nil {
 		t.Fatal(err)
 	}
 	observe(t, e, deployer, watchOf(t, e, deployer, "rollback-prod"), healthy(true))
@@ -155,7 +155,7 @@ func TestLaunchThatDoesNotStartLeavesNoOpenChange(t *testing.T) {
 	e, _ := newDeployEngine(t, prodEnv)
 	id := createShop(t, e, shopPipeline, 1)
 	build(t, e, id, "1.0.0")
-	if err := e.Cancel(id, "test"); err != nil {
+	if err := e.Cancel(e.LiveScope(), id, "test"); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range changesOf(t, e) {

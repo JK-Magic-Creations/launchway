@@ -81,8 +81,8 @@ func (e *Engine) decorateWait(v *StepView, st *RunState, def *pipeline.Step) {
 // is about to start).
 func (e *Engine) runnerWait() (string, string) {
 	total, busy := 0, 0
-	err := e.rosterRead(func(rd rosterReader) error {
-		cond, args := e.rosterJoin("r")
+	err := e.rosterRead(e.scope0(), func(rd rosterReader) error {
+		cond, args := e.rosterJoin(e.scope0(), "r")
 		rows, err := rd.Query(`SELECT r.id, (SELECT COUNT(*) FROM leases l WHERE l.runner = r.id) FROM runners r
 		WHERE `+cond+`r.last_seen >= ? AND r.kind <> ?`, append(args, e.now().Add(-RunnerOffline).UnixMilli(), PoolDeploy)...)
 		if err != nil {

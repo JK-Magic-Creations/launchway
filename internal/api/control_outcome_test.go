@@ -21,7 +21,7 @@ func TestFailedCommandIsAuditedAsFailed(t *testing.T) {
 	if r := ada.do(http.MethodPost, base+"promote-full", `{"comment":"ship it"}`); r.status != http.StatusCreated {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
-	dr := engine.RunnerInfo{ID: "d", Name: "deployer", Targets: []string{"kind"}}
+	dr := engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "d", Name: "deployer", Targets: []string{"kind"}}
 	job, err := e.eng.TakeCommand(context.Background(), dr, dr.Targets, 0)
 	if err != nil || job == nil {
 		t.Fatalf("take: %+v %v", job, err)

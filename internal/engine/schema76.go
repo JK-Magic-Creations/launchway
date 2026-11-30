@@ -6,13 +6,6 @@ package engine
 // schemaDashboards is the schema that brought it.
 const schemaDashboards = 76
 
-func init() {
-	if len(migrations) != schemaDashboards-1 {
-		panic("migration 76 must follow migrations 1 to 75")
-	}
-	migrations = append(migrations, dashboardsMigration)
-}
-
 // 76: dashboard_layouts holds one document for each person (kind user, owner the user name) and one for each role an
 // administrator has changed (kind role, owner the role); a role without a row has the built-in default. The document
 // is checked against the widget catalog before it is stored.

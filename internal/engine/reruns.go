@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"maps"
 	"slices"
 	"strings"
@@ -123,12 +124,13 @@ func before(p *pipeline.Pipeline, from string) map[string]bool {
 // failedStarts finds the smallest set of steps to start a re-run from so
 // that every step that failed or was canceled runs again: those that no
 // other such step comes before. A failure its step allows (on_failure:
-// continue) blocked nothing and is not one.
+// continue) blocked nothing and is not one. A failed or canceled member of a deployment (its verify step, say) counts as the
+// deploy step that made it, since a deployment is made again from its deploy step and the planner refuses any other start.
 func failedStarts(orig *RunState) []string {
 	bad := map[string]bool{}
 	for _, id := range orig.Order {
 		if s := orig.Steps[id]; (s.Status == StepFailed && !s.Allowed) || s.Status == StepCanceledS {
-			bad[id] = true
+			bad[deployStepOf(orig.Pipeline, id)] = true
 		}
 	}
 	var out []string
@@ -148,9 +150,50 @@ func failedStarts(orig *RunState) []string {
 	return out
 }
 
+// deployStepOf is the deploy step whose deployment the step belongs to (checks, rolls back or is on the way to one), or the step
+// itself when it belongs to none or is a deploy step.
+func deployStepOf(p *pipeline.Pipeline, id string) string {
+	for _, d := range p.Steps {
+		if d.IsDeploy() && d.ID != id && slices.Contains(p.DeploymentScope(d.ID), id) {
+			return d.ID
+		}
+	}
+	return id
+}
+
+// skipReusedOnRerun says whether a step skipped for this kind of reason is
+// reused by a re-run (it blocked nothing, so there is nothing to run again)
+// or counts as a step that did not succeed. A step that decided to skip by
+// its own rule is reused; a skip caused by something that went wrong, or by
+// the circumstances of that one run, is not. Every known kind is decided
+// here, and a test fails when a new kind is added without a decision.
+func skipReusedOnRerun(kind string) bool {
+	switch kind {
+	case "condition": // its when expression said no: it would say the same
+		return true
+	case SkipNotNeeded: // a rollback nothing called for: nothing was undone, nothing to redo
+		return true
+	case SkipPaths: // its path rule kept it out for this commit's changes, which a re-run keeps
+		return true
+	case "upstream": // a step it needs failed or was canceled: it never got its turn
+		return false
+	case SkipSuperseded: // a newer run took its place in the environment's queue, so it never deployed
+		return false
+	case SkipRestricted: // the run was restricted; an approval since may lift that, so it is not settled
+		return false
+	}
+	return false // a kind this code does not know is not reused
+}
+
 // planRerun works out a re-run of a finished run from steps (or, with failed,
 // from the failed and canceled ones), or explains why there can be none.
 func planRerun(orig *RunState, froms []string, failed bool) (RerunPlan, error) {
+	return planRerunAdvised(orig, froms, failed, true)
+}
+
+// planRerunAdvised is planRerun; advise says whether a refusal ends with advice (rerun_advice.go), which is itself found by
+// planning other re-runs, with advise off, so that the search ends.
+func planRerunAdvised(orig *RunState, froms []string, failed, advise bool) (RerunPlan, error) {
 	plan := RerunPlan{From: []string{}, Run: []string{}, Reuse: []string{}, Reused: []ReusedInfo{}, Approvals: []string{}, RunNumber: orig.Number}
 	if failed {
 		for _, f := range failedStarts(orig) {
@@ -183,7 +226,7 @@ func planRerun(orig *RunState, froms []string, failed bool) (RerunPlan, error) {
 		}
 		plan.Reuse = append(plan.Reuse, id)
 		s := orig.Steps[id]
-		if s.Status == StepSucceeded || (s.Status == StepSkippedS && s.SkipKind == "condition") || (s.Status == StepFailed && s.Allowed) {
+		if s.Status == StepSucceeded || (s.Status == StepSkippedS && skipReusedOnRerun(s.SkipKind)) || (s.Status == StepFailed && s.Allowed) {
 			continue // an allowed failure is reused too: it blocked nothing
 		}
 		desc := fmt.Sprintf("%s (%s)", id, s.Status)
@@ -202,22 +245,22 @@ func planRerun(orig *RunState, froms []string, failed bool) (RerunPlan, error) {
 	for _, from := range froms {
 		for _, s := range orig.Pipeline.Steps {
 			if s.IsDeploy() && s.ID != from && slices.Contains(orig.Pipeline.DeploymentScope(s.ID), from) {
-				return plan, fmt.Errorf("%w: cannot re-run from %s: it is part of deployment %s, which must be made again; re-run from %s",
-					ErrConflict, from, s.ID, s.ID)
+				return plan, fmt.Errorf("%w: cannot re-run from %s: it is part of deployment %s, which must be made again; %s",
+					ErrConflict, from, s.ID, rerunInstead(orig, s.ID, advise))
 			}
 		}
 	}
-	if err := checkDeployReuse(orig, plan, named); err != nil {
+	if err := checkDeployReuse(orig, plan, named, advise); err != nil {
 		return plan, err
 	}
 	plan.describe(orig)
 	switch {
 	case len(upstream) > 0:
 		return plan, fmt.Errorf("%w: cannot re-run from %s: it needs %s, which did not succeed in run #%d, so there is nothing to reuse. "+
-			"Re-run from an earlier step, or resume the run", ErrConflict, named, strings.Join(upstream, ", "), orig.Number)
+			"Re-run from an earlier step%s", ErrConflict, named, strings.Join(upstream, ", "), orig.Number, planAlternative(orig, failed, advise))
 	case len(others) > 0:
 		return plan, fmt.Errorf("%w: cannot re-run from %s: %s did not succeed in run #%d and does not come after %s, so it can be neither reused nor run again. "+
-			"Re-run from a step it needs, or resume the run", ErrConflict, named, strings.Join(others, ", "), orig.Number, named)
+			"Re-run from a step it needs%s", ErrConflict, named, strings.Join(others, ", "), orig.Number, named, planAlternative(orig, failed, advise))
 	}
 	return plan, nil
 }
@@ -265,11 +308,12 @@ func (e *Engine) finishedRun(runID string) (*RunState, error) {
 
 // Rerun creates a re-run of a finished run, from a step (see the top of
 // this file). It refuses if a step that would be reused did not succeed
-// (or was not skipped by its condition) in the original. Approvals after
+// (or was skipped for a reason that a re-run reuses: its condition, its path
+// rule, or nothing calling for a rollback; skipReusedOnRerun) in the original. Approvals after
 // the step wait for a decision again; approvals before it are reused with
 // the decision made in the original. A draft run's re-run is a draft run
 // of the same text.
-func (e *Engine) Rerun(rq RerunRequest) (*RunSummary, error) {
+func (e *Engine) Rerun(sc store.Scope, rq RerunRequest) (*RunSummary, error) {
 	orig, err := e.finishedRun(rq.Run)
 	if err != nil {
 		return nil, err
@@ -306,7 +350,7 @@ func (e *Engine) Rerun(rq RerunRequest) (*RunSummary, error) {
 		rerun.Froms, requires = plan.From, schemaFlow
 	}
 	runID := ids.New("run")
-	err = e.runTx(runID, true, func(c *cmd) error {
+	err = e.runTx(sc, runID, true, func(c *cmd) error {
 		var number int
 		if err := c.tx.QueryRow(`INSERT INTO run_counters(project, last) VALUES(?, 1)
 			ON CONFLICT(project) DO UPDATE SET last = run_counters.last + 1 RETURNING last`, orig.Project).Scan(&number); err != nil {
@@ -374,20 +418,20 @@ func (plan *RerunPlan) describe(orig *RunState) {
 
 // checkDeployReuse refuses to reuse a deploy step that did not succeed, or
 // whose deployment something that runs again belongs to.
-func checkDeployReuse(orig *RunState, plan RerunPlan, named string) error {
+func checkDeployReuse(orig *RunState, plan RerunPlan, named string, advise bool) error {
 	for _, id := range plan.Reuse {
 		def := orig.Pipeline.Step(id)
 		if !def.IsDeployKind() || orig.Steps[id].Status == StepSkippedS {
 			continue
 		}
 		if orig.Steps[id].Status != StepSucceeded {
-			return fmt.Errorf("%w: cannot re-run from %s: deploy step %s did not succeed in run #%d, so it cannot be reused; "+
-				"re-run from %s (a new deployment attempt of the same version) or a step it needs", ErrConflict, named, id, orig.Number, id)
+			return fmt.Errorf("%w: cannot re-run from %s: deploy step %s did not succeed in run #%d, so it cannot be reused; %s",
+				ErrConflict, named, id, orig.Number, rerunInstead(orig, id, advise))
 		}
 		for _, m := range orig.Pipeline.DeploymentScope(id) {
 			if m != id && slices.Contains(plan.Run, m) {
 				return fmt.Errorf("%w: cannot re-run from %s: it would run %s again, which belongs to deployment %s that run #%d made and this run would reuse; "+
-					"re-run from %s so that the deployment is made again", ErrConflict, named, m, id, orig.Number, id)
+					"%s so that the deployment is made again", ErrConflict, named, m, id, orig.Number, rerunInstead(orig, id, advise))
 			}
 		}
 	}

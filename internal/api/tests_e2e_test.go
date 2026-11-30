@@ -220,18 +220,18 @@ func TestTestResultsFollowAccess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r, err := e.eng.CreateRun(engine.NewRun{Project: project, Pipeline: p, Trigger: engine.Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main"},
+		r, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: project, Pipeline: p, Trigger: engine.Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main"},
 			Source: engine.Source{Kind: "dir", Path: t.TempDir()}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		j, err := e.eng.Lease(context.Background(), engine.RunnerInfo{ID: "r"}, 0)
+		j, err := e.eng.Lease(context.Background(), engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "r"}, 0)
 		if err != nil || j == nil {
 			t.Fatalf("lease: %v", err)
 		}
-		e.eng.Start(j.LeaseID)
+		e.eng.Start(e.eng.LiveScope(), j.LeaseID)
 		data := []byte(`<testsuite name="s"><testcase classname="c" name="n"><failure message="m">trace</failure></testcase></testsuite>`)
-		if err := e.eng.Finish(j.LeaseID, engine.Result{Outcome: "failed", Tests: &engine.CollectedReports{Files: []engine.ReportFile{{Path: "r.xml", Data: data}}}}); err != nil {
+		if err := e.eng.Finish(e.eng.LiveScope(), j.LeaseID, engine.Result{Outcome: "failed", Tests: &engine.CollectedReports{Files: []engine.ReportFile{{Path: "r.xml", Data: data}}}}); err != nil {
 			t.Fatal(err)
 		}
 		page, err := e.eng.RunTestCases(r.ID, engine.CaseQuery{})

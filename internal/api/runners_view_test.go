@@ -27,7 +27,7 @@ func TestRunnersListShowsOnlyWhatTheViewerMayRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r, err := e.eng.CreateRun(engine.NewRun{Project: project, Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
+		r, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: project, Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
 			Source: engine.Source{Kind: "git", URL: "https://git.example/" + project + ".git"}})
 		if err != nil {
 			t.Fatal(err)

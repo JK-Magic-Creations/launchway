@@ -91,7 +91,7 @@ func (a *asker) answer(line string, ok bool) {
 const byCommand = "launchway run"
 
 func (a *asker) decide(stepID string, approve bool, actor, comment string) {
-	if err := a.eng.Decide(a.runID, stepID, approve, actor, comment); err != nil {
+	if err := a.eng.Decide(a.eng.LiveScope(), a.runID, stepID, approve, actor, comment); err != nil {
 		fmt.Fprintln(os.Stderr, a.pr.prefix(stepID)+err.Error())
 	}
 }

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/deploy"
@@ -303,6 +302,11 @@ type ResumeAdvice struct {
 	// re-run from instead.
 	Reason    string `json:"reason,omitempty"`
 	RerunFrom string `json:"rerun_from,omitempty"`
+	// RerunFailed says the re-run that works is the one of the failed steps together (several failed or were canceled, and
+	// re-running from any one of them is refused).
+	RerunFailed bool `json:"rerun_failed,omitempty"`
+	// StartNew says no re-run is accepted for this run, so a new run is the way back.
+	StartNew bool `json:"start_new,omitempty"`
 	// FirstFailed is the first step that failed or was canceled.
 	FirstFailed string `json:"first_failed,omitempty"`
 }
@@ -317,7 +321,8 @@ func (st *RunState) resumeAdvice() *ResumeAdvice {
 		return a
 	}
 	if id := st.openedDeployment(); id != "" {
-		a.Allowed, a.RerunFrom = false, st.rerunTarget(id)
+		a.Allowed = false
+		a.RerunFrom, a.RerunFailed, a.StartNew = st.rerunAdvice("")
 		a.Reason = fmt.Sprintf("%s made a deployment in this run, and a half-done deployment is never continued", id)
 	}
 	return a
@@ -332,22 +337,25 @@ func (st *RunState) rerunTarget(fallback string) string {
 	if f == "" {
 		return fallback
 	}
-	for _, d := range st.Pipeline.Steps {
-		if d.IsDeploy() && d.ID != f && slices.Contains(st.Pipeline.DeploymentScope(d.ID), f) {
-			return d.ID
-		}
-	}
-	return f
+	return deployStepOf(st.Pipeline, f)
 }
 
 // resumeRefusal is why a run that opened a deployment cannot be resumed,
 // naming the action that works. The Resume call and the run's actions list
 // both say exactly this.
 func (st *RunState) resumeRefusal(opened string) string {
-	failed := st.rerunTarget(opened)
+	from, failedOnly, none := st.rerunAdvice("")
+	if none {
+		return fmt.Sprintf("%s made a deployment in this run, and a half-done deployment is never continued, so this run cannot be resumed, and no re-run of it is accepted: start a new run", opened)
+	}
+	if failedOnly {
+		return fmt.Sprintf("%s made a deployment in this run, and a half-done deployment is never continued, so this run cannot be resumed. "+
+			"Use \"Re-run failed steps\" (the button, launchway runs rerun %s --failed, or retry_run with failed_only): it makes a new deployment of the same version "+
+			"and reuses everything that succeeded, so nothing is rebuilt", opened, st.ID)
+	}
 	return fmt.Sprintf("%s made a deployment in this run, and a half-done deployment is never continued, so this run cannot be resumed. "+
 		"Use \"Re-run from %s\" (the button, launchway runs rerun %s --from %s, or retry_run with from_step): it makes a new deployment of the same version and reuses "+
-		"everything before it, so nothing is rebuilt", opened, failed, st.ID, failed)
+		"everything before it, so nothing is rebuilt", opened, from, st.ID, from)
 }
 
 // Action is something a person may do with a resource, as the server
@@ -411,7 +419,12 @@ func (st *RunState) runActions() []Action {
 	if !failedOrCanceled {
 		resume.Reason = "only a failed or canceled run can be resumed"
 	} else if id := st.openedDeployment(); id != "" {
-		resume.Available, resume.Reason, resume.Instead = false, st.resumeRefusal(id), "rerun from "+st.rerunTarget(id)
+		resume.Available, resume.Reason, resume.Instead = false, st.resumeRefusal(id), "rerun failed steps"
+		if from, failedOnly, none := st.rerunAdvice(""); none {
+			resume.Instead = "start a new run"
+		} else if !failedOnly {
+			resume.Instead = "rerun from " + from
+		}
 	}
 	if !over {
 		rerun.Reason = "only a finished run can be re-run"

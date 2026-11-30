@@ -8,13 +8,6 @@ package engine
 // schemaOutside is the schema that brought the outside-host release.
 const schemaOutside = 56
 
-func init() {
-	if len(migrations) != schemaOutside-1 {
-		panic("migration 56 must follow migrations 1 to 55")
-	}
-	migrations = append(migrations, outsideMigration)
-}
-
 // 56: release_outside, one row per release and push mirror that publishes
 //
 //	releases: state pending (waiting for its turn, or for the mirror to

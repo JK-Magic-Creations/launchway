@@ -180,7 +180,7 @@ const junitTwo = `<testsuite name="s" tests="2"><testcase classname="c" name="a"
 
 func startGated(t *testing.T, e *Engine, actor string) string {
 	t.Helper()
-	r, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, gatePipeline), Source: gitSource,
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, gatePipeline), Source: gitSource,
 		Trigger: Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main", SHA: strings.Repeat("a", 40), Actor: actor}})
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +200,7 @@ func buildWith(t *testing.T, e *Engine, runID string, report string) {
 	if report != "" {
 		res.Tests = &CollectedReports{Files: []ReportFile{{Path: "r.xml", Data: []byte(report)}}}
 	}
-	if err := e.Finish(j.LeaseID, res); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, res); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -227,7 +227,7 @@ func TestDeployGate(t *testing.T) {
 	e, _, _ := newPolicyEngine(t, prodEnv, gatePolicy)
 	bad := startGated(t, e, "dana")
 	buildWith(t, e, bad, "")
-	if err := e.Decide(bad, "approve", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), bad, "approve", true, "sam", ""); err != nil {
 		t.Fatal(err)
 	}
 	s := stepViewOf(t, e, bad, "deploy-prod")
@@ -250,7 +250,7 @@ func TestDeployGate(t *testing.T) {
 
 	good := startGated(t, e, "dana")
 	buildWith(t, e, good, junitTwo)
-	if err := e.Decide(good, "approve", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), good, "approve", true, "sam", ""); err != nil {
 		t.Fatal(err)
 	}
 	j := leaseDeploy(t, e, deployer)
@@ -289,7 +289,7 @@ func TestSelfWaiverOnAProtectedEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	buildWith(t, e, id, "")
-	if err := e.Decide(id, "approve", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "sam", ""); err != nil {
 		t.Fatal(err)
 	}
 	s := stepViewOf(t, e, id, "deploy-prod")
@@ -336,7 +336,7 @@ func TestWaiverExpiresMidRun(t *testing.T) {
 	}
 	buildWith(t, e, id, "")
 	clk.Add(11 * time.Minute)
-	if err := e.Decide(id, "approve", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "sam", ""); err != nil {
 		t.Fatal(err)
 	}
 	s := stepViewOf(t, e, id, "deploy-prod")
@@ -463,7 +463,7 @@ func TestPolicySourceFailsClosed(t *testing.T) {
 	e.StorePolicySource("org", "v2", strings.Repeat("d", 40), ps, "")
 	refused("the version stored is of v2, but this server is configured with v3")
 	// Projects the source does not cover are not affected.
-	r, err := e.CreateRun(NewRun{Project: "other", Pipeline: parse(t, linear), Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "other", Pipeline: parse(t, linear), Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil || r.Status == RunFailed {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -478,7 +478,7 @@ func release(t *testing.T, e *Engine) {
 		if j == nil {
 			return
 		}
-		if _, err := e.Start(j.LeaseID); err != nil {
+		if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 			t.Fatal(err)
 		}
 		ok(t, e, j, nil)
@@ -520,7 +520,7 @@ func TestTwoServersRaceOnTheSameGate(t *testing.T) {
 		errs := make([]error, 2)
 		for i, e := range []*Engine{a, b} {
 			wg.Add(1)
-			go func() { defer wg.Done(); errs[i] = e.Decide(id, "approve", true, "sam", "") }()
+			go func() { defer wg.Done(); errs[i] = e.Decide(e.LiveScope(), id, "approve", true, "sam", "") }()
 		}
 		wg.Wait()
 		if (errs[0] == nil) == (errs[1] == nil) {
@@ -538,7 +538,7 @@ func TestTwoServersRaceOnTheSameGate(t *testing.T) {
 		}
 		j := leaseDeploy(t, b, deployer)
 		applied(t, a, j, "c0ffee")
-		a.Cancel(id, "x")
+		a.Cancel(a.LiveScope(), id, "x")
 	}
 }
 
@@ -562,7 +562,7 @@ func TestOlderBuildLeavesPolicyRunsAlone(t *testing.T) {
 	if err != nil || !d.NeedsNewerServer {
 		t.Fatalf("%+v %v", d.NotUnderstood, err)
 	}
-	if err := old.Cancel(governed, "x"); !errors.Is(err, ErrNeedsNewer) {
+	if err := old.Cancel(old.LiveScope(), governed, "x"); !errors.Is(err, ErrNeedsNewer) {
 		t.Fatal(err)
 	}
 	if j, _ := old.Lease(context.Background(), runner, 0); j != nil {
@@ -585,7 +585,7 @@ func TestRerunJudgesReusedEvidence(t *testing.T) {
 	e, _, _ := newPolicyEngine(t, prodEnv, gatePolicy)
 	id := startGated(t, e, "dana")
 	buildWith(t, e, id, junitTwo)
-	if err := e.Decide(id, "approve", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "sam", ""); err != nil {
 		t.Fatal(err)
 	}
 	applied(t, e, leaseDeploy(t, e, deployer), "c0ffee")
@@ -594,7 +594,7 @@ func TestRerunJudgesReusedEvidence(t *testing.T) {
 	if d, _ := e.GetRun(id); d.Status != RunSucceeded {
 		t.Fatalf("%s", d.Status)
 	}
-	re, err := e.Rerun(RerunRequest{Run: id, From: "deploy-prod", Actor: "ada"})
+	re, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "deploy-prod", Actor: "ada"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -634,7 +634,7 @@ func TestAllowedFailuresRuleBlocksADeploy(t *testing.T) {
 	pipe := strings.Replace(gatePipeline, "steps:\n", "steps:\n  lint: {image: x, run: lint, on_failure: continue}\n", 1)
 	pipe = strings.Replace(pipe, "needs: [build, approve]", "needs: [build, approve, lint]", 1)
 	e, _, _ := newPolicyEngine(t, prodEnv, policyText)
-	r, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, pipe), Source: gitSource,
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, pipe), Source: gitSource,
 		Trigger: Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main", SHA: strings.Repeat("a", 40), Actor: "dana"}})
 	if err != nil {
 		t.Fatal(err)
@@ -647,7 +647,7 @@ func TestAllowedFailuresRuleBlocksADeploy(t *testing.T) {
 			ok(t, e, j, map[string]string{"tag": "1.0"})
 		}
 	}
-	if err := e.Decide(r.ID, "approve", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), r.ID, "approve", true, "sam", ""); err != nil {
 		t.Fatal(err)
 	}
 	s := stepViewOf(t, e, r.ID, "deploy-prod")

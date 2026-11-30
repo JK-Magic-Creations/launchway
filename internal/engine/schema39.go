@@ -6,13 +6,6 @@ package engine
 // schemaArchive is the schema that brought the imported-issue archive.
 const schemaArchive = 39
 
-func init() {
-	if len(migrations) != schemaArchive-1 {
-		panic("the issue archive migration (39) must follow migrations 1 to 38")
-	}
-	migrations = append(migrations, archiveMigration)
-}
-
 // 39: imported issues and their comments, a read-only record attached to a
 //
 //	hosted repository. imported_issues has one row per issue number with its

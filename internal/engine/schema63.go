@@ -5,13 +5,6 @@ package engine
 // schemaCustomSteps is the schema that brought the record of custom step uses.
 const schemaCustomSteps = 63
 
-func init() {
-	if len(migrations) != schemaCustomSteps-1 {
-		panic("migration 63 must follow migrations 1 to 62")
-	}
-	migrations = append(migrations, customStepsMigration)
-}
-
 // 63: custom_step_uses, one row for every step of a run that came from a
 //
 //	custom step: which step (name), from which library at which commit

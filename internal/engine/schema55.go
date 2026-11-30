@@ -7,13 +7,6 @@ package engine
 // on API tokens, and service accounts.
 const schemaNarrow = 55
 
-func init() {
-	if len(migrations) != schemaNarrow-1 {
-		panic("migration 55 must follow migrations 1 to 54")
-	}
-	migrations = append(migrations, narrowMigration)
-}
-
 // 55: api_tokens gains three columns and service_accounts is new.
 //
 //	repos is a JSON list of the hosted repositories a token is limited to (each

@@ -274,19 +274,15 @@ func (p *Pulls) PullQueueEntry(sc Scope, pullID string) (*PullQueueRow, error) {
 func (p *Pulls) QueuedPullBranches(sc Scope) ([][2]string, error) {
 	var out [][2]string
 	err := p.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT DISTINCT repo_id, branch FROM pull_queue WHERE base_id = ? AND state <> 'removed'`, q.Base())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r [2]string
-			if err := rows.Scan(&r[0], &r[1]); err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
+		return rowsScanPaged(q, `t.repo_id, t.branch`, `(SELECT DISTINCT repo_id, branch FROM pull_queue WHERE base_id = ? AND state <> 'removed') t WHERE 1 = 1`, []any{q.Base()},
+			[]string{"t.repo_id", "t.branch"}, func(rw Row) error {
+				var r [2]string
+				if err := rw.Scan(&r[0], &r[1]); err != nil {
+					return err
+				}
+				out = append(out, r)
+				return nil
+			})
 	})
 	return out, err
 }

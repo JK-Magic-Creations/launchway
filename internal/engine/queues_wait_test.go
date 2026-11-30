@@ -12,7 +12,7 @@ const oneStepPipeline = "pipeline: demo\nsteps:\n  a: {image: x, run: y}\n"
 
 func waiting(t *testing.T, e *Engine, j *Job, why string) {
 	t.Helper()
-	if err := e.Finish(j.LeaseID, Result{Outcome: OutcomeWaiting, Cause: "infrastructure", Error: why, WaitCode: WaitQuotaFull}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: OutcomeWaiting, Cause: "infrastructure", Error: why, WaitCode: WaitQuotaFull}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -77,7 +77,7 @@ func TestWaitForRoomIsBounded(t *testing.T) {
 		if j == nil {
 			break
 		}
-		if _, err := e.Start(j.LeaseID); err != nil {
+		if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 			t.Fatal(err)
 		}
 		waiting(t, e, j, "waiting for room in the step namespace: full")
@@ -134,16 +134,16 @@ func TestLogLinesOfAStepThatWaitedFollowTheEarlierOnes(t *testing.T) {
 	e, clk := newEngine(t)
 	id := create(t, e, oneStepPipeline, Trigger{})
 	j := take(t, e)
-	if err := e.AppendLogsAt(j.LeaseID, 0, []LogLine{{Text: "Starting pod"}, {Text: "waiting for room"}}); err != nil {
+	if err := e.AppendLogsAt(e.LiveScope(), j.LeaseID, 0, []LogLine{{Text: "Starting pod"}, {Text: "waiting for room"}}); err != nil {
 		t.Fatal(err)
 	}
 	waiting(t, e, j, "waiting for room in the step namespace: 3 pods of 3 pods already requested")
 	clk.Add(11 * time.Second)
 	j2 := take(t, e)
-	if err := e.AppendLogsAt(j2.LeaseID, 0, []LogLine{{Text: "Starting pod"}, {Text: "running"}}); err != nil {
+	if err := e.AppendLogsAt(e.LiveScope(), j2.LeaseID, 0, []LogLine{{Text: "Starting pod"}, {Text: "running"}}); err != nil {
 		t.Fatalf("the second lease's first lines were refused: %v", err)
 	}
-	if err := e.AppendLogsAt(j2.LeaseID, 2, []LogLine{{Text: "done"}}); err != nil {
+	if err := e.AppendLogsAt(e.LiveScope(), j2.LeaseID, 2, []LogLine{{Text: "done"}}); err != nil {
 		t.Fatal(err)
 	}
 	ok(t, e, j2, nil)

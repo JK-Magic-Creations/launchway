@@ -10,6 +10,7 @@ package engine
 
 import (
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"slices"
 	"strings"
 
@@ -274,7 +275,10 @@ func (c *cmd) persistQueues() error {
 
 // recoverQueues lets go held runs that fit but were not started: a limit was
 // raised, or the transaction that should have started them was lost.
-func (e *Engine) recoverQueues() {
+func (e *Engine) recoverQueues() { e.eachFlightScope(e.recoverQueuesIn) }
+
+// recoverQueuesIn is recoverQueues for the Flights of one Organization.
+func (e *Engine) recoverQueuesIn(sc store.Scope) {
 	if !e.knows(schemaQueues) {
 		return
 	}
@@ -288,7 +292,7 @@ func (e *Engine) recoverQueues() {
 		if e.db.QueryRow(`SELECT run_id FROM run_queue WHERE project = ? AND state = 'held' AND manual = 0 LIMIT 1`, p).Scan(&id) != nil {
 			continue
 		}
-		err := e.withRun(id, func(c *cmd) error {
+		err := e.withRun(sc, id, func(c *cmd) error {
 			if err := c.lockLanes(p); err != nil {
 				return err
 			}
@@ -311,11 +315,11 @@ const (
 // lets it go at once if the limits allow), hold keeps it waiting until
 // released, release lets limits decide again. A run that already goes is
 // never stopped.
-func (e *Engine) QueueAction(runID, action, actor string) error {
+func (e *Engine) QueueAction(sc store.Scope, runID, action, actor string) error {
 	if !e.knows(schemaQueues) {
 		return fmt.Errorf("%w: this server does not know queues (schema %d)", ErrConflict, schemaQueues)
 	}
-	return e.withRun(runID, func(c *cmd) error {
+	return e.withRun(sc, runID, func(c *cmd) error {
 		st := c.st
 		if st.Queue == nil || !st.Queue.Held || st.Status.Terminal() {
 			return fmt.Errorf("%w: the run is not waiting in a queue: it is already going or over", ErrConflict)

@@ -109,7 +109,8 @@ func TestEachSchemaFrom17HoldsItsRealMigration(t *testing.T) {
 		schemaWallRestOfGit,
 		schemaWallRunnersCaches,
 		schemaCredentialSource,
-		schemaPathBases}
+		schemaPathBases,
+		schemaWorkWall}
 	for i := 1; i < len(order); i++ {
 		if order[i] != order[i-1]+1 {
 			t.Fatalf("schemas are not in a row: the %dth is %d after %d", i+1, order[i], order[i-1])
@@ -218,7 +219,7 @@ func TestFreshDatabaseReachesTheNewestSchema(t *testing.T) {
 // run that chooses its runners (which needs 21) until a build of 21 runs it.
 func TestUpgradeFromTheIntegrationSchemaAndBack(t *testing.T) {
 	const picky = "runner: { labels: [arm64] }\n" + oneStep
-	arm := RunnerInfo{ID: "arm", Name: "arm", Features: FeatureArtifacts, Labels: []string{"arm64"}}
+	arm := RunnerInfo{Scope: testScope, ID: "arm", Name: "arm", Features: FeatureArtifacts, Labels: []string{"arm64"}}
 	for _, from := range []int{schemaVerify, schemaIdentity} {
 		t.Run(fmt.Sprintf("from schema %d", from), func(t *testing.T) {
 			clk := newClock()
@@ -301,10 +302,10 @@ func TestUpgradeFromTheIntegrationSchemaAndBack(t *testing.T) {
 				if d, err := older.GetRun(chosen); err != nil || !d.NeedsNewerServer {
 					t.Fatalf("the schema-%d build's view of a run that chooses runners: %+v %v", back, d, err)
 				}
-				if err := older.Cancel(chosen, "ann"); err == nil {
+				if err := older.Cancel(older.LiveScope(), chosen, "ann"); err == nil {
 					t.Fatalf("the schema-%d build cancelled a run it does not understand", back)
 				}
-				if _, err := older.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, picky), Trigger: Trigger{Event: "push"},
+				if _, err := older.CreateRun(older.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, picky), Trigger: Trigger{Event: "push"},
 					Source: Source{Kind: "dir", Path: "/tmp"}}); err == nil {
 					t.Fatalf("the schema-%d build created a run that chooses runners", back)
 				}
@@ -312,10 +313,10 @@ func TestUpgradeFromTheIntegrationSchemaAndBack(t *testing.T) {
 				if err != nil || j == nil || j.RunID != plain {
 					t.Fatalf("the schema-%d build leased %+v %v: it should take the plain run %s", back, j, err, plain)
 				}
-				if _, err := older.Start(j.LeaseID); err != nil {
+				if _, err := older.Start(older.LiveScope(), j.LeaseID); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := older.Start(j.LeaseID); err != nil {
+				if _, err := older.Start(older.LiveScope(), j.LeaseID); err != nil {
 					t.Fatal(err)
 				}
 				ok(t, older, j, nil)

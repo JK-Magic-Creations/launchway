@@ -6,13 +6,6 @@ package engine
 // schemaOrganize is the schema that brought folders, labels and layouts.
 const schemaOrganize = 51
 
-func init() {
-	if len(migrations) != schemaOrganize-1 {
-		panic("migration 51 must follow migrations 1 to 50")
-	}
-	migrations = append(migrations, organizeMigration)
-}
-
 // 51: the organizing model.
 //
 //	org_folders: named, described, ordered folders, nested by parent_id, in a

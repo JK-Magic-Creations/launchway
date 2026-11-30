@@ -10,6 +10,7 @@ package engine
 
 import (
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"sort"
 	"strings"
 
@@ -30,13 +31,13 @@ type InputAnswer struct {
 // pipeline.InputErrors when they do not fit. It fails with ErrConflict if the step
 // is not waiting (including when its deadline has passed: from then on only expiry
 // decides), and with ErrForbidden if the person is not one the step names.
-func (e *Engine) Answer(runID, stepID string, who Decider, values map[string]string) (*InputAnswer, error) {
+func (e *Engine) Answer(sc store.Scope, runID, stepID string, who Decider, values map[string]string) (*InputAnswer, error) {
 	who.Actor = strings.TrimSpace(who.Actor)
 	if who.Actor == "" {
 		return nil, fmt.Errorf("%w: an answer needs someone to give it", ErrInvalid)
 	}
 	var out *InputAnswer
-	err := e.withRun(runID, func(c *cmd) error {
+	err := e.withRun(sc, runID, func(c *cmd) error {
 		def := c.st.Pipeline.Step(stepID)
 		if def == nil {
 			return fmt.Errorf("%w: step %s", ErrNotFound, stepID)
@@ -74,9 +75,9 @@ func (e *Engine) Answer(runID, stepID string, who Decider, values map[string]str
 
 // InputStep returns the definition of an input step of a run, for a form that
 // asks for its answers (the fields), or an error if there is none.
-func (e *Engine) InputStep(runID, stepID string) (*pipeline.Step, error) {
+func (e *Engine) InputStep(sc store.Scope, runID, stepID string) (*pipeline.Step, error) {
 	var def *pipeline.Step
-	err := e.withRun(runID, func(c *cmd) error {
+	err := e.withRun(sc, runID, func(c *cmd) error {
 		def = c.st.Pipeline.Step(stepID)
 		return nil
 	})

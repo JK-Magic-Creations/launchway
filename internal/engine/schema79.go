@@ -5,13 +5,6 @@ package engine
 // schemaChangesIncidents is the schema that brought it.
 const schemaChangesIncidents = 79
 
-func init() {
-	if len(migrations) != schemaChangesIncidents-1 {
-		panic("migration 79 must follow migrations 1 to 78")
-	}
-	migrations = append(migrations, changesIncidentsMigration)
-}
-
 // 79: inventory_changes ties a change record (the number the CMDB or a person gave it) to a Project, a component and
 // the Launch it covered; inventory_incidents holds an incident with the same links and the change it was likely
 // caused by.

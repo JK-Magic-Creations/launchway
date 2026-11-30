@@ -93,9 +93,9 @@ func (e *Env) lock() func() {
 	return e.WriteLock()
 }
 
-// SetBaseStatement is the statement and argument that make a PostgreSQL transaction see only one Organization's rows
-// (for work that has its own transaction, as Env.Do has, and must set the Organization first).
-func SetBaseStatement(base string) (string, []any) {
+// setBaseStatement is the statement and argument that make a PostgreSQL transaction see only one Organization's rows. It is
+// not exported: code outside the store gets a binding from NewBinding, never a statement to send.
+func setBaseStatement(base string) (string, []any) {
 	return `SELECT set_config('app.base_id', ?, true)`, []any{base}
 }
 
@@ -119,23 +119,42 @@ func (e *Env) Do(sc Scope, write bool, fn func(q *Q) error) error {
 	if !sc.Valid() {
 		return ErrNotFound
 	}
-	if !write && !e.PG {
+	if e.PG {
+		return e.doBound(context.Background(), sc, write, 0, fn)
+	}
+	if !write {
 		return fn(&Q{Querier: e.DB, scope: sc})
 	}
-	if write {
-		defer e.lock()()
-	}
+	defer e.lock()()
 	tx, err := e.DB.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if e.PG {
-		if _, err := tx.Exec(`SELECT set_config('app.base_id', ?, true)`, string(sc.id)); err != nil {
-			return err
-		}
+	if err := fn(&Q{Querier: tx, scope: sc}); err != nil {
+		return err
 	}
-	if err := fn(&Q{Querier: tx, scope: sc, pg: e.PG}); err != nil {
+	return tx.Commit()
+}
+
+// doBound is Do on PostgreSQL. The Organization is bound by the transaction's own first statement (BoundConn), so a read is
+// one round trip and a write saves two. A read is a sequence of statements each in its own bound transaction; a write is one
+// transaction bound once, at its start. timeoutMs, when above zero, bounds each statement and each wait for a lock.
+func (e *Env) doBound(ctx context.Context, sc Scope, write bool, timeoutMs int64, fn func(q *Q) error) error {
+	bc, ok := e.DB.(BoundConn)
+	if !ok {
+		return ErrNotBound
+	}
+	b := NewBinding(sc, timeoutMs)
+	if !write {
+		return fn(&Q{Querier: bc.Bound(ctx, b), scope: sc, pg: true})
+	}
+	tx, err := bc.BeginBound(ctx, b)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(&Q{Querier: tx, scope: sc, pg: true}); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -272,7 +291,10 @@ func (e *Env) DoCtx(ctx context.Context, sc Scope, write bool, fn func(q *Q) err
 		}
 		return err
 	}
-	if write && !e.PG {
+	if e.PG {
+		return e.doCtxBound(ctx, sc, write, out, fn)
+	}
+	if write {
 		switch {
 		case e.WriteLockCtx != nil:
 			unlock, err := e.WriteLockCtx(ctx)
@@ -295,20 +317,40 @@ func (e *Env) DoCtx(ctx context.Context, sc Scope, write bool, fn func(q *Q) err
 		return out(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if e.PG {
-		if dl, ok := ctx.Deadline(); ok {
-			ms := max(time.Until(dl).Milliseconds(), 1)
-			if _, err := tx.Exec(`SELECT set_config('app.base_id', ?, true), set_config('statement_timeout', ?, true), set_config('lock_timeout', ?, true)`,
-				string(sc.id), strconv.FormatInt(ms, 10), strconv.FormatInt(ms, 10)); err != nil {
-				return out(err)
-			}
-		} else if _, err := tx.Exec(`SELECT set_config('app.base_id', ?, true)`, string(sc.id)); err != nil {
-			return out(err)
-		}
-	}
-	if err := fn(&Q{Querier: tx, scope: sc, pg: e.PG}); err != nil {
+	if err := fn(&Q{Querier: tx, scope: sc}); err != nil {
 		return out(err)
 	}
+	return commitCtx(ctx, tx)
+}
+
+// doCtxBound is DoCtx on PostgreSQL: the Organization and the bound's timeouts are set by the transaction's first statement
+// (see doBound), and what is left of the context's deadline bounds every statement and every wait for a lock.
+func (e *Env) doCtxBound(ctx context.Context, sc Scope, write bool, out func(error) error, fn func(q *Q) error) error {
+	bc, ok := e.DB.(BoundConn)
+	if !ok {
+		return ErrNotBound
+	}
+	var ms int64
+	if dl, ok := ctx.Deadline(); ok {
+		ms = max(time.Until(dl).Milliseconds(), 1)
+	}
+	b := NewBinding(sc, ms)
+	if !write {
+		return out(fn(&Q{Querier: bc.Bound(ctx, b), scope: sc, pg: true}))
+	}
+	tx, err := bc.BeginBound(ctx, b)
+	if err != nil {
+		return out(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(&Q{Querier: tx, scope: sc, pg: true}); err != nil {
+		return out(err)
+	}
+	return commitCtx(ctx, tx)
+}
+
+// commitCtx commits a transaction of a call that has a bound.
+func commitCtx(ctx context.Context, tx Tx) error {
 	// An error from the commit is not a timeout of a call that kept nothing: unless the transaction was already rolled
 	// back (the context ended before the commit was sent, database/sql says so with ErrTxDone), the server may have
 	// committed.

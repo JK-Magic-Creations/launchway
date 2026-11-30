@@ -15,13 +15,13 @@ func (s *Store) lockScope(ctx context.Context, tx DB, sc Scope) error {
 	if err := s.ensureScope(ctx, tx, sc); err != nil {
 		return err
 	}
-	var n int
-	return tx.QueryRow(ctx, `SELECT next_number FROM work_scopes WHERE scope_kind = ? AND scope_id = ?`+s.forUpdate(), sc.Kind, sc.ID).Scan(&n)
+	_, err := tx.W().ScopeNext(sc.Kind, sc.ID, true)
+	return err
 }
 
 func (s *Store) nextRank(ctx context.Context, tx DB, sc Scope) (int64, error) {
-	var top int64
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(rank), 0) FROM work_items WHERE scope_kind = ? AND scope_id = ?`, sc.Kind, sc.ID).Scan(&top); err != nil {
+	top, err := tx.W().ItemRankEdge(sc.Kind, sc.ID, "", true)
+	if err != nil {
 		return 0, err
 	}
 	return top + rankGap, nil
@@ -59,20 +59,15 @@ func (s *Store) Rank(ctx context.Context, c Caller, ref string, pos Position) (*
 
 func (s *Store) placeRank(ctx context.Context, tx DB, c Caller, it *Item, pos Position) error {
 	var target int64
-	one := func(q string, a ...any) (int64, error) {
-		var v int64
-		err := tx.QueryRow(ctx, q, a...).Scan(&v)
-		return v, err
-	}
 	switch pos.Where {
 	case "top":
-		lowest, err := one(`SELECT COALESCE(MIN(rank), 0) FROM work_items WHERE scope_kind = ? AND scope_id = ? AND id <> ?`, it.Scope.Kind, it.Scope.ID, it.ID)
+		lowest, err := tx.W().ItemRankEdge(it.Scope.Kind, it.Scope.ID, it.ID, false)
 		if err != nil {
 			return err
 		}
 		target = lowest - rankGap // ranks may go below zero: only their order matters
 	case "bottom":
-		highest, err := one(`SELECT COALESCE(MAX(rank), 0) FROM work_items WHERE scope_kind = ? AND scope_id = ? AND id <> ?`, it.Scope.Kind, it.Scope.ID, it.ID)
+		highest, err := tx.W().ItemRankEdge(it.Scope.Kind, it.Scope.ID, it.ID, true)
 		if err != nil {
 			return err
 		}
@@ -86,10 +81,11 @@ func (s *Store) placeRank(ctx context.Context, tx DB, c Caller, it *Item, pos Po
 			return invalid("an item cannot be placed relative to itself")
 		}
 		var osc Scope
-		var orank int64
-		if err := tx.QueryRow(ctx, `SELECT rank, scope_kind, scope_id FROM work_items WHERE id = ?`, oid).Scan(&orank, &osc.Kind, &osc.ID); err != nil {
+		orank, kind, sid, err := tx.W().ItemRankOf(oid)
+		if err != nil {
 			return notFound("no item " + pos.Other)
 		}
+		osc.Kind, osc.ID = kind, sid
 		if osc != it.Scope {
 			return invalid("an item is placed relative to one of the same project")
 		}
@@ -100,7 +96,7 @@ func (s *Store) placeRank(ctx context.Context, tx DB, c Caller, it *Item, pos Po
 	default:
 		return invalid("where is top, bottom, before or after")
 	}
-	if _, err := tx.Exec(ctx, `UPDATE work_items SET rank = ?, version = version + 1, updated_at = ? WHERE id = ?`, target, ms(s.now()), it.ID); err != nil {
+	if err := tx.W().ItemSetRank(it.ID, target, ms(s.now())); err != nil {
 		return err
 	}
 	return s.event(ctx, tx, it.ID, c.Actor, "ranked", 0, map[string]any{"where": pos.Where, "other": pos.Other})
@@ -110,13 +106,8 @@ func (s *Store) placeRank(ctx context.Context, tx DB, c Caller, it *Item, pos Po
 // and when the two touch, after making room by moving everything above the
 // gap up in one statement (the order is kept).
 func (s *Store) betweenRank(ctx context.Context, tx DB, it *Item, orank int64, before bool) (int64, error) {
-	var neighbor int64
-	var has int
-	q := `SELECT COUNT(*), COALESCE(MAX(rank), 0) FROM work_items WHERE scope_kind = ? AND scope_id = ? AND rank < ? AND id <> ?`
-	if !before {
-		q = `SELECT COUNT(*), COALESCE(MIN(rank), 0) FROM work_items WHERE scope_kind = ? AND scope_id = ? AND rank > ? AND id <> ?`
-	}
-	if err := tx.QueryRow(ctx, q, it.Scope.Kind, it.Scope.ID, orank, it.ID).Scan(&has, &neighbor); err != nil {
+	has, neighbor, err := tx.W().ItemRankNeighbor(it.Scope.Kind, it.Scope.ID, it.ID, orank, before)
+	if err != nil {
 		return 0, err
 	}
 	switch {
@@ -130,7 +121,7 @@ func (s *Store) betweenRank(ctx context.Context, tx DB, it *Item, orank int64, b
 		low, high = orank, neighbor
 	}
 	if high-low < 2 {
-		if _, err := tx.Exec(ctx, `UPDATE work_items SET rank = rank + ? WHERE scope_kind = ? AND scope_id = ? AND rank >= ? AND id <> ?`, rankGap, it.Scope.Kind, it.Scope.ID, high, it.ID); err != nil {
+		if err := tx.W().ItemRankShift(it.Scope.Kind, it.Scope.ID, it.ID, high, rankGap); err != nil {
 			return 0, err
 		}
 		high += rankGap

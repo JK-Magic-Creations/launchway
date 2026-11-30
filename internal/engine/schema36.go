@@ -7,13 +7,6 @@ package engine
 // schemaAccounts is the schema that brought built-in accounts.
 const schemaAccounts = 36
 
-func init() {
-	if len(migrations) != schemaAccounts-1 {
-		panic("the built-in accounts migration (36) must follow migrations 1 to 35")
-	}
-	migrations = append(migrations, accountsMigration)
-}
-
 // 36: built-in accounts.
 //
 //	local_accounts: one row per person who signs in with a password held by

@@ -139,7 +139,7 @@ func (s *Store) syncGroup(ctx context.Context, tx DB, sc Scope, eff *Effective, 
 		if err := s.setCriteria(ctx, tx, it.ID, crit, map[string]any{}); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE work_items SET version = version + 1, updated_at = ? WHERE id = ?`, ms(s.now()), it.ID); err != nil {
+		if err := tx.W().ItemBump(it.ID, ms(s.now())); err != nil {
 			return err
 		}
 		res.Synced++
@@ -181,13 +181,12 @@ func (s *Store) ruleMove(ctx context.Context, tx DB, it *Item, to string, closed
 		res = "completed"
 	}
 	now := ms(s.now())
-	if _, err := tx.Exec(ctx, `UPDATE work_items SET state = ?, resolution = ?, closed_at = ?, version = version + 1, updated_at = ? WHERE id = ?`, to, res, closedAt, now, it.ID); err != nil {
+	if err := tx.W().ItemClose(it.ID, to, res, closedAt, now); err != nil {
 		return err
 	}
 	actor := Actor{Name: "launchway", Kind: KindSystem, Via: "analysis"}
 	if err := s.event(ctx, tx, it.ID, actor, "state", 0, map[string]any{"from": it.State, "to": to, "by": kind}); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO work_comments(id, item_id, author, author_kind, body, created_at, edited_at) VALUES(?,?,?,?,?,?,0)`, newID("wcm"), it.ID, "launchway", KindSystem, why, now)
-	return err
+	return tx.W().CommentAdd(newID("wcm"), it.ID, "launchway", KindSystem, why, now)
 }

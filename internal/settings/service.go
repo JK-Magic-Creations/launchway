@@ -105,6 +105,8 @@ type Service struct {
 	// writeMu keeps this server's writes in turn; other servers' are kept
 	// apart by the revision.
 	writeMu sync.Mutex
+	// snapshot reads the stored configuration for a reload; nil means the engine's. A test sets it to fail the read.
+	snapshot func(store.Scope) (int64, []engine.ConfigObject, error)
 }
 
 // New returns the service for a server that started with boot.
@@ -349,8 +351,15 @@ func (s *Service) reloadLocked(first bool) error {
 	if !first && rev == s.rev && s.lastErr == "" {
 		return nil
 	}
-	rev, objs, err := s.eng.ConfigSnapshot(s.eng.LiveScope())
+	read := s.eng.ConfigSnapshot
+	if s.snapshot != nil {
+		read = s.snapshot
+	}
+	rev, objs, err := read(s.eng.LiveScope())
 	if err != nil {
+		// No consistent read (the configuration kept changing, or the database failed): nothing partial is used. The
+		// configuration in effect stays, and the next poll reads again.
+		s.log.Warn("the stored configuration could not be read; keeping the configuration in effect", "err", err)
 		return err
 	}
 	cp, err := s.composeChecked(objs)

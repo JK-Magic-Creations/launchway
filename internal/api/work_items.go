@@ -111,19 +111,22 @@ type workDetail struct {
 	Delivery    *workDelivered    `json:"delivery,omitempty"`
 	Usage       *work.UsageTotal  `json:"usage,omitempty"`
 	Actions     []string          `json:"actions"`
+	// Truncated names what was read only in part (a very long list of links, say), so a page does not show it as the whole.
+	Truncated []string `json:"truncated,omitempty"`
 }
 
 func (s *Server) workGet(w http.ResponseWriter, r *http.Request) {
 	c, ref := s.workCaller(r), r.PathValue("ref")
 	st := s.work()
-	it, err := st.Get(r.Context(), c, ref)
+	ctx, cuts := work.WithCuts(r.Context())
+	it, err := st.Get(ctx, c, ref)
 	if err != nil {
 		s.failWork(w, err)
 		return
 	}
 	d := workDetail{Item: it, Actions: []string{}}
-	if d.Links, err = st.Links(r.Context(), c, ref); err == nil {
-		d.Code, err = st.CodeLinks(r.Context(), c, ref)
+	if d.Links, err = st.Links(ctx, c, ref); err == nil {
+		d.Code, err = st.CodeLinks(ctx, c, ref)
 	}
 	if err == nil {
 		d.Attachments, err = st.Attachments(r.Context(), c, ref)
@@ -133,6 +136,7 @@ func (s *Server) workGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Delivery = s.deliveryOf(r, it, d.Code)
+	d.Truncated = cuts.List()
 	agent := ""
 	if it.Claim != nil {
 		agent = it.Claim.Agent
@@ -230,12 +234,13 @@ func (s *Server) workHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) workComments(w http.ResponseWriter, r *http.Request) {
-	cs, err := s.work().Comments(r.Context(), s.workCaller(r), r.PathValue("ref"))
+	ctx, cuts := work.WithCuts(r.Context())
+	cs, err := s.work().Comments(ctx, s.workCaller(r), r.PathValue("ref"))
 	if err != nil {
 		s.failWork(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"comments": cs})
+	writeJSON(w, http.StatusOK, map[string]any{"comments": cs, "truncated": len(cuts.List()) > 0})
 }
 
 func (s *Server) workComment(w http.ResponseWriter, r *http.Request) {
@@ -271,21 +276,23 @@ func (s *Server) workEditComment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) workCommentEdits(w http.ResponseWriter, r *http.Request) {
-	es, err := s.work().CommentEdits(r.Context(), s.workCaller(r), r.PathValue("id"))
+	ctx, cuts := work.WithCuts(r.Context())
+	es, err := s.work().CommentEdits(ctx, s.workCaller(r), r.PathValue("id"))
 	if err != nil {
 		s.failWork(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"edits": es})
+	writeJSON(w, http.StatusOK, map[string]any{"edits": es, "truncated": len(cuts.List()) > 0})
 }
 
 func (s *Server) workLinks(w http.ResponseWriter, r *http.Request) {
-	ls, err := s.work().Links(r.Context(), s.workCaller(r), r.PathValue("ref"))
+	ctx, cuts := work.WithCuts(r.Context())
+	ls, err := s.work().Links(ctx, s.workCaller(r), r.PathValue("ref"))
 	if err != nil {
 		s.failWork(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"links": ls})
+	writeJSON(w, http.StatusOK, map[string]any{"links": ls, "truncated": len(cuts.List()) > 0})
 }
 
 func (s *Server) workAddLink(w http.ResponseWriter, r *http.Request) {
@@ -315,12 +322,13 @@ func (s *Server) workRemoveLink(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) workCodeLinks(w http.ResponseWriter, r *http.Request) {
-	ls, err := s.work().CodeLinks(r.Context(), s.workCaller(r), r.PathValue("ref"))
+	ctx, cuts := work.WithCuts(r.Context())
+	ls, err := s.work().CodeLinks(ctx, s.workCaller(r), r.PathValue("ref"))
 	if err != nil {
 		s.failWork(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"code": ls})
+	writeJSON(w, http.StatusOK, map[string]any{"code": ls, "truncated": len(cuts.List()) > 0})
 }
 
 func (s *Server) workAddCodeLink(w http.ResponseWriter, r *http.Request) {

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/hub"
@@ -12,8 +13,8 @@ import (
 // AppendLogs stores output lines for the step held by leaseID. Sending logs
 // also renews the lease, and records that its runner was seen. The lines go
 // after those already stored: see AppendLogsAt for a call that may be repeated.
-func (e *Engine) AppendLogs(leaseID string, lines []LogLine) error {
-	return e.AppendLogsAt(leaseID, -1, lines)
+func (e *Engine) AppendLogs(sc store.Scope, leaseID string, lines []LogLine) error {
+	return e.AppendLogsAt(sc, leaseID, -1, lines)
 }
 
 // LogGapError says a batch starts after lines the server does not have: the
@@ -31,20 +32,20 @@ func (g *LogGapError) Is(t error) bool { return t == ErrConflict }
 // are skipped, so a repeat adds nothing and a partly repeated batch adds
 // only its new tail. An offset beyond what the server has is a LogGapError.
 // A negative offset means the runner does not count: lines are appended.
-func (e *Engine) AppendLogsAt(leaseID string, offset int, lines []LogLine) error {
+func (e *Engine) AppendLogsAt(sc store.Scope, leaseID string, offset int, lines []LogLine) error {
 	if len(lines) == 0 {
 		return nil
 	}
 	if len(lines) > MaxLogBatch {
 		return fmt.Errorf("%w: at most %d lines per call", ErrConflict, MaxLogBatch)
 	}
-	return e.db.retryTx(0, false, func() error { return e.appendLogs(leaseID, offset, lines) })
+	return e.db.retryTx(0, false, func() error { return e.appendLogs(sc, leaseID, offset, lines) })
 }
 
-func (e *Engine) appendLogs(leaseID string, offset int, lines []LogLine) error {
+func (e *Engine) appendLogs(sc store.Scope, leaseID string, offset int, lines []LogLine) error {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(sc)
 	if err != nil {
 		return err
 	}
@@ -69,7 +70,7 @@ func (e *Engine) appendLogs(leaseID string, offset int, lines []LogLine) error {
 		case skip < 0:
 			return &LogGapError{Have: have}
 		case skip >= len(lines):
-			return e.commitSeen(tx, runnerID, now)
+			return e.commitSeen(tx, sc, runnerID, now)
 		default:
 			lines = lines[skip:]
 		}
@@ -85,7 +86,7 @@ func (e *Engine) appendLogs(leaseID string, offset int, lines []LogLine) error {
 	if err != nil {
 		return err
 	}
-	if err := e.sawRunnerIn(tx, runnerID, now); err != nil {
+	if err := e.sawRunnerIn(tx, sc, runnerID, now); err != nil {
 		return err
 	}
 	// The lines of this step attempt are numbered after those already stored for it: a step that waited for room
@@ -134,8 +135,8 @@ type LogBatch struct {
 
 // commitSeen records that a runner was seen and commits: the whole of a
 // repeated log batch was already stored.
-func (e *Engine) commitSeen(tx *txx, runnerID string, now time.Time) error {
-	if err := e.sawRunnerIn(tx, runnerID, now); err != nil {
+func (e *Engine) commitSeen(tx *txx, sc store.Scope, runnerID string, now time.Time) error {
+	if err := e.sawRunnerIn(tx, sc, runnerID, now); err != nil {
 		return err
 	}
 	return tx.Commit()

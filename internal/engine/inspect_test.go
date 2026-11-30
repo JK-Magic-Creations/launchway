@@ -56,7 +56,7 @@ func TestInspectIdleFollowIsToldToStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := RunnerInfo{ID: "r", Name: "r", Targets: []string{"kind"}}
+	r := RunnerInfo{Scope: testScope, ID: "r", Name: "r", Targets: []string{"kind"}}
 	// The take reads the run, which does not exist here: it ends the request.
 	if j, _ := e.TakeInspect(context.Background(), r, r.Targets, 0); j != nil {
 		t.Fatalf("took %+v", j)

@@ -70,7 +70,7 @@ func (e *Engine) SeenRefs(project string) (map[string]string, error) {
 func (e *Engine) SeedRefs(project string, refs map[string]string, seenAt int64) error {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (e *Engine) PullRequests() bool { return e.knows(schemaPullRequests) }
 func (e *Engine) MoveRef(project string, ch RefChange) (bool, error) {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return false, err
 	}
@@ -128,7 +128,7 @@ func (e *Engine) RecordPush(project string, ch RefChange, d PushDecision) (bool,
 func (e *Engine) recordPush(project string, ch RefChange, d PushDecision) (bool, error) {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return false, err
 	}
@@ -251,7 +251,7 @@ func (e *Engine) PushDecisions(project string) ([]PushDecision, error) {
 // not at every poll, whichever servers poll.
 func (e *Engine) RecordDecision(project string, d PushDecision) error {
 	unlock := e.writeLock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		unlock()
 		return err

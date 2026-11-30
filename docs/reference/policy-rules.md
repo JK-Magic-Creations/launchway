@@ -62,7 +62,7 @@ flowchart TD
 | `deployed_images` | mapping | before deploying | every image the deployment writes is pinned by digest, built by this Flight, signed and scanned, as asked |
 | `approvals` | mapping | before deploying | at least `min` people other than the person who started the Flight approved an approval step before the deploy step |
 | `allowed_failures` | mapping | before deploying | at most `max` (none by default) of the steps before the deploy step failed and were allowed to (`on_failure: continue`) |
-| `refs` | mapping | before deploying | the Flight is of a branch or tag that matches the patterns |
+| `refs` | mapping | before deploying | the Flight is of a branch or tag that matches the patterns, and, when asked, was started by one of the listed events |
 | `image_push` | mapping | before an image push | an image step that pushes scans with `mode: enforce`, signs, makes an SBOM and provenance, and pushes only to allowed artifacts (registries), as asked |
 <!-- rule-catalogue:end -->
 
@@ -264,12 +264,13 @@ policies:
 
 ### Refs
 
-`refs` limits deployments to runs of some branches or tags. Give `branches`, `tags` or both. A pull-request or draft run is of neither, so it fails.
+`refs` limits deployments to Flights of some branches or tags, and to Flights that some events started. Give `branches`, `tags`, `events`, or a mix. The Flight passes when it is of a branch or tag that matches (if you list any) and its event is one of the listed events (if you list any). A pull-request or draft Flight is of neither branch nor tag, so it fails a rule that lists branches or tags.
 
 | Option | Type | Default | Values |
 |---|---|---|---|
 | `branches` | list of patterns | none | branch names such as `main` or `release/*` |
 | `tags` | list of patterns | none | tag names such as `v*` |
+| `events` | list of names | any | `push`, `manual`, `draft`, `pull_request`, `schedule` or `webhook`; any other name is refused when the file is read |
 
 ```yaml
 policies:
@@ -278,6 +279,40 @@ policies:
     rules:
       refs: { branches: [main], tags: ["v*"] }
 ```
+
+This example lets anyone who may push a tag launch any commit: a tag matching `v*` can point at any commit, including one that is on no protected branch, so the rule checks the name of the tag and not where its commit came from. Limit who may create tags in the Git hosting, or list `branches` only.
+
+#### Only a push to main may launch to an Environment
+
+A policy's `scope` cannot say this. `scope.events` only chooses which Flights the policy governs: a manual Flight is outside a policy scoped to `push`, so the policy would not judge it at all and it would go ahead. The `events` option of `refs` is a rule: a Flight it does not name is refused.
+
+```yaml
+policies:
+  - name: only-main-pushes-reach-prod
+    mode: enforce
+    waivers: none
+    scope: { environments: [shop-prod] }
+    rules:
+      refs: { branches: [main], events: [push] }
+```
+
+This holds an environment **by its name**. It does not decide what else a Flight on another branch may write: a pipeline that targets a lower environment can still change files or an application that production uses. Pair it with the Runner's environment-bound path and application rules (every rule listing `environments`), which hold what each environment name may write. Neither is enough alone. Name every environment that can reach production's files: an environment the policy does not name, or a name misspelled in `scope.environments`, is not governed (a server warns, when policies are loaded, about a scope that names an environment that is not configured). And `waivers: none` (see [Policy keys](#policy-keys)) stops anyone from waiving the rule.
+
+The pipeline file cannot change this. It is judged on the server, before the Launch is queued, with the event that started the Flight:
+
+| Flight | Event |
+|---|---|
+| a push to a branch, or a push of a tag | `push` |
+| a pull request | `pull_request` (its deploy steps are refused before any policy is judged) |
+| a draft (unsaved pipeline text) | `draft` (likewise) |
+| started by hand, from the web interface, the command line or the API | `manual` |
+| started by a schedule | `schedule` |
+| started by a webhook trigger | `webhook` |
+| started by a trigger on another Flight's or Launch's result, or by a replay of an event | `manual` |
+| a re-run | the event of the Flight it repeats |
+| a rollback or restore | `rollback`: these are never judged by the rules that judge a Launch, and the `events` option does not change that |
+
+To allow a tag push as well, list the tag pattern: `refs: { branches: [main], tags: ["v*"], events: [push] }`. Read the caveat under [Refs](#refs) first: a tag matching `v*` can point at any commit, so this lets whoever may create such a tag launch it.
 
 ### Image push
 
@@ -308,6 +343,7 @@ Each policy is a mapping with these keys. Unknown keys are refused.
 | `name` | text, required | none | lower-case letters, digits and hyphens, at most 63 characters; unique across the configuration and every source |
 | `description` | text | none | at most 500 characters |
 | `mode` | text, required | none | `enforce` or `report` |
+| `waivers` | text | usual rule | `none`: nobody may waive this policy, whatever role they hold (a waiver cannot be granted for it, and one on file does not count). The server-wide `policy.waivers.allow` is unchanged and still decides who may waive every other policy |
 | `scope` | mapping | every Flight | see [Scope](#scope) |
 | `rules` | mapping, required | none | at least one rule from the catalog |
 
@@ -315,7 +351,7 @@ There may be at most 200 policies in one list, and at most 100 values in any lis
 
 ## Scope
 
-`scope` narrows the runs a policy applies to. Every list that is given must match; an empty or missing list matches everything.
+`scope` narrows the runs a policy applies to. Every list that is given must match; an empty or missing list matches everything. **A policy with no `scope` governs every project and every environment**, so a rule written without one also judges Launches to staging and development.
 
 | Key | Values | Matching |
 |---|---|---|
@@ -459,6 +495,7 @@ How waivers behave:
 - Waivers are a log of grants and revocations. Each is written to the audit log as `policy.waive` or `policy.revoke_waiver`, allowed or refused.
 - A waiver counts only while it is in force: a decision made after it expires does not count it, even in a Flight that started before. A decision notes waivers that would have applied but had expired.
 - A rule is judged again when the Flight is resumed or re-run, so the usual path is to grant a waiver, then resume the Flight.
+- A policy with `waivers: none` cannot be waived by anyone: granting a waiver for it is refused, and a waiver on file for it (granted before the policy said so) does not count; the decision notes it.
 - Who may waive is `policy.waivers.allow` on the Repository. A deploy rule needs that role on the environment too; a waiver that names no environment needs it from an access binding not limited to environments. A limited API token never grants more than its limits. See [roles](roles.md).
 - On an environment with `protected: true`, the person who started a Flight may not waive its deploy rules, unless `approvals.allow_self` lets people approve their own runs: a waiver of theirs for that Flight is refused, and a project-wide waiver they granted is not applied to their Flights there.
 

@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Link kinds between two items.
@@ -16,6 +18,10 @@ const (
 	// LinkDecides runs from a decision record to what it decides (an item); see decisions.go.
 	LinkDecides = "decides"
 )
+
+// MaxLinksPerItem is the most links (to items, or to code) one read of an item's links returns, and the most an item's blocks
+// chain follows from one item in one step.
+const MaxLinksPerItem = 5000
 
 // Link is a typed link from one item to another. blocks and duplicates have a
 // direction (from blocks to; from duplicates to); relates is symmetric.
@@ -60,11 +66,11 @@ func (s *Store) AddLink(ctx context.Context, c Caller, fromRef, kind, toRef stri
 	}
 	l := &Link{ID: newID("wl")}
 	err = s.tx(ctx, func(tx DB) error {
-		var n int
-		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM work_links WHERE from_id = ? AND to_id = ? AND kind = ?`, from.ID, to.ID, kind).Scan(&n); err != nil {
+		had, err := tx.W().LinkHas(from.ID, to.ID, kind)
+		if err != nil {
 			return err
 		}
-		if n > 0 {
+		if had {
 			return conflict("%s already %s %s", from.Ref, kind, to.Ref)
 		}
 		if kind == LinkBlocks {
@@ -78,7 +84,7 @@ func (s *Store) AddLink(ctx context.Context, c Caller, fromRef, kind, toRef stri
 				return invalid("that would make a cycle: %s blocks itself through %s", from.Ref, strings.Join(names, " blocks "))
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO work_links(id, from_id, to_id, kind, created_by, created_at) VALUES(?,?,?,?,?,?)`, l.ID, from.ID, to.ID, kind, c.Name, ms(s.now())); err != nil {
+		if err := tx.W().LinkAdd(l.ID, from.ID, to.ID, kind, c.Name, ms(s.now())); err != nil {
 			return err
 		}
 		if err := s.event(ctx, tx, from.ID, c.Actor, "linked", 0, map[string]any{"kind": kind, "other": to.Ref}); err != nil {
@@ -94,6 +100,9 @@ func (s *Store) AddLink(ctx context.Context, c Caller, fromRef, kind, toRef stri
 	return l, nil
 }
 
+// search are the limits of the search for a cycle (a test lowers them); a link whose search reaches either is refused.
+var search = struct{ nodes, perItem int }{5000, MaxLinksPerItem}
+
 // blockPath finds a chain of blocks links from one item to another (so that
 // adding the opposite link would close a cycle), returning the ids along it.
 func (s *Store) blockPath(ctx context.Context, tx DB, start, target string) ([]string, error) {
@@ -103,7 +112,10 @@ func (s *Store) blockPath(ctx context.Context, tx DB, start, target string) ([]s
 	}
 	nodes := []node{{start, -1}}
 	seen := map[string]bool{start: true}
-	for i := 0; i < len(nodes) && len(nodes) < 5000; i++ {
+	for i := 0; i < len(nodes); i++ {
+		if len(nodes) >= search.nodes {
+			return nil, invalid("the chain of items this one blocks is too long to check for a cycle (more than %d items), so the link is not added", search.nodes)
+		}
 		if nodes[i].id == target {
 			var path []string
 			for j := i; j >= 0; j = nodes[j].prev {
@@ -111,9 +123,14 @@ func (s *Store) blockPath(ctx context.Context, tx DB, start, target string) ([]s
 			}
 			return path, nil
 		}
-		next, err := queryAll(ctx, tx, scanString, `SELECT to_id FROM work_links WHERE from_id = ? AND kind = 'blocks'`, nodes[i].id)
+		next, more, err := tx.W().LinkBlocks(nodes[i].id, search.perItem)
 		if err != nil {
 			return nil, err
+		}
+		if more {
+			// A cycle could be behind the links that were not read: refuse rather than guess there is none.
+			s.cut(ctx, "the items an item blocks")
+			return nil, invalid("an item in that chain blocks more than %d items, too many to check for a cycle, so the link is not added", search.perItem)
 		}
 		for _, id := range next {
 			if !seen[id] {
@@ -126,9 +143,8 @@ func (s *Store) blockPath(ctx context.Context, tx DB, start, target string) ([]s
 }
 
 func (s *Store) refOf(ctx context.Context, db DB, id string) string {
-	var k, sid string
-	var n int
-	if db.QueryRow(ctx, `SELECT scope_kind, scope_id, number FROM work_items WHERE id = ?`, id).Scan(&k, &sid, &n) != nil {
+	k, sid, n, err := db.W().ItemPlace(id)
+	if err != nil {
 		return id
 	}
 	p, _ := s.prefixIn(ctx, db, Scope{Kind: k, ID: sid})
@@ -137,8 +153,7 @@ func (s *Store) refOf(ctx context.Context, db DB, id string) string {
 
 // RemoveLink removes a link.
 func (s *Store) RemoveLink(ctx context.Context, c Caller, id string) error {
-	var from, to, kind string
-	err := s.db.QueryRow(ctx, `SELECT from_id, to_id, kind FROM work_links WHERE id = ?`, id).Scan(&from, &to, &kind)
+	from, to, kind, err := s.rd(ctx).W().LinkEnds(id)
 	if isNoRows(err) {
 		return notFound("no link " + id)
 	}
@@ -153,7 +168,7 @@ func (s *Store) RemoveLink(ctx context.Context, c Caller, id string) error {
 		return forbidden("you may not change work in %s", fi.Scope)
 	}
 	return s.tx(ctx, func(tx DB) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM work_links WHERE id = ?`, id); err != nil {
+		if err := tx.W().LinkRemove(id); err != nil {
 			return err
 		}
 		return s.event(ctx, tx, from, c.Actor, "unlinked", 0, map[string]any{"kind": kind, "other": s.refOf(ctx, tx, to)})
@@ -172,21 +187,26 @@ func (s *Store) Links(ctx context.Context, c Caller, ref string) ([]Link, error)
 		from, to string
 		at       int64
 	}
-	rs, err := queryAll(ctx, s.db, func(sc scanner) (raw, error) {
+	var rs []raw
+	more, err := s.rd(ctx).W().LinksOf(it.ID, MaxLinksPerItem, func(sc store.Row) error {
 		var r raw
-		err := sc.Scan(&r.l.ID, &r.from, &r.to, &r.l.Kind, &r.l.CreatedBy, &r.at)
-		return r, err
-	}, `SELECT id, from_id, to_id, kind, created_by, created_at FROM work_links WHERE from_id = ? OR to_id = ? ORDER BY created_at`, it.ID, it.ID)
+		if err := sc.Scan(&r.l.ID, &r.from, &r.to, &r.l.Kind, &r.l.CreatedBy, &r.at); err != nil {
+			return err
+		}
+		rs = append(rs, r)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, more, "the links of an item")
 	out := []Link{}
 	for _, r := range rs {
-		a, err := s.load(ctx, s.db, r.from)
+		a, err := s.load(ctx, s.rd(ctx), r.from)
 		if err != nil {
 			continue
 		}
-		b, err := s.load(ctx, s.db, r.to)
+		b, err := s.load(ctx, s.rd(ctx), r.to)
 		if err != nil {
 			continue
 		}
@@ -247,14 +267,11 @@ func (s *Store) LinkCode(ctx context.Context, c Caller, itemRef string, l CodeLi
 	}
 	var out CodeLink
 	err = s.tx(ctx, func(tx DB) error {
-		var id string
-		var oldState string
-		qerr := tx.QueryRow(ctx, `SELECT id, state FROM work_code_links WHERE item_id = ? AND kind = ? AND repo = ? AND ref = ?`, it.ID, l.Kind, l.Repo, l.Ref).Scan(&id, &oldState)
+		id, oldState, qerr := tx.W().CodeLinkFind(it.ID, l.Kind, l.Repo, l.Ref)
 		switch {
 		case isNoRows(qerr):
 			id = newID("wk")
-			if _, err := tx.Exec(ctx, `INSERT INTO work_code_links(id, item_id, kind, repo, ref, title, state, closes, source, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-				id, it.ID, l.Kind, l.Repo, l.Ref, l.Title, l.State, closes, l.Source, now, now); err != nil {
+			if err := tx.W().CodeLinkAdd(id, it.ID, l.Kind, l.Repo, l.Ref, l.Title, l.State, closes, l.Source, now); err != nil {
 				return err
 			}
 			if err := s.event(ctx, tx, it.ID, c.Actor, "code_linked", 0, map[string]any{"kind": l.Kind, "repo": l.Repo, "ref": l.Ref, "source": l.Source}); err != nil {
@@ -263,7 +280,7 @@ func (s *Store) LinkCode(ctx context.Context, c Caller, itemRef string, l CodeLi
 		case qerr != nil:
 			return qerr
 		default:
-			if _, err := tx.Exec(ctx, `UPDATE work_code_links SET title = CASE WHEN ? <> '' THEN ? ELSE title END, state = ?, closes = ?, updated_at = ? WHERE id = ?`, l.Title, l.Title, l.State, closes, now, id); err != nil {
+			if err := tx.W().CodeLinkUpdate(id, l.Title, l.State, closes, now); err != nil {
 				return err
 			}
 			if oldState != l.State && l.State != "" {
@@ -291,35 +308,35 @@ func (s *Store) CodeLinks(ctx context.Context, c Caller, ref string) ([]CodeLink
 }
 
 func (s *Store) codeLinksOf(ctx context.Context, id string) ([]CodeLink, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, kind, repo, ref, title, state, closes, source, created_at, updated_at FROM work_code_links WHERE item_id = ? ORDER BY kind, created_at`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []CodeLink{}
-	for rows.Next() {
+	more, err := s.rd(ctx).W().CodeLinksOf(id, MaxLinksPerItem, func(r store.Row) error {
 		var l CodeLink
 		var cl int
 		var cr, up int64
-		if err := rows.Scan(&l.ID, &l.Kind, &l.Repo, &l.Ref, &l.Title, &l.State, &cl, &l.Source, &cr, &up); err != nil {
-			return nil, err
+		if err := r.Scan(&l.ID, &l.Kind, &l.Repo, &l.Ref, &l.Title, &l.State, &cl, &l.Source, &cr, &up); err != nil {
+			return err
 		}
 		l.Closes, l.CreatedAt, l.UpdatedAt = cl == 1, iso(cr), iso(up)
 		out = append(out, l)
+		return nil
+	})
+	if err == nil {
+		s.cutIf(ctx, more, "the links of an item to code")
 	}
-	return out, rows.Err()
+	return out, err
 }
 
 // ItemsForCode finds the items tied to a piece of code (a commit, a pull
 // request), as the caller may see them.
 func (s *Store) ItemsForCode(ctx context.Context, c Caller, kind, repo, ref string) ([]*Item, error) {
-	idList, err := queryAll(ctx, s.db, scanString, `SELECT item_id FROM work_code_links WHERE kind = ? AND repo = ? AND ref = ?`, kind, repo, ref)
+	idList, more, err := s.rd(ctx).W().CodeLinkItems(kind, repo, ref, MaxLinksPerItem)
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, more, "the items tied to a piece of code")
 	out := []*Item{}
 	for _, id := range idList {
-		it, err := s.load(ctx, s.db, id)
+		it, err := s.load(ctx, s.rd(ctx), id)
 		if err == nil && c.canSee(it) {
 			out = append(out, it)
 		}
@@ -423,15 +440,14 @@ func (s *Store) ResolveRef(ctx context.Context, home Scope, r Reference) (*Item,
 	default:
 		sc = home
 	}
-	var id string
-	err := s.db.QueryRow(ctx, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND number = ?`, sc.Kind, sc.ID, r.Number).Scan(&id)
+	id, err := s.rd(ctx).W().ItemIDByNumber(sc.Kind, sc.ID, r.Number)
 	if isNoRows(err) {
 		return nil, notFound("no item " + r.Ref)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.load(ctx, s.db, id)
+	return s.load(ctx, s.rd(ctx), id)
 }
 
 func isWordByte(b byte) bool {

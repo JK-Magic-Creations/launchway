@@ -48,7 +48,7 @@ func (e *Engine) collectMetrics() {
 		fillQueue(q)
 	}
 	metrics.StationsOnline.Reset()
-	_ = e.rosterMetrics(func(q *store.Q) error {
+	_ = e.rosterMetrics(e.scope0(), func(q *store.Q) error {
 		rows, err := store.StationsByPool(q, now-RunnerOffline.Milliseconds())
 		for _, r := range rows {
 			metrics.StationsOnline.Set(float64(r.N), r.Pool)
@@ -56,7 +56,7 @@ func (e *Engine) collectMetrics() {
 		return err
 	})
 	metrics.LeasesActive.Reset()
-	_ = e.rosterMetrics(func(q *store.Q) error {
+	_ = e.rosterMetrics(e.scope0(), func(q *store.Q) error {
 		rows, err := store.LeasesByPool(q)
 		for _, r := range rows {
 			metrics.LeasesActive.Set(float64(r.N), r.Pool)

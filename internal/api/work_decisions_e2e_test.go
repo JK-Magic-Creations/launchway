@@ -102,3 +102,36 @@ func TestDecisionRecordsAndTheirExport(t *testing.T) {
 		t.Fatalf("a second export after the merge: %d %s", r.status, r.body)
 	}
 }
+
+// The list of decision records says when it was cut at the most one list returns.
+func TestDecisionListSaysWhenItWasCut(t *testing.T) {
+	e, _ := hostedEnv(t, envOpts{})
+	otto := e.signIn(t, "otto")
+	hostedRepo(t, e, "acme/shop")
+	base := e.srv.URL + "/api/v1/work"
+	var d work.Item
+	otto.do("POST", base+"/items", `{"title":"First","type":"decision","repository":"acme/shop"}`).json(t, &d)
+	var kind, id string
+	db := e.eng.StoreEnv().DB
+	if err := db.QueryRow(`SELECT scope_kind, scope_id FROM work_items WHERE type = 'decision'`).Scan(&kind, &id); err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		Items     []work.DecisionRow
+		Truncated bool
+	}
+	otto.get(base+"/decisions?status=proposed").json(t, &list)
+	if len(list.Items) != 1 || list.Truncated {
+		t.Fatalf("a list that fits: %d items, truncated %v", len(list.Items), list.Truncated)
+	}
+	if _, err := db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO work_items(base_id, id, scope_kind, scope_id, number, type, title, created_at, updated_at)
+		SELECT ?, 'bulk' || i, ?, ?, 1000 + i, 'decision', 'bulk ' || i, 1, 1 FROM n`, work.MaxDecisionList+5, string(e.eng.LiveScope().ID()), kind, id); err != nil {
+		t.Fatal(err)
+	}
+	list.Items, list.Truncated = nil, false
+	otto.get(base+"/decisions?status=proposed").json(t, &list)
+	if len(list.Items) != work.MaxDecisionList || !list.Truncated {
+		t.Fatalf("a list past the ceiling: %d items, truncated %v", len(list.Items), list.Truncated)
+	}
+}

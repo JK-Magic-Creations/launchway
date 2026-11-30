@@ -232,7 +232,7 @@ func (e *Engine) RecordEvent(ev EventRecord, ds ...EventDecision) (string, error
 		return "", nil
 	}
 	unlock := e.writeLock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		unlock()
 		return "", err
@@ -258,7 +258,7 @@ func (e *Engine) AddDecision(eventID string, d EventDecision) error {
 	}
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return err
 	}

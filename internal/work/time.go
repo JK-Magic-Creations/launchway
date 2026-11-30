@@ -70,6 +70,8 @@ type TimeLog struct {
 	// nil when there is no estimate or the unit is points, with Note saying why.
 	RemainingHours *float64 `json:"remaining_hours,omitempty"`
 	Note           string   `json:"note,omitempty"`
+	// Truncated says the entries (or the running timers) stopped at the most one read returns, so the totals are of what is shown.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 func (s *Store) timeActor(c Caller) error {
@@ -118,11 +120,12 @@ func (s *Store) TimeOn(ctx context.Context, c Caller, ref string) (*TimeLog, err
 	if err != nil {
 		return nil, err
 	}
-	rows, err := store.TimeOfItem(ctx, s.db, it.ID)
+	rows, more, err := s.rd(ctx).W().TimeOfItem(it.ID)
 	if err != nil {
 		return nil, err
 	}
-	out := &TimeLog{Item: it.Ref, Entries: []TimeEntry{}, ByPerson: []PersonMinutes{}, Running: []RunningTimer{}, Estimate: it.Estimate}
+	s.cutIf(ctx, more, "the time entries of an item")
+	out := &TimeLog{Truncated: more, Item: it.Ref, Entries: []TimeEntry{}, ByPerson: []PersonMinutes{}, Running: []RunningTimer{}, Estimate: it.Estimate}
 	per := map[string]int{}
 	for _, r := range rows {
 		out.Entries = append(out.Entries, entryOf(r, it.Ref, ""))
@@ -130,10 +133,12 @@ func (s *Store) TimeOn(ctx context.Context, c Caller, ref string) (*TimeLog, err
 		per[r.Who] += r.Minutes
 	}
 	out.ByPerson = sortedPeople(per)
-	run, err := store.TimeRunningOn(ctx, s.db, it.ID)
+	run, runMore, err := s.rd(ctx).W().TimeRunningOn(it.ID)
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, runMore, "the running timers on an item")
+	out.Truncated = out.Truncated || runMore
 	for _, r := range run {
 		out.Running = append(out.Running, s.runningOf(r, it.Ref, it.Title))
 	}
@@ -197,7 +202,7 @@ func (s *Store) StartTimer(ctx context.Context, c Caller, ref string) (*RunningT
 	}
 	var out RunningTimer
 	err = s.tx(ctx, func(tx DB) error {
-		if cur, ok, err := store.TimeRunning(ctx, tx, c.Name); err != nil {
+		if cur, ok, err := tx.W().TimeRunning(c.Name); err != nil {
 			return err
 		} else if ok {
 			where := cur.Item
@@ -208,7 +213,7 @@ func (s *Store) StartTimer(ctx context.Context, c Caller, ref string) (*RunningT
 		}
 		now := ms(s.now())
 		row := store.TimeRow{ID: newID("wt"), Item: it.ID, Who: c.Name, Kind: "timer", Day: dayOf(s.now()), StartedAt: now, CreatedAt: now, UpdatedAt: now}
-		if err := store.TimeInsert(ctx, tx, row); err != nil {
+		if err := tx.W().TimeInsert(row); err != nil {
 			return err
 		}
 		out = s.runningOf(row, it.Ref, it.Title)
@@ -219,11 +224,11 @@ func (s *Store) StartTimer(ctx context.Context, c Caller, ref string) (*RunningT
 
 // RunningTimer returns the caller's running timer, or nil.
 func (s *Store) RunningTimerOf(ctx context.Context, c Caller) (*RunningTimer, error) {
-	cur, ok, err := store.TimeRunning(ctx, s.db, c.Name)
+	cur, ok, err := s.rd(ctx).W().TimeRunning(c.Name)
 	if err != nil || !ok {
 		return nil, err
 	}
-	it, err := s.load(ctx, s.db, cur.Item)
+	it, err := s.load(ctx, s.rd(ctx), cur.Item)
 	if err != nil {
 		return nil, err
 	}
@@ -238,28 +243,28 @@ func (s *Store) StopTimer(ctx context.Context, c Caller, note string) (*TimeEntr
 	if err != nil {
 		return nil, err
 	}
-	cur, ok, err := store.TimeRunning(ctx, s.db, c.Name)
+	cur, ok, err := s.rd(ctx).W().TimeRunning(c.Name)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, notFound("you have no timer running")
 	}
-	it, err := s.load(ctx, s.db, cur.Item)
+	it, err := s.load(ctx, s.rd(ctx), cur.Item)
 	if err != nil {
 		return nil, err
 	}
 	end := ms(s.now())
 	minutes := int(math.Round(float64(end-cur.StartedAt) / 60000))
 	minutes = min(max(minutes, 1), MaxTimeMinutes)
-	done, err := store.TimeFinish(ctx, s.db, cur.ID, end, minutes, note)
+	done, err := s.rd(ctx).W().TimeFinish(cur.ID, end, minutes, note)
 	if err != nil {
 		return nil, err
 	}
 	if !done {
 		return nil, conflict("the timer was stopped already")
 	}
-	got, _, err := store.TimeGet(ctx, s.db, cur.ID)
+	got, _, err := s.rd(ctx).W().TimeGet(cur.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +289,7 @@ func (s *Store) LogTime(ctx context.Context, c Caller, ref string, minutes int, 
 	}
 	now := ms(s.now())
 	row := store.TimeRow{ID: newID("wt"), Item: it.ID, Who: c.Name, Kind: "manual", Day: day, Minutes: minutes, Note: note, CreatedAt: now, UpdatedAt: now}
-	if err := store.TimeInsert(ctx, s.db, row); err != nil {
+	if err := s.rd(ctx).W().TimeInsert(row); err != nil {
 		return nil, err
 	}
 	e := entryOf(row, it.Ref, it.Title)
@@ -293,7 +298,7 @@ func (s *Store) LogTime(ctx context.Context, c Caller, ref string, minutes int, 
 
 // ownEntry finds an entry that is the caller's, as seen through an item the caller may still see.
 func (s *Store) ownEntry(ctx context.Context, c Caller, id string) (store.TimeRow, *Item, error) {
-	row, ok, err := store.TimeGet(ctx, s.db, id)
+	row, ok, err := s.rd(ctx).W().TimeGet(id)
 	if err != nil {
 		return row, nil, err
 	}
@@ -339,7 +344,7 @@ func (s *Store) EditTime(ctx context.Context, c Caller, id string, minutes *int,
 			return nil, err
 		}
 	}
-	if _, err := store.TimeUpdate(ctx, s.db, id, c.Name, row.Minutes, row.Note, row.Day, ms(s.now())); err != nil {
+	if _, err := s.rd(ctx).W().TimeUpdate(id, c.Name, row.Minutes, row.Note, row.Day, ms(s.now())); err != nil {
 		return nil, err
 	}
 	e := entryOf(row, it.Ref, it.Title)
@@ -354,7 +359,7 @@ func (s *Store) DeleteTime(ctx context.Context, c Caller, id string) error {
 	if _, _, err := s.ownEntry(ctx, c, id); err != nil {
 		return err
 	}
-	_, err := store.TimeDelete(ctx, s.db, id, c.Name)
+	_, err := s.rd(ctx).W().TimeDelete(id, c.Name)
 	return err
 }
 
@@ -404,7 +409,7 @@ func (s *Store) TimeReport(ctx context.Context, c Caller, q TimeQuery) (*TimeRep
 	if err != nil {
 		return nil, err
 	}
-	rows, err := store.TimeEntries(ctx, s.db, store.TimeFilter{Visible: vis, VisibleArgs: args, Who: q.Who, FromDay: q.From, ToDay: q.To}, MaxTimeExport+1)
+	rows, err := s.rd(ctx).W().TimeEntries(store.TimeFilter{Visible: vis, VisibleArgs: args, Who: q.Who, FromDay: q.From, ToDay: q.To}, MaxTimeExport+1)
 	if err != nil {
 		return nil, err
 	}
@@ -419,7 +424,7 @@ func (s *Store) TimeReport(ctx context.Context, c Caller, q TimeQuery) (*TimeRep
 		sc := Scope{Kind: r.Scope, ID: r.ScopeID}
 		p, ok := prefixes[sc]
 		if !ok {
-			if p, err = s.prefixIn(ctx, s.db, sc); err != nil {
+			if p, err = s.prefixIn(ctx, s.rd(ctx), sc); err != nil {
 				return nil, err
 			}
 			prefixes[sc] = p

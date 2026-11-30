@@ -178,7 +178,7 @@ func (s *Server) reviewRollback(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, msg)
 		return
 	}
-	if err := s.Engine.AcknowledgeRollback(r.PathValue("id"), id.User, id.Groups, in.Comment); err != nil {
+	if err := s.Engine.AcknowledgeRollback(s.baseScope(r), r.PathValue("id"), id.User, id.Groups, in.Comment); err != nil {
 		s.fail(w, err)
 		return
 	}

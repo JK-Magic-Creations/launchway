@@ -63,22 +63,22 @@ func controlSetup(t *testing.T) (*authEnv, string) {
 	}
 	// Build, apply, and a snapshot of the canary paused at step 1.
 	ctx := context.Background()
-	j, err := e.eng.Lease(ctx, engine.RunnerInfo{ID: "b", Name: "b"}, 0)
+	j, err := e.eng.Lease(ctx, engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "b", Name: "b"}, 0)
 	if err != nil || j == nil {
 		t.Fatalf("lease: %v", err)
 	}
-	e.eng.Start(j.LeaseID)
+	e.eng.Start(e.eng.LiveScope(), j.LeaseID)
 	zero := 0
-	if err := e.eng.Finish(j.LeaseID, engine.Result{Outcome: "succeeded", ExitCode: &zero, Outputs: map[string]string{"tag": "2"}}); err != nil {
+	if err := e.eng.Finish(e.eng.LiveScope(), j.LeaseID, engine.Result{Outcome: "succeeded", ExitCode: &zero, Outputs: map[string]string{"tag": "2"}}); err != nil {
 		t.Fatal(err)
 	}
-	dr := engine.RunnerInfo{ID: "d", Name: "deployer", Targets: []string{"kind"}}
+	dr := engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "d", Name: "deployer", Targets: []string{"kind"}}
 	dj, err := e.eng.LeaseDeploy(ctx, dr, dr.Targets, 0)
 	if err != nil || dj == nil {
 		t.Fatalf("deploy lease: %v", err)
 	}
-	e.eng.Start(dj.LeaseID)
-	if err := e.eng.Finish(dj.LeaseID, engine.Result{Outcome: "succeeded", Deploy: &engine.DeployFacts{Commit: "c2", Changed: true}}); err != nil {
+	e.eng.Start(e.eng.LiveScope(), dj.LeaseID)
+	if err := e.eng.Finish(e.eng.LiveScope(), dj.LeaseID, engine.Result{Outcome: "succeeded", Deploy: &engine.DeployFacts{Commit: "c2", Changed: true}}); err != nil {
 		t.Fatal(err)
 	}
 	items, _, err := e.eng.Watch(ctx, dr, dr.Targets, "-", 0)

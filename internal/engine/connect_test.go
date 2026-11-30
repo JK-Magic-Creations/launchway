@@ -103,7 +103,7 @@ func TestOpenWaitsForTheDatabase(t *testing.T) {
 	if n := strings.Count(logs.String(), "the database does not answer yet"); n < 2 {
 		t.Fatalf("%d attempts logged:\n%s", n, logs.String())
 	}
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, fanOut), Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, fanOut), Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 		t.Fatal(err)
 	}
 }

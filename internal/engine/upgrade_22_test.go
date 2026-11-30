@@ -88,7 +88,7 @@ func TestUpgradeFromSchema22AndBack(t *testing.T) {
 	if d, err := older.GetRun(flowRun); err != nil || !d.NeedsNewerServer {
 		t.Fatalf("the schema-22 build's view of a flow control run: %+v %v", d, err)
 	}
-	arm := RunnerInfo{ID: "r22", Name: "r22", Features: FeatureArtifacts}
+	arm := RunnerInfo{Scope: testScope, ID: "r22", Name: "r22", Features: FeatureArtifacts}
 	for {
 		j, err := older.Lease(context.Background(), arm, 0)
 		if err != nil {
@@ -100,7 +100,7 @@ func TestUpgradeFromSchema22AndBack(t *testing.T) {
 		if j.RunID == flowRun {
 			t.Fatalf("the schema-22 build leased the flow control run")
 		}
-		if _, err := older.Start(j.LeaseID); err != nil {
+		if _, err := older.Start(older.LiveScope(), j.LeaseID); err != nil {
 			t.Fatal(err)
 		}
 		ok(t, older, j, nil)

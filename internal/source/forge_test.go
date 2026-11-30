@@ -105,7 +105,7 @@ func TestPullRequestsIntoRunOnlyForTheirTargets(t *testing.T) {
 			if tr, err := eng.RunTrigger(r.ID); err != nil || tr.PullRequestInto != "main" {
 				t.Fatalf("%+v %v", tr, err)
 			}
-			j, err := eng.Lease(context.Background(), engine.RunnerInfo{ID: "r"}, 0)
+			j, err := eng.Lease(context.Background(), engine.RunnerInfo{Scope: eng.LiveScope(), ID: "r"}, 0)
 			if err != nil || j == nil || j.Env["LAUNCHWAY_PULL_REQUEST_INTO"] == "" {
 				t.Fatalf("%+v %v", j, err)
 			}

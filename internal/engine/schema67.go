@@ -7,13 +7,6 @@ package engine
 // schemaOverview is the schema that brought them.
 const schemaOverview = 67
 
-func init() {
-	if len(migrations) != schemaOverview-1 {
-		panic("migration 67 must follow migrations 1 to 66")
-	}
-	migrations = append(migrations, overviewMigration)
-}
-
 // 67: repo_languages holds one answer per repository, made for the commit named (a different head makes a new one).
 // repo_contributors holds one row per repository and period: the job's state (pending, running, done, failed), the
 // commit it was or is made for and, when done, the answer as JSON. Nothing in either is a source of truth: both can be

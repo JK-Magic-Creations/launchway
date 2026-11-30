@@ -69,7 +69,7 @@ func TestSharedTokenCannotClaimAnEnrolledRunner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vrun, err := eng.CreateRun(engine.NewRun{Project: "shop", Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
+	vrun, err := eng.CreateRun(eng.LiveScope(), engine.NewRun{Project: "shop", Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
 		Source: engine.Source{Kind: "git", URL: "https://git.example/shop.git"}})
 	if err != nil {
 		t.Fatal(err)

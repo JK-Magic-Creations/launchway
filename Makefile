@@ -400,9 +400,10 @@ lint-baseline-update: $(GOLANGCI_LINT)
 	@$(GOLANGCI_LINT) run --output.json.path=bin/lint-report.json --output.text.path=stderr ./... >/dev/null 2>&1; rc=$$?; [ $$rc -le 1 ]
 	go run ./scripts/quality/lintbaseline update bin/lint-report.json $(QUALITY_DIR)/lint-baseline.json
 
-# Allowed imports between internal packages, and the size ratchet.
+# Every architecture test: allowed imports between internal packages, the wall's lists, the size ratchet. It runs the whole
+# package with no -run filter, so a new test cannot be left out (TestMakeArchRunsEveryArchitectureTest holds this).
 arch:
-	go test -count=1 -run 'TestImportsAreInTheTable|TestTableHasNoStaleEdges|TestForbiddenEdges|TestKnownExceptionsAreStillNeeded|TestNoNewSQLOutsideTheStore|TestScopeDoorsAreCalledOnlyFromTheirFiles|TestEveryPackageThatCanRunGitCallsNoPrompt|TestNoPromptTablesHaveNoStaleEntries|TestNoPromptRuleCannotBeBypassed|TestShellScriptsThatReachGitNeverPrompt|TestTestlibHidesConfigurationOnlyWithSafeDirectory' ./internal/archtest/
+	go test -count=1 ./internal/archtest/
 
 originality:
 	go test -count=1 -run TestNoOtherProductsAreNamed ./internal/archtest/

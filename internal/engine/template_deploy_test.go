@@ -45,15 +45,15 @@ func TestTemplateDeployIsCheckedAgainstTheEnvironment(t *testing.T) {
 	src2 := gitSource
 	src2.Libraries = []LibrarySource{{Name: "l", URL: "https://git.example/l.git", Commit: strings.Repeat("ab", 20)}}
 	gitSource := src2
-	if _, err := e.CreateRun(NewRun{Project: "shop", Pipeline: expand("prod"), Source: gitSource}); err != nil {
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: expand("prod"), Source: gitSource}); err != nil {
 		t.Fatalf("the project's own environment: %v", err)
 	}
 	var ps pipeline.Problems
-	_, err := e.CreateRun(NewRun{Project: "other", Pipeline: expand("prod"), Source: gitSource})
+	_, err := e.CreateRun(e.LiveScope(), NewRun{Project: "other", Pipeline: expand("prod"), Source: gitSource})
 	if !errors.As(err, &ps) || !strings.Contains(ps[0].Message, "cd/deploy: project other may not deploy to prod") || ps[0].Line != 0 {
 		t.Fatalf("a project the environment does not list: %v", err)
 	}
-	_, err = e.CreateRun(NewRun{Project: "shop", Pipeline: expand("staging"), Source: gitSource})
+	_, err = e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: expand("staging"), Source: gitSource})
 	if !errors.As(err, &ps) || !strings.Contains(ps[0].Message, `environment "staging" is not configured on this server`) {
 		t.Fatalf("an environment the server does not have: %v", err)
 	}

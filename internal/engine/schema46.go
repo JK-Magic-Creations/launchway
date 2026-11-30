@@ -6,13 +6,6 @@ package engine
 // schemaReleases is the schema that brought them.
 const schemaReleases = 46
 
-func init() {
-	if len(migrations) != schemaReleases-1 {
-		panic("the releases migration (46) must follow migrations 1 to 45")
-	}
-	migrations = append(migrations, releasesMigration)
-}
-
 // 46: releases.
 //
 //	release_settings is, per project, how versions are written and ordered (scheme), the tag

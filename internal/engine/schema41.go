@@ -7,13 +7,6 @@ package engine
 // schemaToggles is the schema that brought feature toggles.
 const schemaToggles = 41
 
-func init() {
-	if len(migrations) != schemaToggles-1 {
-		panic("the toggles migration (41) must follow migrations 1 to 40")
-	}
-	migrations = append(migrations, togglesMigration)
-}
-
 // 41: feature toggles.
 //
 //	toggles: a toggle's definition, at a level (installation, organization,

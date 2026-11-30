@@ -36,7 +36,7 @@ func scanRun(t *testing.T, e *Engine, ref string, files ...ReportFile) string {
 	id := create(t, e, findingsPipeline, Trigger{Event: "push", Ref: ref, Branch: strings.TrimPrefix(ref, "refs/heads/")})
 	j := take(t, e)
 	zero := 0
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Findings: &CollectedReports{Files: files}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Findings: &CollectedReports{Files: files}}); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -144,9 +144,9 @@ func TestRerunShowsReusedFindings(t *testing.T) {
 	id := create(t, e, src, Trigger{Event: "manual"})
 	j := take(t, e)
 	zero := 0
-	e.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Findings: &CollectedReports{Files: []ReportFile{sarif("semgrep", "a")}}})
+	e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Findings: &CollectedReports{Files: []ReportFile{sarif("semgrep", "a")}}})
 	ok(t, e, take(t, e), nil)
-	re, err := e.Rerun(RerunRequest{Run: id, From: "after", Actor: "ann"})
+	re, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "after", Actor: "ann"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,11 +204,11 @@ func TestFindingLimitsAndPruningWithTwoServers(t *testing.T) {
 func TestComponentSearch(t *testing.T) {
 	e, _ := newEngine(t)
 	add := func(project, name, version string) string {
-		r, err := e.CreateRun(NewRun{Project: project, Pipeline: parse(t, findingsPipeline), Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
+		r, err := e.CreateRun(e.LiveScope(), NewRun{Project: project, Pipeline: parse(t, findingsPipeline), Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = e.withRun(r.ID, func(c *cmd) error {
+		err = e.withRun(e.LiveScope(), r.ID, func(c *cmd) error {
 			c.st.Number = r.Number
 			c.s12().sbom[stepAttempt{"scan", 1}] = &keptSBOM{list: []sbom.Component{{Name: name, Version: version}}, licences: map[string]int{"MIT": 1}}
 			return c.persistSBOM(1, "scan", 1, &SBOMSummary{Components: 1, Stored: 1, Licences: map[string]int{"MIT": 1}})
@@ -258,7 +258,7 @@ func TestOlderBuildIgnoresFindingSummaries(t *testing.T) {
 	cur := mustOpenAs(t, addr, clk, 0, &buf)
 	id := create(t, cur, linear, Trigger{Event: "manual"})
 	j := take(t, cur)
-	if err := cur.Finish(j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
+	if err := cur.Finish(cur.LiveScope(), j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	// As a newer server would record it: summaries of findings, an SBOM

@@ -168,20 +168,15 @@ func (p *Pulls) PullActivity(sc Scope, repoIDs []string, actor string, until int
 func (p *Pulls) OpenPullCounts(sc Scope) (map[string]int, error) {
 	out := map[string]int{}
 	err := p.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT repo_id, count(*) FROM pull_requests WHERE base_id = ? AND state = 'open' GROUP BY repo_id`, q.Base())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
+		return rowsScanPaged(q, `t.repo_id, t.n`, `(SELECT repo_id, count(*) AS n FROM pull_requests WHERE base_id = ? AND state = 'open' GROUP BY repo_id) t WHERE 1 = 1`, []any{q.Base()}, []string{"t.repo_id"}, func(r Row) error {
 			var id string
 			var n int
-			if err := rows.Scan(&id, &n); err != nil {
+			if err := r.Scan(&id, &n); err != nil {
 				return err
 			}
 			out[id] = n
-		}
-		return rows.Err()
+			return nil
+		})
 	})
 	return out, err
 }

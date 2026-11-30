@@ -256,7 +256,7 @@ func (ps *parser) policies(n *yaml.Node, at, source string) []Policy {
 func (ps *parser) policy(n *yaml.Node, at, source string) Policy {
 	p := Policy{Source: source, File: ps.file, Line: n.Line}
 	var rulesNode *yaml.Node
-	ps.mapping(n, at, []string{"name", "description", "mode", "scope", "rules"}, func(key string, k, v *yaml.Node) {
+	ps.mapping(n, at, []string{"name", "description", "mode", "waivers", "scope", "rules"}, func(key string, k, v *yaml.Node) {
 		where := join(at, key)
 		switch key {
 		case "name":
@@ -271,6 +271,11 @@ func (ps *parser) policy(n *yaml.Node, at, source string) Policy {
 			case ModeReport, ModeEnforce, "":
 			default:
 				ps.add(v, where, "%q: write report or enforce", p.Mode)
+			}
+		case "waivers":
+			if p.Waivers = ps.str(v, where, 20); p.Waivers != WaiversNone && p.Waivers != "" {
+				ps.add(v, where, "%q: write none (nobody may waive this policy), or leave it out", p.Waivers)
+				p.Waivers = ""
 			}
 		case "scope":
 			p.Scope = ps.scope(v, where)
@@ -535,18 +540,7 @@ func (ps *parser) rule(r *Rules, key string, v *yaml.Node, where string) {
 	case RuleApprovals, RuleAllowedFailures:
 		ps.countRule(r, key, v, where)
 	case RuleRefs:
-		rf := &Refs{}
-		ps.mapping(v, where, []string{"branches", "tags"}, func(key string, _, x *yaml.Node) {
-			if key == "branches" {
-				rf.Branches = ps.patterns(x, where+".branches")
-			} else {
-				rf.Tags = ps.patterns(x, where+".tags")
-			}
-		})
-		if v.Kind == yaml.MappingNode && len(rf.Branches) == 0 && len(rf.Tags) == 0 {
-			ps.add(v, where, "list the branches or tags (patterns) runs may deploy from")
-		}
-		r.Refs = rf
+		r.Refs = ps.refs(v, where)
 	case RuleImagePush:
 		ip := &ImagePush{}
 		ps.mapping(v, where, []string{"scan", "sign", "sbom", "provenance", "registries"}, func(key string, _, x *yaml.Node) {
@@ -594,4 +588,23 @@ func Check(sets ...[]Policy) error {
 		return problems
 	}
 	return nil
+}
+
+// refs reads the refs rule: branches, tags and events a run may deploy from.
+func (ps *parser) refs(v *yaml.Node, where string) *Refs {
+	rf := &Refs{}
+	ps.mapping(v, where, []string{"branches", "tags", "events"}, func(key string, _, x *yaml.Node) {
+		switch key {
+		case "branches":
+			rf.Branches = ps.patterns(x, where+".branches")
+		case "tags":
+			rf.Tags = ps.patterns(x, where+".tags")
+		case "events":
+			rf.Events = ps.events(x, where+".events")
+		}
+	})
+	if v.Kind == yaml.MappingNode && len(rf.Branches) == 0 && len(rf.Tags) == 0 && len(rf.Events) == 0 {
+		ps.add(v, where, "list the branches or tags (patterns) or the events runs may deploy from")
+	}
+	return rf
 }

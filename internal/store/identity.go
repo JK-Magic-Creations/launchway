@@ -288,18 +288,13 @@ func (i *Identity) TouchToken(sc Scope, id string, now, notBefore int64, addr st
 func (i *Identity) Tokens(sc Scope, user string) ([]APIToken, error) {
 	out := []APIToken{}
 	err := i.env.Do(sc, false, func(q *Q) error {
-		query, args := `SELECT `+tokenColumns+` FROM api_tokens t WHERE t.base_id = ?`, []any{q.Base()}
+		from, args := `api_tokens t WHERE t.base_id = ?`, []any{q.Base()}
 		if user != "" {
-			query += ` AND t.username = ?`
+			from += ` AND t.username = ?`
 			args = append(args, user)
 		}
-		rows, err := q.Query(query+` ORDER BY t.created_at DESC, t.id DESC`, args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			t, err := scanToken(rows)
+		return rowsScanPaged(q, tokenColumns, from, args, []string{"t.created_at DESC", "t.id DESC"}, func(r Row) error {
+			t, err := scanToken(r)
 			if err != nil {
 				return err
 			}
@@ -307,8 +302,8 @@ func (i *Identity) Tokens(sc Scope, user string) ([]APIToken, error) {
 				t.OwnerName = t.User
 			}
 			out = append(out, *t)
-		}
-		return rows.Err()
+			return nil
+		})
 	})
 	return out, err
 }
@@ -411,19 +406,14 @@ func (i *Identity) LocalAccountByName(sc Scope, name string) (*LocalAccount, err
 func (i *Identity) ListLocalAccounts(sc Scope) ([]*LocalAccount, error) {
 	var out []*LocalAccount
 	err := i.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT `+localAccountColumns+` FROM local_accounts WHERE base_id = ? ORDER BY username`, q.Base())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			a, err := scanLocalAccount(rows)
+		return rowsScanPaged(q, localAccountColumns, `local_accounts WHERE base_id = ?`, []any{q.Base()}, []string{"username"}, func(r Row) error {
+			a, err := scanLocalAccount(r)
 			if err != nil {
 				return err
 			}
 			out = append(out, a)
-		}
-		return rows.Err()
+			return nil
+		})
 	})
 	return out, err
 }
@@ -852,19 +842,14 @@ func (i *Identity) AddMember(sc Scope, handle, role, accountID string, now int64
 func (i *Identity) Members(sc Scope) ([]Member, error) {
 	var out []Member
 	err := i.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT account_id, handle, role, state, created_at FROM memberships WHERE base_id = ? ORDER BY handle`, q.Base())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
+		return rowsScanPaged(q, `account_id, handle, role, state, created_at`, `memberships WHERE base_id = ?`, []any{q.Base()}, []string{"handle", "account_id"}, func(r Row) error {
 			var m Member
-			if err := rows.Scan(&m.AccountID, &m.Handle, &m.Role, &m.State, &m.CreatedAt); err != nil {
+			if err := r.Scan(&m.AccountID, &m.Handle, &m.Role, &m.State, &m.CreatedAt); err != nil {
 				return err
 			}
 			out = append(out, m)
-		}
-		return rows.Err()
+			return nil
+		})
 	})
 	return out, err
 }

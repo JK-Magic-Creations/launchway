@@ -9,9 +9,9 @@ import (
 )
 
 var (
-	armRunner = RunnerInfo{ID: "arm", Name: "arm", Features: FeatureArtifacts, Labels: []string{"arm64"}}
-	amdRunner = RunnerInfo{ID: "amd", Name: "amd", Features: FeatureArtifacts, Labels: []string{"amd64"}}
-	anyRunner = RunnerInfo{ID: "any", Name: "any", Features: FeatureArtifacts}
+	armRunner = RunnerInfo{Scope: testScope, ID: "arm", Name: "arm", Features: FeatureArtifacts, Labels: []string{"arm64"}}
+	amdRunner = RunnerInfo{Scope: testScope, ID: "amd", Name: "amd", Features: FeatureArtifacts, Labels: []string{"amd64"}}
+	anyRunner = RunnerInfo{Scope: testScope, ID: "any", Name: "any", Features: FeatureArtifacts}
 )
 
 const twoPlatforms = `
@@ -101,7 +101,7 @@ steps:
 		t.Fatalf("%+v", s)
 	}
 	// A runner with the label takes it.
-	if j := leaseAs(t, e, RunnerInfo{ID: "rv", Name: "rv", Labels: []string{"riscv"}}); j == nil || j.StepID != "odd" {
+	if j := leaseAs(t, e, RunnerInfo{Scope: testScope, ID: "rv", Name: "rv", Labels: []string{"riscv"}}); j == nil || j.StepID != "odd" {
 		t.Fatalf("%+v", j)
 	}
 }
@@ -110,7 +110,7 @@ steps:
 // run is created.
 func TestStepRunnerPoolMustServeTheProject(t *testing.T) {
 	e, _ := newEngine(t)
-	_, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, "pipeline: p\nsteps:\n  a: {image: x, run: y, runner: { pool: gpu }}\n"),
+	_, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, "pipeline: p\nsteps:\n  a: {image: x, run: y, runner: { pool: gpu }}\n"),
 		Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err == nil || !strings.Contains(err.Error(), "no runner pool gpu") {
 		t.Fatalf("%v", err)

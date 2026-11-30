@@ -6,13 +6,6 @@ package engine
 // schemaNotices is the schema that brought the person-to-person notifications.
 const schemaNotices = 60
 
-func init() {
-	if len(migrations) != schemaNotices-1 {
-		panic("migration 60 must follow migrations 1 to 59")
-	}
-	migrations = append(migrations, noticesMigration)
-}
-
 // 60: notices, one row per notification in a person's inbox (kind says what
 //
 //	happened; repo and link say where; restricted says the repository is private,

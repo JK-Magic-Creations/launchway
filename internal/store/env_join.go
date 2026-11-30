@@ -7,9 +7,9 @@ import "errors"
 // carrying on would read or write the first Organization's rows under the second's name (or, with row-level security, nothing).
 var ErrScopeConflict = errors.New("this transaction is already bound to another Organization")
 
-// ScopedTx is a transaction the caller began that is bound to one Organization. Only Bind makes one, and it takes a Tx (a
-// transaction with a Commit), never a connection pool: a pool cannot carry the setting row-level security reads, so passing
-// one does not compile. The caller owns the transaction: it begins, locks (the SQLite write lock) and commits it.
+// ScopedTx is a transaction the caller began, bound to one Organization when it began (BoundTx). Only Bind makes one, and it
+// takes a BoundTx, never a connection pool and never a transaction that was begun without an Organization: neither compiles.
+// The caller owns the transaction: it begins (bound), locks (the SQLite write lock) and commits it.
 type ScopedTx struct {
 	q  Querier
 	sc Scope
@@ -18,24 +18,19 @@ type ScopedTx struct {
 // Scope is the Organization the transaction acts for.
 func (t *ScopedTx) Scope() Scope { return t.sc }
 
-// Bind binds a transaction the caller holds to an Organization, once, when it first needs the store: held is what the
-// caller got from an earlier Bind of the same transaction (nil: none yet). It is idempotent for the same Scope and
-// ErrScopeConflict for another. On PostgreSQL it ALWAYS sets app.base_id for the transaction, as Do does, whether or not row-level
-// security is on yet, so that a server turning it on cannot find an old transaction unbound.
-func (e *Env) Bind(tx Tx, sc Scope, held *ScopedTx) (*ScopedTx, error) {
+// Bind gives the store's view of a transaction that was begun bound to an Organization: held is what the caller got from an
+// earlier Bind of the same transaction (nil: none yet). It is idempotent for the same Scope and ErrScopeConflict for another.
+// It sends nothing: the transaction carried the setting from its own first statement (BoundConn.BeginBound), on PostgreSQL
+// whether or not row-level security is on yet, so that a server turning it on cannot find an old transaction unbound.
+func (e *Env) Bind(tx BoundTx, sc Scope, held *ScopedTx) (*ScopedTx, error) {
 	if !sc.Valid() {
 		return nil, ErrNotFound
 	}
-	if held != nil {
-		if held.sc != sc {
-			return nil, ErrScopeConflict
-		}
-		return held, nil
+	if tx.BoundScope() != sc || (held != nil && held.sc != sc) {
+		return nil, ErrScopeConflict
 	}
-	if e.PG {
-		if _, err := tx.Exec(`SELECT set_config('app.base_id', ?, true)`, string(sc.id)); err != nil {
-			return nil, err
-		}
+	if held != nil {
+		return held, nil
 	}
 	return &ScopedTx{q: tx, sc: sc}, nil
 }

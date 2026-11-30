@@ -49,7 +49,7 @@ steps:
 		t.Fatal(err)
 	}
 	e.runner(t, "r1")
-	r, err := e.eng.CreateRun(engine.NewRun{Project: "demo", Pipeline: p,
+	r, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: "demo", Pipeline: p,
 		Trigger: engine.Trigger{Event: "manual", SHA: strings.TrimSpace(string(sha)), Ref: "refs/heads/main", Branch: "main"},
 		Source:  engine.Source{Kind: "git", URL: repo}})
 	if err != nil {

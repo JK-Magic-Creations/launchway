@@ -77,12 +77,13 @@ func (s *Server) workDecisionList(w http.ResponseWriter, r *http.Request) {
 		}
 		scope = &sc
 	}
-	rows, err := s.work().ListDecisions(r.Context(), s.workCaller(r), scope, q.Get("repository"), q.Get("status"))
+	ctx, cuts := work.WithCuts(r.Context())
+	rows, err := s.work().ListDecisions(ctx, s.workCaller(r), scope, q.Get("repository"), q.Get("status"))
 	if err != nil {
 		s.failWork(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": rows})
+	writeJSON(w, http.StatusOK, map[string]any{"items": rows, "truncated": len(cuts.List()) > 0})
 }
 
 const defaultDecisionsFolder = "docs/decisions"

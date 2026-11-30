@@ -7,6 +7,8 @@ import (
 	"hash/fnv"
 	"slices"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // checkClass refuses an agent whose declared class the level's mapping does
@@ -108,13 +110,13 @@ func (s *Store) checkIndependent(ctx context.Context, a *Agent, in ReviewInput) 
 	// Whoever holds or held the lease of a linked item is not independent.
 	for _, id := range in.ItemIDs {
 		var n int
-		if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_agent_log WHERE agent = ? AND item_id = ? AND action IN ('claim','review')`, a.Name, id).Scan(&n); err != nil {
+		if err := s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_agent_log WHERE agent = ? AND item_id = ? AND action IN ('claim','review')`, a.Name, id).Scan(&n); err != nil {
 			return err
 		}
 		if n > 0 {
 			return forbidden("agent %s held the work this pull request is for, so it is not independent of it", a.Name)
 		}
-		if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_claims WHERE item_id = ? AND agent = ?`, id, a.Name).Scan(&n); err != nil {
+		if err := s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_claims WHERE item_id = ? AND agent = ?`, id, a.Name).Scan(&n); err != nil {
 			return err
 		}
 		if n > 0 {
@@ -240,17 +242,17 @@ func (s *Store) SubmitAgentReview(ctx context.Context, reviewer *Agent, in Revie
 	rv := &AgentReview{ID: newID("war"), Repo: in.Repo, Pull: in.Pull, Agent: a.Name, Verdict: in.Verdict, Counts: counts, Advice: strings.Join(advice, "; ")}
 	now := ms(s.now())
 	rv.At = iso(now)
-	if _, err := s.db.Exec(ctx, `INSERT INTO work_agent_reviews(id, scope_kind, scope_id, repo, pull, agent, verdict, counts, detail, advice, at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+	if _, err := s.rd(ctx).Exec(ctx, `INSERT INTO work_agent_reviews(id, scope_kind, scope_id, repo, pull, agent, verdict, counts, detail, advice, at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		rv.ID, in.Change.Scope.Kind, in.Change.Scope.ID, in.Repo, in.Pull, a.Name, in.Verdict.Decision, boolInt(counts), string(detail), rv.Advice, now); err != nil {
 		return nil, err
 	}
-	_ = s.logAgent(ctx, s.db, a.Name, "", "pull_review", in.Repo+"#"+in.Pull+" "+in.Verdict.Decision)
+	_ = s.logAgent(ctx, s.rd(ctx), a.Name, "", "pull_review", in.Repo+"#"+in.Pull+" "+in.Verdict.Decision)
 	return rv, nil
 }
 
 // AgentReviews lists the agents' reviews of a pull request, newest first.
 func (s *Store) AgentReviews(ctx context.Context, repo, pull string) ([]AgentReview, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, repo, pull, agent, counts, detail, advice, at FROM work_agent_reviews WHERE repo = ? AND pull = ? ORDER BY at DESC, id DESC`, repo, pull)
+	rows, err := s.rd(ctx).Query(ctx, `SELECT id, repo, pull, agent, counts, detail, advice, at FROM work_agent_reviews WHERE repo = ? AND pull = ? ORDER BY at DESC, id DESC`, repo, pull)
 	if err != nil {
 		return nil, err
 	}
@@ -276,10 +278,10 @@ func (s *Store) AgentReviews(ctx context.Context, repo, pull string) ([]AgentRev
 // any agent withdraws them.
 func (s *Store) countedAgentApprovals(ctx context.Context, repo, pull string) (int, error) {
 	var n, changes int
-	if err := s.db.QueryRow(ctx, `SELECT COUNT(DISTINCT agent) FROM work_agent_reviews WHERE repo = ? AND pull = ? AND counts = 1 AND verdict = 'approve'`, repo, pull).Scan(&n); err != nil {
+	if err := s.rd(ctx).QueryRow(ctx, `SELECT COUNT(DISTINCT agent) FROM work_agent_reviews WHERE repo = ? AND pull = ? AND counts = 1 AND verdict = 'approve'`, repo, pull).Scan(&n); err != nil {
 		return 0, err
 	}
-	if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_agent_reviews WHERE repo = ? AND pull = ? AND verdict = 'request_changes'`, repo, pull).Scan(&changes); err != nil {
+	if err := s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_agent_reviews WHERE repo = ? AND pull = ? AND verdict = 'request_changes'`, repo, pull).Scan(&changes); err != nil {
 		return 0, err
 	}
 	if changes > 0 {
@@ -321,8 +323,8 @@ func (s *Store) SampleMerge(ctx context.Context, sc Scope, repo, pull string) (b
 		return false, nil
 	}
 	var agent string
-	_ = s.db.QueryRow(ctx, `SELECT agent FROM work_agent_reviews WHERE repo = ? AND pull = ? AND counts = 1 ORDER BY at LIMIT 1`, repo, pull).Scan(&agent)
-	_, err = s.db.Exec(ctx, `INSERT INTO work_review_samples(id, scope_kind, scope_id, repo, pull, agent, flagged_at)
+	_ = s.rd(ctx).QueryRow(ctx, `SELECT agent FROM work_agent_reviews WHERE repo = ? AND pull = ? AND counts = 1 ORDER BY at LIMIT 1`, repo, pull).Scan(&agent)
+	_, err = s.rd(ctx).Exec(ctx, `INSERT INTO work_review_samples(id, scope_kind, scope_id, repo, pull, agent, flagged_at)
 		SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM work_review_samples WHERE repo = ? AND pull = ?)`, newID("wsm"), sc.Kind, sc.ID, repo, pull, agent, ms(s.now()), repo, pull)
 	return err == nil, err
 }
@@ -333,7 +335,7 @@ func (s *Store) Samples(ctx context.Context, c Caller, pendingOnly bool) ([]Samp
 	if pendingOnly {
 		q += ` WHERE reviewed_at = 0`
 	}
-	rows, err := s.db.Query(ctx, q+` ORDER BY flagged_at DESC LIMIT 200`)
+	rows, err := s.rd(ctx).Query(ctx, q+` ORDER BY flagged_at DESC LIMIT 200`)
 	if err != nil {
 		return nil, err
 	}
@@ -356,13 +358,13 @@ func (s *Store) Samples(ctx context.Context, c Caller, pendingOnly bool) ([]Samp
 // CompleteSample records that a person looked at a flagged merge.
 func (s *Store) CompleteSample(ctx context.Context, c Caller, id, note string) error {
 	var sc Scope
-	if err := s.db.QueryRow(ctx, `SELECT scope_kind, scope_id FROM work_review_samples WHERE id = ?`, id).Scan(&sc.Kind, &sc.ID); err != nil {
+	if err := s.rd(ctx).QueryRow(ctx, `SELECT scope_kind, scope_id FROM work_review_samples WHERE id = ?`, id).Scan(&sc.Kind, &sc.ID); err != nil {
 		return notFound("no such sample")
 	}
 	if !c.Human() || !c.isMaintainer(sc) {
 		return forbidden("a person who maintains %s reviews a sample", sc)
 	}
-	_, err := s.db.Exec(ctx, `UPDATE work_review_samples SET reviewed_by = ?, reviewed_at = ?, note = ? WHERE id = ?`, c.Name, ms(s.now()), cleanTitle(note), id)
+	_, err := s.rd(ctx).Exec(ctx, `UPDATE work_review_samples SET reviewed_by = ?, reviewed_at = ?, note = ? WHERE id = ?`, c.Name, ms(s.now()), cleanTitle(note), id)
 	return err
 }
 
@@ -406,14 +408,19 @@ func (s *Store) Spend(ctx context.Context, c Caller) ([]SpendRow, error) {
 		sc                  Scope
 		cents, tokens, secs int64
 	}
-	projs, err := queryAll(ctx, s.db, func(r scanner) (proj, error) {
+	var projs []proj
+	more, err := s.rd(ctx).W().UsageByScope(func(r store.Row) error {
 		var x proj
-		err := r.Scan(&x.sc.Kind, &x.sc.ID, &x.cents, &x.tokens, &x.secs)
-		return x, err
-	}, `SELECT i.scope_kind, i.scope_id, COALESCE(SUM(u.cents),0), COALESCE(SUM(u.tokens),0), COALESCE(SUM(u.seconds),0) FROM work_usage u JOIN work_items i ON i.id = u.item_id GROUP BY i.scope_kind, i.scope_id ORDER BY 3 DESC`)
+		if err := r.Scan(&x.sc.Kind, &x.sc.ID, &x.cents, &x.tokens, &x.secs); err != nil {
+			return err
+		}
+		projs = append(projs, x)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, more, "the spend by project")
 	for _, p := range projs {
 		if c.canRead(p.sc) {
 			out = append(out, SpendRow{Name: p.sc.String(), Kind: "project", Period: "all time", SpentCents: p.cents, SpentTokens: p.tokens, Seconds: p.secs})
@@ -424,16 +431,20 @@ func (s *Store) Spend(ctx context.Context, c Caller) ([]SpendRow, error) {
 		c, t, s int64
 		agent   string
 	}
-	its, err := queryAll(ctx, s.db, func(r scanner) (it, error) {
+	var its []it
+	err = s.rd(ctx).W().UsageByItem(20, func(r store.Row) error {
 		var x it
-		err := r.Scan(&x.id, &x.c, &x.t, &x.s, &x.agent)
-		return x, err
-	}, `SELECT u.item_id, COALESCE(SUM(u.cents),0), COALESCE(SUM(u.tokens),0), COALESCE(SUM(u.seconds),0), MAX(u.agent) FROM work_usage u GROUP BY u.item_id ORDER BY 2 DESC LIMIT 20`)
+		if err := r.Scan(&x.id, &x.c, &x.t, &x.s, &x.agent); err != nil {
+			return err
+		}
+		its = append(its, x)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 	for _, x := range its {
-		item, err := s.load(ctx, s.db, x.id)
+		item, err := s.load(ctx, s.rd(ctx), x.id)
 		if err != nil || !c.canSee(item) {
 			continue
 		}

@@ -429,7 +429,7 @@ func (h *harness) start(r deployRun) string {
 		h.t.Fatalf("%v\n%s", err, src)
 	}
 	sha := gitRun(h.t, h.dir, "--git-dir", h.project, "rev-parse", "main")
-	run, err := h.engine().CreateRun(engine.NewRun{Project: "shop", Pipeline: p, Source: engine.Source{Kind: "git", URL: h.project},
+	run, err := h.engine().CreateRun(h.engine().LiveScope(), engine.NewRun{Project: "shop", Pipeline: p, Source: engine.Source{Kind: "git", URL: h.project},
 		Trigger: engine.Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main", SHA: sha}})
 	if err != nil {
 		h.t.Fatal(err)

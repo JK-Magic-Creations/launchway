@@ -8,13 +8,6 @@ package engine
 // schemaPulls is the schema that brought pull requests.
 const schemaPulls = 33
 
-func init() {
-	if len(migrations) != schemaPulls-1 {
-		panic("the pull request migration (33) must follow migrations 1 to 32")
-	}
-	migrations = append(migrations, pullsMigration)
-}
-
 // 33: pull requests.
 //
 //	pull_requests holds one row per pull request, numbered per repository

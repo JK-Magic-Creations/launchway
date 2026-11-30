@@ -15,7 +15,7 @@ keys), stage 3 has since moved the rules of a repository (protected branches and
 protected tags) and its webhooks with their deliveries, stage 3 has also moved pull requests (with their comments, reviews, merge queue and settings) and the rest of the Git hosting
 (mirrors, the storage ledger of a repository's refs and packs, imported issues, languages, contributors and an owner's
 fork switch), which completes stage 3, and stage 5 the Runners' identities (join tokens, identities, access tokens, used assertions), an
-Organization's limits, the Runners' roster and the build caches (their usage and policy too); the rest is registered as pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
+Organization's limits, the Runners' roster and the build caches (their usage and policy too); stage 4 has also moved the first part of work tracking (work items with their labels, assignees, watchers and acceptance criteria, the numbering and settings of each project's work, comments and their edits, links between items and to code, reactions, time entries and decision records); the rest is registered as pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
 `/b/<label>/` path form) before anything else is read, and the routes that are not yet Organization-scoped
 answer not-found for any Organization but the server's own. The server still refuses to start with
 `multi_base: true`, until every route is scoped.
@@ -86,6 +86,30 @@ a compile error go away: the request or job you are in already has a scope, or i
 background job iterates with `ForEachBase`, which gives each Organization its own scope and its own
 error).
 
+## One binding per transaction {#one-binding}
+
+Every transaction of the engine is begun for one Organization and stays bound to it. The Organization is a parameter of
+`beginFor(scope)`, so a transaction that acts for none cannot be made by accident; the few that act on tables no
+Organization owns say so by name (`beginGlobal`), and the files that may call it are listed in `internal/archtest`. The
+entry points of the engine that a Runner, a person or the API calls take the `store.Scope` they act for (`Lease`, `Start`,
+`Heartbeat`, `Finish`, `Release`, `CreateRun`, `Cancel`, `RequestCommand` and the rest), and a command (`cmd`) carries it:
+`runTx(scope, runID, ...)` begins its transaction for it, and the store is used on that transaction without asking for
+another Organization. A second Organization on one transaction is `store.ErrScopeConflict`.
+
+A Runner's Organization (`RunnerInfo.Scope`) is set by the server and never read from what the Runner sends: an enrolled
+Runner has the one its identity was found in, and the shared and the pools' tokens have the default Organization's.
+Every call that hands out work (`Lease`, `LeaseDeploy`, `LeaseVerify`, `TakeCommand`, `TakeInspect`) refuses a Runner with none, with an error (`ErrInvalid`), never with "no work".
+
+On PostgreSQL the binding (`app.base_id`, for the transaction only) travels with the transaction's first statement, so
+`BEGIN`, the setting and the statement are one exchange with the database (`internal/store/pgpipe`, a driver that wraps the
+PostgreSQL one); a read that is one statement is one complete transaction in one exchange (`store.BoundConn.Bound`). A
+connection that was not opened through `pgpipe` cannot carry a binding and the call is refused (`store.ErrNotBound`), never
+run without its Organization.
+
+Two things are held by `internal/archtest` (`engine_scope_test.go`): no new package-level `sync.Map` in `internal/engine` or
+`internal/api` (state that lives in the package is shared by every Organization; the list of those that remain only
+shrinks), and the files that may begin a transaction that binds no Organization.
+
 ## What an Organization must not be able to learn {#what-a-base-must-not-be-able-to-learn}
 
 Not only rows. An Organization must not learn that another exists, how many there are, what they are
@@ -109,7 +133,17 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
 1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting (the rules, webhooks, pull requests, mirrors and storage ledger too) and Runner identity tables begin with `base_id`, once, in one transaction (the
    migration only added the column beside the old keys, so that upgrading never takes away the
    ability to go back to the previous build). This cannot be undone except from a backup, and it
-   raises the lowest schema a build may run against to 90 (the identity tables, then the configuration, variable and key tables, then the Git hosting, rule, webhook, pull request, mirror, storage ledger, imported issue, language, contributor and fork setting tables, the Runner identity tables, the Runners' roster and the cache tables, are rebuilt in the same step).
+   raises the lowest schema a build may run against to 93 (the identity tables, then the configuration, variable and key tables, then the Git hosting, rule, webhook, pull request, mirror, storage ledger, imported issue, language, contributor and fork setting tables, the Runner identity tables, the Runners' roster and the cache tables, and the first part of the work tracking tables, are rebuilt in the same step, the last by `store.ContractWorkKeys`).
+   While it runs, the rebuild stops every write to the tables of the group it is working on (PostgreSQL's EXCLUSIVE lock, taken
+   on the whole group before the first table is copied) and, for each table, every read too, from the moment that table is
+   rebuilt until the group commits. A table is copied aside and back, so the time is that of two copies of the group's data:
+   measured on a busy workstation, a million narrow rows took about four seconds, and a large group of work items and comments
+   would take minutes. Each try waits for its locks at most 15 seconds and the whole step is tried again up to five times, so
+   that a transaction that has been open for hours cannot stall it (and, with it, the writers already waiting behind it); when
+   it gives up the server does not start, and the message says which group and what to look for in `pg_stat_activity`. Row-level
+   security that was on for a table (enabled and forced) is put back before the step commits; a table with it enabled but not
+   forced has it off until the next `EnsureRLS`, which every start runs. Turn several Organizations on in a quiet hour for now:
+   a form that swaps the rebuilt table in under a short lock is planned.
 2. On PostgreSQL it puts row-level security on every Organization table. For the second lock to bind, the
    server must connect as a role that owns no tables and has no `BYPASSRLS`; the server logs a
    warning when it does not.

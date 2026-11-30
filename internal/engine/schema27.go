@@ -3,8 +3,7 @@ package engine
 // Schema 27, the second set of pipeline parity features, kept in a file of
 // its own: db.go is over the size ratchet.
 //
-// The file is named so that its init runs after schema26.go's: the
-// migrations are appended in file-name order.
+// It is registered in migrations_list.go.
 
 // schemaParity2 is the schema of this branch's features: fetching from the
 // members of a loop, a step with a runner and a workspace of its own,
@@ -32,10 +31,3 @@ ALTER TABLE steps ADD COLUMN runner_pool TEXT NOT NULL DEFAULT '';
 ALTER TABLE steps ADD COLUMN runner_labels TEXT NOT NULL DEFAULT '';
 ALTER TABLE steps ADD COLUMN approvals TEXT NOT NULL DEFAULT '';
 `}
-
-func init() {
-	if len(migrations) != schemaParity2-1 {
-		panic("the parity migration (27) must follow migrations 1 to 26")
-	}
-	migrations = append(migrations, migrationParity2)
-}

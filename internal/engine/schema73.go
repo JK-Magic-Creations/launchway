@@ -6,13 +6,6 @@ package engine
 // schemaSourceAdapters is the schema that brought the adapter columns and event_source_health.
 const schemaSourceAdapters = 73
 
-func init() {
-	if len(migrations) != schemaSourceAdapters-1 {
-		panic("migration 73 must follow migrations 1 to 72")
-	}
-	migrations = append(migrations, sourceAdaptersMigration)
-}
-
 // 73: event_sources gains kind ('webhook', the call to its address that every source was until now, or the name of an
 //
 //	adapter), config (the adapter's settings as JSON, with no credential in it) and config_sealed (the adapter's

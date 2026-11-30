@@ -52,7 +52,7 @@ func TestRunResultTriggerAcrossProjects(t *testing.T) {
 
 	// The upstream run ends; the trigger starts one run downstream, once.
 	api1 := e.startRun(t, "pay-api")
-	if err := e.eng.Cancel(api1, "ada"); err != nil {
+	if err := e.eng.Cancel(e.eng.LiveScope(), api1, "ada"); err != nil {
 		t.Fatal(err)
 	}
 	e.api.Projects.ProcessResults(ctx)
@@ -82,7 +82,7 @@ func TestRunResultTriggerAcrossProjects(t *testing.T) {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
 	api2 := e.startRun(t, "pay-api")
-	e.eng.Cancel(api2, "ada")
+	e.eng.Cancel(e.eng.LiveScope(), api2, "ada")
 	e.api.Projects.ProcessResults(ctx)
 	evs, _ = e.eng.EventLog(engine.EventFilter{Project: "pay-inputs", Decision: engine.DecFiltered})
 	if len(evs) != 1 || !strings.Contains(evs[0].Decisions[0].Reason, "the result was canceled, and this trigger waits for succeeded") {
@@ -95,7 +95,7 @@ func TestRunResultTriggerAcrossProjects(t *testing.T) {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
 	api3 := e.startRun(t, "pay-api")
-	e.eng.Cancel(api3, "ada")
+	e.eng.Cancel(e.eng.LiveScope(), api3, "ada")
 	e.api.Projects.ProcessResults(ctx)
 	evs, _ = e.eng.EventLog(engine.EventFilter{Project: "pay-inputs", Decision: engine.DecRefused})
 	if len(evs) != 1 || !strings.Contains(evs[0].Decisions[0].Reason, "has not allowed pay-inputs") {

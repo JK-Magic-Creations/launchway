@@ -11,12 +11,14 @@ package archtest
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -203,7 +205,13 @@ var doors = map[string][]string{
 	"ScopeForSSHUser": {"internal/api/forge_ssh.go"},
 	// A background job acting in a named Base, and the loop over all of them.
 	"ServiceScope": {},
-	"ForEachBase":  {"internal/settings/service_status.go", "internal/forge/hosting/hosting.go", "internal/engine/runnerids.go", "internal/engine/metrics_collect.go"},
+	// The Binding of any Organization identifier: the engine's one database adapter, which binds the Base its work runs in.
+	"NewBindingForID": {"internal/engine/database.go"},
+	// Database.InBase takes a raw Organization identifier and runs with that Organization's rows visible. Its one caller is
+	// the sealing service's per-Organization loop, whose identifiers come from the database's own list of all Organizations
+	// (BaseIDs), never from a request. A new caller passing request input is what this entry flags.
+	"InBase":      {"internal/sealing/columns.go"},
+	"ForEachBase": {"internal/settings/service_status.go", "internal/forge/hosting/hosting.go", "internal/engine/runnerids.go", "internal/engine/metrics_collect.go"},
 }
 
 // TestScopeDoorsAreCalledOnlyFromTheirFiles lists who may obtain a Scope.
@@ -224,24 +232,58 @@ func TestScopeDoorsAreCalledOnlyFromTheirFiles(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			ast.Inspect(f, func(n ast.Node) bool {
-				sel, ok := n.(*ast.SelectorExpr)
-				if !ok {
-					return true
-				}
-				allowed, isDoor := doors[sel.Sel.Name]
-				if !isDoor {
-					return true
-				}
-				for _, a := range allowed {
-					if a == rel {
-						return true
-					}
-				}
-				t.Errorf("%s calls %s, which issues a store.Scope; the files allowed to are %v. Add the file to doors in internal/archtest/wall_test.go only with a reason in the review", rel, sel.Sel.Name, allowed)
-				return true
-			})
+			for _, v := range doorViolations(rel, f) {
+				t.Error(v)
+			}
 			return nil
 		})
+	}
+}
+
+// doorViolations lists the calls in a file (named by its path from the repository root) of a door it is not allowed to use.
+func doorViolations(rel string, f *ast.File) []string {
+	var out []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		allowed, isDoor := doors[sel.Sel.Name]
+		if !isDoor || slices.Contains(allowed, rel) {
+			return true
+		}
+		out = append(out, fmt.Sprintf("%s calls %s, which issues a store.Scope or Binding; the files allowed to are %v. Add the file to doors in internal/archtest/wall_test.go only with a reason in the review", rel, sel.Sel.Name, allowed))
+		return true
+	})
+	return out
+}
+
+// The door check itself finds a call from a file that is not on the list, including the one that binds a raw identifier.
+func TestScopeDoorCheckFindsACallFromAnotherFile(t *testing.T) {
+	const src = "package x\nimport \"store\"\nfunc f() { _ = store.NewBindingForID(\"any\") }\n"
+	f, err := parser.ParseFile(token.NewFileSet(), "x.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := doorViolations("internal/api/anywhere.go", f); len(got) != 1 {
+		t.Errorf("a call from internal/api/anywhere.go must be reported once: %v", got)
+	}
+	if got := doorViolations("internal/engine/database.go", f); len(got) != 0 {
+		t.Errorf("the engine's database adapter may call it: %v", got)
+	}
+}
+
+// A call of InBase, which takes a raw Organization identifier, from a file that is not listed is reported.
+func TestScopeDoorCheckFindsACallOfInBaseFromAnotherFile(t *testing.T) {
+	const src = "package x\nfunc f(db interface{ InBase() }) { db.InBase() }\n"
+	f, err := parser.ParseFile(token.NewFileSet(), "x.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := doorViolations("internal/api/anywhere.go", f); len(got) != 1 {
+		t.Errorf("a call of InBase from internal/api/anywhere.go must be reported once: %v", got)
+	}
+	if got := doorViolations("internal/sealing/columns.go", f); len(got) != 0 {
+		t.Errorf("the sealing loop over all Organizations may call it: %v", got)
 	}
 }

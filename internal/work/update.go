@@ -326,11 +326,11 @@ func (u *updater) labels() error {
 	if slices.Equal(want, cur.Labels) {
 		return nil
 	}
-	if _, err := u.tx.Exec(u.ctx, `DELETE FROM work_labels WHERE item_id = ?`, cur.ID); err != nil {
+	if err := u.tx.W().LabelsClear(cur.ID); err != nil {
 		return err
 	}
 	for _, l := range want {
-		if _, err := u.tx.Exec(u.ctx, `INSERT INTO work_labels(item_id, label) VALUES(?,?)`, cur.ID, l); err != nil {
+		if err := u.tx.W().LabelAdd(cur.ID, l); err != nil {
 			return err
 		}
 	}
@@ -395,12 +395,12 @@ func (u *updater) assignees() error {
 	if !changed {
 		return nil
 	}
-	if _, err := u.tx.Exec(u.ctx, `DELETE FROM work_assignees WHERE item_id = ?`, cur.ID); err != nil {
+	if err := u.tx.W().AssigneesClear(cur.ID); err != nil {
 		return err
 	}
 	names := []string{}
 	for n, a := range want {
-		if _, err := u.tx.Exec(u.ctx, `INSERT INTO work_assignees(item_id, who, kind) VALUES(?,?,?)`, cur.ID, n, a.Kind); err != nil {
+		if err := u.tx.W().AssigneeAdd(cur.ID, n, a.Kind); err != nil {
 			return err
 		}
 		names = append(names, n)
@@ -461,12 +461,9 @@ func (u *updater) save() error {
 		return nil
 	}
 	u.sets, u.args = append(u.sets, "version = version + 1", "updated_at = ?"), append(u.args, ms(u.s.now()))
-	u.args = append(u.args, cur.ID, cur.Version)
-	res, err := u.tx.Exec(u.ctx, `UPDATE work_items SET `+strings.Join(u.sets, ", ")+` WHERE id = ? AND version = ?`, u.args...)
-	if err != nil {
+	if ok, err := u.tx.W().ItemUpdate(u.sets, u.args, cur.ID, cur.Version); err != nil {
 		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	} else if !ok {
 		return conflict("the item changed while you were saving; read it again")
 	}
 	if len(u.changes) > 0 {
@@ -510,21 +507,14 @@ func (s *Store) watch(ctx context.Context, c Caller, it *Item, on bool) (*Item, 
 }
 
 func (s *Store) setWatch(ctx context.Context, tx DB, id, who string, on bool) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM work_watchers WHERE item_id = ? AND who = ?`, id, who); err != nil {
-		return err
-	}
-	if on {
-		_, err := tx.Exec(ctx, `INSERT INTO work_watchers(item_id, who) VALUES(?,?)`, id, who)
-		return err
-	}
-	return nil
+	return tx.W().WatcherSet(id, who, on)
 }
 
 func (s *Store) setCriteria(ctx context.Context, tx DB, id string, in []CriterionIn, changes map[string]any) error {
 	if len(in) > MaxCriteria {
 		return invalid("an item has at most %d criteria", MaxCriteria)
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM work_criteria WHERE item_id = ?`, id); err != nil {
+	if err := tx.W().CriteriaClear(id); err != nil {
 		return err
 	}
 	done := 0
@@ -537,11 +527,10 @@ func (s *Store) setCriteria(ctx context.Context, tx DB, id string, in []Criterio
 		if cid == "" {
 			cid = newID("wc")
 		}
-		d := 0
 		if c.Done {
-			d, done = 1, done+1
+			done++
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO work_criteria(id, item_id, pos, text, done) VALUES(?,?,?,?,?)`, cid, id, i, text, d); err != nil {
+		if err := tx.W().CriterionAdd(cid, id, i, text, c.Done); err != nil {
 			return err
 		}
 	}

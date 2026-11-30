@@ -178,6 +178,8 @@ func waiverApplies(w *Waiver, p Policy, rule string, in Input, at int64) (bool, 
 		return false, ""
 	}
 	switch {
+	case p.NoWaivers():
+		return false, fmt.Sprintf("waiver %s (%s) does not count: policy %s cannot be waived (waivers: none)", w.ID, w.GrantedBy, p.Name)
 	case at < w.GrantedAt:
 		return false, ""
 	case at >= w.ExpiresAt:
@@ -414,25 +416,7 @@ func judge(p Policy, rule string, in Input, waivers []Waiver, at int64) RuleResu
 		return pass("approved by "+strings.Join(by, ", "), want)
 
 	case RuleRefs:
-		var wants []string
-		if len(rs.Refs.Branches) > 0 {
-			wants = append(wants, "a branch matching "+strings.Join(rs.Refs.Branches, ", "))
-		}
-		if len(rs.Refs.Tags) > 0 {
-			wants = append(wants, "a tag matching "+strings.Join(rs.Refs.Tags, ", "))
-		}
-		want := "a run of " + strings.Join(wants, " or ")
-		switch {
-		case in.Branch != "" && matchAny(rs.Refs.Branches, in.Branch):
-			return pass("branch "+in.Branch, want)
-		case in.Tag != "" && matchAny(rs.Refs.Tags, in.Tag):
-			return pass("tag "+in.Tag, want)
-		case in.Branch != "":
-			return fail("a run of branch "+in.Branch, want)
-		case in.Tag != "":
-			return fail("a run of tag "+in.Tag, want)
-		}
-		return fail("a "+in.Event+" run, of no branch or tag", want)
+		return judgeRefs(r, rs.Refs, in)
 
 	case RuleImagePush:
 		return judgeImagePush(r, rs.ImagePush, in)
@@ -892,4 +876,68 @@ func FindingFloor(ps []Policy) string {
 // Worse reports whether a severity is worse than a threshold.
 func Worse(severity, threshold string) bool {
 	return threshold == "none" || rank(severity) > rank(threshold)
+}
+
+// judgeRefs judges the refs rule: the run is of an allowed branch or tag (when
+// the rule names any) and was started by an allowed event (when it names any).
+// The event is the one that started the run: a re-run keeps its original
+// event, and a deploy trigger or a replay starts a manual run.
+func judgeRefs(r RuleResult, rf *Refs, in Input) RuleResult {
+	var wants []string
+	if len(rf.Branches) > 0 {
+		wants = append(wants, "a branch matching "+strings.Join(rf.Branches, ", "))
+	}
+	if len(rf.Tags) > 0 {
+		wants = append(wants, "a tag matching "+strings.Join(rf.Tags, ", "))
+	}
+	want := ""
+	if len(wants) > 0 {
+		want = "a run of " + strings.Join(wants, " or ")
+	}
+	if len(rf.Events) > 0 {
+		ev := "started by " + strings.Join(rf.Events, " or ")
+		if want == "" {
+			want = "a run " + ev
+		} else {
+			want += ", " + ev
+		}
+	}
+	fail := func(found string) RuleResult {
+		r.Verdict, r.Found, r.Want = ResultFail, found, want
+		return r
+	}
+	found := ""
+	by := ""
+	if len(rf.Events) > 0 {
+		by = ", started by " + in.Event
+	}
+	if len(wants) > 0 {
+		switch {
+		case in.Branch != "" && matchAny(rf.Branches, in.Branch):
+			found = "branch " + in.Branch
+		case in.Tag != "" && matchAny(rf.Tags, in.Tag):
+			found = "tag " + in.Tag
+		case in.Branch != "":
+			return fail("a run of branch " + in.Branch + by)
+		case in.Tag != "":
+			return fail("a run of tag " + in.Tag + by)
+		default:
+			return fail("a " + in.Event + " run, of no branch or tag")
+		}
+	}
+	if len(rf.Events) > 0 {
+		if !slices.Contains(rf.Events, in.Event) {
+			if found == "" {
+				return fail("a run started by " + in.Event)
+			}
+			return fail(found + ", started by " + in.Event)
+		}
+		if found == "" {
+			found = "started by " + in.Event
+		} else {
+			found += ", started by " + in.Event
+		}
+	}
+	r.Found, r.Want = found, want
+	return r
 }

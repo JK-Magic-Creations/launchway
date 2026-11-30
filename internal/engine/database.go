@@ -65,8 +65,33 @@ func (db *Database) QueryRow(ctx context.Context, q string, a ...any) *sql.Row {
 
 // Tx is a transaction.
 type Tx struct {
-	t  *sql.Tx
-	pg bool
+	t     *sql.Tx
+	pg    bool
+	scope store.Scope // the Organization it was begun for (BeginFor); the zero Scope for an unbound one (Begin)
+}
+
+// BoundScope is the Organization the transaction was begun for: the zero Scope for one that acts for none (Begin).
+func (t *Tx) BoundScope() store.Scope { return t.scope }
+
+// BeginFor starts a transaction bound to one Organization and for it alone: on PostgreSQL the setting that row-level security
+// reads (app.base_id, for this transaction only) is sent with its first statement, in the same exchange (internal/store/pgpipe).
+// A pool that cannot carry it is refused (store.ErrNotBound), never run unbound; an Organization that is not valid is
+// store.ErrNotFound. It is how a package that keeps tables behind the wall begins its transactions.
+func (db *Database) BeginFor(ctx context.Context, sc store.Scope) (*Tx, error) {
+	if !sc.Valid() {
+		return nil, store.ErrNotFound
+	}
+	if db.d.pg {
+		if err := db.d.needPipelined(); err != nil {
+			return nil, err
+		}
+		ctx = store.WithBinding(ctx, store.NewBinding(sc, 0))
+	}
+	tx, err := db.d.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &Tx{t: tx, pg: db.d.pg, scope: sc}, nil
 }
 
 // Begin starts a transaction. On SQLite it takes the write lock at once, so
@@ -125,15 +150,15 @@ func (db *Database) InBase(ctx context.Context, base string, fn func(keyring.DB)
 	if base == "" || !db.d.pg {
 		return fn(db)
 	}
-	tx, err := db.Begin(ctx)
+	if err := db.d.needPipelined(); err != nil {
+		return err
+	}
+	raw, err := db.d.BeginTx(store.WithBinding(ctx, store.NewBindingForID(base)), nil)
 	if err != nil {
 		return err
 	}
+	tx := &Tx{t: raw, pg: true}
 	defer func() { _ = tx.Rollback() }()
-	q, args := store.SetBaseStatement(base)
-	if _, err := tx.Exec(ctx, q, args...); err != nil {
-		return err
-	}
 	if err := fn(tx); err != nil {
 		return err
 	}

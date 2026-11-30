@@ -36,7 +36,7 @@ func TestPassedVerificationIsOnTheChange(t *testing.T) {
 	if !ack.Final || ack.Verdict.Outcome != verify.Passed {
 		t.Fatalf("verdict: %+v", ack.Verdict)
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
 		t.Fatal(err)
 	}
 	c := theChange(t, e, id)
@@ -64,7 +64,7 @@ func TestFailedVerificationFailsTheChange(t *testing.T) {
 	report(t, e, clk, j, 0, 0.003, 0.003)
 	report(t, e, clk, j, 1, 0.042, 0.003)
 	report(t, e, clk, j, 2, 0.044, 0.003)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
 		t.Fatal(err)
 	}
 	c := theChange(t, e, id)

@@ -36,14 +36,14 @@ func TestCommandsUnavailableWhenRunnerMayNotControl(t *testing.T) {
 			t.Fatalf("%s must be unavailable with the reason: %+v", c.Action, c)
 		}
 	}
-	_, err = e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote-full", Actor: "alice"})
+	_, err = e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote-full", Actor: "alice"})
 	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "rbac.controlRollouts") {
 		t.Fatalf("a request must be refused with the reason: %v", err)
 	}
 
 	snap.Rights = &deploy.Rights{Control: yes()}
 	observe(t, e, deployer, it, snap)
-	if _, err := e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "alice"}); err != nil {
+	if _, err := e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "alice"}); err != nil {
 		t.Fatalf("with the right: %v", err)
 	}
 }
@@ -57,7 +57,7 @@ func TestFailedCommandKeepsItsReason(t *testing.T) {
 	applied(t, e, leaseDeploy(t, e, deployer), "c2")
 	observe(t, e, deployer, watchOf(t, e, deployer, "deploy-prod"), paused())
 	dep := onlyDep(t, e, id).ID
-	if _, err := e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote-full", Actor: "alice"}); err != nil {
+	if _, err := e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote-full", Actor: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	j := takeCommand(t, e)

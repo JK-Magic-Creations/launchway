@@ -14,7 +14,7 @@ import (
 // from a backup), checks the columns before it rebuilds, records itself (meta wall_keys_s3_rest, its own advisory
 // lock), raises the lowest schema a build may run against and is safe to call again and from several servers at once.
 func (e *Env) ContractGitRestKeys(_ context.Context, minSchema int) error {
-	return e.contractTables("wall_keys_s3_rest", 7123407, contractGitRestTables, minSchema)
+	return e.contractTables("wall_keys_s3_rest", 7123407, contractGitRestTables, "contractGitRestTables", minSchema)
 }
 
 // GitRestKeysAreComposite says whether ContractGitRestKeys has run.

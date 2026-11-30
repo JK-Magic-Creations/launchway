@@ -62,19 +62,14 @@ func scanVariableRow(sc interface{ Scan(...any) error }) (VariableRow, error) {
 func (s *Variables) All(sc Scope) ([]VariableRow, error) {
 	out := []VariableRow{}
 	err := s.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT `+variableCols+` FROM variables WHERE base_id = ? AND org = ? ORDER BY level, scope, name, environment`, q.Base(), variableGroup)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			v, err := scanVariableRow(rows)
+		return rowsScanPaged(q, variableCols, `variables WHERE base_id = ? AND org = ?`, []any{q.Base(), variableGroup}, []string{"level", "scope", "name", "environment"}, func(r Row) error {
+			v, err := scanVariableRow(r)
 			if err != nil {
 				return err
 			}
 			out = append(out, v)
-		}
-		return rows.Err()
+			return nil
+		})
 	})
 	return out, err
 }

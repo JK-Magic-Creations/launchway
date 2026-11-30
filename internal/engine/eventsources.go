@@ -136,7 +136,7 @@ func (e *Engine) CreateEventSource(ctx context.Context, s EventSource, secret st
 	}
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +251,7 @@ func (e *Engine) ChangeEventSource(ctx context.Context, s EventSource, newSecret
 func (e *Engine) DeleteEventSource(project, name string) error {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return err
 	}
@@ -301,7 +301,7 @@ func (e *Engine) ClaimKey(project, scope, key, eventID string, memory time.Durat
 	}
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return false, "", err
 	}
@@ -368,7 +368,7 @@ type EventWindow struct {
 func (e *Engine) AddToWindow(project, source, mode string, window time.Duration, eventID string, inputs map[string]string) (*EventWindow, string, error) {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return nil, "", err
 	}

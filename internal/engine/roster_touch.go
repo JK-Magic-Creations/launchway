@@ -39,13 +39,13 @@ func (e *Engine) touchRunnerChecked(r RunnerInfo, identityChecked bool) {
 		level = store.RosterDeploy
 	}
 	facts := hashFacts(row, level, identity)
-	k, iv := e.rosterKey(e.scope0(), r.ID), e.rosterInterval()
+	k, iv := e.rosterKey(r.Scope, r.ID), e.rosterInterval()
 	if !e.roster.due(k, &facts, row.LastSeen, iv) {
 		return
 	}
-	err := e.wall.roster.Touch(e.scope0(), level, row, identity)
+	err := e.wall.roster.Touch(r.Scope, level, row, identity)
 	if err != nil && rosterErrorHook(e, err) {
-		err = e.wall.roster.Touch(e.scope0(), level, row, identity)
+		err = e.wall.roster.Touch(r.Scope, level, row, identity)
 	}
 	if err != nil {
 		e.log.Error("recording runner", "err", err)

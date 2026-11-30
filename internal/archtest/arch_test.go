@@ -147,7 +147,8 @@ var allowedImports = map[string][]string{
 	"internal/runner":                                      {"internal/appconfig", "internal/deploy/inspect", "internal/accept", "internal/ai", "internal/debrief", "internal/deploy/argocd", "internal/engine", "internal/executor", "internal/gitexec", "internal/imagebuild", "internal/pipeline", "internal/redact", "internal/runnerauth", "internal/secrets", "internal/starters", "internal/verify", "internal/verify/source", "internal/trace", "internal/metrics", "internal/stepkit"},
 	"internal/registry":                                    {"internal/blobstore", "internal/ids"},
 	"internal/registry/enginedb":                           {"internal/engine", "internal/registry"},
-	"internal/store":                                       {},
+	"internal/store":                                       {"internal/store/pgpipe"},
+	"internal/store/pgpipe":                                {},
 	"internal/change":                                      {"internal/expression"},
 	"internal/inventory":                                   {"internal/egress", "internal/expression", "internal/store"},
 	"internal/runnerauth":                                  {},
@@ -231,7 +232,11 @@ var forbidden = []rule{
 		from:  in(leaves...),
 		// internal/awssig is itself a leaf (the standard library only): the object store client and the
 		// AWS CodeCommit provider share its one implementation of request signing, so a leaf may use it.
-		to: func(p string) bool { return under("internal")(p) && p != "internal/awssig" },
+		// internal/store/pgpipe is the store's own PostgreSQL driver (it imports nothing internal): the store sends an
+		// Organization's binding with a transaction's first statement through it, so the store may use its own package.
+		to: func(p string) bool {
+			return under("internal")(p) && p != "internal/awssig" && p != "internal/store/pgpipe"
+		},
 	},
 	{
 		label: "runner-side packages must not import internal/engine",

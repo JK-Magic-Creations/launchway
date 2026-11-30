@@ -7,6 +7,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -153,7 +154,7 @@ func (c *cmd) decisionOf(stepID string, done bool) *Decision {
 // DecideAs is Decide for a person who is known by their groups too: an
 // approval with approvers is judged by their name and groups. It returns how
 // the approval stands afterwards.
-func (e *Engine) DecideAs(runID, stepID string, approve bool, who Decider, comment string) (*Decision, error) {
+func (e *Engine) DecideAs(sc store.Scope, runID, stepID string, approve bool, who Decider, comment string) (*Decision, error) {
 	who.Actor, comment = strings.TrimSpace(who.Actor), strings.TrimSpace(comment)
 	if who.Actor == "" {
 		return nil, fmt.Errorf("%w: a decision needs someone to make it", ErrInvalid)
@@ -165,7 +166,7 @@ func (e *Engine) DecideAs(runID, stepID string, approve bool, who Decider, comme
 		return e.decideWaitingChange(ch, approve, who, comment)
 	}
 	var out *Decision
-	err := e.withRun(runID, func(c *cmd) error {
+	err := e.withRun(sc, runID, func(c *cmd) error {
 		def := c.st.Pipeline.Step(stepID)
 		if def == nil {
 			return fmt.Errorf("%w: step %s", ErrNotFound, stepID)

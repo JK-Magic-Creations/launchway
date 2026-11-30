@@ -153,20 +153,15 @@ func (a *RunnerAuth) Identity(sc Scope, id string) (RunnerIdentityRow, error) {
 func (a *RunnerAuth) Identities(sc Scope, revokedSince int64) ([]RunnerIdentityRow, error) {
 	var out []RunnerIdentityRow
 	err := a.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT `+runnerIdentityCols+` FROM runner_identities WHERE base_id = ? AND (revoked_at = 0 OR revoked_at >= ?) ORDER BY enrolled_at DESC`,
-			q.Base(), revokedSince)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			r, err := scanRunnerIdentity(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
+		return rowsScanPaged(q, runnerIdentityCols, `runner_identities WHERE base_id = ? AND (revoked_at = 0 OR revoked_at >= ?)`, []any{q.Base(), revokedSince},
+			[]string{"enrolled_at DESC", "id"}, func(r Row) error {
+				x, err := scanRunnerIdentity(r)
+				if err != nil {
+					return err
+				}
+				out = append(out, x)
+				return nil
+			})
 	})
 	return out, err
 }

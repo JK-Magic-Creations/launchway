@@ -2,8 +2,10 @@ package work_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway/internal/testdb"
 	"github.com/jk-magic-creations/launchway/internal/work"
 )
 
@@ -81,5 +83,38 @@ func TestPromoteArchiveKeepsNumbersAuthorsAndIsIdempotent(t *testing.T) {
 	n := mustCreate(t, s, bob, work.NewItem{Title: "new"})
 	if n.Number != 12 {
 		t.Fatalf("number %d", n.Number)
+	}
+}
+
+// A large import leaves the planner's statistics fresh (PostgreSQL): without them a filtered list over the new rows can take
+// minutes until autovacuum gets to the table. A small one does not pay for it.
+func TestALargeImportRefreshesThePlannersStatistics(t *testing.T) {
+	if !testdb.Postgres() {
+		t.Skip("statistics are PostgreSQL's: set " + testdb.EnvVar)
+	}
+	s, ctx := newStore(t), context.Background()
+	stat := func() float64 {
+		var n float64
+		if err := s.DB().QueryRow(ctx, `SELECT reltuples FROM pg_class WHERE oid = 'work_items'::regclass`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	small := []work.StoryDoc{{Key: "S-1", Title: "one"}}
+	if _, err := s.ImportStories(ctx, ada, proj, small, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := stat(); n > 0 {
+		t.Fatalf("a one-item import analysed the table (%v tuples)", n)
+	}
+	var docs []work.StoryDoc
+	for i := 0; i < 1200; i++ {
+		docs = append(docs, work.StoryDoc{Key: fmt.Sprintf("B-%d", i), Title: fmt.Sprintf("bulk %d", i), Labels: []string{"bulk"}})
+	}
+	if r, err := s.ImportStories(ctx, ada, proj, docs, false, false); err != nil || r.Created != 1200 || len(r.Warnings) != 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if n := stat(); n < 1000 {
+		t.Fatalf("a 1,200-item import left the table without statistics (%v tuples)", n)
 	}
 }

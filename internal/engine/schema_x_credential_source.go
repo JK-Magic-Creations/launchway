@@ -9,21 +9,14 @@ import "github.com/jk-magic-creations/launchway/internal/store"
 // role can only ever come from a credential the built-in account itself made, whatever name a provider person has.
 // An API token also says who minted it when someone made it for a service account or a repository.
 //
-// The migration file sorts after every schema_wall_*.go file because init functions run in file-name order.
+// It is registered in migrations_list.go.
 //
-// NUMBER. Written as 91 after the runners and caches migration (90) merged; renumber here, in the lists and literals of
+// NUMBER. Written as 91 after the runners and caches migration (90) merged; renumber here, in migrations_list.go, in the lists and literals of
 // migrations_order_test.go, upgrade_33_final_test.go and compat_releases_test.go, and in docs/development/migrations.md if
 // another migration lands first.
 
 // schemaCredentialSource is the schema that brought it.
 const schemaCredentialSource = 91
-
-func init() {
-	if len(migrations) != schemaCredentialSource-1 {
-		panic("migration 91 must follow migrations 1 to 90")
-	}
-	migrations = append(migrations, credentialSourceMigration)
-}
 
 // 91: four columns with a constant default, then one pass of three set-based statements over the small tables (no loop,
 // no rewrite beyond the new columns). From here on "" means "not made by a built-in sign-in" for good: what an older

@@ -406,7 +406,7 @@ func (e *Engine) ConfigInUse(kind, name string) ([]string, error) {
 		args = []any{string(e.scope0().ID()), name}
 	}
 	var out []string
-	err := e.rosterRead(func(rd rosterReader) error {
+	err := e.rosterRead(e.scope0(), func(rd rosterReader) error {
 		rows, err := rd.Query(q, args...)
 		if err != nil {
 			return err

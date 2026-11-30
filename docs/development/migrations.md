@@ -7,8 +7,17 @@ keeps that safe, and what to do when you change the schema or the event log.
 
 ## How it works
 
-Every migration in `internal/engine/db.go` has a number (its schema version) and declares a
-**compatibility class**:
+Every migration has a number (its schema version) and declares a **compatibility class**. Which
+migration has which number is written in one place, `internal/engine/migrations_list.go`: migrations 1 to 23 are
+the block at the top of `db.go`, and every later one is one line of the list naming its number and its variable.
+To add a migration, write its constant and its variable in a file of its own and add one line at the end of the
+list. A number listed twice or left out stops the engine from starting and fails
+`TestMigrationListRefusesADuplicateAGapAndADisorder`; a variable of type `migration` that is not in the list fails
+`TestNoMigrationIsRegisteredOutsideTheList`; and `TestMigrationListEqualsWhatTheOldRegistrationProduced` pins what
+numbers 1 to 93 are (their class and their SQL), so a line cannot be moved or edited once it has shipped. Two
+branches that each add a migration meet on the same line of the list, and the later one renumbers.
+
+Each migration declares a **compatibility class**:
 
 - **additive**: code that knows only the migrations before it keeps working. New tables, new
   columns that are nullable or have a default, new indexes. Nothing that older code would
@@ -614,7 +623,7 @@ covers the new columns (`schemaMarkersParity2`).
 Migrations 40 to 52 are all real: the artifacts (40), Switches (41), the event log (42), review depth (43), the
 Test report (44), policies (45), releases (46), the software graph (47), configuration as code (48), fleets (49),
 work tracking (50), organizing (51) and the wall between Organizations (52). The numbers were held by empty stand-ins while
-the branches waited to merge; none remains in the source (but see the next section: databases that recorded them are repaired). Migration 53 brought inspect requests and 54 what each step attempt used. The next branch takes 55. Schema 91 is how a credential was made (`schema_x_credential_source.go`; the file lists what to renumber if another migration lands first). Schema 92 is the commit each step is known good at, kept per Organization (`schema_x_path_bases.go`, same renumbering rule). A database that has recorded a number can never
+the branches waited to merge; none remains in the source (but see the next section: databases that recorded them are repaired). Migration 53 brought inspect requests and 54 what each step attempt used. The next branch takes 55. Schema 91 is how a credential was made (`schema_x_credential_source.go`; the file lists what to renumber, and its line in `migrations_list.go`, if another migration lands first). Schema 92 is the commit each step is known good at, kept per Organization (`schema_x_path_bases.go`, same renumbering rule). Schema 93 puts work items, comments and links behind the wall between Organizations (`schema_x_work_wall.go`, same renumbering rule). A database that has recorded a number can never
 receive a held number later, because a migration is never slipped in behind a recorded version.
 
 A new table also needs a line in the artifacts (registry) of tables and an owner: see

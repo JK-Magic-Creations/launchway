@@ -371,7 +371,7 @@ func TestLostAttemptKeepsNothing(t *testing.T) {
 	j := take(t, e)
 	keep(t, e, j.LeaseID, "binary", []upFile{{"bin/app", big(10, 1), 0}})
 	// A second artifact left half-way.
-	if err := e.Finish(j.LeaseID, Result{Outcome: "lost", Error: "the node went away"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "lost", Error: "the node went away"}); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := e.RunArtifacts(id)
@@ -432,7 +432,7 @@ func TestFetchOfAnArtifactNeverKept(t *testing.T) {
 func TestOlderRunnersDoNotGetArtifactSteps(t *testing.T) {
 	e, _ := newStoreEngine(t, ArtifactOptions{})
 	create(t, e, artifactsPipeline, Trigger{Event: "manual"})
-	old := RunnerInfo{ID: "old", Name: "old"}
+	old := RunnerInfo{Scope: testScope, ID: "old", Name: "old"}
 	if j, err := e.Lease(context.Background(), old, 0); err != nil || j != nil {
 		t.Fatalf("an older runner got %+v, %v", j, err)
 	}

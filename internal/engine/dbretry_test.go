@@ -203,7 +203,7 @@ func TestCreateRunRidesThroughABriefOutage(t *testing.T) {
 			f.setDown(false)
 		}
 	}
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, fanIn), Source: Source{Kind: "dir", Path: "/tmp"}})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, fanIn), Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil {
 		t.Fatalf("the run should have been created after the outage: %v", err)
 	}

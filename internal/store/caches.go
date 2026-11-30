@@ -291,25 +291,22 @@ type CacheListRow struct {
 // which are the installation's own until the Flight engine moves (stage S2): the join names the entry's Organization and the
 // run by the id the entry holds.
 func (c *CacheTx) List(project, kept, uploading string) ([]CacheListRow, error) {
-	rows, err := c.q.Query(`SELECT c.id, c.name, c.key, c.scope, c.platform, c.bytes, c.files, c.status, c.created_at, c.last_used_at, c.hits,
-		c.pipeline, c.generation, c.sensitive, c.created_run, COALESCE(r.number, 0) FROM caches c LEFT JOIN runs r ON r.id = c.created_run
-		WHERE c.base_id = ? AND c.project = ? AND c.status IN (?, ?) ORDER BY c.last_used_at DESC, c.created_at DESC, c.id DESC`, c.q.Base(), project, kept, uploading)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []CacheListRow
-	for rows.Next() {
-		var v CacheListRow
-		var sens int
-		if err := rows.Scan(&v.ID, &v.Name, &v.Key, &v.Scope, &v.Platform, &v.Bytes, &v.Files, &v.Status, &v.CreatedAt, &v.LastUsedAt, &v.Hits,
-			&v.Pipeline, &v.Generation, &sens, &v.RunID, &v.RunNumber); err != nil {
-			return nil, err
-		}
-		v.Sensitive = sens != 0
-		out = append(out, v)
-	}
-	return out, rows.Err()
+	err := rowsScanPaged(c.q, `c.id, c.name, c.key, c.scope, c.platform, c.bytes, c.files, c.status, c.created_at, c.last_used_at, c.hits,
+		c.pipeline, c.generation, c.sensitive, c.created_run, COALESCE(r.number, 0)`,
+		`caches c LEFT JOIN runs r ON r.id = c.created_run WHERE c.base_id = ? AND c.project = ? AND c.status IN (?, ?)`,
+		[]any{c.q.Base(), project, kept, uploading}, []string{"c.last_used_at DESC", "c.created_at DESC", "c.id DESC"}, func(rw Row) error {
+			var v CacheListRow
+			var sens int
+			if err := rw.Scan(&v.ID, &v.Name, &v.Key, &v.Scope, &v.Platform, &v.Bytes, &v.Files, &v.Status, &v.CreatedAt, &v.LastUsedAt, &v.Hits,
+				&v.Pipeline, &v.Generation, &sens, &v.RunID, &v.RunNumber); err != nil {
+				return err
+			}
+			v.Sensitive = sens != 0
+			out = append(out, v)
+			return nil
+		})
+	return out, err
 }
 
 // Named lists a project's entries of a name that are in either status.
@@ -363,20 +360,16 @@ type UsageOf struct {
 
 // Charged lists the projects that have bytes charged.
 func (c *CacheTx) Charged() ([]UsageOf, error) {
-	rows, err := c.q.Query(`SELECT project, bytes FROM cache_usage WHERE base_id = ? AND bytes > 0`, c.q.Base())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []UsageOf
-	for rows.Next() {
+	err := rowsScanPaged(c.q, `project, bytes`, `cache_usage WHERE base_id = ? AND bytes > 0`, []any{c.q.Base()}, []string{"project"}, func(r Row) error {
 		var u UsageOf
-		if err := rows.Scan(&u.Project, &u.Bytes); err != nil {
-			return nil, err
+		if err := r.Scan(&u.Project, &u.Bytes); err != nil {
+			return err
 		}
 		out = append(out, u)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // RemovalCandidate is an ended entry whose bytes may go.

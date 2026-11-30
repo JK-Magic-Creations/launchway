@@ -32,7 +32,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -137,6 +136,7 @@ func (e *Engine) recordConfigPolicies() error {
 		e.log.Warn("another server started recently with different policies in its configuration; every server must have the same ones",
 			"this_server", e.live().polHash, "other_server", version)
 	}
+	e.warnUnknownScopeEnvironments(configSource, e.live().pol.Inline)
 	b, _ := json.Marshal(e.live().pol.Inline)
 	_, err = e.db.Exec(`INSERT INTO policy_sources(name, version, policies, loaded_at, checked_at, server) VALUES(?,?,?,?,?,?)
 		ON CONFLICT(name) DO UPDATE SET version = excluded.version, policies = excluded.policies, loaded_at = excluded.loaded_at,
@@ -228,101 +228,6 @@ func (e *Engine) policySet(q interface {
 	return set
 }
 
-// ---- gathering facts ----
-
-// policyInput is what every point records about the run.
-func (c *cmd) policyInput(point string) policy.Input {
-	st := c.st
-	t := st.Trigger
-	return policy.Input{Point: point, Project: st.Project, Run: st.ID, RunNumber: st.Number, Event: t.Event, Branch: t.Branch, Tag: t.Tag,
-		Starter: t.Actor, SelfApproval: c.st.selfApproval(c.e)}
-}
-
-// pipelineFacts are what the run-point rules judge.
-func (c *cmd) pipelineFacts() *policy.PipelineFacts {
-	p := c.st.Pipeline
-	f := &policy.PipelineFacts{Libraries: []policy.LibraryFact{}, Templates: []policy.TemplateFact{}, Images: []policy.ImageRef{},
-		Timeouts: []policy.TimeoutFact{}, Secrets: []policy.SecretFact{}, SecretsAllowed: c.st.secretsAllowed()}
-	for _, l := range p.Libraries {
-		f.Libraries = append(f.Libraries, policy.LibraryFact{Name: l.Name, Repo: l.Repo, Version: l.Version, Override: l.Override, RefKind: l.RefKind, Commit: l.Commit})
-	}
-	for _, g := range p.Groups {
-		tf := policy.TemplateFact{Group: g.ID, Library: g.Library, Template: g.Template}
-		if l := p.Library(g.Library); l != nil {
-			tf.Library, tf.Version, tf.RefKind = l.Repo, l.Wanted(), l.RefKind
-		}
-		f.Templates = append(f.Templates, tf)
-	}
-	for _, ct := range p.Containers {
-		f.Images = append(f.Images, policy.ImageRef{Where: "container " + ct.Name, Image: ct.Image})
-	}
-	for _, s := range p.Steps {
-		if s.Container == "" && !s.WaitsForPerson() && !s.IsDeployKind() && !s.IsImage() && !s.IsUse() && s.Image != "" {
-			f.Images = append(f.Images, policy.ImageRef{Where: "step " + s.ID, Image: s.Image})
-		}
-		if !s.WaitsForPerson() {
-			f.Timeouts = append(f.Timeouts, policy.TimeoutFact{Step: s.ID, Kind: s.Kind, Timeout: s.Timeout.D().Milliseconds()})
-		}
-		var names []string
-		for k := range s.Secrets {
-			names = append(names, k)
-		}
-		if s.ImageBuild != nil && s.ImageBuild.Sign != nil && s.ImageBuild.Sign.Key != nil {
-			names = append(names, "(signing key "+s.ImageBuild.Sign.Key.String()+")")
-		}
-		if len(names) > 0 {
-			sort.Strings(names)
-			f.Secrets = append(f.Secrets, policy.SecretFact{Step: s.ID, Names: names})
-		}
-	}
-	return f
-}
-
-// reusedState is the state of a run a step was reused from, read in the
-// command's transaction (once per command).
-func (c *cmd) reusedState(runID string) (*RunState, error) {
-	if c.reused == nil {
-		c.reused = map[string]*RunState{}
-	}
-	if st, ok := c.reused[runID]; ok {
-		return st, nil
-	}
-	evs, _, err := loadEvents(c.tx, runID)
-	if err != nil {
-		return nil, err
-	}
-	st := c.e.fold(evs)
-	c.reused[runID] = st
-	return st, nil
-}
-
-func countsOf(c FindingCounts) policy.Counts {
-	return policy.Counts{Total: c.Total, Critical: c.Critical, High: c.High, Medium: c.Medium, Low: c.Low, Unknown: c.Unknown}
-}
-
-// imageFacts are what an image step will do, as its job says.
-func imageFacts(def *pipeline.Step, j *ImageJob) *policy.ImageStep {
-	f := &policy.ImageStep{Push: j.Push, Registries: []string{}, SBOM: j.SBOM, Provenance: j.Provenance}
-	for _, t := range j.Tags {
-		if !slices.Contains(f.Registries, t.Registry) {
-			f.Registries = append(f.Registries, t.Registry)
-		}
-	}
-	if j.Cache != nil && j.Push {
-		f.Cache = j.Cache.Registry
-	}
-	if j.Scan != nil {
-		f.ScanMode, f.ScanFailOn = nonEmpty(j.Scan.Mode, "report"), j.Scan.FailOn
-	}
-	if s := def.ImageBuild.Sign; s != nil {
-		f.Sign = "runner"
-		if s.Key != nil {
-			f.Sign = "key"
-		}
-	}
-	return f
-}
-
 // ---- judging ----
 
 // judge evaluates the policies for in and records the decision, unless no
@@ -384,7 +289,7 @@ func (st *RunState) runBlocked() string {
 	if st.RunGate == nil || !st.RunGate.Blocked() {
 		return ""
 	}
-	return runRefusedPrefix + " " + st.RunGate.Reason() + ". Grant a waiver or change what was found, then resume the run"
+	return runRefusedPrefix + " " + st.RunGate.Reason() + ". Grant a waiver or change what was found, then " + st.afterRefusal("")
 }
 
 // How the errors of steps a policy refused begin (see StepView.PolicyBlocked).
@@ -418,7 +323,7 @@ func (c *cmd) gateDeploy(id string, def, deployDef *pipeline.Step, envName, acti
 		return false
 	}
 	if ev != nil && ev.Blocked() {
-		c.failStep(id, ev.Reason()+". Grant a waiver or change what was found, then resume the run (or re-run it from "+id+")")
+		c.failStep(id, ev.Reason()+". Grant a waiver or change what was found, then "+c.st.afterRefusal(id))
 		return false
 	}
 	return true
@@ -441,7 +346,7 @@ func (c *cmd) gateImage(id string, def *pipeline.Step) bool {
 		return true
 	}
 	if ev != nil && ev.Blocked() {
-		c.failStep(id, ev.Reason()+". Grant a waiver or change the step, then resume the run")
+		c.failStep(id, ev.Reason()+". Grant a waiver or change the step, then "+c.st.afterRefusal(id))
 		return true
 	}
 	return false
@@ -501,7 +406,7 @@ func (e *Engine) StorePolicySource(name, ref, commit string, ps []policy.Policy,
 	unlock := e.writeLock()
 	defer unlock()
 	now := e.now().UnixMilli()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return err
 	}
@@ -528,6 +433,7 @@ func (e *Engine) StorePolicySource(name, ref, commit string, ps []policy.Policy,
 			e.log.Error("a policy source was refused; runs of the projects it covers are refused at every policy point until it is fixed",
 				"source", name, "ref", ref, "commit", commit, "err", contentErr)
 		} else {
+			e.warnUnknownScopeEnvironments(name, ps)
 			e.log.Info("loaded a policy source", "source", name, "ref", ref, "commit", commit, "policies", len(ps))
 		}
 	}
@@ -547,259 +453,6 @@ func (e *Engine) PolicySourceUnreachable(name, ref, why string) error {
 		ON CONFLICT(name) DO UPDATE SET fetch_error = excluded.fetch_error, fetch_error_at = excluded.fetch_error_at`,
 		name, ref, clipText(why, 2000), now, e.instance)
 	return err
-}
-
-// ---- waivers ----
-
-// WaiverRequest asks for a waiver.
-type WaiverRequest struct {
-	Project     string `json:"project"`
-	Policy      string `json:"policy"`
-	Rule        string `json:"rule"`
-	Run         string `json:"run,omitempty"`
-	Environment string `json:"environment,omitempty"`
-	Finding     string `json:"finding,omitempty"`
-	Reason      string `json:"reason"`
-	ExpiresAt   int64  `json:"expires_at"` // Unix ms
-	// ExpiresIn, if set, is used instead of ExpiresAt: from now, as this
-	// server's clock says.
-	ExpiresIn time.Duration `json:"-"`
-	Actor     string        `json:"-"`
-}
-
-// WaiverView is a waiver as the API shows it.
-type WaiverView struct {
-	policy.Waiver
-	RunNumber    int    `json:"run_number,omitempty"`
-	RevokedBy    string `json:"revoked_by,omitempty"`
-	RevokedAt    int64  `json:"revoked_at,omitempty"`
-	RevokeReason string `json:"revoke_reason,omitempty"`
-	State        string `json:"state"` // active, expired or revoked
-}
-
-// waiverEvent is a line of the waiver log.
-type waiverEvent struct {
-	Waiver *policy.Waiver `json:"waiver,omitempty"`
-	Reason string         `json:"reason,omitempty"` // a revocation's
-}
-
-// GrantWaiver records a waiver. The caller has checked that the person may
-// waive rules of the project (and environment).
-func (e *Engine) GrantWaiver(rq WaiverRequest) (*WaiverView, error) {
-	if !e.knows(schemaPolicy) {
-		return nil, fmt.Errorf("%w: this server does not know policies (schema %d)", ErrConflict, schemaPolicy)
-	}
-	now := e.now().UnixMilli()
-	if rq.ExpiresIn > 0 {
-		rq.ExpiresAt = now + rq.ExpiresIn.Milliseconds()
-	}
-	rq.Reason = strings.TrimSpace(rq.Reason)
-	switch {
-	case rq.Project == "":
-		return nil, fmt.Errorf("%w: name the project", ErrInvalid)
-	case rq.Reason == "":
-		return nil, fmt.Errorf("%w: say why the rule is waived (reason)", ErrInvalid)
-	case len(rq.Reason) > policy.MaxReason:
-		return nil, fmt.Errorf("%w: the reason is longer than %d characters", ErrInvalid, policy.MaxReason)
-	case rq.ExpiresAt <= now:
-		return nil, fmt.Errorf("%w: a waiver must expire in the future (expires_at, Unix milliseconds)", ErrInvalid)
-	case rq.ExpiresAt > now+int64(e.live().pol.MaxWaiverDays)*24*time.Hour.Milliseconds():
-		return nil, fmt.Errorf("%w: a waiver may last at most %d days (policy.waivers.max_days)", ErrInvalid, e.live().pol.MaxWaiverDays)
-	case rq.Rule == policy.RuleSource:
-		return nil, fmt.Errorf("%w: a policy source that cannot be loaded cannot be waived; fix the source or take it out of the configuration", ErrInvalid)
-	case rq.Finding != "" && rq.Rule != policy.RuleFindings:
-		return nil, fmt.Errorf("%w: only the findings rule can be waived for one finding", ErrInvalid)
-	case len(rq.Finding) > 200 || len(rq.Run) > 100 || len(rq.Environment) > 63:
-		return nil, fmt.Errorf("%w: a value is too long", ErrInvalid)
-	}
-	set := e.policySet(e.db, now)
-	p := set.Policy(rq.Policy)
-	if p == nil {
-		var names []string
-		for _, x := range set.Policies() {
-			names = append(names, x.Name)
-		}
-		return nil, fmt.Errorf("%w: there is no policy called %q in force (there are: %s)", ErrInvalid, rq.Policy, nonEmpty(strings.Join(names, ", "), "none"))
-	}
-	if !p.HasRule(rq.Rule) {
-		return nil, fmt.Errorf("%w: policy %s has no rule %q (it has %s)", ErrInvalid, p.Name, rq.Rule, strings.Join(p.RuleList(), ", "))
-	}
-	if !p.CoversProject(rq.Project) {
-		return nil, fmt.Errorf("%w: policy %s does not apply to project %s", ErrInvalid, p.Name, rq.Project)
-	}
-	if rq.Environment != "" {
-		if _, ok := e.live().envs[rq.Environment]; !ok {
-			return nil, fmt.Errorf("%w: environment %q is not configured on this server", ErrInvalid, rq.Environment)
-		}
-		if policy.PointOf(rq.Rule) != policy.PointDeploy {
-			return nil, fmt.Errorf("%w: only deploy rules can be waived for one environment", ErrInvalid)
-		}
-	}
-	runNumber := 0
-	if rq.Run != "" {
-		st, err := e.State(rq.Run)
-		if errors.Is(err, ErrNotFound) || (err == nil && st.Project != rq.Project) {
-			return nil, fmt.Errorf("%w: project %s has no run %s", ErrInvalid, rq.Project, rq.Run)
-		}
-		if err != nil {
-			return nil, err
-		}
-		runNumber = st.Number
-		// The person who started a run may not waive a deploy gate of it on
-		// a protected environment, unless people may approve their own runs.
-		if policy.PointOf(rq.Rule) == policy.PointDeploy && !st.selfApproval(e) && rq.Actor != "" && rq.Actor == st.Trigger.Actor {
-			for _, env := range e.Environments() {
-				if !env.Protected || (rq.Environment != "" && env.Name != rq.Environment) {
-					continue
-				}
-				if p.AppliesTo(policy.PointDeploy, rq.Project, st.Trigger.Branch, st.Trigger.Event, env.Name) {
-					return nil, fmt.Errorf("%w: you started run #%d, and environment %s is protected: someone else must waive its deploy gate",
-						ErrForbidden, st.Number, env.Name)
-				}
-			}
-		}
-	}
-	w := policy.Waiver{ID: ids.New("wvr"), Project: rq.Project, Policy: rq.Policy, Rule: rq.Rule, Run: rq.Run, Environment: rq.Environment,
-		Finding: rq.Finding, Reason: rq.Reason, GrantedBy: rq.Actor, GrantedAt: now, ExpiresAt: rq.ExpiresAt}
-	if err := e.waiverTx(func(tx *txx) error {
-		data, _ := json.Marshal(waiverEvent{Waiver: &w})
-		if _, err := tx.Exec(`INSERT INTO policy_waiver_events(waiver_id, type, at, actor, data) VALUES(?,?,?,?,?)`, w.ID, "granted", now, rq.Actor, string(data)); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`INSERT INTO policy_waivers(id, project, policy, rule, run_id, environment, finding, reason, granted_by, granted_at, expires_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?)`, w.ID, w.Project, w.Policy, w.Rule, w.Run, w.Environment, w.Finding, w.Reason, w.GrantedBy, w.GrantedAt, w.ExpiresAt)
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	return &WaiverView{Waiver: w, RunNumber: runNumber, State: "active"}, nil
-}
-
-// RevokeWaiver ends a waiver before it expires.
-func (e *Engine) RevokeWaiver(project, id, actor, reason string) (*WaiverView, error) {
-	if !e.knows(schemaPolicy) {
-		return nil, fmt.Errorf("%w: waiver %s", ErrNotFound, id)
-	}
-	reason = strings.TrimSpace(reason)
-	if len(reason) > policy.MaxReason {
-		return nil, fmt.Errorf("%w: the reason is longer than %d characters", ErrInvalid, policy.MaxReason)
-	}
-	now := e.now().UnixMilli()
-	err := e.waiverTx(func(tx *txx) error {
-		var revoked int64
-		var proj string
-		err := tx.QueryRow(`SELECT project, revoked_at FROM policy_waivers WHERE id = ?`, id).Scan(&proj, &revoked)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && proj != project) {
-			return fmt.Errorf("%w: waiver %s", ErrNotFound, id)
-		}
-		if err != nil {
-			return err
-		}
-		if revoked != 0 {
-			return fmt.Errorf("%w: waiver %s is already revoked", ErrConflict, id)
-		}
-		data, _ := json.Marshal(waiverEvent{Reason: reason})
-		if _, err := tx.Exec(`INSERT INTO policy_waiver_events(waiver_id, type, at, actor, data) VALUES(?,?,?,?,?)`, id, "revoked", now, actor, string(data)); err != nil {
-			return err
-		}
-		_, err = tx.Exec(`UPDATE policy_waivers SET revoked_by = ?, revoked_at = ?, revoke_reason = ? WHERE id = ? AND revoked_at = 0`, actor, now, reason, id)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	ws, err := e.Waivers(WaiverFilter{ID: id})
-	if err != nil || len(ws) == 0 {
-		return nil, err
-	}
-	return &ws[0], nil
-}
-
-func (e *Engine) waiverTx(fn func(tx *txx) error) error {
-	unlock := e.writeLock()
-	defer unlock()
-	tx, err := e.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := fn(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// WaiverFilter narrows Waivers.
-type WaiverFilter struct {
-	ID       string
-	Project  string
-	Run      string // waivers that apply to this run: of its project, for every run or this one
-	Active   bool   // only waivers in force now
-	Projects []string
-	Limit    int
-}
-
-// Waivers lists waivers, newest first.
-func (e *Engine) Waivers(f WaiverFilter) ([]WaiverView, error) {
-	out := []WaiverView{}
-	if !e.knows(schemaPolicy) || (f.Projects != nil && len(f.Projects) == 0) {
-		return out, nil
-	}
-	now := e.now().UnixMilli()
-	q := `SELECT w.id, w.project, w.policy, w.rule, w.run_id, w.environment, w.finding, w.reason, w.granted_by, w.granted_at, w.expires_at,
-		w.revoked_by, w.revoked_at, w.revoke_reason, COALESCE(r.number, 0)
-		FROM policy_waivers w LEFT JOIN runs r ON r.id = w.run_id WHERE 1 = 1`
-	var args []any
-	if f.ID != "" {
-		q += ` AND w.id = ?`
-		args = append(args, f.ID)
-	}
-	if f.Project != "" {
-		q += ` AND w.project = ?`
-		args = append(args, f.Project)
-	}
-	if f.Run != "" {
-		q += ` AND (w.run_id = '' OR w.run_id = ?)`
-		args = append(args, f.Run)
-	}
-	if f.Active {
-		q += ` AND w.revoked_at = 0 AND w.expires_at > ?`
-		args = append(args, now)
-	}
-	if f.Projects != nil {
-		q += ` AND w.project IN (` + strings.TrimSuffix(strings.Repeat("?,", len(f.Projects)), ",") + `)`
-		for _, p := range f.Projects {
-			args = append(args, p)
-		}
-	}
-	if f.Limit <= 0 || f.Limit > 500 {
-		f.Limit = 200
-	}
-	q += ` ORDER BY w.granted_at DESC, w.id LIMIT ?`
-	args = append(args, f.Limit)
-	rows, err := e.db.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var v WaiverView
-		w := &v.Waiver
-		if err := rows.Scan(&w.ID, &w.Project, &w.Policy, &w.Rule, &w.Run, &w.Environment, &w.Finding, &w.Reason, &w.GrantedBy, &w.GrantedAt,
-			&w.ExpiresAt, &v.RevokedBy, &v.RevokedAt, &v.RevokeReason, &v.RunNumber); err != nil {
-			return nil, err
-		}
-		switch {
-		case v.RevokedAt != 0:
-			v.State = "revoked"
-		case now >= w.ExpiresAt:
-			v.State = "expired"
-		default:
-			v.State = "active"
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
 }
 
 // ---- reading decisions ----
@@ -998,3 +651,259 @@ func policySummary(st *RunState) *RunPolicySummary {
 
 // MaxWaiverDays is the longest a waiver may last.
 func (e *Engine) MaxWaiverDays() int { return e.live().pol.MaxWaiverDays }
+
+// ---- waivers ----
+
+// WaiverRequest asks for a waiver.
+type WaiverRequest struct {
+	Project     string `json:"project"`
+	Policy      string `json:"policy"`
+	Rule        string `json:"rule"`
+	Run         string `json:"run,omitempty"`
+	Environment string `json:"environment,omitempty"`
+	Finding     string `json:"finding,omitempty"`
+	Reason      string `json:"reason"`
+	ExpiresAt   int64  `json:"expires_at"` // Unix ms
+	// ExpiresIn, if set, is used instead of ExpiresAt: from now, as this
+	// server's clock says.
+	ExpiresIn time.Duration `json:"-"`
+	Actor     string        `json:"-"`
+}
+
+// WaiverView is a waiver as the API shows it.
+type WaiverView struct {
+	policy.Waiver
+	RunNumber    int    `json:"run_number,omitempty"`
+	RevokedBy    string `json:"revoked_by,omitempty"`
+	RevokedAt    int64  `json:"revoked_at,omitempty"`
+	RevokeReason string `json:"revoke_reason,omitempty"`
+	State        string `json:"state"` // active, expired or revoked
+}
+
+// waiverEvent is a line of the waiver log.
+type waiverEvent struct {
+	Waiver *policy.Waiver `json:"waiver,omitempty"`
+	Reason string         `json:"reason,omitempty"` // a revocation's
+}
+
+// GrantWaiver records a waiver. The caller has checked that the person may
+// waive rules of the project (and environment).
+func (e *Engine) GrantWaiver(rq WaiverRequest) (*WaiverView, error) {
+	if !e.knows(schemaPolicy) {
+		return nil, fmt.Errorf("%w: this server does not know policies (schema %d)", ErrConflict, schemaPolicy)
+	}
+	now := e.now().UnixMilli()
+	if rq.ExpiresIn > 0 {
+		rq.ExpiresAt = now + rq.ExpiresIn.Milliseconds()
+	}
+	rq.Reason = strings.TrimSpace(rq.Reason)
+	switch {
+	case rq.Project == "":
+		return nil, fmt.Errorf("%w: name the project", ErrInvalid)
+	case rq.Reason == "":
+		return nil, fmt.Errorf("%w: say why the rule is waived (reason)", ErrInvalid)
+	case len(rq.Reason) > policy.MaxReason:
+		return nil, fmt.Errorf("%w: the reason is longer than %d characters", ErrInvalid, policy.MaxReason)
+	case rq.ExpiresAt <= now:
+		return nil, fmt.Errorf("%w: a waiver must expire in the future (expires_at, Unix milliseconds)", ErrInvalid)
+	case rq.ExpiresAt > now+int64(e.live().pol.MaxWaiverDays)*24*time.Hour.Milliseconds():
+		return nil, fmt.Errorf("%w: a waiver may last at most %d days (policy.waivers.max_days)", ErrInvalid, e.live().pol.MaxWaiverDays)
+	case rq.Rule == policy.RuleSource:
+		return nil, fmt.Errorf("%w: a policy source that cannot be loaded cannot be waived; fix the source or take it out of the configuration", ErrInvalid)
+	case rq.Finding != "" && rq.Rule != policy.RuleFindings:
+		return nil, fmt.Errorf("%w: only the findings rule can be waived for one finding", ErrInvalid)
+	case len(rq.Finding) > 200 || len(rq.Run) > 100 || len(rq.Environment) > 63:
+		return nil, fmt.Errorf("%w: a value is too long", ErrInvalid)
+	}
+	set := e.policySet(e.db, now)
+	p := set.Policy(rq.Policy)
+	if p == nil {
+		var names []string
+		for _, x := range set.Policies() {
+			names = append(names, x.Name)
+		}
+		return nil, fmt.Errorf("%w: there is no policy called %q in force (there are: %s)", ErrInvalid, rq.Policy, nonEmpty(strings.Join(names, ", "), "none"))
+	}
+	if p.NoWaivers() {
+		return nil, fmt.Errorf("%w: policy %s cannot be waived by anyone (waivers: none); change the policy, or the run", ErrForbidden, p.Name)
+	}
+	if !p.HasRule(rq.Rule) {
+		return nil, fmt.Errorf("%w: policy %s has no rule %q (it has %s)", ErrInvalid, p.Name, rq.Rule, strings.Join(p.RuleList(), ", "))
+	}
+	if !p.CoversProject(rq.Project) {
+		return nil, fmt.Errorf("%w: policy %s does not apply to project %s", ErrInvalid, p.Name, rq.Project)
+	}
+	if rq.Environment != "" {
+		if _, ok := e.live().envs[rq.Environment]; !ok {
+			return nil, fmt.Errorf("%w: environment %q is not configured on this server", ErrInvalid, rq.Environment)
+		}
+		if policy.PointOf(rq.Rule) != policy.PointDeploy {
+			return nil, fmt.Errorf("%w: only deploy rules can be waived for one environment", ErrInvalid)
+		}
+	}
+	runNumber := 0
+	if rq.Run != "" {
+		st, err := e.State(rq.Run)
+		if errors.Is(err, ErrNotFound) || (err == nil && st.Project != rq.Project) {
+			return nil, fmt.Errorf("%w: project %s has no run %s", ErrInvalid, rq.Project, rq.Run)
+		}
+		if err != nil {
+			return nil, err
+		}
+		runNumber = st.Number
+		// The person who started a run may not waive a deploy gate of it on
+		// a protected environment, unless people may approve their own runs.
+		if policy.PointOf(rq.Rule) == policy.PointDeploy && !st.selfApproval(e) && rq.Actor != "" && rq.Actor == st.Trigger.Actor {
+			for _, env := range e.Environments() {
+				if !env.Protected || (rq.Environment != "" && env.Name != rq.Environment) {
+					continue
+				}
+				if p.AppliesTo(policy.PointDeploy, rq.Project, st.Trigger.Branch, st.Trigger.Event, env.Name) {
+					return nil, fmt.Errorf("%w: you started run #%d, and environment %s is protected: someone else must waive its deploy gate",
+						ErrForbidden, st.Number, env.Name)
+				}
+			}
+		}
+	}
+	w := policy.Waiver{ID: ids.New("wvr"), Project: rq.Project, Policy: rq.Policy, Rule: rq.Rule, Run: rq.Run, Environment: rq.Environment,
+		Finding: rq.Finding, Reason: rq.Reason, GrantedBy: rq.Actor, GrantedAt: now, ExpiresAt: rq.ExpiresAt}
+	if err := e.waiverTx(func(tx *txx) error {
+		data, _ := json.Marshal(waiverEvent{Waiver: &w})
+		if _, err := tx.Exec(`INSERT INTO policy_waiver_events(waiver_id, type, at, actor, data) VALUES(?,?,?,?,?)`, w.ID, "granted", now, rq.Actor, string(data)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO policy_waivers(id, project, policy, rule, run_id, environment, finding, reason, granted_by, granted_at, expires_at)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?)`, w.ID, w.Project, w.Policy, w.Rule, w.Run, w.Environment, w.Finding, w.Reason, w.GrantedBy, w.GrantedAt, w.ExpiresAt)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return &WaiverView{Waiver: w, RunNumber: runNumber, State: "active"}, nil
+}
+
+// RevokeWaiver ends a waiver before it expires.
+func (e *Engine) RevokeWaiver(project, id, actor, reason string) (*WaiverView, error) {
+	if !e.knows(schemaPolicy) {
+		return nil, fmt.Errorf("%w: waiver %s", ErrNotFound, id)
+	}
+	reason = strings.TrimSpace(reason)
+	if len(reason) > policy.MaxReason {
+		return nil, fmt.Errorf("%w: the reason is longer than %d characters", ErrInvalid, policy.MaxReason)
+	}
+	now := e.now().UnixMilli()
+	err := e.waiverTx(func(tx *txx) error {
+		var revoked int64
+		var proj string
+		err := tx.QueryRow(`SELECT project, revoked_at FROM policy_waivers WHERE id = ?`, id).Scan(&proj, &revoked)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && proj != project) {
+			return fmt.Errorf("%w: waiver %s", ErrNotFound, id)
+		}
+		if err != nil {
+			return err
+		}
+		if revoked != 0 {
+			return fmt.Errorf("%w: waiver %s is already revoked", ErrConflict, id)
+		}
+		data, _ := json.Marshal(waiverEvent{Reason: reason})
+		if _, err := tx.Exec(`INSERT INTO policy_waiver_events(waiver_id, type, at, actor, data) VALUES(?,?,?,?,?)`, id, "revoked", now, actor, string(data)); err != nil {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE policy_waivers SET revoked_by = ?, revoked_at = ?, revoke_reason = ? WHERE id = ? AND revoked_at = 0`, actor, now, reason, id)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	ws, err := e.Waivers(WaiverFilter{ID: id})
+	if err != nil || len(ws) == 0 {
+		return nil, err
+	}
+	return &ws[0], nil
+}
+
+func (e *Engine) waiverTx(fn func(tx *txx) error) error {
+	unlock := e.writeLock()
+	defer unlock()
+	tx, err := e.beginFor(e.scope0())
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// WaiverFilter narrows Waivers.
+type WaiverFilter struct {
+	ID       string
+	Project  string
+	Run      string // waivers that apply to this run: of its project, for every run or this one
+	Active   bool   // only waivers in force now
+	Projects []string
+	Limit    int
+}
+
+// Waivers lists waivers, newest first.
+func (e *Engine) Waivers(f WaiverFilter) ([]WaiverView, error) {
+	out := []WaiverView{}
+	if !e.knows(schemaPolicy) || (f.Projects != nil && len(f.Projects) == 0) {
+		return out, nil
+	}
+	now := e.now().UnixMilli()
+	q := `SELECT w.id, w.project, w.policy, w.rule, w.run_id, w.environment, w.finding, w.reason, w.granted_by, w.granted_at, w.expires_at,
+		w.revoked_by, w.revoked_at, w.revoke_reason, COALESCE(r.number, 0)
+		FROM policy_waivers w LEFT JOIN runs r ON r.id = w.run_id WHERE 1 = 1`
+	var args []any
+	if f.ID != "" {
+		q += ` AND w.id = ?`
+		args = append(args, f.ID)
+	}
+	if f.Project != "" {
+		q += ` AND w.project = ?`
+		args = append(args, f.Project)
+	}
+	if f.Run != "" {
+		q += ` AND (w.run_id = '' OR w.run_id = ?)`
+		args = append(args, f.Run)
+	}
+	if f.Active {
+		q += ` AND w.revoked_at = 0 AND w.expires_at > ?`
+		args = append(args, now)
+	}
+	if f.Projects != nil {
+		q += ` AND w.project IN (` + strings.TrimSuffix(strings.Repeat("?,", len(f.Projects)), ",") + `)`
+		for _, p := range f.Projects {
+			args = append(args, p)
+		}
+	}
+	if f.Limit <= 0 || f.Limit > 500 {
+		f.Limit = 200
+	}
+	q += ` ORDER BY w.granted_at DESC, w.id LIMIT ?`
+	args = append(args, f.Limit)
+	rows, err := e.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v WaiverView
+		w := &v.Waiver
+		if err := rows.Scan(&w.ID, &w.Project, &w.Policy, &w.Rule, &w.Run, &w.Environment, &w.Finding, &w.Reason, &w.GrantedBy, &w.GrantedAt,
+			&w.ExpiresAt, &v.RevokedBy, &v.RevokedAt, &v.RevokeReason, &v.RunNumber); err != nil {
+			return nil, err
+		}
+		switch {
+		case v.RevokedAt != 0:
+			v.State = "revoked"
+		case now >= w.ExpiresAt:
+			v.State = "expired"
+		default:
+			v.State = "active"
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}

@@ -8,13 +8,6 @@ package engine
 // schemaWallGitRules is the schema that brought it.
 const schemaWallGitRules = 87
 
-func init() {
-	if len(migrations) != schemaWallGitRules-1 {
-		panic("migration 87 must follow migrations 1 to 86")
-	}
-	migrations = append(migrations, wallGitRulesMigration)
-}
-
 // 87: base_id on each of those tables, with a default naming the default Organization, and indexes that begin with it
 // beside the old keys, so that an older server which knows no Organizations goes on reading and writing the same
 // tables. The old keys become keys that begin with base_id only when several Organizations are turned on, by

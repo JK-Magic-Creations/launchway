@@ -17,7 +17,7 @@ func TestRunKeepsItsPipelineFile(t *testing.T) {
 
 	cur := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
 	defer cur.Close()
-	r, err := cur.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, linear), Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}, PipelineFile: "release"})
+	r, err := cur.CreateRun(cur.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, linear), Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}, PipelineFile: "release"})
 	if err != nil {
 		t.Fatal(err)
 	}

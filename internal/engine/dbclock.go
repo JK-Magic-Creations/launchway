@@ -104,7 +104,11 @@ func (e *Engine) markAliveTx() error {
 			return err
 		}
 	}
-	tx, err := e.db.Begin()
+	// NOTE for the change that puts the leases behind row-level security: this transaction binds no Organization (beginGlobal). Once `leases` has
+	// row-level security, the UPDATE of expires_at below sees no rows and changes none, silently, so that running steps lose their
+	// leases after an outage. It must then move into the per-Organization loop above (one bound transaction each), and only the
+	// clock row stays here.
+	tx, err := e.beginGlobal() // the leases and the clock are the installation's until the Flight engine moves
 	if err != nil {
 		return err
 	}
@@ -133,7 +137,7 @@ func (e *Engine) markAliveTx() error {
 // reviveRoster moves the last-seen of an Organization's runners seen shortly before the outage to now, in a transaction that
 // acts for that Organization only.
 func (e *Engine) reviveRoster(sc store.Scope, now time.Time) error {
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(sc)
 	if err != nil {
 		return err
 	}

@@ -5,13 +5,6 @@ package engine
 // schemaSizing is the schema that gave step_usage its sizing columns.
 const schemaSizing = 62
 
-func init() {
-	if len(migrations) != schemaSizing-1 {
-		panic("migration 62 must follow migrations 1 to 61")
-	}
-	migrations = append(migrations, sizingMigration)
-}
-
 // us is the unit separator that a development build of the sizing work wrote at the front of step_usage.note, around
 // "sizing=learned;runs=7;killed=1", before there was a column for it. Migration 62 moves such notes into the columns.
 const us = "\x1f"

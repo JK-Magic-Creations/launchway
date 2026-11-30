@@ -5,13 +5,6 @@ package engine
 // schemaForkPulls is the schema that brought them.
 const schemaForkPulls = 65
 
-func init() {
-	if len(migrations) != schemaForkPulls-1 {
-		panic("migration 65 must follow migrations 1 to 64")
-	}
-	migrations = append(migrations, forkPullsMigration)
-}
-
 // 65: pull_requests gains allow_maintainer_edits (1: the people who may write
 // to the target repository may push to the source branch in the fork; 0, the
 // default, they may not) and run_approved_head (the head commit a person with

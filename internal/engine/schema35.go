@@ -8,13 +8,6 @@ package engine
 // sensitive caches and generations.
 const schemaCacheTrust = 35
 
-func init() {
-	if len(migrations) != schemaCacheTrust-1 {
-		panic("the cache correctness migration (35) must follow migrations 1 to 34")
-	}
-	migrations = append(migrations, cacheTrustMigration)
-}
-
 // 35: cache correctness. An entry is now kept per pipeline (pipeline: the
 //
 //	pipeline's own name, or shared:<name> when its caches opt in to being

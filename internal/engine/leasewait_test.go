@@ -86,8 +86,8 @@ func TestWakeBeforeSleepIsKept(t *testing.T) {
 // A step is offered to the Stations that may take it and to no others.
 func TestOnlyMatchingStationsAreWoken(t *testing.T) {
 	e, _ := newEngine(t)
-	elsewhere := RunnerInfo{ID: "x", Accept: &accept.Config{Projects: []string{"other"}}}
-	a, b, c := register(e, elsewhere), register(e, RunnerInfo{ID: "m1"}), register(e, RunnerInfo{ID: "m2"})
+	elsewhere := RunnerInfo{Scope: testScope, ID: "x", Accept: &accept.Config{Projects: []string{"other"}}}
+	a, b, c := register(e, elsewhere), register(e, RunnerInfo{Scope: testScope, ID: "m1"}), register(e, RunnerInfo{Scope: testScope, ID: "m2"})
 	e.wakeLeases(&wakeHint{Project: "demo", N: 1})
 	if got := wokenOf(e, a, b, c); got[0] || !got[1] || got[2] {
 		t.Fatalf("woken %v, want only the first runner that may take it", got)
@@ -97,7 +97,7 @@ func TestOnlyMatchingStationsAreWoken(t *testing.T) {
 // Steps of a held run are offered to the holder alone.
 func TestHeldRunWakesOnlyItsHolder(t *testing.T) {
 	e, _ := newEngine(t)
-	a, b := register(e, RunnerInfo{ID: "holder"}), register(e, RunnerInfo{ID: "other"})
+	a, b := register(e, RunnerInfo{Scope: testScope, ID: "holder"}), register(e, RunnerInfo{Scope: testScope, ID: "other"})
 	e.wakeLeases(&wakeHint{Holder: "other", Project: "demo", N: 3})
 	if got := wokenOf(e, a, b); got[0] || !got[1] {
 		t.Fatalf("woken %v", got)
@@ -109,7 +109,7 @@ func TestWakesAreAsManyAsSteps(t *testing.T) {
 	e, _ := newEngine(t)
 	var ws []*leaseWaiter
 	for i := 0; i < 10; i++ {
-		ws = append(ws, register(e, RunnerInfo{ID: string(rune('a' + i))}))
+		ws = append(ws, register(e, RunnerInfo{Scope: testScope, ID: string(rune('a' + i))}))
 	}
 	e.wakeLeases(&wakeHint{Project: "demo", N: 3})
 	n := 0
@@ -127,7 +127,7 @@ func TestWakesAreAsManyAsSteps(t *testing.T) {
 // Station is not passed over for ever while others are asked again and again.
 func TestWakeOrderIsFair(t *testing.T) {
 	e, _ := newEngine(t)
-	a, b, c := register(e, RunnerInfo{ID: "a"}), register(e, RunnerInfo{ID: "b"}), register(e, RunnerInfo{ID: "c"})
+	a, b, c := register(e, RunnerInfo{Scope: testScope, ID: "a"}), register(e, RunnerInfo{Scope: testScope, ID: "b"}), register(e, RunnerInfo{Scope: testScope, ID: "c"})
 	seen := map[*leaseWaiter]int{}
 	for round := 0; round < 9; round++ {
 		e.leases.wakeFor(e, wakeHint{Project: "demo", N: 1}, 0)
@@ -149,7 +149,7 @@ func TestFruitlessWakeIsPassedOnAFewTimes(t *testing.T) {
 	e, _ := newEngine(t)
 	var ws []*leaseWaiter
 	for i := 0; i < 10; i++ {
-		ws = append(ws, register(e, RunnerInfo{ID: string(rune('a' + i))}))
+		ws = append(ws, register(e, RunnerInfo{Scope: testScope, ID: string(rune('a' + i))}))
 	}
 	e.wakeLeases(&wakeHint{Project: "demo", N: 1})
 	looked := 0
@@ -171,8 +171,8 @@ func TestFruitlessWakeIsPassedOnAFewTimes(t *testing.T) {
 // wakes one of each kind.
 func TestSweepWakesOneOfEachKind(t *testing.T) {
 	e, _ := newEngine(t)
-	x1, x2 := RunnerInfo{ID: "x1", Features: "a"}, RunnerInfo{ID: "x2", Features: "a"}
-	y := RunnerInfo{ID: "y", Features: "b"}
+	x1, x2 := RunnerInfo{Scope: testScope, ID: "x1", Features: "a"}, RunnerInfo{Scope: testScope, ID: "x2", Features: "a"}
+	y := RunnerInfo{Scope: testScope, ID: "y", Features: "b"}
 	w1, w2, w3 := register(e, x1), register(e, x2), register(e, y)
 	e.leases.wakeOnePerKind(nil)
 	if got := wokenOf(e, w1, w2, w3); !got[0] || got[1] || !got[2] {
@@ -212,17 +212,17 @@ func TestNoStationStarves(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	for i := 0; i < stations; i++ {
-		r := RunnerInfo{ID: string(rune('a' + i)), Features: FeatureArtifacts + " " + FeatureCoverage + " " + FeatureCache}
+		r := RunnerInfo{Scope: testScope, ID: string(rune('a' + i)), Features: FeatureArtifacts + " " + FeatureCoverage + " " + FeatureCache}
 		go func() {
 			for ctx.Err() == nil {
 				j, err := e.Lease(ctx, r, 5*time.Second)
 				if err != nil || j == nil {
 					continue
 				}
-				_, _ = e.Start(j.LeaseID)
+				_, _ = e.Start(e.LiveScope(), j.LeaseID)
 				time.Sleep(20 * time.Millisecond)
 				zero := 0
-				_ = e.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero})
+				_ = e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero})
 				counts <- r.ID
 			}
 		}()

@@ -57,7 +57,7 @@ func inspectedRunWith(t *testing.T, e *Engine, defaultBranch bool, found map[str
 	if defaultBranch {
 		trig = Trigger{Event: "push", Ref: "refs/heads/main", Branch: "main"}
 	}
-	run, err := e.CreateRun(NewRun{Project: "demo", Pipeline: q, Trigger: trig, Source: Source{Kind: "dir", Path: "/tmp"}})
+	run, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: q, Trigger: trig, Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,14 +74,14 @@ func inspectedRunWith(t *testing.T, e *Engine, defaultBranch bool, found map[str
 				t.Fatalf("the run's container %s has no image: the API server would refuse the whole run's pod", c.Name)
 			}
 		}
-		if _, err := e.Start(j.LeaseID); err != nil {
+		if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 			t.Fatal(err)
 		}
 		zero, one := 0, 1
 		res := Result{Outcome: "succeeded", ExitCode: &zero}
 		if failing && strings.HasPrefix(j.StepID, "inspect-") {
 			res = Result{Outcome: "failed", ExitCode: &one, Error: "osv-scanner wrote no report (exit 127), so this check did not run."}
-			if err := e.Finish(j.LeaseID, res); err != nil {
+			if err := e.Finish(e.LiveScope(), j.LeaseID, res); err != nil {
 				t.Fatal(err)
 			}
 			continue
@@ -91,7 +91,7 @@ func inspectedRunWith(t *testing.T, e *Engine, defaultBranch bool, found map[str
 		} else if strings.HasPrefix(j.StepID, "inspect-") {
 			res.Findings = &CollectedReports{Files: []ReportFile{{Path: ".standing/x.sarif", Data: []byte(`{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"empty"}},"results":[]}]}`)}}}
 		}
-		if err := e.Finish(j.LeaseID, res); err != nil {
+		if err := e.Finish(e.LiveScope(), j.LeaseID, res); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -26,7 +26,7 @@ func pipelineWith(t *testing.T, name string, mod func(*pipeline.Cache)) *pipelin
 // startPipeline makes a run of p and leases its step.
 func (r *cacheRig) startPipeline(project string, p *pipeline.Pipeline, trig Trigger) *Job {
 	r.t.Helper()
-	run, err := r.e.CreateRun(NewRun{Project: project, Pipeline: p, Trigger: trig, Source: Source{Kind: "dir", Path: "/tmp"}})
+	run, err := r.e.CreateRun(r.e.LiveScope(), NewRun{Project: project, Pipeline: p, Trigger: trig, Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func (r *cacheRig) startPipeline(project string, p *pipeline.Pipeline, trig Trig
 	if err != nil || j == nil || j.RunID != run.ID {
 		r.t.Fatalf("leased %+v %v for run %s", j, err, run.ID)
 	}
-	if _, err := r.e.Start(j.LeaseID); err != nil {
+	if _, err := r.e.Start(r.e.LiveScope(), j.LeaseID); err != nil {
 		r.t.Fatal(err)
 	}
 	return j

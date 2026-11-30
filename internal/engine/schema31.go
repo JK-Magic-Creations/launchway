@@ -8,13 +8,6 @@ package engine
 // schemaSSH is the schema that brought Git over SSH and webhooks.
 const schemaSSH = 31
 
-func init() {
-	if len(migrations) != schemaSSH-1 {
-		panic("the SSH and webhooks migration (31) must follow migrations 1 to 30")
-	}
-	migrations = append(migrations, sshMigration)
-}
-
 // 31: Git over SSH, webhooks and branch rules.
 //
 //	ssh_host_keys holds the server's host keys, one per algorithm, sealed

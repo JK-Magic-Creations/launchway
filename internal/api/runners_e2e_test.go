@@ -119,7 +119,7 @@ func (e *idEnv) startRun(t *testing.T, project, src string) string {
 	}
 	work := filepath.Join(e.dir, "work")
 	os.MkdirAll(work, 0o755)
-	r, err := e.eng.CreateRun(engine.NewRun{Project: project, Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
+	r, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: project, Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
 		Source: engine.Source{Kind: "dir", Path: work}})
 	if err != nil {
 		t.Fatal(err)

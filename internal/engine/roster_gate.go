@@ -135,12 +135,12 @@ func (g *rosterGate) forget(k rosterKey) {
 
 // sawRunnerIn records, on a transaction of the engine's, that a runner was seen at now (log uploads), when its row is due.
 // A runner that has no row is not added: rows are made by Lease, which knows the runner's name.
-func (e *Engine) sawRunnerIn(tx *txx, id string, now time.Time) error {
-	k, ms, iv := e.rosterKey(e.scope0(), id), now.UnixMilli(), e.rosterInterval()
+func (e *Engine) sawRunnerIn(tx *txx, sc store.Scope, id string, now time.Time) error {
+	k, ms, iv := e.rosterKey(sc, id), now.UnixMilli(), e.rosterInterval()
 	if !e.roster.due(k, nil, ms, iv) {
 		return nil
 	}
-	t, err := e.rosterIn(tx, e.scope0())
+	t, err := e.rosterIn(tx, sc)
 	if err != nil {
 		return err
 	}
@@ -153,17 +153,17 @@ func (e *Engine) sawRunnerIn(tx *txx, id string, now time.Time) error {
 
 // sawRunnerOwn is sawRunnerIn for a caller that holds the SQLite write lock and has no transaction (the heartbeat): the write
 // is one short transaction of its own, and only when the row is due.
-func (e *Engine) sawRunnerOwn(id string, now time.Time) error {
-	k, iv := e.rosterKey(e.scope0(), id), e.rosterInterval()
+func (e *Engine) sawRunnerOwn(sc store.Scope, id string, now time.Time) error {
+	k, iv := e.rosterKey(sc, id), e.rosterInterval()
 	if !e.roster.due(k, nil, now.UnixMilli(), iv) {
 		return nil
 	}
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(sc)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := e.sawRunnerIn(tx, id, now); err != nil {
+	if err := e.sawRunnerIn(tx, sc, id, now); err != nil {
 		return err
 	}
 	return tx.Commit()

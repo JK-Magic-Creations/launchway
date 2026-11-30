@@ -6,13 +6,6 @@ package engine
 // schemaChanges is the schema that brought it.
 const schemaChanges = 83
 
-func init() {
-	if len(migrations) != schemaChanges-1 {
-		panic("migration 83 must follow migrations 1 to 82")
-	}
-	migrations = append(migrations, changesMigration)
-}
-
 // 83: changes holds one record per change, with its type, risk, state, who and what, the evidence as JSON and the
 // result; change_events is its timeline. The links of inventory_changes (the number a CMDB or a person gave a
 // change) are copied into changes, in the state recorded, so that the one table answers for both; the old table stays

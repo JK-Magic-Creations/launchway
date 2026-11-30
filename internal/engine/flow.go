@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"maps"
 	"slices"
 	"strings"
@@ -160,7 +161,10 @@ func (e *Engine) nextRetryDue(now int64) int64 {
 // log, so exactly one wins: the others find the run already being canceled.
 // A deployment the run holds is dealt with as for a cancel by hand
 // (on_cancel is honoured).
-func (e *Engine) expireRunTimeouts() {
+func (e *Engine) expireRunTimeouts() { e.eachFlightScope(e.expireRunTimeoutsIn) }
+
+// expireRunTimeoutsIn is expireRunTimeouts for the Flights of one Organization.
+func (e *Engine) expireRunTimeoutsIn(sc store.Scope) {
 	if !e.knows(schemaFlow) {
 		return
 	}
@@ -184,7 +188,7 @@ func (e *Engine) expireRunTimeouts() {
 		return
 	}
 	for _, id := range due {
-		err := e.withRun(id, func(c *cmd) error {
+		err := e.withRun(sc, id, func(c *cmd) error {
 			if d := c.st.deadline(); d == 0 || d > c.now {
 				return nil // over, canceled, paused or extended since the query above
 			}
@@ -273,7 +277,7 @@ func (e *Engine) SetRunLimits(l RunLimits, actor string) (before, after RunLimit
 	}
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return before, after, err
 	}
