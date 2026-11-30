@@ -14,7 +14,7 @@ func newSystem(t testing.TB, kind string, pg bool) System {
 	root := t.TempDir()
 	addr := filepath.Join(root, "ledger.db")
 	if pg {
-		addr = testdb.New(t)
+		addr = testdb.AsOwner(testdb.New(t)) // the spike makes its own tables: the owner's work
 	}
 	switch kind {
 	case "A":

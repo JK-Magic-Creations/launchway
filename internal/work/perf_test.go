@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/testdb"
 	"github.com/jk-magic-creations/launchway/internal/testlib"
 	"github.com/jk-magic-creations/launchway/internal/work"
 )
@@ -54,6 +55,23 @@ func seedMany(t *testing.T, s *work.Store, n int) {
 	for _, table := range []string{"work_items", "work_labels", "work_assignees"} {
 		if _, err := db.Exec(ctx, `ANALYZE `+table); err != nil {
 			t.Fatal(err)
+		}
+		if !testdb.Postgres() {
+			continue
+		}
+		// A role that does not own the table gets a warning from ANALYZE, not an error, and the planner then has no
+		// statistics: so look at the outcome (the statistics views lag a little).
+		done := false
+		for i := 0; i < 50 && !done; i++ {
+			if err := db.QueryRow(ctx, `SELECT coalesce(bool_or(last_analyze IS NOT NULL), false) FROM pg_stat_user_tables WHERE relname = ?`, table).Scan(&done); err != nil {
+				t.Fatal(err)
+			}
+			if !done {
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+		if !done {
+			t.Fatalf("ANALYZE %s did nothing: the application role needs the MAINTAIN right on it (internal/testdb/template.go)", table)
 		}
 	}
 }

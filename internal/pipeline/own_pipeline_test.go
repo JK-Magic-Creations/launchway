@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The project's own pipeline (.launchway/pipeline.yaml) must stop the deploy when a check is red, and must still ask
@@ -253,17 +254,34 @@ func TestOwnPipelineTemplateModeStepIsRequiredAndRunsTheMovedPackages(t *testing
 	if !slices.Contains(byID["image-context"].Needs, "test-postgres-template") {
 		t.Error("image-context does not list test-postgres-template among what must pass before an image exists")
 	}
-	for _, want := range []string{"LAUNCHWAY_TEST_DB=template", "LAUNCHWAY_TEST_POSTGRES=", "./internal/testdb/...", "./internal/store/...", "./internal/source/..."} {
+	// The packages are never written out: the step, the Makefile and the hosted job all take them from the same command (every
+	// package with database tests minus the failing ones of quality/sqlite-quarantine.json), so the three cannot run different sets.
+	const generator = "go run ./scripts/quality/quarantine packages"
+	for _, want := range []string{"LAUNCHWAY_TEST_DB=template", "LAUNCHWAY_TEST_POSTGRES=", "$(" + generator + ")", "go test -json -count=1 -timeout 28m $packages"} {
 		if !strings.Contains(s.Run, want) {
 			t.Errorf("test-postgres-template does not contain %q", want)
 		}
+	}
+	if strings.Contains(s.Run, "./internal/") || strings.Contains(s.Run, "./cmd/") {
+		t.Error("test-postgres-template names packages itself: it must take them from " + generator)
 	}
 	mk, err := os.ReadFile("../../Makefile")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(mk), "TEMPLATE_PACKAGES ?= ./internal/testdb/... ./internal/store/... ./internal/source/...\n") {
-		t.Error("the Makefile's TEMPLATE_PACKAGES is not the list of packages the pipeline step runs")
+	if !strings.Contains(string(mk), "\nTEMPLATE_PACKAGES ?= $(shell "+generator+")\n") {
+		t.Error("the Makefile's TEMPLATE_PACKAGES is not the output of " + generator)
+	}
+	wf, err := os.ReadFile("../../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := string(wf)[strings.Index(string(wf), "\n  postgres-template:"):]
+	if i := strings.Index(job[1:], "\n  containers:"); i > 0 {
+		job = job[:i]
+	}
+	if !strings.Contains(job, "run: make test-template") || strings.Contains(job, "./internal/") {
+		t.Error("the hosted postgres-template job does not run make test-template, or names packages itself")
 	}
 }
 
@@ -316,5 +334,30 @@ func restrictedProfile(t *testing.T, name string) {
 		if !strings.Contains(svc.Ready.Run, want) {
 			t.Errorf("the readiness check %q lacks %q", svc.Ready.Run, want)
 		}
+	}
+}
+
+// The quarantine list's check against the merge base runs where nothing can skip it: in the blocking architecture step and in the
+// hosted job, with the base required; and the template step's own limit is not shorter than go test's inside it.
+func TestOwnPipelineQuarantineIsCheckedAgainstItsBaseAndTheTemplateStepOutlivesGoTest(t *testing.T) {
+	_, byID := loadOwnPipeline(t)
+	arch := byID["check-architecture"]
+	if arch == nil || !strings.Contains(arch.Run, "QUARANTINE_REQUIRE_BASE=1 sh scripts/ci/quarantine-check.sh") {
+		t.Error("check-architecture does not run scripts/ci/quarantine-check.sh with the base required")
+	}
+	if arch != nil && arch.OnFailure == "continue" {
+		t.Error("check-architecture is allowed to fail, so the quarantine list could grow")
+	}
+	wf, err := os.ReadFile("../../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := string(wf)[strings.Index(string(wf), "\n  postgres-template:"):]
+	if !strings.Contains(job, "QUARANTINE_REQUIRE_BASE: \"1\"") || !strings.Contains(job, "sh scripts/ci/quarantine-check.sh") || !strings.Contains(job, "fetch-depth: 0") {
+		t.Error("the hosted postgres-template job does not check the quarantine list against its base with the history fetched")
+	}
+	step := byID["test-postgres-template"]
+	if step == nil || time.Duration(step.Timeout) < 28*time.Minute {
+		t.Errorf("test-postgres-template has a timeout shorter than the 28 minutes of the go test inside it: %v", step.Timeout)
 	}
 }

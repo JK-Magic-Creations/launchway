@@ -416,6 +416,7 @@ export default defineConfig({
           { text: 'Releasing', link: '/development/releasing' },
           { text: 'Every table has an owner', link: '/development/the-wall' },
           { text: 'Growth classes and the migration lint', link: '/development/growth-classes' },
+          { text: 'The SQLite quarantine list', link: '/development/sqlite-quarantine' },
           { text: 'Writer rules that say what may change', link: '/development/writer-rules-what-may-change' },
           { text: 'Automatic resources', link: '/development/automatic-resources' },
           { text: 'Load testing', link: '/development/load-testing' },

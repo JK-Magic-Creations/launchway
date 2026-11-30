@@ -80,10 +80,30 @@ func synthetic(t testing.TB, s *Store, repos, layers int) (nodes, edges int) {
 	if s.DB.Postgres() {
 		_, _ = s.DB.Exec(bg, `SELECT setval(pg_get_serial_sequence('graph_nodes', 'nid'), (SELECT max(nid) FROM graph_nodes))`)
 		// A freshly loaded table has no statistics until autovacuum looks at it.
-		_, _ = s.DB.Exec(bg, `ANALYZE graph_nodes`)
-		_, _ = s.DB.Exec(bg, `ANALYZE graph_edges`)
+		for _, table := range []string{"graph_nodes", "graph_edges"} {
+			if _, err := s.DB.Exec(bg, `ANALYZE `+table); err != nil {
+				t.Fatal(err)
+			}
+			// A role that does not own the table gets a warning from ANALYZE, not an error, and the planner then has no
+			// statistics: so look at the outcome.
+			if !analysed(s, table) {
+				t.Fatalf("ANALYZE %s did nothing: the application role needs the MAINTAIN right on it (internal/testdb/template.go)", table)
+			}
+		}
 	}
 	return nodes, edges
+}
+
+// analysed reports whether the database has analysed the table: it waits a few seconds, as the statistics views lag a little.
+func analysed(s *Store, table string) bool {
+	for i := 0; i < 50; i++ {
+		var ok bool
+		if err := s.DB.QueryRow(bg, `SELECT coalesce(bool_or(last_analyze IS NOT NULL), false) FROM pg_stat_user_tables WHERE relname = ?`, table).Scan(&ok); err == nil && ok {
+			return true
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return false
 }
 
 func TestPerformanceOfTheQueriesOnALargeGraph(t *testing.T) {
