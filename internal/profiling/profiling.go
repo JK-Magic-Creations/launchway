@@ -92,6 +92,10 @@ func IsLoopback(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// TrimToken is a token as it counts everywhere: surrounding blanks and newlines (a Secret file ends in one) are
+// not part of it, and a token of only blanks is no token.
+func TrimToken(t string) string { return strings.TrimSpace(t) }
+
 // CheckListen refuses an address that is not loopback when no token is set: that listener would be reachable
 // from the network with nothing to stop a request but the 403 of a profile route. name is how the caller names
 // the setting in the message.
@@ -99,7 +103,7 @@ func CheckListen(addr, token, name string) error {
 	if _, _, err := net.SplitHostPort(addr); err != nil {
 		return fmt.Errorf("%s must be an address such as 127.0.0.1:9103: %w", name, err)
 	}
-	if !IsLoopback(addr) && token == "" {
+	if !IsLoopback(addr) && TrimToken(token) == "" {
 		return fmt.Errorf("%s is %q, which is "+LoopbackWords+", and no profiling token is set (%s): set a token, or use 127.0.0.1 and reach it with a port-forward", name, addr, TokenEnv)
 	}
 	return nil
@@ -199,6 +203,7 @@ func Handler(o Options) http.Handler {
 	if o.RefusedEvery <= 0 {
 		o.RefusedEvery = time.Minute
 	}
+	o.Token = TrimToken(o.Token)
 	h := &handler{o: o}
 	mux := http.NewServeMux()
 	mux.HandleFunc(Prefix, h.guard(h.index))
@@ -210,13 +215,26 @@ func Handler(o Options) http.Handler {
 	return mux
 }
 
+// listenOn binds; a test replaces it.
+var listenOn = func(ctx context.Context, addr string) (net.Listener, error) {
+	return (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+}
+
+// waitFor is how a CPU profile or trace is held open; a test replaces it.
+var waitFor = sleep
+
 // Serve listens on addr and serves the profile routes until ctx ends; it returns the bound address. The caller
 // checks the address with CheckListen first. Each profile sets its own write deadline, so the server's is only
 // what a snapshot needs.
 func Serve(ctx context.Context, addr string, o Options) (string, error) {
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	ln, err := listenOn(ctx, addr)
 	if err != nil {
 		return "", err
+	}
+	// "localhost" is trusted by name before binding; what it resolved to is checked after.
+	if TrimToken(o.Token) == "" && !IsLoopback(ln.Addr().String()) {
+		_ = ln.Close()
+		return "", fmt.Errorf("the profiling listener bound %s, which is %s, and no profiling token is set (%s): set a token, or use 127.0.0.1", ln.Addr(), LoopbackWords, TokenEnv)
 	}
 	o.Listener = ln.Addr().String()
 	srv := &http.Server{Handler: Handler(o), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
@@ -328,35 +346,55 @@ func (h *handler) snapshot(name string) func(http.ResponseWriter, *http.Request)
 			http.NotFound(w, r)
 			return
 		}
-		if wait := h.snapshotWait(); wait > 0 {
+		wait, release := h.snapshotWait()
+		if wait > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
 			http.Error(w, fmt.Sprintf("a snapshot profile was taken less than %d seconds ago; each one pauses the process briefly, so try again later", h.o.Settings.MinIntervalSeconds), http.StatusTooManyRequests)
 			return
 		}
 		e, ok := h.begin(w, r, name, 0)
 		if !ok {
+			release() // a request that was not taken uses up no interval
 			return
 		}
+		done := false
+		defer func() {
+			if !done { // a panic: the end entry is still written, and the panic goes on
+				h.end(e, "failed: panic")
+			}
+		}()
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.pb.gz"`)
+		res := ""
 		if err := p.WriteTo(w, 0); err != nil { // debug 0: the binary format, no text with stack arguments
-			h.end(e, "failed: "+err.Error())
-			return
+			res = "failed: " + err.Error()
+		} else {
+			res = result(r)
 		}
-		h.end(e, result(r))
+		done = true
+		h.end(e, res)
 	}
 }
 
-// snapshotWait is how long until another snapshot may be taken, 0 if now; it reserves the slot when it is now.
-func (h *handler) snapshotWait() time.Duration {
+// snapshotWait is how long until another snapshot may be taken, 0 if now; when it is now it reserves the
+// interval and returns release, which gives the reservation back (for a request that was then refused).
+func (h *handler) snapshotWait() (time.Duration, func()) {
 	gap := time.Duration(h.o.Settings.MinIntervalSeconds) * time.Second
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if left := gap - time.Since(h.lastSnapshot); !h.lastSnapshot.IsZero() && left > 0 {
-		return left
+		return left, func() {}
 	}
-	h.lastSnapshot = time.Now()
-	return 0
+	prev := h.lastSnapshot
+	mine := time.Now()
+	h.lastSnapshot = mine
+	return 0, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.lastSnapshot.Equal(mine) {
+			h.lastSnapshot = prev
+		}
+	}
 }
 
 func result(r *http.Request) string {
@@ -400,6 +438,17 @@ func (h *handler) run(w http.ResponseWriter, r *http.Request, name string, limit
 	if !ok {
 		return
 	}
+	// Whatever ends this function, a panic included: a started profile is stopped, the end entry is written and the
+	// slot (the deferred Unlock above) is freed. The panic itself goes on to the server, which handles it.
+	started, done := false, false
+	defer func() {
+		if started {
+			stop()
+		}
+		if !done {
+			h.end(e, "failed: panic")
+		}
+	}()
 	// The listener's write timeout is shorter than a profile: give this response its own, as short as it can be.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Duration(secs)*time.Second + writeGrace))
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -410,12 +459,16 @@ func (h *handler) run(w http.ResponseWriter, r *http.Request, name string, limit
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+ext+`"`)
 	if err := start(w); err != nil {
 		// Something else in the process is profiling (a test, or a debugger).
+		done = true
 		h.end(e, "failed: did not start: "+err.Error())
 		http.Error(w, "the process is already being profiled by something else: "+err.Error(), http.StatusConflict)
 		return
 	}
-	sleep(r.Context(), time.Duration(secs)*time.Second)
+	started = true
+	waitFor(r.Context(), time.Duration(secs)*time.Second)
+	started = false
 	stop()
+	done = true
 	h.end(e, result(r))
 }
 

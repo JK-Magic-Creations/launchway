@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -525,4 +526,150 @@ func TestBadListenEnvironmentValueNamesTheVariable(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), ListenEnv) {
 		t.Errorf("err = %v", err)
 	}
+}
+
+// A request the token check turned away must not use up anything a real request needs: neither the interval
+// between snapshots nor the one CPU slot.
+func TestRefusedRequestsUseUpNothing(t *testing.T) {
+	s := Defaults()
+	s.MinIntervalSeconds = 30
+	h := newHandler(t, "right", s, &recorder{})
+	for _, p := range []string{"/debug/pprof/heap", "/debug/pprof/goroutine"} {
+		if w := get(h, p, "wrong"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("%s with a wrong token: %d", p, w.Code)
+		}
+	}
+	if w := get(h, "/debug/pprof/heap", "right"); w.Code != http.StatusOK {
+		t.Errorf("a wrong-token request used up the snapshot interval: %d", w.Code)
+	}
+
+	// The CPU slot: a wrong-token request that would hold it for a minute must not.
+	done := make(chan int)
+	go func() { done <- get(h, "/debug/pprof/profile?seconds=60", "wrong").Code }()
+	if code := <-done; code != http.StatusUnauthorized {
+		t.Fatalf("wrong-token CPU request: %d", code)
+	}
+	start := time.Now()
+	if w := get(h, "/debug/pprof/profile?seconds=1", "right"); w.Code != http.StatusOK || time.Since(start) > 5*time.Second {
+		t.Errorf("a wrong-token CPU request held the slot: %d after %v", w.Code, time.Since(start))
+	}
+}
+
+// A request refused because its start entry could not be written does not use up the interval.
+func TestAuditFailureDoesNotUseUpTheSnapshotInterval(t *testing.T) {
+	s := Defaults()
+	s.MinIntervalSeconds = 30
+	rec := &recorder{failBeg: errors.New("disk full")}
+	h := newHandler(t, "t", s, rec)
+	if w := get(h, "/debug/pprof/heap", "t"); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("with a failing audit log: %d", w.Code)
+	}
+	rec.mu.Lock()
+	rec.failBeg = nil
+	rec.mu.Unlock()
+	if w := get(h, "/debug/pprof/heap", "t"); w.Code != http.StatusOK {
+		t.Errorf("the refused request used up the interval: %d", w.Code)
+	}
+}
+
+// A token of only blanks is no token.
+func TestBlankTokenIsNoToken(t *testing.T) {
+	for _, tok := range []string{" ", "\t", " \n "} {
+		h := newHandler(t, tok, noLimit(), &recorder{})
+		if w := get(h, "/debug/pprof/heap", "x"); w.Code != http.StatusForbidden {
+			t.Errorf("token %q: %d, want 403", tok, w.Code)
+		}
+		if CheckListen("0.0.0.0:9103", tok, "x") == nil {
+			t.Errorf("token %q must not let an open listener start", tok)
+		}
+	}
+	if TrimToken("  abc \n") != "abc" {
+		t.Error("TrimToken")
+	}
+}
+
+type panicWriter struct {
+	*httptest.ResponseRecorder
+	onDeadline bool
+	onWrite    bool
+}
+
+func (p *panicWriter) SetWriteDeadline(time.Time) error {
+	if p.onDeadline {
+		panic("deadline")
+	}
+	return nil
+}
+
+func (p *panicWriter) Write(b []byte) (int, error) {
+	if p.onWrite {
+		panic("write")
+	}
+	return p.ResponseRecorder.Write(b)
+}
+
+func serveRecovering(h http.Handler, w http.ResponseWriter, path string) (recovered any) {
+	defer func() { recovered = recover() }()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("Authorization", "Bearer t")
+	h.ServeHTTP(w, req)
+	return nil
+}
+
+// Whatever ends a profile, an end entry is written, a started CPU profile is stopped and the slot is freed.
+func TestPanicStillWritesTheEndEntryAndFreesTheSlot(t *testing.T) {
+	rec := &recorder{}
+	h := newHandler(t, "t", noLimit(), rec)
+
+	// A snapshot whose writer panics.
+	if serveRecovering(h, &panicWriter{ResponseRecorder: httptest.NewRecorder(), onWrite: true}, "/debug/pprof/heap") == nil {
+		t.Fatal("the panic must not be swallowed")
+	}
+	// A CPU profile that panics before it starts.
+	if serveRecovering(h, &panicWriter{ResponseRecorder: httptest.NewRecorder(), onDeadline: true}, "/debug/pprof/profile?seconds=1") == nil {
+		t.Fatal("the panic must not be swallowed")
+	}
+	// A CPU profile that panics after it started: the profile must be stopped.
+	old := waitFor
+	waitFor = func(context.Context, time.Duration) { panic("while profiling") }
+	if serveRecovering(h, httptest.NewRecorder(), "/debug/pprof/profile?seconds=1") == nil {
+		t.Fatal("the panic must not be swallowed")
+	}
+	waitFor = old
+
+	res := rec.results()
+	if len(res) != 3 {
+		t.Fatalf("want 3 end entries, got %v", res)
+	}
+	for _, r := range res {
+		if r != "failed: panic" {
+			t.Errorf("end entry %q, want failed: panic", r)
+		}
+	}
+	if err := pprof.StartCPUProfile(io.Discard); err != nil {
+		t.Fatalf("the CPU profile was left running: %v", err)
+	}
+	pprof.StopCPUProfile()
+	if w := get(h, "/debug/pprof/profile?seconds=1", "t"); w.Code != http.StatusOK {
+		t.Errorf("the slot was not freed: %d", w.Code)
+	}
+}
+
+// "localhost" is trusted by name before binding; after binding the real address decides.
+func TestServeRefusesAListenerThatIsNotLoopbackAfterBinding(t *testing.T) {
+	old := listenOn
+	listenOn = func(ctx context.Context, addr string) (net.Listener, error) {
+		return (&net.ListenConfig{}).Listen(ctx, "tcp", "0.0.0.0:0") // a name that resolved to every address
+	}
+	defer func() { listenOn = old }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := Serve(ctx, "localhost:0", Options{Settings: noLimit()}); err == nil || !strings.Contains(err.Error(), "not a loopback address") {
+		t.Fatalf("no token: err = %v, want a refusal", err)
+	}
+	addr, err := Serve(ctx, "localhost:0", Options{Token: "t", Settings: noLimit()})
+	if err != nil {
+		t.Fatalf("with a token it may start: %v", err)
+	}
+	_ = addr
 }
