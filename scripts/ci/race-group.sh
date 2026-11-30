@@ -20,8 +20,8 @@
 #   spike    internal/forge/storagespike (not raced: see above; the project's own pipeline runs it, MODE=plain)
 # MODE=race (default) runs `go test -race -short`; MODE=plain runs `go test` as the pipeline does (no race
 # detector, no -short), for the PostgreSQL job, where a package's tests are too many for one job.
-# WEIGHTS (default scripts/ci/race-weights.txt) names how long the slow tests take under the race detector, to deal the tests
-# of a split package out evenly (MODE=race only). DRY_RUN=1 prints what would run (DRY_RUN=list: the packages and tests, whole). TIMEOUT (default 20m) is go test's per-package timeout.
+# WEIGHTS names how long the slow tests take, to deal the tests of a split package out evenly: scripts/ci/race-weights.txt
+# (seconds, under the race detector) for MODE=race, scripts/ci/test-weights.txt (tenths of a second) for MODE=plain. DRY_RUN=1 prints what would run (DRY_RUN=list: the packages and tests, whole). TIMEOUT (default 20m) is go test's per-package timeout.
 set -eu
 spec=${1:?usage: race-group.sh GROUP[:SHARD/SHARDS] [go test flags]}
 shift
@@ -40,11 +40,18 @@ case $shard$shards in
 esac
 [ "$shard" -ge 1 ] && [ "$shard" -le "$shards" ] || { echo "race-group: shard $shard of $shards is out of range" >&2; exit 2; }
 timeout=${TIMEOUT:-20m}
-weights=${WEIGHTS:-$(dirname "$0")/race-weights.txt}
 mode=${MODE:-race}
 case $mode in
-race) flags='-race -short' ;;
-plain) flags='' ;;
+race)
+	flags='-race -short'
+	weights=${WEIGHTS:-$(dirname "$0")/race-weights.txt}
+	default_weight=3
+	;;
+plain)
+	flags=''
+	weights=${WEIGHTS:-$(dirname "$0")/test-weights.txt}
+	default_weight=1
+	;;
 *) echo "race-group: MODE is race or plain, not '$mode'" >&2; exit 2 ;;
 esac
 
@@ -78,12 +85,12 @@ api | engine | storage | source | cmd)
 	# Split one package's tests by name. -list needs the package built, which the run needs anyway.
 	# shellcheck disable=SC2086 # flags is a few words
 	all_names=$(go test $flags -list '.' "$pkgs" | grep -E '^(Test|Fuzz|Example)' | LC_ALL=C sort)
-	if [ "$mode" = race ] && [ -r "$weights" ]; then
-		# Under the race detector the tests differ by a factor of a hundred in time (the slowest take minutes), so the tests
-		# are dealt out by weight, heaviest first, each to the shard with the least load so far (see $weights); a test
-		# that is not listed weighs 3 seconds. Without the file this is the same as dealing them out in turn.
-		names=$(printf '%s\n' "$all_names" | awk -v g="$group" -v wf="$weights" 'BEGIN { while ((getline l < wf) > 0) { if (l ~ /^#/ || l == "") continue; split(l, a, " "); if (a[1] == g) w[a[2]] = a[3] } }
-			{ printf "%d %s\n", ($1 in w) ? w[$1] : 3, $1 }' | LC_ALL=C sort -k1,1nr -k2,2 | awk -v s="$shard" -v n="$shards" 'BEGIN { for (i = 0; i < n; i++) load[i] = 0 }
+	if [ -r "$weights" ]; then
+		# The tests differ by a factor of a hundred or more in time (the slowest take minutes), so the tests are dealt out by
+		# weight, heaviest first, each to the shard with the least load so far (see $weights); a test that is not listed
+		# weighs $default_weight. Without the file this is the same as dealing them out in turn.
+		names=$(printf '%s\n' "$all_names" | awk -v g="$group" -v wf="$weights" -v dw="$default_weight" 'BEGIN { while ((getline l < wf) > 0) { if (l ~ /^#/ || l == "") continue; split(l, a, " "); if (a[1] == g) w[a[2]] = a[3] } }
+			{ printf "%d %s\n", ($1 in w) ? w[$1] : dw, $1 }' | LC_ALL=C sort -k1,1nr -k2,2 | awk -v s="$shard" -v n="$shards" 'BEGIN { for (i = 0; i < n; i++) load[i] = 0 }
 			{ b = 0; for (i = 1; i < n; i++) if (load[i] < load[b]) b = i; load[b] += $1; if (b == s - 1) print $2 }' | LC_ALL=C sort)
 	else
 		names=$(printf '%s\n' "$all_names" | awk -v s="$shard" -v n="$shards" '(NR - 1) % n == s - 1')

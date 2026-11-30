@@ -15,8 +15,23 @@ func seedCeilings(t *testing.T, p pathBaseTest) {
 	base := string(p.a.ID())
 	run := func(q string, a ...any) {
 		t.Helper()
-		if _, err := p.env.DB.Exec(q, a...); err != nil {
+		// The rows are one Organization's: on PostgreSQL the transaction is bound to it, as the product's own writes are
+		// (once row-level security is on, a statement on a bare connection of such a role is refused).
+		tx, err := p.env.DB.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if p.env.PG {
+			if _, err := tx.Exec(`SELECT set_config('app.base_id', ?, true)`, base); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := tx.Exec(q, a...); err != nil {
 			t.Fatalf("%s: %v", q, err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
 		}
 	}
 	number := 0

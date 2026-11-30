@@ -240,7 +240,65 @@ code, and the engine, API and several other suites open one per test. A test bin
 `enginetest.Use()` (`internal/testdb/enginetest`) from its `TestMain`, or `testdb.UseTemplate` with
 `engine.Migrate` where it is the engine's own: one database is migrated per binary and copied for every
 `testdb.New`. A test of the migrations themselves, which needs a database with nothing in it, takes
-`testdb.Empty`. On PostgreSQL each test still gets a new schema, migrated by the test.
+`testdb.Empty`. On PostgreSQL (`LAUNCHWAY_TEST_POSTGRES` set) each test still gets a new schema, migrated by the test, unless the
+tests run in template mode.
+
+**Template mode** (`LAUNCHWAY_TEST_DB=template`, `internal/testdb/template.go`) is the way to run the tests on PostgreSQL that
+will become the only way. It is not the default of any package yet; the packages move to it one by one.
+
+- *One server of its own.* `make test-postgres-up` starts a throwaway PostgreSQL in a container (Podman by default, Docker where
+  there is no Podman or `CONTAINER_ENGINE=docker` says so; the hosted jobs set Docker) on `127.0.0.1:55433`, in memory, with 500
+  connections and nothing flushed, and prints its address; `make test-postgres-down` stops it. The pipeline's step
+  `test-postgres-template` has a server of its own as a service of its pod (a step's pod cannot run a container engine), declared
+  like the one of the database contract test; the hosted `postgres` job starts the same server with the script
+  (`scripts/ci/test-postgres.sh`). A server per test shard comes when the shards themselves run in template mode. A failure
+  on a laptop is the failure in CI. `LAUNCHWAY_TEST_POSTGRES` names the server and its superuser, which the helper uses only to
+  make two roles and to create and drop databases; no test connects as it, and the superuser, not `lw_owner`, owns the
+  templates, so nothing that holds an owner address can open a sealed one.
+- *A template, cloned.* The migrations are run once per server, by the real migration code of the tree being tested, into a
+  template database named by a hash of the sources of every package of this module that the engine depends on (the encryption
+  migration's SQL is in `internal/keyring`, so a list of directories written by hand would miss it) and of the grants, so an edit of a
+  schema source makes a new template and a stale one is never cloned. (The engine has no accessor for its rendered migrations,
+  and adding one would be product code.) Files embedded with `go:embed` from subdirectories are not part of the name today (none of them affects the schema); one that did
+  would have to be added. A test package whose fixture is its own (`testdb.UseTemplateAs`) adds its own source to
+  the name. Every `testdb.New` is then `CREATE DATABASE ... TEMPLATE`, a copy of files, not a migration. Nothing is checked in:
+  no dump of the schema. Several test binaries that start together make the template once, under a cluster-wide advisory lock.
+  Cleaning up never drops the template of the digest in use, the blank one, a template a session is on, or one a process has
+  used within a day (each process records its use when it starts); an idle template of another digest goes after a day.
+- *Two roles, as in production.* `lw_owner` owns the schema and everything the migrations create; `lw_app` is the role the
+  tests run as: not a superuser, no `BYPASSRLS`, no `CREATEROLE`, no `CREATEDB`, with read and write rights on the tables and
+  sequences the owner creates, and nothing else beyond the one right below. So the tests do not pass merely because they are
+  superusers or own their tables. Both roles' `search_path` is the schema alone (that is no protection: see the defects below).
+- *The wall is not on in the template yet.* The migrations open the database for one Organization, and row-level security is
+  switched on only when an engine opens it for several (`store.ContractKeys`, `EnsureRLS`), work that needs the owner: today
+  the template has row-level security on 0 of its 259 tables, and every test that opens for several Organizations does it as
+  `lw_owner`. So the wall is not exercised as `lw_app` in template mode. `TestTheTemplateHasRowLevelSecurityOnTheTablesTheWallHasSoFar`
+  pins the number; it must go up as the wall lands, and the test and this paragraph change with it.
+- *Empty databases.* `testdb.Empty` is a database with nothing in it on PostgreSQL too, whose address connects as `lw_owner`:
+  the test (or the engine it opens) runs the migrations, and `lw_app` can use what they create. `testdb.Pristine`, the guard that
+  stops an upgrade test starting from a migrated database, notices any row inserted or updated since the clone on PostgreSQL as
+  it does on SQLite; a deleted row or a schema change leaves no mark. If the database cannot be read it panics, so that the guard is
+  never switched off in silence.
+- *Work only the owner does.* A test whose subject is a change of tables (the rebuild of the keys that `engine.Open` does
+  for several Organizations, a table dropped to see what the code does) opens its database `testdb.AsOwner(addr)`. A test that
+  changes roles or server settings calls `testdb.SerialiseRoles(t)` (roles belong to the server, not to a test's database; one
+  cluster-wide lock keeps such tests from overlapping) and takes `testdb.Superuser(t)`.
+- *Known defects of the product that this mode shows* (kept until the work that removes them lands):
+  - The engine's first statement at every open is `CREATE TABLE IF NOT EXISTS meta` (`internal/engine/schema_repair.go`), which needs
+    the right to create in the schema even when the table exists. So `lw_app` has `CREATE` on the schema
+    (`appCreatesInSchema` in `internal/testdb/template.go`), which the product's application role should not have: it would let
+    that role plant a function that beats a system one for the owner's call (`public.lower(varchar)` wins for a `varchar`
+    argument whatever the search path) or any object the owner later uses, and the owner runs it with its own rights. The test
+    server blocks that with an event trigger in every template that refuses any DDL by `lw_app` but creating `meta`.
+    **Production has no such guard today.** The defect is that the product needs `CREATE` at every open; the fix is for a
+    migration to create `meta`, not every open, so that the grant, and the exception in the trigger, can go.
+  - An engine opened for several Organizations runs the rebuild of the keys and `EnsureRLS` at every open, which change tables:
+    as `lw_app` it fails with "must be owner of table ...". Those tests open as the owner.
+
+Run what has moved with `make test-template` (`TEMPLATE_PACKAGES`, `TEMPLATE_ARGS=-run Name`); any other package the same way:
+
+    export LAUNCHWAY_TEST_POSTGRES="$(sh scripts/ci/test-postgres.sh up)"
+    LAUNCHWAY_TEST_DB=template go test -count=1 ./internal/work/
 
 ### How the hosted jobs are split
 
@@ -250,7 +308,8 @@ code, and the engine, API and several other suites open one per test. A test bin
 |---|---|---|
 | `test` | `go vet ./...` and `go test -count=1 -timeout 28m ./...`: the pipeline's own `test` step, every test, every limit | no |
 | `race` (37 matrix entries) | `scripts/ci/race-group.sh GROUP`: `api` in 8 shards, `engine` in 12, `cmd` (`cmd/launchway`, only in this job) in 2 and `storage` in 6 (all by test name, dealt out by the measured times of `scripts/ci/race-weights.txt`), `forge` (the rest of `internal/forge`) in 3 shards and `rest` in 6 (by package); `-short`, 25 minute package timeout, 35 minute job timeout | yes |
-| `postgres` (12 matrix entries) | `internal/source`, `internal/engine` in 6 shards and `internal/api` in 5 (by test name, `MODE=plain`: no race detector, no `-short`) against a PostgreSQL server the job starts (400 connections: a job service takes no server settings and the default 100 is too few); 25 minute package timeout, 35 minute job timeout | no |
+| `postgres` (12 matrix entries) | `internal/source`, `internal/engine` in 6 shards and `internal/api` in 5 (by test name, dealt out by `scripts/ci/test-weights.txt`, `MODE=plain`: no race detector, no `-short`) against a PostgreSQL server the job starts with `scripts/ci/test-postgres.sh` (500 connections: a job service takes no server settings and the default 100 is too few); 25 minute package timeout, 35 minute job timeout | no |
+| `postgres-template` | the packages moved so far to template mode (`make test-template`, see "Databases in tests"), on the same server | no |
 | `containers` | `internal/executor` with real containers | no |
 | `supply-chain` | vulnerabilities, licenses, script and workflow lint, charts, reproducible release build | n/a |
 
@@ -371,7 +430,8 @@ stop being limited to `main`).
 | `check-shards` | every Go package and test is in exactly one test shard | `make check-shards` |
 | `check-charts` | both Helm charts render, schema and lint checks, Pod Security "restricted", upgrade from the previous release | `make iac chart-pss test-upgrade-fast` |
 | `scan-charts`, `scan-dockerfile` | Trivy on the rendered charts and the Dockerfile, hadolint | `make iac` |
-| `test` | every Go test, in 13 shards (below) | `make test-like-ci` |
+| `test` | every Go test, in 14 shards (below) | `make test-like-ci` |
+| `test-postgres-template` | the packages moved so far to template mode (`internal/testdb`, `internal/store`, `internal/source`) on a PostgreSQL service of the step's pod; required | `make test-template` |
 | `build-db-contract`, `test-db-contract` | the database helper against real Alembic (1.14.1 and the newest) and a real PostgreSQL server: the program and the test are built in the Go image and run in a Python image beside the server; with `LAUNCHWAY_TEST_ALEMBIC=1` a missing piece fails instead of skipping | the header of `cmd/launchway-db/contract_alembic_test.go` |
 | `security-go` | reachable Go vulnerabilities, locked dependencies (OSV), module licenses, a short fuzz run | `make vulncheck license-check`, `scripts/security/osv.sh lockfiles`, `make fuzz` |
 | `security-web` | `npm audit` of the web UI and the documentation tools | `scripts/security/osv.sh npm` |
@@ -395,13 +455,23 @@ Wiring the gates showed what main does not pass. Each is listed so it is fixed, 
 
 ### The Go tests in shards
 
-The `test` step is one step repeated over `for_each: shard` (`max_parallel: 3`, the shards of one package listed apart so they do not run together, because the node is shared). `scripts/ci/test-shards.txt` names each shard and what it
-runs (`scripts/ci/race-group.sh` takes the group: `api` split into four by test name, `engine` and `storage` into
+The `test` step is one step repeated over `for_each: shard` (`max_parallel: 6`). `scripts/ci/test-shards.txt` names each shard and what it
+runs (`scripts/ci/race-group.sh` takes the group: `api` split into five by test name, `engine` and `storage` into
 two, the rest of `internal/forge`, `internal/forge/storagespike` (which the race jobs leave out), and every other
 package in three). The run is the one the single step made: no race detector, no `-short`, 28 minutes per package.
+
+The tests of a package split by name are dealt out by their measured times, heaviest first, each to the shard with the least
+load so far (`scripts/ci/test-weights.txt`, in tenths of a second; the race jobs use `scripts/ci/race-weights.txt` the same way).
+That keeps the shards the same length and leaves the one slow test, `TestServicePlanDeliversEndToEnd`
+(about 200 seconds, most of it waiting for a verification window), alone in a shard of its own, where it cannot make the
+others late. Measured plain, on SQLite, each shard on three cores, four at a time (seconds, the whole shard): before, the
+shards took 31 to 320, median 85, two of them over one and a half times the median; after, 39 to 122 with that one shard at
+206, median 95. Re-measure when a shard is much slower than the others: take `go test -json` of each shard, put the
+tests of 0.3 seconds or more in the file.
+
 `check-shards` proves nothing is dropped: it compares `go list ./...` with the union of the shards, and for the three
 packages split by test name, `go test -list` with the union of the shards' tests, and fails on a package or a test in
-no shard or in two, and when the list in the pipeline differs from the file. Add a package and it lands in `rest` by
+no shard or in two, and when a `shard:` list in the pipeline differs from the file. Add a package and it lands in `rest` by
 itself; split a package further by editing the file and the `shard:` line together.
 
 ### Images and tools are pinned

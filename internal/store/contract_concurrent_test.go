@@ -33,7 +33,7 @@ func insertSQL(table string) string {
 }
 
 func writeDuringContraction(t *testing.T, table string) {
-	addr := testdb.New(t)
+	addr := testdb.AsOwner(testdb.New(t)) // the rebuild changes tables: the owner's work
 	e, err := engine.Open(engine.Options{Database: addr})
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +140,7 @@ func TestContractionPutsRowSecurityBackInTheSameTransactionButOnlyWhereItWasOn(t
 			name = "on before"
 		}
 		t.Run(name, func(t *testing.T) {
-			e, err := engine.Open(engine.Options{Database: testdb.New(t)})
+			e, err := engine.Open(engine.Options{Database: testdb.AsOwner(testdb.New(t))})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -176,7 +176,7 @@ func TestAContractionGivesUpWithAClearErrorWhenALongTransactionHoldsALock(t *tes
 	if !testdb.Postgres() {
 		t.Skip("row locks are PostgreSQL's: set " + testdb.EnvVar)
 	}
-	addr := testdb.New(t)
+	addr := testdb.AsOwner(testdb.New(t)) // the rebuild changes tables: the owner's work
 	e, err := engine.Open(engine.Options{Database: addr})
 	if err != nil {
 		t.Fatal(err)

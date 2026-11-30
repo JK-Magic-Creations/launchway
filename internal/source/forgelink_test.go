@@ -18,12 +18,22 @@ import (
 
 func forgeFixture(t *testing.T, layout forge.RefLayout) (*Manager, *engine.Engine, string) {
 	t.Helper()
+	return forgeFixtureAs(t, layout, false)
+}
+
+// forgeFixtureAs is forgeFixture; asOwner opens the database as the role that owns its tables, for a test that drops one.
+func forgeFixtureAs(t *testing.T, layout forge.RefLayout, asOwner bool) (*Manager, *engine.Engine, string) {
+	t.Helper()
+	addr := testdb.New(t)
+	if asOwner {
+		addr = testdb.AsOwner(addr)
+	}
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")
 	os.MkdirAll(repo, 0o755)
 	run(t, repo, "git", "init", "-q", "-b", "main")
 	commit(t, repo, pl, "first")
-	eng, err := engine.Open(engine.Options{Database: testdb.New(t), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	eng, err := engine.Open(engine.Options{Database: addr, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +100,7 @@ func TestProjectsBecomeRepositoriesAndDecisionsBecomeEvents(t *testing.T) {
 
 // A project whose rows cannot be written is watched exactly as before.
 func TestWatchingGoesOnWhenTheForgeTablesAreMissing(t *testing.T) {
-	m, eng, repo := forgeFixture(t, forge.RefLayout{})
+	m, eng, repo := forgeFixtureAs(t, forge.RefLayout{}, true) // drops tables: the owner's work
 	ctx := context.Background()
 	for _, tb := range []string{"forge_events", "forge_repositories", "forge_connections"} {
 		if _, err := eng.Database().Exec(ctx, "DROP TABLE "+tb); err != nil {

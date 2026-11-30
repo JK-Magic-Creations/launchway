@@ -8,7 +8,7 @@ export SSH_ASKPASS_REQUIRE := never
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: test-like-ci prepush all web build learn learn-check docs-diagrams-cache image chart-lint test test-postgres test-vault test-containers test-kubernetes test-argo test-verify test-local-model run demo clean originality vocabulary vocabulary-update test-s3 \
+.PHONY: test-like-ci prepush all web build learn learn-check docs-diagrams-cache image chart-lint test test-postgres test-postgres-up test-postgres-down test-template test-vault test-containers test-kubernetes test-argo test-verify test-local-model run demo clean originality vocabulary vocabulary-update test-s3 \
 	tools release-local release-reproduce release-images vulncheck license-check lint-scripts lint-workflows \
 	charts-sync test-install test-runner-chart bundle test-bundle test-git-compat test-upgrade test-upgrade-fast load-local
 
@@ -119,6 +119,23 @@ test-git-compat:
 LAUNCHWAY_TEST_POSTGRES ?= postgres://launchway:launchway@127.0.0.1:55432/launchway?sslmode=disable
 test-postgres:
 	LAUNCHWAY_TEST_POSTGRES='$(LAUNCHWAY_TEST_POSTGRES)' go test -race -count=1 -timeout 60m ./internal/engine/ ./internal/source/ ./internal/api/
+
+# Tests on a throwaway PostgreSQL in template mode (internal/testdb, docs/development/quality-gates.md, "Databases in tests"):
+# a database cloned from one migrated template for every test, reached as an application role that is not a superuser.
+# test-postgres-up starts the server in a container (Podman, or Docker), in memory, on 127.0.0.1:55433, and prints its address;
+# test-postgres-down stops it. test-template runs the packages in TEMPLATE_PACKAGES (the ones moved so far) against it, starting
+# it if it is not running; TEMPLATE_ARGS adds go test flags (-run, -v). The server is the one the pipeline's test shards and the
+# hosted CI job use (scripts/ci/test-postgres.sh), so a failure here is the failure there.
+TEMPLATE_PACKAGES ?= ./internal/testdb/... ./internal/store/... ./internal/source/...
+test-postgres-up:
+	sh scripts/ci/test-postgres.sh up
+
+test-postgres-down:
+	sh scripts/ci/test-postgres.sh down
+
+test-template:
+	@LAUNCHWAY_TEST_POSTGRES="$$(sh scripts/ci/test-postgres.sh up)" && export LAUNCHWAY_TEST_POSTGRES && \
+		LAUNCHWAY_TEST_DB=template go test -count=1 -timeout 30m $(TEMPLATE_ARGS) $(TEMPLATE_PACKAGES)
 
 # Runs the vault secret store, and the transit root key holder of encryption at rest, against a real server. A throwaway OpenBao in
 # dev mode (KV version 2 at secret/):

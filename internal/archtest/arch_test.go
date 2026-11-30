@@ -150,6 +150,7 @@ var allowedImports = map[string][]string{
 	"internal/registry/enginedb":                           {"internal/engine", "internal/registry"},
 	"internal/store":                                       {"internal/store/pgpipe"},
 	"internal/store/pgpipe":                                {},
+	"internal/store/pgtest":                                {}, // the SQL that administers the tests' throwaway server; the wall keeps SQL in internal/store
 	"internal/change":                                      {"internal/expression"},
 	"internal/inventory":                                   {"internal/egress", "internal/expression", "internal/store"},
 	"internal/runnerauth":                                  {},
@@ -168,7 +169,7 @@ var allowedImports = map[string][]string{
 	"internal/starters":                                    {},
 	"internal/settings":                                    {"internal/ai", "internal/blobstore", "internal/config", "internal/egress", "internal/engine", "internal/notify", "internal/pipeline", "internal/redact", "internal/resources", "internal/source", "internal/store"},
 	"internal/source":                                      {"internal/change", "internal/egress", "internal/engine", "internal/eventsrc", "internal/eventsrc", "internal/expression", "internal/expression/legacy", "internal/forge", "internal/forge/store", "internal/gitexec", "internal/pipeline", "internal/policy", "internal/redact", "internal/release", "internal/starters", "internal/metrics", "internal/stepkit"},
-	"internal/testdb":                                      {},
+	"internal/testdb":                                      {"internal/store/pgtest"}, // template mode: roles, template and clones
 	"internal/testdb/enginetest":                           {"internal/engine", "internal/testdb"},
 	"internal/testlib":                                     {},
 	"internal/testreport":                                  {},
@@ -287,7 +288,7 @@ var forbidden = []rule{
 				p != "internal/testdb" && p != "internal/testlib" && p != "internal/fakeidp"
 		},
 		to: func(p string) bool {
-			return p == "internal/testdb" || p == "internal/testlib" || p == "internal/fakeidp" ||
+			return p == "internal/testdb" || p == "internal/testlib" || p == "internal/fakeidp" || p == "internal/store/pgtest" ||
 				strings.HasSuffix(p, "/aitest") || strings.HasSuffix(p, "/imagetest") || strings.HasSuffix(p, "/sourcetest")
 		},
 	},
@@ -444,6 +445,30 @@ func TestForbiddenEdges(t *testing.T) {
 
 // TestKnownExceptionsAreStillNeeded makes the exception list shrink: once the
 // edge is gone, its entry must go too, so it cannot come back unnoticed.
+// The administration of the tests' throwaway server is test support: a product package that imports it fails.
+func TestProductionMayNotImportTheTestServerAdministration(t *testing.T) {
+	var found bool
+	for _, r := range forbidden {
+		if r.label != "production code must not import test support packages" {
+			continue
+		}
+		found = true
+		for _, from := range []string{"internal/engine", "internal/store", "internal/api", "cmd/launchway"} {
+			if !r.from(from) || !r.to("internal/store/pgtest") {
+				t.Errorf("%s importing internal/store/pgtest is not forbidden", from)
+			}
+		}
+		for _, from := range []string{"internal/testdb", "internal/store/pgtest"} {
+			if r.from(from) {
+				t.Errorf("%s may not import its own support package", from)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("the rule about test support packages is gone")
+	}
+}
+
 func TestKnownExceptionsAreStillNeeded(t *testing.T) {
 	g := graph(t)
 	for edge := range knownExceptions {

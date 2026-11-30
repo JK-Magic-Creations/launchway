@@ -119,25 +119,46 @@ jobs:
       # Started here and not as a job service: a service container cannot be given server settings, and the
       # default limit of 100 connections is too few for the suites, which open one connection pool per test
       # and keep several tests' pools open at once ("too many clients already" failed the engine tests). The
-      # same settings as `make test-postgres` documents; the data is throwaway, so it is not flushed to disk.
+      # script is the one `make test-postgres-up` and the project's own pipeline use (500 connections, in memory,
+      # nothing flushed: the data is throwaway).
       - name: Start PostgreSQL
-        run: |
-          docker run -d --name launchway-pg -p 127.0.0.1:5432:5432 \
-            -e POSTGRES_USER=launchway -e POSTGRES_PASSWORD=launchway -e POSTGRES_DB=launchway \
-            postgres:17-alpine -c max_connections=400 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
-          for i in $(seq 1 60); do
-            docker exec launchway-pg pg_isready -U launchway -d launchway && exit 0
-            sleep 1
-          done
-          docker logs launchway-pg
-          exit 1
+        env:
+          CONTAINER_ENGINE: docker # the script prefers Podman where there is one; the hosted jobs have always used Docker
+        run: sh scripts/ci/test-postgres.sh up
       - name: Test with several servers (PostgreSQL, no race detector)
         env:
           GROUP: ${{ matrix.group }}
           MODE: plain
           TIMEOUT: 25m
-          LAUNCHWAY_TEST_POSTGRES: postgres://launchway:launchway@127.0.0.1:5432/launchway?sslmode=disable
+          LAUNCHWAY_TEST_POSTGRES: postgres://launchway:launchway@127.0.0.1:55433/postgres?sslmode=disable
         run: scripts/ci/race-group.sh "$GROUP"
+
+  # The packages moved so far to template mode (internal/testdb): every test gets a database cloned from one migrated
+  # template and reaches it as an application role that is not a superuser. The same server and the same packages as
+  # `make test-template`; the packages move here one by one, and the list is TEMPLATE_PACKAGES in the Makefile.
+  postgres-template:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the web UI
+        run: cd web && npm ci --no-audit --no-fund && npm run build
+      - name: Build the documentation into the binary (the Learn area)
+        run: make learn
+      - name: Test in template mode
+        env:
+          CONTAINER_ENGINE: docker # the script prefers Podman where there is one; the hosted jobs use Docker
+        run: make test-template
 
   # Real containers: the executor against the container runtime the runner has.
   containers:

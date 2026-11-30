@@ -1,16 +1,20 @@
 // Package testdb gives each test a database of its own: a new SQLite file,
 // or, when LAUNCHWAY_TEST_POSTGRES is set to a PostgreSQL URL, a new schema
-// in that database that is dropped when the test ends.
+// in that database that is dropped when the test ends, or, with LAUNCHWAY_TEST_DB=template as well, a database cloned
+// from a template that was migrated once, which the test reaches as an application role that is not a superuser
+// (template.go).
 package testdb
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"io"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -26,6 +30,7 @@ func Postgres() bool { return os.Getenv(EnvVar) != "" }
 var (
 	templateMu    sync.Mutex
 	templateBuild func(path string) error
+	templateKind  string
 	templateDir   string
 	templateFile  string
 	templateErr   error
@@ -36,11 +41,27 @@ var (
 // detector (SQLite runs as Go code there), and a test binary has hundreds of tests that each need one. Call it from
 // TestMain, with the function that migrates a database (the engine's Migrate), and call the function it returns when the
 // tests are done. A test that needs an empty database (one that tests the migrations) takes it from Empty. The
-// PostgreSQL schemas of New are not affected.
-func UseTemplate(build func(path string) error) (done func()) {
+// PostgreSQL schemas of New are not affected. In template mode build is run once per server, as the owner role, on the
+// template database that New then clones (path is a PostgreSQL address).
+func UseTemplate(build func(path string) error) (done func()) { return useTemplate("", build) }
+
+// UseTemplateAs is UseTemplate for a build that is not the engine's migrations: kind names what it makes (a test
+// package's own fixture), so that its template database is not the one the engine's tests clone.
+func UseTemplateAs(kind string, build func(path string) error) (done func()) {
+	// The caller's source is part of what the template holds: a changed fixture is a new template.
+	if _, file, _, ok := runtime.Caller(1); ok {
+		if b, err := os.ReadFile(file); err == nil {
+			sum := sha256.Sum256(b)
+			kind += ":" + hex.EncodeToString(sum[:8])
+		}
+	}
+	return useTemplate(kind, build)
+}
+
+func useTemplate(kind string, build func(path string) error) (done func()) {
 	templateMu.Lock()
 	defer templateMu.Unlock()
-	templateBuild, templateDir, templateFile, templateErr = build, "", "", nil
+	templateBuild, templateKind, templateDir, templateFile, templateErr = build, kind, "", "", nil
 	return func() {
 		templateMu.Lock()
 		defer templateMu.Unlock()
@@ -101,6 +122,9 @@ var copies sync.Map
 // test needs Empty. (A database that was opened by the current build first, to be opened by an older one after, is not
 // pristine and is a rollback test.)
 func Pristine(addr string) bool {
+	if v, ok := pgClones.Load(addr); ok {
+		return pgPristine(v.(pgClone))
+	}
 	v, ok := copies.Load(addr)
 	if !ok {
 		return false
@@ -131,6 +155,9 @@ func New(t testing.TB) string {
 
 func newDB(t testing.TB, migrated bool) string {
 	t.Helper()
+	if Template() {
+		return templateDB(t, migrated)
+	}
 	base := os.Getenv(EnvVar)
 	if base == "" {
 		path := filepath.Join(t.TempDir(), "launchway.db")

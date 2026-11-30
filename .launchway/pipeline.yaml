@@ -35,9 +35,10 @@ defaults:
 workspace:
   exclude: [web/node_modules, docs/node_modules]
 
-# The one service of the pipeline: the PostgreSQL server of the database contract test (step test-db-contract). A service
-# starts with the pod of every step that does not name its services, so every other script step says `services: []`
-# (own_pipeline_test.go fails when one does not, and when the contract step does not name this one).
+# The two services of the pipeline: the PostgreSQL server of the database contract test (step test-db-contract) and the one of
+# the Go tests in template mode (step test-postgres-template). A service starts with the pod of every step that does not name
+# its services, so every other script step says `services: []` (own_pipeline_test.go fails when one does not, and when those
+# two steps do not name theirs).
 containers:
   contract-postgres:
     image: docker.io/library/postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
@@ -70,6 +71,34 @@ containers:
       within: 120s
     cpu: 500m
     memory: 512Mi
+
+  # The throwaway server of the Go tests in template mode (internal/testdb, LAUNCHWAY_TEST_DB=template): the same image and the
+  # same restricted-profile settings as contract-postgres (data directory and socket under /tmp, scram passwords, a readiness
+  # that logs in), with 500 connections and nothing flushed to disk, as scripts/ci/test-postgres.sh starts it on a laptop (a
+  # step's pod cannot run a container engine, so the step uses this service, not the script). Its user is the server's
+  # superuser, which the test helper uses only to make the two roles the tests run as (lw_owner, lw_app) and the databases; no
+  # test connects as it. Not credentials of anything.
+  test-postgres:
+    image: docker.io/library/postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
+    service: true
+    env:
+      POSTGRES_USER: launchway
+      POSTGRES_PASSWORD: launchway
+      POSTGRES_DB: postgres
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=scram-sha-256
+      PGDATA: /tmp/pgdata
+      PGSERVICEFILE: /tmp/pg_service.conf
+      PGSERVICE: local
+    command:
+      - sh
+      - -c
+      - printf '[local]\nhost=/tmp\n' > /tmp/pg_service.conf && exec docker-entrypoint.sh postgres -c unix_socket_directories=/tmp -c max_connections=500 -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=256MB
+    ready:
+      run: PGPASSWORD=launchway psql -h 127.0.0.1 -U launchway -d postgres -tAc 'select 1' | grep -qx 1
+      every: 2s
+      within: 120s
+    cpu: 1
+    memory: 1Gi
 
 steps:
   # ---- checks: what `make check` covers, in parallel ---------------------------------------------
@@ -294,7 +323,7 @@ steps:
         save: never
     needs: check-code
     for_each:
-      shard: [api-1, engine-1, rest-1, api-2, storage-1, rest-2, api-3, engine-2, rest-3, api-4, storage-2, forge, spike]
+      shard: [api-1, engine-1, rest-1, api-2, storage-1, rest-2, api-3, engine-2, rest-3, api-4, storage-2, api-5, forge, spike]
     max_parallel: 6
     run: |
       . scripts/ci/go-env.sh
@@ -309,6 +338,38 @@ steps:
     # namespace's ceiling per container, is the limit.
     resources: { cpu: 2, cpu_limit: 3, memory: 3Gi, memory_limit: 8Gi }
     timeout: 35m
+
+  # The packages moved so far to template mode (internal/testdb/template.go: a database cloned from one migrated template for
+  # every test, reached as an application role that is not a superuser), on a PostgreSQL service of the step's pod. Required: a
+  # package on this list that fails here stops the image. The packages move here one by one; the list is TEMPLATE_PACKAGES in
+  # the Makefile, and this step runs the same ones.
+  test-postgres-template:
+    description: Run the Go tests of the packages moved to PostgreSQL, in template mode
+    services: [test-postgres]
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["**/go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+        save: never
+    needs: check-code
+    run: |
+      . scripts/ci/go-env.sh
+      # A step's env may not name LAUNCHWAY_ variables, so the test mode is set here. The address is the service of this pod
+      # (a throwaway server, not a credential).
+      export LAUNCHWAY_TEST_DB=template
+      export LAUNCHWAY_TEST_POSTGRES='postgres://launchway:launchway@127.0.0.1:5432/postgres?sslmode=disable'
+      mkdir -p reports
+      status=0
+      go test -json -count=1 -timeout 28m ./internal/testdb/... ./internal/store/... ./internal/source/... > reports/go-test.json || status=$?
+      sh scripts/ci/go-test-summary.sh reports/go-test.json
+      exit $status
+    reports:
+      tests: reports/go-test.json
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    resources: { cpu: 2, cpu_limit: 3, memory: 3Gi, memory_limit: 8Gi }
+    timeout: 20m
 
   # The database delivery helper (cmd/launchway-db) against the real thing: real Alembic 1.14 and the newest release, the
   # PostgreSQL driver a migration project uses, a real server, a throwaway database and a least-privilege role the test
@@ -537,6 +598,7 @@ steps:
       - scan-dockerfile
       - scan-secrets
       - test
+      - test-postgres-template
       - build-db-contract
       - test-db-contract
       - security-go
