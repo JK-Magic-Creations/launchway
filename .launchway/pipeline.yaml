@@ -294,7 +294,7 @@ steps:
         save: never
     needs: check-code
     for_each:
-      shard: [api-1, engine-1, rest-1, api-2, storage-1, rest-2, api-3, engine-2, rest-3, api-4, storage-2, forge, spike]
+      shard: [api-1, engine-1, rest-1, api-2, storage-1, rest-2, api-3, engine-2, rest-3, api-4, storage-2, api-5, forge, spike]
     max_parallel: 6
     run: |
       . scripts/ci/go-env.sh

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Proves that the shards of the pipeline's Go test step (scripts/ci/test-shards.txt) together run every package and
 # every test there is, each once. Fails, naming what is wrong, when:
-#   - the shards the pipeline lists (the `shard: [...]` line of its `test` step) are not those of test-shards.txt;
+#   - the shards the pipeline lists (the `shard: [...]` line of each step that repeats over them) are not those of test-shards.txt;
 #   - a package from `go list ./...` is in no shard, or in the shards of two groups;
 #   - a test of a package split by test name (api, engine, storage) is in no shard, or in two.
 # It builds the test binary of the three split packages to list their tests (cached with the rest of the Go build).
@@ -18,15 +18,22 @@ bad() { echo "check-shards: $1" >&2; fail=1; }
 grep -v -e '^#' -e '^$' scripts/ci/test-shards.txt | awk '{ print $1 " " $2 }' > "$work/shards"
 [ -s "$work/shards" ] || { echo "check-shards: scripts/ci/test-shards.txt lists no shard" >&2; exit 2; }
 
-# 1. The pipeline and the file name the same shards.
+# 1. The pipeline and the file name the same shards: in every step that repeats over them (the blocking `test` step and the
+# PostgreSQL step beside it).
 listed=$(grep -E '^[[:space:]]+shard: *\[' "$pipeline" || true)
-[ "$(printf '%s\n' "$listed" | grep -c .)" = 1 ] || { echo "check-shards: expected exactly one 'shard: [...]' line in $pipeline" >&2; exit 2; }
-printf '%s\n' "$listed" | sed 's/.*\[\(.*\)\].*/\1/' | tr ',' '\n' | tr -d ' "' | sort > "$work/in-pipeline"
+[ "$(printf '%s\n' "$listed" | grep -c .)" -ge 1 ] || { echo "check-shards: no 'shard: [...]' line in $pipeline" >&2; exit 2; }
 awk '{ print $1 }' "$work/shards" | sort > "$work/in-file"
-if ! diff "$work/in-pipeline" "$work/in-file" > "$work/diff"; then
-	bad "the pipeline's shard list and scripts/ci/test-shards.txt differ (< pipeline, > file):"
-	sed 's/^/  /' "$work/diff" >&2
-fi
+n=0
+printf '%s\n' "$listed" | while IFS= read -r line; do
+	n=$((n + 1))
+	printf '%s\n' "$line" | sed 's/.*\[\(.*\)\].*/\1/' | tr ',' '\n' | tr -d ' "' | sort > "$work/in-pipeline-$n"
+done
+for f in "$work"/in-pipeline-*; do
+	if ! diff "$f" "$work/in-file" > "$work/diff"; then
+		bad "a shard list in the pipeline and scripts/ci/test-shards.txt differ (< pipeline, > file):"
+		sed 's/^/  /' "$work/diff" >&2
+	fi
+done
 
 # 2. Every shard, as race-group.sh would run it (MODE=plain: the same flags the pipeline uses).
 : > "$work/pkgs"

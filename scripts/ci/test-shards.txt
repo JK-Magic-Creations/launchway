@@ -3,13 +3,15 @@
 # and the list in the pipeline together; scripts/ci/check-shards.sh (step `check-shards`) fails when they differ, and when a
 # package or a test of a split package is in no shard or in two.
 #
-# api, engine and storage are one package each, split by test name; forge is the rest of internal/forge; spike is
+# api, engine and storage are one package each, split by test name (dealt out by the measured times of scripts/ci/test-weights.txt,
+# heaviest first, so that one slow test is alone in its shard and the others are the same length); forge is the rest of internal/forge; spike is
 # internal/forge/storagespike, which the race jobs of .github/workflows/ci.yml leave out; rest is every other package, split by
 # package.
-api-1 api:1/4
-api-2 api:2/4
-api-3 api:3/4
-api-4 api:4/4
+api-1 api:1/5
+api-2 api:2/5
+api-3 api:3/5
+api-4 api:4/5
+api-5 api:5/5
 engine-1 engine:1/2
 engine-2 engine:2/2
 storage-1 storage:1/2
