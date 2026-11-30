@@ -445,8 +445,8 @@ func TestWriteDeadlineIsTheRequestedTimePlusASmallGrace(t *testing.T) {
 	w := &deadlineWriter{ResponseRecorder: httptest.NewRecorder()}
 	start := time.Now()
 	h.ServeHTTP(w, req)
-	if left := w.deadline.Sub(start); left < time.Second || left > time.Second+writeGrace+time.Second {
-		t.Errorf("write deadline is %v after the request, want 1s plus at most %v", left, writeGrace)
+	if left := w.deadline.Sub(start); left < time.Second || left > 17*time.Second {
+		t.Errorf("write deadline is %v after the request, want 1s plus at most 15s", left)
 	}
 }
 
