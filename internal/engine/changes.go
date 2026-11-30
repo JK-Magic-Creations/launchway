@@ -160,10 +160,29 @@ func (c *cmd) changeEvidence(stepID string, env Environment, u unit) (store.Chan
 	tested := false
 	for _, id := range st.Order {
 		s, def := st.Steps[id], st.Pipeline.Step(id)
-		if id == stepID || s == nil || def == nil || !(s.Status == StepSucceeded || s.Status == StepFailed) {
+		if id == stepID || s == nil || def == nil {
+			continue
+		}
+		if s.Status == StepSkippedS && isCheckStepID(id) {
+			// A check left out of the Flight did not look: the change was not checked by it.
+			ev.Facts.ScansCouldNotRun = append(ev.Facts.ScansCouldNotRun, id)
+			continue
+		}
+		if !(s.Status == StepSucceeded || s.Status == StepFailed) {
 			continue
 		}
 		fact := store.StepFact{Step: id, Kind: def.Kind, Status: string(s.Status)}
+		// A check that failed without the could-not-run exit (it failed with exit 1, or ran out of time) did no work either.
+		failedCheck := s.Status == StepFailed && isCheckStepID(id) && !couldNotRunStep(s, def)
+		if failedCheck {
+			ev.Facts.ScansCouldNotRun = append(ev.Facts.ScansCouldNotRun, id)
+			_, fact.Detail = notRunReason(s, def)
+			fact.Detail = "could not run: " + fact.Detail
+		} else if couldNotRunStep(s, def) && (def.Reports != nil && len(def.Reports.Findings) > 0 || isCheckStepID(id) || isUnreadAudit(def)) {
+			ev.Facts.ScansCouldNotRun = append(ev.Facts.ScansCouldNotRun, id)
+			_, fact.Detail = couldNotRunReason(s)
+			fact.Detail = "could not run: " + fact.Detail
+		}
 		if e := s.Evidence; e != nil {
 			if e.Tests != nil {
 				tested = true

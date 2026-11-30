@@ -55,6 +55,9 @@ func scanWall(t *testing.T) (sqlCount map[string]int, imports []string) {
 	fset := token.NewFileSet()
 	for _, dir := range []string{"internal", "cmd"} {
 		err := filepath.Walk(filepath.Join(root, dir), func(path string, info os.FileInfo, err error) error {
+			if err == nil && info.IsDir() && strings.HasPrefix(info.Name(), ".") {
+				return filepath.SkipDir // a hidden directory (a cache, a tool's scratch) holds no source of ours
+			}
 			if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return err
 			}
@@ -220,6 +223,9 @@ func TestScopeDoorsAreCalledOnlyFromTheirFiles(t *testing.T) {
 	fset := token.NewFileSet()
 	for _, dir := range []string{"internal", "cmd"} {
 		_ = filepath.Walk(filepath.Join(root, dir), func(path string, info os.FileInfo, err error) error {
+			if err == nil && info.IsDir() && strings.HasPrefix(info.Name(), ".") {
+				return filepath.SkipDir // a hidden directory (a cache, a tool's scratch) holds no source of ours
+			}
 			if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return err
 			}

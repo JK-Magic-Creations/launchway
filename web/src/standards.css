@@ -4,10 +4,12 @@
 .insp-head h2 { margin: 0; }
 .insp-verdict { font-weight: 700; padding: 3px 12px; border-radius: 999px; border: 1px solid transparent; }
 .insp-v-passed { background: var(--ok-soft); color: var(--ok-ink); }
+.insp-v-partly { background: var(--warn-soft); color: var(--warn-ink); }
 .insp-v-blocked { background: var(--bad-soft); color: var(--bad-ink); }
 .insp-v-waiting { background: var(--idle-soft); color: var(--idle-ink); }
 .insp-blocked { border-left: 4px solid var(--bad); }
 .insp-passed { border-left: 4px solid var(--ok); }
+.insp-partly { border-left: 4px solid var(--warn); }
 .insp-sum { margin: 0; font-size: 15px; }
 .insp-why { margin: 0; }
 .insp-notices { margin: 0; padding-left: 18px; color: var(--warn-ink); font-size: 13.5px; }

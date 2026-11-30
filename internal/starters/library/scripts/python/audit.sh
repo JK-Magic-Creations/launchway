@@ -30,8 +30,14 @@ if [ ! -x "$auditenv/bin/pip-audit" ]; then
   "$auditenv/bin/python" -m pip install --quiet --disable-pip-version-check pip-audit
 fi
 rc=0
-echo "+ pip-audit -r $deps --no-deps --disable-pip"
-"$auditenv/bin/pip-audit" -r "$deps" --no-deps --disable-pip --progress-spinner off || rc=$?
+# pip-audit keeps its cache in the workspace: the home directory's cache is not writable in a restricted step.
+cache="$PWD/.cache/pip-audit"
+echo "+ pip-audit -r $deps --no-deps --disable-pip --cache-dir $cache"
+"$auditenv/bin/pip-audit" -r "$deps" --no-deps --disable-pip --progress-spinner off --cache-dir "$cache" || rc=$?
+# 126 and 127 mean the shell could not start the tool: nothing was audited, and report mode never hides that.
+case "$rc" in
+  126|127) say "pip-audit could not be run (exit $rc), so nothing was audited"; exit "$rc" ;;
+esac
 if [ "$rc" != 0 ] && [ "${PARAM_AUDIT_MODE:-enforce}" = report ]; then
   say "pip-audit found vulnerable dependencies (audit_mode: report, so this does not fail the run)"; rc=0
 fi

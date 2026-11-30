@@ -158,14 +158,16 @@ export function InspectionPanel({ runId, project, version }: { runId: string; pr
 
   if (error && !data) return <ErrorBox error={error} />;
   if (!data || !data.present) return null;
-  const verdict = data.pending ? "waiting" : data.blocked ? "blocked" : "passed";
+  // A scan that could not run is never a clean pass: where nothing blocks but some scans did no work, the verdict says so.
+  const partly = !data.pending && !data.blocked && ((data.incomplete ?? []).length > 0 || data.checks.some((c) => c.outcome === "could_not_run"));
+  const verdict = data.pending ? "waiting" : data.blocked ? "blocked" : partly ? "partly" : "passed";
   const counts = (s: Standing) => data.counts[s] ?? 0;
   return (
     <section className={"card insp insp-" + verdict} aria-labelledby="insp-h">
       <div className="insp-head">
         <h2 id="insp-h" className="h-sm">Security scan</h2>
         <span className={"insp-verdict insp-v-" + verdict} role="status">
-          {verdict === "blocked" ? "Blocked" : verdict === "passed" ? "Passed" : "Waiting for the checks"}
+          {verdict === "blocked" ? "Blocked" : verdict === "passed" ? "Passed" : verdict === "partly" ? "Passed, but some scans could not run" : "Waiting for the checks"}
         </span>
       </div>
       <p className="insp-sum">{data.summary}</p>
@@ -180,13 +182,13 @@ export function InspectionPanel({ runId, project, version }: { runId: string; pr
         <div className="table-scroll">
           <table className="table insp-checks">
             <caption className="visually-hidden">The checks of this security scan</caption>
-            <thead><tr><ThCol>Check</ThCol><ThCol>What it does</ThCol><ThCol>Ran</ThCol><ThCol className="num">New</ThCol><ThCol className="num">Findings</ThCol></tr></thead>
+            <thead><tr><ThCol>Check</ThCol><ThCol>What it does</ThCol><ThCol>Result</ThCol><ThCol className="num">New</ThCol><ThCol className="num">Findings</ThCol></tr></thead>
             <tbody>
               {data.checks.map((c) => (
                 <tr key={c.id}>
                   <ThRow>{c.title}</ThRow>
                   <td>{c.state === "block" ? P.t8 : "Advises"}</td>
-                  <td>{c.ran ? "yes" : <strong className="sec-bad">did not run</strong>}</td>
+                  <td>{checkResult(c)}</td>
                   <TdNum>{c.new}</TdNum>
                   <TdNum>{c.total}</TdNum>
                 </tr>
@@ -211,7 +213,22 @@ export function InspectionPanel({ runId, project, version }: { runId: string; pr
           )}
           {data.truncated && <p className="faint small">{terms().say(P.t9)}</p>}
         </>
-      ) : <p className="faint">The checks found nothing.</p>}
+      ) : <p className="faint">{partly ? "The checks that ran found nothing." : "The checks found nothing."}</p>}
     </section>
   );
+}
+
+/** What a check came to, in words: it ran and found nothing, it ran and found something, or it could not run (and why). */
+function checkResult(c: Inspection["checks"][number]) {
+  switch (c.outcome) {
+    case "could_not_run":
+      return <><strong className="sec-bad">could not run</strong>{c.reason ? <span className="faint small"> {c.reason}</span> : null}</>;
+    case "not_run":
+      return <><strong className="sec-bad">did not run</strong>{c.reason ? <span className="faint small"> {c.reason}</span> : null}</>;
+    case "found": return "ran, found something";
+    case "nothing_found": return "ran, found nothing";
+    case "nothing_to_scan": return "nothing to scan";
+    case "pending": return "not finished";
+    default: return c.ran ? "yes" : <strong className="sec-bad">did not run</strong>;
+  }
 }

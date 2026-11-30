@@ -69,7 +69,7 @@ func (s *Server) visibleActivity(id *identity, limit, days int) ([]activityView,
 		if a.Kind == "run" {
 			if sum, err := s.Engine.Summary(a.Obj); err == nil {
 				v.NowState = string(sum.Status)
-				v.Changed = changedSince(a.State, string(sum.Status), sum.Number)
+				v.Changed = changedSince(a.State, string(sum.Status), sum.Number, sum.CouldNotRun)
 			}
 		}
 		out = append(out, v)
@@ -120,12 +120,15 @@ func hasEntry(l []activityView, v activityView) bool {
 }
 
 // changedSince says what happened to a Sortie since the person last saw it, or "" when nothing did.
-func changedSince(before, now string, number int) string {
+func changedSince(before, now string, number, notRun int) string {
 	if before == "" || before == now {
 		return ""
 	}
 	switch now {
 	case "succeeded":
+		if notRun > 0 {
+			return "Flight #" + strconv.Itoa(number) + " has finished: it passed, but " + strconv.Itoa(notRun) + " of its steps could not run."
+		}
 		return "Flight #" + strconv.Itoa(number) + " has finished: it passed."
 	case "failed":
 		return "Flight #" + strconv.Itoa(number) + " has finished: it failed."

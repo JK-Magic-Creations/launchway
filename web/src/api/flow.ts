@@ -22,6 +22,11 @@ declare module "../api" {
     allowed_failures?: number;
     /** Their names, in step order. */
     allowed_failure_steps?: string[];
+    /** How many steps did no work because their tool was missing, crashed or could not reach its data, and their names. */
+    could_not_run?: number;
+    could_not_run_steps?: string[];
+    /** Steps that ran a dependency audit whose output is not read, so what they found is in no total (a single Flight). */
+    findings_not_counted?: string[];
   }
 
   interface Condition {
@@ -31,6 +36,11 @@ declare module "../api" {
     output?: string;
     equals?: string[];
     upstream?: string;
+  }
+
+  /** What the findings of a Flight leave out: steps that ran a dependency audit whose output is not read. */
+  interface RunFindings {
+    not_counted?: string[];
   }
 
   interface StepView {
@@ -43,6 +53,8 @@ declare module "../api" {
     retry_on?: string[];
     /** The step failed for good and its pipeline allows that (on_failure: continue): shown as failed (allowed). */
     allowed_failure?: boolean;
+    /** The step did no work: its tool was not found, crashed or could not reach its data (whether or not it was allowed to fail). */
+    could_not_run?: boolean;
     /** From the definition: continue, or empty for stop. */
     on_failure?: string;
   }

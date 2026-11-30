@@ -66,6 +66,9 @@ function SecurityReports({ run, version }: { run: RunDetail; version: string }) 
   if (error && !data) return <ErrorBox error={error} />;
   if (!data) return <div className="loading">Loading…</div>;
 
+  const notCounted = (data.not_counted ?? []).length > 0
+    ? <>The results of {data.not_counted!.join(", ")} {data.not_counted!.length === 1 ? "is" : "are"} not counted here: this release does not read the output of a dependency audit, so what it found is in no total.</>
+    : null;
   const decided = data as typeof data & { open?: typeof data.counts; accepted?: number }; // what still counts, when findings were accepted
   const c = decided.open ?? data.counts;
   if (!c && data.sboms.length === 0) {
@@ -73,6 +76,7 @@ function SecurityReports({ run, version }: { run: RunDetail; version: string }) 
     if (data.declared.length > 0) {
       return (
         <Empty title={going.length ? "No findings yet" : "No security reports"}>
+          {notCounted && <p role="status">{notCounted}</p>}
           {going.length
             ? <>Findings appear when {going.map((s) => s.id).join(", ")} {going.length > 1 ? "end" : "ends"}.</>
             : <>{data.declared.join(", ")} {data.declared.length > 1 ? "declare" : "declares"} {P.t0}</>}
@@ -81,6 +85,7 @@ function SecurityReports({ run, version }: { run: RunDetail; version: string }) 
     }
     return (
       <Empty title={P.t1}>
+        {notCounted && <p role="status">{notCounted}</p>}
         <FindingsHowTo />
       </Empty>
     );
@@ -94,11 +99,12 @@ function SecurityReports({ run, version }: { run: RunDetail; version: string }) 
     <div className="tests secview">
       {c && (
         <section className="card tsum" aria-label="Findings summary">
+          {notCounted && <p className="faint small sec-bad" role="status">{notCounted}</p>}
           {!!decided.accepted && <p className="faint small" role="status">{decided.accepted} finding{decided.accepted === 1 ? " is" : "s are"} {P.t2}{decided.accepted === 1 ? "is" : "are"} not counted here.</p>}
           <div className="tsum-top">
-            <div className={"tsum-rate " + (n > 0 ? "tsum-rate-bad" : c.total ? "" : "tsum-rate-ok")}>
+            <div className={"tsum-rate " + (n > 0 ? "tsum-rate-bad" : c.total || (run.could_not_run ?? 0) > 0 ? "" : "tsum-rate-ok")}>
               <span className="tsum-rate-num">{n > 0 ? n : c.total}</span>
-              <span className="tsum-rate-label">{n > 0 ? "critical or high" : c.total === 1 ? "finding" : "findings"}</span>
+              <span className="tsum-rate-label">{n > 0 ? "critical or high" : c.total === 1 ? "finding" : (run.could_not_run ?? 0) > 0 ? "findings in what ran" : "findings"}</span>
             </div>
             <dl className="tstats">
               <Stat label="Findings" value={c.total} />
@@ -108,6 +114,7 @@ function SecurityReports({ run, version }: { run: RunDetail; version: string }) 
               {(c.suppressed ?? 0) > 0 && <Stat label="Suppressed" value={c.suppressed ?? 0} />}
             </dl>
           </div>
+          {(run.could_not_run ?? 0) > 0 && <p className="faint small sec-bad" role="status">{run.could_not_run} step{run.could_not_run === 1 ? "" : "s"} could not run ({(run.could_not_run_steps ?? []).join(", ")}): what they would have found is not in these numbers, and zero here does not mean clean.</p>}
           {c.total > 0 && <SeverityBar c={c} />}
           {c.total > 0 && <SeverityLegend c={c} />}
           <div className="tsum-notes">

@@ -126,18 +126,7 @@ func (s *Server) statusBadge(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	default:
-		switch run.Status {
-		case engine.RunSucceeded:
-			value, color = "passing", "#15803d"
-		case engine.RunFailed:
-			value, color = "failing", "#b91c1c"
-		case engine.RunRunning:
-			value, color = "running", "#1d4ed8"
-		case engine.RunQueued:
-			value, color = "waiting", "#6b7280"
-		case engine.RunCanceled:
-			value, color = "canceled", "#a16207"
-		}
+		value, color = badgeOf(run)
 	}
 	writeBadge(w, r, "build", value, color)
 }

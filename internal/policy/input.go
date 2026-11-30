@@ -112,12 +112,15 @@ type StepFact struct {
 	Attempt   int    `json:"attempt,omitempty"`
 	// Allowed says the step failed and its pipeline tolerates that
 	// (on_failure: continue): its status is failed, but the run went on.
-	Allowed  bool          `json:"allowed,omitempty"`
-	Tests    *TestFact     `json:"tests,omitempty"`
-	Findings *FindingsFact `json:"findings,omitempty"`
-	SBOM     *SBOMFact     `json:"sbom,omitempty"`
-	Image    *BuiltImage   `json:"image,omitempty"`
-	Approval *ApprovalFact `json:"approval,omitempty"`
+	Allowed bool `json:"allowed,omitempty"`
+	// CouldNotRun says the step did no work (its tool was missing, crashed or could not reach its data); Why says why.
+	CouldNotRun    bool          `json:"could_not_run,omitempty"`
+	CouldNotRunWhy string        `json:"could_not_run_why,omitempty"`
+	Tests          *TestFact     `json:"tests,omitempty"`
+	Findings       *FindingsFact `json:"findings,omitempty"`
+	SBOM           *SBOMFact     `json:"sbom,omitempty"`
+	Image          *BuiltImage   `json:"image,omitempty"`
+	Approval       *ApprovalFact `json:"approval,omitempty"`
 	// Declared says which reports the step declares (tests, findings,
 	// sbom), so that a step that declared them and reported nothing is told
 	// apart from one that never would.

@@ -75,6 +75,11 @@ type RunSummary struct {
 	// (schema 24).
 	AllowedFailures     int      `json:"allowed_failures"`
 	AllowedFailureSteps []string `json:"allowed_failure_steps,omitempty"`
+	// CouldNotRun counts the steps that did no work because a tool was
+	// missing, crashed or could not reach its data, and CouldNotRunSteps
+	// names them: a run that passed with some did not do all it was asked.
+	CouldNotRun      int      `json:"could_not_run"`
+	CouldNotRunSteps []string `json:"could_not_run_steps,omitempty"`
 	// Lane is the run's place in its lane (schema 24); nil when its pipeline
 	// has no lane.
 	Lane *LaneInfo `json:"lane,omitempty"`
@@ -89,6 +94,10 @@ type RunSummary struct {
 	// keeps.
 	Findings  *FindingCounts `json:"findings,omitempty"`
 	Artifacts int            `json:"artifacts,omitempty"`
+	// FindingsNotCounted names the steps that ran a dependency audit whose
+	// output this release does not read: what they found is in no number
+	// above. Only a single Flight's page carries it.
+	FindingsNotCounted []string `json:"findings_not_counted,omitempty"`
 }
 
 // StepBrief is just enough of a step to draw a status strip.
@@ -98,6 +107,9 @@ type StepBrief struct {
 	// Allowed says a failed step was allowed to fail (on_failure:
 	// continue): the run does not count it as a failure.
 	Allowed bool `json:"allowed,omitempty"`
+	// CouldNotRun says a failed step did no work: its tool was missing,
+	// crashed or could not reach its data (allowed or not).
+	CouldNotRun bool `json:"could_not_run,omitempty"`
 	// Reason is why a failed step failed, in a plain sentence.
 	Reason string `json:"reason,omitempty"`
 	// Needs are the steps this one waits for (the graph's edges).
@@ -191,6 +203,12 @@ type StepView struct {
 	// tolerates that (on_failure: continue): shown as failed (allowed). The
 	// run does not fail because of it (schema 24).
 	AllowedFailure bool `json:"allowed_failure,omitempty"`
+	// CouldNotRun says the step failed because its tool did no work (not
+	// found, crashed, data out of reach), whether or not it was allowed to.
+	CouldNotRun bool `json:"could_not_run,omitempty"`
+	// CouldNotRunKind is the kind of cause behind it: tool_missing, not_executable, no_report, tool_failed,
+	// source_unreachable or timed_out.
+	CouldNotRunKind string `json:"could_not_run_kind,omitempty"`
 	// OnFailure is the step's on_failure, from its definition: continue or
 	// empty (stop).
 	OnFailure string `json:"on_failure,omitempty"`
@@ -551,7 +569,7 @@ func (e *Engine) attachBriefs(runs []*RunSummary) error {
 	if e.knows(schemaFlow) {
 		allowed = `allowed`
 	}
-	rows, err := e.db.Query(`SELECT run_id, step_id, status, `+waitKind+`, `+allowed+`, error, skip_kind FROM steps WHERE run_id IN (`+strings.Join(marks, ",")+`)
+	rows, err := e.db.Query(`SELECT run_id, step_id, status, `+waitKind+`, `+allowed+`, error, skip_kind, exit_code FROM steps WHERE run_id IN (`+strings.Join(marks, ",")+`)
 		ORDER BY run_id, position`, args...)
 	if err != nil {
 		return err
@@ -562,15 +580,21 @@ func (e *Engine) attachBriefs(runs []*RunSummary) error {
 		var b StepBrief
 		var allowed int
 		var reason string
-		if err := rows.Scan(&runID, &b.ID, &b.Status, &kind, &allowed, &reason, &b.SkipKind); err != nil {
+		var exit sql.NullInt64
+		if err := rows.Scan(&runID, &b.ID, &b.Status, &kind, &allowed, &reason, &b.SkipKind, &exit); err != nil {
 			return err
 		}
 		if b.Status == StepFailed {
 			b.Reason = clipText(reason, 300)
 		}
 		b.Allowed = b.Status == StepFailed && allowed != 0
+		b.CouldNotRun = b.Status == StepFailed && exit.Valid && couldNotRunExit(b.ID, int(exit.Int64))
 		r := byID[runID]
 		r.Steps = append(r.Steps, b)
+		if b.CouldNotRun {
+			r.CouldNotRun++
+			r.CouldNotRunSteps = append(r.CouldNotRunSteps, b.ID)
+		}
 		if b.Allowed {
 			r.AllowedFailures++
 			r.AllowedFailureSteps = append(r.AllowedFailureSteps, b.ID)
@@ -592,30 +616,6 @@ func (e *Engine) attachBriefs(runs []*RunSummary) error {
 		return err
 	}
 	return e.attachSchema12(runs)
-}
-
-const stepCols = `run_id, step_id, position, status, attempt, queued_at, started_at, finished_at, exit_code,
-	error, skip_kind, runner, outputs, deadline, decided_by, decided_at, comment, excerpt`
-
-// stepCols8 are the columns of steps that schema 8 added.
-const stepCols8 = `, reused_from, reused_from_number, reused_attempt`
-
-// stepCols is the columns scanStep reads.
-func (e *Engine) stepCols() string {
-	cols := stepCols
-	if e.knows(schemaReruns) {
-		cols += stepCols8
-	}
-	if e.knows(schemaDeploy) {
-		cols += `, wait_kind`
-	}
-	if e.knows(schemaFlow) {
-		cols += `, allowed, not_before, fail_cause`
-	}
-	if e.knows(schemaParity2) {
-		cols += `, approvals`
-	}
-	return cols
 }
 
 func (e *Engine) scanStep(sc interface{ Scan(...any) error }) (*StepView, error) {
@@ -649,6 +649,7 @@ func (e *Engine) scanStep(sc interface{ Scan(...any) error }) (*StepView, error)
 	v.Outputs = map[string]string{}
 	_ = json.Unmarshal([]byte(outputs), &v.Outputs)
 	v.AllowedFailure = v.Status == StepFailed && allowed != 0
+	v.CouldNotRun = v.Status == StepFailed && v.ExitCode != nil && couldNotRunExit(v.ID, *v.ExitCode)
 	v.PolicyBlocked = v.Status == StepFailed && (strings.HasPrefix(v.Error, policyBlockedPrefix) || strings.HasPrefix(v.Error, runRefusedPrefix))
 	return v, nil
 }
@@ -732,6 +733,7 @@ func (e *Engine) GetRun(id string) (*RunDetail, error) {
 		d.NotUnderstood = []string{}
 	}
 	d.NeedsNewerServer = d.NeedsNewerServer || len(st.NotUnderstood) > 0
+	d.FindingsNotCounted = unreadAudits(st)
 	d.TriggerDetail = triggerDetail(st.Trigger)
 	inputs, err := e.stepInputs(id, "")
 	if err != nil {

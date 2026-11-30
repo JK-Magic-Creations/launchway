@@ -30,6 +30,11 @@ describe("stepLabel", () => {
     expect(stepLabel({ status: "waiting", kind: "deploy", wait_kind: "change", environment: "prod" })).toBe("Waiting for a Clearance to launch to prod");
     expect(stepLabel({ status: "failed", policy_blocked: true })).toBe("Blocked by policy");
   });
+  it("tells a step that could not run from one that ran and failed, allowed or not", () => {
+    expect(stepLabel({ status: "failed", could_not_run: true, allowed_failure: true })).toBe("Could not run (allowed)");
+    expect(stepLabel({ status: "failed", could_not_run: true })).toBe("Could not run");
+    expect(stepLabel({ status: "failed", allowed_failure: true })).toBe("Failed (allowed)");
+  });
 });
 
 describe("StepStrip", () => {

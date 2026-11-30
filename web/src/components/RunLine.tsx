@@ -19,7 +19,7 @@ export function stepStations(run: RunDetail, now: number): LineStation[] {
   return order.map((s) => {
     const why = whyWaiting(run, s, now);
     const took = s.started_at > 0 ? duration((s.finished_at || now) - s.started_at) : "";
-    const detail = why ? why.short : s.status === "failed" ? (s.allowed_failure ? "failed, allowed" : s.exit_code != null ? `exit code ${s.exit_code}` : "failed") : took;
+    const detail = why ? why.short : s.status === "failed" ? (s.could_not_run ? "could not run" : s.allowed_failure ? "failed, allowed" : s.exit_code != null ? `exit code ${s.exit_code}` : "failed") : took;
     return { key: s.id, label: s.id, state: lineState(s), detail };
   });
 }

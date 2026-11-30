@@ -9,6 +9,41 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/findings"
 )
 
+// ExitCouldNotRun is the exit status a check's script ends with when its tool
+// could not do its work (it is missing, it crashed, its data source could not
+// be reached, or what it wrote cannot be read). It is not a result: the step
+// is shown as "could not run", never as a pass and never as "found nothing".
+const ExitCouldNotRun = 69
+
+// exitCouldNotRunText is ExitCouldNotRun as the scripts write it (a test holds the two equal).
+const exitCouldNotRunText = "69"
+
+// CouldNotRunMarker starts the last line a script prints when it ends with
+// ExitCouldNotRun; the rest of the line is the reason, in plain words.
+const CouldNotRunMarker = "launchway: could not run: "
+
+// The kinds of "could not run": why a scan did no work, in a form a program can read. A local cause will not clear by
+// waiting (the tool is not installed, cannot be started, wrote no report or failed); an outside cause may (a data
+// source that cannot be reached, a time limit).
+const (
+	NotRunToolMissing   = "tool_missing"
+	NotRunNotExecutable = "not_executable"
+	NotRunNoReport      = "no_report"
+	NotRunToolFailed    = "tool_failed"
+	NotRunUnreachable   = "source_unreachable"
+	NotRunTimedOut      = "timed_out"
+	NotRunSkipped       = "skipped"
+)
+
+// LocalNotRun says a could-not-run kind has a local cause, which waiting will not clear.
+func LocalNotRun(kind string) bool {
+	switch kind {
+	case NotRunToolMissing, NotRunNotExecutable, NotRunNoReport, NotRunToolFailed, NotRunSkipped, NotRunTimedOut:
+		return true
+	}
+	return false
+}
+
 // Policy is the effective profile as the gate needs it. It is made when the
 // run is created and kept in the run's gate step, so the verdict can always
 // be explained by what was in force then.
@@ -21,9 +56,13 @@ type Policy struct {
 	DefaultBranchBlocks bool `json:"default_branch_blocks"`
 	// DefaultBranchRun: the run is for the default branch, so what it finds
 	// is the backlog the other changes are measured against.
-	DefaultBranchRun bool     `json:"default_branch_run"`
-	IncompleteFails  bool     `json:"incomplete_fails"`
-	Exemptions       []Ignore `json:"exemptions,omitempty"`
+	DefaultBranchRun bool `json:"default_branch_run"`
+	IncompleteFails  bool `json:"incomplete_fails"`
+	// IncompleteSetting is gate.incomplete when somebody set it ("pass" or "fail"); empty when it is the default,
+	// which fails a check set to block that could not run for a local cause and passes one that could not reach a
+	// data source.
+	IncompleteSetting string   `json:"incomplete_setting,omitempty"`
+	Exemptions        []Ignore `json:"exemptions,omitempty"`
 	// Notices repeat what the effective profile said, so the run page can
 	// show them without looking the settings up again.
 	Notices []string `json:"notices,omitempty"`
@@ -41,6 +80,9 @@ type PolicyCheck struct {
 func PolicyOf(e Effective, now time.Time) Policy {
 	p := Policy{ProfileVersion: e.ProfileVersion, FailOn: e.FailOn.V, RequireFix: e.RequireFix.V,
 		DefaultBranchBlocks: e.DefaultBranch.V == Block, IncompleteFails: e.Incomplete.V == IncompleteFail, Notices: e.Notices}
+	if e.Incomplete.From.Kind != "default" {
+		p.IncompleteSetting = e.Incomplete.V // somebody set it: it overrides what the default does with the kind of cause
+	}
 	for _, c := range e.Checks {
 		if c.Active {
 			p.Checks = append(p.Checks, PolicyCheck{ID: c.ID, Title: c.Title, State: c.State.V, Kind: c.Kind})
@@ -109,6 +151,9 @@ type JudgeInput struct {
 	HasBaseline bool
 	Decisions   map[string]Decision
 	Now         time.Time
+	// Why says, for a check that did not run, why, in plain words; Kinds says which kind of cause it was.
+	Why   map[string]string
+	Kinds map[string]string
 }
 
 // Verdict is the gate's answer.
@@ -122,7 +167,14 @@ type Verdict struct {
 	// Gating are the findings that cause a block.
 	Gating     []Judged `json:"gating,omitempty"`
 	Incomplete []string `json:"incomplete,omitempty"`
-	NoBaseline bool     `json:"no_baseline,omitempty"`
+	// Why says, for each check in Incomplete, why it did not run.
+	Why map[string]string `json:"why,omitempty"`
+	// Kinds says, for each, the kind of cause (tool_missing, source_unreachable, ...).
+	Kinds      map[string]string `json:"kinds,omitempty"`
+	NoBaseline bool              `json:"no_baseline,omitempty"`
+	// Ran and Total count the checks that ran and the checks the policies ask for.
+	Ran   int `json:"ran"`
+	Total int `json:"total"`
 }
 
 // Eligible reports whether a finding is of a kind and severity that may
@@ -202,11 +254,29 @@ func Judge(in JudgeInput) Verdict {
 	}
 	sort.SliceStable(v.Gating, func(i, k int) bool { return sevRank(v.Gating[i].Severity) > sevRank(v.Gating[k].Severity) })
 	for _, c := range in.Policy.Checks {
-		if c.State != Off && !in.Ran[c.ID] {
-			v.Incomplete = append(v.Incomplete, c.ID)
-			if c.State == Block && in.Policy.IncompleteFails {
-				v.Blocked = true
+		if c.State == Off {
+			continue
+		}
+		v.Total++
+		if in.Ran[c.ID] {
+			v.Ran++
+			continue
+		}
+		v.Incomplete = append(v.Incomplete, c.ID)
+		if why := in.Why[c.ID]; why != "" {
+			if v.Why == nil {
+				v.Why = map[string]string{}
 			}
+			v.Why[c.ID] = why
+		}
+		if c.State == Block && in.Policy.incompleteBlocks(in.Kinds[c.ID]) {
+			v.Blocked = true
+		}
+		if k := in.Kinds[c.ID]; k != "" {
+			if v.Kinds == nil {
+				v.Kinds = map[string]string{}
+			}
+			v.Kinds[c.ID] = k
 		}
 	}
 	if len(v.Gating) > 0 {
@@ -224,7 +294,14 @@ func (v Verdict) words(in JudgeInput) string {
 	case len(v.Gating) > 0:
 		parts = append(parts, fmt.Sprintf("Blocked: this change introduces %d finding(s) at %s or above.", len(v.Gating), in.Policy.FailOn))
 	case v.Blocked:
-		parts = append(parts, "Blocked: "+strings.Join(v.Incomplete, ", ")+" did not run, and the policies say a security scan that did not finish fails.")
+		parts = append(parts, "Blocked: "+v.unfinished()+" did not run, and a required security scan that did not finish fails the Flight (gate.incomplete says otherwise).")
+	case len(v.Incomplete) > 0:
+		// Nothing blocks, but a verdict that reads as a clean pass would be untrue: say how many scans did not do their work.
+		what := fmt.Sprintf("this change introduces nothing at %s or above in what was scanned.", in.Policy.FailOn)
+		if in.DefaultBranch {
+			what = "the default branch's backlog, as far as it was scanned, is recorded and does not fail the run."
+		}
+		parts = append(parts, fmt.Sprintf("Passed, but %d of %d scans could not run: %s", len(v.Incomplete), v.Total, what))
 	default:
 		parts = append(parts, fmt.Sprintf("Passed: this change introduces nothing at %s or above.", in.Policy.FailOn))
 		if in.DefaultBranch {
@@ -239,8 +316,56 @@ func (v Verdict) words(in JudgeInput) string {
 	if v.Accepted > 0 {
 		parts = append(parts, fmt.Sprintf("%d finding(s) are accepted or marked as false positives.", v.Accepted))
 	}
-	if len(v.Incomplete) > 0 && !v.Blocked {
-		parts = append(parts, "Did not finish: "+strings.Join(v.Incomplete, ", ")+".")
+	if len(v.Incomplete) > 0 && (!v.Blocked || len(v.Gating) > 0) {
+		if len(v.Gating) > 0 {
+			parts = append(parts, fmt.Sprintf("%d of %d scans could not run.", len(v.Incomplete), v.Total))
+		}
+		parts = append(parts, "Did not finish: "+v.unfinished()+".")
 	}
 	return strings.Join(parts, " ")
+}
+
+// unfinished lists the checks that did not run, each with its reason when it is known.
+func (v Verdict) unfinished() string {
+	list := make([]string, len(v.Incomplete))
+	for i, id := range v.Incomplete {
+		list[i] = id
+		if why := v.Why[id]; why != "" {
+			list[i] += " (" + why + ")"
+		}
+	}
+	return strings.Join(list, ", ")
+}
+
+// incompleteBlocks says whether a check set to block that did not run fails the verdict. A setting somebody made
+// (gate.incomplete) decides, in both directions. Without one, a cause that is local and will not clear by waiting
+// (the tool is missing, cannot be started, wrote no report or failed; the check was left out) fails; an outside
+// data source that could not be reached, or a time limit, passes with the verdict marked. A policy kept by an older
+// server has only IncompleteFails, which counts as a setting. A cause that is not known does not block by default.
+func (p Policy) incompleteBlocks(kind string) bool {
+	switch {
+	case p.IncompleteSetting == IncompleteFail:
+		return true
+	case p.IncompleteSetting == IncompletePass:
+		return false
+	case p.IncompleteFails:
+		return true
+	}
+	return LocalNotRun(kind)
+}
+
+// ParseNotRun reads the reason a script wrote after CouldNotRunMarker: an optional kind in square brackets, then the
+// reason. A kind that is not one of the known ones is not taken; the kind is then tool_failed.
+func ParseNotRun(rest string) (kind, reason string) {
+	rest = strings.TrimSpace(rest)
+	kind = NotRunToolFailed
+	if strings.HasPrefix(rest, "[") {
+		if i := strings.Index(rest, "]"); i > 0 {
+			switch k := rest[1:i]; k {
+			case NotRunToolMissing, NotRunNotExecutable, NotRunNoReport, NotRunToolFailed, NotRunUnreachable, NotRunTimedOut:
+				kind, rest = k, strings.TrimSpace(rest[i+1:])
+			}
+		}
+	}
+	return kind, rest
 }

@@ -10,6 +10,10 @@ else cmd="npm audit --audit-level=high"
 fi
 rc=0
 run "$cmd" || rc=$?
+# 126 and 127 mean the shell could not start the audit: nothing was audited, and report mode never hides that.
+case "$rc" in
+  126|127) say "the audit could not be run (exit $rc), so nothing was audited"; exit "$rc" ;;
+esac
 if [ "$rc" != 0 ] && [ "${PARAM_AUDIT_MODE:-enforce}" = report ]; then
   say "the audit found vulnerable dependencies (audit_mode: report, so this does not fail the run)"; rc=0
 fi

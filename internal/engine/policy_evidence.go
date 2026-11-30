@@ -27,6 +27,10 @@ func (c *cmd) stepEvidence(stepID string, deployDef *pipeline.Step, floor string
 		s := st.Steps[id]
 		fact := policy.StepFact{Step: id, Kind: def.Kind, Status: string(s.Status), Run: st.ID, RunNumber: st.Number, Attempt: s.Attempt,
 			Allowed: s.Status == StepFailed && s.Allowed}
+		if couldNotRunStep(s, def) {
+			_, why := couldNotRunReason(s)
+			fact.CouldNotRun, fact.CouldNotRunWhy = true, why
+		}
 		if fact.Allowed {
 			ev.AllowedFailures = append(ev.AllowedFailures, id)
 		}

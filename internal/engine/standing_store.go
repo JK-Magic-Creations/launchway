@@ -453,8 +453,16 @@ type InspectionCheck struct {
 	Title string `json:"title"`
 	State string `json:"state"`
 	Ran   bool   `json:"ran"`
-	New   int    `json:"new"`
-	Total int    `json:"total"`
+	// Outcome is what the check came to: nothing_found, found or
+	// could_not_run (Reason says why); not_run for a check whose step
+	// was left out.
+	Outcome string `json:"outcome"`
+	Reason  string `json:"reason,omitempty"`
+	// ReasonKind is the kind of cause behind a check that could not run (tool_missing, not_executable, no_report,
+	// tool_failed, source_unreachable, timed_out, skipped).
+	ReasonKind string `json:"reason_kind,omitempty"`
+	New        int    `json:"new"`
+	Total      int    `json:"total"`
 }
 
 // InspectionFinding is a finding of a run with what the gate made of it.
@@ -483,21 +491,25 @@ type InspectionFinding struct {
 
 // RunInspection is what the Inspection said about a run.
 type RunInspection struct {
-	Present        bool                `json:"present"` // the run has an Inspection
-	Blocked        bool                `json:"blocked"`
-	Summary        string              `json:"summary"`
-	DefaultBranch  bool                `json:"default_branch"`
-	NoBaseline     bool                `json:"no_baseline,omitempty"`
-	Pending        bool                `json:"pending,omitempty"` // the verdict step has not finished
-	ProfileVersion string              `json:"profile_version,omitempty"`
-	FailOn         string              `json:"fail_on,omitempty"`
-	Counts         map[string]int      `json:"counts"`
-	Checks         []InspectionCheck   `json:"checks"`
-	Notices        []string            `json:"notices,omitempty"`
-	Incomplete     []string            `json:"incomplete,omitempty"`
-	Findings       []InspectionFinding `json:"findings"`
-	Matched        int                 `json:"matched"`
-	Truncated      bool                `json:"truncated,omitempty"`
+	Present        bool              `json:"present"` // the run has an Inspection
+	Blocked        bool              `json:"blocked"`
+	Summary        string            `json:"summary"`
+	DefaultBranch  bool              `json:"default_branch"`
+	NoBaseline     bool              `json:"no_baseline,omitempty"`
+	Pending        bool              `json:"pending,omitempty"` // the verdict step has not finished
+	ProfileVersion string            `json:"profile_version,omitempty"`
+	FailOn         string            `json:"fail_on,omitempty"`
+	Counts         map[string]int    `json:"counts"`
+	Checks         []InspectionCheck `json:"checks"`
+	Notices        []string          `json:"notices,omitempty"`
+	Incomplete     []string          `json:"incomplete,omitempty"`
+	// Ran and Total count the scans that ran and the scans the policies ask
+	// for ("7 of 11 scans ran").
+	Ran       int                 `json:"scans_ran"`
+	Total     int                 `json:"scans_total"`
+	Findings  []InspectionFinding `json:"findings"`
+	Matched   int                 `json:"matched"`
+	Truncated bool                `json:"truncated,omitempty"`
 }
 
 // InspectionQuery filters a run's findings.
@@ -550,7 +562,11 @@ func (e *Engine) RunInspection(runID string, q InspectionQuery) (*RunInspection,
 			ts = append(ts, triple{runID, need, s.Attempt})
 		}
 	}
-	inspectionChecks(det, gate, st, out)
+	reported, err := e.reportedSteps(st)
+	if err != nil {
+		return nil, err
+	}
+	inspectionChecks(det, gate, st, out, reported)
 	idx := map[string]int{}
 	for i, c := range out.Checks {
 		idx[c.ID] = i
@@ -582,6 +598,11 @@ func (e *Engine) RunInspection(runID string, q InspectionQuery) (*RunInspection,
 		}
 		return severityRank[match[i].Severity] < severityRank[match[j].Severity]
 	})
+	for i := range out.Checks {
+		if c := &out.Checks[i]; c.Outcome == "nothing_found" && c.Total > 0 {
+			c.Outcome = "found"
+		}
+	}
 	out.Matched = len(match)
 	limit := q.Limit
 	if limit <= 0 || limit > 500 {
@@ -725,16 +746,72 @@ func (e *Engine) loadVerdict(runID string, gate *pipeline.Step, out *RunInspecti
 }
 
 // inspectionChecks lists the checks of a run and whether each one ran.
-func inspectionChecks(det verdictDetail, gate *pipeline.Step, st *RunState, out *RunInspection) {
+func inspectionChecks(det verdictDetail, gate *pipeline.Step, st *RunState, out *RunInspection, reported map[string]bool) {
 	for _, pc := range det.Policy.Checks {
-		ran := false
+		c := InspectionCheck{ID: pc.ID, Title: pc.Title, State: string(pc.State), Outcome: "pending"}
 		for _, need := range gate.Needs {
-			if checkOfStep(st.Pipeline.Step(need)) == pc.ID {
-				if s := st.Steps[need]; s != nil && s.Status.Terminal() && s.Status != StepSkippedS && s.Status != StepCanceledS {
-					ran = true
+			nd := st.Pipeline.Step(need)
+			if checkOfStep(nd) != pc.ID {
+				continue
+			}
+			s := st.Steps[need]
+			switch {
+			case s == nil:
+			case s.Status == StepSucceeded:
+				c.Ran, c.Outcome = true, "nothing_found"
+				if !reported[need] && s.ReusedFrom == "" {
+					// It ended well and left no report: it had nothing to look at (no dependency file, no Dockerfile).
+					c.Outcome = "nothing_to_scan"
 				}
+			case couldNotRunStep(s, nd) || s.Status == StepFailed:
+				c.Outcome = "could_not_run"
+				c.Reason, c.ReasonKind = notRunReason(s, nd)
+			case s.Status == StepSkippedS || s.Status == StepCanceledS:
+				c.Outcome = "not_run"
+				c.Reason, c.ReasonKind = notRunReason(s, nd)
 			}
 		}
-		out.Checks = append(out.Checks, InspectionCheck{ID: pc.ID, Title: pc.Title, State: string(pc.State), Ran: ran && !contains(out.Incomplete, pc.ID)})
+		if contains(out.Incomplete, pc.ID) && c.Ran {
+			c.Ran, c.Outcome = false, "could_not_run"
+		}
+		if pc.State != standards.Off {
+			out.Total++
+			if c.Ran {
+				out.Ran++
+			}
+		}
+		out.Checks = append(out.Checks, c)
 	}
+}
+
+// reportedSteps says which steps of a run left a findings report or a bill of materials: a scan that ended well
+// without one had nothing to look at.
+func (e *Engine) reportedSteps(st *RunState) (map[string]bool, error) {
+	out := map[string]bool{}
+	ef, _, err := e.effectiveFindings([]string{st.ID})
+	if err != nil {
+		return nil, err
+	}
+	for step, r := range ef[st.ID] {
+		var d struct {
+			Files []FindingFile `json:"files"`
+		}
+		if r.counts.Total > 0 || (json.Unmarshal([]byte(r.detail), &d) == nil && len(d.Files) > 0) {
+			out[step] = true
+		}
+	}
+	position := map[string]int{}
+	for i, id := range st.Order {
+		position[id] = i
+	}
+	boms, err := e.runSBOMs(st, position)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range boms {
+		if b.Components > 0 || len(b.Files) > 0 {
+			out[b.Step] = true
+		}
+	}
+	return out, nil
 }

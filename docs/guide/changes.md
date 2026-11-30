@@ -72,12 +72,13 @@ In an Environment set to `required`, the change is scored before the Launch move
 | Touches migrations or infrastructure | `change.paths.exists(p, begins(p, "migrations/") || begins(p, "infra/") || begins(p, "terraform/"))` | 25 |
 | Tests failed or missing | `change.tests != "passed"` | 40 |
 | High or critical findings | `change.findings.high + change.findings.critical > 0` | 30 |
+| Security scans could not run | `size(change.scans_could_not_run) > 0` | 30 |
 | Service has failed often | `service.change_fail_rate_90d > 0.15` | 20 |
 | Outside business hours | `change.outside_business_hours` | 10 |
 | Destroys resources | `change.plan.destroy > 0` | 35 |
 | Changes a database | `change.kinds.exists(k, k == "database")` | 25 |
 
-The total (at most 100) is **low** below 30, **medium** from 30 and **high** from 60. The score and every rule that fired are on the record, so an auditor can see why. A rule that cannot be judged counts as fired. The files, paths and plan counts are read from the commits when the server can read them; when it cannot, the record says so (`known_range` is false) and those rules stay quiet.
+A scan that did no work (its tool was missing or crashed, or it could not reach its data) is not a clean scan: the change names it in `change.scans_could_not_run`, and the rule `Security scans could not run` weighs it like the findings it hides (30), so a change that is otherwise quiet is at least medium. An Organization that wrote its own rules before this rule shipped does not get it; add it to the rules to have it. The total (at most 100) is **low** below 30, **medium** from 30 and **high** from 60. The score and every rule that fired are on the record, so an auditor can see why. A rule that cannot be judged counts as fired. The files, paths and plan counts are read from the commits when the server can read them; when it cannot, the record says so (`known_range` is false) and those rules stay quiet.
 
 **Types.**
 

@@ -56,4 +56,8 @@ describe("trendOf and runSentence", () => {
     expect(runSentence(run({ status: "running", waiting: ["gate"] }), "")).toBe("Waiting for a person to decide: gate.");
     expect(runSentence(run({ status: "succeeded" }), "2m 1s")).toBe("Passed in 2m 1s.");
   });
+  it("does not say a Flight passed plainly when steps could not run", () => {
+    expect(runSentence(run({ status: "succeeded", could_not_run: 2, could_not_run_steps: ["inspect-vuln-deps", "audit-pip"] }), "2m 1s"))
+      .toBe("Passed in 2m 1s. But 2 steps could not run (inspect-vuln-deps, audit-pip).");
+  });
 });

@@ -81,8 +81,9 @@ type ChangeFacts struct {
 	OutsideBusinessHours bool     `json:"outside_business_hours"`
 	PlanDestroy          int      `json:"plan_destroy"`
 	Kinds                []string `json:"kinds"`
-	CleanLaunches        int      `json:"clean_launches"` // the last Launches of this Project here that closed clean, in a row
-	KnownRange           bool     `json:"known_range"`    // whether the commit range (files, paths, authors) could be read, whole
+	CleanLaunches        int      `json:"clean_launches"`                // the last Launches of this Project here that closed clean, in a row
+	ScansCouldNotRun     []string `json:"scans_could_not_run,omitempty"` // the scans before the change that did no work
+	KnownRange           bool     `json:"known_range"`                   // whether the commit range (files, paths, authors) could be read, whole
 	RangeNote            string   `json:"range_note,omitempty"`
 }
 

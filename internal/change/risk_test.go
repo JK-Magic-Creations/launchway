@@ -143,3 +143,18 @@ func TestUnreadCommitsAreARiskOnTheirOwn(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// A scan that did no work is not a clean scan: the default rules weigh it, and a quiet change with one is no longer low.
+func TestScansThatCouldNotRunAreWeighedByTheDefaultRules(t *testing.T) {
+	p := DefaultPolicy()
+	c := quiet()
+	c.Change.ScansCouldNotRun = []string{"inspect-vuln-deps"}
+	got := p.Score(context.Background(), Vars(c))
+	if got.Total != 30 || got.Level != LevelMedium || len(got.Reasons) != 1 || got.Reasons[0].Rule != "Security scans could not run" {
+		t.Fatalf("%+v", got)
+	}
+	// Where they all ran, and where the fact was never recorded (an older change), the rule does not fire.
+	if got := p.Score(context.Background(), Vars(quiet())); got.Total != 0 {
+		t.Fatalf("a quiet change: %+v", got)
+	}
+}

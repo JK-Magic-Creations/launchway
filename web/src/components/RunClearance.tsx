@@ -65,7 +65,7 @@ export function ClearanceCard({ run, step, now, mayDecide, onDecided }: { run: R
       </div>
       <div className="ev" aria-label="Evidence">
         <span className={t ? "" : "no"}>{t ? `tests ${t.passed.toLocaleString()} passed · ${t.failed + t.errored} failed${t.flaky ? ` · ${t.flaky} flaky` : ""}` : "no test results"}</span>
-        <span className={f ? "" : "no"}>{f ? (serious(f) ? seriousLabel(f) + " findings" : "0 high findings") : "no security results"}</span>
+        <span className={f ? "" : "no"}>{f ? (serious(f) ? seriousLabel(f) + " findings" : (run.could_not_run ?? 0) > 0 ? `no high findings in the scans that ran (${run.could_not_run} could not run)` : "0 high findings") : "no security results"}</span>
         <span className={ev?.signed ? "" : "no"}>{ev?.signed ? "image signed" : ev?.signed === false ? "image not signed" : "no image"}</span>
         <span className={ev?.sbom ? "" : "no"}>{ev?.sbom ? "SBOM" : "no SBOM"}</span>
         <span className={dep ? "" : "no"}>{dep ? `${dep.environment}: ${phaseLabel(dep.phase)}` : "no earlier Launch"}</span>

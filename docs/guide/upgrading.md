@@ -220,6 +220,17 @@ cannot be read without it.
 | `the Secret X exists but has no "root.key" key` | a Secret you made under the name the chart uses has no such key: add it, or delete the Secret so a new one is made |
 | `ComparisonError` in Argo CD naming a values key | the chart pin and the values are not in step: the parent has not applied the pin yet |
 
+## Scans that could not run {#scans-could-not-run}
+
+A security scan that did no work (its tool is missing, it crashed, or it could not finish) no longer reads as
+"found nothing". Before this release a policy saved with `gate.incomplete` set to "pass" by default (shown as
+"does not fail") is read now as **not set**: the new default applies, which fails a Flight whose required check could
+not run for a local cause (the tool is missing or failed, it ran out of time, or the check was left out) and passes,
+marked, one whose outside data source (the advisory databases) could not be reached. To keep the old behavior for
+good, set `gate.incomplete: pass` explicitly, in the Organization or Project settings or in `.launchway/standards.yaml`;
+a value that is written is kept as written. Changes also gain the rule `Security scans could not run` (30) in
+the default policy; a policy of your own does not get it until you add it (see [Changes](./changes#clearance)).
+
 ## If a sync is stuck
 
 While a deployment waits for the controller, the step's log carries the controller's own account (sync and
