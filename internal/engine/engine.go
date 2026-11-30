@@ -439,14 +439,6 @@ func (e *Engine) writeLock() (unlock func()) {
 	return e.writeMu.Unlock
 }
 
-// lockBusy turns "another request holds the lock for this" (store.LockKeys) into the conflict a client may try again.
-func lockBusy(err error) error {
-	if errors.Is(err, store.ErrLockBusy) {
-		return fmt.Errorf("%w: another request is changing the same limit at this moment; try again", ErrConflict)
-	}
-	return err
-}
-
 // recoverLeases prepares the leases of steps that were in flight when the
 // last server stopped. If no server has been alive for a while, every lease
 // gets a fresh period: a runner that is still working carries on, and one
