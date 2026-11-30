@@ -550,7 +550,11 @@ server ignores the tables. The startup check covers them (`schema_markers_work.g
    migration that removes or renames a marked object sets `retired` on its marker to that
    migration's number.
 5. New event types: add them to `eventSince` with the new schema's number.
-6. Run the compatibility tests (`go test ./internal/engine/ -run 'Older|Minimum|Concurrent|LeftAlone'`),
+6. Run the migration lint (`go test ./internal/engine/ -run 'Lint|Registry'`). It refuses an additive migration that
+   drops or renames, an index or a rewrite on a table that can be large, a constraint added in one step to one,
+   raw SQL that differs between the databases and a table with no growth class. See
+   [Growth classes and the migration lint](/development/growth-classes) for each rule and what to do instead.
+7. Run the compatibility tests (`go test ./internal/engine/ -run 'Older|Minimum|Concurrent|LeftAlone'`),
    on SQLite and on PostgreSQL.
 
 ### Changing something in a way older code cannot follow: expand, then contract
