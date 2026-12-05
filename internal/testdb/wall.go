@@ -203,3 +203,22 @@ func (s *server) ensureWalled(baseKind, wall string, base func(addr string) erro
 	serverMu.Unlock()
 	return name, err
 }
+
+// SuperuserCount runs a query that returns one integer, as the server's superuser in the database of addr, which no policy
+// binds: for a test that counts rows whatever the Organization (the application role sees only its own). It uses $1 for
+// parameters. Template mode only.
+func SuperuserCount(t testing.TB, addr, query string, args ...any) int {
+	t.Helper()
+	if !Template() {
+		t.Skip("needs template mode: set " + ModeVar + "=template")
+	}
+	u, err := url.Parse(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := pgServer(t).CountIn(strings.TrimPrefix(u.Path, "/"), query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}

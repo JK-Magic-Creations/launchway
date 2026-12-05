@@ -27,8 +27,19 @@ import (
 // built opens it with openWalled, as the application role.
 func openMulti(t *testing.T, addr string, clk *clock) *Engine {
 	t.Helper()
+	return openMultiAs(t, addr, clk, testdb.Template())
+}
+
+// openMultiRLS is openMulti for the tests whose subject is the row-level security: the owner's open builds the policies too.
+func openMultiRLS(t *testing.T, addr string, clk *clock) *Engine {
+	t.Helper()
+	return openMultiAs(t, addr, clk, false)
+}
+
+func openMultiAs(t *testing.T, addr string, clk *clock, withoutPolicies bool) *Engine {
+	t.Helper()
 	var buf syncBuffer
-	e, err := Open(Options{Database: testdb.AsOwner(addr), LeaseTTL: ttl, Now: clk.Now, Logger: slog.New(slog.NewTextHandler(&buf, nil)), MultiBase: true, WallWithoutPolicies: testdb.Template()})
+	e, err := Open(Options{Database: testdb.AsOwner(addr), LeaseTTL: ttl, Now: clk.Now, Logger: slog.New(slog.NewTextHandler(&buf, nil)), MultiBase: true, WallWithoutPolicies: withoutPolicies})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, buf.String())
 	}
@@ -664,7 +675,7 @@ func TestRowLevelSecurityCatchesAnUnscopedQuery(t *testing.T) {
 		t.Skip("row-level security is PostgreSQL's: set " + testdb.EnvVar)
 	}
 	addr := testdb.New(t)
-	e := openMulti(t, addr, newClock())
+	e := openMultiRLS(t, addr, newClock())
 	tb := newTwoBases(t, e)
 	ctx := context.Background()
 	fill(t, tb, tb.a, "AAA", "admin")

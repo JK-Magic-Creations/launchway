@@ -215,7 +215,7 @@ func TestUpgradeCredentialSourceIsOnce(t *testing.T) {
 // each credential sorted.
 func TestUpgradeCredentialSourceSortsEveryOrganization(t *testing.T) {
 	clk, addr := newClock(), testdb.New(t)
-	cur := openMulti(t, addr, clk)
+	cur := openMultiRLS(t, addr, clk)
 	tb := newTwoBases(t, cur)
 	for _, sc := range []store.Scope{tb.a, tb.b} {
 		if err := cur.Identity().CreateLocalAccount(sc, &store.LocalAccount{Username: "ann", Role: "admin", PasswordHash: "x", CreatedAt: 100}, nil); err != nil {

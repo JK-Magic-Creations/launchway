@@ -234,7 +234,7 @@ func TestGitHostingTablesUnderTheApplicationRole(t *testing.T) {
 		t.Skip("row-level security is PostgreSQL's: set " + testdb.EnvVar)
 	}
 	addr := testdb.New(t)
-	e := openMulti(t, addr, newClock())
+	e := openMultiRLS(t, addr, newClock())
 	tb := newTwoBases(t, e)
 	f := e.ForgeRows()
 	fillForge(t, f, tb.a, "AAA")

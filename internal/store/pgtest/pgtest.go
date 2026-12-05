@@ -93,6 +93,20 @@ func (s *Server) ExecIn(db string, qs []string) error {
 	return nil
 }
 
+// CountIn runs a query that returns one integer, as the superuser connected to database db.
+func (s *Server) CountIn(db, q string, args ...any) (int, error) {
+	su := *s.base
+	su.Path = "/" + db
+	c, err := sql.Open("pgx", withName(&su).String())
+	if err != nil {
+		return 0, err
+	}
+	defer c.Close()
+	var n int
+	err = c.QueryRow(q, args...).Scan(&n)
+	return n, err
+}
+
 // WithLock runs f holding the advisory lock (class, object) on a connection of its own.
 func (s *Server) WithLock(class, object int, f func() error) error {
 	ctx := context.Background()

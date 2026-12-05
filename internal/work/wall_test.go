@@ -34,13 +34,12 @@ func (w *wallWork) in(sc store.Scope) context.Context {
 	return store.WithScope(context.Background(), sc)
 }
 
-// openWall opens an engine with several Organizations on and makes the three. Its work keys are contracted as turning several
-// Organizations on does (so that two Organizations may use the same project name), and row-level security is put back on the
-// rebuilt tables.
+// openWall opens an engine with several Organizations on and makes the three. The database has the wall built (the work keys
+// are composite, so that two Organizations may use the same project name), with the row-level security these tests are about.
 func openWall(t *testing.T) *wallWork {
 	t.Helper()
-	addr := testdb.NewWalled(t)
-	e, err := engine.Open(engine.Options{Database: addr, MultiBase: true, WallWithoutPolicies: !testdb.WallPolicies(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	addr := testdb.NewWalledFull(t)
+	e, err := engine.Open(engine.Options{Database: addr, MultiBase: true, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,12 +56,6 @@ func openWall(t *testing.T) *wallWork {
 		return sc
 	}
 	env := e.StoreEnv()
-	if err := env.ContractWorkKeys(context.Background(), 93); err != nil {
-		t.Fatal(err)
-	}
-	if err := env.EnsureRLS(context.Background()); err != nil {
-		t.Fatal(err)
-	}
 	return &wallWork{t: t, e: e, env: env, s: work.New(txDB{e.Database()}, env), addr: addr, a: mk("acme"), b: mk("bravo"), c: mk("empty")}
 }
 
@@ -281,25 +274,28 @@ func TestWorkOfOneOrganizationIsNotReachableFromAnother(t *testing.T) {
 	w.countRows(map[string]int{"work_items": 6, "work_comments": 2, "work_decisions": 2})
 }
 
-// countRows checks how many rows each work table holds in all (looked at as the owner, with no Organization set), and that
+// countRows checks how many rows each work table holds in all (looked at with no Organization set), and that
 // the control Organization holds none of them.
 func (w *wallWork) countRows(wantItems map[string]int) {
 	w.t.Helper()
-	for table, want := range wantItems {
+	// With the policies on the application role sees only the Organization it binds, so the totals are read as the superuser.
+	count := func(q string, args ...any) int {
+		if testdb.Template() {
+			return testdb.SuperuserCount(w.t, w.addr, strings.ReplaceAll(q, "?", "$1"), args...)
+		}
 		var n int
-		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n); err != nil {
+		if err := w.env.DB.QueryRow(q, args...).Scan(&n); err != nil {
 			w.t.Fatal(err)
 		}
-		if n != want {
+		return n
+	}
+	for table, want := range wantItems {
+		if n := count(`SELECT COUNT(*) FROM ` + table); n != want {
 			w.t.Errorf("%s holds %d rows, want %d", table, n, want)
 		}
 	}
 	for _, table := range workTables {
-		var n int
-		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE base_id = ?`, string(w.c.ID())).Scan(&n); err != nil {
-			w.t.Fatal(err)
-		}
-		if n != 0 {
+		if n := count(`SELECT COUNT(*) FROM `+table+` WHERE base_id = ?`, string(w.c.ID())); n != 0 {
 			w.t.Errorf("the control Organization holds %d rows of %s", n, table)
 		}
 	}

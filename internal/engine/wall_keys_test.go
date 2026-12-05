@@ -369,7 +369,7 @@ func TestSealingPassesWorkAsTheApplicationRole(t *testing.T) {
 	}
 	ctx := context.Background()
 	addr, h := testdb.New(t), rootHolder(t)
-	e := openMulti(t, addr, newClock())
+	e := openMultiRLS(t, addr, newClock())
 	tb := newTwoBases(t, e)
 	owner := startSealing(t, e, h)
 	for _, c := range []struct {
@@ -428,7 +428,7 @@ func TestGrantsSurviveTheContractionOfTheKeys(t *testing.T) {
 	single := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
 	app := appRole(t, single, addr)
 	single.Close()
-	e := openMulti(t, addr, clk)
+	e := openMultiRLS(t, addr, clk)
 	_ = e
 	for _, name := range store.Names(store.Scoped) {
 		if _, err := app.Exec(`SELECT 1 FROM ` + name + ` LIMIT 0`); err != nil {

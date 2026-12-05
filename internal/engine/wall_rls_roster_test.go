@@ -19,7 +19,7 @@ func TestABoundTransactionSeesItsOrganizationAndRefusesAnotherAsTheRestrictedRol
 		t.Skip("row-level security is PostgreSQL's: set " + testdb.EnvVar)
 	}
 	addr := testdb.New(t)
-	e := openMulti(t, addr, newClock())
+	e := openMultiRLS(t, addr, newClock())
 	tb := newTwoBases(t, e)
 	fillRunnersCaches(t, e, tb.a, "AAA")
 	fillRunnersCaches(t, e, tb.b, "BBB")
@@ -74,7 +74,7 @@ func TestLeasingHeartbeatAndMetricsSeeTheRosterWithRowLevelSecurityOn(t *testing
 	}
 	addr := testdb.New(t)
 	clk := newClock()
-	e := openMulti(t, addr, clk)
+	e := openMultiRLS(t, addr, clk)
 	run := create(t, e, linear, Trigger{Event: "manual"})
 	app := appRole(t, e, addr)
 	owner := e.db.DB
@@ -149,7 +149,7 @@ func TestASingleOrganizationServerAsTheRestrictedRoleLeasesCorrectlyOnADatabaseW
 	}
 	addr := testdb.New(t)
 	clk := newClock()
-	multi := openMulti(t, addr, clk) // installs the wall
+	multi := openMultiRLS(t, addr, clk) // installs the wall
 	state, err := multi.StoreEnv().RLSState(context.Background())
 	if err != nil || !state["runners"] {
 		t.Fatalf("row-level security is not on the roster: %v %v", state["runners"], err)
