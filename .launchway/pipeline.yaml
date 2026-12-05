@@ -244,7 +244,7 @@ steps:
     resources: { cpu: 500m, memory: 512Mi }
 
   check-shards:
-    description: Every Go package and test is in exactly one test shard
+    description: Every Go package and test is in exactly one test shard, and the pipeline and the hosted workflow run the same test modes
     services: []
     needs: check-code
     cache:
@@ -257,6 +257,8 @@ steps:
     run: |
       . scripts/ci/go-env.sh
       sh scripts/ci/check-shards.sh
+      sh scripts/ci/check-drift.sh
+      sh scripts/ci/check-drift-test.sh
     when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
     resources: { cpu: 2, memory: 3Gi, memory_limit: 6Gi }
     timeout: 15m
@@ -339,6 +341,39 @@ steps:
     # loaded node. Memory is sized from a measured run of each shard in this image: 3Gi is asked for (the cold-cache
     # peak of the heaviest, rest, was 4.2Gi with the compile's file cache; warm shards peak at 0.1 to 3.3Gi) and 8Gi, the
     # namespace's ceiling per container, is the limit.
+    resources: { cpu: 2, cpu_limit: 3, memory: 3Gi, memory_limit: 8Gi }
+    timeout: 35m
+
+  # The same code under the race detector (go test -race -short), the groups of the hosted workflow's `race` job
+  # (.github/workflows/ci.yml; scripts/ci/race-group.sh deals the tests of the big packages out by their measured time,
+  # scripts/ci/race-weights.txt). Required, and beside the tests, not after them: it needs only check-code, like `test`.
+  # A group is named GROUP-SHARD-SHARDS here (api-1-8 is the hosted job's api:1/8: a loop value cannot hold : or /).
+  # scripts/ci/check-drift.sh fails when this list and the workflow's differ. Cost: the 37 groups took 24000 s in all on
+  # the hosted runners (4 CPUs; the slowest 1519 s, the median 560 s), so on pods of 2 CPUs this is the longest step by far;
+  # max_parallel: 10 keeps it, with the six shards of `test` and the other steps, inside the node (see quality-gates.md).
+  test-race:
+    description: Run every Go test under the race detector (-short), in groups
+    services: []
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["**/go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+        save: never
+    needs: check-code
+    for_each:
+      group: [api-1-8, api-2-8, api-3-8, api-4-8, api-5-8, api-6-8, api-7-8, api-8-8, engine-1-12, engine-2-12, engine-3-12, engine-4-12, engine-5-12, engine-6-12, engine-7-12, engine-8-12, engine-9-12, engine-10-12, engine-11-12, engine-12-12, cmd-1-2, cmd-2-2, storage-1-6, storage-2-6, storage-3-6, storage-4-6, storage-5-6, storage-6-6, forge-1-3, forge-2-3, forge-3-3, rest-1-6, rest-2-6, rest-3-6, rest-4-6, rest-5-6, rest-6-6]
+    max_parallel: 10
+    run: |
+      . scripts/ci/go-env.sh
+      sh scripts/ci/race-shard.sh "$LAUNCHWAY_EACH_GROUP"
+    reports:
+      tests: reports/go-test.json
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    # The same pod as a `test` shard: the race detector multiplies memory by 5 to 10, so the limit is the namespace's ceiling
+    # per container (8Gi) and the request stays at 3Gi. 25 minutes per package (go test's own limit, as on the hosted job)
+    # and 35 for the step.
     resources: { cpu: 2, cpu_limit: 3, memory: 3Gi, memory_limit: 8Gi }
     timeout: 35m
 
@@ -606,6 +641,7 @@ steps:
       - scan-dockerfile
       - scan-secrets
       - test
+      - test-race
       - test-postgres-template
       - build-db-contract
       - test-db-contract
