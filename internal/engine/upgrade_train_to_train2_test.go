@@ -30,9 +30,14 @@ func TestUpgradeFromTheFirstCombinedBuildKeepsEverything(t *testing.T) {
 	exec(`INSERT INTO imported_issues(repo_id, number, title, state, author, body) VALUES('rep1', 7, 'Prices round wrongly', 'open', 'ada', 'see the receipt')`)
 	exec(`INSERT INTO imported_comments(repo_id, issue_number, position, author, body) VALUES('rep1', 7, 0, 'bob', 'same here')`)
 	exec(`INSERT INTO pull_requests(id, repo_id, number, title, author, source_branch, target_branch) VALUES('pr_1','rep1',1,'Fix rounding','ada','fix','main')`)
+	// The caches were made and used a moment before the upgrade, by the test's clock, and carry the age (born_at) the build of
+	// schema 39 writes. A server's first pass of pruning (the reaper's first tick, 50 ms to a second after the start) ends a cache
+	// nobody has used for the policy's idle days and one started from scratch longer ago than its maximum age: a row dated 1970,
+	// or one without born_at (0), is ended by it whenever the checks below run late (the race detector makes them run late).
+	made := clk.Now().UnixMilli()
 	for i := 1; i <= 2; i++ {
-		exec(`INSERT INTO caches(id, project, scope, name, key, platform, blob_key, status, created_at, last_used_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-			fmt.Sprintf("cch_%d", i), "shop", "branch:main", "gomod", fmt.Sprintf("k%d", i), "linux/amd64", fmt.Sprintf("caches/%d", i), "kept", 10, 20)
+		exec(`INSERT INTO caches(id, project, scope, name, key, platform, blob_key, status, created_at, last_used_at, born_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			fmt.Sprintf("cch_%d", i), "shop", "branch:main", "gomod", fmt.Sprintf("k%d", i), "linux/amd64", fmt.Sprintf("caches/%d", i), "kept", made, made, made)
 	}
 	// A finding written by the build of schema 39: schema 45 adds columns to this table, and the row must
 	// keep its values, with the new columns empty, and still be readable by the older build.

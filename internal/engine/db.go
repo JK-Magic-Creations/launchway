@@ -1454,7 +1454,10 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 	if err != nil {
 		return SchemaInfo{}, err
 	}
-	if err := verifyLedger(d, known, log); err != nil {
+	// verifyLedger begins as a writer on SQLite too, so it can find the file locked by a server that is migrating: it takes its
+	// turn like every other step here, and is run again as a whole (never resumed), so the version and the ledger it reads are
+	// always from one moment.
+	if _, err := waitForTurn(d, func() (struct{}, error) { return struct{}{}, verifyLedger(d, known, log) }); err != nil {
 		return SchemaInfo{}, err
 	}
 	for {

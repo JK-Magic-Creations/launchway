@@ -66,10 +66,17 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}"
 # so that image scanners can see what is installed; /etc/os-release and /etc/alpine-release are
 # kept for the same reason: without them a scanner cannot tell which distribution's advisories to
 # check the packages against, and silently reports none.
+#
+# The packages come from the repository of the pinned Alpine release as it is on the day of the build, not from the pinned
+# image, so this layer is only as fresh as the build that last ran it: a build cache keyed on this line (the pipeline keeps one
+# in its registry) hands back the layer of an older day, with the packages of that day, for as long as the line and the base
+# digest stay the same. libcrypto3 and libssl3 (OpenSSL) therefore name the oldest release this image may carry, so that a build
+# that has the older one cached runs this step again and one that finds only an older one in the repository stops: raise
+# the number when the scan reports a newer OpenSSL fix, and never lower it.
 FROM ${ALPINE_IMAGE} AS rootfs
 RUN apk add --root /rootfs --initdb --no-cache --no-scripts \
         --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories \
-        ca-certificates-bundle git openssh-client-default \
+        'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' ca-certificates-bundle git openssh-client-default \
     && rm -f /rootfs/usr/bin/scp /rootfs/usr/bin/sftp /rootfs/usr/bin/ssh-add /rootfs/usr/bin/ssh-agent \
         /rootfs/usr/bin/ssh-copy-id /rootfs/usr/bin/ssh-keyscan /rootfs/usr/bin/ssh-pkcs11-helper \
         /rootfs/usr/bin/findssl.sh /rootfs/usr/bin/git-shell \
