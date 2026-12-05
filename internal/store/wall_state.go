@@ -252,6 +252,12 @@ func (p policyShapes) gap(table string) string {
 			return "the policy " + want.name + " is not as this build writes it"
 		}
 	}
+	for name := range s.policies {
+		if name != policyOpen && name != policyWall {
+			// A policy that is not the wall's can widen what the restrictive one allows, or change what a command sees.
+			return "the policy " + name + " is not one of the wall's"
+		}
+	}
 	return ""
 }
 

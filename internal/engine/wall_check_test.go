@@ -303,3 +303,29 @@ func TestThePolicyIsFalseForTheEmptyString(t *testing.T) {
 		t.Fatalf("with nothing bound the application role sees %d users (%v)", n, err)
 	}
 }
+
+// The wall is exactly its two policies: a third one, which could widen what the restrictive policy allows, makes it not whole.
+func TestAStrayPolicyMakesTheWallNotWhole(t *testing.T) {
+	needWallTemplate(t)
+	addr := testdb.NewWalledFull(t)
+	raw := openRaw(t, testdb.AsOwner(addr))
+	if _, err := raw.Exec(`CREATE POLICY stray ON users AS PERMISSIVE FOR SELECT USING (true)`); err != nil {
+		t.Fatal(err)
+	}
+	e, err := Open(Options{Database: testdb.AsOwner(addr), LeaseTTL: ttl, Logger: quietLog()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	st, err := e.StoreEnv().WallState(context.Background())
+	if err != nil || len(st.Policies) != 1 || st.Policies[0].Table != "users" || !strings.Contains(st.Policies[0].Why, "stray") {
+		t.Fatalf("a stray policy was not seen: %v %v", st.Missing(true), err)
+	}
+	// The build drops it by name, and the wall is whole again.
+	if err := e.StoreEnv().EnsureRLS(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := e.StoreEnv().WallState(context.Background()); !st.Whole(true) {
+		t.Fatalf("the wall is not whole after the build: %v", st.Missing(true))
+	}
+}

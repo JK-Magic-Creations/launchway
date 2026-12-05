@@ -58,8 +58,19 @@ func (e *Env) EnsureRLS(ctx context.Context) error {
 	if len(st.Policies) == 0 {
 		return nil
 	}
+	pol, err := e.policyShapes()
+	if err != nil {
+		return err
+	}
 	return e.doGlobal(true, func(q Querier) error {
 		for _, gap := range st.Policies {
+			for name := range pol[gap.Table].policies {
+				if name != policyOpen && name != policyWall { // a policy that is not the wall's is dropped by name
+					if _, err := q.Exec(`DROP POLICY "` + strings.ReplaceAll(name, `"`, `""`) + `" ON ` + gap.Table); err != nil {
+						return fmt.Errorf("dropping the policy %s of %s: %w", name, gap.Table, err)
+					}
+				}
+			}
 			for _, stmt := range RLSStatements(gap.Table) {
 				if _, err := q.Exec(stmt); err != nil {
 					return fmt.Errorf("putting row-level security on %s: %w", gap.Table, err)
