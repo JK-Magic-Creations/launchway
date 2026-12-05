@@ -683,7 +683,7 @@ func TestOnlineMigrationRefusesAServerThatIsNotTheOwner(t *testing.T) {
 		t.Fatalf("the application role was not refused clearly: %v", err)
 	}
 	var v string
-	if err := o.QueryRow(`SELECT value FROM meta WHERE key = 'schema_version'`).Scan(&v); err != nil || v != "95" {
+	if err := o.QueryRow(`SELECT value FROM meta WHERE key = 'schema_version'`).Scan(&v); err != nil || v != "96" {
 		t.Fatalf("the refused start changed the schema version: %s %v", v, err)
 	}
 	// As the owner: the transaction part is applied and every step runs.
