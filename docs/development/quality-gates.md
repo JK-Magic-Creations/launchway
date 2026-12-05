@@ -276,7 +276,7 @@ will become the only way. It is not the default of any package yet; the packages
   unless the test's package is on `quality/rls-packages.json`, no policies, because some of that package's statements are not yet
   bound to an Organization and would find nothing under them; such a test opens the engine with `WallWithoutPolicies` set to
   `!testdb.WallPolicies()`, which says so in the test. The list only grows (`make quarantine` refuses a removal), and
-  `LAUNCHWAY_TEST_WALL_POLICIES=on` turns the policies on for a run, to list what a package still forgets to bind. `NewWalled` fails the test on a plain PostgreSQL server (superuser: the policies bind nobody, so an
+  `LAUNCHWAY_TEST_WALL_POLICIES=on` turns the policies on for one test command, to list what a package still forgets to bind. `NewWalled` fails the test on a plain PostgreSQL server (superuser: the policies bind nobody, so an
   isolation test would pass without proving anything), and is `testdb.New` on SQLite. `testdb.NewWalledFull(t)` always has the
   policies, for a test whose subject they are.
 - *Empty databases.* `testdb.Empty` is a database with nothing in it on PostgreSQL too, whose address connects as `lw_owner`:
