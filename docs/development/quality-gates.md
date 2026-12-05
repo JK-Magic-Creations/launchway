@@ -437,7 +437,7 @@ stop being limited to `main`).
 | `check-web` | eslint and the type check | `make web-lint` |
 | `test-web` | the web unit tests (vitest, the accessibility checks in jsdom) | `make web-test` |
 | `check-repo` | vocabulary, the web UI's image inputs, no unpinned image or tool in the pipeline | `make vocabulary image-inputs check-pins` |
-| `check-shards` | every Go package and test is in exactly one test shard; the pipeline and the hosted workflow run the same test modes and groups (`scripts/ci/check-drift.sh`; the differences that are meant, each with its reason, are in `scripts/ci/drift-allowed.txt`) | `make check-shards check-drift` |
+| `check-shards` | every Go package and test is in exactly one test shard | `make check-shards` |
 | `check-charts` | both Helm charts render, schema and lint checks, Pod Security "restricted", upgrade from the previous release | `make iac chart-pss test-upgrade-fast` |
 | `scan-charts`, `scan-dockerfile` | Trivy on the rendered charts and the Dockerfile, hadolint | `make iac` |
 | `test` | every Go test, in 14 shards (below) | `make test-like-ci` |

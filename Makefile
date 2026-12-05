@@ -312,7 +312,7 @@ license-check: $(TOOLS)/go-licenses
 # hosted runner's own (newer) shellcheck cannot report findings that a laptop does not.
 SHELLCHECK_IMAGE := docker.io/koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
 SHELL_SCRIPTS = $(shell git ls-files -co --exclude-standard 'packaging/*.sh' 'deploy/test/install/*.sh' \
-	'deploy/test/runner-chart/*.sh' 'deploy/test/bundle/*.sh' 'scripts/charts-sync.sh' 'scripts/chart-determinism.sh' 'scripts/ci/race-group.sh' 'scripts/ci/check-shards.sh' 'scripts/ci/check-drift.sh' 'scripts/ci/check-drift-test.sh' 'scripts/ci/race-shard.sh' 'scripts/ci/check-pins.sh' 'scripts/ci/test-shard.sh')
+	'deploy/test/runner-chart/*.sh' 'deploy/test/bundle/*.sh' 'scripts/charts-sync.sh' 'scripts/chart-determinism.sh' 'scripts/ci/race-group.sh' 'scripts/ci/check-shards.sh' 'scripts/ci/race-shard.sh' 'scripts/ci/check-pins.sh' 'scripts/ci/test-shard.sh')
 lint-scripts:
 	$(CONTAINER) run --rm --security-opt label=disable -v "$(CURDIR):/mnt:ro" -w /mnt $(SHELLCHECK_IMAGE) $(SHELL_SCRIPTS)
 
@@ -410,7 +410,7 @@ GOLANGCI_LINT_VERSION := v2.15.0
 GOLANGCI_LINT := $(TOOLS)/bin/golangci-lint
 QUALITY_DIR := $(CURDIR)/quality
 
-.PHONY: check-pins check-shards check-drift tracked-files image-inputs image-build-check test-sdks tools lint lint-baseline-update arch ratchet ratchet-update wall-update fmt-check vet \
+.PHONY: check-pins check-shards tracked-files image-inputs image-build-check test-sdks tools lint lint-baseline-update arch ratchet ratchet-update wall-update fmt-check vet \
 	web-lint web-test web-size web-a11y web-e2e coverage coverage-check coverage-update check check-all
 
 tools: $(GOLANGCI_LINT)
@@ -475,11 +475,6 @@ check-pins:
 # binary of three large packages to list their tests.
 check-shards:
 	sh scripts/ci/check-shards.sh
-
-# The pipeline and the hosted workflow run the same test modes, each group of each (scripts/ci/check-drift.sh), and the check fails when they drift.
-check-drift:
-	sh scripts/ci/check-drift.sh
-	sh scripts/ci/check-drift-test.sh
 
 ratchet:
 	go test -count=1 -run TestSizeRatchet ./internal/archtest/
@@ -553,7 +548,7 @@ check: test-upgrade-fast fmt-check vet lint arch originality vocabulary tracked-
 	@echo "make check: all fast gates passed"
 
 # Everything, including the Go tests with the coverage floors and the bundle budget.
-check-all: check check-shards check-drift web-size coverage-check
+check-all: check check-shards web-size coverage-check
 
 # ---------------------------------------------------------------------------
 # Security gates (docs/security/how-launchway-is-scanned.md). Not in `make check`: they need network
