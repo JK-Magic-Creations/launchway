@@ -273,3 +273,14 @@ func CatalogListing(q Querier, pg bool) ([]string, error) {
 	sort.Strings(out)
 	return out, nil
 }
+
+// RaiseMinimum raises the oldest code schema that may run against the database to at least minimum, in meta (where older builds
+// read it) and in schema_state. It never lowers it, and running it again changes nothing: a contract migration calls it when its
+// last step is done.
+func RaiseMinimum(q Querier, minimum int, now int64) error {
+	if _, err := q.Exec(`UPDATE meta SET value = ? WHERE key = 'schema_min' AND CAST(value AS INTEGER) < ?`, fmt.Sprint(minimum), minimum); err != nil {
+		return err
+	}
+	_, err := q.Exec(`UPDATE schema_state SET schema_min = ?, updated_at = ? WHERE id = 1 AND schema_min < ?`, minimum, now, minimum)
+	return err
+}

@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
@@ -117,13 +118,6 @@ func (j Jobs) Get(ctx context.Context, migration int, step string) (Job, bool, e
 	return x, err == nil, err
 }
 
-// Open counts the jobs that are not done, and how many of them have failed or wait with an error.
-func (j Jobs) Open(ctx context.Context) (open, troubled int, err error) {
-	err = j.Q.QueryRowContext(ctx, `SELECT count(*), COALESCE(SUM(CASE WHEN state = 'failed' OR last_error <> '' THEN 1 ELSE 0 END), 0)
-		FROM migration_jobs WHERE state <> 'done'`).Scan(&open, &troubled)
-	return open, troubled, err
-}
-
 // Acquire takes the lease of a step for holder until now+ttl, if nobody holds it or the holder's lease has run out, and returns
 // the job as it is with the new fence. ok is false when another server holds it or it is done.
 func (j Jobs) Acquire(ctx context.Context, migration int, step, holder string, now, ttl int64) (job Job, ok bool, err error) {
@@ -187,4 +181,67 @@ func (j Jobs) Hold(ctx context.Context, held Job, msg string) error {
 func (j Jobs) Note(ctx context.Context, migration int, step, msg string) error {
 	_, err := j.Q.ExecContext(ctx, j.rb(`UPDATE migration_jobs SET last_error = ? WHERE job = ? AND state = 'waiting' AND holder = ''`), msg, JobName(migration, step))
 	return err
+}
+
+// Owns says whether the database role of q owns (or is a member of the role that owns) each of the tables that exist; it
+// returns the role's name and the tables it does not own. A table that does not exist yet is not listed: the role that creates it
+// will own it.
+func Owns(ctx context.Context, q Execer, tables []string) (role string, notOwned []string, err error) {
+	if err := q.QueryRowContext(ctx, `SELECT current_user`).Scan(&role); err != nil {
+		return "", nil, err
+	}
+	for _, t := range tables {
+		var owns sql.NullBool
+		if err := q.QueryRowContext(ctx, `SELECT pg_has_role(current_user, c.relowner, 'USAGE') FROM pg_class c WHERE c.oid = to_regclass($1)`, t).Scan(&owns); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			return role, nil, err
+		}
+		if owns.Valid && !owns.Bool {
+			notOwned = append(notOwned, t)
+		}
+	}
+	return role, notOwned, nil
+}
+
+// Summary says where the jobs stand: how many exist, how many are not done, and how many of those failed or wait with an error.
+func (j Jobs) Summary(ctx context.Context) (total, open, troubled int, err error) {
+	err = j.Q.QueryRowContext(ctx, `SELECT count(*), COALESCE(SUM(CASE WHEN state <> 'done' THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN state <> 'done' AND (state = 'failed' OR last_error <> '') THEN 1 ELSE 0 END), 0) FROM migration_jobs`).Scan(&total, &open, &troubled)
+	return total, open, troubled, err
+}
+
+// MigrationDone says whether every step of a migration is done (a migration with no rows has nothing queued: it is not done).
+func (j Jobs) MigrationDone(ctx context.Context, migration int) (bool, error) {
+	var total, open int
+	err := j.Q.QueryRowContext(ctx, j.rb(`SELECT count(*), COALESCE(SUM(CASE WHEN state <> 'done' THEN 1 ELSE 0 END), 0) FROM migration_jobs WHERE migration = ?`), migration).Scan(&total, &open)
+	return total > 0 && open == 0, err
+}
+
+// CheckpointFunc records a batch's progress inside the batch's own transaction (BackfillSpec.Checkpoint).
+type CheckpointFunc = func(ctx context.Context, tx *sql.Tx, cursor string, rowsDone int64) error
+
+// Env is what a step's Go runs with.
+type Env struct {
+	DB  *sql.DB
+	Log *slog.Logger
+	Job Job // the job as it was when the lease was taken: where to resume from
+	// Checkpoint writes the job's cursor and rows inside a batch's transaction, with the job's fence: a server that lost the
+	// lease cannot commit a batch.
+	Checkpoint CheckpointFunc
+}
+
+// BatchCheckpoint makes the checkpoint of the holder of held: it writes the progress fenced, then calls observe (tests use it to
+// stop a run at a point, as a crash would; an error from it rolls the batch back).
+func BatchCheckpoint(pg bool, held Job, now func() int64, observe func(cursor string, rows int64) error) CheckpointFunc {
+	return func(ctx context.Context, tx *sql.Tx, cursor string, rows int64) error {
+		if err := (Jobs{Q: tx, PG: pg}).Checkpoint(ctx, held, cursor, rows, now()); err != nil {
+			return err
+		}
+		if observe != nil {
+			return observe(cursor, rows)
+		}
+		return nil
+	}
 }

@@ -136,6 +136,7 @@ func (e *Engine) olderServersRunning() bool {
 // refreshOlder asks the database whether a server of an older release is connected, at most every ten seconds.
 // When the servers cannot be told apart it says no.
 func (e *Engine) refreshOlder(ctx context.Context) {
+	e.startOnline(ctx)
 	if v, ok := olderSeen.Load(e); ok && time.Since(v.(olderCheck).at) < 10*time.Second {
 		return
 	}

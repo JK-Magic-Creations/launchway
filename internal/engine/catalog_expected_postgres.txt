@@ -1092,6 +1092,21 @@ C memberships.role text NOT NULL DEFAULT ''::text
 C memberships.state text NOT NULL DEFAULT 'active'::text
 C meta.key text NOT NULL
 C meta.value text NOT NULL
+C migration_jobs.cursor text NOT NULL DEFAULT ''::text
+C migration_jobs.fence bigint NOT NULL DEFAULT 0
+C migration_jobs.finished_at bigint NOT NULL DEFAULT 0
+C migration_jobs.heartbeat_at bigint NOT NULL DEFAULT 0
+C migration_jobs.holder text NOT NULL DEFAULT ''::text
+C migration_jobs.job text NOT NULL
+C migration_jobs.last_error text NOT NULL DEFAULT ''::text
+C migration_jobs.lease_until bigint NOT NULL DEFAULT 0
+C migration_jobs.migration integer NOT NULL
+C migration_jobs.ordinal integer NOT NULL
+C migration_jobs.rows_done bigint NOT NULL DEFAULT 0
+C migration_jobs.runs_as text NOT NULL
+C migration_jobs.started_at bigint NOT NULL DEFAULT 0
+C migration_jobs.state text NOT NULL DEFAULT 'waiting'::text
+C migration_jobs.step text NOT NULL
 C notice_people.digest integer NOT NULL DEFAULT 0
 C notice_people.digest_hour integer NOT NULL DEFAULT 8
 C notice_people.last_digest_at bigint NOT NULL DEFAULT 0
@@ -2919,6 +2934,8 @@ I mail_queue.mail_queue_pkey CREATE UNIQUE INDEX mail_queue_pkey ON mail_queue U
 I memberships.memberships_base_id_handle_key CREATE UNIQUE INDEX memberships_base_id_handle_key ON memberships USING btree (base_id, handle)
 I memberships.memberships_pkey CREATE UNIQUE INDEX memberships_pkey ON memberships USING btree (base_id, account_id)
 I meta.meta_pkey CREATE UNIQUE INDEX meta_pkey ON meta USING btree (key)
+I migration_jobs.migration_jobs_open_idx CREATE INDEX migration_jobs_open_idx ON migration_jobs USING btree (state) WHERE (state <> 'done'::text)
+I migration_jobs.migration_jobs_pkey CREATE UNIQUE INDEX migration_jobs_pkey ON migration_jobs USING btree (job)
 I notice_people.notice_people_pkey CREATE UNIQUE INDEX notice_people_pkey ON notice_people USING btree (person)
 I notice_prefs.notice_prefs_pkey CREATE UNIQUE INDEX notice_prefs_pkey ON notice_prefs USING btree (person, kind)
 I notice_watch.notice_watch_pkey CREATE UNIQUE INDEX notice_watch_pkey ON notice_watch USING btree (person, scope)
@@ -3439,6 +3456,8 @@ K mail_queue.mail_queue_pkey PRIMARY KEY (id)
 K memberships.memberships_base_id_handle_key UNIQUE (base_id, handle)
 K memberships.memberships_pkey PRIMARY KEY (base_id, account_id)
 K meta.meta_pkey PRIMARY KEY (key)
+K migration_jobs.migration_jobs_migration_fkey FOREIGN KEY (migration) REFERENCES schema_migrations(number)
+K migration_jobs.migration_jobs_pkey PRIMARY KEY (job)
 K notice_people.notice_people_pkey PRIMARY KEY (person)
 K notice_prefs.notice_prefs_pkey PRIMARY KEY (person, kind)
 K notice_watch.notice_watch_pkey PRIMARY KEY (person, scope)
@@ -3714,6 +3733,7 @@ T logs
 T mail_queue
 T memberships
 T meta
+T migration_jobs
 T notice_people
 T notice_prefs
 T notice_watch

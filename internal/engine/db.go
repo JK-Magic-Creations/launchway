@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // PostgreSQL, for running several servers
@@ -26,6 +27,8 @@ type dbx struct {
 	// catalog is what the start-up comparison of the live catalog with the expected one found (catalog.go); nil for a
 	// database opened for reading.
 	catalog *CatalogStatus
+	// onlineOnce starts the runner of online steps once for this connection pool (online_run.go).
+	onlineOnce sync.Once
 }
 
 type txx struct {
@@ -1362,11 +1365,12 @@ func knownSchema() (int, error) {
 }
 
 // minimumFor is the oldest code schema that can run against a database at
-// schema v: the newest breaking migration up to v.
+// schema v: the newest breaking migration up to v. A contract migration does not count here: it raises the minimum when its steps
+// are done, not when its own transaction commits (online_run.go, finishContracts).
 func minimumFor(v int) int {
 	m := 0
 	for i := 0; i < v && i < len(migrations); i++ {
-		if migrations[i].compat == breaking {
+		if migrations[i].compat == breaking && kindOf(i+1) != kindContract {
 			m = i + 1
 		}
 	}

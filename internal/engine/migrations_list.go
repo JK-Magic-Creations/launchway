@@ -20,8 +20,11 @@ type listedMigration struct {
 // migrations are applied in order, once each: the first block and the list.
 var migrations = mustAssembleMigrations(firstMigrations, migrationList)
 
-// migrationList is every migration after the first block, numbered.
-var migrationList = []listedMigration{
+// migrationList is every migration after the first block, numbered: the startup list with the online ones (online_list.go) among them.
+var migrationList = mergeOnline(startupList, onlineList)
+
+// startupList is every migration of the first kind after the first block, numbered.
+var startupList = []listedMigration{
 	{schemaFlow, migrationFlow},                           // 24
 	{schemaCache, cacheBuildMigration},                    // 25
 	{schemaForge, forgeMigration},                         // 26
@@ -93,6 +96,7 @@ var migrationList = []listedMigration{
 	{schemaPathBases, pathBasesMigration},                 // 92
 	{schemaWorkWall, workWallMigration},                   // 93
 	{schemaLedger, ledgerMigration},                       // 94
+	{schemaJobs, jobsMigration},                           // 95
 }
 
 // assembleMigrations joins the first block and the list into the migrations, checking that the list is numbered in a row from the

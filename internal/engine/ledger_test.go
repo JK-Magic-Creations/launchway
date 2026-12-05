@@ -160,7 +160,7 @@ func TestEditedMigrationIsRefused(t *testing.T) {
 func TestLedgerThatDisagreesWithTheRecordedVersionIsRefused(t *testing.T) {
 	for name, tamper := range map[string]struct{ sql, want string }{
 		"a missing row":    {`DELETE FROM schema_migrations WHERE number = 40`, "no row for migration 40"},
-		"a lowered number": {`UPDATE meta SET value = '90' WHERE key = 'schema_version'`, "newest migration is 94 but the database records schema 90"},
+		"a lowered number": {`UPDATE meta SET value = '90' WHERE key = 'schema_version'`, "newest migration is 95 but the database records schema 90"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			addr, clk := testdb.Empty(t), newClock()
@@ -190,7 +190,7 @@ func TestAnOlderBuildAgainstANewerLedgerFollowsTheCompatibilityRules(t *testing.
 	var log syncBuffer
 	older := mustOpenAs(t, addr, clk, schemaLedger-1, &log)
 	info, err := older.Schema(context.Background())
-	if err != nil || info.Database != schemaLedger || info.Code != schemaLedger-1 || !info.Compatible() {
+	if err != nil || info.Database != schemaLast || info.Code != schemaLedger-1 || !info.Compatible() {
 		t.Fatalf("the build before the ledger: %+v %v", info, err)
 	}
 	if !strings.Contains(log.String(), "running against a database written by a newer version") {
@@ -433,7 +433,7 @@ func TestAMismatchOnABackfilledRowIsNotCalledApplied(t *testing.T) {
 	}
 	e.Close()
 	_, err := openAs(t, addr, clk, 0, &syncBuffer{})
-	if err == nil || !strings.Contains(err.Error(), "migration 20 was recorded by backfill") || !strings.Contains(err.Error(), "migration 94 was applied by build") {
+	if err == nil || !strings.Contains(err.Error(), "migration 20 was recorded by backfill") || !strings.Contains(err.Error(), "migration 95 was applied by build") {
 		t.Fatalf("the refusal: %v", err)
 	}
 	if strings.Contains(err.Error(), "migration 20 was applied") {

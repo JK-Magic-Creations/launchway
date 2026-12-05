@@ -13,6 +13,7 @@ package engine
 // installation may run or not, and are checked by their own checks.
 
 import (
+	"context"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
+	"github.com/jk-magic-creations/launchway/internal/store/online"
 )
 
 //go:embed catalog_expected_postgres.txt
@@ -109,6 +111,13 @@ func catalogStatus(d *dbx, info SchemaInfo) (CatalogStatus, error) {
 	if info.Database != len(migrations) || info.Database != info.Code {
 		return CatalogStatus{State: "skipped", Reason: fmt.Sprintf(
 			"the database is at schema %d and this build's newest is %d", info.Database, len(migrations))}, nil
+	}
+	// While online steps are still to run, the catalog is not the one the migrations end with: an index may be missing or invalid
+	// on purpose. It is compared once they are done.
+	if info.Database >= schemaJobs {
+		if _, open, _, err := (online.Jobs{Q: d.DB, PG: d.pg}).Summary(context.Background()); err == nil && open > 0 {
+			return CatalogStatus{State: "skipped", Reason: fmt.Sprintf("%d online migration step(s) are still to run", open)}, nil
+		}
 	}
 	// An installation with several Organizations on has had its keys rebuilt (the wall contractions), one way: the keys and the
 	// base_id columns are then not the ones a fresh database has, and the expected listing does not describe it.
