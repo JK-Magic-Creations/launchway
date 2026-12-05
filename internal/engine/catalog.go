@@ -114,9 +114,9 @@ func catalogStatus(d *dbx, info SchemaInfo) (CatalogStatus, error) {
 	}
 	// While online steps are still to run, the catalog is not the one the migrations end with: an index may be missing or invalid
 	// on purpose. It is compared once they are done.
-	if info.Database >= schemaJobs {
-		if _, open, _, err := (online.Jobs{Q: d.DB, PG: d.pg}).Summary(context.Background()); err == nil && open > 0 {
-			return CatalogStatus{State: "skipped", Reason: fmt.Sprintf("%d online migration step(s) are still to run", open)}, nil
+	if info.Database >= schemaHardening {
+		if st, err := (online.Jobs{Q: d.DB, PG: d.pg}).Summary(context.Background(), 0, 0); err == nil && st.Open > 0 {
+			return CatalogStatus{State: "skipped", Reason: fmt.Sprintf("%d online migration step(s) are still to run", st.Open)}, nil
 		}
 	}
 	// An installation with several Organizations on has had its keys rebuilt (the wall contractions), one way: the keys and the

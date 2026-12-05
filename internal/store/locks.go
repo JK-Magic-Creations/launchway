@@ -31,6 +31,11 @@ const (
 // LockClassKeyed is the first number of every lock keyed by text (LockKeys). It is not the class pgsession uses (0x4C574442).
 const LockClassKeyed = 0x4C575F4B // "LW_K"
 
+// LockClassOnline is the first number of the locks of online migration steps (internal/store/online): the second is the migration's
+// number times a hundred plus the step's place in it. A session lock, held for as long as the step runs, so that a second server
+// cannot start the same DDL even if it took the job's lease (a clock, a pause, a partition).
+const LockClassOnline = 0x4C575F4F // "LW_O"
+
 // LockClassTestServer is the first number of the test database helpers' own two-number locks (internal/testdb, which may not
 // import this package, so its constant is checked against this one by internal/archtest). Test support only: the server never
 // takes a lock of this class.

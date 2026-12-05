@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // PostgreSQL, for running several servers
@@ -29,6 +30,8 @@ type dbx struct {
 	catalog *CatalogStatus
 	// onlineOnce starts the runner of online steps once for this connection pool (online_run.go).
 	onlineOnce sync.Once
+	// beatAt is when this server last wrote its row of the roster, in milliseconds (online_run.go).
+	beatAt atomic.Int64
 }
 
 type txx struct {

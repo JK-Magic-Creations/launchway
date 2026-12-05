@@ -74,21 +74,16 @@ func (i *Inspected) Ledger(ctx context.Context) (LedgerReport, error) {
 	} else if info.Database >= schemaLedger {
 		rep.Problems = append(rep.Problems, LedgerProblem{Kind: "missing", Detail: "the database records a schema that has a ledger, and has none"})
 	}
-	if info.Database >= schemaJobs {
+	if info.Database >= schemaHardening {
 		if ok, err := store.TableExists(dbxConn{d}, d.pg, "migration_jobs"); err == nil && ok {
 			if rep.Jobs, err = (online.Jobs{Q: d.DB, PG: d.pg}).All(ctx); err != nil {
 				return rep, err
 			}
-			open, troubled := 0, 0
-			for _, j := range rep.Jobs {
-				if j.State != online.StateDone {
-					open++
-					if j.State == online.StateFailed || j.LastError != "" {
-						troubled++
-					}
-				}
+			st, err := (online.Jobs{Q: d.DB, PG: d.pg}).Summary(ctx, onlineGrace, onlineStale)
+			if err != nil {
+				return rep, err
 			}
-			rep.Online = onlineState(len(rep.Jobs), open, troubled)
+			rep.Online = onlineState(st)
 		}
 	}
 	// The catalog is compared without writing the fingerprint: the doctor changes nothing.

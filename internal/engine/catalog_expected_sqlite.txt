@@ -294,6 +294,12 @@ C caches.sha256 TEXT NOT NULL DEFAULT ''
 C caches.status TEXT NOT NULL
 C caches.store TEXT NOT NULL DEFAULT ''
 C caches.upload_id TEXT NOT NULL DEFAULT ''
+C cell_servers.build TEXT NOT NULL
+C cell_servers.roles TEXT NOT NULL DEFAULT ''
+C cell_servers.schema_known INTEGER NOT NULL
+C cell_servers.seen_at INTEGER NOT NULL
+C cell_servers.server_id TEXT PK1
+C cell_servers.started_at INTEGER NOT NULL
 C change_approvals.actor TEXT NOT NULL PK3
 C change_approvals.at INTEGER NOT NULL DEFAULT 0
 C change_approvals.base_id TEXT NOT NULL PK1
@@ -1092,6 +1098,15 @@ C memberships.role TEXT NOT NULL DEFAULT ''
 C memberships.state TEXT NOT NULL DEFAULT 'active'
 C meta.key TEXT PK1
 C meta.value TEXT NOT NULL
+C migration_actions.action TEXT NOT NULL
+C migration_actions.actor TEXT NOT NULL
+C migration_actions.at INTEGER NOT NULL
+C migration_actions.audited_at INTEGER NOT NULL DEFAULT 0
+C migration_actions.id TEXT PK1
+C migration_actions.migration INTEGER NOT NULL
+C migration_actions.reason TEXT NOT NULL
+C migration_actions.step TEXT NOT NULL DEFAULT ''
+C migration_jobs.attempts INTEGER NOT NULL DEFAULT 0
 C migration_jobs.cursor TEXT NOT NULL DEFAULT ''
 C migration_jobs.fence INTEGER NOT NULL DEFAULT 0
 C migration_jobs.finished_at INTEGER NOT NULL DEFAULT 0
@@ -3094,6 +3109,7 @@ K cac_reports PRIMARY KEY (id)
 K cache_policy PRIMARY KEY (project)
 K cache_usage PRIMARY KEY (project)
 K caches PRIMARY KEY (id)
+K cell_servers PRIMARY KEY (server_id)
 K change_approvals PRIMARY KEY (base_id, change_id, actor)
 K change_events PRIMARY KEY (base_id, change_id, seq)
 K change_freezes PRIMARY KEY (base_id, id)
@@ -3160,6 +3176,7 @@ K mail_queue PRIMARY KEY (id)
 K memberships PRIMARY KEY (base_id, account_id)
 K memberships UNIQUE (base_id, handle)
 K meta PRIMARY KEY (key)
+K migration_actions PRIMARY KEY (id)
 K migration_jobs PRIMARY KEY (job)
 K notice_people PRIMARY KEY (person)
 K notice_prefs PRIMARY KEY (person, kind)
@@ -3344,6 +3361,7 @@ T cac_reports
 T cache_policy
 T cache_usage
 T caches
+T cell_servers
 T change_approvals
 T change_events
 T change_freezes
@@ -3417,6 +3435,7 @@ T logs
 T mail_queue
 T memberships
 T meta
+T migration_actions
 T migration_jobs
 T notice_people
 T notice_prefs

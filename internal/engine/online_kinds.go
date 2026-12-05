@@ -52,7 +52,14 @@ type onlineStep struct {
 	// Backfill steps declare their batch bound, for the lint (online.MaxBatchRows at most).
 	Backfill bool
 	Batch    int
-	run      func(ctx context.Context, r *online.Env) error
+	// NeedsNoOlder holds the step until no server that does not know this migration is running, as a contract does: the step checks
+	// what servers write (validating a constraint over a column the backfill filled), and a server that does not write the column
+	// would keep failing it.
+	NeedsNoOlder bool
+	// made is set by the constructors (online_steps.go): a step written by hand has its text and its bounds unchecked, and is refused
+	// when the migration is registered.
+	made bool
+	run  func(ctx context.Context, r *online.Env) error
 }
 
 // onlineMigration is a migration of the online or contract kind.
@@ -89,12 +96,16 @@ func mergeOnline(plain []listedMigration, on []listedOnline) []listedMigration {
 // indexOnline maps each online migration's number to it, refusing what cannot work.
 func indexOnline(on []listedOnline) map[int]*onlineMigration {
 	out := map[int]*onlineMigration{}
+	numbers := map[int]bool{}
+	for i := range on {
+		numbers[on[i].schema] = true
+	}
 	for i := range on {
 		m := &on[i].m
 		n := on[i].schema
 		switch {
-		case n <= schemaJobs:
-			panic(fmt.Sprintf("internal/engine/online_list.go: migration %d is online, and the jobs table exists from migration %d", n, schemaJobs+1))
+		case n <= schemaHardening:
+			panic(fmt.Sprintf("internal/engine/online_list.go: migration %d is online, and the jobs table and its support exist from migration %d", n, schemaHardening+1))
 		case out[n] != nil:
 			panic(fmt.Sprintf("internal/engine/online_list.go: migration %d is listed twice", n))
 		case m.kind != kindOnline && m.kind != kindContract:
@@ -112,6 +123,9 @@ func indexOnline(on []listedOnline) map[int]*onlineMigration {
 				panic(fmt.Sprintf("internal/engine/online_list.go: migration %d has a step named %q twice or badly", n, s.Name))
 			}
 			seen[s.Name] = true
+			if !s.made {
+				panic(fmt.Sprintf("internal/engine/online_list.go: migration %d step %s was not made by a constructor of online_steps.go: its text and its bounds are not checked", n, s.Name))
+			}
 			if s.RunsAs != online.RunsAsOwner && s.RunsAs != online.RunsAsApp {
 				panic(fmt.Sprintf("internal/engine/online_list.go: migration %d step %s runs as %q", n, s.Name, s.RunsAs))
 			}
@@ -119,6 +133,9 @@ func indexOnline(on []listedOnline) map[int]*onlineMigration {
 		for _, d := range m.needs {
 			if d >= n {
 				panic(fmt.Sprintf("internal/engine/online_list.go: migration %d needs %d, which does not come before it", n, d))
+			}
+			if !numbers[d] {
+				panic(fmt.Sprintf("internal/engine/online_list.go: migration %d needs %d, which is not an online migration (it would wait for ever: a startup migration has no steps to finish)", n, d))
 			}
 		}
 		out[n] = m
@@ -148,7 +165,7 @@ func onlineChecksum(pg bool, number int, m *onlineMigration) string {
 	h.Write([]byte(render(pg, migrations[number-1].sql)))
 	fmt.Fprintf(h, "\n-- kind: %s\n-- needs: %v\n", m.kind, m.needs)
 	for _, s := range m.steps {
-		fmt.Fprintf(h, "-- step: %s runs_as=%s version=%s\n", s.Name, s.RunsAs, s.Version)
+		fmt.Fprintf(h, "-- step: %s runs_as=%s version=%s needs_no_older=%v\n", s.Name, s.RunsAs, s.Version, s.NeedsNoOlder)
 		if pg {
 			for _, t := range s.Text {
 				fmt.Fprintf(h, "%s;\n", t)

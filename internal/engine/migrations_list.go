@@ -97,6 +97,7 @@ var startupList = []listedMigration{
 	{schemaWorkWall, workWallMigration},                   // 93
 	{schemaLedger, ledgerMigration},                       // 94
 	{schemaJobs, jobsMigration},                           // 95
+	{schemaHardening, hardeningMigration},                 // 96
 }
 
 // assembleMigrations joins the first block and the list into the migrations, checking that the list is numbered in a row from the

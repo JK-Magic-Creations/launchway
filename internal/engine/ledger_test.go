@@ -160,7 +160,7 @@ func TestEditedMigrationIsRefused(t *testing.T) {
 func TestLedgerThatDisagreesWithTheRecordedVersionIsRefused(t *testing.T) {
 	for name, tamper := range map[string]struct{ sql, want string }{
 		"a missing row":    {`DELETE FROM schema_migrations WHERE number = 40`, "no row for migration 40"},
-		"a lowered number": {`UPDATE meta SET value = '90' WHERE key = 'schema_version'`, "newest migration is 95 but the database records schema 90"},
+		"a lowered number": {`UPDATE meta SET value = '90' WHERE key = 'schema_version'`, "newest migration is 96 but the database records schema 90"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			addr, clk := testdb.Empty(t), newClock()

@@ -110,7 +110,7 @@ func queueSteps(tx *txx, pg bool, number int, m *onlineMigration) error {
 	}
 	jobs := online.Jobs{Q: tx, PG: pg}
 	for i, s := range m.steps {
-		if err := jobs.Declare(context.Background(), number, s.Name, i, s.RunsAs, state, time.Now().UnixMilli()); err != nil {
+		if err := jobs.Declare(context.Background(), number, s.Name, i, s.RunsAs, state); err != nil {
 			return err
 		}
 	}

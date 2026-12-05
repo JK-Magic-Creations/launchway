@@ -5,41 +5,47 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math/rand"
 	"time"
 )
 
-// LockPolicy is how a short exclusive step waits for its lock: it asks for it with a lock timeout, so that it never stands in
-// the queue ahead of the writes behind it for long, and asks again after a pause.
+// LockPolicy is how a short exclusive step waits for its lock. Asking for ACCESS EXCLUSIVE on a table queues every new reader and
+// writer behind the request until it is granted or gives up, so a long transaction that holds even a read lock (a dump does) would
+// stall the table for the whole lock timeout of each try. The timeout is therefore short, the tries are many, with a pause that
+// grows and is jittered between them, and the whole is bounded by a budget; when the budget is spent the step fails with a reason a
+// person can read (ErrGaveUp) and the runner shows it as needing attention.
 type LockPolicy struct {
-	Timeout  time.Duration // lock_timeout of each try (default 2 seconds)
-	Attempts int           // tries before giving up (default 20)
-	Backoff  time.Duration // pause after the first failed try, doubling to at most MaxBackoff (default 100 ms)
-	Max      time.Duration // default 2 seconds
+	Timeout  time.Duration // lock_timeout of each try: the longest any other session waits behind one try (default 150 ms)
+	Budget   time.Duration // total time for all tries (default 2 minutes)
+	Attempts int           // a cap on tries, for tests (default none: the budget decides)
+	Backoff  time.Duration // pause after the first failed try, doubling with jitter to at most Max (default 50 ms)
+	Max      time.Duration // default 1 second
 }
 
 func (p LockPolicy) norm() LockPolicy {
 	if p.Timeout <= 0 {
-		p.Timeout = 2 * time.Second
+		p.Timeout = 150 * time.Millisecond
 	}
-	if p.Attempts <= 0 {
-		p.Attempts = 20
+	if p.Budget <= 0 {
+		p.Budget = 2 * time.Minute
 	}
 	if p.Backoff <= 0 {
-		p.Backoff = 100 * time.Millisecond
+		p.Backoff = 50 * time.Millisecond
 	}
 	if p.Max <= 0 {
-		p.Max = 2 * time.Second
+		p.Max = time.Second
 	}
 	return p
 }
 
-// ErrGaveUp is wrapped by the error of a step that could not get its lock in the number of tries.
-var ErrGaveUp = errors.New("online: could not get the lock in the number of tries")
+// ErrGaveUp is wrapped by the error of a step that could not get its lock within its budget.
+var ErrGaveUp = errors.New("online: could not get the lock within the budget")
 
 // withLock runs f in a short transaction on its own connection under the policy; a try that times out waiting for a lock is
-// retried. It returns the number of tries and the time of the one that succeeded.
+// retried after a jittered, growing pause. It returns the number of tries and the time of the one that succeeded.
 func withLock(ctx context.Context, db *sql.DB, p LockPolicy, what string, f func(tx *sql.Tx) error) (tries int, took time.Duration, err error) {
 	p = p.norm()
+	begun := time.Now()
 	err = session(ctx, db, func(c *sql.Conn) error {
 		wait := p.Backoff
 		for tries = 1; ; tries++ {
@@ -52,10 +58,11 @@ func withLock(ctx context.Context, db *sql.DB, p LockPolicy, what string, f func
 			if !retryable(err) {
 				return err
 			}
-			if tries >= p.Attempts {
-				return fmt.Errorf("%s: %w after %d tries (a lock on the table was held each time for the %s the try waits): %v", what, ErrGaveUp, tries, p.Timeout, err)
+			if (p.Attempts > 0 && tries >= p.Attempts) || time.Since(begun)+wait > p.Budget {
+				return fmt.Errorf("%s: %w: %d tries in %s, each waiting %s for a lock another session kept (a long transaction, a dump?): %v",
+					what, ErrGaveUp, tries, time.Since(begun).Round(time.Millisecond), p.Timeout, err)
 			}
-			if err := pause(ctx, wait); err != nil {
+			if err := pause(ctx, wait/2+time.Duration(rand.Int63n(int64(wait/2)+1))); err != nil {
 				return err
 			}
 			wait = min(wait*2, p.Max)

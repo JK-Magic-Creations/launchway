@@ -3,8 +3,13 @@ package engine
 // The runner of online steps. It runs in every server that has open jobs, after the server has started and while it serves: the
 // server does not wait for it. One step at a time is run for each job, by the server that holds its lease; a server that dies
 // holds the lease until it runs out (a heartbeat extends it), and then another takes the step over from the cursor the last
-// committed batch left. A step that fails says why in its row and is tried again after a pause. A step that needs the owner of the
-// tables, in a server that is not the owner, is not started: it says why in its row and waits for a server that is.
+// committed batch left. Every time in the table is the database's clock, so servers whose clocks differ agree on whose lease has
+// run out; and a step that changes the schema also takes a session advisory lock for as long as it runs, so that a second server
+// cannot start the same DDL even if it took the lease (a pause, a partition). A step that fails waits longer each time and is
+// parked after a few, for a person to look at. A step that needs the owner of the tables, in a server that is not the owner, is
+// not started: it says why in its row and waits for a server that is. The runner supervises itself: a failed read or a panic is
+// logged and tried again after a pause that grows, and the runner says it is alive in the roster, so that readiness can tell when
+// nothing is running the steps.
 
 import (
 	"context"
@@ -26,23 +31,28 @@ type onlineRunner struct {
 	d      *dbx
 	log    *slog.Logger
 	holder string
-	// ttl is how long a lease lasts without a heartbeat; poll is the pause between looks at the jobs; retryAfter is how long a
-	// failed step waits before it is tried again.
-	ttl, poll, retryAfter time.Duration
-	now                   func() int64
-	// serversBelow counts the connections of servers that do not know schema v; it is Engine.serversBefore.
-	serversBelow func(ctx context.Context, v int) (int, error)
+	// ttl is how long a lease lasts without a heartbeat; poll is the pause between looks at the jobs.
+	ttl, poll time.Duration
+	// maxAttempts is how many failures in a row park a step.
+	maxAttempts int
+	// serversBelow lists the servers that do not know schema v and are running (Engine.olderThan).
+	serversBelow func(ctx context.Context, v int) ([]string, error)
 	// hook is for tests: it is called at named points and an error it returns stops the runner at that point as a crash would,
 	// leaving whatever the database holds (a lease not released, a step done and not recorded).
 	hook func(point string, job online.Job) error
+	// fault is for tests: an error it returns stands for a failed read at the start of a pass.
+	fault func() error
 	// known is the newest schema this build knows: jobs of newer migrations are another build's to run.
 	known int
+	// restarts counts the passes that failed and were begun again; retryPause is the first pause before one (a second).
+	restarts   int
+	retryPause time.Duration
 }
 
 var errKilled = errors.New("online: the runner was stopped at a test's crash point")
 
-// errStepWaits is what runStep returns for a step it did not start because this server cannot run it (it is not the tables' owner):
-// the step waits, with its reason in its row, and the runner goes on without it.
+// errStepWaits is what runStep returns for a step it did not start (this server is not the tables' owner; another server runs it):
+// the step waits and the runner goes on without it.
 var errStepWaits = errors.New("online: the step waits for a server that can run it")
 
 func newHolder() string {
@@ -73,12 +83,26 @@ func (r *onlineRunner) ensureJobs(ctx context.Context, version int) error {
 			if !r.d.pg {
 				state = online.StateDone
 			}
-			if err := r.jobs().Declare(ctx, n, s.Name, i, s.RunsAs, state, r.now()); err != nil {
+			if err := r.jobs().Declare(ctx, n, s.Name, i, s.RunsAs, state); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// contractNotStarted says whether a migration is a contract that has not started: its steps wait for conditions, and do not hold back the
+// migrations after it.
+func contractNotStarted(m *onlineMigration, all []online.Job, n int) bool {
+	if m == nil || m.kind != kindContract {
+		return false
+	}
+	for _, j := range all {
+		if j.Migration == n && j.StartedAt > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // runPending runs steps, one after another, until none can run now. It returns how many jobs are open (of any migration) when it
@@ -90,20 +114,28 @@ func (r *onlineRunner) runPending(ctx context.Context) (open int, ran bool, err 
 		if err != nil {
 			return 0, ran, err
 		}
+		now, err := r.jobs().Now(ctx)
+		if err != nil {
+			return 0, ran, err
+		}
 		open = 0
-		var next *online.Job
-		var nextStep *onlineStep
 		done := map[string]bool{}
+		openIn := map[int]bool{} // migrations with a step not done
 		for _, j := range all {
 			if j.State == online.StateDone {
 				done[j.Job] = true
 				continue
 			}
 			open++
+			if m := onlineOf(j.Migration); m != nil && !contractNotStarted(m, all, j.Migration) {
+				openIn[j.Migration] = true
+			}
 		}
+		var next *online.Job
+		var nextStep *onlineStep
 		for i := range all {
 			j := all[i]
-			if j.State == online.StateDone || j.Migration > r.known || next != nil || waiting[j.Job] {
+			if j.State == online.StateDone || j.State == online.StateParked || j.Migration > r.known || next != nil || waiting[j.Job] {
 				continue
 			}
 			m := onlineOf(j.Migration)
@@ -113,15 +145,24 @@ func (r *onlineRunner) runPending(ctx context.Context) (open int, ran bool, err 
 			if j.Ordinal > 0 && !done[online.JobName(j.Migration, m.steps[j.Ordinal-1].Name)] {
 				continue // the step before it in its migration is not done
 			}
-			now := r.now()
+			older := false // an older migration's steps are finished first
+			for n := range openIn {
+				if n < j.Migration {
+					older = true
+				}
+			}
+			if older {
+				continue
+			}
 			if j.State == online.StateRunning && j.LeaseUntil >= now {
 				continue // another server holds it
 			}
-			if j.State == online.StateFailed && now-j.FinishedAt < r.retryAfter.Milliseconds() {
+			if j.State == online.StateFailed && now-j.FinishedAt < online.RetryDelay(j.Attempts) {
 				continue
 			}
-			if m.kind == kindContract && j.Ordinal == 0 {
-				if why, err := r.contractWaits(ctx, j.Migration, m, all); err != nil {
+			step := &m.steps[j.Ordinal]
+			if j.StartedAt == 0 && (j.Ordinal == 0 && m.kind == kindContract || step.NeedsNoOlder) {
+				if why, err := r.waitsFor(ctx, j.Migration, m, step, all); err != nil {
 					return open, ran, err
 				} else if why != "" {
 					if j.LastError != why {
@@ -129,8 +170,14 @@ func (r *onlineRunner) runPending(ctx context.Context) (open int, ran bool, err 
 					}
 					continue
 				}
+				if m.kind == kindContract && j.Ordinal == 0 {
+					// Before the destructive step: a build older than the contract may not start from here on.
+					if err := store.RaiseMinimum(dbxConn{r.d}, j.Migration, now); err != nil {
+						return open, ran, err
+					}
+				}
 			}
-			next, nextStep = &all[i], &m.steps[j.Ordinal]
+			next, nextStep = &all[i], step
 		}
 		if next == nil {
 			return open, ran, r.finishContracts(ctx)
@@ -149,19 +196,30 @@ func (r *onlineRunner) runPending(ctx context.Context) (open int, ran bool, err 
 	}
 }
 
-// contractWaits says why a contract migration may not start, or "" when it may: the migrations it needs are not all complete, or a
-// server that does not know its schema is still connected.
-func (r *onlineRunner) contractWaits(ctx context.Context, n int, m *onlineMigration, all []online.Job) (string, error) {
-	for _, d := range m.needs {
-		complete, any := true, false
-		for _, j := range all {
-			if j.Migration == d {
-				any = true
-				complete = complete && j.State == online.StateDone
+// waitsFor says why a step may not start, or "" when it may. A contract migration waits for the migrations it needs to be complete,
+// for an operator to release it, and for the servers that do not know its schema to be gone; a step that checks what servers write
+// waits for those servers alone.
+func (r *onlineRunner) waitsFor(ctx context.Context, n int, m *onlineMigration, step *onlineStep, all []online.Job) (string, error) {
+	if m.kind == kindContract {
+		for _, d := range m.needs {
+			complete, any := true, false
+			for _, j := range all {
+				if j.Migration == d {
+					any = true
+					complete = complete && j.State == online.StateDone
+				}
+			}
+			if !any || !complete {
+				return fmt.Sprintf("waits for the online steps of migration %d to finish", d), nil
 			}
 		}
-		if !any || !complete {
-			return fmt.Sprintf("waits for the online steps of migration %d to finish", d), nil
+		released, err := (online.Actions{Q: r.d.DB, PG: r.d.pg}).Released(ctx, n)
+		if err != nil {
+			return "", err
+		}
+		if !released {
+			return fmt.Sprintf("waiting for release: this contract migration removes what builds before schema %d need and cannot be undone; an operator releases it with "+
+				"`launchway doctor migrations --release %d --reason \"...\"`", n, n), nil
 		}
 	}
 	if r.serversBelow == nil {
@@ -169,18 +227,22 @@ func (r *onlineRunner) contractWaits(ctx context.Context, n int, m *onlineMigrat
 	}
 	below, err := r.serversBelow(ctx, n)
 	if err != nil {
-		return "waits: it cannot tell whether servers older than schema " + fmt.Sprint(n) + " are connected (" + err.Error() + ")", nil
+		return "waits: it cannot tell whether servers older than schema " + fmt.Sprint(n) + " are running (" + err.Error() + ")", nil
 	}
-	if below > 0 {
-		return fmt.Sprintf("waits for %d connection(s) of servers that do not know schema %d to close (the contract step would break them)", below, n), nil
+	if len(below) > 0 {
+		return fmt.Sprintf("waits for %d server(s) that do not know schema %d to stop (%s): the step would break them", len(below), n, strings.Join(below[:min(len(below), 3)], ", ")), nil
 	}
 	return "", nil
 }
 
 // finishContracts raises the database's minimum code schema for each contract migration whose steps are all done. It is
-// idempotent: a crash between the last step and this is mended by the next look.
+// idempotent: the minimum was raised before the first step, and a crash after the last is mended by the next look.
 func (r *onlineRunner) finishContracts(ctx context.Context) error {
 	all, err := r.jobs().All(ctx)
+	if err != nil {
+		return err
+	}
+	now, err := r.jobs().Now(ctx)
 	if err != nil {
 		return err
 	}
@@ -196,7 +258,7 @@ func (r *onlineRunner) finishContracts(ctx context.Context) error {
 			}
 		}
 		if any && complete {
-			if err := store.RaiseMinimum(dbxConn{r.d}, n, r.now()); err != nil {
+			if err := store.RaiseMinimum(dbxConn{r.d}, n, now); err != nil {
 				return err
 			}
 		}
@@ -204,7 +266,7 @@ func (r *onlineRunner) finishContracts(ctx context.Context) error {
 	return nil
 }
 
-// runStep takes the lease, runs the step with a heartbeat, and records how it ended.
+// runStep takes the lease and the step's advisory lock, runs the step with a heartbeat, and records how it ended.
 func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) error {
 	jobs := r.jobs()
 	if r.d.pg && s.RunsAs == online.RunsAsOwner {
@@ -222,9 +284,26 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 			return errStepWaits
 		}
 	}
-	held, ok, err := jobs.Acquire(ctx, j.Migration, s.Name, r.holder, r.now(), r.ttl.Milliseconds())
-	if err != nil || !ok {
+	held, ok, err := jobs.Acquire(ctx, j.Migration, s.Name, r.holder, r.ttl.Milliseconds())
+	if err != nil {
 		return err
+	}
+	if !ok {
+		return errStepWaits
+	}
+	if r.d.pg {
+		// The lease says who should run the step; the lock says who is running it. A server that took the lease while another still
+		// ran the step (a clock, a pause) must not start the same DDL beside it.
+		release, got, err := online.StepLock(ctx, r.d.DB, j.Migration, j.Ordinal)
+		if err != nil {
+			_ = jobs.Hold(ctx, held, "")
+			return err
+		}
+		if !got {
+			_ = jobs.Hold(ctx, held, "")
+			return errStepWaits
+		}
+		defer release()
 	}
 	if err := r.at("acquired", held); err != nil {
 		return err
@@ -241,7 +320,7 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 			case <-rctx.Done():
 				return
 			case <-t.C:
-				if err := jobs.Heartbeat(rctx, held, r.now(), r.ttl.Milliseconds()); errors.Is(err, online.ErrLeaseLost) {
+				if err := jobs.Heartbeat(rctx, held, r.ttl.Milliseconds()); errors.Is(err, online.ErrLeaseLost) {
 					close(lost)
 					cancel()
 					return
@@ -250,7 +329,7 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 		}
 	}()
 	run := &online.Env{DB: r.d.DB, Log: r.log, Job: held}
-	run.Checkpoint = online.BatchCheckpoint(r.d.pg, held, r.now, func(cursor string, rows int64) error {
+	run.Checkpoint = online.BatchCheckpoint(r.d.pg, held, func(cursor string, rows int64) error {
 		return r.at("batch", online.Job{Job: held.Job, Migration: held.Migration, Step: held.Step, Cursor: cursor, RowsDone: rows})
 	})
 	stepErr := s.run(rctx, run)
@@ -269,7 +348,7 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 			_ = jobs.Hold(context.Background(), held, "")
 			return ctx.Err()
 		}
-		if err := jobs.Fail(ctx, held, r.now(), stepErr.Error()); err != nil && !errors.Is(err, online.ErrLeaseLost) {
+		if err := jobs.Fail(ctx, held, stepErr.Error(), r.maxAttempts); err != nil && !errors.Is(err, online.ErrLeaseLost) {
 			return err
 		}
 		return stepErr
@@ -277,26 +356,62 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 	if err := r.at("step-done", held); err != nil {
 		return err
 	}
-	if err := jobs.Finish(ctx, held, r.now()); err != nil {
+	if err := jobs.Finish(ctx, held); err != nil {
 		return err
 	}
 	r.log.Info("an online migration step is done", "migration", held.Migration, "step", held.Step)
 	return r.at("finished", held)
 }
 
-// run keeps looking for steps until none is open, or the context ends. A step that waits (for the owner, for older servers to
-// go) keeps it looking, slowly.
-func (r *onlineRunner) run(ctx context.Context, version int) error {
-	if err := r.ensureJobs(ctx, version); err != nil {
-		return err
-	}
-	for {
-		open, _, err := r.runPending(ctx)
-		if err != nil {
-			return err
+// pass is one look at the jobs: queue what is missing, run what can run. It returns how many are open.
+func (r *onlineRunner) pass(ctx context.Context, version int) (open int, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("the online runner panicked: %v", p)
 		}
+	}()
+	if r.fault != nil {
+		if err := r.fault(); err != nil {
+			return 0, err
+		}
+	}
+	if err := r.ensureJobs(ctx, version); err != nil {
+		return 0, err
+	}
+	open, _, err = r.runPending(ctx)
+	return open, err
+}
+
+// run keeps looking for steps until none is open, or the context ends. A step that waits (for the owner, for older servers to
+// go) keeps it looking, slowly. A failed read does not end it: it is logged, and the pass begins again after a pause that grows
+// (one second, doubling, at most a minute), for as long as there is something to do.
+func (r *onlineRunner) run(ctx context.Context, version int) error {
+	pause := cmpOr(r.retryPause, time.Second)
+	for {
+		open, err := r.pass(ctx, version)
+		switch {
+		case errors.Is(err, errKilled):
+			return err
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case err != nil:
+			r.restarts++
+			r.log.Error("the online migration runner failed a pass; it begins again", "err", err, "in", pause, "restarts", r.restarts)
+			if e := sleepCtx(ctx, pause); e != nil {
+				return e
+			}
+			pause = min(pause*2, 60*cmpOr(r.retryPause, time.Second))
+			continue
+		}
+		pause = cmpOr(r.retryPause, time.Second)
 		if open == 0 {
 			return nil
+		}
+		if r.d.pg {
+			// Said to the roster, in a row of its own, that the runner is alive: readiness says attention when open steps have nobody.
+			if err := (online.Roster{Q: r.d.DB, PG: true}).Beat(ctx, r.holder+"/online", buildName(), r.known, online.RunnerRole); err != nil {
+				r.log.Warn("the online runner could not write its heartbeat", "err", err)
+			}
 		}
 		if err := sleepCtx(ctx, r.poll); err != nil {
 			return err
@@ -315,16 +430,56 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// newOnlineRunner is the runner of a server: a lease of thirty seconds, a look every five, a failed step tried again after a minute.
-func newOnlineRunner(d *dbx, known int, log *slog.Logger, serversBelow func(context.Context, int) (int, error)) *onlineRunner {
-	return &onlineRunner{d: d, log: log, holder: newHolder(), ttl: 30 * time.Second, poll: 5 * time.Second, retryAfter: time.Minute,
-		now: func() int64 { return time.Now().UnixMilli() }, serversBelow: serversBelow, known: known}
+// newOnlineRunner is the runner of a server: a lease of thirty seconds, a look every five, a step parked after six failures.
+func newOnlineRunner(d *dbx, known int, log *slog.Logger, serversBelow func(context.Context, int) ([]string, error)) *onlineRunner {
+	return &onlineRunner{d: d, log: log, holder: newHolder(), ttl: 30 * time.Second, poll: 5 * time.Second, maxAttempts: 6,
+		serversBelow: serversBelow, known: known}
+}
+
+// olderThan lists the servers that do not know schema v and are running: those in the roster seen within a minute, whatever role
+// they connect as, and the connections of this role that do not name themselves or name an older schema (builds before the roster
+// wrote no row).
+func (e *Engine) olderThan(ctx context.Context, v int) ([]string, error) {
+	var out []string
+	if e.db.pg {
+		names, err := (online.Roster{Q: e.db.DB, PG: true}).Below(ctx, v, 60_000)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, names...)
+	}
+	conns, err := e.serversBefore(ctx, v)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range conns {
+		out = append(out, "a connection named "+fmt.Sprintf("%q", c))
+	}
+	return out, nil
+}
+
+// onlineTick is called by the reaper, often: it starts the runner when there are open jobs, and says every ten seconds that this
+// server is running (the roster), and removes the rows of servers silent for a day.
+func (e *Engine) onlineTick(ctx context.Context) {
+	if !e.db.pg || e.schema < schemaHardening {
+		return
+	}
+	if last := e.db.beatAt.Load(); time.Since(time.UnixMilli(last)) >= 10*time.Second && e.db.beatAt.CompareAndSwap(last, time.Now().UnixMilli()) {
+		roster := online.Roster{Q: e.db.DB, PG: true}
+		if err := roster.Beat(ctx, e.instance, buildName(), e.schema, "server"); err != nil {
+			e.log.Warn("could not write this server's row of the roster", "err", err)
+		} else {
+			_ = roster.Prune(ctx, 24*3_600_000)
+			e.auditOnlineActions(ctx)
+		}
+	}
+	e.startOnline(ctx)
 }
 
 // startOnline starts the runner in a server that finds open jobs: it serves meanwhile, and the runner stops when none is open.
 // A server with no open job starts nothing, and SQLite never has one (its steps ran in the migration).
 func (e *Engine) startOnline(ctx context.Context) {
-	if !e.db.pg || e.schema < schemaJobs {
+	if !e.db.pg || e.schema < schemaHardening {
 		return
 	}
 	started := true
@@ -333,17 +488,14 @@ func (e *Engine) startOnline(ctx context.Context) {
 		return
 	}
 	info, err := readSchema(ctxQuerier{e.db, ctx})
-	if err != nil || info.Database < schemaJobs {
+	if err != nil || info.Database < schemaHardening {
 		return
 	}
-	jobs := online.Jobs{Q: e.db.DB, PG: true}
-	if _, open, _, err := jobs.Summary(ctx); err != nil || open == 0 {
+	st, err := (online.Jobs{Q: e.db.DB, PG: true}).Summary(ctx, 0, 0)
+	if err != nil || st.Open == 0 {
 		return
 	}
-	r := newOnlineRunner(e.db, e.schema, e.log, func(ctx context.Context, v int) (int, error) {
-		names, err := e.serversBefore(ctx, v)
-		return len(names), err
-	})
+	r := newOnlineRunner(e.db, e.schema, e.log, e.olderThan)
 	e.bg.Add(1)
 	go func() {
 		defer e.bg.Done()
@@ -355,9 +507,9 @@ func (e *Engine) startOnline(ctx context.Context) {
 
 // MigrateAll brings the database at addr to the schema this build knows and then runs every online step to the end, in this
 // process, as the role the address names: the owner of the tables, for the steps that change them. It returns when every step is
-// done, or at the first step that cannot run now (a contract step waiting for older servers, a failed step), saying which. It is
-// what a separate migrate command will call; until it exists, a server started with the owner's address does the same work in the
-// background (startOnline).
+// done, or at the first step that cannot run now (a contract step waiting for release or for older servers, a failed step), saying
+// which. It is what a separate migrate command will call; until it exists, a server started with the owner's address does the same
+// work in the background (startOnline).
 func MigrateAll(ctx context.Context, addr string, log *slog.Logger) error {
 	known, err := knownSchema()
 	if err != nil {
@@ -371,14 +523,11 @@ func MigrateAll(ctx context.Context, addr string, log *slog.Logger) error {
 		return err
 	}
 	defer d.Close()
-	if !d.pg || info.Database < schemaJobs {
+	if !d.pg || info.Database < schemaHardening {
 		return nil
 	}
-	r := newOnlineRunner(d, known, log, func(ctx context.Context, v int) (int, error) {
-		e := &Engine{db: d}
-		names, err := e.serversBefore(ctx, v)
-		return len(names), err
-	})
+	e := &Engine{db: d}
+	r := newOnlineRunner(d, known, log, e.olderThan)
 	if err := r.ensureJobs(ctx, info.Database); err != nil {
 		return err
 	}
@@ -404,4 +553,11 @@ func MigrateAll(ctx context.Context, addr string, log *slog.Logger) error {
 		return fmt.Errorf("online migration steps are not done: %s", strings.Join(left, "; "))
 	}
 	return nil
+}
+
+func cmpOr(d, fallback time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return fallback
 }

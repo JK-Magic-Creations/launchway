@@ -92,6 +92,21 @@ func BuildIndex(ctx context.Context, db *sql.DB, s IndexSpec) (IndexResult, erro
 			if exists && valid {
 				return nil
 			}
+			if exists && !valid {
+				// An invalid index is either left by a build that did not finish, or the build of another session that is running
+				// now (the index is invalid until it ends). Dropping the second would fail that build: wait for it.
+				busy, err := BuildInProgress(ctx, c, s.Name)
+				if err != nil {
+					return err
+				}
+				if busy {
+					if err := pause(ctx, 250*time.Millisecond); err != nil {
+						return err
+					}
+					i--
+					continue
+				}
+			}
 			if exists { // invalid: left by a build that did not finish
 				n, _ := ident(s.Name)
 				if _, err := c.ExecContext(ctx, `DROP INDEX CONCURRENTLY IF EXISTS `+n); err != nil {
@@ -118,6 +133,15 @@ func BuildIndex(ctx context.Context, db *sql.DB, s IndexSpec) (IndexResult, erro
 		return res, fmt.Errorf("%w (an invalid index may be left; the next run drops it)", err)
 	}
 	return res, err
+}
+
+// BuildInProgress says whether some session is building the index now (pg_stat_progress_create_index).
+func BuildInProgress(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, name string) (bool, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_progress_create_index WHERE index_relid = to_regclass($1)`, name).Scan(&n)
+	return n > 0, err
 }
 
 // DropInvalidIndex drops an index that is there and invalid; it reports whether it dropped one.

@@ -671,10 +671,10 @@ is how it finishes. The steps are made by constructors, not written as SQL by ha
 helper in `internal/store/online`:
 
 - `indexStep` builds an index with `CREATE INDEX CONCURRENTLY`. A build that was interrupted leaves an INVALID index; the step finds it, drops it and builds again.
-- `swapKeyStep` builds a unique index on the new columns, then in one short transaction (a two second lock timeout, up to 20 tries) drops the old primary key and attaches the new one `USING INDEX`. It handles a key whose columns change order and a table with other unique indexes, makes the key's columns `NOT NULL` the safe way first, and refuses, changing nothing, while a foreign key depends on the key.
+- `swapKeyStep` builds a unique index on the new columns, then in one short transaction drops the old primary key and attaches the new one `USING INDEX`. It asks for the lock with a timeout of 150 ms and tries again after a growing, jittered pause for up to two minutes (see *The lock queue* below). It handles a key whose columns change order and a table with other unique indexes, makes the key's columns `NOT NULL` the safe way first, and refuses, changing nothing, while a foreign key depends on the key.
 - `addConstraintStep` adds a check or foreign key `NOT VALID`; `validateStep` validates it with writes going on.
 - `notNullStep` adds `CHECK (c IS NOT NULL) NOT VALID`, validates it, sets `NOT NULL` (which then does not scan) and drops the check.
-- `backfillStep` walks the table by its key in batches of at most 10,000 rows (default 1,000, made smaller when a batch takes longer than 200 ms), each its own short transaction with a lock timeout of 200 ms and a pause between batches. It runs as the server's own role; every other step runs as the role that owns the tables.
+- `backfillStep` walks the table by its key, and then again from the start until a whole pass finds nothing left to change (servers that do not write the column keep inserting rows behind the cursor), in batches of at most 10,000 rows (default 1,000, made smaller when a batch takes longer than 200 ms), each its own short transaction with a lock timeout of 200 ms and a pause between batches. It runs as the server's own role; every other step runs as the role that owns the tables.
 
 **To add an index to a large table**, make the migration an online one: write an `onlineMigration` in a file of its own with an
 empty transaction part and one `indexStep`, and add one line to `onlineList` in `internal/engine/online_list.go` (the list that
@@ -699,6 +699,44 @@ are refused, and its step stops. Another server takes a step over when the holde
 committed batch. A failed step is tried again after a minute and says why in `last_error`. Finished rows are kept; the table has
 one row per online step of the build's migrations, which the source fixes.
 
+**The clock and the lock.** Every time in the jobs table (the lease, the heartbeat, when a step failed) is the database's clock, computed
+in the statement, so servers whose own clocks differ agree on whose lease has run out. The lease says who should run a step; a session advisory lock
+(`store.LockClassOnline`, keyed by migration and step) held for as long as the step runs says who is running it, so a server that took the lease
+while another still ran the step does not start the same DDL beside it. An index that is invalid is never dropped while another session is building it
+(`pg_stat_progress_create_index`): it is waited for.
+
+**The lock queue.** `ALTER TABLE` needs ACCESS EXCLUSIVE, and every new reader and writer of the table queues behind a request for it until it is
+granted or gives up. A transaction that holds even a read lock (a dump does) therefore stalls the table for the whole lock timeout of each try: measured
+at 2.0 s per try with a timeout of 2 s, and up to 40 s over 20 tries. So a try asks for 150 ms, no session waits behind a try for longer than that, and the
+step tries again after a pause of 50 ms growing to a second, with jitter, for a budget of two minutes. When the budget is spent the step fails with
+a message that says a long transaction held the lock; it is then retried with a back-off and parked (below). Even so, while the lock is held the table
+sees one 150 ms stall every pause: a dump over a large table should not overlap a key swap, and the runner cannot know it is there.
+
+**Failures.** A step that fails waits 30 s, then 60 s, doubling to an hour, and is **parked** after six failures in a row (`attempts` in its row):
+the state is `attention` and it is not tried again until a person says so with `launchway doctor migrations --retry N/step --reason "..."`, which
+is recorded in `migration_actions` and written to the audit log at the next start. The runner supervises itself: a failed read or a panic in
+a pass is logged and the pass begins again after a pause that grows to a minute; it says in the roster (`cell_servers`, a row of its own) that it
+is alive, and readiness says `attention` when steps have been open for three minutes with no runner heard from, or for a day whatever else is true.
+
+**Releasing a contract.** A contract migration never runs its destructive step until an operator releases it:
+`launchway doctor migrations --release N --reason "..."` (audited; it prints that there is no rollback past this point and which builds can no
+longer run). Until then its first step says `waiting for release` and readiness says `attention`. After the release it still waits for the
+migrations it needs and for servers that do not know its schema to stop. Those are found in the roster (`cell_servers`: every server writes its
+build and the schema it knows every ten seconds, whatever role it connects as) and, for builds before the roster, in the connections of the
+database role that do not name themselves or name an older schema. **The minimum code schema is raised before the first step**, so a build older
+than the contract cannot start in the middle of it. The roster has the shape of the cell's server roster, so that it can be adopted.
+
+**Steps run in order of migration.** A newer migration's steps wait for an older migration's to be done; a contract that has not started waits for its
+conditions and does not hold the later ones back. A step that checks what servers write (`validateStep`) waits, as a contract does, until no server
+older than the migration is running.
+
+**Before a key swap: the `ON CONFLICT` guard.** After a primary key changes to `(base_id, id)`, a statement that says `ON CONFLICT (id)` fails at run
+time. `TestEveryOnConflictTargetIsAUniqueKeyOfTheExpectedCatalog` (`internal/archtest/on_conflict_test.go`) reads every `ON CONFLICT (columns)` of the
+product SQL and checks that its table has a unique key on exactly those columns in the expected catalog of each database. The migration that swaps a key
+changes `catalog_expected_*.txt` and the statements in the same commit; the test fails if only one is changed.
+`quality/on-conflict-baseline.json` lists the statements that already name the key a table has after the wall's contraction while the catalog still
+has the old one; it only shrinks, and the migration that converts a table removes its entries. Run it before any swap.
+
 **What the server says while a step is to run.** `schema.database` is the number of the newest migration whose transaction has
 committed. `schema.online` (in `/readyz` and `/api/v1/info`) is `running` while steps are to run, `attention` when one failed or waits for a
 server that can run it, `complete` when every step is done, and absent when no online migration has been applied. It is a state and nothing more;
@@ -708,7 +746,7 @@ purpose) and made once they are done. Code that needs what a step does asks `Eng
 
 **Compatibility.** A build older than an online migration keeps running against a half-done one: nothing in an online step raises
 the minimum, and the jobs table is ignored by it. A newer build does not skip an unfinished step: it runs the steps that are left,
-in order, before its own. Only a contract migration raises `schema_min`, and only when its steps are complete; it is
+older migration first, before its own. Only a contract migration raises `schema_min`, and only when its steps are complete; it is
 recorded `breaking`, so a build older than it is then refused as for any breaking migration, and the way back is the backup taken
 before it. It must name the online migrations it `needs`.
 

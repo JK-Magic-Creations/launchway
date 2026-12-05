@@ -1,0 +1,30 @@
+{
+  "comment": "ON CONFLICT targets that already name the contracted key of a wall table while the expected catalog has the uncontracted one (table|columns). Only shrinks: the migration that converts a table's key removes its entries (internal/archtest/on_conflict_test.go).",
+  "postgres": null,
+  "sqlite": [
+    "cac_reports|attempt,kind,run_id,step_id",
+    "cache_policy|base_id,project",
+    "cache_usage|base_id,project",
+    "config_revisions|base_id,org",
+    "encryption_deks|base_id,org,purpose,version",
+    "notifications|channel,event_key",
+    "outside_hooks|base_id,connection_id,repo_path",
+    "owner_fork_settings|base_id,owner",
+    "pull_counters|base_id,repo_id",
+    "pull_people|base_id,kind,name,pull_id",
+    "pull_runs|base_id,pull_id,run_id",
+    "pull_viewed|base_id,path,person,pull_id",
+    "repo_aliases|base_id,path",
+    "repo_contributors|base_id,period,repo_id",
+    "repo_generation|base_id,repo_id",
+    "repo_languages|base_id,repo_id",
+    "repo_maintenance|base_id,repo_id",
+    "repo_packs|base_id,pack_id,repo_id",
+    "repo_pull_settings|base_id,repo_id",
+    "repo_refs|base_id,name,repo_id",
+    "repo_trash|base_id,repo_id",
+    "runner_assertions|base_id,id",
+    "runners|base_id,id",
+    "users|base_id,username"
+  ]
+}

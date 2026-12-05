@@ -63,6 +63,8 @@ type BackfillResult struct {
 	RowsWalked  int64 // keys walked, in all runs (RowsDone at the start included)
 	LongestTx   time.Duration
 	LockRetries int
+	Updated     int64 // rows the batches changed (the keys walked that still needed it)
+	Sweeps      int   // passes made over the table after the first (BackfillComplete)
 }
 
 func (s BackfillSpec) norm() BackfillSpec {
@@ -119,7 +121,7 @@ func Backfill(ctx context.Context, db *sql.DB, s BackfillSpec) (BackfillResult, 
 		}
 		began := time.Now()
 		var end sql.NullString
-		var count int64
+		var count, changed int64
 		err := func() error {
 			tx, err := db.BeginTx(ctx, nil)
 			if err != nil {
@@ -145,9 +147,11 @@ func Backfill(ctx context.Context, db *sql.DB, s BackfillSpec) (BackfillResult, 
 				upd = fmt.Sprintf(`UPDATE %s SET %s WHERE %s > $2%s AND %s <= $1%s%s`, t, s.Set, k, cast, k, cast, extra)
 				uargs = append(uargs, cursor)
 			}
-			if _, err := tx.ExecContext(ctx, upd, uargs...); err != nil {
+			r, err := tx.ExecContext(ctx, upd, uargs...)
+			if err != nil {
 				return err
 			}
+			changed, _ = r.RowsAffected()
 			if s.Checkpoint != nil {
 				if err := s.Checkpoint(ctx, tx, end.String, done+count); err != nil {
 					return fmt.Errorf("%w", &checkpointError{err})
@@ -178,6 +182,7 @@ func Backfill(ctx context.Context, db *sql.DB, s BackfillSpec) (BackfillResult, 
 		}
 		took := time.Since(began)
 		res.Batches++
+		res.Updated += changed
 		res.LongestTx = max(res.LongestTx, took)
 		cursor, started = end.String, true
 		done += count
@@ -200,3 +205,30 @@ func (e *checkpointError) Error() string { return "checkpoint: " + e.err.Error()
 
 // FormatKey renders an integer key as the cursor text.
 func FormatKey(n int64) string { return strconv.FormatInt(n, 10) }
+
+// BackfillComplete is Backfill followed by the closing check the batches alone cannot give: a server that does not know the new
+// column keeps writing rows without it, behind the cursor, while the backfill walks on. After the cursor reaches the end it walks
+// the table again from the start, on the same condition, until a whole pass finds no row that still needs the change, and only
+// then returns. What must be true of the running servers for that to end is that they write the column: the pass finds the rows of
+// servers that do not once, and they are written again behind it for as long as they run, which is why a step that checks the
+// result (validate) waits until no server older than the migration is running.
+func BackfillComplete(ctx context.Context, db *sql.DB, s BackfillSpec) (BackfillResult, error) {
+	total, err := Backfill(ctx, db, s)
+	if err != nil {
+		return total, err
+	}
+	for {
+		again := s
+		again.Cursor, again.RowsDone = "", 0
+		r, err := Backfill(ctx, db, again)
+		total.Batches += r.Batches
+		total.LockRetries += r.LockRetries
+		total.Updated += r.Updated
+		total.RowsWalked = r.RowsWalked
+		total.LongestTx = max(total.LongestTx, r.LongestTx)
+		total.Sweeps++
+		if err != nil || r.Updated == 0 {
+			return total, err
+		}
+	}
+}
