@@ -22,11 +22,15 @@ const basesHelp = `launchway bases: the Organizations (customers) of this instal
                                                 make an Organization (needs multi_base: true)
   launchway bases suspend LABEL                 turn an Organization off without removing anything
   launchway bases resume LABEL                  turn it on again
+  launchway bases build-wall                    build the wall between Organizations in the database (needs multi_base: true)
 
 Every installation has one Organization, called default, and needs nothing here. A second Organization needs
 "multi_base: true" in the bootstrap file, which rewrites the identity tables' keys once and
 cannot be undone except from a backup (docs/development/the-wall.md). This release only proves
 the separation: the server refuses to start with multi_base on, until requests know their Organization.
+Opening the database for several Organizations only checks that the wall is whole and refuses when it is not and the
+database role does not own the tables; build-wall builds it, and is run as the owner of the tables (the role that
+migrates). It changes nothing in a database whose wall is whole.
 Options: --config FILE (default launchway.yaml).
 `
 
@@ -54,6 +58,9 @@ func cmdBases(args []string) error {
 	wait, _, err := cfg.Timings()
 	if err != nil {
 		return err
+	}
+	if args[0] == "build-wall" {
+		return runBuildWall(cfg.MultiBase, cfg.DatabaseAddr(), os.Stdout)
 	}
 	eng, err := engine.Open(engine.Options{Database: cfg.DatabaseAddr(), ConnectWait: wait, MultiBase: cfg.MultiBase,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
