@@ -211,6 +211,13 @@ func TestOnlineStepsResumeAfterAKillAtAnyPoint(t *testing.T) {
 				}
 			}
 			clk.add(11 * time.Second) // the lease runs out
+			firstBatch := int64(-1)
+			b.hook = func(point string, j online.Job) error {
+				if point == "batch" && firstBatch < 0 {
+					firstBatch = j.RowsDone
+				}
+				return nil
+			}
 			open, _, err := b.runPending(ctx)
 			if err != nil || open != 0 {
 				t.Fatalf("the second server did not finish: open %d %v (jobs after the kill: %+v)", open, err, killedAt)
@@ -228,6 +235,9 @@ func TestOnlineStepsResumeAfterAKillAtAnyPoint(t *testing.T) {
 			if tc.point == "batch" && tc.after == 3 {
 				if k := killedAt["96:fill-base"]; k.RowsDone != 1000 || k.Cursor == "" || k.State != "running" || k.Holder != "server-a" {
 					t.Fatalf("after the kill the row should hold the two committed batches (1000 rows) and the dead holder: %+v", k)
+				}
+				if firstBatch != 1500 {
+					t.Fatalf("the takeover's first batch ended at %d rows: it did not resume from the cursor (the two committed batches covered 1000, a batch is 500)", firstBatch)
 				}
 				if jobs["96:fill-base"].Fence != 2 {
 					t.Fatalf("the takeover did not raise the fence: %+v", jobs["96:fill-base"])
@@ -769,4 +779,63 @@ func TestLedgerReportShowsTheOnlineJobs(t *testing.T) {
 	if rep, _ = (&Inspected{d: d}).Ledger(ctx); rep.Online != "complete" || len(rep.Problems) != 0 {
 		t.Fatalf("after: online %q, problems %v", rep.Online, rep.Problems)
 	}
+}
+
+// The server starts and serves while an online step is still to run, says so, and the step finishes in the background.
+func TestServerStartsAndServesWhileAnOnlineStepRuns(t *testing.T) {
+	needOnlinePG(t)
+	release := make(chan struct{})
+	gate := onlineStep{Name: "gate", RunsAs: online.RunsAsApp, Text: []string{"gate"}, run: func(ctx context.Context, r *online.Env) error {
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}}
+	withOnline(t, listedOnline{96, onlineMigration{kind: kindOnline, compat: additive, steps: []onlineStep{gate}}})
+	started := time.Now()
+	e := mustOpenAs(t, testdb.Empty(t), newClock(), 0, &syncBuffer{})
+	if time.Since(started) > 20*time.Second {
+		t.Fatalf("the server took %s to start", time.Since(started))
+	}
+	ctx := context.Background()
+	if err := e.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+	info, err := e.Schema(ctx)
+	if err != nil || info.Database != 96 || info.Code != 96 || info.Online != "running" || !info.Compatible() {
+		t.Fatalf("while the step runs: database %d, code %d, online %q, %v", info.Database, info.Code, info.Online, err)
+	}
+	if done, _ := e.OnlineDone(ctx, 96); done {
+		t.Fatal("OnlineDone before the step finished")
+	}
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for i := 0; i < 400; i++ {
+			if ok() {
+				return
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %s", what)
+	}
+	waitFor("the runner to take the lease", func() bool {
+		j, _ := jobsFor(e)["96:gate"], 0
+		return j.State == online.StateRunning && j.Holder != ""
+	})
+	close(release)
+	waitFor("the step to finish", func() bool { done, _ := e.OnlineDone(ctx, 96); return done })
+	if info, _ = e.Schema(ctx); info.Online != "complete" {
+		t.Fatalf("after: %q", info.Online)
+	}
+}
+
+func jobsFor(e *Engine) map[string]online.Job {
+	all, _ := e.OnlineJobs(context.Background())
+	out := map[string]online.Job{}
+	for _, j := range all {
+		out[j.Job] = j
+	}
+	return out
 }
