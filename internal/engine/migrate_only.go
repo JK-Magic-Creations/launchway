@@ -36,3 +36,8 @@ func MigrateAs(addr string, multiBase bool, wait time.Duration, log *slog.Logger
 	}
 	return nil
 }
+
+// migrateRunsOnlineSteps says whether MigrateAs also runs the online steps of the migrations (MigrateAll). It does not yet, which
+// is why a test refuses an online step that must run as the owner of the tables (online_guard_test.go): a server serving as a role
+// that owns nothing could never finish it.
+const migrateRunsOnlineSteps = false
