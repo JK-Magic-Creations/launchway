@@ -184,6 +184,13 @@ func TestSecondConcurrentCPUProfileIsRefused(t *testing.T) {
 		done <- get(h, "/debug/pprof/profile?seconds=2", "t")
 	}()
 	<-started
+	// The first request must hold the one slot before the second is sent:
+	// otherwise the second can take the slot itself and run to the end.
+	for begin := time.Now(); len(rec.all()) == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Since(begin) > 10*time.Second {
+			t.Fatal("the first request never began")
+		}
+	}
 	deadline := time.Now().Add(2 * time.Second)
 	var second *httptest.ResponseRecorder
 	for time.Now().Before(deadline) {
