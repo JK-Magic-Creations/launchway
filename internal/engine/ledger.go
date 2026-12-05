@@ -51,11 +51,15 @@ const (
 	originAccepted   = "accepted" // an operator re-recorded the checksum: launchway doctor migrations --accept
 )
 
-// kindStartup is the only kind of migration there is: its statements run where migrations run, before servers serve.
+// kindStartup is the kind of every migration that is not online or contract (online_kinds.go): its statements run where migrations
+// run, before servers serve.
 const kindStartup = "startup"
 
 // migrationChecksum is the checksum of migration number (1-based) as it is run on the database in use.
 func migrationChecksum(pg bool, number int) string {
+	if m := onlineOf(number); m != nil {
+		return onlineChecksum(pg, number, m)
+	}
 	sum := sha256.Sum256([]byte(render(pg, migrations[number-1].sql)))
 	return hex.EncodeToString(sum[:])
 }
@@ -70,7 +74,7 @@ type LedgerRow = store.LedgerRow
 func recordMigration(tx *txx, number int, took time.Duration, version, minimum int) error {
 	now := time.Now().UnixMilli()
 	q := txConn{tx}
-	row := LedgerRow{Number: number, Kind: kindStartup, Compat: migrations[number-1].compat.String(), SHA256: migrationChecksum(tx.pg, number),
+	row := LedgerRow{Number: number, Kind: kindOf(number), Compat: migrations[number-1].compat.String(), SHA256: migrationChecksum(tx.pg, number),
 		Origin: originApplied, Build: buildName(), AppliedAt: now, DurationMs: took.Milliseconds()}
 	if err := store.InsertLedgerRow(q, row, false); err != nil {
 		return fmt.Errorf("recording migration %d in the ledger (the ledger and the recorded version disagree): %w", number, err)
@@ -95,7 +99,7 @@ func backfillLedger(tx *txx, upTo int) error {
 	}
 	now := time.Now().UnixMilli()
 	for n := 1; n <= upTo; n++ {
-		row := LedgerRow{Number: n, Kind: kindStartup, Compat: migrations[n-1].compat.String(), SHA256: migrationChecksum(tx.pg, n),
+		row := LedgerRow{Number: n, Kind: kindOf(n), Compat: migrations[n-1].compat.String(), SHA256: migrationChecksum(tx.pg, n),
 			Origin: originBackfilled, Build: buildName(), AppliedAt: now}
 		if repaired[n] {
 			row.RepairedAt = now
@@ -110,7 +114,7 @@ func backfillLedger(tx *txx, upTo int) error {
 // LedgerProblem is one thing wrong with the ledger.
 type LedgerProblem struct {
 	Number int    `json:"number,omitempty"`
-	Kind   string `json:"kind"` // edited, class, missing or version
+	Kind   string `json:"kind"` // edited, class, kind, missing or version
 	Detail string `json:"detail"`
 }
 
@@ -138,6 +142,9 @@ func ledgerProblems(pg bool, rows []LedgerRow, recorded, known int) []LedgerProb
 		} else if want := migrations[r.Number-1].compat.String(); r.Compat != want {
 			out = append(out, LedgerProblem{r.Number, "class", fmt.Sprintf(
 				"migration %d was applied as %s and this build declares it %s", r.Number, r.Compat, want)})
+		} else if want := kindOf(r.Number); r.Kind != want {
+			out = append(out, LedgerProblem{r.Number, "kind", fmt.Sprintf(
+				"migration %d was applied as a %s migration and this build declares it %s", r.Number, r.Kind, want)})
 		}
 	}
 	for n := 1; n < top; n++ {

@@ -1,0 +1,6 @@
+-- compat: additive
+-- kind: online
+-- existing: events
+-- class: events grows
+-- step: owner | add | ALTER TABLE events ADD CONSTRAINT events_key UNIQUE (run_id, seq)
+-- want: large-constraint-one-step

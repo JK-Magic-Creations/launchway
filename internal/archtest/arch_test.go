@@ -69,7 +69,7 @@ var allowedImports = map[string][]string{
 	"internal/profiling":                                   {},
 	"internal/stationscale":                                {"internal/metrics"},
 	"internal/trace":                                       {"internal/metrics"},
-	"internal/engine":                                      {"internal/change", "internal/accept", "internal/ai", "internal/blobstore", "internal/coverage", "internal/debrief", "internal/deploy", "internal/deploy/edit", "internal/findings", "internal/hub", "internal/ids", "internal/keyring", "internal/notify", "internal/pipeline", "internal/policy", "internal/redact", "internal/release", "internal/resources", "internal/runnerauth", "internal/sbom", "internal/standards", "internal/starters", "internal/testreport", "internal/verify", "internal/verify/source", "internal/store", "internal/metrics", "internal/trace", "internal/stepkit"},
+	"internal/engine":                                      {"internal/change", "internal/accept", "internal/ai", "internal/blobstore", "internal/coverage", "internal/debrief", "internal/deploy", "internal/deploy/edit", "internal/findings", "internal/hub", "internal/ids", "internal/keyring", "internal/notify", "internal/pipeline", "internal/policy", "internal/redact", "internal/release", "internal/resources", "internal/runnerauth", "internal/sbom", "internal/standards", "internal/starters", "internal/testreport", "internal/verify", "internal/verify/source", "internal/store", "internal/store/online", "internal/metrics", "internal/trace", "internal/stepkit"},
 	"internal/executor":                                    {"internal/resources", "internal/stepkit"},
 	"internal/fakeidp":                                     {},
 	"internal/localauth":                                   {},
@@ -149,6 +149,7 @@ var allowedImports = map[string][]string{
 	"internal/registry":                                    {"internal/blobstore", "internal/ids"},
 	"internal/registry/enginedb":                           {"internal/engine", "internal/registry"},
 	"internal/store":                                       {"internal/store/pgpipe"},
+	"internal/store/online":                                {"internal/store"}, // the jobs table's statements take store.Rebind
 	"internal/store/pgpipe":                                {},
 	"internal/store/pgtest":                                {}, // the SQL that administers the tests' throwaway server; the wall keeps SQL in internal/store
 	"internal/change":                                      {"internal/expression"},

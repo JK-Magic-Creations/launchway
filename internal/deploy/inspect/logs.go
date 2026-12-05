@@ -236,6 +236,15 @@ func (lg *Logger) Read(ctx context.Context, targets []LogTarget, o LogOptions, e
 	var wg sync.WaitGroup
 	var dropped, total int64
 	var cmu sync.Mutex
+	// notesNow reads the counters under the lock the readers write them under:
+	// on a cancelled context or a stopped emit, readers may still be running.
+	// Waiting for them is not an option, a source that ignores the context
+	// would hold the return.
+	notesNow := func() []string {
+		cmu.Lock()
+		defer cmu.Unlock()
+		return limitNotes(dropped, total)
+	}
 	for _, t := range targets {
 		wg.Add(1)
 		go func() {
@@ -278,7 +287,7 @@ func (lg *Logger) Read(ctx context.Context, targets []LogTarget, o LogOptions, e
 		case l, ok := <-out:
 			if !ok {
 				flush()
-				return limitNotes(dropped, total), nil
+				return notesNow(), nil
 			}
 			if time.Since(window) >= time.Second {
 				window, count = time.Now(), 0
@@ -293,11 +302,11 @@ func (lg *Logger) Read(ctx context.Context, targets []LogTarget, o LogOptions, e
 		case <-tick.C:
 			if !flush() {
 				cancel()
-				return limitNotes(dropped, total), nil
+				return notesNow(), nil
 			}
 		case <-ctx.Done():
 			flush()
-			return limitNotes(dropped, total), nil
+			return notesNow(), nil
 		}
 	}
 }

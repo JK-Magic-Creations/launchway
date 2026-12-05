@@ -1,0 +1,7 @@
+-- compat: additive
+-- kind: contract
+-- needs: 1
+-- existing: events
+-- class: events grows
+-- step: owner | build | CREATE UNIQUE INDEX CONCURRENTLY events_key_new ON events(run_id, seq)
+-- want: contract-without-conditions
