@@ -606,6 +606,14 @@ func TestCommitAfterContentWasRemoved(t *testing.T) {
 	if _, err := e.db.Exec(`UPDATE artifacts SET status = 'failed' WHERE id = ?`, b.ID); err != nil {
 		t.Fatal(err)
 	}
+	// The step keeps its lease across the two hours: a runner would have
+	// renewed it all along. Without this the lease sweeper, which runs on
+	// its own timer, can take the lease between the clock moving and the
+	// commit, and the commit then fails for the wrong reason.
+	if _, err := e.db.Exec(`UPDATE leases SET expires_at = expires_at + ? WHERE id = ?`,
+		(3 * time.Hour).Milliseconds(), j2.LeaseID); err != nil {
+		t.Fatal(err)
+	}
 	clk.Add(2 * time.Hour)
 	e.pruneArtifacts()
 	if _, err := e.db.Exec(`UPDATE artifacts SET status = 'uploading' WHERE id = ?`, b.ID); err != nil {
