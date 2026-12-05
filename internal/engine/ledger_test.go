@@ -433,7 +433,7 @@ func TestAMismatchOnABackfilledRowIsNotCalledApplied(t *testing.T) {
 	}
 	e.Close()
 	_, err := openAs(t, addr, clk, 0, &syncBuffer{})
-	if err == nil || !strings.Contains(err.Error(), "migration 20 was recorded by backfill") || !strings.Contains(err.Error(), "migration 95 was applied by build") {
+	if err == nil || !strings.Contains(err.Error(), "migration 20 was recorded by backfill") || !strings.Contains(err.Error(), "migration 94 was applied by build") {
 		t.Fatalf("the refusal: %v", err)
 	}
 	if strings.Contains(err.Error(), "migration 20 was applied") {
