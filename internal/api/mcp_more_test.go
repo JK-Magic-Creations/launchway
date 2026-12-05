@@ -74,6 +74,9 @@ func TestMCPLimits(t *testing.T) {
 	e := mcpEnv(t, envOpts{mcp: &MCPOptions{RequestsPerMinute: 6, Concurrent: 1}})
 	tok := e.tokenFor(t, "ada", "busy agent")
 	other := e.tokenFor(t, "otto", "quiet agent")
+	// The wait below has a token of its own: it must not share the budget the first token has just used up,
+	// nor the one request at a time that the refusal is about to be checked against.
+	waiter := e.tokenFor(t, "otto", "waiting agent")
 	list, hdr := modern("tools/list", "")
 	codes := []int{}
 	for range 8 {
@@ -93,7 +96,22 @@ func TestMCPLimits(t *testing.T) {
 
 	// One request at a time: while a wait is in progress, the next is refused.
 	run := e.startRun(t, "pay-api")
-	cs := mcpSession(t, e.mcpURL(), other, nil, nil)
+	cs := mcpSession(t, e.mcpURL(), waiter, nil, nil)
+	// The session's own requests (connecting) have been answered, but the server drops each from its count
+	// only when its handler returns, a moment after the client has the answer. Wait for the count to read
+	// zero, so that the wait is the first request in progress and is not itself refused as a second one.
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		l := e.api.mcpLimits()
+		l.mu.Lock()
+		idle := l.total == 0
+		l.mu.Unlock()
+		if idle {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the session's own requests never finished")
+		}
+	}
 	var wg sync.WaitGroup
 	var waited map[string]any
 	var waitText string
@@ -116,7 +134,7 @@ func TestMCPLimits(t *testing.T) {
 			t.Fatal("the wait never became a request in progress")
 		}
 	}
-	if r := rawPost(t, e.mcpURL(), list, append(slices.Clone(hdr), bearer(other)...)...); r.status != http.StatusTooManyRequests ||
+	if r := rawPost(t, e.mcpURL(), list, append(slices.Clone(hdr), bearer(waiter)...)...); r.status != http.StatusTooManyRequests ||
 		!strings.Contains(string(r.body), "in progress") {
 		t.Fatalf("a second request at once: %d %s", r.status, r.body)
 	}
