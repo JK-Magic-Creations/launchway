@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,12 +15,14 @@ import (
 
 const migrateHelp = `launchway migrate: bring the database to the schema this build needs, as the role that owns the tables.
 
-  launchway migrate [--config launchway.yaml]
+  launchway migrate [--config launchway.yaml] [--require-postgres]
 
 It connects with the address in LAUNCHWAY_MIGRATION_DATABASE or database_migration_url (the table owner), or with the
 server's own address when neither is set, checks the migration history, applies each missing migration (printing it with
 its time) and repairs migrations an earlier build left empty. It builds the wall between Organizations only when the
-bootstrap file says multi_base: true. It exits with a non-zero status on any refusal.
+bootstrap file says multi_base: true. It exits with a non-zero status on any refusal. A variable
+LAUNCHWAY_MIGRATION_DATABASE that is set but empty is a refusal. --require-postgres refuses any address that is not a PostgreSQL URL
+(the chart's Job passes it, so that a missing credential cannot send the command to a throwaway SQLite file).
 A server started with "server.migrate: never" runs none of this and refuses to start while the database is behind; run this
 command first, from a Job or by hand, as the table owner.
 `
@@ -33,6 +36,7 @@ func cmdMigrate(args []string) error {
 	}
 	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
 	cfgPath := fs.String("config", "launchway.yaml", "the server's bootstrap file")
+	needPG := fs.Bool("require-postgres", false, "refuse an address that is not a PostgreSQL URL")
 	if err := fs.Parse(args); err != nil {
 		return usageErr("%v", err)
 	}
@@ -47,7 +51,20 @@ func cmdMigrate(args []string) error {
 	if err != nil {
 		return err
 	}
-	return runMigrate(cfg.MultiBase, cfg.MigrationAddr(), wait, os.Stdout)
+	addr, err := cfg.MigrationAddr()
+	if err != nil {
+		return err
+	}
+	if *needPG && !isPostgresAddr(addr) {
+		return errors.New("--require-postgres: the migration address is not a PostgreSQL URL (is the migration credential missing?), so nothing was migrated")
+	}
+	return runMigrate(cfg.MultiBase, addr, wait, os.Stdout)
+}
+
+// consoleOptions is how the console commands open the engine: on the server's address, and, like the server, without migrating
+// when server.migrate is never (they then refuse a database that is behind, and `launchway migrate` is what migrates).
+func consoleOptions(cfg *config.Config, wait time.Duration) engine.Options {
+	return engine.Options{Database: cfg.DatabaseAddr(), ConnectWait: wait, NoMigrate: cfg.MigrateNever(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 }
 
 // runMigrate is `launchway migrate`: the migrate phase on the database at addr, narrated on out.

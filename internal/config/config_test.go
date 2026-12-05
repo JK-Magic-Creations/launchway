@@ -553,13 +553,14 @@ func TestEnvironmentChangeSettingsAreRead(t *testing.T) {
 func TestMigrationAddrAndMigrateSetting(t *testing.T) {
 	t.Setenv("LAUNCHWAY_DATABASE", "")
 	t.Setenv("LAUNCHWAY_MIGRATION_DATABASE", "")
+	os.Unsetenv("LAUNCHWAY_MIGRATION_DATABASE") // unset, not empty (the t.Setenv above restores it)
 	path := filepath.Join(t.TempDir(), "launchway.yaml")
 	os.WriteFile(path, []byte("database: postgres://app@db/launchway\n"), 0o644)
 	c, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.MigrationAddr(); got != "postgres://app@db/launchway" || c.MigrateNever() {
+	if got, err := c.MigrationAddr(); err != nil || got != "postgres://app@db/launchway" || c.MigrateNever() {
 		t.Fatalf("with no second credential: %q never=%v", got, c.MigrateNever())
 	}
 	os.WriteFile(path, []byte("database: postgres://app@db/launchway\ndatabase_migration_url: postgres://owner@db/launchway\nserver:\n  migrate: never\n"), 0o644)
@@ -567,12 +568,18 @@ func TestMigrationAddrAndMigrateSetting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.MigrationAddr(); got != "postgres://owner@db/launchway" || !c.MigrateNever() || c.DatabaseAddr() != "postgres://app@db/launchway" {
+	if got, err := c.MigrationAddr(); err != nil || got != "postgres://owner@db/launchway" || !c.MigrateNever() || c.DatabaseAddr() != "postgres://app@db/launchway" {
 		t.Fatalf("with one: %q never=%v", got, c.MigrateNever())
 	}
 	t.Setenv("LAUNCHWAY_MIGRATION_DATABASE", "postgres://env-owner@db/launchway")
-	if got := c.MigrationAddr(); got != "postgres://env-owner@db/launchway" {
-		t.Fatalf("env %q", got)
+	if got, err := c.MigrationAddr(); err != nil || got != "postgres://env-owner@db/launchway" {
+		t.Fatalf("env %q %v", got, err)
+	}
+	for _, empty := range []string{"", "  \n"} {
+		t.Setenv("LAUNCHWAY_MIGRATION_DATABASE", empty)
+		if got, err := c.MigrationAddr(); err == nil || !strings.Contains(err.Error(), "set but empty") {
+			t.Fatalf("an empty variable %q was not refused: %q %v", empty, got, err)
+		}
 	}
 	os.WriteFile(path, []byte("server:\n  migrate: sometimes\n"), 0o644)
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "server.migrate") {

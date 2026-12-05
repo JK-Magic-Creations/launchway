@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -24,13 +25,17 @@ func (c *Config) validateMigrate() error {
 }
 
 // MigrationAddr returns the database address `launchway migrate` uses: LAUNCHWAY_MIGRATION_DATABASE if set, else the
-// database_migration_url setting, else the address the server uses (DatabaseAddr).
-func (c *Config) MigrationAddr() string {
-	if v := strings.TrimSpace(os.Getenv("LAUNCHWAY_MIGRATION_DATABASE")); v != "" {
-		return v
+// database_migration_url setting, else the address the server uses (DatabaseAddr). A variable that is set but empty (a Secret
+// whose value is empty) is an error, not a reason to fall back: the command would otherwise migrate some other database and report success.
+func (c *Config) MigrationAddr() (string, error) {
+	if v, set := os.LookupEnv("LAUNCHWAY_MIGRATION_DATABASE"); set {
+		if v = strings.TrimSpace(v); v == "" {
+			return "", errors.New("LAUNCHWAY_MIGRATION_DATABASE is set but empty: the migration credential is missing, so nothing was migrated")
+		}
+		return v, nil
 	}
 	if c.DatabaseMigrationURL != "" {
-		return c.DatabaseMigrationURL
+		return c.DatabaseMigrationURL, nil
 	}
-	return c.DatabaseAddr()
+	return c.DatabaseAddr(), nil
 }
