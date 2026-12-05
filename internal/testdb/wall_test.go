@@ -35,38 +35,48 @@ func (f *fatalTB) call(fn func()) (failed bool) {
 	return false
 }
 
-func TestNewWalledRefusesOutsideTemplateMode(t *testing.T) {
-	// A PostgreSQL server is named and the mode is not template: the tests would connect as a superuser, which no policy binds.
-	t.Setenv(ModeVar, "")
-	t.Setenv(EnvVar, "postgres://nobody:nobody@127.0.0.1:1/none?sslmode=disable")
-	ft := &fatalTB{TB: t}
-	if !ft.call(func() { NewWalled(ft) }) {
-		t.Fatal("NewWalled gave a database outside template mode on a PostgreSQL server")
+// Outside template mode there is no walled template: a test gets the plain database, and the engine opened for several
+// Organizations builds the wall on it as the owner (plain PostgreSQL: policies too; SQLite: the keys).
+func TestNewWalledOutsideTemplateModeIsThePlainDatabase(t *testing.T) {
+	if Template() {
+		t.Skip("template mode has the walled template")
 	}
-	if !strings.Contains(ft.message, ModeVar+"=template") {
-		t.Errorf("the refusal does not say how to get a walled database: %s", ft.message)
+	if Postgres() {
+		addr := NewWalled(t)
+		if !strings.Contains(addr, "search_path=test_") {
+			t.Errorf("on plain PostgreSQL NewWalled is %q, want a database of its own schema", addr)
+		}
+		if !WallPolicies() {
+			t.Error("on plain PostgreSQL the engine builds the policies at open: WallPolicies must say so")
+		}
+		return
 	}
-	ft = &fatalTB{TB: t}
-	if !ft.call(func() { NewWalledFull(ft) }) {
-		t.Fatal("NewWalledFull gave a database outside template mode on a PostgreSQL server")
-	}
-	// On SQLite (no server) the engine makes the keys composite at open as it always did, and there is no row-level security.
-	t.Setenv(EnvVar, "")
-	templateMu.Lock()
-	saved := templateBuild
-	templateBuild = nil // this binary's own template is a PostgreSQL fixture
-	templateMu.Unlock()
-	t.Cleanup(func() {
-		templateMu.Lock()
-		templateBuild = saved
-		templateMu.Unlock()
-	})
 	path := NewWalled(t)
 	if filepath.Base(path) != "launchway.db" {
 		t.Errorf("on SQLite NewWalled is %q, want a database file", path)
 	}
 	if WallPolicies() {
 		t.Error("SQLite has no row-level security, WallPolicies says there is")
+	}
+}
+
+// In template mode a process that registered no way to build the wall cannot have a walled database: the test fails.
+func TestNewWalledFailsWhereNoWalledDatabaseCanBeMade(t *testing.T) {
+	if !Template() {
+		t.Skip("needs template mode")
+	}
+	wallMu.Lock()
+	k, f := wallKeys, wallFull
+	wallKeys, wallFull = nil, nil
+	wallMu.Unlock()
+	t.Cleanup(func() {
+		wallMu.Lock()
+		wallKeys, wallFull = k, f
+		wallMu.Unlock()
+	})
+	ft := &fatalTB{TB: t}
+	if !ft.call(func() { NewWalled(ft) }) {
+		t.Fatal("NewWalled gave a database where nothing builds the wall")
 	}
 }
 

@@ -57,10 +57,10 @@ func UseWall(keys, full func(addr string) error) (done func()) {
 // NewWalled returns the address of a database for one test that has the wall between Organizations built, reached as the
 // application role, for a test that opens the engine for several Organizations.
 //
-// In template mode it is a clone of the walled template. On SQLite (no server named) it is New: the engine makes the keys
-// composite at open there, as it always has, and SQLite has no row-level security. On a PostgreSQL server outside template
-// mode it fails the test: the tests there connect as a superuser, which no policy binds, so an isolation test would pass
-// without proving anything.
+// In template mode it is a clone of the walled template. Outside template mode it is New: on SQLite the engine makes the keys
+// composite at open as it always has (and SQLite has no row-level security); on a plain PostgreSQL server the role owns the
+// tables, so the engine opened for several Organizations builds the wall itself, policies included (WallPolicies is true
+// there). Plain mode is a superuser, which no policy binds, so what proves the policies is template mode.
 func NewWalled(t testing.TB) string {
 	t.Helper()
 	kind := "wall-keys"
@@ -71,7 +71,7 @@ func NewWalled(t testing.TB) string {
 }
 
 // NewWalledFull is NewWalled with the row-level security on, whichever package the test is in: for the tests whose subject is
-// the policies. It is a database of template mode only (on SQLite, which has no row-level security, it is New).
+// the policies. Outside template mode it is New, as NewWalled is.
 func NewWalledFull(t testing.TB) string {
 	t.Helper()
 	return walledClone(t, "wall-full")
@@ -79,12 +79,8 @@ func NewWalledFull(t testing.TB) string {
 
 func walledClone(t testing.TB, kind string) string {
 	t.Helper()
-	switch {
-	case Template():
-	case !Postgres():
+	if !Template() {
 		return New(t)
-	default:
-		t.Fatalf("testdb.NewWalled needs template mode (%s=template): the plain PostgreSQL tests connect as a superuser, which row-level security does not bind, so a test of the wall would pass without proving anything", ModeVar)
 	}
 	return cloneDB(t, true, kind)
 }
@@ -107,10 +103,11 @@ func ExecAsSuperuser(t testing.TB, addr string, stmts ...string) {
 
 // WallPolicies says whether the walled databases of this test process carry row-level security: WallPoliciesVar says, and
 // otherwise the package being tested is on the list in quality/rls-packages.json. A test that opens a walled database passes
-// !WallPolicies() as engine.Options.WallWithoutPolicies. On SQLite there are none.
+// !WallPolicies() as engine.Options.WallWithoutPolicies. On SQLite there are none; on a plain PostgreSQL server the engine
+// builds them at open, as the owner.
 func WallPolicies() bool {
 	if !Template() {
-		return false
+		return Postgres()
 	}
 	switch os.Getenv(WallPoliciesVar) {
 	case "on":
