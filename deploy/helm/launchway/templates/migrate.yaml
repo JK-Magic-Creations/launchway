@@ -96,7 +96,7 @@ spec:
         - name: migrate
           image: {{ include "launchway.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: ["migrate", "--config", "/etc/launchway/launchway.yaml"]
+          args: ["migrate", "--config", "/etc/launchway/launchway.yaml", "--require-postgres"]
           env:
             - name: LAUNCHWAY_MIGRATION_DATABASE
               valueFrom:

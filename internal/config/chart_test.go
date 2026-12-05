@@ -802,3 +802,16 @@ func TestChartRefusesAMigrationSecretWithTheBundledDatabase(t *testing.T) {
 		t.Fatalf("not refused: %v\n%s", err, out)
 	}
 }
+
+// The owner's address must never reach the servers' ConfigMap through the free-form settings.
+func TestChartRefusesTheOwnerURLInExtraConfig(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("needs helm")
+	}
+	out, err := exec.Command("helm", "template", "t", "../../deploy/helm/launchway", "--set", "externalURL=https://launchway.example.com",
+		"--set", "config.extraConfig.auth.mode=none", "--set", "database.existingSecret=app-db",
+		"--set", "config.extraConfig.database_migration_url=postgres://owner:pw@db/x").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "database.migration.existingSecret") || strings.Contains(string(out), "owner:pw") && !strings.Contains(string(out), "not allowed") {
+		t.Fatalf("the owner's URL in extraConfig was not refused: %v\n%s", err, out)
+	}
+}

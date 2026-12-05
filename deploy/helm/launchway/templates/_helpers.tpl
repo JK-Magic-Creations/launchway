@@ -194,7 +194,7 @@ owns may not appear in it.
 */}}
 {{- define "launchway.serverConfig" -}}
 {{- $extra := deepCopy (.Values.config.extraConfig | default dict) -}}
-{{- range $key := list "listen" "data" "database" "projects" "tests" "artifacts" "findings" "reports" "loops" "schedules" "policy" "mcp" "verification" "ai" -}}
+{{- range $key := list "listen" "data" "database" "database_migration_url" "projects" "tests" "artifacts" "findings" "reports" "loops" "schedules" "policy" "mcp" "verification" "ai" -}}
 {{- if hasKey $extra $key -}}
 {{- if eq $key "verification" -}}
 {{- fail "config.extraConfig.verification is not allowed: use delivery.verification.sources, which also gives the deploy runner the sources." -}}
@@ -202,6 +202,8 @@ owns may not appear in it.
 {{- fail "config.extraConfig.ai is not allowed: use ai.models and ai.serverSecretStores." -}}
 {{- else if eq $key "database" -}}
 {{- fail "config.extraConfig.database is not allowed: the database URL must not be in the ConfigMap. Use database.existingSecret or database.url." -}}
+{{- else if eq $key "database_migration_url" -}}
+{{- fail "config.extraConfig.database_migration_url is not allowed: the owner's database URL must not be in the ConfigMap. Use database.migration.existingSecret." -}}
 {{- else if eq $key "data" -}}
 {{- fail "config.extraConfig.data is not allowed: the chart mounts the data directory at /var/lib/launchway." -}}
 {{- else -}}
