@@ -736,10 +736,10 @@ product SQL and checks that its table has a unique key on exactly those columns 
 changes `catalog_expected_*.txt` and the statements in the same commit; the test fails if only one is changed.
 It has no allow-list: it passes with no finding today, and a table that has no unique key in the listing at all, or a listing the parser reads nothing from, fails it too. Run it before any swap.
 
-**Connections.** A step's session advisory lock and a concurrent index build need a session: a direct connection to PostgreSQL, or a pooler in
-session mode. A pooler in transaction mode (PgBouncer's default) sends each statement to any backend, so the lock means nothing and a build can be
+**Connections.** A step's session advisory lock and a concurrent index build need a session: a direct connection to PostgreSQL, or a connection pool in
+session mode. A connection pool in transaction mode (PgBouncer's default) sends each statement to any backend, so the lock means nothing and a build can be
 cut: the step checks on every heartbeat that its lock is held by the very connection that took it, and when it is not (the connection dropped, or a
-pooler sits in between) it stops and fails with that reason. Point the server at the database directly, or at a session-mode pooler, before it
+connection pool sits in between) it stops and fails with that reason. Point the server at the database directly, or at a session-mode connection pool, before it
 runs an online migration. Runners are named in the jobs table and the roster by the server's own id (the id its log prints when the runner
 starts), not by a host name, so a job row can be traced to a server through its log and no host name is stored in the database.
 

@@ -143,7 +143,7 @@ func (l *Lock) Release() {
 }
 
 // Alive says whether the connection still holds the lock: it answers, and the server shows the lock held by that very session. A
-// connection that dropped (the lock goes with it), or a pooler in transaction mode that sends each statement to another backend (a
+// connection that dropped (the lock goes with it), or a connection pool in transaction mode that sends each statement to another backend (a
 // session lock means nothing through one), is an error, and the step must stop: it is no longer protected.
 func (l *Lock) Alive(ctx context.Context) error {
 	var n int
@@ -153,7 +153,7 @@ func (l *Lock) Alive(ctx context.Context) error {
 		return fmt.Errorf("the connection that holds the step's lock is gone: %w", err)
 	}
 	if n == 0 {
-		return errors.New("the step's advisory lock is not held by this connection any more: the connection was replaced, or a pooler in transaction mode sits between this server and the database (online migrations need a direct or session-mode connection)")
+		return errors.New("the step's advisory lock is not held by this connection any more: the connection was replaced, or a connection pool in transaction mode sits between this server and the database (online migrations need a direct or session-mode connection)")
 	}
 	return nil
 }
