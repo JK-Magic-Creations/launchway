@@ -179,3 +179,78 @@ func TestSwapKeyUnderWrites(t *testing.T) {
 	}
 	t.Logf("validate of a CHECK over %d rows: %s", total, vt.Round(time.Millisecond))
 }
+
+// TestSwapKeyUnderALongReader is the swap on a table of a million rows while a transaction holds a read lock for a few seconds, as a
+// dump does: each try waits for the lock, and everything that wants the table queues behind the try. No session may wait behind a
+// try for longer than the try's lock timeout, and the swap gets through once the reader is gone.
+func TestSwapKeyUnderALongReader(t *testing.T) {
+	db := pgDB(t)
+	n := bigRows()
+	ctx := context.Background()
+	mustExec(t, db, `CREATE TABLE big (id TEXT PRIMARY KEY, base_id TEXT NOT NULL DEFAULT 'org', payload TEXT NOT NULL DEFAULT '')`)
+	mustExec(t, db, `INSERT INTO big(id, payload) SELECT 'r' || lpad(g::text, 9, '0'), md5(g::text) FROM generate_series(1, $1::int) g`, n)
+	spec := SwapSpec{Table: "big", Columns: []string{"base_id", "id"}, Lock: LockPolicy{Timeout: 150 * time.Millisecond}}
+	if _, err := BuildIndex(ctx, db, IndexSpec{Table: "big", Name: spec.IndexName(), Columns: spec.Columns, Unique: true}); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Rollback()
+	var c int
+	if err := reader.QueryRow(`SELECT count(*) FROM big WHERE id < 'r000000100'`).Scan(&c); err != nil { // ACCESS SHARE until the transaction ends
+		t.Fatal(err)
+	}
+	const held = 3 * time.Second
+	go func() { time.Sleep(held); reader.Rollback() }()
+	var lat latency
+	var failed atomic.Int64
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for w := 0; w < 4; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				started := time.Now()
+				var err error
+				if w%2 == 0 {
+					_, err = db.Exec(`INSERT INTO big(id, payload) VALUES ($1, 'w')`, fmt.Sprintf("w%d-%08d", w, i))
+				} else {
+					var p string
+					err = db.QueryRow(`SELECT payload FROM big WHERE id = $1`, fmt.Sprintf("r%09d", 1+(i*7919)%n)).Scan(&p)
+				}
+				lat.add(time.Since(started))
+				if err != nil {
+					failed.Add(1)
+				}
+			}
+		}(w)
+	}
+	time.Sleep(200 * time.Millisecond)
+	started := time.Now()
+	res, err := SwapKey(ctx, db, spec)
+	took := time.Since(started)
+	close(stop)
+	wg.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failed.Load() != 0 {
+		t.Fatalf("%d statements failed", failed.Load())
+	}
+	if lat.max > 400*time.Millisecond {
+		t.Errorf("a statement waited %s behind a try whose lock timeout is 150 ms", lat.max)
+	}
+	if res.Tries < 5 {
+		t.Errorf("only %d tries during a read lock held for %s", res.Tries, held)
+	}
+	t.Logf("a read lock held for %s over %d rows: the swap took %d tries and %s in all; the longest any of %d statements waited: %s (%d over 100 ms)",
+		held, n, res.Tries, took.Round(time.Millisecond), lat.n, lat.max.Round(time.Millisecond), lat.over)
+}
