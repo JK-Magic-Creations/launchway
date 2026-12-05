@@ -429,6 +429,7 @@ func TestAChangedStepOfAnAppliedOnlineMigrationIsRefusedAtStart(t *testing.T) {
 	changed := fxOnline()
 	changed.m.steps = append([]onlineStep(nil), changed.m.steps...)
 	changed.m.steps[1].Text = []string{"CREATE UNIQUE INDEX CONCURRENTLY fx_items_other ON fx_items (id, base_id)"}
+	changed.m.steps[1].SQLite = "CREATE UNIQUE INDEX fx_items_other ON fx_items (id, base_id)" // each database hashes its own form
 	withOnline(t, changed)
 	_, _, err := openDB(addr, 0, 97, quiet())
 	if err == nil || !strings.Contains(err.Error(), "ledger does not match") || !strings.Contains(err.Error(), "migration 97") {
