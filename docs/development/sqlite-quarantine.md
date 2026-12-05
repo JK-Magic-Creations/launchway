@@ -30,6 +30,10 @@ None of the three names a package, and `internal/pipeline`'s tests fail if one s
 - An entry must name a package that has tests, in sorted order, with a known cause, a reason, and a failing count that agrees with its `template`.
 - No single test is quarantined, only whole packages.
 
+## What still runs for a quarantined package
+
+`internal/engine` is on the list for other tests, so `make test-template` and the pipeline's `test-postgres-template` step skip it. Its wall-check tests (`internal/engine/wall_check_test.go`: opening checks the wall and never builds it) are too important to wait for that, so both end with `scripts/ci/template-named.sh`, which runs them by name in template mode and fails when one fails, is skipped or does not run. It goes when the package leaves the list.
+
 ## The list of packages with row-level security
 
 `quality/rls-packages.json` is the mirror image: the test packages whose walled databases (`testdb.NewWalled`) carry the policies. It only grows. `make quarantine` compares it with its copy at the merge base and refuses a package that left it, and names packages that are not packages with database tests. A package is added when its statements are all bound to an Organization, in a change of its own.
