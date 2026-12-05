@@ -17,7 +17,8 @@ list. A number listed twice or left out stops the engine from starting and fails
 numbers 1 to 93 are (their class and their SQL), so a line cannot be moved or edited once it has shipped. Two
 branches that each add a migration meet on the same line of the list, and the later one renumbers.
 
-Each migration declares a **compatibility class**:
+A migration also has a **kind**: `startup` (all of them so far), `online` or `contract`, for work on tables too big to change in the
+migration's transaction (*Online migrations*, below). Each migration declares a **compatibility class**:
 
 - **additive**: code that knows only the migrations before it keeps working. New tables, new
   columns that are nullable or have a default, new indexes. Nothing that older code would
@@ -628,7 +629,7 @@ server ignores the tables. The startup check covers them (`schema_markers_work.g
    migration's number.
 5. New event types: add them to `eventSince` with the new schema's number.
 6. Run the migration lint (`go test ./internal/engine/ -run 'Lint|Registry'`). It refuses an additive migration that
-   drops or renames, an index or a rewrite on a table that can be large, a constraint added in one step to one,
+   drops or renames, an index or a rewrite on a table that can be large (use an online step), a constraint added in one step to one,
    raw SQL that differs between the databases and a table with no growth class. See
    [Growth classes and the migration lint](/development/growth-classes) for each rule and what to do instead.
 7. Run the compatibility tests (`go test ./internal/engine/ -run 'Older|Minimum|Concurrent|LeftAlone'`),
@@ -652,6 +653,83 @@ be additive in one step. Spread it over two releases:
 A breaking migration also means an upgrade cannot run old and new servers side by side: stop the
 old servers first (with the Helm chart, scale the server Deployment to zero, then upgrade), or the
 old ones stop being ready as soon as the new one migrates.
+
+### Online migrations: changing a big table without a lock
+
+A migration runs in one transaction, before the server serves. That is right for a new table or a small change, and wrong for an
+index, a key or a column fill on a table with millions of rows: the transaction would hold a lock for as long as the work takes.
+Such a change is an **online** migration. There are three kinds, and the ledger records which (`schema_migrations.kind`):
+
+| Kind | What runs | Where |
+|---|---|---|
+| `startup` | The migration's statements, in its one transaction. Every migration so far. | Before servers serve. |
+| `online` | The migration's own statements (often none), as a startup migration, and then **steps**, one after another, outside the transaction. | The steps run while servers serve. |
+| `contract` | An online migration that removes what older builds need (the old key, a column they read). | Its steps wait until the migrations it `needs` are complete and no server older than it is connected. It raises the minimum code schema when its last step is done, and not before. |
+
+A step is idempotent and resumable: it looks at the catalog first and does only what is left, so running it again after a crash
+is how it finishes. The steps are made by constructors, not written as SQL by hand (`internal/engine/online_steps.go`), each over a
+helper in `internal/store/online`:
+
+- `indexStep` builds an index with `CREATE INDEX CONCURRENTLY`. A build that was interrupted leaves an INVALID index; the step finds it, drops it and builds again.
+- `swapKeyStep` builds a unique index on the new columns, then in one short transaction (a two second lock timeout, up to 20 tries) drops the old primary key and attaches the new one `USING INDEX`. It handles a key whose columns change order and a table with other unique indexes, makes the key's columns `NOT NULL` the safe way first, and refuses, changing nothing, while a foreign key depends on the key.
+- `addConstraintStep` adds a check or foreign key `NOT VALID`; `validateStep` validates it with writes going on.
+- `notNullStep` adds `CHECK (c IS NOT NULL) NOT VALID`, validates it, sets `NOT NULL` (which then does not scan) and drops the check.
+- `backfillStep` walks the table by its key in batches of at most 10,000 rows (default 1,000, made smaller when a batch takes longer than 200 ms), each its own short transaction with a lock timeout of 200 ms and a pause between batches. It runs as the server's own role; every other step runs as the role that owns the tables.
+
+**To add an index to a large table**, make the migration an online one: write an `onlineMigration` in a file of its own with an
+empty transaction part and one `indexStep`, and add one line to `onlineList` in `internal/engine/online_list.go` (the list that
+`migrations_list.go` merges with the startup one; numbers must stay in a row). Give the step's `SQLite` text, the simple form the
+migration takes on SQLite (usually the same statement without `CONCURRENTLY`; empty for what SQLite does not need). The lint
+accepts the concurrent build in a step and refuses it anywhere else.
+
+```go
+{97, onlineMigration{kind: kindOnline, compat: additive, steps: []onlineStep{
+    indexStep("events-at", online.IndexSpec{Table: "events", Name: "events_at", Columns: []string{"at"}},
+        `CREATE INDEX events_at ON events(at)`),
+}}},
+```
+
+**Progress is a row of `migration_jobs`** for each step, written when the migration's transaction commits: which migration and
+step, who runs it, its state (`waiting`, `running`, `done`, `failed`), a cursor and a row count for a backfill, the server that
+holds it, and the last error. A server that has open jobs runs them in the background after it starts; the rest of the server does not wait. Exactly one
+server runs a step at a time: it takes the row's lease (30 seconds, extended by a heartbeat) and a **fence** number that grows each time the step changes hands, and every
+write it makes to the row names the fence. A server that was too slow cannot overwrite the one that took over: its heartbeat, its batch
+checkpoint (written inside the batch's own transaction, so the cursor and the rows commit together or not at all) and its finish
+are refused, and its step stops. Another server takes a step over when the holder's lease runs out, from the cursor of the last
+committed batch. A failed step is tried again after a minute and says why in `last_error`. Finished rows are kept; the table has
+one row per online step of the build's migrations, which the source fixes.
+
+**What the server says while a step is to run.** `schema.database` is the number of the newest migration whose transaction has
+committed. `schema.online` (in `/readyz` and `/api/v1/info`) is `running` while steps are to run, `attention` when one failed or waits for a
+server that can run it, `complete` when every step is done, and absent when no online migration has been applied. It is a state and nothing more;
+which step and why are for `launchway doctor migrations`, which lists each open job with its rows, its holder and its error, and
+exits 1 on `attention`. The catalog comparison at start is skipped while steps are to run (the index or key is not there yet on
+purpose) and made once they are done. Code that needs what a step does asks `Engine.OnlineDone(ctx, migration)` and takes the old path while it is false.
+
+**Compatibility.** A build older than an online migration keeps running against a half-done one: nothing in an online step raises
+the minimum, and the jobs table is ignored by it. A newer build does not skip an unfinished step: it runs the steps that are left,
+in order, before its own. Only a contract migration raises `schema_min`, and only when its steps are complete; it is
+recorded `breaking`, so a build older than it is then refused as for any breaking migration, and the way back is the backup taken
+before it. It must name the online migrations it `needs`.
+
+**SQLite.** SQLite has no concurrent builds and its tables are small. A migration declares each step's SQLite form; on SQLite the
+migration's transaction runs those statements, the jobs are recorded `done`, and a contract migration raises the minimum at once. The
+catalog expectation of each database is checked in as before, and `TestCatalogOfASteppedDatabaseWithOnlineStepsEqualsAFreshOne` steps a migration with online steps through each database.
+
+**Roles.** The steps that change tables need the role that owns them; the batches need only the server's own. A server that is not
+the owner refuses an online migration at start, before it applies anything, naming the tables and the role (the transaction part is
+not applied and nothing is left half done). Once the migration is applied, a server that is not the owner serves, runs the batches, and leaves an owner
+step waiting with its reason in the job row (readiness says `attention`) until a server that connects as the owner runs it. A
+separate migrate command is planned; until it exists, start one server with the owner's database address, or call `engine.MigrateAll`
+as the owner, which brings the schema up and runs every step to the end.
+
+**The checksum** of an online or contract migration is the hash of its transaction part, its kind, what it needs, and each step in order with its
+name, who runs it, its version and its statements on the database in use, so a shipped step cannot be edited, as a shipped statement cannot. A step whose work is Go
+(a backfill) declares its statement text and a version string, and both are hashed. A startup migration is hashed as it always was.
+
+**Testing** an online migration: `withOnline` in `internal/engine/online_test.go` registers throwaway migrations for a test; the
+tests there kill a runner at every point (after the lease, in the middle of a backfill, after a step ran and before it was
+recorded), take a step over when the lease runs out, and refuse a write by a server that lost the lease.
 
 ## Testing
 

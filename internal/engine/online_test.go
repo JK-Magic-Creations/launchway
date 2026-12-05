@@ -747,3 +747,26 @@ func TestLintMessagesOfTheOnlineRulesSayWhatToDo(t *testing.T) {
 		}
 	}
 }
+
+// `launchway doctor migrations` reads the jobs: what is still to run, and a step that failed or waits makes the report unhealthy.
+func TestLedgerReportShowsTheOnlineJobs(t *testing.T) {
+	needOnlinePG(t)
+	withOnline(t, fx96())
+	d := openFixture(t, testdb.Empty(t), 96)
+	ctx := context.Background()
+	rep, err := (&Inspected{d: d}).Ledger(ctx)
+	if err != nil || rep.Online != "running" || len(rep.Jobs) != 2 || !rep.Healthy() {
+		t.Fatalf("online %q, %d jobs, healthy %v, catalog %s: %v", rep.Online, len(rep.Jobs), rep.Healthy(), rep.Catalog.State, err)
+	}
+	if err := (online.Jobs{Q: d.DB, PG: true}).Note(ctx, 96, "fill-base", "waits for the owner"); err != nil {
+		t.Fatal(err)
+	}
+	if rep, _ = (&Inspected{d: d}).Ledger(ctx); rep.Online != "attention" || rep.Healthy() {
+		t.Fatalf("a step with an error: online %q healthy %v", rep.Online, rep.Healthy())
+	}
+	finishOnline(t, d, 96)
+	// (The fixture's table is not in the build's catalog, so the comparison then says drift; the jobs are what is read here.)
+	if rep, _ = (&Inspected{d: d}).Ledger(ctx); rep.Online != "complete" || len(rep.Problems) != 0 {
+		t.Fatalf("after: online %q, problems %v", rep.Online, rep.Problems)
+	}
+}

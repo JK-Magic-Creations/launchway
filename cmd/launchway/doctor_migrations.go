@@ -117,6 +117,9 @@ func ledgerLines(r engine.LedgerReport, summary bool) []string {
 		for _, m := range r.Migrations {
 			line := fmt.Sprintf("  %3d  %-8s %-10s %s  %s  %6d ms  build %s", m.Number, m.Compat, m.Origin, short12(m.SHA256),
 				time.UnixMilli(m.AppliedAt).UTC().Format("2006-01-02 15:04"), m.DurationMs, m.Build)
+			if m.Kind != "" && m.Kind != "startup" {
+				line += "  " + m.Kind + " migration"
+			}
 			if m.Origin == "accepted" {
 				line += fmt.Sprintf("  accepted by %s on %s (was %s): %s", m.AcceptedBy, time.UnixMilli(m.AcceptedAt).UTC().Format("2006-01-02"), short12(m.AcceptedFrom), m.AcceptedReason)
 			}
@@ -154,6 +157,7 @@ func ledgerLines(r engine.LedgerReport, summary bool) []string {
 			"  to change the schema, add a new migration. A server will not start until this is right (docs/development/migrations.md).",
 			"  Only if the two texts are known to be equivalent: launchway doctor migrations --accept N --reason \"...\" (servers stopped).")
 	}
+	out = append(out, onlineLines(r)...)
 	c := r.Catalog
 	switch c.State {
 	case "ok":
@@ -183,4 +187,39 @@ func short12(s string) string {
 		return s[:12]
 	}
 	return s
+}
+
+// onlineLines says where the online part of the migrations stands: what is still to run, and why a step waits or failed.
+func onlineLines(r engine.LedgerReport) []string {
+	switch r.Online {
+	case "":
+		return nil
+	case "complete":
+		return []string{fmt.Sprintf("Online steps ........... all %d are done", len(r.Jobs))}
+	}
+	open := 0
+	for _, j := range r.Jobs {
+		if j.State != "done" {
+			open++
+		}
+	}
+	head := "running: the server serves while they run"
+	if r.Online == "attention" {
+		head = "NEED ATTENTION: a step failed or waits for a server that can run it"
+	}
+	out := []string{fmt.Sprintf("Online steps ........... %d of %d still to run (%s)", open, len(r.Jobs), head)}
+	for _, j := range r.Jobs {
+		if j.State == "done" {
+			continue
+		}
+		line := fmt.Sprintf("  migration %d, step %s (%s, runs as %s)  %s", j.Migration, j.Step, j.State, j.RunsAs, "rows "+fmt.Sprint(j.RowsDone))
+		if j.Holder != "" {
+			line += ", held by " + j.Holder + " until " + time.UnixMilli(j.LeaseUntil).UTC().Format("15:04:05 UTC")
+		}
+		if j.LastError != "" {
+			line += "\n      " + j.LastError
+		}
+		out = append(out, line)
+	}
+	return out
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
+	"github.com/jk-magic-creations/launchway/internal/store/online"
 )
 
 // LedgerReport is what `launchway doctor migrations` prints: the ledger, what is wrong with it, and how the catalog compares
@@ -25,10 +26,20 @@ type LedgerReport struct {
 	StoredCatalogSHA256 string        `json:"stored_catalog_sha256,omitempty"`
 	CheckedAt           int64         `json:"catalog_checked_at_ms,omitempty"`
 	Catalog             CatalogStatus `json:"catalog"`
+	// Online is where the online part of the migrations stands ("" none, running, attention, complete), and Jobs each step with
+	// its cursor, rows, holder and last error (migration_jobs). For the operator: the public readiness answer has the state only.
+	Online string      `json:"online,omitempty"`
+	Jobs   []OnlineJob `json:"online_jobs,omitempty"`
 }
 
+// OnlineJob is one row of migration_jobs, as the report lists it.
+type OnlineJob = online.Job
+
 // Healthy reports whether nothing needs attention: no problem with the ledger and no catalog drift.
-func (r LedgerReport) Healthy() bool { return len(r.Problems) == 0 && r.Catalog.State != "drift" }
+// A step that failed or waits for a server that can run it needs attention too; steps that are running do not.
+func (r LedgerReport) Healthy() bool {
+	return len(r.Problems) == 0 && r.Catalog.State != "drift" && r.Online != "attention"
+}
 
 // Ledger reads the ledger and the catalog of the database.
 func (i *Inspected) Ledger(ctx context.Context) (LedgerReport, error) {
@@ -62,6 +73,23 @@ func (i *Inspected) Ledger(ctx context.Context) (LedgerReport, error) {
 		}
 	} else if info.Database >= schemaLedger {
 		rep.Problems = append(rep.Problems, LedgerProblem{Kind: "missing", Detail: "the database records a schema that has a ledger, and has none"})
+	}
+	if info.Database >= schemaJobs {
+		if ok, err := store.TableExists(dbxConn{d}, d.pg, "migration_jobs"); err == nil && ok {
+			if rep.Jobs, err = (online.Jobs{Q: d.DB, PG: d.pg}).All(ctx); err != nil {
+				return rep, err
+			}
+			open, troubled := 0, 0
+			for _, j := range rep.Jobs {
+				if j.State != online.StateDone {
+					open++
+					if j.State == online.StateFailed || j.LastError != "" {
+						troubled++
+					}
+				}
+			}
+			rep.Online = onlineState(len(rep.Jobs), open, troubled)
+		}
 	}
 	// The catalog is compared without writing the fingerprint: the doctor changes nothing.
 	info.Code = known
