@@ -48,19 +48,15 @@ var (
 	// newer version of Launchway than this server: only a newer server may
 	// change it (see RunState.NotUnderstood).
 	ErrNeedsNewer = errors.New("needs a newer Launchway server")
-	// ErrAlreadyClaimed means another server has already acted on a change
-	// to a ref (see RefChange).
+	// ErrAlreadyClaimed means another server has already acted on a change to a ref (see RefChange).
 	ErrAlreadyClaimed = errors.New("another server has already handled this change")
 )
 
 // Options configure an Engine.
 type Options struct {
-	Database  string // a SQLite file, or a postgres:// URL that several servers share
-	MultiBase bool   // several Bases in one installation; one-way (store.Env.ContractKeys, docs/development/the-wall.md)
-	// WallWithoutPolicies is for tests: with MultiBase on, opening requires the keys of the wall and not its row-level
-	// security. A test package whose statements are not yet all bound to an Organization opens a database that has no
-	// policies this way; it is named here so that no test leaves them off by accident (internal/testdb, NewWalled).
-	WallWithoutPolicies bool
+	Database            string // a SQLite file, or a postgres:// URL that several servers share
+	MultiBase           bool   // several Bases in one installation; one-way (store.Env.ContractKeys, docs/development/the-wall.md)
+	WallWithoutPolicies bool   // tests only: with MultiBase on, opening requires the wall's keys and not its row-level security (testdb.NewWalled)
 	// ArtifactsFromDatabase, if set, is called as the engine opens with the
 	// spec of the stored installation object (schema 23), if there is one;
 	// it returns the artifact options that spec says (where artifacts are
@@ -121,18 +117,17 @@ type Options struct {
 
 // Engine is safe for concurrent use.
 type Engine struct {
-	wallWithoutPolicies bool // Options.WallWithoutPolicies
-	db                  *dbx
-	wall                wallState // Bases and the identity store (wall.go)
-	hub                 *hub.Hub
-	log                 *slog.Logger
-	ttl                 time.Duration
-	runnerTimeout       time.Duration
-	maxLost             int
-	now                 func() time.Time
-	schema              int    // the newest schema this build knows: its tables, columns and events
-	instance            string // tags this process's notifications, so it can ignore its own
-	channel             string // the PostgreSQL notification channel
+	db            *dbx
+	wall          wallState // Bases and the identity store (wall.go)
+	hub           *hub.Hub
+	log           *slog.Logger
+	ttl           time.Duration
+	runnerTimeout time.Duration
+	maxLost       int
+	now           func() time.Time
+	schema        int    // the newest schema this build knows: its tables, columns and events
+	instance      string // tags this process's notifications, so it can ignore its own
+	channel       string // the PostgreSQL notification channel
 	// arts is where artifacts are kept (Store and its settings, which
 	// the server's bootstrap file gives); their limits and retention are
 	// in the live configuration.
@@ -333,8 +328,7 @@ func Open(o Options) (*Engine, error) {
 	}
 	db.clk = clk
 	e := &Engine{
-		wallWithoutPolicies: o.WallWithoutPolicies,
-		db:                  db, hub: o.Hub, log: o.Logger, ttl: o.LeaseTTL, runnerTimeout: o.RunnerTimeout, maxLost: o.MaxLost, now: o.Now,
+		db: db, hub: o.Hub, log: o.Logger, ttl: o.LeaseTTL, runnerTimeout: o.RunnerTimeout, maxLost: o.MaxLost, now: o.Now,
 		schema:     known,
 		arts:       arts,
 		deployKick: make(chan struct{}, 1),
@@ -352,7 +346,7 @@ func Open(o Options) (*Engine, error) {
 		}
 		e.channel = channelFor(schema)
 	}
-	if err := e.openWall(o.MultiBase); err != nil {
+	if err := e.openWall(o.MultiBase, o.WallWithoutPolicies); err != nil {
 		db.Close()
 		return nil, err
 	}

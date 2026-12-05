@@ -106,7 +106,7 @@ func (c txConn) Rollback() error                             { return c.t.Rollba
 // (the keys of the contracted tables begin with base_id, every Base table has row-level security) and changes nothing when it
 // is; when it is not, it refuses, naming the command that builds it, unless the role owns every table the build would change
 // (checkWall). On SQLite it makes the identity keys composite (once, one-way), as before.
-func (e *Engine) openWall(multi bool) error {
+func (e *Engine) openWall(multi, withoutPolicies bool) error {
 	env := &store.Env{DB: dbxConn{e.db}, PG: e.db.pg, WriteLock: e.writeLock, WriteLockCtx: e.writeLockCtx}
 	reg := store.NewRegistry(env, multi)
 	keys := store.NewKeys(env, reg)
@@ -121,7 +121,7 @@ func (e *Engine) openWall(multi bool) error {
 		// SQLite has no row-level security and no catalog to read: the contractions run at open as they always have.
 		return buildWall(ctx, env, true)
 	}
-	if err := e.checkWall(ctx, env, !e.wallWithoutPolicies); err != nil {
+	if err := e.checkWall(ctx, env, !withoutPolicies); err != nil {
 		return err
 	}
 	if role, err := env.CheckRole(ctx); err == nil && !role.Restricted {
