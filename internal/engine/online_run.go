@@ -41,6 +41,10 @@ type onlineRunner struct {
 
 var errKilled = errors.New("online: the runner was stopped at a test's crash point")
 
+// errStepWaits is what runStep returns for a step it did not start because this server cannot run it (it is not the tables' owner):
+// the step waits, with its reason in its row, and the runner goes on without it.
+var errStepWaits = errors.New("online: the step waits for a server that can run it")
+
 func newHolder() string {
 	host, _ := os.Hostname()
 	b := make([]byte, 4)
@@ -80,6 +84,7 @@ func (r *onlineRunner) ensureJobs(ctx context.Context, version int) error {
 // runPending runs steps, one after another, until none can run now. It returns how many jobs are open (of any migration) when it
 // stops, and whether it ran anything.
 func (r *onlineRunner) runPending(ctx context.Context) (open int, ran bool, err error) {
+	waiting := map[string]bool{} // steps this server cannot run: not looked at again in this pass
 	for {
 		all, err := r.jobs().All(ctx)
 		if err != nil {
@@ -98,7 +103,7 @@ func (r *onlineRunner) runPending(ctx context.Context) (open int, ran bool, err 
 		}
 		for i := range all {
 			j := all[i]
-			if j.State == online.StateDone || j.Migration > r.known || next != nil {
+			if j.State == online.StateDone || j.Migration > r.known || next != nil || waiting[j.Job] {
 				continue
 			}
 			m := onlineOf(j.Migration)
@@ -131,6 +136,10 @@ func (r *onlineRunner) runPending(ctx context.Context) (open int, ran bool, err 
 			return open, ran, r.finishContracts(ctx)
 		}
 		if err := r.runStep(ctx, *next, *nextStep); err != nil {
+			if errors.Is(err, errStepWaits) {
+				waiting[next.Job] = true
+				continue
+			}
 			if errors.Is(err, errKilled) || ctx.Err() != nil {
 				return open, ran, err
 			}
@@ -210,7 +219,7 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 				r.log.Warn("an online migration step needs the owner of the tables and this server is not the owner; the step waits", "migration", j.Migration, "step", s.Name, "role", role, "tables", not)
 				_ = jobs.Note(ctx, j.Migration, s.Name, msg)
 			}
-			return nil
+			return errStepWaits
 		}
 	}
 	held, ok, err := jobs.Acquire(ctx, j.Migration, s.Name, r.holder, r.now(), r.ttl.Milliseconds())
