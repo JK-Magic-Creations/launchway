@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -47,6 +48,9 @@ func readLintSample(t *testing.T, path string) (ms []lintMigration, want []strin
 	registry = map[string]store.Growth{}
 	c := breaking
 	var existing []string
+	var kind string
+	var needs []int
+	var steps []lintStep
 	for _, line := range strings.Split(string(raw), "\n") {
 		k, v, ok := strings.Cut(strings.TrimPrefix(line, "-- "), ": ")
 		if !strings.HasPrefix(line, "-- ") {
@@ -67,13 +71,29 @@ func readLintSample(t *testing.T, path string) (ms []lintMigration, want []strin
 			registry[f[0]] = store.Growth(f[1])
 		case "want":
 			want = strings.Fields(v)
+		case "kind":
+			kind = v
+		case "needs":
+			for _, f := range strings.Fields(v) {
+				n, _ := strconv.Atoi(f)
+				needs = append(needs, n)
+			}
+		case "step", "backfill":
+			// -- step: owner | name | SQL            -- backfill: app | name | batch | SQL (the batch may be empty: no bound declared)
+			f := strings.SplitN(v, " | ", 4)
+			st := lintStep{RunsAs: f[0], Name: f[1], SQL: f[len(f)-1]}
+			if k == "backfill" {
+				st.Backfill = true
+				st.Batch, _ = strconv.Atoi(f[2])
+			}
+			steps = append(steps, st)
 		}
 	}
 	var setup strings.Builder
 	for _, n := range existing {
 		setup.WriteString("CREATE TABLE " + n + " (id TEXT PRIMARY KEY, note TEXT, size INTEGER, at INTEGER, key TEXT, kind TEXT, run_id TEXT, name TEXT);\n")
 	}
-	ms = []lintMigration{{Number: 1, Compat: breaking, SQL: setup.String()}, {Number: 2, Compat: c, SQL: string(raw)}}
+	ms = []lintMigration{{Number: 1, Compat: breaking, SQL: setup.String()}, {Number: 2, Compat: c, SQL: string(raw), Kind: kind, Needs: needs, Steps: steps}}
 	return ms, want, registry
 }
 

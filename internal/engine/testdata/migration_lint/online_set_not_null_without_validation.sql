@@ -1,0 +1,6 @@
+-- compat: breaking
+-- kind: online
+-- existing: events
+-- class: events grows
+-- step: owner | not-null | ALTER TABLE events ALTER COLUMN run_id SET NOT NULL
+-- want: large-table-rewrite

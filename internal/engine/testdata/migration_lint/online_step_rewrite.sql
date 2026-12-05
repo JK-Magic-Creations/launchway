@@ -1,0 +1,6 @@
+-- compat: breaking
+-- kind: online
+-- existing: events
+-- class: events grows
+-- step: owner | type | ALTER TABLE events ALTER COLUMN at TYPE TEXT
+-- want: large-table-rewrite

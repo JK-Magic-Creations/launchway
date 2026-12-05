@@ -1,0 +1,6 @@
+-- compat: additive
+-- kind: online
+-- existing: events
+-- class: events grows
+-- step: owner | build-at | CREATE INDEX CONCURRENTLY events_at ON events(at)
+-- want:

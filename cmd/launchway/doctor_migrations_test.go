@@ -120,3 +120,26 @@ func TestDoctorSummaryListsAcceptedChecksums(t *testing.T) {
 		t.Errorf("the summary claims nothing was accepted:\n%s", text)
 	}
 }
+
+func TestDoctorSaysWhatIsStillToRunOnline(t *testing.T) {
+	rep := engine.LedgerReport{Online: "attention", Jobs: []engine.OnlineJob{
+		{Migration: 96, Step: "fill", State: "done", RunsAs: "app"},
+		{Migration: 96, Step: "index", State: "waiting", RunsAs: "owner", LastError: "does not own the table"},
+		{Migration: 97, Step: "key", State: "running", RunsAs: "owner", Holder: "host/1/ab", LeaseUntil: 1_700_000_000_000, RowsDone: 5},
+	}}
+	text := strings.Join(onlineLines(rep), "\n")
+	for _, want := range []string{"2 of 3 still to run", "NEED ATTENTION", "migration 96, step index (waiting", "does not own the table", "held by host/1/ab"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the report lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "step fill") {
+		t.Errorf("a step that is done is listed:\n%s", text)
+	}
+	if got := onlineLines(engine.LedgerReport{Online: "complete", Jobs: make([]engine.OnlineJob, 3)}); len(got) != 1 || !strings.Contains(got[0], "all 3 are done") {
+		t.Errorf("%v", got)
+	}
+	if onlineLines(engine.LedgerReport{}) != nil {
+		t.Error("a database with no online migration prints a line")
+	}
+}

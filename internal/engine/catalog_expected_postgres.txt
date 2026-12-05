@@ -294,6 +294,12 @@ C caches.sha256 text NOT NULL DEFAULT ''::text
 C caches.status text NOT NULL
 C caches.store text NOT NULL DEFAULT ''::text
 C caches.upload_id text NOT NULL DEFAULT ''::text
+C cell_servers.build text NOT NULL
+C cell_servers.roles text NOT NULL DEFAULT ''::text
+C cell_servers.schema_known integer NOT NULL
+C cell_servers.seen_at bigint NOT NULL
+C cell_servers.server_id text NOT NULL
+C cell_servers.started_at bigint NOT NULL
 C change_approvals.actor text NOT NULL
 C change_approvals.at bigint NOT NULL DEFAULT 0
 C change_approvals.base_id text NOT NULL
@@ -1092,6 +1098,30 @@ C memberships.role text NOT NULL DEFAULT ''::text
 C memberships.state text NOT NULL DEFAULT 'active'::text
 C meta.key text NOT NULL
 C meta.value text NOT NULL
+C migration_actions.action text NOT NULL
+C migration_actions.actor text NOT NULL
+C migration_actions.at bigint NOT NULL
+C migration_actions.audited_at bigint NOT NULL DEFAULT 0
+C migration_actions.id text NOT NULL
+C migration_actions.migration integer NOT NULL
+C migration_actions.reason text NOT NULL
+C migration_actions.step text NOT NULL DEFAULT ''::text
+C migration_jobs.attempts integer NOT NULL DEFAULT 0
+C migration_jobs.cursor text NOT NULL DEFAULT ''::text
+C migration_jobs.fence bigint NOT NULL DEFAULT 0
+C migration_jobs.finished_at bigint NOT NULL DEFAULT 0
+C migration_jobs.heartbeat_at bigint NOT NULL DEFAULT 0
+C migration_jobs.holder text NOT NULL DEFAULT ''::text
+C migration_jobs.job text NOT NULL
+C migration_jobs.last_error text NOT NULL DEFAULT ''::text
+C migration_jobs.lease_until bigint NOT NULL DEFAULT 0
+C migration_jobs.migration integer NOT NULL
+C migration_jobs.ordinal integer NOT NULL
+C migration_jobs.rows_done bigint NOT NULL DEFAULT 0
+C migration_jobs.runs_as text NOT NULL
+C migration_jobs.started_at bigint NOT NULL DEFAULT 0
+C migration_jobs.state text NOT NULL DEFAULT 'waiting'::text
+C migration_jobs.step text NOT NULL
 C notice_people.digest integer NOT NULL DEFAULT 0
 C notice_people.digest_hour integer NOT NULL DEFAULT 8
 C notice_people.last_digest_at bigint NOT NULL DEFAULT 0
@@ -2760,6 +2790,7 @@ I caches.caches_entry_generation CREATE UNIQUE INDEX caches_entry_generation ON 
 I caches.caches_pkey CREATE UNIQUE INDEX caches_pkey ON caches USING btree (id)
 I caches.caches_project CREATE INDEX caches_project ON caches USING btree (project, status, last_used_at)
 I caches.caches_status CREATE INDEX caches_status ON caches USING btree (status, last_used_at)
+I cell_servers.cell_servers_pkey CREATE UNIQUE INDEX cell_servers_pkey ON cell_servers USING btree (server_id)
 I change_approvals.change_approvals_pkey CREATE UNIQUE INDEX change_approvals_pkey ON change_approvals USING btree (base_id, change_id, actor)
 I change_events.change_events_pkey CREATE UNIQUE INDEX change_events_pkey ON change_events USING btree (base_id, change_id, seq)
 I change_freezes.change_freezes_pkey CREATE UNIQUE INDEX change_freezes_pkey ON change_freezes USING btree (base_id, id)
@@ -2919,6 +2950,9 @@ I mail_queue.mail_queue_pkey CREATE UNIQUE INDEX mail_queue_pkey ON mail_queue U
 I memberships.memberships_base_id_handle_key CREATE UNIQUE INDEX memberships_base_id_handle_key ON memberships USING btree (base_id, handle)
 I memberships.memberships_pkey CREATE UNIQUE INDEX memberships_pkey ON memberships USING btree (base_id, account_id)
 I meta.meta_pkey CREATE UNIQUE INDEX meta_pkey ON meta USING btree (key)
+I migration_actions.migration_actions_pkey CREATE UNIQUE INDEX migration_actions_pkey ON migration_actions USING btree (id)
+I migration_jobs.migration_jobs_open_idx CREATE INDEX migration_jobs_open_idx ON migration_jobs USING btree (state) WHERE (state <> 'done'::text)
+I migration_jobs.migration_jobs_pkey CREATE UNIQUE INDEX migration_jobs_pkey ON migration_jobs USING btree (job)
 I notice_people.notice_people_pkey CREATE UNIQUE INDEX notice_people_pkey ON notice_people USING btree (person)
 I notice_prefs.notice_prefs_pkey CREATE UNIQUE INDEX notice_prefs_pkey ON notice_prefs USING btree (person, kind)
 I notice_watch.notice_watch_pkey CREATE UNIQUE INDEX notice_watch_pkey ON notice_watch USING btree (person, scope)
@@ -3361,6 +3395,7 @@ K cac_reports.cac_reports_pkey PRIMARY KEY (id)
 K cache_policy.cache_policy_pkey PRIMARY KEY (project)
 K cache_usage.cache_usage_pkey PRIMARY KEY (project)
 K caches.caches_pkey PRIMARY KEY (id)
+K cell_servers.cell_servers_pkey PRIMARY KEY (server_id)
 K change_approvals.change_approvals_pkey PRIMARY KEY (base_id, change_id, actor)
 K change_events.change_events_pkey PRIMARY KEY (base_id, change_id, seq)
 K change_freezes.change_freezes_pkey PRIMARY KEY (base_id, id)
@@ -3439,6 +3474,9 @@ K mail_queue.mail_queue_pkey PRIMARY KEY (id)
 K memberships.memberships_base_id_handle_key UNIQUE (base_id, handle)
 K memberships.memberships_pkey PRIMARY KEY (base_id, account_id)
 K meta.meta_pkey PRIMARY KEY (key)
+K migration_actions.migration_actions_pkey PRIMARY KEY (id)
+K migration_jobs.migration_jobs_migration_fkey FOREIGN KEY (migration) REFERENCES schema_migrations(number)
+K migration_jobs.migration_jobs_pkey PRIMARY KEY (job)
 K notice_people.notice_people_pkey PRIMARY KEY (person)
 K notice_prefs.notice_prefs_pkey PRIMARY KEY (person, kind)
 K notice_watch.notice_watch_pkey PRIMARY KEY (person, scope)
@@ -3641,6 +3679,7 @@ T cac_reports
 T cache_policy
 T cache_usage
 T caches
+T cell_servers
 T change_approvals
 T change_events
 T change_freezes
@@ -3714,6 +3753,8 @@ T logs
 T mail_queue
 T memberships
 T meta
+T migration_actions
+T migration_jobs
 T notice_people
 T notice_prefs
 T notice_watch
