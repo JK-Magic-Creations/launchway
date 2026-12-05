@@ -36,6 +36,7 @@ launchway change   list|show|approve|reject|emergency|review|policy   the change
 launchway incident list|show|declare|confirm|link|mitigate|resolve|rollback   incidents, their likely cause, and a one-tap rollback
 launchway registry status|list|tags|inspect|delete|retention|policy|gc   the built-in image and chart registry
 launchway variables list|effective|set|delete|lock|unlock  variables set at a level; the nearest setting wins
+launchway migrate  [--config launchway.yaml]  bring the database to this build's schema, as the role that owns the tables
 launchway doctor   [database|git|ssh|encryption|registry|migrations]  would this installation survive losing its database? is git new enough? is Git over SSH reachable? are its secrets encrypted at rest? would the built-in registry work?
 launchway encryption init|status|rotate|rewrap   the root key for encryption at rest
 launchway repos    list|get|create|update|delete|deploy-keys|hooks|protected-branches   hosted Git repositories (installation setting forge.hosting)
@@ -1302,6 +1303,16 @@ keys (for a boolean, true) and the off value to the rest. `rules` replaces the e
 file. `--at` makes the change at a time (RFC 3339) instead of now. A key made by `keys create` or `keys rotate` is
 printed once. `plan` changes nothing; `apply` never removes what the file leaves out. `deployments rollback`
 lists the toggle changes made since the version it restores, and `--revert-toggles` reverts them with it.
+
+## launchway migrate
+
+```text
+launchway migrate [--config launchway.yaml] [--require-postgres]
+```
+
+Brings the database to the schema this build needs and exits. It connects with `LAUNCHWAY_MIGRATION_DATABASE`, else `database_migration_url`, else the server's own address, so it can run as the role that owns the tables while the servers run as a role that owns nothing. It waits up to `database_wait` for the database, checks the migration ledger, applies each missing migration (printing each with its time), and repairs migrations an earlier build left empty. It builds the wall between Organizations only when the file says `multi_base: true`; otherwise it never touches it, so running it on a single-Organization installation changes no table keys and creates no row-level security policy. A refusal (an edited migration, a database newer than the build's compatibility allows, an unreachable database) is printed and the exit status is 1. A `LAUNCHWAY_MIGRATION_DATABASE` that is set but empty is refused; `--require-postgres` refuses any address that is not a PostgreSQL URL (the chart's Job passes it). It applies the transaction part of each migration and does not yet run online steps. A second run finds nothing to do and exits 0.
+
+A server started with `server.migrate: never` runs none of this and refuses to start while the database is behind: it says `this database is at schema N and this build needs M; run launchway migrate as the table owner`. With the Helm chart, `database.migration.existingSecret` runs this command as a hook Job before the servers are replaced.
 
 ## launchway doctor
 

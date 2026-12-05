@@ -109,6 +109,7 @@ Usage:
   launchway variables list|effective|set|delete|lock|unlock  variables set at a level; the nearest setting wins
   launchway users    list|setup-code|reset NAME|unlock NAME   built-in accounts, from the server's console
   launchway install  [--answers FILE] [--dry-run] [--uninstall]   the guided installer: this machine or a Kubernetes cluster
+  launchway migrate  [--config launchway.yaml]   bring the database to this build's schema, as the role that owns the tables
   launchway doctor   [database|ssh|security|migrations]             would this installation survive losing its database? is Git over SSH reachable?
   launchway repos    list|get|create|update|delete|deploy-keys|hooks|protected-branches|protected-tags|download|settings   hosted Git repositories (installation setting forge.hosting)
   launchway repos    connection|import|import-all|verify|mirror  bring repositories in from other servers, keep them in step
@@ -184,6 +185,7 @@ var commands = map[string]func([]string) error{
 	"users":            cmdUsers,
 	"service-accounts": cmdServiceAccounts,
 	"bases":            cmdBases,
+	"migrate":          cmdMigrate,
 	"install":          cmdInstall,
 	"work":             cmdWork,
 	"step":             cmdStep,

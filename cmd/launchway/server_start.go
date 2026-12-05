@@ -135,7 +135,11 @@ func (su *serverSetup) openEngine() (*engine.Engine, error) {
 
 func (su *serverSetup) openEngineRaw() (*engine.Engine, error) {
 	live := su.live
-	return engine.Open(engine.Options{Database: su.cfg.DatabaseAddr(), Logger: su.log, AllowSelfApproval: live.AllowSelfApproval, ConnectWait: su.dbWait,
+	if !su.cfg.MigrateNever() && isPostgresAddr(su.cfg.DatabaseAddr()) {
+		su.log.Warn("this server migrates the database as the role it serves with, so that role must own the tables; set server.migrate: never " +
+			"and run `launchway migrate` as the table owner to serve with a role that owns nothing")
+	}
+	return engine.Open(engine.Options{Database: su.cfg.DatabaseAddr(), NoMigrate: su.cfg.MigrateNever(), Logger: su.log, AllowSelfApproval: live.AllowSelfApproval, ConnectWait: su.dbWait,
 		ArtifactsFromDatabase: su.fromDatabase, Tests: live.Tests, Environments: live.Environments, Artifacts: live.Artifacts, Findings: live.Findings,
 		Policy: live.Policy, Reports: live.Reports, HealthSources: live.HealthSources, Models: live.Models, RunnerPools: live.RunnerPools, Queues: live.Queues})
 }
@@ -285,4 +289,9 @@ func startBuiltinRunner(runnerCtx, ctx context.Context, cfg *config.Config, ln n
 		}
 	}()
 	return done, nil
+}
+
+// isPostgresAddr reports whether a database address is a PostgreSQL URL (a SQLite file has no separate owner role).
+func isPostgresAddr(addr string) bool {
+	return strings.HasPrefix(addr, "postgres://") || strings.HasPrefix(addr, "postgresql://")
 }

@@ -336,7 +336,15 @@
       "properties": {
         "url": { "type": "string", "pattern": "^((postgres|postgresql)://.+)?$" },
         "existingSecret": { "type": "string" },
-        "existingSecretKey": { "type": "string", "minLength": 1 }
+        "existingSecretKey": { "type": "string", "minLength": 1 },
+        "migration": {
+          "type": "object",
+          "properties": {
+            "existingSecret": { "type": "string" },
+            "existingSecretKey": { "type": "string", "minLength": 1 },
+            "activeDeadlineSeconds": { "type": "integer", "minimum": 1 }
+          }
+        }
       }
     },
     "encryption": {

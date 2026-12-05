@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -977,7 +976,7 @@ func configRestoreOffline(args []string) error {
 	if err != nil {
 		return err
 	}
-	eng, err := engine.Open(engine.Options{Database: cfg.DatabaseAddr(), ConnectWait: wait, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	eng, err := engine.Open(consoleOptions(cfg, wait))
 	if err != nil {
 		return err
 	}

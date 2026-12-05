@@ -292,7 +292,7 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 		}
 		if len(not) > 0 {
 			msg := fmt.Sprintf("step %s of migration %d changes %s, which the database role %q does not own: it waits for a server that connects as the owner "+
-				"(start one server with the owner's database address; until a separate migrate command exists, nothing else runs it)", s.Name, j.Migration, strings.Join(not, ", "), role)
+				"(start one server with the owner's database address: `launchway migrate` does not yet run online steps, so until it does nothing else runs it)", s.Name, j.Migration, strings.Join(not, ", "), role)
 			if j.LastError != msg {
 				r.log.Warn("an online migration step needs the owner of the tables and this server is not the owner; the step waits", "migration", j.Migration, "step", s.Name, "role", role, "tables", not)
 				_ = jobs.Note(ctx, j.Migration, s.Name, msg)
@@ -575,8 +575,9 @@ func (e *Engine) startOnline(ctx context.Context) {
 // MigrateAll brings the database at addr to the schema this build knows and then runs every online step to the end, in this
 // process, as the role the address names: the owner of the tables, for the steps that change them. It returns when every step is
 // done, or at the first step that cannot run now (a contract step waiting for release or for older servers, a failed step), saying
-// which. It is what a separate migrate command will call; until it exists, a server started with the owner's address does the same
-// work in the background (startOnline).
+// which. `launchway migrate` does not call it yet (it applies the transaction part of each migration and no online step), so the online
+// steps that need the owner are run by a server started with the owner's address, in the background (startOnline); until the command
+// runs them, a server with server.migrate: never cannot do that work.
 func MigrateAll(ctx context.Context, addr string, log *slog.Logger) error {
 	known, err := knownSchema()
 	if err != nil {

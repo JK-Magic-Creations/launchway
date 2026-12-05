@@ -29,8 +29,8 @@ the database, and nothing an administrator manages day to day.
 
 | Stays in the file | Why |
 |---|---|
-| `listen`, `data`, `database`, `database_wait`, `multi_base`, `resilience.stall_budget`, `user` | Where the server runs and how it reaches the database |
-| `server.trust_proxy`, `server.drain_delay` | How it sits behind a proxy or load balancer |
+| `listen`, `data`, `database`, `database_migration_url`, `database_wait`, `multi_base`, `resilience.stall_budget`, `user` | Where the server runs and how it reaches the database |
+| `server.trust_proxy`, `server.drain_delay`, `server.migrate` | How it sits behind a proxy or load balancer |
 | `auth.mode`, `auth.local`, `auth.oidc`, `auth.idle_timeout`, `auth.session_lifetime`, `auth.allow_anonymous` | Sign-in must work before anyone can change anything |
 | `auth.admins` | The first administrators, and the way back in if the role bindings lock everyone out |
 | `runner` (the built-in runner and its secret stores, the AI secret stores) | Process settings of the machine the server runs on |
@@ -141,6 +141,7 @@ runner_pools:
 | `listen` | address | `127.0.0.1:8080` | Where the server listens for the API, the web UI and runners. With `auth.mode: none` it must be a loopback address unless `auth.allow_anonymous` is true |
 | `data` | directory | `launchway-data` | Holds the repository mirrors, the built-in runner's workspaces, the default SQLite database and the default artifacts store. Made absolute |
 | `database` | path or URL | `<data>/launchway.db` | A SQLite file for one server, or a `postgres://` URL that several servers share. `LAUNCHWAY_DATABASE` overrides it |
+| `database_migration_url` | URL | none | The address of the role that owns the tables, used only by [`launchway migrate`](cli.md#launchway-migrate); the server never connects with it. Without it the command uses `database`. `LAUNCHWAY_MIGRATION_DATABASE` overrides it, and is refused when set but empty. Not allowed in the chart's `config.extraConfig`: use `database.migration.existingSecret` |
 | `database_wait` | duration | `60s` | How long a starting server keeps trying a database that does not answer. Checked when the server starts |
 | `multi_base` | boolean | `false` | Turn on several Organizations (customers) in one installation: the wall between them. With one Organization, which is every installation today, nothing changes. In this release it only lets the console command `launchway bases` create a second Base and prove the separation; **the server refuses to start while it is on**, until the web and API paths know which Organization a request is for. Turning it on rewrites the keys of the identity, configuration, variable and key tables once and cannot be undone except from a backup; a build older than schema 80 will not start against the result. With it on, `bases.host` (a wildcard domain such as `*.example.com`) or `bases.path_prefix: true` says how a request is told which Organization it is for. See [every table has an owner](../development/the-wall.md) |
 | `bases.host` | string | empty | With `multi_base` on: a wildcard domain such as `*.example.com`. The part that stands for the star is the label of the Organization a request is for (`acme.example.com` is `acme`). An address that names no active Organization gets the same not-found answer as any other missing page. Ignored with `multi_base` off |
@@ -233,6 +234,7 @@ See [Encryption at rest](../guide/encryption-at-rest.md). The root key is held o
 | `server.trust_proxy` | boolean | `false` | The older switch: believe `X-Forwarded-Proto` and `X-Forwarded-For` from every peer, which is safe only if clients cannot reach the server except through the proxy (a warning is logged). Prefer `server.trusted_proxies` |
 | `server.trusted_proxies` | list of address ranges | none | The proxies in front (CIDR ranges or single addresses). Their `X-Forwarded-For` and `X-Forwarded-Proto` are believed; those of every other peer are ignored. Checked when the server starts |
 | `server.client_address_header` | text | none | The header holding the one client address your edge sets (such as `X-Real-IP`), believed only from a trusted proxy. Empty reads `X-Forwarded-For` |
+| `server.migrate` | `auto` or `never` | `auto` | `auto`: the server brings the database to its own schema as it starts, as the role it serves with (and logs a warning when that is a PostgreSQL role). `never`: it runs no migration and no repair (it still records the catalog fingerprint, one row of data), never builds the wall between Organizations, and refuses to start while the database is behind, saying `run launchway migrate as the table owner`; a database newer than the build is handled as before. Checked when the server starts |
 | `server.drain_delay` | duration | `0s` | How long a stopping server keeps serving after `/readyz` reports not ready, so load balancers that check `/readyz` move away first. Checked when the server starts |
 
 ## Auth

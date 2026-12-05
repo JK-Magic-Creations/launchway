@@ -138,6 +138,11 @@
   "database": {
     "existingSecret": true,
     "existingSecretKey": true,
+    "migration": {
+      "activeDeadlineSeconds": true,
+      "existingSecret": true,
+      "existingSecretKey": true
+    },
     "url": true
   },
   "delivery": {

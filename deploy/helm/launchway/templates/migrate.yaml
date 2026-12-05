@@ -1,0 +1,128 @@
+{{- /* The migration hook Job: with database.migration.existingSecret set, `launchway migrate` runs once, as the role that
+       owns the tables, before the servers start (Helm pre-install and pre-upgrade; Argo CD runs them as PreSync). The servers
+       are then rendered with server.migrate: never and never see this Secret. The Job gets its own copy of the bootstrap
+       settings file as a hook ConfigMap, because the servers' ConfigMap is part of the release and does not exist yet. */ -}}
+{{- if include "launchway.migrationOwner" . | trim }}
+{{- include "launchway.validate" . -}}
+{{- $fullname := include "launchway.fullname" . -}}
+{{- $name := printf "%s-migrate" $fullname -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "launchway.componentLabels" (list . "migrate") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-15"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+data:
+  launchway.yaml: |
+    # Rendered by the Launchway Helm chart: the same bootstrap file the servers read.
+    # The owner's database URL comes from a Secret, as an environment variable.
+    {{- include "launchway.serverConfig" . | nindent 4 }}
+{{- if .Values.networkPolicy.enabled }}
+---
+# The Job's own traffic: DNS and the database, nothing else; nothing comes in.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "launchway.componentLabels" (list . "migrate") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-15"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "launchway.componentSelectorLabels" (list . "migrate") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    {{- include "launchway.dnsEgress" . | nindent 4 }}
+    - ports:
+        - { protocol: TCP, port: {{ .Values.networkPolicy.database.port | int }} }
+      {{- with .Values.networkPolicy.database.cidrs }}
+      to:
+        {{- range . }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+      {{- end }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "launchway.componentLabels" (list . "migrate") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: {{ .Values.database.migration.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "launchway.componentLabels" (list . "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.server.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.server.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: migrate
+          image: {{ include "launchway.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["migrate", "--config", "/etc/launchway/launchway.yaml", "--require-postgres"]
+          env:
+            - name: LAUNCHWAY_MIGRATION_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.migration.existingSecret }}
+                  key: {{ .Values.database.migration.existingSecretKey }}
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/launchway
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/launchway
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        - name: data
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

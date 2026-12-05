@@ -52,6 +52,17 @@ database:
   existingSecret: ""
   # -- The key in existingSecret that holds the URL.
   existingSecretKey: url
+  # The address of the role that OWNS the tables, used only by a hook Job that runs `launchway migrate` before the servers
+  # start. Set existingSecret and the servers get server.migrate: never: they do not migrate, never hold this Secret, and
+  # refuse to start while the database is behind. Needs your own database (database.url or existingSecret): the bundled
+  # one does not exist yet when the hook runs. Unset: the servers migrate for themselves, as before.
+  migration:
+    # -- The name of an existing Secret, in the release namespace, holding the owner's postgres:// URL. Only the hook Job reads it.
+    existingSecret: ""
+    # -- The key in that Secret.
+    existingSecretKey: url
+    # -- How long the Job may run before it is failed (seconds).
+    activeDeadlineSeconds: 1800
 
 # ---------------------------------------------------------------------------------------------
 # The bundled PostgreSQL: one pod on one volume, for a single installation that is backed up at

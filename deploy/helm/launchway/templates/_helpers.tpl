@@ -122,6 +122,11 @@ database's URL is never a stored value: the servers build it from the Secret tha
 {{- .Values.database.url -}}
 {{- end -}}
 
+{{/* "true" when the tables are migrated by a hook Job with its own owner credential (database.migration.existingSecret). */}}
+{{- define "launchway.migrationOwner" -}}
+{{- if .Values.database.migration.existingSecret -}}true{{- end -}}
+{{- end -}}
+
 {{/* Checks that run on every render. */}}
 {{- define "launchway.validate" -}}
 {{- include "launchway.validateKnownValues" . -}}
@@ -134,6 +139,9 @@ database's URL is never a stored value: the servers build it from the Secret tha
 {{- end -}}
 {{- if and .Values.database.url (not (regexMatch "^postgres(ql)?://" .Values.database.url)) -}}
 {{- fail "\n\ndatabase.url must be a postgres:// or postgresql:// URL: several servers cannot share a SQLite file.\n" -}}
+{{- end -}}
+{{- if and (include "launchway.migrationOwner" . | trim) (include "launchway.bundledDB" . | trim) -}}
+{{- fail "\n\ndatabase.migration.existingSecret needs your own database (database.url or database.existingSecret): the bundled database is made after the hook that migrates runs.\n" -}}
 {{- end -}}
 {{- /* The address is required where the chart needs it: a new installation with built-in accounts
        (links in invitations), or an Ingress or route to name. An installation that already runs
@@ -186,7 +194,7 @@ owns may not appear in it.
 */}}
 {{- define "launchway.serverConfig" -}}
 {{- $extra := deepCopy (.Values.config.extraConfig | default dict) -}}
-{{- range $key := list "listen" "data" "database" "projects" "tests" "artifacts" "findings" "reports" "loops" "schedules" "policy" "mcp" "verification" "ai" -}}
+{{- range $key := list "listen" "data" "database" "database_migration_url" "projects" "tests" "artifacts" "findings" "reports" "loops" "schedules" "policy" "mcp" "verification" "ai" -}}
 {{- if hasKey $extra $key -}}
 {{- if eq $key "verification" -}}
 {{- fail "config.extraConfig.verification is not allowed: use delivery.verification.sources, which also gives the deploy runner the sources." -}}
@@ -194,6 +202,8 @@ owns may not appear in it.
 {{- fail "config.extraConfig.ai is not allowed: use ai.models and ai.serverSecretStores." -}}
 {{- else if eq $key "database" -}}
 {{- fail "config.extraConfig.database is not allowed: the database URL must not be in the ConfigMap. Use database.existingSecret or database.url." -}}
+{{- else if eq $key "database_migration_url" -}}
+{{- fail "config.extraConfig.database_migration_url is not allowed: the owner's database URL must not be in the ConfigMap. Use database.migration.existingSecret." -}}
 {{- else if eq $key "data" -}}
 {{- fail "config.extraConfig.data is not allowed: the chart mounts the data directory at /var/lib/launchway." -}}
 {{- else -}}
@@ -362,6 +372,7 @@ owns may not appear in it.
 {{- if and (or .Values.ingress.enabled .Values.httpRoute.enabled) (not (hasKey (get $extra "server" | default dict) "trust_proxy")) -}}
 {{- $_ := set $config "server" (dict "trust_proxy" true) -}}
 {{- end -}}
+{{- if include "launchway.migrationOwner" . | trim }}{{ $srv := get $config "server" | default dict }}{{ $_ := set $srv "migrate" "never" }}{{ $_ := set $config "server" $srv }}{{ end -}}
 {{- with .Values.server.trustedProxies }}{{ $srv := get $config "server" | default dict }}{{ $_ := set $srv "trusted_proxies" . }}{{ $_ := set $config "server" $srv }}{{ end -}}
 {{- with .Values.server.clientAddressHeader }}{{ $srv := get $config "server" | default dict }}{{ $_ := set $srv "client_address_header" . }}{{ $_ := set $config "server" $srv }}{{ end -}}
 {{- $config = merge $config (include "launchway.deliveryServerConfig" . | fromYaml) -}}

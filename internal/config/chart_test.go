@@ -729,3 +729,89 @@ func TestChartDefaultWritesBootstrapKeysOnly(t *testing.T) {
 		t.Errorf("a project in the values is not in the file the first server imports:\n%s", f)
 	}
 }
+
+// helmDocs renders the chart and returns its manifests by "Kind/name".
+func helmDocs(t *testing.T, args ...string) map[string]string {
+	t.Helper()
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("needs helm")
+	}
+	out, err := exec.Command("helm", append([]string{"template", "t", "../../deploy/helm/launchway", "--set", "externalURL=https://launchway.example.com", "--set", "config.extraConfig.auth.mode=none"}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("helm template: %v\n%s", err, out)
+	}
+	docs := map[string]string{}
+	for _, d := range strings.Split(string(out), "\n---\n") {
+		var m struct {
+			Kind     string
+			Metadata struct{ Name string }
+		}
+		if yaml.Unmarshal([]byte(d), &m) == nil && m.Kind != "" {
+			docs[m.Kind+"/"+m.Metadata.Name] = d
+		}
+	}
+	return docs
+}
+
+// With a migration Secret the owner's credential is read by the hook Job that runs `launchway migrate`, and by nothing else:
+// the servers are told not to migrate and do not mount it. Without it nothing changes: no Job, and the servers migrate.
+func TestChartMigratesWithAJobAndServesWithoutTheOwnerSecret(t *testing.T) {
+	with := helmDocs(t, "--set", "database.existingSecret=app-db", "--set", "database.migration.existingSecret=owner-db")
+	job := with["Job/t-launchway-migrate"]
+	if job == "" {
+		t.Fatalf("no migration Job rendered")
+	}
+	for _, want := range []string{"owner-db", "LAUNCHWAY_MIGRATION_DATABASE", `args: ["migrate"`, `"helm.sh/hook": pre-install,pre-upgrade`} {
+		if !strings.Contains(job, want) {
+			t.Errorf("the Job lacks %q:\n%s", want, job)
+		}
+	}
+	if strings.Contains(job, "app-db") {
+		t.Errorf("the Job holds the application's Secret:\n%s", job)
+	}
+	for name, doc := range with {
+		if strings.Contains(doc, "owner-db") && name != "Job/t-launchway-migrate" {
+			t.Errorf("%s mentions the owner's Secret", name)
+		}
+	}
+	server := with["Deployment/t-launchway-server"]
+	if server == "" || strings.Contains(server, "owner-db") || strings.Contains(server, "LAUNCHWAY_MIGRATION_DATABASE") {
+		t.Errorf("the servers' Deployment holds the owner's credential, or is missing:\n%s", server)
+	}
+	if cm := with["ConfigMap/t-launchway-server"]; !strings.Contains(cm, "migrate: never") {
+		t.Errorf("the servers' file does not say server.migrate: never:\n%s", cm)
+	}
+
+	without := helmDocs(t, "--set", "database.existingSecret=app-db")
+	if _, ok := without["Job/t-launchway-migrate"]; ok {
+		t.Error("a migration Job is rendered without a migration Secret")
+	}
+	if cm := without["ConfigMap/t-launchway-server"]; strings.Contains(cm, "migrate:") {
+		t.Errorf("the servers' file changed without a migration Secret:\n%s", cm)
+	}
+}
+
+// The bundled database does not exist when the hook runs, so a migration Secret with it is refused.
+func TestChartRefusesAMigrationSecretWithTheBundledDatabase(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("needs helm")
+	}
+	out, err := exec.Command("helm", "template", "t", "../../deploy/helm/launchway", "--set", "externalURL=https://launchway.example.com",
+		"--set", "config.extraConfig.auth.mode=none", "--set", "database.migration.existingSecret=owner-db").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "database.migration.existingSecret needs your own database") {
+		t.Fatalf("not refused: %v\n%s", err, out)
+	}
+}
+
+// The owner's address must never reach the servers' ConfigMap through the free-form settings.
+func TestChartRefusesTheOwnerURLInExtraConfig(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("needs helm")
+	}
+	out, err := exec.Command("helm", "template", "t", "../../deploy/helm/launchway", "--set", "externalURL=https://launchway.example.com",
+		"--set", "config.extraConfig.auth.mode=none", "--set", "database.existingSecret=app-db",
+		"--set", "config.extraConfig.database_migration_url=postgres://owner:pw@db/x").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "database.migration.existingSecret") || strings.Contains(string(out), "owner:pw") && !strings.Contains(string(out), "not allowed") {
+		t.Fatalf("the owner's URL in extraConfig was not refused: %v\n%s", err, out)
+	}
+}

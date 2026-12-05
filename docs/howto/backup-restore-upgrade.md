@@ -231,6 +231,24 @@ a newer server and left alone; a newer server finishes it.
 On one server, stop it, replace the binary or image, and start it; it migrates the database as it
 starts.
 
+### Migrating as the table owner
+
+By default each server migrates the database as it starts, with the one credential it serves with, so that role must own
+the tables. To keep the owner's credential away from the servers, give the migration its own:
+
+- Set `database_migration_url` (or `LAUNCHWAY_MIGRATION_DATABASE`) to the owner's address, and `server.migrate: never` for the servers.
+- Run `launchway migrate` before the new servers start. It prints each migration it applies with its time, and exits 1 on any refusal.
+- A server with `server.migrate: never` that finds the database behind refuses to start and names the command; one that finds it whole starts without changing anything.
+
+With the Helm chart (your own database, not the bundled one), set `database.migration.existingSecret` to a Secret holding the owner's URL. The chart then runs `launchway migrate` as a hook Job before each install or upgrade (Argo CD runs it as PreSync), renders the servers with `server.migrate: never`, and never gives them that Secret. Servers that are already running keep serving while the Job works; only a server that starts meanwhile waits for the migration lock, as servers that start together do.
+
+Two things to know when you use it:
+
+- **Raise Helm's timeout for long migrations.** `helm upgrade --wait` gives up after 5 minutes by default, and the Job may run for `database.migration.activeDeadlineSeconds` (30 minutes by default). When Helm gives up first, it reports the upgrade as failed and leaves the Job running; the Job still finishes the migration, but the new servers are not rolled out until you run the upgrade again. Pass `--timeout` longer than the Job's deadline for a release with slow migrations. Argo CD has no such limit.
+- **Rolling back only the image does not undo `server.migrate: never`.** The servers' file keeps the key, and a release from before it existed refuses to start on an unknown setting. Remove `database.migration.existingSecret` in the same rollback, so the file is rendered without it and the servers migrate for themselves again; the previous image then runs against the same database.
+
+A server with `server.migrate: never` still writes one row of data when it opens (the catalog fingerprint in `schema_state`), but changes no table, takes no lock and repairs nothing. It never builds the wall between Organizations: with `multi_base` on and the wall not whole it refuses to start, naming `launchway bases build-wall`, which connects with the migration address. The console commands (`launchway users`, `bases`, `config`, `encryption`) follow the same setting. The command refuses an empty `LAUNCHWAY_MIGRATION_DATABASE`, and the chart's Job passes `--require-postgres`, so a missing credential stops the Job instead of migrating some other database. `launchway migrate` does not yet run online steps; see [the command](../reference/cli.md#launchway-migrate).
+
 ### New features wait until every server is upgraded
 
 A server or runner refuses a setting it does not know, and an older server cannot run pipeline keys
