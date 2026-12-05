@@ -30,7 +30,9 @@ const (
 // RLSStatements are the statements that put the wall on one table. They are
 // generated from the registry's table names only.
 func RLSStatements(table string) []string {
-	const pred = `base_id = current_setting('app.base_id', true)`
+	// A pooled connection reads the empty string, not NULL, once a transaction that bound an Organization has ended: NULLIF makes
+	// that the same as unset, so nothing matches.
+	const pred = `base_id = NULLIF(current_setting('app.base_id', true), '')`
 	return []string{
 		`ALTER TABLE ` + table + ` ENABLE ROW LEVEL SECURITY`,
 		`ALTER TABLE ` + table + ` FORCE ROW LEVEL SECURITY`,
@@ -41,50 +43,48 @@ func RLSStatements(table string) []string {
 	}
 }
 
-// EnsureRLS puts the wall on every Scoped table. It is a no-op on SQLite. It
-// is safe to repeat, and it must be run as the table owner (the migration
-// path), never as the application's role. (The owner is bound by FORCE like anyone but a superuser.)
-func (e *Env) EnsureRLS(_ context.Context) error {
+// EnsureRLS puts the wall on every Scoped table that lacks any of it (see WallState) and changes nothing on a table that has
+// all of it, so on a database whose wall is whole it runs no statement and needs no right to change tables. It is a no-op on
+// SQLite. It is safe to repeat, and it must be run as the table owner (the build of the wall), never as the application's
+// role. (The owner is bound by FORCE like anyone but a superuser.)
+func (e *Env) EnsureRLS(ctx context.Context) error {
 	if !e.PG {
 		return nil
 	}
-	err := e.doGlobal(true, func(q Querier) error {
-		for _, name := range Names(Scoped) {
-			for _, stmt := range RLSStatements(name) {
+	st, err := e.WallState(ctx)
+	if err != nil {
+		return err
+	}
+	if len(st.Policies) == 0 {
+		return nil
+	}
+	return e.doGlobal(true, func(q Querier) error {
+		for _, gap := range st.Policies {
+			for _, stmt := range RLSStatements(gap.Table) {
 				if _, err := q.Exec(stmt); err != nil {
-					return fmt.Errorf("putting row-level security on %s: %w", name, err)
+					return fmt.Errorf("putting row-level security on %s: %w", gap.Table, err)
 				}
 			}
 		}
 		return nil
 	})
-	return err
 }
 
-// RLSState says, for each Scoped table, whether row-level security is on and
-// forced and the restrictive policy exists. It reads the catalogs of the
-// current schema; empty on SQLite.
+// RLSState says, for each Scoped table, whether row-level security is on and forced and both policies exist as
+// RLSStatements writes them. It reads the catalogs of the current schema; empty on SQLite.
 func (e *Env) RLSState(_ context.Context) (map[string]bool, error) {
 	out := map[string]bool{}
 	if !e.PG {
 		return out, nil
 	}
-	rows, err := e.DB.Query(`SELECT c.relname, c.relrowsecurity AND c.relforcerowsecurity,
-		EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = ? AND NOT p.polpermissive)
-		FROM pg_class c WHERE c.relkind = 'r' AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())`, policyWall)
+	pol, err := e.policyShapes()
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var name string
-		var forced, policy bool
-		if err := rows.Scan(&name, &forced, &policy); err != nil {
-			return nil, err
-		}
-		out[name] = forced && policy
+	for name := range pol {
+		out[name] = pol.gap(name) == ""
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // RoleInfo describes the database role the store is connected as.

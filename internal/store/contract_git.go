@@ -35,6 +35,16 @@ func (e *Env) ContractGitKeys(_ context.Context, minSchema int) error {
 // Row-level security that was on for a table (enabled and forced) is put back before the transaction ends. A table that has it
 // enabled but not forced ends up with it off after the rebuild, until EnsureRLS runs, which is what every start does next.
 func (e *Env) contractTables(metaKey string, lock int, tables []rebuild, list string, minSchema int) error {
+	if e.PG {
+		// The catalog first: a group whose tables already have their keys needs no transaction, no lock and no right to change them.
+		whole, err := e.groupIsWhole(tables)
+		if err != nil {
+			return err
+		}
+		if whole {
+			return nil
+		}
+	}
 	var err error
 	for attempt := 1; attempt <= contractAttempts; attempt++ {
 		if contractAttemptHook != nil {
@@ -75,13 +85,26 @@ func (e *Env) contractOnce(metaKey string, lock int, tables []rebuild, list stri
 				return err
 			}
 		}
-		var v string
-		err := q.QueryRow(`SELECT value FROM meta WHERE key = ?`, metaKey).Scan(&v)
-		if err == nil && v == "composite" {
-			return nil
-		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+		var err error
+		if e.PG {
+			// The catalog says whether the keys are there, not the marker (a table made again since, or restored from a dump, carries
+			// none of what the marker recorded). Read after the advisory lock: a server that held it has committed by now.
+			whole, err := e.groupIsWhole(tables)
+			if err != nil {
+				return err
+			}
+			if whole {
+				return nil
+			}
+		} else {
+			var v string
+			err = q.QueryRow(`SELECT value FROM meta WHERE key = ?`, metaKey).Scan(&v)
+			if err == nil && v == "composite" {
+				return nil
+			}
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
 		var names []string
 		for _, t := range tables {
