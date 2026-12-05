@@ -56,6 +56,7 @@ var (
 type Options struct {
 	Database            string // a SQLite file, or a postgres:// URL that several servers share
 	MultiBase           bool   // several Bases in one installation; one-way (store.Env.ContractKeys, docs/development/the-wall.md)
+	NoMigrate           bool   // server.migrate: never: change no schema, and refuse a database behind this build, naming `launchway migrate`
 	WallWithoutPolicies bool   // tests only: with MultiBase on, opening requires the wall's keys and not its row-level security (testdb.NewWalled)
 	// ArtifactsFromDatabase, if set, is called as the engine opens with the
 	// spec of the stored installation object (schema 23), if there is one;
@@ -322,7 +323,7 @@ func Open(o Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, _, err := openDB(o.Database, o.ConnectWait, known, o.Logger)
+	db, _, err := openDBWith(o.Database, o.ConnectWait, known, o.Logger, !o.NoMigrate)
 	if err != nil {
 		return nil, err
 	}

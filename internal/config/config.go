@@ -44,7 +44,8 @@ type Config struct {
 	// Database is a SQLite file, or a postgres:// URL that several servers
 	// share. The environment variable LAUNCHWAY_DATABASE overrides it; the
 	// default is launchway.db in the data directory.
-	Database string `yaml:"database"`
+	Database             string `yaml:"database"`
+	DatabaseMigrationURL string `yaml:"database_migration_url"` // the table owner, for `launchway migrate` only (migrate.go)
 	// DatabaseWait: how long a starting server tries an unanswering database; default 60s.
 	DatabaseWait string `yaml:"database_wait"`
 	// MultiBase turns on several Bases in one installation (the wall; docs/development/the-wall.md). Default off.
@@ -561,6 +562,7 @@ type ServerConfig struct {
 	// starts to report it is not ready, so that load balancers that check
 	// /readyz stop sending it requests first; default 0s.
 	DrainDelay string `yaml:"drain_delay"`
+	Migrate    string `yaml:"migrate"` // auto (default) or never; see migrate.go
 }
 
 // AuthConfig controls sign-in and who may do what.
@@ -787,6 +789,9 @@ func readConfig(path string, bootstrap bool) (*Config, error) {
 // any change to it is stored, so both are held to exactly the same rules.
 // path names where it came from in messages.
 func (c *Config) Validate(path string) error {
+	if err := c.validateMigrate(); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
 	if err := c.checkTelling(); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}

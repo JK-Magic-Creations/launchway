@@ -549,3 +549,33 @@ func TestEnvironmentChangeSettingsAreRead(t *testing.T) {
 		t.Fatalf("%+v", e)
 	}
 }
+
+func TestMigrationAddrAndMigrateSetting(t *testing.T) {
+	t.Setenv("LAUNCHWAY_DATABASE", "")
+	t.Setenv("LAUNCHWAY_MIGRATION_DATABASE", "")
+	path := filepath.Join(t.TempDir(), "launchway.yaml")
+	os.WriteFile(path, []byte("database: postgres://app@db/launchway\n"), 0o644)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.MigrationAddr(); got != "postgres://app@db/launchway" || c.MigrateNever() {
+		t.Fatalf("with no second credential: %q never=%v", got, c.MigrateNever())
+	}
+	os.WriteFile(path, []byte("database: postgres://app@db/launchway\ndatabase_migration_url: postgres://owner@db/launchway\nserver:\n  migrate: never\n"), 0o644)
+	c, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.MigrationAddr(); got != "postgres://owner@db/launchway" || !c.MigrateNever() || c.DatabaseAddr() != "postgres://app@db/launchway" {
+		t.Fatalf("with one: %q never=%v", got, c.MigrateNever())
+	}
+	t.Setenv("LAUNCHWAY_MIGRATION_DATABASE", "postgres://env-owner@db/launchway")
+	if got := c.MigrationAddr(); got != "postgres://env-owner@db/launchway" {
+		t.Fatalf("env %q", got)
+	}
+	os.WriteFile(path, []byte("server:\n  migrate: sometimes\n"), 0o644)
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "server.migrate") {
+		t.Fatalf("a bad server.migrate was accepted: %v", err)
+	}
+}

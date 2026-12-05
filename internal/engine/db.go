@@ -63,11 +63,11 @@ func isPostgres(addr string) bool {
 	return strings.HasPrefix(addr, "postgres://") || strings.HasPrefix(addr, "postgresql://")
 }
 
-// openDB opens SQLite at a file path, or PostgreSQL at a postgres:// URL,
+// openDBWith opens SQLite at a file path, or PostgreSQL at a postgres:// URL,
 // brings the schema up to the one this build knows (see migrate), and checks
 // that the recorded schema's tables and columns exist. A database that does
-// not answer is tried again for up to wait.
-func openDB(addr string, wait time.Duration, known int, log *slog.Logger) (*dbx, SchemaInfo, error) {
+// not answer is tried again for up to wait. With doMigrate false it changes nothing (see verifySchema).
+func openDBWith(addr string, wait time.Duration, known int, log *slog.Logger, doMigrate bool) (*dbx, SchemaInfo, error) {
 	var d *dbx
 	if isPostgres(addr) {
 		db, err := store.OpenPool(withApplicationName(addr))
@@ -99,7 +99,7 @@ func openDB(addr string, wait time.Duration, known int, log *slog.Logger) (*dbx,
 		d.Close()
 		return nil, SchemaInfo{}, fmt.Errorf("connecting to the database: %w", err)
 	}
-	info, err := migrate(d, known, log)
+	info, err := migrateOrVerify(d, known, log, doMigrate)
 	if err != nil {
 		d.Close()
 		return nil, info, err
@@ -1460,7 +1460,7 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 	if _, err := waitForTurn(d, func() (struct{}, error) { return struct{}{}, verifyLedger(d, known, log) }); err != nil {
 		return SchemaInfo{}, err
 	}
-	for {
+	for began := time.Now(); ; began = time.Now() {
 		applied, err := waitForTurn(d, func() (int, error) { return migrateCounted(d, known) })
 		if err != nil {
 			return SchemaInfo{}, err
@@ -1469,7 +1469,7 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 			break
 		}
 		log.Info("applied a database migration", "schema", applied, "compatibility", migrations[applied-1].compat.String(),
-			"minimum", minimumFor(applied))
+			"minimum", minimumFor(applied), "took", time.Since(began).Round(time.Millisecond))
 	}
 	info, err := waitForTurn(d, func() (SchemaInfo, error) { return readSchemaRepaired(d, known, log) })
 	if err != nil {
