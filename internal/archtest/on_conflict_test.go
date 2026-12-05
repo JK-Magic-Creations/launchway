@@ -19,10 +19,10 @@ import (
 )
 
 var (
-	reInsertInto  = regexp.MustCompile(`(?is)INSERT\s+(?:OR\s+\w+\s+)?INTO\s+(\S+)`)
-	reOnConflict  = regexp.MustCompile(`(?is)ON\s+CONFLICT\s*\(([^)]*)\)`)
-	reIdentTable  = regexp.MustCompile(`^([a-z_][a-z0-9_]*)(?:[(,].*)?$`)
-	reKeyLine     = regexp.MustCompile(`^K (?:([a-z_0-9]+)\.[a-z_0-9]+|([a-z_0-9]+)) (?:PRIMARY KEY|UNIQUE) \(([^)]*)\)`)
+	reInsertInto = regexp.MustCompile(`(?is)INSERT\s+(?:OR\s+\w+\s+)?INTO\s+(\S+)`)
+	reOnConflict = regexp.MustCompile(`(?is)ON\s+CONFLICT\s*\(([^)]*)\)`)
+	reIdentTable = regexp.MustCompile(`^([a-z_][a-z0-9_]*)(?:[(,].*)?$`)
+	reKeyLine    = regexp.MustCompile(`^K (?:([a-z_0-9]+)\.[a-z_0-9]+|([a-z_0-9]+)) (?:PRIMARY KEY|UNIQUE) \(([^)]*)\)`)
 	// SQLite's listing writes a primary key on one column or more in the column's own line, as PK1, PK2 (its place in the key).
 	reColumnPK    = regexp.MustCompile(`^C ([a-z_0-9]+)\.([a-z_0-9]+) .* PK(\d+)$`)
 	reUniqueIndex = regexp.MustCompile(`^I ([a-z_0-9]+)\.[a-z_0-9]+ CREATE UNIQUE INDEX \S+ ON [a-z_0-9]+(?: USING \w+)? ?\(([^)]*)\)`)

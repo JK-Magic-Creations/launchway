@@ -16,6 +16,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib" // PostgreSQL, for running several servers
 	"github.com/jk-magic-creations/launchway/internal/blobstore"
 	"github.com/jk-magic-creations/launchway/internal/store"
+	"github.com/jk-magic-creations/launchway/internal/store/online"
 	_ "modernc.org/sqlite" // pure Go SQLite, for a single server
 )
 
@@ -32,6 +33,20 @@ type dbx struct {
 	onlineOnce sync.Once
 	// beatAt is when this server last wrote its row of the roster, in milliseconds (online_run.go).
 	beatAt atomic.Int64
+	// beatWarned is when the failure of that write was last logged (0: it is not failing); rosterID is the id the row was written under.
+	beatWarned atomic.Int64
+	rosterID   atomic.Value
+}
+
+// Close removes this server's row of the roster, if it wrote one, and closes the pool: a server that stopped cleanly is not an older server
+// still running.
+func (d *dbx) Close() error {
+	if id, _ := d.rosterID.Load().(string); id != "" && d.pg {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = (online.Roster{Q: d.DB, PG: true}).Delete(ctx, id)
+		cancel()
+	}
+	return d.DB.Close()
 }
 
 type txx struct {

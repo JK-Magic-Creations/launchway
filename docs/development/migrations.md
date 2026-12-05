@@ -664,7 +664,7 @@ Such a change is an **online** migration. There are three kinds, and the ledger 
 |---|---|---|
 | `startup` | The migration's statements, in its one transaction. Every migration so far. | Before servers serve. |
 | `online` | The migration's own statements (often none), as a startup migration, and then **steps**, one after another, outside the transaction. | The steps run while servers serve. |
-| `contract` | An online migration that removes what older builds need (the old key, a column they read). | Its steps wait until the migrations it `needs` are complete and no server older than it is connected. It raises the minimum code schema when its last step is done, and not before. |
+| `contract` | An online migration that removes what older builds need (the old key, a column they read). | Its steps wait until the migrations it `needs` are complete, an operator has released it, and no server older than it is running. It raises the minimum code schema when it begins (before its first step, once released and its needs are met), so a build older than it cannot start in the middle of it; it is recorded as breaking. |
 
 A step is idempotent and resumable: it looks at the catalog first and does only what is left, so running it again after a crash
 is how it finishes. The steps are made by constructors, not written as SQL by hand (`internal/engine/online_steps.go`), each over a
@@ -714,7 +714,7 @@ sees one 150 ms stall every pause: a dump over a large table should not overlap 
 
 **Failures.** A step that fails waits 30 s, then 60 s, doubling to an hour, and is **parked** after six failures in a row (`attempts` in its row):
 the state is `attention` and it is not tried again until a person says so with `launchway doctor migrations --retry N/step --reason "..."`, which
-is recorded in `migration_actions` and written to the audit log at the next start. The runner supervises itself: a failed read or a panic in
+is recorded in `migration_actions` and written to the audit log by a running server within about ten seconds (and at the first tick of a server that starts later). The runner supervises itself: a failed read or a panic in
 a pass is logged and the pass begins again after a pause that grows to a minute; it says in the roster (`cell_servers`, a row of its own) that it
 is alive, and readiness says `attention` when steps have been open for three minutes with no runner heard from, or for a day whatever else is true.
 
@@ -723,7 +723,7 @@ is alive, and readiness says `attention` when steps have been open for three min
 longer run). Until then its first step says `waiting for release` and readiness says `attention`. After the release it still waits for the
 migrations it needs and for servers that do not know its schema to stop. Those are found in the roster (`cell_servers`: every server writes its
 build and the schema it knows every ten seconds, whatever role it connects as) and, for builds before the roster, in the connections of the
-database role that do not name themselves or name an older schema. **The minimum code schema is raised before the first step**, so a build older
+database role that do not name themselves or name an older schema. **The minimum code schema is raised before the first step, and before the servers are looked at**, so a build older
 than the contract cannot start in the middle of it. The roster has the shape of the cell's server roster, so that it can be adopted.
 
 **Steps run in order of migration.** A newer migration's steps wait for an older migration's to be done; a contract that has not started waits for its
@@ -736,6 +736,13 @@ product SQL and checks that its table has a unique key on exactly those columns 
 changes `catalog_expected_*.txt` and the statements in the same commit; the test fails if only one is changed.
 It has no allow-list: it passes with no finding today, and a table that has no unique key in the listing at all, or a listing the parser reads nothing from, fails it too. Run it before any swap.
 
+**Connections.** A step's session advisory lock and a concurrent index build need a session: a direct connection to PostgreSQL, or a pooler in
+session mode. A pooler in transaction mode (PgBouncer's default) sends each statement to any backend, so the lock means nothing and a build can be
+cut: the step checks on every heartbeat that its lock is held by the very connection that took it, and when it is not (the connection dropped, or a
+pooler sits in between) it stops and fails with that reason. Point the server at the database directly, or at a session-mode pooler, before it
+runs an online migration. Runners are named in the jobs table and the roster by the server's own id (the id its log prints when the runner
+starts), not by a host name, so a job row can be traced to a server through its log and no host name is stored in the database.
+
 **What the server says while a step is to run.** `schema.database` is the number of the newest migration whose transaction has
 committed. `schema.online` (in `/readyz` and `/api/v1/info`) is `running` while steps are to run, `attention` when one failed or waits for a
 server that can run it, `complete` when every step is done, and absent when no online migration has been applied. It is a state and nothing more;
@@ -745,7 +752,7 @@ purpose) and made once they are done. Code that needs what a step does asks `Eng
 
 **Compatibility.** A build older than an online migration keeps running against a half-done one: nothing in an online step raises
 the minimum, and the jobs table is ignored by it. A newer build does not skip an unfinished step: it runs the steps that are left,
-older migration first, before its own. Only a contract migration raises `schema_min`, and only when its steps are complete; it is
+older migration first, before its own. Only a contract migration raises `schema_min`, and it does so when it begins (once released and its needs are met), before it looks for older servers and before its first step; it is
 recorded `breaking`, so a build older than it is then refused as for any breaking migration, and the way back is the backup taken
 before it. It must name the online migrations it `needs`.
 

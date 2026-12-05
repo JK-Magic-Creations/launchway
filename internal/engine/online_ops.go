@@ -46,7 +46,8 @@ func (i *Inspected) ReleaseContract(n int, by, reason string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("builds that know less than schema %d can no longer run against this database once the contract has begun, and there is no rollback past it: "+
-		"only a backup taken before it restores them", n), nil
+		"only a backup taken before it restores them. Servers of builds from before the roster are seen only through connections of the same database role; "+
+		"one that connects as another role is not seen, so stop every older server yourself first", n), nil
 }
 
 // RetryStep puts a failed or parked step of an online migration back to waiting, with its failed attempts forgotten.
@@ -59,14 +60,23 @@ func (i *Inspected) RetryStep(n int, step, by, reason string) error {
 	case strings.TrimSpace(by) == "":
 		return errors.New("say who retries it (--by)")
 	}
-	ok, err := (online.Jobs{Q: i.d.DB, PG: i.d.pg}).Retry(context.Background(), n, step)
+	ctx := context.Background()
+	tx, err := i.d.DB.BeginTx(ctx, nil) // the job and the record of the decision change together, or not at all
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	ok, err := (online.Jobs{Q: tx, PG: i.d.pg}).Retry(ctx, n, step)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return fmt.Errorf("migration %d step %q is not failed or parked: there is nothing to retry", n, step)
 	}
-	return i.actions().Record(context.Background(), actionID(), by, "retry", n, step, reason)
+	if err := (online.Actions{Q: tx, PG: i.d.pg}).Record(ctx, actionID(), by, "retry", n, step, reason); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // auditOnlineActions writes to the audit log each operator decision that has not been written there yet. A row is claimed before its

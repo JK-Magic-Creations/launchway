@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"strings"
 	"time"
 
@@ -47,6 +46,7 @@ type onlineRunner struct {
 	// restarts counts the passes that failed and were begun again; retryPause is the first pause before one (a second).
 	restarts   int
 	retryPause time.Duration
+	beatWarned time.Time // when the failure of the runner's heartbeat was last logged
 }
 
 var errKilled = errors.New("online: the runner was stopped at a test's crash point")
@@ -55,11 +55,13 @@ var errKilled = errors.New("online: the runner was stopped at a test's crash poi
 // the step waits and the runner goes on without it.
 var errStepWaits = errors.New("online: the step waits for a server that can run it")
 
+// newHolder names a runner that is not a server's (MigrateAll): a random id. A server's runner is named by the server's own id
+// (Engine.instance), which its log and its row of the roster carry, so an operator can find the server from a job row; no host name
+// is written to the database.
 func newHolder() string {
-	host, _ := os.Hostname()
-	b := make([]byte, 4)
+	b := make([]byte, 6)
 	rand.Read(b)
-	return fmt.Sprintf("%s/%d/%s", host, os.Getpid(), hex.EncodeToString(b))
+	return "mig_" + hex.EncodeToString(b)
 }
 
 func (r *onlineRunner) jobs() online.Jobs { return online.Jobs{Q: r.d.DB, PG: r.d.pg} }
@@ -170,12 +172,6 @@ func (r *onlineRunner) runPending(ctx context.Context) (open int, ran bool, err 
 					}
 					continue
 				}
-				if m.kind == kindContract && j.Ordinal == 0 {
-					// Before the destructive step: a build older than the contract may not start from here on.
-					if err := store.RaiseMinimum(dbxConn{r.d}, j.Migration, now); err != nil {
-						return open, ran, err
-					}
-				}
 			}
 			next, nextStep = &all[i], step
 		}
@@ -220,6 +216,18 @@ func (r *onlineRunner) waitsFor(ctx context.Context, n int, m *onlineMigration, 
 		if !released {
 			return fmt.Sprintf("waiting for release: this contract migration removes what builds before schema %d need and cannot be undone; an operator releases it with "+
 				"`launchway doctor migrations --release %d --reason \"...\"`", n, n), nil
+		}
+	}
+	if m.kind == kindContract && step == &m.steps[0] {
+		// The minimum is raised FIRST, before the servers are looked at: a build older than the contract that starts from here on is refused,
+		// so none can appear between the look and the destructive step, and the ones that run are drained by readiness (they say
+		// incompatible). Raising it is idempotent.
+		now, err := r.jobs().Now(ctx)
+		if err != nil {
+			return "", err
+		}
+		if err := store.RaiseMinimum(dbxConn{r.d}, n, now); err != nil {
+			return "", err
 		}
 	}
 	if r.serversBelow == nil {
@@ -291,10 +299,11 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 	if !ok {
 		return errStepWaits
 	}
+	var lock *online.Lock
 	if r.d.pg {
 		// The lease says who should run the step; the lock says who is running it. A server that took the lease while another still
 		// ran the step (a clock, a pause) must not start the same DDL beside it.
-		release, got, err := online.StepLock(ctx, r.d.DB, j.Migration, j.Ordinal)
+		lk, got, err := online.StepLock(ctx, r.d.DB, j.Migration, j.Ordinal)
 		if err != nil {
 			_ = jobs.Hold(ctx, held, "")
 			return err
@@ -303,13 +312,16 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 			_ = jobs.Hold(ctx, held, "")
 			return errStepWaits
 		}
-		defer release()
+		defer lk.Release()
+		lock = lk
 	}
 	if err := r.at("acquired", held); err != nil {
 		return err
 	}
 	rctx, cancel := context.WithCancel(ctx)
+	defer cancel() // whatever happens below, the heartbeat stops with the step
 	lost := make(chan struct{})
+	var lockErr error // set by the heartbeat before it cancels the step; read after hbDone
 	hbDone := make(chan struct{})
 	go func() {
 		defer close(hbDone)
@@ -325,6 +337,14 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 					cancel()
 					return
 				}
+				if lock != nil {
+					if err := lock.Alive(rctx); err != nil && rctx.Err() == nil {
+						lockErr = err
+						cancel()
+						return
+					}
+					r.beat(rctx) // the runner is alive for as long as a step runs, however long it is
+				}
 			}
 		}
 	}()
@@ -332,13 +352,23 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 	run.Checkpoint = online.BatchCheckpoint(r.d.pg, held, func(cursor string, rows int64) error {
 		return r.at("batch", online.Job{Job: held.Job, Migration: held.Migration, Step: held.Step, Cursor: cursor, RowsDone: rows})
 	})
-	stepErr := s.run(rctx, run)
+	stepErr := func() (err error) {
+		defer func() { // a panic in a step is a failed step, recorded and counted toward parking, not a step that hangs for ever
+			if p := recover(); p != nil {
+				err = fmt.Errorf("the step panicked: %v", p)
+			}
+		}()
+		return s.run(rctx, run)
+	}()
 	cancel()
 	<-hbDone
 	select {
 	case <-lost:
 		return fmt.Errorf("%w: it stopped", online.ErrLeaseLost)
 	default:
+	}
+	if lockErr != nil {
+		stepErr = lockErr // the step was stopped because it was no longer protected: it failed, and says why
 	}
 	if errors.Is(stepErr, errKilled) {
 		return stepErr
@@ -407,15 +437,27 @@ func (r *onlineRunner) run(ctx context.Context, version int) error {
 		if open == 0 {
 			return nil
 		}
-		if r.d.pg {
-			// Said to the roster, in a row of its own, that the runner is alive: readiness says attention when open steps have nobody.
-			if err := (online.Roster{Q: r.d.DB, PG: true}).Beat(ctx, r.holder+"/online", buildName(), r.known, online.RunnerRole); err != nil {
-				r.log.Warn("the online runner could not write its heartbeat", "err", err)
-			}
-		}
+		r.beat(ctx)
 		if err := sleepCtx(ctx, r.poll); err != nil {
 			return err
 		}
+	}
+}
+
+// beat says to the roster, in a row of its own, that the runner is alive (between passes and for as long as a step runs): readiness says
+// attention when open steps have nobody. A failure is logged when it begins and again at most every five minutes, and its end once.
+func (r *onlineRunner) beat(ctx context.Context) {
+	if !r.d.pg {
+		return
+	}
+	err := (online.Roster{Q: r.d.DB, PG: true}).Beat(ctx, r.holder+"/online", buildName(), r.known, online.RunnerRole)
+	switch {
+	case err != nil && ctx.Err() == nil && time.Since(r.beatWarned) > 5*time.Minute:
+		r.beatWarned = time.Now()
+		r.log.Warn("the online runner could not write its heartbeat", "err", err)
+	case err == nil && !r.beatWarned.IsZero():
+		r.beatWarned = time.Time{}
+		r.log.Info("the online runner writes its heartbeat again")
 	}
 }
 
@@ -467,8 +509,16 @@ func (e *Engine) onlineTick(ctx context.Context) {
 	if last := e.db.beatAt.Load(); time.Since(time.UnixMilli(last)) >= 10*time.Second && e.db.beatAt.CompareAndSwap(last, time.Now().UnixMilli()) {
 		roster := online.Roster{Q: e.db.DB, PG: true}
 		if err := roster.Beat(ctx, e.instance, buildName(), e.schema, "server"); err != nil {
-			e.log.Warn("could not write this server's row of the roster", "err", err)
+			if w := e.db.beatWarned.Load(); w == 0 || time.Since(time.UnixMilli(w)) > 5*time.Minute { // when it begins, then at most every five minutes
+				e.db.beatWarned.Store(time.Now().UnixMilli())
+				e.log.Warn("could not write this server's row of the roster", "err", err)
+			}
 		} else {
+			if e.db.beatWarned.Load() != 0 {
+				e.db.beatWarned.Store(0)
+				e.log.Info("this server writes its row of the roster again")
+			}
+			e.db.rosterID.Store(e.instance)
 			_ = roster.Prune(ctx, 24*3_600_000)
 			e.auditOnlineActions(ctx)
 		}
@@ -496,6 +546,8 @@ func (e *Engine) startOnline(ctx context.Context) {
 		return
 	}
 	r := newOnlineRunner(e.db, e.schema, e.log, e.olderThan)
+	r.holder = e.instance
+	e.log.Info("the online migration runner starts", "server", e.instance, "open_steps", st.Open)
 	e.bg.Add(1)
 	go func() {
 		defer e.bg.Done()
@@ -528,6 +580,7 @@ func MigrateAll(ctx context.Context, addr string, log *slog.Logger) error {
 	}
 	e := &Engine{db: d}
 	r := newOnlineRunner(d, known, log, e.olderThan)
+	defer func() { _ = (online.Roster{Q: d.DB, PG: true}).Delete(context.Background(), r.holder) }()
 	if err := r.ensureJobs(ctx, info.Database); err != nil {
 		return err
 	}

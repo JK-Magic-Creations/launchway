@@ -4,9 +4,11 @@ package store
 // database, so a number chosen in two places is one lock. internal/archtest refuses a pg_advisory call with a literal number
 // outside this file, and locks_test.go refuses two names with one number.
 //
-// Two forms exist and cannot overlap: the one-number (bigint) form, for the fixed locks below, and the two-number form with
-// LockClassKeyed as its first number, for locks keyed by text (LockKeys). A name chosen by a tenant is hashed into the second
-// number of the class, so it can never equal a fixed lock.
+// Two forms exist and cannot overlap: the one-number (bigint) form, for the fixed locks below, and the two-number form, whose first
+// number is a class: LockClassKeyed for locks keyed by text (LockKeys; a name chosen by a tenant is hashed into the second number of
+// the class, so it can never equal a fixed lock), and LockClassOnline for the steps of online migrations (the second number is the
+// migration's number times a hundred plus the step's place in it). The classes differ from each other and from the class the database
+// adapter's session lock uses.
 const (
 	LockMigrate          = 7123401 // servers starting together take turns at the schema (session lock)
 	LockContractIdentity = 7123402

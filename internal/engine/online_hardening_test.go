@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/store/online"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
@@ -80,6 +82,7 @@ func TestAStepIsNotRunTwiceEvenWithAStolenLease(t *testing.T) {
 		select {
 		case <-release:
 		case <-ctx.Done():
+		case <-time.After(3 * time.Second): // a second copy of the step would end here, and the test says so
 		}
 		return nil
 	})
@@ -89,7 +92,11 @@ func TestAStepIsNotRunTwiceEvenWithAStolenLease(t *testing.T) {
 	a := testRunner(d, 97, "a")
 	finished := make(chan struct{})
 	go func() { defer close(finished); _, _, _ = a.runPending(ctx) }()
-	<-entered
+	select {
+	case <-entered:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the step never started")
+	}
 	expireLeases(t, d) // the first server paused for longer than its lease
 	b := testRunner(d, 97, "b")
 	if _, _, err := b.runPending(ctx); err != nil {
@@ -331,7 +338,7 @@ func TestContractIsHeldUntilReleasedAndRaisesTheMinimumBeforeItsFirstStep(t *tes
 		t.Fatal("a release of a migration that is not a contract")
 	}
 	warn, err := insp.ReleaseContract(98, "ada", "backup taken, window open")
-	if err != nil || !strings.Contains(warn, "no rollback") {
+	if err != nil || !strings.Contains(warn, "no rollback") || !strings.Contains(warn, "before the roster") {
 		t.Fatalf("%q %v", warn, err)
 	}
 	var minAtFirstStep int
@@ -365,14 +372,23 @@ func TestOlderServersAreSeenThroughTheRoster(t *testing.T) {
 	if err := roster.Beat(ctx, "current-server", "v2", 98, "server"); err != nil {
 		t.Fatal(err)
 	}
+	// (The connections of the shared database that name an older schema are in the list too; only this row is looked at.)
+	has := func(list []string, id string) string {
+		for _, l := range list {
+			if strings.Contains(l, id) {
+				return l
+			}
+		}
+		return ""
+	}
 	got, err := e.olderThan(ctx, 98)
-	if err != nil || len(got) != 1 || !strings.Contains(got[0], "other-role-server") || !strings.Contains(got[0], "schema 96") {
+	if l := has(got, "other-role-server"); err != nil || l == "" || !strings.Contains(l, "schema 96") || has(got, "current-server") != "" {
 		t.Fatalf("%v %v", got, err)
 	}
 	if _, err := d.Exec(`UPDATE cell_servers SET seen_at = 1 WHERE server_id = 'other-role-server'`); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ = e.olderThan(ctx, 98); len(got) != 0 {
+	if got, _ = e.olderThan(ctx, 98); has(got, "other-role-server") != "" {
 		t.Fatalf("a server not heard from for a minute is counted: %v", got)
 	}
 	if err := roster.Prune(ctx, 1000); err != nil {
@@ -465,5 +481,162 @@ func TestAServerWritesItsRowOfTheRoster(t *testing.T) {
 	var roles string
 	if err := e.db.QueryRow(`SELECT schema_known, roles FROM cell_servers WHERE server_id = ?`, e.instance).Scan(&schema, &roles); err != nil || schema != len(migrations) || roles != "server" {
 		t.Fatalf("the roster row: schema %d roles %q %v", schema, roles, err)
+	}
+}
+
+// A panic inside a step is a failed step: recorded with its reason, counted toward parking, its lease let go and its lock released.
+func TestAPanicInsideAStepIsAFailureNotAHang(t *testing.T) {
+	needOnlinePG(t)
+	withOnline(t, stubMigration(97, stubStep("boom", func(ctx context.Context, r *online.Env) error { panic("index out of range") })))
+	d := openFixture(t, testdb.Empty(t), 97)
+	ctx := context.Background()
+	r := testRunner(d, 97, "a")
+	r.ttl = 30 * time.Millisecond // a heartbeat that kept renewing would show within a few of these
+	for i := 1; i <= 3; i++ {
+		if _, _, err := r.runPending(ctx); err != nil {
+			t.Fatal(err)
+		}
+		j := jobsOf(t, d)["97:boom"]
+		if j.Attempts != i || j.Holder != "" || j.LeaseUntil != 0 || !strings.Contains(j.LastError, "panicked") {
+			t.Fatalf("after %d panics: %+v", i, j)
+		}
+		expireFailed(t, d)
+	}
+	if j := jobsOf(t, d)["97:boom"]; j.State != online.StateParked {
+		t.Fatalf("three panics did not park the step: %+v", j)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if j := jobsOf(t, d)["97:boom"]; j.LeaseUntil != 0 || j.Holder != "" {
+		t.Fatalf("something still renews the lease: %+v", j)
+	}
+	release, got, err := online.StepLock(ctx, d.DB, 97, 0)
+	if err != nil || !got {
+		t.Fatalf("the step's lock was not released: %v %v", got, err)
+	}
+	release.Release()
+	if info, _ := (&Engine{db: d, schema: 97}).schemaInfo(ctx); info.Online != "attention" {
+		t.Fatalf("readiness: %q", info.Online)
+	}
+}
+
+// A step whose advisory lock's connection is gone is stopped and failed: it is no longer protected from a second server.
+func TestAStepWhoseLockConnectionIsGoneIsStoppedAndFailed(t *testing.T) {
+	needOnlinePG(t)
+	block := stubStep("block", func(ctx context.Context, r *online.Env) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(8 * time.Second):
+			return errors.New("nobody noticed that the lock was gone")
+		}
+	})
+	withOnline(t, stubMigration(97, block))
+	d := openFixture(t, testdb.Empty(t), 97)
+	ctx := context.Background()
+	r := testRunner(d, 97, "a")
+	r.ttl = 90 * time.Millisecond
+	r.hook = func(point string, j online.Job) error {
+		if point == "acquired" {
+			go func() { // the connection that holds the lock is cut
+				_, err := d.Exec(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND classid = $1::oid AND objid = 9700`, store.LockClassOnline)
+				if err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		return nil
+	}
+	if _, _, err := r.runPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	j := jobsOf(t, d)["97:block"]
+	if j.State != online.StateFailed || j.Attempts != 1 || strings.Contains(j.LastError, "nobody noticed") ||
+		!(strings.Contains(j.LastError, "holds the step's lock is gone") || strings.Contains(j.LastError, "not held by this connection")) {
+		t.Fatalf("%+v", j)
+	}
+}
+
+// The runner is alive in the roster for as long as a step runs, however long the step.
+func TestTheRunnerHeartbeatsTheRosterWhileAStepRuns(t *testing.T) {
+	needOnlinePG(t)
+	long := stubStep("long", func(ctx context.Context, r *online.Env) error {
+		for i := 0; i < 100; i++ {
+			var n int
+			if err := r.DB.QueryRowContext(ctx, `SELECT count(*) FROM cell_servers WHERE roles = 'online-runner'`).Scan(&n); err != nil {
+				return err
+			}
+			if n > 0 {
+				return nil
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		return errors.New("the runner said nothing to the roster while the step ran")
+	})
+	withOnline(t, stubMigration(97, long))
+	d := openFixture(t, testdb.Empty(t), 97)
+	r := testRunner(d, 97, "a")
+	r.ttl = 60 * time.Millisecond
+	if _, _, err := r.runPending(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if j := jobsOf(t, d)["97:long"]; j.State != online.StateDone {
+		t.Fatalf("%+v", j)
+	}
+}
+
+// A server that stops cleanly removes its row of the roster.
+func TestACleanShutdownRemovesTheRowOfTheRoster(t *testing.T) {
+	needOnlinePG(t)
+	addr := testdb.Empty(t)
+	e, err := openAs(t, addr, newClock(), 0, &syncBuffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := e.instance
+	if n := fxCount(t, e.db, `SELECT COUNT(*) FROM cell_servers WHERE server_id = '`+id+`'`); n != 1 {
+		t.Fatalf("no row while running: %d", n)
+	}
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	other := openFixture(t, addr, len(migrations))
+	if n := fxCount(t, other, `SELECT COUNT(*) FROM cell_servers WHERE server_id = '`+id+`'`); n != 0 {
+		t.Fatalf("the row of a server that stopped is still there: %d", n)
+	}
+}
+
+// A heartbeat that cannot be written is logged when it begins, not every time.
+func TestAFailingHeartbeatIsLoggedOnceNotEveryTime(t *testing.T) {
+	needOnlinePG(t)
+	withOnline(t, fxOnline())
+	d := openFixture(t, testdb.Empty(t), 97)
+	var buf syncBuffer
+	r := testRunner(d, 97, "a")
+	r.log = slog.New(slog.NewTextHandler(&buf, nil))
+	d.DB.Close() // every write now fails
+	for i := 0; i < 5; i++ {
+		r.beat(context.Background())
+	}
+	if n := strings.Count(buf.String(), "could not write its heartbeat"); n != 1 {
+		t.Fatalf("logged %d times:\n%s", n, buf.String())
+	}
+}
+
+// A retry changes the job and records the decision together: if the record cannot be written, the step is still parked.
+func TestARetryAndItsRecordAreOneTransaction(t *testing.T) {
+	needOnlinePG(t)
+	withOnline(t, stubMigration(97, stubStep("s", func(ctx context.Context, r *online.Env) error { return errors.New("x") })))
+	d := openFixture(t, testdb.Empty(t), 97)
+	if _, err := d.Exec(`UPDATE migration_jobs SET state = 'parked', attempts = 6 WHERE job = '97:s'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`DROP TABLE migration_actions`); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Inspected{d: d}).RetryStep(97, "s", "ada", "fixed"); err == nil {
+		t.Fatal("a retry with no way to record it was accepted")
+	}
+	if j := jobsOf(t, d)["97:s"]; j.State != online.StateParked || j.Attempts != 6 {
+		t.Fatalf("the retry changed the job and its record was not written: %+v", j)
 	}
 }

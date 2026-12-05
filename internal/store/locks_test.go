@@ -17,8 +17,13 @@ func TestFixedLockNumbersAreUnique(t *testing.T) {
 	if LockClassKeyed == 0x4C574442 {
 		t.Error("the keyed class is the class the database adapter's session lock uses")
 	}
-	if LockClassOnline == LockClassKeyed || LockClassOnline == 0x4C574442 {
-		t.Error("the online class must differ from the keyed class and from the database adapter's session lock class")
+	classes := map[string]int{"LockClassKeyed": LockClassKeyed, "LockClassOnline": LockClassOnline, "LockClassTestServer": LockClassTestServer, "the database adapter's session lock": 0x4C574442}
+	for a, x := range classes {
+		for b, y := range classes {
+			if a < b && x == y {
+				t.Errorf("the lock classes %s and %s are both %#x", a, b, x)
+			}
+		}
 	}
 	if LockClassTestServer == 0x4C574442 || LockClassTestServer == LockClassKeyed {
 		t.Error("the test server's class must differ from the keyed class and from the class the database adapter's session lock uses")

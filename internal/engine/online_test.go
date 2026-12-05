@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"log/slog"
 	"net/url"
@@ -295,44 +296,50 @@ func TestFencedJobWriteRefusedAfterTakeOver(t *testing.T) {
 // The runner of a server whose lease was taken stops its step instead of finishing it.
 func TestARunnerThatLosesItsLeaseStopsItsStep(t *testing.T) {
 	needOnlinePG(t)
-	withOnline(t, fxOnline())
+	stopped := make(chan struct{})
+	// The step does nothing until it is told to stop: it can only end because the runner stopped it.
+	block := stubStep("block", func(ctx context.Context, r *online.Env) error {
+		select {
+		case <-ctx.Done():
+			close(stopped)
+			return ctx.Err()
+		case <-time.After(30 * time.Second):
+			return errors.New("nobody stopped the step")
+		}
+	})
+	withOnline(t, stubMigration(97, block))
 	d := openFixture(t, testdb.Empty(t), 97)
 	ctx := context.Background()
 	a := testRunner(d, 97, "a")
-	a.ttl = 30 * time.Millisecond // the heartbeat runs every 10 ms
+	a.ttl = 60 * time.Millisecond // the heartbeat runs every 20 ms
 	jobs := online.Jobs{Q: d.DB, PG: true}
-	stolen := make(chan struct{})
 	a.hook = func(point string, j online.Job) error {
-		switch point {
-		case "acquired":
+		if point == "acquired" {
 			go func() {
-				time.Sleep(25 * time.Millisecond)
 				for try := 0; ; try++ { // the holder stalled: its lease ran out (its heartbeat may extend it again before the thief looks)
 					expireLeases(t, d)
-					if _, ok, err := jobs.Acquire(ctx, 97, "fill-base", "thief", 3_600_000); err == nil && ok {
-						break
-					} else if try > 50 {
+					if _, ok, err := jobs.Acquire(ctx, 97, "block", "thief", 3_600_000); err == nil && ok {
+						return
+					} else if try > 200 {
 						t.Errorf("the thief could not take the lease: %v %v", ok, err)
-						break
+						return
 					}
 				}
-				close(stolen)
 			}()
-		case "batch":
-			time.Sleep(15 * time.Millisecond) // the batches take long enough for the heartbeat to find out
 		}
 		return nil
 	}
 	if _, _, err := a.runPending(ctx); err != nil {
 		t.Fatal(err)
 	}
-	<-stolen
-	got := jobsOf(t, d)["97:fill-base"]
-	if got.Holder != "thief" || got.State != "running" || got.RowsDone >= 3000 {
-		t.Fatalf("the runner went on after its lease was taken: %+v", got)
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("the runner returned and the step was not stopped")
 	}
-	if got.Fence != 2 {
-		t.Fatalf("%+v", got)
+	got := jobsOf(t, d)["97:block"]
+	if got.Holder != "thief" || got.State != "running" || got.Fence != 2 || got.Attempts != 0 {
+		t.Fatalf("the row of the step the runner lost: %+v", got)
 	}
 }
 
@@ -366,8 +373,8 @@ func TestContractWaitsForItsConditionsAndRaisesTheMinimumLast(t *testing.T) {
 	if jobs["97:index-base"].State != "done" || jobs["98:key"].State != "waiting" || !strings.Contains(jobs["98:key"].LastError, "do not know schema 98") {
 		t.Fatalf("%+v", jobs["98:key"])
 	}
-	if info, _ := readSchema(d); info.Minimum >= 98 {
-		t.Fatalf("minimum %d while the contract waits", info.Minimum)
+	if info, _ := readSchema(d); info.Minimum != 98 {
+		t.Fatalf("minimum %d while the contract waits for servers: it is raised first, before they are looked at", info.Minimum)
 	}
 	older.Store(0)
 	if open, _, err = r.runPending(ctx); err != nil || open != 0 {
