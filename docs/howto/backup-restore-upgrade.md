@@ -231,6 +231,17 @@ a newer server and left alone; a newer server finishes it.
 On one server, stop it, replace the binary or image, and start it; it migrates the database as it
 starts.
 
+### Migrating as the table owner
+
+By default each server migrates the database as it starts, with the one credential it serves with, so that role must own
+the tables. To keep the owner's credential away from the servers, give the migration its own:
+
+- Set `database_migration_url` (or `LAUNCHWAY_MIGRATION_DATABASE`) to the owner's address, and `server.migrate: never` for the servers.
+- Run `launchway migrate` before the new servers start. It prints each migration it applies with its time, and exits 1 on any refusal.
+- A server with `server.migrate: never` that finds the database behind refuses to start and names the command; one that finds it whole starts without changing anything.
+
+With the Helm chart (your own database, not the bundled one), set `database.migration.existingSecret` to a Secret holding the owner's URL. The chart then runs `launchway migrate` as a hook Job before each install or upgrade (Argo CD runs it as PreSync), renders the servers with `server.migrate: never`, and never gives them that Secret. An older server that is still running while the Job works waits for the migration lock, as it does when servers start together. To go back, remove the value: the servers migrate for themselves again, and the previous image runs against the same database.
+
 ### New features wait until every server is upgraded
 
 A server or runner refuses a setting it does not know, and an older server cannot run pipeline keys

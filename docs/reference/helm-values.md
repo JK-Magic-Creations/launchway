@@ -241,6 +241,9 @@ file during an upgrade or after an aborted one. Unset values take the
 | `database.url` | string | `""` | A `postgres://` or `postgresql://` URL. The chart stores it in a Secret of its own and does not create the bundled database. Prefer `existingSecret`, so the password is not in your values |
 | `database.existingSecret` | string | `""` | An existing Secret in the release namespace holding the URL. The bundled database is not created |
 | `database.existingSecretKey` | string | `url` | The key in that Secret |
+| `database.migration.existingSecret` | string | `""` | An existing Secret holding the `postgres://` URL of the role that owns the tables. Setting it adds a hook Job (Helm `pre-install,pre-upgrade`, Argo CD PreSync) that runs `launchway migrate` with that Secret, and writes `server.migrate: never` into the servers' file. The servers never mount the Secret and refuse to start while the database is behind. Needs `database.url` or `database.existingSecret`: with the bundled database the chart refuses to render, because that database does not exist yet when the hook runs. Empty: the servers migrate for themselves |
+| `database.migration.existingSecretKey` | string | `url` | The key in that Secret |
+| `database.migration.activeDeadlineSeconds` | integer | `1800` | The migration Job is failed after this long |
 | `runnerToken.existingSecret` | string | `""` | An existing Secret holding the runner token. Empty: the install hook Job makes one with a random token if absent and keeps it on every upgrade |
 | `runnerToken.existingSecretKey` | string | `token` | The key in that Secret |
 

@@ -270,7 +270,11 @@ PodDisruptionBudget keeps node drains from taking more than one server (and one 
 A starting server waits up to a minute for the database (`config.extraConfig.database_wait`),
 logging each try, so servers that start before the database do not crash and restart.
 
-Database migrations run when a server starts. Servers take them in turn under a PostgreSQL
+With `database.migration.existingSecret` set (your own database), migrations instead run once, as the role that owns the tables, in a hook
+Job that runs `launchway migrate` before the servers are replaced; the servers get `server.migrate: never`, never mount that Secret, and
+refuse to start while the database is behind.
+
+Otherwise database migrations run when a server starts. Servers take them in turn under a PostgreSQL
 advisory lock, so exactly one applies each migration while the others wait; a startup probe allows
 up to 3 minutes. `/readyz` and `/api/v1/info` report the schema the server knows (`schema.code`),
 the database's (`schema.database`) and the oldest the database still accepts (`schema.minimum`).

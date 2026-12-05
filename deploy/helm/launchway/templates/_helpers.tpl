@@ -122,6 +122,11 @@ database's URL is never a stored value: the servers build it from the Secret tha
 {{- .Values.database.url -}}
 {{- end -}}
 
+{{/* "true" when the tables are migrated by a hook Job with its own owner credential (database.migration.existingSecret). */}}
+{{- define "launchway.migrationOwner" -}}
+{{- if .Values.database.migration.existingSecret -}}true{{- end -}}
+{{- end -}}
+
 {{/* Checks that run on every render. */}}
 {{- define "launchway.validate" -}}
 {{- include "launchway.validateKnownValues" . -}}
@@ -134,6 +139,9 @@ database's URL is never a stored value: the servers build it from the Secret tha
 {{- end -}}
 {{- if and .Values.database.url (not (regexMatch "^postgres(ql)?://" .Values.database.url)) -}}
 {{- fail "\n\ndatabase.url must be a postgres:// or postgresql:// URL: several servers cannot share a SQLite file.\n" -}}
+{{- end -}}
+{{- if and (include "launchway.migrationOwner" . | trim) (include "launchway.bundledDB" . | trim) -}}
+{{- fail "\n\ndatabase.migration.existingSecret needs your own database (database.url or database.existingSecret): the bundled database is made after the hook that migrates runs.\n" -}}
 {{- end -}}
 {{- /* The address is required where the chart needs it: a new installation with built-in accounts
        (links in invitations), or an Ingress or route to name. An installation that already runs
@@ -362,6 +370,7 @@ owns may not appear in it.
 {{- if and (or .Values.ingress.enabled .Values.httpRoute.enabled) (not (hasKey (get $extra "server" | default dict) "trust_proxy")) -}}
 {{- $_ := set $config "server" (dict "trust_proxy" true) -}}
 {{- end -}}
+{{- if include "launchway.migrationOwner" . | trim }}{{ $srv := get $config "server" | default dict }}{{ $_ := set $srv "migrate" "never" }}{{ $_ := set $config "server" $srv }}{{ end -}}
 {{- with .Values.server.trustedProxies }}{{ $srv := get $config "server" | default dict }}{{ $_ := set $srv "trusted_proxies" . }}{{ $_ := set $config "server" $srv }}{{ end -}}
 {{- with .Values.server.clientAddressHeader }}{{ $srv := get $config "server" | default dict }}{{ $_ := set $srv "client_address_header" . }}{{ $_ := set $config "server" $srv }}{{ end -}}
 {{- $config = merge $config (include "launchway.deliveryServerConfig" . | fromYaml) -}}
