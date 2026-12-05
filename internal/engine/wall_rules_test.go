@@ -55,7 +55,7 @@ func fillRules(t *testing.T, f *store.Forge, sc store.Scope, canary string) {
 }
 
 func TestRulesAndWebhooksOfOneOrganizationAreNotReachableFromAnother(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	f := e.ForgeRows()
 	fillRules(t, f, tb.a, "AAA")

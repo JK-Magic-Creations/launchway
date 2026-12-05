@@ -20,10 +20,28 @@ import (
 // first slice of the isolation suite (docs/development/the-wall.md): two
 // Bases with identical-looking people, and each asks for the other's things.
 
+// openMulti opens the engine for several Organizations on a database whose wall is not built (a test of the build itself, or of
+// what it leaves). Building the wall is the table owner's work, so it connects as the owner (and, in template mode, builds the
+// keys and no policies: the owner is bound by forced policies like anyone, and these tests seed rows with plain statements;
+// a test that needs the policies calls EnsureRLS itself); a test of a database whose wall is
+// built opens it with openWalled, as the application role.
 func openMulti(t *testing.T, addr string, clk *clock) *Engine {
 	t.Helper()
 	var buf syncBuffer
-	e, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now, Logger: slog.New(slog.NewTextHandler(&buf, nil)), MultiBase: true})
+	e, err := Open(Options{Database: testdb.AsOwner(addr), LeaseTTL: ttl, Now: clk.Now, Logger: slog.New(slog.NewTextHandler(&buf, nil)), MultiBase: true, WallWithoutPolicies: testdb.Template()})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, buf.String())
+	}
+	t.Cleanup(func() { e.Close() })
+	return e
+}
+
+// openWalled opens the engine for several Organizations on a database that has the wall built, as the application role (in
+// template mode; see testdb.NewWalled). Opening only checks the wall: nothing here may change a table.
+func openWalled(t *testing.T, clk *clock) *Engine {
+	t.Helper()
+	var buf syncBuffer
+	e, err := Open(Options{Database: testdb.NewWalled(t), LeaseTTL: ttl, Now: clk.Now, Logger: slog.New(slog.NewTextHandler(&buf, nil)), MultiBase: true, WallWithoutPolicies: !testdb.WallPolicies()})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, buf.String())
 	}
@@ -232,7 +250,7 @@ func sameError(t *testing.T, what string, got, control error) {
 // tokens, links and memberships by name, by hash and by id, and learns nothing
 // that a Base with nobody in it would not tell it; nothing A does changes B.
 func TestIdentityIsolationBetweenBases(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	ctx := context.Background()
 	fill(t, tb, tb.a, "AAA", "admin")
@@ -427,7 +445,7 @@ func TestIdentityIsolationBetweenBases(t *testing.T) {
 // Base and a label nobody has all answer the same; a label that is reserved,
 // malformed or taken is refused with the same words.
 func TestBaseNamesAreNotAnOracle(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	ctx := context.Background()
 	reg := e.Bases()
 	b, err := reg.CreateBase(ctx, store.NewBase{Handle: "acme", Host: "acme.example.test", Now: 1})

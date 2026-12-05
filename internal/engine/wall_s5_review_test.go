@@ -15,7 +15,7 @@ import (
 // the stray sweep of one Organization lists its own prefix only: it never deletes another's.
 func TestCacheBytesOfAnotherOrganizationAreUnderItsOwnPrefixAndNeverSweptByTheDefaultOne(t *testing.T) {
 	clk := newClock()
-	e, err := Open(Options{Database: testdb.New(t), LeaseTTL: ttl, Now: clk.Now, Artifacts: ArtifactOptions{Choice: StoreDatabase}, MultiBase: true})
+	e, err := Open(Options{Database: testdb.NewWalled(t), LeaseTTL: ttl, Now: clk.Now, Artifacts: ArtifactOptions{Choice: StoreDatabase}, MultiBase: true, WallWithoutPolicies: !testdb.WallPolicies()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestCacheBytesOfAnotherOrganizationAreUnderItsOwnPrefixAndNeverSweptByTheDe
 
 // Over its quota, A evicts A's entries: B's entry of the same project name and the same age survives, and so does B's charge.
 func TestEvictionForOneOrganizationNeverEndsAnotherOrganizationsEntry(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	for _, sc := range []store.Scope{tb.a, tb.b} {
 		fillRunnersCaches(t, e, sc, string(sc.ID()))

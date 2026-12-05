@@ -14,7 +14,7 @@ import (
 // the Organization is a parameter, the transaction says which it is bound to, and on PostgreSQL the setting travels with its
 // first statement.
 func TestDatabaseBeginForBindsOneOrganization(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	ctx := context.Background()
 	db := e.Database()

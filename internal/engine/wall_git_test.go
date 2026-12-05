@@ -111,7 +111,7 @@ func askAcross(f *store.Forge, sc store.Scope, other string) (learned []string, 
 }
 
 func TestGitHostingRowsOfOneOrganizationAreNotReachableFromAnother(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	f := e.ForgeRows()
 	fillForge(t, f, tb.a, "AAA")
@@ -209,7 +209,7 @@ func TestRemovingABasePredicateLeaksAndTheSuiteSeesIt(t *testing.T) {
 	if testdb.Postgres() {
 		t.Skip("the scope-only run: PostgreSQL's second lock stops the mutant, and TestRowLevelSecurity covers that")
 	}
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	f := e.ForgeRows()
 	fillForge(t, f, tb.a, "AAA")
@@ -284,7 +284,7 @@ func TestGitHostingTablesUnderTheApplicationRole(t *testing.T) {
 // The Runners' identities and the limits of one Organization are not another's, and the same secret hashes can exist in
 // two Organizations without one being the other.
 func TestRunnerIdentitiesAndLimitsAreSeparateInEachOrganization(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	ra, lim := e.wall.runners, store.NewLimits(e.StoreEnv())
 	for _, c := range []struct {

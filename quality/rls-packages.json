@@ -1,0 +1,4 @@
+{
+  "comment": "Test packages whose walled databases carry row-level security (internal/testdb, NewWalled). A package that is not on the list opens a database whose wall has the composite keys and no policies, because some of its statements are not yet bound to an Organization and would find nothing under the policies. The list only grows: once a package is on it, it stays (make quarantine refuses a removal). docs/development/the-wall.md",
+  "packages": []
+}

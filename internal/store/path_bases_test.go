@@ -26,8 +26,8 @@ type pathBaseTest struct {
 
 func openPathBases(t *testing.T) pathBaseTest {
 	t.Helper()
-	addr := testdb.AsOwner(testdb.New(t)) // opening for several Organizations rebuilds the keys: the owner's work
-	e, err := engine.Open(engine.Options{Database: addr, MultiBase: true})
+	addr := testdb.NewWalled(t)
+	e, err := engine.Open(engine.Options{Database: addr, MultiBase: true, WallWithoutPolicies: !testdb.WallPolicies()})
 	if err != nil {
 		t.Fatal(err)
 	}

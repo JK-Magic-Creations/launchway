@@ -63,4 +63,11 @@ elif [ -n "$require" ]; then
 else
 	echo "quarantine: no earlier copy of the list to compare with (revision '${rev:-none}'); only the checks that need none run"
 fi
-LAUNCHWAY_QUARANTINE_BASE=$base go run ./scripts/quality/quarantine check
+# The list of packages whose walled test databases carry row-level security only grows: its copy at the same revision. A
+# revision that has none (the change that introduces it) has nothing to compare with.
+rlsbase=
+if [ -n "$base" ] && git cat-file -e "$rev:quality/rls-packages.json" 2>/dev/null; then
+	rlsbase="$PWD/.cache/rls-packages-base.json"
+	git show "$rev:quality/rls-packages.json" > "$rlsbase"
+fi
+LAUNCHWAY_RLS_BASE=$rlsbase LAUNCHWAY_QUARANTINE_BASE=$base go run ./scripts/quality/quarantine check

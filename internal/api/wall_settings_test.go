@@ -38,7 +38,7 @@ const wallDomain = "example.test"
 func newWallEnv(t *testing.T) *wallEnv {
 	t.Helper()
 	ctx := context.Background()
-	eng, err := engine.Open(engine.Options{Database: testdb.New(t), Logger: quiet(), MultiBase: true})
+	eng, err := engine.Open(engine.Options{Database: testdb.NewWalled(t), Logger: quiet(), MultiBase: true, WallWithoutPolicies: !testdb.WallPolicies()})
 	if err != nil {
 		t.Fatal(err)
 	}

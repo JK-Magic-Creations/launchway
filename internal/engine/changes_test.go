@@ -168,7 +168,7 @@ func TestLaunchThatDoesNotStartLeavesNoOpenChange(t *testing.T) {
 // The records are a Base's own: the same ids in two Organizations are two things, and one asking for the other's learns
 // what an empty Organization would tell it.
 func TestChangeRecordsAreWalledPerBase(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	cs := e.Changes()
 	for _, sc := range []store.Scope{tb.a, tb.b} {

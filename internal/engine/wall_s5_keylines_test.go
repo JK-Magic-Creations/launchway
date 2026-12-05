@@ -17,7 +17,7 @@ import (
 // Organization's runner must not make it look alive (nor the other way round: below).
 func TestTheLeaseJoinUsesTheDefaultOrganizationsRosterRowOfAHoldersID(t *testing.T) {
 	clk := newClock()
-	e := openMulti(t, testdb.New(t), clk)
+	e := openWalled(t, clk)
 	tb := newTwoBases(t, e)
 	run := create(t, e, linear, Trigger{Event: "manual"})
 	if _, err := e.db.Exec(`UPDATE runs SET runner = 'holder' WHERE id = ?`, run); err != nil {
@@ -86,7 +86,7 @@ func TestTheLeaseQueryJoinUsesTheRostersKey(t *testing.T) {
 	if !testdb.Postgres() {
 		t.Skip("EXPLAIN of the key is PostgreSQL's: set " + testdb.EnvVar)
 	}
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tx, err := e.db.Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ func TestABegunCacheOfAnotherOrganizationIsStoredUnderItsOwnPrefix(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := Open(Options{Database: testdb.New(t), LeaseTTL: ttl, Now: clk.Now, MultiBase: true, Artifacts: ArtifactOptions{Store: store0}})
+	e, err := Open(Options{Database: testdb.NewWalled(t), LeaseTTL: ttl, Now: clk.Now, MultiBase: true, WallWithoutPolicies: !testdb.WallPolicies(), Artifacts: ArtifactOptions{Store: store0}})
 	if err != nil {
 		t.Fatal(err)
 	}

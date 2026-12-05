@@ -39,8 +39,8 @@ func (w *wallWork) in(sc store.Scope) context.Context {
 // rebuilt tables.
 func openWall(t *testing.T) *wallWork {
 	t.Helper()
-	addr := testdb.New(t)
-	e, err := engine.Open(engine.Options{Database: addr, MultiBase: true, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	addr := testdb.NewWalled(t)
+	e, err := engine.Open(engine.Options{Database: addr, MultiBase: true, WallWithoutPolicies: !testdb.WallPolicies(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}

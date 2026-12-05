@@ -59,7 +59,7 @@ func fillPulls(t *testing.T, e *Engine, sc store.Scope, canary string) {
 }
 
 func TestPullRequestsOfOneOrganizationAreNotReachableFromAnother(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	p := e.PullRows()
 	fillPulls(t, e, tb.a, "AAA")
@@ -468,7 +468,7 @@ func TestQueueEntriesOfMixedBuildsAreNumberedOnce(t *testing.T) {
 
 // Pruning a Flight removes the pull requests' links to it in every Organization, each under its own scope.
 func TestPruningAFlightUnlinksItFromEveryOrganizationsPullRequests(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	fillPulls(t, e, tb.a, "AAA")
 	fillPulls(t, e, tb.b, "BBB")

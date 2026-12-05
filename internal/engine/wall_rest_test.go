@@ -66,7 +66,7 @@ func fillRest(t *testing.T, e *Engine, sc store.Scope, canary string) {
 }
 
 func TestTheRestOfTheGitHostingOfOneOrganizationIsNotReachableFromAnother(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	f := e.ForgeRows()
 	fillRest(t, e, tb.a, "AAA")
@@ -393,7 +393,7 @@ func TestUpgradeFromSchema88KeepsTheRestOfTheGitHostingInTheDefaultOrganization(
 // gives up within the bound with an error that says so and changes nothing; a context that ends before the commit leaves
 // nothing half written.
 func TestTheCommitPointOfAPushHonoursItsContext(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	f := e.ForgeRows()
 	fillRest(t, e, tb.a, "AAA")
