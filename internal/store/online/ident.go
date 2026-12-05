@@ -75,6 +75,9 @@ func pause(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// ApplicationName is the application_name of the connections the online helpers run their statements on.
+const ApplicationName = "launchway-online"
+
 // session runs f on one connection of the pool whose statement_timeout is off (an index build is long on purpose) and whose
 // settings are put back before the connection returns to the pool.
 func session(ctx context.Context, db *sql.DB, f func(c *sql.Conn) error) error {
@@ -86,10 +89,16 @@ func session(ctx context.Context, db *sql.DB, f func(c *sql.Conn) error) error {
 	if _, err := c.ExecContext(ctx, `SET statement_timeout = 0`); err != nil {
 		return err
 	}
+	// The helper's sessions say who they are, so that a session that waits behind one of them can be told from one that waits behind
+	// the application's own sessions (pg_stat_activity, pg_blocking_pids, the server's lock-wait log).
+	if _, err := c.ExecContext(ctx, `SET application_name = '`+ApplicationName+`'`); err != nil {
+		return err
+	}
 	defer func() {
 		// The context may be over; the reset must still happen so that the pooled connection is clean.
 		rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		_, _ = c.ExecContext(rctx, `RESET application_name`)
 		_, _ = c.ExecContext(rctx, `RESET statement_timeout`)
 		_, _ = c.ExecContext(rctx, `RESET lock_timeout`)
 	}()
