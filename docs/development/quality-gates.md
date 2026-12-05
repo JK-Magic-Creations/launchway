@@ -445,6 +445,7 @@ stop being limited to `main`).
 | `check-charts` | both Helm charts render, schema and lint checks, Pod Security "restricted", upgrade from the previous release | `make iac chart-pss test-upgrade-fast` |
 | `scan-charts`, `scan-dockerfile` | Trivy on the rendered charts and the Dockerfile, hadolint | `make iac` |
 | `test` | every Go test, in 14 shards (below) | `make test-like-ci` |
+| `test-race` | every Go test under the race detector with `-short`, in the 37 groups of the hosted workflow's `race` job (named `api-1-8` for its `api:1/8`), beside `test`; required | `scripts/ci/race-group.sh GROUP` |
 | `test-postgres-template` | every package with database tests that is not listed as failing in `quality/sqlite-quarantine.json` ([how the list works](sqlite-quarantine.md)), in template mode on a PostgreSQL service of the step's pod; required | `make test-template` |
 | `build-db-contract`, `test-db-contract` | the database helper against real Alembic (1.14.1 and the newest) and a real PostgreSQL server: the program and the test are built in the Go image and run in a Python image beside the server; with `LAUNCHWAY_TEST_ALEMBIC=1` a missing piece fails instead of skipping | the header of `cmd/launchway-db/contract_alembic_test.go` |
 | `security-go` | reachable Go vulnerabilities, locked dependencies (OSV), module licenses, a short fuzz run | `make vulncheck license-check`, `scripts/security/osv.sh lockfiles`, `make fuzz` |

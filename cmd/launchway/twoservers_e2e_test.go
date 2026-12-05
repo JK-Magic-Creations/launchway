@@ -80,6 +80,10 @@ steps:
       test "$(sha256sum got/big.bin | cut -d' ' -f1)" = "$(cat got/big.sum)"
       echo "fetched through the other server, and it matches"
 `, size)), 0o644)
+	// Every Flight carries the Inspection (built-in scans that each run in their own image); this test's Runner uses the host
+	// executor, which cannot run an image, so those steps fail at once and fail the Flight, and what is under test here is the
+	// artifacts. The repository switches its own Inspection off.
+	os.WriteFile(filepath.Join(repo, ".launchway", "standards.yaml"), []byte("version: 1\noff: true\noff_reason: this test runs on the host executor, which cannot run the scans' images\n"), 0o644)
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-q", "-m", "first"}} {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = repo
@@ -220,6 +224,15 @@ projects:
 		time.Sleep(200 * time.Millisecond)
 	}
 	if detail.Status != "succeeded" {
+		for _, st := range detail.StepList {
+			if st.Status == "failed" {
+				if resp, err := http.Get(b.url + "/api/v1/runs/" + run.ID + "/steps/" + st.ID + "/logs"); err == nil {
+					body, _ := io.ReadAll(resp.Body)
+					resp.Body.Close()
+					t.Logf("log of failed step %s:\n%s", st.ID, body)
+				}
+			}
+		}
 		t.Fatalf("run %s: %+v\nrunner:\n%s\nB:\n%s", detail.Status, detail.StepList, readFile(runLog.Name()), readFile(b.log.Name()))
 	}
 	t.Logf("the run finished through server B %s after A was killed", time.Since(uploadStart).Round(time.Millisecond))
