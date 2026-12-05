@@ -492,6 +492,8 @@ func TestAPanicInsideAStepIsAFailureNotAHang(t *testing.T) {
 	ctx := context.Background()
 	r := testRunner(d, 97, "a")
 	r.ttl = 30 * time.Millisecond // a heartbeat that kept renewing would show within a few of these
+	var logs syncBuffer
+	r.log = slog.New(slog.NewTextHandler(&logs, nil))
 	for i := 1; i <= 3; i++ {
 		if _, _, err := r.runPending(ctx); err != nil {
 			t.Fatal(err)
@@ -504,6 +506,9 @@ func TestAPanicInsideAStepIsAFailureNotAHang(t *testing.T) {
 	}
 	if j := jobsOf(t, d)["97:boom"]; j.State != online.StateParked {
 		t.Fatalf("three panics did not park the step: %+v", j)
+	}
+	if out := logs.String(); !strings.Contains(out, "index out of range") || !strings.Contains(out, "online_hardening_test.go") || !strings.Contains(out, "goroutine") {
+		t.Fatalf("the panic was recorded without its stack:\n%s", out)
 	}
 	time.Sleep(100 * time.Millisecond)
 	if j := jobsOf(t, d)["97:boom"]; j.LeaseUntil != 0 || j.Holder != "" {
@@ -538,7 +543,7 @@ func TestAStepWhoseLockConnectionIsGoneIsStoppedAndFailed(t *testing.T) {
 	r.hook = func(point string, j online.Job) error {
 		if point == "acquired" {
 			go func() { // the connection that holds the lock is cut
-				_, err := d.Exec(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND classid = $1::oid AND objid = 9700`, store.LockClassOnline)
+				_, err := d.Exec(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND classid = $1::oid AND objid = 9700 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`, store.LockClassOnline)
 				if err != nil {
 					t.Error(err)
 				}

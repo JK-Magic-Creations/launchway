@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -218,10 +219,26 @@ func (r *onlineRunner) waitsFor(ctx context.Context, n int, m *onlineMigration, 
 				"`launchway doctor migrations --release %d --reason \"...\"`", n, n), nil
 		}
 	}
+	older := func() (string, error) {
+		if r.serversBelow == nil {
+			return "", nil
+		}
+		below, err := r.serversBelow(ctx, n)
+		if err != nil {
+			return "waits: it cannot tell whether servers older than schema " + fmt.Sprint(n) + " are running (" + err.Error() + ")", nil
+		}
+		if len(below) > 0 {
+			return fmt.Sprintf("waits for %d server(s) that do not know schema %d to stop (%s): the step would break them", len(below), n, strings.Join(below[:min(len(below), 3)], ", ")), nil
+		}
+		return "", nil
+	}
+	// Look first: while an older server runs, the minimum is not raised (that would make it unready before the contract can proceed).
+	if why, err := older(); why != "" || err != nil {
+		return why, err
+	}
 	if m.kind == kindContract && step == &m.steps[0] {
-		// The minimum is raised FIRST, before the servers are looked at: a build older than the contract that starts from here on is refused,
-		// so none can appear between the look and the destructive step, and the ones that run are drained by readiness (they say
-		// incompatible). Raising it is idempotent.
+		// Then raise the minimum, then look AGAIN: a build older than the contract that starts from here on is refused, and one that
+		// appeared between the first look and the raise is seen by the second. Raising it is idempotent.
 		now, err := r.jobs().Now(ctx)
 		if err != nil {
 			return "", err
@@ -229,16 +246,7 @@ func (r *onlineRunner) waitsFor(ctx context.Context, n int, m *onlineMigration, 
 		if err := store.RaiseMinimum(dbxConn{r.d}, n, now); err != nil {
 			return "", err
 		}
-	}
-	if r.serversBelow == nil {
-		return "", nil
-	}
-	below, err := r.serversBelow(ctx, n)
-	if err != nil {
-		return "waits: it cannot tell whether servers older than schema " + fmt.Sprint(n) + " are running (" + err.Error() + ")", nil
-	}
-	if len(below) > 0 {
-		return fmt.Sprintf("waits for %d server(s) that do not know schema %d to stop (%s): the step would break them", len(below), n, strings.Join(below[:min(len(below), 3)], ", ")), nil
+		return older()
 	}
 	return "", nil
 }
@@ -352,9 +360,12 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 	run.Checkpoint = online.BatchCheckpoint(r.d.pg, held, func(cursor string, rows int64) error {
 		return r.at("batch", online.Job{Job: held.Job, Migration: held.Migration, Step: held.Step, Cursor: cursor, RowsDone: rows})
 	})
+	panicked := false
 	stepErr := func() (err error) {
 		defer func() { // a panic in a step is a failed step, recorded and counted toward parking, not a step that hangs for ever
 			if p := recover(); p != nil {
+				panicked = true
+				r.log.Error("an online migration step panicked", "migration", held.Migration, "step", held.Step, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 				err = fmt.Errorf("the step panicked: %v", p)
 			}
 		}()
@@ -375,6 +386,9 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 	}
 	if stepErr != nil {
 		if ctx.Err() != nil { // shutdown: let go of the lease so that another server takes the step at once
+			if panicked {
+				r.log.Warn("an online migration step panicked while the server was stopping; it is not counted as a failed attempt", "migration", held.Migration, "step", held.Step, "err", stepErr)
+			}
 			_ = jobs.Hold(context.Background(), held, "")
 			return ctx.Err()
 		}
@@ -397,6 +411,7 @@ func (r *onlineRunner) runStep(ctx context.Context, j online.Job, s onlineStep) 
 func (r *onlineRunner) pass(ctx context.Context, version int) (open int, err error) {
 	defer func() {
 		if p := recover(); p != nil {
+			r.log.Error("the online runner panicked", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 			err = fmt.Errorf("the online runner panicked: %v", p)
 		}
 	}()
@@ -580,7 +595,11 @@ func MigrateAll(ctx context.Context, addr string, log *slog.Logger) error {
 	}
 	e := &Engine{db: d}
 	r := newOnlineRunner(d, known, log, e.olderThan)
-	defer func() { _ = (online.Roster{Q: d.DB, PG: true}).Delete(context.Background(), r.holder) }()
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = (online.Roster{Q: d.DB, PG: true}).Delete(ctx, r.holder)
+	}()
 	if err := r.ensureJobs(ctx, info.Database); err != nil {
 		return err
 	}

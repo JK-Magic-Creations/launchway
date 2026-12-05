@@ -147,7 +147,7 @@ func (l *Lock) Release() {
 // session lock means nothing through one), is an error, and the step must stop: it is no longer protected.
 func (l *Lock) Alive(ctx context.Context) error {
 	var n int
-	err := l.c.QueryRowContext(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = $1::oid AND objid = $2::oid AND granted`,
+	err := l.c.QueryRowContext(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = $1::oid AND objid = $2::oid AND objsubid = 2 AND granted`,
 		l.class, l.number).Scan(&n)
 	if err != nil {
 		return fmt.Errorf("the connection that holds the step's lock is gone: %w", err)

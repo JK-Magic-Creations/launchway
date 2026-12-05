@@ -664,7 +664,7 @@ Such a change is an **online** migration. There are three kinds, and the ledger 
 |---|---|---|
 | `startup` | The migration's statements, in its one transaction. Every migration so far. | Before servers serve. |
 | `online` | The migration's own statements (often none), as a startup migration, and then **steps**, one after another, outside the transaction. | The steps run while servers serve. |
-| `contract` | An online migration that removes what older builds need (the old key, a column they read). | Its steps wait until the migrations it `needs` are complete, an operator has released it, and no server older than it is running. It raises the minimum code schema when it begins (before its first step, once released and its needs are met), so a build older than it cannot start in the middle of it; it is recorded as breaking. |
+| `contract` | An online migration that removes what older builds need (the old key, a column they read). | Its steps wait until the migrations it `needs` are complete, an operator has released it, and no server older than it is running. It raises the minimum code schema when it begins (before its first step, once released, its needs are met and no older server is seen), so a build older than it cannot start in the middle of it; it is recorded as breaking. |
 
 A step is idempotent and resumable: it looks at the catalog first and does only what is left, so running it again after a crash
 is how it finishes. The steps are made by constructors, not written as SQL by hand (`internal/engine/online_steps.go`), each over a
@@ -723,7 +723,7 @@ is alive, and readiness says `attention` when steps have been open for three min
 longer run). Until then its first step says `waiting for release` and readiness says `attention`. After the release it still waits for the
 migrations it needs and for servers that do not know its schema to stop. Those are found in the roster (`cell_servers`: every server writes its
 build and the schema it knows every ten seconds, whatever role it connects as) and, for builds before the roster, in the connections of the
-database role that do not name themselves or name an older schema. **The minimum code schema is raised before the first step, and before the servers are looked at**, so a build older
+database role that do not name themselves or name an older schema. **The servers are looked at, the minimum code schema is raised, and they are looked at again, all before the first step**: while an older server runs the minimum is not raised (that would make it unready before the contract can proceed); once none is seen it is raised, and the second look closes the gap in which one could start. From then on a build older
 than the contract cannot start in the middle of it. The roster has the shape of the cell's server roster, so that it can be adopted.
 
 **Steps run in order of migration.** A newer migration's steps wait for an older migration's to be done; a contract that has not started waits for its
@@ -752,7 +752,7 @@ purpose) and made once they are done. Code that needs what a step does asks `Eng
 
 **Compatibility.** A build older than an online migration keeps running against a half-done one: nothing in an online step raises
 the minimum, and the jobs table is ignored by it. A newer build does not skip an unfinished step: it runs the steps that are left,
-older migration first, before its own. Only a contract migration raises `schema_min`, and it does so when it begins (once released and its needs are met), before it looks for older servers and before its first step; it is
+older migration first, before its own. Only a contract migration raises `schema_min`, and it does so when it begins (once released, its needs are met and no older server is seen), before its first step, and looks for older servers again afterwards; it is
 recorded `breaking`, so a build older than it is then refused as for any breaking migration, and the way back is the backup taken
 before it. It must name the online migrations it `needs`.
 

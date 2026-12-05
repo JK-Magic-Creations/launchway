@@ -45,7 +45,7 @@ func (i *Inspected) ReleaseContract(n int, by, reason string) (string, error) {
 	if err := i.actions().Record(context.Background(), actionID(), by, "release", n, "", reason); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("builds that know less than schema %d can no longer run against this database once the contract has begun, and there is no rollback past it: "+
+	return fmt.Sprintf("the minimum code schema is raised to %[1]d as soon as the contract starts, which is when no older server is seen running and its needs are met; from then on older servers go unready and a build that knows less than schema %[1]d cannot start, and there is no rollback past it: "+
 		"only a backup taken before it restores them. Servers of builds from before the roster are seen only through connections of the same database role; "+
 		"one that connects as another role is not seen, so stop every older server yourself first", n), nil
 }

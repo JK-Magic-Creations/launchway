@@ -240,8 +240,7 @@ func TestOnConflictGuardFailsWhenAKeyChangesWithoutTheStatements(t *testing.T) {
 			t.Fatalf("%s: the listing has no meta key to change", db)
 		}
 		got := conflictFindings(targets, strings.Join(changed, "\n"))
-		if len(got) == 0 || !strings.Contains(strings.Join(got, "\n"), "ON CONFLICT (key) on table meta") ||
-			false {
+		if len(got) == 0 || !strings.Contains(strings.Join(got, "\n"), "ON CONFLICT (key) on table meta") {
 			t.Fatalf("%s: a key changed in the catalog and no statement was named: %v", db, got)
 		}
 	}

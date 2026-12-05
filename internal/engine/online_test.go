@@ -345,7 +345,7 @@ func TestARunnerThatLosesItsLeaseStopsItsStep(t *testing.T) {
 
 // A contract migration does not start until the migrations it needs are complete and no older server is connected, and raises the
 // minimum code schema only when its steps are done; until then an older build keeps running against the database.
-func TestContractWaitsForItsConditionsAndRaisesTheMinimumLast(t *testing.T) {
+func TestContractWaitsForOlderServersWithoutRaisingTheMinimumThenRaisesItAndChecksAgain(t *testing.T) {
 	needOnlinePG(t)
 	withOnline(t, fxOnline(), fxContract())
 	d := openFixture(t, testdb.Empty(t), 98)
@@ -373,10 +373,25 @@ func TestContractWaitsForItsConditionsAndRaisesTheMinimumLast(t *testing.T) {
 	if jobs["97:index-base"].State != "done" || jobs["98:key"].State != "waiting" || !strings.Contains(jobs["98:key"].LastError, "do not know schema 98") {
 		t.Fatalf("%+v", jobs["98:key"])
 	}
-	if info, _ := readSchema(d); info.Minimum != 98 {
-		t.Fatalf("minimum %d while the contract waits for servers: it is raised first, before they are looked at", info.Minimum)
+	if info, _ := readSchema(d); info.Minimum >= 98 {
+		t.Fatalf("minimum %d while an older server runs: raising it would make that server unready before the contract can proceed", info.Minimum)
+	}
+	// The server appears between the first look and the raise: the second look, after the raise, finds it and the step does not start.
+	looks := 0
+	r.serversBelow = func(context.Context, int) ([]string, error) {
+		if looks++; looks == 2 {
+			return []string{"a server that started in between"}, nil
+		}
+		return nil, nil
+	}
+	if open, _, err = r.runPending(ctx); err != nil || open != 1 {
+		t.Fatalf("a server between the two looks: open %d %v", open, err)
+	}
+	if info, _ := readSchema(d); info.Minimum != 98 || looks != 2 {
+		t.Fatalf("minimum %d after %d looks: it is raised between them", info.Minimum, looks)
 	}
 	older.Store(0)
+	r.serversBelow = func(context.Context, int) ([]string, error) { return make([]string, older.Load()), nil }
 	if open, _, err = r.runPending(ctx); err != nil || open != 0 {
 		t.Fatalf("with no older server: open %d %v", open, err)
 	}
