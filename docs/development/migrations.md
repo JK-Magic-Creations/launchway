@@ -734,8 +734,7 @@ older than the migration is running.
 time. `TestEveryOnConflictTargetIsAUniqueKeyOfTheExpectedCatalog` (`internal/archtest/on_conflict_test.go`) reads every `ON CONFLICT (columns)` of the
 product SQL and checks that its table has a unique key on exactly those columns in the expected catalog of each database. The migration that swaps a key
 changes `catalog_expected_*.txt` and the statements in the same commit; the test fails if only one is changed.
-`quality/on-conflict-baseline.json` lists the statements that already name the key a table has after the wall's contraction while the catalog still
-has the old one; it only shrinks, and the migration that converts a table removes its entries. Run it before any swap.
+It has no allow-list: it passes with no finding today, and a table that has no unique key in the listing at all, or a listing the parser reads nothing from, fails it too. Run it before any swap.
 
 **What the server says while a step is to run.** `schema.database` is the number of the newest migration whose transaction has
 committed. `schema.online` (in `/readyz` and `/api/v1/info`) is `running` while steps are to run, `attention` when one failed or waits for a

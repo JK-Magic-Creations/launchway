@@ -9,7 +9,6 @@ package archtest
 // any swap (docs/development/migrations.md).
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,7 +23,9 @@ var (
 	reOnConflict  = regexp.MustCompile(`(?is)ON\s+CONFLICT\s*\(([^)]*)\)`)
 	reIdentTable  = regexp.MustCompile(`^([a-z_][a-z0-9_]*)(?:[(,].*)?$`)
 	reKeyLine     = regexp.MustCompile(`^K (?:([a-z_0-9]+)\.[a-z_0-9]+|([a-z_0-9]+)) (?:PRIMARY KEY|UNIQUE) \(([^)]*)\)`)
-	reUniqueIndex = regexp.MustCompile(`^I ([a-z_0-9]+)\.[a-z_0-9]+ CREATE UNIQUE INDEX \S+ ON \S+(?: USING \w+)? \(([^)]*)\)`)
+	// SQLite's listing writes a primary key on one column or more in the column's own line, as PK1, PK2 (its place in the key).
+	reColumnPK    = regexp.MustCompile(`^C ([a-z_0-9]+)\.([a-z_0-9]+) .* PK(\d+)$`)
+	reUniqueIndex = regexp.MustCompile(`^I ([a-z_0-9]+)\.[a-z_0-9]+ CREATE UNIQUE INDEX \S+ ON [a-z_0-9]+(?: USING \w+)? ?\(([^)]*)\)`)
 )
 
 // conflictTarget is one ON CONFLICT (columns) in product source.
@@ -104,6 +105,15 @@ func uniqueKeys(listing string) map[string]map[string]bool {
 		}
 		out[table][colSet(cols)] = true
 	}
+	pk := map[string][]string{}
+	for _, l := range strings.Split(listing, "\n") {
+		if m := reColumnPK.FindStringSubmatch(l); m != nil {
+			pk[m[1]] = append(pk[m[1]], m[2])
+		}
+	}
+	for table, cols := range pk {
+		add(table, strings.Join(cols, ","))
+	}
 	for _, l := range strings.Split(listing, "\n") {
 		if m := reKeyLine.FindStringSubmatch(l); m != nil {
 			add(m[1]+m[2], m[3])
@@ -124,7 +134,7 @@ func conflictProblems(targets []conflictTarget, listing string) []string {
 	var out []string
 	for _, c := range targets {
 		if keys[c.Table] == nil {
-			continue // a table the expected catalog does not hold (created by another path): nothing to compare
+			continue // reported by conflictFindings: a table with no unique key at all is a finding of its own
 		}
 		if want := strings.Join(c.Columns, ","); !keys[c.Table][want] {
 			var have []string
@@ -147,36 +157,51 @@ func catalogListing(t *testing.T, root, db string) string {
 	return string(b)
 }
 
-// onConflictBaselinePath lists the statements that, today, already name the key a table is to have after the wall's contraction
-// (base_id first) while the expected catalog, that of a database not yet contracted, still has the old one. It can only shrink:
-// converting a table's key (an online index swap) makes its entries findings that go away, and the migration that converts it
-// removes them. A statement that is not on it must match the catalog.
-const onConflictBaselinePath = "quality/on-conflict-baseline.json"
-
-type onConflictBaseline struct {
-	Comment  string   `json:"comment"`
-	Postgres []string `json:"postgres"`
-	SQLite   []string `json:"sqlite"`
-}
-
-func readOnConflictBaseline(t *testing.T, root string) map[string]map[string]bool {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join(root, onConflictBaselinePath))
-	if err != nil {
-		t.Fatal(err)
+// conflictFindings returns the problems of one database's listing: a statement whose columns are not a unique key of its table, and a
+// statement whose table the listing does not hold at all (it is not skipped: either the listing is incomplete or the statement is).
+func conflictFindings(targets []conflictTarget, listing string) []string {
+	var out []string
+	keys := uniqueKeys(listing)
+	absent := map[string]bool{}
+	for _, c := range targets {
+		if keys[c.Table] == nil {
+			absent[c.Table] = true
+		}
 	}
-	var f onConflictBaseline
-	if err := json.Unmarshal(b, &f); err != nil {
-		t.Fatal(err)
+	for t := range absent {
+		out = append(out, "ON CONFLICT is used on table "+t+", which has no unique key in the expected catalog")
 	}
-	out := map[string]map[string]bool{"postgres": {}, "sqlite": {}}
-	for _, s := range f.Postgres {
-		out["postgres"][s] = true
-	}
-	for _, s := range f.SQLite {
-		out["sqlite"][s] = true
+	sort.Strings(out)
+	for _, p := range conflictProblems(targets, listing) {
+		_, msg, _ := strings.Cut(p, "\x00")
+		out = append(out, msg)
 	}
 	return out
+}
+
+// keyCounts counts the unique keys the parser found in a listing, for the self-check that the parser reads the listing at all.
+func keyCounts(listing string) (primaryOrUnique, uniqueIndexes int) {
+	for _, l := range strings.Split(listing, "\n") {
+		if reKeyLine.MatchString(l) {
+			primaryOrUnique++
+		}
+		if reUniqueIndex.MatchString(l) {
+			uniqueIndexes++
+		}
+	}
+	return primaryOrUnique, uniqueIndexes
+}
+
+func TestTheOnConflictParserReadsEachListing(t *testing.T) {
+	root := repoRoot(t)
+	for _, db := range []string{"postgres", "sqlite"} {
+		listing := catalogListing(t, root, db)
+		wantIdx := strings.Count(listing, "CREATE UNIQUE INDEX")
+		k, u := keyCounts(listing)
+		if k < 50 || u == 0 || u != wantIdx {
+			t.Errorf("%s: the parser found %d primary or unique keys and %d unique indexes; the listing has %d unique indexes: the guard reads nothing it should", db, k, u, wantIdx)
+		}
+	}
 }
 
 func TestEveryOnConflictTargetIsAUniqueKeyOfTheExpectedCatalog(t *testing.T) {
@@ -185,48 +210,9 @@ func TestEveryOnConflictTargetIsAUniqueKeyOfTheExpectedCatalog(t *testing.T) {
 	if len(targets) < 100 {
 		t.Fatalf("only %d ON CONFLICT targets were read: the extraction is broken", len(targets))
 	}
-	base := readOnConflictBaseline(t, root)
-	if os.Getenv("UPDATE_RATCHET") == "1" {
-		next := onConflictBaseline{Comment: "ON CONFLICT targets that already name the contracted key of a wall table while the expected catalog has the uncontracted one (table|columns). Only shrinks: the migration that converts a table's key removes its entries (internal/archtest/on_conflict_test.go)."}
-		for _, db := range []string{"postgres", "sqlite"} {
-			seen := map[string]bool{}
-			for _, p := range conflictProblems(targets, catalogListing(t, root, db)) {
-				sig, _, _ := strings.Cut(p, "\x00")
-				if len(base[db]) > 0 && !base[db][sig] {
-					t.Fatalf("refusing to update: %s is a new finding on %s; the baseline may only shrink", sig, db)
-				}
-				seen[sig] = true
-			}
-			var list []string
-			for s := range seen {
-				list = append(list, s)
-			}
-			sort.Strings(list)
-			if db == "postgres" {
-				next.Postgres = list
-			} else {
-				next.SQLite = list
-			}
-		}
-		data, _ := json.MarshalIndent(next, "", "  ")
-		if err := os.WriteFile(filepath.Join(root, onConflictBaselinePath), append(data, '\n'), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
 	for _, db := range []string{"postgres", "sqlite"} {
-		now := map[string]bool{}
-		for _, p := range conflictProblems(targets, catalogListing(t, root, db)) {
-			sig, msg, _ := strings.Cut(p, "\x00")
-			now[sig] = true
-			if !base[db][sig] {
-				t.Errorf("%s: %s: a key and the statements that name it disagree; change both together (docs/development/migrations.md, 'Before a key swap')", db, msg)
-			}
-		}
-		for sig := range base[db] {
-			if !now[sig] {
-				t.Errorf("%s: %s is on %s and is no longer a finding: remove it (UPDATE_RATCHET=1 go test ./internal/archtest/ -run OnConflict)", db, sig, onConflictBaselinePath)
-			}
+		for _, p := range conflictFindings(targets, catalogListing(t, root, db)) {
+			t.Errorf("%s: %s: a key and the statements that name it disagree; change both together (docs/development/migrations.md, 'Before a key swap')", db, p)
 		}
 	}
 	t.Logf("%d ON CONFLICT targets checked against both catalogs; %d statements build their table at run time and are not read", len(targets), dynamic)
@@ -244,14 +230,18 @@ func TestOnConflictGuardFailsWhenAKeyChangesWithoutTheStatements(t *testing.T) {
 			if strings.HasPrefix(l, "K meta.") || strings.HasPrefix(l, "K meta ") || strings.HasPrefix(l, "I meta.meta_pkey") {
 				l = strings.Replace(l, "(key)", "(base_id, key)", 1)
 			}
+			if strings.HasPrefix(l, "C meta.key ") && strings.HasSuffix(l, " PK1") { // SQLite: base_id becomes the key's first column
+				changed = append(changed, "C meta.base_id TEXT NOT NULL PK1")
+				l = strings.TrimSuffix(l, "PK1") + "PK2"
+			}
 			changed = append(changed, l)
 		}
 		if strings.Join(changed, "\n") == listing {
 			t.Fatalf("%s: the listing has no meta key to change", db)
 		}
-		got := conflictProblems(targets, strings.Join(changed, "\n"))
+		got := conflictFindings(targets, strings.Join(changed, "\n"))
 		if len(got) == 0 || !strings.Contains(strings.Join(got, "\n"), "ON CONFLICT (key) on table meta") ||
-			readOnConflictBaseline(t, root)[db]["meta|key"] {
+			false {
 			t.Fatalf("%s: a key changed in the catalog and no statement was named: %v", db, got)
 		}
 	}
