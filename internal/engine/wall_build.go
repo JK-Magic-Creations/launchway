@@ -20,8 +20,10 @@ var ErrWallNotBuilt = errors.New("the wall between Organizations is not built in
 // role needs no right to change tables). When it is not whole and the role owns every table the build would change, it builds
 // what is missing; when it does not own them, it refuses and names the command that builds it.
 //
+// With noBuild (server.migrate: never) it never builds: a wall that is not whole is refused, as for a role that does not own the tables.
+//
 // With policies false only the keys are required (Options.WallWithoutPolicies).
-func (e *Engine) checkWall(ctx context.Context, env *store.Env, policies bool) error {
+func (e *Engine) checkWall(ctx context.Context, env *store.Env, policies, noBuild bool) error {
 	st, err := env.WallState(ctx)
 	if err != nil {
 		return err
@@ -33,11 +35,14 @@ func (e *Engine) checkWall(ctx context.Context, env *store.Env, policies bool) e
 	if err != nil {
 		return err
 	}
-	if !may {
+	if !may || noBuild { // a server told not to migrate never builds the wall, even as the owner
 		missing := st.Missing(policies)
 		shown := missing
 		if len(shown) > 3 {
 			shown = append(append([]string(nil), shown[:3]...), fmt.Sprintf("and %d more", len(missing)-3))
+		}
+		if may {
+			why = "this server is told not to change the database"
 		}
 		return fmt.Errorf("%w (%s); build it as the table owner with `launchway bases build-wall` (%s)", ErrWallNotBuilt, strings.Join(shown, "; "), why)
 	}

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -76,4 +77,34 @@ func TestServerRefusesABehindDatabaseWhenToldNotToMigrate(t *testing.T) {
 		}
 		d.Close()
 	})
+}
+
+// A server told not to migrate never builds the wall, even when it connects as the owner of the tables: it refuses a wall that is
+// not whole and leaves the database as it found it. The command that builds it still can.
+func TestServerThatDoesNotMigrateNeverBuildsTheWall(t *testing.T) {
+	addr := testdb.Empty(t)
+	if err := Migrate(addr, quiet()); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{Database: addr, NoMigrate: true, MultiBase: true, Logger: quiet()}
+	if _, err := Open(opts); err == nil || !errors.Is(err, ErrWallNotBuilt) {
+		t.Fatalf("an unbuilt wall was not refused: %v", err)
+	}
+	if testdb.Template() {
+		if n := testdb.SuperuserCount(t, addr, `SELECT COUNT(*) FROM pg_policies`); n != 0 {
+			t.Fatalf("the refused open built %d policies", n)
+		}
+	}
+	if !testdb.Template() {
+		return // SQLite cannot show that a wall is whole, so there a server that must not build refuses; PostgreSQL in template mode has the owner to build with
+	}
+	if err := BuildWall(addr, quiet()); err != nil {
+		t.Fatal(err)
+	}
+	opts.WallWithoutPolicies = !testdb.WallPolicies()
+	e, err := Open(opts)
+	if err != nil {
+		t.Fatalf("a built wall was refused: %v", err)
+	}
+	e.Close()
 }

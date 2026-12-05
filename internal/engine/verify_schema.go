@@ -22,8 +22,8 @@ func migrateOrVerify(d *dbx, known int, log *slog.Logger, doMigrate bool) (Schem
 	return verifySchema(d, known, log)
 }
 
-// verifySchema is what a server told not to migrate does in place of migrate: it only reads. It changes nothing, takes no lock
-// and repairs nothing. A database behind this build is refused with the command that brings it up; one newer than this build is
+// verifySchema is what a server told not to migrate does in place of migrate: it reads the schema. It changes no table, takes no lock
+// and repairs nothing; the one write left at open is the catalog fingerprint in schema_state (a row of data, see checkCatalog). A database behind this build is refused with the command that brings it up; one newer than this build is
 // treated as migrate treats it.
 func verifySchema(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 	var info SchemaInfo

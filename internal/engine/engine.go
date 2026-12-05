@@ -347,7 +347,7 @@ func Open(o Options) (*Engine, error) {
 		}
 		e.channel = channelFor(schema)
 	}
-	if err := e.openWall(o.MultiBase, o.WallWithoutPolicies); err != nil {
+	if err := e.openWall(o.MultiBase, o.WallWithoutPolicies, o.NoMigrate); err != nil {
 		db.Close()
 		return nil, err
 	}
