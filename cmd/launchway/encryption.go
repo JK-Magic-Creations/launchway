@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -132,7 +131,7 @@ func (l *localTool) openEngine() error {
 	if err != nil {
 		return err
 	}
-	l.eng, err = engine.Open(engine.Options{Database: l.cfg.DatabaseAddr(), ConnectWait: wait, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	l.eng, err = engine.Open(consoleOptions(l.cfg, wait))
 	return err
 }
 

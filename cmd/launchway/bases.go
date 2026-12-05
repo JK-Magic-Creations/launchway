@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -60,10 +59,16 @@ func cmdBases(args []string) error {
 		return err
 	}
 	if args[0] == "build-wall" {
-		return runBuildWall(cfg.MultiBase, cfg.DatabaseAddr(), os.Stdout)
+		// The wall is built as the table owner, which is the migration credential when there is one.
+		addr, err := cfg.MigrationAddr()
+		if err != nil {
+			return err
+		}
+		return runBuildWall(cfg.MultiBase, addr, os.Stdout)
 	}
-	eng, err := engine.Open(engine.Options{Database: cfg.DatabaseAddr(), ConnectWait: wait, MultiBase: cfg.MultiBase,
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	opts := consoleOptions(cfg, wait)
+	opts.MultiBase = cfg.MultiBase
+	eng, err := engine.Open(opts)
 	if err != nil {
 		return err
 	}

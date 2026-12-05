@@ -5,6 +5,8 @@ import (
 	"context"
 	"io"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -117,5 +119,71 @@ func TestMigrateOfASingleOrganizationInstallationChangesNothingOfTheWall(t *test
 	}
 	if got := recordedMeta(t, walled, "schema_min"); got == recordedMeta(t, plain, "schema_min") {
 		t.Fatalf("with multi_base on the wall was not built: schema_min is still %s", got)
+	}
+}
+
+func writeConfig(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "launchway.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// A migration credential that is set but empty (an empty Secret) is refused, and --require-postgres refuses any address that is
+// not PostgreSQL: neither migrates the server's own database or a throwaway file and reports success.
+func TestMigrateRefusesAMissingOrNonPostgresCredential(t *testing.T) {
+	dir := t.TempDir()
+	cfg := writeConfig(t, "data: "+dir+"\ndatabase: "+filepath.Join(dir, "app.db")+"\n")
+	t.Setenv("LAUNCHWAY_MIGRATION_DATABASE", "")
+	if err := cmdMigrate([]string{"--config", cfg}); err == nil || !strings.Contains(err.Error(), "set but empty") {
+		t.Fatalf("an empty credential was not refused: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "app.db")); err == nil {
+		t.Fatal("the empty credential migrated the server's database")
+	}
+	t.Setenv("LAUNCHWAY_MIGRATION_DATABASE", filepath.Join(dir, "owner.db"))
+	if err := cmdMigrate([]string{"--config", cfg, "--require-postgres"}); err == nil || !strings.Contains(err.Error(), "not a PostgreSQL URL") {
+		t.Fatalf("a SQLite address passed --require-postgres: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "owner.db")); err == nil {
+		t.Fatal("the refused command still made the file")
+	}
+	if err := cmdMigrate([]string{"--config", cfg}); err != nil {
+		t.Fatalf("without the flag a file is migrated: %v", err)
+	}
+}
+
+// With server.migrate: never the console commands refuse a database that is behind instead of migrating it.
+func TestConsoleCommandsDoNotMigrateWhenTheServerMustNot(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "launchway.db")
+	cfg := writeConfig(t, "data: "+dir+"\ndatabase: "+db+"\nserver:\n  migrate: never\n")
+	err := cmdUsers([]string{"list", "--config", cfg})
+	if err == nil || !strings.Contains(err.Error(), "launchway migrate") {
+		t.Fatalf("users list on an unmigrated database: %v", err)
+	}
+	if err := runMigrate(false, db, 0, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdUsers([]string{"list", "--config", cfg}); err != nil {
+		t.Fatalf("users list on a migrated database: %v", err)
+	}
+}
+
+// build-wall connects with the migration address, not the server's.
+func TestBuildWallUsesTheMigrationAddress(t *testing.T) {
+	dir := t.TempDir()
+	app, owner := filepath.Join(dir, "app.db"), filepath.Join(dir, "owner.db")
+	cfg := writeConfig(t, "data: "+dir+"\ndatabase: "+app+"\ndatabase_migration_url: "+owner+"\nmulti_base: true\n")
+	if err := cmdBases([]string{"build-wall", "--config", cfg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(owner); err != nil {
+		t.Fatalf("build-wall did not use the migration address: %v", err)
+	}
+	if _, err := os.Stat(app); err == nil {
+		t.Fatal("build-wall connected with the server's address")
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -49,7 +48,7 @@ func cmdUsers(args []string) error {
 	if err != nil {
 		return err
 	}
-	eng, err := engine.Open(engine.Options{Database: cfg.DatabaseAddr(), ConnectWait: wait, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	eng, err := engine.Open(consoleOptions(cfg, wait))
 	if err != nil {
 		return err
 	}
