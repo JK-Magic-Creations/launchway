@@ -11,7 +11,7 @@ PostgreSQL is becoming the only database the tests use. Tests on it run in *temp
 | `package` | the directory, relative to the module root |
 | `template` | `fails`: its tests fail in template mode. `passes`: they pass there, but the package's tests still open SQLite themselves, so they prove nothing about PostgreSQL where they do |
 | `failing` | how many tests failed when the entry was last set (0 for `passes`) |
-| `cause` | one or more of `wall-rebuild` (the engine, opened for several Organizations, rebuilds its tables as the application role), `needs-owner` (a test changes tables or roles and has to ask for the owner role), `sqlite-bypass`, `statistics`, `timing` (a time budget met on SQLite and missed on PostgreSQL), `other` |
+| `cause` | one or more of `wall-rebuild` (the engine, opened for several Organizations, rebuilt its tables as the application role; no entry has this cause now that opening only checks the wall, and the cause stays known so that the check refuses it being added back), `needs-owner` (a test changes tables or roles and has to ask for the owner role), `sqlite-bypass`, `statistics`, `timing` (a time budget met on SQLite and missed on PostgreSQL), `other` |
 | `reason` | the first failing test and a line of cause |
 
 Every other package with database tests runs in template mode, in three places that take the same set from the same command, `go run ./scripts/quality/quarantine packages` (every package with database tests, minus the entries with `template: fails`):
@@ -29,6 +29,14 @@ None of the three names a package, and `internal/pipeline`'s tests fail if one s
 - A package off the list is run in template mode, so it fails there when it does not pass. A package off the list whose tests import the SQLite driver or open a `.db` file fails `TestQuarantineListNamesRealPackages`, because it would pass in template mode without reaching PostgreSQL.
 - An entry must name a package that has tests, in sorted order, with a known cause, a reason, and a failing count that agrees with its `template`.
 - No single test is quarantined, only whole packages.
+
+## What still runs for a quarantined package
+
+`internal/engine` is on the list for other tests, so `make test-template` and the pipeline's `test-postgres-template` step skip it. Its wall-check tests (`internal/engine/wall_check_test.go`: opening checks the wall and never builds it) are too important to wait for that, so both end with `scripts/ci/template-named.sh`, which runs them by name in template mode and fails when one fails, is skipped or does not run. It goes when the package leaves the list.
+
+## The list of packages with row-level security
+
+`quality/rls-packages.json` is the mirror image: the test packages whose walled databases (`testdb.NewWalled`) carry the policies. It only grows. `make quarantine` compares it with its copy at the merge base and refuses a package that left it, and names packages that are not packages with database tests. A package is added when its statements are all bound to an Organization, in a change of its own.
 
 ## Taking a package off the list
 

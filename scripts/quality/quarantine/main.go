@@ -2,7 +2,7 @@
 // (quality/sqlite-quarantine.json, docs/development/sqlite-quarantine.md).
 //
 //	quarantine packages   print, one per line, every package with database tests that is not listed as failing in template mode: the set that runs there
-//	quarantine check      check the list and the packages off it; with LAUNCHWAY_QUARANTINE_BASE=FILE (an earlier copy of the list), also that it only shrank since
+//	quarantine check      check the list and the packages off it (and quality/rls-packages.json, which only grows, in rls.go); with LAUNCHWAY_QUARANTINE_BASE=FILE (an earlier copy of the list), also that it only shrank since
 //	quarantine update     run each listed package in template mode and drop the ones that pass and open no SQLite themselves (needs LAUNCHWAY_TEST_POSTGRES)
 //
 // The list only shrinks. A package off the list must pass in template mode: it runs in the Makefile's test-template, the
@@ -117,6 +117,11 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
+		more, err := checkRLS(os.Getenv("LAUNCHWAY_RLS_BASE"))
+		if err != nil {
+			fail(err)
+		}
+		problems = append(problems, more...)
 		for _, p := range problems {
 			fmt.Fprintln(os.Stderr, "quarantine: "+p)
 		}

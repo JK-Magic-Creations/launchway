@@ -321,7 +321,7 @@ func TestNoRollbackOfferWithoutACause(t *testing.T) {
 
 // Incidents are a Base's own.
 func TestIncidentsAreWalledPerBase(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	is := e.Incidents()
 	for _, sc := range []store.Scope{tb.a, tb.b} {

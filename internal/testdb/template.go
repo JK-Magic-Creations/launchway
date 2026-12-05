@@ -136,6 +136,8 @@ type server struct {
 	tmplDB  string // the migrated template, "" until a test of this process asked for one
 	tmplErr error
 
+	walled map[string]walledTemplate // the walled templates made (wall.go), by kind
+
 	stampOnce sync.Once
 	stamp     int64 // the highest transaction id in a database as cloned from the template
 	stampErr  error
@@ -255,8 +257,8 @@ func digest() (string, error) {
 	_, file, _, ok := runtime.Caller(0)
 	if ok {
 		root := filepath.Join(filepath.Dir(file), "..", "..")
-		if dirs, err := schemaSourceDirs(root); err == nil {
-			return digestOf(root, dirs)
+		if sum, err := digestAt(root); err == nil {
+			return sum, nil
 		}
 	}
 	// A test binary run where the sources are not: the binary itself says what it migrates.
@@ -270,6 +272,26 @@ func digest() (string, error) {
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])[:12], nil
+}
+
+// digestAt is the digest of the sources of the module at root.
+func digestAt(root string) (string, error) {
+	dirs, err := schemaSourceDirs(root)
+	if err != nil {
+		return "", err
+	}
+	return digestOf(root, dirs)
+}
+
+// templateName is the name of the template of the sources whose digest is sum, of the given kind ("" for the engine's own
+// migrations) and of this package's grants. The kind of a walled template names the way the wall was built on it, and the
+// sources the digest covers include the engine's BuildWall and the store's wall code: a change to either is a new template.
+func templateName(sum, kind string) string {
+	if kind != "" {
+		k := sha256.Sum256([]byte(kind))
+		sum += hex.EncodeToString(k[:])[:6]
+	}
+	return "lw_template_" + sum + "_" + grantKey()
 }
 
 // schemaSourceDirs are the directories of the packages of the module that internal/engine imports, directly or not, itself
@@ -377,11 +399,7 @@ func (s *server) makeTemplate(kind string, build func(addr string) error) (strin
 	if err != nil {
 		return "", err
 	}
-	if kind != "" {
-		k := sha256.Sum256([]byte(kind))
-		sum += hex.EncodeToString(k[:])[:6]
-	}
-	name := "lw_template_" + sum + "_" + grantKey()
+	name := templateName(sum, kind)
 	err = s.WithLock(roleLockClass, roleLockObject, func() error {
 		// Under the lock the builders of templates take. Clones and half-made templates of a run that was killed go by age;
 		// the templates in use never do: this process's own (name, the blank one) are kept, and so is any a session is on
@@ -428,7 +446,11 @@ func randomName() string {
 
 // templateDB is what newDB does in template mode: a clone of the migrated template for New (when the process has a
 // builder, see UseTemplate), otherwise, and for Empty, a database with nothing in it.
-func templateDB(t testing.TB, migrated bool) string {
+func templateDB(t testing.TB, migrated bool) string { return cloneDB(t, migrated, "") }
+
+// cloneDB is templateDB for a database made from the wall's template of the given kind ("" for none): the migrated template
+// with the wall between Organizations built on it (NewWalled).
+func cloneDB(t testing.TB, migrated bool, wall string) string {
 	t.Helper()
 	s := pgServer(t)
 	templateMu.Lock()
@@ -436,12 +458,21 @@ func templateDB(t testing.TB, migrated bool) string {
 	templateMu.Unlock()
 	name, role, from := randomName(), AppRole, ""
 	if migrated && build != nil {
-		tmpl, err := s.ensureTemplate(kind, build)
+		var tmpl string
+		var err error
+		if wall == "" {
+			tmpl, err = s.ensureTemplate(kind, build)
+		} else {
+			tmpl, err = s.ensureWalled(kind, wall, build)
+		}
 		if err != nil {
 			t.Fatalf("making the template database: %v", err)
 		}
 		from = tmpl
 	} else {
+		if wall != "" {
+			t.Fatalf("a walled database is built on the migrated template, and this process has none (testdb.UseTemplate)")
+		}
 		// Nothing in it: the test, or the engine it opens, migrates it, and so it connects as the owner.
 		role, from = OwnerRole, blankDB()
 	}

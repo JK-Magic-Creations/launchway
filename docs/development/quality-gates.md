@@ -269,18 +269,23 @@ will become the only way. It is not the default of any package yet; the packages
   tests run as: not a superuser, no `BYPASSRLS`, no `CREATEROLE`, no `CREATEDB`, with read and write rights on the tables and
   sequences the owner creates, and nothing else beyond the one right below. So the tests do not pass merely because they are
   superusers or own their tables. Both roles' `search_path` is the schema alone (that is no protection: see the defects below).
-- *The wall is not on in the template yet.* The migrations open the database for one Organization, and row-level security is
-  switched on only when an engine opens it for several (`store.ContractKeys`, `EnsureRLS`), work that needs the owner: today
-  the template has row-level security on 0 of its 259 tables, and every test that opens for several Organizations does it as
-  `lw_owner`. So the wall is not exercised as `lw_app` in template mode. `TestTheTemplateHasRowLevelSecurityOnTheTablesTheWallHasSoFar`
-  pins the number; it must go up as the wall lands, and the test and this paragraph change with it.
+- *The walled template.* The migrated template has no wall: the migrations open the database for one Organization, and the keys and
+  row-level security of the wall are built by the owner (`engine.BuildWall`, which `launchway bases build-wall` runs). A test that
+  opens the engine for several Organizations as `lw_app` takes its database from `testdb.NewWalled(t)`: a clone of a second template,
+  built once per server by `lw_owner`, whose name includes a digest of the sources that build it. It has the composite keys and,
+  unless the test's package is on `quality/rls-packages.json`, no policies, because some of that package's statements are not yet
+  bound to an Organization and would find nothing under them; such a test opens the engine with `WallWithoutPolicies` set to
+  `!testdb.WallPolicies()`, which says so in the test. The list only grows (`make quarantine` refuses a removal), and
+  `LAUNCHWAY_TEST_WALL_POLICIES=on` turns the policies on for one test command, to list what a package still forgets to bind. `NewWalled` fails the test on a plain PostgreSQL server (superuser: the policies bind nobody, so an
+  isolation test would pass without proving anything), and is `testdb.New` on SQLite. `testdb.NewWalledFull(t)` always has the
+  policies, for a test whose subject they are.
 - *Empty databases.* `testdb.Empty` is a database with nothing in it on PostgreSQL too, whose address connects as `lw_owner`:
   the test (or the engine it opens) runs the migrations, and `lw_app` can use what they create. `testdb.Pristine`, the guard that
   stops an upgrade test starting from a migrated database, notices any row inserted or updated since the clone on PostgreSQL as
   it does on SQLite; a deleted row or a schema change leaves no mark. If the database cannot be read it panics, so that the guard is
   never switched off in silence.
 - *Work only the owner does.* A test whose subject is a change of tables (the rebuild of the keys that `engine.Open` does
-  for several Organizations, a table dropped to see what the code does) opens its database `testdb.AsOwner(addr)`. A test that
+  for several Organizations on a database whose wall is not built, a table dropped to see what the code does) opens its database `testdb.AsOwner(addr)`. A test that
   changes roles or server settings calls `testdb.SerialiseRoles(t)` (roles belong to the server, not to a test's database; one
   cluster-wide lock keeps such tests from overlapping) and takes `testdb.Superuser(t)`.
 - *Known defects of the product that this mode shows* (kept until the work that removes them lands):
@@ -292,10 +297,9 @@ will become the only way. It is not the default of any package yet; the packages
     server blocks that with an event trigger in every template that refuses any DDL by `lw_app` but creating `meta`.
     **Production has no such guard today.** The defect is that the product needs `CREATE` at every open; the fix is for a
     migration to create `meta`, not every open, so that the grant, and the exception in the trigger, can go.
-  - An engine opened for several Organizations runs the rebuild of the keys and `EnsureRLS` at every open, which change tables:
-    as `lw_app` it fails with "must be owner of table ...". Tests whose subject is something else open as the owner; the packages
-    whose tests need the engine opened for several Organizations as `lw_app` (api, engine, work, configstore, cmd/launchway) are on
-    the [SQLite quarantine list](sqlite-quarantine.md) for this cause, so the defect stays visible until it is fixed.
+  - (Fixed.) An engine opened for several Organizations used to run the rebuild of the keys and `EnsureRLS` at every open, which
+    change tables, so that as `lw_app` it failed with "must be owner of table ...". Now the open only checks the wall and refuses,
+    naming the command, when it is unfinished (see [the wall](the-wall.md)); the tests get a walled database from `testdb.NewWalled`.
   - The product's own `ANALYZE` calls do nothing when the application role does not own the table: PostgreSQL only warns that it
     skipped the table, and `AnalyzeItems` (`internal/store/work_items.go`, after a bulk import) reports no error. A bulk-loaded table
     then has no planner statistics until autovacuum reaches it, and a filtered list or a graph query takes tens of seconds

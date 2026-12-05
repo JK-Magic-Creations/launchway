@@ -129,7 +129,7 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
 
 ## Turning several Organizations on {#turning-several-bases-on}
 
-`multi_base: true` in the bootstrap file (the default is `false`). It does two things at start:
+`multi_base: true` in the bootstrap file (the default is `false`). The wall is built once, by the owner of the tables, and every start after that only checks it (see the end of this section). The build does two things:
 
 1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting (the rules, webhooks, pull requests, mirrors and storage ledger too) and Runner identity tables begin with `base_id`, once, in one transaction (the
    migration only added the column beside the old keys, so that upgrading never takes away the
@@ -143,11 +143,25 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
    that a transaction that has been open for hours cannot stall it (and, with it, the writers already waiting behind it); when
    it gives up the server does not start, and the message says which group and what to look for in `pg_stat_activity`. Row-level
    security that was on for a table (enabled and forced) is put back before the step commits; a table with it enabled but not
-   forced has it off until the next `EnsureRLS`, which every start runs. Turn several Organizations on in a quiet hour for now:
+   forced has it off until the next `EnsureRLS`, which the build runs. Turn several Organizations on in a quiet hour for now:
    a form that swaps the rebuilt table in under a short lock is planned.
 2. On PostgreSQL it puts row-level security on every Organization table. For the second lock to bind, the
    server must connect as a role that owns no tables and has no `BYPASSRLS`; the server logs a
    warning when it does not.
+
+**Opening checks the wall and never builds it.** On PostgreSQL, opening the engine with the switch on reads the catalog (not the
+markers the rebuilds leave in `meta`) and asks, for each of the tables above, whether its primary key begins with `base_id` and
+`base_id` has no default, and, for each Organization table, whether row-level security is on and forced and both policies read as
+this build writes them (`store.Env.WallState`). When all of it is there the open runs no statement that changes a table, so the
+role it connects as needs no right to change tables. When something is missing and the role owns every table the build would
+change (or is a superuser) the open builds what is missing, as it always did. When something is missing and the role does not,
+the open is refused, naming the command that builds it: `launchway bases build-wall`, run as the owner of the tables (the role
+that migrates). It needs `multi_base: true` in the bootstrap file, builds only what is missing, and changes nothing in a database
+whose wall is whole. Ownership is decided over every table the build would change, never over one of them. SQLite is unchanged:
+it makes the keys composite at open, and has no row-level security.
+
+The restrictive policy compares `base_id` with `NULLIF(current_setting('app.base_id', true), '')`: a pooled connection reads the
+empty string, not NULL, once a transaction that bound an Organization has ended, and the empty string matches nothing.
 
 With the switch on, `launchway bases create LABEL` makes a second Organization, and `launchway bases list`,
 `suspend` and `resume` manage them. The server itself refuses to start while the switch is on, so

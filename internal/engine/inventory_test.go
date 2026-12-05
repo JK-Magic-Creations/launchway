@@ -6,13 +6,12 @@ import (
 	"testing"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
-	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
 // The inventory's tables are Base tables: the same names in two Bases are two things, and one Base asking for the
 // other's thing is told what a Base with nothing in it is told.
 func TestInventoryIsolationBetweenBases(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	inv := e.Inventory()
 	for _, c := range []struct {

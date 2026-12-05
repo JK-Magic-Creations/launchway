@@ -12,9 +12,16 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
-// Use makes testdb.New return migrated databases until the function it returns is called.
+// Use makes testdb.New return migrated databases, and testdb.NewWalled ones with the wall between Organizations built, until
+// the function it returns is called.
 func Use() (done func()) {
-	return testdb.UseTemplate(func(path string) error {
-		return engine.Migrate(path, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	})
+	quiet := func() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+	migrated := testdb.UseTemplate(func(path string) error { return engine.Migrate(path, quiet()) })
+	walled := testdb.UseWall(
+		func(addr string) error { return engine.BuildWallKeys(addr, quiet()) },
+		func(addr string) error { return engine.BuildWall(addr, quiet()) })
+	return func() {
+		walled()
+		migrated()
+	}
 }

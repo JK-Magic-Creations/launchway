@@ -372,6 +372,8 @@ steps:
       [ -n "$packages" ] || { echo 'no package to test: scripts/quality/quarantine printed none' >&2; exit 1; }
       go test -json -count=1 -timeout 28m $packages > reports/go-test.json || status=$?
       sh scripts/ci/go-test-summary.sh reports/go-test.json
+      # The wall-check tests of the quarantined engine package, by name (the same script ends `make test-template`).
+      sh scripts/ci/template-named.sh || status=$?
       exit $status
     reports:
       tests: reports/go-test.json

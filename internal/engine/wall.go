@@ -102,10 +102,11 @@ func (c txConn) QueryRow(q string, a ...any) store.Row       { return c.t.QueryR
 func (c txConn) Commit() error                               { return c.t.Commit() }
 func (c txConn) Rollback() error                             { return c.t.Rollback() }
 
-// openWall builds the store on the engine's database. With several Bases on
-// it first makes the identity keys composite (once, one-way) and, on
-// PostgreSQL, puts row-level security on every Base table.
-func (e *Engine) openWall(multi bool) error {
+// openWall builds the store on the engine's database. With several Bases on, on PostgreSQL, it checks that the wall is whole
+// (the keys of the contracted tables begin with base_id, every Base table has row-level security) and changes nothing when it
+// is; when it is not, it refuses, naming the command that builds it, unless the role owns every table the build would change
+// (checkWall). On SQLite it makes the identity keys composite (once, one-way), as before.
+func (e *Engine) openWall(multi, withoutPolicies bool) error {
 	env := &store.Env{DB: dbxConn{e.db}, PG: e.db.pg, WriteLock: e.writeLock, WriteLockCtx: e.writeLockCtx}
 	reg := store.NewRegistry(env, multi)
 	keys := store.NewKeys(env, reg)
@@ -116,34 +117,14 @@ func (e *Engine) openWall(multi bool) error {
 		return nil
 	}
 	ctx := context.Background()
-	if err := env.ContractKeys(ctx, schemaWall); err != nil {
+	if !e.db.pg {
+		// SQLite has no row-level security and no catalog to read: the contractions run at open as they always have.
+		return buildWall(ctx, env, true)
+	}
+	if err := e.checkWall(ctx, env, !withoutPolicies); err != nil {
 		return err
 	}
-	if err := env.ContractSettingsKeys(ctx, schemaWallSettings); err != nil {
-		return err
-	}
-	if err := env.ContractGitKeys(ctx, schemaWallGit); err != nil {
-		return err
-	}
-	if err := env.ContractGitRulesKeys(ctx, schemaWallGitRules); err != nil {
-		return err
-	}
-	if err := env.ContractPullsKeys(ctx, schemaWallPulls); err != nil {
-		return err
-	}
-	if err := env.ContractGitRestKeys(ctx, schemaWallRestOfGit); err != nil {
-		return err
-	}
-	if err := env.ContractRunnersCachesKeys(ctx, schemaWallRunnersCaches); err != nil {
-		return err
-	}
-	if err := env.ContractWorkKeys(ctx, schemaWorkWall); err != nil {
-		return err
-	}
-	if err := env.EnsureRLS(ctx); err != nil {
-		return err
-	}
-	if role, err := env.CheckRole(ctx); err == nil && e.db.pg && !role.Restricted {
+	if role, err := env.CheckRole(ctx); err == nil && !role.Restricted {
 		e.log.Warn("several Organizations are on, but this database role is not bound by row-level security; the second lock of the wall is off until the server connects as a role that owns no tables and has no BYPASSRLS",
 			"role", role.Name, "detail", role.Description)
 	}

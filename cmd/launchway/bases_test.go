@@ -14,7 +14,7 @@ import (
 
 func openForBases(t *testing.T, addr string, multi bool) *engine.Engine {
 	t.Helper()
-	e, err := engine.Open(engine.Options{Database: addr, MultiBase: multi, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	e, err := engine.Open(engine.Options{Database: addr, MultiBase: multi, WallWithoutPolicies: multi && !testdb.WallPolicies(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func openForBases(t *testing.T, addr string, multi bool) *engine.Engine {
 // on the console makes, lists, suspends and resumes Bases, and says plainly
 // what it did.
 func TestBasesCommand(t *testing.T) {
-	addr := testdb.New(t)
+	addr := testdb.NewWalled(t)
 	now := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
 	run := func(e *engine.Engine, sub string, words ...string) (string, error) {
 		var out bytes.Buffer

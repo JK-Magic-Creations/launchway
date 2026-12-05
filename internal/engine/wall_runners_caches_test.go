@@ -40,7 +40,7 @@ func fillRunnersCaches(t *testing.T, e *Engine, sc store.Scope, canary string) {
 }
 
 func TestTheRosterAndCachesOfOneOrganizationAreNotReachableFromAnother(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	fillRunnersCaches(t, e, tb.a, "AAA")
 	fillRunnersCaches(t, e, tb.b, "BBB")

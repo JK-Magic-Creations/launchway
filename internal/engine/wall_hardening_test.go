@@ -14,7 +14,7 @@ import (
 // Until the Flight tables carry an Organization, every call that hands out work refuses a Runner of any Organization but the
 // default one, so that its Flights are never offered to another's Runner.
 func TestEveryTakeRefusesARunnerOfAnotherOrganization(t *testing.T) {
-	e := openMulti(t, testdb.New(t), newClock())
+	e := openWalled(t, newClock())
 	tb := newTwoBases(t, e)
 	create(t, e, linear, Trigger{Event: "manual"})
 	ctx := context.Background()

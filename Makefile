@@ -148,7 +148,8 @@ quarantine-update:
 test-template:
 	@[ -n "$(strip $(TEMPLATE_PACKAGES))" ] || { echo "make test-template: no package to test (scripts/quality/quarantine printed none)" >&2; exit 1; }
 	@LAUNCHWAY_TEST_POSTGRES="$$(sh scripts/ci/test-postgres.sh up)" && export LAUNCHWAY_TEST_POSTGRES && \
-		LAUNCHWAY_TEST_DB=template go test -count=1 -timeout 30m $(TEMPLATE_ARGS) $(TEMPLATE_PACKAGES)
+		LAUNCHWAY_TEST_DB=template go test -count=1 -timeout 30m $(TEMPLATE_ARGS) $(TEMPLATE_PACKAGES) && \
+		sh scripts/ci/template-named.sh
 
 # Runs the vault secret store, and the transit root key holder of encryption at rest, against a real server. A throwaway OpenBao in
 # dev mode (KV version 2 at secret/):

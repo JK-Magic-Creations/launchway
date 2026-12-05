@@ -5,8 +5,8 @@
       "package": "cmd/launchway",
       "template": "fails",
       "failing": 1,
-      "cause": "wall-rebuild, other, sqlite-bypass",
-      "reason": "TestBasesCommand: opening the engine for several Organizations rebuilds the keys of users as the weak role (must be owner of table users). TestTwoServersShareArtifactsThroughTheDatabase (skipped on SQLite): the run's inspection steps fail, on plain PostgreSQL too, not only in template mode. doctor_test.go and others still open launchway.db themselves"
+      "cause": "other, sqlite-bypass",
+      "reason": "TestTwoServersShareArtifactsThroughTheDatabase (skipped on SQLite): the run's inspection steps fail, on plain PostgreSQL too, not only in template mode. doctor_test.go and others still open launchway.db themselves"
     },
     {
       "package": "cmd/launchway-db",
@@ -18,9 +18,9 @@
     {
       "package": "internal/api",
       "template": "fails",
-      "failing": 53,
-      "cause": "wall-rebuild, needs-owner, other",
-      "reason": "51 tests open the engine for several Organizations (must be owner of table users); TestForkSyncIsRefusedWhenTheBranchRulesCannotBeRead and one more alter a table as the weak role; TestReview3AdminRowLockHoldsForEveryChange fails without a message"
+      "failing": 2,
+      "cause": "needs-owner",
+      "reason": "TestForkSyncIsRefusedWhenTheBranchRulesCannotBeRead and TestEnrolmentCheckFailsClosed alter a table as the application role (must be owner of table branch_rules, runner_identities)"
     },
     {
       "package": "internal/blobstore",
@@ -28,13 +28,6 @@
       "failing": 0,
       "cause": "sqlite-bypass",
       "reason": "passes; database_test.go imports the SQLite driver"
-    },
-    {
-      "package": "internal/configstore",
-      "template": "fails",
-      "failing": 16,
-      "cause": "wall-rebuild",
-      "reason": "its rig opens the engine for several Organizations, which rebuilds the keys of users as the weak role (must be owner of table users), in 17 tests; they open as the owner only once the engine stops doing that at every open"
     },
     {
       "package": "internal/dbadapter/pgsession",
@@ -53,9 +46,9 @@
     {
       "package": "internal/engine",
       "template": "fails",
-      "failing": 48,
-      "cause": "wall-rebuild, needs-owner, other, sqlite-bypass",
-      "reason": "35 tests open the engine for several Organizations (must be owner of table users); 9 alter other tables as the weak role (schema_guard_test.go, coverage_files and others); TestUpgradeToTheWorkWallKeepsEveryRowAndTheOlderBuildStillWorks, TestStandInRepairLockTimeout (starts from a migrated template where it needs testdb.Empty) and TestOlderServersSeesUnnamedConnections fail on their own; ha_test.go and servers_seen_test.go still open SQLite files"
+      "failing": 14,
+      "cause": "needs-owner, other, sqlite-bypass",
+      "reason": "tests alter tables as the application role or ask for roles it cannot make (schema_guard_test.go, inventory_test.go, the five ContractXKeysChecksTheColumns tests); two seed rows as the owner under policies; TestStandInRepairLockTimeout (starts from a migrated template where it needs testdb.Empty), TestOlderServersSeesUnnamedConnections and TestQueueEntriesOfMixedBuildsAreNumberedOnce fail on their own; ha_test.go and servers_seen_test.go still open SQLite files"
     },
     {
       "package": "internal/forge/storage",
@@ -84,13 +77,6 @@
       "failing": 0,
       "cause": "sqlite-bypass",
       "reason": "passes; repo_list_test.go imports the SQLite driver for one test"
-    },
-    {
-      "package": "internal/work",
-      "template": "fails",
-      "failing": 9,
-      "cause": "wall-rebuild",
-      "reason": "10 tests open the engine for several Organizations (must be owner of table users). The two statistics tests and the 50,000-item filter now pass: the application role is granted ANALYZE on the tables the product analyses (internal/testdb/template.go)"
     }
   ]
 }
