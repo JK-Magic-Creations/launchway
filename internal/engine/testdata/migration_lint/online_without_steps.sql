@@ -1,0 +1,5 @@
+-- compat: additive
+-- kind: online
+-- existing: events
+-- class: events grows
+-- want: online-without-steps

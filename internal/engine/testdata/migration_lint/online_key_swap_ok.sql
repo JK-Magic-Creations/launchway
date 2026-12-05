@@ -1,0 +1,8 @@
+-- compat: breaking
+-- kind: contract
+-- needs: 1
+-- existing: events
+-- class: events grows
+-- step: owner | build | CREATE UNIQUE INDEX CONCURRENTLY events_key_new ON events(run_id, seq)
+-- step: owner | swap | ALTER TABLE events DROP CONSTRAINT events_pkey, ADD CONSTRAINT events_pkey PRIMARY KEY USING INDEX events_key_new
+-- want:

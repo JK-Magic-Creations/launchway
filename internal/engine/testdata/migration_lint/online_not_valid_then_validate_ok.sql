@@ -1,0 +1,8 @@
+-- compat: breaking
+-- kind: online
+-- existing: events
+-- class: events grows
+-- step: owner | add | ALTER TABLE events ADD CONSTRAINT events_run_chk CHECK (run_id <> '') NOT VALID
+-- step: owner | validate | ALTER TABLE events VALIDATE CONSTRAINT events_run_chk
+-- step: owner | not-null | ALTER TABLE events ALTER COLUMN run_id SET NOT NULL
+-- want:

@@ -1,0 +1,6 @@
+-- compat: additive
+-- kind: online
+-- existing: events
+-- class: events grows
+-- backfill: app | fill | 1000 | UPDATE events SET kind = 'x' WHERE run_id > <cursor> AND run_id <= <batch end> AND (kind IS NULL)
+-- want:

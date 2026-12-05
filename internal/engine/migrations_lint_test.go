@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
+	"github.com/jk-magic-creations/launchway/internal/store/online"
 )
 
 // Rule names. Each is a stable identifier: the baseline and the documentation use it.
@@ -23,13 +24,32 @@ const (
 	ruleNewTableNoClass = "new-table-has-no-class"
 	ruleDialectRawSQL   = "dialect-raw-sql"
 	ruleConcurrentInMig = "concurrently-in-migration"
+	// The rules of the online kinds (online_kinds.go).
+	ruleBackfillUnbounded = "online-backfill-unbounded"
+	ruleContractNoTerms   = "contract-without-conditions"
+	ruleOnlineNoSteps     = "online-without-steps"
 )
 
 // lintMigration is one migration as the lint reads it.
 type lintMigration struct {
 	Number int
 	Compat compat
-	SQL    string
+	SQL    string // the statements of the migration's own transaction
+	// Kind is "online" or "contract" for a migration with steps, "" for an ordinary one. Needs are the online migrations a contract
+	// migration waits for.
+	Kind  string
+	Needs []int
+	Steps []lintStep
+}
+
+// lintStep is one step of an online or contract migration, as the lint reads it: the statements it runs (on PostgreSQL), and for a
+// batched backfill the batch bound it declares.
+type lintStep struct {
+	Name     string
+	RunsAs   string
+	SQL      string
+	Backfill bool
+	Batch    int
 }
 
 // lintFinding is one thing the lint refuses. Table may be empty for a rule that is about the statement.
@@ -55,14 +75,19 @@ var lintAdvice = map[string]string{
 	ruleAdditiveBreaks: "a migration marked additive must keep older code working, and this drops or renames something, narrows a type, or adds NOT NULL without a DEFAULT to a table that already exists; " +
 		"mark the migration breaking (it raises the minimum code schema), or split it: add the new column with a default now and remove the old one in a later breaking migration",
 	ruleLargeIndex: "this builds an index on a table that grows without CONCURRENTLY, which blocks writes for as long as the build takes; " +
-		"create the index in the migration that creates the table (it is empty then), or leave it out until online migration steps exist",
+		"create the index in the migration that creates the table (it is empty then), or make the migration an online one and build it in a step with CREATE INDEX CONCURRENTLY (docs/development/migrations.md)",
 	ruleLargeRewrite: "this rewrites, copies or empties a table that grows inside the one migration transaction, which holds a lock on it for as long as it takes; " +
 		"add the column with a constant default and backfill in batches outside the migration, or create a new table and fill it in batches (online steps), never copy-drop-recreate",
 	ruleLargeConstraint: "a foreign key, check or unique constraint added to a table that grows must be added in two steps so that writes are not blocked; " +
 		"add it NOT VALID and VALIDATE it later (a foreign key or check), or build a unique index first and attach it with USING INDEX",
 	ruleNewTableNoClass: "a table created here is not in the registry; add a line in internal/store/tables.go with its wall class, its Growth, its Bound and its BoundKey",
 	ruleDialectRawSQL:   "this statement uses SQL that differs between SQLite and PostgreSQL without going through the dialect placeholders ({{ID}}, {{BIG}}, {{BYTES}}, {{RAND}}, {{INSTR}}, {{RLSOFF}}); use the placeholder, or add one to store.Render",
-	ruleConcurrentInMig: "CONCURRENTLY is PostgreSQL only and cannot run inside the migration's transaction; online steps will own it, a migration cannot use it",
+	ruleConcurrentInMig: "CONCURRENTLY is PostgreSQL only and cannot run inside the migration's transaction; build the index in a step of an online migration (an indexStep), which runs outside it",
+	ruleBackfillUnbounded: "a step changes the rows of a table that grows with one statement, or declares a backfill with no batch bound or one above the limit; " +
+		"use a backfillStep, which walks the table by its key in batches of at most 10000 rows, each its own short transaction, resumable from its cursor",
+	ruleContractNoTerms: "a contract migration removes what older builds need, so it must be breaking and must name the online migrations whose steps have to be complete first (needs); " +
+		"it then waits for them and for the servers older than it to be gone, and raises the minimum code schema only when its steps are done",
+	ruleOnlineNoSteps: "a migration of the online or contract kind with no steps is an ordinary migration; list it with the others, or give it the steps it needs",
 }
 
 const nameRe = `(?:ONLY )?(?:[A-Z_0-9]+\.)?([A-Z_0-9]+)` // a table, with an optional schema before it (the schema is dropped)
@@ -191,50 +216,89 @@ func lintMigrations(ms []lintMigration, growth growthOf, registry func(string) b
 		add := func(rule, table, stmt string) {
 			out = append(out, lintFinding{Migration: m.Number, Rule: rule, Table: table, Statement: first(stmt)})
 		}
-		bigExisting := func(n string) bool { return growth.large(n) && !created[n] && existing[n] }
-		for _, raw := range lintStatements(m.SQL) {
-			up := strings.ToUpper(raw)
-			if reConcur.MatchString(up) {
-				add(ruleConcurrentInMig, "", raw)
+		// lintBlock reads the statements of the migration's own transaction (step nil) or of one of its steps. A step runs after the
+		// transaction, when the tables of the migration hold rows: nothing it touches is "created here", and what the transaction
+		// created counts as existing.
+		validated := false // a VALIDATE CONSTRAINT has been run by an earlier statement of a step: SET NOT NULL then has its proof
+		lintBlock := func(sql string, step *lintStep) {
+			made, before := created, existing
+			if step != nil {
+				made, before = map[string]bool{}, map[string]bool{}
+				for n := range existing {
+					before[n] = true
+				}
+				for n := range created {
+					before[n] = true
+				}
 			}
-			if reDialect.MatchString(rePlace.ReplaceAllString(up, "")) {
-				add(ruleDialectRawSQL, "", raw)
+			bigExisting := func(n string) bool { return growth.large(n) && !made[n] && before[n] }
+			for _, raw := range lintStatements(sql) {
+				up := strings.ToUpper(raw)
+				if step != nil && strings.Contains(up, " VALIDATE CONSTRAINT ") {
+					validated = true
+				}
+				if step == nil && reConcur.MatchString(up) {
+					add(ruleConcurrentInMig, "", raw)
+				}
+				if step == nil && reDialect.MatchString(rePlace.ReplaceAllString(up, "")) {
+					add(ruleDialectRawSQL, "", raw)
+				}
+				switch {
+				case reCreateTbl.MatchString(up):
+					name := strings.ToLower(reCreateTbl.FindStringSubmatch(up)[1])
+					if c := reCtas.FindStringSubmatch(up); c != nil && bigExisting(strings.ToLower(c[1])) {
+						add(ruleLargeRewrite, strings.ToLower(c[1]), raw) // a copy of a large table
+					}
+					created[name] = true
+					if final[name] && !registry(name) {
+						add(ruleNewTableNoClass, name, raw)
+					}
+				case reDropTbl.MatchString(up):
+					name := strings.ToLower(reDropTbl.FindStringSubmatch(up)[1])
+					if m.Compat == additive && before[name] {
+						add(ruleAdditiveBreaks, name, raw)
+					}
+					if bigExisting(name) {
+						add(ruleLargeRewrite, name, raw)
+					}
+				case reAlter.MatchString(up):
+					a := reAlter.FindStringSubmatch(up)
+					name := strings.ToLower(a[1])
+					if made[name] {
+						continue
+					}
+					for _, action := range splitTop(a[2]) {
+						if step != nil && validated && strings.Contains(action, "SET NOT NULL") {
+							continue // a validated CHECK proves it: PostgreSQL does not scan
+						}
+						lintAlter(m, name, action, growth.large(name), add, raw)
+					}
+				case reCreateIdx.MatchString(up):
+					name := strings.ToLower(reCreateIdx.FindStringSubmatch(up)[1])
+					if !made[name] && growth.large(name) && !reConcur.MatchString(up) {
+						add(ruleLargeIndex, name, raw)
+					}
+				default:
+					if step != nil {
+						lintStepDML(up, raw, step, add, bigExisting)
+					} else {
+						lintDML(up, raw, add, bigExisting)
+					}
+				}
 			}
-			switch {
-			case reCreateTbl.MatchString(up):
-				name := strings.ToLower(reCreateTbl.FindStringSubmatch(up)[1])
-				if c := reCtas.FindStringSubmatch(up); c != nil && bigExisting(strings.ToLower(c[1])) {
-					add(ruleLargeRewrite, strings.ToLower(c[1]), raw) // a copy of a large table
-				}
-				created[name] = true
-				if final[name] && !registry(name) {
-					add(ruleNewTableNoClass, name, raw)
-				}
-			case reDropTbl.MatchString(up):
-				name := strings.ToLower(reDropTbl.FindStringSubmatch(up)[1])
-				if m.Compat == additive && existing[name] {
-					add(ruleAdditiveBreaks, name, raw)
-				}
-				if bigExisting(name) {
-					add(ruleLargeRewrite, name, raw)
-				}
-			case reAlter.MatchString(up):
-				a := reAlter.FindStringSubmatch(up)
-				name := strings.ToLower(a[1])
-				if created[name] {
-					continue
-				}
-				for _, action := range splitTop(a[2]) {
-					lintAlter(m, name, action, growth.large(name), add, raw)
-				}
-			case reCreateIdx.MatchString(up):
-				name := strings.ToLower(reCreateIdx.FindStringSubmatch(up)[1])
-				if !created[name] && growth.large(name) && !reConcur.MatchString(up) {
-					add(ruleLargeIndex, name, raw)
-				}
-			default:
-				lintDML(up, raw, add, bigExisting)
+		}
+		lintBlock(m.SQL, nil)
+		for i := range m.Steps {
+			lintBlock(m.Steps[i].SQL, &m.Steps[i])
+			if st := m.Steps[i]; st.Backfill && (st.Batch <= 0 || st.Batch > online.MaxBatchRows || !strings.Contains(st.SQL, "<batch end>")) {
+				add(ruleBackfillUnbounded, "", st.SQL)
 			}
+		}
+		if m.Kind != "" && len(m.Steps) == 0 {
+			add(ruleOnlineNoSteps, "", m.SQL)
+		}
+		if m.Kind == "contract" && (len(m.Needs) == 0 || m.Compat != breaking) {
+			add(ruleContractNoTerms, "", "contract migration")
 		}
 		for n := range created {
 			existing[n] = true
@@ -242,6 +306,27 @@ func lintMigrations(ms []lintMigration, growth growthOf, registry func(string) b
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].key() < out[j].key() })
 	return dedupe(out)
+}
+
+// lintStepDML reads the statements of a step that write rows. Only a declared backfill may, and its statement must carry the bounds of
+// a batch; any other UPDATE, DELETE or INSERT ... SELECT on a table that grows is one statement over every row.
+func lintStepDML(up, raw string, step *lintStep, add func(rule, table, stmt string), bigExisting func(string) bool) {
+	var found []string
+	if i := reInsertSel.FindStringSubmatch(up); i != nil {
+		found = append(found, strings.ToLower(i[1]), strings.ToLower(i[2]))
+	}
+	if u := reUpdate.FindStringSubmatch(up); u != nil {
+		found = append(found, strings.ToLower(u[1]))
+	}
+	if d := reDelete.FindStringSubmatch(up); d != nil {
+		found = append(found, strings.ToLower(d[1]))
+	}
+	for _, n := range found {
+		if bigExisting(n) && !step.Backfill {
+			add(ruleBackfillUnbounded, n, raw)
+			return
+		}
+	}
 }
 
 // lintDML reads INSERT ... SELECT, REPLACE INTO ... SELECT, UPDATE and DELETE, also behind a WITH, for a large table that
@@ -338,6 +423,12 @@ func registeredMigrations() []lintMigration {
 	out := make([]lintMigration, len(migrations))
 	for i, m := range migrations {
 		out[i] = lintMigration{Number: i + 1, Compat: m.compat, SQL: m.sql}
+		if om := onlineOf(i + 1); om != nil {
+			out[i].Kind, out[i].Needs = om.kind, om.needs
+			for _, st := range om.steps {
+				out[i].Steps = append(out[i].Steps, lintStep{Name: st.Name, RunsAs: st.RunsAs, SQL: strings.Join(st.Text, ";\n"), Backfill: st.Backfill, Batch: st.Batch})
+			}
+		}
 	}
 	return out
 }

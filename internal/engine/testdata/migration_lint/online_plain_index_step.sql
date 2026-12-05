@@ -1,0 +1,6 @@
+-- compat: additive
+-- kind: online
+-- existing: events
+-- class: events grows
+-- step: owner | build | CREATE INDEX events_at ON events(at)
+-- want: large-index-not-concurrent

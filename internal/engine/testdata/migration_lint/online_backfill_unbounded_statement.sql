@@ -1,0 +1,6 @@
+-- compat: additive
+-- kind: online
+-- existing: events
+-- class: events grows
+-- step: app | fill | UPDATE events SET kind = 'x' WHERE kind IS NULL
+-- want: online-backfill-unbounded
