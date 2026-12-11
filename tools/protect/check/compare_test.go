@@ -322,6 +322,37 @@ func TestPipelineFindingsAcceptTheBase(t *testing.T) {
 	}
 }
 
+const pinnedService = "docker.io/library/postgres:17@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5"
+
+// withService adds a container and a step that names it to the base pipeline.
+func withService(image, extra string) string {
+	pipeline := strings.Replace(basePipeline, "steps:\n", "containers:\n  db:\n    image: "+image+"\n    service: true\n"+extra+"steps:\n", 1)
+	return strings.Replace(pipeline, "    needs: [format]\n", "    needs: [format]\n    services: [db]\n", 1)
+}
+
+func TestPipelineAcceptsServicesPinnedByDigest(t *testing.T) {
+	ready := "    ready:\n      run: x\n      every: 2s\n      within: 120s\n    cpu: 1\n    memory: 1Gi\n    env: {A: b}\n    command: [sh]\n"
+	if got := check.PipelineFindings(withService(pinnedService, ready)); len(got) != 0 {
+		t.Fatalf("a pinned service was refused: %v", got)
+	}
+}
+
+func TestPipelineRefusesAServiceThatIsNotPinnedOrNotPermitted(t *testing.T) {
+	for name, c := range map[string]struct{ pipeline, want string }{
+		"a tag only":         {withService("docker.io/library/postgres:17", ""), "not pinned by digest"},
+		"no image":           {withService("''", ""), "not pinned by digest"},
+		"a short digest":     {withService("docker.io/library/postgres@sha256:abc", ""), "not pinned by digest"},
+		"another key":        {withService(pinnedService, "    privileged: true\n"), `the key "privileged"`},
+		"another ready key":  {withService(pinnedService, "    ready:\n      skip: true\n"), `the key "skip"`},
+		"an unknown service": {strings.Replace(withService(pinnedService, ""), "services: [db]", "services: [other]", 1), "not a container"},
+	} {
+		got := strings.Join(check.PipelineFindings(c.pipeline), "\n")
+		if !strings.Contains(got, c.want) {
+			t.Errorf("%s: findings %q lack %q", name, got, c.want)
+		}
+	}
+}
+
 func TestReadTreeReadsOnlyProtectedFiles(t *testing.T) {
 	dir := testlib.WriteTree(t, map[string]string{
 		"quality/rules.json": "{}", "Makefile": "x", "main.go": "package main", "scripts/a.sh": "x",
