@@ -106,8 +106,8 @@ steps:
     timeout: 10m
 
   architecture:
-    description: Import rules, banned calls, forbidden comments, tolerated-list files, this pipeline against the Makefile
-    services: []
+    description: Import rules, banned calls, forbidden comments, tolerated-list files, this pipeline against the Makefile, the migrations
+    services: [test-postgres]
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]

@@ -1,0 +1,9 @@
+{
+  "migrations": {
+    "scope_column": "org_id",
+    "global_tables": [],
+    "ignore": [
+      "x"
+    ]
+  }
+}

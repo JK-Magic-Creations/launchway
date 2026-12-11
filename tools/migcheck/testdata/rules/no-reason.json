@@ -1,0 +1,11 @@
+{
+  "migrations": {
+    "scope_column": "org_id",
+    "global_tables": [
+      {
+        "table": "a.b",
+        "reason": ""
+      }
+    ]
+  }
+}

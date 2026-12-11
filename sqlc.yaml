@@ -31,3 +31,13 @@ sql:
         overrides:
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
           - { db_type: timestamptz, go_type: time.Time }
+  # What the migration check reads from the catalogue of a migrated database.
+  - engine: postgresql
+    schema: kernel/data/migrations
+    queries: tools/migcheck/queries
+    gen:
+      go:
+        package: migcheck
+        out: tools/migcheck
+        sql_package: pgx/v5
+        emit_empty_slices: true

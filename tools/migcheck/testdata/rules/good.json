@@ -1,0 +1,12 @@
+{
+  "bans": [],
+  "migrations": {
+    "scope_column": "org_id",
+    "global_tables": [
+      {
+        "table": "kernel.schema_migrations",
+        "reason": "the ledger"
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "scope_column": "org_id",
+  "global_tables": [
+    {
+      "table": "kernel.schema_migrations",
+      "reason": "the ledger"
+    },
+    {
+      "table": "probe.ghost",
+      "reason": "it was removed"
+    }
+  ]
+}
