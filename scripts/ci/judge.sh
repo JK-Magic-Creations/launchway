@@ -260,6 +260,13 @@ trusted_step() {
 		fi
 		ln -sfn "$toolstore" "$bt_tree/bin/tools"
 	fi
+	# The comparison tool comes from the base's own source when the base's Makefile did not build it: the comparison is
+	# only information, but it has to be able to run.
+	if [ ! -x "$toolstore/bin/protect" ] && [ -d "$bt_tree/tools/protect" ] && [ -f "$bt_tree/go.mod" ]; then
+		mkdir -p "$toolstore/bin"
+		(cd "$bt_tree" && clean_run no "$bt_gocache" "$bt_gomod" "$state/home" "$state/tmp" \
+			go build -o "$toolstore/bin/protect" ./tools/protect) || die "the comparison tool could not be built from the base"
+	fi
 	if (cd "$bt_tree" && make --no-print-directory -n warm >/dev/null 2>&1); then
 		bt_warm_key="$(g rev-parse "$rulesrev:go.mod")-$(g rev-parse --quiet --verify "$rulesrev:go.sum" || echo none)"
 		if [ "$sandbox" = bwrap ]; then warmcache="$cache/gocache-warm/$bt_warm_key"; else warmcache="$state/gocache-warm"; fi
