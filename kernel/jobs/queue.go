@@ -68,6 +68,9 @@ type Config struct {
 	Retry Retry
 	// Hold is how long an Organization that is suspended is left alone before the next look.
 	Hold time.Duration
+	// MaxLeaked is how many runs of one kind's handler may ignore their cancellation and still be going before the kind is parked
+	// with a message for the operator; zero is DefaultMaxLeaked.
+	MaxLeaked int
 	// Hang is the longest a run of a singleton may go without calling Lease.Progress before it is taken to be hung. Zero is
 	// DefaultHang.
 	Hang time.Duration
@@ -90,6 +93,7 @@ func (c Config) withDefaults() Config {
 	c.Retry.Base = orDuration(c.Retry.Base, 2*time.Second)
 	c.Retry.Limit = orDuration(c.Retry.Limit, 10*time.Minute)
 	c.Hold = orDuration(c.Hold, 30*time.Second)
+	c.MaxLeaked = orInt(c.MaxLeaked, DefaultMaxLeaked)
 	c.Hang = orDuration(c.Hang, DefaultHang)
 	c.Pool = orInt(c.Pool, DefaultPool)
 	c.TxLimit = orDuration(c.TxLimit, DefaultTxLimit)
@@ -128,6 +132,8 @@ type Queue struct {
 	// served again. Guarded by owedMu.
 	owed   []*claimed
 	owedMu sync.Mutex
+	// leaked counts the runs of each kind that ignored their cancellation.
+	leaked leaks
 	// beat holds one place: the heartbeats take turns.
 	beat chan struct{}
 	// started is guarded by nothing: Start is called once, from the wiring.
@@ -292,8 +298,8 @@ func encode(payload any) ([]byte, error) {
 // written. The kind need not be registered on the server that enqueues it: any server of the cell may run it, and a server
 // that does not know the kind parks the job, with the reason, instead of dropping it.
 func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payload any, opts ...Option) (JobID, error) {
-	if scope.IsZero() {
-		return uuid.Nil, tenancy.ErrNoScope
+	if err := holds(scope); err != nil {
+		return uuid.Nil, err
 	}
 	if err := checkName("kind", kind); err != nil {
 		return uuid.Nil, err
@@ -325,7 +331,7 @@ func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 			return row.ID, q.touch(ctx, jq, org, o)
 		}
 		if !tenancy.IsNoRows(err) || o.dedup == nil {
-			return uuid.Nil, err
+			return uuid.Nil, wrongOrganization(err)
 		}
 		existing, err := jq.FindPending(ctx, jobsdb.FindPendingParams{OrgID: org, Topic: kind, DedupKey: o.dedup})
 		if err == nil {
@@ -341,8 +347,8 @@ func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 // EnqueueMany adds many jobs of one kind with the same options, one statement for each thousand, and returns their ids in order.
 // It takes no DedupKey (the jobs would all have it).
 func (q *Queue) EnqueueMany(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payloads []any, opts ...Option) ([]JobID, error) {
-	if scope.IsZero() {
-		return nil, tenancy.ErrNoScope
+	if err := holds(scope); err != nil {
+		return nil, err
 	}
 	if err := checkName("kind", kind); err != nil {
 		return nil, err
@@ -376,7 +382,7 @@ func (q *Queue) EnqueueMany(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 			OrgID: org, Ids: chunkIDs, Topic: kind, PayloadVersion: o.version, Payloads: bodies, Priority: o.priority,
 			MaxAttempts: o.maxAttempts, TimeoutMs: o.timeout.Milliseconds(), RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
 		}); err != nil {
-			return nil, err
+			return nil, wrongOrganization(err)
 		}
 		ids = append(ids, chunkIDs...)
 	}
@@ -386,6 +392,23 @@ func (q *Queue) EnqueueMany(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 		}
 	}
 	return ids, nil
+}
+
+// holds refuses a zero scope. A scope for another Organization than the transaction is bound to is refused by the database before
+// anything of it is kept: the wall refuses its job, and the table of the round refuses its row (see wrongOrganization).
+func holds(scope tenancy.Scope) error {
+	if scope.IsZero() {
+		return tenancy.ErrNoScope
+	}
+	return nil
+}
+
+// wrongOrganization names what the wall says when a statement names an Organization the transaction is not bound to.
+func wrongOrganization(err error) error {
+	if tenancy.IsWallViolation(err) {
+		return fmt.Errorf("%w: %w", ErrWrongOrganization, err)
+	}
+	return err
 }
 
 // holdTimeout fills in the timeout of a job and refuses one longer than its kind allows, when this server knows the kind.
@@ -405,19 +428,25 @@ func (q *Queue) holdTimeout(kind string, o *options) error {
 
 // touch tells the round that the Organization has work, in the same transaction as the job.
 func (q *Queue) touch(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, o options) error {
-	return jq.TouchOrganization(ctx, jobsdb.TouchOrganizationParams{
+	return wrongOrganization(jq.TouchOrganization(ctx, jobsdb.TouchOrganizationParams{
 		OrgID: org, Ready: o.delay == 0 && o.runAt == nil, RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
-	})
+	}))
 }
 
 // Cancel removes a job that has not started and says whether it did; a job that is running is left to finish.
 func (*Queue) Cancel(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id JobID) (bool, error) {
+	if err := holds(scope); err != nil {
+		return false, err
+	}
 	n, err := jobsdb.New(tx).CancelJob(ctx, jobsdb.CancelJobParams{OrgID: scope.Organization().ID(), ID: id})
 	return n == 1, err
 }
 
 // Retry puts a failed or parked job back in the queue with its attempts again, and says whether there was one.
 func (q *Queue) Retry(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id JobID) (bool, error) {
+	if err := holds(scope); err != nil {
+		return false, err
+	}
 	jq := jobsdb.New(tx)
 	org := scope.Organization().ID()
 	n, err := jq.RetryJob(ctx, jobsdb.RetryJobParams{OrgID: org, ID: id, Now: q.now()})
@@ -475,24 +504,30 @@ func (q *Queue) Stats(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (
 // Subscribe starts the per-Organization schedule of a kind (see Registry.EveryOrganization) for the Organization of scope: one
 // job at the next whole period, then one after each. It is idempotent. An Organization that never subscribes costs nothing.
 func (q *Queue) Subscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string) error {
+	if err := holds(scope); err != nil {
+		return err
+	}
 	e, ok := q.reg.kinds[kind]
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrUnknownKind, kind)
 	}
-	if e.period == 0 {
+	if !e.recurring() {
 		return fmt.Errorf("%w: %q", ErrNotPeriodic, kind)
 	}
 	now, err := q.databaseNow(ctx, jobsdb.New(tx))
 	if err != nil {
 		return err
 	}
-	_, err = q.Enqueue(ctx, tx, scope, kind, nil, RunAt(nextWholePeriod(now, e.period)), DedupKey(scheduleKey), MaxAttempts(DefaultMaxAttempts))
+	_, err = q.Enqueue(ctx, tx, scope, kind, nil, RunAt(nextRun(e, scope.Organization().ID(), now)), DedupKey(scheduleKey), MaxAttempts(DefaultMaxAttempts))
 	return err
 }
 
 // Unsubscribe removes the waiting job of the schedule. A run already under way makes the next one when it ends unless its
 // handler returns ErrStopSchedule.
 func (*Queue) Unsubscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string) error {
+	if err := holds(scope); err != nil {
+		return err
+	}
 	key := scheduleKey
 	_, err := jobsdb.New(tx).CancelScheduled(ctx, jobsdb.CancelScheduledParams{OrgID: scope.Organization().ID(), Topic: kind, DedupKey: &key})
 	return err

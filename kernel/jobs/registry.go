@@ -74,6 +74,8 @@ type kindEntry struct {
 	opts KindOptions
 	// period is the period of the schedule of each subscribed Organization, zero when the kind has none.
 	period time.Duration
+	// daily is the schedule "every day at a time in a zone", when the kind has that in place of a period.
+	daily *dailyAt
 }
 
 type cellEntry struct {
@@ -177,6 +179,27 @@ func (r *Registry) kindOptions(kind string, opts KindOptions, def, most time.Dur
 		return opts, fmt.Errorf("%w: the timeout of kind %q is more than %s: work that takes longer does it outside a transaction (RegisterLong) and writes the result in a short one", ErrInvalid, kind, most)
 	}
 	return opts, nil
+}
+
+// EveryOrganizationAt is EveryOrganization for a time of day in a named time zone: "09:00" in "America/Chicago" runs the kind at
+// nine o'clock on the clock of that zone, every day, for each Organization that subscribed. The time zone is from the zone
+// database and is checked here. On the day a clock goes forward over the time the run is at the first instant after the gap; on
+// the day it goes back over it, the run is once, at the first of the two.
+func (r *Registry) EveryOrganizationAt(kind, at, zone string) error {
+	if r.sealed {
+		return ErrSealed
+	}
+	e, ok := r.kinds[kind]
+	if !ok {
+		return fmt.Errorf("%w: %q", ErrUnknownKind, kind)
+	}
+	d, err := parseDaily(at, zone)
+	if err != nil {
+		return err
+	}
+	e.daily = d
+	r.kinds[kind] = e
+	return nil
 }
 
 // Every registers a schedule of the cell: run is called once for every period however many servers run, decided by the

@@ -252,6 +252,11 @@ func (w *world) subscribe(scope tenancy.Scope, kind string) error {
 	})
 }
 
+const scheduleStep = time.Minute // a period of the digest schedule
+
+// spreadMargin is more than the longest spread an Organization is given for a period of a minute.
+const spreadMargin = 7 * time.Second
+
 func TestAnOrganizationsOwnScheduleRunsEachPeriodAndMissedPeriodsAreNotMadeUp(t *testing.T) {
 	w, runs, _ := digestWorld(t)
 	a, idle := w.org("digest-a"), w.org("digest-idle")
@@ -268,7 +273,7 @@ func TestAnOrganizationsOwnScheduleRunsEachPeriodAndMissedPeriodsAreNotMadeUp(t 
 		t.Fatalf("the schedule ran before its first period (%d)", n)
 	}
 	for period := 1; period <= 3; period++ {
-		w.clock.Advance(time.Minute)
+		w.clock.Advance(scheduleStep + spreadMargin)
 		if n := w.drain(w.q); n != 1 {
 			t.Fatalf("period %d ran %d times", period, n)
 		}
@@ -297,7 +302,7 @@ func TestAnOrganizationsOwnScheduleEndsWhenItIsUnsubscribedOrTheHandlerSaysStop(
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.clock.Advance(time.Minute)
+	w.clock.Advance(scheduleStep + spreadMargin)
 	if n := w.drain(w.q); n != 0 {
 		t.Errorf("an ended schedule ran %d times", n)
 	}
@@ -305,9 +310,9 @@ func TestAnOrganizationsOwnScheduleEndsWhenItIsUnsubscribedOrTheHandlerSaysStop(
 		t.Fatal(err)
 	}
 	stop.Store(true)
-	w.clock.Advance(time.Minute)
+	w.clock.Advance(scheduleStep + spreadMargin)
 	w.drain(w.q)
-	w.clock.Advance(time.Minute)
+	w.clock.Advance(scheduleStep + spreadMargin)
 	if n := w.drain(w.q); n != 0 {
 		t.Errorf("a schedule that said stop ran again")
 	}
@@ -344,7 +349,7 @@ func TestAnOrganizationsScheduleGoesOnWhenLeaseExpiriesUseUpTheAttempts(t *testi
 	if err := w.subscribe(a, "digest"); err != nil {
 		t.Fatal(err)
 	}
-	w.clock.Advance(time.Minute)
+	w.clock.Advance(scheduleStep + spreadMargin)
 	// Every worker that takes the run goes away before its handler is done, until the attempts are used up.
 	for attempt := 1; attempt <= DefaultMaxAttempts; attempt++ {
 		if c := claimFrom(t, w.q); c == nil || c.attempt != attempt {
@@ -367,7 +372,7 @@ func TestAnOrganizationsScheduleGoesOnWhenLeaseExpiriesUseUpTheAttempts(t *testi
 	if w.obs.count(Failed) != 1 {
 		t.Errorf("the observer saw %d failures, want 1", w.obs.count(Failed))
 	}
-	w.clock.Advance(time.Minute)
+	w.clock.Advance(scheduleStep + spreadMargin)
 	if n := w.drain(w.q); n != 1 || runs.Load() != 1 {
 		t.Errorf("the schedule did not run again: %d jobs, %d runs", n, runs.Load())
 	}

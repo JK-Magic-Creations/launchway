@@ -222,8 +222,8 @@ func (q *Queue) expireLeases(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 		// The last attempt ended with its lease: the job is failed for good, and a schedule of the Organization goes on with its
 		// next run as it does when a handler fails.
 		q.obs.Finished(row.Topic, Failed, 0)
-		if entry, ok := q.reg.kinds[row.Topic]; ok && entry.period > 0 {
-			if err = q.enqueueNext(ctx, tx, &claimed{scope: scope, kind: row.Topic}, entry.period); err != nil {
+		if entry, ok := q.reg.kinds[row.Topic]; ok && entry.recurring() {
+			if err = q.enqueueNext(ctx, tx, &claimed{scope: scope, kind: row.Topic}, entry); err != nil {
 				return err
 			}
 		}

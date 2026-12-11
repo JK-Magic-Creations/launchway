@@ -100,6 +100,9 @@ func (q *Queue) runOnce(base, work context.Context, c *claimed) Outcome {
 		return q.unrunnable(base, c, "the payload is version "+strconv.Itoa(c.version)+", the handler understands "+strconv.Itoa(entry.opts.MinVersion)+" to "+strconv.Itoa(entry.opts.Version))
 	}
 	c.timeout = q.timeoutOf(c.kind, c.timeout)
+	if n := q.leaked.count(c.kind); n >= q.cfg.MaxLeaked {
+		return q.park(base, c, leakReason(c.kind, n))
+	}
 	lease := Lease{Scope: c.scope, Job: c.id, Fence: c.fence, Attempt: c.attempt, kind: leaseJob, queue: q}
 
 	// The run ends when the timeout passes, when the lease is lost (the heartbeat cancels it) or when the server stops waiting.
@@ -144,14 +147,14 @@ func (q *Queue) runInTransaction(runCtx context.Context, c *claimed, entry kindE
 // runLong runs a handler of the long form with no transaction held, then the short transaction that records its result and
 // deletes the job. The record has its own time (RecordTimeout), whatever is left of the run's.
 func (q *Queue) runLong(runCtx, work context.Context, c *claimed, entry kindEntry, lease Lease) error {
-	task := spawn.Go(runCtx, "jobs.handler."+c.kind, func(ctx context.Context) error {
-		rec, err := entry.long(ctx, lease, c.payload)
-		if err == nil || errors.Is(err, ErrStopSchedule) {
-			c.record = rec
-		}
+	var rec Record
+	herr := q.runHandler(runCtx, c.kind, func(ctx context.Context) (err error) {
+		rec, err = entry.long(ctx, lease, c.payload)
 		return err
 	})
-	herr := task.Wait(runCtx)
+	if herr == nil || errors.Is(herr, ErrStopSchedule) {
+		c.record = rec
+	}
 	stopSchedule := errors.Is(herr, ErrStopSchedule)
 	if herr != nil && !stopSchedule {
 		return herr
@@ -185,8 +188,8 @@ func (q *Queue) complete(ctx context.Context, tx tenancy.Tx, c *claimed, entry k
 	if done == 0 {
 		return ErrLeaseLost
 	}
-	if entry.period > 0 && !stopSchedule {
-		if err = q.enqueueNext(ctx, tx, c, entry.period); err != nil {
+	if entry.recurring() && !stopSchedule {
+		if err = q.enqueueNext(ctx, tx, c, entry); err != nil {
 			return err
 		}
 	}
@@ -195,18 +198,17 @@ func (q *Queue) complete(ctx context.Context, tx tenancy.Tx, c *claimed, entry k
 
 // callHandler runs the handler on a task of its own, so that a panic comes back as an error of the run, which rolls the
 // transaction back and counts as a failed attempt.
-func (*Queue) callHandler(ctx context.Context, h Handler, tx tenancy.Tx, lease Lease, c *claimed) error {
-	task := spawn.Go(ctx, "jobs.handler."+c.kind, func(ctx context.Context) error { return h(ctx, tx, lease, c.payload) })
-	return task.Wait(ctx)
+func (q *Queue) callHandler(ctx context.Context, h Handler, tx tenancy.Tx, lease Lease, c *claimed) error {
+	return q.runHandler(ctx, c.kind, func(ctx context.Context) error { return h(ctx, tx, lease, c.payload) })
 }
 
 // enqueueNext makes the next run of a per-Organization schedule, at the next whole period, in the transaction that ends this one.
-func (q *Queue) enqueueNext(ctx context.Context, tx tenancy.Tx, c *claimed, period time.Duration) error {
+func (q *Queue) enqueueNext(ctx context.Context, tx tenancy.Tx, c *claimed, entry kindEntry) error {
 	now, err := q.databaseNow(ctx, jobsdb.New(tx))
 	if err != nil {
 		return err
 	}
-	_, err = q.Enqueue(ctx, tx, c.scope, c.kind, nil, RunAt(nextWholePeriod(now, period)), DedupKey(scheduleKey))
+	_, err = q.Enqueue(ctx, tx, c.scope, c.kind, nil, RunAt(nextRun(entry, c.scope.Organization().ID(), now)), DedupKey(scheduleKey))
 	return err
 }
 
@@ -255,8 +257,8 @@ func (q *Queue) fail(base context.Context, c *claimed, entry kindEntry, cause er
 		}
 		if row.State == "failed" {
 			out = Failed
-			if entry.period > 0 {
-				if err = q.enqueueNext(ctx, tx, c, entry.period); err != nil {
+			if entry.recurring() {
+				if err = q.enqueueNext(ctx, tx, c, entry); err != nil {
 					return err
 				}
 			}

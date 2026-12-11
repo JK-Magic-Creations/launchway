@@ -15,14 +15,16 @@ SELECT ((SELECT d.organization_id FROM kernel.job_orgs d WHERE NOT d.is_ready AN
 
 -- name: PromoteDueOrganizations :execrows
 -- Organizations whose time has come (a scheduled job is due, a lease ended, a wait is over) join the round. A batch, soonest first.
+-- The batch is found first, as a list, and the update reads those rows by key: written as a join the planner may read the whole table
+-- of the round and hash it, which at a few thousand rows it prefers whatever the statistics say.
 UPDATE kernel.job_orgs SET is_ready = true, is_full = false
-WHERE organization_id IN (
+WHERE organization_id = ANY (ARRAY(
     SELECT d.organization_id FROM kernel.job_orgs d
     WHERE NOT d.is_ready AND d.due_at <= coalesce(sqlc.narg('now')::timestamptz, now())
     ORDER BY d.due_at
     LIMIT @batch_size::int
     FOR UPDATE SKIP LOCKED
-);
+));
 
 -- name: NextOrganizations :many
 -- The next Organizations of the round after the one a server stopped at, in the order of their ids: nothing is written, so a

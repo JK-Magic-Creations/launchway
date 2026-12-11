@@ -2,10 +2,12 @@ package jobs
 
 import (
 	"context"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -76,5 +78,47 @@ func TestATurnOfTheRoundCostsTheSameAfterFiftyThousandTurnsWithATransactionHeldO
 	t.Logf("1,000 turns took %s at the start and %s after %d turns, with a transaction open throughout", first, last, segments*segment)
 	if last > 3*first+50*time.Millisecond {
 		t.Errorf("a turn costs %.1f times as much after %d turns (%s against %s)", float64(last)/float64(first), segments*segment, last, first)
+	}
+}
+
+// Promoting the Organizations whose wait is over reads through an index whatever the size of the round and whatever the
+// statistics say: written as a join, the planner chose to read the table whole and hash it from a few thousand rows.
+func TestPromotingDueOrganizationsReadsThroughAnIndexWithAndWithoutStatistics(t *testing.T) {
+	w := newWorldIn(t, wall.Pool{MaxConns: 24}, nil, func(c *Config) { c.StateClock = nil; c.Concurrency = 8 })
+	const orgs = 3000
+	ctx := t.Context()
+	var tasks []*spawn.Task
+	scopes := make([]tenancy.Scope, orgs)
+	for i := range scopes {
+		scopes[i] = w.org("due-" + strconv.Itoa(i))
+	}
+	for worker := range 8 {
+		tasks = append(tasks, spawn.Go(ctx, "seed", func(ctx context.Context) error {
+			for i := worker; i < orgs; i += 8 {
+				err := tenancy.InOrg(ctx, scopes[i], tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+					_, e := w.q.Enqueue(ctx, tx, scopes[i], "later", nil, Delay(time.Hour))
+					return e
+				})
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		}))
+	}
+	for _, task := range tasks {
+		if err := task.Wait(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stmt := testlib.GeneratedQuery(t, "kernel/jobs/internal/claimdb", "promoteDueOrganizations")
+	for _, analysed := range []bool{false, true} {
+		if analysed {
+			testlib.Analyze(t, w.url, "kernel.job_orgs")
+		}
+		plan := testlib.ExplainGeneric(t, w.url, stmt, "NULL::timestamptz", "100")
+		if len(plan.SeqScans) != 0 {
+			t.Errorf("with statistics %v the promotion reads %v from beginning to end", analysed, plan.SeqScans)
+		}
 	}
 }

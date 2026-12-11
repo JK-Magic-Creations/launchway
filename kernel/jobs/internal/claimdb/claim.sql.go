@@ -362,13 +362,13 @@ func (q *Queries) NextOrganizations(ctx context.Context, after uuid.UUID) ([]Nex
 
 const promoteDueOrganizations = `-- name: PromoteDueOrganizations :execrows
 UPDATE kernel.job_orgs SET is_ready = true, is_full = false
-WHERE organization_id IN (
+WHERE organization_id = ANY (ARRAY(
     SELECT d.organization_id FROM kernel.job_orgs d
     WHERE NOT d.is_ready AND d.due_at <= coalesce($1::timestamptz, now())
     ORDER BY d.due_at
     LIMIT $2::int
     FOR UPDATE SKIP LOCKED
-)
+))
 `
 
 type PromoteDueOrganizationsParams struct {
@@ -377,6 +377,8 @@ type PromoteDueOrganizationsParams struct {
 }
 
 // Organizations whose time has come (a scheduled job is due, a lease ended, a wait is over) join the round. A batch, soonest first.
+// The batch is found first, as a list, and the update reads those rows by key: written as a join the planner may read the whole table
+// of the round and hash it, which at a few thousand rows it prefers whatever the statistics say.
 func (q *Queries) PromoteDueOrganizations(ctx context.Context, arg PromoteDueOrganizationsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, promoteDueOrganizations, arg.Now, arg.BatchSize)
 	if err != nil {

@@ -8,6 +8,8 @@ func (e Err) Error() string { return string(e) }
 
 // The errors a caller can meet.
 const (
+	// ErrWrongOrganization means a scope was given in a transaction bound to another Organization.
+	ErrWrongOrganization Err = "jobs: the scope is not the transaction's Organization"
 	// ErrHung is what the Observer is told when the run of a singleton showed no progress for Config.Hang.
 	ErrHung Err = "jobs: a singleton's run showed no progress"
 	// ErrIgnoredStop is what Stop reports to the Observer when work of the cell (a schedule's run or a singleton's) did not end when

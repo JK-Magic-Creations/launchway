@@ -84,6 +84,31 @@ CREATE TABLE kernel.job_orgs (
     CONSTRAINT job_orgs_weight_check CHECK (weight BETWEEN 1 AND 1000000)
 ) WITH (fillfactor = 70, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 200, autovacuum_analyze_scale_factor = 0, autovacuum_analyze_threshold = 500);
 
+-- The table of the round is global (the claim path reads it with no Organization bound), so the wall does not keep one Organization
+-- out of another's row. This does: a transaction bound to an Organization writes only that Organization's row, whatever the
+-- statement says; work bound to none (the claim path, the sweep) writes any row.
+CREATE FUNCTION kernel.job_orgs_bound() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog
+AS $$
+DECLARE
+    bound uuid := nullif(current_setting('launchway.org', true), '')::uuid;
+    row_org uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.organization_id ELSE NEW.organization_id END;
+BEGIN
+    IF bound IS NOT NULL AND bound <> row_org THEN
+        RAISE EXCEPTION 'a transaction bound to one Organization writes only that Organization''s row of the round'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER job_orgs_bound BEFORE INSERT OR UPDATE OR DELETE ON kernel.job_orgs
+    FOR EACH ROW EXECUTE FUNCTION kernel.job_orgs_bound();
+
 -- Whose turn it is: the entries after the one a server stopped at, no filter.
 CREATE INDEX job_orgs_ready_organization_id_idx ON kernel.job_orgs (organization_id) WHERE is_ready;
 -- Who is due for a look: the first entry, no filter.

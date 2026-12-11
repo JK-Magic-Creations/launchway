@@ -263,11 +263,12 @@ func unlistedObject(o catq.ListObjectsRow, schemas []string) (Finding, bool) {
 }
 
 // kernelFunctions and kernelTriggers are the objects of the kernel's own migrations that are not relations: the wall, the
-// door for writers, the sweep's one statement and the guard of the table of Organizations. A new one is a design decision.
+// door for writers, the sweep's one statement, the guard of the table of Organizations and the guard of the table of the job
+// queue's round (a transaction bound to one Organization writes only its own row of it). A new one is a design decision.
 func kernelFunctions() []string {
-	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard"}
+	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard", "job_orgs_bound"}
 }
-func kernelTriggers() []string { return []string{"organizations_guard"} }
+func kernelTriggers() []string { return []string{"organizations_guard", "job_orgs_bound"} }
 
 func snake() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]*$`) }
 func statusName() *regexp.Regexp {

@@ -117,6 +117,24 @@ burst of jobs cannot make a request wait for a connection.
 `EnqueueMany` adds many jobs of one kind in a few statements. `Cancel` removes a job that has not started. `Retry` puts a
 failed or parked job back. `Stuck` lists the jobs that need a person; `Stats` counts an Organization's jobs by state.
 
+## Hand-backs, leaks and state changes
+
+- A job claimed just before its Organization was suspended or began its deletion is handed back without its attempt: the
+  handler never ran, so the attempt does not count (a `MaxAttempts(1)` job is not failed for it). The write that hands it back
+  is refused while the Organization is not served, so the server owes it and pays it as soon as the Organization is served
+  again (`payOwed`, once a tick).
+- A server that does not know a job's kind, or its payload version, does not park it at once: another server of a rolling
+  deploy may. The job goes back for `Hold` and the count of hand-backs is kept; after `MaxHandBacks` (20) it is parked with the
+  reason and the count.
+- A handler that ignores its context is given up on when the run's time ends; its goroutine is counted (`Observer.Leaked`)
+  until it ends. At `Config.MaxLeaked` (3) runs of one kind going on, the kind is parked with a message for the operator, and
+  is served again when the stuck runs end.
+- Suspending or deleting an Organization waits only for the handlers running now. Each holds the Organization's lock for the
+  few seconds its transaction may last (the long form holds it only for the short record), and the jobs that were to begin after
+  the change queue behind it and find the new state.
+- A lease that ends on the last attempt of a job of a per-Organization schedule fails the job, shows the failure, and makes the
+  next run, as a failing handler does.
+
 ## Failure, retries and parking
 
 A failed attempt waits, then tries again: the delay doubles each time from `Config.Retry.Base` up to `Retry.Limit`, with the
@@ -151,6 +169,26 @@ For work every Organization wants, register the kind and ask for a schedule per 
 A subscribed Organization has one waiting job; the run that finishes enqueues the next one at the next whole period. An
 Organization that never subscribed costs nothing: no row, no query. Return `jobs.ErrStopSchedule` from the handler (or call
 `Unsubscribe`) to end it.
+
+### Schedules in a time zone, and spread
+
+`EveryOrganization` runs a kind at the next whole period; `EveryOrganizationAt(kind, "09:00", "America/Chicago")` runs it every
+day at that time on the clock of the zone. The zone is from the zone database and checked at registration. When the clocks go
+forward over the time, the run is at the first instant after the gap; when they go back over it, the run is once, at the first
+of the two. Each Organization's runs are moved by a fixed spread taken from its id (up to a tenth of the period and at most five
+minutes; a minute for a daily one), so the runs of Organizations do not all fall in the same second.
+
+### Stopping the work of the cell
+
+`Stop` returns at its deadline whatever a schedule's run or a singleton's run does: work that ignores its context is left
+behind and reported to the Observer (`ErrIgnoredStop`). A singleton's run must call `lease.Progress()` at least once in
+`Config.Hang` (five minutes); one that does not is cancelled and its lease is left to lapse, so another server takes over.
+
+### Deleting Organizations
+
+Nothing but a schedule completes a deletion: `jobs.SweepDeletions(registry, cell, period)` registers one, which sweeps each
+Organization that is being deleted a bounded number of batches at a time, until its rows (its jobs with them) are gone, and
+takes it out of the round.
 
 ## Singletons
 

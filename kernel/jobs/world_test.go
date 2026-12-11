@@ -29,12 +29,17 @@ type counter struct {
 	finished map[Outcome]int
 	late     []string
 	errs     []string
+	// leakedNow is the last count of leaked runs told for each kind, and leakedMax the largest of any.
+	leakedNow map[string]int
+	leakedMax int
 	// target and done: done is closed when target jobs have succeeded.
 	target int
 	done   chan struct{}
 }
 
-func newCounter() *counter { return &counter{rounds: map[string]int{}, finished: map[Outcome]int{}} }
+func newCounter() *counter {
+	return &counter{rounds: map[string]int{}, finished: map[Outcome]int{}, leakedNow: map[string]int{}}
+}
 
 func (c *counter) Round(name string) {
 	c.mu.Lock()
@@ -254,4 +259,18 @@ func (c *counter) errors(op string) int {
 		}
 	}
 	return n
+}
+
+func (c *counter) Leaked(kind string, running int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.leakedNow[kind] = running
+	c.leakedMax = max(c.leakedMax, running)
+}
+
+// leaked is the last count of leaked runs told for the kind.
+func (c *counter) leaked(kind string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.leakedNow[kind]
 }

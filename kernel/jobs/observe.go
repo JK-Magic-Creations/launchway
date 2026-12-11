@@ -42,6 +42,9 @@ type Observer interface {
 	Error(op string, err error)
 	// Late is called when a schedule fired late, with how late and why: "server_down" or "queue_backed_up".
 	Late(name string, late time.Duration, reason string)
+	// Leaked is called when the number of runs of a kind's handler that ignored their cancellation and have not ended changes.
+	// At Config.MaxLeaked the kind is parked.
+	Leaked(kind string, running int)
 }
 
 type silent struct{}
@@ -51,3 +54,4 @@ func (silent) Claimed(string, time.Duration)           {}
 func (silent) Finished(string, Outcome, time.Duration) {}
 func (silent) Error(string, error)                     {}
 func (silent) Late(string, time.Duration, string)      {}
+func (silent) Leaked(string, int)                      {}

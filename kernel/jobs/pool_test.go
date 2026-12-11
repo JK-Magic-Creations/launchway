@@ -3,11 +3,13 @@ package jobs
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 func TestAServerWhoseWorkersCouldFillThePoolIsRefused(t *testing.T) {
@@ -52,6 +54,53 @@ func TestARequestFindsAConnectionWhileEveryWorkerHoldsATransaction(t *testing.T)
 		t.Errorf("%d jobs run, want 4", s.Running)
 	}
 	close(release)
+	if err = r.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A state change does not wait for a stream of jobs to end: the change waits for the handlers running now (each holds the
+// Organization's lock only for the few seconds its transaction may last), and the jobs that were to begin after it queue behind it
+// and find the new state.
+func TestSuspendingAnOrganizationWinsAgainstAContinuousStreamOfJobs(t *testing.T) {
+	var started atomic.Int64
+	w := newWorldIn(t, wall.Pool{MaxConns: 20}, func(w *world) {
+		register(t, w, "slow", func(ctx context.Context, _ tenancy.Tx, _ Lease, _ []byte) error {
+			started.Add(1)
+			return wait.For(ctx, "a handler's work", 150*time.Millisecond)
+		}, KindOptions{})
+	}, func(c *Config) {
+		c.StateClock = nil
+		c.Concurrency = 4
+		c.Poll = 5 * time.Millisecond
+		c.Hold = time.Hour
+	})
+	a := w.org("stream-a")
+	w.enqueueMany(a, "slow", 400)
+	r, err := w.q.Start(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for started.Load() < 8 {
+		if err = wait.For(t.Context(), "the stream to begin", 5*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := databaseTime(t, w)
+	if _, err = w.cell.Suspend(t.Context(), a.Organization().ID()); err != nil {
+		t.Fatal(err)
+	}
+	took := databaseTime(t, w).Sub(before)
+	atSuspend := started.Load()
+	if err = wait.For(t.Context(), "workers that would still start jobs", 500*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if took > 3*time.Second {
+		t.Errorf("the suspension waited %s behind the stream", took)
+	}
+	if now := started.Load(); now > atSuspend+int64(w.q.cfg.Concurrency) {
+		t.Errorf("%d handlers began after the suspension went through", now-atSuspend)
+	}
 	if err = r.Stop(t.Context()); err != nil {
 		t.Fatal(err)
 	}

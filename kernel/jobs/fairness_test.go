@@ -173,3 +173,47 @@ func TestAJobClaimedJustBeforeSuspensionIsHandedBackWithItsAttemptAndRunsOnce(t 
 		t.Errorf("the job is stuck: %+v", st)
 	}
 }
+
+func TestTheSweepScheduleTakesADeletingOrganizationToDeletedWithAllItsJobsGone(t *testing.T) {
+	var runs atomic.Int64
+	w := newWorld(t, func(w *world) {
+		register(t, w, "note", noteHandler(&runs), KindOptions{})
+		if err := SweepDeletions(w.reg, w.cell, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}, nil)
+	a, b := w.org("sweep-a"), w.org("sweep-b")
+	w.enqueueMany(a, "note", 30)
+	w.enqueue(a, "note", `"later"`, Delay(time.Hour))
+	w.enqueue(b, "note", `"b"`)
+	if _, err := w.cell.BeginDeletion(t.Context(), a.Organization().ID()); err != nil {
+		t.Fatal(err)
+	}
+	r := w.runner(w.q)
+	w.clock.Advance(61 * time.Second)
+	ctx := t.Context()
+	if err := r.fireSchedules(ctx, ctx, ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.settle(t)
+	org, err := w.cell.GetByID(ctx, a.Organization().ID())
+	if err != nil || org.State() != tenancy.Deleted {
+		t.Fatalf("the Organization is %v after the sweep ran (%v)", org.State(), err)
+	}
+	if s := w.stats(b); s.Pending != 1 {
+		t.Errorf("the other Organization's job was touched: %+v", s)
+	}
+	w.drain(w.q)
+	if runs.Load() != 1 {
+		t.Errorf("%d jobs ran, want only the other Organization's", runs.Load())
+	}
+	// The Organization that was swept has no place in the round; the other leaves it when its lease time passes with nothing to do.
+	if n := jobOrgRows(t, w); n != 1 {
+		t.Errorf("%d Organizations are in the round, want only the other one", n)
+	}
+	w.clock.Advance(time.Minute)
+	w.drain(w.q)
+	if n := jobOrgRows(t, w); n != 0 {
+		t.Errorf("%d Organizations are still in the round", n)
+	}
+}

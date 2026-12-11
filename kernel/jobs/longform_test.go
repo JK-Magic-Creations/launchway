@@ -97,3 +97,35 @@ func TestALongHandlerWorksWithNoTransactionAndItsResultIsWrittenInAShortOne(t *t
 		t.Errorf("the job is still there: %+v", s)
 	}
 }
+
+func TestAKindWhoseHandlersIgnoreCancellationIsParkedAfterAFewLeakedRunsWithAMessage(t *testing.T) {
+	release := make(chan struct{})
+	w := newWorld(t, func(w *world) {
+		register(t, w, "stubborn", func(context.Context, tenancy.Tx, Lease, []byte) error {
+			<-release // ignores its context
+			return nil
+		}, KindOptions{Timeout: 50 * time.Millisecond})
+	}, func(c *Config) {
+		c.StateClock = nil
+		c.MaxLeaked = 2
+		c.Retry = Retry{Base: time.Hour, Limit: time.Hour}
+	})
+	a := w.org("leak-a")
+	for range 4 {
+		w.enqueue(a, "stubborn", nil)
+	}
+	w.drain(w.q)
+	st := w.stuck(a)
+	if len(st) != 2 || st[0].State != "parked" || !strings.Contains(st[0].Reason, "ignored their cancellation") {
+		t.Errorf("the kind was not parked with a message after two leaked runs: %+v", st)
+	}
+	if w.obs.leakedMax != 2 {
+		t.Errorf("the observer saw at most %d leaked runs, want 2", w.obs.leakedMax)
+	}
+	close(release)
+	for w.obs.leaked("stubborn") != 0 {
+		if err := wait.For(t.Context(), "the abandoned handlers to end", 5*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
