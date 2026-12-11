@@ -12,7 +12,7 @@ SHELL := /bin/sh
 .DEFAULT_GOAL := help
 
 # The gates, in the order `make check` runs them: the quick ones first, then the tests.
-GATES := fmt vet tidy arch lint lint-shell docs vulncheck licenses secrets judge-e2e test
+GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets judge-e2e test
 
 # Pinned tools. A version is an exact release; go install checks the module download against
 # the Go checksum database. shellcheck is a pinned download with a pinned SHA-256
@@ -52,7 +52,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check prepush judge tools warm gates $(GATES)
+.PHONY: help check prepush judge tools warm gates generate $(GATES)
 
 help:
 	@echo "make check     every gate, with the time each took: $(GATES)"

@@ -65,6 +65,59 @@ func TestLintGateIgnoresConfigurationFilesInTheCode(t *testing.T) {
 	}
 }
 
+// rulesListing is a rules file whose generated-files list names the given files.
+func rulesListing(t *testing.T, files ...string) string {
+	t.Helper()
+	quoted := make([]string, 0, len(files))
+	for _, f := range files {
+		quoted = append(quoted, `"`+f+`"`)
+	}
+	return `{"bans": [{"id": "generated-header", "kind": "generated", "targets": [` + strings.Join(quoted, ", ") + `]}]}`
+}
+
+// A file on the generated-files list is not held to dupl, and to nothing else.
+func TestLintGateSkipsOnlyDuplicateCodeForAGeneratedFile(t *testing.T) {
+	needTools(t, "golangci-lint", "jq")
+	src := strings.Replace(lintSource(), "%s", "rec"+"ieve", 1)
+	listed := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": src, "quality/rules.json": rulesListing(t, "a.go")})
+	r := runScript(t, listed, nil, "scripts/quality/lint-go.sh", listed)
+	refuses(t, r, "")
+	if strings.Contains(r.output, "(dupl)") {
+		t.Errorf("dupl judged a generated file:\n%s", r.output)
+	}
+	for _, linter := range lintersThatMustFire {
+		if linter != "dupl" && !strings.Contains(r.output, "("+linter+")") {
+			t.Errorf("linter %s did not fire on a generated file:\n%s", linter, r.output)
+		}
+	}
+}
+
+// The list is matched by exact path: a file next to a listed one, or a listed name in another directory, is judged.
+func TestLintGateStillHoldsEveryOtherFileToDuplicateCode(t *testing.T) {
+	needTools(t, "golangci-lint", "jq")
+	twins := "// Package fx is a fixture.\npackage fx\n\n" + twin("One") + strings.TrimSuffix(twin("Two"), "\n")
+	for name, files := range map[string]map[string]string{
+		"not listed":            {"a.go": twins, "quality/rules.json": rulesListing(t)},
+		"another file listed":   {"a.go": twins, "b.go": "package fx\n", "quality/rules.json": rulesListing(t, "b.go")},
+		"same name elsewhere":   {"a.go": twins, "quality/rules.json": rulesListing(t, "sub/a.go")},
+		"a prefix is not exact": {"a.go": twins, "quality/rules.json": rulesListing(t, "a.go.bak")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files["go.mod"] = goMod
+			dir := testlib.WriteTree(t, files)
+			refuses(t, runScript(t, dir, nil, "scripts/quality/lint-go.sh", dir), "(dupl)")
+		})
+	}
+	// The control: the same twins pass when their file is listed.
+	dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": twins, "quality/rules.json": rulesListing(t, "a.go")})
+	accepts(t, runScript(t, dir, nil, "scripts/quality/lint-go.sh", dir))
+}
+
+// twin is an exported, documented function whose body repeats in its twin.
+func twin(name string) string {
+	return "// " + name + " counts.\nfunc " + name + "() int {\n\tn := 0\n" + strings.Repeat("\tn = n + 3\n", 30) + "\treturn n\n}\n\n"
+}
+
 // A linter that exits with a failure status and reports nothing (as if it had found no issue) fails the gate; one that
 // exits with zero passes. The fixtures stand in for golangci-lint: /bin/false and /bin/true.
 func TestLintGateFailsOnAFailureStatusEvenWithNoFindings(t *testing.T) {
