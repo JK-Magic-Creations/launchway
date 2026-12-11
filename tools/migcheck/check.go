@@ -31,6 +31,15 @@ func Check(ctx context.Context, db DBTX, rules Rules, sources ...data.Source) ([
 	return append(out, found...), nil
 }
 
+// CheckPool is Check on a data.Pool, in a read-only transaction: it reads the database through the same door the server does.
+func CheckPool(ctx context.Context, pool *data.Pool, rules Rules, sources ...data.Source) (found []Finding, err error) {
+	err = pool.InTx(ctx, data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) (err error) {
+		found, err = Check(ctx, tx, rules, sources...)
+		return err
+	})
+	return found, err
+}
+
 // Discover finds the migration sources of the repository: the kernel's own, and the migrations/ directory of every
 // module, under the module's name. A migrations/ directory anywhere else in the kernel is refused: the kernel is one
 // source, with one numbering, in kernel/data/migrations.

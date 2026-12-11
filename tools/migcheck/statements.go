@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	pg "github.com/pganalyze/pg_query_go/v6"
-	pgquery "github.com/wasilibs/go-pgquery"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
@@ -108,7 +107,7 @@ func lineOf(sql string, offset int) int {
 }
 
 func (fc *fileCheck) run() []Finding {
-	tree, err := pgquery.Parse(fc.sql)
+	tree, err := pg.Parse(fc.sql)
 	if err != nil {
 		fc.add(RuleInvalidSQL, nil, "this is not PostgreSQL (%v): migrations are written for PostgreSQL and nothing else", err)
 		return fc.out

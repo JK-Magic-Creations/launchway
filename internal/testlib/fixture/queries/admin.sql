@@ -16,3 +16,14 @@ SELECT current_setting(@name::text)::text;
 
 -- name: LoginName :one
 SELECT current_user::text;
+
+-- name: ServerTime :one
+-- The server's clock in whole seconds, so the helper dates the databases it makes without reading the time itself.
+SELECT extract(epoch FROM now())::bigint AS seconds;
+
+-- name: ListTestDatabases :many
+-- Every database the helper makes (clones, templates, templates being built) with the note that dates a template.
+SELECT d.datname::text AS name, coalesce(shobj_description(d.oid, 'pg_database'), '')::text AS note
+FROM pg_catalog.pg_database d
+WHERE d.datname LIKE 'lw\_test\_%' OR d.datname LIKE 'lw\_tpl\_%'
+ORDER BY 1;

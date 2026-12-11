@@ -20,6 +20,39 @@ func (q *Queries) DatabaseExists(ctx context.Context, name string) (bool, error)
 	return exists, err
 }
 
+const listTestDatabases = `-- name: ListTestDatabases :many
+SELECT d.datname::text AS name, coalesce(shobj_description(d.oid, 'pg_database'), '')::text AS note
+FROM pg_catalog.pg_database d
+WHERE d.datname LIKE 'lw\_test\_%' OR d.datname LIKE 'lw\_tpl\_%'
+ORDER BY 1
+`
+
+type ListTestDatabasesRow struct {
+	Name string
+	Note string
+}
+
+// Every database the helper makes (clones, templates, templates being built) with the note that dates a template.
+func (q *Queries) ListTestDatabases(ctx context.Context) ([]ListTestDatabasesRow, error) {
+	rows, err := q.db.Query(ctx, listTestDatabases)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTestDatabasesRow{}
+	for rows.Next() {
+		var i ListTestDatabasesRow
+		if err := rows.Scan(&i.Name, &i.Note); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockServer = `-- name: LockServer :exec
 
 SELECT pg_advisory_lock($1::bigint)
@@ -41,6 +74,18 @@ func (q *Queries) LoginName(ctx context.Context) (string, error) {
 	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const serverTime = `-- name: ServerTime :one
+SELECT extract(epoch FROM now())::bigint AS seconds
+`
+
+// The server's clock in whole seconds, so the helper dates the databases it makes without reading the time itself.
+func (q *Queries) ServerTime(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, serverTime)
+	var seconds int64
+	err := row.Scan(&seconds)
+	return seconds, err
 }
 
 const setting = `-- name: Setting :one

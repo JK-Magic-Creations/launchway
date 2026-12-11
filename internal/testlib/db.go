@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -55,6 +56,19 @@ const serverLockKey = 0x6c77_6b65_726e_656c
 func Database(t testing.TB, sources ...data.Source) *pgxpool.Pool {
 	t.Helper()
 	return clone(t, AppLogin, sources, false)
+}
+
+// DataPool is Database, opened the way the server opens its pool: through data.Open, so the login check and the timeouts
+// run, and the handle a test gets from InTx is the one production code gets. Use it for tests of code that takes a
+// *data.Pool; Database stays for tests that need the driver's pool itself.
+func DataPool(t testing.TB, sources ...data.Source) *data.Pool {
+	t.Helper()
+	pool, err := data.Open(t.Context(), data.Config{URL: DatabaseURL(t, sources...), Name: "launchway-test"})
+	if err != nil {
+		t.Fatalf("open the data pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
 }
 
 // EmptyDatabase returns a pool on a fresh database that has the three logins and the setup script applied and no
@@ -161,8 +175,13 @@ func cloneURL(t testing.TB, login string, sources []data.Source, empty bool) str
 	if err != nil {
 		t.Fatalf("template database: %v", err)
 	}
-	name := "lw_test_" + randomHex(t)
+	var name string
 	err = serialised(ctx, admin, func(c *pgx.Conn) error {
+		seconds, qerr := fixturedb.New(c).ServerTime(ctx)
+		if qerr != nil {
+			return qerr
+		}
+		name = fmt.Sprintf("lw_test_%d_%s", seconds, randomHex(t))
 		return runDDL(ctx, c, "create_database.sql", map[string]string{"Name": quote(name), "Template": quote(tmpl)})
 	})
 	if err != nil {
@@ -298,6 +317,9 @@ func ensureTemplate(ctx context.Context, admin string, sources []data.Source, em
 		if qerr != nil || exists {
 			return qerr
 		}
+		if serr := sweep(ctx, c, name); serr != nil {
+			return serr
+		}
 		return buildTemplate(ctx, c, admin, name, sources, empty)
 	})
 	if err != nil {
@@ -363,6 +385,9 @@ func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, sources
 	if err := runDDL(ctx, c, "create_database.sql", map[string]string{"Name": quote(building), "Template": quote("template0")}); err != nil {
 		return err
 	}
+	if err := stamp(ctx, c, building); err != nil {
+		return err
+	}
 	setupScripts, err := renderBoth()
 	if err != nil {
 		return err
@@ -375,7 +400,75 @@ func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, sources
 			return err
 		}
 	}
-	return runDDL(ctx, c, "rename_database.sql", map[string]string{"Name": quote(building), "To": quote(name)})
+	if err := runDDL(ctx, c, "rename_database.sql", map[string]string{"Name": quote(building), "To": quote(name)}); err != nil {
+		return err
+	}
+	return stamp(ctx, c, name)
+}
+
+// stamp writes the server's time on a template as its comment, so a later run knows how old it is.
+func stamp(ctx context.Context, c *pgx.Conn, name string) error {
+	seconds, err := fixturedb.New(c).ServerTime(ctx)
+	if err != nil {
+		return err
+	}
+	return runDDL(ctx, c, "comment_database.sql", map[string]string{"Name": quote(name), "Note": fmt.Sprint(seconds)})
+}
+
+// Ages after which the helper removes what an earlier run left behind: a clone is dropped when its test ends, so one
+// that is an hour old belongs to a run that was killed; a template is keyed by the checksum of its migrations, so the
+// ones for older migrations are only waiting to be removed.
+const (
+	staleClone    = 3600
+	staleTemplate = 24 * 3600
+)
+
+// sweep drops the databases that killed runs left (clones and templates being built older than an hour) and the
+// templates nobody has asked for in a day, never the one that is wanted now. It runs when a template is about to be made,
+// under the lock that serialises that.
+func sweep(ctx context.Context, c *pgx.Conn, keep string) error {
+	q := fixturedb.New(c)
+	now, err := q.ServerTime(ctx)
+	if err != nil {
+		return err
+	}
+	list, err := q.ListTestDatabases(ctx)
+	if err != nil {
+		return err
+	}
+	for _, d := range list {
+		if d.Name == keep || !stale(d.Name, d.Note, now) {
+			continue
+		}
+		if err := runDDL(ctx, c, "drop_database.sql", map[string]string{"Name": quote(d.Name)}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// stale says whether a database of the helper is old enough to remove. A clone carries its age in its name, a template in
+// its note; one with neither is left alone.
+func stale(name, note string, now int64) bool {
+	switch {
+	case strings.HasPrefix(name, "lw_test_"):
+		return age(strings.TrimPrefix(name, "lw_test_"), now) > staleClone
+	case strings.HasSuffix(name, "_building"):
+		return age(note, now) > staleClone
+	case strings.HasPrefix(name, "lw_tpl_"):
+		return age(note, now) > staleTemplate
+	}
+	return false
+}
+
+// age is how many seconds before now a leading number of seconds was; text that does not start with one is no age.
+func age(text string, now int64) int64 {
+	digits, _, _ := strings.Cut(text, "_")
+	seconds, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return now - seconds
 }
 
 // runScript runs a script, in one transaction, on a connection to the address.

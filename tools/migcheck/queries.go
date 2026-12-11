@@ -12,8 +12,6 @@ import (
 	pg "github.com/pganalyze/pg_query_go/v6"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"gopkg.in/yaml.v3"
-
-	pgquery "github.com/wasilibs/go-pgquery"
 )
 
 // forbiddenCalls are functions no query calls, in any directory: they change the session, read or write files, run
@@ -75,7 +73,7 @@ func checkQueryDir(root, dir string, rules Rules) ([]Finding, error) {
 }
 
 func checkQueryFile(where, dir, body string, rules Rules) []Finding {
-	tree, err := pgquery.Parse(body)
+	tree, err := pg.Parse(body)
 	if err != nil {
 		return []Finding{{Rule: RuleQueryShape, Where: where, Message: fmt.Sprintf("this is not PostgreSQL (%v)", err)}}
 	}

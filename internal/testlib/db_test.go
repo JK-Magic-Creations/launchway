@@ -256,3 +256,76 @@ func TestProbeLoginMakesALoginThatIsDroppedAfterwards(t *testing.T) {
 		t.Fatalf("the login is %s", got)
 	}
 }
+
+func TestDataPoolRunsWithTheProductionHandleAndLimits(t *testing.T) {
+	pool := DataPool(t, fixture.Source())
+	err := pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+		name, err := fixturedb.New(tx).Setting(ctx, "statement_timeout")
+		if err != nil || name != "30s" {
+			t.Errorf("statement_timeout %q, %v", name, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStaleDatabasesAreRecognisedByTheirDate(t *testing.T) {
+	const now = 1_000_000_000
+	for name, c := range map[string]struct {
+		db, note string
+		want     bool
+	}{
+		"old clone":          {"lw_test_999990000_ab", "", true},
+		"fresh clone":        {"lw_test_999999000_ab", "", false},
+		"old template":       {"lw_tpl_abc", "900000000", true},
+		"fresh template":     {"lw_tpl_abc", "999990000", false},
+		"template no note":   {"lw_tpl_abc", "", false},
+		"old building":       {"lw_tpl_abc_building", "999990000", true},
+		"fresh building":     {"lw_tpl_abc_building", "999999900", false},
+		"someone else's one": {"production", "", false},
+		"clone no date":      {"lw_test_nodate", "", false},
+	} {
+		if got := stale(c.db, c.note, now); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestSweepDropsOnlyWhatIsStaleAndNeverTheTemplateWanted(t *testing.T) {
+	admin := NeedPostgres(t)
+	ctx := t.Context()
+	err := serialised(ctx, admin, func(c *pgx.Conn) error {
+		q := fixturedb.New(c)
+		now, err := q.ServerTime(ctx)
+		if err != nil {
+			return err
+		}
+		old, fresh := fmt.Sprintf("lw_test_%d_sweeptest", now-2*staleClone), fmt.Sprintf("lw_test_%d_sweepfresh", now)
+		for _, name := range []string{old, fresh} {
+			if err = runDDL(ctx, c, "create_database.sql", map[string]string{"Name": quote(name), "Template": quote("template0")}); err != nil {
+				return err
+			}
+		}
+		t.Cleanup(func() {
+			for _, name := range []string{old, fresh} {
+				if derr := dropDatabase(context.WithoutCancel(ctx), admin, name); derr != nil {
+					t.Logf("drop %s: %v", name, derr)
+				}
+			}
+		})
+		if err = sweep(ctx, c, "none"); err != nil {
+			return err
+		}
+		for name, want := range map[string]bool{old: false, fresh: true} {
+			if has, herr := q.DatabaseExists(ctx, name); herr != nil || has != want {
+				t.Errorf("%s exists: %v, %v; want %v", name, has, herr, want)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

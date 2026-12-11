@@ -1,6 +1,7 @@
 package migcheck
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -50,8 +51,8 @@ func TestTheRepositoryMigrationsFollowTheConventions(t *testing.T) {
 	root := testlib.Root(t)
 	sources := allSources(t)
 	rules := repoRules(t)
-	pool := testlib.Database(t, sources...)
-	found, err := Check(t.Context(), pool, rules, sources...)
+	pool := testlib.DataPool(t, sources...)
+	found, err := CheckPool(t.Context(), pool, rules, sources...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,9 +67,14 @@ func TestTheRepositoryMigrationsFollowTheConventions(t *testing.T) {
 		t.Error(f)
 	}
 	// The check must have seen something: the ledger is the one table of the kernel today.
-	cat, err := loadCatalogue(t.Context(), pool)
-	if err != nil || len(cat) == 0 {
-		t.Fatalf("the catalogue held %d tables, %v: a check that sees nothing passes nothing", len(cat), err)
+	var tables int
+	err = pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+		cat, lerr := loadCatalogue(ctx, tx)
+		tables = len(cat)
+		return lerr
+	})
+	if err != nil || tables == 0 {
+		t.Fatalf("the catalogue held %d tables, %v: a check that sees nothing passes nothing", tables, err)
 	}
 }
 
