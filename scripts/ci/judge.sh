@@ -24,7 +24,8 @@
 #     only, lists the protected paths, writes bin/judge-summary.json and exits with status 3.
 #
 # Exit status: 0 the verdict is pass and no protected path changed; 1 the verdict is fail or something could
-# not be trusted; 3 the verdict is pass and the owner's approval is required (protected paths changed).
+# not be trusted; 3 the verdict is pass and the owner's approval is required (protected paths changed); 4 the base's
+# gates failed, but a protected path changed and the change's own gates pass: only an explicit approve-despite by the owner.
 # The pipeline file and this script must be taken from the target branch by the build platform, and a change to a
 # protected path must need the owner's approval there: see docs/gates.md.
 set -eu
@@ -199,7 +200,7 @@ clean_run() {
 	[ -z "${SSL_CERT_DIR+set}" ] || set -- "SSL_CERT_DIR=$SSL_CERT_DIR" "$@"
 	set -- env -i "PATH=$gopath:/usr/local/bin:/usr/bin:/bin" "HOME=$cr_home" "TMPDIR=$cr_tmp" "GOTMPDIR=$cr_tmp" \
 		"GOCACHE=$cr_gocache" "GOMODCACHE=$cr_gomod" "GOTOOLCHAIN=${GOTOOLCHAIN:-local}" "GOWORK=off" "LC_ALL=C.UTF-8" \
-		"GIT_CONFIG_NOSYSTEM=1" "GIT_CONFIG_GLOBAL=/dev/null" "$@"
+		"GIT_CONFIG_NOSYSTEM=1" "GIT_CONFIG_GLOBAL=/dev/null" "LAUNCHWAY_JUDGE=1" "$@"
 	if [ "$cr_isolated" = yes ]; then isolate "$@"; else "$@"; fi
 }
 
@@ -329,6 +330,10 @@ protected_intact() {
 
 verdict=none
 reason=""
+# failkind says why the verdict is a failure: gates (the base's gates ran and failed) or integrity (the inputs were
+# refused, or something the gates ran changed what the judge trusts). Only a failure of the gates can be approved
+# despite the base verdict, and only for a change that extends the protected set.
+failkind=""
 expected="$(entries "$base")"
 if [ "$bootstrap" = no ]; then
 	# ---- 2. the scratch tree ------------------------------------------------------------------------------------
@@ -356,6 +361,7 @@ if [ "$bootstrap" = no ]; then
 	[ -n "$odd" ] || odd="$(g show "$head:go.mod" | awk '/^[ \t]*(replace|exclude|retract|godebug)([ \t(]|$)/ { print "go.mod has a " $1 " directive"; exit }')"
 	if [ -n "$odd" ]; then
 		verdict=fail
+		failkind=integrity
 		reason="$odd"
 		echo "judge: refused: $reason" >&2
 	else
@@ -367,17 +373,27 @@ if [ "$bootstrap" = no ]; then
 		checkout "$state/idx" "$run/verdict"
 		modules_ok "$run/verdict" || die "the module cache does not verify against go.sum: $(tr '\n' ' ' <"$state/modules.log")"
 		echo "judge: verdict: the gates of $baseref run over its protected files and the change's others"
-		if make_check "$run/verdict" "$toolstore"; then verdict=pass; else verdict=fail; reason="the gates of the base failed"; fi
+		if make_check "$run/verdict" "$toolstore" >"$state/verdict.log" 2>&1; then
+			verdict=pass
+		else
+			verdict=fail
+			failkind=gates
+			reason="the gates of the base failed"
+		fi
+		cat "$state/verdict.log"
 		if touched="$(protected_intact "$run/verdict" "$expected")" && [ "$(entries "$base")" = "$expected" ]; then :; else
 			verdict=fail
+			failkind=integrity
 			reason="the gates changed a protected path while they ran: $touched"
 		fi
 		if [ "$(manifest "$toolstore")" != "$toolsmanifest" ]; then
 			verdict=fail
+			failkind=integrity
 			reason="a gate tool changed while the gates ran"
 		fi
 		if ! modules_ok "$run/verdict"; then
 			verdict=fail
+			failkind=integrity
 			reason="the module cache no longer verifies against go.sum after the gates ran"
 		fi
 	fi
@@ -386,12 +402,13 @@ fi
 # ---- 4. a change to a protected path ---------------------------------------------------------------------------
 own=skipped
 approval=no
+compared=no
 if [ "$bootstrap" = yes ] || [ -n "$changed" ]; then
 	approval=yes
 	echo "judge: the change touches the protected set:"
 	printf '%s\n' "$changed" | sed 's/^/  /'
 fi
-if [ "$bootstrap" = yes ] || { [ -n "$changed" ] && [ "$verdict" = pass ]; }; then
+if [ "$bootstrap" = yes ] || { [ -n "$changed" ] && [ "$failkind" != integrity ]; }; then
 	# (a) the change's own gates, in its own checkout, with a writable copy of the tools.
 	trusted_step
 	cp -a "$toolstore" "$run/tools-own"
@@ -400,26 +417,64 @@ if [ "$bootstrap" = yes ] || { [ -n "$changed" ] && [ "$verdict" = pass ]; }; th
 	echo "judge: the change's own gates (information, but they must pass too):"
 	if make_check "$run/own" "$run/tools-own"; then own=pass; else own=fail; fi
 	# (b) what the change loosened, by comparison, with the base's comparison tool: information only.
-	if [ "$bootstrap" = no ] && [ -x "$toolstore/bin/protect" ] && [ -d "$run/own/tools/protect" ]; then
+	if [ "$bootstrap" = no ] && [ -x "$toolstore/bin/protect" ] && [ -d "$run/own/tools/protect" ] && [ -d "$run/verdict" ]; then
 		echo "judge: what was loosened (information only, never the verdict):"
-		if (cd "$run/verdict" && clean_run yes "$rungocache" "$gomodcache" "$run/home" "$run/tmp" "$toolstore/bin/protect" "$run/verdict" "$run/own"); then
+		compared=yes
+		if (cd "$run/verdict" && clean_run yes "$rungocache" "$gomodcache" "$run/home" "$run/tmp" "$toolstore/bin/protect" "$run/verdict" "$run/own") >"$state/compare.log" 2>&1; then
+			cat "$state/compare.log"
 			echo "judge: the comparison found nothing loosened"
 		else
+			cat "$state/compare.log"
 			echo "judge: the comparison found the loosening listed above (information only)"
 		fi
 	fi
+fi
+
+# A change that extends the protected set and needs the extension may fail the gates of the base (the base cannot
+# know the new rule home it relies on). Then, and only then, the owner may approve it despite the base verdict:
+# a protected path changed, the base's gates ran and failed (not an input refused, not a tampered run), the change's
+# own gates pass, and the comparison of the gate files ran.
+despite=no
+if [ "$bootstrap" = no ] && [ "$verdict" = fail ] && [ "$failkind" = gates ] && [ "$approval" = yes ] && [ "$own" = pass ] && [ "$compared" = yes ]; then
+	despite=yes
 fi
 
 # ---- (c) the summary and the exit status -------------------------------------------------------------------------
 # The summary is a convenience for people. The platform must recompute the protected diff itself and act on the exit status.
 mkdir -p "$root/bin"
 {
-	printf '{\n  "verdict": "%s",\n  "own_check": "%s",\n  "bootstrap": "%s",\n  "approval_required": "%s",\n' "$verdict" "$own" "$bootstrap" "$approval"
+	printf '{\n  "verdict": "%s",\n  "own_check": "%s",\n  "bootstrap": "%s",\n  "approval_required": "%s",\n  "approve_despite_failing_base": "%s",\n' "$verdict" "$own" "$bootstrap" "$approval" "$despite"
 	printf '  "base": "%s",\n  "head": "%s",\n  "protected_changed": [' "$base" "$head"
 	printf '%s' "$(printf '%s\n' "$changed" | sed '/^$/d; s/.*/"&"/' | paste -sd, -)"
 	printf ']\n}\n'
 } >"$root/bin/judge-summary.json"
 
+if [ "$despite" = yes ]; then
+	echo "judge: ================================================================================"
+	echo "judge: OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING"
+	echo "judge: never merge this automatically: it needs an explicit approve-despite action by the owner"
+	echo "judge: ================================================================================"
+	echo "judge: the gates of the base that failed, with the end of each log:"
+	failedgates="$(sed -n 's/^make check: FAILED://p' "$state/verdict.log" | tail -n 1)"
+	if [ -z "$failedgates" ]; then
+		tail -n 30 "$state/verdict.log" | sed 's/^/    /'
+	fi
+	for gate in $failedgates; do
+		echo "  gate $gate:"
+		awk -v g="$gate" '$0 == "== " g { on = 1; next } /^== / { on = 0 } on { print }' "$state/verdict.log" | tail -n 30 | sed 's/^/    /'
+	done
+	echo "judge: the protected paths the change touches (path, mode, content):"
+	printf '%s\n' "$changed" | sed '/^$/d; /(/d' | while IFS= read -r path; do
+		echo "  $path"
+		g diff --no-renames --raw --numstat "$base" "$head" -- "$path" | sed 's/^/    /'
+	done
+	echo "judge: the comparison of the gate files:"
+	sed 's/^/    /' "$state/compare.log"
+	echo "judge: new or changed lines of quality/rules.json (a new home or exception shows as a line with \"home\" or an exception):"
+	g diff -U0 "$base" "$head" -- quality/rules.json | sed -n 's/^+\([^+].*\)$/    \1/p' | head -n 200
+	echo "judge: OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING (bin/judge-summary.json)"
+	exit 4
+fi
 if [ "$bootstrap" = no ] && [ "$verdict" != pass ]; then
 	die "FAIL: $reason"
 fi

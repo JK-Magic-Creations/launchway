@@ -19,7 +19,7 @@ const pipelinePath = ".launchway/pipeline.yaml"
 
 var (
 	gatesLine     = regexp.MustCompile(`(?m)^GATES\s*:=\s*(.+)$`)
-	targetLine    = regexp.MustCompile(`(?m)^([a-z][a-z-]*):`)
+	targetLine    = regexp.MustCompile(`(?m)^([a-z][a-z0-9-]*):`)
 	versionLine   = regexp.MustCompile(`(?m)^([A-Z_]+_VERSION)\s*:=\s*(\S*)$`)
 	exactVersion  = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
 	imageDigest   = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
@@ -160,13 +160,8 @@ func judgeStepFindings(raw []byte) []string {
 		}
 		name := doc.Steps.Content[i].Value
 		for _, line := range strings.Split(step.Run, "\n") {
-			line = strings.TrimSpace(line)
-			switch {
-			case line == "" || strings.HasPrefix(line, "#"):
-			case name == judgeStep && line != judgeLine:
-				out = append(out, "step judge runs "+line+", and only "+judgeLine+" is allowed")
-			case name != judgeStep && strings.Contains(line, "judge"):
-				out = append(out, "step "+name+" runs the judge, which only step judge may")
+			if f := judgeLineFinding(name, strings.TrimSpace(line)); f != "" {
+				out = append(out, f)
 			}
 		}
 		if name == judgeStep && strings.TrimSpace(step.Run) == "" {
@@ -174,6 +169,20 @@ func judgeStepFindings(raw []byte) []string {
 		}
 	}
 	return out
+}
+
+// judgeLineFinding judges one line of a step: the judge step runs the judge line and nothing else, no other step
+// runs the judge (`make judge-e2e` is the gate that tests it, and is not the judge).
+func judgeLineFinding(step, line string) string {
+	switch {
+	case line == "" || strings.HasPrefix(line, "#"):
+		return ""
+	case step == judgeStep && line != judgeLine:
+		return "step judge runs " + line + ", and only " + judgeLine + " is allowed"
+	case step != judgeStep && (strings.Contains(line, "scripts/ci/judge.sh") || line == "make judge"):
+		return "step " + step + " runs the judge, which only step judge may"
+	}
+	return ""
 }
 
 // gateSetFindings reports gates the pipeline never runs and targets it runs that are not gates.
@@ -318,6 +327,7 @@ var pipelineFixtures = []struct {
 	{"a judge that runs a make target", replace("run: sh scripts/ci/judge.sh refs/remotes/origin/main", "run: make fmt"), "only sh scripts/ci/judge.sh"},
 	{"a judge against another base", replace("origin/main", "origin/dev"), "only sh scripts/ci/judge.sh"},
 	{"a judge that sources the change", replace("run: sh scripts/ci/judge.sh refs/remotes/origin/main", "run: |\n      . scripts/ci/go-env.sh\n      sh scripts/ci/judge.sh refs/remotes/origin/main"), "only sh scripts/ci/judge.sh"},
+	{"another step that runs make judge", replace("make fmt", "make judge"), "only step judge may"},
 	{"another step that runs the judge", replace("make fmt", "sh scripts/ci/judge.sh refs/heads/main"), "only step judge may"},
 	{"a step that may fail", replace("    needs: [format]", "    needs: [format]\n    on_failure: continue"), "may fail without stopping"},
 	{"an unpinned image", replace("golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666", "golang:1.27.4"), "not pinned by digest"},

@@ -159,12 +159,26 @@ steps:
     resources: { cpu: 1, memory: 2Gi }
     timeout: 15m
 
+  judge-test:
+    description: The real judge on a fresh clone, end to end - a README change passes, a protected change needs the owner
+    cache:
+      - name: tools
+        paths: [bin/tools]
+        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        fallback: none
+        max_age: 30d
+    run: |
+      . scripts/ci/go-env.sh
+      make judge-e2e
+    resources: { cpu: 2, cpu_limit: 3, memory: 4Gi, memory_limit: 8Gi }
+    timeout: 40m
+
   # ---- tests ---------------------------------------------------------------------------------------
   # Every test under the race detector, the self-tests that prove each gate refuses a violation, and the coverage
   # floor of 80% for every package. It waits for every quick gate.
   test:
     description: Every test under the race detector, and the coverage floor
-    needs: [format, architecture, lint, shell, docs, dependencies, secrets]
+    needs: [format, architecture, lint, shell, docs, dependencies, secrets, judge-test]
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]

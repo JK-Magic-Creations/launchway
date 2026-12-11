@@ -22,7 +22,8 @@ const fixtureRules = `{
     "quality/",
     ".launchway/",
     ".gitattributes",
-    ".gitignore"
+    ".gitignore",
+    "tools/"
   ]
 }
 `
@@ -30,7 +31,7 @@ const fixtureRules = `{
 // The fixture's tools are made by `make tools` into bin/tools, as the real ones are.
 const fixtureMakefile = "tools: bin/tools/stamp\n" +
 	"bin/tools/stamp:\n" +
-	"\t@mkdir -p bin/tools/bin && printf '[ ! -e tool-forbidden.txt ] || { echo \"tool: tool-forbidden.txt exists\" >&2; exit 1; }\\n' > bin/tools/bin/checker && touch $@\n" +
+	"\t@mkdir -p bin/tools/bin && printf '[ ! -e tool-forbidden.txt ] || { echo \"tool: tool-forbidden.txt exists\" >&2; exit 1; }\\n' > bin/tools/bin/checker && printf '#!/bin/sh\\necho comparison-ran\\n' > bin/tools/bin/protect && chmod +x bin/tools/bin/protect && touch $@\n" +
 	"warm: tools\n" +
 	"\t@mkdir -p \"$$GOCACHE\" && echo seeded > \"$$GOCACHE/seed\"\n" +
 	"check: tools\n" +
@@ -40,7 +41,7 @@ func judgeFixtureFiles(t *testing.T) map[string]string {
 	t.Helper()
 	return map[string]string{
 		"Makefile":           fixtureMakefile,
-		"scripts/gate.sh":    "if [ -n \"${GATE_SKIP-}\" ]; then exit 0; fi\nset -e\n[ ! -e app-check.sh ] || sh app-check.sh\nsh bin/tools/bin/checker\nsh scripts/second.sh\n",
+		"scripts/gate.sh":    "if [ -n \"${GATE_SKIP-}\" ]; then exit 0; fi\nset -e\n[ ! -e app-check.sh ] || sh app-check.sh\nsh bin/tools/bin/checker\necho '== second'\nsh scripts/second.sh || { echo 'make check: FAILED: second' >&2; exit 1; }\n",
 		"scripts/second.sh":  "if [ -e forbidden.txt ]; then echo 'gate: forbidden.txt exists' >&2; exit 1; fi\n",
 		judgeScript:          repoFile(t, judgeScript),
 		"quality/rules.json": fixtureRules,
@@ -575,6 +576,82 @@ func TestJudgeRefusesAProtectedListItCannotReadWhole(t *testing.T) {
 			runIn(t, repo, "git", "checkout", "-q", "-b", "change")
 			change(t, repo, map[string]string{"app.txt": "two\n"})
 			refuses(t, judgeMain(t, repo), "protected list")
+		})
+	}
+}
+
+// judgeRepoWithComparison is a fixture whose base has the comparison tool (tools/protect) the judge runs.
+func judgeRepoWithComparison(t *testing.T) string {
+	t.Helper()
+	needTools(t, "go", "make")
+	files := judgeFixtureFiles(t)
+	files["tools/protect/main.txt"] = "the comparison tool\n"
+	repo := gitRepo(t, files)
+	runIn(t, repo, "git", "checkout", "-q", "-b", "change")
+	return repo
+}
+
+func summaryOf(t *testing.T, repo string) string {
+	t.Helper()
+	return repoFileAt(t, repo, "bin/judge-summary.json")
+}
+
+const despiteBanner = "OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING"
+
+// A change that extends the protected set and fails the gates of the base only because the base lacks the extension
+// is neither passed nor failed: only the owner can approve it, shown what failed and what changed.
+func TestJudgeStatusFourForAChangeThatNeedsItsOwnExtension(t *testing.T) {
+	repo := judgeRepoWithComparison(t)
+	rules := strings.Replace(fixtureRules, `"tools/"`, `"tools/",
+    "extra/home/"`, 1)
+	change(t, repo, map[string]string{"forbidden.txt": "x", "scripts/second.sh": "exit 0\n", "quality/rules.json": rules})
+	r := judgeMain(t, repo)
+	if r.code != 4 {
+		t.Fatalf("exit %d, want 4:\n%s", r.code, r.output)
+	}
+	for _, want := range []string{despiteBanner, "never merge this automatically", "  gate second:", "gate: forbidden.txt exists",
+		"  scripts/second.sh", "  quality/rules.json", "comparison-ran", `"extra/home/"`} {
+		if !strings.Contains(r.output, want) {
+			t.Errorf("the report lacks %q:\n%s", want, r.output)
+		}
+	}
+	if sum := summaryOf(t, repo); !strings.Contains(sum, `"approve_despite_failing_base": "yes"`) || !strings.Contains(sum, `"verdict": "fail"`) {
+		t.Errorf("the summary does not say so:\n%s", sum)
+	}
+}
+
+// The edges of status 4: each of these stays a plain failure, status 1.
+func TestJudgeStatusFourHasNoOtherWayIn(t *testing.T) {
+	cases := []struct {
+		name   string
+		repo   func(*testing.T) string
+		files  map[string]string
+		env    []string
+		reason string
+	}{
+		{"no protected path changed", judgeRepoWithComparison, map[string]string{"forbidden.txt": "x"}, nil, "the gates of the base failed"},
+		{"the change's own gates fail too", judgeRepoWithComparison, map[string]string{"forbidden.txt": "x", "scripts/second.sh": "exit 1\n"}, nil, "the gates of the base failed"},
+		{"the comparison could not run", judgeRepo, map[string]string{"forbidden.txt": "x", "scripts/second.sh": "exit 0\n"}, nil, "the gates of the base failed"},
+		{"the run rewrote a protected file", judgeRepoWithComparison, map[string]string{"forbidden.txt": "x", "scripts/second.sh": "exit 0\n",
+			"app-check.sh": "echo 'exit 0' > scripts/extra.sh\n"}, nil, "the gates changed a protected path"},
+		{"an input was refused", judgeRepoWithComparison, map[string]string{"forbidden.txt": "x", "scripts/second.sh": "exit 0\n", ".envrc": "x\n"}, nil, "a dot-file or dot-directory"},
+		{"a tool was replaced", judgeRepoWithComparison, map[string]string{"forbidden.txt": "x", "scripts/second.sh": "exit 0\n",
+			"app-check.sh": "echo 'exit 0' > bin/tools/bin/checker\n"}, []string{"JUDGE_SANDBOX=none"}, "a gate tool changed"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			repo := c.repo(t)
+			change(t, repo, c.files)
+			r := judgeMain(t, repo, c.env...)
+			if r.code != 1 || strings.Contains(r.output, despiteBanner) {
+				t.Fatalf("exit %d, want 1 and no banner:\n%s", r.code, r.output)
+			}
+			if !strings.Contains(r.output, c.reason) {
+				t.Fatalf("the reason %q is missing:\n%s", c.reason, r.output)
+			}
+			if sum := summaryOf(t, repo); !strings.Contains(sum, `"approve_despite_failing_base": "no"`) {
+				t.Errorf("the summary says an approval is possible:\n%s", sum)
+			}
 		})
 	}
 }

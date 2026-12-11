@@ -1,6 +1,8 @@
 package gates
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -59,6 +61,26 @@ func TestLintGateIgnoresConfigurationFilesInTheCode(t *testing.T) {
 			// The control: discovery would really let this code through.
 			accepts(t, command(t, dir, nil, "golangci-lint", "run", "./..."))
 			refuses(t, runScript(t, dir, nil, "scripts/quality/lint-go.sh", dir), "")
+		})
+	}
+}
+
+// A linter that exits with a failure status and reports nothing (as if it had found no issue) fails the gate; one that
+// exits with zero passes. The fixtures stand in for golangci-lint: /bin/false and /bin/true.
+func TestLintGateFailsOnAFailureStatusEvenWithNoFindings(t *testing.T) {
+	dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": goodSrc})
+	for name, stand := range map[string]string{"false": "/bin/false", "true": "/bin/true"} {
+		t.Run(name, func(t *testing.T) {
+			bin := t.TempDir()
+			if err := os.Symlink(stand, filepath.Join(bin, "golangci-lint")); err != nil {
+				t.Fatal(err)
+			}
+			r := runScript(t, dir, []string{"PATH=" + bin + ":/usr/bin:/bin"}, "scripts/quality/lint-go.sh", dir)
+			if name == "false" {
+				refuses(t, r, "")
+				return
+			}
+			accepts(t, r)
 		})
 	}
 }

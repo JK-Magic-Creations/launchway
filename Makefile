@@ -12,7 +12,7 @@ SHELL := /bin/sh
 .DEFAULT_GOAL := help
 
 # The gates, in the order `make check` runs them: the quick ones first, then the tests.
-GATES := fmt vet tidy arch lint lint-shell docs vulncheck licenses secrets test
+GATES := fmt vet tidy arch lint lint-shell docs vulncheck licenses secrets judge-e2e test
 
 # Pinned tools. A version is an exact release; go install checks the module download against
 # the Go checksum database. shellcheck is a pinned download with a pinned SHA-256
@@ -35,6 +35,17 @@ TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION) $(STAMPS)/govuln
 	$(STAMPS)/goimports-$(GOIMPORTS_VERSION) $(STAMPS)/misspell-$(MISSPELL_VERSION) \
 	$(STAMPS)/shellcheck-$(SHELLCHECK_VERSION)
 
+# The gate tools of this repository (tools/doccheck, tools/covercheck, tools/protect) are built once, with the pinned
+# tools, into bin/tools/bin, and a gate runs that binary: no gate tool is compiled from a build cache that the tests
+# of the same run could have written. The stamp is keyed by the content of tools/, so it is rebuilt when they change.
+GATE_TOOLS := doccheck covercheck protect
+GATE_KEY := $(shell find tools -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
+GATE_STAMP := $(STAMPS)/gate-tools-$(GATE_KEY)
+$(GATE_STAMP):
+	@mkdir -p $(STAMPS) $(TOOLBIN)
+	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
+	@touch $@
+
 .PHONY: help check prepush judge tools warm $(GATES)
 
 help:
@@ -50,17 +61,6 @@ check: tools
 prepush: check
 
 tools: $(TOOL_STAMPS) $(GATE_STAMP)
-
-# The gate tools of this repository (tools/doccheck, tools/covercheck, tools/protect) are built once, with the pinned
-# tools, into bin/tools/bin, and a gate runs that binary: no gate tool is compiled from a build cache that the tests
-# of the same run could have written. The stamp is keyed by the content of tools/, so it is rebuilt when they change.
-GATE_TOOLS := doccheck covercheck protect
-GATE_KEY := $(shell find tools -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
-GATE_STAMP := $(STAMPS)/gate-tools-$(GATE_KEY)
-$(GATE_STAMP):
-	@mkdir -p $(STAMPS) $(TOOLBIN)
-	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
-	@touch $@
 
 # Compile everything the gates compile, so the judge can seed the build cache of a run from this cache (which only
 # the judge's trusted step writes). Nothing is run: the test binaries are built and not started.
@@ -107,6 +107,11 @@ tidy:
 # from the target branch, and a change to a protected path needs the owner's approval (exit status 3).
 judge:
 	sh scripts/ci/judge.sh refs/heads/main
+
+# The judge itself, end to end, on a fresh clone: a README change passes (exit 0), a protected change needs the
+# owner (exit 3). The judge's own run of the gates skips this one, so it does not test itself in a loop.
+judge-e2e: tools
+	sh scripts/ci/judge-e2e.sh
 
 # Import rules, banned calls, forbidden comments, tolerated-list files, the pipeline against this file.
 # This is the only place tools/archtest runs; the test gate leaves it out.
