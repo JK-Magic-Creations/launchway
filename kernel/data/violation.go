@@ -1,0 +1,52 @@
+package data
+
+import (
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// IsNoRows reports whether err says a query that must return one row returned none. Code outside the data layer cannot
+// import the driver, so this is how it asks.
+func IsNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
+
+// ViolationKind is the kind of rule of the database a statement broke.
+type ViolationKind int
+
+// The kinds of violation a caller can tell apart.
+const (
+	// UniqueViolation means a unique index or constraint refused a duplicate.
+	UniqueViolation ViolationKind = iota + 1
+	// CheckViolation means a CHECK constraint refused a row.
+	CheckViolation
+	// ForeignKeyViolation means a foreign key refused a row.
+	ForeignKeyViolation
+	// NotNullViolation means a NOT NULL column got no value.
+	NotNullViolation
+	// PolicyViolation means row-level security refused a row: a write to an Organization that is not the bound one.
+	PolicyViolation
+)
+
+// Violation says which rule of the database an error broke: its kind and the name of the constraint (empty for a policy
+// or a NOT NULL, which have none). ok is false when the error is none of the kinds above. The answer comes from the
+// error's code and fields, never from its text.
+func Violation(err error) (kind ViolationKind, constraint string, ok bool) {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return 0, "", false
+	}
+	switch pgErr.Code {
+	case "23505":
+		return UniqueViolation, pgErr.ConstraintName, true
+	case "23514":
+		return CheckViolation, pgErr.ConstraintName, true
+	case "23503":
+		return ForeignKeyViolation, pgErr.ConstraintName, true
+	case "23502":
+		return NotNullViolation, "", true
+	case "42501":
+		return PolicyViolation, "", true
+	}
+	return 0, "", false
+}
