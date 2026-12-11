@@ -5,12 +5,12 @@ set -eu
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 if [ "$#" -gt 0 ]; then
-	exec shellcheck -x -S style "$@"
+	exec shellcheck --norc -x -S style "$@"
 fi
 scripts() {
-	find . \( -name .git -o -name .cache -o -name bin -o -name node_modules \) -prune -o \
+	find . \( -path ./.git -o -path ./.cache -o -path ./bin \) -prune -o \
 		-type f \( -path './scripts/*' -o -name '*.sh' \) "$@"
 }
 count=$(scripts -print | wc -l)
 [ "$count" -gt 0 ] || { echo "lint-shell: no scripts found" >&2; exit 1; }
-scripts -exec shellcheck -x -S style {} +
+scripts -exec shellcheck --norc -x -S style {} +

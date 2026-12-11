@@ -223,14 +223,59 @@ func checkDiscard(s *source, r rule) []hit {
 		call, ok := ast.Unparen(e).(*ast.CallExpr)
 		return ok && slices.Contains(r.Targets, s.keyOf(calleeObject(s.info, call.Fun)))
 	}
+	held := heldResults(s, isTarget)
 	var out []hit
 	ast.Inspect(s.file, func(n ast.Node) bool {
-		if dropped(n, isTarget) {
+		if dropped(n, isTarget) || blankedHeld(s, n, held) {
 			out = append(out, hit{n.Pos(), "the result of the call is dropped; keep it and wait for it"})
 		}
 		return true
 	})
 	return out
+}
+
+// heldResults are the variables that hold the result of a target call.
+func heldResults(s *source, isTarget func(ast.Expr) bool) map[types.Object]bool {
+	held := map[types.Object]bool{}
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		if x, ok := n.(*ast.AssignStmt); ok && len(x.Lhs) == len(x.Rhs) {
+			for i, rhs := range x.Rhs {
+				if id, isID := x.Lhs[i].(*ast.Ident); isID && isTarget(rhs) && id.Name != "_" {
+					held[s.info.ObjectOf(id)] = true
+				}
+			}
+		}
+		return true
+	})
+	return held
+}
+
+// blankedHeld reports whether a statement assigns something that mentions a held result to the blank identifier,
+// by any route: the value itself, a conversion of it, a slice or a call that carries it.
+func blankedHeld(s *source, n ast.Node, held map[types.Object]bool) bool {
+	x, ok := n.(*ast.AssignStmt)
+	if !ok || len(x.Lhs) != len(x.Rhs) {
+		return false
+	}
+	for i, lhs := range x.Lhs {
+		if id, isID := lhs.(*ast.Ident); !isID || id.Name != "_" {
+			continue
+		}
+		mentions := false
+		ast.Inspect(x.Rhs[i], func(m ast.Node) bool {
+			if _, isSel := m.(*ast.SelectorExpr); isSel {
+				return false // t.Wait() is a use of the task, not the task thrown away
+			}
+			if id, isID := m.(*ast.Ident); isID && held[s.info.ObjectOf(id)] {
+				mentions = true
+			}
+			return !mentions
+		})
+		if mentions {
+			return true
+		}
+	}
+	return false
 }
 
 // dropped reports whether a statement calls a target and drops what it returns.

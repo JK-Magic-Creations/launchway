@@ -14,6 +14,15 @@ func TestShellGateRefusesUnsafeScripts(t *testing.T) {
 	refuses(t, runScript(t, bad, nil, "scripts/quality/lint-shell.sh", bad+"/a.sh"), "SC2086")
 }
 
+// A configuration file next to a script is never discovered.
+func TestShellGateIgnoresConfigurationFiles(t *testing.T) {
+	needTools(t, "shellcheck")
+	bad := testlib.WriteTree(t, map[string]string{"a.sh": "#!/bin/sh\nrm -f $1/*\n", ".shellcheckrc": "disable=SC2086,SC2115\n"})
+	// The control: with discovery, the file silences the finding.
+	accepts(t, command(t, bad, nil, "shellcheck", "-x", "-S", "style", "a.sh"))
+	refuses(t, runScript(t, bad, nil, "scripts/quality/lint-shell.sh", bad+"/a.sh"), "SC2086")
+}
+
 func TestShellGateCoversEveryScriptOfTheRepository(t *testing.T) {
 	needTools(t, "shellcheck")
 	accepts(t, runScript(t, t.TempDir(), nil, "scripts/quality/lint-shell.sh"))

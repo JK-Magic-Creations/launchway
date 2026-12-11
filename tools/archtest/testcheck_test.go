@@ -3,6 +3,7 @@ package archtest
 import (
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -159,12 +160,43 @@ func (a *asserter) clauses(s *source, body *ast.BlockStmt) bool {
 	return false
 }
 
-// constantCondition returns the value of a condition that is a constant, or nil.
+// constantCondition returns the value of a condition that is a constant, or nil. A local variable written once, by
+// its declaration, from a constant condition, and never address-taken, is as constant as what it holds.
 func constantCondition(s *source, e ast.Expr) constant.Value {
+	return constantConditionAt(s, e, 0)
+}
+
+func constantConditionAt(s *source, e ast.Expr, depth int) constant.Value {
 	if tv := s.info.Types[e]; tv.Value != nil && tv.Value.Kind() == constant.Bool {
 		return tv.Value
 	}
-	return nil
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	if !ok || depth > 4 {
+		return nil
+	}
+	obj, isVar := s.info.ObjectOf(id).(*types.Var)
+	if !isVar || obj.Parent() == obj.Pkg().Scope() {
+		return nil
+	}
+	init, writes := initialiser(s, obj)
+	if init == nil || writes != 1 || addressTaken(s, obj) {
+		return nil
+	}
+	return constantConditionAt(s, init, depth+1)
+}
+
+// addressTaken reports whether the variable's address is taken anywhere in the file.
+func addressTaken(s *source, obj types.Object) bool {
+	taken := false
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		if u, ok := n.(*ast.UnaryExpr); ok && u.Op == token.AND {
+			if id, isID := ast.Unparen(u.X).(*ast.Ident); isID && s.info.ObjectOf(id) == obj {
+				taken = true
+			}
+		}
+		return !taken
+	})
+	return taken
 }
 
 // ends reports whether a statement ends the function, so what follows it never runs.

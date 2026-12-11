@@ -8,7 +8,7 @@ mode="${1:?usage: go-hygiene.sh fmt|vet|tidy [DIR]}"
 dir="${2:-$(cd "$(dirname "$0")/../.." && pwd)}"
 cd "$dir"
 gofiles() {
-	find . \( -name .git -o -name .cache -o -name bin -o -name node_modules \) -prune -o -type f -name '*.go' "$@"
+	find . \( -path ./.git -o -path ./.cache -o -path ./bin \) -prune -o -type f -name '*.go' "$@"
 }
 case "$mode" in
 fmt)

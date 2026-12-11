@@ -92,7 +92,7 @@ func walkTree(root string) (treeFiles, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if skippedDir(rel, d.Name()) {
+			if skippedDir(rel) {
 				return filepath.SkipDir
 			}
 			if d.Name() == "vendor" {
@@ -112,12 +112,12 @@ func walkTree(root string) (treeFiles, error) {
 	return out, err
 }
 
-func skippedDir(rel, name string) bool {
+func skippedDir(rel string) bool {
 	switch rel {
 	case ".git", ".worktrees", ".cache", "bin":
 		return true
 	}
-	return name == "node_modules"
+	return false
 }
 
 // hiddenFromTools reports whether the go tool ignores the directory of a file: a name that starts

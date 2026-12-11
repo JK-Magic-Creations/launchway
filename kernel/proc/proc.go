@@ -7,7 +7,7 @@
 // perl -e): the text would be a program that no one reviewed. The one way to run a shell
 // is Shell, whose script is a constant (the type Script cannot be made from a variable:
 // a rule refuses the conversion) or a file of the repository, and whose timeout is cut
-// to MaxShellTimeout.
+// to MaxTimeout.
 package proc
 
 import (
@@ -41,8 +41,8 @@ var (
 	ErrShellFile = errors.New("proc: a script file must be a relative path inside the directory")
 )
 
-// MaxShellTimeout is the longest a shell command may run; a longer timeout is cut to it.
-const MaxShellTimeout = 10 * time.Minute
+// MaxTimeout is the longest any command may run; a longer timeout is cut to it, by Run and by Shell.
+const MaxTimeout = 10 * time.Minute
 
 // Script is the text of a shell script. It can only be written as a constant: a rule
 // refuses the conversion of anything else to this type.
@@ -58,7 +58,7 @@ type ShellCommand struct {
 	Env []string
 	// Dir is the working directory; it is required when File is set.
 	Dir string
-	// Timeout is how long the script may run, at most MaxShellTimeout.
+	// Timeout is how long the script may run, at most MaxTimeout.
 	Timeout time.Duration
 }
 
@@ -128,7 +128,7 @@ func runsText(program, path string, args []string) bool {
 
 // Run starts the command and waits for it. A process that exits with a non-zero code
 // returns the Result and an error that wraps *exec.ExitError. A process still running
-// when the timeout passes or the context ends is killed, and the error wraps the
+// when the timeout (at most MaxTimeout) passes or the context ends is killed, and the error wraps the
 // context's error. A shell, or an interpreter asked to run text, is refused with ErrShell.
 func Run(ctx context.Context, c Command) (Result, error) {
 	if err := check(c); err != nil {
@@ -145,11 +145,11 @@ func Run(ctx context.Context, c Command) (Result, error) {
 	if runsText(c.Program, resolved, c.Args) {
 		return Result{}, fmt.Errorf("%s: %w", c.Program, ErrShell)
 	}
+	c.Timeout = cutTimeout(c.Timeout)
 	return start(ctx, c, path)
 }
 
-// Shell runs a script with /bin/sh: a constant text or a file of the repository. A timeout over
-// MaxShellTimeout is cut to it.
+// Shell runs a script with /bin/sh: a constant text or a file of the repository.
 func Shell(ctx context.Context, c ShellCommand) (Result, error) {
 	hasScript, hasFile := c.Script != "", c.File != ""
 	switch {
@@ -162,15 +162,15 @@ func Shell(ctx context.Context, c ShellCommand) (Result, error) {
 	if hasScript {
 		args = []string{"-c", string(c.Script)}
 	}
-	cmd := Command{Program: "/bin/sh", Args: args, Env: c.Env, Dir: c.Dir, Timeout: shellTimeout(c.Timeout)}
+	cmd := Command{Program: "/bin/sh", Args: args, Env: c.Env, Dir: c.Dir, Timeout: cutTimeout(c.Timeout)}
 	if err := check(cmd); err != nil {
 		return Result{}, err
 	}
 	return start(ctx, cmd, cmd.Program)
 }
 
-// shellTimeout cuts a timeout to MaxShellTimeout.
-func shellTimeout(d time.Duration) time.Duration { return min(d, MaxShellTimeout) }
+// cutTimeout cuts a timeout to MaxTimeout.
+func cutTimeout(d time.Duration) time.Duration { return min(d, MaxTimeout) }
 
 func check(c Command) error {
 	switch {

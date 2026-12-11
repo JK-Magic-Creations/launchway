@@ -81,7 +81,7 @@ func unprotectedPins(root string, seen map[string]bool) []string {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && (strings.HasPrefix(d.Name(), ".") && rel != "." || d.Name() == "bin") {
+		if d.IsDir() && skippedDir(rel) {
 			return fs.SkipDir
 		}
 		if d.IsDir() || !strings.HasSuffix(rel, "_test.go") || seen[rel] || underProtectedDir(rel, seen) {

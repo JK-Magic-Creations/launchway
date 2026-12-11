@@ -146,6 +146,14 @@ func TestShellAcceptsALongTimeout(t *testing.T) {
 	}
 }
 
+func TestRunAcceptsALongTimeout(t *testing.T) {
+	c := program("true")
+	c.Timeout = 1000 * time.Hour
+	if _, err := proc.Run(t.Context(), c); err != nil {
+		t.Fatalf("a long timeout was refused: %v", err)
+	}
+}
+
 func TestRunKillsAProcessThatOutlivesItsTimeout(t *testing.T) {
 	c := program("sleep", "30")
 	c.Env = []string{"PATH=/usr/bin:/bin"}
@@ -164,7 +172,7 @@ func TestRunReportsAMissingProgram(t *testing.T) {
 func TestSurfaceIsPinned(t *testing.T) {
 	testlib.PinSurface(t, ".", []string{
 		"Command", "Command.Args", "Command.Dir", "Command.Env", "Command.Program", "Command.Timeout",
-		"ErrNoEnv", "ErrNoProgram", "ErrNoTimeout", "ErrShell", "ErrShellFile", "ErrShellInput", "MaxShellTimeout",
+		"ErrNoEnv", "ErrNoProgram", "ErrNoTimeout", "ErrShell", "ErrShellFile", "ErrShellInput", "MaxTimeout",
 		"Result", "Result.ExitCode", "Result.Stderr", "Result.Stdout", "Run", "Script",
 		"Shell", "ShellCommand", "ShellCommand.Dir", "ShellCommand.Env", "ShellCommand.File", "ShellCommand.Script", "ShellCommand.Timeout",
 	})

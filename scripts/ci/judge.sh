@@ -10,8 +10,15 @@
 #     plus every other file as the change has it. Files come from `git read-tree` and `git checkout-index`,
 #     never `git archive`, with attributes, filters and line-ending conversion off.
 #  3. Runs the base's own `make check` in that tree with a clean environment (env -i and a short list of
-#     variables, SHELL and MAKEFLAGS fixed on the command line, nothing sourced from the change). That result
-#     is the verdict.
+#     variables, SHELL and MAKEFLAGS fixed on the command line, nothing sourced from the change), in a sandbox
+#     when bubblewrap is available (read-only view of everything but the run's own directories, a private /tmp, no
+#     home directory, every process killed when the run ends) and otherwise in its own session whose process group is
+#     killed afterwards. The gate tools are built first, by the base's Makefile, from the base's pins, before any
+#     code of the change runs, into a directory the run cannot write (or whose hashes are checked afterwards).
+#     The verdict is the exit status of that run AND the judge's own re-check afterwards, computed from state the
+#     judge keeps in its own variables and in a directory the run cannot reach: every protected file (content and
+#     mode) is still the base's, nothing was added under a protected directory, no tool changed, the module cache
+#     still verifies.
 #  4. When the change touches a protected path (or this is the bootstrap, the merge that introduces the judge):
 #     runs the change's own `make check` too, prints the semantic comparison of the gate files as information
 #     only, lists the protected paths, writes bin/judge-summary.json and exits with status 3.
@@ -66,21 +73,34 @@ if ! g cat-file -e "$base:scripts/ci/judge.sh" 2>/dev/null; then
 	echo "judge: BOOTSTRAP: $baseref has no judge, so this change introduces it and only the owner can approve it"
 fi
 
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT HUP INT TERM
-mkdir -p "$work/tmp" "$work/home" "$work/verdict" "$work/own"
+# ---- where things live -----------------------------------------------------------------------------------------
+# state: the judge's own directory. The run sees it read-only (sandbox) or never learns where it is (the judge keeps
+#        what it trusts in shell variables, and recomputes it from Git after the run).
+# run:   the only place the run may write, apart from the build caches. It is not inside, above or beside state.
+cache="${HOME:-/var/tmp}/.cache/launchway-judge"
+mkdir -p "$cache"
+state="$(mktemp -d "$cache/state.XXXXXX")"
+run="$(mktemp -d)"
+cleanup() {
+	if chmod -R u+w "$state" "$run" 2>/dev/null; then :; fi
+	rm -rf "$state" "$run"
+}
+trap cleanup EXIT HUP INT TERM
+mkdir -p "$run/tmp" "$run/home" "$state/home" "$state/tmp"
+
+tab="$(printf '\t')"
 
 # ---- the protected set: the base's list (the change's own only in the bootstrap) ------------------------------
 rulesrev="$base"
 [ "$bootstrap" = no ] || rulesrev="$head"
-g show "$rulesrev:quality/rules.json" | sed -n '/^  "protected": \[$/,/^  \]/p' | sed -n 's/^    "\([^",\\]*\)",\{0,1\}$/\1/p' >"$work/protected.txt"
-[ -s "$work/protected.txt" ] || die "quality/rules.json of the base lists no protected paths"
+prot="$(g show "$rulesrev:quality/rules.json" | sed -n '/^  "protected": \[$/,/^  \]/p' | sed -n 's/^    "\([^",\\]*\)",\{0,1\}$/\1/p')"
+[ -n "$prot" ] || die "quality/rules.json of the base lists no protected paths"
 
-# select protected|other: filters index lines (mode sha stage TAB path) by the protected list. An entry that ends
-# in / is a directory; any other entry is one file.
+# select_paths protected|other: filters tree lines (anything, then TAB, then the path) by the protected list. An entry
+# that ends in / is a directory; any other entry is one file.
 select_paths() {
-	awk -v want="$1" -v list="$work/protected.txt" '
-		BEGIN { while ((getline line < list) > 0) entries[++n] = line }
+	awk -v want="$1" -v list="$prot" '
+		BEGIN { n = split(list, entries, "\n") }
 		{
 			path = substr($0, index($0, "\t") + 1)
 			hit = 0
@@ -92,119 +112,245 @@ select_paths() {
 			if ((want == "protected") == hit) print
 		}'
 }
-index_lines() { GIT_INDEX_FILE="$1" g ls-files -s -z | tr '\0' '\n'; }
+# lstree REV: every file of a revision, "mode type sha TAB path".
+lstree() { g ls-tree -r -z --full-tree "$1" | tr '\0' '\n'; }
+# entries REV: the protected files of a revision, "path TAB mode sha", sorted.
+entries() { lstree "$1" | select_paths protected | awk -F '\t' '{ split($1, a, " "); print $2 "\t" a[1] " " a[3] }' | LC_ALL=C sort; }
 
-GIT_INDEX_FILE="$work/ibase" g read-tree "$base"
-GIT_INDEX_FILE="$work/ihead" g read-tree "$head"
-[ "$(GIT_INDEX_FILE="$work/ihead" g ls-files -z | tr -cd '\n' | wc -c)" -eq 0 ] || die "a path contains a newline"
+for rev in "$head" "$base"; do
+	[ "$(g ls-tree -r -z --full-tree "$rev" | tr -cd '\n' | wc -c)" -eq 0 ] || die "a path contains a newline"
+done
 
 # ---- changed protected paths (informational, and the reason for the approval) -------------------------------------
-index_lines "$work/ibase" | select_paths protected | cut -f2- | sort >"$work/base-protected.txt"
-index_lines "$work/ihead" | select_paths protected | cut -f2- | sort >"$work/head-protected.txt"
-: >"$work/changed.txt"
-sort -u "$work/base-protected.txt" "$work/head-protected.txt" | while IFS= read -r path; do
-	a="$(g rev-parse --quiet --verify "$base:$path" 2>/dev/null || echo none)"
-	b="$(g rev-parse --quiet --verify "$head:$path" 2>/dev/null || echo none)"
-	[ "$a" = "$b" ] || echo "$path" >>"$work/changed.txt"
-done
+# Content, mode, additions, removals and renames into or out of the set all show as a difference of the two lists.
+entries "$base" >"$state/base-protected.txt"
+entries "$head" >"$state/head-protected.txt"
+changed="$({
+	LC_ALL=C comm -23 "$state/base-protected.txt" "$state/head-protected.txt"
+	LC_ALL=C comm -13 "$state/base-protected.txt" "$state/head-protected.txt"
+} | cut -f1 | LC_ALL=C sort -u)"
+note_change() { changed="$(printf '%s\n%s\n' "$changed" "$1" | sed '/^$/d' | LC_ALL=C sort -u)"; }
 modlines() { g show "$1:go.mod" | awk '/^(go|toolchain|tool)([ \t(]|$)/'; }
-if [ "$(modlines "$base")" != "$(modlines "$head")" ]; then
-	echo "go.mod (go, toolchain or tool lines)" >>"$work/changed.txt"
+if [ "$bootstrap" = no ]; then
+	[ "$(modlines "$base")" = "$(modlines "$head")" ] || note_change "go.mod (go, toolchain or tool lines)"
+	# The gate tools are built from the base's module graph; any line of the base's go.mod or go.sum that the change
+	# edits or removes could swap a dependency under them. Adding lines is fine.
+	for modfile in go.mod go.sum; do
+		g show "$base:$modfile" 2>/dev/null | LC_ALL=C sort -u >"$state/mod-base"
+		g show "$head:$modfile" 2>/dev/null | LC_ALL=C sort -u >"$state/mod-head"
+		[ -z "$(LC_ALL=C comm -23 "$state/mod-base" "$state/mod-head")" ] || note_change "$modfile (a line of the base was edited or removed)"
+	done
 fi
-sort -u -o "$work/changed.txt" "$work/changed.txt"
 
 # ---- environment of every run ---------------------------------------------------------------------------------
 gocache="$(go env GOCACHE)"
 gomodcache="$(go env GOMODCACHE)"
+goroot="$(go env GOROOT)"
 gobin="$(command -v go)" || die "go is not installed"
-cache="${HOME:-$work}/.cache/launchway-judge"
-mkdir -p "$cache/tools-base" "$cache/tools-change"
+gopath="$(dirname "$gobin")"
+mkdir -p "$gocache" "$gomodcache"
 
-# make_check DIR TOOLS: the gates of DIR, in a clean environment. Only the variables named here exist.
+sandbox=none
+if [ "${JUDGE_SANDBOX:-auto}" != none ] && command -v bwrap >/dev/null 2>&1 && bwrap --ro-bind / / --unshare-pid true 2>/dev/null; then
+	sandbox=bwrap
+fi
+echo "judge: the run is isolated with: $sandbox"
+
+# isolate COMMAND...: the command runs where it can write only the run's own directories and the build caches, with a
+# private /tmp, no home directory, and nothing left running afterwards: a sandbox when there is one, otherwise a new
+# session whose whole process group is killed when the command ends.
+isolate() {
+	if [ "$sandbox" = bwrap ]; then
+		bwrap --die-with-parent --new-session --unshare-pid --unshare-ipc --unshare-uts \
+			--ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "${HOME:-/tmp}" \
+			--ro-bind "$goroot" "$goroot" --ro-bind "$gopath" "$gopath" --ro-bind "$cache" "$cache" \
+			--bind "$run" "$run" --bind "$gocache" "$gocache" --bind "$gomodcache" "$gomodcache" \
+			"$@"
+		return
+	fi
+	status=0
+	setsid "$@" &
+	pid=$!
+	wait "$pid" || status=$?
+	# Anything the command left running is in its group; this kills it.
+	if kill -KILL -- "-$pid" 2>/dev/null; then :; fi
+	return "$status"
+}
+
+# clean_run ISOLATED GOCACHE GOMODCACHE HOME TMP COMMAND...: only the variables named here exist for the command.
+clean_run() {
+	cr_isolated="$1" cr_gocache="$2" cr_gomod="$3" cr_home="$4" cr_tmp="$5"
+	shift 5
+	[ -z "${GOPROXY+set}" ] || set -- "GOPROXY=$GOPROXY" "$@"
+	[ -z "${GOSUMDB+set}" ] || set -- "GOSUMDB=$GOSUMDB" "$@"
+	[ -z "${HTTP_PROXY+set}" ] || set -- "HTTP_PROXY=$HTTP_PROXY" "$@"
+	[ -z "${HTTPS_PROXY+set}" ] || set -- "HTTPS_PROXY=$HTTPS_PROXY" "$@"
+	[ -z "${NO_PROXY+set}" ] || set -- "NO_PROXY=$NO_PROXY" "$@"
+	[ -z "${SSL_CERT_FILE+set}" ] || set -- "SSL_CERT_FILE=$SSL_CERT_FILE" "$@"
+	[ -z "${SSL_CERT_DIR+set}" ] || set -- "SSL_CERT_DIR=$SSL_CERT_DIR" "$@"
+	set -- env -i "PATH=$gopath:/usr/local/bin:/usr/bin:/bin" "HOME=$cr_home" "TMPDIR=$cr_tmp" "GOTMPDIR=$cr_tmp" \
+		"GOCACHE=$cr_gocache" "GOMODCACHE=$cr_gomod" "GOTOOLCHAIN=${GOTOOLCHAIN:-local}" "GOWORK=off" "LC_ALL=C.UTF-8" \
+		"GIT_CONFIG_NOSYSTEM=1" "GIT_CONFIG_GLOBAL=/dev/null" "$@"
+	if [ "$cr_isolated" = yes ]; then isolate "$@"; else "$@"; fi
+}
+
+# checkout INDEX DIR [git]: the files of an index into DIR, with no attribute, filter or conversion honoured. By
+# default DIR is a repository too (the secrets gate reads history): a fresh one, holding the base and the head.
+checkout() {
+	mkdir -p "$2"
+	if [ "${3:-git}" = git ]; then
+		g init -q "$2"
+	fi
+	GIT_INDEX_FILE="$1" g --git-dir="$gitdir" --work-tree="$2" checkout-index -a -f -q
+	if [ "${3:-git}" = git ]; then
+		g -C "$2" fetch -q --no-tags "$gitdir" "$head:refs/heads/change" "$base:refs/heads/main"
+		g -C "$2" symbolic-ref HEAD refs/heads/change
+	fi
+}
+# index_of REV INDEXFILE
+index_of() { GIT_INDEX_FILE="$2" g read-tree "$1"; }
+
+# ---- the gate tools: built by the base's Makefile before any code of the change runs ---------------------------------
+# A tool is whatever `make tools` puts in bin/tools. They are built from the Makefile of the base (the change's only
+# in the bootstrap), in a tree that holds nothing of the change, with caches of their own that no run writes.
+toolstore="$state/tools-empty"
+mkdir -p "$toolstore"
+build_tools() {
+	bt_tree="$state/toolstree"
+	index_of "$rulesrev" "$state/itools"
+	checkout "$state/itools" "$bt_tree" plain
+	if ! (cd "$bt_tree" && make --no-print-directory -n tools >/dev/null 2>&1); then return 0; fi
+	bt_key="$(g rev-parse "$rulesrev:Makefile")-$(g rev-parse --quiet --verify "$rulesrev:scripts" || echo none)"
+	if [ "$sandbox" = bwrap ]; then
+		toolstore="$cache/tools/$bt_key"
+		bt_gocache="$cache/tools-gocache"
+		bt_gomod="$cache/tools-gomod"
+	else
+		# No sandbox: nothing persistent is safe from the run, so everything is built afresh and discarded.
+		toolstore="$state/tools"
+		bt_gocache="$state/tools-gocache"
+		bt_gomod="$state/tools-gomod"
+	fi
+	mkdir -p "$bt_gocache" "$bt_gomod"
+	if [ ! -e "$toolstore/.complete" ]; then
+		echo "judge: building the gate tools (a trusted step, before any code of the change runs)"
+		rm -rf "$toolstore"
+		mkdir -p "$toolstore" "$bt_tree/bin"
+		ln -s "$toolstore" "$bt_tree/bin/tools"
+		(cd "$bt_tree" && clean_run no "$bt_gocache" "$bt_gomod" "$state/home" "$state/tmp" \
+			make SHELL=/bin/sh MAKEFLAGS= --no-print-directory tools) || die "the gate tools could not be built"
+		: >"$toolstore/.complete"
+	fi
+}
+# manifest DIR: the hash of every file and link of a directory.
+manifest() { (cd "$1" && find . \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0r sha256sum 2>&1); }
+
+# modules_ok DIR: the module cache holds exactly what the tree's go.sum says; run before and after the gates.
+modules_ok() {
+	(cd "$1" && clean_run no "$gocache" "$gomodcache" "$state/home" "$state/tmp" go mod download && \
+		clean_run no "$gocache" "$gomodcache" "$state/home" "$state/tmp" go mod verify) >"$state/modules.log" 2>&1
+}
+
+# make_check DIR TOOLS: the gates of DIR, isolated. TOOLS is linked in as bin/tools.
 make_check() {
 	(
 		cd "$1"
 		mkdir -p bin
 		ln -s "$2" bin/tools
-		set -- "PATH=$(dirname "$gobin"):/usr/local/bin:/usr/bin:/bin" "HOME=$work/home" "TMPDIR=$work/tmp" "GOTMPDIR=$work/tmp" \
-			"GOCACHE=$gocache" "GOMODCACHE=$gomodcache" "GOFLAGS=-modcacherw" "LC_ALL=C.UTF-8" \
-			"GIT_CONFIG_NOSYSTEM=1" "GIT_CONFIG_GLOBAL=/dev/null"
-		[ -z "${GOPROXY+set}" ] || set -- "$@" "GOPROXY=$GOPROXY"
-		[ -z "${GOSUMDB+set}" ] || set -- "$@" "GOSUMDB=$GOSUMDB"
-		[ -z "${GOTOOLCHAIN+set}" ] || set -- "$@" "GOTOOLCHAIN=$GOTOOLCHAIN"
-		[ -z "${HTTP_PROXY+set}" ] || set -- "$@" "HTTP_PROXY=$HTTP_PROXY"
-		[ -z "${HTTPS_PROXY+set}" ] || set -- "$@" "HTTPS_PROXY=$HTTPS_PROXY"
-		[ -z "${NO_PROXY+set}" ] || set -- "$@" "NO_PROXY=$NO_PROXY"
-		[ -z "${SSL_CERT_FILE+set}" ] || set -- "$@" "SSL_CERT_FILE=$SSL_CERT_FILE"
-		[ -z "${SSL_CERT_DIR+set}" ] || set -- "$@" "SSL_CERT_DIR=$SSL_CERT_DIR"
-		exec env -i "$@" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory check
+		clean_run yes "$gocache" "$gomodcache" "$run/home" "$run/tmp" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory check
 	)
 }
 
-# protected_intact DIR: the gates run code of the change (its tests, its generators), so what they ran may have
-# rewritten a protected file or added one. Every protected file must still be the base's, and no file may have been
-# added under a protected directory. Prints the first path that is not.
+# protected_intact TREE EXPECTED: every protected file of the base is in TREE with the base's content and mode, and
+# no file was added under a protected directory. Prints the first path that is not. EXPECTED is the judge's list, held
+# in a variable; nothing here reads a file the run could have written.
 protected_intact() {
-	tab="$(printf '\t')"
-	index_lines "$work/ibase" | select_paths protected | awk -F '\t' '{ split($1, a, " "); print a[2] "\t" $2 }' >"$work/expected.txt"
-	cut -f2 "$work/expected.txt" >"$work/paths.txt"
+	pi_tree="$1"
+	pi_expected="$2"
 	(
-		cd "$1"
-		while IFS="$tab" read -r sha path; do
-			if [ "$(g hash-object --no-filters -- "$path" 2>/dev/null)" != "$sha" ]; then
+		cd "$pi_tree"
+		printf '%s\n' "$pi_expected" | while IFS="$tab" read -r path meta; do
+			[ -n "$path" ] || continue
+			mode="${meta% *}"
+			sha="${meta#* }"
+			if [ "$mode" = 120000 ]; then
+				[ -L "$path" ] && [ "$(printf '%s' "$(readlink "$path")" | g hash-object --stdin)" = "$sha" ] || { echo "$path"; exit 1; }
+				continue
+			fi
+			if [ -L "$path" ] || [ ! -f "$path" ] || [ "$(g hash-object --no-filters -- "$path" 2>/dev/null)" != "$sha" ]; then
 				echo "$path"
 				exit 1
 			fi
-		done <"$work/expected.txt"
-		while IFS= read -r entry; do
+			if [ "$mode" = 100755 ]; then [ -x "$path" ] || { echo "$path (mode)"; exit 1; }; else [ ! -x "$path" ] || { echo "$path (mode)"; exit 1; }; fi
+		done || exit 1
+		printf '%s\n' "$prot" | while IFS= read -r entry; do
 			case "$entry" in
 			*/)
-				find "${entry%/}" \( -type f -o -type l \) | sort >"$work/actual.txt"
-				awk -v e="$entry" 'index($0, e) == 1' "$work/paths.txt" | sort >"$work/wanted.txt"
-				if ! cmp -s "$work/actual.txt" "$work/wanted.txt"; then
-					comm -3 "$work/actual.txt" "$work/wanted.txt" | head -1 | tr -d '\t'
+				[ -d "${entry%/}" ] || continue
+				find "${entry%/}" ! -type d | LC_ALL=C sort >"$state/actual.txt"
+				printf '%s\n' "$pi_expected" | cut -f1 | awk -v e="$entry" 'index($0, e) == 1' | LC_ALL=C sort >"$state/wanted.txt"
+				if ! cmp -s "$state/actual.txt" "$state/wanted.txt"; then
+					LC_ALL=C comm -3 "$state/actual.txt" "$state/wanted.txt" | head -1 | tr -d '\t'
 					exit 1
 				fi
 				;;
 			esac
-		done <"$work/protected.txt"
+		done || exit 1
 	)
-}
-
-# checkout INDEX DIR: the files of an index into DIR, with no attribute, filter or conversion honoured.
-checkout() {
-	# The scratch tree is a repository too (the secrets gate reads history): a fresh one, holding the base and the head.
-	g init -q "$2"
-	GIT_INDEX_FILE="$1" g --git-dir="$gitdir" --work-tree="$2" checkout-index -a -f -q
-	g -C "$2" fetch -q --no-tags "$gitdir" "$head:refs/heads/change" "$base:refs/heads/main"
-	g -C "$2" symbolic-ref HEAD refs/heads/change
 }
 
 verdict=none
 reason=""
+expected="$(entries "$base")"
 if [ "$bootstrap" = no ]; then
 	# ---- 2. the scratch tree ------------------------------------------------------------------------------------
-	index_lines "$work/ihead" | select_paths other >"$work/head-other.txt"
-	# Symlinks and submodules in the change's files could point out of the tree; a second Makefile would be read
-	# instead of the base's; a dot-file at the root is a configuration the gates would pick up. All refused.
-	odd="$(awk '$1 == "120000" || $1 == "160000" { print "a symlink or submodule: " substr($0, index($0, "\t") + 1) }' "$work/head-other.txt")"
-	[ -n "$odd" ] || odd="$(cut -f2- "$work/head-other.txt" | awk '
-		{ low = tolower($0); n = split(low, parts, "/"); leaf = parts[n] }
-		leaf == "makefile" || leaf == "gnumakefile" || leaf == "makefile.in" { print "another makefile: " $0 }
-		$0 ~ /^\./ { print "a dot-file at the root, which no protected list names: " $0 }' | head -1)"
+	lstree "$head" | select_paths other >"$state/head-other.txt"
+	# Refused outright, because a tool or the Go command would discover or skip them:
+	#  - symlinks and submodules, which could point out of the tree;
+	#  - another makefile, which make would read instead of the base's;
+	#  - any dot-file or dot-directory (the protected ones are the base's own, so none is allowed beside them: this is
+	#    the one closed list), and the configuration files tools discover without a dot (staticcheck.conf, go.work,
+	#    gitleaks.toml);
+	#  - a go.mod or go.sum anywhere but the root, and a directory the gates skip by name.
+	odd="$(awk -F '\t' '
+		{
+			split($1, meta, " "); mode = meta[1]; path = $2
+			n = split(path, parts, "/"); leaf = tolower(parts[n])
+			if (mode == "120000" || mode == "160000") { print "a symlink or submodule: " path; exit }
+			if (leaf == "makefile" || leaf == "gnumakefile" || leaf == "makefile.in") { print "another makefile: " path; exit }
+			if (leaf == "staticcheck.conf" || leaf == "go.work" || leaf == "go.work.sum" || leaf == "gitleaks.toml") { print "a configuration file a tool would discover: " path; exit }
+			if ((leaf == "go.mod" || leaf == "go.sum") && n > 1) { print "a nested module: " path; exit }
+			for (i = 1; i <= n; i++) {
+				if (substr(parts[i], 1, 1) == ".") { print "a dot-file or dot-directory that no protected path names: " path; exit }
+				if (parts[i] == "node_modules" || parts[i] == "vendor" || parts[i] == "third_party" || parts[i] == "bin") { print "a directory the gates skip by name: " path; exit }
+			}
+		}' "$state/head-other.txt")"
+	[ -n "$odd" ] || odd="$(g show "$head:go.mod" | awk '/^[ \t]*(replace|exclude|retract|godebug)([ \t(]|$)/ { print "go.mod has a " $1 " directive"; exit }')"
 	if [ -n "$odd" ]; then
 		verdict=fail
 		reason="$odd"
 		echo "judge: refused: $reason" >&2
 	else
-		{ cat "$work/head-other.txt"; index_lines "$work/ibase" | select_paths protected; } |
-			GIT_INDEX_FILE="$work/idx" g update-index --index-info
-		checkout "$work/idx" "$work/verdict"
+		build_tools
+		toolsmanifest="$(manifest "$toolstore")"
+		{ lstree "$head" | select_paths other; lstree "$base" | select_paths protected; } |
+			awk -F '\t' '{ split($1, a, " "); print a[1] " " a[3] "\t" $2 }' |
+			GIT_INDEX_FILE="$state/idx" g update-index --add --index-info
+		checkout "$state/idx" "$run/verdict"
+		modules_ok "$run/verdict" || die "the module cache does not verify against go.sum: $(tr '\n' ' ' <"$state/modules.log")"
 		echo "judge: verdict: the gates of $baseref run over its protected files and the change's others"
-		if make_check "$work/verdict" "$cache/tools-base"; then verdict=pass; else verdict=fail; reason="the gates of the base failed"; fi
-		if touched="$(protected_intact "$work/verdict")"; then :; else
+		if make_check "$run/verdict" "$toolstore"; then verdict=pass; else verdict=fail; reason="the gates of the base failed"; fi
+		if touched="$(protected_intact "$run/verdict" "$expected")" && [ "$(entries "$base")" = "$expected" ]; then :; else
 			verdict=fail
 			reason="the gates changed a protected path while they ran: $touched"
+		fi
+		if [ "$(manifest "$toolstore")" != "$toolsmanifest" ]; then
+			verdict=fail
+			reason="a gate tool changed while the gates ran"
+		fi
+		if ! modules_ok "$run/verdict"; then
+			verdict=fail
+			reason="the module cache no longer verifies against go.sum after the gates ran"
 		fi
 	fi
 fi
@@ -212,19 +358,23 @@ fi
 # ---- 4. a change to a protected path ---------------------------------------------------------------------------
 own=skipped
 approval=no
-if [ "$bootstrap" = yes ] || [ -s "$work/changed.txt" ]; then
+if [ "$bootstrap" = yes ] || [ -n "$changed" ]; then
 	approval=yes
 	echo "judge: the change touches the protected set:"
-	sed 's/^/  /' "$work/changed.txt"
-	# (a) the change's own gates, in its own checkout.
-	checkout "$work/ihead" "$work/own"
+	printf '%s\n' "$changed" | sed 's/^/  /'
+fi
+if [ "$bootstrap" = yes ] || { [ -n "$changed" ] && [ "$verdict" = pass ]; }; then
+	# (a) the change's own gates, in its own checkout, with a writable copy of the tools.
+	[ "$bootstrap" = no ] || build_tools
+	cp -a "$toolstore" "$run/tools-own"
+	index_of "$head" "$state/ihead"
+	checkout "$state/ihead" "$run/own"
 	echo "judge: the change's own gates (information, but they must pass too):"
-	if make_check "$work/own" "$cache/tools-change"; then own=pass; else own=fail; fi
-	# (b) what the change loosened, by comparison: information only.
-	if [ "$bootstrap" = no ] && [ -d "$work/own/tools/protect" ]; then
+	if make_check "$run/own" "$run/tools-own"; then own=pass; else own=fail; fi
+	# (b) what the change loosened, by comparison, with the base's comparison tool: information only.
+	if [ "$bootstrap" = no ] && [ -d "$run/verdict/tools/protect" ] && [ -d "$run/own/tools/protect" ]; then
 		echo "judge: what was loosened (information only, never the verdict):"
-		if (cd "$work/own" && env -i "PATH=$(dirname "$gobin"):/usr/bin:/bin" "HOME=$work/home" "TMPDIR=$work/tmp" "GOCACHE=$gocache" \
-			"GOMODCACHE=$gomodcache" "GOFLAGS=-modcacherw" go run ./tools/protect "$work/verdict" "$work/own"); then
+		if (cd "$run/verdict" && clean_run yes "$gocache" "$gomodcache" "$run/home" "$run/tmp" go run ./tools/protect "$run/verdict" "$run/own"); then
 			echo "judge: the comparison found nothing loosened"
 		else
 			echo "judge: the comparison found the loosening listed above (information only)"
@@ -233,11 +383,12 @@ if [ "$bootstrap" = yes ] || [ -s "$work/changed.txt" ]; then
 fi
 
 # ---- (c) the summary and the exit status -------------------------------------------------------------------------
+# The summary is a convenience for people. The platform must recompute the protected diff itself and act on the exit status.
 mkdir -p "$root/bin"
 {
 	printf '{\n  "verdict": "%s",\n  "own_check": "%s",\n  "bootstrap": "%s",\n  "approval_required": "%s",\n' "$verdict" "$own" "$bootstrap" "$approval"
 	printf '  "base": "%s",\n  "head": "%s",\n  "protected_changed": [' "$base" "$head"
-	printf '%s' "$(sed 's/.*/"&"/' "$work/changed.txt" | paste -sd, -)"
+	printf '%s' "$(printf '%s\n' "$changed" | sed '/^$/d; s/.*/"&"/' | paste -sd, -)"
 	printf ']\n}\n'
 } >"$root/bin/judge-summary.json"
 

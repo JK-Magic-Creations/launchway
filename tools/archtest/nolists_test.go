@@ -19,6 +19,9 @@ import (
 // are kept: baselines, allow-lists, exemptions, ignore files, floors per package.
 var toleratedName = regexp.MustCompile(`(?i)baseline|allow[-_]?list|allowed|exempt|exception|ignore|suppress|tolerat|exclu|waiver|quarantine|known[-_]?issue|ratchet|floor|gitleaks|nolint|nosec|osv-scanner|trivy`)
 
+// scannerConfig is the one configuration of the secret scanner: it extends the built-in rules and says nothing else.
+const scannerConfig = "quality/gitleaks.toml"
+
 // ignoreFileNames are the only files whose name may match: Git itself needs them.
 var ignoreFileNames = map[string]bool{".gitignore": true}
 
@@ -35,14 +38,14 @@ func listFindings(root string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && p != root && (skippedTreeDirs[d.Name()]) {
-			return filepath.SkipDir
-		}
 		rel, relErr := filepath.Rel(root, p)
 		if relErr != nil || rel == "." {
 			return relErr
 		}
-		if toleratedName.MatchString(d.Name()) && !ignoreFileNames[d.Name()] {
+		if d.IsDir() && skippedTreeDirs[filepath.ToSlash(rel)] {
+			return filepath.SkipDir
+		}
+		if toleratedName.MatchString(d.Name()) && !ignoreFileNames[d.Name()] && filepath.ToSlash(rel) != scannerConfig {
 			out = append(out, fmt.Sprintf("%s: the name suggests a list of tolerated findings", filepath.ToSlash(rel)))
 		}
 		return nil
@@ -54,7 +57,9 @@ func listFindings(root string) ([]string, error) {
 	return append(append(out, qualityFindings(root)...), more...), err
 }
 
-var skippedTreeDirs = map[string]bool{".git": true, ".cache": true, "bin": true, "node_modules": true}
+// skippedTreeDirs are the directories of the repository root that hold no source: Git's, the caches, the build output.
+// Nothing is skipped by its name below the root.
+var skippedTreeDirs = map[string]bool{".git": true, ".cache": true, "bin": true, ".worktrees": true}
 
 // qualityFindings requires that quality/ holds the one rules file and nothing else.
 func qualityFindings(root string) []string {
@@ -69,10 +74,31 @@ func qualityFindings(root string) []string {
 			hasRules = true
 			continue
 		}
-		out = append(out, "quality/"+e.Name()+": quality/ may hold quality/rules.json and nothing else")
+		if e.Name() == "gitleaks.toml" && !e.IsDir() {
+			out = append(out, scannerConfigFindings(filepath.Join(root, scannerConfig))...)
+			continue
+		}
+		out = append(out, "quality/"+e.Name()+": quality/ may hold quality/rules.json and gitleaks.toml and nothing else")
 	}
 	if !hasRules {
 		out = append(out, "quality/rules.json: the one rules file is missing")
+	}
+	return out
+}
+
+// scannerConfigFindings requires the scanner's configuration to hold only the line that extends the built-in rules.
+func scannerConfigFindings(path string) []string {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return []string{scannerConfig + ": " + report.Text(err)}
+	}
+	var out []string
+	for n, line := range strings.Split(string(data), "\n") {
+		switch code := strings.TrimSpace(line); {
+		case code == "", strings.HasPrefix(code, "#"), code == "[extend]", code == "useDefault = true":
+		default:
+			out = append(out, fmt.Sprintf("%s:%d: the scanner's configuration may only extend the built-in rules, not add to them: %s", scannerConfig, n+1, code))
+		}
 	}
 	return out
 }
@@ -84,10 +110,10 @@ func contentFindings(root string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && p != root && skippedTreeDirs[d.Name()] {
+		rel, relErr := filepath.Rel(root, p)
+		if d.IsDir() && relErr == nil && skippedTreeDirs[filepath.ToSlash(rel)] {
 			return filepath.SkipDir
 		}
-		rel, relErr := filepath.Rel(root, p)
 		if relErr != nil || d.IsDir() || !readsForFailureHandling(filepath.ToSlash(rel)) {
 			return relErr
 		}
@@ -165,6 +191,7 @@ var listFixtures = []struct {
 	{"an ignore file", map[string]string{".trivyignore": ""}, ".trivyignore"},
 	{"a coverage floor per package", map[string]string{"quality/coverage-floor.json": "{}"}, "coverage-floor.json"},
 	{"a secret scanner config", map[string]string{".gitleaks.toml": ""}, ".gitleaks.toml"},
+	{"a scanner configuration that allows a path", map[string]string{"quality/gitleaks.toml": "[extend]\nuseDefault = true\n[allowlist]\npaths = ['a']\n"}, "may only extend"},
 	{"another rules file", map[string]string{"quality/other.json": "{}"}, "quality/other.json"},
 	{"no rules file", map[string]string{"quality/README.md": "x"}, "the one rules file is missing"},
 	{"lint exclusions", map[string]string{".golangci.yml": "linters:\n  exclusions:\n    paths: [x]\n"}, "closed schema"},

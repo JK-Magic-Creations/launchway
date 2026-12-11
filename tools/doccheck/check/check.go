@@ -23,13 +23,23 @@ func headingPattern() *regexp.Regexp { return regexp.MustCompile(`^#{1,6}\s+(.*?
 
 func slugDrop() *regexp.Regexp { return regexp.MustCompile(`[^\p{L}\p{N}\s_-]`) }
 
-// skippedDir says whether a directory is not part of the documentation: Git's, the caches, other worktrees.
-func skippedDir(name string) bool {
-	switch name {
-	case ".git", ".cache", ".worktrees", "bin", "node_modules", "vendor":
+// skippedDir says whether a directory of the repository root is not part of the documentation: Git's, the caches,
+// other worktrees, the build output. Only these, only at the root: no directory is skipped by its name elsewhere.
+func skippedDir(rel string) bool {
+	switch rel {
+	case ".git", ".cache", ".worktrees", "bin":
 		return true
 	}
 	return false
+}
+
+// rootRelative is the slash-separated path of p under root.
+func rootRelative(root, p string) string {
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		return p
+	}
+	return filepath.ToSlash(rel)
 }
 
 // slug turns a heading into the anchor GitHub gives it.
@@ -88,7 +98,7 @@ func markdownFiles(root string) ([]string, error) {
 		switch {
 		case err != nil:
 			return err
-		case d.IsDir() && p != root && skippedDir(d.Name()):
+		case d.IsDir() && p != root && skippedDir(rootRelative(root, p)):
 			return filepath.SkipDir
 		case !d.IsDir() && strings.HasSuffix(p, ".md"):
 			out = append(out, p)

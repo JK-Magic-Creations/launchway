@@ -1,10 +1,12 @@
 package gates
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const judgeScript = "scripts/ci/judge.sh"
@@ -23,17 +25,25 @@ const fixtureRules = `{
 }
 `
 
+// The fixture's tools are made by `make tools` into bin/tools, as the real ones are.
+const fixtureMakefile = "tools: bin/tools/stamp\n" +
+	"bin/tools/stamp:\n" +
+	"\t@mkdir -p bin/tools/bin && printf '[ ! -e tool-forbidden.txt ] || { echo \"tool: tool-forbidden.txt exists\" >&2; exit 1; }\\n' > bin/tools/bin/checker && touch $@\n" +
+	"check: tools\n" +
+	"\t@sh scripts/gate.sh\n"
+
 func judgeFixtureFiles(t *testing.T) map[string]string {
 	t.Helper()
 	return map[string]string{
-		"Makefile":           "check:\n\t@sh scripts/gate.sh\n",
-		"scripts/gate.sh":    "if [ -n \"${GATE_SKIP-}\" ]; then exit 0; fi\n[ ! -e app-check.sh ] || sh app-check.sh\nsh scripts/second.sh\n",
+		"Makefile":           fixtureMakefile,
+		"scripts/gate.sh":    "if [ -n \"${GATE_SKIP-}\" ]; then exit 0; fi\nset -e\n[ ! -e app-check.sh ] || sh app-check.sh\nsh bin/tools/bin/checker\nsh scripts/second.sh\n",
 		"scripts/second.sh":  "if [ -e forbidden.txt ]; then echo 'gate: forbidden.txt exists' >&2; exit 1; fi\n",
 		judgeScript:          repoFile(t, judgeScript),
 		"quality/rules.json": fixtureRules,
 		".launchway/p.yaml":  "image: a\n",
 		".gitignore":         "bin/\n",
 		"go.mod":             "module example.invalid/f\n\ngo 1.27.4\n",
+		"go.sum":             "example.invalid/x v1.0.0 h1:aaaa=\n",
 		"app.txt":            "one\n",
 	}
 }
@@ -124,8 +134,8 @@ func TestJudgeRefusesFilesThatWouldSteerTheBase(t *testing.T) {
 	cases := []struct{ file, body, mention string }{
 		{"GNUmakefile", "check:\n\t@true\n", "another makefile"},
 		{"sub/makefile", "x:\n", "another makefile"},
-		{".gitleaksignore", "x\n", "a dot-file at the root"},
-		{".golangci.yaml", "x: 1\n", "a dot-file at the root"},
+		{".gitleaksignore", "x\n", "a dot-file or dot-directory"},
+		{".golangci.yaml", "x: 1\n", "a dot-file or dot-directory"},
 	}
 	for _, c := range cases {
 		repo := judgeRepo(t)
@@ -303,4 +313,143 @@ func TestJudgeRefusesAChangeThatRewritesProtectedFilesWhileTheGatesRun(t *testin
 			refuses(t, judgeMain(t, repo), "the gates changed a protected path while they ran")
 		})
 	}
+}
+
+// What the run can see of the judge: its own directories only, and nothing it could rewrite that the judge trusts.
+func TestJudgeKeepsItsStateOutOfTheRunsReach(t *testing.T) {
+	repo := judgeRepo(t)
+	change(t, repo, map[string]string{"app-check.sh": "echo \"RUN-DIR: $(ls -A \"$(dirname \"$TMPDIR\")\" | tr '\\n' ' ')\"\n"})
+	r := judgeMain(t, repo)
+	accepts(t, r)
+	if !strings.Contains(r.output, "RUN-DIR: home tmp verdict \n") {
+		t.Fatalf("the run's directory holds more than the run's own:\n%s", r.output)
+	}
+}
+
+// A process the gates leave behind does not outlive the judge. Without a sandbox the whole process group is killed;
+// with one, the run's process namespace ends with it, so even a process that left the group is gone.
+func TestJudgeLeavesNothingRunningAfterwards(t *testing.T) {
+	needTools(t, "pgrep", "setsid")
+	cases := []struct {
+		name, env, start string
+	}{{"no sandbox, same group", "JUDGE_SANDBOX=none", "sleep %s &\n"}}
+	if command(t, t.TempDir(), nil, "sh", "-c", "command -v bwrap").ok {
+		cases = append(cases, struct{ name, env, start string }{"default, in a new session", "JUDGE_SANDBOX=auto", "setsid sleep %s >/dev/null 2>&1 &\n"})
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			unique := fmt.Sprintf("%d.%d%d", 7000+os.Getpid()%1000, i, time.Now().Nanosecond()%1000)
+			t.Cleanup(func() { command(t, t.TempDir(), nil, "pkill", "-f", "sleep "+unique) })
+			repo := judgeRepo(t)
+			change(t, repo, map[string]string{"app-check.sh": fmt.Sprintf(c.start, unique)})
+			accepts(t, judgeMain(t, repo, c.env))
+			if r := command(t, t.TempDir(), nil, "pgrep", "-f", "sleep "+unique); r.ok {
+				t.Fatalf("a process outlived the judge:\n%s", r.output)
+			}
+		})
+	}
+}
+
+// A tool of the gates cannot be replaced by the code that runs before it is used.
+func TestJudgeRefusesAChangeThatReplacesAGateTool(t *testing.T) {
+	for _, env := range []string{"JUDGE_SANDBOX=auto", "JUDGE_SANDBOX=none"} {
+		t.Run(env, func(t *testing.T) {
+			repo := judgeRepo(t)
+			change(t, repo, map[string]string{
+				"tool-forbidden.txt": "x",
+				"app-check.sh":       "echo 'exit 0' > bin/tools/bin/checker\n",
+			})
+			r := judgeMain(t, repo, env)
+			refuses(t, r, "")
+			if env == "JUDGE_SANDBOX=none" && !strings.Contains(r.output, "a gate tool changed") {
+				t.Fatalf("a replaced tool was not named:\n%s", r.output)
+			}
+		})
+	}
+}
+
+// Directives and files that would change what the gates read or skip, or that tools discover on their own.
+func TestJudgeRefusesWhatWouldSteerTheGateTools(t *testing.T) {
+	cases := []struct{ name, file, body, mention string }{
+		{"a replace directive", "go.mod", "module example.invalid/f\n\ngo 1.27.4\n\nreplace example.invalid/x => ./x\n", "replace directive"},
+		{"a replace block", "go.mod", "module example.invalid/f\n\ngo 1.27.4\n\nreplace (\n\texample.invalid/x => ./x\n)\n", "replace directive"},
+		{"an exclude directive", "go.mod", "module example.invalid/f\n\ngo 1.27.4\n\nexclude example.invalid/x v1.0.0\n", "exclude directive"},
+		{"a retract directive", "go.mod", "module example.invalid/f\n\ngo 1.27.4\n\nretract v1.0.0\n", "retract directive"},
+		{"a nested module", "sub/go.mod", "module example.invalid/sub\n", "a nested module"},
+		{"a nested sum file", "sub/go.sum", "x\n", "a nested module"},
+		{"a workspace", "go.work", "go 1.27.4\n", "a configuration file a tool would discover"},
+		{"a staticcheck configuration", "kernel/staticcheck.conf", "checks = []\n", "a configuration file a tool would discover"},
+		{"a gitleaks configuration", "gitleaks.toml", "x = 1\n", "a configuration file a tool would discover"},
+		{"a nested shellcheck configuration", "kernel/.shellcheckrc", "disable=SC2086\n", "a dot-file or dot-directory"},
+		{"a nested linter configuration", "kernel/.golangci.yml", "x: 1\n", "a dot-file or dot-directory"},
+		{"an environment file", ".envrc", "export X=1\n", "a dot-file or dot-directory"},
+		{"an editor configuration", ".editorconfig", "root = true\n", "a dot-file or dot-directory"},
+		{"a nested ignore file", "kernel/.gitignore", "x\n", "a dot-file or dot-directory"},
+		{"node_modules", "web/node_modules/a.js", "x\n", "a directory the gates skip by name"},
+		{"vendor", "kernel/vendor/a.go", "package a\n", "a directory the gates skip by name"},
+		{"third_party", "third_party/a.go", "package a\n", "a directory the gates skip by name"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			repo := judgeRepo(t)
+			change(t, repo, map[string]string{c.file: c.body})
+			refuses(t, judgeMain(t, repo), c.mention)
+		})
+	}
+}
+
+// A protected path that only changes mode, or moves into or out of the set, still needs the owner.
+func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
+	t.Run("a mode change", func(t *testing.T) {
+		repo := judgeRepo(t)
+		runIn(t, repo, "chmod", "+x", "scripts/second.sh")
+		runIn(t, repo, "git", "add", "scripts/second.sh")
+		runIn(t, repo, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "mode")
+		r := judgeMain(t, repo)
+		if r.code != 3 || !strings.Contains(r.output, "  scripts/second.sh") {
+			t.Fatalf("a mode-only change did not need the owner (exit %d):\n%s", r.code, r.output)
+		}
+	})
+	t.Run("a rename out of the set", func(t *testing.T) {
+		repo := judgeRepo(t)
+		runIn(t, repo, "git", "mv", "scripts/second.sh", "moved.sh")
+		commitAll(t, repo, "move-out")
+		r := judgeMain(t, repo)
+		// The change's own gates fail without the script, so the exit is 1; what counts is that the move is listed.
+		if r.ok || !strings.Contains(r.output, "  scripts/second.sh") {
+			t.Fatalf("a rename out of the set was not reported (exit %d):\n%s", r.code, r.output)
+		}
+	})
+	t.Run("a rename into the set", func(t *testing.T) {
+		repo := judgeRepo(t)
+		runIn(t, repo, "git", "mv", "app.txt", "scripts/app.txt")
+		commitAll(t, repo, "move-in")
+		r := judgeMain(t, repo)
+		if r.code != 3 || !strings.Contains(r.output, "  scripts/app.txt") {
+			t.Fatalf("a rename into the set did not need the owner (exit %d):\n%s", r.code, r.output)
+		}
+	})
+	t.Run("an edited line of go.sum", func(t *testing.T) {
+		repo := judgeRepo(t)
+		change(t, repo, map[string]string{"go.sum": "example.invalid/x v1.0.0 h1:bbbb=\n"})
+		r := judgeMain(t, repo)
+		if r.code != 3 || !strings.Contains(r.output, "go.sum (a line of the base was edited or removed)") {
+			t.Fatalf("an edited go.sum line did not need the owner (exit %d):\n%s", r.code, r.output)
+		}
+	})
+	t.Run("an added line of go.sum", func(t *testing.T) {
+		repo := judgeRepo(t)
+		change(t, repo, map[string]string{"go.sum": "example.invalid/x v1.0.0 h1:aaaa=\nexample.invalid/y v1.0.0 h1:cccc=\n"})
+		accepts(t, judgeMain(t, repo))
+	})
+}
+
+// bin is ignored by the fixture's .gitignore, so it has to be added by force.
+func TestJudgeRefusesABinDirectory(t *testing.T) {
+	repo := judgeRepo(t)
+	write(t, repo, "kernel/bin/a.go", "package a\n")
+	runIn(t, repo, "git", "add", "-f", "kernel/bin/a.go")
+	runIn(t, repo, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "bin")
+	refuses(t, judgeMain(t, repo), "a directory the gates skip by name")
 }

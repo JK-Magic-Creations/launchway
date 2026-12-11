@@ -3,6 +3,7 @@ package gates
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
@@ -87,6 +88,31 @@ func TestSecretGateRefusesASecretInHistory(t *testing.T) {
 	runIn(t, leaked, "git", "rm", "-q", "config.txt")
 	runIn(t, leaked, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "remove")
 	refuses(t, runScript(t, leaked, nil, "scripts/security/secrets.sh", leaked), "leaks found")
+}
+
+// Nothing in the scanned repository can switch the scan off: not a configuration file, not an ignore file, not a comment.
+func TestSecretGateIgnoresEverythingTheRepositoryMightSayAboutItself(t *testing.T) {
+	needTools(t, "gitleaks")
+	leaked := "token = " + fakeToken + "\n"
+	cases := map[string]map[string]string{
+		"a configuration file": {"config.txt": leaked, ".gitleaks.toml": "[allowlist]\npaths = ['''config.txt''']\n"},
+		"an allow comment":     {"config.txt": "token = " + fakeToken + " # gitleaks:allow\n"},
+	}
+	for name, files := range cases {
+		t.Run(name, func(t *testing.T) {
+			repo := gitRepo(t, files)
+			refuses(t, runScript(t, repo, nil, "scripts/security/secrets.sh", repo), "")
+		})
+	}
+	t.Run("an ignore file", func(t *testing.T) {
+		repo := gitRepo(t, map[string]string{"config.txt": leaked})
+		commit := strings.TrimSpace(command(t, repo, nil, "git", "rev-parse", "HEAD").output)
+		fingerprint := commit + ":config.txt:github-pat:1"
+		if err := os.WriteFile(filepath.Join(repo, ".gitleaksignore"), []byte(fingerprint+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		refuses(t, runScript(t, repo, nil, "scripts/security/secrets.sh", repo), "could silence the scan")
+	})
 }
 
 // A secret that only exists on another branch is still in the history: the scan covers every ref, not just

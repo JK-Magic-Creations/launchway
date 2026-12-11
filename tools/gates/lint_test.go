@@ -48,3 +48,17 @@ func TestLintGateHasNoConfigurationOverride(t *testing.T) {
 	accepts(t, command(t, dir, nil, "golangci-lint", "run", "--config", empty+"/empty.yml", "./..."))
 	refuses(t, runScript(t, dir, []string{"LINT_CONFIG=" + empty + "/empty.yml"}, "scripts/quality/lint-go.sh", dir), "")
 }
+
+// A configuration file next to the code is never discovered: the gate names its own.
+func TestLintGateIgnoresConfigurationFilesInTheCode(t *testing.T) {
+	needTools(t, "golangci-lint")
+	quiet := "version: \"2\"\nlinters:\n  default: none\n  enable: [gocyclo]\n  settings:\n    gocyclo:\n      min-complexity: 1000\n"
+	for _, name := range []string{".golangci.yml", ".golangci.yaml"} {
+		t.Run(name, func(t *testing.T) {
+			dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": strings.Replace(lintSource(), "%s", "rec"+"ieve", 1), name: quiet})
+			// The control: discovery would really let this code through.
+			accepts(t, command(t, dir, nil, "golangci-lint", "run", "./..."))
+			refuses(t, runScript(t, dir, nil, "scripts/quality/lint-go.sh", dir), "")
+		})
+	}
+}

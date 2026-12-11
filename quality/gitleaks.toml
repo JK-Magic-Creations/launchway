@@ -1,0 +1,3 @@
+# The only gitleaks configuration: the built-in rules, nothing added, nothing allowed.
+[extend]
+useDefault = true

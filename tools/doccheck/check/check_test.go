@@ -39,6 +39,10 @@ var cases = []struct {
 	{"fenced code is ignored", map[string]string{"a.md": "```\n[x](nope.md)\n```\n"}, ""},
 	{"link to a directory", map[string]string{"a.md": "[d](d/)\n", "d/x.md": "# X\n"}, ""},
 	{"link with a title", map[string]string{"a.md": "[b](b.md \"title\")\n", "b.md": "# B\n"}, ""},
+	{"a bin directory that is not the root's is read", map[string]string{"d/bin/a.md": "[x](nope.md)\n"}, "nope.md"},
+	{"node_modules is read", map[string]string{"node_modules/a.md": "[x](nope.md)\n"}, "nope.md"},
+	{"vendor is read", map[string]string{"vendor/a.md": "[x](nope.md)\n"}, "nope.md"},
+	{"the root's bin is not", map[string]string{"bin/a.md": "[x](nope.md)\n", "b.md": "# B\n"}, ""},
 	{"no Markdown at all", map[string]string{"a.txt": "x"}, "no Markdown files found"},
 }
 
