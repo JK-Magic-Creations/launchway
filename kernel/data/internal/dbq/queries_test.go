@@ -67,7 +67,7 @@ func TestSessionQueriesRunAgainstTheCatalogue(t *testing.T) {
 	if err != nil || bad {
 		t.Fatalf("invalid index: %v, %v", bad, err)
 	}
-	facts, err := q.LoginFacts(ctx)
+	facts, err := q.LoginFacts(ctx, dbq.LoginFactsParams{ListedFunctions: []string{}, ListedSettings: []string{}})
 	if err != nil || !facts.OwnsRelations || facts.IsSuperuser {
 		t.Fatalf("facts: %+v, %v", facts, err)
 	}

@@ -17,7 +17,7 @@ var ErrLoginTooPowerful = errors.New("data: the application's database login has
 // flaw. It reads the facts from the database about the login of the session, so it holds whatever the setup did.
 // The pool runs it when it opens, so the application does not start under the wrong login.
 func CheckApplicationLogin(ctx context.Context, db DBTX) error {
-	f, err := dbq.New(db).LoginFacts(ctx)
+	f, err := dbq.New(db).LoginFacts(ctx, dbq.LoginFactsParams{ListedFunctions: pinnedFunctions(), ListedSettings: pinnedSettings()})
 	if err != nil {
 		return fmt.Errorf("data: check the login: %w", err)
 	}
@@ -38,6 +38,10 @@ func CheckApplicationLogin(ctx context.Context, db DBTX) error {
 		{f.CanCreateInDatabase, "can create schemas"},
 		{f.HasMemberships, "is a member of another role"},
 		{f.OwnsObjects, "owns database objects"},
+		{f.HasUnlistedExecute, "has EXECUTE on a function whose rights were set by hand"},
+		{f.HasParameterRights, "has rights on a server setting"},
+		{f.HasDefaultPrivileges, "is named in default privileges"},
+		{f.HasUnlistedSettings, "has stored settings other than the timeouts"},
 		{f.HasHeavyTableRights, "has TRUNCATE, TRIGGER or REFERENCES on a table"},
 	} {
 		if c.bad {
@@ -48,4 +52,14 @@ func CheckApplicationLogin(ctx context.Context, db DBTX) error {
 		return fmt.Errorf("%w: it %s", ErrLoginTooPowerful, strings.Join(problems, ", "))
 	}
 	return nil
+}
+
+// pinnedFunctions are the functions, as schema.name, whose rights were set by hand and that the login may still execute.
+// There are none: the application calls only what everyone may call.
+func pinnedFunctions() []string { return []string{} }
+
+// pinnedSettings are the settings the setup stores: the three limits (the pool sets them again in every transaction) and
+// the read login's read-only default.
+func pinnedSettings() []string {
+	return []string{"statement_timeout", "lock_timeout", "idle_in_transaction_session_timeout", "default_transaction_read_only"}
 }

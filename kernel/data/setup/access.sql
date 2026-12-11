@@ -17,3 +17,16 @@ BEGIN
     EXECUTE format('ALTER ROLE {{.Read}} IN DATABASE %I SET default_transaction_read_only = on', current_database());
 END
 $setup$;
+-- Large objects live outside the tables, so no row-level policy covers them. No login of the data layer uses them, so
+-- the functions that create, read, write or remove one are taken away from everyone (the administrator keeps them).
+DO $setup$
+DECLARE fn regprocedure;
+BEGIN
+    FOR fn IN
+        SELECT p.oid::regprocedure FROM pg_catalog.pg_proc p
+        WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname ~ '^(lo_[a-z0-9_]+|lo(read|write)|lo_open)$'
+    LOOP
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', fn);
+    END LOOP;
+END
+$setup$;

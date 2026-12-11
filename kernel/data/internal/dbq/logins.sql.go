@@ -35,7 +35,32 @@ SELECT
     EXISTS (
         SELECT 1 FROM pg_catalog.pg_shdepend d
         WHERE d.refclassid = 'pg_catalog.pg_authid'::regclass AND d.refobjid = r.oid AND d.deptype = 'o'
+          AND d.dbid IN (0, (SELECT db.oid FROM pg_catalog.pg_database db WHERE db.datname = current_database()))
     )::boolean AS owns_objects,
+    -- EXECUTE on a function whose rights were set by hand (its ACL is not the default, which gives everyone EXECUTE): a
+    -- function the setup revoked from everyone, such as a file reader, that the login was given back.
+    EXISTS (
+        SELECT 1 FROM pg_catalog.pg_proc p
+        WHERE p.proacl IS NOT NULL AND has_function_privilege(r.oid, p.oid, 'EXECUTE')
+          AND (p.pronamespace::regnamespace::text || '.' || p.proname) <> ALL ($1::text[])
+    )::boolean AS has_unlisted_execute,
+    -- A right on a server setting (GRANT ... ON PARAMETER), which lets the login change it for the session.
+    EXISTS (
+        SELECT 1 FROM pg_catalog.pg_parameter_acl a, LATERAL aclexplode(a.paracl) x WHERE x.grantee = r.oid
+    )::boolean AS has_parameter_rights,
+    -- Default privileges that name the login, as the role they are set for or as a grantee: objects made later come with
+    -- rights nobody reviewed.
+    EXISTS (
+        SELECT 1 FROM pg_catalog.pg_default_acl d
+        WHERE d.defaclrole = r.oid OR EXISTS (SELECT 1 FROM aclexplode(d.defaclacl) x WHERE x.grantee = r.oid)
+    )::boolean AS has_default_privileges,
+    -- A setting stored for the login, for the database or for everyone, other than the timeouts the setup stores.
+    EXISTS (
+        SELECT 1 FROM pg_catalog.pg_db_role_setting s, unnest(s.setconfig) c
+        WHERE s.setrole IN (0, r.oid)
+          AND s.setdatabase IN (0, (SELECT db.oid FROM pg_catalog.pg_database db WHERE db.datname = current_database()))
+          AND split_part(c, '=', 1) <> ALL ($2::text[])
+    )::boolean AS has_unlisted_settings,
     EXISTS (
         SELECT 1 FROM pg_catalog.pg_class c
         WHERE c.relkind IN ('r', 'p')
@@ -46,26 +71,35 @@ FROM pg_catalog.pg_roles r
 WHERE r.rolname = session_user
 `
 
+type LoginFactsParams struct {
+	ListedFunctions []string
+	ListedSettings  []string
+}
+
 type LoginFactsRow struct {
-	IsSuperuser         bool
-	CanCreateRoles      bool
-	CanCreateDatabases  bool
-	BypassesRowSecurity bool
-	CanReplicate        bool
-	OwnsRelations       bool
-	OwnsSchemas         bool
-	OwnsFunctions       bool
-	CanCreateInSchema   bool
-	CanCreateInDatabase bool
-	HasMemberships      bool
-	OwnsObjects         bool
-	HasHeavyTableRights bool
+	IsSuperuser          bool
+	CanCreateRoles       bool
+	CanCreateDatabases   bool
+	BypassesRowSecurity  bool
+	CanReplicate         bool
+	OwnsRelations        bool
+	OwnsSchemas          bool
+	OwnsFunctions        bool
+	CanCreateInSchema    bool
+	CanCreateInDatabase  bool
+	HasMemberships       bool
+	OwnsObjects          bool
+	HasUnlistedExecute   bool
+	HasParameterRights   bool
+	HasDefaultPrivileges bool
+	HasUnlistedSettings  bool
+	HasHeavyTableRights  bool
 }
 
 // What the session's login is and what it owns or may create: the facts the application checks about itself before it
 // serves anything.
-func (q *Queries) LoginFacts(ctx context.Context) (LoginFactsRow, error) {
-	row := q.db.QueryRow(ctx, loginFacts)
+func (q *Queries) LoginFacts(ctx context.Context, arg LoginFactsParams) (LoginFactsRow, error) {
+	row := q.db.QueryRow(ctx, loginFacts, arg.ListedFunctions, arg.ListedSettings)
 	var i LoginFactsRow
 	err := row.Scan(
 		&i.IsSuperuser,
@@ -80,6 +114,10 @@ func (q *Queries) LoginFacts(ctx context.Context) (LoginFactsRow, error) {
 		&i.CanCreateInDatabase,
 		&i.HasMemberships,
 		&i.OwnsObjects,
+		&i.HasUnlistedExecute,
+		&i.HasParameterRights,
+		&i.HasDefaultPrivileges,
+		&i.HasUnlistedSettings,
 		&i.HasHeavyTableRights,
 	)
 	return i, err

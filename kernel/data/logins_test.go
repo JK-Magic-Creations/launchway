@@ -64,7 +64,8 @@ func TestCheckReportsADatabaseThatCannotBeAsked(t *testing.T) {
 // Each way a login can hold more power than rows-only, reproduced: the check must name it.
 func TestTheCheckRefusesEveryWayToHoldMorePower(t *testing.T) {
 	db := testlib.Database(t, fixture.Source())
-	for _, script := range []string{"login_bypass_member", "login_program_member", "login_owner_set_true", "login_owns_type", "login_truncate"} {
+	for _, script := range []string{"login_bypass_member", "login_program_member", "login_owner_set_true", "login_owns_type", "login_truncate",
+		"login_execute_by_hand", "login_parameter_right", "login_default_privileges", "login_stored_binding", "login_stored_search_path"} {
 		t.Run(script, func(t *testing.T) {
 			probe := testlib.ProbeLogin(t, db, "testdata/"+script+".sql")
 			if err := data.CheckApplicationLogin(t.Context(), probe); !errors.Is(err, data.ErrLoginTooPowerful) {
@@ -78,4 +79,37 @@ func TestTheCheckRefusesEveryWayToHoldMorePower(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// The read login sees what the wall lets the application see and nothing more: switching off its read-only default gains
+// no right to write, and the large-object functions that would reach around the wall are not callable.
+func TestTheReadLoginGainsNothingByTurningOffReadOnly(t *testing.T) {
+	app := testlib.Database(t, fixture.Source())
+	read := testlib.LoginPool(t, app, testlib.ReadLogin)
+	conn, err := read.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	run := func(sql string) string {
+		_, e := conn.Exec(t.Context(), sql)
+		return sqlStateOf(e)
+	}
+	if got := run("SET default_transaction_read_only = off"); got != "" {
+		t.Fatalf("the read login could not change its own setting: %s", got)
+	}
+	for _, stmt := range []string{
+		"INSERT INTO fixture.widgets (org_id, id, name) VALUES (gen_random_uuid(), gen_random_uuid(), 'x')",
+		"DELETE FROM fixture.widgets",
+		"SELECT lo_creat(-1)",
+		"SELECT lo_import('/etc/hostname')",
+		"SELECT lo_from_bytea(0, 'x'::bytea)",
+	} {
+		if got := run(stmt); got != "42501" {
+			t.Errorf("%s: SQLSTATE %q, want 42501 (permission denied)", stmt, got)
+		}
+	}
+	if got := run("SELECT count(*) FROM fixture.widgets"); got != "" {
+		t.Errorf("the read login cannot read: %s", got)
+	}
 }
