@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -171,11 +172,44 @@ func commitFailure(err error) error {
 // connection, the pool, a batch or a bulk copy.
 type handle struct{ tx pgx.Tx }
 
+// errUnsafeArgument is returned for a statement that carries an argument which changes how it is sent.
+var errUnsafeArgument = errors.New("data: an argument that changes how the statement is sent (a query mode or rewriter) is not allowed")
+
+// check refuses what would let a call send more than one statement or send it another way: an empty text, and an
+// argument that is a query mode or a rewriter (the driver reads those as options, and one of them is the simple
+// protocol, which takes several statements in one call).
+func check(sql string, args []any) error {
+	if strings.TrimSpace(sql) == "" {
+		return errors.New("data: an empty statement")
+	}
+	for _, a := range args {
+		switch a.(type) {
+		case pgx.QueryExecMode, pgx.QueryRewriter:
+			return errUnsafeArgument
+		}
+	}
+	return nil
+}
+
+// Exec runs a statement that returns no rows. It is sent as a query, always in the extended protocol: the driver sends
+// a call with no arguments in the simple protocol, which carries several statements, so Exec never goes to the driver's
+// Exec. A text with more than one statement is refused by the server.
 func (h *handle) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	return h.tx.Exec(ctx, sql, args...)
+	if err := check(sql, args); err != nil {
+		return pgconn.CommandTag{}, err
+	}
+	r, err := h.tx.Query(ctx, sql, args...)
+	if err != nil {
+		return pgconn.CommandTag{}, err
+	}
+	r.Close()
+	return r.CommandTag(), r.Err()
 }
 
 func (h *handle) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if err := check(sql, args); err != nil {
+		return nil, err
+	}
 	r, err := h.tx.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
@@ -184,8 +218,16 @@ func (h *handle) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, 
 }
 
 func (h *handle) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if err := check(sql, args); err != nil {
+		return errRow{err}
+	}
 	return h.tx.QueryRow(ctx, sql, args...)
 }
+
+// errRow is a row that holds the error that kept the query from running.
+type errRow struct{ err error }
+
+func (r errRow) Scan(...any) error { return r.err }
 
 // rows is a pgx.Rows that does not hand out the connection.
 type rows struct{ inner pgx.Rows }

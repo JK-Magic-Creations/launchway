@@ -127,3 +127,48 @@ func TestNoRerunWithoutTheCallersWord(t *testing.T) {
 		t.Fatalf("%d runs, %v", runs, err)
 	}
 }
+
+// One call never carries several statements, whether or not it has arguments, and the options that would switch the
+// driver to the simple protocol are refused.
+func TestOneCallCarriesOneStatement(t *testing.T) {
+	pool := openPool(t, data.Config{})
+	run := func(fn func(context.Context, data.DBTX) error) error {
+		return pool.InTx(t.Context(), data.TxOptions{}, fn)
+	}
+	err := run(func(ctx context.Context, tx data.DBTX) error {
+		_, e := tx.Exec(ctx, "SELECT 1; COMMIT")
+		return e
+	})
+	if sqlStateOf(err) != "42601" {
+		t.Errorf("Exec with two statements and no arguments: %v", err)
+	}
+	err = run(func(ctx context.Context, tx data.DBTX) error {
+		var n int
+		return tx.QueryRow(ctx, "SELECT $1::int; SELECT 2", 1).Scan(&n)
+	})
+	if sqlStateOf(err) != "42601" {
+		t.Errorf("QueryRow with two statements: %v", err)
+	}
+	for name, fn := range map[string]func(context.Context, data.DBTX) error{
+		"query mode": func(ctx context.Context, tx data.DBTX) error {
+			_, e := tx.Exec(ctx, "SELECT 1", pgx.QueryExecModeSimpleProtocol)
+			return e
+		},
+		"rewriter": func(ctx context.Context, tx data.DBTX) error {
+			return tx.QueryRow(ctx, "SELECT 1", pgx.NamedArgs{"a": 1}).Scan()
+		},
+		"empty": func(ctx context.Context, tx data.DBTX) error { return tx.QueryRow(ctx, "  ").Scan() },
+	} {
+		if err := run(fn); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+func sqlStateOf(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
+	}
+	return ""
+}
