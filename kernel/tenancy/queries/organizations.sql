@@ -17,6 +17,7 @@ SELECT * FROM kernel.organizations WHERE create_key = @create_key;
 SELECT *
 FROM kernel.organizations
 WHERE id > @after_id::uuid
+  AND home_cell = @home_cell
   AND (sqlc.narg('state')::text IS NULL OR state = sqlc.narg('state')::text)
 ORDER BY id
 LIMIT @page_size::int;
@@ -24,7 +25,7 @@ LIMIT @page_size::int;
 -- name: RenameOrganization :one
 UPDATE kernel.organizations
 SET name = @name, updated_at = now()
-WHERE id = @id AND state IN ('active', 'suspended')
+WHERE id = @id AND home_cell = @home_cell AND state IN ('active', 'suspended')
 RETURNING *;
 
 -- name: TransitionOrganization :one
@@ -32,7 +33,7 @@ RETURNING *;
 -- refuses any step that is not on the line even if this query were wrong.
 UPDATE kernel.organizations
 SET previous_state = state, state = @to_state::text, updated_at = now()
-WHERE id = @id AND state = ANY(@from_states::text[])
+WHERE id = @id AND home_cell = @home_cell AND state = ANY(@from_states::text[])
 RETURNING *;
 
 -- name: BindOrganization :one

@@ -109,7 +109,7 @@ func step(t testing.TB, pool *data.Pool, id uuid.UUID, from []string, to string)
 	t.Helper()
 	var out tenancydb.KernelOrganization
 	err := raw(t, pool, func(ctx context.Context, q *tenancydb.Queries) (err error) {
-		out, err = q.TransitionOrganization(ctx, tenancydb.TransitionOrganizationParams{ID: id, ToState: to, FromStates: from})
+		out, err = q.TransitionOrganization(ctx, tenancydb.TransitionOrganizationParams{ID: id, HomeCell: "c1", ToState: to, FromStates: from})
 		return err
 	})
 	return out, err
@@ -141,6 +141,9 @@ func TestTheTableAllowsOnlyTheStepsOnTheLineOfStates(t *testing.T) {
 				}
 			}
 			_, err = step(t, pool, o.ID, all, to)
+			if CanStep(State(from), State(to)) != allowed[[2]string{from, to}] {
+				t.Errorf("%s -> %s: the code and the table disagree about the line of states", from, to)
+			}
 			switch kind, _, ok := data.Violation(err); {
 			case allowed[[2]string{from, to}] && err != nil:
 				t.Errorf("%s -> %s refused: %v", from, to, err)

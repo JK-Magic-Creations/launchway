@@ -141,20 +141,27 @@ const listOrganizations = `-- name: ListOrganizations :many
 SELECT id, slug, name, state, previous_state, home_cell, create_key, created_at, updated_at
 FROM kernel.organizations
 WHERE id > $1::uuid
-  AND ($2::text IS NULL OR state = $2::text)
+  AND home_cell = $2
+  AND ($3::text IS NULL OR state = $3::text)
 ORDER BY id
-LIMIT $3::int
+LIMIT $4::int
 `
 
 type ListOrganizationsParams struct {
 	AfterID  uuid.UUID
+	HomeCell string
 	State    *string
 	PageSize int32
 }
 
 // Keyset paging in id order (ids are time-ordered), so the last page is as cheap as the first and nothing is counted.
 func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsParams) ([]KernelOrganization, error) {
-	rows, err := q.db.Query(ctx, listOrganizations, arg.AfterID, arg.State, arg.PageSize)
+	rows, err := q.db.Query(ctx, listOrganizations,
+		arg.AfterID,
+		arg.HomeCell,
+		arg.State,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -204,17 +211,18 @@ func (q *Queries) LockOrganization(ctx context.Context, id uuid.UUID) (LockOrgan
 const renameOrganization = `-- name: RenameOrganization :one
 UPDATE kernel.organizations
 SET name = $1, updated_at = now()
-WHERE id = $2 AND state IN ('active', 'suspended')
+WHERE id = $2 AND home_cell = $3 AND state IN ('active', 'suspended')
 RETURNING id, slug, name, state, previous_state, home_cell, create_key, created_at, updated_at
 `
 
 type RenameOrganizationParams struct {
-	Name string
-	ID   uuid.UUID
+	Name     string
+	ID       uuid.UUID
+	HomeCell string
 }
 
 func (q *Queries) RenameOrganization(ctx context.Context, arg RenameOrganizationParams) (KernelOrganization, error) {
-	row := q.db.QueryRow(ctx, renameOrganization, arg.Name, arg.ID)
+	row := q.db.QueryRow(ctx, renameOrganization, arg.Name, arg.ID, arg.HomeCell)
 	var i KernelOrganization
 	err := row.Scan(
 		&i.ID,
@@ -233,20 +241,26 @@ func (q *Queries) RenameOrganization(ctx context.Context, arg RenameOrganization
 const transitionOrganization = `-- name: TransitionOrganization :one
 UPDATE kernel.organizations
 SET previous_state = state, state = $1::text, updated_at = now()
-WHERE id = $2 AND state = ANY($3::text[])
+WHERE id = $2 AND home_cell = $3 AND state = ANY($4::text[])
 RETURNING id, slug, name, state, previous_state, home_cell, create_key, created_at, updated_at
 `
 
 type TransitionOrganizationParams struct {
 	ToState    string
 	ID         uuid.UUID
+	HomeCell   string
 	FromStates []string
 }
 
 // One step along the line of states. The old state becomes previous_state in the same statement, so the table's own CHECK
 // refuses any step that is not on the line even if this query were wrong.
 func (q *Queries) TransitionOrganization(ctx context.Context, arg TransitionOrganizationParams) (KernelOrganization, error) {
-	row := q.db.QueryRow(ctx, transitionOrganization, arg.ToState, arg.ID, arg.FromStates)
+	row := q.db.QueryRow(ctx, transitionOrganization,
+		arg.ToState,
+		arg.ID,
+		arg.HomeCell,
+		arg.FromStates,
+	)
 	var i KernelOrganization
 	err := row.Scan(
 		&i.ID,
