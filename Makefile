@@ -41,7 +41,7 @@ TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION) $(STAMPS)/govuln
 	$(STAMPS)/goimports-$(GOIMPORTS_VERSION) $(STAMPS)/misspell-$(MISSPELL_VERSION) \
 	$(STAMPS)/shellcheck-$(SHELLCHECK_VERSION) $(STAMPS)/sqlc-$(SQLC_VERSION)
 
-# The gate tools of this repository (tools/doccheck, tools/covercheck, tools/lintfilter, tools/protect) are built once, with the pinned
+# The gate tools of this repository (tools/doccheck, tools/covercheck, tools/lintfilter, tools/protect, tools/walltable) are built once, with the pinned
 # tools, into bin/tools/bin, and a gate runs that binary: no gate tool is compiled from a build cache that the tests
 # of the same run could have written. The stamp is keyed by the content of tools/, so it is rebuilt when they change.
 GATE_TOOLS := doccheck covercheck lintfilter protect walltable
@@ -133,7 +133,6 @@ judge-e2e: tools
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.
 # The call tables of the wall suite (tools/walltable) are generated from the same sqlc output, one for each module's queries
 # package (found from sqlc.yaml, not listed here), and checked by the same gate.
-
 generated: $(STAMPS)/sqlc-$(SQLC_VERSION) $(GATE_STAMP)
 	sh scripts/quality/generated.sh
 	$(TOOLBIN)/walltable -check
