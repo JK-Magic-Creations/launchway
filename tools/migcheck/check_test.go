@@ -326,6 +326,38 @@ func TestCatalogueControlsWithTheirOwnRulesPass(t *testing.T) {
 	}
 }
 
+// withGoFiles copies a fixture directory into a directory of the test, where a file that ends in .go.txt becomes a .go
+// file: a repository holds no Go code under testdata, so the fixtures keep their Go files under another name.
+func withGoFiles(t *testing.T, dir string) string {
+	t.Helper()
+	out := t.TempDir()
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(out, strings.TrimSuffix(rel, ".txt"))
+		if !strings.HasSuffix(rel, ".go.txt") {
+			target = filepath.Join(out, rel)
+		}
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o750)
+		}
+		body, err := os.ReadFile(filepath.Clean(p))
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, body, 0o600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func TestEachQueryRuleRefusesItsFixturesAndTheControlsPass(t *testing.T) {
 	for _, rule := range QueryRules() {
 		dirs := fixtureDirs(t, "refuse-query", rule)
@@ -334,7 +366,8 @@ func TestEachQueryRuleRefusesItsFixturesAndTheControlsPass(t *testing.T) {
 		}
 		for _, dir := range dirs {
 			t.Run(rule+"/"+filepath.Base(dir), func(t *testing.T) {
-				found, err := CheckQueries(dir, fixtureRules(t, dir))
+				tree := withGoFiles(t, dir)
+				found, err := CheckQueries(tree, fixtureRules(t, dir))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -346,7 +379,7 @@ func TestEachQueryRuleRefusesItsFixturesAndTheControlsPass(t *testing.T) {
 	}
 	for _, dir := range fixtureDirs(t, "accept-query", "") {
 		t.Run("accept/"+filepath.Base(dir), func(t *testing.T) {
-			found, err := CheckQueries(dir, fixtureRules(t, dir))
+			found, err := CheckQueries(withGoFiles(t, dir), fixtureRules(t, dir))
 			if err != nil {
 				t.Fatal(err)
 			}

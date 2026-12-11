@@ -17,6 +17,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 //go:embed testdata/hold_lock.sql testdata/remove_duplicate.sql
@@ -214,7 +216,7 @@ func holdingLock(t *testing.T, url string) (release func()) {
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			if err := tx.Rollback(context.WithoutCancel(t.Context())); err != nil {
+			if err := tx.Rollback(context.Background()); err != nil {
 				t.Error(err)
 			}
 			pool.Close()
@@ -229,11 +231,20 @@ func TestAMigrationWaitsForALockAndTriesAgain(t *testing.T) {
 	}
 	release := holdingLock(t, url)
 	defer release()
-	time.AfterFunc(600*time.Millisecond, release)
+	releaser := spawn.Go(t.Context(), "release the lock", func(ctx context.Context) error {
+		if err := wait.For(ctx, "the migration to wait for the lock", 600*time.Millisecond); err != nil {
+			return err
+		}
+		release()
+		return nil
+	})
 	cfg := data.MigrateConfig{URL: url, Logins: testlib.Logins(), Clock: clock.NewFake(time.Unix(0, 0)), LockTimeout: 100 * time.Millisecond, LockRetries: 50}
 	done, err := data.Migrate(t.Context(), cfg, probe("lockwait_b"))
 	if err != nil || len(done) != 1 {
 		t.Fatalf("applied %d, %v", len(done), err)
+	}
+	if err = releaser.Wait(t.Context()); err != nil {
+		t.Fatalf("the releaser: %v", err)
 	}
 }
 

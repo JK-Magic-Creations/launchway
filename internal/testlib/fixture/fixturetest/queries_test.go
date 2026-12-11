@@ -2,11 +2,9 @@ package fixturetest_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
@@ -22,7 +20,7 @@ func bound(t *testing.T, org uuid.UUID) *fixturedb.Queries {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := tx.Rollback(context.WithoutCancel(t.Context())); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+		if err := tx.Rollback(context.Background()); err != nil {
 			t.Error(err)
 		}
 	})

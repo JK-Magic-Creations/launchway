@@ -159,7 +159,8 @@ func release(ctx context.Context, conn *pgxpool.Conn, err error) error {
 	defer conn.Release()
 	var unknown *outcomeUnknown
 	if errors.As(err, &unknown) || errors.Is(err, ErrStaleBinding) || errors.Is(err, errRollback) {
-		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackLimit)
+		// A context that has ended closes the connection at once; the server rolls back what the connection left open.
+		closeCtx, cancel := context.WithTimeout(ctx, rollbackLimit)
 		defer cancel()
 		return conn.Conn().Close(closeCtx)
 	}
@@ -258,10 +259,11 @@ func (r *rows) RawValues() [][]byte                          { return r.inner.Ra
 func (*rows) Conn() *pgx.Conn                                { return nil }
 func (r *rows) TypeMap() *pgtype.Map                         { return r.inner.TypeMap() }
 
-// rollback ends a transaction that did not commit, even when the caller's context has ended. A transaction the
-// database already ended has nothing to roll back.
+// rollback ends a transaction that did not commit. When the caller's context has ended the rollback cannot be sent: the
+// failure is reported as errRollback, which makes release close the connection, and the server rolls back what a closed
+// connection left open. A transaction the database already ended has nothing to roll back.
 func rollback(ctx context.Context, tx pgx.Tx) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackLimit)
+	ctx, cancel := context.WithTimeout(ctx, rollbackLimit)
 	defer cancel()
 	if err := tx.Rollback(ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
 		return fmt.Errorf("data: rollback: %w: %w", errRollback, err)

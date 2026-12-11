@@ -26,9 +26,9 @@ MISSPELL_VERSION := v0.8.0
 SHELLCHECK_VERSION := v0.11.0
 SQLC_VERSION := v1.31.1
 
+# The tests that need PostgreSQL run against a throwaway server. In the pipeline it is the step's service (the address comes from
 # scripts/ci/go-env.sh); on a laptop scripts/ci/test-postgres.sh starts one with Podman. A test that needs the server fails
 # when it is missing.
-# `go test` of one package skips the tests that need it, `make` never does.
 PG = LAUNCHWAY_TEST_POSTGRES="$$(sh scripts/ci/test-postgres.sh ensure)"
 
 TOOLS := $(CURDIR)/bin/tools
@@ -146,7 +146,7 @@ arch:
 	@mkdir -p bin
 	$(PG) go test -count=1 -race -cover $(ARCH_PACKAGES) > $(ARCH_REPORT) 2>&1 || { cat $(ARCH_REPORT); exit 1; }
 	@cat $(ARCH_REPORT)
-	go run ./tools/covercheck quality/rules.json < $(ARCH_REPORT)
+	$(TOOLBIN)/covercheck quality/rules.json < $(ARCH_REPORT)
 
 lint: $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)
 	sh scripts/quality/lint-go.sh

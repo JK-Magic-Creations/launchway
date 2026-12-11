@@ -5,25 +5,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
 )
 
-// ownerQueries returns the generated queries on a migrated database, as the owner login that migrates.
-func ownerQueries(t *testing.T) (*dbq.Queries, *pgxpool.Pool) {
-	t.Helper()
-	pool, err := pgxpool.New(t.Context(), testlib.OwnerURL(t, testlib.DatabaseURL(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	return dbq.New(pool), pool
-}
-
 func TestLedgerQueriesRunAgainstTheLedger(t *testing.T) {
-	q, pool := ownerQueries(t)
+	pool := testlib.OwnerPool(t)
+	q := dbq.New(pool)
 	ctx := t.Context()
 	has, err := q.LedgerExists(ctx)
 	if err != nil || !has {
@@ -47,7 +36,7 @@ func TestLedgerQueriesRunAgainstTheLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		if rerr := tx.Rollback(context.WithoutCancel(ctx)); rerr != nil {
+		if rerr := tx.Rollback(context.Background()); rerr != nil {
 			t.Error(rerr)
 		}
 	}()
@@ -57,7 +46,7 @@ func TestLedgerQueriesRunAgainstTheLedger(t *testing.T) {
 }
 
 func TestSessionQueriesRunAgainstTheCatalogue(t *testing.T) {
-	q, _ := ownerQueries(t)
+	q := dbq.New(testlib.OwnerPool(t))
 	ctx := t.Context()
 	who, err := q.SessionLogin(ctx)
 	if err != nil || who.Login != testlib.OwnerLogin || who.IsSuperuser {

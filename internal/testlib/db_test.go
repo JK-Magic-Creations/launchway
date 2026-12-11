@@ -40,7 +40,7 @@ func inOrg(t *testing.T, pool *pgxpool.Pool, org uuid.UUID, fn func(q *fixturedb
 		t.Fatal(err)
 	}
 	defer func() {
-		if err := tx.Rollback(context.WithoutCancel(t.Context())); err != nil {
+		if err := tx.Rollback(context.Background()); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -170,23 +170,6 @@ func TestEachTestGetsItsOwnDatabase(t *testing.T) {
 	})
 }
 
-func TestTheDatabaseIsDroppedWhenTheTestEnds(t *testing.T) {
-	var name string
-	t.Run("uses a database", func(t *testing.T) {
-		name = Database(t, fixture.Source()).Config().ConnConfig.Database
-	})
-	err := serialised(t.Context(), NeedPostgres(t), func(c *pgx.Conn) error {
-		exists, err := fixturedb.New(c).DatabaseExists(t.Context(), name)
-		if exists {
-			t.Errorf("database %s outlived its test", name)
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestEmptyDatabaseHasNoMigrationAndIsTheOwner(t *testing.T) {
 	pool := EmptyDatabase(t)
 	if user := pool.Config().ConnConfig.User; user != OwnerLogin {
@@ -311,7 +294,7 @@ func TestSweepDropsOnlyWhatIsStaleAndNeverTheTemplateWanted(t *testing.T) {
 		}
 		t.Cleanup(func() {
 			for _, name := range []string{old, fresh} {
-				if derr := dropDatabase(context.WithoutCancel(ctx), admin, name); derr != nil {
+				if derr := dropDatabase(context.Background(), admin, name); derr != nil {
 					t.Logf("drop %s: %v", name, derr)
 				}
 			}

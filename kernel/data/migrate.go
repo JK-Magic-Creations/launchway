@@ -11,9 +11,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
@@ -99,7 +99,7 @@ func Migrate(ctx context.Context, cfg MigrateConfig, sources ...Source) (done []
 	if err != nil {
 		return nil, classify(ctx, fmt.Errorf("data: connect to migrate: %w", err))
 	}
-	defer finish(&err, func() error { return conn.Close(context.WithoutCancel(ctx)) })
+	defer finish(&err, func() error { return conn.Close(ctx) })
 	q := dbq.New(conn)
 	if err = requireOwner(ctx, q, cfg.Logins.Owner); err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func Migrate(ctx context.Context, cfg MigrateConfig, sources ...Source) (done []
 	if err = lockMigrations(ctx, q); err != nil {
 		return nil, err
 	}
-	defer finish(&err, func() error { return q.UnlockMigrations(context.WithoutCancel(ctx), migrateLockKey) })
+	defer finish(&err, func() error { return q.UnlockMigrations(ctx, migrateLockKey) })
 	rows, err := readLedger(ctx, q)
 	if err != nil {
 		return nil, err

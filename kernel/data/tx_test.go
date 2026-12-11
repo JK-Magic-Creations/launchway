@@ -15,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
@@ -126,20 +127,18 @@ func TestInTxRollsBackAndReturnsTheFunctionsOwnError(t *testing.T) {
 
 func TestInTxRollsBackAndRepanicsWhenTheFunctionPanics(t *testing.T) {
 	w := newWidgets(t, data.Config{})
-	func() {
-		defer func() {
-			if r := recover(); r != "boom" {
-				t.Errorf("the panic was lost or changed: %v", r)
-			}
-		}()
-		err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
+	task := spawn.Go(t.Context(), "a panicking transaction", func(ctx context.Context) error {
+		return w.pool.InTx(ctx, data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 			if err := w.rename(ctx, tx, "never"); err != nil {
 				return err
 			}
 			panic("boom")
 		})
-		t.Errorf("InTx returned %v instead of panicking", err)
-	}()
+	})
+	var panicked *spawn.PanicError
+	if err := task.Wait(t.Context()); !errors.As(err, &panicked) || panicked.Value != "boom" {
+		t.Errorf("the panic was lost or changed, or InTx returned instead of panicking: %v", err)
+	}
 	if got := w.name(t); got != "start" {
 		t.Fatalf("the rename survived a panic: %q", got)
 	}
@@ -251,9 +250,15 @@ func TestCancellationAndDeadlineHaveTheirOwnErrors(t *testing.T) {
 	sleep := func(ctx context.Context, tx data.DBTX) error { return fixturedb.New(tx).Sleep(ctx, 30) }
 
 	ctx, cancel := context.WithCancel(t.Context())
-	time.AfterFunc(100*time.Millisecond, cancel)
+	canceller := spawn.Go(t.Context(), "cancel the transaction", func(c context.Context) error {
+		defer cancel()
+		return wait.For(c, "the transaction to be running", 100*time.Millisecond)
+	})
 	if err := w.pool.InTx(ctx, data.TxOptions{Unbound: true}, sleep); !errors.Is(err, data.ErrCanceled) || !errors.Is(err, context.Canceled) {
 		t.Errorf("cancel: got %v", err)
+	}
+	if err := canceller.Wait(t.Context()); err != nil {
+		t.Errorf("the canceller: %v", err)
 	}
 	short, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer stop()

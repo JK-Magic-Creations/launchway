@@ -1,7 +1,6 @@
 package testlib
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -22,7 +21,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
@@ -85,6 +83,18 @@ func EmptyDatabaseURL(t testing.TB) string {
 	return cloneURL(t, OwnerLogin, nil, true)
 }
 
+// OwnerPool returns a pool on a fresh migrated database, connected as the OWNER login that migrates: for the tests of the
+// queries that only the owner may run.
+func OwnerPool(t testing.TB, sources ...data.Source) *pgxpool.Pool {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), OwnerURL(t, DatabaseURL(t, sources...)))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
 // LoginPool returns a pool on the database of a pool Database gave, connected as another of the three logins.
 func LoginPool(t testing.TB, db *pgxpool.Pool, login string) *pgxpool.Pool {
 	t.Helper()
@@ -99,8 +109,8 @@ func LoginPool(t testing.TB, db *pgxpool.Pool, login string) *pgxpool.Pool {
 // ProbeLogin runs a script as the administrator on the database of a pool Database gave, to set up a login for one test:
 // the script is a script with placeholders {{.S}} (a suffix that is unique to the test) and {{.DB}} (the quoted database name),
 // and it creates a role named lwt_probe_{{.S}}, whose password is its name. It returns a pool connected as that login.
-// Whatever the script made is dropped when the test ends, and so is the role (the other roles the script made, named
-// lwt_..._{{.S}}, are dropped with it).
+// The database the script made things in is swept with the others; the roles stay on the throwaway server, named for
+// their suffix so no test meets another's.
 func ProbeLogin(t testing.TB, db *pgxpool.Pool, script string) *pgxpool.Pool {
 	t.Helper()
 	admin := NeedPostgres(t)
@@ -118,21 +128,7 @@ func ProbeLogin(t testing.TB, db *pgxpool.Pool, script string) *pgxpool.Pool {
 	if err = runScript(t.Context(), databaseURL(admin, database), out); err != nil {
 		t.Fatalf("probe script %s: %v", script, err)
 	}
-	t.Cleanup(func() {
-		if err := runScript(context.WithoutCancel(t.Context()), databaseURL(admin, database), dropProbes(suffix)); err != nil {
-			t.Logf("drop the probe roles: %v", err)
-		}
-	})
 	return LoginPool(t, db, role)
-}
-
-// dropProbes renders the script that drops every role a probe script made, by their common suffix.
-func dropProbes(suffix string) string {
-	text, err := fs.ReadFile(ddlFiles, "ddl/drop_probe.sql")
-	if err != nil {
-		return ""
-	}
-	return strings.ReplaceAll(string(text), "SUFFIX", suffix)
 }
 
 func clone(t testing.TB, login string, sources []data.Source, empty bool) *pgxpool.Pool {
@@ -174,7 +170,7 @@ func cloneURL(t testing.TB, login string, sources []data.Source, empty bool) str
 	}
 	var name string
 	err = serialised(ctx, admin, func(c *pgx.Conn) error {
-		seconds, qerr := fixturedb.New(c).ServerTime(ctx)
+		seconds, qerr := serverTime(ctx, c)
 		if qerr != nil {
 			return qerr
 		}
@@ -188,13 +184,8 @@ func cloneURL(t testing.TB, login string, sources []data.Source, empty bool) str
 	if err = runScript(ctx, databaseURL(admin, name), renderSetup(t, setup.Access)); err != nil {
 		t.Fatalf("grant access: %v", err)
 	}
-	// The context of a test has ended when its cleanups run.
-	cleanup := context.WithoutCancel(ctx)
-	t.Cleanup(func() {
-		if derr := dropDatabase(cleanup, admin, name); derr != nil {
-			t.Logf("drop %s: %v", name, derr)
-		}
-	})
+	// Nothing drops the clone when the test ends: the context of a test has ended by the time its cleanups run, and a
+	// helper may not make a context of its own. The next run that makes a template sweeps what is an hour old (see sweep).
 	return loginURL(admin, login, name)
 }
 
@@ -236,12 +227,11 @@ func serialised(ctx context.Context, admin string, fn func(*pgx.Conn) error) (er
 	if err != nil {
 		return fmt.Errorf("connect to the server: %w", err)
 	}
-	defer finish(&err, func() error { return conn.Close(context.WithoutCancel(ctx)) })
-	q := fixturedb.New(conn)
-	if err = q.LockServer(ctx, serverLockKey); err != nil {
+	defer finish(&err, func() error { return conn.Close(ctx) })
+	if _, err = conn.Exec(ctx, ddlText("lock_server.sql"), serverLockKey); err != nil {
 		return err
 	}
-	defer finish(&err, func() error { return q.UnlockServer(context.WithoutCancel(ctx), serverLockKey) })
+	// Closing the connection, which the deferred step above does, releases the lock.
 	return fn(conn)
 }
 
@@ -320,7 +310,7 @@ func ensureTemplate(ctx context.Context, admin string, sources []data.Source, em
 		return name, nil
 	}
 	err = serialised(ctx, admin, func(c *pgx.Conn) error {
-		exists, qerr := fixturedb.New(c).DatabaseExists(ctx, name)
+		exists, qerr := scalar[bool](ctx, c, "database_exists.sql", name)
 		if qerr != nil || exists {
 			return qerr
 		}
@@ -415,7 +405,7 @@ func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, sources
 
 // stamp writes the server's time on a template as its comment, so a later run knows how old it is.
 func stamp(ctx context.Context, c *pgx.Conn, name string) error {
-	seconds, err := fixturedb.New(c).ServerTime(ctx)
+	seconds, err := serverTime(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -434,20 +424,33 @@ const (
 // templates nobody has asked for in a day, never the one that is wanted now. It runs when a template is about to be made,
 // under the lock that serialises that.
 func sweep(ctx context.Context, c *pgx.Conn, keep string) error {
-	q := fixturedb.New(c)
-	now, err := q.ServerTime(ctx)
+	now, err := serverTime(ctx, c)
 	if err != nil {
 		return err
 	}
-	list, err := q.ListTestDatabases(ctx)
+	rows, err := c.Query(ctx, ddlText("list_test_databases.sql"))
 	if err != nil {
+		return err
+	}
+	type listed struct{ name, note string }
+	var list []listed
+	for rows.Next() {
+		var d listed
+		if err = rows.Scan(&d.name, &d.note); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, d)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
 		return err
 	}
 	for _, d := range list {
-		if d.Name == keep || !stale(d.Name, d.Note, now) {
+		if d.name == keep || !stale(d.name, d.note, now) {
 			continue
 		}
-		if err := runDDL(ctx, c, "drop_database.sql", map[string]string{"Name": quote(d.Name)}); err != nil {
+		if err := runDDL(ctx, c, "drop_database.sql", map[string]string{"Name": quote(d.name)}); err != nil {
 			return err
 		}
 	}
@@ -492,13 +495,35 @@ func runScript(ctx context.Context, addr, script string) (err error) {
 	if err != nil {
 		return err
 	}
-	defer finish(&err, func() error { return conn.Close(context.WithoutCancel(ctx)) })
+	defer finish(&err, func() error { return conn.Close(ctx) })
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, script, pgx.QueryExecModeSimpleProtocol); err != nil {
-		return errors.Join(err, tx.Rollback(context.WithoutCancel(ctx)))
+		return errors.Join(err, tx.Rollback(ctx))
 	}
 	return tx.Commit(ctx)
+}
+
+// ddlText is the text of one of the statements in ddl/.
+func ddlText(file string) string {
+	text, err := fs.ReadFile(ddlFiles, "ddl/"+file)
+	if err != nil {
+		return ""
+	}
+	return string(text)
+}
+
+// scalar runs a statement of ddl/ that returns one value.
+func scalar[T any](ctx context.Context, c *pgx.Conn, file string, args ...any) (T, error) {
+	var out T
+	err := c.QueryRow(ctx, ddlText(file), args...).Scan(&out)
+	return out, err
+}
+
+// serverTime is the server's clock in whole seconds, so the helper dates the databases it makes without reading the time
+// itself.
+func serverTime(ctx context.Context, c *pgx.Conn) (int64, error) {
+	return scalar[int64](ctx, c, "server_time.sql")
 }
