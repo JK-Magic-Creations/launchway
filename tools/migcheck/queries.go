@@ -110,6 +110,9 @@ func queryClauseProblems(where string, stmt *pg.Node, kind string) []Finding {
 			if kind != "application" {
 				return
 			}
+			if n.Schemaname == "kernel" {
+				out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: "a table of the kernel is the kernel's own, and some of them (the Organizations) are not behind the wall: a module's query reads its own tables, and asks the kernel through its API for the rest"})
+			}
 			if schema := n.Schemaname; schema == "pg_catalog" || schema == "information_schema" || schema == "pg_toast" || strings.HasPrefix(n.Relname, "pg_") {
 				out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: "the catalogue and the information schema are the server's own: an application query reads its own tables"})
 			}
