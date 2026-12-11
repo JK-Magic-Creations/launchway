@@ -1,0 +1,1 @@
+ALTER DATABASE {{.Name}} RENAME TO {{.To}}

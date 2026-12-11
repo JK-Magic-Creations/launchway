@@ -1,0 +1,25 @@
+-- name: SetOrg :exec
+-- Binds the transaction to an Organization the way the tenancy part will: the policy of the table reads this setting.
+SELECT set_config('launchway.org', sqlc.arg(org)::text, true);
+
+-- name: CreateWidget :one
+INSERT INTO fixture.widgets (org_id, id, name)
+VALUES (@org_id, @id, @name)
+RETURNING *;
+
+-- name: GetWidget :one
+SELECT * FROM fixture.widgets WHERE org_id = @org_id AND id = @id;
+
+-- name: ListWidgets :many
+SELECT * FROM fixture.widgets WHERE org_id = @org_id ORDER BY name;
+
+-- name: RenameWidget :one
+UPDATE fixture.widgets SET name = @name WHERE org_id = @org_id AND id = @id
+RETURNING *;
+
+-- name: CountVisibleWidgets :one
+-- Every row the login can see: row-level security, not the query, decides which Organization's.
+SELECT count(*) FROM fixture.widgets;
+
+-- name: Sleep :exec
+SELECT pg_sleep(sqlc.arg(seconds)::float8);

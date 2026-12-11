@@ -1,0 +1,228 @@
+package testlib
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"io/fs"
+	"os"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
+)
+
+//go:embed testdata/app_ddl_*.sql testdata/read_write.sql
+var scripts embed.FS
+
+// sqlState is the PostgreSQL error code of an error, or "".
+func sqlState(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
+	}
+	return ""
+}
+
+// inOrg runs fn in a transaction bound to the Organization, the way the tenancy part will.
+func inOrg(t *testing.T, pool *pgxpool.Pool, org uuid.UUID, fn func(q *fixturedb.Queries)) {
+	t.Helper()
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := tx.Rollback(context.WithoutCancel(t.Context())); err != nil {
+			t.Error(err)
+		}
+	}()
+	q := fixturedb.New(tx)
+	if err := q.SetOrg(t.Context(), org.String()); err != nil {
+		t.Fatal(err)
+	}
+	fn(q)
+}
+
+func newID(t *testing.T) uuid.UUID {
+	t.Helper()
+	id, err := uuid.NewV7()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestDatabaseIsMigratedAndRunsAsTheApplicationLogin(t *testing.T) {
+	pool := Database(t, fixture.Migrations)
+	if user := pool.Config().ConnConfig.User; user != AppLogin {
+		t.Fatalf("connected as %s, want %s", user, AppLogin)
+	}
+	org, id := newID(t), newID(t)
+	inOrg(t, pool, org, func(q *fixturedb.Queries) {
+		w, err := q.CreateWidget(t.Context(), fixturedb.CreateWidgetParams{OrgID: org, ID: id, Name: "first"})
+		if err != nil || w.State != "new" {
+			t.Fatalf("create: %+v, %v", w, err)
+		}
+	})
+}
+
+func TestApplicationLoginRunsNoDDL(t *testing.T) {
+	pool := Database(t, fixture.Migrations)
+	files, err := fs.Glob(scripts, "testdata/app_ddl_*.sql")
+	if err != nil || len(files) < 5 {
+		t.Fatalf("scripts: %v %v", files, err)
+	}
+	for _, name := range files {
+		body, err := fs.ReadFile(scripts, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = pool.Exec(t.Context(), string(body), pgx.QueryExecModeSimpleProtocol)
+		if sqlState(err) != "42501" {
+			t.Errorf("%s: the application login ran DDL or failed another way: %v", name, err)
+		}
+	}
+}
+
+func TestRowLevelSecurityHidesOtherOrganizationsRows(t *testing.T) {
+	pool := Database(t, fixture.Migrations)
+	a, b, id := newID(t), newID(t), newID(t)
+	inOrg(t, pool, a, func(q *fixturedb.Queries) {
+		if _, err := q.CreateWidget(t.Context(), fixturedb.CreateWidgetParams{OrgID: a, ID: id, Name: "mine"}); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := q.CountVisibleWidgets(t.Context()); err != nil || n != 1 {
+			t.Fatalf("own rows: %d, %v", n, err)
+		}
+	})
+	inOrg(t, pool, b, func(q *fixturedb.Queries) {
+		if n, err := q.CountVisibleWidgets(t.Context()); err != nil || n != 0 {
+			t.Fatalf("another Organization sees %d rows, %v", n, err)
+		}
+		// A row for a different Organization than the one bound is refused by the policy.
+		_, err := q.CreateWidget(t.Context(), fixturedb.CreateWidgetParams{OrgID: a, ID: newID(t), Name: "stolen"})
+		if sqlState(err) != "42501" {
+			t.Fatalf("writing another Organization's row: %v", err)
+		}
+	})
+	// Not bound at all: nothing is visible.
+	if n, err := fixturedb.New(pool).CountVisibleWidgets(t.Context()); err != nil || n != 0 {
+		t.Fatalf("an unbound session sees %d rows, %v", n, err)
+	}
+}
+
+func TestReadLoginReadsAndCannotWrite(t *testing.T) {
+	app := Database(t, fixture.Migrations)
+	read := LoginPool(t, app, ReadLogin)
+	if _, err := fixturedb.New(read).CountVisibleWidgets(t.Context()); err != nil {
+		t.Fatalf("the read login cannot read: %v", err)
+	}
+	body, err := fs.ReadFile(scripts, "testdata/read_write.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := read.Exec(t.Context(), string(body), pgx.QueryExecModeSimpleProtocol); sqlState(err) == "" {
+		t.Fatal("the read login wrote a row")
+	}
+}
+
+func TestEachTestGetsItsOwnDatabase(t *testing.T) {
+	one, two := Database(t, fixture.Migrations), Database(t, fixture.Migrations)
+	if one.Config().ConnConfig.Database == two.Config().ConnConfig.Database {
+		t.Fatal("two calls shared a database")
+	}
+	org := newID(t)
+	inOrg(t, one, org, func(q *fixturedb.Queries) {
+		if _, err := q.CreateWidget(t.Context(), fixturedb.CreateWidgetParams{OrgID: org, ID: newID(t), Name: "only here"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	inOrg(t, two, org, func(q *fixturedb.Queries) {
+		if n, err := q.CountVisibleWidgets(t.Context()); err != nil || n != 0 {
+			t.Fatalf("the second database holds %d rows, %v", n, err)
+		}
+	})
+}
+
+func TestTheDatabaseIsDroppedWhenTheTestEnds(t *testing.T) {
+	var name string
+	t.Run("uses a database", func(t *testing.T) {
+		name = Database(t, fixture.Migrations).Config().ConnConfig.Database
+	})
+	err := serialised(t.Context(), NeedPostgres(t), func(c *pgx.Conn) error {
+		exists, err := fixturedb.New(c).DatabaseExists(t.Context(), name)
+		if exists {
+			t.Errorf("database %s outlived its test", name)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEmptyDatabaseHasNoMigrationAndIsTheOwner(t *testing.T) {
+	pool := EmptyDatabase(t)
+	if user := pool.Config().ConnConfig.User; user != OwnerLogin {
+		t.Fatalf("connected as %s, want %s", user, OwnerLogin)
+	}
+	if _, err := fixturedb.New(pool).CountVisibleWidgets(t.Context()); sqlState(err) != "42P01" {
+		t.Fatalf("the empty database has the fixture table: %v", err)
+	}
+}
+
+func TestTemplateIsSharedByTestsWithTheSameMigrations(t *testing.T) {
+	admin := NeedPostgres(t)
+	first, err := ensureTemplate(t.Context(), admin, []fs.FS{fixture.Migrations})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := ensureTemplate(t.Context(), admin, []fs.FS{fixture.Migrations})
+	if err != nil || first != second {
+		t.Fatalf("templates %q and %q, %v", first, second, err)
+	}
+	none, err := ensureTemplate(t.Context(), admin, nil)
+	if err != nil || none == first {
+		t.Fatalf("a different set of migrations shared a template: %q, %v", none, err)
+	}
+}
+
+func TestTemplateFailsClearlyOnABrokenMigration(t *testing.T) {
+	broken := os.DirFS("testdata/brokenfs")
+	_, err := ensureTemplate(t.Context(), NeedPostgres(t), []fs.FS{broken})
+	var failed *ScriptError
+	if !errors.As(err, &failed) || failed.File != "migrations/0001_broken.sql" || sqlState(failed) == "" {
+		t.Fatalf("a broken migration must fail with an error that names its file and keeps the database's: %v", err)
+	}
+	t.Log(failed)
+	// And leaves nothing behind that a later run would take for a finished template.
+	again, err2 := ensureTemplate(t.Context(), NeedPostgres(t), []fs.FS{broken})
+	if err2 == nil {
+		t.Fatalf("the broken template was reused: %q", again)
+	}
+}
+
+func TestAddressHelpersKeepAnUnparsableAddressAsItIs(t *testing.T) {
+	const bad = "::not an address"
+	if loginURL(bad, "x", "y") != bad || databaseURL(bad, "y") != bad {
+		t.Fatal("an unparsable address was changed")
+	}
+}
+
+func TestOneTemplateServerFailureIsReported(t *testing.T) {
+	_, err := ensureTemplate(t.Context(), "postgres://nobody:nothing@127.0.0.1:1/postgres?sslmode=disable&connect_timeout=1", nil)
+	if err == nil {
+		t.Fatal("an unreachable server was not reported")
+	}
+}
+
+func TestMigrationFilesReportsAnUnreadableSource(t *testing.T) {
+	if _, err := migrationFiles([]fs.FS{os.DirFS("testdata/no-such-directory")}); err != nil {
+		t.Fatalf("a source with no migrations directory is empty, not an error: %v", err)
+	}
+}

@@ -84,6 +84,27 @@ steps:
     resources: { cpu: 1, memory: 2Gi }
     timeout: 10m
 
+  generated:
+    description: The committed query code is what sqlc generates from the queries
+    services: []
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+        save: never
+      - name: tools
+        paths: [bin/tools]
+        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        fallback: none
+        max_age: 30d
+    run: |
+      . scripts/ci/go-env.sh
+      make generated
+    resources: { cpu: 1, memory: 2Gi }
+    timeout: 10m
+
   architecture:
     description: Import rules, banned calls, forbidden comments, tolerated-list files, this pipeline against the Makefile
     services: []

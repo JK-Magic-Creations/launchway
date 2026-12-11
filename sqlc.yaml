@@ -1,0 +1,20 @@
+# sqlc: every statement the Go code runs is written in a .sql file beside its package and generated into typed Go.
+# The generated code is committed; `make generate` rewrites it and the generated gate fails when it is stale.
+# Each package that owns queries adds one entry here: its migrations are the schema the queries are checked against.
+version: "2"
+sql:
+  # A tiny example schema and its queries, for the tests of the data layer and the test helper.
+  - engine: postgresql
+    schema: internal/testlib/fixture/migrations
+    queries: internal/testlib/fixture/queries
+    gen:
+      go:
+        package: fixturedb
+        out: internal/testlib/fixture/fixturedb
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
