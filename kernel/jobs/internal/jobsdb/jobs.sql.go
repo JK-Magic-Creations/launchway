@@ -626,6 +626,18 @@ func (q *Queries) ListStuck(ctx context.Context, arg ListStuckParams) ([]ListStu
 	return items, nil
 }
 
+const lockCounts = `-- name: LockCounts :exec
+SELECT 1 FROM kernel.job_counts WHERE organization_id = $1 FOR NO KEY UPDATE
+`
+
+// The Organization's row of counts, held for the rest of the transaction. Every change of a job takes this row (through the
+// triggers) before the Organization's row of the round, so a visit that is about to change jobs takes it first, in that order: two
+// transactions never hold one each and wait for the other's.
+func (q *Queries) LockCounts(ctx context.Context, orgID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockCounts, orgID)
+	return err
+}
+
 const lockOrganization = `-- name: LockOrganization :one
 SELECT weight FROM kernel.job_orgs WHERE organization_id = $1 FOR UPDATE
 `

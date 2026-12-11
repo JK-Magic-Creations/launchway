@@ -26,6 +26,10 @@
       "reason": "the round of Organizations with work"
     },
     {
+      "table": "kernel.job_counts",
+      "reason": "the counts of jobs of each Organization"
+    },
+    {
       "table": "kernel.job_schedules",
       "reason": "the schedules of the cell"
     },

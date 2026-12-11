@@ -45,6 +45,8 @@ type Observer interface {
 	// Leaked is called when the number of runs of a kind's handler that ignored their cancellation and have not ended changes.
 	// At Config.MaxLeaked the kind is parked.
 	Leaked(kind string, running int)
+	// Counts is called every Config.ViewEvery by each server with the cell's jobs by state and the age of the oldest ready one.
+	Counts(view View)
 }
 
 type silent struct{}
@@ -55,3 +57,4 @@ func (silent) Finished(string, Outcome, time.Duration) {}
 func (silent) Error(string, error)                     {}
 func (silent) Late(string, time.Duration, string)      {}
 func (silent) Leaked(string, int)                      {}
+func (silent) Counts(View)                             {}

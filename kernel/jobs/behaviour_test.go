@@ -271,6 +271,9 @@ func TestAJobOfAnUnknownKindOrVersionIsHandedBackForAnotherServerAndParkedWithAR
 	if w.obs.count(Parked) != 2 {
 		t.Errorf("%d parked outcomes", w.obs.count(Parked))
 	}
+	if v := checkCounts(t, w, a); v.Parked != 2 {
+		t.Errorf("%d parked jobs by the counts", v.Parked)
+	}
 }
 
 func TestAHandlerThatPanicsFailsTheAttemptAndLeavesNoEffect(t *testing.T) {

@@ -662,16 +662,33 @@ func (fc *fileCheck) function(raw *pg.RawStmt, s *pg.CreateFunctionStmt) {
 // triggerBefore is how the parser says BEFORE in the timing of a trigger.
 const triggerBefore = 2
 
-// trigger reads the one other statement only the kernel's own migrations may hold: a row trigger on a table of the kernel's
-// own schema that runs a function of the kernel's own schema, before the change.
+// triggerAfter is how it says AFTER (no bit set).
+const triggerAfter = 0
+
+// trigger reads the one other statement only the kernel's own migrations may hold: on a table of the kernel's own schema, a
+// function of the kernel's own schema run either for each row before the change (a guard), or once for each statement after it,
+// reading the rows it changed as transition tables (a count kept in the statement that changes what it counts).
 func (fc *fileCheck) trigger(raw *pg.RawStmt, s *pg.CreateTrigStmt) {
 	if fc.m.Source != data.KernelName || !fc.rules.kernelMay("create-trig") {
 		fc.add(RuleKernelOnly, raw, "create-trig is allowed only in the kernel's own migrations, and only as listed in quality/rules.json: a trigger hides logic from the code that reads the queries")
 		return
 	}
-	if s.Relation == nil || s.Relation.Schemaname != data.KernelName || !s.Row || s.Timing != triggerBefore || len(s.Funcname) != 2 || s.Funcname[0].GetString_().GetSval() != data.KernelName {
-		fc.add(RuleKernelOnly, raw, "a trigger of the kernel is a BEFORE ROW trigger on a table of the kernel schema that runs a function of the kernel schema")
+	if !kernelTriggerShape(s) {
+		fc.add(RuleKernelOnly, raw, "a trigger of the kernel is a BEFORE ROW trigger, or an AFTER STATEMENT trigger that reads transition tables, on a table of the kernel schema that runs a function of the kernel schema")
 	}
+}
+
+// kernelTriggerShape says whether a trigger is one of the two shapes the kernel may make.
+func kernelTriggerShape(s *pg.CreateTrigStmt) bool {
+	if s.Relation == nil || s.Relation.Schemaname != data.KernelName || len(s.Funcname) != 2 || s.Funcname[0].GetString_().GetSval() != data.KernelName {
+		return false
+	}
+	if s.Deferrable || s.Initdeferred || s.Constrrel != nil {
+		return false
+	}
+	guard := s.Row && s.Timing == triggerBefore && len(s.TransitionRels) == 0
+	count := !s.Row && s.Timing == triggerAfter && len(s.TransitionRels) > 0
+	return guard || count
 }
 
 // indexElementOptions says whether a column of an index names a collation, an operator class or its options.

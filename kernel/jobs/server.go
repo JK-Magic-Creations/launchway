@@ -203,8 +203,19 @@ func (q *Queue) registerSchedules(ctx context.Context) error {
 func (r *Running) watch(ctx, base, work context.Context) error {
 	q := r.q
 	renewEvery := max(int(q.cfg.Lease/(3*q.cfg.Tick)), 1)
+	viewEvery := max(int(q.cfg.ViewEvery/q.cfg.Tick), 1)
 	for tick := 0; ctx.Err() == nil; tick++ {
 		q.payOwed(ctx)
+		if tick%viewEvery == 0 {
+			q.obs.Round("counts")
+			if v, err := q.OperatorView(ctx); err != nil {
+				if ctx.Err() == nil {
+					q.obs.Error("counts", err)
+				}
+			} else {
+				q.obs.Counts(v)
+			}
+		}
 		if len(q.reg.schedules) > 0 {
 			if err := r.fireSchedules(ctx, base, work); err != nil && ctx.Err() == nil {
 				q.obs.Error("schedules", err)

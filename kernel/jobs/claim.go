@@ -151,11 +151,15 @@ func (q *Queue) visit(ctx context.Context, org uuid.UUID) (*claimed, error) {
 	return nil, err
 }
 
-// claimIn is the visit inside the Organization's transaction. The Organization's row of the round is locked first, so one
+// claimIn is the visit inside the Organization's transaction. The Organization's row of counts is locked first (the order every
+// change of a job takes them in), then its row of the round, so one
 // visit at a time works on an Organization and a job being enqueued (which holds the row shared) is seen.
 func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (*claimed, error) {
 	org := scope.Organization().ID()
 	jq := jobsdb.New(tx)
+	if err := jq.LockCounts(ctx, org); err != nil {
+		return nil, err
+	}
 	if _, err := jq.LockOrganization(ctx, org); err != nil {
 		if tenancy.IsNoRows(err) {
 			return nil, nil

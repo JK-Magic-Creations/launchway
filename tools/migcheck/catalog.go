@@ -266,9 +266,11 @@ func unlistedObject(o catq.ListObjectsRow, schemas []string) (Finding, bool) {
 // door for writers, the sweep's one statement, the guard of the table of Organizations and the guard of the table of the job
 // queue's round (a transaction bound to one Organization writes only its own row of it). A new one is a design decision.
 func kernelFunctions() []string {
-	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard", "job_orgs_bound"}
+	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard", "job_orgs_bound", "job_counts_inserted", "job_counts_deleted", "job_counts_updated"}
 }
-func kernelTriggers() []string { return []string{"organizations_guard", "job_orgs_bound"} }
+func kernelTriggers() []string {
+	return []string{"organizations_guard", "job_orgs_bound", "job_counts_bound", "jobs_counted_on_insert", "jobs_counted_on_update", "jobs_counted_on_delete"}
+}
 
 func snake() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]*$`) }
 func statusName() *regexp.Regexp {

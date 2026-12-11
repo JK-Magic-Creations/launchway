@@ -475,7 +475,7 @@ func TestTheExemptionListsAreExactlyThese(t *testing.T) {
 	}
 	for name, c := range map[string][2][]string{
 		"indexes that do not lead with the scope column": {unscoped, nil},
-		"global tables":                         {global, {"kernel.organizations", "kernel.reserved_slugs", "kernel.organization_create_keys", "kernel.job_orgs", "kernel.job_schedules", "kernel.job_singletons", "kernel.audit_outbox", "kernel.schema_migrations"}},
+		"global tables":                         {global, {"kernel.organizations", "kernel.reserved_slugs", "kernel.organization_create_keys", "kernel.job_orgs", "kernel.job_counts", "kernel.job_schedules", "kernel.job_singletons", "kernel.audit_outbox", "kernel.schema_migrations"}},
 		"kernel statements":                     {kernel, {"table-storage", "create-function", "create-trig"}},
 		"query directories with more functions": {dirs, {"kernel/data/queries -> kernel/data/internal/dbq system", "tools/migcheck/queries -> tools/migcheck/internal/catq system", "kernel/jobs/queries -> kernel/jobs/internal/jobsdb system", "kernel/jobs/claimqueries -> kernel/jobs/internal/claimdb system", "kernel/tenancy/queries -> kernel/tenancy/internal/tenancydb tenancy", "internal/testlib/organizationsfix/queries -> internal/testlib/organizationsfix fixture", "internal/testlib/wall/queries -> internal/testlib/wall/walldb fixture", "internal/testlib/fixture/queries -> internal/testlib/fixture/fixturedb fixture"}},
 	} {

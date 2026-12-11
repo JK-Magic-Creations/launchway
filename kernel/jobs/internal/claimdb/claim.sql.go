@@ -360,6 +360,45 @@ func (q *Queries) NextOrganizations(ctx context.Context, after uuid.UUID) ([]Nex
 	return items, nil
 }
 
+const operatorView = `-- name: OperatorView :one
+SELECT
+    coalesce(sum(scheduled), 0)::bigint AS scheduled,
+    coalesce(sum(pending), 0)::bigint AS pending,
+    coalesce(sum(running), 0)::bigint AS running,
+    coalesce(sum(failed), 0)::bigint AS failed,
+    coalesce(sum(parked), 0)::bigint AS parked,
+    count(*)::bigint AS organizations,
+    coalesce((extract(epoch FROM (coalesce($1::timestamptz, now()) - min(oldest_ready_at))) * 1000)::bigint, 0)::bigint AS oldest_ready_ms
+FROM kernel.job_counts
+`
+
+type OperatorViewRow struct {
+	Scheduled     int64
+	Pending       int64
+	Running       int64
+	Failed        int64
+	Parked        int64
+	Organizations int64
+	OldestReadyMs int64
+}
+
+// The whole cell's jobs by state, summed from the counts each Organization keeps (a row for each Organization that has jobs), and when
+// long the oldest ready job has been ready (none: nothing). The jobs themselves are not read.
+func (q *Queries) OperatorView(ctx context.Context, now *time.Time) (OperatorViewRow, error) {
+	row := q.db.QueryRow(ctx, operatorView, now)
+	var i OperatorViewRow
+	err := row.Scan(
+		&i.Scheduled,
+		&i.Pending,
+		&i.Running,
+		&i.Failed,
+		&i.Parked,
+		&i.Organizations,
+		&i.OldestReadyMs,
+	)
+	return i, err
+}
+
 const promoteDueOrganizations = `-- name: PromoteDueOrganizations :execrows
 UPDATE kernel.job_orgs SET is_ready = true, is_full = false
 WHERE organization_id = ANY (ARRAY(

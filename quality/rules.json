@@ -175,6 +175,10 @@
         "reason": "the claim path decides whose turn it is across every Organization, before it knows which one it will serve, so the Organizations that have work cannot sit behind the wall they are the key to; a row holds an Organization's id and when it next needs a look, never a job, a payload or a name, and is removed when the Organization has no work"
       },
       {
+        "table": "kernel.job_counts",
+        "reason": "the operator reads how many jobs the whole cell has in each state without counting them: one row for each Organization that has jobs, kept by triggers in the statement that changes the jobs, holding numbers and one time, never a job or a name, and removed when the Organization has none; a transaction bound to an Organization writes only its own row"
+      },
+      {
         "table": "kernel.job_schedules",
         "reason": "a schedule of the whole cell fires once for each period however many servers run, decided by one UPDATE on the database's clock; it is about the installation, not an Organization"
       },

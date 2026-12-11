@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
@@ -24,6 +25,8 @@ const (
 	DefaultConcurrency = 4
 	// DefaultHang is how long a singleton may go without showing progress.
 	DefaultHang = 5 * time.Minute
+	// DefaultViewEvery is how often a server tells the Observer how many jobs the cell has in each state.
+	DefaultViewEvery = 10 * time.Second
 	// DefaultPool and DefaultTxLimit are the data layer's defaults for the size of the pool and its limit on an idle transaction.
 	DefaultPool    = 10
 	DefaultTxLimit = 30 * time.Second
@@ -83,6 +86,8 @@ type Config struct {
 	TxLimit time.Duration
 	// FullRecheck is the longest an Organization at its limit waits when no job ends to wake it.
 	FullRecheck time.Duration
+	// ViewEvery is how often each server reads the cell's counts and tells the Observer; zero is DefaultViewEvery.
+	ViewEvery time.Duration
 }
 
 func (c Config) withDefaults() Config {
@@ -98,6 +103,7 @@ func (c Config) withDefaults() Config {
 	c.Pool = orInt(c.Pool, DefaultPool)
 	c.TxLimit = orDuration(c.TxLimit, DefaultTxLimit)
 	c.FullRecheck = orDuration(c.FullRecheck, 5*time.Second)
+	c.ViewEvery = orDuration(c.ViewEvery, DefaultViewEvery)
 	if c.Observer == nil {
 		c.Observer = silent{}
 	}
@@ -579,4 +585,28 @@ func clamp32(n int) int32 {
 		return math.MinInt32
 	}
 	return int32(n)
+}
+
+// View is the whole cell's jobs by state, for an operator: how many wait for their time (Scheduled), are ready (Pending), run, failed
+// for good or are parked, in how many Organizations, and how long the oldest ready job has been ready.
+type View struct {
+	Scheduled, Pending, Running, Failed, Parked int64
+	Organizations                               int64
+	OldestReady                                 time.Duration
+}
+
+// OperatorView reads the counts every Organization keeps and sums them: a read of one small table with a row for each Organization
+// that has jobs, whatever the number of jobs; the jobs are not read.
+func (q *Queue) OperatorView(ctx context.Context) (View, error) {
+	var v View
+	err := admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) error {
+		r, err := claimdb.New(tx).OperatorView(ctx, q.now())
+		if err != nil {
+			return err
+		}
+		v = View{Scheduled: r.Scheduled, Pending: r.Pending, Running: r.Running, Failed: r.Failed, Parked: r.Parked, Organizations: r.Organizations,
+			OldestReady: max(time.Duration(r.OldestReadyMs)*time.Millisecond, 0)}
+		return nil
+	})
+	return v, err
 }

@@ -33,6 +33,9 @@ type counter struct {
 	// leakedNow is the last count of leaked runs told for each kind, and leakedMax the largest of any.
 	leakedNow map[string]int
 	leakedMax int
+	// view is the last counts told, and views how many times.
+	view  View
+	views int
 	// target and done: done is closed when target jobs have succeeded.
 	target int
 	done   chan struct{}
@@ -73,6 +76,13 @@ func (c *counter) Late(name string, _ time.Duration, reason string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.late = append(c.late, name+":"+reason)
+}
+
+func (c *counter) Counts(v View) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.view = v
+	c.views++
 }
 
 func (c *counter) count(o Outcome) int {

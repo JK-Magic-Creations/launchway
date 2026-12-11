@@ -234,6 +234,16 @@ metrics adapter turns these into counters and histograms. The age of the oldest 
 queue depth for an Organization is `Stats`. There is no depth per kind across Organizations on purpose: no query may count
 across the wall.
 
+The cell as a whole is `OperatorView`: how many jobs are scheduled, ready, running, failed and parked, in how many Organizations,
+and how long the oldest ready job has been ready. Each server reads it every `Config.ViewEvery` and tells the Observer
+(`Counts`). It is read from `kernel.job_counts`, never from the jobs: the rows of that table are kept by triggers on
+`kernel.jobs` in the statement that changes the jobs, one row for each Organization that has jobs and none for the others, so no
+one row is written by the whole cell and the sum reads as many rows as there are Organizations with work. Every change of a job
+takes its Organization's row of counts before its row of the round, and the claim visit takes them in that order too, so no two
+transactions wait for each other. A check on the table (no count below zero) turns a drift into a failed statement.
+`TestTheCountsEqualAFullCountAfterTenThousandMixedOperationsUnderEightWorkers` and
+`TestReadingTheCountsNeverTouchesTheJobsTable` hold it to that.
+
 ## Why the tables look like this
 
 The queue has to be fair across a million Organizations, cost nothing for the idle ones, and never scan.

@@ -155,3 +155,16 @@ FOR KEY SHARE;
 -- name: CountRound :one
 -- How many Organizations are in the round. A reading for the tests and for an operator: it counts, so it is not for a hot path.
 SELECT count(*) FROM kernel.job_orgs;
+
+-- name: OperatorView :one
+-- The whole cell's jobs by state, summed from the counts each Organization keeps (a row for each Organization that has jobs), and when
+-- long the oldest ready job has been ready (none: nothing). The jobs themselves are not read.
+SELECT
+    coalesce(sum(scheduled), 0)::bigint AS scheduled,
+    coalesce(sum(pending), 0)::bigint AS pending,
+    coalesce(sum(running), 0)::bigint AS running,
+    coalesce(sum(failed), 0)::bigint AS failed,
+    coalesce(sum(parked), 0)::bigint AS parked,
+    count(*)::bigint AS organizations,
+    coalesce((extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - min(oldest_ready_at))) * 1000)::bigint, 0)::bigint AS oldest_ready_ms
+FROM kernel.job_counts;

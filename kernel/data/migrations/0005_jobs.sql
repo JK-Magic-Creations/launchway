@@ -96,7 +96,7 @@ DECLARE
     row_org uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.organization_id ELSE NEW.organization_id END;
 BEGIN
     IF bound IS NOT NULL AND bound <> row_org THEN
-        RAISE EXCEPTION 'a transaction bound to one Organization writes only that Organization''s row of the round'
+        RAISE EXCEPTION 'a transaction bound to one Organization writes only that Organization''s row of the round or of the counts'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
     IF TG_OP = 'DELETE' THEN
@@ -108,6 +108,112 @@ $$;
 
 CREATE TRIGGER job_orgs_bound BEFORE INSERT OR UPDATE OR DELETE ON kernel.job_orgs
     FOR EACH ROW EXECUTE FUNCTION kernel.job_orgs_bound();
+
+-- How many jobs each Organization has in each state, and when its oldest ready job was due: what the operator reads to see the
+-- whole cell without counting the jobs. A row for each Organization that has jobs, kept by triggers on the jobs table in the
+-- same statement that changes them, so it is never behind the jobs it counts; it goes when the Organization has none. Spread over
+-- the Organizations, so no one row is written by the whole cell; the sum is read through the global door.
+CREATE TABLE kernel.job_counts (
+    organization_id uuid NOT NULL,
+    scheduled bigint NOT NULL DEFAULT 0,
+    pending bigint NOT NULL DEFAULT 0,
+    running bigint NOT NULL DEFAULT 0,
+    failed bigint NOT NULL DEFAULT 0,
+    parked bigint NOT NULL DEFAULT 0,
+    oldest_ready_at timestamptz,
+    CONSTRAINT job_counts_pkey PRIMARY KEY (organization_id),
+    CONSTRAINT job_counts_counts_check CHECK (scheduled >= 0 AND pending >= 0 AND running >= 0 AND failed >= 0 AND parked >= 0)
+) WITH (fillfactor = 70, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 200, autovacuum_analyze_scale_factor = 0, autovacuum_analyze_threshold = 500);
+
+CREATE TRIGGER job_counts_bound BEFORE INSERT OR UPDATE OR DELETE ON kernel.job_counts
+    FOR EACH ROW EXECUTE FUNCTION kernel.job_orgs_bound();
+
+-- The ready job that has waited longest, found again from this index when the one that was oldest leaves.
+CREATE INDEX jobs_org_id_run_at_pending_idx ON kernel.jobs (org_id, run_at) WHERE state = 'pending';
+
+CREATE FUNCTION kernel.job_counts_inserted() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog
+AS $$
+BEGIN
+    INSERT INTO kernel.job_counts AS c (organization_id, scheduled, pending, running, failed, parked, oldest_ready_at)
+    SELECT n.org_id,
+        count(*) FILTER (WHERE n.state = 'scheduled'), count(*) FILTER (WHERE n.state = 'pending'),
+        count(*) FILTER (WHERE n.state = 'running'), count(*) FILTER (WHERE n.state = 'failed'),
+        count(*) FILTER (WHERE n.state = 'parked'), min(n.run_at) FILTER (WHERE n.state = 'pending')
+    FROM new_rows n GROUP BY n.org_id ORDER BY n.org_id
+    ON CONFLICT (organization_id) DO UPDATE SET
+        scheduled = c.scheduled + EXCLUDED.scheduled, pending = c.pending + EXCLUDED.pending,
+        running = c.running + EXCLUDED.running, failed = c.failed + EXCLUDED.failed, parked = c.parked + EXCLUDED.parked,
+        oldest_ready_at = least(c.oldest_ready_at, EXCLUDED.oldest_ready_at);
+    RETURN NULL;
+END;
+$$;
+
+CREATE FUNCTION kernel.job_counts_deleted() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog
+AS $$
+BEGIN
+    UPDATE kernel.job_counts c SET
+        scheduled = c.scheduled - g.scheduled, pending = c.pending - g.pending, running = c.running - g.running,
+        failed = c.failed - g.failed, parked = c.parked - g.parked,
+        oldest_ready_at = CASE WHEN g.oldest IS NOT NULL AND c.oldest_ready_at <= g.oldest
+            THEN (SELECT min(j.run_at) FROM kernel.jobs j WHERE j.org_id = c.organization_id AND j.state = 'pending')
+            ELSE c.oldest_ready_at END
+    FROM (
+        SELECT o.org_id,
+            count(*) FILTER (WHERE o.state = 'scheduled') AS scheduled, count(*) FILTER (WHERE o.state = 'pending') AS pending,
+            count(*) FILTER (WHERE o.state = 'running') AS running, count(*) FILTER (WHERE o.state = 'failed') AS failed,
+            count(*) FILTER (WHERE o.state = 'parked') AS parked, min(o.run_at) FILTER (WHERE o.state = 'pending') AS oldest
+        FROM old_rows o GROUP BY o.org_id ORDER BY o.org_id
+    ) g
+    WHERE c.organization_id = g.org_id;
+    DELETE FROM kernel.job_counts c
+    WHERE c.organization_id IN (SELECT o.org_id FROM old_rows o)
+      AND c.scheduled + c.pending + c.running + c.failed + c.parked = 0;
+    RETURN NULL;
+END;
+$$;
+
+CREATE FUNCTION kernel.job_counts_updated() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog
+AS $$
+BEGIN
+    UPDATE kernel.job_counts c SET
+        scheduled = c.scheduled + d.scheduled, pending = c.pending + d.pending, running = c.running + d.running,
+        failed = c.failed + d.failed, parked = c.parked + d.parked,
+        oldest_ready_at = CASE WHEN d.left_oldest IS NOT NULL AND c.oldest_ready_at <= d.left_oldest
+            THEN (SELECT min(j.run_at) FROM kernel.jobs j WHERE j.org_id = c.organization_id AND j.state = 'pending')
+            ELSE least(c.oldest_ready_at, d.joined_oldest) END
+    FROM (
+        SELECT m.org_id,
+            count(*) FILTER (WHERE m.new_state = 'scheduled') - count(*) FILTER (WHERE m.old_state = 'scheduled') AS scheduled,
+            count(*) FILTER (WHERE m.new_state = 'pending') - count(*) FILTER (WHERE m.old_state = 'pending') AS pending,
+            count(*) FILTER (WHERE m.new_state = 'running') - count(*) FILTER (WHERE m.old_state = 'running') AS running,
+            count(*) FILTER (WHERE m.new_state = 'failed') - count(*) FILTER (WHERE m.old_state = 'failed') AS failed,
+            count(*) FILTER (WHERE m.new_state = 'parked') - count(*) FILTER (WHERE m.old_state = 'parked') AS parked,
+            min(m.old_run_at) FILTER (WHERE m.old_state = 'pending') AS left_oldest,
+            min(m.new_run_at) FILTER (WHERE m.new_state = 'pending') AS joined_oldest
+        FROM (
+            SELECT o.org_id, o.state AS old_state, o.run_at AS old_run_at, n.state AS new_state, n.run_at AS new_run_at
+            FROM old_rows o JOIN new_rows n ON n.org_id = o.org_id AND n.id = o.id
+            WHERE o.state <> n.state OR (n.state = 'pending' AND o.run_at <> n.run_at)
+        ) m
+        GROUP BY m.org_id ORDER BY m.org_id
+    ) d
+    WHERE c.organization_id = d.org_id;
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER jobs_counted_on_insert AFTER INSERT ON kernel.jobs
+    REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION kernel.job_counts_inserted();
+CREATE TRIGGER jobs_counted_on_update AFTER UPDATE ON kernel.jobs
+    REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION kernel.job_counts_updated();
+CREATE TRIGGER jobs_counted_on_delete AFTER DELETE ON kernel.jobs
+    REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION kernel.job_counts_deleted();
 
 -- Whose turn it is: the entries after the one a server stopped at, no filter.
 CREATE INDEX job_orgs_ready_organization_id_idx ON kernel.job_orgs (organization_id) WHERE is_ready;

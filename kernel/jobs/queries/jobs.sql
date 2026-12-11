@@ -57,6 +57,12 @@ ON CONFLICT (organization_id) DO UPDATE SET
     is_ready = (excluded.is_ready AND NOT job_orgs.is_full) OR job_orgs.is_ready,
     due_at = least(job_orgs.due_at, excluded.due_at);
 
+-- name: LockCounts :exec
+-- The Organization's row of counts, held for the rest of the transaction. Every change of a job takes this row (through the
+-- triggers) before the Organization's row of the round, so a visit that is about to change jobs takes it first, in that order: two
+-- transactions never hold one each and wait for the other's.
+SELECT 1 FROM kernel.job_counts WHERE organization_id = @org_id FOR NO KEY UPDATE;
+
 -- name: LockOrganization :one
 -- The Organization's row of the round, held for the rest of the transaction: one claim at a time for an Organization.
 SELECT weight FROM kernel.job_orgs WHERE organization_id = @org_id FOR UPDATE;

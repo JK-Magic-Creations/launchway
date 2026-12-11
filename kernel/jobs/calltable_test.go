@@ -16,7 +16,7 @@ import (
 // jobsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb.
 func jobsCalls() call.Table[jobsdb.Queries] {
 	return call.Table[jobsdb.Queries]{
-		Names: []string{"CancelJob", "CancelScheduled", "CheckFence", "ClaimJob", "CompleteJob", "CountRunning", "DatabaseNow", "DeferJob", "DropIdleOrganization", "ExpireJob", "ExtendLease", "FailJob", "FindPending", "InsertJob", "InsertJobs", "ListExpiredLeases", "ListExpiredLeasesAt", "ListStuck", "LockOrganization", "OrganizationNeeds", "OrganizationStats", "ParkJob", "PromoteScheduled", "PromoteScheduledAt", "ReleaseJob", "RetryJob", "SettleOrganization", "TouchOrganization", "WakeOrganization"},
+		Names: []string{"CancelJob", "CancelScheduled", "CheckFence", "ClaimJob", "CompleteJob", "CountRunning", "DatabaseNow", "DeferJob", "DropIdleOrganization", "ExpireJob", "ExtendLease", "FailJob", "FindPending", "InsertJob", "InsertJobs", "ListExpiredLeases", "ListExpiredLeasesAt", "ListStuck", "LockCounts", "LockOrganization", "OrganizationNeeds", "OrganizationStats", "ParkJob", "PromoteScheduled", "PromoteScheduledAt", "ReleaseJob", "RetryJob", "SettleOrganization", "TouchOrganization", "WakeOrganization"},
 		Calls: []call.Call[jobsdb.Queries]{
 			{Name: "CancelJob", Run: runCancelJob},
 			{Name: "CancelScheduled", Run: runCancelScheduled},
@@ -36,6 +36,7 @@ func jobsCalls() call.Table[jobsdb.Queries] {
 			{Name: "ListExpiredLeases", Run: runListExpiredLeases},
 			{Name: "ListExpiredLeasesAt", Run: runListExpiredLeasesAt},
 			{Name: "ListStuck", Run: runListStuck},
+			{Name: "LockCounts", Run: runLockCounts},
 			{Name: "LockOrganization", Run: runLockOrganization},
 			{Name: "OrganizationNeeds", Run: runOrganizationNeeds},
 			{Name: "OrganizationStats", Run: runOrganizationStats, Unsupported: []string{"jobsdb.OrganizationStatsParams"}},
@@ -239,6 +240,15 @@ func runListStuck(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune c
 	r0, err := qr.ListStuck(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectjobsdbListStuckRow)
+	return out
+}
+
+func runLockCounts(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "LockCounts", &a1)
+	call.ID(&out.Given, a1)
+	out.Err = qr.LockCounts(ctx, a1)
 	return out
 }
 
