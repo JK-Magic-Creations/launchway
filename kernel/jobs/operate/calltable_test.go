@@ -1,4 +1,4 @@
-package jobs
+package operate
 
 // The call table of the wall suite for the queries of the walled job table: tools/walltable writes such a table next to a
 // queries package, and the same text is kept here, in a test file, because a kernel package may not import the test helpers

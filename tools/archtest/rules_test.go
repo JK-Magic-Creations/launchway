@@ -158,9 +158,10 @@ func TestTheReflectionHomesArePinned(t *testing.T) {
 // The places that may use the doors out of the wall are pinned: a new one is a design decision, and shows here.
 func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 	want := map[string][]string{
-		"wall-tested":        {"internal/testlib/wall/leaky", "kernel/jobs"},
-		"tenancy-admin":      {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs", "internal/testlib", "internal/testlib/wall", "internal/testlib/wall/example"},
-		"global-work":        {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs", "internal/testlib", "internal/testlib/wall"},
+		"wall-tested":        {"internal/testlib/wall/leaky", "kernel/jobs/operate"},
+		"jobs-operate":       {"kernel/jobs", "kernel/jobs/operate"},
+		"tenancy-admin":      {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "internal/testlib", "internal/testlib/wall", "internal/testlib/wall/example"},
+		"global-work":        {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "internal/testlib", "internal/testlib/wall"},
 		"scope-from-context": {"kernel/tenancy", "internal/testlib"},
 	}
 	seen := 0

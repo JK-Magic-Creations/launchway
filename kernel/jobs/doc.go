@@ -1,26 +1,10 @@
-// Package jobs is the kernel part for background work, and the only way any code does it: everything that happens outside
-// a request is a job in the queue or a task the part runs for the cell (a schedule or a singleton); no other package starts
-// a goroutine, a ticker or a retry loop of its own.
+// Package jobs is what a module uses for background work: register a handler for a kind of job, enqueue jobs for its own
+// Organization in the transaction that makes the change they follow, cancel and retry them, subscribe the Organization to a
+// schedule of its own, and take the lease a handler is given. Nothing here can start or stop the queue, register a schedule or a
+// singleton of the whole cell, sweep an Organization that is being deleted or read the counts of the whole cell: that work
+// belongs to the installation and is in kernel/jobs/operate, which a module may not import (a rule of quality/rules.json
+// refuses it, and the pinned list in this package's test names every exported name that may be here).
 //
-// # The shape
-//
-// A job is a row of the table kernel.jobs, behind the wall like every table of an Organization. Queue.Enqueue takes the
-// caller's own transaction, so the job exists if and only if the caller's change committed. A server (Queue.Start) claims jobs
-// a short transaction at a time and runs each handler inside a new transaction bound to the job's Organization; the handler's
-// effects and the deletion of the job commit together, so a job that ran has run exactly once, and one that did not commit
-// has left no trace.
-//
-// # Fairness
-//
-// The claim path never scans the queue. A small table, kernel.job_orgs, holds one row for each Organization that has work (and
-// none for an idle one). Servers walk the ready Organizations in the order of their ids, each from where it stopped, so an
-// Organization with a million jobs gets one turn in the round like every other (one with a larger limit of running jobs gets
-// more), and a turn writes nothing. Inside the turn, the Organization's own index gives its next job by priority and age. docs/jobs.md has the
-// whole picture.
-//
-// # What a handler may rely on
-//
-// Its lease has a fence that grows with every claim; Fenced says in the database, in the handler's own transaction, that the
-// lease is still its own, and holds the job against a new claim until the transaction ends. A handler that panics or returns
-// an error has failed: its effects are rolled back and it is tried again after a back-off, until its attempts are used up.
+// A Registry and a Queue are made by the operator (see kernel/jobs/operate) and handed over with RegistryOf and QueueOf; they are
+// the same registry and queue, seen through the part of them a module may use. docs/jobs.md has the whole picture.
 package jobs

@@ -251,6 +251,20 @@ func (s *source) outsideContexts(lit *ast.FuncLit) []hit {
 // wallViolation is a package that registers module migrations and has no test of the wall.
 type wallViolation struct{ rel, msg string }
 
+// completenessTest is the test a home with a hand-written call table must have: it reads the queries package and fails when the
+// table names fewer queries than the package has.
+const completenessTest = "TestTheCallTableNamesEveryQuery"
+
+// declaresFunc says whether the file declares a top-level function of the name.
+func declaresFunc(s *source, name string) bool {
+	for _, d := range s.file.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // checkWallTested holds a module to the wall suite. The rule's targets are three names, each from the module's root: the
 // type of the migrations, the suite's entry point and the suite's Module type. It refuses
 //   - a package that makes a value of the migrations type in code that is not a test (a literal, a variable, a conversion,
@@ -262,6 +276,17 @@ type wallViolation struct{ rel, msg string }
 //
 // Its home lists the directories that register migrations on purpose without the test, or give the suite a call table
 // kept by hand because their queries take structures the generator does not build.
+// withoutCompleteness are the homes with a hand-written call table and no completeness test.
+func withoutCompleteness(handTables, complete map[string]bool) []wallViolation {
+	var out []wallViolation
+	for dir := range handTables {
+		if !complete[dir] {
+			out = append(out, wallViolation{rel: dir, msg: "this home's call table is written by hand, so it needs a test named " + completenessTest + " that reads the queries package and fails when the table leaves a query out"})
+		}
+	}
+	return out
+}
+
 func checkWallTested(sources []*source, r rule) []wallViolation {
 	if len(r.Targets) != 3 {
 		return []wallViolation{{rel: "quality/rules.json", msg: "the walltested rule names the migrations type, the suite's entry point and its Module type"}}
@@ -269,6 +294,9 @@ func checkWallTested(sources []*source, r rule) []wallViolation {
 	typeDir := path.Dir(r.Targets[0])
 	registers := make(map[string]*source, len(sources))
 	tested := map[string]bool{}
+	// handTables are the homes whose call table is written by hand (a kernel package cannot import the test helpers, so the tool's
+	// table has no place there), and complete the ones that name the test that reads the queries package and says what the table leaves out.
+	handTables, complete := make(map[string]bool), make(map[string]bool)
 	var out []wallViolation
 	for _, s := range sources {
 		dir := path.Dir(s.rel)
@@ -278,10 +306,16 @@ func checkWallTested(sources []*source, r rule) []wallViolation {
 		if s.isTest && runsTheSuite(s, r.Targets[1]) {
 			tested[dir] = true
 		}
-		if !slices.Contains(r.Home, dir) {
-			out = append(out, uncheckedTables(s, r.Targets[2])...)
+		if s.isTest && declaresFunc(s, completenessTest) {
+			complete[dir] = true
+		}
+		if unchecked := uncheckedTables(s, r.Targets[2]); !slices.Contains(r.Home, dir) {
+			out = append(out, unchecked...)
+		} else if len(unchecked) > 0 {
+			handTables[dir] = true
 		}
 	}
+	out = append(out, withoutCompleteness(handTables, complete)...)
 	for dir, s := range registers {
 		if tested[dir] || slices.Contains(r.Home, path.Dir(s.rel)) {
 			continue

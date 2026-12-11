@@ -1,0 +1,173 @@
+package jobs
+
+import (
+	"context"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// What a handler is given, and what it returns.
+type (
+	// Lease is what a handler holds while it runs; see operate.Lease.
+	Lease = operate.Lease
+	// JobID names a job.
+	JobID = operate.JobID
+	// Handler is a kind's work inside a transaction bound to the job's Organization.
+	Handler = operate.Handler
+	// LongHandler is a kind's work that outlasts any transaction; it returns the short write of its result.
+	LongHandler = operate.LongHandler
+	// Record is the short write that a long handler's result is kept by.
+	Record = operate.Record
+	// KindOptions are the settings of a kind of job.
+	KindOptions = operate.KindOptions
+	// Option changes how one job is enqueued.
+	Option = operate.Option
+	// Stats are the numbers of one Organization's jobs.
+	Stats = operate.Stats
+	// Stuck is a failed or parked job of one Organization.
+	Stuck = operate.Stuck
+	// Err is an error of the jobs part; match it with errors.Is.
+	Err = operate.Err
+)
+
+// The limits a module's settings are held to.
+const (
+	// MaxPayloadBytes is the largest payload of a job.
+	MaxPayloadBytes = operate.MaxPayloadBytes
+	// DefaultTxTimeout is how long a handler that works inside a transaction may run when its kind says nothing.
+	DefaultTxTimeout = operate.DefaultTxTimeout
+	// MaxTxTimeout is the longest a handler may hold its transaction.
+	MaxTxTimeout = operate.MaxTxTimeout
+	// DefaultLongTimeout is how long a long handler may run when its kind says nothing.
+	DefaultLongTimeout = operate.DefaultLongTimeout
+	// MaxLongTimeout is the longest a long handler may run.
+	MaxLongTimeout = operate.MaxLongTimeout
+	// RecordTimeout is how long the short write of a long handler's result may take.
+	RecordTimeout = operate.RecordTimeout
+	// MinPeriod is the shortest period of a schedule.
+	MinPeriod = operate.MinPeriod
+	// MaxHandBacks is how many servers may hand a job back for not knowing its kind before it is parked.
+	MaxHandBacks = operate.MaxHandBacks
+)
+
+// The errors a module can meet.
+const (
+	// ErrWrongOrganization means a scope was given in a transaction bound to another Organization.
+	ErrWrongOrganization = operate.ErrWrongOrganization
+	// ErrInvalid means an argument the part refuses.
+	ErrInvalid = operate.ErrInvalid
+	// ErrPayloadTooLarge means a payload over MaxPayloadBytes.
+	ErrPayloadTooLarge = operate.ErrPayloadTooLarge
+	// ErrLeaseLost means the lease is no longer the caller's; what it wrote in the same transaction is rolled back.
+	ErrLeaseLost = operate.ErrLeaseLost
+	// ErrUnknownKind means a kind that is not registered.
+	ErrUnknownKind = operate.ErrUnknownKind
+	// ErrSealed means the registry is in use and takes no more registrations.
+	ErrSealed = operate.ErrSealed
+	// ErrDuplicateName means the name is already registered.
+	ErrDuplicateName = operate.ErrDuplicateName
+	// ErrNotPeriodic means the kind has no schedule of its own for each Organization.
+	ErrNotPeriodic = operate.ErrNotPeriodic
+	// ErrStopSchedule is what a handler returns to end the schedule of its Organization.
+	ErrStopSchedule = operate.ErrStopSchedule
+)
+
+// RunAt makes a job run at a time.
+func RunAt(t time.Time) Option { return operate.RunAt(t) }
+
+// Delay makes a job wait this long.
+func Delay(d time.Duration) Option { return operate.Delay(d) }
+
+// DedupKey allows one waiting job of the kind with this key in the Organization.
+func DedupKey(key string) Option { return operate.DedupKey(key) }
+
+// Priority makes a job go before others of lower priority.
+func Priority(n int) Option { return operate.Priority(n) }
+
+// MaxAttempts sets how many times a job is tried.
+func MaxAttempts(n int) Option { return operate.MaxAttempts(n) }
+
+// Timeout sets how long one run of the job may last.
+func Timeout(d time.Duration) Option { return operate.Timeout(d) }
+
+// PayloadVersion sets the version of the payload's shape.
+func PayloadVersion(n int) Option { return operate.PayloadVersion(n) }
+
+// Fenced is Lease.Fenced.
+func Fenced(ctx context.Context, tx tenancy.Tx, lease Lease) error {
+	return operate.Fenced(ctx, tx, lease)
+}
+
+// Registry is the part of the registry of kinds a module may use: it says what the module's handlers are.
+type Registry struct{ r *operate.Registry }
+
+// RegistryOf is the registry the operator made, seen through what a module may use.
+func RegistryOf(r *operate.Registry) *Registry { return &Registry{r: r} }
+
+// Register adds a kind of job whose handler works inside a transaction.
+func (r *Registry) Register(kind string, h Handler, opts KindOptions) error {
+	return r.r.Register(kind, h, opts)
+}
+
+// RegisterLong adds a kind of job whose handler works with no transaction and returns the short write of its result.
+func (r *Registry) RegisterLong(kind string, h LongHandler, opts KindOptions) error {
+	return r.r.RegisterLong(kind, h, opts)
+}
+
+// EveryOrganization makes a kind a schedule of its own for each Organization that subscribes (Queue.Subscribe).
+func (r *Registry) EveryOrganization(kind string, period time.Duration) error {
+	return r.r.EveryOrganization(kind, period)
+}
+
+// EveryOrganizationAt is EveryOrganization once a day at a time of day (HH:MM) on the clock of a time zone.
+func (r *Registry) EveryOrganizationAt(kind, at, zone string) error {
+	return r.r.EveryOrganizationAt(kind, at, zone)
+}
+
+// Queue is the part of the queue a module may use: it works for the Organization of the transaction it is given.
+type Queue struct{ q *operate.Queue }
+
+// QueueOf is the queue the operator made, seen through what a module may use.
+func QueueOf(q *operate.Queue) *Queue { return &Queue{q: q} }
+
+// Enqueue adds a job of a kind in the caller's transaction, for the Organization the transaction is bound to.
+func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payload any, opts ...Option) (JobID, error) {
+	return q.q.Enqueue(ctx, tx, scope, kind, payload, opts...)
+}
+
+// EnqueueMany adds a job of a kind for each payload, in the caller's transaction.
+func (q *Queue) EnqueueMany(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payloads []any, opts ...Option) ([]JobID, error) {
+	return q.q.EnqueueMany(ctx, tx, scope, kind, payloads, opts...)
+}
+
+// Cancel removes a job that has not started and says whether it did.
+func (q *Queue) Cancel(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id JobID) (bool, error) {
+	return q.q.Cancel(ctx, tx, scope, id)
+}
+
+// Retry puts a failed or parked job back and says whether it did.
+func (q *Queue) Retry(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id JobID) (bool, error) {
+	return q.q.Retry(ctx, tx, scope, id)
+}
+
+// Stats are the numbers of the Organization's own jobs.
+func (q *Queue) Stats(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (Stats, error) {
+	return q.q.Stats(ctx, tx, scope)
+}
+
+// Stuck lists the Organization's failed and parked jobs after an id.
+func (q *Queue) Stuck(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after JobID, n int) ([]Stuck, error) {
+	return q.q.Stuck(ctx, tx, scope, after, n)
+}
+
+// Subscribe starts the Organization's schedule of a kind registered with EveryOrganization.
+func (q *Queue) Subscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string) error {
+	return q.q.Subscribe(ctx, tx, scope, kind)
+}
+
+// Unsubscribe ends the Organization's schedule of a kind.
+func (q *Queue) Unsubscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string) error {
+	return q.q.Unsubscribe(ctx, tx, scope, kind)
+}

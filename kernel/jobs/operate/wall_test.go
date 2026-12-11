@@ -1,4 +1,4 @@
-package jobs
+package operate
 
 import (
 	"context"
@@ -51,7 +51,7 @@ func insertParams(org, id uuid.UUID, topic string) jobsdb.InsertJobParams {
 // The call table is written by a tool in the places that have a package to put it in; here it is kept by hand, so a query
 // added to the package and left out of the table would go unproved. This test reads the package and says so.
 func TestTheCallTableNamesEveryQuery(t *testing.T) {
-	files, err := os.ReadDir("internal/jobsdb")
+	files, err := os.ReadDir("../internal/jobsdb")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestTheCallTableNamesEveryQuery(t *testing.T) {
 		if !strings.HasSuffix(entry.Name(), ".go") {
 			continue
 		}
-		f, perr := parser.ParseFile(fset, "internal/jobsdb/"+entry.Name(), nil, 0)
+		f, perr := parser.ParseFile(fset, "../internal/jobsdb/"+entry.Name(), nil, 0)
 		if perr != nil {
 			t.Fatal(perr)
 		}

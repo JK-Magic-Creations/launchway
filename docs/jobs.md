@@ -8,11 +8,21 @@ other piece of code.
 This page is for module authors first (what to write), then for the people who run a cell (how it behaves), then for
 reviewers (why the tables look the way they do).
 
+There are two packages. `kernel/jobs` is what a module imports: registering a handler (`Register`, `RegisterLong`,
+`EveryOrganization`, `EveryOrganizationAt`), `Enqueue`, `EnqueueMany`, `Cancel`, `Retry`, `Stats`, `Stuck`, `Subscribe` and
+`Unsubscribe` for the Organization of the transaction it is given, and the lease. `kernel/jobs/operate` is the operator's: it
+makes the registry and the queue, starts and stops the queue, registers the schedules and singletons of the whole cell, sweeps
+the Organizations being deleted and reads the counts of the whole cell. A module may not import it (the rule `jobs-operate`
+refuses it, with a fixture for each operator function), so no module can start or stop the queue, register work of the cell or
+read across Organizations. The wiring makes the operator's registry and queue and hands each to the modules through
+`jobs.RegistryOf` and `jobs.QueueOf`. In this page `jobs.` is the module's package for registering and enqueueing, and
+`operate.` the operator's, for the rest.
+
 ## The short version
 
 Register a handler when the program starts:
 
-    reg := jobs.NewRegistry()
+    reg := jobs.RegistryOf(operatorRegistry)
     err := reg.Register("invoice.send", func(ctx context.Context, tx tenancy.Tx, lease jobs.Lease, payload []byte) error {
         var in struct{ InvoiceID uuid.UUID }
         if err := json.Unmarshal(payload, &in); err != nil {
@@ -149,7 +159,9 @@ parked with the reason written down. Parked is a state to look at, never a drop:
 
 ## Schedules
 
-    reg.Every("trim.audit", time.Hour, func(ctx context.Context, lease jobs.Lease) error { ... })
+    reg.Every("trim.audit", time.Hour, func(ctx context.Context, lease operate.Lease) error { ... })
+
+`reg` is the operator's `*operate.Registry`: a schedule of the cell is the installation's, not a module's.
 
 A schedule of the cell runs once each period however many servers there are. The servers race on one statement in the
 database and one of them wins; the winner runs the function on its own task. The decision uses the database's clock.
@@ -186,13 +198,15 @@ behind and reported to the Observer (`ErrIgnoredStop`). A singleton's run must c
 
 ### Deleting Organizations
 
-Nothing but a schedule completes a deletion: `jobs.SweepDeletions(registry, cell, period)` registers one, which sweeps each
+Nothing but a schedule completes a deletion: `operate.SweepDeletions(registry, cell, period)` registers one, which sweeps each
 Organization that is being deleted a bounded number of batches at a time, until its rows (its jobs with them) are gone, and
 takes it out of the round.
 
 ## Singletons
 
-    reg.Singleton("search.reindex", func(ctx context.Context, lease jobs.Lease) error { ... })
+    reg.Singleton("search.reindex", func(ctx context.Context, lease operate.Lease) error { ... })
+
+Also on the operator's registry.
 
 Exactly one server of the cell runs it. The holder renews a lease in the database; if it stops or is cut off, another
 server takes over once the lease has ended, with a larger fence, and the old holder's context is cancelled. A takeover first
@@ -212,7 +226,7 @@ checks `lease.Fenced` inside `admin.Global` before a write that must not be repe
 
 ## Starting and stopping
 
-    queue, err := jobs.NewQueue(jobs.Config{Cell: cell, Registry: reg, Clock: clock.Real(), Observer: obs})
+    queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: reg, Clock: clock.Real(), Observer: obs})
     running, err := queue.Start(ctx)
     ...
     err = running.Stop(shutdownCtx)

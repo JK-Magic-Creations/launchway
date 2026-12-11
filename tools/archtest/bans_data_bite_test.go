@@ -68,6 +68,39 @@ func tf(name, path, src, want string, more map[string]string) dataFixture {
 	return dataFixture{banFixture{name, path, src, want}, more}
 }
 
+// jobsFixture is a tree with the jobs part: the part a module uses, and the operator's part under it.
+var jobsFixture = overlay(tenancyFixture, map[string]string{
+	"kernel/jobs/j.go": "package jobs\n\nfunc Enqueue(args ...any) {}\n",
+	"kernel/jobs/operate/o.go": "package operate\n\ntype Queue struct{}\n\ntype Running struct{}\n\ntype Registry struct{}\n\n" +
+		"func NewQueue(args ...any) *Queue { return nil }\nfunc NewRegistry() *Registry { return nil }\n" +
+		"func (*Queue) Start(args ...any) *Running { return nil }\nfunc (*Running) Stop(args ...any) {}\n" +
+		"func (*Queue) OperatorView(args ...any) {}\nfunc (*Registry) Every(args ...any) {}\nfunc (*Registry) Singleton(args ...any) {}\n" +
+		"func SweepDeletions(args ...any) {}\n",
+})
+
+// hostileModule is a module file that imports the operator's part and calls what it names.
+func hostileModule(call string) string {
+	return head + "import o \"example.test/fx/kernel/jobs/operate\"\n\nfunc f(q *o.Queue, r *o.Registry, run *o.Running) {\n\t" + call + "\n\t_, _, _ = q, r, run\n}\n"
+}
+
+var operateFixtures = []dataFixture{
+	tf("a module that makes a queue", "modules/evil/a.go", hostileModule("o.NewQueue()"), "jobs-operate", jobsFixture),
+	tf("a module that makes a registry", "modules/evil/a.go", hostileModule("o.NewRegistry()"), "jobs-operate", jobsFixture),
+	tf("a module that starts the queue", "modules/evil/a.go", hostileModule("q.Start()"), "jobs-operate", jobsFixture),
+	tf("a module that stops the queue", "modules/evil/a.go", hostileModule("run.Stop()"), "jobs-operate", jobsFixture),
+	tf("a module that registers a schedule of the whole cell", "modules/evil/a.go", hostileModule("r.Every()"), "jobs-operate", jobsFixture),
+	tf("a module that registers a singleton", "modules/evil/a.go", hostileModule("r.Singleton()"), "jobs-operate", jobsFixture),
+	tf("a module that sweeps the Organizations being deleted", "modules/evil/a.go", hostileModule("o.SweepDeletions()"), "jobs-operate", jobsFixture),
+	tf("a module that reads the counts of the whole cell", "modules/evil/a.go", hostileModule("q.OperatorView()"), "jobs-operate", jobsFixture),
+	tf("a module that imports the operator's part for its tests", "modules/m/a_test.go", head+"import _ \"example.test/fx/kernel/jobs/operate\"\n", "jobs-operate", jobsFixture),
+	tf("the request path, which has no home yet", "kernel/api/a.go", hostileModule("q.Start()"), "jobs-operate", jobsFixture),
+	tf("the server's wiring, which has no home yet", "cmd/server/a.go", hostileModule("q.Start()"), "jobs-operate", jobsFixture),
+	tf("the part a module uses imports the operator's part", "kernel/jobs/a.go", hostileModule("q.Start()"), "", jobsFixture),
+	tf("the part a module uses reaches for the admin part", "kernel/jobs/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.Sweep() }\n", "tenancy-admin", jobsFixture),
+	tf("the part a module uses reaches for global work", "kernel/jobs/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Global() }\n", "global-work", jobsFixture),
+	tf("the part a module uses waits and tries again", "kernel/jobs/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Backoff() }\n", "retry-loop", overlay(jobsFixture, waitFixture)),
+}
+
 var tenancyFixtures = []dataFixture{
 	tf("a method reached by a computed name in the wall suite", "internal/testlib/wall/w.go", head+"import \"reflect\"\n\nfunc f(x any) { _ = reflect.ValueOf(x).MethodByName(\"E\" + \"xec\") }\n", "reflection", nil),
 	tf("global work in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() any { return admin.Global }\n", "tenancy-admin", tenancyFixture),
@@ -80,10 +113,10 @@ var tenancyFixtures = []dataFixture{
 	tf("a module that imports the admin part for its tests", "modules/m/a_test.go", head+"import _ \"example.test/fx/kernel/tenancy/admin\"\n", "tenancy-admin", tenancyFixture),
 	tf("the admin part in the request path, which has no home yet", "kernel/api/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.GetByID() }\n", "tenancy-admin", tenancyFixture),
 	tf("the admin part in the access part, which has no home yet", "kernel/access/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.GetByID() }\n", "tenancy-admin", tenancyFixture),
-	tf("the admin part in the jobs part", "kernel/jobs/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.Sweep() }\n", "", tenancyFixture),
+	tf("the admin part in the jobs part", "kernel/jobs/operate/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.Sweep() }\n", "", tenancyFixture),
 	tf("the admin part in the server's wiring, which has no home yet", "cmd/server/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() any { return a.New() }\n", "tenancy-admin", tenancyFixture),
 	tf("global work called in another kernel part", "kernel/events/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Global() }\n", "tenancy-admin", tenancyFixture),
-	tf("global work in the jobs part", "kernel/jobs/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Global() }\n", "", tenancyFixture),
+	tf("global work in the jobs part", "kernel/jobs/operate/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Global() }\n", "", tenancyFixture),
 	tf("global work in the request path is refused by its own rule", "kernel/api/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Global() }\n", "global-work", tenancyFixture),
 	tf("the Organization read from the context in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() any { return tenancy.OrganizationIDFromContext }\n", "scope-from-context", tenancyFixture),
 	tf("the Organization read from the context for authorisation", "kernel/access/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.OrganizationIDFromContext() }\n", "scope-from-context", tenancyFixture),
@@ -116,12 +149,15 @@ var tenancyFixtures = []dataFixture{
 	tf("a module's table that is a literal", "modules/m/m_test.go", wallModule("Calls: []any{}"), "wall-tested", wallFixture),
 	tf("a module's table that is a call with an argument", "modules/m/m_test.go", wallModule("Calls: notescalls.Calls(1)"), "wall-tested", wallFixture),
 	tf("a module with no table", "modules/m/m_test.go", wallModule(""), "wall-tested", wallFixture),
+	tf("a home whose hand-written table has no completeness test", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "wall-tested", wallFixture),
+	tf("a home whose hand-written table has its completeness test", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "",
+		overlay(wallFixture, map[string]string{"kernel/jobs/operate/c_test.go": head + "import \"testing\"\n\nfunc TestTheCallTableNamesEveryQuery(t *testing.T) { t.Error(1) }\n"})),
 	tf("a module's table assigned later", "modules/m/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()[:0]\n}\n", "wall-tested", wallFixture),
 	tf("a module's table assigned from the generated call", "modules/m/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()\n}\n", "", wallFixture),
 	tf("a door's function that uses the caller's context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),
 	tf("a door's function that makes a root context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f() {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = context.Background(), inner })\n}\n", "door-context", tenancyFixture),
 	tf("a door's function that makes a todo context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f() {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = context.TODO(), inner })\n}\n", "door-context", tenancyFixture),
-	tf("the kernel-work door's function that uses the caller's context", "kernel/jobs/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy/admin\"\n)\n\nfunc f(ctx context.Context) {\n\tadmin.Global(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),
+	tf("the kernel-work door's function that uses the caller's context", "kernel/jobs/operate/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy/admin\"\n)\n\nfunc f(ctx context.Context) {\n\tadmin.Global(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),
 	tf("a door's function that uses only its own context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(inner context.Context) { _ = inner })\n\t_ = ctx\n}\n", "", tenancyFixture),
 	tf("a door's function that shadows the outer name with its own parameter", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(ctx context.Context) { _ = ctx })\n}\n", "", tenancyFixture),
 	tf("a local function called Global", "modules/m/a.go", head+"func Global() {}\n\nfunc f() { Global() }\n", "", nil),
@@ -140,15 +176,15 @@ var jobsFixtures = []dataFixture{
 	tf("a wait inside a retry loop in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() {\n\tfor range 3 {\n\t\twait.For()\n\t}\n}\n", "retry-loop", waitFixture),
 	tf("a wait as a function value", "kernel/a/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() any { return wait.For }\n", "retry-loop", waitFixture),
 	tf("a back-off in a test of a module", "modules/m/a_test.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Backoff() }\n", "retry-loop", waitFixture),
-	tf("a back-off in the jobs part", "kernel/jobs/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Backoff() }\n", "", waitFixture),
+	tf("a back-off in the jobs part", "kernel/jobs/operate/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Backoff() }\n", "", waitFixture),
 	tf("a wait in the data part", "kernel/data/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.For() }\n", "", waitFixture),
 	tf("a wait in the waiting part itself", "kernel/wait/b.go", head+"func g() { For() }\n", "", waitFixture),
 	tf("read-only global work in the request path", "kernel/api/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.ReadGlobal() }\n", "global-work", tenancyFixture),
 	tf("read-only global work in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() any { return admin.ReadGlobal }\n", "tenancy-admin", tenancyFixture),
-	tf("read-only global work in the jobs part", "kernel/jobs/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.ReadGlobal() }\n", "", tenancyFixture),
+	tf("read-only global work in the jobs part", "kernel/jobs/operate/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.ReadGlobal() }\n", "", tenancyFixture),
 }
 
-var dataFixtures = slices.Concat(coreDataFixtures, tenancyFixtures, jobsFixtures)
+var dataFixtures = slices.Concat(coreDataFixtures, tenancyFixtures, jobsFixtures, operateFixtures)
 
 var coreDataFixtures = []dataFixture{
 	df("a statement run on a struct", "kernel/a/a.go", "import \"context\"\n\ntype db struct{}\n\nfunc (db) Exec(ctx context.Context, sql string, args ...any) error { return nil }\n\nfunc f(ctx context.Context, d db) { _ = d.Exec(ctx, \"x\") }\n", "statement-call"),

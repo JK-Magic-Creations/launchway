@@ -225,3 +225,13 @@ func (w *Watcher) RowVersions(ctx context.Context, schema, table string) string 
 	}
 	return doc
 }
+
+// NewOrganization makes an Organization in the cell and returns its scope, for a test of what a module does for one Organization.
+func NewOrganization(t testing.TB, cell *admin.Cell, slug string) tenancy.Scope {
+	t.Helper()
+	o, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug, Name: slug})
+	if err != nil {
+		t.Fatalf("wall: make an Organization: %v", err)
+	}
+	return admin.OrgScope(o)
+}

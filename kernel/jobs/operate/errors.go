@@ -1,4 +1,4 @@
-package jobs
+package operate
 
 // Err is an error of the jobs part. Match it with errors.Is; the text is for people.
 type Err string

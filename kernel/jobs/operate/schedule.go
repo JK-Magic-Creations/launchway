@@ -1,4 +1,4 @@
-package jobs
+package operate
 
 import (
 	"encoding/binary"
