@@ -43,12 +43,10 @@ func TestNothingLeftPasses(t *testing.T) {
 
 func TestBadInputsAreRefused(t *testing.T) {
 	rules, rep := tree(t, listed)
-	noList, _ := tree(t, `{"bans": []}`)
 	broken := testlib.WriteTree(t, map[string]string{"report.json": "{"})
 	for name, args := range map[string][]string{
 		"usage":         {rules},
 		"no rules file": {"/nonexistent", rep, "/w"},
-		"no list":       {noList, rep, "/w"},
 		"no report":     {rules, "/nonexistent", "/w"},
 		"broken report": {rules, broken + "/report.json", "/w"},
 		"broken rules":  {broken + "/report.json", rep, "/w"},

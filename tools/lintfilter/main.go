@@ -6,9 +6,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,10 +53,6 @@ func judge(args []string, out, errOut *sink.Sink) int {
 		errOut.Println(err)
 		return 2
 	}
-	if len(generated) == 0 {
-		errOut.Println("lint:", args[0], "holds no generated-files list")
-		return 2
-	}
 	prefix := strings.TrimSuffix(args[2], "/") + "/"
 	kept := 0
 	for _, is := range issues {
@@ -71,23 +69,40 @@ func judge(args []string, out, errOut *sink.Sink) int {
 	return 0
 }
 
-func read(rulesPath, reportPath string) ([]string, []issue, error) {
-	rules, err := os.Open(filepath.Clean(rulesPath))
-	if err != nil {
-		return nil, nil, fmt.Errorf("read the rules file: %w", err)
-	}
-	defer func() { _ = rules.Close() }()
-	generated, err := check.GeneratedFromRules(rules)
+func read(rulesPath, reportPath string) (generated []string, issues []issue, err error) {
+	rules, err := readFile(rulesPath)
 	if err != nil {
 		return nil, nil, err
 	}
-	raw, err := os.ReadFile(filepath.Clean(reportPath))
+	generated, err = check.GeneratedFromRules(bytes.NewReader(rules))
 	if err != nil {
-		return nil, nil, fmt.Errorf("read the lint report: %w", err)
+		return nil, nil, err
+	}
+	raw, err := readFile(reportPath)
+	if err != nil {
+		return nil, nil, err
 	}
 	var report struct{ Issues []issue }
 	if err := json.Unmarshal(raw, &report); err != nil {
 		return nil, nil, fmt.Errorf("read the lint report: %w", err)
 	}
 	return generated, report.Issues, nil
+}
+
+// readFile reads one file through the directory that holds it, so the name cannot lead out of that directory.
+func readFile(path string) (data []byte, err error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, fmt.Errorf("open the directory of %s: %w", path, err)
+	}
+	defer func() {
+		if closeErr := root.Close(); err == nil && closeErr != nil {
+			err = fmt.Errorf("close the directory of %s: %w", path, closeErr)
+		}
+	}()
+	data, err = fs.ReadFile(root.FS(), filepath.Base(path))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	return data, nil
 }

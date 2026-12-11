@@ -88,14 +88,14 @@ func judgeServiceFindings(doc pipelineDoc, root string) []string {
 	var out []string
 	judge, err := os.ReadFile(filepath.Clean(filepath.Join(root, "scripts", "ci", "judge.sh")))
 	if err != nil {
-		return []string{"scripts/ci/judge.sh: " + err.Error()}
+		return []string{"scripts/ci/judge.sh is needed to check the judge step's wiring, and cannot be read"}
 	}
 	if !strings.Contains(string(judge), "scripts/ci/go-env.sh") {
 		out = append(out, "step judge names a service, but scripts/ci/judge.sh does not read its address from scripts/ci/go-env.sh")
 	}
 	env, err := os.ReadFile(filepath.Clean(filepath.Join(root, "scripts", "ci", "go-env.sh")))
 	if err != nil {
-		return append(out, "scripts/ci/go-env.sh: "+err.Error())
+		return append(out, "scripts/ci/go-env.sh is needed to check the judge step's wiring, and cannot be read")
 	}
 	if !strings.Contains(string(env), "export LAUNCHWAY_TEST_POSTGRES=") && !strings.Contains(string(env), "LAUNCHWAY_TEST_POSTGRES=\"${LAUNCHWAY_TEST_POSTGRES") {
 		out = append(out, "scripts/ci/go-env.sh does not export LAUNCHWAY_TEST_POSTGRES, the service's address")
