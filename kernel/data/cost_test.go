@@ -13,7 +13,7 @@ func BenchmarkSmallTransaction(b *testing.B) {
 	pool := openPool(b, data.Config{MaxConns: 1})
 	b.ResetTimer()
 	for range b.N {
-		err := pool.InTx(b.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+		err := pool.InTx(b.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
 			var n int
 			return tx.QueryRow(ctx, "SELECT 1").Scan(&n)
 		})

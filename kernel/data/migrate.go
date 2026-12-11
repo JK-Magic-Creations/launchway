@@ -232,7 +232,16 @@ func applyInTransaction(ctx context.Context, conn *pgx.Conn, m Migration, sc *sc
 			return errors.Join(err, rollback(ctx, tx))
 		}
 	}
-	if err = record(ctx, tx, m, sc.clock.Now().Sub(start)); err != nil {
+	// A file that runs in a transaction can leave an invalid index too (CREATE INDEX ... ON ONLY on a partitioned table
+	// is invalid until every partition's index is attached): none is left behind by any file.
+	invalid, err := dbq.New(tx).InvalidIndexes(ctx, m.Source)
+	if err == nil && len(invalid) > 0 {
+		err = fmt.Errorf("%w: %s.%s", ErrInvalidIndex, m.Source, strings.Join(invalid, ", "))
+	}
+	if err == nil {
+		err = record(ctx, tx, m, sc.clock.Now().Sub(start))
+	}
+	if err != nil {
 		return errors.Join(err, rollback(ctx, tx))
 	}
 	return tx.Commit(ctx)
@@ -300,7 +309,7 @@ func (p *Pool) VerifySchema(ctx context.Context, sources ...Source) error {
 		return err
 	}
 	var rows []applied
-	err = p.InTx(ctx, TxOptions{ReadOnly: true}, func(ctx context.Context, tx DBTX) (err error) {
+	err = p.InTx(ctx, TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx DBTX) (err error) {
 		rows, err = readLedger(ctx, dbq.New(tx))
 		return err
 	})

@@ -448,17 +448,25 @@ func sweep(ctx context.Context, c *pgx.Conn, keep string) error {
 }
 
 // stale says whether a database of the helper is old enough to remove. A clone carries its age in its name, a template in
-// its note; one with neither is left alone.
+// its note. A template or a building database with no date in its note was never stamped (a run was killed between making
+// it and dating it), so it is removed as soon as it is not the one wanted. Any other database is left alone.
 func stale(name, note string, now int64) bool {
 	switch {
 	case strings.HasPrefix(name, "lw_test_"):
 		return age(strings.TrimPrefix(name, "lw_test_"), now) > staleClone
 	case strings.HasSuffix(name, "_building"):
-		return age(note, now) > staleClone
+		return !dated(note) || age(note, now) > staleClone
 	case strings.HasPrefix(name, "lw_tpl_"):
-		return age(note, now) > staleTemplate
+		return !dated(note) || age(note, now) > staleTemplate
 	}
 	return false
+}
+
+// dated says whether a note starts with a number of seconds.
+func dated(note string) bool {
+	digits, _, _ := strings.Cut(note, "_")
+	_, err := strconv.ParseInt(digits, 10, 64)
+	return err == nil
 }
 
 // age is how many seconds before now a leading number of seconds was; text that does not start with one is no age.

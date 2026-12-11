@@ -16,7 +16,7 @@ import (
 func setting(t *testing.T, pool *data.Pool, name string) string {
 	t.Helper()
 	var value string
-	err := pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) (err error) {
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) (err error) {
 		value, err = fixturedb.New(tx).Setting(ctx, name)
 		return err
 	})

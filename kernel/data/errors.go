@@ -24,6 +24,9 @@ var (
 	ErrIdleInTransaction = errors.New("data: idle in transaction too long")
 	// ErrCheckFailed means the check TxOptions.Check runs before the commit refused it; the transaction was rolled back.
 	ErrCheckFailed = errors.New("data: the check before commit refused the transaction")
+	// ErrNoCheck means a transaction was asked for with no check before its commit and without saying it is unbound, or
+	// with both a check and the unbound option.
+	ErrNoCheck = errors.New("data: a transaction needs a Check, or the Unbound option and nothing else")
 	// ErrStaleBinding means a connection carried an Organization binding at the start of a transaction: it was
 	// changed outside a transaction. The transaction was not run and the connection was closed.
 	ErrStaleBinding = errors.New("data: the connection carries an Organization binding from outside a transaction")

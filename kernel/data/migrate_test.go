@@ -332,3 +332,14 @@ func TestAnInvalidIndexIsFoundWhateverTheFileSaysAboutIt(t *testing.T) {
 		t.Fatalf("got %v, want ErrInvalidIndex", err)
 	}
 }
+
+// A file that runs in a transaction cannot leave an invalid index behind either: the migration is rolled back.
+func TestATransactionalFileThatLeavesAnInvalidIndexIsRolledBack(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("onlyindex")); !errors.Is(err, data.ErrInvalidIndex) {
+		t.Fatalf("got %v, want ErrInvalidIndex", err)
+	}
+	if got := ledger(t, url); len(got) != 1 || got[0] != "kernel/ledger_and_wall" {
+		t.Fatalf("the ledger holds %v after the refused file", got)
+	}
+}

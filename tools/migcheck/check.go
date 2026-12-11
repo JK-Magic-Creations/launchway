@@ -34,7 +34,7 @@ func Check(ctx context.Context, db catq.DBTX, rules Rules, sources ...data.Sourc
 
 // CheckPool is Check on a data.Pool, in a read-only transaction: it reads the database through the same door the server does.
 func CheckPool(ctx context.Context, pool *data.Pool, rules Rules, sources ...data.Source) (found []Finding, err error) {
-	err = pool.InTx(ctx, data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) (err error) {
+	err = pool.InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) (err error) {
 		found, err = Check(ctx, tx, rules, sources...)
 		return err
 	})

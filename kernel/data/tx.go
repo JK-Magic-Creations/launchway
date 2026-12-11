@@ -69,6 +69,11 @@ type TxOptions struct {
 	// part uses it to confirm, as the last thing before the commit, that the transaction is still bound to the
 	// Organization it began with (see BoundOrganization).
 	Check func(ctx context.Context, tx DBTX) error
+	// Unbound says the transaction is deliberately not bound to an Organization, so no check runs before its commit.
+	// Without a Check or this, InTx refuses the transaction (ErrNoCheck): a caller does not leave the check out by
+	// forgetting it. An architecture rule allows this field only in the server's wiring, the migration runner, the
+	// migration check and the test helpers; everything else goes through the tenancy part, which sets Check.
+	Unbound bool
 }
 
 func (o TxOptions) reruns() int { return max(o.RerunUpTo, 0) }
@@ -82,6 +87,9 @@ func (o TxOptions) reruns() int { return max(o.RerunUpTo, 0) }
 // An error that ends the transaction for one of the known reasons is returned as the matching ErrXxx of this
 // package, wrapped around the driver's error; any other error fn returns is returned as it is.
 func (p *Pool) InTx(ctx context.Context, opts TxOptions, fn func(ctx context.Context, tx DBTX) error) error {
+	if (opts.Check == nil) == !opts.Unbound {
+		return ErrNoCheck
+	}
 	limit := opts.reruns()
 	for attempt := 0; ; attempt++ {
 		err := p.attempt(ctx, opts, fn)

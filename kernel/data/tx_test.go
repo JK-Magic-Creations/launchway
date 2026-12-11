@@ -49,7 +49,7 @@ type widgets struct {
 func newWidgets(t *testing.T, cfg data.Config) *widgets {
 	t.Helper()
 	w := &widgets{pool: openPool(t, cfg), org: newID(t), id: newID(t)}
-	err := w.pool.InTx(t.Context(), data.TxOptions{}, func(ctx context.Context, tx data.DBTX) error {
+	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		q, err := w.bind(ctx, tx)
 		if err != nil {
 			return err
@@ -73,7 +73,7 @@ func (w *widgets) bind(ctx context.Context, tx data.DBTX) (*fixturedb.Queries, e
 func (w *widgets) name(t *testing.T) string {
 	t.Helper()
 	var name string
-	err := w.pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
 		q, err := w.bind(ctx, tx)
 		if err != nil {
 			return err
@@ -99,7 +99,7 @@ func (w *widgets) rename(ctx context.Context, tx data.DBTX, name string) error {
 
 func TestInTxCommitsWhenTheFunctionSucceeds(t *testing.T) {
 	w := newWidgets(t, data.Config{})
-	err := w.pool.InTx(t.Context(), data.TxOptions{}, func(ctx context.Context, tx data.DBTX) error {
+	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		return w.rename(ctx, tx, "committed")
 	})
 	if err != nil || w.name(t) != "committed" {
@@ -110,7 +110,7 @@ func TestInTxCommitsWhenTheFunctionSucceeds(t *testing.T) {
 func TestInTxRollsBackAndReturnsTheFunctionsOwnError(t *testing.T) {
 	w := newWidgets(t, data.Config{})
 	sentinel := errors.New("the function failed")
-	err := w.pool.InTx(t.Context(), data.TxOptions{}, func(ctx context.Context, tx data.DBTX) error {
+	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		if err := w.rename(ctx, tx, "never"); err != nil {
 			return err
 		}
@@ -132,7 +132,7 @@ func TestInTxRollsBackAndRepanicsWhenTheFunctionPanics(t *testing.T) {
 				t.Errorf("the panic was lost or changed: %v", r)
 			}
 		}()
-		err := w.pool.InTx(t.Context(), data.TxOptions{}, func(ctx context.Context, tx data.DBTX) error {
+		err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 			if err := w.rename(ctx, tx, "never"); err != nil {
 				return err
 			}
@@ -147,7 +147,7 @@ func TestInTxRollsBackAndRepanicsWhenTheFunctionPanics(t *testing.T) {
 
 func TestInTxReadOnlyRefusesWrites(t *testing.T) {
 	w := newWidgets(t, data.Config{})
-	err := w.pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
 		return w.rename(ctx, tx, "never")
 	})
 	var pgErr *pgconn.PgError
@@ -163,7 +163,7 @@ func TestInTxRunsAgainAfterASerializationFailure(t *testing.T) {
 	var attempts atomic.Int32
 	worker := func(name string) error {
 		first := true
-		return w.pool.InTx(t.Context(), data.TxOptions{Isolation: data.Serializable, RerunUpTo: data.DefaultRerun}, func(ctx context.Context, tx data.DBTX) error {
+		return w.pool.InTx(t.Context(), data.TxOptions{Unbound: true, Isolation: data.Serializable, RerunUpTo: data.DefaultRerun}, func(ctx context.Context, tx data.DBTX) error {
 			attempts.Add(1)
 			q, err := w.bind(ctx, tx)
 			if err != nil {
@@ -204,7 +204,7 @@ func TestInTxRetriesAreBounded(t *testing.T) {
 	conflict := &pgconn.PgError{Code: "40001"}
 	for _, c := range []struct{ retries, runs int }{{0, 1}, {2, 3}, {-1, 1}} {
 		runs := 0
-		err := w.pool.InTx(t.Context(), data.TxOptions{RerunUpTo: c.retries}, func(context.Context, data.DBTX) error {
+		err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true, RerunUpTo: c.retries}, func(context.Context, data.DBTX) error {
 			runs++
 			return conflict
 		})
@@ -221,7 +221,7 @@ func TestInTxRetriesAreBounded(t *testing.T) {
 func TestInTxRetriesADeadlockToo(t *testing.T) {
 	w := newWidgets(t, data.Config{})
 	runs := 0
-	err := w.pool.InTx(t.Context(), data.TxOptions{RerunUpTo: 2}, func(context.Context, data.DBTX) error {
+	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true, RerunUpTo: 2}, func(context.Context, data.DBTX) error {
 		runs++
 		if runs == 1 {
 			return &pgconn.PgError{Code: "40P01"}
@@ -237,7 +237,7 @@ func TestCancellingDuringTheWaitBetweenRetriesStopsAtOnce(t *testing.T) {
 	w := newWidgets(t, data.Config{})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	err := w.pool.InTx(ctx, data.TxOptions{RerunUpTo: 2}, func(context.Context, data.DBTX) error {
+	err := w.pool.InTx(ctx, data.TxOptions{Unbound: true, RerunUpTo: 2}, func(context.Context, data.DBTX) error {
 		cancel()
 		return &pgconn.PgError{Code: "40001"}
 	})
@@ -252,22 +252,22 @@ func TestCancellationAndDeadlineHaveTheirOwnErrors(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	time.AfterFunc(100*time.Millisecond, cancel)
-	if err := w.pool.InTx(ctx, data.TxOptions{}, sleep); !errors.Is(err, data.ErrCanceled) || !errors.Is(err, context.Canceled) {
+	if err := w.pool.InTx(ctx, data.TxOptions{Unbound: true}, sleep); !errors.Is(err, data.ErrCanceled) || !errors.Is(err, context.Canceled) {
 		t.Errorf("cancel: got %v", err)
 	}
 	short, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer stop()
-	if err := w.pool.InTx(short, data.TxOptions{}, sleep); !errors.Is(err, data.ErrDeadline) || !errors.Is(err, context.DeadlineExceeded) {
+	if err := w.pool.InTx(short, data.TxOptions{Unbound: true}, sleep); !errors.Is(err, data.ErrDeadline) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("deadline: got %v", err)
 	}
-	if err := w.pool.InTx(ctx, data.TxOptions{}, sleep); !errors.Is(err, data.ErrCanceled) {
+	if err := w.pool.InTx(ctx, data.TxOptions{Unbound: true}, sleep); !errors.Is(err, data.ErrCanceled) {
 		t.Errorf("a context that has already ended: got %v", err)
 	}
 }
 
 func TestStatementTimeoutEndsALongStatement(t *testing.T) {
 	w := newWidgets(t, data.Config{StatementTimeout: 150 * time.Millisecond})
-	err := w.pool.InTx(t.Context(), data.TxOptions{}, func(ctx context.Context, tx data.DBTX) error {
+	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		return fixturedb.New(tx).Sleep(ctx, 30)
 	})
 	if !errors.Is(err, data.ErrStatementTimeout) {
@@ -280,7 +280,7 @@ func TestLockTimeoutEndsAWaitForALock(t *testing.T) {
 	held, release := make(chan struct{}), make(chan struct{})
 	holder := make(chan error, 1)
 	go func() {
-		holder <- w.pool.InTx(t.Context(), data.TxOptions{}, func(ctx context.Context, tx data.DBTX) error {
+		holder <- w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 			if err := w.rename(ctx, tx, "held"); err != nil {
 				return err
 			}
@@ -290,7 +290,7 @@ func TestLockTimeoutEndsAWaitForALock(t *testing.T) {
 		})
 	}()
 	<-held
-	err := w.pool.InTx(t.Context(), data.TxOptions{}, func(ctx context.Context, tx data.DBTX) error {
+	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		return w.rename(ctx, tx, "blocked")
 	})
 	close(release)
@@ -304,7 +304,7 @@ func TestLockTimeoutEndsAWaitForALock(t *testing.T) {
 
 func TestIdleInTransactionTimeoutEndsAForgottenTransaction(t *testing.T) {
 	w := newWidgets(t, data.Config{IdleInTxTimeout: 200 * time.Millisecond})
-	err := w.pool.InTx(t.Context(), data.TxOptions{}, func(ctx context.Context, tx data.DBTX) error {
+	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		if _, err := w.bind(ctx, tx); err != nil {
 			return err
 		}

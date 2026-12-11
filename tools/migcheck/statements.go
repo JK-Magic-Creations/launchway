@@ -117,6 +117,7 @@ func (fc *fileCheck) run() []Finding {
 		fc.add(RuleInvalidSQL, nil, "this is not PostgreSQL (%v): migrations are written for PostgreSQL and nothing else", err)
 		return fc.out
 	}
+	fc.longNames()
 	if !fc.m.Transactional {
 		fc.checkNoTxShape(tree)
 	}
@@ -186,6 +187,9 @@ func (fc *fileCheck) expressions(raw *pg.RawStmt) {
 	switch raw.Stmt.Node.(type) {
 	case *pg.Node_SelectStmt, *pg.Node_CreateFunctionStmt:
 		return
+	}
+	for _, text := range nameProblems(raw.Stmt) {
+		fc.add(RuleIdentifier, raw, "%s", text)
 	}
 	for _, p := range expressionProblems(raw.Stmt, migrationFunctions(), [3]string{RuleUnlistedFunction, RuleUnlistedOperator, RuleUnlistedExpression}, true) {
 		fc.add(p.rule, raw, "%s", p.text)
@@ -505,6 +509,9 @@ func (fc *fileCheck) index(raw *pg.RawStmt, s *pg.IndexStmt) {
 	if m := s.AccessMethod; m != "" && m != "btree" && m != "gin" && m != "brin" {
 		fc.add(RuleIndexMethod, raw, "an index of the kind %s is not one a migration builds: use btree, gin or brin", m)
 	}
+	if s.Relation != nil && !s.Relation.Inh {
+		fc.add(RuleIndexOnly, raw, "an index made with ONLY on a partitioned table is invalid until every partition's index is attached, and attaching is not allowed: build the index on the partitioned table without ONLY")
+	}
 	if s.TableSpace != "" || len(s.Options) > 0 || indexElementOptions(s) {
 		fc.add(RuleIndexOption, raw, "an index has no storage options, tablespace, collation or operator class: those are an operator's choice, not a migration's")
 	}
@@ -636,4 +643,22 @@ func indexElementOptions(s *pg.IndexStmt) bool {
 		}
 	}
 	return false
+}
+
+// longNames refuses a name of more than 63 bytes. The parser cuts such a name short without a word, so the length is read
+// from the text of the file, token by token.
+func (fc *fileCheck) longNames() {
+	scan, err := pg.Scan(fc.sql)
+	if err != nil {
+		return
+	}
+	for _, tok := range scan.Tokens {
+		if tok.Token != pg.Token_IDENT {
+			continue
+		}
+		if text := strings.Trim(fc.sql[tok.Start:tok.End], `"`); len(text) > 63 {
+			fc.out = append(fc.out, Finding{Rule: RuleIdentifier, Where: fmt.Sprintf("%s:%d", fc.where, lineOf(fc.sql, int(tok.Start))),
+				Message: fmt.Sprintf("the name %q is longer than 63 bytes: PostgreSQL would cut it short without a word", text)})
+		}
+	}
 }

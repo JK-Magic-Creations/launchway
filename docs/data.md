@@ -68,6 +68,11 @@ connection is closed. Nothing is wiped when a connection goes back to the pool, 
 state; a connection is closed instead after a commit with an unknown outcome, a failed rollback or a stale binding. A
 database address that sets a setting of the `launchway.` namespace is refused when the pool opens.
 
+A transaction is asked for with a `Check` or with `Unbound`, never neither and never both (`ErrNoCheck`), so leaving the
+check out is a visible choice. An architecture rule allows `Unbound` only in the server's wiring, the data layer (the
+migration runner), the migration check and the test helpers. Reflection that reaches a method or field by a computed name
+(`MethodByName`, `Method`, `Call`, `FieldByName`) is banned everywhere, with an empty, pinned list of homes.
+
 `TxOptions.Check` runs after the function and before the commit, in the same transaction; if it fails the transaction is
 rolled back and the error wraps `ErrCheckFailed`. The tenancy part uses it to read `data.BoundOrganization` and confirm the
 binding did not change while the function ran.
@@ -129,7 +134,8 @@ The older build keeps running while the new one starts, so every change is made 
 - Build an index on an existing table `CONCURRENTLY`, alone in a `.notx.sql` file, with `IF NOT EXISTS`. If the build
   fails it leaves an invalid index. The runner does not read the index's name from the file: before a `.notx.sql` file runs
   it drops (concurrently) every invalid index in the source's schema, and after it runs any invalid index left there fails
-  the migration.
+  the migration. The same check runs after every file that runs in a transaction too, and `CREATE INDEX ... ON ONLY` (an
+  index that stays invalid) is refused.
 - Drop and rename only in a file named `NNNN_contract_name.sql`, after no running build uses the old name.
 
 ## Add a table
@@ -164,6 +170,13 @@ listed. It may not read the catalogue, the information schema or a `pg_` view, o
 (`current_setting('launchway....')`). Three directories are listed in `quality/rules.json` with their reason and kind:
 the data layer's own bookkeeping and the migration check (kind system: catalogue reads, the migration lock) and the test
 fixture (kind fixture: `set_config`, locks, sleeping). The check reads the query files too.
+
+The files in an output directory of sqlc are exactly the ones sqlc writes: `db.go`, `models.go` and one `NAME.sql.go` for
+each query file that names a query. Any other Go file there, a query file that names no query, a second sqlc
+configuration, or a query or output directory used by two entries is refused, and the `generated` gate holds the files to
+the bytes sqlc writes. The listed kinds of query directory are bound to their exact pair of directories in
+`quality/rules.json`: the fixture under `internal/testlib`, the system queries under `kernel/data`, `kernel/tenancy` or
+`tools/migcheck`. Tests of generated code live in a package beside it, not in it.
 
 ### Bulk writes
 
@@ -252,6 +265,9 @@ walked, and may call only the functions on a pinned list (`now`, `transaction_ti
 `char_length`, `octet_length`, `btrim`, `ltrim`, `rtrim`, `abs`, `jsonb_typeof`, `jsonb_array_length`, `starts_with`) and use
 only the pinned operators; a cast to a catalogue-lookup type (`regclass` and the like), an XML function and a collation are
 refused. An index has no `WITH`, tablespace, collation or operator class.
+
+Names: every table, column, constraint, index and schema name is lower-case letters, digits and underscores, starts with a
+letter and is at most 63 bytes (read from the file's own tokens, since the parser cuts a long name short silently).
 
 Statements: anything not listed above; a name without its schema, or in a schema that is not the source's own; a column
 type outside the list, a default that is more than a constant or `now()`, an identity or generated column; a table that is

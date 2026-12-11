@@ -47,6 +47,8 @@ const (
 	RuleUnlistedOperator   = "unlisted-operator"
 	RuleUnlistedExpression = "unlisted-expression"
 	RuleIndexOption        = "index-option"
+	RuleIndexOnly          = "index-only"
+	RuleIdentifier         = "identifier"
 )
 
 // The rules that read the catalogue of the migrated database.
@@ -88,7 +90,7 @@ func StatementRules() []string {
 		RulePersistence, RulePartition, RuleAlterAction, RuleDrop, RuleRename, RuleAlterType, RuleSetNotNull, RuleAddColumnNotNull,
 		RuleVolatileDefault, RuleConstraintNotValid, RuleUniqueUsingIndex, RuleIndexConcurrently, RuleConcurrentlyNoTx,
 		RuleNoTxShape, RuleDropIndex, RuleIndexMethod, RuleWallForm, RuleSecurityDefiner, RuleCommentTarget, RuleKernelOnly,
-		RuleUnlistedFunction, RuleUnlistedOperator, RuleUnlistedExpression, RuleIndexOption}
+		RuleUnlistedFunction, RuleUnlistedOperator, RuleUnlistedExpression, RuleIndexOption, RuleIndexOnly, RuleIdentifier}
 }
 
 // CatalogueRules lists every rule that reads the catalogue.

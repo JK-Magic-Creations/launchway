@@ -20,7 +20,7 @@ import (
 // connection away.
 func TestTheHandleIsNotAPgxTransactionAndRowsGiveNoConnection(t *testing.T) {
 	pool := openPool(t, data.Config{})
-	err := pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
 		if _, ok := tx.(pgx.Tx); ok {
 			t.Error("the handle is a pgx.Tx")
 		}
@@ -57,7 +57,7 @@ func TestTheHandleIsNotAPgxTransactionAndRowsGiveNoConnection(t *testing.T) {
 func TestAStaleBindingIsRefusedAndTheConnectionClosed(t *testing.T) {
 	pool := openPool(t, data.Config{MaxConns: 1})
 	pid := func() (n int32) {
-		err := pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+		err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
 			return tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&n)
 		})
 		if err != nil {
@@ -66,13 +66,13 @@ func TestAStaleBindingIsRefusedAndTheConnectionClosed(t *testing.T) {
 		return n
 	}
 	first := pid()
-	err := pool.InTx(t.Context(), data.TxOptions{}, func(ctx context.Context, tx data.DBTX) error {
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		return fixturedb.New(tx).LeakOrg(ctx, newID(t).String())
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(context.Context, data.DBTX) error {
+	err = pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(context.Context, data.DBTX) error {
 		t.Error("the function ran on a connection that carries a binding")
 		return nil
 	})
@@ -113,7 +113,7 @@ func TestRebindingInsideATransactionIsRefusedBeforeTheCommit(t *testing.T) {
 		t.Fatalf("got %v, want ErrCheckFailed", err)
 	}
 	var n int64
-	err = pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+	err = pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
 		q := fixturedb.New(tx)
 		if e := q.SetOrg(ctx, a.String()); e != nil {
 			return e
@@ -157,7 +157,7 @@ func TestOpenRefusesAnOrganizationSettingInTheAddress(t *testing.T) {
 // Even when something undid the session's limits, the transaction sets them again at its start.
 func TestLimitsAreSetInsideEveryTransaction(t *testing.T) {
 	pool := openPool(t, data.Config{StatementTimeout: 3_000_000_000})
-	err := pool.InTx(t.Context(), data.TxOptions{}, func(ctx context.Context, tx data.DBTX) error {
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		var v string
 		if e := tx.QueryRow(ctx, "SELECT current_setting('statement_timeout')").Scan(&v); e != nil {
 			return e
@@ -177,7 +177,7 @@ func TestACommitThatDidNotAnswerIsReportedAsUnknown(t *testing.T) {
 	pool := openPool(t, data.Config{})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	err := pool.InTx(ctx, data.TxOptions{}, func(context.Context, data.DBTX) error {
+	err := pool.InTx(ctx, data.TxOptions{Unbound: true}, func(context.Context, data.DBTX) error {
 		cancel() // the context ends after the work and before the commit
 		return nil
 	})
@@ -193,7 +193,7 @@ func TestACommitThatDidNotAnswerIsReportedAsUnknown(t *testing.T) {
 func TestNoRerunWithoutTheCallersWord(t *testing.T) {
 	pool := openPool(t, data.Config{})
 	runs := 0
-	err := pool.InTx(t.Context(), data.TxOptions{}, func(context.Context, data.DBTX) error {
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(context.Context, data.DBTX) error {
 		runs++
 		return &pgconn.PgError{Code: "40001"}
 	})
@@ -207,7 +207,7 @@ func TestNoRerunWithoutTheCallersWord(t *testing.T) {
 func TestOneCallCarriesOneStatement(t *testing.T) {
 	pool := openPool(t, data.Config{})
 	run := func(fn func(context.Context, data.DBTX) error) error {
-		return pool.InTx(t.Context(), data.TxOptions{}, fn)
+		return pool.InTx(t.Context(), data.TxOptions{Unbound: true}, fn)
 	}
 	err := run(func(ctx context.Context, tx data.DBTX) error {
 		_, e := tx.Exec(ctx, "SELECT 1; COMMIT")
@@ -245,4 +245,21 @@ func sqlStateOf(err error) string {
 		return pgErr.Code
 	}
 	return ""
+}
+
+// A transaction with no check before the commit must say so with the Unbound option, and the two never go together.
+func TestATransactionNeedsACheckOrTheUnboundOption(t *testing.T) {
+	pool := openPool(t, data.Config{})
+	noop := func(context.Context, data.DBTX) error { return nil }
+	for name, opts := range map[string]data.TxOptions{
+		"neither": {},
+		"both":    {Unbound: true, Check: func(context.Context, data.DBTX) error { return nil }},
+	} {
+		if err := pool.InTx(t.Context(), opts, noop); !errors.Is(err, data.ErrNoCheck) {
+			t.Errorf("%s: got %v, want ErrNoCheck", name, err)
+		}
+	}
+	if err := pool.InTx(t.Context(), data.TxOptions{Unbound: true}, noop); err != nil {
+		t.Errorf("unbound: %v", err)
+	}
 }

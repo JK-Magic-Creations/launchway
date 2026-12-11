@@ -56,7 +56,7 @@ func TestBulkInsertInChunksThroughAGeneratedQuery(t *testing.T) {
 		ids[i] = newID(t)
 	}
 	var count int64
-	err := pool.InTx(t.Context(), data.TxOptions{}, func(ctx context.Context, tx data.DBTX) error {
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		q := fixturedb.New(tx)
 		if e := q.SetOrg(ctx, org.String()); e != nil {
 			return e

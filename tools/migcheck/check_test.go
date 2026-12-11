@@ -68,7 +68,7 @@ func TestTheRepositoryMigrationsFollowTheConventions(t *testing.T) {
 	}
 	// The check must have seen something: the ledger is the one table of the kernel today.
 	var tables int
-	err = pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+	err = pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
 		cat, lerr := loadCatalogue(ctx, tx)
 		tables = len(cat)
 		return lerr

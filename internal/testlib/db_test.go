@@ -259,7 +259,7 @@ func TestProbeLoginMakesALoginThatIsDroppedAfterwards(t *testing.T) {
 
 func TestDataPoolRunsWithTheProductionHandleAndLimits(t *testing.T) {
 	pool := DataPool(t, fixture.Source())
-	err := pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
 		name, err := fixturedb.New(tx).Setting(ctx, "statement_timeout")
 		if err != nil || name != "30s" {
 			t.Errorf("statement_timeout %q, %v", name, err)
@@ -281,7 +281,8 @@ func TestStaleDatabasesAreRecognisedByTheirDate(t *testing.T) {
 		"fresh clone":        {"lw_test_999999000_ab", "", false},
 		"old template":       {"lw_tpl_abc", "900000000", true},
 		"fresh template":     {"lw_tpl_abc", "999990000", false},
-		"template no note":   {"lw_tpl_abc", "", false},
+		"template no note":   {"lw_tpl_abc", "", true},
+		"building no note":   {"lw_tpl_abc_building", "", true},
 		"old building":       {"lw_tpl_abc_building", "999990000", true},
 		"fresh building":     {"lw_tpl_abc_building", "999999900", false},
 		"someone else's one": {"production", "", false},

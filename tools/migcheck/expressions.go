@@ -1,7 +1,9 @@
 package migcheck
 
 import (
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	pg "github.com/pganalyze/pg_query_go/v6"
@@ -130,4 +132,55 @@ func operatorName(e *pg.A_Expr) string {
 		parts = append(parts, p.GetString_().GetSval())
 	}
 	return strings.Join(parts, ".")
+}
+
+func identifier() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]*$`) }
+
+// badIdentifier says whether a name is outside the one form every name takes: lower-case words and digits joined by
+// underscores, at most 63 bytes (what PostgreSQL keeps), so nothing quoted or odd is ever created.
+func badIdentifier(name string) bool {
+	return name != "" && (len(name) > 63 || !identifier().MatchString(name))
+}
+
+// nameProblems walks a statement and lists every table, column, constraint, index and schema name that is not an
+// identifier of the one form.
+func nameProblems(stmt *pg.Node) []string {
+	var out []string
+	check := func(kind, name string) {
+		if badIdentifier(name) {
+			out = append(out, kind+" name "+strconv.Quote(name)+" is not lower-case letters, digits and underscores starting with a letter, up to 63 bytes")
+		}
+	}
+	strs := func(kind string, nodes []*pg.Node) {
+		for _, n := range nodes {
+			check(kind, n.GetString_().GetSval())
+		}
+	}
+	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
+		switch n := m.(type) {
+		case *pg.RangeVar:
+			check("schema", n.Schemaname)
+			check("table", n.Relname)
+		case *pg.ColumnDef:
+			check("column", n.Colname)
+		case *pg.Constraint:
+			check("constraint", n.Conname)
+			strs("column", n.Keys)
+			strs("column", n.FkAttrs)
+			strs("column", n.PkAttrs)
+			strs("column", n.Including)
+		case *pg.IndexStmt:
+			check("index", n.Idxname)
+		case *pg.IndexElem:
+			check("column", n.Name)
+		case *pg.RenameStmt:
+			check("new", n.Newname)
+			check("old", n.Subname)
+		case *pg.AlterTableCmd:
+			check("column or constraint", n.Name)
+		case *pg.PartitionElem:
+			check("column", n.Name)
+		}
+	})
+	return out
 }
