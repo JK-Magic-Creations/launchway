@@ -87,7 +87,7 @@ func checkListPlans(t *testing.T, url string) {
 		{"by slug", "getOrganizationBySlug", []string{"'org777'"}},
 	}
 	for _, c := range cases {
-		plan := testlib.ExplainGeneric(t, url, testlib.GeneratedQuery(t, tenancyQueries, c.query), c.args...)
+		plan := testlib.ExplainGeneric(t, url, tenancyQueries, c.query, c.args...)
 		if len(plan.SeqScans) > 0 {
 			t.Errorf("%s: %s reads %v from beginning to end", c.name, c.query, plan.SeqScans)
 		}

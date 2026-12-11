@@ -69,8 +69,8 @@ state; a connection is closed instead after a commit with an unknown outcome, a 
 database address that sets a setting of the `launchway.` namespace is refused when the pool opens.
 
 A transaction is asked for with a `Check` or with `Unbound`, never neither and never both (`ErrNoCheck`), so leaving the
-check out is a visible choice. An architecture rule allows `Unbound` only in the server's wiring, the data layer (the
-migration runner), the migration check and the test helpers. Reflection that reaches a method or field by a computed name
+check out is a visible choice. An architecture rule allows `Unbound` only in the data layer (the migration runner), the migration check, the test
+helpers and the tenancy part's own core (which reads the table of Organizations with it). Reflection that reaches a method or field by a computed name
 (`MethodByName`, `Method`, `Call`, `FieldByName`) is banned everywhere, with an empty, pinned list of homes.
 
 `TxOptions.Check` runs after the function and before the commit, in the same transaction; if it fails the transaction is
@@ -168,15 +168,15 @@ operators, wherever they appear (select list, WHERE, DISTINCT ON, WINDOW, lockin
 CTE), so a function that runs text as SQL, takes a lock, sends a notice or changes a setting is refused for not being
 listed. It may not read the catalogue, the information schema or a `pg_` view, or read the Organization binding
 (`current_setting('launchway....')`). Three directories are listed in `quality/rules.json` with their reason and kind:
-the data layer's own bookkeeping and the migration check (kind system: catalogue reads, the migration lock) and the test
+the data layer's own bookkeeping and the migration check (kind system: catalogue reads, the migration lock), the tenancy part (kind tenancy: the system's functions and the binding of an Organization, the lock on one and the batched delete) and the test
 fixture (kind fixture: `set_config`, locks, sleeping). The check reads the query files too.
 
 The files in an output directory of sqlc are exactly the ones sqlc writes: `db.go`, `models.go` and one `NAME.sql.go` for
 each query file that names a query. Any other Go file there, a query file that names no query, a second sqlc
 configuration, or a query or output directory used by two entries is refused, and the `generated` gate holds the files to
 the bytes sqlc writes. The listed kinds of query directory are bound to their exact pair of directories in
-`quality/rules.json`: the fixture under `internal/testlib`, the system queries under `kernel/data`, `kernel/tenancy` or
-`tools/migcheck`. Tests of generated code live in a package beside it, not in it.
+`quality/rules.json`: the fixture under `internal/testlib`, the system queries under `kernel/data` or
+`tools/migcheck`, the tenancy queries under `kernel/tenancy`. Tests of generated code live in a package beside it, not in it.
 
 ### Bulk writes
 

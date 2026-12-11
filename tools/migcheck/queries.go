@@ -77,6 +77,9 @@ func checkQueryFile(where, dir, body string, rules Rules) []Finding {
 	switch kind {
 	case "system":
 		functions = append(functions, systemFunctions()...)
+	case "tenancy":
+		functions = append(functions, systemFunctions()...)
+		functions = append(functions, tenancyFunctions()...)
 	case "fixture":
 		functions = append(functions, fixtureFunctions()...)
 	}

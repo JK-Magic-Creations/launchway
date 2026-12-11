@@ -1,0 +1,6 @@
+version: "2"
+sql:
+  - queries: kernel/tenancy/queries
+    gen:
+      go:
+        out: kernel/tenancy/internal/tenancydb

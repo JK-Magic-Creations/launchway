@@ -9,7 +9,7 @@ func TestAGeneratedQueryIsFoundByItsConstantAndPlannedWithAGenericPlan(t *testin
 	}
 	url := DatabaseURL(t)
 	Analyze(t, url, "kernel.schema_migrations")
-	plan := ExplainGeneric(t, url, GeneratedQuery(t, "kernel/data/internal/dbq", "invalidIndexes"), "'kernel'")
+	plan := ExplainGeneric(t, url, "kernel/data/internal/dbq", "invalidIndexes", "'kernel'")
 	if plan.Returned < 0 || plan.Discarded < 0 {
 		t.Errorf("a plan with negative counts: %+v", plan)
 	}
@@ -20,5 +20,23 @@ func TestAPlanNamesTheTablesReadFromBeginningToEnd(t *testing.T) {
 	p := readPlan(t, doc)
 	if len(p.SeqScans) != 1 || p.SeqScans[0] != "things" || p.Returned != 2 || p.Discarded != 40 {
 		t.Errorf("got %+v", p)
+	}
+}
+
+func TestAnalyzeQuotesTheTableNameAndTakesNoStatement(t *testing.T) {
+	url := DatabaseURL(t)
+	for _, name := range []string{"kernel.schema_migrations; DROP TABLE kernel.schema_migrations", "a.b.c", "kernel.", `kernel."x`} {
+		r := &recorder{TB: t}
+		if !catch(func() { Analyze(r, url, name) }) || r.failed == "" {
+			t.Errorf("%q was accepted", name)
+		}
+	}
+	Analyze(t, url, "kernel.schema_migrations")
+}
+
+func TestExplainGenericTakesAQueryByNameOnly(t *testing.T) {
+	r := &recorder{TB: t}
+	if !catch(func() { ExplainGeneric(r, DatabaseURL(t), "kernel/data/internal/dbq", "SELECT 1") }) || r.failed == "" {
+		t.Fatal("text that is not the name of a generated query was run")
 	}
 }

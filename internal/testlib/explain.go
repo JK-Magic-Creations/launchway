@@ -9,7 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -87,13 +87,12 @@ type Plan struct {
 	Discarded int64
 }
 
-var identifier = regexp.MustCompile(`^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$`)
-
 // Analyze refreshes the planner's statistics of a table, as the owner of the database of appURL, so a plan test sees the plan
 // the table's real size would give.
 func Analyze(t testing.TB, appURL, table string) {
 	t.Helper()
-	if !identifier.MatchString(table) {
+	parts := strings.Split(table, ".")
+	if len(parts) > 2 || slices.Contains(parts, "") {
 		t.Fatalf("analyze: %q is not a table name", table)
 	}
 	pool, err := pgxpool.New(t.Context(), OwnerURL(t, appURL))
@@ -101,17 +100,20 @@ func Analyze(t testing.TB, appURL, table string) {
 		t.Fatalf("connect as the owner: %v", err)
 	}
 	defer pool.Close()
-	if _, err = pool.Exec(t.Context(), explainStatement(t, "analyze", table)); err != nil {
+	if _, err = pool.Exec(t.Context(), explainStatement(t, "analyze", pgx.Identifier(parts).Sanitize())); err != nil {
 		t.Fatalf("analyze %s: %v", table, err)
 	}
 }
 
-// ExplainGeneric runs the statement as the application login with a generic plan (the plan a prepared statement settles on
-// once it has been used a few times, one that cannot look at the values it is run with), and returns what the executor
-// did. literals are the arguments written as SQL literals ('c1', '0000...'::uuid, 101), in the order of the statement's
-// placeholders. The statement runs inside a transaction that is rolled back.
-func ExplainGeneric(t testing.TB, appURL, statement string, literals ...string) Plan {
+// ExplainGeneric runs one generated query as the application login with a generic plan (the plan a prepared statement
+// settles on once it has been used a few times, one that cannot look at the values it is run with), and returns what the
+// executor did. The query is named, never given as text: queryDir is the directory of the generated code and constName the
+// constant sqlc wrote for the query, so what runs is exactly a statement the program sends. literals are the arguments
+// written as SQL literals ('c1', '0000...'::uuid, 101), in the order of the statement's placeholders. The statement runs
+// inside a transaction that is rolled back.
+func ExplainGeneric(t testing.TB, appURL, queryDir, constName string, literals ...string) Plan {
 	t.Helper()
+	statement := GeneratedQuery(t, queryDir, constName)
 	pool, err := pgxpool.New(t.Context(), appURL)
 	if err != nil {
 		t.Fatalf("connect: %v", err)

@@ -71,8 +71,8 @@ type TxOptions struct {
 	Check func(ctx context.Context, tx DBTX) error
 	// Unbound says the transaction is deliberately not bound to an Organization, so no check runs before its commit.
 	// Without a Check or this, InTx refuses the transaction (ErrNoCheck): a caller does not leave the check out by
-	// forgetting it. An architecture rule allows this field only in the server's wiring, the migration runner, the
-	// migration check and the test helpers; everything else goes through the tenancy part, which sets Check.
+	// forgetting it. An architecture rule allows this field only in the migration runner, the migration check, the
+	// test helpers and the tenancy part's core; everything else goes through the tenancy part, which sets Check.
 	Unbound bool
 }
 

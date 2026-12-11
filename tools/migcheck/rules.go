@@ -31,7 +31,7 @@ type Rules struct {
 	// the reason. Modules may not use them.
 	KernelStatements []KernelStatement `json:"kernel_statements"`
 	// QueryDirs lists the directories of query files that may call more than the application's list of functions, each with
-	// its kind ("system": catalogue reads and the migration lock; "fixture": the test fixture) and the reason.
+	// its kind ("system": catalogue reads and the migration lock; "tenancy": the system's and the binding of an Organization; "fixture": the test fixture) and the reason.
 	QueryDirs []QueryDir `json:"query_dirs"`
 }
 
@@ -175,9 +175,11 @@ func (d QueryDir) validate() error {
 	case "fixture":
 		homes = []string{"internal/testlib/"}
 	case "system":
-		homes = []string{"kernel/data/", "kernel/tenancy/", "tools/migcheck/"}
+		homes = []string{"kernel/data/", "tools/migcheck/"}
+	case "tenancy":
+		homes = []string{"kernel/tenancy/"}
 	default:
-		return fmt.Errorf("query directory %s has kind %q: system or fixture", d.Dir, d.Kind)
+		return fmt.Errorf("query directory %s has kind %q: system, tenancy or fixture", d.Dir, d.Kind)
 	}
 	for _, p := range []string{d.Dir, d.Out} {
 		if !slices.ContainsFunc(homes, func(h string) bool { return strings.HasPrefix(p, h) }) {
