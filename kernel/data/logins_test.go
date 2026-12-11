@@ -60,3 +60,22 @@ func TestCheckReportsADatabaseThatCannotBeAsked(t *testing.T) {
 		t.Fatal("a closed pool passed the check")
 	}
 }
+
+// Each way a login can hold more power than rows-only, reproduced: the check must name it.
+func TestTheCheckRefusesEveryWayToHoldMorePower(t *testing.T) {
+	db := testlib.Database(t, fixture.Source())
+	for _, script := range []string{"login_bypass_member", "login_program_member", "login_owner_set_true", "login_owns_type", "login_truncate"} {
+		t.Run(script, func(t *testing.T) {
+			probe := testlib.ProbeLogin(t, db, "testdata/"+script+".sql")
+			if err := data.CheckApplicationLogin(t.Context(), probe); !errors.Is(err, data.ErrLoginTooPowerful) {
+				t.Fatalf("the login passed: %v", err)
+			}
+		})
+	}
+	t.Run("a plain login still passes", func(t *testing.T) {
+		probe := testlib.ProbeLogin(t, db, "testdata/login_plain.sql")
+		if err := data.CheckApplicationLogin(t.Context(), probe); err != nil {
+			t.Fatal(err)
+		}
+	})
+}

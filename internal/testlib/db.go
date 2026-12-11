@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -74,6 +76,49 @@ func LoginPool(t testing.TB, db *pgxpool.Pool, login string) *pgxpool.Pool {
 	}
 	t.Cleanup(pool.Close)
 	return pool
+}
+
+// ProbeLogin runs a script as the administrator on the database of a pool Database gave, to set up a login for one test:
+// the script is a text template over {{.S}} (a suffix that is unique to the test) and {{.DB}} (the quoted database name),
+// and it creates a role named lwt_probe_{{.S}}, whose password is its name. It returns a pool connected as that login.
+// Whatever the script made is dropped when the test ends, and so is the role (the other roles the script made, named
+// lwt_..._{{.S}}, are dropped with it).
+func ProbeLogin(t testing.TB, db *pgxpool.Pool, script string) *pgxpool.Pool {
+	t.Helper()
+	admin := NeedPostgres(t)
+	database := db.Config().ConnConfig.Database
+	text, err := os.ReadFile(filepath.Clean(script))
+	if err != nil {
+		t.Fatal(err)
+	}
+	suffix := randomHex(t)[:8]
+	tpl, err := template.New(script).Parse(string(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err = tpl.Execute(&out, map[string]string{"S": suffix, "DB": quote(database)}); err != nil {
+		t.Fatal(err)
+	}
+	role := "lwt_probe_" + suffix
+	if err = runScript(t.Context(), databaseURL(admin, database), out.String()); err != nil {
+		t.Fatalf("probe script %s: %v", script, err)
+	}
+	t.Cleanup(func() {
+		if err := runScript(context.WithoutCancel(t.Context()), databaseURL(admin, database), dropProbes(suffix)); err != nil {
+			t.Logf("drop the probe roles: %v", err)
+		}
+	})
+	return LoginPool(t, db, role)
+}
+
+// dropProbes renders the script that drops every role a probe script made, by their common suffix.
+func dropProbes(suffix string) string {
+	text, err := fs.ReadFile(ddlFiles, "ddl/drop_probe.sql")
+	if err != nil {
+		return ""
+	}
+	return strings.ReplaceAll(string(text), "SUFFIX", suffix)
 }
 
 func clone(t testing.TB, login string, sources []data.Source, empty bool) *pgxpool.Pool {

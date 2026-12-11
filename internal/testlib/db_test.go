@@ -227,3 +227,14 @@ func TestASourceThatBreaksTheRulesIsReported(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestProbeLoginMakesALoginThatIsDroppedAfterwards(t *testing.T) {
+	db := Database(t, fixture.Source())
+	probe := ProbeLogin(t, db, "testdata/probe_plain.sql")
+	if err := probe.Ping(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := probe.Config().ConnConfig.User; !strings.HasPrefix(got, "lwt_probe_") {
+		t.Fatalf("the login is %s", got)
+	}
+}

@@ -18,6 +18,20 @@ SELECT
         WHERE n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
           AND has_schema_privilege(r.oid, n.oid, 'CREATE')
     )::boolean AS can_create_in_schema,
-    has_database_privilege(r.oid, current_database(), 'CREATE')::boolean AS can_create_in_database
+    has_database_privilege(r.oid, current_database(), 'CREATE')::boolean AS can_create_in_database,
+    -- Any membership at all, however it was granted (inherit or not, with or without the right to SET ROLE): a role
+    -- the login belongs to can carry rights this query cannot see, such as BYPASSRLS or a predefined pg_ role.
+    EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member = r.oid)::boolean AS has_memberships,
+    -- Owning anything: a table, a type, a function, a schema, the database.
+    EXISTS (
+        SELECT 1 FROM pg_catalog.pg_shdepend d
+        WHERE d.refclassid = 'pg_catalog.pg_authid'::regclass AND d.refobjid = r.oid AND d.deptype = 'o'
+    )::boolean AS owns_objects,
+    EXISTS (
+        SELECT 1 FROM pg_catalog.pg_class c
+        WHERE c.relkind IN ('r', 'p')
+          AND (has_table_privilege(r.oid, c.oid, 'TRUNCATE') OR has_table_privilege(r.oid, c.oid, 'TRIGGER')
+               OR has_table_privilege(r.oid, c.oid, 'REFERENCES'))
+    )::boolean AS has_heavy_table_rights
 FROM pg_catalog.pg_roles r
 WHERE r.rolname = session_user;

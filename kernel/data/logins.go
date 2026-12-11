@@ -44,6 +44,9 @@ func CheckApplicationLogin(ctx context.Context, db DBTX) error {
 		{f.OwnsFunctions, "owns functions"},
 		{f.CanCreateInSchema, "can create objects in a schema"},
 		{f.CanCreateInDatabase, "can create schemas"},
+		{f.HasMemberships, "is a member of another role"},
+		{f.OwnsObjects, "owns database objects"},
+		{f.HasHeavyTableRights, "has TRUNCATE, TRIGGER or REFERENCES on a table"},
 	} {
 		if c.bad {
 			problems = append(problems, c.what)
