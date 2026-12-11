@@ -32,6 +32,29 @@ func (q *Queries) LockServer(ctx context.Context, key int64) error {
 	return err
 }
 
+const loginName = `-- name: LoginName :one
+SELECT current_user::text
+`
+
+func (q *Queries) LoginName(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, loginName)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const setting = `-- name: Setting :one
+SELECT current_setting($1::text)::text
+`
+
+// The value of a run-time setting of the session, to show that the pool set the limits it promised.
+func (q *Queries) Setting(ctx context.Context, name string) (string, error) {
+	row := q.db.QueryRow(ctx, setting, name)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const unlockServer = `-- name: UnlockServer :exec
 SELECT pg_advisory_unlock($1::bigint)
 `

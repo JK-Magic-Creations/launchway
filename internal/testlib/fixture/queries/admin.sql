@@ -9,3 +9,10 @@ SELECT pg_advisory_unlock(@key::bigint);
 
 -- name: DatabaseExists :one
 SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = @name::text);
+
+-- name: Setting :one
+-- The value of a run-time setting of the session, to show that the pool set the limits it promised.
+SELECT current_setting(@name::text)::text;
+
+-- name: LoginName :one
+SELECT current_user::text;

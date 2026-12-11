@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net/url"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"text/template"
@@ -72,6 +73,35 @@ func LoginPool(t testing.TB, db *pgxpool.Pool, login string) *pgxpool.Pool {
 
 func clone(t testing.TB, login string, migrations []fs.FS) *pgxpool.Pool {
 	t.Helper()
+	pool, err := pgxpool.New(t.Context(), cloneURL(t, login, migrations))
+	if err != nil {
+		t.Fatalf("connect as %s: %v", login, err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// DatabaseURL is like Database but returns the address of the fresh database, with the application login and its
+// password, for a test of code that opens its own pool.
+func DatabaseURL(t testing.TB, migrations ...fs.FS) string {
+	t.Helper()
+	return cloneURL(t, AppLogin, migrations)
+}
+
+// OwnerURL is the address of the same database as the owner login: for the tests of what only the owner may do.
+func OwnerURL(t testing.TB, appURL string) string {
+	t.Helper()
+	u, err := url.Parse(appURL)
+	if err != nil {
+		t.Fatalf("address: %v", err)
+	}
+	return loginURL(appURL, OwnerLogin, strings.TrimPrefix(u.Path, "/"))
+}
+
+// cloneURL clones the template for these migrations into a new database that is dropped when the test ends, and
+// returns its address for the login.
+func cloneURL(t testing.TB, login string, migrations []fs.FS) string {
+	t.Helper()
 	admin := NeedPostgres(t)
 	ctx := t.Context()
 	tmpl, err := ensureTemplate(ctx, admin, migrations)
@@ -92,12 +122,7 @@ func clone(t testing.TB, login string, migrations []fs.FS) *pgxpool.Pool {
 			t.Logf("drop %s: %v", name, derr)
 		}
 	})
-	pool, err := pgxpool.New(ctx, loginURL(admin, login, name))
-	if err != nil {
-		t.Fatalf("connect as %s: %v", login, err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
+	return loginURL(admin, login, name)
 }
 
 func randomHex(t testing.TB) string {

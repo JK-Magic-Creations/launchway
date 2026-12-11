@@ -66,6 +66,12 @@ func TestServerQueriesRun(t *testing.T) {
 	if ok, err := q.DatabaseExists(ctx, "no_such_database"); err != nil || ok {
 		t.Fatalf("exists: %v, %v", ok, err)
 	}
+	if name, err := q.LoginName(ctx); err != nil || name != testlib.AppLogin {
+		t.Fatalf("login: %q, %v", name, err)
+	}
+	if v, err := q.Setting(ctx, "statement_timeout"); err != nil || v == "" {
+		t.Fatalf("setting: %q, %v", v, err)
+	}
 	if err := q.LockServer(ctx, 1); err != nil {
 		t.Fatal(err)
 	}

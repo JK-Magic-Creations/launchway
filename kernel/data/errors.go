@@ -1,0 +1,84 @@
+package data
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// The reasons a transaction can end without committing, as errors a caller can tell apart with errors.Is. Each is
+// wrapped around the driver's own error, which errors.Is and errors.As still reach.
+var (
+	// ErrCanceled means the caller's context was cancelled.
+	ErrCanceled = errors.New("data: canceled")
+	// ErrDeadline means the caller's context ran out of time.
+	ErrDeadline = errors.New("data: deadline exceeded")
+	// ErrStatementTimeout means a statement ran longer than the statement timeout of the pool.
+	ErrStatementTimeout = errors.New("data: statement timeout")
+	// ErrLockTimeout means a statement waited longer than the lock timeout of the pool for a lock.
+	ErrLockTimeout = errors.New("data: lock timeout")
+	// ErrIdleInTransaction means the transaction sat idle longer than the idle-in-transaction timeout and the
+	// database ended it.
+	ErrIdleInTransaction = errors.New("data: idle in transaction too long")
+	// ErrConflict means the transaction kept failing with a serialization failure or a deadlock until the retries
+	// were used up.
+	ErrConflict = errors.New("data: conflicting transactions, retries exhausted")
+	// ErrReadOnly means a write was attempted in a read-only transaction.
+	ErrReadOnly = errors.New("data: write in a read-only transaction")
+)
+
+// SQLSTATE codes of the reasons above.
+const (
+	codeSerialization = "40001"
+	codeDeadlock      = "40P01"
+	codeQueryCanceled = "57014"
+	codeLockTimeout   = "55P03"
+	codeIdleInTx      = "25P03"
+	codeReadOnly      = "25006"
+)
+
+// sqlState returns the SQLSTATE code of a driver error, or "".
+func sqlState(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
+	}
+	return ""
+}
+
+// retryable says whether the database asks the caller to run the whole transaction again.
+func retryable(err error) bool {
+	switch sqlState(err) {
+	case codeSerialization, codeDeadlock:
+		return true
+	}
+	return false
+}
+
+// classify turns the end of a transaction into the error callers see. An error that is none of the known reasons
+// is returned as it is, so an error the function itself returned reaches the caller unchanged.
+func classify(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	// A context that has ended explains every error that follows it, whatever shape the driver gave it.
+	switch ctxErr := ctx.Err(); {
+	case errors.Is(ctxErr, context.DeadlineExceeded):
+		return fmt.Errorf("%w: %w", ErrDeadline, err)
+	case ctxErr != nil:
+		return fmt.Errorf("%w: %w", ErrCanceled, err)
+	}
+	switch sqlState(err) {
+	case codeQueryCanceled:
+		return fmt.Errorf("%w: %w", ErrStatementTimeout, err)
+	case codeLockTimeout:
+		return fmt.Errorf("%w: %w", ErrLockTimeout, err)
+	case codeIdleInTx:
+		return fmt.Errorf("%w: %w", ErrIdleInTransaction, err)
+	case codeReadOnly:
+		return fmt.Errorf("%w: %w", ErrReadOnly, err)
+	}
+	return err
+}
