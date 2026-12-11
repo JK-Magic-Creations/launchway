@@ -1,8 +1,7 @@
-package tenancy
+package core
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -46,7 +45,7 @@ func (k LimitKey) Default() int64 {
 func (k LimitKey) Valid() bool { return slices.Contains(LimitKeys(), k) }
 
 // ErrInvalidLimit means a limit that is not one of LimitKeys, or an amount below zero.
-var ErrInvalidLimit = errors.New("tenancy: invalid limit")
+const ErrInvalidLimit Err = "tenancy: invalid limit"
 
 // Limit reads the amount of a limit for the Organization of the scope, in the transaction the caller is already in (the one
 // InOrg gave it): the Organization's own amount if the operator set one, else the default. Nothing here enforces a limit; the

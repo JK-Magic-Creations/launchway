@@ -14,12 +14,13 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/walldb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // NewCell makes a cell on a fresh, migrated database that only this test uses, with the sources migrated after the
 // kernel's. It connects the way the server does: the application login, and the read login for read-only work. Tests of
 // the tenancy part and of modules use it.
-func NewCell(t testing.TB, sources ...data.Source) *tenancy.Cell {
+func NewCell(t testing.TB, sources ...data.Source) *admin.Cell {
 	t.Helper()
 	url := testlib.DatabaseURL(t, sources...)
 	write, err := data.Open(t.Context(), data.Config{URL: url, Name: "launchway-wall"})
@@ -32,7 +33,7 @@ func NewCell(t testing.TB, sources ...data.Source) *tenancy.Cell {
 		t.Fatalf("wall: open the read pool: %v", err)
 	}
 	t.Cleanup(read.Close)
-	cell, err := tenancy.New(tenancy.Config{Name: "wall", Pool: write, ReadPool: read, Recorder: &tenancy.MemoryRecorder{}})
+	cell, err := admin.New(admin.Config{Name: "wall", Pool: write, ReadPool: read, Recorder: &admin.MemoryRecorder{}})
 	if err != nil {
 		t.Fatalf("wall: make the cell: %v", err)
 	}
@@ -73,18 +74,18 @@ func dumpAll(ctx context.Context, t testing.TB, o tenancy.Organization, tables [
 	t.Helper()
 	out := map[string]string{}
 	for _, table := range tables {
-		out[table] = dumpOf(ctx, t, tenancy.OrgScope(o), table)
+		out[table] = dumpOf(ctx, t, admin.OrgScope(o), table)
 	}
 	return out
 }
 
 // unboundFindings proves a transaction bound to no Organization sees nothing of any table.
-func unboundFindings(ctx context.Context, t testing.TB, cell *tenancy.Cell, tables []string) []Finding {
+func unboundFindings(ctx context.Context, t testing.TB, cell *admin.Cell, tables []string) []Finding {
 	t.Helper()
 	var out []Finding
 	for _, table := range tables {
 		var got string
-		err := tenancy.Global(ctx, cell, "wall.unbound_look", func(ctx context.Context, tx data.DBTX) (err error) {
+		err := admin.Global(ctx, cell, "wall.unbound_look", func(ctx context.Context, tx data.DBTX) (err error) {
 			got, err = dump(ctx, tx, table)
 			return err
 		})

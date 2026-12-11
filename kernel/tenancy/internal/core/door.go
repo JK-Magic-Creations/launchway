@@ -1,4 +1,4 @@
-package tenancy
+package core
 
 import (
 	"context"
@@ -107,6 +107,9 @@ func InOrg(ctx context.Context, scope Scope, opts Options, fn func(ctx context.C
 
 // inOrg is the door for the Organization with this id, in the given mode.
 func (c *Cell) inOrg(ctx context.Context, id uuid.UUID, opts Options, m mode, fn func(ctx context.Context, tx Tx) error) error {
+	if inside(ctx) {
+		return ErrNested
+	}
 	want := id.String()
 	txOpts := data.TxOptions{
 		Isolation: opts.Isolation.level(),
@@ -149,6 +152,6 @@ func (c *Cell) inOrg(ctx context.Context, id uuid.UUID, opts Options, m mode, fn
 				return err
 			}
 		}
-		return fn(withOrganization(ctx, id), tx)
+		return fn(withOrganization(markInside(ctx), id), tx)
 	})
 }

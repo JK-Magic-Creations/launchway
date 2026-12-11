@@ -1,8 +1,7 @@
-package tenancy
+package core
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -13,7 +12,7 @@ import (
 
 // ErrNoIDColumn means a table that holds rows of Organizations has no id column, so the sweep cannot delete it in batches by
 // (org_id, id). Every table of an Organization has one.
-var ErrNoIDColumn = errors.New("tenancy: a table of Organizations has no id column")
+const ErrNoIDColumn Err = "tenancy: a table of Organizations has no id column"
 
 // SweepOptions says how much one call of Sweep does.
 type SweepOptions struct {

@@ -1,4 +1,4 @@
-package tenancy
+package core
 
 import "github.com/jk-magic-creations/launchway-kernel/kernel/data"
 

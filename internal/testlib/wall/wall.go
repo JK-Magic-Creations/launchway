@@ -13,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // Module is what the suite needs of a module. Q is the type the module's sqlc writes (Queries).
@@ -164,7 +165,7 @@ func run(t testing.TB, tg target) Result {
 	a := newSide(t, cell, "A", "alpha", "wall-a")
 	b := newSide(t, cell, "B", "bravo", "wall-b")
 	for _, s := range []*side{a, b} {
-		if err := tenancy.InOrg(ctx, tenancy.OrgScope(s.org), tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		if err := tenancy.InOrg(ctx, admin.OrgScope(s.org), tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 			return tg.seed(ctx, tx, s.org.ID(), s.tag)
 		}); err != nil {
 			t.Fatalf("wall: Seed for Organization %s: %v", s.label, err)
@@ -210,7 +211,7 @@ func compareStrings(x, y string) int {
 }
 
 // moduleTables finds the module's tables in the catalogue, records them in res and reports the ones that break the rules.
-func moduleTables(ctx context.Context, t testing.TB, cell *tenancy.Cell, tg target, res *Result) []string {
+func moduleTables(ctx context.Context, t testing.TB, cell *admin.Cell, tg target, res *Result) []string {
 	t.Helper()
 	all, err := cell.Tables(ctx)
 	if err != nil {
@@ -236,9 +237,9 @@ func moduleTables(ctx context.Context, t testing.TB, cell *tenancy.Cell, tg targ
 	return out
 }
 
-func newSide(t testing.TB, cell *tenancy.Cell, label, tag, slug string) *side {
+func newSide(t testing.TB, cell *admin.Cell, label, tag, slug string) *side {
 	t.Helper()
-	o, err := cell.Create(t.Context(), tenancy.CreateParams{Slug: slug, Name: "Wall suite " + label})
+	o, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug, Name: "Wall suite " + label})
 	if err != nil {
 		t.Fatalf("wall: make Organization %s: %v", label, err)
 	}

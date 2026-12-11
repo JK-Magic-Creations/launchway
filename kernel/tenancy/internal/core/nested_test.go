@@ -1,0 +1,106 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+)
+
+func TestInOrgInsideInOrgIsRefusedForTheSameAndForAnotherOrganization(t *testing.T) {
+	w := newWorld(t)
+	for name, inner := range map[string]Organization{"same": w.a, "other": w.b} {
+		var innerErr error
+		err := InOrg(t.Context(), OrgScope(w.a), Options{}, func(ctx context.Context, _ Tx) error {
+			innerErr = InOrg(ctx, OrgScope(inner), Options{ReadOnly: true}, func(context.Context, Tx) error {
+				t.Errorf("%s: the inner function ran", name)
+				return nil
+			})
+			return nil
+		})
+		if err != nil || !errors.Is(innerErr, ErrNested) {
+			t.Errorf("%s: outer %v, inner %v: want the inner call refused with ErrNested", name, err, innerErr)
+		}
+	}
+}
+
+func TestGlobalWorkInsideInOrgAndInOrgInsideGlobalWorkAreRefused(t *testing.T) {
+	w := newWorld(t)
+	var got error
+	outerErr := InOrg(t.Context(), OrgScope(w.a), Options{}, func(ctx context.Context, _ Tx) error {
+		got = Global(ctx, w.cell, "test.nested", func(context.Context, data.DBTX) error { return nil })
+		return nil
+	})
+	if outerErr != nil || !errors.Is(got, ErrNested) {
+		t.Errorf("global work inside the door: %v, %v", outerErr, got)
+	}
+	got = Global(t.Context(), w.cell, "test.nested", func(ctx context.Context, _ data.DBTX) error {
+		return InOrg(ctx, OrgScope(w.a), Options{ReadOnly: true}, func(context.Context, Tx) error { return nil })
+	})
+	if !errors.Is(got, ErrNested) {
+		t.Errorf("the door inside global work: %v", got)
+	}
+}
+
+// With a pool of four connections, four callers that each hold one and ask for a second used to wait on each other for
+// ever. Now the second ask is refused at once, so all four finish.
+func TestAPoolOfFourWithFourNestedCallersDoesNotHang(t *testing.T) {
+	url := testlib.DatabaseURL(t, fixture.Source())
+	pool, err := data.Open(t.Context(), data.Config{URL: url, MaxConns: 4, LockTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	cell, _ := cellOn(t, pool, "c1")
+	org := mustCreate(t, cell, "pooled")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	errs, outer := make([]error, 4), make([]error, 4)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			outer[i] = InOrg(ctx, OrgScope(org), Options{}, func(ctx context.Context, _ Tx) error {
+				errs[i] = InOrg(ctx, OrgScope(org), Options{}, func(ctx context.Context, tx Tx) error {
+					_, e := fixturedb.New(tx).CountVisibleWidgets(ctx)
+					return e
+				})
+				return nil
+			})
+		}()
+	}
+	wg.Wait()
+	for i, e := range errs {
+		if outer[i] != nil || !errors.Is(e, ErrNested) {
+			t.Errorf("caller %d: %v, %v", i, outer[i], e)
+		}
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the callers did not finish in time")
+	}
+}
+
+func TestSequentialCallsAndTheContextMarkOfAFinishedCallAreFine(t *testing.T) {
+	w := newWorld(t)
+	var kept context.Context
+	if err := InOrg(t.Context(), OrgScope(w.a), Options{}, func(ctx context.Context, _ Tx) error {
+		kept = ctx
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A context taken out of a finished call still says "inside": reusing it for a new call is refused, which is the safe side.
+	if err := InOrg(kept, OrgScope(w.a), Options{ReadOnly: true}, func(context.Context, Tx) error { return nil }); !errors.Is(err, ErrNested) {
+		t.Errorf("a context kept from inside a call: %v", err)
+	}
+	if err := InOrg(t.Context(), OrgScope(w.a), Options{}, func(context.Context, Tx) error { return nil }); err != nil {
+		t.Errorf("a second call after the first: %v", err)
+	}
+}

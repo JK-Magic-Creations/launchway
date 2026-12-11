@@ -1,4 +1,4 @@
-package tenancy
+package core
 
 import (
 	"context"
@@ -270,8 +270,9 @@ func TestReadOnlyWorkRunsOnTheReadLoginWhenTheCellHasOne(t *testing.T) {
 func TestAWriterBlocksASuspensionUntilItCommitsAndAReaderDoesNot(t *testing.T) {
 	w := newWorld(t)
 	var duringWrite, duringRead error
-	err := InOrg(t.Context(), OrgScope(w.a), Options{}, func(ctx context.Context, _ Tx) error {
-		_, duringWrite = w.cell.Suspend(ctx, w.a.ID())
+	base := t.Context()
+	err := InOrg(t.Context(), OrgScope(w.a), Options{}, func(context.Context, Tx) error {
+		_, duringWrite = w.cell.Suspend(base, w.a.ID())
 		return nil
 	})
 	if err != nil {
@@ -280,8 +281,8 @@ func TestAWriterBlocksASuspensionUntilItCommitsAndAReaderDoesNot(t *testing.T) {
 	if !errors.Is(duringWrite, data.ErrLockTimeout) {
 		t.Errorf("a suspension while a write is running: %v", duringWrite)
 	}
-	err = InOrg(t.Context(), OrgScope(w.a), Options{ReadOnly: true}, func(ctx context.Context, _ Tx) error {
-		_, duringRead = w.cell.Suspend(ctx, w.a.ID())
+	err = InOrg(t.Context(), OrgScope(w.a), Options{ReadOnly: true}, func(context.Context, Tx) error {
+		_, duringRead = w.cell.Suspend(base, w.a.ID())
 		return nil
 	})
 	if err != nil || duringRead != nil {

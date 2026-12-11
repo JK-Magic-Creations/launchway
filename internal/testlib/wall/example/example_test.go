@@ -14,11 +14,12 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // world is a cell with the example module migrated and two Organizations in it.
 type world struct {
-	cell *tenancy.Cell
+	cell *admin.Cell
 	a, b tenancy.Scope
 }
 
@@ -26,11 +27,11 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	cell := wall.NewCell(t, wall.SourceOf(example.Name, example.Migrations()))
 	newScope := func(slug string) tenancy.Scope {
-		o, err := cell.Create(t.Context(), tenancy.CreateParams{Slug: slug, Name: slug})
+		o, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug, Name: slug})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return tenancy.OrgScope(o)
+		return admin.OrgScope(o)
 	}
 	return &world{cell: cell, a: newScope("example-a"), b: newScope("example-b")}
 }

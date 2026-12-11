@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // errRollBack ends a transaction the suite does not want to keep.
@@ -181,7 +182,7 @@ type call struct {
 func invoke(ctx context.Context, t testing.TB, tg target, name string, self *side, args argSource, secret []string, commit bool) call {
 	t.Helper()
 	var got call
-	scope := tenancy.OrgScope(self.org)
+	scope := admin.OrgScope(self.org)
 	err := tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		method := reflect.ValueOf(tg.newQueries(tx)).MethodByName(name)
 		in := buildArgs(ctx, method.Type(), name, args, tg.tune)

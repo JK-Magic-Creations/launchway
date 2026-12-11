@@ -1,0 +1,104 @@
+// Package admin is the part of the tenancy part that can name any Organization: make one, look one up, change its state,
+// list them, set its limits, sweep its rows, and do work bound to none. A module must not import it. An Organization or a
+// Scope that a module holds was handed to it by the kernel's request path, which is the only caller of this package
+// besides the wiring and the tests; an architecture rule (tenancy-admin in quality/rules.json) keeps the list of importers
+// pinned, and a fixture refuses a module that calls each of these.
+//
+// A Cell is one cell of the installation: its name, its database pools and the audit trail of its global work. An
+// Organization lives in exactly one cell and a Cell serves only its own (the others answer ErrNotHere).
+package admin
+
+import (
+	"context"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/internal/core"
+)
+
+// Cell is one cell of the installation as the tenancy part sees it.
+type Cell = core.Cell
+
+// Config is what a Cell is made from.
+type Config = core.Config
+
+// Principal is what the identity part gives the tenancy part once it has verified a caller.
+type Principal = core.Principal
+
+// CreateParams says what Create makes.
+type CreateParams = core.CreateParams
+
+// ListParams says which page of Organizations List returns.
+type ListParams = core.ListParams
+
+// Page is one page of Organizations.
+type Page = core.Page
+
+// Page sizes of List.
+const (
+	DefaultPageSize = core.DefaultPageSize
+	MaxPageSize     = core.MaxPageSize
+)
+
+// Table is a table of the database as the sweep and the wall suite see it.
+type Table = core.Table
+
+// SweepOptions says how much one call of Sweep does.
+type SweepOptions = core.SweepOptions
+
+// SweepResult is what one call of Sweep did.
+type SweepResult = core.SweepResult
+
+// Recorder takes the live notice of global work. It is optional; the record itself is the outbox table.
+type Recorder = core.Recorder
+
+// Event is the record of one use of global work.
+type Event = core.Event
+
+// Phase says which end of a piece of global work an Event records.
+type Phase = core.Phase
+
+// The phases of global work.
+const (
+	Began = core.Began
+	Ended = core.Ended
+)
+
+// New makes a Cell and refuses a configuration that lacks a part it cannot work without.
+func New(cfg Config) (*Cell, error) { return core.New(cfg) }
+
+// OrgScope is the Scope of a whole Organization. Only code that may name an Organization can make one.
+func OrgScope(o tenancy.Organization) tenancy.Scope { return core.OrgScope(o) }
+
+// Global runs fn in a transaction that is bound to no Organization and records why; see core.Global.
+func Global(ctx context.Context, cell *Cell, reason string, fn func(ctx context.Context, tx data.DBTX) error) error {
+	return core.Global(ctx, cell, reason, fn)
+}
+
+// ValidateSlug says why a slug is refused.
+func ValidateSlug(slug string) error { return core.ValidateSlug(slug) }
+
+// ValidateName says why a display name is refused.
+func ValidateName(name string) error { return core.ValidateName(name) }
+
+// CanStep says whether the line of states allows going from one to the other.
+func CanStep(from, to tenancy.State) bool { return core.CanStep(from, to) }
+
+// States lists the states.
+func States() []tenancy.State { return core.States() }
+
+// The errors only an operator meets.
+const (
+	ErrNoPool       = core.ErrNoPool
+	ErrNoCell       = core.ErrNoCell
+	ErrNoIDColumn   = core.ErrNoIDColumn
+	ErrInvalidSlug  = core.ErrInvalidSlug
+	ErrReservedSlug = core.ErrReservedSlug
+	ErrInvalidName  = core.ErrInvalidName
+	ErrInvalidKey   = core.ErrInvalidKey
+	ErrNoRecorder   = core.ErrNoRecorder
+	ErrNoReason     = core.ErrNoReason
+)
+
+// MemoryRecorder is a Recorder that keeps events in memory.
+type MemoryRecorder = core.MemoryRecorder

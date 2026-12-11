@@ -1,4 +1,4 @@
-package tenancy
+package core
 
 import (
 	"context"
@@ -90,13 +90,16 @@ func (c *Cell) global(ctx context.Context, reason string, subject uuid.UUID, rea
 	if c == nil {
 		return ErrNoCell
 	}
+	if inside(ctx) {
+		return ErrNested
+	}
 	if reason == "" {
 		return ErrNoReason
 	}
 	if err := c.record(ctx, reason, Began, subject, false); err != nil {
 		return fmt.Errorf("tenancy: global work %q was not recorded and did not run: %w", reason, err)
 	}
-	err := c.poolFor(readOnly).InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: readOnly}, fn)
+	err := c.poolFor(readOnly).InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: readOnly}, func(ctx context.Context, tx data.DBTX) error { return fn(markInside(ctx), tx) })
 	// The end is recorded even when the caller's context has ended: the work may have committed.
 	if rerr := c.record(context.WithoutCancel(ctx), reason, Ended, subject, err != nil); rerr != nil {
 		return errors.Join(err, fmt.Errorf("tenancy: the end of global work %q was not recorded: %w", reason, rerr))

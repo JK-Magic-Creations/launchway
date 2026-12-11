@@ -1,4 +1,4 @@
-package tenancy
+package core
 
 import (
 	"context"
@@ -28,4 +28,17 @@ func withOrganization(ctx context.Context, id uuid.UUID) context.Context {
 func OrganizationIDFromContext(ctx context.Context) (uuid.UUID, bool) {
 	id, ok := ctx.Value(organizationKey{}).(uuid.UUID)
 	return id, ok && id != uuid.Nil
+}
+
+// insideKey marks a context that belongs to a running door: a transaction is open and holds a connection.
+type insideKey struct{}
+
+func markInside(ctx context.Context) context.Context {
+	return context.WithValue(ctx, insideKey{}, true)
+}
+
+// inside says whether the context was given to a function by the door (or by global work).
+func inside(ctx context.Context) bool {
+	v, ok := ctx.Value(insideKey{}).(bool)
+	return ok && v
 }
