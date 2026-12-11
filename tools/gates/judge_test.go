@@ -27,7 +27,8 @@ func judgeFixtureFiles(t *testing.T) map[string]string {
 	t.Helper()
 	return map[string]string{
 		"Makefile":           "check:\n\t@sh scripts/gate.sh\n",
-		"scripts/gate.sh":    "if [ -e forbidden.txt ]; then echo 'gate: forbidden.txt exists' >&2; exit 1; fi\nif [ -n \"${GATE_SKIP-}\" ]; then exit 0; fi\n",
+		"scripts/gate.sh":    "if [ -n \"${GATE_SKIP-}\" ]; then exit 0; fi\n[ ! -e app-check.sh ] || sh app-check.sh\nsh scripts/second.sh\n",
+		"scripts/second.sh":  "if [ -e forbidden.txt ]; then echo 'gate: forbidden.txt exists' >&2; exit 1; fi\n",
 		judgeScript:          repoFile(t, judgeScript),
 		"quality/rules.json": fixtureRules,
 		".launchway/p.yaml":  "image: a\n",
@@ -255,4 +256,51 @@ func repoFileAt(t *testing.T, repo, rel string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func TestJudgeRefusesABaseWithNoProtectedList(t *testing.T) {
+	files := judgeFixtureFiles(t)
+	files["quality/rules.json"] = "{\n  \"coverage_floor\": 80\n}\n"
+	repo := gitRepo(t, files)
+	runIn(t, repo, "git", "checkout", "-q", "-b", "change")
+	change(t, repo, map[string]string{"app.txt": "two\n"})
+	refuses(t, judgeMain(t, repo), "lists no protected paths")
+}
+
+func TestJudgeRefusesAPathWithANewline(t *testing.T) {
+	repo := judgeRepo(t)
+	change(t, repo, map[string]string{"odd\nname.txt": "x"})
+	refuses(t, judgeMain(t, repo), "a path contains a newline")
+}
+
+// A file of the change that the base's Makefile includes cannot change the shell the gates run with.
+func TestJudgeFixesTheShellOnTheCommandLine(t *testing.T) {
+	files := judgeFixtureFiles(t)
+	files["Makefile"] = "-include local.mk\ncheck:\n\t@sh scripts/gate.sh\n"
+	repo := gitRepo(t, files)
+	runIn(t, repo, "git", "checkout", "-q", "-b", "change")
+	change(t, repo, map[string]string{"local.mk": "SHELL := /bin/true\n", "forbidden.txt": "x"})
+	refuses(t, judgeMain(t, repo), "the gates of the base failed")
+}
+
+// The gates run code of the change; if that code rewrites or adds a protected file, the verdict fails.
+func TestJudgeRefusesAChangeThatRewritesProtectedFilesWhileTheGatesRun(t *testing.T) {
+	cases := []struct {
+		name  string
+		check string
+	}{
+		{"a rewritten script", "echo 'exit 0' > scripts/second.sh\n"},
+		{"a deleted script", "rm scripts/second.sh\n"},
+		{"a script made a link", "rm scripts/second.sh; ln -s /bin/true scripts/second.sh\n"},
+		{"a script added to a protected directory", "echo 'exit 0' > scripts/extra.sh\n"},
+		{"the rules rewritten", "echo '{}' > quality/rules.json\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			repo := judgeRepo(t)
+			change(t, repo, map[string]string{"app-check.sh": c.check + "echo x > forbidden.txt\n"})
+			refuses(t, judgeMain(t, repo), "the gates changed a protected path while they ran")
+		})
+	}
 }

@@ -137,7 +137,37 @@ make_check() {
 		[ -z "${NO_PROXY+set}" ] || set -- "$@" "NO_PROXY=$NO_PROXY"
 		[ -z "${SSL_CERT_FILE+set}" ] || set -- "$@" "SSL_CERT_FILE=$SSL_CERT_FILE"
 		[ -z "${SSL_CERT_DIR+set}" ] || set -- "$@" "SSL_CERT_DIR=$SSL_CERT_DIR"
-		exec env -i "$@" make -f Makefile SHELL=/bin/sh MAKEFLAGS= --no-print-directory check
+		exec env -i "$@" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory check
+	)
+}
+
+# protected_intact DIR: the gates run code of the change (its tests, its generators), so what they ran may have
+# rewritten a protected file or added one. Every protected file must still be the base's, and no file may have been
+# added under a protected directory. Prints the first path that is not.
+protected_intact() {
+	tab="$(printf '\t')"
+	index_lines "$work/ibase" | select_paths protected | awk -F '\t' '{ split($1, a, " "); print a[2] "\t" $2 }' >"$work/expected.txt"
+	cut -f2 "$work/expected.txt" >"$work/paths.txt"
+	(
+		cd "$1"
+		while IFS="$tab" read -r sha path; do
+			if [ "$(g hash-object --no-filters -- "$path" 2>/dev/null)" != "$sha" ]; then
+				echo "$path"
+				exit 1
+			fi
+		done <"$work/expected.txt"
+		while IFS= read -r entry; do
+			case "$entry" in
+			*/)
+				find "${entry%/}" \( -type f -o -type l \) | sort >"$work/actual.txt"
+				awk -v e="$entry" 'index($0, e) == 1' "$work/paths.txt" | sort >"$work/wanted.txt"
+				if ! cmp -s "$work/actual.txt" "$work/wanted.txt"; then
+					comm -3 "$work/actual.txt" "$work/wanted.txt" | head -1 | tr -d '\t'
+					exit 1
+				fi
+				;;
+			esac
+		done <"$work/protected.txt"
 	)
 }
 
@@ -172,6 +202,10 @@ if [ "$bootstrap" = no ]; then
 		checkout "$work/idx" "$work/verdict"
 		echo "judge: verdict: the gates of $baseref run over its protected files and the change's others"
 		if make_check "$work/verdict" "$cache/tools-base"; then verdict=pass; else verdict=fail; reason="the gates of the base failed"; fi
+		if touched="$(protected_intact "$work/verdict")"; then :; else
+			verdict=fail
+			reason="the gates changed a protected path while they ran: $touched"
+		fi
 	fi
 fi
 

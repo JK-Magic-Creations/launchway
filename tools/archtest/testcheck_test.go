@@ -3,7 +3,6 @@ package archtest
 import (
 	"go/ast"
 	"go/constant"
-	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -113,7 +112,10 @@ func (a *asserter) stmt(s *source, st ast.Stmt) bool {
 	case *ast.IfStmt:
 		return a.ifStmt(s, x)
 	case *ast.ForStmt:
-		return !constantFalse(s, x.Cond) && a.block(s, x.Body.List)
+		if v := constantCondition(s, x.Cond); v != nil && !constant.BoolVal(v) {
+			return false
+		}
+		return a.block(s, x.Body.List)
 	case *ast.RangeStmt:
 		return a.block(s, x.Body.List)
 	case *ast.SwitchStmt:
@@ -131,11 +133,11 @@ func (a *asserter) ifStmt(s *source, x *ast.IfStmt) bool {
 		return true
 	}
 	then, other := a.block(s, x.Body.List), x.Else != nil && a.stmt(s, x.Else)
-	switch {
-	case constantFalse(s, x.Cond):
+	if v := constantCondition(s, x.Cond); v != nil {
+		if constant.BoolVal(v) {
+			return then
+		}
 		return other
-	case constantTrue(s, x.Cond):
-		return then
 	}
 	return then || other || a.expr(s, x.Cond)
 }
@@ -157,19 +159,13 @@ func (a *asserter) clauses(s *source, body *ast.BlockStmt) bool {
 	return false
 }
 
-func constantBool(s *source, e ast.Expr) (value, known bool) {
-	if e == nil {
-		return false, false
+// constantCondition returns the value of a condition that is a constant, or nil.
+func constantCondition(s *source, e ast.Expr) constant.Value {
+	if tv := s.info.Types[e]; tv.Value != nil && tv.Value.Kind() == constant.Bool {
+		return tv.Value
 	}
-	tv, ok := s.info.Types[e]
-	if !ok || tv.Value == nil || tv.Value.Kind() != constant.Bool {
-		return false, false
-	}
-	return constant.BoolVal(tv.Value), true
+	return nil
 }
-
-func constantFalse(s *source, e ast.Expr) bool { v, ok := constantBool(s, e); return ok && !v }
-func constantTrue(s *source, e ast.Expr) bool  { v, ok := constantBool(s, e); return ok && v }
 
 // ends reports whether a statement ends the function, so what follows it never runs.
 func ends(s *source, st ast.Stmt) bool {
@@ -177,7 +173,7 @@ func ends(s *source, st ast.Stmt) bool {
 	case *ast.ReturnStmt:
 		return true
 	case *ast.BranchStmt:
-		return x.Tok == token.GOTO
+		return true
 	case *ast.ExprStmt:
 		call, ok := x.X.(*ast.CallExpr)
 		if !ok {

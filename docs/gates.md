@@ -78,7 +78,7 @@ A change cannot be trusted to judge itself: it could edit the gates, the scripts
 
 1. It refuses a history it cannot trust: a shallow clone, replace refs, a grafts file, uncommitted changes, a base that is not `main`, or a `main` whose tip is not an ancestor of your change (rebase first).
 2. It builds a scratch tree with `git read-tree` and `git checkout-index` (never `git archive`; attributes, filters and line-ending conversion are off). The tree holds the **protected files exactly as `main` has them**, and every other file as your change has it. Symlinks and submodules in your files, a second makefile, and a dot-file at the root that no protected path names are refused.
-3. It runs the `make check` of `main` in that tree, in a clean environment: `env -i` with a short list of variables, `SHELL` and `MAKEFLAGS` fixed on the command line, and nothing sourced from your change. **That result is the verdict.**
+3. It runs the `make check` of `main` in that tree, in a clean environment: `env -i` with a short list of variables, `SHELL` and `MAKEFLAGS` fixed on the command line, and nothing sourced from your change. **That result is the verdict.** The gates run code of your change (its tests, its generators), so afterwards the judge checks that every protected file is still the base's and that nothing was added under a protected directory; if not, the verdict is a failure.
 4. If your change touches a protected path, it also runs your own `make check`, prints a comparison of what was loosened (information only, never the verdict), lists the protected paths you changed, writes `bin/judge-summary.json` and exits with status 3: the owner's approval is required.
 
 Exit status: 0 pass and nothing protected changed; 1 the verdict failed or the history cannot be trusted; 3 the verdict passed and the owner must approve.
@@ -98,7 +98,8 @@ The judge cannot protect the file that runs it, so the trust root sits outside t
 - take the pipeline file and `scripts/ci/judge.sh` from the **target branch**, not from the change, and run the judge step first;
 - check out the full history and fetch the target branch as `origin/main`;
 - treat exit status 3 (and any change to a protected path) as needing the **owner's approval** before merge, and refuse to merge on any other non-zero status;
-- not let the change edit its own approval rules.
+- not let the change edit its own approval rules;
+- run the judge in a pod that holds no credentials and reaches only the module proxy: the tests of a change are code that runs there, and the judge can check what they left behind but not what they read or sent.
 
 Everything that remains possible from inside a change is a change to a protected path, and each of those needs the owner.
 

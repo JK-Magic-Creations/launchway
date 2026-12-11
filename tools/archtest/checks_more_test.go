@@ -118,13 +118,8 @@ func checkHTTPClient(s *source, r rule) []hit {
 // underStar reports whether the identifier on top of the stack, or the selector it ends, is the operand of a *.
 func underStar(stack []ast.Node) bool {
 	i := len(stack) - 2
-	if i >= 0 {
-		if sel, ok := stack[i].(*ast.SelectorExpr); ok && sel.Sel == stack[len(stack)-1] {
-			i--
-		}
-	}
-	if i < 0 {
-		return false
+	if _, ok := stack[i].(*ast.SelectorExpr); ok {
+		i--
 	}
 	_, ok := stack[i].(*ast.StarExpr)
 	return ok
@@ -144,8 +139,8 @@ func checkIfaceMethods(s *source, r rule) []hit {
 		case *ast.CallExpr:
 			out = append(out, convertedCall(s, x, r.Targets)...)
 		case *ast.AssignStmt:
-			for i, rhs := range x.Rhs {
-				if i < len(x.Lhs) && len(x.Lhs) == len(x.Rhs) {
+			if len(x.Lhs) == len(x.Rhs) {
+				for i, rhs := range x.Rhs {
 					out = append(out, convertedTo(s, rhs, s.info.TypeOf(x.Lhs[i]), r.Targets)...)
 				}
 			}
@@ -248,7 +243,7 @@ func dropped(n ast.Node, isTarget func(ast.Expr) bool) bool {
 	case *ast.DeferStmt:
 		return isTarget(x.Call)
 	case *ast.AssignStmt:
-		return slices.ContainsFunc(x.Rhs, isTarget) && blankAt(x)
+		return len(x.Lhs) == len(x.Rhs) && blankAt(x, isTarget)
 	case *ast.ValueSpec:
 		for i, v := range x.Values {
 			if i < len(x.Names) && x.Names[i].Name == "_" && isTarget(v) {
@@ -260,21 +255,13 @@ func dropped(n ast.Node, isTarget func(ast.Expr) bool) bool {
 }
 
 // blankAt reports whether an assignment of calls puts one of them into a blank.
-func blankAt(x *ast.AssignStmt) bool {
-	for i := range x.Rhs {
-		if blank(x.Lhs, i, len(x.Rhs)) {
+func blankAt(x *ast.AssignStmt, isTarget func(ast.Expr) bool) bool {
+	for i, rhs := range x.Rhs {
+		if id, ok := x.Lhs[i].(*ast.Ident); ok && id.Name == "_" && isTarget(rhs) {
 			return true
 		}
 	}
 	return false
-}
-
-func blank(lhs []ast.Expr, i, rhsCount int) bool {
-	if len(lhs) != rhsCount || i >= len(lhs) {
-		return false
-	}
-	id, ok := lhs[i].(*ast.Ident)
-	return ok && id.Name == "_"
 }
 
 // checkConversion refuses a conversion to one of the target types unless its operand is a constant: the type
@@ -286,8 +273,8 @@ func checkConversion(s *source, r rule) []hit {
 		if !ok || len(call.Args) != 1 {
 			return true
 		}
-		tv, isType := s.info.Types[call.Fun]
-		if !isType || !tv.IsType() {
+		tv := s.info.Types[call.Fun]
+		if !tv.IsType() {
 			return true
 		}
 		named, ok := tv.Type.(*types.Named)
@@ -332,7 +319,7 @@ func emptyLiteral(s *source, e ast.Expr, depth int) bool {
 
 // initialiser finds the expression a variable was declared with, and counts how many times it is written.
 func initialiser(s *source, obj types.Object) (init ast.Expr, writes int) {
-	if obj == nil || s.all == nil {
+	if obj == nil {
 		return nil, 0
 	}
 	for _, other := range s.all.sources {
@@ -357,7 +344,7 @@ func initialiser(s *source, obj types.Object) (init ast.Expr, writes int) {
 						continue
 					}
 					writes++
-					if x.Tok == token.DEFINE && len(x.Lhs) == len(x.Rhs) {
+					if len(x.Lhs) == len(x.Rhs) {
 						init = x.Rhs[i]
 					}
 				}
