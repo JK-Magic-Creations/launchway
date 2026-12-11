@@ -2,16 +2,8 @@
 --   lw_owner  creates and changes the schema (it runs the migrations) and owns every table; nothing else uses it
 --   lw_app    what the server connects as: reads and writes the rows of tables it does not own, runs no DDL
 --   lw_read   reads rows, nothing else (reports, support, backups)
--- Run it once, as the database's administrator, after the logins exist and before the first migration.
-
--- Nobody else may use the database, and the logins have no right beyond what is granted here.
-DO $setup$
-BEGIN
-    EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
-    EXECUTE format('GRANT CONNECT ON DATABASE %I TO lw_owner, lw_app, lw_read', current_database());
-    EXECUTE format('GRANT CREATE ON DATABASE %I TO lw_owner', current_database());
-END
-$setup$;
+-- Run it once, as the database's administrator, after the logins exist and before the first migration. Database-wide
+-- rights are not copied when a database is cloned from a template: access.sql sets them, and runs on every database.
 
 -- The default schema is the owner's alone: nobody else creates in it, so nobody can plant a function that hides a
 -- built-in one.

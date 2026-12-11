@@ -3,9 +3,16 @@
 // It is in no product code; the tests of the data layer and the migration check use it.
 package fixture
 
-import "embed"
+import (
+	"embed"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+)
 
 // Migrations holds the example migrations, one plain .sql file each.
 //
 //go:embed migrations/*.sql
 var Migrations embed.FS
+
+// Source is the example migrations as a source the runner can apply, under the name "fixture".
+func Source() data.Source { return data.Source{Name: "fixture", FS: Migrations} }

@@ -74,7 +74,8 @@ type Pool struct {
 	pool *pgxpool.Pool
 }
 
-// Open connects a Pool and checks that the database answers.
+// Open connects a Pool, checks that the database answers and that the login is one the application may run as
+// (CheckApplicationLogin): it refuses to start under a login that owns tables, is a superuser or can run DDL.
 func Open(ctx context.Context, cfg Config) (*Pool, error) {
 	pc, err := cfg.poolConfig()
 	if err != nil {
@@ -87,6 +88,10 @@ func Open(ctx context.Context, cfg Config) (*Pool, error) {
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
 		return nil, classify(ctx, fmt.Errorf("data: database does not answer: %w", err))
+	}
+	if err := CheckApplicationLogin(ctx, pool); err != nil {
+		pool.Close()
+		return nil, classify(ctx, err)
 	}
 	return &Pool{pool: pool}, nil
 }

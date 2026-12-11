@@ -1,0 +1,302 @@
+package data_test
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"io/fs"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
+)
+
+//go:embed testdata/hold_lock.sql
+var holdLock embed.FS
+
+// probe is a migration source under the name "probe", from one of the directories of testdata.
+func probe(dir string) data.Source {
+	return data.Source{Name: "probe", FS: os.DirFS("testdata/" + dir)}
+}
+
+func ownerConfig(url string) data.MigrateConfig { return data.MigrateConfig{URL: url} }
+
+// ledger lists what the database says was applied, as "source/number".
+func ledger(t *testing.T, url string) []string {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	rows, err := dbq.New(pool).ListApplied(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, r := range rows {
+		out = append(out, r.Source+"/"+r.Name)
+	}
+	return out
+}
+
+// hasLedger says whether the database has a ledger yet.
+func hasLedger(t *testing.T, url string) bool {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	has, err := dbq.New(pool).LedgerExists(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return has
+}
+
+func equal(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestMigrateAppliesTheKernelFirstThenEachSourceInOrderAndOnlyOnce(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	done, err := data.Migrate(t.Context(), ownerConfig(url), probe("ok"))
+	if err != nil || len(done) != 4 {
+		t.Fatalf("applied %d, %v", len(done), err)
+	}
+	want := []string{"kernel/ledger", "probe/create_things", "probe/add_note", "probe/index_names"}
+	if got := ledger(t, url); !equal(got, want) {
+		t.Fatalf("ledger %v, want %v", got, want)
+	}
+	if done[0].Source != data.KernelName || done[1].File() != "0001_create_things.sql" || done[3].File() != "0003_index_names.notx.sql" {
+		t.Fatalf("order of the run: %v", done)
+	}
+	again, err := data.Migrate(t.Context(), ownerConfig(url), probe("ok"))
+	if err != nil || len(again) != 0 {
+		t.Fatalf("a second run applied %d, %v", len(again), err)
+	}
+}
+
+func TestMigrateRunsOnlyAsTheOwnerLogin(t *testing.T) {
+	app := testlib.DatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(app)); !errors.Is(err, data.ErrNotOwner) {
+		t.Errorf("the application login: %v", err)
+	}
+	if _, err := data.Migrate(t.Context(), ownerConfig(testlib.NeedPostgres(t))); !errors.Is(err, data.ErrNotOwner) {
+		t.Errorf("a superuser: %v", err)
+	}
+	if _, err := data.Migrate(t.Context(), data.MigrateConfig{}); !errors.Is(err, data.ErrNoURL) {
+		t.Errorf("no address: %v", err)
+	}
+	if _, err := data.Migrate(t.Context(), data.MigrateConfig{URL: "postgres://nobody@127.0.0.1:1/none?connect_timeout=1&sslmode=disable"}); err == nil {
+		t.Error("an unreachable server")
+	}
+}
+
+func TestMigrateRefusesAChangedPastMigration(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("ok")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("changed")); !errors.Is(err, data.ErrChanged) {
+		t.Fatalf("an edited migration: %v", err)
+	}
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("renamed")); !errors.Is(err, data.ErrChanged) {
+		t.Fatalf("a renamed migration: %v", err)
+	}
+}
+
+func TestMigrateRefusesAMissingPastMigration(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("ok")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("missing")); !errors.Is(err, data.ErrMissing) {
+		t.Fatalf("a deleted migration: %v", err)
+	}
+	if _, err := data.Migrate(t.Context(), ownerConfig(url)); !errors.Is(err, data.ErrMissing) {
+		t.Fatalf("a whole source that is gone: %v", err)
+	}
+}
+
+func TestMigrateRefusesFilesThatBreakTheRules(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	for _, dir := range []string{"gap", "repeat", "badname", "emptyfile", "no_such_directory"} {
+		if _, err := data.Migrate(t.Context(), ownerConfig(url), probe(dir)); !errors.Is(err, data.ErrInvalidMigration) {
+			t.Errorf("%s: %v", dir, err)
+		}
+	}
+	dup := []data.Source{probe("ok"), probe("ok")}
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), dup...); !errors.Is(err, data.ErrInvalidMigration) {
+		t.Errorf("a source registered twice: %v", err)
+	}
+	kernel := data.Source{Name: data.KernelName, FS: os.DirFS("testdata/ok")}
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), kernel); !errors.Is(err, data.ErrInvalidMigration) {
+		t.Errorf("a second kernel: %v", err)
+	}
+	if hasLedger(t, url) {
+		t.Error("a refused run changed the database")
+	}
+}
+
+func TestAFailedMigrationLeavesNothingOfItselfBehind(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	done, err := data.Migrate(t.Context(), ownerConfig(url), probe("failing"))
+	if err == nil || len(done) != 2 {
+		t.Fatalf("applied %d before the failure, %v", len(done), err)
+	}
+	if got := ledger(t, url); !equal(got, []string{"kernel/ledger", "probe/create_things"}) {
+		t.Fatalf("ledger %v", got)
+	}
+	// The half-done table was rolled back with the migration: running the fixed one starts from the same place.
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("failing")); err == nil {
+		t.Fatal("the failing migration passed the second time")
+	}
+}
+
+func TestTwoRunnersMigrateOnceBetweenThem(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	var wg sync.WaitGroup
+	counts := make([]int, 2)
+	errs := make([]error, 2)
+	for i := range counts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var done []data.Migration
+			done, errs[i] = data.Migrate(t.Context(), ownerConfig(url), probe("ok"))
+			counts[i] = len(done)
+		}()
+	}
+	wg.Wait()
+	if errs[0] != nil || errs[1] != nil || counts[0]+counts[1] != 4 {
+		t.Fatalf("applied %v, errors %v", counts, errs)
+	}
+}
+
+// holdingLock takes an exclusive lock on the probe table in a transaction and keeps it until release is called.
+func holdingLock(t *testing.T, url string) (release func()) {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := fs.ReadFile(holdLock, "testdata/hold_lock.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), string(body)); err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			if err := tx.Rollback(context.WithoutCancel(t.Context())); err != nil {
+				t.Error(err)
+			}
+			pool.Close()
+		})
+	}
+}
+
+func TestAMigrationWaitsForALockAndTriesAgain(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("lockwait_a")); err != nil {
+		t.Fatal(err)
+	}
+	release := holdingLock(t, url)
+	defer release()
+	time.AfterFunc(600*time.Millisecond, release)
+	cfg := data.MigrateConfig{URL: url, LockTimeout: 100 * time.Millisecond, LockRetries: 50}
+	done, err := data.Migrate(t.Context(), cfg, probe("lockwait_b"))
+	if err != nil || len(done) != 1 {
+		t.Fatalf("applied %d, %v", len(done), err)
+	}
+}
+
+func TestAMigrationGivesUpWhenTheLockIsNeverFree(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("lockwait_a")); err != nil {
+		t.Fatal(err)
+	}
+	release := holdingLock(t, url)
+	defer release()
+	cfg := data.MigrateConfig{URL: url, LockTimeout: 50 * time.Millisecond, LockRetries: 1}
+	if _, err := data.Migrate(t.Context(), cfg, probe("lockwait_b")); !errors.Is(err, data.ErrLockTimeout) {
+		t.Fatalf("got %v, want ErrLockTimeout", err)
+	}
+}
+
+func TestACancelledRunStopsAtOnce(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := data.Migrate(ctx, ownerConfig(url)); !errors.Is(err, data.ErrCanceled) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAFailedConcurrentIndexIsFoundAndRefused(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	_, err := data.Migrate(t.Context(), ownerConfig(url), probe("badindex"))
+	if err == nil {
+		t.Fatal("a unique index over duplicates was built")
+	}
+	if !errors.Is(err, data.ErrInvalidIndex) {
+		t.Fatalf("the invalid index it left was not found: %v", err)
+	}
+}
+
+func TestVerifySchemaAcceptsTheBuildsOwnSchemaAndOneAhead(t *testing.T) {
+	url := testlib.DatabaseURL(t, probe("ok"))
+	pool, err := data.Open(t.Context(), data.Config{URL: url})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := pool.VerifySchema(t.Context(), probe("ok")); err != nil {
+		t.Fatalf("a schema as the build expects: %v", err)
+	}
+	if err := pool.VerifySchema(t.Context(), probe("missing")); err != nil {
+		t.Fatalf("a schema ahead of the build (an older build in a rollout): %v", err)
+	}
+	if err := pool.VerifySchema(t.Context()); err != nil {
+		t.Fatalf("a schema with a source this build does not know: %v", err)
+	}
+}
+
+func TestVerifySchemaRefusesASchemaBehindOrChanged(t *testing.T) {
+	pool, err := data.Open(t.Context(), data.Config{URL: testlib.DatabaseURL(t, probe("lockwait_a"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := pool.VerifySchema(t.Context(), probe("ok")); !errors.Is(err, data.ErrBehind) {
+		t.Errorf("a schema behind the build: %v", err)
+	}
+	if err := pool.VerifySchema(t.Context(), probe("changed")); !errors.Is(err, data.ErrChanged) {
+		t.Errorf("a changed migration: %v", err)
+	}
+	if err := pool.VerifySchema(t.Context(), probe("gap")); !errors.Is(err, data.ErrInvalidMigration) {
+		t.Errorf("a source with a gap: %v", err)
+	}
+}

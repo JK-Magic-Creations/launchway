@@ -21,7 +21,7 @@ import (
 // openPool opens a Pool on a fresh migrated database, as the application login, with the limits cfg sets.
 func openPool(t *testing.T, cfg data.Config) *data.Pool {
 	t.Helper()
-	cfg.URL = testlib.DatabaseURL(t, fixture.Migrations)
+	cfg.URL = testlib.DatabaseURL(t, fixture.Source())
 	pool, err := data.Open(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)

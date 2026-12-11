@@ -9,10 +9,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/url"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
 )
 
@@ -48,16 +47,22 @@ const serverLockKey = 0x6c77_6b65_726e_656c
 // login. The first call of a test binary builds a template database from the setup script and the migrations (or finds
 // the one an earlier binary built: it is named by a hash of everything that went into it); every call then clones the
 // template, which takes milliseconds. The clone is dropped when the test ends.
-func Database(t testing.TB, migrations ...fs.FS) *pgxpool.Pool {
+func Database(t testing.TB, sources ...data.Source) *pgxpool.Pool {
 	t.Helper()
-	return clone(t, AppLogin, migrations)
+	return clone(t, AppLogin, sources, false)
 }
 
 // EmptyDatabase returns a pool on a fresh database that has the three logins and the setup script applied and no
 // migration, connected as the OWNER login: for the tests of the migration runner itself.
 func EmptyDatabase(t testing.TB) *pgxpool.Pool {
 	t.Helper()
-	return clone(t, OwnerLogin, nil)
+	return clone(t, OwnerLogin, nil, true)
+}
+
+// EmptyDatabaseURL is like EmptyDatabase but returns the address, with the owner login and its password.
+func EmptyDatabaseURL(t testing.TB) string {
+	t.Helper()
+	return cloneURL(t, OwnerLogin, nil, true)
 }
 
 // LoginPool returns a pool on the database of a pool Database gave, connected as another of the three logins.
@@ -71,9 +76,9 @@ func LoginPool(t testing.TB, db *pgxpool.Pool, login string) *pgxpool.Pool {
 	return pool
 }
 
-func clone(t testing.TB, login string, migrations []fs.FS) *pgxpool.Pool {
+func clone(t testing.TB, login string, sources []data.Source, empty bool) *pgxpool.Pool {
 	t.Helper()
-	pool, err := pgxpool.New(t.Context(), cloneURL(t, login, migrations))
+	pool, err := pgxpool.New(t.Context(), cloneURL(t, login, sources, empty))
 	if err != nil {
 		t.Fatalf("connect as %s: %v", login, err)
 	}
@@ -83,9 +88,9 @@ func clone(t testing.TB, login string, migrations []fs.FS) *pgxpool.Pool {
 
 // DatabaseURL is like Database but returns the address of the fresh database, with the application login and its
 // password, for a test of code that opens its own pool.
-func DatabaseURL(t testing.TB, migrations ...fs.FS) string {
+func DatabaseURL(t testing.TB, sources ...data.Source) string {
 	t.Helper()
-	return cloneURL(t, AppLogin, migrations)
+	return cloneURL(t, AppLogin, sources, false)
 }
 
 // OwnerURL is the address of the same database as the owner login: for the tests of what only the owner may do.
@@ -100,11 +105,11 @@ func OwnerURL(t testing.TB, appURL string) string {
 
 // cloneURL clones the template for these migrations into a new database that is dropped when the test ends, and
 // returns its address for the login.
-func cloneURL(t testing.TB, login string, migrations []fs.FS) string {
+func cloneURL(t testing.TB, login string, sources []data.Source, empty bool) string {
 	t.Helper()
 	admin := NeedPostgres(t)
 	ctx := t.Context()
-	tmpl, err := ensureTemplate(ctx, admin, migrations)
+	tmpl, err := ensureTemplate(ctx, admin, sources, empty)
 	if err != nil {
 		t.Fatalf("template database: %v", err)
 	}
@@ -114,6 +119,10 @@ func cloneURL(t testing.TB, login string, migrations []fs.FS) string {
 	})
 	if err != nil {
 		t.Fatalf("clone the template: %v", err)
+	}
+	// The rights of the database itself are not copied from the template.
+	if err = runScript(ctx, databaseURL(admin, name), string(setupSQL(setup.Access))); err != nil {
+		t.Fatalf("grant access: %v", err)
 	}
 	// The context of a test has ended when its cleanups run.
 	cleanup := context.WithoutCancel(ctx)
@@ -212,11 +221,15 @@ var (
 	templatesMu sync.Mutex
 )
 
-// ensureTemplate returns the name of the template database for these migrations, making it when no binary has.
-func ensureTemplate(ctx context.Context, admin string, migrations []fs.FS) (string, error) {
-	files, err := migrationFiles(migrations)
-	if err != nil {
-		return "", err
+// ensureTemplate returns the name of the template database for these migrations, making it when no binary has. An
+// empty template has the logins and the setup script and no migration at all, not even the kernel's.
+func ensureTemplate(ctx context.Context, admin string, sources []data.Source, empty bool) (string, error) {
+	var files []data.Migration
+	if !empty {
+		var err error
+		if files, err = data.Load(append([]data.Source{data.KernelSource()}, sources...)...); err != nil {
+			return "", err
+		}
 	}
 	name, err := templateName(files)
 	if err != nil {
@@ -232,7 +245,7 @@ func ensureTemplate(ctx context.Context, admin string, migrations []fs.FS) (stri
 		if qerr != nil || exists {
 			return qerr
 		}
-		return buildTemplate(ctx, c, admin, name, files)
+		return buildTemplate(ctx, c, admin, name, sources, empty)
 	})
 	if err != nil {
 		return "", err
@@ -243,48 +256,18 @@ func ensureTemplate(ctx context.Context, admin string, migrations []fs.FS) (stri
 
 // templateName names the template by a hash of everything that goes into it: the logins, the setup script and the
 // migrations, so a change to any of them makes a new template and nothing stale is ever reused.
-func templateName(files []migrationFile) (string, error) {
+func templateName(files []data.Migration) (string, error) {
 	sum := sha256.New()
-	for _, part := range [][]byte{[]byte(rolesSQL), setupSQL()} {
+	for _, part := range [][]byte{[]byte(rolesSQL), setupSQL(setup.Database), []byte(data.Fingerprint(files))} {
 		if _, err := sum.Write(part); err != nil {
-			return "", err
-		}
-	}
-	for _, f := range files {
-		if _, err := io.WriteString(sum, f.name+"\n"+string(f.body)); err != nil {
 			return "", err
 		}
 	}
 	return "lw_tpl_" + hex.EncodeToString(sum.Sum(nil))[:16], nil
 }
 
-type migrationFile struct {
-	name string
-	body []byte
-}
-
-// migrationFiles reads every .sql file of the sources, in the order the sources were given and by name within one.
-func migrationFiles(sources []fs.FS) ([]migrationFile, error) {
-	var out []migrationFile
-	for _, src := range sources {
-		names, err := fs.Glob(src, "migrations/*.sql")
-		if err != nil {
-			return nil, err
-		}
-		sort.Strings(names)
-		for _, n := range names {
-			body, err := fs.ReadFile(src, n)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, migrationFile{name: n, body: body})
-		}
-	}
-	return out, nil
-}
-
-func setupSQL() []byte {
-	body, err := fs.ReadFile(setup.Files, setup.Database)
+func setupSQL(name string) []byte {
+	body, err := fs.ReadFile(setup.Files, name)
 	if err != nil {
 		return nil
 	}
@@ -292,8 +275,9 @@ func setupSQL() []byte {
 }
 
 // buildTemplate makes the template under a temporary name, so a binary that dies half way leaves nothing another
-// binary mistakes for a finished one, then renames it.
-func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, files []migrationFile) error {
+// binary mistakes for a finished one, then renames it. The migrations run through the data layer's own runner, as the
+// owner login.
+func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, sources []data.Source, empty bool) error {
 	building := name + "_building"
 	if _, err := c.Exec(ctx, rolesSQL, pgx.QueryExecModeSimpleProtocol); err != nil {
 		return fmt.Errorf("make the logins: %w", err)
@@ -304,27 +288,16 @@ func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, files [
 	if err := runDDL(ctx, c, "create_database.sql", map[string]string{"Name": quote(building), "Template": quote("template0")}); err != nil {
 		return err
 	}
-	if err := runScript(ctx, databaseURL(admin, building), string(setupSQL())); err != nil {
+	if err := runScript(ctx, databaseURL(admin, building), string(setupSQL(setup.Access))+string(setupSQL(setup.Database))); err != nil {
 		return fmt.Errorf("setup script: %w", err)
 	}
-	for _, f := range files {
-		if err := runScript(ctx, loginURL(admin, OwnerLogin, building), string(f.body)); err != nil {
-			return &ScriptError{File: f.name, Err: err}
+	if !empty {
+		if _, err := data.Migrate(ctx, data.MigrateConfig{URL: loginURL(admin, OwnerLogin, building)}, sources...); err != nil {
+			return err
 		}
 	}
 	return runDDL(ctx, c, "rename_database.sql", map[string]string{"Name": quote(building), "To": quote(name)})
 }
-
-// ScriptError is a migration file that failed while the template database was being made.
-type ScriptError struct {
-	File string
-	Err  error
-}
-
-func (e *ScriptError) Error() string { return "migration " + e.File + ": " + e.Err.Error() }
-
-// Unwrap returns the database's own error.
-func (e *ScriptError) Unwrap() error { return e.Err }
 
 // runScript runs a script, in one transaction, on a connection to the address.
 func runScript(ctx context.Context, addr, script string) (err error) {

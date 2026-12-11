@@ -4,8 +4,10 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
 //go:embed testdata/app_ddl_*.sql testdata/read_write.sql
@@ -58,7 +61,7 @@ func newID(t *testing.T) uuid.UUID {
 }
 
 func TestDatabaseIsMigratedAndRunsAsTheApplicationLogin(t *testing.T) {
-	pool := Database(t, fixture.Migrations)
+	pool := Database(t, fixture.Source())
 	if user := pool.Config().ConnConfig.User; user != AppLogin {
 		t.Fatalf("connected as %s, want %s", user, AppLogin)
 	}
@@ -72,7 +75,7 @@ func TestDatabaseIsMigratedAndRunsAsTheApplicationLogin(t *testing.T) {
 }
 
 func TestApplicationLoginRunsNoDDL(t *testing.T) {
-	pool := Database(t, fixture.Migrations)
+	pool := Database(t, fixture.Source())
 	files, err := fs.Glob(scripts, "testdata/app_ddl_*.sql")
 	if err != nil || len(files) < 5 {
 		t.Fatalf("scripts: %v %v", files, err)
@@ -90,7 +93,7 @@ func TestApplicationLoginRunsNoDDL(t *testing.T) {
 }
 
 func TestRowLevelSecurityHidesOtherOrganizationsRows(t *testing.T) {
-	pool := Database(t, fixture.Migrations)
+	pool := Database(t, fixture.Source())
 	a, b, id := newID(t), newID(t), newID(t)
 	inOrg(t, pool, a, func(q *fixturedb.Queries) {
 		if _, err := q.CreateWidget(t.Context(), fixturedb.CreateWidgetParams{OrgID: a, ID: id, Name: "mine"}); err != nil {
@@ -117,7 +120,7 @@ func TestRowLevelSecurityHidesOtherOrganizationsRows(t *testing.T) {
 }
 
 func TestReadLoginReadsAndCannotWrite(t *testing.T) {
-	app := Database(t, fixture.Migrations)
+	app := Database(t, fixture.Source())
 	read := LoginPool(t, app, ReadLogin)
 	if _, err := fixturedb.New(read).CountVisibleWidgets(t.Context()); err != nil {
 		t.Fatalf("the read login cannot read: %v", err)
@@ -132,7 +135,7 @@ func TestReadLoginReadsAndCannotWrite(t *testing.T) {
 }
 
 func TestEachTestGetsItsOwnDatabase(t *testing.T) {
-	one, two := Database(t, fixture.Migrations), Database(t, fixture.Migrations)
+	one, two := Database(t, fixture.Source()), Database(t, fixture.Source())
 	if one.Config().ConnConfig.Database == two.Config().ConnConfig.Database {
 		t.Fatal("two calls shared a database")
 	}
@@ -152,7 +155,7 @@ func TestEachTestGetsItsOwnDatabase(t *testing.T) {
 func TestTheDatabaseIsDroppedWhenTheTestEnds(t *testing.T) {
 	var name string
 	t.Run("uses a database", func(t *testing.T) {
-		name = Database(t, fixture.Migrations).Config().ConnConfig.Database
+		name = Database(t, fixture.Source()).Config().ConnConfig.Database
 	})
 	err := serialised(t.Context(), NeedPostgres(t), func(c *pgx.Conn) error {
 		exists, err := fixturedb.New(c).DatabaseExists(t.Context(), name)
@@ -178,31 +181,28 @@ func TestEmptyDatabaseHasNoMigrationAndIsTheOwner(t *testing.T) {
 
 func TestTemplateIsSharedByTestsWithTheSameMigrations(t *testing.T) {
 	admin := NeedPostgres(t)
-	first, err := ensureTemplate(t.Context(), admin, []fs.FS{fixture.Migrations})
+	first, err := ensureTemplate(t.Context(), admin, []data.Source{fixture.Source()}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := ensureTemplate(t.Context(), admin, []fs.FS{fixture.Migrations})
+	second, err := ensureTemplate(t.Context(), admin, []data.Source{fixture.Source()}, false)
 	if err != nil || first != second {
 		t.Fatalf("templates %q and %q, %v", first, second, err)
 	}
-	none, err := ensureTemplate(t.Context(), admin, nil)
+	none, err := ensureTemplate(t.Context(), admin, nil, false)
 	if err != nil || none == first {
 		t.Fatalf("a different set of migrations shared a template: %q, %v", none, err)
 	}
 }
 
 func TestTemplateFailsClearlyOnABrokenMigration(t *testing.T) {
-	broken := os.DirFS("testdata/brokenfs")
-	_, err := ensureTemplate(t.Context(), NeedPostgres(t), []fs.FS{broken})
-	var failed *ScriptError
-	if !errors.As(err, &failed) || failed.File != "migrations/0001_broken.sql" || sqlState(failed) == "" {
-		t.Fatalf("a broken migration must fail with an error that names its file and keeps the database's: %v", err)
+	broken := []data.Source{{Name: "broken", FS: os.DirFS("testdata/brokenfs")}}
+	_, err := ensureTemplate(t.Context(), NeedPostgres(t), broken, false)
+	if sqlState(err) == "" || !strings.Contains(fmt.Sprint(err), "0001_broken.sql") {
+		t.Fatalf("a broken migration must fail with the database's error, naming its file: %v", err)
 	}
-	t.Log(failed)
 	// And leaves nothing behind that a later run would take for a finished template.
-	again, err2 := ensureTemplate(t.Context(), NeedPostgres(t), []fs.FS{broken})
-	if err2 == nil {
+	if again, err2 := ensureTemplate(t.Context(), NeedPostgres(t), broken, false); err2 == nil {
 		t.Fatalf("the broken template was reused: %q", again)
 	}
 }
@@ -214,15 +214,16 @@ func TestAddressHelpersKeepAnUnparsableAddressAsItIs(t *testing.T) {
 	}
 }
 
-func TestOneTemplateServerFailureIsReported(t *testing.T) {
-	_, err := ensureTemplate(t.Context(), "postgres://nobody:nothing@127.0.0.1:1/postgres?sslmode=disable&connect_timeout=1", nil)
+func TestAnUnreachableServerIsReported(t *testing.T) {
+	_, err := ensureTemplate(t.Context(), "postgres://nobody@127.0.0.1:1/postgres?sslmode=disable&connect_timeout=1", nil, true)
 	if err == nil {
 		t.Fatal("an unreachable server was not reported")
 	}
 }
 
-func TestMigrationFilesReportsAnUnreadableSource(t *testing.T) {
-	if _, err := migrationFiles([]fs.FS{os.DirFS("testdata/no-such-directory")}); err != nil {
-		t.Fatalf("a source with no migrations directory is empty, not an error: %v", err)
+func TestASourceThatBreaksTheRulesIsReported(t *testing.T) {
+	bad := []data.Source{{Name: "Not Valid", FS: os.DirFS("testdata")}}
+	if _, err := ensureTemplate(t.Context(), NeedPostgres(t), bad, false); !errors.Is(err, data.ErrInvalidMigration) {
+		t.Fatalf("got %v", err)
 	}
 }

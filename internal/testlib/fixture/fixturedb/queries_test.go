@@ -16,7 +16,7 @@ import (
 // bound returns queries on a transaction that is rolled back when the test ends, bound to one Organization.
 func bound(t *testing.T, org uuid.UUID) *fixturedb.Queries {
 	t.Helper()
-	pool := testlib.Database(t, fixture.Migrations)
+	pool := testlib.Database(t, fixture.Source())
 	tx, err := pool.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)

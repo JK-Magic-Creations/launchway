@@ -67,14 +67,14 @@ func TestOpenRefusesWhatItCannotUse(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	live := data.Config{URL: testlib.DatabaseURL(t, fixture.Migrations)}
+	live := data.Config{URL: testlib.DatabaseURL(t, fixture.Source())}
 	if _, err := data.Open(ctx, live); !errors.Is(err, data.ErrCanceled) {
 		t.Errorf("a cancelled context: %v", err)
 	}
 }
 
 func TestPingReportsAClosedPool(t *testing.T) {
-	pool, err := data.Open(t.Context(), data.Config{URL: testlib.DatabaseURL(t, fixture.Migrations)})
+	pool, err := data.Open(t.Context(), data.Config{URL: testlib.DatabaseURL(t, fixture.Source())})
 	if err != nil {
 		t.Fatal(err)
 	}
