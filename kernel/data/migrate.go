@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -238,33 +238,23 @@ func applyInTransaction(ctx context.Context, conn *pgx.Conn, m Migration, sc *sc
 	return tx.Commit(ctx)
 }
 
-// indexOf is the name of the index a .notx.sql file builds, and the schema of its table.
-func indexOf() *regexp.Regexp {
-	return regexp.MustCompile(`(?is)INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z][a-z0-9_]*)\s+ON\s+(?:ONLY\s+)?([a-z][a-z0-9_]*)\.`)
-}
-
-// applyOutsideTransaction runs a file that holds one statement that cannot run in a transaction. A concurrent build
-// that failed half way leaves an invalid index of the same name: when the file runs again the runner drops that index
-// (concurrently) and builds it anew. An invalid index that belongs to nothing this file builds is none of its business.
+// applyOutsideTransaction runs a file that holds statements that cannot run in a transaction. A concurrent build that
+// failed half way leaves an invalid index; the runner does not guess which index a file builds (reading the text would be
+// fooled by a comment or a quoted name). It looks at the whole schema of the source instead: before the file runs, every
+// invalid index there is dropped (concurrently), and after it runs any invalid index left there fails the migration.
 func applyOutsideTransaction(ctx context.Context, conn *pgx.Conn, m Migration, sc *scripts) error {
 	start := sc.clock.Now()
 	q := dbq.New(conn)
-	schema, index := "", ""
-	if found := indexOf().FindStringSubmatch(m.SQL); found != nil {
-		index, schema = found[1], found[2]
-		if err := dropInvalid(ctx, conn, q, sc, schema, index); err != nil {
-			return classify(ctx, err)
-		}
+	if err := dropInvalid(ctx, conn, q, sc, m.Source); err != nil {
+		return classify(ctx, err)
 	}
 	_, execErr := conn.Exec(ctx, m.SQL, pgx.QueryExecModeSimpleProtocol)
-	if index != "" {
-		invalid, err := q.IsIndexInvalid(ctx, dbq.IsIndexInvalidParams{SchemaName: schema, IndexName: index})
-		if err != nil {
-			return classify(ctx, errors.Join(execErr, err))
-		}
-		if invalid {
-			return classify(ctx, errors.Join(fmt.Errorf("%w: %s.%s", ErrInvalidIndex, schema, index), execErr))
-		}
+	left, err := q.InvalidIndexes(ctx, m.Source)
+	if err != nil {
+		return classify(ctx, errors.Join(execErr, err))
+	}
+	if len(left) > 0 {
+		return classify(ctx, errors.Join(fmt.Errorf("%w: %s.%s", ErrInvalidIndex, m.Source, strings.Join(left, ", ")), execErr))
 	}
 	if execErr != nil {
 		return classify(ctx, execErr)
@@ -272,18 +262,22 @@ func applyOutsideTransaction(ctx context.Context, conn *pgx.Conn, m Migration, s
 	return classify(ctx, record(ctx, conn, m, sc.clock.Now().Sub(start)))
 }
 
-// dropInvalid drops the index this migration is about to build, if an earlier run left it invalid.
-func dropInvalid(ctx context.Context, conn *pgx.Conn, q *dbq.Queries, sc *scripts, schema, index string) error {
-	invalid, err := q.IsIndexInvalid(ctx, dbq.IsIndexInvalidParams{SchemaName: schema, IndexName: index})
-	if err != nil || !invalid {
-		return err
-	}
-	drop, err := setup.Render(setup.DropIndex, sc.logins, setup.Vars{Schema: schema, Index: index})
+// dropInvalid drops every invalid index of the schema, which an earlier run left behind.
+func dropInvalid(ctx context.Context, conn *pgx.Conn, q *dbq.Queries, sc *scripts, schema string) error {
+	invalid, err := q.InvalidIndexes(ctx, schema)
 	if err != nil {
 		return err
 	}
-	_, err = conn.Exec(ctx, drop, pgx.QueryExecModeSimpleProtocol)
-	return err
+	for _, index := range invalid {
+		drop, rerr := setup.Render(setup.DropIndex, sc.logins, setup.Vars{Schema: schema, Index: index})
+		if rerr != nil {
+			return rerr
+		}
+		if _, err = conn.Exec(ctx, drop, pgx.QueryExecModeSimpleProtocol); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func record(ctx context.Context, db DBTX, m Migration, took time.Duration) error {

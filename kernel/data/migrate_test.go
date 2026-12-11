@@ -323,3 +323,12 @@ func TestAFailedConcurrentIndexIsDroppedAndBuiltAgainOnTheNextRun(t *testing.T) 
 		t.Fatalf("second run: %v, %v", done, err)
 	}
 }
+
+// The runner finds a left-over invalid index by looking at the schema, not by reading the file: a comment that looks like
+// the start of another index build does not hide the real one.
+func TestAnInvalidIndexIsFoundWhateverTheFileSaysAboutIt(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("badindex_decoy")); !errors.Is(err, data.ErrInvalidIndex) {
+		t.Fatalf("got %v, want ErrInvalidIndex", err)
+	}
+}

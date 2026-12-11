@@ -2,6 +2,7 @@ package migcheck
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 
@@ -49,10 +50,13 @@ type state struct {
 	tables    map[string]bool // schema.table, made by an earlier migration file
 	proofs    map[string]string
 	validated map[string]bool // schema.table.column has a validated CHECK (column IS NOT NULL)
+	// partitioned holds the partitioned tables of the source: a partition may be made, in this file or a later one, only
+	// of one of them.
+	partitioned map[string]bool
 }
 
 func newState() *state {
-	return &state{tables: map[string]bool{}, proofs: map[string]string{}, validated: map[string]bool{}}
+	return &state{tables: map[string]bool{}, proofs: map[string]string{}, validated: map[string]bool{}, partitioned: map[string]bool{}}
 }
 
 // fileCheck is one migration file as the rules read it.
@@ -85,6 +89,7 @@ func CheckStatements(files []data.Migration, rules Rules) []Finding {
 		for t := range fc.fresh {
 			st.tables[t] = true
 		}
+		maps.Copy(st.partitioned, fc.partitioned)
 	}
 	return out
 }
@@ -241,8 +246,9 @@ func (fc *fileCheck) storage(raw *pg.RawStmt, s *pg.CreateStmt) {
 	}
 }
 
-// partition reads a partitioned table and its partitions: every partition is made in the same file as its parent, so
-// that each one can be checked like a table, and no table inherits from another.
+// partition reads a partitioned table and its partitions: a partition is made of a partitioned table of the same schema (in
+// the same file or a later one, which is how a new period is added), so that each one is checked like a table, and no table
+// inherits from another. Attaching and detaching are refused elsewhere.
 func (fc *fileCheck) partition(raw *pg.RawStmt, key string, s *pg.CreateStmt) {
 	if s.Partspec != nil {
 		fc.partitioned[key] = true
@@ -250,8 +256,8 @@ func (fc *fileCheck) partition(raw *pg.RawStmt, key string, s *pg.CreateStmt) {
 	switch {
 	case s.Partbound != nil && len(s.InhRelations) == 1:
 		parent := parentKey(s.InhRelations[0])
-		if !fc.partitioned[parent] {
-			fc.add(RulePartition, raw, "a partition is made in the same file as its parent, and %s is not a partitioned table made here", parent)
+		if !fc.partitioned[parent] && !fc.st.partitioned[parent] {
+			fc.add(RulePartition, raw, "a partition is made of a partitioned table of this source, and %s is not one", parent)
 		}
 		if s.Partbound != nil {
 			fc.own(raw, s.InhRelations[0].GetRangeVar())

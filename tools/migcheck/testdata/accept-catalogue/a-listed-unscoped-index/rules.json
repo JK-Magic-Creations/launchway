@@ -1,0 +1,15 @@
+{
+  "scope_column": "org_id",
+  "global_tables": [
+    {
+      "table": "kernel.schema_migrations",
+      "reason": "the ledger"
+    }
+  ],
+  "unscoped_indexes": [
+    {
+      "index": "probe.things_name_idx",
+      "reason": "a lookup by name across the installation"
+    }
+  ]
+}

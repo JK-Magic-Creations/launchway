@@ -234,7 +234,9 @@ func shared(t *testing.T) (entries []catalogueEntry, sources []data.Source) {
 	}
 	for _, kind := range []string{"accept-catalogue", "accept"} {
 		for _, dir := range fixtureDirs(t, kind, "") {
-			add(dir, "")
+			if !hasOwnRules(dir) {
+				add(dir, "")
+			}
 		}
 	}
 	return entries, sources
@@ -304,6 +306,23 @@ func TestCatalogueFixturesWithTheirOwnRules(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A control that brings its own rules (a listed exception) passes under them, in a database of its own.
+func TestCatalogueControlsWithTheirOwnRulesPass(t *testing.T) {
+	for _, dir := range fixtureDirs(t, "accept-catalogue", "") {
+		if !hasOwnRules(dir) {
+			continue
+		}
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			src := fixtureSource(t, dir)
+			pool := testlib.Database(t, src)
+			found, err := CheckCatalogue(t.Context(), pool, fixtureRules(t, dir), schemasOf([]data.Source{src}))
+			if err != nil || len(found) != 0 {
+				t.Fatalf("refused: %v, %v", found, err)
+			}
+		})
 	}
 }
 
@@ -380,7 +399,12 @@ func TestTheExemptionListsAreExactlyThese(t *testing.T) {
 	for _, d := range rules.QuerySetConfigDirs {
 		dirs = append(dirs, d.Dir)
 	}
+	var unscoped []string
+	for _, u := range rules.UnscopedIndexes {
+		unscoped = append(unscoped, u.Index)
+	}
 	for name, c := range map[string][2][]string{
+		"indexes that do not lead with the scope column": {unscoped, nil},
 		"global tables":                  {global, {"kernel.schema_migrations"}},
 		"kernel statements":              {kernel, {"create-function"}},
 		"query directories (set_config)": {dirs, {"internal/testlib/fixture/queries"}},

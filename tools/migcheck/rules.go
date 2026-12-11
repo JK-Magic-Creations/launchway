@@ -22,11 +22,20 @@ type Rules struct {
 	ScopeColumn string `json:"scope_column"`
 	// GlobalTables is the short, explicit list of tables with no Organization.
 	GlobalTables []GlobalTable `json:"global_tables"`
+	// UnscopedIndexes lists the indexes of a table of an Organization that do not lead with the Organization column,
+	// each with the reason. The list is short and pinned by a test.
+	UnscopedIndexes []UnscopedIndex `json:"unscoped_indexes"`
 	// KernelStatements is the short list of extra kinds of statement the kernel's own migrations may hold, each with
 	// the reason. Modules may not use them.
 	KernelStatements []KernelStatement `json:"kernel_statements"`
 	// QuerySetConfigDirs lists the directories of query files that may call set_config, each with the reason.
 	QuerySetConfigDirs []QueryDir `json:"query_set_config_dirs"`
+}
+
+// UnscopedIndex is an index, as schema.name, that may start with another column, with the reason.
+type UnscopedIndex struct {
+	Index  string `json:"index"`
+	Reason string `json:"reason"`
 }
 
 // KernelStatement is a kind of statement only the kernel's own migrations may hold.
@@ -90,6 +99,11 @@ func (r Rules) validate() error {
 		}
 		seen[g.Table] = true
 	}
+	for _, u := range r.UnscopedIndexes {
+		if !qualifiedName().MatchString(u.Index) || u.Reason == "" {
+			return fmt.Errorf("an unscoped index needs its schema.name and a reason")
+		}
+	}
 	for _, k := range r.KernelStatements {
 		if k.Statement == "" || k.Reason == "" {
 			return fmt.Errorf("a kernel statement needs its kind and a reason")
@@ -115,6 +129,15 @@ func (r Rules) kernelMay(statement string) bool {
 func (r Rules) isGlobal(table string) bool {
 	for _, g := range r.GlobalTables {
 		if g.Table == table {
+			return true
+		}
+	}
+	return false
+}
+
+func (r Rules) isUnscopedIndex(index string) bool {
+	for _, u := range r.UnscopedIndexes {
+		if u.Index == index {
 			return true
 		}
 	}

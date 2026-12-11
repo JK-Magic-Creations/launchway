@@ -506,8 +506,13 @@ func (tc *tableCheck) indexRules() {
 		if !ix.backs && !ix.inherited {
 			tc.indexName(ix)
 		}
-		if scoped && ix.unique && (len(ix.keyAttrs) == 0 || tc.t.colName(ix.keyAttrs[0]) != tc.rules.ScopeColumn) {
+		leads := len(ix.keyAttrs) > 0 && tc.t.colName(ix.keyAttrs[0]) == tc.rules.ScopeColumn
+		switch {
+		case !scoped || leads:
+		case ix.unique:
 			tc.add(RuleScopedUniqueIndex, ix.name, "a unique index on a table of an Organization starts with %s: uniqueness is per Organization", tc.rules.ScopeColumn)
+		case !tc.rules.isUnscopedIndex(tc.t.schema + "." + ix.name):
+			tc.add(RuleScopedIndex, ix.name, "an index on a table of an Organization starts with %s: every query of the table filters by it, so an index that does not lead with it is scanned for every Organization; a deliberate exception is listed, with its reason, in quality/rules.json", tc.rules.ScopeColumn)
 		}
 	}
 }

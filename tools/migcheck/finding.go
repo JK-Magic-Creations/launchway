@@ -58,6 +58,7 @@ const (
 	RuleScopedForeignKey    = "scoped-foreign-key"
 	RuleScopedUniqueIndex   = "scoped-unique-index"
 	RuleForeignKeyIndex     = "foreign-key-index"
+	RuleScopedIndex         = "scoped-index"
 	RuleNaming              = "naming"
 	RuleUnvalidated         = "unvalidated-constraint"
 	RuleGlobalTableListed   = "global-table-listed"
@@ -85,7 +86,7 @@ func StatementRules() []string {
 // CatalogueRules lists every rule that reads the catalogue.
 func CatalogueRules() []string {
 	return []string{RulePrimaryKeyUUID, RuleIDColumnUUID, RuleTimeColumn, RuleStatusCheck, RuleBooleanColumn, RuleScopeColumn,
-		RuleRowSecurity, RulePolicyExact, RuleScopedForeignKey, RuleScopedUniqueIndex, RuleForeignKeyIndex, RuleNaming,
+		RuleRowSecurity, RulePolicyExact, RuleScopedForeignKey, RuleScopedUniqueIndex, RuleScopedIndex, RuleForeignKeyIndex, RuleNaming,
 		RuleUnvalidated, RuleGlobalTableListed, RuleGlobalTableNoReason, RuleRelationKind, RuleUnlistedObject, RuleSchemaOwner}
 }
 
