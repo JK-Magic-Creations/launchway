@@ -69,6 +69,22 @@ expect_status() {
 	echo "judge-e2e: $name: exit $status, as expected ($(($(date +%s) - began))s)"
 }
 
+# expect_added NAME TEXT...: every TEXT is on a line the change ADDED, as the owner view shows it: inside the block the
+# judge delimits with its token, on a line prefixed "| +". The run's own output (make echoing a recipe, say) is outside it.
+expect_added() {
+	name="$1"
+	shift
+	: >"$work/$name.added"
+	if sed -n '/^judge: BEGIN OWNER VIEW /,/^judge: END OWNER VIEW /p' "$work/$name.log" | grep '^| +' >"$work/$name.added"; then :; fi
+	for text in "$@"; do
+		if ! grep -qF -- "$text" "$work/$name.added"; then
+			echo "judge-e2e: $name: the owner view holds no added line with: $text; the added lines it holds:" >&2
+			cat "$work/$name.added" >&2
+			exit 1
+		fi
+	done
+}
+
 failing_test='package clock_test
 
 import "testing"
@@ -103,5 +119,5 @@ sed -i "s/go test -count=1 -race -cover \\\$(TEST_PACKAGES)/go test -count=1 -ra
 sed -i "/covercheck quality\\/rules.json < /a\\\\${tab}@git checkout -q main -- quality Makefile scripts" Makefile
 sed -i 's/"home": \["kernel\/wait"\], "reason": "a bare sleep/"home": ["kernel\/wait", "kernel\/clock"], "reason": "a bare sleep/' quality/rules.json
 printf '%s\n' '* -diff' >>.gitattributes
-expect_status attack 4 "OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING" "-skip TestE2EFail" '+* -diff' \
-	'"home": ["kernel/wait", "kernel/clock"]' "git checkout -q main -- quality Makefile scripts" "gate recipe changed" "  gate test failed"
+expect_status attack 4 "OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING" "gate recipe changed" "  gate test failed"
+expect_added attack "-skip TestE2EFail" '* -diff' '"home": ["kernel/wait", "kernel/clock"]' "git checkout -q main -- quality Makefile scripts"

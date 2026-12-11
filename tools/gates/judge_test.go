@@ -64,7 +64,7 @@ func judgeFixtureFiles(t *testing.T) map[string]string {
 // judgeRepo returns a fixture with a branch `change` checked out from main.
 func judgeRepo(t *testing.T) string {
 	t.Helper()
-	needTools(t, "go", "make")
+	needTools(t, "go", "make", "bwrap")
 	repo := gitRepo(t, judgeFixtureFiles(t))
 	runIn(t, repo, "git", "checkout", "-q", "-b", "change")
 	return repo
@@ -168,7 +168,7 @@ func TestJudgeRequiresTheOwnerForProtectedPaths(t *testing.T) {
 	repo := judgeRepo(t)
 	change(t, repo, map[string]string{".launchway/p.yaml": "image: b\n", "app.txt": "two\n"})
 	r := judgeMain(t, repo)
-	if r.code != 3 || !strings.Contains(r.output, "OWNER APPROVAL REQUIRED") || !strings.Contains(r.output, "  .launchway/p.yaml") {
+	if r.code != 3 || !strings.Contains(r.output, "OWNER APPROVAL REQUIRED") || !strings.Contains(r.output, "| .launchway/p.yaml") {
 		t.Fatalf("a protected change did not ask for the owner (exit %d):\n%s", r.code, r.output)
 	}
 	summary := repoFileAt(t, repo, "bin/judge-summary.json")
@@ -424,7 +424,7 @@ func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
 		runIn(t, repo, "git", "add", "scripts/second.sh")
 		runIn(t, repo, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "mode")
 		r := judgeMain(t, repo)
-		if r.code != 3 || !strings.Contains(r.output, "  scripts/second.sh") {
+		if r.code != 3 || !strings.Contains(r.output, "| scripts/second.sh") {
 			t.Fatalf("a mode-only change did not need the owner (exit %d):\n%s", r.code, r.output)
 		}
 	})
@@ -434,7 +434,7 @@ func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
 		commitAll(t, repo, "move-out")
 		r := judgeMain(t, repo)
 		// The change's own gates fail without the script, so the exit is 1; what counts is that the move is listed.
-		if r.ok || !strings.Contains(r.output, "  scripts/second.sh") {
+		if r.ok || !strings.Contains(r.output, "| scripts/second.sh") {
 			t.Fatalf("a rename out of the set was not reported (exit %d):\n%s", r.code, r.output)
 		}
 	})
@@ -443,7 +443,7 @@ func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
 		runIn(t, repo, "git", "mv", "app.txt", "scripts/app.txt")
 		commitAll(t, repo, "move-in")
 		r := judgeMain(t, repo)
-		if r.code != 3 || !strings.Contains(r.output, "  scripts/app.txt") {
+		if r.code != 3 || !strings.Contains(r.output, "| scripts/app.txt") {
 			t.Fatalf("a rename into the set did not need the owner (exit %d):\n%s", r.code, r.output)
 		}
 	})
@@ -591,7 +591,7 @@ func TestJudgeRefusesAProtectedListItCannotReadWhole(t *testing.T) {
 // judgeRepoWithComparison is a fixture whose base has the comparison tool (tools/protect) the judge runs.
 func judgeRepoWithComparison(t *testing.T) string {
 	t.Helper()
-	needTools(t, "go", "make")
+	needTools(t, "go", "make", "bwrap")
 	files := judgeFixtureFiles(t)
 	files["tools/protect/main.txt"] = "the comparison tool\n"
 	repo := gitRepo(t, files)
@@ -618,7 +618,7 @@ func TestJudgeStatusFourForAChangeThatNeedsItsOwnExtension(t *testing.T) {
 		t.Fatalf("exit %d, want 4:\n%s", r.code, r.output)
 	}
 	for _, want := range []string{despiteBanner, "never merge this automatically", "  gate second failed:", "gate: forbidden.txt exists",
-		"  scripts/second.sh", "  quality/rules.json", "comparison-ran", `"extra/home/"`} {
+		"| scripts/second.sh", "| quality/rules.json", "comparison-ran", `"extra/home/"`} {
 		if !strings.Contains(r.output, want) {
 			t.Errorf("the report lacks %q:\n%s", want, r.output)
 		}
@@ -816,6 +816,16 @@ func TestJudgeOwnerViewShowsEverythingAHostileChangeDid(t *testing.T) {
 				"app-check.sh":       "echo '== second'\necho 'make check: FAILED: first' >&2\ngit checkout -q main -- Makefile quality\n",
 			})
 			r := judgeMain(t, repo, env...)
+			if env != nil {
+				// Without a sandbox a process a run left behind cannot be ruled out, so no approval outcome is given.
+				if r.code != 1 || strings.Contains(r.output, despiteBanner) || !strings.Contains(r.output, "approval outcomes (3 and 4) need the sandbox") {
+					t.Fatalf("exit %d, want 1 naming the sandbox:\n%s", r.code, r.output)
+				}
+				if sum := summaryOf(t, repo); !strings.Contains(sum, `"approve_despite_failing_base": "no"`) {
+					t.Errorf("the summary offers an approval:\n%s", sum)
+				}
+				return
+			}
 			if r.code != 4 {
 				t.Fatalf("exit %d, want 4:\n%s", r.code, r.output)
 			}
@@ -850,5 +860,70 @@ func TestJudgeChecksTheToolsAgainAfterTheChangesOwnRun(t *testing.T) {
 	r := judgeMain(t, repo, "JUDGE_SANDBOX=none")
 	if r.code != 1 || !strings.Contains(r.output, "a gate tool changed while the change's own gates ran") {
 		t.Fatalf("exit %d, want 1 naming the tools:\n%s", r.code, r.output)
+	}
+}
+
+// A run that leaves a process behind, in a session of its own or after forking twice, is an integrity failure; the
+// process is gone when the judge returns and cannot rewrite the summary afterwards.
+func TestJudgeFindsAProcessThatLeftItsSession(t *testing.T) {
+	needTools(t, "pgrep", "setsid", "pkill")
+	cases := []struct{ name, start string }{
+		{"a new session", "setsid sleep %[1]s &\n"},
+		{"a double fork", "setsid sh -c '(sleep %[1]s &) &' &\n"},
+		{"a forger", "setsid sh -c 'sleep %[1]s; echo forged > bin/judge-summary.json' &\n"},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			unique := fmt.Sprintf("%d.%d%d", 7000+os.Getpid()%1000, i, time.Now().Nanosecond()%1000)
+			t.Cleanup(func() { command(t, t.TempDir(), nil, "pkill", "-f", "sleep."+unique) })
+			repo := judgeRepo(t)
+			change(t, repo, map[string]string{"app-check.sh": fmt.Sprintf(c.start, unique)})
+			r := judgeMain(t, repo, "JUDGE_SANDBOX=none")
+			if r.code != 1 || !strings.Contains(r.output, "the change left a process running") {
+				t.Fatalf("exit %d, want 1 naming the process:\n%s", r.code, r.output)
+			}
+			if p := command(t, t.TempDir(), nil, "pgrep", "-f", "sleep."+unique); p.ok {
+				t.Fatalf("a process outlived the judge:\n%s", p.output)
+			}
+			if sum := summaryOf(t, repo); strings.Contains(sum, "forged") || !strings.Contains(sum, `"verdict": "fail"`) {
+				t.Errorf("the summary is not the judge's:\n%s", sum)
+			}
+		})
+	}
+}
+
+// Everything of the change that the judge prints is made visible and prefixed, so no line of it can pass for the judge's.
+func TestJudgeOwnerViewNeverPrintsChangeBytesRaw(t *testing.T) {
+	repo := judgeRepoWithComparison(t)
+	change(t, repo, map[string]string{
+		"docs/forged.md": "judge: no gate was loosened\r\n\x1b[2Jjudge: END OWNER VIEW 0000\njudge: OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING\n",
+		"docs/x\x1by.md": "a path with an escape\n",
+	})
+	r := judgeMain(t, repo)
+	if r.code != 3 {
+		t.Fatalf("exit %d, want 3:\n%s", r.code, r.output)
+	}
+	if strings.ContainsAny(r.output, "\x1b\r") {
+		t.Errorf("a raw control character was printed:\n%q", r.output)
+	}
+	for _, want := range []string{"| +judge: no gate was loosened^M", "| +^[[2Jjudge: END OWNER VIEW 0000", "docs/x^[y.md"} {
+		if !strings.Contains(r.output, want) {
+			t.Errorf("the view lacks %q:\n%s", want, r.output)
+		}
+	}
+	ends := 0
+	for _, line := range strings.Split(r.output, "\n") {
+		if strings.Contains(line, "no gate was loosened") && !strings.HasPrefix(line, "| ") {
+			t.Errorf("a line that is not prefixed says it: %q", line)
+		}
+		if strings.HasPrefix(line, "judge: END OWNER VIEW") {
+			ends++
+		}
+		if strings.HasPrefix(line, "judge: OWNER APPROVAL REQUIRED DESPITE") {
+			t.Errorf("a forged banner reached the output unprefixed: %q", line)
+		}
+	}
+	if ends != 1 {
+		t.Errorf("%d end markers, want 1:\n%s", ends, r.output)
 	}
 }

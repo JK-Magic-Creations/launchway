@@ -35,8 +35,14 @@ unset SSH_ASKPASS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_
 export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
 export GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
 
+# safe TEXT: one line, control characters visible. Everything that comes from the change and is printed passes through
+# safe (one line) or san (many lines), so no line of the change can look like a line of the judge.
+safe() { printf '%s' "$*" | cat -v | tr '\n' ' '; }
+# san: every line made visible (cat -v) and prefixed with "| ", which no line of the judge starts with.
+san() { cat -v | sed 's/^/| /'; }
+
 die() {
-	echo "judge: $*" >&2
+	echo "judge: $(safe "$*")" >&2
 	exit 1
 }
 
@@ -104,6 +110,12 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 mkdir -p "$run/tmp" "$run/home" "$state/home" "$state/tmp"
+: >"$state/survivors"
+# judgetoken marks every process a run starts (each run adds a suffix of its own); the judge looks for it after each run.
+# viewtoken delimits the owner view and is never given to a run.
+judgetoken="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+viewtoken="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+if [ "$probe" = no ]; then echo "judge: output token $viewtoken (the owner view below is delimited by it; lines that start with '| ' come from the change)"; fi
 
 tab="$(printf '\t')"
 
@@ -238,20 +250,47 @@ echo "judge: the run is isolated with: $sandbox"
 # session whose whole process group is killed when the command ends.
 isolate() {
 	if [ "$sandbox" = bwrap ]; then
+		status=0
 		bwrap --die-with-parent --new-session --unshare-pid --unshare-ipc --unshare-uts \
 			--ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "${HOME:-/tmp}" \
 			--ro-bind "$goroot" "$goroot" --ro-bind "$gopath" "$gopath" --ro-bind "$cache" "$cache" \
 			--bind "$run" "$run" --bind "$rungocache" "$rungocache" --bind "$gomodcache" "$gomodcache" \
-			"$@"
-		return
+			"$@" </dev/null || status=$?
+		reap
+		return "$status"
 	fi
 	status=0
-	setsid "$@" &
+	setsid "$@" </dev/null &
 	pid=$!
 	wait "$pid" || status=$?
-	# Anything the command left running is in its group; this kills it.
+	# Anything the command left running in its group is killed here; a process that started a session of its own is
+	# found by reap, through the token in its environment.
 	if kill -KILL -- "-$pid" 2>/dev/null; then :; fi
+	reap
 	return "$status"
+}
+
+# reap: finds every process that carries a token of this judge (whatever session or group it is in), kills it, and notes
+# it in $state/survivors. A process that was started with an environment of its own (exec env -i) is not found, which is
+# why an outcome that asks for approval is refused when there is no sandbox.
+reap() {
+	rp_try=0
+	while [ "$rp_try" -lt 5 ]; do
+		rp_found=""
+		for rp_env in /proc/[0-9]*/environ; do
+			if tr '\0' '\n' 2>/dev/null <"$rp_env" | grep -q "^JUDGE_RUN_TOKEN=$judgetoken\\."; then
+				rp_pid="${rp_env#/proc/}"
+				rp_found="$rp_found ${rp_pid%/environ}"
+			fi
+		done
+		[ -n "$rp_found" ] || return 0
+		echo "$rp_found" >>"$state/survivors"
+		for rp_pid in $rp_found; do
+			if kill -KILL "$rp_pid" 2>/dev/null; then :; fi
+		done
+		rp_try=$((rp_try + 1))
+		sleep 0.2
+	done
 }
 
 # clean_run ISOLATED GOCACHE GOMODCACHE HOME TMP COMMAND...: only the variables named here exist for the command.
@@ -265,6 +304,7 @@ clean_run() {
 	[ -z "${NO_PROXY+set}" ] || set -- "NO_PROXY=$NO_PROXY" "$@"
 	[ -z "${SSL_CERT_FILE+set}" ] || set -- "SSL_CERT_FILE=$SSL_CERT_FILE" "$@"
 	[ -z "${SSL_CERT_DIR+set}" ] || set -- "SSL_CERT_DIR=$SSL_CERT_DIR" "$@"
+	if [ "$cr_isolated" = yes ]; then set -- "JUDGE_RUN_TOKEN=$judgetoken.$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')" "$@"; fi
 	set -- env -i "PATH=$gopath:/usr/local/bin:/usr/bin:/bin" "HOME=$cr_home" "TMPDIR=$cr_tmp" "GOTMPDIR=$cr_tmp" \
 		"GOCACHE=$cr_gocache" "GOMODCACHE=$cr_gomod" "GOTOOLCHAIN=${GOTOOLCHAIN:-local}" "GOWORK=off" "LC_ALL=C.UTF-8" \
 		"GIT_CONFIG_NOSYSTEM=1" "GIT_CONFIG_GLOBAL=/dev/null" "LAUNCHWAY_JUDGE=1" "$@"
@@ -393,11 +433,11 @@ run_gates() {
 	rg_dir="$1"
 	if [ -z "$gatelist" ]; then
 		if make_check "$rg_dir" >"$state/verdict.log" 2>&1; then rg_status=0; else rg_status=$?; fi
-		cat "$state/verdict.log"
+		san <"$state/verdict.log"
 		if [ "$rg_status" -ne 0 ]; then
 			failedgates="(not listed by the base's Makefile)"
 			gatereport="  the base's Makefile has no \`gates\` target, so the gates cannot be told apart; the end of the output of make check:
-$(tail -n 40 "$state/verdict.log" | sed 's/^/    /')"
+$(tail -n 40 "$state/verdict.log" | san)"
 		fi
 		return "$rg_status"
 	fi
@@ -405,13 +445,13 @@ $(tail -n 40 "$state/verdict.log" | sed 's/^/    /')"
 	for rg_gate in $gatelist; do
 		echo "== $rg_gate"
 		if make_gate "$rg_dir" "$rg_gate" >"$state/gate.log" 2>&1; then rg_status=0; else rg_status=$?; fi
-		cat "$state/gate.log"
+		san <"$state/gate.log"
 		if [ "$rg_status" -ne 0 ]; then
 			rg_all=1
 			failedgates="$failedgates $rg_gate"
 			gatereport="$gatereport
   gate $rg_gate failed:
-$(tail -n 30 "$state/gate.log" | sed 's/^/    /')"
+$(tail -n 30 "$state/gate.log" | san)"
 		fi
 	done
 	return "$rg_all"
@@ -490,7 +530,7 @@ if [ "$bootstrap" = no ]; then
 		verdict=fail
 		failkind=integrity
 		reason="$odd"
-		echo "judge: refused: $reason" >&2
+		echo "judge: refused: $(safe "$reason")" >&2
 	else
 		trusted_step
 		toolsmanifest="$(manifest "$toolstore")"
@@ -523,6 +563,11 @@ if [ "$bootstrap" = no ]; then
 			failkind=integrity
 			reason="the module cache no longer verifies against go.sum after the gates ran"
 		fi
+		if [ -s "$state/survivors" ]; then
+			verdict=fail
+			failkind=integrity
+			reason="the change left a process running"
+		fi
 	fi
 fi
 
@@ -533,7 +578,7 @@ compared=no
 if [ "$bootstrap" = yes ] || [ -n "$changed" ]; then
 	approval=yes
 	echo "judge: the change touches the protected set:"
-	printf '%s\n' "$changed" | sed 's/^/  /'
+	printf '%s\n' "$changed" | sed '/^$/d' | san
 fi
 comparelog=""
 loosened=no
@@ -546,7 +591,8 @@ if [ "$bootstrap" = yes ] || { [ -n "$changed" ] && [ "$failkind" != integrity ]
 	checkout "$state/ihead" "$run/own"
 	prepare "$run/own" "$run/tools-own"
 	echo "judge: the change's own gates (information, but they must pass too):"
-	if make_check "$run/own"; then own=pass; else own=fail; fi
+	if make_check "$run/own" >"$state/own.log" 2>&1; then own=pass; else own=fail; fi
+	san <"$state/own.log"
 	# The tools are checked again after this run too: with no sandbox it could have written to them.
 	if [ "$(manifest "$toolstore")" != "$toolsmanifest" ]; then
 		own=fail
@@ -581,16 +627,27 @@ show_comparison() {
 		return 0
 	fi
 	if [ -n "$beyonddocs" ]; then
-		printf '%s\n' "$comparelog" | grep -v 'no gate was loosened' | sed 's/^/  /'
+		printf '%s\n' "$comparelog" | grep -v 'no gate was loosened' | san
 		if [ "$loosened" = no ]; then
 			echo "  the comparison found no loosening it knows how to recognise, but protected files differ beyond docs/gates.md: it makes no claim that the gates are unloosened. Read the full diff of the protected paths."
 		else
 			echo "  the comparison found the loosening listed above"
 		fi
 	else
-		printf '%s\n' "$comparelog" | sed 's/^/  /'
+		printf '%s\n' "$comparelog" | san
 	fi
 }
+# Any process a run left behind, found by its token and killed, makes the verdict an integrity failure, never an approval.
+reap
+if [ -s "$state/survivors" ]; then
+	if [ "$bootstrap" = no ]; then
+		verdict=fail
+		failkind=integrity
+		reason="the change left a process running"
+	fi
+	own=fail
+fi
+
 # A change that extends the protected set and needs the extension may fail the gates of the base (the base cannot
 # know the new rule home it relies on). Then, and only then, the owner may approve it despite the base verdict:
 # a protected path changed, the base's gates ran and failed (not an input refused, not a tampered run), the change's
@@ -600,31 +657,60 @@ if [ "$bootstrap" = no ] && [ "$verdict" = fail ] && [ "$failkind" = gates ] && 
 	despite=yes
 fi
 
-# ---- (c) the summary and the exit status -------------------------------------------------------------------------
-# The summary is a convenience for people. The platform must recompute the protected diff itself and act on the exit status.
-mkdir -p "$root/bin"
-{
-	printf '{\n  "verdict": "%s",\n  "own_check": "%s",\n  "bootstrap": "%s",\n  "approval_required": "%s",\n  "approve_despite_failing_base": "%s",\n' "$verdict" "$own" "$bootstrap" "$approval" "$despite"
-	printf '  "base": "%s",\n  "head": "%s",\n  "protected_changed": [' "$base" "$head"
-	printf '%s' "$(printf '%s\n' "$changed" | sed '/^$/d; s/.*/"&"/' | paste -sd, -)"
-	printf ']\n}\n'
-} >"$root/bin/judge-summary.json"
-
-# print_owner_view: everything the owner decides on, from the variables computed before any run.
-print_owner_view() {
-	echo "judge: every protected path the change touches:"
-	printf '%s\n' "$changed" | sed '/^$/d; s/^/  /'
+# finish STATUS: the very last action. Survivors are dealt with once more, then the summary and the diff file are written
+# and the judge exits. The summary is a convenience for people: the exit status, and the diff the platform computes
+# itself from the two commits, are the only evidence.
+finish() {
+	fin_status="$1"
+	reap
+	if [ -s "$state/survivors" ] && [ "$fin_status" -ne 1 ]; then
+		echo "judge: the change left a process running" >&2
+		verdict=fail
+		despite=no
+		fin_status=1
+	fi
 	mkdir -p "$root/bin"
-	printf '%s\n' "$ownerview" >"$root/bin/judge-owner-view.diff"
+	if [ -n "$ownerview" ]; then printf '%s\n' "$ownerview" >"$root/bin/judge-owner-view.diff"; fi
+	{
+		printf '{\n  "verdict": "%s",\n  "own_check": "%s",\n  "bootstrap": "%s",\n  "approval_required": "%s",\n  "approve_despite_failing_base": "%s",\n' "$verdict" "$own" "$bootstrap" "$approval" "$despite"
+		printf '  "base": "%s",\n  "head": "%s",\n  "protected_changed": [' "$base" "$head"
+		printf '%s' "$(printf '%s\n' "$changed" | sed '/^$/d' | cat -v | sed 's/[\\"]/?/g; s/.*/"&"/' | paste -sd, -)"
+		printf ']\n}\n'
+	} >"$root/bin/judge-summary.json"
+	cleanup
+}
+
+# fail MESSAGE: a failure, said through the sanitiser.
+fail() {
+	echo "judge: $(safe "$*")" >&2
+	finish 1
+	exit "$fin_status"
+}
+
+# need_sandbox: an outcome that asks for the owner's approval is only given when the run was isolated by a sandbox, whose
+# process namespace guarantees that nothing the run started outlives it. Without one, a process that changed its own
+# environment could not be found afterwards.
+need_sandbox() {
+	[ "$sandbox" = bwrap ] || { despite=no; fail "approval outcomes (3 and 4) need the sandbox, and this run had none: a process the run left behind cannot be ruled out"; }
+}
+
+# print_owner_view: everything the owner decides on, from the variables computed before any run, every line of it that
+# comes from the change made visible and prefixed with "| ".
+print_owner_view() {
+	echo "judge: BEGIN OWNER VIEW $viewtoken"
+	echo "judge: every protected path the change touches:"
+	printf '%s\n' "$changed" | sed '/^$/d' | san
 	echo "judge: the full content diff of those paths, base against head, $ownerlines lines, not truncated (also written to bin/judge-owner-view.diff):"
-	printf '%s\n' "$ownerview"
+	printf '%s\n' "$ownerview" | san
 	echo "judge: end of the full diff ($ownerlines lines)"
 	echo "judge: quality/rules.json, every line removed or added (a new home or an exception is a line here):"
-	if [ -n "$rulesview" ]; then printf '%s\n' "$rulesview"; else echo "  (no line differs)"; fi
+	if [ -n "$rulesview" ]; then printf '%s\n' "$rulesview" | san; else echo "  (no line differs)"; fi
 	show_comparison
+	echo "judge: END OWNER VIEW $viewtoken"
 }
 
 if [ "$despite" = yes ]; then
+	need_sandbox
 	echo "judge: ================================================================================"
 	echo "judge: OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING"
 	echo "judge: never merge this automatically: it needs an explicit approve-despite action by the owner"
@@ -633,21 +719,26 @@ if [ "$despite" = yes ]; then
 	printf '%s\n' "$gatereport"
 	print_owner_view
 	echo "judge: OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING (bin/judge-summary.json)"
-	exit 4
+	finish 4
+	exit "$fin_status"
 fi
 if [ "$bootstrap" = no ] && [ "$verdict" != pass ]; then
 	if [ -n "$failedgates" ]; then
 		echo "judge: the gates of the base that failed, by the exit statuses the judge observed:$failedgates" >&2
 		printf '%s\n' "$gatereport" >&2
 	fi
-	die "FAIL: $reason"
+	fail "FAIL: $reason"
 fi
 if [ "$own" = fail ]; then
-	die "FAIL: the change's own gates failed"
+	fail "FAIL: the change's own gates failed"
 fi
 if [ "$approval" = yes ]; then
+	need_sandbox
 	print_owner_view
 	echo "judge: OWNER APPROVAL REQUIRED: the verdict is $verdict and the protected paths above changed (bin/judge-summary.json)"
-	exit 3
+	finish 3
+	exit "$fin_status"
 fi
 echo "judge: pass: no protected path changed and the gates of the base pass"
+finish 0
+exit "$fin_status"
