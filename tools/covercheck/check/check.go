@@ -28,6 +28,27 @@ func FloorFromRules(r io.Reader) (float64, error) {
 	return rules.CoverageFloor, nil
 }
 
+// GeneratedFromRules reads the generated-files list of the rules file: the targets of the rule of kind "generated", the files
+// `make generated` verifies against what the generator writes.
+func GeneratedFromRules(r io.Reader) ([]string, error) {
+	var rules struct {
+		Bans []struct {
+			Kind    string   `json:"kind"`
+			Targets []string `json:"targets"`
+		} `json:"bans"`
+	}
+	if err := json.NewDecoder(r).Decode(&rules); err != nil {
+		return nil, fmt.Errorf("read the rules file: %w", err)
+	}
+	var out []string
+	for _, b := range rules.Bans {
+		if b.Kind == "generated" {
+			out = append(out, b.Targets...)
+		}
+	}
+	return out, nil
+}
+
 func coverageLine() *regexp.Regexp {
 	return regexp.MustCompile(`^(?:ok\s+|FAIL\s+)?(\S+)\s.*coverage: (\d+(?:\.\d+)?)% of statements`)
 }
@@ -40,8 +61,9 @@ type Result struct {
 	Problems []string
 }
 
-// Check reads a report and judges it against the floor.
-func Check(r io.Reader, floor float64) (Result, error) {
+// Check reads a report and judges it against the floor. A package for which exempt says true is not judged: the caller
+// says so only for a package whose every Go file is on the generated-files list. A nil exempt exempts nothing.
+func Check(r io.Reader, floor float64, exempt func(pkg string) bool) (Result, error) {
 	var res Result
 	pattern := coverageLine()
 	scanner := bufio.NewScanner(r)
@@ -55,6 +77,9 @@ func Check(r io.Reader, floor float64) (Result, error) {
 			if f := strings.Fields(line); len(f) >= 3 && f[0] == "ok" && !strings.Contains(line, "coverage:") {
 				res.Problems = append(res.Problems, f[1]+": its tests passed but printed no coverage line (a test main that skips the run?)")
 			}
+			continue
+		}
+		if exempt != nil && exempt(match[1]) {
 			continue
 		}
 		percent, err := strconv.ParseFloat(match[2], 64)

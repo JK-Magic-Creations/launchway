@@ -28,7 +28,7 @@ func TestCheck(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			res, err := Check(strings.NewReader(c.report), 80)
+			res, err := Check(strings.NewReader(c.report), 80, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -51,7 +51,7 @@ type brokenReader struct{}
 func (brokenReader) Read([]byte) (int, error) { return 0, errors.New("unreadable") }
 
 func TestCheckReportsReadErrors(t *testing.T) {
-	if _, err := Check(brokenReader{}, 80); err == nil {
+	if _, err := Check(brokenReader{}, 80, nil); err == nil {
 		t.Fatal("a report that cannot be read must be an error")
 	}
 }

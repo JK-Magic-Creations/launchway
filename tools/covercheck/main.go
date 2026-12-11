@@ -5,8 +5,13 @@ package main
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+
+	"golang.org/x/mod/modfile"
 
 	"github.com/jk-magic-creations/launchway-kernel/tools/covercheck/check"
 	"github.com/jk-magic-creations/launchway-kernel/tools/internal/sink"
@@ -37,7 +42,12 @@ func judge(args []string, stdin io.Reader, out, errOut *sink.Sink) int {
 		errOut.Println(err)
 		return 2
 	}
-	res, err := check.Check(stdin, floor)
+	exempt, err := generatedOnly(args[0])
+	if err != nil {
+		errOut.Println(err)
+		return 2
+	}
+	res, err := check.Check(stdin, floor, exempt)
 	if err != nil {
 		errOut.Println(err)
 		return 2
@@ -71,4 +81,56 @@ func readFloor(path string) (floor float64, err error) {
 		err = fmt.Errorf("close the rules file: %w", closeErr)
 	}
 	return floor, err
+}
+
+// generatedOnly says, for a package of the report, whether every Go file in its directory is on the generated-files list
+// of the rules file: such a package holds nothing a person wrote and is exercised by the tests of its callers. One
+// hand-written file (a test file too) in the directory, or a directory with no Go file, and the floor applies. The
+// repository root is the parent of the rules file's directory.
+func generatedOnly(rulesPath string) (func(string) bool, error) {
+	rules, err := os.Open(filepath.Clean(rulesPath))
+	if err != nil {
+		return nil, fmt.Errorf("open the rules file: %w", err)
+	}
+	listed, err := check.GeneratedFromRules(rules)
+	if cerr := rules.Close(); err == nil && cerr != nil {
+		err = cerr
+	}
+	if err != nil {
+		return nil, err
+	}
+	rootDir := filepath.Dir(filepath.Dir(filepath.Clean(rulesPath)))
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return nil, fmt.Errorf("open the repository root: %w", err)
+	}
+	mod, err := fs.ReadFile(root.FS(), "go.mod")
+	if err != nil {
+		return nil, fmt.Errorf("read go.mod: %w", err)
+	}
+	parsed := modfile.ModulePath(mod)
+	if parsed == "" {
+		return nil, fmt.Errorf("go.mod names no module")
+	}
+	return func(pkg string) bool {
+		dir, ok := strings.CutPrefix(pkg, parsed+"/")
+		if !ok {
+			return false
+		}
+		entries, rerr := fs.ReadDir(root.FS(), dir)
+		if rerr != nil {
+			return false
+		}
+		goFiles := 0
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+				continue
+			}
+			goFiles++
+			if !slices.Contains(listed, dir+"/"+e.Name()) {
+				return false
+			}
+		}
+		return goFiles > 0
+	}, nil
 }
