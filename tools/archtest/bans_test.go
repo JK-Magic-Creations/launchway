@@ -22,7 +22,7 @@ type hit struct {
 
 // objKey names a package-level object, a method or a builtin the way rules.json does:
 // "time.Sleep", "net/http.DefaultClient", "sync.WaitGroup.Go", "builtin.panic". Everything else
-// (locals, fields, objects of no package) has no key.
+// (fields and objects of no package) has no key.
 func objKey(obj types.Object) string {
 	if b, ok := obj.(*types.Builtin); ok {
 		return "builtin." + b.Name()
@@ -37,9 +37,6 @@ func objKey(obj types.Object) string {
 			}
 			return ""
 		}
-	}
-	if obj.Parent() != obj.Pkg().Scope() {
-		return ""
 	}
 	return obj.Pkg().Path() + "." + obj.Name()
 }

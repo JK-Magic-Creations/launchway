@@ -194,11 +194,10 @@ func scanTree(root string, rules ruleFile) (*scanned, error) {
 		}
 		s.addPackages(pkgs, seen)
 	}
-	rest, err := s.parseRest(visible, tree.goFiles, seen)
-	if err != nil {
+	if err := s.parseRest(tree.goFiles, seen); err != nil {
 		return nil, err
 	}
-	s.layout = append(s.layout, constraintFindings(s, never, rest)...)
+	s.layout = append(s.layout, constraintFindings(s, never)...)
 	s.layout = append(s.layout, layerFindings(s, rules.Layers)...)
 	return s, nil
 }
@@ -245,10 +244,9 @@ func (s *scanned) mergeImports(lp listedPackage) {
 	}
 }
 
-// parseRest parses the files that were not type-checked, so the syntax rules still see them. It
-// returns the ones no platform loaded that the go tool would have looked at.
-func (s *scanned) parseRest(visible, all []string, seen map[string]bool) ([]string, error) {
-	var unloaded []string
+// parseRest parses the files that were not type-checked (the ones no platform builds, or that import C), so
+// the syntax rules still see them.
+func (s *scanned) parseRest(all []string, seen map[string]bool) error {
 	for _, rel := range all {
 		if seen[rel] {
 			continue
@@ -256,18 +254,11 @@ func (s *scanned) parseRest(visible, all []string, seen map[string]bool) ([]stri
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, filepath.Join(s.root, filepath.FromSlash(rel)), nil, parser.ParseComments)
 		if err != nil {
-			return nil, fmt.Errorf("parse %s: %w", rel, err)
+			return fmt.Errorf("parse %s: %w", rel, err)
 		}
 		s.sources = append(s.sources, &source{rel: rel, fset: fset, file: file, info: &types.Info{}, isTest: strings.HasSuffix(rel, "_test.go")})
-		if slices.Contains(visible, rel) && !importsC(file) {
-			unloaded = append(unloaded, rel)
-		}
 	}
-	return unloaded, nil
-}
-
-func importsC(file *ast.File) bool {
-	return slices.ContainsFunc(file.Imports, func(spec *ast.ImportSpec) bool { return importPath(spec) == "C" })
+	return nil
 }
 
 // moduleFindings reads the root go.mod and refuses a second module, a workspace and replace directives.

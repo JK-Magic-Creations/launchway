@@ -42,7 +42,9 @@ func TestLintGateRefusesAnAbsentTool(t *testing.T) {
 // The configuration cannot be swapped for another by an environment variable.
 func TestLintGateHasNoConfigurationOverride(t *testing.T) {
 	needTools(t, "golangci-lint")
-	empty := testlib.WriteTree(t, map[string]string{"empty.yml": "version: \"2\"\nlinters:\n  default: none\n"})
+	empty := testlib.WriteTree(t, map[string]string{"empty.yml": "version: \"2\"\nlinters:\n  default: none\n  enable: [gocyclo]\n  settings:\n    gocyclo:\n      min-complexity: 1000\n"})
 	dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": strings.Replace(lintSource(), "%s", "rec"+"ieve", 1)})
+	// The control: the other configuration really would let this code through.
+	accepts(t, command(t, dir, nil, "golangci-lint", "run", "--config", empty+"/empty.yml", "./..."))
 	refuses(t, runScript(t, dir, []string{"LINT_CONFIG=" + empty + "/empty.yml"}, "scripts/quality/lint-go.sh", dir), "")
 }

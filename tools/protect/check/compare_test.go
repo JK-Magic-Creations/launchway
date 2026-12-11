@@ -222,6 +222,9 @@ func TestMakefileLoosening(t *testing.T) {
 		mk("a recipe replaced by echo", "\tsh scripts/quality/go-hygiene.sh fmt\n", "\t@echo fmt\n", "only prints"),
 		mk("a script no longer run", "sh scripts/quality/go-hygiene.sh fmt", "sh scripts/quality/other.sh fmt", "go-hygiene.sh"),
 		mk("ignore", "GATES :=", ".IGNORE:\nGATES :=", ".IGNORE"),
+		mk("shell flags", "GATES :=", ".SHELLFLAGS := -c\nGATES :=", ".SHELLFLAGS"),
+		mk("a recipe replaced by printf", "\tsh scripts/quality/go-hygiene.sh fmt\n", "\t@printf fmt\n", "only prints"),
+		mk("a recipe replaced by true", "\tsh scripts/quality/go-hygiene.sh fmt\n", "\t@true\n", "only prints"),
 		mk("make flags", "GATES :=", "MAKEFLAGS += -k\nGATES :=", "MAKEFLAGS"),
 		mk("one shell", "GATES :=", ".ONESHELL:\nGATES :=", ".ONESHELL"),
 		mk("a failure passed", "-cover ./... > report.txt", "-cover ./... > report.txt || true", "|| true"),
@@ -246,9 +249,14 @@ func TestScriptLoosening(t *testing.T) {
 		{"or exit zero", s, "./...\n", "./... || exit 0\n", "`|| exit 0`"},
 		{"an environment override", s, "set -eu\n", "set -eu\nconfig=\"${LINT_CONFIG:-x}\"\n", "environment override"},
 		{"a shell check switched off", s, "set -eu\n", "set -eu\n# shellcheck disable=SC2086\n", "`shellcheck disable`"},
+		{"continue on error", s, "set -eu\n", "set -eu\ncontinue-on-error: true\n", "`continue-on-error`"},
+		{"on failure", s, "set -eu\n", "set -eu\non_failure: ignore\n", "`on_failure`"},
+		{"allow failure", s, "set -eu\n", "set -eu\nallow_failure: true\n", "`allow_failure`"},
+		{"exit code zero with a space", s, "run --config", "run --exit-code 0 --config", "`--exit-code 0`"},
 		{"a new script with a failure passed", "scripts/quality/new.sh", "", "#!/bin/sh\nfalse || true\n", "`|| true`"},
 		{"the launcher loses a line", "scripts/quality/protect.sh", "go build ./tools/protect\n", "", "may only grow"},
 		{"the launcher grows", "scripts/quality/protect.sh", "go build ./tools/protect\n", "go build ./tools/protect\ngo vet ./tools/protect\n", ""},
+		{"a comment that mentions a failure way", s, "set -eu\n", "set -eu\n# never write || true here\n", ""},
 		{"a script grows", s, "set -eu\n", "set -eu\necho more\n", ""},
 		{"the judge deleted", "tools/protect/check/file.go", "", "<delete>", "a protected file was deleted"},
 	})
@@ -317,10 +325,10 @@ func TestPipelineFindingsAcceptTheBase(t *testing.T) {
 func TestReadTreeReadsOnlyProtectedFiles(t *testing.T) {
 	dir := testlib.WriteTree(t, map[string]string{
 		"quality/rules.json": "{}", "Makefile": "x", "main.go": "package main", "scripts/a.sh": "x",
-		".worktrees/w/quality/rules.json": "other", "tools/protect/main.go": "package main",
+		"quality/other.json": "y", "tools/protect/main.go": "package main",
 	})
 	tree, err := check.ReadTree(dir)
-	if err != nil || len(tree) != 4 || tree[".worktrees/w/quality/rules.json"] != "" {
+	if err != nil || len(tree) != 4 || tree["quality/other.json"] != "" {
 		t.Fatalf("got %v, %v", tree, err)
 	}
 	if _, err := check.ReadTree(t.TempDir()); err == nil {
@@ -328,5 +336,49 @@ func TestReadTreeReadsOnlyProtectedFiles(t *testing.T) {
 	}
 	if _, err := check.ReadTree(dir + "/missing"); err == nil {
 		t.Fatal("a missing directory was accepted")
+	}
+}
+
+// compareTwo compares one file whose base and head are both given.
+func compareTwo(path, base, head string) string {
+	return strings.Join(check.Compare(check.Tree{path: base}, check.Tree{path: head}), "\n")
+}
+
+func TestOnlyNewFailureWaysCount(t *testing.T) {
+	const old = "#!/bin/sh\nset -eu\nfalse || true\n"
+	if got := compareTwo("scripts/a.sh", old, old); got != "" {
+		t.Fatalf("an old finding was reported again: %s", got)
+	}
+	if got := compareTwo("scripts/a.sh", old, old+"false || true\n"); !strings.Contains(got, "`|| true`") {
+		t.Fatalf("a second one was not reported: %q", got)
+	}
+}
+
+func TestTheJudgeIsNotReadForFailureWays(t *testing.T) {
+	if got := compareTwo("tools/protect/check/x.go", "package check\n", "package check\n// || true\nvar a = \"set +e\"\n"); got != "" {
+		t.Fatalf("the judge's own source was read for failure ways: %s", got)
+	}
+}
+
+func TestScopeMayWidenButNotNarrow(t *testing.T) {
+	code := `{"coverage_floor":80,"bans":[{"id":"a","kind":"ref","targets":["x.Y"],"scope":"code","home":[]}]}`
+	all := strings.Replace(code, `"scope":"code"`, `"scope":"all"`, 1)
+	if got := compareTwo("quality/rules.json", code, all); got != "" {
+		t.Fatalf("a wider scope was refused: %s", got)
+	}
+	if got := compareTwo("quality/rules.json", all, code); !strings.Contains(got, "scope narrowed") {
+		t.Fatalf("a narrower scope was accepted: %q", got)
+	}
+}
+
+func TestAnUnparsableBaseIsRefused(t *testing.T) {
+	for path, good := range map[string]string{"quality/rules.json": baseRules, ".golangci.yml": baseLint, ".launchway/pipeline.yaml": basePipeline} {
+		bad := "{"
+		if strings.HasSuffix(path, ".yml") || strings.HasSuffix(path, ".yaml") {
+			bad = "a: [\n"
+		}
+		if got := compareTwo(path, bad, good); !strings.Contains(got, "the base file") {
+			t.Errorf("%s: an unparsable base was accepted: %q", path, got)
+		}
 	}
 }

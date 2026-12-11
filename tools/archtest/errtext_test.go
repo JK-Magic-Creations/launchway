@@ -31,9 +31,15 @@ func (f *textFinder) isText(e ast.Expr) bool {
 	case *ast.BinaryExpr:
 		return x.Op == token.ADD && (f.isText(x.X) || f.isText(x.Y))
 	case *ast.CallExpr:
-		return f.isErrorCall(x) || f.isFormatOfError(x)
+		return f.isErrorCall(x) || f.isFormatOfError(x) || f.isConversionOfText(x)
 	}
 	return false
+}
+
+// isConversionOfText reports whether the call is a conversion, such as []byte(text), of error text.
+func (f *textFinder) isConversionOfText(call *ast.CallExpr) bool {
+	tv, ok := f.s.info.Types[call.Fun]
+	return ok && tv.IsType() && len(call.Args) == 1 && f.isText(call.Args[0])
 }
 
 // isErrorCall reports whether the call is x.Error() on an error.
@@ -51,9 +57,11 @@ func (f *textFinder) isFormatOfError(call *ast.CallExpr) bool {
 	return slices.ContainsFunc(call.Args, f.isError)
 }
 
-// collect marks the variables assigned error text, twice over so that a chain of assignments is followed.
+// collect marks the variables assigned error text, again and again until no new variable is found, so that
+// a chain of assignments is followed wherever the assignments sit.
 func (f *textFinder) collect() {
-	for range 2 {
+	for changed := true; changed; {
+		before := len(f.tainted)
 		ast.Inspect(f.s.file, func(n ast.Node) bool {
 			switch x := n.(type) {
 			case *ast.AssignStmt:
@@ -63,6 +71,7 @@ func (f *textFinder) collect() {
 			}
 			return true
 		})
+		changed = len(f.tainted) > before
 	}
 }
 

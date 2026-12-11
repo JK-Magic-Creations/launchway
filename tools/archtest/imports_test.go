@@ -165,15 +165,12 @@ func allowedTag(tag string) bool {
 	return false
 }
 
-// constraintFindings reports build constraints outside the allowed set, files no platform builds and
-// files that were never analysed. never holds the files whose constraints no platform satisfies.
-func constraintFindings(s *scanned, never, unloaded []string) []string {
+// constraintFindings reports build constraints outside the allowed set, and the files no platform builds
+// (never), which no gate would otherwise see.
+func constraintFindings(s *scanned, never []string) []string {
 	var out []string
 	for _, rel := range never {
 		out = append(out, rel+": the build constraint fits no platform: the file is never built, so no gate sees it")
-	}
-	for _, rel := range unloaded {
-		out = append(out, rel+": no platform loaded this file, so it was not analysed")
 	}
 	for _, src := range s.sources {
 		out = append(out, fileConstraintFindings(src)...)

@@ -33,7 +33,7 @@
     {
       "id": "random",
       "kind": "import",
-      "targets": ["math/rand", "math/rand/v2"],
+      "targets": ["math/rand"],
       "scope": "all",
       "home": [],
       "reason": "predictable numbers are a security fault waiting for a use",

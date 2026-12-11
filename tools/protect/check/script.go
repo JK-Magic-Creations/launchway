@@ -18,9 +18,6 @@ func nonComment(text string) []string {
 // compareScript refuses a gate script that loses a flag, a tool or a script it ran, or the set -e line
 // it had. The launcher that starts the judge from the base revision may only grow: none of its lines may go.
 func compareScript(path, base, head string) []string {
-	if base == "" {
-		return nil
-	}
 	var out []string
 	b, h := nonComment(base), nonComment(head)
 	if gone := lostTokens(b, h); len(gone) > 0 {
