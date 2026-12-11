@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
 // column, constraint, index and policy are rows of the catalogue, kept as the rules read them.
@@ -172,10 +174,12 @@ func (c catalogue) loadPolicies(ctx context.Context, q *Queries) error {
 
 // canonicalPolicy is the one policy a table of an Organization has, as the catalogue prints it: kernel.wall makes it, and
 // the check compares what a table has with it to the letter.
-const (
-	canonicalPolicyName = "org_wall"
-	canonicalPolicyExpr = "(org_id = (NULLIF(current_setting('launchway.org'::text, true), ''::text))::uuid)"
-)
+const canonicalPolicyName = "org_wall"
+
+// canonicalPolicyExpr is the policy's condition, built from the one setting name the data layer defines.
+func canonicalPolicyExpr() string {
+	return "(org_id = (NULLIF(current_setting('" + data.OrgSetting + "'::text, true), ''::text))::uuid)"
+}
 
 // handledRelations are the kinds of relation the check reads: tables, partitioned tables and their indexes. Any other kind
 // (a view, a sequence, a foreign table) is refused, so a kind nobody thought of is not skipped.
@@ -425,8 +429,8 @@ func (tc *tableCheck) policies() {
 		return
 	}
 	p := tc.t.policies[0]
-	if p.name != canonicalPolicyName || p.command != "*" || !p.permissive || !p.everyone || p.using != canonicalPolicyExpr || p.check != canonicalPolicyExpr {
-		tc.add(RulePolicyExact, p.name, "the policy is not the one kernel.wall makes (name %s, all commands, all roles, USING and WITH CHECK %s)", canonicalPolicyName, canonicalPolicyExpr)
+	if p.name != canonicalPolicyName || p.command != "*" || !p.permissive || !p.everyone || p.using != canonicalPolicyExpr() || p.check != canonicalPolicyExpr() {
+		tc.add(RulePolicyExact, p.name, "the policy is not the one kernel.wall makes (name %s, all commands, all roles, USING and WITH CHECK %s)", canonicalPolicyName, canonicalPolicyExpr())
 	}
 }
 

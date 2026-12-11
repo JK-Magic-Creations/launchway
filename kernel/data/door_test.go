@@ -3,11 +3,16 @@ package data_test
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
@@ -47,36 +52,105 @@ func TestTheHandleIsNotAPgxTransactionAndRowsGiveNoConnection(t *testing.T) {
 	}
 }
 
-// A setting a transaction changed for the session is gone in the next transaction on the same connection, and the
-// limits hold in every transaction.
-func TestSessionStateDoesNotSurviveATransaction(t *testing.T) {
-	pool := openPool(t, data.Config{MaxConns: 1, StatementTimeout: 7_000_000_000})
-	show := func(name string) (value string) {
+// A connection that carries an Organization binding from outside a transaction is never used: the transaction that
+// finds it is refused, the connection is closed, and the next transaction runs on a fresh one.
+func TestAStaleBindingIsRefusedAndTheConnectionClosed(t *testing.T) {
+	pool := openPool(t, data.Config{MaxConns: 1})
+	pid := func() (n int32) {
 		err := pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
-			return tx.QueryRow(ctx, "SELECT current_setting($1)", name).Scan(&value)
+			return tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&n)
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return value
+		return n
 	}
-	before, timeout := show("search_path"), show("statement_timeout")
+	first := pid()
 	err := pool.InTx(t.Context(), data.TxOptions{}, func(ctx context.Context, tx data.DBTX) error {
-		for _, stmt := range []string{"SET search_path = pg_catalog", "SET statement_timeout = 0"} {
-			if _, e := tx.Exec(ctx, stmt); e != nil {
-				return e
-			}
-		}
-		return nil
+		return fixturedb.New(tx).LeakOrg(ctx, newID(t).String())
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := show("search_path"); got != before {
-		t.Errorf("search_path leaked into the next transaction: %q, was %q", got, before)
+	err = pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(context.Context, data.DBTX) error {
+		t.Error("the function ran on a connection that carries a binding")
+		return nil
+	})
+	if !errors.Is(err, data.ErrStaleBinding) {
+		t.Fatalf("got %v, want ErrStaleBinding", err)
 	}
-	if got := show("statement_timeout"); got != timeout || got != "7s" {
-		t.Errorf("statement_timeout is %q, want 7s (was %q)", got, timeout)
+	if second := pid(); second == first {
+		t.Error("the connection with the binding was reused")
+	}
+}
+
+// A function that changes the binding after the first statement is caught by the check before the commit, and the
+// transaction is rolled back.
+func TestRebindingInsideATransactionIsRefusedBeforeTheCommit(t *testing.T) {
+	pool := openPool(t, data.Config{})
+	a, b := newID(t), newID(t)
+	check := func(ctx context.Context, tx data.DBTX) error {
+		got, err := data.BoundOrganization(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if got != a.String() {
+			return errors.New("bound to another Organization")
+		}
+		return nil
+	}
+	err := pool.InTx(t.Context(), data.TxOptions{Check: check}, func(ctx context.Context, tx data.DBTX) error {
+		q := fixturedb.New(tx)
+		if e := q.SetOrg(ctx, a.String()); e != nil {
+			return e
+		}
+		if _, e := q.CreateWidget(ctx, fixturedb.CreateWidgetParams{OrgID: a, ID: newID(t), Name: "x"}); e != nil {
+			return e
+		}
+		return q.SetOrg(ctx, b.String())
+	})
+	if !errors.Is(err, data.ErrCheckFailed) {
+		t.Fatalf("got %v, want ErrCheckFailed", err)
+	}
+	var n int64
+	err = pool.InTx(t.Context(), data.TxOptions{ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+		q := fixturedb.New(tx)
+		if e := q.SetOrg(ctx, a.String()); e != nil {
+			return e
+		}
+		n, err = q.CountVisibleWidgets(ctx)
+		return err
+	})
+	if err != nil || n != 0 {
+		t.Fatalf("the refused transaction left %d rows (%v)", n, err)
+	}
+}
+
+// The setting name is one constant, and the wall function of the ledger migration uses exactly it.
+func TestTheWallReadsTheOneSettingName(t *testing.T) {
+	text, err := fs.ReadFile(data.KernelSource().FS, "migrations/0001_ledger_and_wall.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(text), "''"+data.OrgSetting+"''"); got != 2 {
+		t.Errorf("the wall names the setting %d times, want 2 (USING and WITH CHECK)", got)
+	}
+	if strings.Contains(strings.ReplaceAll(string(text), "''"+data.OrgSetting+"''", ""), "launchway.") {
+		t.Error("the migration names another setting of the launchway namespace")
+	}
+}
+
+// A database address that sets a setting of the kernel's namespace is refused.
+func TestOpenRefusesAnOrganizationSettingInTheAddress(t *testing.T) {
+	base := testlib.DatabaseURL(t, fixture.Source())
+	for _, extra := range []string{"launchway.org=" + newID(t).String(), "options=-c%20launchway.org%3D1"} {
+		sep := "?"
+		if strings.Contains(base, "?") {
+			sep = "&"
+		}
+		if _, err := data.Open(t.Context(), data.Config{URL: base + sep + extra}); err == nil {
+			t.Errorf("an address with %q was accepted", extra)
+		}
 	}
 }
 

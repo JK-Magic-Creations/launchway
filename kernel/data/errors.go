@@ -22,6 +22,13 @@ var (
 	// ErrIdleInTransaction means the transaction sat idle longer than the idle-in-transaction timeout and the
 	// database ended it.
 	ErrIdleInTransaction = errors.New("data: idle in transaction too long")
+	// ErrCheckFailed means the check TxOptions.Check runs before the commit refused it; the transaction was rolled back.
+	ErrCheckFailed = errors.New("data: the check before commit refused the transaction")
+	// ErrStaleBinding means a connection carried an Organization binding at the start of a transaction: it was
+	// changed outside a transaction. The transaction was not run and the connection was closed.
+	ErrStaleBinding = errors.New("data: the connection carries an Organization binding from outside a transaction")
+	// errRollback marks a rollback that failed, so the connection is not reused.
+	errRollback = errors.New("rollback failed")
 	// ErrConflict means the transaction kept failing with a serialization failure or a deadlock until the retries
 	// were used up.
 	ErrConflict = errors.New("data: conflicting transactions, retries exhausted")

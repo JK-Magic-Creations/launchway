@@ -70,6 +70,16 @@ func (q *Queries) GetWidget(ctx context.Context, arg GetWidgetParams) (FixtureWi
 	return i, err
 }
 
+const leakOrg = `-- name: LeakOrg :exec
+SELECT set_config('launchway.org', $1::text, false)
+`
+
+// Binds the whole session, not the transaction: what a hostile or mistaken statement could do. Only a test runs it.
+func (q *Queries) LeakOrg(ctx context.Context, org string) error {
+	_, err := q.db.Exec(ctx, leakOrg, org)
+	return err
+}
+
 const listWidgets = `-- name: ListWidgets :many
 SELECT org_id, id, name, state, created_at FROM fixture.widgets WHERE org_id = $1 ORDER BY name
 `

@@ -64,6 +64,11 @@ type TxOptions struct {
 	// nothing but queries through its handle) and how many more times it may be, after a serialization failure or a
 	// deadlock. Zero, the default, runs it once and returns the conflict as ErrConflict.
 	RerunUpTo int
+	// Check, when set, runs after the function returned nil and before the commit, in the same transaction. When it
+	// returns an error the transaction is rolled back and the error is returned wrapped in ErrCheckFailed. The tenancy
+	// part uses it to confirm, as the last thing before the commit, that the transaction is still bound to the
+	// Organization it began with (see BoundOrganization).
+	Check func(ctx context.Context, tx DBTX) error
 }
 
 func (o TxOptions) reruns() int { return max(o.RerunUpTo, 0) }
@@ -105,7 +110,7 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, release(ctx, conn)) }()
+	defer func() { err = errors.Join(err, release(ctx, conn, err)) }()
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: opts.Isolation.level(), AccessMode: mode})
 	if err != nil {
 		return err
@@ -117,12 +122,19 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 		}
 	}()
 	// The limits are set again inside the transaction, so a connection that was handed to us by a pooling proxy, or
-	// changed by an earlier user, runs under them anyway.
+	// changed by an earlier user, runs under them anyway. The same statement reads the Organization setting: a
+	// connection that still carries a binding was changed outside a transaction and is not used.
 	if err = p.limits.apply(ctx, tx); err != nil {
 		return err
 	}
-	if err = fn(ctx, &handle{tx: tx}); err != nil {
+	h := &handle{tx: tx}
+	if err = fn(ctx, h); err != nil {
 		return err
+	}
+	if opts.Check != nil {
+		if err = opts.Check(ctx, h); err != nil {
+			return fmt.Errorf("%w: %w", ErrCheckFailed, err)
+		}
 	}
 	done = true // a commit that fails has ended the transaction too
 	if cerr := tx.Commit(ctx); cerr != nil {
@@ -131,22 +143,17 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 	return nil
 }
 
-// release puts a connection back after its session state is wiped (DISCARD ALL: settings, temporary tables,
-// advisory locks, prepared statements, listening), so nothing one transaction changed outside itself reaches the next.
-// A connection that cannot be wiped is closed instead of reused.
-func release(ctx context.Context, conn *pgxpool.Conn) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackLimit)
-	defer cancel()
+// release puts a connection back. Nothing is wiped: every transaction asserts, as its first statement, that the
+// connection carries no Organization binding, and the handle cannot run a statement that changes session state
+// (only generated code runs statements, and generated queries are checked). A connection whose state cannot be
+// trusted is closed instead of reused: after a commit with an unknown outcome, a stale binding, or a failed rollback.
+func release(ctx context.Context, conn *pgxpool.Conn, err error) error {
 	defer conn.Release()
-	if conn.Conn().IsClosed() {
-		return nil
-	}
-	_, err := conn.Exec(ctx, "DISCARD ALL")
-	if err == nil {
-		err = conn.Conn().DeallocateAll(ctx)
-	}
-	if err != nil {
-		return errors.Join(fmt.Errorf("data: reset connection: %w", err), conn.Conn().Close(ctx))
+	var unknown *outcomeUnknown
+	if errors.As(err, &unknown) || errors.Is(err, ErrStaleBinding) || errors.Is(err, errRollback) {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackLimit)
+		defer cancel()
+		return conn.Conn().Close(closeCtx)
 	}
 	return nil
 }
@@ -249,7 +256,7 @@ func rollback(ctx context.Context, tx pgx.Tx) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackLimit)
 	defer cancel()
 	if err := tx.Rollback(ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
-		return fmt.Errorf("data: rollback: %w", err)
+		return fmt.Errorf("data: rollback: %w: %w", errRollback, err)
 	}
 	return nil
 }

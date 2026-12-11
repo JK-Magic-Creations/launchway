@@ -2,6 +2,10 @@
 -- Binds the transaction to an Organization the way the tenancy part will: the policy of the table reads this setting.
 SELECT set_config('launchway.org', sqlc.arg(org)::text, true);
 
+-- name: LeakOrg :exec
+-- Binds the whole session, not the transaction: what a hostile or mistaken statement could do. Only a test runs it.
+SELECT set_config('launchway.org', sqlc.arg(org)::text, false);
+
 -- name: CreateWidget :one
 INSERT INTO fixture.widgets (org_id, id, name)
 VALUES (@org_id, @id, @name)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -60,6 +61,9 @@ func (c Config) poolConfig() (*pgxpool.Config, error) {
 	if c.MaxConns > 0 {
 		pc.MaxConns = c.MaxConns
 	}
+	if err := refuseOrgSetting(pc.ConnConfig.RuntimeParams); err != nil {
+		return nil, err
+	}
 	l := c.limits()
 	pc.ConnConfig.RuntimeParams["statement_timeout"] = l.statement
 	pc.ConnConfig.RuntimeParams["lock_timeout"] = l.lock
@@ -85,11 +89,31 @@ type Pool struct {
 // limits are the three timeouts, in milliseconds, as set at the start of every transaction.
 type limits struct{ statement, lock, idle string }
 
-// apply sets the timeouts for the rest of the transaction.
+// OrgSetting is the name of the session setting the row-level policy of every walled table reads: the Organization a
+// transaction is bound to. The wall function of the ledger migration, the catalogue check of the migration gate and
+// the tenancy part all use this one name; a test ties the migration text to it.
+const OrgSetting = "launchway.org"
+
+// apply sets the timeouts for the rest of the transaction and, in the same round trip, reads the Organization setting:
+// it must be empty, or the connection carries a binding from outside a transaction.
 func (l limits) apply(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', $2, true), set_config('idle_in_transaction_session_timeout', $3, true)",
-		l.statement, l.lock, l.idle)
-	return err
+	var bound string
+	err := tx.QueryRow(ctx, "SELECT set_config('statement_timeout', $1, true) || set_config('lock_timeout', $2, true) || set_config('idle_in_transaction_session_timeout', $3, true), coalesce(current_setting($4, true), '')",
+		l.statement, l.lock, l.idle, OrgSetting).Scan(new(string), &bound)
+	if err != nil {
+		return err
+	}
+	if bound != "" {
+		return ErrStaleBinding
+	}
+	return nil
+}
+
+// BoundOrganization returns the Organization the transaction is bound to, or the empty string when it is bound to none.
+func BoundOrganization(ctx context.Context, tx DBTX) (string, error) {
+	var bound string
+	err := tx.QueryRow(ctx, "SELECT coalesce(current_setting($1, true), '')", OrgSetting).Scan(&bound)
+	return bound, err
 }
 
 // Open connects a Pool, checks that the database answers and that the login is one the application may run as
@@ -120,4 +144,16 @@ func (p *Pool) Close() { p.pool.Close() }
 // Ping reports whether the database answers.
 func (p *Pool) Ping(ctx context.Context) error {
 	return classify(ctx, p.pool.Ping(ctx))
+}
+
+// refuseOrgSetting refuses a database address that sets a setting of the kernel's own namespace for every connection
+// (a parameter of that name, or one inside the options parameter): a binding set at connection time would hold for
+// every transaction on the connection.
+func refuseOrgSetting(params map[string]string) error {
+	for name, value := range params {
+		if strings.HasPrefix(strings.ToLower(name), "launchway.") || (name == "options" && strings.Contains(strings.ToLower(value), "launchway.")) {
+			return fmt.Errorf("data: database address sets %q: settings of the launchway namespace are bound per transaction, never per connection", name)
+		}
+	}
+	return nil
 }
