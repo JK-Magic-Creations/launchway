@@ -430,10 +430,11 @@ JUDGE_POSTGRES_IMAGE="${JUDGE_POSTGRES_IMAGE:-docker.io/library/postgres:17.12-a
 pg_url=""
 pg_name=""
 pg_engine=""
-pg_wanted() { g cat-file -e "$base:scripts/ci/test-postgres.sh" 2>/dev/null; }
+# pg_up DIR: a server for the run of the gates of DIR, when DIR is a tree that has tests that need one (it holds the script that
+# starts one on a laptop); a tree without it runs with no server, as it always did.
 pg_up() {
 	pg_down
-	pg_wanted || return 0
+	[ -f "$1/scripts/ci/test-postgres.sh" ] || return 0
 	if command -v podman >/dev/null 2>&1; then pg_engine=podman; elif command -v docker >/dev/null 2>&1; then pg_engine=docker; else pg_engine=""; fi
 	if [ -z "$pg_engine" ]; then
 		# the pipeline's service for this step, as scripts/ci/go-env.sh gives it
@@ -490,7 +491,7 @@ make_gate() {
 failedgates=""
 gatereport=""
 run_gates() {
-	pg_up
+	pg_up "$1"
 	if run_gates_in "$1"; then rg_result=0; else rg_result=$?; fi
 	pg_down
 	return "$rg_result"
@@ -657,7 +658,7 @@ if [ "$bootstrap" = yes ] || { [ -n "$changed" ] && [ "$failkind" != integrity ]
 	checkout "$state/ihead" "$run/own"
 	prepare "$run/own" "$run/tools-own"
 	echo "judge: the change's own gates (information, but they must pass too):"
-	pg_up
+	pg_up "$run/own"
 	if make_check "$run/own" >"$state/own.log" 2>&1; then own=pass; else own=fail; fi
 	pg_down
 	san <"$state/own.log"
