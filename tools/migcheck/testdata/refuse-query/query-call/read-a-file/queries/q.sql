@@ -1,0 +1,2 @@
+-- name: A :one
+SELECT pg_read_file('/etc/passwd');

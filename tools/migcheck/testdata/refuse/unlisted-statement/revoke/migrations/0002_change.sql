@@ -1,0 +1,1 @@
+REVOKE ALL ON probe.things FROM PUBLIC;

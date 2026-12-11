@@ -1,1 +1,1 @@
-CREATE TABLE probe.other (id uuid NOT NULL, price money);
+CREATE TABLE probe.other (org_id uuid NOT NULL, id uuid NOT NULL, price money);

@@ -19,8 +19,12 @@ func Check(ctx context.Context, db DBTX, rules Rules, sources ...data.Source) ([
 	if err != nil {
 		return nil, err
 	}
-	out := CheckStatements(files)
-	found, err := CheckCatalogue(ctx, db, rules)
+	out := CheckStatements(files, rules)
+	schemas := []string{data.KernelName}
+	for _, src := range sources {
+		schemas = append(schemas, src.Name)
+	}
+	found, err := CheckCatalogue(ctx, db, rules, schemas)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,1 @@
+CREATE VIEW probe.v AS SELECT 1 AS a;

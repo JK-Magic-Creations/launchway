@@ -14,6 +14,8 @@ type column struct {
 	pos      int
 	name     string
 	dataType string
+	// baseType is the type once a domain is replaced by what it is made of and an array by what it holds.
+	baseType string
 	kind     string
 	notNull  bool
 }
@@ -26,6 +28,7 @@ type constraint struct {
 	columns    []int16
 	refColumns []int16
 	definition string
+	inherited  bool
 }
 
 type index struct {
@@ -34,19 +37,27 @@ type index struct {
 	valid    bool
 	backs    bool
 	keyAttrs []int16
+	// inherited is an index of a partition that belongs to the index of its parent: it takes the parent's name.
+	inherited bool
 }
 
-type policy struct{ name, using, check string }
+type policy struct {
+	name, command, using, check string
+	permissive, everyone        bool
+}
 
 type table struct {
-	oid         int64
-	schema      string
-	name        string
-	rls, forced bool
-	cols        []column
-	constraints []constraint
-	indexes     []index
-	policies    []policy
+	oid           int64
+	schema        string
+	name          string
+	rls, forced   bool
+	isPartition   bool
+	isPartitioned bool
+	persistence   string
+	cols          []column
+	constraints   []constraint
+	indexes       []index
+	policies      []policy
 }
 
 func (t *table) key() string { return t.schema + "." + t.name }
@@ -82,7 +93,7 @@ func loadCatalogue(ctx context.Context, db DBTX) (catalogue, error) {
 	}
 	cat := catalogue{}
 	for _, r := range tables {
-		cat[r.Oid] = &table{oid: r.Oid, schema: r.SchemaName, name: r.TableName, rls: r.RowSecurity, forced: r.RowSecurityForced}
+		cat[r.Oid] = &table{oid: r.Oid, schema: r.SchemaName, name: r.TableName, rls: r.RowSecurity, forced: r.RowSecurityForced, isPartition: r.IsPartition, isPartitioned: r.IsPartitioned, persistence: r.Persistence}
 	}
 	if err := cat.loadColumns(ctx, q); err != nil {
 		return nil, err
@@ -103,7 +114,7 @@ func (c catalogue) loadColumns(ctx context.Context, q *Queries) error {
 	}
 	for _, r := range rows {
 		if t := c[r.TableOid]; t != nil {
-			t.cols = append(t.cols, column{pos: int(r.Position), name: r.ColumnName, dataType: r.DataType, kind: r.TypeKind, notNull: r.NotNull})
+			t.cols = append(t.cols, column{pos: int(r.Position), name: r.ColumnName, dataType: r.DataType, baseType: r.BaseType, kind: r.TypeKind, notNull: r.NotNull})
 		}
 	}
 	return nil
@@ -117,7 +128,7 @@ func (c catalogue) loadConstraints(ctx context.Context, q *Queries) error {
 	for _, r := range rows {
 		if t := c[r.TableOid]; t != nil {
 			t.constraints = append(t.constraints, constraint{name: r.ConstraintName, kind: r.Kind, validated: r.IsValidated,
-				refTable: r.ReferencedTableOid, columns: r.Columns, refColumns: r.ReferencedColumns, definition: r.Definition})
+				refTable: r.ReferencedTableOid, columns: r.Columns, refColumns: r.ReferencedColumns, definition: r.Definition, inherited: r.IsInherited})
 		}
 	}
 	return nil
@@ -141,7 +152,7 @@ func (c catalogue) loadIndexes(ctx context.Context, q *Queries) error {
 			}
 			attrs = append(attrs, int16(n))
 		}
-		t.indexes = append(t.indexes, index{name: r.IndexName, unique: r.IsUnique, valid: r.IsValid, backs: r.BacksConstraint, keyAttrs: attrs})
+		t.indexes = append(t.indexes, index{name: r.IndexName, unique: r.IsUnique, valid: r.IsValid, backs: r.BacksConstraint, keyAttrs: attrs, inherited: r.IsInherited})
 	}
 	return nil
 }
@@ -153,19 +164,36 @@ func (c catalogue) loadPolicies(ctx context.Context, q *Queries) error {
 	}
 	for _, r := range rows {
 		if t := c[r.TableOid]; t != nil {
-			t.policies = append(t.policies, policy{name: r.PolicyName, using: r.UsingExpression, check: r.CheckExpression})
+			t.policies = append(t.policies, policy{name: r.PolicyName, command: r.Command, permissive: r.IsPermissive, everyone: r.IsForEveryone, using: r.UsingExpression, check: r.CheckExpression})
 		}
 	}
 	return nil
 }
 
-// CheckCatalogue reads the catalogue of a migrated database and returns what the rules refuse in it.
-func CheckCatalogue(ctx context.Context, db DBTX, rules Rules) ([]Finding, error) {
+// canonicalPolicy is the one policy a table of an Organization has, as the catalogue prints it: kernel.wall makes it, and
+// the check compares what a table has with it to the letter.
+const (
+	canonicalPolicyName = "org_wall"
+	canonicalPolicyExpr = "(org_id = (NULLIF(current_setting('launchway.org'::text, true), ''::text))::uuid)"
+)
+
+// handledRelations are the kinds of relation the check reads: tables, partitioned tables and their indexes. Any other kind
+// (a view, a sequence, a foreign table) is refused, so a kind nobody thought of is not skipped.
+func handledRelations() map[string]bool {
+	return map[string]bool{"r": true, "p": true, "i": true, "I": true}
+}
+
+// CheckCatalogue reads the catalogue of a migrated database and returns what the rules refuse in it. schemas are the
+// schemas the sources own (each source owns the schema of its name); anything outside them is refused.
+func CheckCatalogue(ctx context.Context, db DBTX, rules Rules, schemas []string) ([]Finding, error) {
 	cat, err := loadCatalogue(ctx, db)
 	if err != nil {
 		return nil, err
 	}
-	var out []Finding
+	out, err := checkObjects(ctx, db, schemas)
+	if err != nil {
+		return nil, err
+	}
 	byKey := map[string]*table{}
 	for _, t := range cat {
 		byKey[t.key()] = t
@@ -186,17 +214,70 @@ func CheckCatalogue(ctx context.Context, db DBTX, rules Rules) ([]Finding, error
 	return out, nil
 }
 
-var (
-	snake         = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-	statusName    = regexp.MustCompile(`^(status|state|kind|type|phase|mode)$|_(status|state|kind|type|phase)$`)
-	integerTime   = regexp.MustCompile(`(^|_)(time|ts|epoch|unix|timestamp|millis|secs|seconds)$`)
-	booleanName   = regexp.MustCompile(`^(is|has|allow)_[a-z0-9_]+$`)
-	suffixOfKind  = map[string]string{"p": "_pkey", "u": "_key", "f": "_fkey", "c": "_check", "x": "_excl"}
-	textTypes     = map[string]bool{"text": true, "character varying": true, "character": true}
-	integerTypes  = map[string]bool{"smallint": true, "integer": true, "bigint": true}
-	badTimeTypes  = map[string]bool{"timestamp without time zone": true, "time without time zone": true, "time with time zone": true}
-	timestampType = "timestamp with time zone"
-)
+// checkObjects refuses relations of a kind the check does not read, objects a migration may not make, and anything
+// outside the schemas the sources own.
+func checkObjects(ctx context.Context, db DBTX, schemas []string) ([]Finding, error) {
+	q := New(db)
+	relations, err := q.ListRelations(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read relations: %w", err)
+	}
+	var out []Finding
+	for _, r := range relations {
+		where := r.SchemaName + "." + r.RelationName
+		switch {
+		case !handledRelations()[r.Kind]:
+			out = append(out, Finding{Rule: RuleRelationKind, Where: where, Message: fmt.Sprintf("a relation of kind %q (a view, a sequence, a foreign table or another kind) is not one the check reads, and none is made by a migration", r.Kind)})
+		case !slices.Contains(schemas, r.SchemaName):
+			out = append(out, Finding{Rule: RuleSchemaOwner, Where: where, Message: "this relation is in a schema no source owns: a source owns the one schema named after it"})
+		}
+	}
+	objects, err := q.ListObjects(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read objects: %w", err)
+	}
+	for _, o := range objects {
+		if f, bad := unlistedObject(o, schemas); bad {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// unlistedObject says whether an object is one a migration may not make: only the schemas of the sources, the setup's
+// guard and the kernel's own wall function are listed.
+func unlistedObject(o ListObjectsRow, schemas []string) (Finding, bool) {
+	switch {
+	case o.Kind == "schema" && !slices.Contains(schemas, o.SchemaName) && o.SchemaName != "public" && o.SchemaName != "lw_guard":
+		return Finding{Rule: RuleSchemaOwner, Where: o.SchemaName, Message: "this schema belongs to no source: a source owns the one schema named after it"}, true
+	case o.Kind == "schema", o.Kind == "function" && o.SchemaName == "lw_guard", o.Kind == "function" && o.SchemaName == "kernel" && o.ObjectName == "wall":
+		return Finding{}, false
+	}
+	return Finding{Rule: RuleUnlistedObject, Where: o.SchemaName + "." + o.ObjectName, Message: fmt.Sprintf("a %s is not something a migration makes", o.Kind)}, true
+}
+
+func snake() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]*$`) }
+func statusName() *regexp.Regexp {
+	return regexp.MustCompile(`^(status|state|kind|type|phase|mode)$|_(status|state|kind|type|phase)$`)
+}
+func integerTime() *regexp.Regexp {
+	return regexp.MustCompile(`(^|_)(time|ts|epoch|unix|timestamp|millis|secs|seconds)$`)
+}
+func booleanName() *regexp.Regexp { return regexp.MustCompile(`^(is|has|allow)_[a-z0-9_]+$`) }
+
+func suffixOfKind() map[string]string {
+	return map[string]string{"p": "_pkey", "u": "_key", "f": "_fkey", "c": "_check", "x": "_excl"}
+}
+
+func isTextType(t string) bool { return t == "text" || strings.HasPrefix(t, "character") }
+
+func isIntegerType(t string) bool { return t == "smallint" || t == "integer" || t == "bigint" }
+
+func isBadTimeType(t string) bool {
+	return t == "timestamp without time zone" || t == "time without time zone" || t == "time with time zone"
+}
+
+const timestampType = "timestamp with time zone"
 
 // tableCheck is one table and the rules that read it.
 type tableCheck struct {
@@ -216,6 +297,9 @@ func (tc *tableCheck) add(rule, what, format string, args ...any) {
 
 func (tc *tableCheck) run() []Finding {
 	tc.names()
+	if tc.t.persistence != "p" {
+		tc.add(RuleRelationKind, "", "the table is not a plain, logged table")
+	}
 	tc.primaryKey()
 	for _, c := range tc.t.cols {
 		tc.columnRules(c)
@@ -228,12 +312,12 @@ func (tc *tableCheck) run() []Finding {
 
 func (tc *tableCheck) names() {
 	for _, n := range []string{tc.t.schema, tc.t.name} {
-		if !snake.MatchString(n) {
+		if !snake().MatchString(n) {
 			tc.add(RuleNaming, "", "the name %q is not snake_case: lower-case words joined by underscores", n)
 		}
 	}
 	for _, c := range tc.t.cols {
-		if !snake.MatchString(c.name) {
+		if !snake().MatchString(c.name) {
 			tc.add(RuleNaming, c.name, "the column name %q is not snake_case", c.name)
 		}
 	}
@@ -252,30 +336,36 @@ func (tc *tableCheck) primaryKey() {
 	}
 	for _, attnum := range pk.columns {
 		name := tc.t.colName(attnum)
-		if c, _ := tc.t.col(name); c.dataType != "uuid" {
+		c, _ := tc.t.col(name)
+		// The key of a partitioned table must hold the column the table is partitioned by, which is a time.
+		if partitioned := tc.t.isPartition || tc.t.isPartitioned; partitioned && (c.dataType == timestampType || c.dataType == "date") {
+			continue
+		}
+		if c.dataType != "uuid" {
 			tc.add(RulePrimaryKeyUUID, name, "the primary key column is %s: ids are uuid (UUIDv7, made in Go)", c.dataType)
 		}
 	}
 }
 
+// columnRules reads a column by the type it comes to: a domain is replaced by what it is made of and an array by what
+// it holds, so wrapping a type does not hide it.
 func (tc *tableCheck) columnRules(c column) {
+	c.dataType = c.baseType
 	if (c.name == "id" || strings.HasSuffix(c.name, "_id")) && c.dataType != "uuid" {
 		tc.add(RuleIDColumnUUID, c.name, "an id column is %s: ids are uuid, with the id made in Go", c.dataType)
 	}
 	tc.timeRules(c)
-	if c.dataType == "boolean" && (!booleanName.MatchString(c.name) || !c.notNull) {
+	if c.dataType == "boolean" && (!booleanName().MatchString(c.name) || !c.notNull) {
 		tc.add(RuleBooleanColumn, c.name, "a boolean is named is_, has_ or allow_ and is NOT NULL")
 	}
-	if textTypes[c.dataType] || strings.HasPrefix(c.dataType, "character") {
-		if statusName.MatchString(c.name) && c.kind == "b" && !tc.hasValueCheck(c.name) {
-			tc.add(RuleStatusCheck, c.name, "a status written as text needs CHECK (%s IN (...)) listing its values, or an enum or a domain type", c.name)
-		}
+	if isTextType(c.dataType) && statusName().MatchString(c.name) && !tc.hasValueCheck(c.name) {
+		tc.add(RuleStatusCheck, c.name, "a status written as text needs CHECK (%s IN (...)) listing its values (a domain or an enum cannot be made)", c.name)
 	}
 }
 
 func (tc *tableCheck) timeRules(c column) {
 	switch {
-	case badTimeTypes[c.dataType]:
+	case isBadTimeType(c.dataType):
 		tc.add(RuleTimeColumn, c.name, "%s has no time zone: an instant is timestamptz named *_at", c.dataType)
 	case strings.HasSuffix(c.name, "_at") && c.dataType != timestampType:
 		tc.add(RuleTimeColumn, c.name, "*_at is an instant and is timestamptz, not %s", c.dataType)
@@ -287,7 +377,7 @@ func (tc *tableCheck) timeRules(c column) {
 		tc.add(RuleTimeColumn, c.name, "a date is a day and is named *_on")
 	case strings.HasSuffix(c.name, "_ms") && c.dataType != "bigint":
 		tc.add(RuleTimeColumn, c.name, "*_ms is a duration and is bigint, not %s", c.dataType)
-	case integerTypes[c.dataType] && integerTime.MatchString(c.name) && !strings.HasSuffix(c.name, "_ms"):
+	case isIntegerType(c.dataType) && integerTime().MatchString(c.name) && !strings.HasSuffix(c.name, "_ms"):
 		tc.add(RuleTimeColumn, c.name, "a time held in a number: an instant is timestamptz named *_at, a day is date named *_on, a duration is bigint named *_ms")
 	}
 }
@@ -321,25 +411,28 @@ func (tc *tableCheck) scope() {
 		tc.add(RuleScopeColumn, col, "the Organization column is uuid, NOT NULL and the first column of the table")
 	}
 	if !tc.t.rls || !tc.t.forced {
-		tc.add(RuleRowSecurity, "", "row-level security must be ENABLED and FORCED on a table of an Organization (the owner is then bound by it too)")
+		tc.add(RuleRowSecurity, "", "row-level security must be ENABLED and FORCED on a table of an Organization (the owner is then bound by it too): SELECT kernel.wall('%s')", tc.t.key())
 	}
-	if !tc.hasScopePolicy(col) {
-		tc.add(RuleRowSecurity, "", "no policy compares %s: a table with row-level security and no policy shows nothing, and one with a policy that ignores %s walls nothing", col, col)
-	}
+	tc.policies()
 }
 
-func (tc *tableCheck) hasScopePolicy(col string) bool {
-	for _, p := range tc.t.policies {
-		if strings.Contains(p.using, col) {
-			return true
-		}
+// policies compares the policies of a table with the one canonical policy, exactly: one policy, for every command and
+// every role, permissive, with the expression kernel.wall writes for both reading and writing. No extra policy can then
+// widen what a session sees (permissive policies add up), and none can be narrowed into one that walls nothing.
+func (tc *tableCheck) policies() {
+	if len(tc.t.policies) != 1 {
+		tc.add(RulePolicyExact, "", "a table of an Organization has exactly one policy, the one kernel.wall makes; this one has %d", len(tc.t.policies))
+		return
 	}
-	return false
+	p := tc.t.policies[0]
+	if p.name != canonicalPolicyName || p.command != "*" || !p.permissive || !p.everyone || p.using != canonicalPolicyExpr || p.check != canonicalPolicyExpr {
+		tc.add(RulePolicyExact, p.name, "the policy is not the one kernel.wall makes (name %s, all commands, all roles, USING and WITH CHECK %s)", canonicalPolicyName, canonicalPolicyExpr)
+	}
 }
 
 func (tc *tableCheck) constraintRules() {
 	for _, k := range tc.t.constraints {
-		if suffix, ok := suffixOfKind[k.kind]; ok {
+		if suffix, ok := suffixOfKind()[k.kind]; ok && !k.inherited {
 			tc.constraintName(k, suffix)
 		}
 		if !k.validated {
@@ -352,7 +445,7 @@ func (tc *tableCheck) constraintRules() {
 }
 
 func (tc *tableCheck) constraintName(k constraint, suffix string) {
-	if !snake.MatchString(k.name) || !strings.HasPrefix(k.name, tc.t.name+"_") || !strings.HasSuffix(k.name, suffix) {
+	if !snake().MatchString(k.name) || !strings.HasPrefix(k.name, tc.t.name+"_") || !strings.HasSuffix(k.name, suffix) {
 		tc.add(RuleNaming, k.name, "a constraint is named TABLE_..._%s: lower-case words joined by underscores, starting with the table's name", strings.TrimPrefix(suffix, "_"))
 	}
 }
@@ -406,7 +499,7 @@ func (tc *tableCheck) indexRules() {
 		if !ix.valid {
 			tc.add(RuleUnvalidated, ix.name, "the index is invalid: a concurrent build failed; drop it and build it again")
 		}
-		if !ix.backs {
+		if !ix.backs && !ix.inherited {
 			tc.indexName(ix)
 		}
 		if scoped && ix.unique && (len(ix.keyAttrs) == 0 || tc.t.colName(ix.keyAttrs[0]) != tc.rules.ScopeColumn) {
@@ -420,7 +513,7 @@ func (tc *tableCheck) indexName(ix index) {
 	if ix.unique {
 		suffix = "_key"
 	}
-	if !snake.MatchString(ix.name) || !strings.HasPrefix(ix.name, tc.t.name+"_") || !strings.HasSuffix(ix.name, suffix) {
+	if !snake().MatchString(ix.name) || !strings.HasPrefix(ix.name, tc.t.name+"_") || !strings.HasSuffix(ix.name, suffix) {
 		tc.add(RuleNaming, ix.name, "an index is named TABLE_COLUMNS_%s (unique) or TABLE_COLUMNS_idx: lower-case words joined by underscores, starting with the table's name", "key")
 	}
 }

@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS things_name_idx;

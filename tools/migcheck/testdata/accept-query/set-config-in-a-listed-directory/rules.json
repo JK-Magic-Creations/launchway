@@ -1,0 +1,10 @@
+{
+  "scope_column": "org_id",
+  "global_tables": [],
+  "query_set_config_dirs": [
+    {
+      "dir": "queries",
+      "reason": "the fixture"
+    }
+  ]
+}

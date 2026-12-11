@@ -44,13 +44,13 @@ type Logins struct {
 	Read string
 }
 
-var identifier = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+func identifier() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`) }
 
 // Validate refuses names that are not plain lower-case identifiers (the scripts write them without quoting) and
 // names that are not three different logins.
 func (l Logins) Validate() error {
 	for _, n := range []string{l.Owner, l.App, l.Read} {
-		if !identifier.MatchString(n) {
+		if !identifier().MatchString(n) {
 			return fmt.Errorf("setup: login name %q is not lower-case words joined by underscores", n)
 		}
 	}
@@ -72,7 +72,7 @@ func Render(name string, l Logins, vars Vars) (string, error) {
 		return "", err
 	}
 	for _, n := range []string{vars.Schema, vars.Index} {
-		if n != "" && !identifier.MatchString(n) {
+		if n != "" && !identifier().MatchString(n) {
 			return "", fmt.Errorf("setup: name %q is not lower-case words joined by underscores", n)
 		}
 	}

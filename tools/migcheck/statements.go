@@ -2,6 +2,7 @@ package migcheck
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	pg "github.com/pganalyze/pg_query_go/v6"
@@ -10,19 +11,41 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
-// forbiddenTypes are the column types the conventions replace with another, and what to use instead.
-var forbiddenTypes = map[string]string{
-	"timestamp": "timestamptz", "time": "timestamptz", "timetz": "timestamptz", "json": "jsonb", "money": "numeric or bigint",
-	"serial": "uuid with an id made in Go", "bigserial": "uuid with an id made in Go", "smallserial": "uuid with an id made in Go",
-	"serial2": "uuid with an id made in Go", "serial4": "uuid with an id made in Go", "serial8": "uuid with an id made in Go",
-	"varchar": "text with a CHECK on its length", "bpchar": "text with a CHECK on its length", "char": "text with a CHECK on its length",
+// columnTypes are the only types a column may have, by the name the parser gives them, and what to use for the common
+// wrong choices. A type outside the list is refused: a domain or an enum cannot be made at all (a status is a text
+// column with a CHECK), and an extension's type has no extension to come from.
+func columnTypes() map[string]bool {
+	out := map[string]bool{}
+	for _, t := range []string{"uuid", "text", "bool", "int2", "int4", "int8", "numeric", "float4", "float8", "date", "timestamptz", "jsonb", "bytea", "interval"} {
+		out[t] = true
+	}
+	return out
 }
 
-// stableDefaults are the functions a column default may call on a table that has rows: they do not change per row, so
-// adding the column does not rewrite the table.
-var stableDefaults = map[string]bool{"now": true, "current_timestamp": true, "transaction_timestamp": true, "statement_timestamp": true}
+// typeAdvice says what to use in place of a type people reach for.
+func typeAdvice(name string) string {
+	switch name {
+	case "timestamp", "time", "timetz":
+		return "timestamptz (an instant, named *_at) or date (a day, named *_on)"
+	case "json":
+		return "jsonb"
+	case "money":
+		return "numeric, or bigint of the smallest unit"
+	case "serial", "bigserial", "smallserial", "serial2", "serial4", "serial8":
+		return "uuid, with the id made in Go (UUIDv7)"
+	case "varchar", "bpchar", "char":
+		return "text, with a CHECK on its length"
+	}
+	return "one of uuid, text, bool, int2, int4, int8, numeric, float4, float8, date, timestamptz, jsonb, bytea, interval"
+}
 
-// state is what the statements of the earlier migrations left: the tables that exist, and the NOT NULL proofs.
+// stableDefaults are the functions a column default may call: they do not change per row.
+func stableDefaults() map[string]bool {
+	return map[string]bool{"now": true, "transaction_timestamp": true}
+}
+
+// state is what the statements of the earlier migrations of a source left: the tables that exist, and the NOT NULL
+// proofs.
 type state struct {
 	tables    map[string]bool // schema.table, made by an earlier migration file
 	proofs    map[string]string
@@ -35,22 +58,30 @@ func newState() *state {
 
 // fileCheck is one migration file as the rules read it.
 type fileCheck struct {
-	m        data.Migration
-	where    string
-	sql      string
-	st       *state
-	fresh    map[string]bool // tables this file creates: empty, so anything done to them is cheap
-	contract bool
-	out      []Finding
+	m           data.Migration
+	where       string
+	sql         string
+	schema      string
+	rules       Rules
+	st          *state
+	fresh       map[string]bool // tables this file creates: empty, so anything done to them is cheap
+	partitioned map[string]bool // partitioned tables this file creates: the only parents a partition may have
+	contract    bool
+	out         []Finding
 }
 
-// CheckStatements reads every migration in order with the PostgreSQL parser and returns what it refuses.
-func CheckStatements(files []data.Migration) []Finding {
-	st := newState()
+// CheckStatements reads every migration in order with the PostgreSQL parser and returns what it refuses. A source owns
+// one schema, named after it, and its statements touch no other.
+func CheckStatements(files []data.Migration, rules Rules) []Finding {
+	states := map[string]*state{}
 	var out []Finding
 	for _, m := range files {
-		fc := &fileCheck{m: m, where: m.Source + "/" + m.File(), sql: m.SQL, st: st, fresh: map[string]bool{},
-			contract: strings.HasPrefix(m.Name, "contract_")}
+		if states[m.Source] == nil {
+			states[m.Source] = newState()
+		}
+		st := states[m.Source]
+		fc := &fileCheck{m: m, where: m.Source + "/" + m.File(), sql: m.SQL, schema: m.Source, rules: rules, st: st,
+			fresh: map[string]bool{}, partitioned: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
 		out = append(out, fc.run()...)
 		for t := range fc.fresh {
 			st.tables[t] = true
@@ -91,269 +122,272 @@ func (fc *fileCheck) run() []Finding {
 	return fc.out
 }
 
-// checkNoTxShape holds a file that runs outside a transaction to one statement: a concurrent index build that is
-// safe to run again.
+// checkNoTxShape holds a file that runs outside a transaction to one statement: a concurrent index build that is safe
+// to run again, or a concurrent drop of an index that may be gone.
 func (fc *fileCheck) checkNoTxShape(tree *pg.ParseResult) {
 	if len(tree.Stmts) != 1 {
 		fc.add(RuleNoTxShape, nil, "a .notx.sql file holds exactly one statement (it has %d): outside a transaction a failure half way cannot be undone", len(tree.Stmts))
 		return
 	}
 	raw := tree.Stmts[0]
-	switch s := raw.Stmt; {
-	case s.GetIndexStmt() != nil:
-		if !s.GetIndexStmt().IfNotExists {
+	switch n := raw.Stmt.Node.(type) {
+	case *pg.Node_IndexStmt:
+		if !n.IndexStmt.IfNotExists {
 			fc.add(RuleNoTxShape, raw, "an index built CONCURRENTLY outside a transaction needs IF NOT EXISTS, so that running the file again after a crash is safe")
 		}
-	case s.GetDropStmt() != nil && s.GetDropStmt().Concurrent, s.GetReindexStmt() != nil:
+	case *pg.Node_DropStmt:
+		if n.DropStmt.RemoveType != pg.ObjectType_OBJECT_INDEX {
+			fc.add(RuleNoTxShape, raw, "a .notx.sql file is only for CREATE INDEX CONCURRENTLY and DROP INDEX CONCURRENTLY")
+		}
 	default:
-		fc.add(RuleNoTxShape, raw, "a .notx.sql file is only for CREATE INDEX CONCURRENTLY, DROP INDEX CONCURRENTLY and REINDEX CONCURRENTLY")
+		fc.add(RuleNoTxShape, raw, "a .notx.sql file is only for CREATE INDEX CONCURRENTLY and DROP INDEX CONCURRENTLY")
 	}
+}
+
+// kindName names a kind of statement in words, from the parser's own type name: CreateFunctionStmt is create-function.
+func kindName(n *pg.Node) string {
+	name := strings.TrimSuffix(strings.TrimPrefix(fmt.Sprintf("%T", n.Node), "*pg_query.Node_"), "Stmt")
+	return strings.ToLower(regexp.MustCompile(`([a-z0-9])([A-Z])`).ReplaceAllString(name, "${1}-${2}"))
 }
 
 func (fc *fileCheck) statement(raw *pg.RawStmt) {
-	n := raw.Stmt
-	switch {
-	case n.GetCreateStmt() != nil:
-		fc.create(raw, n.GetCreateStmt())
-	case n.GetAlterTableStmt() != nil:
-		fc.alterTable(raw, n.GetAlterTableStmt())
-	case n.GetIndexStmt() != nil:
-		fc.index(raw, n.GetIndexStmt())
-	case n.GetDropStmt() != nil:
-		fc.drop(raw, n.GetDropStmt())
-	case n.GetRenameStmt() != nil:
-		fc.rename(raw, n.GetRenameStmt())
+	switch n := raw.Stmt.Node.(type) {
+	case *pg.Node_CreateStmt:
+		fc.create(raw, n.CreateStmt)
+	case *pg.Node_AlterTableStmt:
+		fc.alterTable(raw, n.AlterTableStmt)
+	case *pg.Node_IndexStmt:
+		fc.index(raw, n.IndexStmt)
+	case *pg.Node_DropStmt:
+		fc.drop(raw, n.DropStmt)
+	case *pg.Node_RenameStmt:
+		fc.rename(raw, n.RenameStmt)
+	case *pg.Node_CommentStmt:
+		fc.comment(raw, n.CommentStmt)
+	case *pg.Node_SelectStmt:
+		fc.wall(raw, n.SelectStmt)
+	case *pg.Node_CreateFunctionStmt:
+		fc.function(raw, n.CreateFunctionStmt)
 	default:
-		fc.other(raw)
+		fc.refuse(raw)
 	}
 }
 
-// other reads the statements that are refused by their kind alone, or only on a table that has rows.
-func (fc *fileCheck) other(raw *pg.RawStmt) {
-	n := raw.Stmt
-	switch {
-	case n.GetVariableSetStmt() != nil:
-		fc.setting(raw, n.GetVariableSetStmt())
-	case n.GetUpdateStmt() != nil:
-		fc.bulk(raw, n.GetUpdateStmt().Relation, "an UPDATE")
-	case n.GetDeleteStmt() != nil:
-		fc.bulk(raw, n.GetDeleteStmt().Relation, "a DELETE")
-	case n.GetInsertStmt() != nil:
-		ins := n.GetInsertStmt()
-		if sel := ins.SelectStmt.GetSelectStmt(); sel != nil && len(sel.ValuesLists) == 0 {
-			fc.bulk(raw, ins.Relation, "an INSERT of selected rows")
-		}
-	case n.GetTruncateStmt() != nil, n.GetLockStmt() != nil, n.GetVacuumStmt() != nil, n.GetClusterStmt() != nil:
-		fc.add(RuleHeavyStatement, raw, "this statement locks or rewrites whole tables: leave it to an operator, not a migration")
-	case n.GetReindexStmt() != nil:
-		if !reindexConcurrently(n.GetReindexStmt()) {
-			fc.add(RuleHeavyStatement, raw, "a REINDEX without CONCURRENTLY blocks writes: use REINDEX ... CONCURRENTLY in a .notx.sql file")
-		}
-	case n.GetTransactionStmt() != nil:
-		fc.add(RuleTransactionControl, raw, "the runner begins and commits each migration: a transaction statement inside one breaks its all-or-nothing")
-	case n.GetDoStmt() != nil:
-		fc.add(RuleOpaqueStatement, raw, "a DO block cannot be checked: write the statements out, or put the logic in a function the migration creates")
+// refuse is the answer to every kind of statement the check does not list.
+func (fc *fileCheck) refuse(raw *pg.RawStmt) {
+	kind := kindName(raw.Stmt)
+	hint := "a migration holds only CREATE TABLE, ALTER TABLE, CREATE INDEX CONCURRENTLY, DROP INDEX CONCURRENTLY IF EXISTS, COMMENT and SELECT kernel.wall('schema.table')"
+	switch kind {
+	case "create-policy", "alter-policy", "drop-policy":
+		hint = "a table gets its row-level security from SELECT kernel.wall('schema.table'), and from nothing else"
+	case "grant", "grant-role":
+		hint = "the runner grants the rights on a schema by one fixed rule after each migration"
+	case "create-table-as", "create-seq", "insert", "update", "delete", "copy", "truncate":
+		hint = "a migration changes the structure of the schema and moves no rows: fill rows from a job"
+	case "variable-set", "variable-show":
+		hint = "the runner sets what a session needs, and a migration changes no session setting"
 	}
+	fc.add(RuleNotAllowed, raw, "%s is not allowed in a migration: %s", kind, hint)
 }
 
-func reindexConcurrently(r *pg.ReindexStmt) bool {
-	for _, p := range r.Params {
-		if p.GetDefElem() != nil && p.GetDefElem().Defname == "concurrently" {
-			return true
-		}
-	}
-	return false
-}
-
-// table returns the key of a relation, "schema.table", and complains when the schema is left out.
-func (fc *fileCheck) table(raw *pg.RawStmt, r *pg.RangeVar) string {
+// own returns the key "schema.name" of a relation, complaining when the schema is left out or is not the source's own.
+func (fc *fileCheck) own(raw *pg.RawStmt, r *pg.RangeVar) string {
 	if r == nil {
 		return ""
 	}
-	if r.Schemaname == "" {
-		fc.add(RuleSchemaQualified, raw, "the table %s has no schema: name it schema.table, because the search path is not part of a migration", r.Relname)
+	return fc.ownName(raw, r.Schemaname, r.Relname)
+}
+
+func (fc *fileCheck) ownName(raw *pg.RawStmt, schema, name string) string {
+	switch {
+	case schema == "":
+		fc.add(RuleSchemaQualified, raw, "%s has no schema: name it %s.%s, because the search path is not part of a migration", name, fc.schema, name)
+	case schema != fc.schema:
+		fc.add(RuleOwnSchema, raw, "%s.%s is in the schema %s, but this source owns only the schema %s", schema, name, schema, fc.schema)
 	}
-	return r.Schemaname + "." + r.Relname
+	return schema + "." + name
 }
 
 // existing says whether a table has rows to protect: an earlier migration made it, and this file did not.
 func (fc *fileCheck) existing(key string) bool { return fc.st.tables[key] && !fc.fresh[key] }
 
+// known says whether the table exists, made by this file or an earlier one.
+func (fc *fileCheck) known(key string) bool { return fc.st.tables[key] || fc.fresh[key] }
+
 func (fc *fileCheck) create(raw *pg.RawStmt, s *pg.CreateStmt) {
-	key := fc.table(raw, s.Relation)
+	key := fc.own(raw, s.Relation)
+	switch s.Relation.Relpersistence {
+	case "u", "t":
+		fc.add(RulePersistence, raw, "%s is UNLOGGED or TEMPORARY: such a table is lost in a crash or a restart and is not replicated; every table is a plain, logged table", key)
+	}
+	fc.partition(raw, key, s)
+	fc.storage(raw, s)
 	fc.fresh[key] = true
 	for _, elt := range s.TableElts {
-		if def := elt.GetColumnDef(); def != nil {
-			fc.columnType(raw, def)
+		switch e := elt.Node.(type) {
+		case *pg.Node_ColumnDef:
+			fc.columnDef(raw, e.ColumnDef, false)
+		case *pg.Node_Constraint:
+			fc.constraint(raw, key, e.Constraint, true)
+		case *pg.Node_TableLikeClause:
+			fc.add(RulePartition, raw, "LIKE copies the shape of another table, with its defaults and constraints unchecked: write the columns out")
 		}
 	}
 }
 
-// columnType refuses a column of a type the conventions replace with another.
-func (fc *fileCheck) columnType(raw *pg.RawStmt, def *pg.ColumnDef) {
-	if def.TypeName == nil || len(def.TypeName.Names) == 0 {
-		return
-	}
-	last := def.TypeName.Names[len(def.TypeName.Names)-1].GetString_().GetSval()
-	if use, bad := forbiddenTypes[last]; bad {
-		fc.add(RuleForbiddenType, raw, "column %s is %s: use %s", def.Colname, last, use)
+// storage refuses what changes where or how a table is stored.
+func (fc *fileCheck) storage(raw *pg.RawStmt, s *pg.CreateStmt) {
+	if len(s.Options) > 0 || s.Tablespacename != "" || s.AccessMethod != "" {
+		fc.add(RuleAlterAction, raw, "storage options, a tablespace or an access method on a table are an operator's choice, not a migration's")
 	}
 }
 
-func (fc *fileCheck) setting(raw *pg.RawStmt, s *pg.VariableSetStmt) {
-	switch s.Name {
-	case "lock_timeout", "idle_in_transaction_session_timeout", "search_path", "role", "session_authorization":
-		fc.add(RuleSessionSetting, raw, "a migration does not change %s: the runner sets the lock timeout and the search path, and runs as the owner login", s.Name)
+// partition reads a partitioned table and its partitions: every partition is made in the same file as its parent, so
+// that each one can be checked like a table, and no table inherits from another.
+func (fc *fileCheck) partition(raw *pg.RawStmt, key string, s *pg.CreateStmt) {
+	if s.Partspec != nil {
+		fc.partitioned[key] = true
 	}
-}
-
-func (fc *fileCheck) bulk(raw *pg.RawStmt, r *pg.RangeVar, what string) {
-	key := fc.table(raw, r)
-	if fc.existing(key) {
-		fc.add(RuleBulkDML, raw, "%s on %s, which has rows, is one statement over every row: change rows in batches from a job, not in a migration", what, key)
-	}
-}
-
-func (fc *fileCheck) index(raw *pg.RawStmt, s *pg.IndexStmt) {
-	key := fc.table(raw, s.Relation)
-	if s.Concurrent && fc.m.Transactional {
-		fc.add(RuleConcurrentlyNoTx, raw, "CONCURRENTLY cannot run inside the transaction of a migration: put this statement alone in a NNNN_name.notx.sql file")
-	}
-	if fc.existing(key) && !s.Concurrent {
-		fc.add(RuleIndexConcurrently, raw, "an index built on %s, which has rows, blocks its writes: build it CONCURRENTLY in a .notx.sql file", key)
-	}
-}
-
-func (fc *fileCheck) drop(raw *pg.RawStmt, s *pg.DropStmt) {
-	if !fc.contract {
-		fc.add(RuleDrop, raw, "a DROP breaks the older build that is still running during a rollout: add the new thing first, and drop the old one in a later file named NNNN_contract_name.sql, after no build uses it")
-		return
-	}
-	if s.RemoveType == pg.ObjectType_OBJECT_INDEX && !s.Concurrent {
-		fc.add(RuleIndexConcurrently, raw, "dropping an index blocks writes while it waits for its lock: use DROP INDEX CONCURRENTLY in a .notx.sql file")
-	}
-}
-
-func (fc *fileCheck) rename(raw *pg.RawStmt, s *pg.RenameStmt) {
-	if fc.contract {
-		return
-	}
-	if s.Relation != nil && fc.fresh[s.Relation.Schemaname+"."+s.Relation.Relname] {
-		return
-	}
-	fc.add(RuleRename, raw, "a rename breaks the older build that is still running during a rollout: add the new name first, copy, and drop the old one in a later NNNN_contract_name.sql")
-}
-
-func (fc *fileCheck) alterTable(raw *pg.RawStmt, s *pg.AlterTableStmt) {
-	key := fc.table(raw, s.Relation)
-	for _, c := range s.Cmds {
-		cmd := c.GetAlterTableCmd()
-		if cmd == nil {
-			continue
+	switch {
+	case s.Partbound != nil && len(s.InhRelations) == 1:
+		parent := parentKey(s.InhRelations[0])
+		if !fc.partitioned[parent] {
+			fc.add(RulePartition, raw, "a partition is made in the same file as its parent, and %s is not a partitioned table made here", parent)
 		}
-		if cmd.Subtype == pg.AlterTableType_AT_AddColumn {
-			if def := cmd.Def.GetColumnDef(); def != nil {
-				fc.columnType(raw, def)
-			}
+		if s.Partbound != nil {
+			fc.own(raw, s.InhRelations[0].GetRangeVar())
 		}
-		fc.alterCommand(raw, key, cmd)
+	case len(s.InhRelations) > 0:
+		fc.add(RulePartition, raw, "INHERITS makes a table that reads rows of another: use declarative partitioning, with every partition made in the same file as its parent")
 	}
 }
 
-func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTableCmd) {
-	// A table this file made is empty: nothing below can block or rewrite anything.
-	switch cmd.Subtype {
-	case pg.AlterTableType_AT_ValidateConstraint:
-		fc.validate(key, cmd.Name)
-		return
-	case pg.AlterTableType_AT_AddConstraint:
-		fc.addConstraint(raw, key, cmd.Def.GetConstraint())
-		return
-	}
-	if !fc.existing(key) {
-		return
-	}
-	switch cmd.Subtype {
-	case pg.AlterTableType_AT_AddColumn:
-		fc.addColumn(raw, key, cmd.Def.GetColumnDef())
-	case pg.AlterTableType_AT_SetNotNull:
-		if !fc.st.validated[key+"."+cmd.Name] {
-			fc.add(RuleSetNotNull, raw, "SET NOT NULL on %s.%s scans the table under a lock: first ADD CONSTRAINT ... CHECK (%s IS NOT NULL) NOT VALID, then VALIDATE CONSTRAINT in a later file, then SET NOT NULL", key, cmd.Name, cmd.Name)
-		}
-	case pg.AlterTableType_AT_AlterColumnType:
-		fc.add(RuleAlterType, raw, "changing the type of %s.%s rewrites the table under a lock: add a new column, fill it in batches, switch, and drop the old one in a contract file", key, cmd.Name)
-	case pg.AlterTableType_AT_DropColumn, pg.AlterTableType_AT_DropConstraint:
-		if !fc.contract {
-			fc.add(RuleDrop, raw, "a DROP breaks the older build that is still running during a rollout: drop it in a later file named NNNN_contract_name.sql, after no build uses it")
-		}
-	case pg.AlterTableType_AT_SetLogged, pg.AlterTableType_AT_SetUnLogged, pg.AlterTableType_AT_SetTableSpace:
-		fc.add(RuleHeavyStatement, raw, "this rewrites the whole table: leave it to an operator, not a migration")
-	}
-}
-
-// addColumn reads a column added to a table that has rows.
-func (fc *fileCheck) addColumn(raw *pg.RawStmt, key string, def *pg.ColumnDef) {
-	if def == nil {
-		return
-	}
-	notNull, hasDefault := def.IsNotNull, false
-	for _, c := range def.Constraints {
-		con := c.GetConstraint()
-		switch con.Contype {
-		case pg.ConstrType_CONSTR_NOTNULL:
-			notNull = true
-		case pg.ConstrType_CONSTR_DEFAULT:
-			hasDefault = true
-			if call := volatileCall(con.RawExpr); call != "" {
-				fc.add(RuleVolatileDefault, raw, "the default of %s.%s calls %s, which is worked out for every row: the table is rewritten under a lock; use a constant, and fill the rows in batches", key, def.Colname, call)
-			}
-		case pg.ConstrType_CONSTR_CHECK, pg.ConstrType_CONSTR_FOREIGN, pg.ConstrType_CONSTR_UNIQUE, pg.ConstrType_CONSTR_PRIMARY:
-			fc.add(RuleConstraintNotValid, raw, "a constraint written with the column scans the table under a lock: add the column, then add the constraint separately (NOT VALID, then VALIDATE)")
-		}
-	}
-	if notNull && !hasDefault {
-		fc.add(RuleAddColumnNotNull, raw, "%s.%s is added NOT NULL with no default, which fails when the table has rows: add it as nullable, fill it, then prove it NOT NULL with a validated CHECK", key, def.Colname)
-	}
-}
-
-// volatileCall returns the name of a function an expression calls that is not one of the stable ones, or "".
-func volatileCall(e *pg.Node) string {
-	if e == nil {
-		return ""
-	}
-	if call := e.GetFuncCall(); call != nil {
-		parts := make([]string, 0, len(call.Funcname))
-		for _, p := range call.Funcname {
-			parts = append(parts, p.GetString_().GetSval())
-		}
-		name := parts[len(parts)-1]
-		if !stableDefaults[name] {
-			return name
-		}
-		return ""
-	}
-	if tc := e.GetTypeCast(); tc != nil {
-		return volatileCall(tc.Arg)
+func parentKey(n *pg.Node) string {
+	if r := n.GetRangeVar(); r != nil {
+		return r.Schemaname + "." + r.Relname
 	}
 	return ""
 }
 
-func (fc *fileCheck) addConstraint(raw *pg.RawStmt, key string, con *pg.Constraint) {
-	if con == nil {
+// columnDef checks the type and the default of a column. existing says the table has rows.
+func (fc *fileCheck) columnDef(raw *pg.RawStmt, def *pg.ColumnDef, existing bool) {
+	if def.TypeName == nil || len(def.TypeName.Names) == 0 {
+		fc.add(RuleForbiddenType, raw, "column %s has no type the check can read", def.Colname)
 		return
 	}
+	names := make([]string, 0, len(def.TypeName.Names))
+	for _, n := range def.TypeName.Names {
+		names = append(names, n.GetString_().GetSval())
+	}
+	last := names[len(names)-1]
+	if len(names) > 2 || (len(names) == 2 && names[0] != "pg_catalog") || !columnTypes()[last] {
+		fc.add(RuleForbiddenType, raw, "column %s is %s: use %s", def.Colname, strings.Join(names, "."), typeAdvice(last))
+	}
+	if def.RawDefault != nil {
+		fc.defaultExpr(raw, def.Colname, def.RawDefault, existing)
+	}
+	for _, c := range def.Constraints {
+		if con := c.GetConstraint(); con != nil {
+			fc.columnConstraint(raw, def, con, existing)
+		}
+	}
+}
+
+// columnConstraint reads a constraint written with a column.
+func (fc *fileCheck) columnConstraint(raw *pg.RawStmt, def *pg.ColumnDef, con *pg.Constraint, existing bool) {
 	switch con.Contype {
-	case pg.ConstrType_CONSTR_CHECK, pg.ConstrType_CONSTR_FOREIGN:
+	case pg.ConstrType_CONSTR_DEFAULT:
+		fc.defaultExpr(raw, def.Colname, con.RawExpr, existing)
+	case pg.ConstrType_CONSTR_NULL, pg.ConstrType_CONSTR_NOTNULL, pg.ConstrType_CONSTR_ATTR_DEFERRABLE, pg.ConstrType_CONSTR_ATTR_NOT_DEFERRABLE,
+		pg.ConstrType_CONSTR_ATTR_DEFERRED, pg.ConstrType_CONSTR_ATTR_IMMEDIATE:
+	case pg.ConstrType_CONSTR_CHECK, pg.ConstrType_CONSTR_FOREIGN, pg.ConstrType_CONSTR_UNIQUE, pg.ConstrType_CONSTR_PRIMARY:
+		if existing {
+			fc.add(RuleConstraintNotValid, raw, "a constraint written with the column scans the table under a lock: add the column, then add the constraint separately (NOT VALID, then VALIDATE)")
+		}
+		if con.Contype == pg.ConstrType_CONSTR_FOREIGN && con.Pktable != nil {
+			fc.own(raw, con.Pktable)
+		}
+	default:
+		fc.add(RuleColumnDefault, raw, "column %s has a generated or identity definition: ids are uuid made in Go, and a column holds what is written to it", def.Colname)
+	}
+}
+
+// defaultExpr allows a constant, a cast of a constant, a time function, and nothing else. On a table that has rows a
+// function that is worked out per row is refused with its own reason.
+func (fc *fileCheck) defaultExpr(raw *pg.RawStmt, col string, e *pg.Node, existing bool) {
+	if call := volatileCall(e); call != "" {
+		if existing {
+			fc.add(RuleVolatileDefault, raw, "the default of %s calls %s, which is worked out for every row: the table is rewritten under a lock; use a constant, and fill the rows in batches", col, call)
+		} else {
+			fc.add(RuleColumnDefault, raw, "the default of %s calls %s: a default is a constant or now()", col, call)
+		}
+		return
+	}
+	if !plainDefault(e) {
+		fc.add(RuleColumnDefault, raw, "the default of %s is more than a constant or now(): ids and other values are made in Go", col)
+	}
+}
+
+// plainDefault says whether an expression is a constant, a cast of one, or a time function.
+func plainDefault(e *pg.Node) bool {
+	switch n := e.Node.(type) {
+	case *pg.Node_AConst, *pg.Node_SqlvalueFunction:
+		return true
+	case *pg.Node_TypeCast:
+		return plainDefault(n.TypeCast.Arg)
+	case *pg.Node_FuncCall:
+		return volatileCall(e) == ""
+	}
+	return false
+}
+
+// volatileCall returns the name of a function an expression calls that is not one of the stable ones, or "".
+func volatileCall(e *pg.Node) string {
+	switch n := e.GetNode().(type) {
+	case *pg.Node_FuncCall:
+		parts := make([]string, 0, len(n.FuncCall.Funcname))
+		for _, p := range n.FuncCall.Funcname {
+			parts = append(parts, p.GetString_().GetSval())
+		}
+		name := parts[len(parts)-1]
+		if !stableDefaults()[name] {
+			return name
+		}
+	case *pg.Node_TypeCast:
+		return volatileCall(n.TypeCast.Arg)
+	}
+	return ""
+}
+
+// constraint reads a table constraint: references stay in the schema, and on a table that has rows each kind is added
+// the online way. fresh says the table was made by this file.
+func (fc *fileCheck) constraint(raw *pg.RawStmt, key string, con *pg.Constraint, fresh bool) {
+	switch con.Contype {
+	case pg.ConstrType_CONSTR_FOREIGN:
+		if con.Pktable != nil {
+			fc.own(raw, con.Pktable)
+		}
+		fc.notValid(raw, key, con, fresh)
+	case pg.ConstrType_CONSTR_CHECK:
 		if col := notNullColumn(con); con.SkipValidation && col != "" {
 			fc.st.proofs[key+"."+con.Conname] = col
 		}
-		if fc.existing(key) && !con.SkipValidation {
-			fc.add(RuleConstraintNotValid, raw, "a constraint added to %s, which has rows, is checked against every row under a lock: add it NOT VALID, then VALIDATE CONSTRAINT in a later file", key)
-		}
+		fc.notValid(raw, key, con, fresh)
 	case pg.ConstrType_CONSTR_UNIQUE, pg.ConstrType_CONSTR_PRIMARY:
-		if fc.existing(key) && con.Indexname == "" {
+		if !fresh && con.Indexname == "" {
 			fc.add(RuleUniqueUsingIndex, raw, "a unique or primary key constraint added to %s builds its index under a lock: build a unique index CONCURRENTLY first, then ADD CONSTRAINT ... USING INDEX", key)
 		}
+	case pg.ConstrType_CONSTR_EXCLUSION:
+		fc.add(RuleAlterAction, raw, "an exclusion constraint builds an index of a kind the check does not read: use a unique index")
+	case pg.ConstrType_CONSTR_ATTR_DEFERRABLE, pg.ConstrType_CONSTR_ATTR_NOT_DEFERRABLE, pg.ConstrType_CONSTR_ATTR_DEFERRED, pg.ConstrType_CONSTR_ATTR_IMMEDIATE:
+	default:
+		fc.add(RuleAlterAction, raw, "this kind of constraint is not one a migration adds")
+	}
+}
+
+func (fc *fileCheck) notValid(raw *pg.RawStmt, key string, con *pg.Constraint, fresh bool) {
+	if !fresh && fc.existing(key) && !con.SkipValidation {
+		fc.add(RuleConstraintNotValid, raw, "a constraint added to %s, which has rows, is checked against every row under a lock: add it NOT VALID, then VALIDATE CONSTRAINT in a later file", key)
 	}
 }
 
@@ -373,9 +407,200 @@ func notNullColumn(con *pg.Constraint) string {
 	return ref.Fields[0].GetString_().GetSval()
 }
 
+func (fc *fileCheck) alterTable(raw *pg.RawStmt, s *pg.AlterTableStmt) {
+	if s.Objtype != pg.ObjectType_OBJECT_TABLE {
+		fc.add(RuleAlterAction, raw, "only ALTER TABLE is allowed: an index, a view, a sequence or a type is not changed by a migration")
+		return
+	}
+	key := fc.own(raw, s.Relation)
+	for _, c := range s.Cmds {
+		if cmd := c.GetAlterTableCmd(); cmd != nil {
+			fc.alterCommand(raw, key, cmd)
+		}
+	}
+}
+
+// alterCommand allows a closed set of actions. Every other action is refused, so a new kind of ALTER is refused too.
+func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTableCmd) {
+	fresh := fc.fresh[key]
+	switch cmd.Subtype {
+	case pg.AlterTableType_AT_ValidateConstraint:
+		fc.validate(key, cmd.Name)
+	case pg.AlterTableType_AT_AddConstraint:
+		fc.constraint(raw, key, cmd.Def.GetConstraint(), fresh)
+	case pg.AlterTableType_AT_AddColumn:
+		fc.addColumn(raw, key, cmd.Def.GetColumnDef(), !fresh && fc.existing(key))
+	case pg.AlterTableType_AT_SetNotNull:
+		if !fresh && !fc.st.validated[key+"."+cmd.Name] {
+			fc.add(RuleSetNotNull, raw, "SET NOT NULL on %s.%s scans the table under a lock: first ADD CONSTRAINT ... CHECK (%s IS NOT NULL) NOT VALID, then VALIDATE CONSTRAINT in a later file, then SET NOT NULL", key, cmd.Name, cmd.Name)
+		}
+	case pg.AlterTableType_AT_DropNotNull:
+	case pg.AlterTableType_AT_ColumnDefault:
+		if cmd.Def != nil {
+			fc.defaultExpr(raw, cmd.Name, cmd.Def, false)
+		}
+	case pg.AlterTableType_AT_AlterColumnType:
+		fc.add(RuleAlterType, raw, "changing the type of %s.%s rewrites the table under a lock: add a new column, fill it in batches, switch, and drop the old one in a contract file", key, cmd.Name)
+	case pg.AlterTableType_AT_DropColumn, pg.AlterTableType_AT_DropConstraint:
+		if !fc.contract {
+			fc.add(RuleDrop, raw, "a DROP breaks the older build that is still running during a rollout: drop it in a later file named NNNN_contract_name.sql, after no build uses it")
+		}
+	default:
+		fc.add(RuleAlterAction, raw, "this change to a table is not one a migration makes (row-level security comes from kernel.wall, partitions are made with their parent, owners, schemas, storage and triggers are not a migration's to change)")
+	}
+}
+
+// addColumn reads a column added to a table.
+func (fc *fileCheck) addColumn(raw *pg.RawStmt, key string, def *pg.ColumnDef, existing bool) {
+	if def == nil {
+		return
+	}
+	fc.columnDef(raw, def, existing)
+	if !existing {
+		return
+	}
+	notNull, hasDefault := def.IsNotNull, false
+	for _, c := range def.Constraints {
+		switch c.GetConstraint().Contype {
+		case pg.ConstrType_CONSTR_NOTNULL:
+			notNull = true
+		case pg.ConstrType_CONSTR_DEFAULT:
+			hasDefault = true
+		}
+	}
+	if notNull && !hasDefault {
+		fc.add(RuleAddColumnNotNull, raw, "%s.%s is added NOT NULL with no default, which fails when the table has rows: add it as nullable, fill it, then prove it NOT NULL with a validated CHECK", key, def.Colname)
+	}
+}
+
 // validate records that a constraint that was added NOT VALID has now been checked against every row.
 func (fc *fileCheck) validate(key, name string) {
 	if col, ok := fc.st.proofs[key+"."+name]; ok {
 		fc.st.validated[key+"."+col] = true
+	}
+}
+
+func (fc *fileCheck) index(raw *pg.RawStmt, s *pg.IndexStmt) {
+	key := fc.own(raw, s.Relation)
+	if m := s.AccessMethod; m != "" && m != "btree" && m != "gin" && m != "brin" {
+		fc.add(RuleIndexMethod, raw, "an index of the kind %s is not one a migration builds: use btree, gin or brin", m)
+	}
+	if s.Concurrent && fc.m.Transactional {
+		fc.add(RuleConcurrentlyNoTx, raw, "CONCURRENTLY cannot run inside the transaction of a migration: put this statement alone in a NNNN_name.notx.sql file")
+	}
+	if fc.existing(key) && !s.Concurrent {
+		fc.add(RuleIndexConcurrently, raw, "an index built on %s, which has rows, blocks its writes: build it CONCURRENTLY in a .notx.sql file", key)
+	}
+}
+
+func (fc *fileCheck) drop(raw *pg.RawStmt, s *pg.DropStmt) {
+	if s.RemoveType != pg.ObjectType_OBJECT_INDEX {
+		fc.add(RuleDrop, raw, "a migration drops nothing but an index (DROP INDEX CONCURRENTLY IF EXISTS), and a column or constraint in a contract file: tables and schemas are not dropped by a migration")
+		return
+	}
+	if !s.Concurrent || !s.MissingOk {
+		fc.add(RuleDropIndex, raw, "an index is dropped CONCURRENTLY and IF EXISTS, alone in a .notx.sql file: it otherwise blocks writes while it waits for its lock, and fails when run again")
+	}
+	for _, obj := range s.Objects {
+		var names []string
+		for _, part := range obj.GetList().GetItems() {
+			names = append(names, part.GetString_().GetSval())
+		}
+		if len(names) == 2 {
+			fc.ownName(raw, names[0], names[1])
+		} else {
+			fc.add(RuleSchemaQualified, raw, "name the index schema.index")
+		}
+	}
+}
+
+func (fc *fileCheck) rename(raw *pg.RawStmt, s *pg.RenameStmt) {
+	if s.Relation != nil {
+		fc.own(raw, s.Relation)
+	}
+	if s.RenameType != pg.ObjectType_OBJECT_COLUMN && s.RenameType != pg.ObjectType_OBJECT_TABLE {
+		fc.add(RuleNotAllowed, raw, "rename of this kind of object is not allowed in a migration")
+		return
+	}
+	if fc.contract || (s.Relation != nil && fc.fresh[s.Relation.Schemaname+"."+s.Relation.Relname]) {
+		return
+	}
+	fc.add(RuleRename, raw, "a rename breaks the older build that is still running during a rollout: add the new name first, copy, and drop the old one in a later NNNN_contract_name.sql")
+}
+
+func (fc *fileCheck) comment(raw *pg.RawStmt, s *pg.CommentStmt) {
+	if s.Objtype != pg.ObjectType_OBJECT_TABLE && s.Objtype != pg.ObjectType_OBJECT_COLUMN {
+		fc.add(RuleCommentTarget, raw, "a comment goes on a table or a column of the source's own schema")
+		return
+	}
+	var names []string
+	for _, part := range s.Object.GetList().GetItems() {
+		names = append(names, part.GetString_().GetSval())
+	}
+	if len(names) < 2 {
+		fc.add(RuleSchemaQualified, raw, "name the object schema.table or schema.table.column")
+		return
+	}
+	fc.ownName(raw, names[0], names[1])
+}
+
+// wall reads the one SELECT a migration may hold: SELECT kernel.wall('schema.table') on a table of its own schema.
+func (fc *fileCheck) wall(raw *pg.RawStmt, s *pg.SelectStmt) {
+	call := wallCall(s)
+	if call == nil {
+		fc.add(RuleWallForm, raw, "the only SELECT a migration holds is SELECT kernel.wall('schema.table') and nothing around it: no FROM, no WHERE, one table, named as a plain string")
+		return
+	}
+	schema, table, ok := strings.Cut(call.Args[0].GetAConst().GetSval().GetSval(), ".")
+	if !ok || strings.Contains(table, ".") || strings.ContainsAny(schema+table, `"' ;`) {
+		fc.add(RuleWallForm, raw, "kernel.wall takes one table as the plain text schema.table")
+		return
+	}
+	key := fc.ownName(raw, schema, table)
+	if !fc.known(key) {
+		fc.add(RuleWallForm, raw, "kernel.wall names %s, which no migration has made yet", key)
+	}
+}
+
+// wallCall returns the call of kernel.wall when the select is exactly SELECT kernel.wall('text').
+func wallCall(s *pg.SelectStmt) *pg.FuncCall {
+	if !bareSelect(s) || len(s.TargetList) != 1 {
+		return nil
+	}
+	call := s.TargetList[0].GetResTarget().GetVal().GetFuncCall()
+	if call == nil || len(call.Funcname) != 2 || len(call.Args) != 1 || call.AggStar || call.AggDistinct || call.Over != nil || call.AggFilter != nil {
+		return nil
+	}
+	if call.Funcname[0].GetString_().GetSval() != "kernel" || call.Funcname[1].GetString_().GetSval() != "wall" {
+		return nil
+	}
+	if call.Args[0].GetAConst().GetSval() == nil {
+		return nil
+	}
+	return call
+}
+
+// bareSelect says whether a select has nothing but a list of targets: no FROM, WHERE, grouping, sorting, limits, set
+// operations or WITH.
+func bareSelect(s *pg.SelectStmt) bool {
+	return len(s.FromClause) == 0 && s.WhereClause == nil && len(s.GroupClause) == 0 && s.HavingClause == nil && s.WithClause == nil &&
+		s.LimitCount == nil && len(s.SortClause) == 0 && len(s.ValuesLists) == 0 && s.Larg == nil && s.Rarg == nil
+}
+
+// function reads the statements only the kernel's own migrations may hold: a function, never SECURITY DEFINER.
+func (fc *fileCheck) function(raw *pg.RawStmt, s *pg.CreateFunctionStmt) {
+	if fc.m.Source != data.KernelName || !fc.rules.kernelMay("create-function") {
+		fc.add(RuleKernelOnly, raw, "create-function is allowed only in the kernel's own migrations, and only as listed in quality/rules.json: logic goes in Go, where it is reviewed and tested")
+		return
+	}
+	for _, o := range s.Options {
+		if d := o.GetDefElem(); d != nil && d.Defname == "security" && d.Arg.GetBoolean().GetBoolval() {
+			fc.add(RuleSecurityDefiner, raw, "a function that runs with its owner's rights lets whoever can call it do what the owner can: use SECURITY INVOKER")
+		}
+	}
+	if len(s.Funcname) == 2 {
+		fc.ownName(raw, s.Funcname[0].GetString_().GetSval(), s.Funcname[1].GetString_().GetSval())
+	} else {
+		fc.add(RuleSchemaQualified, raw, "name the function schema.function")
 	}
 }

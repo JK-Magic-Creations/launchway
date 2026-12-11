@@ -22,9 +22,26 @@ type Rules struct {
 	ScopeColumn string `json:"scope_column"`
 	// GlobalTables is the short, explicit list of tables with no Organization.
 	GlobalTables []GlobalTable `json:"global_tables"`
+	// KernelStatements is the short list of extra kinds of statement the kernel's own migrations may hold, each with
+	// the reason. Modules may not use them.
+	KernelStatements []KernelStatement `json:"kernel_statements"`
+	// QuerySetConfigDirs lists the directories of query files that may call set_config, each with the reason.
+	QuerySetConfigDirs []QueryDir `json:"query_set_config_dirs"`
 }
 
-var qualifiedName = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
+// KernelStatement is a kind of statement only the kernel's own migrations may hold.
+type KernelStatement struct {
+	Statement string `json:"statement"`
+	Reason    string `json:"reason"`
+}
+
+// QueryDir is a directory of query files with the reason it is exempt from a rule.
+type QueryDir struct {
+	Dir    string `json:"dir"`
+	Reason string `json:"reason"`
+}
+
+func qualifiedName() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`) }
 
 // LoadRules reads the "migrations" object of the rules file. An unknown field is refused, so the list cannot grow a
 // second kind of exemption.
@@ -64,7 +81,7 @@ func (r Rules) validate() error {
 	seen := map[string]bool{}
 	for _, g := range r.GlobalTables {
 		switch {
-		case !qualifiedName.MatchString(g.Table):
+		case !qualifiedName().MatchString(g.Table):
 			return fmt.Errorf("global table %q is not schema.table in lower case", g.Table)
 		case g.Reason == "":
 			return fmt.Errorf("global table %s has no reason", g.Table)
@@ -73,7 +90,26 @@ func (r Rules) validate() error {
 		}
 		seen[g.Table] = true
 	}
+	for _, k := range r.KernelStatements {
+		if k.Statement == "" || k.Reason == "" {
+			return fmt.Errorf("a kernel statement needs its kind and a reason")
+		}
+	}
+	for _, d := range r.QuerySetConfigDirs {
+		if d.Dir == "" || d.Reason == "" {
+			return fmt.Errorf("a set_config directory needs its path and a reason")
+		}
+	}
 	return nil
+}
+
+func (r Rules) kernelMay(statement string) bool {
+	for _, k := range r.KernelStatements {
+		if k.Statement == statement {
+			return true
+		}
+	}
+	return false
 }
 
 func (r Rules) isGlobal(table string) bool {

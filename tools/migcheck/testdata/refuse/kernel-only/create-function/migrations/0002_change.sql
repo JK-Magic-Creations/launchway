@@ -1,0 +1,1 @@
+CREATE FUNCTION probe.f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;

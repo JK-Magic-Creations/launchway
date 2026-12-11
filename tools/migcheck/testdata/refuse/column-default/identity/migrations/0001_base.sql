@@ -1,0 +1,1 @@
+CREATE TABLE probe.other (org_id uuid NOT NULL, n int GENERATED ALWAYS AS IDENTITY);

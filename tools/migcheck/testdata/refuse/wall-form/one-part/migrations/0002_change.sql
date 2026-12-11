@@ -1,0 +1,1 @@
+SELECT kernel.wall('things');

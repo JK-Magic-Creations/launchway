@@ -13,11 +13,19 @@ func (f Finding) String() string {
 	return fmt.Sprintf("%s: [%s] %s", f.Where, f.Rule, f.Message)
 }
 
-// The rules that read statements, by the name each finding and each self-test fixture carries.
+// The rules that read statements. A migration may hold only the kinds of statement the check lists, each in its
+// checked form; everything else is refused by default (RuleNotAllowed), so a statement nobody thought of is refused
+// too.
 const (
 	RuleInvalidSQL         = "invalid-sql"
+	RuleNotAllowed         = "unlisted-statement"
 	RuleSchemaQualified    = "schema-qualified"
+	RuleOwnSchema          = "own-schema"
 	RuleForbiddenType      = "forbidden-type"
+	RuleColumnDefault      = "column-default"
+	RulePersistence        = "persistence"
+	RulePartition          = "partition"
+	RuleAlterAction        = "alter-action"
 	RuleDrop               = "drop"
 	RuleRename             = "rename"
 	RuleAlterType          = "alter-type"
@@ -29,11 +37,12 @@ const (
 	RuleIndexConcurrently  = "index-concurrently"
 	RuleConcurrentlyNoTx   = "concurrently-needs-notx"
 	RuleNoTxShape          = "notx-shape"
-	RuleSessionSetting     = "session-setting"
-	RuleBulkDML            = "bulk-dml"
-	RuleHeavyStatement     = "heavy-statement"
-	RuleTransactionControl = "transaction-control"
-	RuleOpaqueStatement    = "opaque-statement"
+	RuleDropIndex          = "drop-index"
+	RuleIndexMethod        = "index-method"
+	RuleWallForm           = "wall-form"
+	RuleSecurityDefiner    = "security-definer"
+	RuleCommentTarget      = "comment-target"
+	RuleKernelOnly         = "kernel-only"
 )
 
 // The rules that read the catalogue of the migrated database.
@@ -45,6 +54,7 @@ const (
 	RuleBooleanColumn       = "boolean-column"
 	RuleScopeColumn         = "scope-column"
 	RuleRowSecurity         = "row-security"
+	RulePolicyExact         = "policy-exact"
 	RuleScopedForeignKey    = "scoped-foreign-key"
 	RuleScopedUniqueIndex   = "scoped-unique-index"
 	RuleForeignKeyIndex     = "foreign-key-index"
@@ -52,15 +62,32 @@ const (
 	RuleUnvalidated         = "unvalidated-constraint"
 	RuleGlobalTableListed   = "global-table-listed"
 	RuleGlobalTableNoReason = "global-table-has-scope"
+	RuleRelationKind        = "relation-kind"
+	RuleUnlistedObject      = "unlisted-object"
+	RuleSchemaOwner         = "schema-owner"
 )
 
-// StatementRules and CatalogueRules list every rule, so a test can demand a fixture for each.
-var (
-	StatementRules = []string{RuleInvalidSQL, RuleSchemaQualified, RuleForbiddenType, RuleDrop, RuleRename, RuleAlterType,
-		RuleSetNotNull, RuleAddColumnNotNull, RuleVolatileDefault, RuleConstraintNotValid, RuleUniqueUsingIndex,
-		RuleIndexConcurrently, RuleConcurrentlyNoTx, RuleNoTxShape, RuleSessionSetting, RuleBulkDML, RuleHeavyStatement,
-		RuleTransactionControl, RuleOpaqueStatement}
-	CatalogueRules = []string{RulePrimaryKeyUUID, RuleIDColumnUUID, RuleTimeColumn, RuleStatusCheck, RuleBooleanColumn,
-		RuleScopeColumn, RuleRowSecurity, RuleScopedForeignKey, RuleScopedUniqueIndex, RuleForeignKeyIndex, RuleNaming,
-		RuleUnvalidated, RuleGlobalTableListed, RuleGlobalTableNoReason}
+// The rules that read the query files sqlc turns into Go.
+const (
+	RuleQueryShape = "query-shape"
+	RuleQueryKind  = "query-kind"
+	RuleQueryCall  = "query-call"
 )
+
+// StatementRules lists every rule that reads statements, so a test can demand a fixture for each.
+func StatementRules() []string {
+	return []string{RuleInvalidSQL, RuleNotAllowed, RuleSchemaQualified, RuleOwnSchema, RuleForbiddenType, RuleColumnDefault,
+		RulePersistence, RulePartition, RuleAlterAction, RuleDrop, RuleRename, RuleAlterType, RuleSetNotNull, RuleAddColumnNotNull,
+		RuleVolatileDefault, RuleConstraintNotValid, RuleUniqueUsingIndex, RuleIndexConcurrently, RuleConcurrentlyNoTx,
+		RuleNoTxShape, RuleDropIndex, RuleIndexMethod, RuleWallForm, RuleSecurityDefiner, RuleCommentTarget, RuleKernelOnly}
+}
+
+// CatalogueRules lists every rule that reads the catalogue.
+func CatalogueRules() []string {
+	return []string{RulePrimaryKeyUUID, RuleIDColumnUUID, RuleTimeColumn, RuleStatusCheck, RuleBooleanColumn, RuleScopeColumn,
+		RuleRowSecurity, RulePolicyExact, RuleScopedForeignKey, RuleScopedUniqueIndex, RuleForeignKeyIndex, RuleNaming,
+		RuleUnvalidated, RuleGlobalTableListed, RuleGlobalTableNoReason, RuleRelationKind, RuleUnlistedObject, RuleSchemaOwner}
+}
+
+// QueryRules lists every rule that reads query files.
+func QueryRules() []string { return []string{RuleQueryShape, RuleQueryKind, RuleQueryCall} }

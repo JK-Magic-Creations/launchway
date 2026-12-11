@@ -264,10 +264,14 @@ func dropDatabase(ctx context.Context, admin, name string) (err error) {
 	return runDDL(ctx, conn, "drop_database.sql", map[string]string{"Name": quote(name)})
 }
 
-var (
-	templates   = map[string]bool{}
-	templatesMu sync.Mutex
-)
+// builtTemplates remembers which templates this test binary has seen exist, so it asks the server once.
+type builtTemplates struct {
+	mu   sync.Mutex
+	seen map[string]bool
+}
+
+// registry is the one set of templates of this test binary.
+var registry = sync.OnceValue(func() *builtTemplates { return &builtTemplates{seen: map[string]bool{}} })
 
 // ensureTemplate returns the name of the template database for these migrations, making it when no binary has. An
 // empty template has the logins and the setup script and no migration at all, not even the kernel's.
@@ -283,9 +287,10 @@ func ensureTemplate(ctx context.Context, admin string, sources []data.Source, em
 	if err != nil {
 		return "", err
 	}
-	templatesMu.Lock()
-	defer templatesMu.Unlock()
-	if templates[admin+name] {
+	reg := registry()
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if reg.seen[admin+name] {
 		return name, nil
 	}
 	err = serialised(ctx, admin, func(c *pgx.Conn) error {
@@ -298,7 +303,7 @@ func ensureTemplate(ctx context.Context, admin string, sources []data.Source, em
 	if err != nil {
 		return "", err
 	}
-	templates[admin+name] = true
+	reg.seen[admin+name] = true
 	return name, nil
 }
 

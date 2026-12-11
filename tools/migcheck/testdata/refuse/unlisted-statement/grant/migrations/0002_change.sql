@@ -1,0 +1,1 @@
+GRANT SELECT ON probe.things TO PUBLIC;

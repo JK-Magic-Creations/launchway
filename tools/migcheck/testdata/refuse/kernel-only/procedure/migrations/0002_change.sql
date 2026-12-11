@@ -1,0 +1,1 @@
+CREATE PROCEDURE probe.p() LANGUAGE sql AS $$ SELECT 1 $$;

@@ -6,9 +6,7 @@ CREATE TABLE probe.parents (
     CONSTRAINT parents_pkey PRIMARY KEY (org_id, id)
 );
 
-ALTER TABLE probe.parents ENABLE ROW LEVEL SECURITY;
-ALTER TABLE probe.parents FORCE ROW LEVEL SECURITY;
-CREATE POLICY org_only ON probe.parents USING (org_id = nullif(current_setting('launchway.org', true), '')::uuid);
+SELECT kernel.wall('probe.parents');
 
 CREATE TABLE probe.registry (
     id uuid NOT NULL,

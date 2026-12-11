@@ -1,0 +1,12 @@
+{
+  "migrations": {
+    "scope_column": "org_id",
+    "global_tables": [],
+    "query_set_config_dirs": [
+      {
+        "dir": "x",
+        "reason": ""
+      }
+    ]
+  }
+}

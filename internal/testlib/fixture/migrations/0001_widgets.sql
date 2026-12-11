@@ -14,8 +14,4 @@ CREATE TABLE fixture.widgets (
 
 CREATE UNIQUE INDEX widgets_org_id_name_key ON fixture.widgets (org_id, name);
 
-ALTER TABLE fixture.widgets ENABLE ROW LEVEL SECURITY;
-ALTER TABLE fixture.widgets FORCE ROW LEVEL SECURITY;
-CREATE POLICY org_only ON fixture.widgets
-    USING (org_id = nullif(current_setting('launchway.org', true), '')::uuid)
-    WITH CHECK (org_id = nullif(current_setting('launchway.org', true), '')::uuid);
+SELECT kernel.wall('fixture.widgets');

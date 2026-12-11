@@ -1,0 +1,1 @@
+ALTER SEQUENCE probe.s RESTART;

@@ -82,7 +82,7 @@ func TestMigrateAppliesTheKernelFirstThenEachSourceInOrderAndOnlyOnce(t *testing
 	if err != nil || len(done) != 4 {
 		t.Fatalf("applied %d, %v", len(done), err)
 	}
-	want := []string{"kernel/ledger", "probe/create_things", "probe/add_note", "probe/index_names"}
+	want := []string{"kernel/ledger_and_wall", "probe/create_things", "probe/add_note", "probe/index_names"}
 	if got := ledger(t, url); !equal(got, want) {
 		t.Fatalf("ledger %v, want %v", got, want)
 	}
@@ -163,7 +163,7 @@ func TestAFailedMigrationLeavesNothingOfItselfBehind(t *testing.T) {
 	if err == nil || len(done) != 2 {
 		t.Fatalf("applied %d before the failure, %v", len(done), err)
 	}
-	if got := ledger(t, url); !equal(got, []string{"kernel/ledger", "probe/create_things"}) {
+	if got := ledger(t, url); !equal(got, []string{"kernel/ledger_and_wall", "probe/create_things"}) {
 		t.Fatalf("ledger %v", got)
 	}
 	// The half-done table was rolled back with the migration: running the fixed one starts from the same place.

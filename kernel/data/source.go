@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,17 +63,30 @@ func (m Migration) File() string {
 	return fmt.Sprintf("%04d_%s%s", m.Version, m.Name, suffix)
 }
 
-var (
-	sourceName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
-	fileName   = regexp.MustCompile(`^(\d{4})_([a-z][a-z0-9_]*?)(\.notx)?\.sql$`)
-)
+func sourceName() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`) }
+func fileName() *regexp.Regexp {
+	return regexp.MustCompile(`^(\d{4})_([a-z][a-z0-9_]*?)(\.notx)?\.sql$`)
+}
 
-// Load reads and checks the migrations of the sources, in the order of the sources and then of their numbers.
+// Load reads and checks the migrations of the sources. The order does not depend on the order the caller gives the
+// sources in: the kernel's first, then the others sorted by name, each in the order of its numbers.
 func Load(sources ...Source) ([]Migration, error) {
 	var out []Migration
 	seen := map[string]bool{}
-	for _, src := range sources {
-		if !sourceName.MatchString(src.Name) {
+	ordered := slices.Clone(sources)
+	slices.SortStableFunc(ordered, func(a, b Source) int {
+		switch {
+		case a.Name == b.Name:
+			return 0
+		case a.Name == KernelName:
+			return -1
+		case b.Name == KernelName:
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	for _, src := range ordered {
+		if !sourceName().MatchString(src.Name) {
 			return nil, fmt.Errorf("%w: source name %q is not lower-case words joined by underscores", ErrInvalidMigration, src.Name)
 		}
 		if seen[src.Name] {
@@ -116,7 +130,7 @@ func loadSource(src Source) ([]Migration, error) {
 }
 
 func readMigration(src Source, dir string, e fs.DirEntry) (Migration, error) {
-	parts := fileName.FindStringSubmatch(e.Name())
+	parts := fileName().FindStringSubmatch(e.Name())
 	if e.IsDir() || parts == nil {
 		return Migration{}, fmt.Errorf("%w: source %s: %s is not a migration file (NNNN_name.sql or NNNN_name.notx.sql)", ErrInvalidMigration, src.Name, e.Name())
 	}

@@ -5,4 +5,3 @@ CREATE TABLE probe.things (
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT things_pkey PRIMARY KEY (org_id, id)
 );
-CREATE POLICY org_only ON probe.things USING (org_id = nullif(current_setting('launchway.org', true), '')::uuid);

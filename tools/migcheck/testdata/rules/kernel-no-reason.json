@@ -1,0 +1,12 @@
+{
+  "migrations": {
+    "scope_column": "org_id",
+    "global_tables": [],
+    "kernel_statements": [
+      {
+        "statement": "create-function",
+        "reason": ""
+      }
+    ]
+  }
+}

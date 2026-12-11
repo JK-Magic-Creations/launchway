@@ -13,6 +13,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/internal/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/internal/wait"
 )
 
@@ -49,6 +50,8 @@ type MigrateConfig struct {
 	// LockRetries is how many times a migration that gave up on a lock is tried again, after a growing wait. Zero
 	// means DefaultMigrateLockRetries.
 	LockRetries int
+	// Clock is where the runner reads the time (to record how long a migration took); nil means the system's.
+	Clock clock.Clock
 }
 
 func (c MigrateConfig) retries() int {
@@ -77,6 +80,10 @@ func Migrate(ctx context.Context, cfg MigrateConfig, sources ...Source) (done []
 	sc, err := newScripts(cfg.Logins, files)
 	if err != nil {
 		return nil, err
+	}
+	sc.clock = cfg.Clock
+	if sc.clock == nil {
+		sc.clock = clock.System()
 	}
 	cc := pc.ConnConfig
 	// A migration may run for a long time: only the wait for a lock is bounded, and the idle limit does not apply.
@@ -173,6 +180,7 @@ func readLedger(ctx context.Context, q *dbq.Queries) ([]applied, error) {
 
 // scripts are the statements the runner adds around the migrations of a source, rendered once.
 type scripts struct {
+	clock  clock.Clock
 	logins setup.Logins
 	create map[string]string // the statement that makes the schema of a source
 	grants map[string]string // the statements that set the rights on it
@@ -214,7 +222,7 @@ func applyMigration(ctx context.Context, conn *pgx.Conn, m Migration, sc *script
 // applyInTransaction makes the schema of the source, runs the file, sets the rights and records the migration, all or
 // nothing.
 func applyInTransaction(ctx context.Context, conn *pgx.Conn, m Migration, sc *scripts) error {
-	start := time.Now()
+	start := sc.clock.Now()
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
@@ -224,23 +232,25 @@ func applyInTransaction(ctx context.Context, conn *pgx.Conn, m Migration, sc *sc
 			return errors.Join(err, rollback(ctx, tx))
 		}
 	}
-	if err = record(ctx, tx, m, start); err != nil {
+	if err = record(ctx, tx, m, sc.clock.Now().Sub(start)); err != nil {
 		return errors.Join(err, rollback(ctx, tx))
 	}
 	return tx.Commit(ctx)
 }
 
 // indexOf is the name of the index a .notx.sql file builds, and the schema of its table.
-var indexOf = regexp.MustCompile(`(?is)INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z][a-z0-9_]*)\s+ON\s+(?:ONLY\s+)?([a-z][a-z0-9_]*)\.`)
+func indexOf() *regexp.Regexp {
+	return regexp.MustCompile(`(?is)INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z][a-z0-9_]*)\s+ON\s+(?:ONLY\s+)?([a-z][a-z0-9_]*)\.`)
+}
 
 // applyOutsideTransaction runs a file that holds one statement that cannot run in a transaction. A concurrent build
 // that failed half way leaves an invalid index of the same name: when the file runs again the runner drops that index
 // (concurrently) and builds it anew. An invalid index that belongs to nothing this file builds is none of its business.
 func applyOutsideTransaction(ctx context.Context, conn *pgx.Conn, m Migration, sc *scripts) error {
-	start := time.Now()
+	start := sc.clock.Now()
 	q := dbq.New(conn)
 	schema, index := "", ""
-	if found := indexOf.FindStringSubmatch(m.SQL); found != nil {
+	if found := indexOf().FindStringSubmatch(m.SQL); found != nil {
 		index, schema = found[1], found[2]
 		if err := dropInvalid(ctx, conn, q, sc, schema, index); err != nil {
 			return classify(ctx, err)
@@ -259,7 +269,7 @@ func applyOutsideTransaction(ctx context.Context, conn *pgx.Conn, m Migration, s
 	if execErr != nil {
 		return classify(ctx, execErr)
 	}
-	return classify(ctx, record(ctx, conn, m, start))
+	return classify(ctx, record(ctx, conn, m, sc.clock.Now().Sub(start)))
 }
 
 // dropInvalid drops the index this migration is about to build, if an earlier run left it invalid.
@@ -276,14 +286,14 @@ func dropInvalid(ctx context.Context, conn *pgx.Conn, q *dbq.Queries, sc *script
 	return err
 }
 
-func record(ctx context.Context, db DBTX, m Migration, start time.Time) error {
+func record(ctx context.Context, db DBTX, m Migration, took time.Duration) error {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return err
 	}
 	return dbq.New(db).InsertApplied(ctx, dbq.InsertAppliedParams{
 		ID: id, Source: m.Source, Version: m.Version, Name: m.Name, Checksum: m.Checksum,
-		IsTransactional: m.Transactional, DurationMs: time.Since(start).Milliseconds(),
+		IsTransactional: m.Transactional, DurationMs: took.Milliseconds(),
 	})
 }
 

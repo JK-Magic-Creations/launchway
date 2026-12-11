@@ -1,12 +1,15 @@
 package migcheck
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
@@ -22,34 +25,47 @@ func repoRules(t *testing.T) Rules {
 	return rules
 }
 
-// fixtureSource is a directory of testdata with a migrations/ directory in it, as the source "probe".
-func fixtureSource(dir string) data.Source {
-	return data.Source{Name: "probe", FS: os.DirFS(dir)}
+// fixtureSource is a directory of testdata with a migrations/ directory in it. It is the source "probe", unless the
+// directory has a file named source that says another name.
+func fixtureSource(t *testing.T, dir string) data.Source {
+	t.Helper()
+	name := "probe"
+	if text, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "source"))); err == nil {
+		name = strings.TrimSpace(string(text))
+	}
+	return data.Source{Name: name, FS: os.DirFS(dir)}
 }
 
-// checkSources migrates the sources into a fresh database and runs both halves of the check, like the repository check.
-func checkSources(t *testing.T, rules Rules, sources ...data.Source) []Finding {
+// allSources lists every source of the repository the way the repository check does.
+func allSources(t *testing.T) []data.Source {
 	t.Helper()
+	sources, err := Discover(testlib.Root(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sources
+}
+
+func TestTheRepositoryMigrationsFollowTheConventions(t *testing.T) {
+	root := testlib.Root(t)
+	sources := allSources(t)
+	rules := repoRules(t)
 	pool := testlib.Database(t, sources...)
 	found, err := Check(t.Context(), pool, rules, sources...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return found
-}
-
-func TestTheRepositoryMigrationsFollowTheConventions(t *testing.T) {
-	root := testlib.Root(t)
-	sources, err := Discover(root)
+	for _, f := range found {
+		t.Error(f)
+	}
+	queries, err := CheckQueries(root, rules)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rules := repoRules(t)
-	for _, f := range checkSources(t, rules, sources...) {
+	for _, f := range queries {
 		t.Error(f)
 	}
 	// The check must have seen something: the ledger is the one table of the kernel today.
-	pool := testlib.Database(t, sources...)
 	cat, err := loadCatalogue(t.Context(), pool)
 	if err != nil || len(cat) == 0 {
 		t.Fatalf("the catalogue held %d tables, %v: a check that sees nothing passes nothing", len(cat), err)
@@ -58,10 +74,14 @@ func TestTheRepositoryMigrationsFollowTheConventions(t *testing.T) {
 
 func TestTheExampleTableFollowsTheConventions(t *testing.T) {
 	rules := repoRules(t)
-	for _, f := range checkSources(t, rules, fixture.Source()) {
+	pool := testlib.Database(t, fixture.Source())
+	found, err := Check(t.Context(), pool, rules, fixture.Source())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range found {
 		t.Error(f)
 	}
-	pool := testlib.Database(t, fixture.Source())
 	cat, err := loadCatalogue(t.Context(), pool)
 	if err != nil {
 		t.Fatal(err)
@@ -101,15 +121,13 @@ func rulesOf(found []Finding) []string {
 	return slices.Compact(out)
 }
 
+// fixtureRules is the rules file of a fixture directory: its rules.json, as the migrations part, or the repository's.
 func fixtureRules(t *testing.T, dir string) Rules {
 	t.Helper()
 	path := filepath.Join(dir, "rules.json")
-	if _, err := os.Stat(path); err != nil {
-		return repoRules(t)
-	}
 	text, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
-		t.Fatal(err)
+		return repoRules(t)
 	}
 	rules, err := ParseRules(path, []byte(`{"migrations": `+string(text)+`}`))
 	if err != nil {
@@ -120,18 +138,18 @@ func fixtureRules(t *testing.T, dir string) Rules {
 
 // Every rule that reads statements refuses a file that breaks it, and says which rule.
 func TestEachStatementRuleRefusesItsFixtures(t *testing.T) {
-	for _, rule := range StatementRules {
+	for _, rule := range StatementRules() {
 		dirs := fixtureDirs(t, "refuse", rule)
 		if len(dirs) == 0 {
 			t.Errorf("rule %s has no fixture that proves it refuses a violation", rule)
 		}
 		for _, dir := range dirs {
 			t.Run(rule+"/"+filepath.Base(dir), func(t *testing.T) {
-				files, err := data.Load(fixtureSource(dir))
+				files, err := data.Load(fixtureSource(t, dir))
 				if err != nil {
 					t.Fatal(err)
 				}
-				got := rulesOf(CheckStatements(files))
+				got := rulesOf(CheckStatements(files, repoRules(t)))
 				if !slices.Contains(got, rule) {
 					t.Fatalf("the rule %s did not refuse its fixture (rules that did: %v)", rule, got)
 				}
@@ -140,17 +158,138 @@ func TestEachStatementRuleRefusesItsFixtures(t *testing.T) {
 	}
 }
 
-// Every rule that reads the catalogue refuses a schema that breaks it, in a real database.
-func TestEachCatalogueRuleRefusesItsFixtures(t *testing.T) {
-	for _, rule := range CatalogueRules {
+// A fixture directory for a rule that does not exist, or a rule with a misspelt name, is refused: a test that looks for
+// nothing proves nothing.
+func TestNoFixtureIsForAnUnknownRule(t *testing.T) {
+	for kind, known := range map[string][]string{"refuse": StatementRules(), "refuse-catalogue": CatalogueRules(), "refuse-query": QueryRules()} {
+		for _, dir := range fixtureDirs(t, kind, "") {
+			if !slices.Contains(known, filepath.Base(dir)) {
+				t.Errorf("%s is a fixture for no rule", dir)
+			}
+		}
+	}
+	if n := len(StatementRules()) + len(CatalogueRules()) + len(QueryRules()); n < 45 {
+		t.Fatalf("only %d rules are known", n)
+	}
+}
+
+// rewrite makes a copy of the fixture's migrations in which the schema probe (and the schema other) has another name, so
+// that many fixtures can live in one database, each in a schema of its own.
+func rewrite(t *testing.T, dir, name string) data.Source {
+	t.Helper()
+	fsys := fstest.MapFS{}
+	entries, err := fs.ReadDir(os.DirFS(dir), "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		text, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "migrations", e.Name())))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := strings.ReplaceAll(string(text), "probe", name)
+		body = strings.ReplaceAll(body, "other", name+"_other")
+		fsys["migrations/"+e.Name()] = &fstest.MapFile{Data: []byte(body)}
+	}
+	return data.Source{Name: name, FS: fsys}
+}
+
+// the catalogue fixtures that carry their own rules need their own database.
+func hasOwnRules(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "rules.json"))
+	return err == nil
+}
+
+// catalogueEntry is one fixture in the shared database: the schema it lives in and the rule it must be refused by.
+type catalogueEntry struct {
+	dir    string
+	schema string
+	rule   string // empty for a control
+}
+
+// shared makes the entries and sources of every catalogue fixture and every file that must pass.
+func shared(t *testing.T) (entries []catalogueEntry, sources []data.Source) {
+	t.Helper()
+	add := func(dir, rule string) {
+		schema := fmt.Sprintf("c%03d", len(entries))
+		entries = append(entries, catalogueEntry{dir, schema, rule})
+		sources = append(sources, rewrite(t, dir, schema))
+	}
+	for _, rule := range CatalogueRules() {
 		dirs := fixtureDirs(t, "refuse-catalogue", rule)
 		if len(dirs) == 0 {
 			t.Errorf("rule %s has no fixture that proves it refuses a violation", rule)
 		}
 		for _, dir := range dirs {
+			if !hasOwnRules(dir) {
+				add(dir, rule)
+			}
+		}
+	}
+	for _, kind := range []string{"accept-catalogue", "accept"} {
+		for _, dir := range fixtureDirs(t, kind, "") {
+			add(dir, "")
+		}
+	}
+	return entries, sources
+}
+
+// ofSchema picks the findings that belong to the schema of one fixture.
+func ofSchema(found []Finding, schema string) []Finding {
+	var mine []Finding
+	for _, f := range found {
+		if strings.HasPrefix(f.Where, schema+".") || strings.HasPrefix(f.Where, schema+"_") || strings.HasPrefix(f.Where, schema+"/") {
+			mine = append(mine, f)
+		}
+	}
+	return mine
+}
+
+// Every catalogue fixture and every file that must pass is migrated into ONE database, each in a schema of its own, and the
+// check reads the catalogue once. A rule that reads the catalogue refuses the schema that breaks it; the controls pass.
+func TestTheCatalogueRulesRefuseTheirFixturesAndPassTheControls(t *testing.T) {
+	entries, sources := shared(t)
+	pool := testlib.Database(t, sources...)
+	found, err := CheckCatalogue(t.Context(), pool, repoRules(t), schemasOf(sources))
+	if err != nil {
+		t.Fatal(err)
+	}
+	statements, err := data.Load(sources...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found = append(found, CheckStatements(statements, repoRules(t))...)
+	for _, e := range entries {
+		mine := ofSchema(found, e.schema)
+		got := rulesOf(mine)
+		if e.rule == "" && len(mine) > 0 {
+			t.Errorf("%s should pass but was refused: %v", e.dir, mine)
+		}
+		if e.rule != "" && !slices.Contains(got, e.rule) {
+			t.Errorf("the rule %s did not refuse %s (rules that did: %v)", e.rule, e.dir, got)
+		}
+	}
+}
+
+func schemasOf(sources []data.Source) []string {
+	out := []string{data.KernelName}
+	for _, s := range sources {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
+// Fixtures that bring their own rules (the lists of global tables) get a database each.
+func TestCatalogueFixturesWithTheirOwnRules(t *testing.T) {
+	for _, rule := range CatalogueRules() {
+		for _, dir := range fixtureDirs(t, "refuse-catalogue", rule) {
+			if !hasOwnRules(dir) {
+				continue
+			}
 			t.Run(rule+"/"+filepath.Base(dir), func(t *testing.T) {
-				pool := testlib.Database(t, fixtureSource(dir))
-				found, err := CheckCatalogue(t.Context(), pool, fixtureRules(t, dir))
+				src := fixtureSource(t, dir)
+				pool := testlib.Database(t, src)
+				found, err := CheckCatalogue(t.Context(), pool, fixtureRules(t, dir), schemasOf([]data.Source{src}))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -162,45 +301,27 @@ func TestEachCatalogueRuleRefusesItsFixtures(t *testing.T) {
 	}
 }
 
-// A fixture directory for a rule that does not exist, or a rule with a misspelt name, is refused: a test that
-// looks for nothing proves nothing.
-func TestNoFixtureIsForAnUnknownRule(t *testing.T) {
-	known := append(slices.Clone(StatementRules), CatalogueRules...)
-	for _, kind := range []string{"refuse", "refuse-catalogue"} {
-		for _, dir := range fixtureDirs(t, kind, "") {
-			if !slices.Contains(known, filepath.Base(dir)) {
-				t.Errorf("%s is a fixture for no rule", dir)
-			}
+func TestEachQueryRuleRefusesItsFixturesAndTheControlsPass(t *testing.T) {
+	for _, rule := range QueryRules() {
+		dirs := fixtureDirs(t, "refuse-query", rule)
+		if len(dirs) == 0 {
+			t.Errorf("rule %s has no fixture", rule)
+		}
+		for _, dir := range dirs {
+			t.Run(rule+"/"+filepath.Base(dir), func(t *testing.T) {
+				found, err := CheckQueries(dir, fixtureRules(t, dir))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := rulesOf(found); !slices.Contains(got, rule) {
+					t.Fatalf("the rule %s did not refuse its fixture (rules that did: %v)", rule, got)
+				}
+			})
 		}
 	}
-	if len(known) < 30 {
-		t.Fatalf("only %d rules are known", len(known))
-	}
-}
-
-// The controls: files that follow the rules pass, so a refusal is not an accident of the harness.
-func TestFilesThatFollowTheRulesPass(t *testing.T) {
-	for _, dir := range fixtureDirs(t, "accept", "") {
-		t.Run(filepath.Base(dir), func(t *testing.T) {
-			files, err := data.Load(fixtureSource(dir))
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, f := range CheckStatements(files) {
-				t.Error(f)
-			}
-			// And they are real: the database runs them.
-			pool := testlib.Database(t, fixtureSource(dir))
-			pool.Close()
-		})
-	}
-}
-
-func TestASchemaThatFollowsTheRulesPasses(t *testing.T) {
-	for _, dir := range fixtureDirs(t, "accept-catalogue", "") {
-		t.Run(filepath.Base(dir), func(t *testing.T) {
-			pool := testlib.Database(t, fixtureSource(dir))
-			found, err := CheckCatalogue(t.Context(), pool, fixtureRules(t, dir))
+	for _, dir := range fixtureDirs(t, "accept-query", "") {
+		t.Run("accept/"+filepath.Base(dir), func(t *testing.T) {
+			found, err := CheckQueries(dir, fixtureRules(t, dir))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -209,14 +330,17 @@ func TestASchemaThatFollowsTheRulesPasses(t *testing.T) {
 			}
 		})
 	}
+	if _, err := CheckQueries("testdata/nowhere", repoRules(t)); err == nil {
+		t.Error("a tree with no sqlc.yaml was accepted")
+	}
 }
 
 func TestFindingsSayWhereAndWhy(t *testing.T) {
-	files, err := data.Load(fixtureSource("testdata/refuse/drop/column"))
+	files, err := data.Load(fixtureSource(t, "testdata/refuse/drop/column"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := CheckStatements(files)
+	got := CheckStatements(files, repoRules(t))
 	if len(got) != 1 || !strings.HasPrefix(got[0].Where, "probe/0002_change.sql:1") || !strings.Contains(got[0].String(), "[drop]") {
 		t.Fatalf("got %v", got)
 	}
@@ -226,13 +350,38 @@ func TestLoadRulesRefusesWhatItCannotUse(t *testing.T) {
 	if _, err := LoadRules("testdata/rules/good.json"); err != nil {
 		t.Fatalf("a good file: %v", err)
 	}
-	for _, name := range []string{"no-section", "not-json", "unknown-field", "no-scope-column", "no-reason", "unqualified", "twice"} {
+	for _, name := range []string{"no-section", "not-json", "unknown-field", "no-scope-column", "no-reason", "unqualified", "twice", "kernel-no-reason", "dir-no-reason"} {
 		if _, err := LoadRules("testdata/rules/" + name + ".json"); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
 	if _, err := LoadRules("testdata/rules/missing.json"); err == nil {
 		t.Error("a file that is not there was accepted")
+	}
+}
+
+// The lists that loosen the rules are pinned: every entry is named here, so a new one shows in review of this test and
+// of quality/rules.json together.
+func TestTheExemptionListsAreExactlyThese(t *testing.T) {
+	rules := repoRules(t)
+	var global, kernel, dirs []string
+	for _, g := range rules.GlobalTables {
+		global = append(global, g.Table)
+	}
+	for _, k := range rules.KernelStatements {
+		kernel = append(kernel, k.Statement)
+	}
+	for _, d := range rules.QuerySetConfigDirs {
+		dirs = append(dirs, d.Dir)
+	}
+	for name, c := range map[string][2][]string{
+		"global tables":                  {global, {"kernel.schema_migrations"}},
+		"kernel statements":              {kernel, {"create-function"}},
+		"query directories (set_config)": {dirs, {"internal/testlib/fixture/queries"}},
+	} {
+		if !slices.Equal(c[0], c[1]) {
+			t.Errorf("%s changed: %v, was %v: a change here is a design decision", name, c[0], c[1])
+		}
 	}
 }
 

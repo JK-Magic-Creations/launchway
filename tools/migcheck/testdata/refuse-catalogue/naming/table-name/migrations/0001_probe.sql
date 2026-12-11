@@ -4,6 +4,4 @@ CREATE TABLE probe."Things" (
     CONSTRAINT "Things_pkey" PRIMARY KEY (org_id, id)
 );
 
-ALTER TABLE probe."Things" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE probe."Things" FORCE ROW LEVEL SECURITY;
-CREATE POLICY org_only ON probe."Things" USING (org_id = nullif(current_setting('launchway.org', true), '')::uuid);
+SELECT kernel.wall('probe."Things"');
