@@ -41,6 +41,10 @@ func judge(args []string, out, errOut *sink.Sink) int {
 		errOut.Println(err)
 		return 2
 	}
+	recipes := check.Recipes(base, head)
+	for _, r := range recipes {
+		out.Println(r)
+	}
 	findings := check.Compare(base, head)
 	for _, f := range findings {
 		errOut.Println(f)
@@ -48,6 +52,10 @@ func judge(args []string, out, errOut *sink.Sink) int {
 	if len(findings) > 0 {
 		errOut.Printf("protect: %d loosening(s) of the gates; a change may add rules, targets and gates and make limits stricter, never the reverse\n", len(findings))
 		return 1
+	}
+	if len(recipes) > 0 {
+		out.Printf("protect: %d gate recipe line(s) changed, shown above verbatim and not judged here\n", len(recipes))
+		return 0
 	}
 	out.Printf("protect: no gate was loosened (%d protected files compared)\n", len(head))
 	return 0

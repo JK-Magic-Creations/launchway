@@ -55,3 +55,22 @@ func TestJudgeFailsWhenItCannotWrite(t *testing.T) {
 		t.Fatalf("code %d, want 1", code)
 	}
 }
+
+func TestJudgeShowsAChangedGateRecipeVerbatimAndDoesNotCallItUnloosened(t *testing.T) {
+	base := testlib.WriteTree(t, map[string]string{"quality/rules.json": rules, "Makefile": "test:\n\tgo test ./...\n"})
+	head := testlib.WriteTree(t, map[string]string{"quality/rules.json": rules, "Makefile": "test:\n\tgo test -skip TestName ./...\n"})
+	var out, errOut bytes.Buffer
+	code := run([]string{base, head}, &out, &errOut)
+	text := out.String()
+	for _, want := range []string{"Makefile: gate recipe changed: - \tgo test ./...", "Makefile: gate recipe changed: + \tgo test -skip TestName ./..."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("output lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "no gate was loosened") {
+		t.Errorf("a changed recipe was reported as unloosened:\n%s", text)
+	}
+	if code != 0 {
+		t.Errorf("code %d, err %q", code, errOut.String())
+	}
+}

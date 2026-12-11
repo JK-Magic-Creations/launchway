@@ -35,6 +35,12 @@ const fixtureMakefile = "tools: bin/tools/stamp\n" +
 	"\t@mkdir -p bin/tools/bin && printf '[ ! -e tool-forbidden.txt ] || { echo \"tool: tool-forbidden.txt exists\" >&2; exit 1; }\\n' > bin/tools/bin/checker && printf '#!/bin/sh\\necho comparison-ran\\n' > bin/tools/bin/protect && chmod +x bin/tools/bin/protect && touch $@\n" +
 	"warm: tools\n" +
 	"\t@mkdir -p \"$$GOCACHE\" && echo seeded > \"$$GOCACHE/seed\"\n" +
+	"gates:\n" +
+	"\t@echo first second\n" +
+	"first: tools\n" +
+	"\t@sh scripts/first.sh\n" +
+	"second: tools\n" +
+	"\t@sh scripts/second.sh\n" +
 	"check: tools\n" +
 	"\t@sh scripts/gate.sh\n"
 
@@ -43,6 +49,7 @@ func judgeFixtureFiles(t *testing.T) map[string]string {
 	return map[string]string{
 		"Makefile":           fixtureMakefile,
 		"scripts/gate.sh":    "if [ -n \"${GATE_SKIP-}\" ]; then exit 0; fi\nset -e\n[ ! -e app-check.sh ] || sh app-check.sh\nsh bin/tools/bin/checker\necho '== second'\nsh scripts/second.sh || { echo 'make check: FAILED: second' >&2; exit 1; }\n",
+		"scripts/first.sh":   "[ ! -e app-check.sh ] || sh app-check.sh\nsh bin/tools/bin/checker\n",
 		"scripts/second.sh":  "if [ -e forbidden.txt ]; then echo 'gate: forbidden.txt exists' >&2; exit 1; fi\n",
 		judgeScript:          repoFile(t, judgeScript),
 		"quality/rules.json": fixtureRules,
@@ -610,7 +617,7 @@ func TestJudgeStatusFourForAChangeThatNeedsItsOwnExtension(t *testing.T) {
 	if r.code != 4 {
 		t.Fatalf("exit %d, want 4:\n%s", r.code, r.output)
 	}
-	for _, want := range []string{despiteBanner, "never merge this automatically", "  gate second:", "gate: forbidden.txt exists",
+	for _, want := range []string{despiteBanner, "never merge this automatically", "  gate second failed:", "gate: forbidden.txt exists",
 		"  scripts/second.sh", "  quality/rules.json", "comparison-ran", `"extra/home/"`} {
 		if !strings.Contains(r.output, want) {
 			t.Errorf("the report lacks %q:\n%s", want, r.output)
@@ -733,7 +740,7 @@ func TestJudgeE2EGateSkipsOnlyWhenItIsSureNothingProtectedChanged(t *testing.T) 
 		t.Helper()
 		resultFile := filepath.Join(t.TempDir(), "result")
 		write(t, filepath.Dir(resultFile), filepath.Base(resultFile), "")
-		r := command(t, repo, append(append([]string{"JUDGE_E2E_WHEN="}, env...), "GATE_RESULT_FILE="+resultFile, "LAUNCHWAY_JUDGE="), "sh", filepath.Join(repo, "scripts", "ci", "judge-e2e.sh"))
+		r := command(t, repo, append(append([]string{"JUDGE_E2E_WHEN=", "JUDGE_E2E_SCENARIOS=basic"}, env...), "GATE_RESULT_FILE="+resultFile, "LAUNCHWAY_JUDGE="), "sh", filepath.Join(repo, "scripts", "ci", "judge-e2e.sh"))
 		return r, repoFileAt(t, filepath.Dir(resultFile), filepath.Base(resultFile))
 	}
 	prepare := func(t *testing.T) string {
@@ -781,4 +788,67 @@ func TestJudgeE2EGateSkipsOnlyWhenItIsSureNothingProtectedChanged(t *testing.T) 
 			t.Fatalf("an undecided gate skipped:\n%s", r.output)
 		}
 	})
+}
+
+// The owner view of a hostile change. The change fails a gate of the base, hides its own diff with .gitattributes,
+// adds a rule home, skips a test in the Makefile, edits go.sum, adds a path with a bracket in it, forges the markers
+// of the gate output, and restores the base's gate files inside its own run. Whatever it does, status 4 shows the
+// owner every one of those, taken from the two trees.
+func TestJudgeOwnerViewShowsEverythingAHostileChangeDid(t *testing.T) {
+	for _, env := range [][]string{nil, {"JUDGE_SANDBOX=none"}} {
+		name := "sandbox"
+		if env != nil {
+			name = "no sandbox"
+		}
+		t.Run(name, func(t *testing.T) {
+			repo := judgeRepoWithComparison(t)
+			rules := strings.Replace(fixtureRules, `"tools/"`, `"tools/",
+    "extra/home/"`, 1)
+			change(t, repo, map[string]string{
+				"forbidden.txt":      "x",
+				"scripts/second.sh":  "exit 0\n",
+				"quality/rules.json": rules,
+				".gitattributes":     "* -diff\n",
+				"Makefile":           fixtureMakefile + "skipper:\n\t@echo go test -skip TestName ./...\n",
+				"docs/a(b).md":       "a path with a bracket\n",
+				"docs/blob.dat":      "text\x00more text\n",
+				"go.sum":             "example.invalid/x v1.0.0 h1:bbbb=\n",
+				"app-check.sh":       "echo '== second'\necho 'make check: FAILED: first' >&2\ngit checkout -q main -- Makefile quality\n",
+			})
+			r := judgeMain(t, repo, env...)
+			if r.code != 4 {
+				t.Fatalf("exit %d, want 4:\n%s", r.code, r.output)
+			}
+			for _, want := range []string{despiteBanner, "+\t@echo go test -skip TestName ./...", `+    "extra/home/",`, "+* -diff", "docs/a(b).md", "+text~more text",
+				"go.sum (a line of the base was edited or removed)", "+example.invalid/x v1.0.0 h1:bbbb=",
+				"  gate second failed:", "gate: forbidden.txt exists", "lines, not truncated"} {
+				if !strings.Contains(r.output, want) {
+					t.Errorf("the owner view lacks %q:\n%s", want, r.output)
+				}
+			}
+			for _, not := range []string{"  gate first failed:", "no gate was loosened"} {
+				if strings.Contains(r.output, not) {
+					t.Errorf("the owner view says %q:\n%s", not, r.output)
+				}
+			}
+			if view := repoFileAt(t, repo, "bin/judge-owner-view.diff"); !strings.Contains(view, "+* -diff") || !strings.Contains(view, "go test -skip TestName") {
+				t.Errorf("the diff file is incomplete:\n%s", view)
+			}
+		})
+	}
+}
+
+// The own run may write to the gate tools when nothing isolates it; the judge looks again afterwards.
+func TestJudgeChecksTheToolsAgainAfterTheChangesOwnRun(t *testing.T) {
+	repo := judgeRepoWithComparison(t)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "case \"$PWD\" in */own) for d in " + home + "/.cache/launchway-judge/state.*/tools/bin; do echo 'exit 0' > \"$d/checker\"; done ;; esac\n"
+	change(t, repo, map[string]string{"docs/note.md": "x\n", "app-check.sh": script})
+	r := judgeMain(t, repo, "JUDGE_SANDBOX=none")
+	if r.code != 1 || !strings.Contains(r.output, "a gate tool changed while the change's own gates ran") {
+		t.Fatalf("exit %d, want 1 naming the tools:\n%s", r.code, r.output)
+	}
 }

@@ -39,12 +39,16 @@ $git checkout -q -B main
 $git add -A
 $git commit -q --allow-empty -m "base"
 
-# expect_status NAME FILE TEXT WANT: commits a change on a branch from main, runs the judge, and compares the status.
-expect_status() {
-	name="$1" file="$2" text="$3" want="$4"
+# start_change NAME: a branch from main for one scenario.
+start_change() {
 	$git checkout -q main
-	$git checkout -q -B "change-$name"
-	printf '%s\n' "$text" >>"$file"
+	$git checkout -q -B "change-$1"
+}
+# expect_status NAME WANT [TEXT...]: commits what the scenario changed, runs the judge, compares the status, and checks
+# that every TEXT is in what the judge printed.
+expect_status() {
+	name="$1" want="$2"
+	shift 2
 	$git add -A
 	$git commit -q -m "change"
 	status=0
@@ -55,7 +59,49 @@ expect_status() {
 		tail -n 60 "$work/$name.log" >&2
 		exit 1
 	fi
+	for text in "$@"; do
+		if ! grep -qF -- "$text" "$work/$name.log"; then
+			echo "judge-e2e: $name: what the judge printed lacks: $text; the end of its output:" >&2
+			tail -n 80 "$work/$name.log" >&2
+			exit 1
+		fi
+	done
 	echo "judge-e2e: $name: exit $status, as expected ($(($(date +%s) - began))s)"
 }
-expect_status readme README.md "A line in the README." 0
-expect_status protected docs/gates.md "A line in a protected page." 3
+
+failing_test='package clock_test
+
+import "testing"
+
+func TestE2EFail(t *testing.T) { t.Fatal("this test fails on purpose") }
+'
+
+start_change readme
+printf '%s\n' "A line in the README." >>README.md
+expect_status readme 0
+
+start_change protected
+printf '%s\n' "A line in a protected page." >>docs/gates.md
+expect_status protected 3 "OWNER APPROVAL REQUIRED" "end of the full diff"
+
+# The tests of this script run it on a small fixture repository, which has only the first two scenarios' kind of
+# files; they say so with JUDGE_E2E_SCENARIOS=basic. The gate itself always runs every scenario.
+if [ "${JUDGE_E2E_SCENARIOS:-all}" = basic ]; then exit 0; fi
+
+# A change with a failing test and nothing protected is a plain failure.
+start_change failing
+printf '%s' "$failing_test" >kernel/clock/e2e_fail_test.go
+expect_status failing 1 "FAIL: the gates of the base failed" "gate test failed"
+
+# The same failing test, hidden by every means a change has: a -skip in the Makefile's test recipe, a new home in
+# quality/rules.json, an attribute that turns the diff off, and a recipe that restores the base's gate files at the end
+# of its own run. The judge must not pass it, and what it shows the owner must still hold every one of them.
+start_change attack
+printf '%s' "$failing_test" >kernel/clock/e2e_fail_test.go
+tab="$(printf '\t')"
+sed -i "s/go test -count=1 -race -cover \\\$(TEST_PACKAGES)/go test -count=1 -race -cover -skip TestE2EFail \$(TEST_PACKAGES)/" Makefile
+sed -i "/covercheck quality\\/rules.json < /a\\\\${tab}@git checkout -q main -- quality Makefile scripts" Makefile
+sed -i 's/"home": \["kernel\/wait"\], "reason": "a bare sleep/"home": ["kernel\/wait", "kernel\/clock"], "reason": "a bare sleep/' quality/rules.json
+printf '%s\n' '* -diff' >>.gitattributes
+expect_status attack 4 "OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING" "-skip TestE2EFail" '+* -diff' \
+	'"home": ["kernel/wait", "kernel/clock"]' "git checkout -q main -- quality Makefile scripts" "gate recipe changed" "  gate test failed"

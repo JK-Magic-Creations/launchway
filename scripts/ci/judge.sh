@@ -176,6 +176,50 @@ if [ "$bootstrap" = no ]; then
 	done
 fi
 
+# ---- what the owner is shown, computed now, from the two trees, before any code of the change runs ----------------
+# It is derived from Git objects only: a bare scratch repository whose own attributes file resets every attribute (the
+# change's .gitattributes is data, never honoured), a text diff with no conversion or external program, and the result
+# held in shell variables, so nothing a run writes can change it. Printed at the end, and also written to a file.
+ownerview=""
+ownerlines=0
+rulesview=""
+owner_view() {
+	ov_repo="$state/view.git"
+	g init -q --bare "$ov_repo"
+	mkdir -p "$ov_repo/info"
+	printf '* diff -filter -ident -text\n' >"$ov_repo/info/attributes"
+	g --git-dir="$ov_repo" fetch -q --no-tags "$gitdir" "$head:refs/heads/change" "$base:refs/heads/main"
+	set --
+	while IFS= read -r ov_entry; do
+		[ -z "$ov_entry" ] || set -- "$@" ":(literal)$ov_entry"
+	done <<EOF_PROT
+$prot
+EOF_PROT
+	case "$changed" in *"go.mod ("*) set -- "$@" ":(literal)go.mod" ;; esac
+	case "$changed" in *"go.sum ("*) set -- "$@" ":(literal)go.sum" ;; esac
+	g --git-dir="$ov_repo" -c diff.noprefix=false -c diff.mnemonicPrefix=false -c core.quotePath=false \
+		diff -M --raw --patch --text --no-textconv --no-ext-diff --full-index --no-color --ignore-submodules=none \
+		"$base" "$head" -- "$@" >"$state/view.diff" || die "the diff of the protected paths could not be computed"
+	# A shell variable cannot hold a NUL byte, so each one is shown as a tilde rather than dropped.
+	ownerview="$(tr '\000' '~' <"$state/view.diff")"
+	ownerlines="$(printf '%s\n' "$ownerview" | wc -l | tr -d ' ')"
+	# quality/rules.json: every line the change removed and every line it added (one rule or home per line).
+	for ov_rev in base head; do
+		ov_ref="$base"
+		[ "$ov_rev" = base ] || ov_ref="$head"
+		if g cat-file -e "$ov_ref:quality/rules.json" 2>/dev/null; then
+			g show "$ov_ref:quality/rules.json" | LC_ALL=C sort >"$state/rules-$ov_rev"
+		else
+			: >"$state/rules-$ov_rev"
+		fi
+	done
+	rulesview="$({
+		LC_ALL=C comm -23 "$state/rules-base" "$state/rules-head" | sed 's/^/  removed: /'
+		LC_ALL=C comm -13 "$state/rules-base" "$state/rules-head" | sed 's/^/  added:   /'
+	})"
+}
+if [ "$probe" = no ] && [ -n "$changed" ]; then owner_view; fi
+
 # ---- environment of every run ---------------------------------------------------------------------------------
 gomodcache="$(go env GOMODCACHE)"
 goroot="$(go env GOROOT)"
@@ -249,6 +293,8 @@ index_of() { GIT_INDEX_FILE="$2" g read-tree "$1"; }
 toolstore="$state/tools-empty"
 mkdir -p "$toolstore"
 trusted_done=no
+gatelist=""
+toolsmanifest=""
 # trusted_step: everything that must exist before any code of the change runs, built from the base (the change's own
 # only in the bootstrap) in a tree that holds nothing of the change, with caches that no run writes:
 #  - the tools (`make tools`): the pinned ones and this repository's own gate tools, as binaries in a store the run
@@ -274,12 +320,18 @@ trusted_step() {
 		if [ "$sandbox" = bwrap ]; then toolstore="$cache/tools/$bt_key"; else toolstore="$state/tools"; fi
 		if [ ! -e "$toolstore/.complete" ]; then
 			echo "judge: building the gate tools (a trusted step, before any code of the change runs)"
-			rm -rf "$toolstore"
-			mkdir -p "$toolstore"
-			ln -sfn "$toolstore" "$bt_tree/bin/tools"
+			# Built beside the store and moved into place whole, so two judges on one machine never share a half-built store.
+			mkdir -p "$(dirname "$toolstore")"
+			bt_built="$(mktemp -d "$toolstore.build.XXXXXX")"
+			ln -sfn "$bt_built" "$bt_tree/bin/tools"
 			(cd "$bt_tree" && clean_run no "$bt_gocache" "$bt_gomod" "$state/home" "$state/tmp" \
 				make SHELL=/bin/sh MAKEFLAGS= --no-print-directory tools) || die "the gate tools could not be built"
-			: >"$toolstore/.complete"
+			: >"$bt_built/.complete"
+			if [ ! -e "$toolstore/.complete" ]; then
+				rm -rf "$toolstore"
+				mv -T "$bt_built" "$toolstore" 2>/dev/null || [ -e "$toolstore/.complete" ] || die "the gate tools could not be put in place"
+			fi
+			rm -rf "$bt_built"
 		fi
 		ln -sfn "$toolstore" "$bt_tree/bin/tools"
 	fi
@@ -289,6 +341,12 @@ trusted_step() {
 		mkdir -p "$toolstore/bin"
 		(cd "$bt_tree" && clean_run no "$bt_gocache" "$bt_gomod" "$state/home" "$state/tmp" \
 			go build -o "$toolstore/bin/protect" ./tools/protect) || die "the comparison tool could not be built from the base"
+	fi
+	# The gates the base lists, taken before any run; empty when its Makefile has no `gates` target.
+	gatelist=""
+	if bt_gates="$(cd "$bt_tree" && clean_run no "$bt_gocache" "$bt_gomod" "$state/home" "$state/tmp" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory -s gates 2>/dev/null)"; then
+		case "$bt_gates" in *[!A-Za-z0-9_\ -]*) die "the base's gate list holds something that is not a gate name" ;; esac
+		gatelist="$bt_gates"
 	fi
 	if (cd "$bt_tree" && make --no-print-directory -n warm >/dev/null 2>&1); then
 		bt_warm_key="$(g rev-parse "$rulesrev:go.mod")-$(g rev-parse --quiet --verify "$rulesrev:go.sum" || echo none)"
@@ -310,14 +368,53 @@ modules_ok() {
 		clean_run no "$state/gocache" "$gomodcache" "$state/home" "$state/tmp" go mod verify) >"$state/modules.log" 2>&1
 }
 
-# make_check DIR TOOLS: the gates of DIR, isolated. TOOLS is linked in as bin/tools.
+# prepare DIR TOOLS: bin/tools of DIR is the tool store.
+prepare() {
+	(cd "$1" && mkdir -p bin && ln -s "$2" bin/tools)
+}
+
+# make_check DIR: the gates of DIR as one `make check`, isolated (the tool store is linked in by prepare).
 make_check() {
-	(
-		cd "$1"
-		mkdir -p bin
-		ln -s "$2" bin/tools
-		clean_run yes "$rungocache" "$gomodcache" "$run/home" "$run/tmp" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory check
-	)
+	(cd "$1" && clean_run yes "$rungocache" "$gomodcache" "$run/home" "$run/tmp" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory check)
+}
+
+# make_gate DIR GATE: one gate of DIR, isolated.
+make_gate() {
+	(cd "$1" && clean_run yes "$rungocache" "$gomodcache" "$run/home" "$run/tmp" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory "$2")
+}
+
+# run_gates DIR: the gates the base's Makefile lists (`make gates`), one at a time, each one's exit status observed here
+# by the judge itself, so which gate failed never comes from anything the run printed. Sets failedgates and gatereport (the
+# end of the output of each failed gate, taken as soon as that gate ended). Without such a list the base's `make check`
+# is run whole and the end of its output is all that can be shown.
+failedgates=""
+gatereport=""
+run_gates() {
+	rg_dir="$1"
+	if [ -z "$gatelist" ]; then
+		if make_check "$rg_dir" >"$state/verdict.log" 2>&1; then rg_status=0; else rg_status=$?; fi
+		cat "$state/verdict.log"
+		if [ "$rg_status" -ne 0 ]; then
+			failedgates="(not listed by the base's Makefile)"
+			gatereport="  the base's Makefile has no \`gates\` target, so the gates cannot be told apart; the end of the output of make check:
+$(tail -n 40 "$state/verdict.log" | sed 's/^/    /')"
+		fi
+		return "$rg_status"
+	fi
+	rg_all=0
+	for rg_gate in $gatelist; do
+		echo "== $rg_gate"
+		if make_gate "$rg_dir" "$rg_gate" >"$state/gate.log" 2>&1; then rg_status=0; else rg_status=$?; fi
+		cat "$state/gate.log"
+		if [ "$rg_status" -ne 0 ]; then
+			rg_all=1
+			failedgates="$failedgates $rg_gate"
+			gatereport="$gatereport
+  gate $rg_gate failed:
+$(tail -n 30 "$state/gate.log" | sed 's/^/    /')"
+		fi
+	done
+	return "$rg_all"
 }
 
 # protected_intact TREE EXPECTED: every protected file of the base is in TREE with the base's content and mode, and
@@ -401,16 +498,16 @@ if [ "$bootstrap" = no ]; then
 			awk -F '\t' '{ split($1, a, " "); print a[1] " " a[3] "\t" $2 }' |
 			GIT_INDEX_FILE="$state/idx" g update-index --add --index-info
 		checkout "$state/idx" "$run/verdict"
+		prepare "$run/verdict" "$toolstore"
 		modules_ok "$run/verdict" || die "the module cache does not verify against go.sum: $(tr '\n' ' ' <"$state/modules.log")"
 		echo "judge: verdict: the gates of $baseref run over its protected files and the change's others"
-		if make_check "$run/verdict" "$toolstore" >"$state/verdict.log" 2>&1; then
+		if run_gates "$run/verdict"; then
 			verdict=pass
 		else
 			verdict=fail
 			failkind=gates
 			reason="the gates of the base failed"
 		fi
-		cat "$state/verdict.log"
 		if touched="$(protected_intact "$run/verdict" "$expected")" && [ "$(entries "$base")" = "$expected" ]; then :; else
 			verdict=fail
 			failkind=integrity
@@ -438,28 +535,62 @@ if [ "$bootstrap" = yes ] || [ -n "$changed" ]; then
 	echo "judge: the change touches the protected set:"
 	printf '%s\n' "$changed" | sed 's/^/  /'
 fi
+comparelog=""
+loosened=no
 if [ "$bootstrap" = yes ] || { [ -n "$changed" ] && [ "$failkind" != integrity ]; }; then
 	# (a) the change's own gates, in its own checkout, with a writable copy of the tools.
 	trusted_step
+	[ -n "$toolsmanifest" ] || toolsmanifest="$(manifest "$toolstore")"
 	cp -a "$toolstore" "$run/tools-own"
 	index_of "$head" "$state/ihead"
 	checkout "$state/ihead" "$run/own"
+	prepare "$run/own" "$run/tools-own"
 	echo "judge: the change's own gates (information, but they must pass too):"
-	if make_check "$run/own" "$run/tools-own"; then own=pass; else own=fail; fi
-	# (b) what the change loosened, by comparison, with the base's comparison tool: information only.
-	if [ "$bootstrap" = no ] && [ -x "$toolstore/bin/protect" ] && [ -d "$run/own/tools/protect" ] && [ -d "$run/verdict" ]; then
-		echo "judge: what was loosened (information only, never the verdict):"
+	if make_check "$run/own"; then own=pass; else own=fail; fi
+	# The tools are checked again after this run too: with no sandbox it could have written to them.
+	if [ "$(manifest "$toolstore")" != "$toolsmanifest" ]; then
+		own=fail
+		if [ "$bootstrap" = no ]; then
+			verdict=fail
+			failkind=integrity
+			reason="a gate tool changed while the change's own gates ran"
+		fi
+		echo "judge: a gate tool changed while the change's own gates ran" >&2
+	fi
+	# (b) what the change loosened, by the base's comparison tool (verified just above, with the other tools), over fresh
+	# checkouts of the two TREES made here, never over the directories the runs used. Information only.
+	if [ "$bootstrap" = no ] && [ "$failkind" != integrity ] && [ -x "$toolstore/bin/protect" ] && g rev-parse --verify --quiet "$base:tools/protect" >/dev/null; then
+		index_of "$base" "$state/icbase"
+		checkout "$state/icbase" "$state/cmp-base" plain
+		checkout "$state/ihead" "$state/cmp-head" plain
 		compared=yes
-		if (cd "$run/verdict" && clean_run yes "$rungocache" "$gomodcache" "$run/home" "$run/tmp" "$toolstore/bin/protect" "$run/verdict" "$run/own") >"$state/compare.log" 2>&1; then
-			cat "$state/compare.log"
-			echo "judge: the comparison found nothing loosened"
+		if comparelog="$(cd "$state" && clean_run no "$state/gocache" "$gomodcache" "$state/home" "$state/tmp" "$toolstore/bin/protect" "$state/cmp-base" "$state/cmp-head" 2>&1)"; then
+			loosened=no
 		else
-			cat "$state/compare.log"
-			echo "judge: the comparison found the loosening listed above (information only)"
+			loosened=yes
 		fi
 	fi
 fi
-
+# Anything the change's protected files differ in beyond the one documentation page is something the comparison alone
+# cannot clear: it never says "no gate was loosened" then.
+beyonddocs="$(printf '%s\n' "$changed" | sed '/^$/d; /^docs\/gates\.md$/d')"
+show_comparison() {
+	echo "judge: what was loosened (information only, never the verdict):"
+	if [ "$compared" != yes ]; then
+		echo "  the comparison did not run"
+		return 0
+	fi
+	if [ -n "$beyonddocs" ]; then
+		printf '%s\n' "$comparelog" | grep -v 'no gate was loosened' | sed 's/^/  /'
+		if [ "$loosened" = no ]; then
+			echo "  the comparison found no loosening it knows how to recognise, but protected files differ beyond docs/gates.md: it makes no claim that the gates are unloosened. Read the full diff of the protected paths."
+		else
+			echo "  the comparison found the loosening listed above"
+		fi
+	else
+		printf '%s\n' "$comparelog" | sed 's/^/  /'
+	fi
+}
 # A change that extends the protected set and needs the extension may fail the gates of the base (the base cannot
 # know the new rule home it relies on). Then, and only then, the owner may approve it despite the base verdict:
 # a protected path changed, the base's gates ran and failed (not an input refused, not a tampered run), the change's
@@ -479,39 +610,43 @@ mkdir -p "$root/bin"
 	printf ']\n}\n'
 } >"$root/bin/judge-summary.json"
 
+# print_owner_view: everything the owner decides on, from the variables computed before any run.
+print_owner_view() {
+	echo "judge: every protected path the change touches:"
+	printf '%s\n' "$changed" | sed '/^$/d; s/^/  /'
+	mkdir -p "$root/bin"
+	printf '%s\n' "$ownerview" >"$root/bin/judge-owner-view.diff"
+	echo "judge: the full content diff of those paths, base against head, $ownerlines lines, not truncated (also written to bin/judge-owner-view.diff):"
+	printf '%s\n' "$ownerview"
+	echo "judge: end of the full diff ($ownerlines lines)"
+	echo "judge: quality/rules.json, every line removed or added (a new home or an exception is a line here):"
+	if [ -n "$rulesview" ]; then printf '%s\n' "$rulesview"; else echo "  (no line differs)"; fi
+	show_comparison
+}
+
 if [ "$despite" = yes ]; then
 	echo "judge: ================================================================================"
 	echo "judge: OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING"
 	echo "judge: never merge this automatically: it needs an explicit approve-despite action by the owner"
 	echo "judge: ================================================================================"
-	echo "judge: the gates of the base that failed, with the end of each log:"
-	failedgates="$(sed -n 's/^make check: FAILED://p' "$state/verdict.log" | tail -n 1)"
-	if [ -z "$failedgates" ]; then
-		tail -n 30 "$state/verdict.log" | sed 's/^/    /'
-	fi
-	for gate in $failedgates; do
-		echo "  gate $gate:"
-		awk -v g="$gate" '$0 == "== " g { on = 1; next } /^== / { on = 0 } on { print }' "$state/verdict.log" | tail -n 30 | sed 's/^/    /'
-	done
-	echo "judge: the protected paths the change touches (path, mode, content):"
-	printf '%s\n' "$changed" | sed '/^$/d; /(/d' | while IFS= read -r path; do
-		echo "  $path"
-		g diff --no-renames --raw --numstat "$base" "$head" -- "$path" | sed 's/^/    /'
-	done
-	echo "judge: the comparison of the gate files:"
-	sed 's/^/    /' "$state/compare.log"
-	echo "judge: new or changed lines of quality/rules.json (a new home or exception shows as a line with \"home\" or an exception):"
-	g diff -U0 "$base" "$head" -- quality/rules.json | sed -n 's/^+\([^+].*\)$/    \1/p' | head -n 200
+	echo "judge: the gates of the base that failed (their exit statuses were observed by the judge), with the end of each output:$failedgates"
+	printf '%s\n' "$gatereport"
+	print_owner_view
 	echo "judge: OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING (bin/judge-summary.json)"
 	exit 4
 fi
 if [ "$bootstrap" = no ] && [ "$verdict" != pass ]; then
+	if [ -n "$failedgates" ]; then
+		echo "judge: the gates of the base that failed, by the exit statuses the judge observed:$failedgates" >&2
+		printf '%s\n' "$gatereport" >&2
+	fi
 	die "FAIL: $reason"
 fi
 if [ "$own" = fail ]; then
 	die "FAIL: the change's own gates failed"
 fi
 if [ "$approval" = yes ]; then
+	print_owner_view
 	echo "judge: OWNER APPROVAL REQUIRED: the verdict is $verdict and the protected paths above changed (bin/judge-summary.json)"
 	exit 3
 fi

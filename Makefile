@@ -46,7 +46,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check prepush judge tools warm $(GATES)
+.PHONY: help check prepush judge tools warm gates $(GATES)
 
 help:
 	@echo "make check     every gate, with the time each took: $(GATES)"
@@ -61,6 +61,10 @@ check: tools
 	@JUDGE_E2E_WHEN=changed sh scripts/check.sh $(GATES)
 
 prepush: check
+
+# The gates, one name each, for the judge: it runs them one at a time and sees each one's exit status itself.
+gates:
+	@echo $(GATES)
 
 tools: $(TOOL_STAMPS) $(GATE_STAMP)
 
@@ -107,8 +111,10 @@ tidy:
 # The judge: the gates of main, run over main's protected files and this change's other files, in a clean
 # environment (scripts/ci/judge.sh). It is not one of the gates: the pipeline runs it as its first step, taken
 # from the target branch, and a change to a protected path needs the owner's approval (exit status 3).
+# make reports any failure of a recipe as its own status 2, so this target prints the script's real status last (0, 1, 3 or 4);
+# the pipeline calls the script directly and reads the status itself.
 judge:
-	sh scripts/ci/judge.sh refs/heads/main
+	@sh scripts/ci/judge.sh refs/heads/main; status=$$?; echo "judge: the script's exit status is $$status"; exit $$status
 
 # The judge itself, end to end, on a fresh clone: a README change passes (exit 0), a protected change needs the
 # owner (exit 3). Run by hand or by the pipeline it always runs; in `make check` it runs only when a protected path
