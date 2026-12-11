@@ -668,7 +668,7 @@ func TestJudgeProbeSaysWhetherAProtectedPathDiffersFromTheMergeBase(t *testing.T
 		do   func(t *testing.T, repo string)
 		want string
 	}{
-		{"nothing changed", func(t *testing.T, repo string) {}, "unchanged"},
+		{"nothing changed", func(_ *testing.T, _ string) {}, "unchanged"},
 		{"an unprotected file committed", func(t *testing.T, repo string) { change(t, repo, map[string]string{"app.txt": "two\n"}) }, "unchanged"},
 		{"an unprotected file edited, uncommitted", func(t *testing.T, repo string) { write(t, repo, "app.txt", "two\n") }, "unchanged"},
 		{"an unprotected file added, uncommitted", func(t *testing.T, repo string) { write(t, repo, "new.txt", "x\n") }, "unchanged"},
