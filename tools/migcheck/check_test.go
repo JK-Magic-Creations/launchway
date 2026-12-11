@@ -331,31 +331,44 @@ func TestCatalogueControlsWithTheirOwnRulesPass(t *testing.T) {
 func withGoFiles(t *testing.T, dir string) string {
 	t.Helper()
 	out := t.TempDir()
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	root, err := os.OpenRoot(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cerr := root.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	})
+	source := os.DirFS(dir)
+	err = fs.WalkDir(source, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
-		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(out, strings.TrimSuffix(rel, ".txt"))
-		if !strings.HasSuffix(rel, ".go.txt") {
-			target = filepath.Join(out, rel)
 		}
 		if d.IsDir() {
-			return os.MkdirAll(target, 0o750)
+			return root.MkdirAll(p, 0o750)
 		}
-		body, err := os.ReadFile(filepath.Clean(p))
+		body, err := fs.ReadFile(source, p)
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(target, body, 0o600)
+		return root.WriteFile(strings.TrimSuffix(p, ".txt")+suffixFor(p), body, 0o600)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// suffixFor puts the .txt back on a file that is not a Go fixture, so only .go.txt files lose it.
+func suffixFor(p string) string {
+	if strings.HasSuffix(p, ".go.txt") {
+		return ""
+	}
+	if strings.HasSuffix(p, ".txt") {
+		return ".txt"
+	}
+	return ""
 }
 
 func TestEachQueryRuleRefusesItsFixturesAndTheControlsPass(t *testing.T) {

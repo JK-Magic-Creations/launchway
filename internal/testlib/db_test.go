@@ -277,28 +277,36 @@ func TestStaleDatabasesAreRecognisedByTheirDate(t *testing.T) {
 	}
 }
 
+// dropAll removes databases a test made, whichever of them exist.
+func dropAll(t *testing.T, admin string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		if err := dropDatabase(context.Background(), admin, name); err != nil {
+			t.Logf("drop %s: %v", name, err)
+		}
+	}
+}
+
 func TestSweepDropsOnlyWhatIsStaleAndNeverTheTemplateWanted(t *testing.T) {
 	admin := NeedPostgres(t)
 	ctx := t.Context()
+	var old, fresh string
+	t.Cleanup(func() { dropAll(t, admin, old, fresh) })
 	err := serialised(ctx, admin, func(c *pgx.Conn) error {
 		q := fixturedb.New(c)
 		now, err := q.ServerTime(ctx)
 		if err != nil {
 			return err
 		}
-		old, fresh := fmt.Sprintf("lw_test_%d_sweeptest", now-2*staleClone), fmt.Sprintf("lw_test_%d_sweepfresh", now)
+		old, fresh = fmt.Sprintf("lw_test_%d_sweeptest", now-2*staleClone), fmt.Sprintf("lw_test_%d_sweepfresh", now)
 		for _, name := range []string{old, fresh} {
 			if err = runDDL(ctx, c, "create_database.sql", map[string]string{"Name": quote(name), "Template": quote("template0")}); err != nil {
 				return err
 			}
 		}
-		t.Cleanup(func() {
-			for _, name := range []string{old, fresh} {
-				if derr := dropDatabase(context.Background(), admin, name); derr != nil {
-					t.Logf("drop %s: %v", name, derr)
-				}
-			}
-		})
 		if err = sweep(ctx, c, "none"); err != nil {
 			return err
 		}
