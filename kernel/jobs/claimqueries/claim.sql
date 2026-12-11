@@ -110,6 +110,17 @@ SELECT EXISTS (
     WHERE name = @name AND holder <> @holder AND lease_expires_at > coalesce(sqlc.narg('now')::timestamptz, now())
 ) AS held;
 
+-- name: RenewSingleton :execrows
+-- The holder that has the singleton, with a lease that has not ended, extends it. It changes no key and takes no lock a writer
+-- under the fence holds, so a renewal never waits for the run it keeps alive.
+UPDATE kernel.job_singletons SET lease_expires_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @lease_ms::bigint
+WHERE name = @name AND holder = @holder AND fence = @fence AND lease_expires_at > coalesce(sqlc.narg('now')::timestamptz, now());
+
+-- name: LockSingleton :one
+-- Before a takeover: the row, locked against every writer that holds the fence (FOR UPDATE refuses their FOR KEY SHARE until their
+-- transaction ends), so the old holder either finishes its write first or finds the fence gone. No row when nobody ever held it.
+SELECT fence FROM kernel.job_singletons WHERE name = @name FOR UPDATE;
+
 -- name: AcquireSingleton :one
 -- Takes the singleton, or renews it for the holder that has it; no row comes back when another holds it with a lease that has not
 -- ended. The fence grows each time the holder changes, and when the lease had ended even for the same holder (the work it

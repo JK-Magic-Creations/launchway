@@ -267,6 +267,19 @@ func (q *Queries) HoldOrganization(ctx context.Context, arg HoldOrganizationPara
 	return err
 }
 
+const lockSingleton = `-- name: LockSingleton :one
+SELECT fence FROM kernel.job_singletons WHERE name = $1 FOR UPDATE
+`
+
+// Before a takeover: the row, locked against every writer that holds the fence (FOR UPDATE refuses their FOR KEY SHARE until their
+// transaction ends), so the old holder either finishes its write first or finds the fence gone. No row when nobody ever held it.
+func (q *Queries) LockSingleton(ctx context.Context, name string) (int64, error) {
+	row := q.db.QueryRow(ctx, lockSingleton, name)
+	var fence int64
+	err := row.Scan(&fence)
+	return fence, err
+}
+
 const promoteDueOrganizations = `-- name: PromoteDueOrganizations :execrows
 UPDATE kernel.job_orgs SET is_ready = true, is_full = false,
     pass = greatest(pass, coalesce((SELECT f.pass FROM kernel.job_orgs f WHERE f.is_ready ORDER BY f.pass, f.organization_id LIMIT 1), 0))
@@ -340,6 +353,35 @@ func (q *Queries) ReleaseSingleton(ctx context.Context, arg ReleaseSingletonPara
 		arg.Fence,
 	)
 	return err
+}
+
+const renewSingleton = `-- name: RenewSingleton :execrows
+UPDATE kernel.job_singletons SET lease_expires_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint
+WHERE name = $3 AND holder = $4 AND fence = $5 AND lease_expires_at > coalesce($1::timestamptz, now())
+`
+
+type RenewSingletonParams struct {
+	Now     *time.Time
+	LeaseMs int64
+	Name    string
+	Holder  string
+	Fence   int64
+}
+
+// The holder that has the singleton, with a lease that has not ended, extends it. It changes no key and takes no lock a writer
+// under the fence holds, so a renewal never waits for the run it keeps alive.
+func (q *Queries) RenewSingleton(ctx context.Context, arg RenewSingletonParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renewSingleton,
+		arg.Now,
+		arg.LeaseMs,
+		arg.Name,
+		arg.Holder,
+		arg.Fence,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const schedulesDue = `-- name: SchedulesDue :one

@@ -53,6 +53,8 @@ type hold struct {
 	cancel   context.CancelFunc
 	finished atomic.Bool
 	task     *spawn.Task
+	// renewedAt is when the lease was last taken or extended; guarded by Running.mu.
+	renewedAt time.Time
 }
 
 // Start starts the workers and the task that watches the schedules and singletons, and returns at once. ctx is the life of
@@ -263,7 +265,8 @@ func (r *Running) runCell(base, work context.Context, entry cellEntry, fence int
 	r.mu.Unlock()
 }
 
-// mind keeps one singleton: renews it if this server holds it, takes it if nobody does.
+// mind keeps one singleton: renews it if this server holds it, takes it if nobody does. A run whose lease the server could not
+// renew for two thirds of the lease is cancelled: by the time the lease ends in the database the run has been told to stop.
 func (r *Running) mind(ctx, base, work context.Context, s cellEntry, renew bool) error {
 	q := r.q
 	r.mu.Lock()
@@ -285,22 +288,9 @@ func (r *Running) mind(ctx, base, work context.Context, s cellEntry, renew bool)
 			return err
 		}
 	}
-	id, err := uuid.NewV7()
+	fence, got, err := r.takeSingleton(ctx, s, h)
 	if err != nil {
-		return err
-	}
-	var fence int64
-	got := true
-	err = admin.Global(ctx, q.cell, reasonSingleton, func(ctx context.Context, tx tenancy.Tx) error {
-		f, aerr := claimdb.New(tx).AcquireSingleton(ctx, claimdb.AcquireSingletonParams{ID: id, Name: s.name, Holder: q.name, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds()})
-		if tenancy.IsNoRows(aerr) {
-			got = false
-			return nil
-		}
-		fence = f
-		return aerr
-	})
-	if err != nil {
+		r.expire(s.name, h)
 		return err
 	}
 	switch {
@@ -311,15 +301,70 @@ func (r *Running) mind(ctx, base, work context.Context, s cellEntry, renew bool)
 		r.start(base, work, s, fence)
 	case h.finished.Load():
 		r.start(base, work, s, fence)
+	default:
+		r.renewed(h)
 	}
 	return nil
+}
+
+// takeSingleton renews the singleton for the server that holds it, or takes it over: a takeover first waits for the writers
+// under the old fence to end, so the old holder and the new one never write at the same time.
+func (r *Running) takeSingleton(ctx context.Context, s cellEntry, h *hold) (fence int64, got bool, err error) {
+	q := r.q
+	id, err := uuid.NewV7()
+	if err != nil {
+		return 0, false, err
+	}
+	err = admin.Global(ctx, q.cell, reasonSingleton, func(ctx context.Context, tx tenancy.Tx) error {
+		cq := claimdb.New(tx)
+		if h != nil {
+			n, rerr := cq.RenewSingleton(ctx, claimdb.RenewSingletonParams{Name: s.name, Holder: q.name, Fence: h.fence, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds()})
+			if rerr != nil {
+				return rerr
+			}
+			if n == 1 {
+				fence, got = h.fence, true
+				return nil
+			}
+		}
+		if _, lerr := cq.LockSingleton(ctx, s.name); lerr != nil && !tenancy.IsNoRows(lerr) {
+			return lerr
+		}
+		f, aerr := cq.AcquireSingleton(ctx, claimdb.AcquireSingletonParams{ID: id, Name: s.name, Holder: q.name, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds()})
+		if tenancy.IsNoRows(aerr) {
+			return nil
+		}
+		fence, got = f, aerr == nil
+		return aerr
+	})
+	return fence, got, err
+}
+
+// renewed notes the time the lease of a hold was last extended.
+func (r *Running) renewed(h *hold) {
+	r.mu.Lock()
+	h.renewedAt = r.q.cfg.Clock.Now()
+	r.mu.Unlock()
+}
+
+// expire cancels the run of a singleton whose renewals have failed for two thirds of the lease.
+func (r *Running) expire(name string, h *hold) {
+	if h == nil {
+		return
+	}
+	r.mu.Lock()
+	late := r.q.cfg.Clock.Since(h.renewedAt) >= 2*r.q.cfg.Lease/3
+	r.mu.Unlock()
+	if late {
+		r.drop(name)
+	}
 }
 
 // start runs a singleton under a fence, on a task of its own that the server can cancel. When the run ends the hold is
 // given back, so another server takes over at once.
 func (r *Running) start(base, work context.Context, s cellEntry, fence int64) {
 	ctx, cancel := context.WithCancel(work)
-	h := &hold{fence: fence, cancel: cancel}
+	h := &hold{fence: fence, cancel: cancel, renewedAt: r.q.cfg.Clock.Now()}
 	lease := Lease{Name: s.name, Fence: fence, kind: leaseSingleton, queue: r.q}
 	h.task = spawn.Go(ctx, "jobs.singleton."+s.name, func(ctx context.Context) error {
 		defer h.finished.Store(true)
