@@ -11,3 +11,21 @@ SELECT * FROM leaky.scraps ORDER BY id;
 -- The leak that writes: it finds the row by its id alone.
 UPDATE leaky.scraps SET body = @body WHERE id = @id
 RETURNING *;
+
+-- name: ListScrapsFor :many
+-- The leak that takes the Organization as a parameter: on a table that is not walled the caller's value decides whose rows
+-- come back.
+SELECT * FROM leaky.scraps WHERE org_id = @org_id ORDER BY id;
+
+-- name: CountScraps :one
+-- The leak in a number: it counts every Organization's rows.
+SELECT count(*) FROM leaky.scraps;
+
+-- name: AddName :one
+INSERT INTO leaky.names (org_id, id, name) VALUES (@org_id, @id, @name) RETURNING *;
+
+-- name: AddHelperRow :one
+INSERT INTO leaky.helper_rows (id, owner_tag, body) VALUES (@id, @owner_tag, @body) RETURNING *;
+
+-- name: ListHelperRows :many
+SELECT * FROM leaky.helper_rows ORDER BY id;

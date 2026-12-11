@@ -11,6 +11,40 @@ import (
 	"github.com/google/uuid"
 )
 
+const addHelperRow = `-- name: AddHelperRow :one
+INSERT INTO leaky.helper_rows (id, owner_tag, body) VALUES ($1, $2, $3) RETURNING id, owner_tag, body
+`
+
+type AddHelperRowParams struct {
+	ID       uuid.UUID
+	OwnerTag string
+	Body     string
+}
+
+func (q *Queries) AddHelperRow(ctx context.Context, arg AddHelperRowParams) (LeakyHelperRow, error) {
+	row := q.db.QueryRow(ctx, addHelperRow, arg.ID, arg.OwnerTag, arg.Body)
+	var i LeakyHelperRow
+	err := row.Scan(&i.ID, &i.OwnerTag, &i.Body)
+	return i, err
+}
+
+const addName = `-- name: AddName :one
+INSERT INTO leaky.names (org_id, id, name) VALUES ($1, $2, $3) RETURNING org_id, id, name
+`
+
+type AddNameParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Name  string
+}
+
+func (q *Queries) AddName(ctx context.Context, arg AddNameParams) (LeakyName, error) {
+	row := q.db.QueryRow(ctx, addName, arg.OrgID, arg.ID, arg.Name)
+	var i LeakyName
+	err := row.Scan(&i.OrgID, &i.ID, &i.Name)
+	return i, err
+}
+
 const addScrap = `-- name: AddScrap :one
 INSERT INTO leaky.scraps (org_id, id, body)
 VALUES ($1, $2, $3)
@@ -30,6 +64,42 @@ func (q *Queries) AddScrap(ctx context.Context, arg AddScrapParams) (LeakyScrap,
 	return i, err
 }
 
+const countScraps = `-- name: CountScraps :one
+SELECT count(*) FROM leaky.scraps
+`
+
+// The leak in a number: it counts every Organization's rows.
+func (q *Queries) CountScraps(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countScraps)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const listHelperRows = `-- name: ListHelperRows :many
+SELECT id, owner_tag, body FROM leaky.helper_rows ORDER BY id
+`
+
+func (q *Queries) ListHelperRows(ctx context.Context) ([]LeakyHelperRow, error) {
+	rows, err := q.db.Query(ctx, listHelperRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LeakyHelperRow{}
+	for rows.Next() {
+		var i LeakyHelperRow
+		if err := rows.Scan(&i.ID, &i.OwnerTag, &i.Body); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listScraps = `-- name: ListScraps :many
 SELECT org_id, id, body FROM leaky.scraps ORDER BY id
 `
@@ -37,6 +107,32 @@ SELECT org_id, id, body FROM leaky.scraps ORDER BY id
 // The leak: it forgets the Organization, and nothing else holds it back.
 func (q *Queries) ListScraps(ctx context.Context) ([]LeakyScrap, error) {
 	rows, err := q.db.Query(ctx, listScraps)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LeakyScrap{}
+	for rows.Next() {
+		var i LeakyScrap
+		if err := rows.Scan(&i.OrgID, &i.ID, &i.Body); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listScrapsFor = `-- name: ListScrapsFor :many
+SELECT org_id, id, body FROM leaky.scraps WHERE org_id = $1 ORDER BY id
+`
+
+// The leak that takes the Organization as a parameter: on a table that is not walled the caller's value decides whose rows
+// come back.
+func (q *Queries) ListScrapsFor(ctx context.Context, orgID uuid.UUID) ([]LeakyScrap, error) {
+	rows, err := q.db.Query(ctx, listScrapsFor, orgID)
 	if err != nil {
 		return nil, err
 	}

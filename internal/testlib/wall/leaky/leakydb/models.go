@@ -8,6 +8,18 @@ import (
 	"github.com/google/uuid"
 )
 
+type LeakyHelperRow struct {
+	ID       uuid.UUID
+	OwnerTag string
+	Body     string
+}
+
+type LeakyName struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Name  string
+}
+
 type LeakyScrap struct {
 	OrgID uuid.UUID
 	ID    uuid.UUID

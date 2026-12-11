@@ -95,6 +95,11 @@ func TestTheExampleModuleFollowsTheConventionsAndTheLeakyOneIsRefused(t *testing
 	if err != nil || !slices.Contains(rulesOf(found), RuleRowSecurity) {
 		t.Fatalf("the leaky module was not refused for its missing wall: %v, %v", found, err)
 	}
+	for _, want := range []string{RuleScopedUniqueIndex, RuleScopeColumn} {
+		if !slices.Contains(rulesOf(found), want) {
+			t.Errorf("the leaky module was not refused by %s: %v", want, rulesOf(found))
+		}
+	}
 }
 
 func TestTheExampleTableFollowsTheConventions(t *testing.T) {

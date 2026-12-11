@@ -2,6 +2,7 @@ package wall
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"slices"
@@ -30,9 +31,11 @@ type Module[Q any] struct {
 	// Organization can be told from a row of the other. Ids must be fresh (uuid.NewV7). Seed is run bound to the
 	// Organization, so org is the id to put in the org_id column.
 	Seed func(ctx context.Context, q *Q, org uuid.UUID, tag string) error
-	// Tune, when set, is called for each query that takes a struct of parameters, with the query's name and a pointer to
-	// the struct the suite made, so a field that must have a particular value (a state from a list) can be set. Queries
-	// that take plain values need nothing.
+	// Tune is the hook for a query the suite cannot call on its own. When set, it is called for every argument of every query
+	// (the context excepted), with the query's name and a pointer to the value the suite made (a *string, a *int32, a
+	// *notesdb.AddNoteParams), so a field that must have a particular value (a state from a list) can be set, or a value of a
+	// type the suite does not know can be filled in. Without it a query with an argument of a type the suite cannot make is a
+	// finding (CannotCall): a query the suite cannot call is a query it proved nothing about.
 	Tune func(query string, params any)
 }
 
@@ -58,8 +61,15 @@ const (
 	ReadLeak Kind = "read-leak"
 	// WriteLeak: a query changed the other Organization's rows.
 	WriteLeak Kind = "write-leak"
-	// CannotCall: the suite could not run a query with plain values, so it proved nothing about it.
+	// CannotCall: the suite could not run a query with plain values, or could not make a value of a type one of its arguments
+	// has, so it proved nothing about it. A module answers it with Tune.
 	CannotCall Kind = "cannot-call"
+	// AggregateLeak: a query that returns one number returned more than the Organization has rows in any table, so it counted
+	// rows of another.
+	AggregateLeak Kind = "aggregate-leak"
+	// UniqueOracle: a unique constraint is not scoped to the Organization: writing the values of one Organization into
+	// another's rows failed because the first holds them.
+	UniqueOracle Kind = "unique-oracle"
 )
 
 // Finding is one thing the suite found wrong with a module.
@@ -149,6 +159,8 @@ type side struct {
 	tag   string
 	// before is the dump of each table, bound to the Organization, right after Seed.
 	before map[string]string
+	// mostRows is the number of rows of its fullest table right after Seed: a number a query returns must not exceed it.
+	mostRows int
 	// tokens are the values of the Organization's rows: ids and text.
 	tokens tokenSet
 }
@@ -171,6 +183,7 @@ func run(t testing.TB, tg target) Result {
 			t.Fatalf("wall: Seed for Organization %s: %v", s.label, err)
 		}
 		s.before = dumpAll(ctx, t, s.org, tables)
+		s.mostRows = mostRows(s.before)
 		for _, table := range tables {
 			if s.before[table] == "[]" {
 				res.Findings = append(res.Findings, Finding{Kind: EmptyTable, Table: table, Detail: "Seed wrote no row of this table for Organization " + s.label})
@@ -185,6 +198,9 @@ func run(t testing.TB, tg target) Result {
 	}
 	for _, pair := range pairs {
 		attackWrites(ctx, t, tg, tables, pair[0], pair[1], &res)
+	}
+	for _, pair := range pairs {
+		uniqueFindings(ctx, t, tg, pair[0], pair[1], &res)
 	}
 	slices.SortFunc(res.Findings, func(x, y Finding) int { return compareFindings(x, y) })
 	return res
@@ -244,4 +260,33 @@ func newSide(t testing.TB, cell *admin.Cell, label, tag, slug string) *side {
 		t.Fatalf("wall: make Organization %s: %v", label, err)
 	}
 	return &side{label: label, org: o, tag: tag}
+}
+
+// mostRows is how many rows the fullest of the dumps holds.
+func mostRows(dumps map[string]string) int {
+	most := 0
+	for _, d := range dumps {
+		var rows []json.RawMessage
+		if err := json.Unmarshal([]byte(d), &rows); err == nil {
+			most = max(most, len(rows))
+		}
+	}
+	return most
+}
+
+// uniqueFindings writes the values the other Organization's Seed wrote into this one's rows, through Seed itself (so any query
+// and table the module has is used), and reports a duplicate: a unique constraint that leaves out the Organization refuses
+// the second Organization's insert because the first holds the value, and so tells it so.
+func uniqueFindings(ctx context.Context, t testing.TB, tg target, self, other *side, res *Result) {
+	t.Helper()
+	err := tenancy.InOrg(ctx, admin.OrgScope(self.org), tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return tg.seed(ctx, tx, self.org.ID(), other.tag)
+	})
+	switch {
+	case err == nil:
+	case tenancy.IsDuplicate(err):
+		res.add(Finding{Kind: UniqueOracle, Detail: "Seed for Organization " + self.label + " with the values of Organization " + other.label + " was refused as a duplicate: a unique constraint does not include org_id"})
+	default:
+		t.Fatalf("wall: Seed for Organization %s with the values of Organization %s: %v (a Seed can be run again with another tag)", self.label, other.label, err)
+	}
 }

@@ -1,6 +1,8 @@
-// Package leaky is a module that leaks, on purpose, for the tests of the wall suite only: its one table has the
-// Organization column but was never walled, one query forgets the Organization, and one writes by id alone. The suite must
-// fail on it. No product code imports it.
+// Package leaky is a module that leaks, on purpose, for the tests of the wall suite only, one leak for each way a module
+// can: a table with the Organization column that was never walled, a walled table whose unique index spans Organizations (an
+// existence oracle), a helper table with customers' data and no Organization column, a query that forgets the Organization,
+// one that writes by id alone, one that takes the Organization as a parameter and one that counts everyone's rows. The suite
+// must fail on every one, and the migration check refuses the tables before it. No product code imports it.
 package leaky
 
 import (

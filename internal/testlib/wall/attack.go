@@ -161,8 +161,15 @@ func (a argSource) text() string {
 // looks at what it returned.
 func runControl(ctx context.Context, t testing.TB, tg target, name string, self *side, secret []string, res *Result) {
 	t.Helper()
+	if bad := unsupportedArgs(tg.newQueries(nil), name); len(bad) > 0 && tg.tune == nil {
+		res.add(Finding{Kind: CannotCall, Query: name, Detail: "the suite cannot make a value of " + strings.Join(bad, ", ") + ": give the module a Tune function that fills it in"})
+		return
+	}
 	args := argSource{org: self.org.ID(), fresh: true}
 	got := invoke(ctx, t, tg, name, self, args, secret, false)
+	if got.number > int64(self.mostRows) {
+		res.add(Finding{Kind: AggregateLeak, Query: name, Detail: fmt.Sprintf("run as Organization %s, it returned %d, more than the %d rows of its fullest table: it counted rows of another Organization", self.label, got.number, self.mostRows)})
+	}
 	for _, f := range got.found {
 		res.add(f)
 	}
@@ -173,8 +180,9 @@ func runControl(ctx context.Context, t testing.TB, tg target, name string, self 
 
 // call is what one run of a query gave: the leaks in what it returned, and the error it ended with.
 type call struct {
-	found []Finding
-	err   error
+	found  []Finding
+	err    error
+	number int64 // the number a query that returns one number returned, or 0
 }
 
 // invoke runs the query named in a read-write transaction bound to self and scans what it returned for the secret values.
@@ -194,6 +202,12 @@ func invoke(ctx context.Context, t testing.TB, tg target, name string, self *sid
 		unechoed := slices.DeleteFunc(slices.Clone(secret), func(tok string) bool {
 			return slices.ContainsFunc(given, func(g string) bool { return matchSecret(g, []string{tok}) != "" })
 		})
+		if len(results) == 2 {
+			switch r := results[0]; r.Kind() {
+			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+				got.number = r.Int()
+			}
+		}
 		for _, r := range results[:len(results)-1] {
 			if leak := scan(r, unechoed); leak != "" {
 				got.found = append(got.found, Finding{Kind: ReadLeak, Query: name, Detail: "run as Organization " + self.label + ", it returned a value of the other Organization: " + leak})
@@ -210,7 +224,48 @@ func invoke(ctx context.Context, t testing.TB, tg target, name string, self *sid
 	return got
 }
 
-// buildArgs makes the arguments of a call: the context, then at most one more.
+// unsupportedArgs names the types of the arguments of the query the suite does not know how to make a value of.
+func unsupportedArgs(q any, name string) []string {
+	m, ok := reflect.TypeOf(q).MethodByName(name)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for i := 2; i < m.Type.NumIn(); i++ { // the receiver and the context come first
+		if !supportedType(m.Type.In(i)) {
+			out = append(out, m.Type.In(i).String())
+		}
+	}
+	return out
+}
+
+// supportedType says whether makeValue can make a value of the type, every field of a struct included.
+func supportedType(typ reflect.Type) bool {
+	switch {
+	case typ == uuidType(), typ == timeType():
+		return true
+	}
+	switch typ.Kind() {
+	case reflect.String, reflect.Int, reflect.Int32, reflect.Int64, reflect.Float32, reflect.Float64, reflect.Bool:
+		return true
+	case reflect.Pointer:
+		e := typ.Elem()
+		return e == uuidType() || e.Kind() == reflect.String
+	case reflect.Slice:
+		e := typ.Elem()
+		return e == uuidType() || e.Kind() == reflect.String || e.Kind() == reflect.Uint8
+	case reflect.Struct:
+		for i := range typ.NumField() {
+			if f := typ.Field(i); f.IsExported() && !supportedType(f.Type) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// buildArgs makes the arguments of a call: the context, then the values the query takes.
 func buildArgs(ctx context.Context, typ reflect.Type, query string, args argSource, tune func(string, any)) []reflect.Value {
 	in := []reflect.Value{reflect.ValueOf(ctx)}
 	for i := 0; i < typ.NumIn(); i++ {
@@ -218,7 +273,7 @@ func buildArgs(ctx context.Context, typ reflect.Type, query string, args argSour
 			continue // the context
 		}
 		v := makeValue(typ.In(i), "", args)
-		if typ.In(i).Kind() == reflect.Struct && tune != nil {
+		if tune != nil {
 			p := reflect.New(typ.In(i))
 			p.Elem().Set(v)
 			tune(query, p.Interface())

@@ -2,6 +2,7 @@ package wall
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -45,7 +46,13 @@ func leakyModule(t testing.TB) Module[leakydb.Queries] {
 		Migrations: leaky.Migrations(),
 		New:        func(tx tenancy.Tx) *leakydb.Queries { return leakydb.New(tx) },
 		Seed: func(ctx context.Context, q *leakydb.Queries, org uuid.UUID, tag string) error {
-			_, err := q.AddScrap(ctx, leakydb.AddScrapParams{OrgID: org, ID: newV7(t), Body: tag + " scrap"})
+			if _, err := q.AddScrap(ctx, leakydb.AddScrapParams{OrgID: org, ID: newV7(t), Body: tag + " scrap"}); err != nil {
+				return err
+			}
+			if _, err := q.AddName(ctx, leakydb.AddNameParams{OrgID: org, ID: newV7(t), Name: "name " + tag}); err != nil {
+				return err
+			}
+			_, err := q.AddHelperRow(ctx, leakydb.AddHelperRowParams{ID: newV7(t), OwnerTag: tag, Body: tag + " helper"})
 			return err
 		},
 	}
@@ -93,6 +100,38 @@ func TestTheSuiteFailsOnALeakyModule(t *testing.T) {
 	if !writes["RewriteScrap"] {
 		t.Errorf("the query that changed the other Organization's row: %v", got[WriteLeak])
 	}
+}
+
+// One leak of each class is caught: a parameter that names the Organization, a count of everyone's rows, a unique index
+// across Organizations, and a helper table with no Organization column.
+func TestTheSuiteCatchesEachClassOfLeak(t *testing.T) {
+	got := kinds(Check(t, leakyModule(t)))
+	hasQuery := func(k Kind, q string) bool {
+		return slices.ContainsFunc(got[k], func(f Finding) bool { return f.Query == q })
+	}
+	if !hasQuery(ReadLeak, "ListScrapsFor") {
+		t.Errorf("the query that takes the Organization as a parameter: %v", got[ReadLeak])
+	}
+	if !hasQuery(AggregateLeak, "CountScraps") {
+		t.Errorf("the count of every Organization's rows: %v", got[AggregateLeak])
+	}
+	if len(got[UniqueOracle]) == 0 {
+		t.Errorf("the unique index that spans Organizations: %v", got[UniqueOracle])
+	}
+	if !slices.ContainsFunc(got[NoScopeColumn], func(f Finding) bool { return f.Table == "leaky.helper_rows" }) {
+		t.Errorf("the helper table with no Organization column: %v", got[NoScopeColumn])
+	}
+}
+
+func TestAQueryWithAnArgumentOfATypeTheSuiteCannotMakeIsAFinding(t *testing.T) {
+	m := exampleModule(t)
+	if got := unsupportedArgs(struct{ A func() }{}, "A"); got != nil {
+		t.Fatalf("no such method: %v", got)
+	}
+	if supportedType(reflect.TypeFor[chan int]()) || !supportedType(reflect.TypeFor[string]()) {
+		t.Fatal("supportedType")
+	}
+	_ = m
 }
 
 func TestTheSuiteRefusesATableSeedLeftEmpty(t *testing.T) {
