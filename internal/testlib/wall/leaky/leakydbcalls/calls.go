@@ -23,80 +23,80 @@ func Calls() []call.Call[leakydb.Queries] {
 	}
 }
 
-func runAddHelperRow(ctx context.Context, q *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runAddHelperRow(ctx context.Context, qr *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeleakydbAddHelperRowParams(v)
 	call.Tune(tune, "AddHelperRow", &a1)
 	collectleakydbAddHelperRowParams(&out.Given, a1)
-	r0, err := q.AddHelperRow(ctx, a1)
+	r0, err := qr.AddHelperRow(ctx, a1)
 	out.Err = err
 	collectleakydbLeakyHelperRow(&out.Returned, r0)
 	return out
 }
 
-func runAddName(ctx context.Context, q *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runAddName(ctx context.Context, qr *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeleakydbAddNameParams(v)
 	call.Tune(tune, "AddName", &a1)
 	collectleakydbAddNameParams(&out.Given, a1)
-	r0, err := q.AddName(ctx, a1)
+	r0, err := qr.AddName(ctx, a1)
 	out.Err = err
 	collectleakydbLeakyName(&out.Returned, r0)
 	return out
 }
 
-func runAddScrap(ctx context.Context, q *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runAddScrap(ctx context.Context, qr *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeleakydbAddScrapParams(v)
 	call.Tune(tune, "AddScrap", &a1)
 	collectleakydbAddScrapParams(&out.Given, a1)
-	r0, err := q.AddScrap(ctx, a1)
+	r0, err := qr.AddScrap(ctx, a1)
 	out.Err = err
 	collectleakydbLeakyScrap(&out.Returned, r0)
 	return out
 }
 
-func runCountScraps(ctx context.Context, q *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runCountScraps(ctx context.Context, qr *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	r0, err := q.CountScraps(ctx)
+	r0, err := qr.CountScraps(ctx)
 	out.Err = err
-	out.Number, out.HasNumber = int64(r0), true
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
-func runListHelperRows(ctx context.Context, q *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runListHelperRows(ctx context.Context, qr *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	r0, err := q.ListHelperRows(ctx)
+	r0, err := qr.ListHelperRows(ctx)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectleakydbLeakyHelperRow)
 	return out
 }
 
-func runListScraps(ctx context.Context, q *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runListScraps(ctx context.Context, qr *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	r0, err := q.ListScraps(ctx)
+	r0, err := qr.ListScraps(ctx)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectleakydbLeakyScrap)
 	return out
 }
 
-func runListScrapsFor(ctx context.Context, q *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runListScrapsFor(ctx context.Context, qr *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := v.ID()
 	call.Tune(tune, "ListScrapsFor", &a1)
 	call.ID(&out.Given, a1)
-	r0, err := q.ListScrapsFor(ctx, a1)
+	r0, err := qr.ListScrapsFor(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectleakydbLeakyScrap)
 	return out
 }
 
-func runRewriteScrap(ctx context.Context, q *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runRewriteScrap(ctx context.Context, qr *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeleakydbRewriteScrapParams(v)
 	call.Tune(tune, "RewriteScrap", &a1)
 	collectleakydbRewriteScrapParams(&out.Given, a1)
-	r0, err := q.RewriteScrap(ctx, a1)
+	r0, err := qr.RewriteScrap(ctx, a1)
 	out.Err = err
 	collectleakydbLeakyScrap(&out.Returned, r0)
 	return out

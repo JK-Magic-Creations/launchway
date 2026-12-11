@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,7 +94,7 @@ func TestTheTableCallsEveryQueryAndOnlyTheQueries(t *testing.T) {
 	for _, want := range []string{
 		`{Name: "Save", Run: runSave}`, `{Name: "Rows", Run: runRows}`, `{Name: "Count", Run: runCount}`, `{Name: "Drop", Run: runDrop}`,
 		`{Name: "Weird", Run: runWeird, Unsupported: []string{"chan int"}}`, `{Name: "Short", Run: runShort, Unsupported: []string{"int16"}}`,
-		"a1 := q.Status(v.Text())", "out.Number, out.HasNumber = int64(r0), true", "out.Err = q.Drop(ctx, a1)",
+		"a1 := q.Status(v.Text())", "out.Number, out.HasNumber = r0, true", "out.Err = qr.Drop(ctx, a1)",
 		"call.Each(&out.Returned, r0, collectqRow)", "call.Deref(dst, v.Maybe, collectqInner)", "call.Bytes(dst, v.Raw)",
 		"call.TextPtr(dst, v.Note)", "call.Texts(dst, v.Tags)", "out.N = int64(100)", "out.Ratio = float64(1.0)", "call.Ptr(",
 	} {
@@ -125,7 +126,7 @@ func TestTheTableIsTheSameEachTime(t *testing.T) {
 
 func TestAPackageWithoutQueriesIsRefused(t *testing.T) {
 	root := testlib.WriteTree(t, map[string]string{"go.mod": "module fx\n\ngo 1.27\n", "q/q.go": "package q\n"})
-	if _, err := Render(load(t, root, "q"), "qcalls"); err == nil || !strings.Contains(err.Error(), "no type Queries") {
+	if _, err := Render(load(t, root, "q"), "qcalls"); !errors.Is(err, ErrNoQueries) {
 		t.Fatalf("got %v", err)
 	}
 	if _, err := Render(&packages.Package{PkgPath: "x"}, "xcalls"); err == nil {

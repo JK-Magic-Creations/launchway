@@ -18,34 +18,34 @@ func Calls() []call.Call[notesdb.Queries] {
 	}
 }
 
-func runAddNote(ctx context.Context, q *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runAddNote(ctx context.Context, qr *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makenotesdbAddNoteParams(v)
 	call.Tune(tune, "AddNote", &a1)
 	collectnotesdbAddNoteParams(&out.Given, a1)
-	r0, err := q.AddNote(ctx, a1)
+	r0, err := qr.AddNote(ctx, a1)
 	out.Err = err
 	collectnotesdbExampleNote(&out.Returned, r0)
 	return out
 }
 
-func runGetNote(ctx context.Context, q *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runGetNote(ctx context.Context, qr *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makenotesdbGetNoteParams(v)
 	call.Tune(tune, "GetNote", &a1)
 	collectnotesdbGetNoteParams(&out.Given, a1)
-	r0, err := q.GetNote(ctx, a1)
+	r0, err := qr.GetNote(ctx, a1)
 	out.Err = err
 	collectnotesdbExampleNote(&out.Returned, r0)
 	return out
 }
 
-func runListNotes(ctx context.Context, q *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runListNotes(ctx context.Context, qr *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makenotesdbListNotesParams(v)
 	call.Tune(tune, "ListNotes", &a1)
 	collectnotesdbListNotesParams(&out.Given, a1)
-	r0, err := q.ListNotes(ctx, a1)
+	r0, err := qr.ListNotes(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectnotesdbExampleNote)
 	return out

@@ -125,8 +125,8 @@ func Run[Q any](t testing.TB, m Module[Q]) {
 // Check runs the suite on a module and returns what it found, for a test that expects findings.
 func Check[Q any](t testing.TB, m Module[Q]) Result {
 	t.Helper()
-	if m.Name == "" || m.New == nil || m.Seed == nil || len(m.Calls) == 0 {
-		t.Fatal("wall: a module needs a name, a New, a Seed and a table of its queries (Calls)")
+	if missing := m.missing(); missing != "" {
+		t.Fatalf("wall: a module needs %s", missing)
 	}
 	if _, err := fs.Stat(m.Migrations.FS, orDefault(m.Migrations.Dir, "migrations")); err != nil {
 		t.Fatalf("wall: the module's migrations: %v", err)
@@ -140,6 +140,21 @@ func Check[Q any](t testing.TB, m Module[Q]) Result {
 		},
 		tune: m.Tune,
 	})
+}
+
+// missing names what a module lacks of what the suite needs, or "".
+func (m Module[Q]) missing() string {
+	switch {
+	case m.Name == "":
+		return "a name"
+	case m.New == nil:
+		return "a New"
+	case m.Seed == nil:
+		return "a Seed"
+	case len(m.Calls) == 0:
+		return "a table of its queries (Calls), written by tools/walltable"
+	}
+	return ""
 }
 
 func orDefault(s, def string) string {

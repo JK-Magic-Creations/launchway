@@ -51,7 +51,7 @@ func tf(name, path, src, want string, more map[string]string) dataFixture {
 }
 
 var tenancyFixtures = []dataFixture{
-	tf("a method reached by a computed name in the wall suite", "internal/testlib/wall/w.go", head+"import \"reflect\"\n\nfunc f(x any) { _ = reflect.ValueOf(x).MethodByName(\"E\" + \"xec\") }\n", "", nil),
+	tf("a method reached by a computed name in the wall suite", "internal/testlib/wall/w.go", head+"import \"reflect\"\n\nfunc f(x any) { _ = reflect.ValueOf(x).MethodByName(\"E\" + \"xec\") }\n", "reflection", nil),
 	tf("global work in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() any { return admin.Global }\n", "tenancy-admin", tenancyFixture),
 	tf("a module that makes a Cell", "modules/evil/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() any { return admin.New() }\n", "tenancy-admin", tenancyFixture),
 	tf("a module that opens any Organization", "modules/evil/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *admin.Cell) { c.GetByID(); admin.OrgScope() }\n", "tenancy-admin", tenancyFixture),

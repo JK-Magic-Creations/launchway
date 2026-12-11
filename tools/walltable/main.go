@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/jk-magic-creations/launchway-kernel/tools/internal/report"
 	"github.com/jk-magic-creations/launchway-kernel/tools/internal/sink"
 	"github.com/jk-magic-creations/launchway-kernel/tools/walltable/gen"
 )
@@ -44,12 +45,12 @@ func judge(args []string, out, errOut *sink.Sink) int {
 	}
 	root, err := os.OpenRoot(".")
 	if err != nil {
-		errOut.Println(err)
+		errOut.Println(report.Text(err))
 		return 1
 	}
 	defer func() {
 		if cerr := root.Close(); cerr != nil {
-			errOut.Println(cerr)
+			errOut.Println(report.Text(cerr))
 		}
 	}()
 	status := 0
@@ -69,21 +70,21 @@ func table(root *os.Root, dir string, check bool) string {
 	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedTypes | packages.NeedModule | packages.NeedImports | packages.NeedDeps | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypesInfo, Dir: root.Name()}
 	pkgs, err := packages.Load(cfg, "./"+path.Clean(dir))
 	if err != nil || len(pkgs) != 1 {
-		return fmt.Sprintf("walltable: load %s: %d packages, %v", dir, len(pkgs), err)
+		return fmt.Sprintf("walltable: load %s: %d packages, %s", dir, len(pkgs), textOf(err))
 	}
 	if len(pkgs[0].Errors) > 0 {
-		return fmt.Sprintf("walltable: %s does not compile: %v", dir, pkgs[0].Errors[0])
+		return fmt.Sprintf("walltable: %s does not compile: %s", dir, pkgs[0].Errors[0].Msg)
 	}
 	name := pkgs[0].Name + "calls"
 	want, err := gen.Render(pkgs[0], name)
 	if err != nil {
-		return "walltable: " + err.Error()
+		return "walltable: " + report.Text(err)
 	}
 	target := filepath.ToSlash(filepath.Join(dir+"calls", "calls.go"))
 	if check {
 		have, rerr := root.ReadFile(target)
 		if rerr != nil {
-			return fmt.Sprintf("walltable: %s is missing (run make generate): %v", target, rerr)
+			return fmt.Sprintf("walltable: %s is missing (run make generate): %s", target, report.Text(rerr))
 		}
 		if !bytes.Equal(have, want) {
 			return fmt.Sprintf("walltable: %s is stale: it differs from what the generator writes now (run make generate)", target)
@@ -91,10 +92,18 @@ func table(root *os.Root, dir string, check bool) string {
 		return ""
 	}
 	if err = root.MkdirAll(path.Dir(target), 0o750); err != nil {
-		return "walltable: " + err.Error()
+		return "walltable: " + report.Text(err)
 	}
 	if err = root.WriteFile(target, want, 0o600); err != nil {
-		return "walltable: " + err.Error()
+		return "walltable: " + report.Text(err)
 	}
 	return ""
+}
+
+// textOf is the text of an error that may be nil, for a line of the report.
+func textOf(err error) string {
+	if err == nil {
+		return "no error"
+	}
+	return report.Text(err)
 }

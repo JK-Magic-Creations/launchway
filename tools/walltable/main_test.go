@@ -95,3 +95,31 @@ func overwrite(name, text string) error {
 	}
 	return err
 }
+
+func TestAPackageWithNoQueriesIsRefused(t *testing.T) {
+	project(t)
+	if err := overwrite("q/q.go", "package q\n"); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := runTool("q"); code != 1 || !strings.Contains(errOut, "Queries") {
+		t.Fatalf("%d %q", code, errOut)
+	}
+}
+
+func TestTheTextOfNoErrorIsSaid(t *testing.T) {
+	if textOf(nil) == "" || textOf(os.ErrNotExist) == "" {
+		t.Fatal("empty text")
+	}
+}
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
+
+func TestAnOutputThatCannotBeWrittenFails(t *testing.T) {
+	project(t)
+	var errOut bytes.Buffer
+	if code := run([]string{"q"}, brokenWriter{}, &errOut); code != 1 {
+		t.Fatalf("code %d", code)
+	}
+}

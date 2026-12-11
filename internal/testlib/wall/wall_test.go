@@ -3,6 +3,7 @@ package wall
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -144,28 +145,26 @@ func TestAQueryWithAnArgumentOfATypeTheTableCannotMakeIsAFinding(t *testing.T) {
 	}
 }
 
-func TestACallTableIsRequired(t *testing.T) {
-	ft := &fatalRecorder{TB: t}
+func TestAModuleNeedsACallTable(t *testing.T) {
 	m := exampleModule(t)
-	m.Calls = nil
-	func() {
-		defer func() { _ = recover() }()
-		Check(ft, m)
-	}()
-	if !ft.failed {
-		t.Fatal("a module with no call table was run")
+	if got := m.missing(); got != "" {
+		t.Fatalf("a whole module lacks %q", got)
 	}
-}
-
-// fatalRecorder notes a Fatal and stops the call that made it.
-type fatalRecorder struct {
-	testing.TB
-	failed bool
-}
-
-func (f *fatalRecorder) Fatal(...any) {
-	f.failed = true
-	panic("fatal")
+	m.Calls = nil
+	if got := m.missing(); !strings.Contains(got, "Calls") {
+		t.Fatalf("a module with no call table lacks %q", got)
+	}
+	for name, mutate := range map[string]func(*Module[notesdb.Queries]){
+		"name": func(m *Module[notesdb.Queries]) { m.Name = "" },
+		"new":  func(m *Module[notesdb.Queries]) { m.New = nil },
+		"seed": func(m *Module[notesdb.Queries]) { m.Seed = nil },
+	} {
+		whole := exampleModule(t)
+		mutate(&whole)
+		if whole.missing() == "" {
+			t.Errorf("a module with no %s was accepted", name)
+		}
+	}
 }
 
 func TestTheSuiteRefusesATableSeedLeftEmpty(t *testing.T) {

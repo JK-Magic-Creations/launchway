@@ -35,7 +35,12 @@ func TestTuneCallsTheHookOnlyWhenThereIsOne(t *testing.T) {
 	var seen []string
 	v := 1
 	Tune(nil, "Q", &v)
-	Tune(func(query string, params any) { seen = append(seen, query); *params.(*int) = 2 }, "Q", &v)
+	Tune(func(query string, params any) {
+		seen = append(seen, query)
+		if p, ok := params.(*int); ok {
+			*p = 2
+		}
+	}, "Q", &v)
 	if v != 2 || !slices.Equal(seen, []string{"Q"}) {
 		t.Fatalf("v %d, seen %v", v, seen)
 	}
