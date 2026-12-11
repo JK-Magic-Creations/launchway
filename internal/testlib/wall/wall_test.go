@@ -1,0 +1,133 @@
+package wall
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky/leakydb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+func newV7(t testing.TB) uuid.UUID {
+	t.Helper()
+	id, err := uuid.NewV7()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func exampleModule(t testing.TB) Module[notesdb.Queries] {
+	return Module[notesdb.Queries]{
+		Name:       example.Name,
+		Migrations: example.Migrations(),
+		New:        func(tx tenancy.Tx) *notesdb.Queries { return notesdb.New(tx) },
+		Seed: func(ctx context.Context, q *notesdb.Queries, org uuid.UUID, tag string) error {
+			for _, body := range []string{tag + " first note", tag + " second note"} {
+				if _, err := q.AddNote(ctx, notesdb.AddNoteParams{OrgID: org, ID: newV7(t), Body: body}); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+}
+
+func leakyModule(t testing.TB) Module[leakydb.Queries] {
+	return Module[leakydb.Queries]{
+		Name:       leaky.Name,
+		Migrations: leaky.Migrations(),
+		New:        func(tx tenancy.Tx) *leakydb.Queries { return leakydb.New(tx) },
+		Seed: func(ctx context.Context, q *leakydb.Queries, org uuid.UUID, tag string) error {
+			_, err := q.AddScrap(ctx, leakydb.AddScrapParams{OrgID: org, ID: newV7(t), Body: tag + " scrap"})
+			return err
+		},
+	}
+}
+
+func kinds(res Result) map[Kind][]Finding {
+	out := map[Kind][]Finding{}
+	for _, f := range res.Findings {
+		out[f.Kind] = append(out[f.Kind], f)
+	}
+	return out
+}
+
+func TestTheSuitePassesTheExampleModuleAndSawEverythingInIt(t *testing.T) {
+	res := Check(t, exampleModule(t))
+	if len(res.Findings) != 0 {
+		t.Fatalf("findings: %v", res.Findings)
+	}
+	if !slices.Equal(res.Tables, []string{"example.notes"}) || !slices.Equal(res.Queries, []string{"AddNote", "GetNote", "ListNotes"}) {
+		t.Fatalf("the suite saw tables %v and queries %v", res.Tables, res.Queries)
+	}
+	Run(t, exampleModule(t))
+}
+
+func TestTheSuiteFailsOnALeakyModule(t *testing.T) {
+	res := Check(t, leakyModule(t))
+	got := kinds(res)
+	if len(got[NotWalled]) != 1 || got[NotWalled][0].Table != "leaky.scraps" {
+		t.Errorf("the table that was never walled: %v", got[NotWalled])
+	}
+	if len(got[UnboundSeesRows]) != 1 {
+		t.Errorf("a transaction bound to no Organization sees the rows: %v", got[UnboundSeesRows])
+	}
+	reads := map[string]bool{}
+	for _, f := range got[ReadLeak] {
+		reads[f.Query] = true
+	}
+	if !reads["ListScraps"] || !reads["RewriteScrap"] {
+		t.Errorf("the queries that returned the other Organization's rows: %v", got[ReadLeak])
+	}
+	writes := map[string]bool{}
+	for _, f := range got[WriteLeak] {
+		writes[f.Query] = true
+	}
+	if !writes["RewriteScrap"] {
+		t.Errorf("the query that changed the other Organization's row: %v", got[WriteLeak])
+	}
+}
+
+func TestTheSuiteRefusesATableSeedLeftEmpty(t *testing.T) {
+	m := exampleModule(t)
+	m.Seed = func(context.Context, *notesdb.Queries, uuid.UUID, string) error { return nil }
+	got := kinds(Check(t, m))
+	if len(got[EmptyTable]) != 2 {
+		t.Errorf("a table with no rows for either Organization: %v", got[EmptyTable])
+	}
+}
+
+func TestTheSuiteSaysWhenItCannotCallAQueryAndTuneFixesIt(t *testing.T) {
+	m := exampleModule(t)
+	m.Tune = func(query string, params any) {
+		if p, ok := params.(*notesdb.AddNoteParams); ok && query == "AddNote" {
+			p.Body = ""
+		}
+	}
+	got := kinds(Check(t, m))
+	if len(got[CannotCall]) != 1 || got[CannotCall][0].Query != "AddNote" {
+		t.Errorf("a query that cannot be called with the values the suite made: %v", got[CannotCall])
+	}
+	m.Tune = func(query string, params any) {
+		if p, ok := params.(*notesdb.AddNoteParams); ok && query == "AddNote" {
+			p.Body = "tuned " + p.Body
+		}
+	}
+	if res := Check(t, m); len(res.Findings) != 0 {
+		t.Errorf("a tuned module: %v", res.Findings)
+	}
+}
+
+func TestAFindingReadsAsASentence(t *testing.T) {
+	f := Finding{Kind: ReadLeak, Table: "x.y", Query: "Q", Detail: "d"}
+	if got := f.String(); got != `read-leak: table x.y, query Q: d` {
+		t.Errorf("got %q", got)
+	}
+}

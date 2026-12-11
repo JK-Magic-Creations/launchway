@@ -2,3 +2,5 @@
 -- one schema, named after it, and no migration creates it), so sqlc needs them stated here to read the migrations.
 CREATE SCHEMA kernel;
 CREATE SCHEMA fixture;
+CREATE SCHEMA example;
+CREATE SCHEMA leaky;

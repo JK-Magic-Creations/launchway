@@ -137,13 +137,13 @@ func TestRulesFileRefusesTolerance(t *testing.T) {
 	}
 }
 
-// The directories that may use reflection are pinned (none today): adding one is a design decision.
+// The directories that may use reflection are pinned (the wall suite only): adding one is a design decision.
 func TestTheReflectionHomeListIsExactlyThis(t *testing.T) {
 	found := false
 	for _, r := range repoRules(t) {
 		if r.Kind == "reflectcall" {
 			found = true
-			if len(r.Home) != 0 {
+			if !slices.Equal(r.Home, []string{"internal/testlib/wall"}) {
 				t.Errorf("reflection is allowed in %v: a change here is a design decision", r.Home)
 			}
 		}

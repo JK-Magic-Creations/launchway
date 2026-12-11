@@ -59,3 +59,45 @@ sql:
           - { db_type: timestamptz, go_type: time.Time }
           - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
           - { db_type: text, nullable: true, go_type: { type: string, pointer: true } }
+  # The example module of the wall suite (test helpers only).
+  - engine: postgresql
+    schema: [sqlc/schemas.sql, internal/testlib/wall/example/migrations]
+    queries: internal/testlib/wall/example/queries
+    gen:
+      go:
+        package: notesdb
+        out: internal/testlib/wall/example/notesdb
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
+          - { db_type: text, nullable: true, go_type: { type: string, pointer: true } }
+  # The leaky module of the wall suite (test helpers only).
+  - engine: postgresql
+    schema: [sqlc/schemas.sql, internal/testlib/wall/leaky/migrations]
+    queries: internal/testlib/wall/leaky/queries
+    gen:
+      go:
+        package: leakydb
+        out: internal/testlib/wall/leaky/leakydb
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
+          - { db_type: text, nullable: true, go_type: { type: string, pointer: true } }
+  # The queries the wall suite runs to read whole tables (test helpers only).
+  - engine: postgresql
+    schema: [sqlc/schemas.sql]
+    queries: internal/testlib/wall/queries
+    gen:
+      go:
+        package: walldb
+        out: internal/testlib/wall/walldb
+        sql_package: pgx/v5
+        emit_empty_slices: true
