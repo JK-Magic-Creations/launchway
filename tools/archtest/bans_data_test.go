@@ -260,7 +260,8 @@ type wallViolation struct{ rel, msg string }
 //   - a wall.Module that is not given the call table of its generated queries as exactly the call `<package>calls.Calls()`,
 //     in a literal or an assignment, in any file: a hand-cut table would let the suite skip a query.
 //
-// Its home lists the directories that register migrations on purpose without the test.
+// Its home lists the directories that register migrations on purpose without the test, or give the suite a call table
+// kept by hand because their queries take structures the generator does not build.
 func checkWallTested(sources []*source, r rule) []wallViolation {
 	if len(r.Targets) != 3 {
 		return []wallViolation{{rel: "quality/rules.json", msg: "the walltested rule names the migrations type, the suite's entry point and its Module type"}}
@@ -277,7 +278,9 @@ func checkWallTested(sources []*source, r rule) []wallViolation {
 		if s.isTest && runsTheSuite(s, r.Targets[1]) {
 			tested[dir] = true
 		}
-		out = append(out, uncheckedTables(s, r.Targets[2])...)
+		if !slices.Contains(r.Home, dir) {
+			out = append(out, uncheckedTables(s, r.Targets[2])...)
+		}
 	}
 	for dir, s := range registers {
 		if tested[dir] || slices.Contains(r.Home, path.Dir(s.rel)) {

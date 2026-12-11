@@ -68,7 +68,7 @@ func TestTheCallTableNamesEveryQuery(t *testing.T) {
 		methods = append(methods, queryMethods(f)...)
 	}
 	var named []string
-	for _, c := range jobsCalls() {
+	for _, c := range jobsCalls().Calls {
 		named = append(named, c.Name)
 	}
 	slices.Sort(methods)
