@@ -19,6 +19,60 @@ type KernelAuditOutbox struct {
 	SubjectID  pgtype.UUID
 }
 
+type KernelJob struct {
+	OrgID          uuid.UUID
+	ID             uuid.UUID
+	Topic          string
+	PayloadVersion int32
+	Payload        []byte
+	State          string
+	Priority       int32
+	RunAt          time.Time
+	DedupKey       pgtype.Text
+	Attempts       int32
+	MaxAttempts    int32
+	TimeoutMs      int64
+	Fence          int64
+	LeaseExpiresAt pgtype.Timestamptz
+	LeasedBy       pgtype.Text
+	LastError      pgtype.Text
+	ParkReason     pgtype.Text
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type KernelJobOrg struct {
+	OrganizationID uuid.UUID
+	IsReady        bool
+	IsFull         bool
+	DueAt          time.Time
+	Pass           int64
+	Weight         int32
+}
+
+type KernelJobSchedule struct {
+	ID             uuid.UUID
+	Name           string
+	PeriodMs       int64
+	NextAt         time.Time
+	Fence          int64
+	LastFiredAt    pgtype.Timestamptz
+	FiredBy        pgtype.Text
+	RunningUntilAt pgtype.Timestamptz
+	LastFinishedAt pgtype.Timestamptz
+	LateMs         int64
+	MissedPeriods  int32
+	LateReason     pgtype.Text
+}
+
+type KernelJobSingleton struct {
+	ID             uuid.UUID
+	Name           string
+	Holder         string
+	Fence          int64
+	LeaseExpiresAt time.Time
+}
+
 type KernelOrganization struct {
 	ID            uuid.UUID
 	Slug          string

@@ -20,6 +20,18 @@
     {
       "table": "kernel.schema_migrations",
       "reason": "the ledger"
+    },
+    {
+      "table": "kernel.job_orgs",
+      "reason": "the round of Organizations with work"
+    },
+    {
+      "table": "kernel.job_schedules",
+      "reason": "the schedules of the cell"
+    },
+    {
+      "table": "kernel.job_singletons",
+      "reason": "the singletons of the cell"
     }
   ],
   "unscoped_indexes": [

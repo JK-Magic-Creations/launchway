@@ -1,0 +1,6 @@
+version: "2"
+sql:
+  - queries: kernel/jobs/queries
+    gen:
+      go:
+        out: kernel/jobs/internal/jobsdb

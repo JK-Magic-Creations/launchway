@@ -62,7 +62,7 @@
     {"id": "build-ignore", "kind": "comment", "targets": ["//go:build ignore", "// +build ignore"], "scope": "all", "home": [], "reason": "a file excluded from every build is code no gate ever sees", "use": "delete the file"},
     {"id": "linkname", "kind": "comment", "targets": ["//go:linkname"], "scope": "all", "home": [], "reason": "linkname reaches into another package's private names and breaks without warning", "use": "use the package's exported API"},
     {"id": "unsafe", "kind": "import", "targets": ["unsafe", "plugin", "C"], "scope": "all", "home": [], "reason": "unsafe memory access, plugins and cgo escape the checks the compiler and the scanners make", "use": "a safe standard library API"},
-    {"id": "generated-header", "kind": "generated", "targets": ["internal/testlib/fixture/fixturedb/admin.sql.go", "internal/testlib/fixture/fixturedb/db.go", "internal/testlib/fixture/fixturedb/models.go", "internal/testlib/fixture/fixturedb/patterns.sql.go", "internal/testlib/fixture/fixturedb/widgets.sql.go", "internal/testlib/organizationsfix/db.go", "internal/testlib/organizationsfix/guard.sql.go", "internal/testlib/organizationsfix/models.go", "internal/testlib/wall/example/notesdb/db.go", "internal/testlib/wall/example/notesdb/models.go", "internal/testlib/wall/example/notesdb/notes.sql.go", "internal/testlib/wall/example/notesdbcalls/calls.go", "internal/testlib/wall/leaky/leakydb/db.go", "internal/testlib/wall/leaky/leakydb/models.go", "internal/testlib/wall/leaky/leakydb/scraps.sql.go", "internal/testlib/wall/leaky/leakydbcalls/calls.go", "internal/testlib/wall/walldb/db.go", "internal/testlib/wall/walldb/dump.sql.go", "internal/testlib/wall/walldb/models.go", "kernel/data/internal/dbq/db.go", "kernel/data/internal/dbq/ledger.sql.go", "kernel/data/internal/dbq/logins.sql.go", "kernel/data/internal/dbq/models.go", "kernel/tenancy/internal/tenancydb/db.go", "kernel/tenancy/internal/tenancydb/limits.sql.go", "kernel/tenancy/internal/tenancydb/models.go", "kernel/tenancy/internal/tenancydb/organizations.sql.go", "kernel/tenancy/internal/tenancydb/sweep.sql.go", "kernel/tenancy/internal/tenancydb/tables.sql.go", "tools/migcheck/internal/catq/catalog.sql.go", "tools/migcheck/internal/catq/db.go", "tools/migcheck/internal/catq/models.go"], "scope": "all", "home": [], "reason": "a file that claims to be generated is skipped by tools; it must be an output of make generate", "use": "write the file by hand without the header, or list the generator output in quality/rules.json"},
+    {"id": "generated-header", "kind": "generated", "targets": ["internal/testlib/fixture/fixturedb/admin.sql.go", "internal/testlib/fixture/fixturedb/db.go", "internal/testlib/fixture/fixturedb/models.go", "internal/testlib/fixture/fixturedb/patterns.sql.go", "internal/testlib/fixture/fixturedb/widgets.sql.go", "internal/testlib/organizationsfix/db.go", "internal/testlib/organizationsfix/guard.sql.go", "internal/testlib/organizationsfix/models.go", "internal/testlib/wall/example/notesdb/db.go", "internal/testlib/wall/example/notesdb/models.go", "internal/testlib/wall/example/notesdb/notes.sql.go", "internal/testlib/wall/example/notesdbcalls/calls.go", "internal/testlib/wall/leaky/leakydb/db.go", "internal/testlib/wall/leaky/leakydb/models.go", "internal/testlib/wall/leaky/leakydb/scraps.sql.go", "internal/testlib/wall/leaky/leakydbcalls/calls.go", "internal/testlib/wall/walldb/db.go", "internal/testlib/wall/walldb/dump.sql.go", "internal/testlib/wall/walldb/models.go", "kernel/jobs/internal/claimdb/claim.sql.go", "kernel/jobs/internal/claimdb/db.go", "kernel/jobs/internal/claimdb/models.go", "kernel/jobs/internal/jobsdb/db.go", "kernel/jobs/internal/jobsdb/jobs.sql.go", "kernel/jobs/internal/jobsdb/models.go", "kernel/data/internal/dbq/db.go", "kernel/data/internal/dbq/ledger.sql.go", "kernel/data/internal/dbq/logins.sql.go", "kernel/data/internal/dbq/models.go", "kernel/tenancy/internal/tenancydb/db.go", "kernel/tenancy/internal/tenancydb/limits.sql.go", "kernel/tenancy/internal/tenancydb/models.go", "kernel/tenancy/internal/tenancydb/organizations.sql.go", "kernel/tenancy/internal/tenancydb/sweep.sql.go", "kernel/tenancy/internal/tenancydb/tables.sql.go", "tools/migcheck/internal/catq/catalog.sql.go", "tools/migcheck/internal/catq/db.go", "tools/migcheck/internal/catq/models.go"], "scope": "all", "home": [], "reason": "a file that claims to be generated is skipped by tools; it must be an output of make generate", "use": "write the file by hand without the header, or list the generator output in quality/rules.json"},
     {"id": "skip", "kind": "ref", "targets": ["testing.TB.Skip", "testing.TB.Skipf", "testing.TB.SkipNow", "testing.common.Skip", "testing.common.Skipf", "testing.common.SkipNow", "testing.Short"], "scope": "all", "home": [], "reason": "a skipped test is a gate that passed by not running", "use": "testlib.NeedTool, which fails when the tool is missing"},
     {"id": "testmain-exit", "kind": "testmain", "targets": [], "scope": "tests", "home": [], "reason": "a TestMain that is anything but os.Exit(m.Run()) can skip the tests or hide their failure", "use": "os.Exit(m.Run()) as the whole body, or no TestMain"},
     {"id": "test-assertion", "kind": "noassert", "targets": [], "scope": "tests", "home": [], "reason": "a test that can never fail proves nothing; a failure call under a constant-false condition, after a return, or in a helper that never fails does not count", "use": "call t.Error or t.Fatal where it can be reached, or a helper in this repository whose body does"},
@@ -117,6 +117,18 @@
         "reason": "the migration check reads the catalogue to compare what the migrations made with the rules"
       },
       {
+        "dir": "kernel/jobs/queries",
+        "out": "kernel/jobs/internal/jobsdb",
+        "kind": "system",
+        "reason": "the jobs part writes the jobs of one Organization, which are rows of a table of the kernel's own schema, and keeps that Organization's row of the table of Organizations with work up to date in the same transaction; every statement that reads the jobs names the Organization"
+      },
+      {
+        "dir": "kernel/jobs/claimqueries",
+        "out": "kernel/jobs/internal/claimdb",
+        "kind": "system",
+        "reason": "the claim path reads and writes only the global tables of the jobs part (the Organizations with work, the schedules, the singletons) bound to no Organization, and takes advisory-free row locks with SKIP LOCKED so servers asking at once take different Organizations; it never reads a job"
+      },
+      {
         "dir": "kernel/tenancy/queries",
         "out": "kernel/tenancy/internal/tenancydb",
         "kind": "tenancy",
@@ -153,6 +165,18 @@
       {
         "table": "kernel.organization_create_keys",
         "reason": "a creation key is read before the Organization it names exists, and belongs to the principal that asked, not to an Organization (its column is organization_id, not the scope column)"
+      },
+      {
+        "table": "kernel.job_orgs",
+        "reason": "the claim path decides whose turn it is across every Organization, before it knows which one it will serve, so the Organizations that have work cannot sit behind the wall they are the key to; a row holds an Organization's id and when it next needs a look, never a job, a payload or a name, and is removed when the Organization has no work"
+      },
+      {
+        "table": "kernel.job_schedules",
+        "reason": "a schedule of the whole cell fires once for each period however many servers run, decided by one UPDATE on the database's clock; it is about the installation, not an Organization"
+      },
+      {
+        "table": "kernel.job_singletons",
+        "reason": "a singleton is work that exactly one server of the cell does: the lease and its fence belong to the installation, not to an Organization"
       },
       {
         "table": "kernel.audit_outbox",

@@ -93,7 +93,7 @@ func checkQueryFile(where, dir, body string, rules Rules) []Finding {
 		for _, p := range expressionProblems(raw.Stmt, functions, [3]string{RuleQueryCall, RuleQueryOperator, RuleQueryKind}, kind == "application") {
 			out = append(out, Finding{Rule: p.rule, Where: where, Message: p.text})
 		}
-		out = append(out, queryClauseProblems(where, raw.Stmt, kind)...)
+		out = append(out, queryClauseProblems(where, dir, raw.Stmt, kind)...)
 	}
 	return out
 }
@@ -101,7 +101,7 @@ func checkQueryFile(where, dir, body string, rules Rules) []Finding {
 // queryClauseProblems reads what a query reaches besides functions: a SELECT INTO makes a table, a relation of the
 // catalogue or the information schema is the server's own business (only the data layer's bookkeeping reads them), and a
 // current_setting of a setting of the kernel's own namespace reads the binding of the Organization.
-func queryClauseProblems(where string, stmt *pg.Node, kind string) []Finding {
+func queryClauseProblems(where, dir string, stmt *pg.Node, kind string) []Finding {
 	var out []Finding
 	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
 		switch n := m.(type) {
@@ -110,6 +110,7 @@ func queryClauseProblems(where string, stmt *pg.Node, kind string) []Finding {
 				out = append(out, Finding{Rule: RuleQueryKind, Where: where, Message: "SELECT INTO makes a table: a query only reads"})
 			}
 		case *pg.RangeVar:
+			out = append(out, jobTableProblems(where, dir, kind, n)...)
 			if kind != "application" {
 				return
 			}
@@ -126,4 +127,17 @@ func queryClauseProblems(where string, stmt *pg.Node, kind string) []Finding {
 		}
 	})
 	return out
+}
+
+// isJobTable says a relation is one of the tables of the job queue.
+func isJobTable(name string) bool { return name == "jobs" || strings.HasPrefix(name, "job_") }
+
+// jobTableProblems refuses a query outside the jobs part that names a table of the job queue: every claim, lease and retry goes
+// through one place that keeps the order fair, and work is asked for by enqueuing a job. (A module's query is refused the
+// whole kernel schema already.)
+func jobTableProblems(where, dir, kind string, n *pg.RangeVar) []Finding {
+	if kind == "application" || n.Schemaname != "kernel" || !isJobTable(n.Relname) || strings.HasPrefix(dir, "kernel/jobs/") {
+		return nil
+	}
+	return []Finding{{Rule: RuleQueryRelation, Where: where, Message: "the tables of the job queue belong to the jobs part (kernel/jobs): nothing else reads or writes them, so that every claim, lease and retry goes through one place that keeps the order fair; enqueue a job to have work done"}}
 }

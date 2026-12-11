@@ -1,0 +1,140 @@
+-- The statements that run bound to no Organization: the claim path's walk over the table of Organizations with work, the
+-- schedules of the cell and its singletons. None of them reads or writes a row of the jobs table (the wall shows an unbound
+-- transaction none); they read and write the global tables only. "Now" is the database's clock unless the caller passes a time.
+
+-- name: HasWork :one
+-- Is there anyone to serve? Two probes of two indexes, one row each, and nothing written: an idle cell asks this and no more.
+SELECT (
+    (SELECT r.organization_id FROM kernel.job_orgs r WHERE r.is_ready ORDER BY r.pass, r.organization_id LIMIT 1) IS NOT NULL
+    OR (SELECT d.organization_id FROM kernel.job_orgs d WHERE NOT d.is_ready AND d.due_at <= coalesce(sqlc.narg('now')::timestamptz, now()) ORDER BY d.due_at LIMIT 1) IS NOT NULL
+)::bool AS has_work;
+
+-- name: PromoteDueOrganizations :execrows
+-- Organizations whose time has come (a scheduled job is due, a lease ended, a wait is over) join the round, at the place of the
+-- Organization now at the front, so the time they were away earns them no turns. A batch, soonest first.
+UPDATE kernel.job_orgs SET is_ready = true, is_full = false,
+    pass = greatest(pass, coalesce((SELECT f.pass FROM kernel.job_orgs f WHERE f.is_ready ORDER BY f.pass, f.organization_id LIMIT 1), 0))
+WHERE organization_id IN (
+    SELECT d.organization_id FROM kernel.job_orgs d
+    WHERE NOT d.is_ready AND d.due_at <= coalesce(sqlc.narg('now')::timestamptz, now())
+    ORDER BY d.due_at
+    LIMIT @batch_size::int
+    FOR UPDATE SKIP LOCKED
+);
+
+-- name: TakeTurns :many
+-- The next Organizations of the round, the smallest pass first, each given its turn: its pass grows by 1000000 divided by its
+-- weight. Servers that ask at once take different Organizations (a row another holds is skipped). The batch is a constant in the
+-- statement, so the planner always walks the index from its front and stops after eight rows, whatever the size of the table.
+UPDATE kernel.job_orgs SET pass = pass + 1000000 / weight
+WHERE organization_id IN (
+    SELECT p.organization_id FROM kernel.job_orgs p
+    WHERE p.is_ready
+    ORDER BY p.pass, p.organization_id
+    LIMIT 8
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING organization_id;
+
+-- name: HoldOrganization :exec
+-- The Organization is suspended: it leaves the round and is looked at again after the given delay.
+UPDATE kernel.job_orgs SET is_ready = false, is_full = false,
+    due_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint
+WHERE organization_id = @organization_id;
+
+-- name: ForgetOrganization :exec
+-- The Organization is being deleted, or is gone: no more turns. Its jobs are swept with the rest of its rows.
+DELETE FROM kernel.job_orgs WHERE organization_id = @organization_id;
+
+-- name: Gauges :one
+-- What the round holds, for a dashboard: Organizations in the round, waiting for a time, at their limit, and how long the
+-- longest-due one has been waiting.
+SELECT
+    count(*) FILTER (WHERE is_ready)::bigint AS ready,
+    count(*) FILTER (WHERE NOT is_ready AND NOT is_full)::bigint AS waiting,
+    count(*) FILTER (WHERE is_full)::bigint AS full,
+    coalesce((extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - min(due_at) FILTER (WHERE due_at <= coalesce(sqlc.narg('now')::timestamptz, now())))) * 1000)::bigint, 0)::bigint AS longest_due_ms
+FROM kernel.job_orgs;
+
+-- name: RegisterSchedule :exec
+-- A schedule of the cell, as a server starts: new, it first fires one period from now; known, only its period is brought up to
+-- date, and its place in time stays, so every server agrees on when it fires.
+INSERT INTO kernel.job_schedules (id, name, period_ms, next_at)
+VALUES (@id::uuid, @name::text, @period_ms::bigint, coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @period_ms::bigint)
+ON CONFLICT (name) DO UPDATE SET period_ms = excluded.period_ms;
+
+-- name: SchedulesDue :one
+-- Is any schedule due? One probe of one index.
+SELECT EXISTS (SELECT 1 FROM kernel.job_schedules WHERE next_at <= coalesce(sqlc.narg('now')::timestamptz, now())) AS due;
+
+-- name: FireSchedules :many
+-- Fires the schedules that are due: one UPDATE, so of any number of servers asking at once each schedule is handed to one. The
+-- next time is the first whole period after now (a period missed is not run again, it is recorded). A schedule whose last
+-- run is still going is not fired again. Lateness beyond the grace is recorded with its reason: the previous run ending after
+-- the time this one was due means the queue was backed up, otherwise no server was there to fire it.
+UPDATE kernel.job_schedules SET
+    fence = fence + 1,
+    last_fired_at = coalesce(sqlc.narg('now')::timestamptz, now()),
+    fired_by = @fired_by::text,
+    running_until_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * greatest(@run_limit_ms::bigint, period_ms * 3),
+    late_ms = (extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - next_at)) * 1000)::bigint,
+    missed_periods = floor((extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - next_at)) * 1000) / period_ms)::int4,
+    late_reason = CASE
+        WHEN (extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - next_at)) * 1000) <= @grace_ms::bigint THEN NULL
+        WHEN last_finished_at >= next_at THEN 'queue_backed_up'
+        ELSE 'server_down'
+    END,
+    next_at = next_at + interval '1 millisecond' * ((floor((extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - next_at)) * 1000) / period_ms) + 1) * period_ms)
+WHERE id IN (
+    SELECT d.id FROM kernel.job_schedules d
+    WHERE d.next_at <= coalesce(sqlc.narg('now')::timestamptz, now())
+      AND (d.running_until_at IS NULL OR d.running_until_at <= coalesce(sqlc.narg('now')::timestamptz, now()))
+    ORDER BY d.next_at
+    LIMIT @batch_size::int
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING name, fence, late_ms, missed_periods, late_reason;
+
+-- name: FinishSchedule :exec
+-- The run ended: the schedule is no longer running (a later late start is not the queue's fault).
+UPDATE kernel.job_schedules SET running_until_at = NULL, last_finished_at = coalesce(sqlc.narg('now')::timestamptz, now()) WHERE name = @name AND fence = @fence;
+
+-- name: CheckSchedule :one
+-- Is this still the run the database handed out? The same fence, locked against a later firing of a new run being taken for it.
+SELECT fence FROM kernel.job_schedules WHERE name = @name AND fence = @fence FOR KEY SHARE;
+
+-- name: SingletonHeld :one
+-- Does another holder have the singleton, with a lease that has not ended? Nothing written.
+SELECT EXISTS (
+    SELECT 1 FROM kernel.job_singletons
+    WHERE name = @name AND holder <> @holder AND lease_expires_at > coalesce(sqlc.narg('now')::timestamptz, now())
+) AS held;
+
+-- name: AcquireSingleton :one
+-- Takes the singleton, or renews it for the holder that has it; no row comes back when another holds it with a lease that has not
+-- ended. The fence grows each time the holder changes, and when the lease had ended even for the same holder (the work it
+-- began may still be running somewhere, and must lose).
+INSERT INTO kernel.job_singletons (id, name, holder, fence, lease_expires_at)
+VALUES (@id::uuid, @name::text, @holder::text, 1, coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @lease_ms::bigint)
+ON CONFLICT (name) DO UPDATE SET
+    holder = excluded.holder,
+    fence = CASE WHEN job_singletons.holder = excluded.holder AND job_singletons.lease_expires_at > coalesce(sqlc.narg('now')::timestamptz, now())
+                 THEN job_singletons.fence ELSE job_singletons.fence + 1 END,
+    lease_expires_at = excluded.lease_expires_at
+WHERE job_singletons.holder = excluded.holder OR job_singletons.lease_expires_at <= coalesce(sqlc.narg('now')::timestamptz, now())
+RETURNING fence;
+
+-- name: ReleaseSingleton :exec
+-- The holder lets go (a server that stops): the lease ends now, so another may take it at once.
+UPDATE kernel.job_singletons SET lease_expires_at = coalesce(sqlc.narg('now')::timestamptz, now())
+WHERE name = @name AND holder = @holder AND fence = @fence;
+
+-- name: CheckSingleton :one
+-- Is this still the holder's lease? The same fence, not ended, locked until the transaction ends.
+SELECT fence FROM kernel.job_singletons
+WHERE name = @name AND fence = @fence AND lease_expires_at > coalesce(sqlc.narg('now')::timestamptz, now())
+FOR KEY SHARE;
+
+-- name: CountRound :one
+-- How many Organizations are in the round. A reading for the tests and for an operator: it counts, so it is not for a hot path.
+SELECT count(*) FROM kernel.job_orgs;

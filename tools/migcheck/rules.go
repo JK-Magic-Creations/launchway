@@ -175,7 +175,7 @@ func (d QueryDir) validate() error {
 	case "fixture":
 		homes = []string{"internal/testlib/"}
 	case "system":
-		homes = []string{"kernel/data/", "tools/migcheck/"}
+		homes = []string{"kernel/data/", "kernel/jobs/", "tools/migcheck/"}
 	case "tenancy":
 		homes = []string{"kernel/tenancy/"}
 	default:

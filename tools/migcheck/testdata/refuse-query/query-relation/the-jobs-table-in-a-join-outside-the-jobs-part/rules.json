@@ -1,0 +1,12 @@
+{
+  "scope_column": "org_id",
+  "global_tables": [],
+  "query_dirs": [
+    {
+      "dir": "kernel/tenancy/queries",
+      "out": "kernel/tenancy/internal/tenancydb",
+      "kind": "system",
+      "reason": "x"
+    }
+  ]
+}
