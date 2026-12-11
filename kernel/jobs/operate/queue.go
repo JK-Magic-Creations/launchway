@@ -134,6 +134,9 @@ type Queue struct {
 	// cursor is the Organization this server stopped at in the round; the next read starts after it. Guarded by cursorMu.
 	cursor   uuid.UUID
 	cursorMu sync.Mutex
+	// foldAfter is the Organization the last fold of counts stopped at. Guarded by foldMu.
+	foldAfter uuid.UUID
+	foldMu    sync.Mutex
 	// owed are the jobs claimed for an Organization that was suspended before their handler began, to be handed back when it is
 	// served again. Guarded by owedMu.
 	owed   []*claimed
@@ -235,6 +238,8 @@ type options struct {
 	maxAttempts int32
 	timeout     time.Duration
 	version     int32
+	// free says the write that tells the round never waits for a lock a request holds (the server's own enqueues).
+	free bool
 }
 
 // RunAt makes the job wait for the time. The time is the database's: a clock that is ahead or behind it moves the job.
@@ -434,6 +439,11 @@ func (q *Queue) holdTimeout(kind string, o *options) error {
 
 // touch tells the round that the Organization has work, in the same transaction as the job.
 func (q *Queue) touch(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, o options) error {
+	if o.free {
+		return wrongOrganization(jq.TouchOrganizationFree(ctx, jobsdb.TouchOrganizationFreeParams{
+			OrgID: org, Ready: o.delay == 0 && o.runAt == nil, RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
+		}))
+	}
 	return wrongOrganization(jq.TouchOrganization(ctx, jobsdb.TouchOrganizationParams{
 		OrgID: org, Ready: o.delay == 0 && o.runAt == nil, RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
 	}))
@@ -610,3 +620,6 @@ func (q *Queue) OperatorView(ctx context.Context) (View, error) {
 	})
 	return v, err
 }
+
+// withoutWaiting is the server's own enqueue, whose write to the round never waits for a lock a request holds.
+func withoutWaiting() Option { return func(o *options) { o.free = true } }

@@ -31,6 +31,15 @@ func checkCounts(t *testing.T, w *world, scopes ...tenancy.Scope) View {
 		want.Parked += st.Parked
 		oldest = max(oldest, st.OldestReady)
 	}
+	for {
+		folded, err := w.q.FoldCounts(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if folded == 0 {
+			break
+		}
+	}
 	got, err := w.q.OperatorView(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +165,7 @@ func TestReadingTheCountsNeverTouchesTheJobsTable(t *testing.T) {
 	plan := testlib.ExplainGeneric(t, w.url, testlib.GeneratedQuery(t, "kernel/jobs/internal/claimdb", "operatorView"), "NULL::timestamptz")
 	t.Logf("indexes %v, seq scans %v", plan.Indexes, plan.SeqScans)
 	for _, table := range plan.SeqScans {
-		if table != "kernel.job_counts" && table != "job_counts" {
+		if table != "kernel.job_counts" && table != "job_counts" && table != "kernel.job_count_changes" && table != "job_count_changes" {
 			t.Errorf("the counts are read by reading %s from beginning to end", table)
 		}
 	}

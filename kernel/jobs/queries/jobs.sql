@@ -39,13 +39,15 @@ WHERE org_id = @org_id AND topic = @topic AND dedup_key = @dedup_key AND state I
 
 -- name: TouchOrganization :exec
 -- Says the Organization has work: a ready job puts it in the round (unless it is at its limit), a later one sets when to look
--- again. It writes nothing when the row already says so, and takes a shared lock on the row (which the claim path's exclusive
--- lock waits for), so the claim path never decides an Organization is idle while a job is being added.
+-- again. It writes nothing when the row already says so, and takes the row's lock that a write takes (no key update), held until the transaction ends: the
+-- claim path skips a row it finds so held and leaves the Organization for its next pass, so it never decides an Organization is idle
+-- while a job is being added, and never waits. Two requests of one Organization wait for each other here (taking the lock first, not
+-- upgrading a shared one, so they cannot deadlock); no other Organization's work does.
 WITH r AS (
     SELECT coalesce(sqlc.narg('run_at')::timestamptz, sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint AS run_at,
            coalesce(sqlc.narg('now')::timestamptz, now()) AS now
 ), cur AS (
-    SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = @org_id::uuid FOR SHARE
+    SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = @org_id::uuid FOR NO KEY UPDATE
 )
 INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
 SELECT @org_id::uuid, @ready::bool, false, CASE WHEN @ready::bool THEN r.now ELSE r.run_at END
@@ -57,15 +59,31 @@ ON CONFLICT (organization_id) DO UPDATE SET
     is_ready = (excluded.is_ready AND NOT job_orgs.is_full) OR job_orgs.is_ready,
     due_at = least(job_orgs.due_at, excluded.due_at);
 
--- name: LockCounts :exec
--- The Organization's row of counts, held for the rest of the transaction. Every change of a job takes this row (through the
--- triggers) before the Organization's row of the round, so a visit that is about to change jobs takes it first, in that order: two
--- transactions never hold one each and wait for the other's.
-SELECT 1 FROM kernel.job_counts WHERE organization_id = @org_id FOR NO KEY UPDATE;
+-- name: TouchOrganizationFree :exec
+-- TouchOrganization for the server's own writes (a failed try, a hand-back, the next run of a schedule), which never wait for a
+-- lock a request holds: a row held by another transaction is left as it is, and the Organization is looked at again when the lease
+-- of the job that was running ends at the latest (every visit works out when from the jobs). A row that does not exist yet is made.
+WITH r AS (
+    SELECT coalesce(sqlc.narg('run_at')::timestamptz, sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint AS run_at,
+           coalesce(sqlc.narg('now')::timestamptz, now()) AS now
+), cur AS (
+    SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = @org_id::uuid FOR NO KEY UPDATE SKIP LOCKED
+)
+INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
+SELECT @org_id::uuid, @ready::bool, false, CASE WHEN @ready::bool THEN r.now ELSE r.run_at END
+FROM r
+WHERE (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = @org_id::uuid)) AND NOT EXISTS (
+    SELECT 1 FROM cur WHERE CASE WHEN @ready::bool THEN cur.is_ready OR cur.is_full ELSE cur.due_at <= r.run_at END
+)
+ON CONFLICT (organization_id) DO UPDATE SET
+    is_ready = (excluded.is_ready AND NOT job_orgs.is_full) OR job_orgs.is_ready,
+    due_at = least(job_orgs.due_at, excluded.due_at);
 
 -- name: LockOrganization :one
--- The Organization's row of the round, held for the rest of the transaction: one claim at a time for an Organization.
-SELECT weight FROM kernel.job_orgs WHERE organization_id = @org_id FOR UPDATE;
+-- The Organization's row of the round, held for the rest of the transaction: one visit at a time works on an Organization. A row
+-- that another transaction holds is skipped, never waited for: the Organization is left for the next pass (a request that is adding a
+-- job holds the row shared until it ends, and may be slow). No row comes back for a row that is held or absent.
+SELECT weight FROM kernel.job_orgs WHERE organization_id = @org_id FOR UPDATE SKIP LOCKED;
 
 -- name: ListExpiredLeases :many
 -- Running jobs whose lease has ended, by the database's clock, oldest first, skipping any a handler holds (a handler that has checked its fence
@@ -107,6 +125,7 @@ WHERE j.org_id = @org_id AND j.id = ANY (ARRAY(
     WHERE s.org_id = @org_id AND s.state = 'scheduled' AND s.run_at <= now()
     ORDER BY s.run_at
     LIMIT @batch_size::int
+    FOR UPDATE SKIP LOCKED
 ));
 
 
@@ -119,6 +138,7 @@ WHERE j.org_id = @org_id AND j.id = ANY (ARRAY(
     WHERE s.org_id = @org_id AND s.state = 'scheduled' AND s.run_at <= @now::timestamptz
     ORDER BY s.run_at
     LIMIT @batch_size::int
+    FOR UPDATE SKIP LOCKED
 ));
 
 -- name: CountRunning :one
@@ -127,22 +147,22 @@ SELECT count(*)::int AS running FROM (
     SELECT 1 FROM kernel.jobs WHERE org_id = @org_id AND state = 'running' LIMIT @cap::int
 ) r;
 
--- name: ClaimJob :one
--- The next job of the Organization: the highest priority, then the oldest, from the first entry of one index. The lease ends
--- after the given time and the fence grows. A job a handler or another claim holds is skipped.
+-- name: ClaimJobs :many
+-- The next jobs of the Organization, up to the number asked: the highest priority, then the oldest, from the first entries of one
+-- index. The lease ends after the given time and the fence grows. A job a handler, a cancel or another claim holds is skipped.
 UPDATE kernel.jobs SET
     state = 'running', attempts = attempts + 1, fence = fence + 1,
     lease_expires_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @lease_ms::bigint,
     leased_by = @leased_by::text,
     updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
-WHERE kernel.jobs.org_id = @org_id AND kernel.jobs.id = (
+WHERE kernel.jobs.org_id = @org_id AND kernel.jobs.id = ANY (ARRAY(
     SELECT c.id FROM kernel.jobs c
     WHERE c.org_id = @org_id AND c.state = 'pending'
     ORDER BY c.priority DESC, c.run_at, c.id
-    LIMIT 1
+    LIMIT @batch::int
     FOR UPDATE SKIP LOCKED
-)
-RETURNING id, topic, payload_version, payload, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key,
+))
+RETURNING id, topic, payload_version, payload, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority,
           (extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - run_at)) * 1000)::bigint AS waited_ms;
 
 -- name: OrganizationNeeds :one
@@ -187,8 +207,9 @@ WHERE o.organization_id = @org_id
 
 -- name: WakeOrganization :exec
 -- A job ended: an Organization that was at its limit is in the round again.
+-- A row held by a request is left: the Organization is looked at again after its recheck delay, and never waited for.
 UPDATE kernel.job_orgs SET is_ready = true, is_full = false, due_at = coalesce(sqlc.narg('now')::timestamptz, now())
-WHERE organization_id = @org_id AND is_full;
+WHERE organization_id = ANY (ARRAY(SELECT w.organization_id FROM kernel.job_orgs w WHERE w.organization_id = @org_id AND w.is_full FOR UPDATE SKIP LOCKED));
 
 -- name: CompleteJob :execrows
 -- The job is done and gone. Nothing happens unless the lease is still this worker's: the same fence, still running.
@@ -273,3 +294,45 @@ SELECT
     count(*) FILTER (WHERE state = 'parked')::bigint AS parked,
     coalesce((extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - min(run_at) FILTER (WHERE state = 'pending'))) * 1000)::bigint, 0)::bigint AS oldest_ready_ms
 FROM kernel.jobs WHERE org_id = @org_id;
+
+-- name: EnsureCounts :exec
+-- The Organization's row of counts exists, so that a fold has a row to lock.
+INSERT INTO kernel.job_counts (organization_id) VALUES (@org_id) ON CONFLICT (organization_id) DO NOTHING;
+
+-- name: LockCountsRow :one
+-- The Organization's row of counts, locked for a fold. A row that another fold holds comes back as none: that fold does the work.
+SELECT scheduled, pending, running, failed, parked,
+       coalesce(oldest_ready_at, 'epoch'::timestamptz)::timestamptz AS oldest_ready_at, (oldest_ready_at IS NOT NULL)::bool AS has_oldest
+FROM kernel.job_counts WHERE organization_id = @org_id FOR UPDATE SKIP LOCKED;
+
+-- name: SumChanges :one
+-- What the changes of the Organization's counts add up to, and the earliest ready time that joined and that left.
+SELECT coalesce(sum(scheduled), 0)::bigint AS scheduled, coalesce(sum(pending), 0)::bigint AS pending, coalesce(sum(running), 0)::bigint AS running,
+       coalesce(sum(failed), 0)::bigint AS failed, coalesce(sum(parked), 0)::bigint AS parked,
+       coalesce(min(joined_oldest_at), 'epoch'::timestamptz)::timestamptz AS joined_oldest_at, (count(joined_oldest_at) > 0)::bool AS has_joined,
+       coalesce(min(left_oldest_at), 'epoch'::timestamptz)::timestamptz AS left_oldest_at, (count(left_oldest_at) > 0)::bool AS has_left
+FROM kernel.job_count_changes WHERE organization_id = @org_id;
+
+-- name: DeleteChanges :exec
+-- The changes that were added up are removed: in the transaction that added them up, which sees one snapshot, these are the same rows,
+-- and a change added since stays.
+DELETE FROM kernel.job_count_changes WHERE organization_id = @org_id;
+
+-- name: ApplyCounts :exec
+-- The sum of the changes is added to the Organization's row of counts, and the time of its oldest ready job is set.
+UPDATE kernel.job_counts SET
+    scheduled = scheduled + @scheduled::bigint, pending = pending + @pending::bigint, running = running + @running::bigint,
+    failed = failed + @failed::bigint, parked = parked + @parked::bigint, oldest_ready_at = sqlc.narg('oldest')::timestamptz
+WHERE organization_id = @org_id;
+
+-- name: OldestPending :one
+-- When the Organization's oldest ready job was due, and whether it has one: one pass over the ready entries of the claim's index (the
+-- ready jobs have no index of their own by time, which would tempt the planner to sort all of them for every claim); asked only
+-- when the job that was the oldest has left, by a fold, not by a claim.
+SELECT coalesce(min(run_at), 'epoch'::timestamptz)::timestamptz AS oldest, (count(*) > 0)::bool AS found FROM (
+    SELECT run_at FROM kernel.jobs WHERE org_id = @org_id AND state = 'pending'
+) AS ready;
+
+-- name: DropEmptyCounts :exec
+-- An Organization with no jobs has no row of counts.
+DELETE FROM kernel.job_counts WHERE organization_id = @org_id AND scheduled + pending + running + failed + parked = 0;

@@ -16,17 +16,21 @@ import (
 // jobsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb.
 func jobsCalls() call.Table[jobsdb.Queries] {
 	return call.Table[jobsdb.Queries]{
-		Names: []string{"CancelJob", "CancelScheduled", "CheckFence", "ClaimJob", "CompleteJob", "CountRunning", "DatabaseNow", "DeferJob", "DropIdleOrganization", "ExpireJob", "ExtendLease", "FailJob", "FindPending", "InsertJob", "InsertJobs", "ListExpiredLeases", "ListExpiredLeasesAt", "ListStuck", "LockCounts", "LockOrganization", "OrganizationNeeds", "OrganizationStats", "ParkJob", "PromoteScheduled", "PromoteScheduledAt", "ReleaseJob", "RetryJob", "SettleOrganization", "TouchOrganization", "WakeOrganization"},
+		Names: []string{"ApplyCounts", "CancelJob", "CancelScheduled", "CheckFence", "ClaimJobs", "CompleteJob", "CountRunning", "DatabaseNow", "DeferJob", "DeleteChanges", "DropEmptyCounts", "DropIdleOrganization", "EnsureCounts", "ExpireJob", "ExtendLease", "FailJob", "FindPending", "InsertJob", "InsertJobs", "ListExpiredLeases", "ListExpiredLeasesAt", "ListStuck", "LockCountsRow", "LockOrganization", "OldestPending", "OrganizationNeeds", "OrganizationStats", "ParkJob", "PromoteScheduled", "PromoteScheduledAt", "ReleaseJob", "RetryJob", "SettleOrganization", "SumChanges", "TouchOrganization", "TouchOrganizationFree", "WakeOrganization"},
 		Calls: []call.Call[jobsdb.Queries]{
+			{Name: "ApplyCounts", Run: runApplyCounts, Unsupported: []string{"jobsdb.ApplyCountsParams"}},
 			{Name: "CancelJob", Run: runCancelJob},
 			{Name: "CancelScheduled", Run: runCancelScheduled},
 			{Name: "CheckFence", Run: runCheckFence, Unsupported: []string{"jobsdb.CheckFenceParams"}},
-			{Name: "ClaimJob", Run: runClaimJob, Unsupported: []string{"jobsdb.ClaimJobParams"}},
+			{Name: "ClaimJobs", Run: runClaimJobs, Unsupported: []string{"jobsdb.ClaimJobsParams"}},
 			{Name: "CompleteJob", Run: runCompleteJob},
 			{Name: "CountRunning", Run: runCountRunning},
 			{Name: "DatabaseNow", Run: runDatabaseNow},
 			{Name: "DeferJob", Run: runDeferJob, Unsupported: []string{"jobsdb.DeferJobParams"}},
+			{Name: "DeleteChanges", Run: runDeleteChanges},
+			{Name: "DropEmptyCounts", Run: runDropEmptyCounts},
 			{Name: "DropIdleOrganization", Run: runDropIdleOrganization},
+			{Name: "EnsureCounts", Run: runEnsureCounts},
 			{Name: "ExpireJob", Run: runExpireJob, Unsupported: []string{"jobsdb.ExpireJobParams"}},
 			{Name: "ExtendLease", Run: runExtendLease, Unsupported: []string{"jobsdb.ExtendLeaseParams"}},
 			{Name: "FailJob", Run: runFailJob, Unsupported: []string{"jobsdb.FailJobParams"}},
@@ -36,8 +40,9 @@ func jobsCalls() call.Table[jobsdb.Queries] {
 			{Name: "ListExpiredLeases", Run: runListExpiredLeases},
 			{Name: "ListExpiredLeasesAt", Run: runListExpiredLeasesAt},
 			{Name: "ListStuck", Run: runListStuck},
-			{Name: "LockCounts", Run: runLockCounts},
+			{Name: "LockCountsRow", Run: runLockCountsRow},
 			{Name: "LockOrganization", Run: runLockOrganization},
+			{Name: "OldestPending", Run: runOldestPending},
 			{Name: "OrganizationNeeds", Run: runOrganizationNeeds},
 			{Name: "OrganizationStats", Run: runOrganizationStats, Unsupported: []string{"jobsdb.OrganizationStatsParams"}},
 			{Name: "ParkJob", Run: runParkJob, Unsupported: []string{"jobsdb.ParkJobParams"}},
@@ -46,7 +51,9 @@ func jobsCalls() call.Table[jobsdb.Queries] {
 			{Name: "ReleaseJob", Run: runReleaseJob, Unsupported: []string{"jobsdb.ReleaseJobParams"}},
 			{Name: "RetryJob", Run: runRetryJob, Unsupported: []string{"jobsdb.RetryJobParams"}},
 			{Name: "SettleOrganization", Run: runSettleOrganization, Unsupported: []string{"jobsdb.SettleOrganizationParams"}},
+			{Name: "SumChanges", Run: runSumChanges},
 			{Name: "TouchOrganization", Run: runTouchOrganization, Unsupported: []string{"jobsdb.TouchOrganizationParams"}},
+			{Name: "TouchOrganizationFree", Run: runTouchOrganizationFree, Unsupported: []string{"jobsdb.TouchOrganizationFreeParams"}},
 			{Name: "WakeOrganization", Run: runWakeOrganization, Unsupported: []string{"jobsdb.WakeOrganizationParams"}},
 		},
 	}
@@ -82,17 +89,6 @@ func runCheckFence(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune 
 	r0, err := qr.CheckFence(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
-	return out
-}
-
-func runClaimJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	a1 := makejobsdbClaimJobParams(v)
-	call.Tune(tune, "ClaimJob", &a1)
-	collectjobsdbClaimJobParams(&out.Given, a1)
-	r0, err := qr.ClaimJob(ctx, a1)
-	out.Err = err
-	collectjobsdbClaimJobRow(&out.Returned, r0)
 	return out
 }
 
@@ -243,15 +239,6 @@ func runListStuck(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune c
 	return out
 }
 
-func runLockCounts(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	a1 := v.ID()
-	call.Tune(tune, "LockCounts", &a1)
-	call.ID(&out.Given, a1)
-	out.Err = qr.LockCounts(ctx, a1)
-	return out
-}
-
 func runLockOrganization(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := v.ID()
@@ -398,18 +385,6 @@ func collectjobsdbCancelScheduledParams(dst *[]string, v jobsdb.CancelScheduledP
 func collectjobsdbCheckFenceParams(dst *[]string, v jobsdb.CheckFenceParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
-}
-
-func collectjobsdbClaimJobParams(dst *[]string, v jobsdb.ClaimJobParams) {
-	call.Text(dst, v.LeasedBy)
-	call.ID(dst, v.OrgID)
-}
-
-func collectjobsdbClaimJobRow(dst *[]string, v jobsdb.ClaimJobRow) {
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Bytes(dst, v.Payload)
-	call.TextPtr(dst, v.DedupKey)
 }
 
 func makejobsdbCompleteJobParams(v call.Values) jobsdb.CompleteJobParams {
@@ -612,13 +587,6 @@ func makejobsdbCheckFenceParams(v call.Values) jobsdb.CheckFenceParams {
 	return out
 }
 
-func makejobsdbClaimJobParams(v call.Values) jobsdb.ClaimJobParams {
-	var out jobsdb.ClaimJobParams
-	out.LeasedBy = v.Text()
-	out.OrgID = v.OrgID()
-	return out
-}
-
 func makejobsdbExpireJobParams(v call.Values) jobsdb.ExpireJobParams {
 	var out jobsdb.ExpireJobParams
 	out.OrgID = v.OrgID()
@@ -710,5 +678,111 @@ func makejobsdbTouchOrganizationParams(v call.Values) jobsdb.TouchOrganizationPa
 func makejobsdbWakeOrganizationParams(v call.Values) jobsdb.WakeOrganizationParams {
 	var out jobsdb.WakeOrganizationParams
 	out.OrgID = v.OrgID()
+	return out
+}
+
+func runApplyCounts(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbApplyCountsParams(v)
+	call.Tune(tune, "ApplyCounts", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	out.Err = qr.ApplyCounts(ctx, a1)
+	return out
+}
+
+func runClaimJobs(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbClaimJobsParams(v)
+	call.Tune(tune, "ClaimJobs", &a1)
+	call.Text(&out.Given, a1.LeasedBy)
+	call.ID(&out.Given, a1.OrgID)
+	r0, err := qr.ClaimJobs(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectjobsdbClaimJobsRow)
+	return out
+}
+
+func runDeleteChanges(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.OrgID()
+	call.Tune(tune, "DeleteChanges", &a1)
+	call.ID(&out.Given, a1)
+	out.Err = qr.DeleteChanges(ctx, a1)
+	return out
+}
+
+func runDropEmptyCounts(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.OrgID()
+	call.Tune(tune, "DropEmptyCounts", &a1)
+	call.ID(&out.Given, a1)
+	out.Err = qr.DropEmptyCounts(ctx, a1)
+	return out
+}
+
+func runEnsureCounts(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.OrgID()
+	call.Tune(tune, "EnsureCounts", &a1)
+	call.ID(&out.Given, a1)
+	out.Err = qr.EnsureCounts(ctx, a1)
+	return out
+}
+
+func runLockCountsRow(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.OrgID()
+	call.Tune(tune, "LockCountsRow", &a1)
+	call.ID(&out.Given, a1)
+	_, err := qr.LockCountsRow(ctx, a1)
+	out.Err = err
+	return out
+}
+
+func runOldestPending(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.OrgID()
+	call.Tune(tune, "OldestPending", &a1)
+	call.ID(&out.Given, a1)
+	_, err := qr.OldestPending(ctx, a1)
+	out.Err = err
+	return out
+}
+
+func runSumChanges(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.OrgID()
+	call.Tune(tune, "SumChanges", &a1)
+	call.ID(&out.Given, a1)
+	_, err := qr.SumChanges(ctx, a1)
+	out.Err = err
+	return out
+}
+
+func makejobsdbApplyCountsParams(v call.Values) jobsdb.ApplyCountsParams {
+	return jobsdb.ApplyCountsParams{OrgID: v.OrgID()}
+}
+
+func makejobsdbClaimJobsParams(v call.Values) jobsdb.ClaimJobsParams {
+	var out jobsdb.ClaimJobsParams
+	out.LeasedBy = v.Text()
+	out.OrgID = v.OrgID()
+	out.Batch = int32(1)
+	return out
+}
+
+func collectjobsdbClaimJobsRow(dst *[]string, v jobsdb.ClaimJobsRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Topic)
+	call.Bytes(dst, v.Payload)
+	call.TextPtr(dst, v.DedupKey)
+}
+
+func runTouchOrganizationFree(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := jobsdb.TouchOrganizationFreeParams(makejobsdbTouchOrganizationParams(v))
+	call.Tune(tune, "TouchOrganizationFree", &a1)
+	collectjobsdbTouchOrganizationParams(&out.Given, jobsdb.TouchOrganizationParams(a1))
+	out.Err = qr.TouchOrganizationFree(ctx, a1)
 	return out
 }

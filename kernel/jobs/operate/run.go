@@ -208,7 +208,7 @@ func (q *Queue) enqueueNext(ctx context.Context, tx tenancy.Tx, c *claimed, entr
 	if err != nil {
 		return err
 	}
-	_, err = q.Enqueue(ctx, tx, c.scope, c.kind, nil, RunAt(nextRun(entry, c.scope.Organization().ID(), now)), DedupKey(scheduleKey))
+	_, err = q.Enqueue(ctx, tx, c.scope, c.kind, nil, RunAt(nextRun(entry, c.scope.Organization().ID(), now)), DedupKey(scheduleKey), withoutWaiting())
 	return err
 }
 
@@ -262,7 +262,7 @@ func (q *Queue) fail(base context.Context, c *claimed, entry kindEntry, cause er
 					return err
 				}
 			}
-		} else if err = jobsdb.New(tx).TouchOrganization(ctx, jobsdb.TouchOrganizationParams{OrgID: c.scope.Organization().ID(), Ready: false, Now: q.now(), DelayMs: delay.Milliseconds()}); err != nil {
+		} else if err = jobsdb.New(tx).TouchOrganizationFree(ctx, jobsdb.TouchOrganizationFreeParams{OrgID: c.scope.Organization().ID(), Ready: false, Now: q.now(), DelayMs: delay.Milliseconds()}); err != nil {
 			return err
 		}
 		return jq.WakeOrganization(ctx, jobsdb.WakeOrganizationParams{OrgID: c.scope.Organization().ID(), Now: q.now()})
@@ -290,7 +290,7 @@ func (q *Queue) unrunnable(base context.Context, c *claimed, reason string) Outc
 		if err != nil || n == 0 {
 			return err
 		}
-		return jq.TouchOrganization(ctx, jobsdb.TouchOrganizationParams{OrgID: c.scope.Organization().ID(), Ready: false, Now: q.now(), DelayMs: q.cfg.Hold.Milliseconds()})
+		return jq.TouchOrganizationFree(ctx, jobsdb.TouchOrganizationFreeParams{OrgID: c.scope.Organization().ID(), Ready: false, Now: q.now(), DelayMs: q.cfg.Hold.Milliseconds()})
 	})
 	if err != nil {
 		q.obs.Error("hand back job", err)
@@ -331,7 +331,7 @@ func (q *Queue) releaseJob(ctx context.Context, c *claimed) error {
 		if err != nil || n == 0 {
 			return err
 		}
-		return jq.TouchOrganization(ctx, jobsdb.TouchOrganizationParams{OrgID: c.scope.Organization().ID(), Ready: true, Now: q.now()})
+		return jq.TouchOrganizationFree(ctx, jobsdb.TouchOrganizationFreeParams{OrgID: c.scope.Organization().ID(), Ready: true, Now: q.now()})
 	})
 }
 

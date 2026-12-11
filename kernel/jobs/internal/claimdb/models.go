@@ -51,6 +51,18 @@ type KernelJobCount struct {
 	OldestReadyAt  *time.Time
 }
 
+type KernelJobCountChange struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Scheduled      int64
+	Pending        int64
+	Running        int64
+	Failed         int64
+	Parked         int64
+	JoinedOldestAt *time.Time
+	LeftOldestAt   *time.Time
+}
+
 type KernelJobOrg struct {
 	OrganizationID uuid.UUID
 	IsReady        bool

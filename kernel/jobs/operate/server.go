@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -48,7 +49,19 @@ type Running struct {
 	cellRuns atomic.Int64
 
 	tasks []*spawn.Task
+
+	// slots is how many jobs this server has claimed and not yet finished, or is about to claim. A worker reserves slots before it
+	// claims, never more than there are workers, so no claimed job waits for a worker that is not free. handoff holds the jobs a
+	// worker claimed beyond the one it runs, for the workers that are free.
+	slots   atomic.Int32
+	handoff chan *claimed
+	// visiting holds the Organizations a worker of this server is visiting, guarded by mu: a second worker does not visit one
+	// the first has, since the database would only tell it to leave it.
+	visiting map[uuid.UUID]bool
 }
+
+// maxClaimBatch is the most jobs one visit claims for one Organization.
+const maxClaimBatch = 32
 
 // hold is a singleton this server holds.
 type hold struct {
@@ -73,7 +86,7 @@ func (q *Queue) Start(ctx context.Context) (*Running, error) {
 	if err := q.registerSchedules(ctx); err != nil {
 		return nil, err
 	}
-	r := &Running{q: q, held: map[string]*hold{}}
+	r := &Running{q: q, held: map[string]*hold{}, handoff: make(chan *claimed, maxClaimBatch), visiting: map[uuid.UUID]bool{}}
 	claims, stopClaims := context.WithCancel(ctx)
 	work, stopWork := context.WithCancel(ctx)
 	r.stopClaims, r.stopWork = stopClaims, stopWork
@@ -132,28 +145,168 @@ func (r *Running) cellTasks() []*spawn.Task {
 	return append([]*spawn.Task(nil), r.cells...)
 }
 
-// worker claims and runs jobs until the claims stop.
+// worker claims and runs jobs until the claims stop. A visit to an Organization that is alone in the pass claims as many jobs as
+// this server has workers free, so that the Organization's workers do not take turns on one visit for each job; the one that
+// claimed runs the first, and the others are taken from the handoff by the workers that are free.
 func (r *Running) worker(ctx, base, work context.Context) error {
 	q := r.q
+	defer r.releaseHanded(base)
 	for ctx.Err() == nil {
-		org, ok, err := r.nextOrg(ctx)
-		if err == nil && ok {
-			var c *claimed
-			if c, err = q.visit(ctx, org); err == nil {
-				if c != nil {
-					q.execute(base, work, c)
-				}
-				continue
-			}
+		if c := r.handedOver(ctx, 0); c != nil {
+			r.run(base, work, c)
+			continue
 		}
+		if r.reserve(1) == 0 {
+			r.runHanded(ctx, base, work)
+			continue
+		}
+		idle, err := r.turn(ctx, base, work)
 		if err != nil && ctx.Err() == nil {
 			q.obs.Error("claim", err)
 		}
-		if !q.pause(ctx, "the next look at the queue for work", q.cfg.Poll) {
+		if (idle || err != nil) && !q.pause(ctx, "the next look at the queue for work", q.cfg.Poll) {
 			break
 		}
 	}
 	return nil
+}
+
+// runHanded waits a poll for a job another worker claimed for the free ones, and runs it.
+func (r *Running) runHanded(ctx, base, work context.Context) {
+	if c := r.handedOver(ctx, r.q.cfg.Poll); c != nil {
+		r.run(base, work, c)
+	}
+}
+
+// turn is one turn of a worker that holds a slot: it visits the next Organization of the round and runs what it claimed. It
+// gives the slot back when there is nothing to run. It says whether the round had no Organization to visit (the worker waits a poll),
+// and the error of a visit that failed or of a round that could not be read.
+func (r *Running) turn(ctx, base, work context.Context) (idle bool, err error) {
+	org, alone, ok, err := r.nextOrg(ctx)
+	if err != nil || !ok {
+		r.slots.Add(-1)
+		return err == nil, err
+	}
+	if !r.begin(org) {
+		r.slots.Add(-1)
+		r.putBack(org)
+		r.runHanded(ctx, base, work)
+		return false, nil
+	}
+	n := 1
+	if alone {
+		n += r.reserve(maxClaimBatch - 1)
+	}
+	cs, err := r.q.visitMany(ctx, org, n)
+	r.end(org)
+	r.slots.Add(-clamp32(n - len(cs)))
+	if err != nil {
+		return false, err
+	}
+	r.dispatch(base, work, cs)
+	if len(cs) == 0 && alone {
+		// Another visit holds the Organization (or a request does), or it has nothing: wait for what that visit hands over.
+		r.runHanded(ctx, base, work)
+	}
+	return false, nil
+}
+
+// begin says a worker is to visit the Organization, and false when another worker of this server is already visiting it.
+func (r *Running) begin(org uuid.UUID) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.visiting[org] {
+		return false
+	}
+	r.visiting[org] = true
+	return true
+}
+
+// putBack gives a turn back that could not be taken, to be the next one.
+func (r *Running) putBack(org uuid.UUID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.picks = slices.Insert(r.picks, 0, org)
+}
+
+// end says the visit is over.
+func (r *Running) end(org uuid.UUID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.visiting, org)
+}
+
+// handedOver is a job another worker claimed for the free ones: at once when d is zero (none when there is none), else when one
+// comes or d has passed. Only one visit at a time works on an Organization, so the workers of a busy one that did not get the visit
+// wait here for the jobs it claims, and the visit claims as many as there are workers free.
+func (r *Running) handedOver(ctx context.Context, d time.Duration) *claimed {
+	if d <= 0 {
+		select {
+		case c := <-r.handoff:
+			return c
+		default:
+			return nil
+		}
+	}
+	waitCtx, stop := context.WithTimeout(ctx, d)
+	defer stop()
+	select {
+	case c := <-r.handoff:
+		return c
+	case <-waitCtx.Done():
+		return nil
+	}
+}
+
+// dispatch hands all but the first of the claimed jobs to the workers that are free and runs the first.
+func (r *Running) dispatch(base, work context.Context, cs []*claimed) {
+	if len(cs) == 0 {
+		return
+	}
+	for _, c := range cs[1:] {
+		select {
+		case r.handoff <- c:
+		default:
+			r.slots.Add(-1)
+			r.q.release(base, c)
+		}
+	}
+	r.run(base, work, cs[0])
+}
+
+// reserve takes up to n more slots, as many as there are workers allow, and says how many it took.
+func (r *Running) reserve(n int) int {
+	for {
+		cur := r.slots.Load()
+		free := clamp32(r.q.cfg.Concurrency) - cur
+		take := min(clamp32(n), free)
+		if take <= 0 {
+			return 0
+		}
+		if r.slots.CompareAndSwap(cur, cur+take) {
+			return int(take)
+		}
+	}
+}
+
+// run runs one job; its slot is given back when it ends.
+func (r *Running) run(base, work context.Context, c *claimed) {
+	defer r.slots.Add(-1)
+	r.q.execute(base, work, c)
+}
+
+// releaseHanded gives back the jobs claimed for the workers that are free when the claims stop: they have not begun, so the
+// attempt does not count.
+func (r *Running) releaseHanded(base context.Context) {
+	for {
+		select {
+		case c := <-r.handoff:
+			r.slots.Add(-1)
+			r.q.release(base, c)
+		default:
+			return
+		}
+	}
 }
 
 // pause waits and says whether to go on: false when the context ended, which is how a worker is told to stop.
@@ -161,20 +314,21 @@ func (*Queue) pause(ctx context.Context, reason string, d time.Duration) bool {
 	return wait.For(ctx, reason, d) == nil
 }
 
-// nextOrg is the next Organization this server is to serve: one of the turns it has taken, or a visit to the round for more.
-func (r *Running) nextOrg(ctx context.Context) (uuid.UUID, bool, error) {
+// nextOrg is the next Organization this server is to serve: one of the turns it has taken, or a visit to the round for more. It
+// says whether the Organization is alone in the pass (no other is waiting for its turn among the ones taken).
+func (r *Running) nextOrg(ctx context.Context) (org uuid.UUID, alone, ok bool, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.picks) == 0 {
-		orgs, err := r.q.takeTurns(ctx)
-		if err != nil || len(orgs) == 0 {
-			return uuid.Nil, false, err
+		orgs, terr := r.q.takeTurns(ctx)
+		if terr != nil || len(orgs) == 0 {
+			return uuid.Nil, false, false, terr
 		}
 		r.picks = orgs
 	}
 	next := r.picks[0]
 	r.picks = r.picks[1:]
-	return next, true, nil
+	return next, !slices.ContainsFunc(r.picks, func(o uuid.UUID) bool { return o != next }), true, nil
 }
 
 // registerSchedules writes the schedules of the registry into the table, in one piece of cell-wide work, when a server starts.
@@ -207,6 +361,9 @@ func (r *Running) watch(ctx, base, work context.Context) error {
 	for tick := 0; ctx.Err() == nil; tick++ {
 		q.payOwed(ctx)
 		if tick%viewEvery == 0 {
+			if _, err := q.FoldCounts(ctx); err != nil && ctx.Err() == nil {
+				q.obs.Error("fold counts", err)
+			}
 			q.obs.Round("counts")
 			if v, err := q.OperatorView(ctx); err != nil {
 				if ctx.Err() == nil {

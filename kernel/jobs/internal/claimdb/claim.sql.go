@@ -48,6 +48,31 @@ func (q *Queries) AcquireSingleton(ctx context.Context, arg AcquireSingletonPara
 	return fence, err
 }
 
+const changedOrganizations = `-- name: ChangedOrganizations :many
+SELECT DISTINCT c.organization_id FROM kernel.job_count_changes c WHERE c.organization_id > $1::uuid ORDER BY c.organization_id LIMIT 64
+`
+
+// The next Organizations after the given one that have changes of their counts to fold, in the order of their ids.
+func (q *Queries) ChangedOrganizations(ctx context.Context, after uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, changedOrganizations, after)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var organization_id uuid.UUID
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const checkSchedule = `-- name: CheckSchedule :one
 SELECT fence FROM kernel.job_schedules WHERE name = $1 AND fence = $2 FOR KEY SHARE
 `
@@ -223,6 +248,25 @@ func (q *Queries) FirstOrganizations(ctx context.Context) ([]FirstOrganizationsR
 	return items, nil
 }
 
+const forgetChanges = `-- name: ForgetChanges :exec
+DELETE FROM kernel.job_count_changes WHERE organization_id = $1
+`
+
+func (q *Queries) ForgetChanges(ctx context.Context, organizationID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, forgetChanges, organizationID)
+	return err
+}
+
+const forgetCounts = `-- name: ForgetCounts :exec
+DELETE FROM kernel.job_counts WHERE organization_id = $1
+`
+
+// The Organization is gone with its jobs: its counts and changes go too.
+func (q *Queries) ForgetCounts(ctx context.Context, organizationID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, forgetCounts, organizationID)
+	return err
+}
+
 const forgetOrganization = `-- name: ForgetOrganization :exec
 DELETE FROM kernel.job_orgs WHERE organization_id = $1
 `
@@ -362,14 +406,13 @@ func (q *Queries) NextOrganizations(ctx context.Context, after uuid.UUID) ([]Nex
 
 const operatorView = `-- name: OperatorView :one
 SELECT
-    coalesce(sum(scheduled), 0)::bigint AS scheduled,
-    coalesce(sum(pending), 0)::bigint AS pending,
-    coalesce(sum(running), 0)::bigint AS running,
-    coalesce(sum(failed), 0)::bigint AS failed,
-    coalesce(sum(parked), 0)::bigint AS parked,
-    count(*)::bigint AS organizations,
-    coalesce((extract(epoch FROM (coalesce($1::timestamptz, now()) - min(oldest_ready_at))) * 1000)::bigint, 0)::bigint AS oldest_ready_ms
-FROM kernel.job_counts
+    ((SELECT coalesce(sum(b.scheduled), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.scheduled), 0) FROM kernel.job_count_changes c))::bigint AS scheduled,
+    ((SELECT coalesce(sum(b.pending), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.pending), 0) FROM kernel.job_count_changes c))::bigint AS pending,
+    ((SELECT coalesce(sum(b.running), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.running), 0) FROM kernel.job_count_changes c))::bigint AS running,
+    ((SELECT coalesce(sum(b.failed), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.failed), 0) FROM kernel.job_count_changes c))::bigint AS failed,
+    ((SELECT coalesce(sum(b.parked), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.parked), 0) FROM kernel.job_count_changes c))::bigint AS parked,
+    (SELECT count(*) FROM kernel.job_counts b)::bigint AS organizations,
+    coalesce((SELECT (extract(epoch FROM (coalesce($1::timestamptz, now()) - min(b.oldest_ready_at))) * 1000)::bigint FROM kernel.job_counts b), 0)::bigint AS oldest_ready_ms
 `
 
 type OperatorViewRow struct {
@@ -382,8 +425,8 @@ type OperatorViewRow struct {
 	OldestReadyMs int64
 }
 
-// The whole cell's jobs by state, summed from the counts each Organization keeps (a row for each Organization that has jobs), and when
-// long the oldest ready job has been ready (none: nothing). The jobs themselves are not read.
+// The whole cell's jobs by state: the counts each Organization has folded, and the changes not yet folded, added up; and how long the
+// oldest ready job has been ready, as of the last fold (none: nothing). The jobs themselves are not read.
 func (q *Queries) OperatorView(ctx context.Context, now *time.Time) (OperatorViewRow, error) {
 	row := q.db.QueryRow(ctx, operatorView, now)
 	var i OperatorViewRow

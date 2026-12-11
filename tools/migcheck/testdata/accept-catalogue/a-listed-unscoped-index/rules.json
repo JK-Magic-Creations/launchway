@@ -30,6 +30,10 @@
       "reason": "the counts of jobs of each Organization"
     },
     {
+      "table": "kernel.job_count_changes",
+      "reason": "the changes of the counts of jobs of each Organization"
+    },
+    {
       "table": "kernel.job_schedules",
       "reason": "the schedules of the cell"
     },

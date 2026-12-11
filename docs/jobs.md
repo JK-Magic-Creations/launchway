@@ -250,13 +250,46 @@ across the wall.
 
 The cell as a whole is `OperatorView`: how many jobs are scheduled, ready, running, failed and parked, in how many Organizations,
 and how long the oldest ready job has been ready. Each server reads it every `Config.ViewEvery` and tells the Observer
-(`Counts`). It is read from `kernel.job_counts`, never from the jobs: the rows of that table are kept by triggers on
-`kernel.jobs` in the statement that changes the jobs, one row for each Organization that has jobs and none for the others, so no
-one row is written by the whole cell and the sum reads as many rows as there are Organizations with work. Every change of a job
-takes its Organization's row of counts before its row of the round, and the claim visit takes them in that order too, so no two
-transactions wait for each other. A check on the table (no count below zero) turns a drift into a failed statement.
-`TestTheCountsEqualAFullCountAfterTenThousandMixedOperationsUnderEightWorkers` and
+(`Counts`). It is read from the counts, never from the jobs. The triggers on `kernel.jobs` do not write the Organization's row of
+counts: in the statement that changes the jobs they add one row to `kernel.job_count_changes` for each Organization the statement
+touched (what it added to each state and took from it, and the earliest ready time that joined and that left). Adding a row waits
+for no lock, so no change of a job ever waits for another, and the many workers of one busy Organization do not take turns on one
+row. `FoldCounts`, called every `ViewEvery` by each server, adds an Organization's changes into its row of `kernel.job_counts` in one
+transaction (the row locked with `SKIP LOCKED`: a fold that finds it taken leaves the work to the one that has it) and removes them;
+the oldest ready job is looked up again in the index when a job that may have been the oldest left. The cell's counts are the rows
+of both tables added up, exact at every moment; only `OldestReady` is as of the last fold. A check on the table (no count below
+zero) turns a drift into a failed statement. `TestTheCountsEqualAFullCountAfterTenThousandMixedOperationsUnderEightWorkers` and
 `TestReadingTheCountsNeverTouchesTheJobsTable` hold it to that.
+
+### Locks: who holds what, and why nothing stalls
+
+A request of an Organization (its transaction may stay open as long as the pool allows) takes locks on that Organization's job rows
+and on its row of the round. A worker of a server must never wait for such a lock for as long as the request holds it, because
+the workers are shared by all Organizations. Every lock the server's paths take:
+
+| Path | Locks | Who else may hold it | Why it cannot stall |
+| --- | --- | --- | --- |
+| claim visit | the Organization's row of the round, `FOR UPDATE SKIP LOCKED` | a request that added a job (its touch holds the row until the request ends), another visit | a held row comes back as none: the Organization is left for the next pass; the visit waits for nothing |
+| claim visit | jobs: lease expiry and promotion pick their rows `SKIP LOCKED`, the claim `SKIP LOCKED`, all inside the visit's row of the round | a request that cancels or retries a job, a handler | a job held by another is skipped |
+| claim visit | the counts: none (rows are added) | nobody can hold an added row | nothing to wait for |
+| claim visit, settle | the row of the round, already held by the visit | - | already ours |
+| heartbeat | the job's own row (`UPDATE`) | only a request that cancels it | a short statement that waits at most for that one statement; the lease is the judge |
+| complete, fail, park, release, defer | the job's own row, which this run owns by its fence; the counts: none | nobody else changes a running job | no other holder |
+| complete, wake | the row of the round, `FOR UPDATE SKIP LOCKED` (`WakeOrganization`), and `TouchOrganizationFree` for the server's own touches | a request of the same Organization | a held row is left as it is; the Organization is looked at again at its recheck delay or at the end of the lease at the latest |
+| request enqueue | the row of the round, `FOR NO KEY UPDATE`, held to the end of the request | another request of the same Organization; the claim (which skips) | only requests of the same Organization wait for each other (taking the strongest lock first so two cannot deadlock by upgrading) |
+| schedules | `FireSchedules ... FOR UPDATE SKIP LOCKED` on the schedule row | another server | skipped |
+| fold of counts | the Organization's row of counts `SKIP LOCKED` | another fold | skipped |
+
+`TestRequestsHoldingTransactionsOpenDoNotSlowAnotherOrganizationsJobs` holds eight requests open over committed rows of the round
+and asserts another Organization's fifty jobs take about as long as without them, with no failed claim (with the claim's lock
+waiting, the same run took 30 s and failed 40 claims).
+
+### One busy Organization
+
+A visit claims as many jobs as the server has workers free (`ClaimJobs`, bounded by the Organization's limit and by 32), only when
+the Organization is alone in the pass (when others wait their turn a visit claims one, so a backlog does not take the round). Only
+one visit at a time works on an Organization on one server; the workers that did not get it wait for the jobs it hands over.
+`TestOneBusyOrganizationIsServedAtTwoThousandJobsASecondByThirtyTwoWorkers` runs twenty thousand jobs of one Organization through 32 workers.
 
 ## Why the tables look like this
 
@@ -279,7 +312,7 @@ Every Organization gets a turn in each pass over the round, a million jobs or on
 is written when the Organization's state changes (it becomes ready, full or idle) and not before, so a long transaction held
 open elsewhere keeps no pile of dead versions in front of the scan (a design that added to a counter on every turn made the
 cost of a turn grow with the number of turns while one was open: 0.5 to 24 ms over fifty thousand). The visit's lock on the
-row (`FOR UPDATE`) makes servers that visit the same Organization take turns. The tables that are written all the time carry
+row (`FOR UPDATE SKIP LOCKED`) makes servers that visit the same Organization take turns without waiting. The tables that are written all the time carry
 their own storage settings in the migration: free room in each page for updates (`fillfactor`) and autovacuum after a few
 hundred dead rows instead of a fraction of the table. The test `TestATurnOfTheRoundCostsTheSameAfterFiftyThousandTurnsWithATransactionHeldOpen`
 holds a repeatable-read transaction open through fifty thousand turns and asserts the cost of a turn stays within a small factor.

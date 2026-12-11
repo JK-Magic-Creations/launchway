@@ -157,14 +157,24 @@ FOR KEY SHARE;
 SELECT count(*) FROM kernel.job_orgs;
 
 -- name: OperatorView :one
--- The whole cell's jobs by state, summed from the counts each Organization keeps (a row for each Organization that has jobs), and when
--- long the oldest ready job has been ready (none: nothing). The jobs themselves are not read.
+-- The whole cell's jobs by state: the counts each Organization has folded, and the changes not yet folded, added up; and how long the
+-- oldest ready job has been ready, as of the last fold (none: nothing). The jobs themselves are not read.
 SELECT
-    coalesce(sum(scheduled), 0)::bigint AS scheduled,
-    coalesce(sum(pending), 0)::bigint AS pending,
-    coalesce(sum(running), 0)::bigint AS running,
-    coalesce(sum(failed), 0)::bigint AS failed,
-    coalesce(sum(parked), 0)::bigint AS parked,
-    count(*)::bigint AS organizations,
-    coalesce((extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - min(oldest_ready_at))) * 1000)::bigint, 0)::bigint AS oldest_ready_ms
-FROM kernel.job_counts;
+    ((SELECT coalesce(sum(b.scheduled), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.scheduled), 0) FROM kernel.job_count_changes c))::bigint AS scheduled,
+    ((SELECT coalesce(sum(b.pending), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.pending), 0) FROM kernel.job_count_changes c))::bigint AS pending,
+    ((SELECT coalesce(sum(b.running), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.running), 0) FROM kernel.job_count_changes c))::bigint AS running,
+    ((SELECT coalesce(sum(b.failed), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.failed), 0) FROM kernel.job_count_changes c))::bigint AS failed,
+    ((SELECT coalesce(sum(b.parked), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.parked), 0) FROM kernel.job_count_changes c))::bigint AS parked,
+    (SELECT count(*) FROM kernel.job_counts b)::bigint AS organizations,
+    coalesce((SELECT (extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - min(b.oldest_ready_at))) * 1000)::bigint FROM kernel.job_counts b), 0)::bigint AS oldest_ready_ms;
+
+-- name: ChangedOrganizations :many
+-- The next Organizations after the given one that have changes of their counts to fold, in the order of their ids.
+SELECT DISTINCT c.organization_id FROM kernel.job_count_changes c WHERE c.organization_id > @after::uuid ORDER BY c.organization_id LIMIT 64;
+
+-- name: ForgetCounts :exec
+-- The Organization is gone with its jobs: its counts and changes go too.
+DELETE FROM kernel.job_counts WHERE organization_id = @organization_id;
+
+-- name: ForgetChanges :exec
+DELETE FROM kernel.job_count_changes WHERE organization_id = @organization_id;

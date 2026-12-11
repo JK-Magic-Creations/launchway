@@ -3,6 +3,7 @@ package operate
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/organizationsfix"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -155,7 +157,7 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		bound            bool
 		args             []string
 	}{
-		{"claim a job", jobs, "claimJob", true, []string{none, "30000", "'w'", orgArg}},
+		{"claim jobs", jobs, "claimJobs", true, []string{none, "30000", "'w'", orgArg, "32"}},
 		{"find expired leases", jobs, "listExpiredLeases", true, []string{orgArg, "100"}},
 		{"find expired leases at a time", jobs, "listExpiredLeasesAt", true, []string{orgArg, "now()", "100"}},
 		{"promote scheduled jobs", jobs, "promoteScheduled", true, []string{orgArg, "1000"}},
@@ -192,5 +194,44 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 	t.Logf("claims a second with 1,000,000 jobs queued in %d Organizations: %.0f with one worker, %.0f with %d", scaleOrgs, one, rate, scaleWorkers)
 	if rate < 50 {
 		t.Errorf("only %.0f claims a second with %d workers", rate, scaleWorkers)
+	}
+}
+
+// One Organization with a large backlog is served by thirty-two workers at two thousand jobs a second or more: a visit claims as
+// many jobs as there are workers free, the counts are kept as added rows that nothing waits for, and a job's own transaction
+// is its work and its end.
+func TestOneBusyOrganizationIsServedAtTwoThousandJobsASecondByThirtyTwoWorkers(t *testing.T) {
+	var runs atomic.Int64
+	w := newWorldIn(t, wall.Pool{MaxConns: 100}, func(w *world) {
+		register(t, w, "tick", func(context.Context, tenancy.Tx, Lease, []byte) error { runs.Add(1); return nil }, KindOptions{})
+	}, func(c *Config) {
+		c.StateClock = nil
+		c.Concurrency = 32
+		c.Poll = 5 * time.Millisecond
+	})
+	const jobs = 20000
+	big := w.org("busy-one")
+	for range 2 {
+		w.enqueueMany(big, "tick", jobs/2)
+	}
+	w.obs.target, w.obs.done = jobs, make(chan struct{})
+	started := databaseTime(t, w)
+	r, err := w.q.Start(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-w.obs.done
+	rate := float64(jobs) / databaseTime(t, w).Sub(started).Seconds()
+	if err = r.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w.obs.mu.Lock()
+	t.Logf("%.0f jobs a second; rounds %v", rate, w.obs.rounds)
+	w.obs.mu.Unlock()
+	if rate < 2000 {
+		t.Errorf("one Organization was served at %.0f jobs a second, want at least 2000", rate)
+	}
+	if runs.Load() != jobs {
+		t.Errorf("%d runs for %d jobs", runs.Load(), jobs)
 	}
 }

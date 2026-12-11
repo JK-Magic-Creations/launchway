@@ -269,7 +269,7 @@ func kernelFunctions() []string {
 	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard", "job_orgs_bound", "job_counts_inserted", "job_counts_deleted", "job_counts_updated"}
 }
 func kernelTriggers() []string {
-	return []string{"organizations_guard", "job_orgs_bound", "job_counts_bound", "jobs_counted_on_insert", "jobs_counted_on_update", "jobs_counted_on_delete"}
+	return []string{"organizations_guard", "job_orgs_bound", "job_counts_bound", "job_count_changes_bound", "jobs_counted_on_insert", "jobs_counted_on_update", "jobs_counted_on_delete"}
 }
 
 func snake() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]*$`) }

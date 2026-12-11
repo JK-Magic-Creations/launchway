@@ -42,7 +42,7 @@ func sweepDeleting(ctx context.Context, cell *admin.Cell) error {
 			if err == nil && res.Done {
 				// Its jobs went with its rows; its place in the round goes too, now and not when its next job would have come due.
 				err = admin.Global(ctx, cell, reasonForget, func(ctx context.Context, tx tenancy.Tx) error {
-					return claimdb.New(tx).ForgetOrganization(ctx, o.ID())
+					return forgetRows(ctx, claimdb.New(tx), o.ID())
 				})
 			}
 			if err != nil && !errors.Is(err, tenancy.ErrNotFound) {

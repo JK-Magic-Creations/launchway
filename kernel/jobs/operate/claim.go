@@ -122,10 +122,21 @@ type claimed struct {
 	waited time.Duration
 }
 
-// visit is the turn of one Organization: it brings the Organization's jobs up to date and claims its next job if its limit of
-// running jobs leaves room. It returns nil when there was nothing to claim. An Organization that is suspended is left for a
-// while, one that is being deleted is dropped from the round.
+// visit is visitMany for one job.
 func (q *Queue) visit(ctx context.Context, org uuid.UUID) (*claimed, error) {
+	cs, err := q.visitMany(ctx, org, 1)
+	if len(cs) == 0 {
+		return nil, err
+	}
+	return cs[0], err
+}
+
+// visitMany is the turn of one Organization: it brings the Organization's jobs up to date and claims its next jobs, up to want,
+// as far as its limit of running jobs leaves room. It returns none when there was nothing to claim, or when another transaction
+// holds the Organization's row of the round (an enqueue that has not ended, another visit): that Organization is left for the next
+// pass and nothing waits for it. An Organization that is suspended is left for a while, one that is being deleted is dropped from
+// the round.
+func (q *Queue) visitMany(ctx context.Context, org uuid.UUID, want int) ([]*claimed, error) {
 	o, err := q.cell.GetByID(ctx, org)
 	if err != nil {
 		if errors.Is(err, tenancy.ErrNotFound) || errors.Is(err, tenancy.ErrNotHere) {
@@ -135,13 +146,16 @@ func (q *Queue) visit(ctx context.Context, org uuid.UUID) (*claimed, error) {
 	}
 	scope := admin.OrgScope(o)
 	q.obs.Round("claim")
-	var got *claimed
+	var got []*claimed
 	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		got, err = q.claimIn(ctx, tx, scope)
+		got, err = q.claimIn(ctx, tx, scope, want)
 		return err
 	})
 	switch {
 	case err == nil:
+		if len(got) == 0 {
+			q.obs.Round("claim_empty")
+		}
 		return got, nil
 	case errors.Is(err, tenancy.ErrSuspended):
 		return nil, q.hold(ctx, org)
@@ -151,15 +165,13 @@ func (q *Queue) visit(ctx context.Context, org uuid.UUID) (*claimed, error) {
 	return nil, err
 }
 
-// claimIn is the visit inside the Organization's transaction. The Organization's row of counts is locked first (the order every
-// change of a job takes them in), then its row of the round, so one
-// visit at a time works on an Organization and a job being enqueued (which holds the row shared) is seen.
-func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (*claimed, error) {
+// claimIn is the visit inside the Organization's transaction. The Organization's row of the round is locked first, so one visit
+// at a time works on an Organization, and a job being enqueued (whose transaction holds the row shared) is either seen or makes
+// the visit leave the Organization alone; the lock is never waited for. Every lock this visit takes after it is on a row it has
+// already locked or skips (docs/jobs.md lists them).
+func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, want int) ([]*claimed, error) {
 	org := scope.Organization().ID()
 	jq := jobsdb.New(tx)
-	if err := jq.LockCounts(ctx, org); err != nil {
-		return nil, err
-	}
 	if _, err := jq.LockOrganization(ctx, org); err != nil {
 		if tenancy.IsNoRows(err) {
 			return nil, nil
@@ -180,18 +192,19 @@ func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope)
 	if err != nil {
 		return nil, err
 	}
-	var got *claimed
-	if int64(running) < limit {
-		row, cerr := jq.ClaimJob(ctx, jobsdb.ClaimJobParams{OrgID: org, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds(), LeasedBy: q.name})
-		switch {
-		case cerr == nil:
-			running++
-			got = &claimed{scope: scope, id: row.ID, kind: row.Topic, version: int(row.PayloadVersion), payload: row.Payload, fence: row.Fence,
-				attempt: int(row.Attempts), releases: int(row.Releases), max: int(row.MaxAttempts), timeout: time.Duration(row.TimeoutMs) * time.Millisecond,
-				waited: time.Duration(row.WaitedMs) * time.Millisecond}
-		case !tenancy.IsNoRows(cerr):
+	var got []*claimed
+	if room := limit - int64(running); room > 0 {
+		rows, cerr := jq.ClaimJobs(ctx, jobsdb.ClaimJobsParams{OrgID: org, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds(), LeasedBy: q.name,
+			Batch: clamp32(int(min(int64(max(want, 1)), room, maxClaimBatch)))})
+		if cerr != nil {
 			return nil, cerr
 		}
+		for _, row := range rows {
+			got = append(got, &claimed{scope: scope, id: row.ID, kind: row.Topic, version: int(row.PayloadVersion), payload: row.Payload, fence: row.Fence,
+				attempt: int(row.Attempts), releases: int(row.Releases), max: int(row.MaxAttempts), timeout: time.Duration(row.TimeoutMs) * time.Millisecond,
+				waited: time.Duration(row.WaitedMs) * time.Millisecond})
+		}
+		running = clamp32(int(running) + len(rows))
 	}
 	return got, q.settle(ctx, jq, org, int(running), limit)
 }
@@ -284,11 +297,23 @@ func (q *Queue) hold(ctx context.Context, org uuid.UUID) error {
 func (q *Queue) forget(ctx context.Context, org uuid.UUID) error {
 	q.obs.Round("forget")
 	return admin.Global(ctx, q.cell, reasonForget, func(ctx context.Context, tx tenancy.Tx) error {
-		return claimdb.New(tx).ForgetOrganization(ctx, org)
+		return forgetRows(ctx, claimdb.New(tx), org)
 	})
 }
 
 // retryDelay is the wait before the next attempt, after the given number of attempts: doubled each time, spread by the jitter.
 func (q *Queue) retryDelay(attempts int) time.Duration {
 	return wait.Jitter(wait.Backoff(attempts, q.cfg.Retry.Base, q.cfg.Retry.Limit))
+}
+
+// forgetRows removes what the cell keeps of an Organization outside its own rows: its place in the round, its counts and the
+// changes not yet folded into them.
+func forgetRows(ctx context.Context, cq *claimdb.Queries, org uuid.UUID) error {
+	if err := cq.ForgetOrganization(ctx, org); err != nil {
+		return err
+	}
+	if err := cq.ForgetCounts(ctx, org); err != nil {
+		return err
+	}
+	return cq.ForgetChanges(ctx, org)
 }

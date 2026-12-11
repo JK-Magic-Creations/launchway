@@ -12,6 +12,37 @@ import (
 	"github.com/google/uuid"
 )
 
+const applyCounts = `-- name: ApplyCounts :exec
+UPDATE kernel.job_counts SET
+    scheduled = scheduled + $1::bigint, pending = pending + $2::bigint, running = running + $3::bigint,
+    failed = failed + $4::bigint, parked = parked + $5::bigint, oldest_ready_at = $6::timestamptz
+WHERE organization_id = $7
+`
+
+type ApplyCountsParams struct {
+	Scheduled int64
+	Pending   int64
+	Running   int64
+	Failed    int64
+	Parked    int64
+	Oldest    *time.Time
+	OrgID     uuid.UUID
+}
+
+// The sum of the changes is added to the Organization's row of counts, and the time of its oldest ready job is set.
+func (q *Queries) ApplyCounts(ctx context.Context, arg ApplyCountsParams) error {
+	_, err := q.db.Exec(ctx, applyCounts,
+		arg.Scheduled,
+		arg.Pending,
+		arg.Running,
+		arg.Failed,
+		arg.Parked,
+		arg.Oldest,
+		arg.OrgID,
+	)
+	return err
+}
+
 const cancelJob = `-- name: CancelJob :execrows
 DELETE FROM kernel.jobs WHERE org_id = $1 AND id = $2 AND state IN ('scheduled', 'pending')
 `
@@ -77,31 +108,32 @@ func (q *Queries) CheckFence(ctx context.Context, arg CheckFenceParams) (int64, 
 	return fence, err
 }
 
-const claimJob = `-- name: ClaimJob :one
+const claimJobs = `-- name: ClaimJobs :many
 UPDATE kernel.jobs SET
     state = 'running', attempts = attempts + 1, fence = fence + 1,
     lease_expires_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint,
     leased_by = $3::text,
     updated_at = coalesce($1::timestamptz, now())
-WHERE kernel.jobs.org_id = $4 AND kernel.jobs.id = (
+WHERE kernel.jobs.org_id = $4 AND kernel.jobs.id = ANY (ARRAY(
     SELECT c.id FROM kernel.jobs c
     WHERE c.org_id = $4 AND c.state = 'pending'
     ORDER BY c.priority DESC, c.run_at, c.id
-    LIMIT 1
+    LIMIT $5::int
     FOR UPDATE SKIP LOCKED
-)
-RETURNING id, topic, payload_version, payload, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key,
+))
+RETURNING id, topic, payload_version, payload, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority,
           (extract(epoch FROM (coalesce($1::timestamptz, now()) - run_at)) * 1000)::bigint AS waited_ms
 `
 
-type ClaimJobParams struct {
+type ClaimJobsParams struct {
 	Now      *time.Time
 	LeaseMs  int64
 	LeasedBy string
 	OrgID    uuid.UUID
+	Batch    int32
 }
 
-type ClaimJobRow struct {
+type ClaimJobsRow struct {
 	ID             uuid.UUID
 	Topic          string
 	PayloadVersion int32
@@ -114,35 +146,51 @@ type ClaimJobRow struct {
 	LeaseExpiresAt *time.Time
 	RunAt          time.Time
 	DedupKey       *string
+	Priority       int32
 	WaitedMs       int64
 }
 
-// The next job of the Organization: the highest priority, then the oldest, from the first entry of one index. The lease ends
-// after the given time and the fence grows. A job a handler or another claim holds is skipped.
-func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (ClaimJobRow, error) {
-	row := q.db.QueryRow(ctx, claimJob,
+// The next jobs of the Organization, up to the number asked: the highest priority, then the oldest, from the first entries of one
+// index. The lease ends after the given time and the fence grows. A job a handler, a cancel or another claim holds is skipped.
+func (q *Queries) ClaimJobs(ctx context.Context, arg ClaimJobsParams) ([]ClaimJobsRow, error) {
+	rows, err := q.db.Query(ctx, claimJobs,
 		arg.Now,
 		arg.LeaseMs,
 		arg.LeasedBy,
 		arg.OrgID,
+		arg.Batch,
 	)
-	var i ClaimJobRow
-	err := row.Scan(
-		&i.ID,
-		&i.Topic,
-		&i.PayloadVersion,
-		&i.Payload,
-		&i.Attempts,
-		&i.Releases,
-		&i.MaxAttempts,
-		&i.TimeoutMs,
-		&i.Fence,
-		&i.LeaseExpiresAt,
-		&i.RunAt,
-		&i.DedupKey,
-		&i.WaitedMs,
-	)
-	return i, err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClaimJobsRow{}
+	for rows.Next() {
+		var i ClaimJobsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Topic,
+			&i.PayloadVersion,
+			&i.Payload,
+			&i.Attempts,
+			&i.Releases,
+			&i.MaxAttempts,
+			&i.TimeoutMs,
+			&i.Fence,
+			&i.LeaseExpiresAt,
+			&i.RunAt,
+			&i.DedupKey,
+			&i.Priority,
+			&i.WaitedMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const completeJob = `-- name: CompleteJob :execrows
@@ -233,6 +281,27 @@ func (q *Queries) DeferJob(ctx context.Context, arg DeferJobParams) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const deleteChanges = `-- name: DeleteChanges :exec
+DELETE FROM kernel.job_count_changes WHERE organization_id = $1
+`
+
+// The changes that were added up are removed: in the transaction that added them up, which sees one snapshot, these are the same rows,
+// and a change added since stays.
+func (q *Queries) DeleteChanges(ctx context.Context, orgID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteChanges, orgID)
+	return err
+}
+
+const dropEmptyCounts = `-- name: DropEmptyCounts :exec
+DELETE FROM kernel.job_counts WHERE organization_id = $1 AND scheduled + pending + running + failed + parked = 0
+`
+
+// An Organization with no jobs has no row of counts.
+func (q *Queries) DropEmptyCounts(ctx context.Context, orgID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, dropEmptyCounts, orgID)
+	return err
+}
+
 const dropIdleOrganization = `-- name: DropIdleOrganization :exec
 DELETE FROM kernel.job_orgs o
 WHERE o.organization_id = $1
@@ -244,6 +313,16 @@ WHERE o.organization_id = $1
 // The Organization has no job left to do: its row goes. It checks again, in the one statement, that nothing is waiting.
 func (q *Queries) DropIdleOrganization(ctx context.Context, orgID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, dropIdleOrganization, orgID)
+	return err
+}
+
+const ensureCounts = `-- name: EnsureCounts :exec
+INSERT INTO kernel.job_counts (organization_id) VALUES ($1) ON CONFLICT (organization_id) DO NOTHING
+`
+
+// The Organization's row of counts exists, so that a fold has a row to lock.
+func (q *Queries) EnsureCounts(ctx context.Context, orgID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, ensureCounts, orgID)
 	return err
 }
 
@@ -626,28 +705,71 @@ func (q *Queries) ListStuck(ctx context.Context, arg ListStuckParams) ([]ListStu
 	return items, nil
 }
 
-const lockCounts = `-- name: LockCounts :exec
-SELECT 1 FROM kernel.job_counts WHERE organization_id = $1 FOR NO KEY UPDATE
+const lockCountsRow = `-- name: LockCountsRow :one
+SELECT scheduled, pending, running, failed, parked,
+       coalesce(oldest_ready_at, 'epoch'::timestamptz)::timestamptz AS oldest_ready_at, (oldest_ready_at IS NOT NULL)::bool AS has_oldest
+FROM kernel.job_counts WHERE organization_id = $1 FOR UPDATE SKIP LOCKED
 `
 
-// The Organization's row of counts, held for the rest of the transaction. Every change of a job takes this row (through the
-// triggers) before the Organization's row of the round, so a visit that is about to change jobs takes it first, in that order: two
-// transactions never hold one each and wait for the other's.
-func (q *Queries) LockCounts(ctx context.Context, orgID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, lockCounts, orgID)
-	return err
+type LockCountsRowRow struct {
+	Scheduled     int64
+	Pending       int64
+	Running       int64
+	Failed        int64
+	Parked        int64
+	OldestReadyAt time.Time
+	HasOldest     bool
+}
+
+// The Organization's row of counts, locked for a fold. A row that another fold holds comes back as none: that fold does the work.
+func (q *Queries) LockCountsRow(ctx context.Context, orgID uuid.UUID) (LockCountsRowRow, error) {
+	row := q.db.QueryRow(ctx, lockCountsRow, orgID)
+	var i LockCountsRowRow
+	err := row.Scan(
+		&i.Scheduled,
+		&i.Pending,
+		&i.Running,
+		&i.Failed,
+		&i.Parked,
+		&i.OldestReadyAt,
+		&i.HasOldest,
+	)
+	return i, err
 }
 
 const lockOrganization = `-- name: LockOrganization :one
-SELECT weight FROM kernel.job_orgs WHERE organization_id = $1 FOR UPDATE
+SELECT weight FROM kernel.job_orgs WHERE organization_id = $1 FOR UPDATE SKIP LOCKED
 `
 
-// The Organization's row of the round, held for the rest of the transaction: one claim at a time for an Organization.
+// The Organization's row of the round, held for the rest of the transaction: one visit at a time works on an Organization. A row
+// that another transaction holds is skipped, never waited for: the Organization is left for the next pass (a request that is adding a
+// job holds the row shared until it ends, and may be slow). No row comes back for a row that is held or absent.
 func (q *Queries) LockOrganization(ctx context.Context, orgID uuid.UUID) (int32, error) {
 	row := q.db.QueryRow(ctx, lockOrganization, orgID)
 	var weight int32
 	err := row.Scan(&weight)
 	return weight, err
+}
+
+const oldestPending = `-- name: OldestPending :one
+SELECT coalesce(min(run_at), 'epoch'::timestamptz)::timestamptz AS oldest, (count(*) > 0)::bool AS found FROM (
+    SELECT run_at FROM kernel.jobs WHERE org_id = $1 AND state = 'pending'
+) AS ready
+`
+
+type OldestPendingRow struct {
+	Oldest time.Time
+	Found  bool
+}
+
+// When the Organization's oldest ready job was due, and whether it has one: one pass over the ready entries of the claim's index (the
+// ready jobs have no index of their own by time, which would tempt the planner to sort all of them for every claim); asked only
+// when the job that was the oldest has left, by a fold, not by a claim.
+func (q *Queries) OldestPending(ctx context.Context, orgID uuid.UUID) (OldestPendingRow, error) {
+	row := q.db.QueryRow(ctx, oldestPending, orgID)
+	var i OldestPendingRow
+	err := row.Scan(&i.Oldest, &i.Found)
+	return i, err
 }
 
 const organizationNeeds = `-- name: OrganizationNeeds :one
@@ -748,6 +870,7 @@ WHERE j.org_id = $1 AND j.id = ANY (ARRAY(
     WHERE s.org_id = $1 AND s.state = 'scheduled' AND s.run_at <= now()
     ORDER BY s.run_at
     LIMIT $2::int
+    FOR UPDATE SKIP LOCKED
 ))
 `
 
@@ -773,6 +896,7 @@ WHERE j.org_id = $2 AND j.id = ANY (ARRAY(
     WHERE s.org_id = $2 AND s.state = 'scheduled' AND s.run_at <= $1::timestamptz
     ORDER BY s.run_at
     LIMIT $3::int
+    FOR UPDATE SKIP LOCKED
 ))
 `
 
@@ -895,12 +1019,50 @@ func (q *Queries) SettleOrganization(ctx context.Context, arg SettleOrganization
 	return result.RowsAffected(), nil
 }
 
+const sumChanges = `-- name: SumChanges :one
+SELECT coalesce(sum(scheduled), 0)::bigint AS scheduled, coalesce(sum(pending), 0)::bigint AS pending, coalesce(sum(running), 0)::bigint AS running,
+       coalesce(sum(failed), 0)::bigint AS failed, coalesce(sum(parked), 0)::bigint AS parked,
+       coalesce(min(joined_oldest_at), 'epoch'::timestamptz)::timestamptz AS joined_oldest_at, (count(joined_oldest_at) > 0)::bool AS has_joined,
+       coalesce(min(left_oldest_at), 'epoch'::timestamptz)::timestamptz AS left_oldest_at, (count(left_oldest_at) > 0)::bool AS has_left
+FROM kernel.job_count_changes WHERE organization_id = $1
+`
+
+type SumChangesRow struct {
+	Scheduled      int64
+	Pending        int64
+	Running        int64
+	Failed         int64
+	Parked         int64
+	JoinedOldestAt time.Time
+	HasJoined      bool
+	LeftOldestAt   time.Time
+	HasLeft        bool
+}
+
+// What the changes of the Organization's counts add up to, and the earliest ready time that joined and that left.
+func (q *Queries) SumChanges(ctx context.Context, orgID uuid.UUID) (SumChangesRow, error) {
+	row := q.db.QueryRow(ctx, sumChanges, orgID)
+	var i SumChangesRow
+	err := row.Scan(
+		&i.Scheduled,
+		&i.Pending,
+		&i.Running,
+		&i.Failed,
+		&i.Parked,
+		&i.JoinedOldestAt,
+		&i.HasJoined,
+		&i.LeftOldestAt,
+		&i.HasLeft,
+	)
+	return i, err
+}
+
 const touchOrganization = `-- name: TouchOrganization :exec
 WITH r AS (
     SELECT coalesce($3::timestamptz, $4::timestamptz, now()) + interval '1 millisecond' * $5::bigint AS run_at,
            coalesce($4::timestamptz, now()) AS now
 ), cur AS (
-    SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = $1::uuid FOR SHARE
+    SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = $1::uuid FOR NO KEY UPDATE
 )
 INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
 SELECT $1::uuid, $2::bool, false, CASE WHEN $2::bool THEN r.now ELSE r.run_at END
@@ -922,8 +1084,10 @@ type TouchOrganizationParams struct {
 }
 
 // Says the Organization has work: a ready job puts it in the round (unless it is at its limit), a later one sets when to look
-// again. It writes nothing when the row already says so, and takes a shared lock on the row (which the claim path's exclusive
-// lock waits for), so the claim path never decides an Organization is idle while a job is being added.
+// again. It writes nothing when the row already says so, and takes the row's lock that a write takes (no key update), held until the transaction ends: the
+// claim path skips a row it finds so held and leaves the Organization for its next pass, so it never decides an Organization is idle
+// while a job is being added, and never waits. Two requests of one Organization wait for each other here (taking the lock first, not
+// upgrading a shared one, so they cannot deadlock); no other Organization's work does.
 func (q *Queries) TouchOrganization(ctx context.Context, arg TouchOrganizationParams) error {
 	_, err := q.db.Exec(ctx, touchOrganization,
 		arg.OrgID,
@@ -935,9 +1099,49 @@ func (q *Queries) TouchOrganization(ctx context.Context, arg TouchOrganizationPa
 	return err
 }
 
+const touchOrganizationFree = `-- name: TouchOrganizationFree :exec
+WITH r AS (
+    SELECT coalesce($3::timestamptz, $4::timestamptz, now()) + interval '1 millisecond' * $5::bigint AS run_at,
+           coalesce($4::timestamptz, now()) AS now
+), cur AS (
+    SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = $1::uuid FOR NO KEY UPDATE SKIP LOCKED
+)
+INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
+SELECT $1::uuid, $2::bool, false, CASE WHEN $2::bool THEN r.now ELSE r.run_at END
+FROM r
+WHERE (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = $1::uuid)) AND NOT EXISTS (
+    SELECT 1 FROM cur WHERE CASE WHEN $2::bool THEN cur.is_ready OR cur.is_full ELSE cur.due_at <= r.run_at END
+)
+ON CONFLICT (organization_id) DO UPDATE SET
+    is_ready = (excluded.is_ready AND NOT job_orgs.is_full) OR job_orgs.is_ready,
+    due_at = least(job_orgs.due_at, excluded.due_at)
+`
+
+type TouchOrganizationFreeParams struct {
+	OrgID   uuid.UUID
+	Ready   bool
+	RunAt   *time.Time
+	Now     *time.Time
+	DelayMs int64
+}
+
+// TouchOrganization for the server's own writes (a failed try, a hand-back, the next run of a schedule), which never wait for a
+// lock a request holds: a row held by another transaction is left as it is, and the Organization is looked at again when the lease
+// of the job that was running ends at the latest (every visit works out when from the jobs). A row that does not exist yet is made.
+func (q *Queries) TouchOrganizationFree(ctx context.Context, arg TouchOrganizationFreeParams) error {
+	_, err := q.db.Exec(ctx, touchOrganizationFree,
+		arg.OrgID,
+		arg.Ready,
+		arg.RunAt,
+		arg.Now,
+		arg.DelayMs,
+	)
+	return err
+}
+
 const wakeOrganization = `-- name: WakeOrganization :exec
 UPDATE kernel.job_orgs SET is_ready = true, is_full = false, due_at = coalesce($1::timestamptz, now())
-WHERE organization_id = $2 AND is_full
+WHERE organization_id = ANY (ARRAY(SELECT w.organization_id FROM kernel.job_orgs w WHERE w.organization_id = $2 AND w.is_full FOR UPDATE SKIP LOCKED))
 `
 
 type WakeOrganizationParams struct {
@@ -946,6 +1150,7 @@ type WakeOrganizationParams struct {
 }
 
 // A job ended: an Organization that was at its limit is in the round again.
+// A row held by a request is left: the Organization is looked at again after its recheck delay, and never waited for.
 func (q *Queries) WakeOrganization(ctx context.Context, arg WakeOrganizationParams) error {
 	_, err := q.db.Exec(ctx, wakeOrganization, arg.Now, arg.OrgID)
 	return err
