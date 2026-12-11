@@ -1,0 +1,175 @@
+package testlib
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// explainSQL holds the few statements the plan helpers send, as files (SQL is written in files, not in Go): each takes the
+// text that goes where its %s is.
+//
+//go:embed explainsql/*.sql
+var explainSQL embed.FS
+
+func explainStatement(t testing.TB, name string, args ...any) string {
+	t.Helper()
+	text, err := explainSQL.ReadFile("explainsql/" + name + ".sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf(strings.TrimSpace(string(text)), args...)
+}
+
+// GeneratedQuery returns the text of one generated query, by the name of the constant sqlc wrote for it (the query's name
+// with a lower-case first letter), from the Go files of dir (a directory under the repository's root). The plan tests use
+// it to ask the database how it would run exactly the statement the program sends.
+func GeneratedQuery(t testing.TB, dir, constName string) string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(Root(t), dir, "*.go"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("read %s: %v", dir, err)
+	}
+	for _, path := range paths {
+		f, perr := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if perr != nil {
+			t.Fatalf("read %s: %v", path, perr)
+		}
+		if text, ok := constText(f, constName); ok {
+			return text
+		}
+	}
+	t.Fatalf("no generated query %s in %s", constName, dir)
+	return ""
+}
+
+// constText finds a string constant by name in a parsed file.
+func constText(f *ast.File, name string) (string, bool) {
+	for _, decl := range f.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok || len(vs.Names) != 1 || vs.Names[0].Name != name || len(vs.Values) != 1 {
+				continue
+			}
+			if lit, ok := vs.Values[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				if text, err := strconv.Unquote(lit.Value); err == nil {
+					return text, true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+// Plan is what the database says about the way it ran one statement.
+type Plan struct {
+	// SeqScans lists the tables read from beginning to end.
+	SeqScans []string
+	// Returned is the number of rows the plan's top node handed on.
+	Returned int64
+	// Discarded is the number of rows the scans read and threw away by a filter, summed over the plan.
+	Discarded int64
+}
+
+var identifier = regexp.MustCompile(`^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$`)
+
+// Analyze refreshes the planner's statistics of a table, as the owner of the database of appURL, so a plan test sees the plan
+// the table's real size would give.
+func Analyze(t testing.TB, appURL, table string) {
+	t.Helper()
+	if !identifier.MatchString(table) {
+		t.Fatalf("analyze: %q is not a table name", table)
+	}
+	pool, err := pgxpool.New(t.Context(), OwnerURL(t, appURL))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	defer pool.Close()
+	if _, err = pool.Exec(t.Context(), explainStatement(t, "analyze", table)); err != nil {
+		t.Fatalf("analyze %s: %v", table, err)
+	}
+}
+
+// ExplainGeneric runs the statement as the application login with a generic plan (the plan a prepared statement settles on
+// once it has been used a few times, one that cannot look at the values it is run with), and returns what the executor
+// did. literals are the arguments written as SQL literals ('c1', '0000...'::uuid, 101), in the order of the statement's
+// placeholders. The statement runs inside a transaction that is rolled back.
+func ExplainGeneric(t testing.TB, appURL, statement string, literals ...string) Plan {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), appURL)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer pool.Close()
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if rerr := tx.Rollback(context.WithoutCancel(t.Context())); rerr != nil && !errors.Is(rerr, pgx.ErrTxClosed) {
+			t.Errorf("roll back the plan probe: %v", rerr)
+		}
+	}()
+	for _, stmt := range []string{explainStatement(t, "generic"), explainStatement(t, "prepare", statement)} {
+		if _, err = tx.Exec(t.Context(), stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	var doc []byte
+	run := explainStatement(t, "execute", strings.Join(literals, ", "))
+	if err = tx.QueryRow(t.Context(), run, pgx.QueryExecModeSimpleProtocol).Scan(&doc); err != nil {
+		t.Fatalf("%s: %v", run, err)
+	}
+	return readPlan(t, doc)
+}
+
+// planNode is the part of one node of EXPLAIN's JSON the tests read.
+type planNode struct {
+	NodeType     string     `json:"Node Type"`
+	Relation     string     `json:"Relation Name"`
+	ActualRows   float64    `json:"Actual Rows"`
+	Loops        float64    `json:"Actual Loops"`
+	RemovedByFlt float64    `json:"Rows Removed by Filter"`
+	RemovedByRe  float64    `json:"Rows Removed by Index Recheck"`
+	Plans        []planNode `json:"Plans"`
+}
+
+func readPlan(t testing.TB, doc []byte) Plan {
+	t.Helper()
+	var top []struct {
+		Plan planNode `json:"Plan"`
+	}
+	if err := json.Unmarshal(doc, &top); err != nil || len(top) != 1 {
+		t.Fatalf("read the plan: %v", err)
+	}
+	p := Plan{Returned: int64(top[0].Plan.ActualRows * max(top[0].Plan.Loops, 1))}
+	var walk func(n planNode)
+	walk = func(n planNode) {
+		if n.NodeType == "Seq Scan" {
+			p.SeqScans = append(p.SeqScans, n.Relation)
+		}
+		p.Discarded += int64((n.RemovedByFlt + n.RemovedByRe) * max(n.Loops, 1))
+		for _, c := range n.Plans {
+			walk(c)
+		}
+	}
+	walk(top[0].Plan)
+	return p
+}

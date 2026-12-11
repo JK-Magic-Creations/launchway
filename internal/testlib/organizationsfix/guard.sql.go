@@ -94,6 +94,37 @@ func (q *Queries) RewriteSlug(ctx context.Context, arg RewriteSlugParams) error 
 	return err
 }
 
+const seedOrganizations = `-- name: SeedOrganizations :exec
+INSERT INTO kernel.organizations (id, slug, name, home_cell)
+SELECT ('00000000-0000-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid, 'org' || n::text, 'Organization ' || n::text, $1::text
+FROM generate_series(1, $2::int) AS n
+`
+
+type SeedOrganizationsParams struct {
+	HomeCell string
+	Count    int32
+}
+
+// Makes many Organizations in one statement, with ids that grow with the number (the order UUIDv7 gives), for the plan tests.
+func (q *Queries) SeedOrganizations(ctx context.Context, arg SeedOrganizationsParams) error {
+	_, err := q.db.Exec(ctx, seedOrganizations, arg.HomeCell, arg.Count)
+	return err
+}
+
+const suspendEveryNth = `-- name: SuspendEveryNth :exec
+UPDATE kernel.organizations SET state = 'suspended' WHERE home_cell = $1::text AND (('x' || right(id::text, 12))::bit(48)::bigint % $2::int) = 0
+`
+
+type SuspendEveryNthParams struct {
+	HomeCell string
+	Every    int32
+}
+
+func (q *Queries) SuspendEveryNth(ctx context.Context, arg SuspendEveryNthParams) error {
+	_, err := q.db.Exec(ctx, suspendEveryNth, arg.HomeCell, arg.Every)
+	return err
+}
+
 const touchLedger = `-- name: TouchLedger :exec
 UPDATE kernel.schema_migrations SET name = name WHERE version < 0
 `

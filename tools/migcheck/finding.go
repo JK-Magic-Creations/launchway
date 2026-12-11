@@ -54,6 +54,7 @@ const (
 // The rules that read the catalogue of the migrated database.
 const (
 	RulePrimaryKeyUUID      = "primary-key-uuid"
+	RuleWalledID            = "walled-id"
 	RuleIDColumnUUID        = "id-column-uuid"
 	RuleTimeColumn          = "time-column"
 	RuleStatusCheck         = "status-check"
@@ -95,7 +96,7 @@ func StatementRules() []string {
 
 // CatalogueRules lists every rule that reads the catalogue.
 func CatalogueRules() []string {
-	return []string{RulePrimaryKeyUUID, RuleIDColumnUUID, RuleTimeColumn, RuleStatusCheck, RuleBooleanColumn, RuleScopeColumn,
+	return []string{RulePrimaryKeyUUID, RuleWalledID, RuleIDColumnUUID, RuleTimeColumn, RuleStatusCheck, RuleBooleanColumn, RuleScopeColumn,
 		RuleRowSecurity, RulePolicyExact, RuleScopedForeignKey, RuleScopedUniqueIndex, RuleScopedIndex, RuleForeignKeyIndex, RuleNaming,
 		RuleUnvalidated, RuleGlobalTableListed, RuleGlobalTableNoReason, RuleRelationKind, RuleUnlistedObject, RuleSchemaOwner}
 }

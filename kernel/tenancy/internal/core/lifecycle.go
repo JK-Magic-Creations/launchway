@@ -296,7 +296,7 @@ func (c *Cell) List(ctx context.Context, p ListParams) (Page, error) {
 			rows, err = q.ListOrganizations(ctx, tenancydb.ListOrganizationsParams{AfterID: p.After, HomeCell: c.name, PageSize: size + 1})
 			return err
 		}
-		rows, err = q.ListOrganizationsInState(ctx, tenancydb.ListOrganizationsInStateParams{AfterID: p.After, HomeCell: c.name, State: string(*p.State), PageSize: size + 1})
+		rows, err = listInState(ctx, q, *p.State, p.After, c.name, size+1)
 		return err
 	})
 	if err != nil {
@@ -316,6 +316,21 @@ func (c *Cell) List(ctx context.Context, p ListParams) (Page, error) {
 		page.Next = rows[len(rows)-1].ID
 	}
 	return page, nil
+}
+
+// listInState runs the list query of one state: each state has a query of its own (see queries/organizations.sql).
+func listInState(ctx context.Context, q *tenancydb.Queries, state State, after uuid.UUID, cell string, n int32) ([]tenancydb.KernelOrganization, error) {
+	switch state {
+	case Active:
+		return q.ListActiveOrganizations(ctx, tenancydb.ListActiveOrganizationsParams{AfterID: after, HomeCell: cell, PageSize: n})
+	case Suspended:
+		return q.ListSuspendedOrganizations(ctx, tenancydb.ListSuspendedOrganizationsParams{AfterID: after, HomeCell: cell, PageSize: n})
+	case Deleting:
+		return q.ListDeletingOrganizations(ctx, tenancydb.ListDeletingOrganizationsParams{AfterID: after, HomeCell: cell, PageSize: n})
+	case Deleted:
+		return q.ListDeletedOrganizations(ctx, tenancydb.ListDeletedOrganizationsParams{AfterID: after, HomeCell: cell, PageSize: n})
+	}
+	return nil, fmt.Errorf("%w: there is no state %q", ErrInvalidState, state)
 }
 
 // Rename changes the display name (the slug never changes). Errors: ErrInvalidName, ErrNotFound, ErrInvalidState (the

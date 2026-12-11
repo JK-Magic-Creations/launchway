@@ -423,10 +423,28 @@ func (tc *tableCheck) scope() {
 	case c.dataType != "uuid" || !c.notNull || c.pos != tc.t.cols[0].pos:
 		tc.add(RuleScopeColumn, col, "the Organization column is uuid, NOT NULL and the first column of the table")
 	}
+	tc.walledID()
 	if !tc.t.rls || !tc.t.forced {
 		tc.add(RuleRowSecurity, "", "row-level security must be ENABLED and FORCED on a table of an Organization (the owner is then bound by it too): SELECT kernel.wall('%s')", tc.t.key())
 	}
 	tc.policies()
+}
+
+// walledID holds a table of an Organization to the one shape the sweep and the paging rely on: a column id of type uuid, part
+// of the primary key. The sweep deletes in batches by (org_id, id) and a listing pages by id, so a table without it cannot be
+// swept or walked in order.
+func (tc *tableCheck) walledID() {
+	c, has := tc.t.col("id")
+	if !has || c.dataType != "uuid" {
+		tc.add(RuleWalledID, "id", "a table of an Organization has a column id of type uuid: the deletion sweep works by (org_id, id) and listings page by id")
+		return
+	}
+	for i := range tc.t.constraints {
+		if k := tc.t.constraints[i]; k.kind == "p" && slices.ContainsFunc(k.columns, func(a int16) bool { return int(a) == c.pos }) {
+			return
+		}
+	}
+	tc.add(RuleWalledID, "id", "the column id of a table of an Organization is part of its primary key")
 }
 
 // policies compares the policies of a table with the one canonical policy, exactly: one policy, for every command and

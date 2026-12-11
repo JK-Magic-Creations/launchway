@@ -500,3 +500,28 @@ func TestTheEventOfGlobalWorkCommitsWithTheWorkAndOnlyWithIt(t *testing.T) {
 		t.Errorf("after the trim: %+v", left)
 	}
 }
+
+func TestEachStateHasItsOwnListAndAnUnknownStateIsRefused(t *testing.T) {
+	c := newCell(t)
+	byState := map[State]uuid.UUID{Active: mustCreate(t, c, "listed-active").ID()}
+	for _, s := range []State{Suspended, Deleting, Deleted} {
+		o := mustCreate(t, c, "listed-"+string(s))
+		byState[s] = o.ID()
+		steps := map[State][]State{Suspended: {Suspended}, Deleting: {Deleting}, Deleted: {Deleting, Deleted}}[s]
+		for _, step := range steps {
+			if _, err := c.stepWith(t.Context(), reasonSuspend, o.ID(), step, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for state, id := range byState {
+		page, err := c.List(t.Context(), ListParams{State: &state})
+		if err != nil || len(page.Items) != 1 || page.Items[0].ID() != id || page.Items[0].State() != state {
+			t.Errorf("the %s: %+v, %v", state, page, err)
+		}
+	}
+	unknown := State("unknown")
+	if _, err := c.List(t.Context(), ListParams{State: &unknown}); !errors.Is(err, ErrInvalidState) {
+		t.Errorf("an unknown state: %v", err)
+	}
+}

@@ -20,3 +20,12 @@ INSERT INTO kernel.organizations (id, slug, name, home_cell) VALUES (@id, @slug,
 -- name: TouchLedger :exec
 -- A write the application login has no right to: the ledger belongs to the owner.
 UPDATE kernel.schema_migrations SET name = name WHERE version < 0;
+
+-- name: SeedOrganizations :exec
+-- Makes many Organizations in one statement, with ids that grow with the number (the order UUIDv7 gives), for the plan tests.
+INSERT INTO kernel.organizations (id, slug, name, home_cell)
+SELECT ('00000000-0000-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid, 'org' || n::text, 'Organization ' || n::text, @home_cell::text
+FROM generate_series(1, @count::int) AS n;
+
+-- name: SuspendEveryNth :exec
+UPDATE kernel.organizations SET state = 'suspended' WHERE home_cell = @home_cell::text AND (('x' || right(id::text, 12))::bit(48)::bigint % @every::int) = 0;

@@ -11,7 +11,7 @@ SELECT * FROM kernel.organizations WHERE slug = @slug;
 
 -- name: ListOrganizations :many
 -- Keyset paging in id order (ids are time-ordered), so the last page is as cheap as the first and nothing is counted.
--- Every state has the one walk; a single state has its own query, ListOrganizationsInState, because one
+-- Every state has the one walk; a single state has its own query (ListSuspendedOrganizations and the others), because one
 -- query with an optional filter cannot use an index for both.
 SELECT *
 FROM kernel.organizations
@@ -19,11 +19,39 @@ WHERE home_cell = @home_cell AND id > @after_id::uuid
 ORDER BY id
 LIMIT @page_size::int;
 
--- name: ListOrganizationsInState :many
--- The same walk over the Organizations in one state, by the index of the states that are not active.
+-- name: ListActiveOrganizations :many
+-- The same walk over the Organizations in one state. Each state has a query of its own, with the state written in it, so the
+-- database can use the index of the states that are not active even when it plans without knowing the values it is run with.
 SELECT *
 FROM kernel.organizations
-WHERE home_cell = @home_cell AND state = @state::text AND id > @after_id::uuid
+WHERE home_cell = @home_cell AND state = 'active' AND id > @after_id::uuid
+ORDER BY id
+LIMIT @page_size::int;
+
+-- name: ListSuspendedOrganizations :many
+-- The same walk over the Organizations in one state. Each state has a query of its own, with the state written in it, so the
+-- database can use the index of the states that are not active even when it plans without knowing the values it is run with.
+SELECT *
+FROM kernel.organizations
+WHERE home_cell = @home_cell AND state = 'suspended' AND id > @after_id::uuid
+ORDER BY id
+LIMIT @page_size::int;
+
+-- name: ListDeletingOrganizations :many
+-- The same walk over the Organizations in one state. Each state has a query of its own, with the state written in it, so the
+-- database can use the index of the states that are not active even when it plans without knowing the values it is run with.
+SELECT *
+FROM kernel.organizations
+WHERE home_cell = @home_cell AND state = 'deleting' AND id > @after_id::uuid
+ORDER BY id
+LIMIT @page_size::int;
+
+-- name: ListDeletedOrganizations :many
+-- The same walk over the Organizations in one state. Each state has a query of its own, with the state written in it, so the
+-- database can use the index of the states that are not active even when it plans without knowing the values it is run with.
+SELECT *
+FROM kernel.organizations
+WHERE home_cell = @home_cell AND state = 'deleted' AND id > @after_id::uuid
 ORDER BY id
 LIMIT @page_size::int;
 

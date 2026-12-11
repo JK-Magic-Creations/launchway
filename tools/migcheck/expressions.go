@@ -42,7 +42,7 @@ func systemFunctions() []string {
 // take locks and read settings, to prove the data layer's behaviour.
 func fixtureFunctions() []string {
 	return []string{"set_config", "current_setting", "pg_advisory_lock", "pg_advisory_unlock", "pg_try_advisory_lock", "pg_sleep",
-		"pg_backend_pid", "current_database", "shobj_description", "query_to_xml", "format"}
+		"pg_backend_pid", "current_database", "shobj_description", "query_to_xml", "format", "generate_series", "lpad", "to_hex", "right"}
 }
 
 // operators are the operators an expression may use, by the name the parser gives them. An operator named with its schema

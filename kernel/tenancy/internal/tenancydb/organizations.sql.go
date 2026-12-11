@@ -275,6 +275,141 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 	return err
 }
 
+const listActiveOrganizations = `-- name: ListActiveOrganizations :many
+SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at
+FROM kernel.organizations
+WHERE home_cell = $1 AND state = 'active' AND id > $2::uuid
+ORDER BY id
+LIMIT $3::int
+`
+
+type ListActiveOrganizationsParams struct {
+	HomeCell string
+	AfterID  uuid.UUID
+	PageSize int32
+}
+
+// The same walk over the Organizations in one state. Each state has a query of its own, with the state written in it, so the
+// database can use the index of the states that are not active even when it plans without knowing the values it is run with.
+func (q *Queries) ListActiveOrganizations(ctx context.Context, arg ListActiveOrganizationsParams) ([]KernelOrganization, error) {
+	rows, err := q.db.Query(ctx, listActiveOrganizations, arg.HomeCell, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KernelOrganization{}
+	for rows.Next() {
+		var i KernelOrganization
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.State,
+			&i.PreviousState,
+			&i.HomeCell,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeletedOrganizations = `-- name: ListDeletedOrganizations :many
+SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at
+FROM kernel.organizations
+WHERE home_cell = $1 AND state = 'deleted' AND id > $2::uuid
+ORDER BY id
+LIMIT $3::int
+`
+
+type ListDeletedOrganizationsParams struct {
+	HomeCell string
+	AfterID  uuid.UUID
+	PageSize int32
+}
+
+// The same walk over the Organizations in one state. Each state has a query of its own, with the state written in it, so the
+// database can use the index of the states that are not active even when it plans without knowing the values it is run with.
+func (q *Queries) ListDeletedOrganizations(ctx context.Context, arg ListDeletedOrganizationsParams) ([]KernelOrganization, error) {
+	rows, err := q.db.Query(ctx, listDeletedOrganizations, arg.HomeCell, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KernelOrganization{}
+	for rows.Next() {
+		var i KernelOrganization
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.State,
+			&i.PreviousState,
+			&i.HomeCell,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeletingOrganizations = `-- name: ListDeletingOrganizations :many
+SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at
+FROM kernel.organizations
+WHERE home_cell = $1 AND state = 'deleting' AND id > $2::uuid
+ORDER BY id
+LIMIT $3::int
+`
+
+type ListDeletingOrganizationsParams struct {
+	HomeCell string
+	AfterID  uuid.UUID
+	PageSize int32
+}
+
+// The same walk over the Organizations in one state. Each state has a query of its own, with the state written in it, so the
+// database can use the index of the states that are not active even when it plans without knowing the values it is run with.
+func (q *Queries) ListDeletingOrganizations(ctx context.Context, arg ListDeletingOrganizationsParams) ([]KernelOrganization, error) {
+	rows, err := q.db.Query(ctx, listDeletingOrganizations, arg.HomeCell, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KernelOrganization{}
+	for rows.Next() {
+		var i KernelOrganization
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.State,
+			&i.PreviousState,
+			&i.HomeCell,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrganizations = `-- name: ListOrganizations :many
 SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at
 FROM kernel.organizations
@@ -290,7 +425,7 @@ type ListOrganizationsParams struct {
 }
 
 // Keyset paging in id order (ids are time-ordered), so the last page is as cheap as the first and nothing is counted.
-// Every state has the one walk; a single state has its own query, ListOrganizationsInState, because one
+// Every state has the one walk; a single state has its own query (ListSuspendedOrganizations and the others), because one
 // query with an optional filter cannot use an index for both.
 func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsParams) ([]KernelOrganization, error) {
 	rows, err := q.db.Query(ctx, listOrganizations, arg.HomeCell, arg.AfterID, arg.PageSize)
@@ -321,29 +456,24 @@ func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsPa
 	return items, nil
 }
 
-const listOrganizationsInState = `-- name: ListOrganizationsInState :many
+const listSuspendedOrganizations = `-- name: ListSuspendedOrganizations :many
 SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at
 FROM kernel.organizations
-WHERE home_cell = $1 AND state = $2::text AND id > $3::uuid
+WHERE home_cell = $1 AND state = 'suspended' AND id > $2::uuid
 ORDER BY id
-LIMIT $4::int
+LIMIT $3::int
 `
 
-type ListOrganizationsInStateParams struct {
+type ListSuspendedOrganizationsParams struct {
 	HomeCell string
-	State    string
 	AfterID  uuid.UUID
 	PageSize int32
 }
 
-// The same walk over the Organizations in one state, by the index of the states that are not active.
-func (q *Queries) ListOrganizationsInState(ctx context.Context, arg ListOrganizationsInStateParams) ([]KernelOrganization, error) {
-	rows, err := q.db.Query(ctx, listOrganizationsInState,
-		arg.HomeCell,
-		arg.State,
-		arg.AfterID,
-		arg.PageSize,
-	)
+// The same walk over the Organizations in one state. Each state has a query of its own, with the state written in it, so the
+// database can use the index of the states that are not active even when it plans without knowing the values it is run with.
+func (q *Queries) ListSuspendedOrganizations(ctx context.Context, arg ListSuspendedOrganizationsParams) ([]KernelOrganization, error) {
+	rows, err := q.db.Query(ctx, listSuspendedOrganizations, arg.HomeCell, arg.AfterID, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
