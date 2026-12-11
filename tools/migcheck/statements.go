@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	pg "github.com/pganalyze/pg_query_go/v6"
@@ -246,7 +247,7 @@ func (fc *fileCheck) create(raw *pg.RawStmt, s *pg.CreateStmt) {
 		fc.add(RulePersistence, raw, "%s is UNLOGGED or TEMPORARY: such a table is lost in a crash or a restart and is not replicated; every table is a plain, logged table", key)
 	}
 	fc.partition(raw, key, s)
-	fc.storage(raw, s)
+	fc.storage(raw, key, s)
 	fc.fresh[key] = true
 	for _, elt := range s.TableElts {
 		switch e := elt.Node.(type) {
@@ -260,11 +261,32 @@ func (fc *fileCheck) create(raw *pg.RawStmt, s *pg.CreateStmt) {
 	}
 }
 
+// queueStorage are the only storage options a table may carry, and only in the kernel's own migrations when the rules list
+// "table-storage": how much room a page keeps for updates and when autovacuum runs, for the tables of the queue that are written
+// all the time. Where the data lives (tablespace, access method) and every other option stay the operator's.
+func queueStorage() []string {
+	return []string{"fillfactor", "autovacuum_vacuum_scale_factor", "autovacuum_vacuum_threshold", "autovacuum_analyze_scale_factor", "autovacuum_analyze_threshold"}
+}
+
 // storage refuses what changes where or how a table is stored.
-func (fc *fileCheck) storage(raw *pg.RawStmt, s *pg.CreateStmt) {
-	if len(s.Options) > 0 || s.Tablespacename != "" || s.AccessMethod != "" {
+func (fc *fileCheck) storage(raw *pg.RawStmt, key string, s *pg.CreateStmt) {
+	if s.Tablespacename != "" || s.AccessMethod != "" || (len(s.Options) > 0 && !fc.queueStorageOnly(key, s.Options)) {
 		fc.add(RuleAlterAction, raw, "storage options, a tablespace or an access method on a table are an operator's choice, not a migration's")
 	}
+}
+
+// queueStorageOnly says whether the options are the closed list, on a table of the kernel's own schema, in the kernel's own
+// migrations, where the rules allow it.
+func (fc *fileCheck) queueStorageOnly(key string, options []*pg.Node) bool {
+	if fc.m.Source != data.KernelName || !fc.rules.kernelMay("table-storage") || !strings.HasPrefix(key, data.KernelName+".") {
+		return false
+	}
+	for _, o := range options {
+		if d := o.GetDefElem(); d == nil || !slices.Contains(queueStorage(), d.Defname) {
+			return false
+		}
+	}
+	return true
 }
 
 // partition reads a partitioned table and its partitions: a partition is made of a partitioned table of the same schema (in

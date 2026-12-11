@@ -40,12 +40,12 @@ func TestAKindInATransactionIsRefusedATimeoutThePoolCouldNotHold(t *testing.T) {
 func TestAHandlerIdleInItsTransactionPastThePoolsLimitFailsWithBackOffAndAttemptsBounded(t *testing.T) {
 	var runs atomic.Int64
 	w := newWorldIn(t, wall.Pool{IdleInTx: 300 * time.Millisecond}, func(w *world) {
-		register(t, w, "idle", func(ctx context.Context, tx tenancy.Tx, _ Lease, _ []byte) error {
+		register(t, w, "idle", func(ctx context.Context, tx tenancy.Tx, lease Lease, _ []byte) error {
 			runs.Add(1)
 			if err := wait.For(ctx, "the pool to end the idle transaction", 700*time.Millisecond); err != nil {
 				return err
 			}
-			return addNote(ctx, tx, tenancy.Scope{}, "late")
+			return addNote(ctx, tx, lease.Scope, "late")
 		}, KindOptions{})
 	}, func(c *Config) { c.Retry = Retry{Base: time.Second, Limit: time.Hour} })
 	a := w.org("idle-a")

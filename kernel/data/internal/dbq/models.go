@@ -30,6 +30,7 @@ type KernelJob struct {
 	RunAt          time.Time
 	DedupKey       pgtype.Text
 	Attempts       int32
+	Releases       int32
 	MaxAttempts    int32
 	TimeoutMs      int64
 	Fence          int64
@@ -46,7 +47,6 @@ type KernelJobOrg struct {
 	IsReady        bool
 	IsFull         bool
 	DueAt          time.Time
-	Pass           int64
 	Weight         int32
 }
 

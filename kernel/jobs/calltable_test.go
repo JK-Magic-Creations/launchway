@@ -16,7 +16,7 @@ import (
 // jobsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb.
 func jobsCalls() call.Table[jobsdb.Queries] {
 	return call.Table[jobsdb.Queries]{
-		Names: []string{"CancelJob", "CancelScheduled", "CheckFence", "ClaimJob", "CompleteJob", "CountRunning", "DatabaseNow", "DropIdleOrganization", "ExpireJob", "ExtendLease", "FailJob", "FindPending", "InsertJob", "InsertJobs", "ListExpiredLeases", "ListExpiredLeasesAt", "ListStuck", "LockOrganization", "OrganizationNeeds", "OrganizationStats", "ParkJob", "PromoteScheduled", "PromoteScheduledAt", "ReleaseJob", "RetryJob", "SettleOrganization", "TouchOrganization", "WakeOrganization"},
+		Names: []string{"CancelJob", "CancelScheduled", "CheckFence", "ClaimJob", "CompleteJob", "CountRunning", "DatabaseNow", "DeferJob", "DropIdleOrganization", "ExpireJob", "ExtendLease", "FailJob", "FindPending", "InsertJob", "InsertJobs", "ListExpiredLeases", "ListExpiredLeasesAt", "ListStuck", "LockOrganization", "OrganizationNeeds", "OrganizationStats", "ParkJob", "PromoteScheduled", "PromoteScheduledAt", "ReleaseJob", "RetryJob", "SettleOrganization", "TouchOrganization", "WakeOrganization"},
 		Calls: []call.Call[jobsdb.Queries]{
 			{Name: "CancelJob", Run: runCancelJob},
 			{Name: "CancelScheduled", Run: runCancelScheduled},
@@ -25,6 +25,7 @@ func jobsCalls() call.Table[jobsdb.Queries] {
 			{Name: "CompleteJob", Run: runCompleteJob},
 			{Name: "CountRunning", Run: runCountRunning},
 			{Name: "DatabaseNow", Run: runDatabaseNow},
+			{Name: "DeferJob", Run: runDeferJob, Unsupported: []string{"jobsdb.DeferJobParams"}},
 			{Name: "DropIdleOrganization", Run: runDropIdleOrganization},
 			{Name: "ExpireJob", Run: runExpireJob, Unsupported: []string{"jobsdb.ExpireJobParams"}},
 			{Name: "ExtendLease", Run: runExtendLease, Unsupported: []string{"jobsdb.ExtendLeaseParams"}},
@@ -123,6 +124,17 @@ func runDatabaseNow(ctx context.Context, qr *jobsdb.Queries, _ call.Values, _ ca
 	return out
 }
 
+func runDeferJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbDeferJobParams(v)
+	call.Tune(tune, "DeferJob", &a1)
+	collectjobsdbDeferJobParams(&out.Given, a1)
+	r0, err := qr.DeferJob(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runDropIdleOrganization(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := v.ID()
@@ -137,9 +149,8 @@ func runExpireJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune c
 	a1 := makejobsdbExpireJobParams(v)
 	call.Tune(tune, "ExpireJob", &a1)
 	collectjobsdbExpireJobParams(&out.Given, a1)
-	r0, err := qr.ExpireJob(ctx, a1)
+	_, err := qr.ExpireJob(ctx, a1)
 	out.Err = err
-	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -557,6 +568,11 @@ func collectjobsdbPromoteScheduledAtParams(dst *[]string, v jobsdb.PromoteSchedu
 	call.ID(dst, v.OrgID)
 }
 
+func collectjobsdbDeferJobParams(dst *[]string, v jobsdb.DeferJobParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func collectjobsdbReleaseJobParams(dst *[]string, v jobsdb.ReleaseJobParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
@@ -643,6 +659,13 @@ func makejobsdbOrganizationStatsParams(v call.Values) jobsdb.OrganizationStatsPa
 func makejobsdbParkJobParams(v call.Values) jobsdb.ParkJobParams {
 	var out jobsdb.ParkJobParams
 	out.ParkReason = v.Text()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func makejobsdbDeferJobParams(v call.Values) jobsdb.DeferJobParams {
+	var out jobsdb.DeferJobParams
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	return out

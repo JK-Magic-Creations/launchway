@@ -242,3 +242,16 @@ func jobOrgRows(t *testing.T, w *world) int {
 	}
 	return int(n)
 }
+
+// errors counts the errors the observer was told of for an operation.
+func (c *counter) errors(op string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, e := range c.errs {
+		if e == op {
+			n++
+		}
+	}
+	return n
+}

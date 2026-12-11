@@ -22,6 +22,8 @@ CREATE TABLE kernel.jobs (
     run_at timestamptz NOT NULL,
     dedup_key text,
     attempts int4 NOT NULL DEFAULT 0,
+    -- how many times a server that did not know the kind or the version handed the job back to be tried on another
+    releases int4 NOT NULL DEFAULT 0,
     max_attempts int4 NOT NULL,
     timeout_ms bigint NOT NULL,
     fence bigint NOT NULL DEFAULT 0,
@@ -43,7 +45,7 @@ CREATE TABLE kernel.jobs (
     CONSTRAINT jobs_last_error_check CHECK (last_error IS NULL OR length(last_error) <= 2000),
     CONSTRAINT jobs_park_reason_check CHECK (park_reason IS NULL OR length(park_reason) <= 500),
     CONSTRAINT jobs_lease_check CHECK (state <> 'running' OR lease_expires_at IS NOT NULL)
-);
+) WITH (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.01, autovacuum_vacuum_threshold = 1000, autovacuum_analyze_scale_factor = 0.02);
 
 -- The next job of an Organization to run: the first entry of this index, with no filter and no sort.
 CREATE INDEX jobs_org_id_priority_run_at_id_idx ON kernel.jobs (org_id, priority DESC, run_at, id) WHERE state = 'pending';
@@ -66,21 +68,24 @@ SELECT kernel.wall('kernel.jobs');
 --   is_full    a pending job waits for a running one to end (the Organization is at its limit of running jobs)
 --   due_at     when the Organization next needs a look: a scheduled job becomes ready, a lease ends, a full or
 --              suspended Organization is looked at again
---   pass       the Organization's place in the round: the one with the smallest pass goes next, and each turn adds
---              1000000 / weight, so a weight of two gets twice the turns
+--   weight     how many turns the Organization gets in each pass over the round
+--
+-- A turn writes nothing here: servers walk the Organizations that are ready in the order of their ids, each from where it
+-- stopped, so the table has a row version made only when an Organization's state changes, not once for every job claimed. The
+-- tables that are written all the time are tuned for it: pages left room for updates (fillfactor), and vacuumed after a
+-- small number of dead rows instead of a fraction of the table.
 CREATE TABLE kernel.job_orgs (
     organization_id uuid NOT NULL,
     is_ready bool NOT NULL,
     is_full bool NOT NULL DEFAULT false,
     due_at timestamptz NOT NULL,
-    pass bigint NOT NULL,
     weight int4 NOT NULL DEFAULT 20,
     CONSTRAINT job_orgs_pkey PRIMARY KEY (organization_id),
     CONSTRAINT job_orgs_weight_check CHECK (weight BETWEEN 1 AND 1000000)
-);
+) WITH (fillfactor = 70, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 200, autovacuum_analyze_scale_factor = 0, autovacuum_analyze_threshold = 500);
 
--- Whose turn it is: the first entry, no filter.
-CREATE INDEX job_orgs_pass_organization_id_idx ON kernel.job_orgs (pass, organization_id) WHERE is_ready;
+-- Whose turn it is: the entries after the one a server stopped at, no filter.
+CREATE INDEX job_orgs_ready_organization_id_idx ON kernel.job_orgs (organization_id) WHERE is_ready;
 -- Who is due for a look: the first entry, no filter.
 CREATE INDEX job_orgs_due_at_idx ON kernel.job_orgs (due_at) WHERE NOT is_ready;
 
@@ -104,7 +109,7 @@ CREATE TABLE kernel.job_schedules (
     CONSTRAINT job_schedules_name_check CHECK (length(name) BETWEEN 1 AND 100),
     CONSTRAINT job_schedules_period_ms_check CHECK (period_ms >= 1000),
     CONSTRAINT job_schedules_late_reason_check CHECK (late_reason IS NULL OR late_reason IN ('server_down', 'queue_backed_up'))
-);
+) WITH (fillfactor = 50, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 20);
 
 CREATE INDEX job_schedules_next_at_idx ON kernel.job_schedules (next_at);
 
@@ -118,4 +123,4 @@ CREATE TABLE kernel.job_singletons (
     CONSTRAINT job_singletons_pkey PRIMARY KEY (id),
     CONSTRAINT job_singletons_name_key UNIQUE (name),
     CONSTRAINT job_singletons_name_check CHECK (length(name) BETWEEN 1 AND 100)
-);
+) WITH (fillfactor = 50, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 20);

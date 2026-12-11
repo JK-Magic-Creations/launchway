@@ -13,9 +13,9 @@
 // # Fairness
 //
 // The claim path never scans the queue. A small table, kernel.job_orgs, holds one row for each Organization that has work (and
-// none for an idle one). Servers take turns from it by the smallest "pass", and each turn adds a step inversely proportional to
-// the Organization's weight (its limit of running jobs), so an Organization with a million jobs gets one turn in the round
-// like every other. Inside the turn, the Organization's own index gives its next job by priority and age. docs/jobs.md has the
+// none for an idle one). Servers walk the ready Organizations in the order of their ids, each from where it stopped, so an
+// Organization with a million jobs gets one turn in the round like every other (one with a larger limit of running jobs gets
+// more), and a turn writes nothing. Inside the turn, the Organization's own index gives its next job by priority and age. docs/jobs.md has the
 // whole picture.
 //
 // # What a handler may rely on

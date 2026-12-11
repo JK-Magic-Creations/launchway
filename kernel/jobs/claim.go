@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,8 +18,12 @@ import (
 // The reasons of the work done across Organizations, as the outbox of the cell records them.
 const (
 	reasonTakeTurns = "jobs.take_turns"
-	reasonHold      = "jobs.hold_organization"
-	reasonForget    = "jobs.forget_organization"
+	// batchSize is how many Organizations one read of the round returns; defaultWeight is the weight of an Organization with the
+	// default limit of running jobs, which earns one turn in each pass.
+	batchSize     = 8
+	defaultWeight = 20
+	reasonHold    = "jobs.hold_organization"
+	reasonForget  = "jobs.forget_organization"
 )
 
 // The sizes of one visit to an Organization.
@@ -29,28 +34,74 @@ const (
 	dueBatch = 100
 )
 
-// takeTurns is the one visit to the round: it looks (a read, no event), and only if someone has work it takes the next
-// Organizations in the round (one event for the whole batch). An idle cell makes the look and nothing else.
+// takeTurns is the next batch of Organizations to visit: the ones after the place this server stopped at, in the order of their
+// ids, wrapping round at the end; an Organization with a larger weight is in the batch more than once. It writes nothing unless an
+// Organization's wait is over, in which case it joins the round first.
 func (q *Queue) takeTurns(ctx context.Context) ([]uuid.UUID, error) {
 	q.obs.Round("peek")
-	var has bool
-	if err := admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		has, err = claimdb.New(tx).HasWork(ctx, q.now())
-		return err
-	}); err != nil || !has {
+	orgs, due, err := q.nextBatch(ctx)
+	if err != nil {
 		return nil, err
 	}
-	q.obs.Round("take_turns")
-	var orgs []uuid.UUID
-	err := admin.Global(ctx, q.cell, reasonTakeTurns, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		cq := claimdb.New(tx)
-		if _, err = cq.PromoteDueOrganizations(ctx, claimdb.PromoteDueOrganizationsParams{Now: q.now(), BatchSize: dueBatch}); err != nil {
-			return err
+	if due {
+		q.obs.Round("take_turns")
+		err = admin.Global(ctx, q.cell, reasonTakeTurns, func(ctx context.Context, tx tenancy.Tx) error {
+			_, perr := claimdb.New(tx).PromoteDueOrganizations(ctx, claimdb.PromoteDueOrganizationsParams{Now: q.now(), BatchSize: dueBatch})
+			return perr
+		})
+		if err != nil {
+			return nil, err
 		}
-		orgs, err = cq.TakeTurns(ctx)
-		return err
-	})
+		if len(orgs) == 0 {
+			orgs, _, err = q.nextBatch(ctx)
+		}
+	}
 	return orgs, err
+}
+
+// nextBatch reads the Organizations after the cursor, and whether any Organization is due.
+func (q *Queue) nextBatch(ctx context.Context) (orgs []uuid.UUID, due bool, err error) {
+	q.cursorMu.Lock()
+	defer q.cursorMu.Unlock()
+	err = admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) error {
+		cq := claimdb.New(tx)
+		var derr error
+		if due, derr = cq.HasDue(ctx, q.now()); derr != nil {
+			return derr
+		}
+		next, nerr := cq.NextOrganizations(ctx, q.cursor)
+		if nerr != nil {
+			return nerr
+		}
+		for _, r := range next {
+			orgs = turnsOf(orgs, r.OrganizationID, r.Weight)
+		}
+		if len(next) == batchSize {
+			return nil
+		}
+		first, ferr := cq.FirstOrganizations(ctx)
+		if ferr != nil {
+			return ferr
+		}
+		for _, r := range first {
+			if !slices.Contains(orgs, r.OrganizationID) {
+				orgs = turnsOf(orgs, r.OrganizationID, r.Weight)
+			}
+		}
+		return nil
+	})
+	if len(orgs) > 0 {
+		q.cursor = orgs[len(orgs)-1]
+	}
+	return orgs, due, err
+}
+
+// turnsOf adds an Organization to a batch as many times as its weight earns.
+func turnsOf(orgs []uuid.UUID, org uuid.UUID, weight int32) []uuid.UUID {
+	for range min(max(int(weight)/defaultWeight, 1), batchSize) {
+		orgs = append(orgs, org)
+	}
+	return orgs
 }
 
 // claimed is a job a server has taken and holds the lease of.
@@ -62,8 +113,10 @@ type claimed struct {
 	payload []byte
 	fence   int64
 	attempt int
-	max     int
-	timeout time.Duration
+	// releases is how many servers have already handed the job back for not knowing its kind or version.
+	releases int
+	max      int
+	timeout  time.Duration
 	// record is what a handler of the long form returned, for the short transaction that ends the job.
 	record Record
 	waited time.Duration
@@ -113,7 +166,7 @@ func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope)
 	if err != nil {
 		return nil, err
 	}
-	if err = q.expireLeases(ctx, jq, org); err != nil {
+	if err = q.expireLeases(ctx, tx, scope); err != nil {
 		return nil, err
 	}
 	if err = q.promote(ctx, jq, org); err != nil {
@@ -130,7 +183,7 @@ func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope)
 		case cerr == nil:
 			running++
 			got = &claimed{scope: scope, id: row.ID, kind: row.Topic, version: int(row.PayloadVersion), payload: row.Payload, fence: row.Fence,
-				attempt: int(row.Attempts), max: int(row.MaxAttempts), timeout: time.Duration(row.TimeoutMs) * time.Millisecond,
+				attempt: int(row.Attempts), releases: int(row.Releases), max: int(row.MaxAttempts), timeout: time.Duration(row.TimeoutMs) * time.Millisecond,
 				waited: time.Duration(row.WaitedMs) * time.Millisecond}
 		case !tenancy.IsNoRows(cerr):
 			return nil, cerr
@@ -140,7 +193,8 @@ func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope)
 }
 
 // expireLeases turns the running jobs whose lease has ended into failed attempts. A job a handler holds is skipped.
-func (q *Queue) expireLeases(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID) error {
+func (q *Queue) expireLeases(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
+	jq, org := jobsdb.New(tx), scope.Organization().ID()
 	var expired []jobsdb.ListExpiredLeasesRow
 	var err error
 	if now := q.now(); now == nil {
@@ -157,10 +211,22 @@ func (q *Queue) expireLeases(ctx context.Context, jq *jobsdb.Queries, org uuid.U
 		return err
 	}
 	for _, e := range expired {
-		if _, err = jq.ExpireJob(ctx, jobsdb.ExpireJobParams{OrgID: org, ID: e.ID, Fence: e.Fence, Now: q.now(), DelayMs: q.retryDelay(int(e.Attempts)).Milliseconds()}); err != nil {
-			return err
+		row, eerr := jq.ExpireJob(ctx, jobsdb.ExpireJobParams{OrgID: org, ID: e.ID, Fence: e.Fence, Now: q.now(), DelayMs: q.retryDelay(int(e.Attempts)).Milliseconds()})
+		if eerr != nil {
+			return eerr
 		}
-		q.obs.Finished("", LeaseLost, 0)
+		if row.State != "failed" {
+			q.obs.Finished(row.Topic, LeaseLost, 0)
+			continue
+		}
+		// The last attempt ended with its lease: the job is failed for good, and a schedule of the Organization goes on with its
+		// next run as it does when a handler fails.
+		q.obs.Finished(row.Topic, Failed, 0)
+		if entry, ok := q.reg.kinds[row.Topic]; ok && entry.period > 0 {
+			if err = q.enqueueNext(ctx, tx, &claimed{scope: scope, kind: row.Topic}, entry.period); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

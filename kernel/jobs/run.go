@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
@@ -40,6 +41,17 @@ type Lease struct {
 
 	kind  leaseKind
 	queue *Queue
+	// progress is when the run of a singleton last showed it is going (Progress); nil for the other kinds of lease.
+	progress *atomic.Int64
+}
+
+// Progress tells the server the run is going, which a singleton's run must do at least once in Config.Hang: a run that does not
+// is taken to be hung, its context is cancelled and its lease is left to lapse so that another server takes over. It does
+// nothing for the lease of a job or a schedule.
+func (l Lease) Progress() {
+	if l.progress != nil && l.queue != nil {
+		l.progress.Store(l.queue.cfg.Clock.Now().UnixNano())
+	}
 }
 
 // Fenced checks, in the database and in the transaction tx, that the lease is still the caller's: the same fence, not ended.
@@ -83,9 +95,9 @@ func (q *Queue) runOnce(base, work context.Context, c *claimed) Outcome {
 	entry, ok := q.reg.kinds[c.kind]
 	switch {
 	case !ok:
-		return q.park(base, c, "no handler is registered for the kind on the server that claimed the job")
+		return q.unrunnable(base, c, "no handler is registered for the kind on the server that claimed the job")
 	case c.version < entry.opts.MinVersion || c.version > entry.opts.Version:
-		return q.park(base, c, "the payload is version "+strconv.Itoa(c.version)+", the handler understands "+strconv.Itoa(entry.opts.MinVersion)+" to "+strconv.Itoa(entry.opts.Version))
+		return q.unrunnable(base, c, "the payload is version "+strconv.Itoa(c.version)+", the handler understands "+strconv.Itoa(entry.opts.MinVersion)+" to "+strconv.Itoa(entry.opts.Version))
 	}
 	c.timeout = q.timeoutOf(c.kind, c.timeout)
 	lease := Lease{Scope: c.scope, Job: c.id, Fence: c.fence, Attempt: c.attempt, kind: leaseJob, queue: q}
@@ -208,7 +220,10 @@ func (q *Queue) finish(base, work, run context.Context, c *claimed, entry kindEn
 	case errors.Is(context.Cause(run), ErrLeaseLost):
 		return LeaseLost
 	case errors.Is(err, tenancy.ErrSuspended), errors.Is(err, tenancy.ErrGone):
-		// The Organization is no longer served: the job keeps its lease and is looked at again when the lease ends.
+		// The Organization was suspended or is going between the claim and the handler: nothing of the job ran, so the attempt must
+		// not count. The write that hands it back is refused until the Organization is served again; the server owes it and pays
+		// it as soon as it can (a lease that ends first still hands the job back, but counts the attempt).
+		q.owe(c)
 		return Held
 	case work.Err() != nil && base.Err() == nil:
 		q.release(base, c)
@@ -257,6 +272,31 @@ func (q *Queue) fail(base context.Context, c *claimed, entry kindEntry, cause er
 	return out
 }
 
+// MaxHandBacks is how many times servers hand a job back for not knowing its kind or version before it is parked: a deploy that
+// rolls servers one at a time has some of each build for a while, and the job goes to one that knows it.
+const MaxHandBacks = 20
+
+// unrunnable handles a job this server cannot run: another server may be able to (a rolling deploy), so it is handed back to wait
+// the Hold, a bounded number of times, and then parked with the reason and how many servers refused it.
+func (q *Queue) unrunnable(base context.Context, c *claimed, reason string) Outcome {
+	if c.releases >= MaxHandBacks {
+		return q.park(base, c, reason+"; "+strconv.Itoa(c.releases)+" servers handed it back before this one")
+	}
+	err := tenancy.InOrg(base, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		jq := jobsdb.New(tx)
+		n, err := jq.DeferJob(ctx, jobsdb.DeferJobParams{OrgID: c.scope.Organization().ID(), ID: c.id, Fence: c.fence, Now: q.now(), DelayMs: q.cfg.Hold.Milliseconds(), Reason: reason})
+		if err != nil || n == 0 {
+			return err
+		}
+		return jq.TouchOrganization(ctx, jobsdb.TouchOrganizationParams{OrgID: c.scope.Organization().ID(), Ready: false, Now: q.now(), DelayMs: q.cfg.Hold.Milliseconds()})
+	})
+	if err != nil {
+		q.obs.Error("hand back job", err)
+		return LeaseLost
+	}
+	return Released
+}
+
 // park sets aside a job this server cannot run, with the reason.
 func (q *Queue) park(base context.Context, c *claimed, reason string) Outcome {
 	err := tenancy.InOrg(base, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
@@ -276,7 +316,14 @@ func (q *Queue) park(base context.Context, c *claimed, reason string) Outcome {
 // release hands a job back as it was: pending again, and the attempt it began does not count.
 func (q *Queue) release(base context.Context, c *claimed) {
 	q.obs.Round("release")
-	err := tenancy.InOrg(base, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	if err := q.releaseJob(base, c); err != nil {
+		q.obs.Error("release job", err)
+	}
+}
+
+// releaseJob is the write that hands a job back.
+func (q *Queue) releaseJob(ctx context.Context, c *claimed) error {
+	return tenancy.InOrg(ctx, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		jq := jobsdb.New(tx)
 		n, err := jq.ReleaseJob(ctx, jobsdb.ReleaseJobParams{OrgID: c.scope.Organization().ID(), ID: c.id, Fence: c.fence, Now: q.now()})
 		if err != nil || n == 0 {
@@ -284,8 +331,32 @@ func (q *Queue) release(base context.Context, c *claimed) {
 		}
 		return jq.TouchOrganization(ctx, jobsdb.TouchOrganizationParams{OrgID: c.scope.Organization().ID(), Ready: true, Now: q.now()})
 	})
-	if err != nil {
-		q.obs.Error("release job", err)
+}
+
+// owe notes a job whose hand-back was refused because its Organization is not served.
+func (q *Queue) owe(c *claimed) {
+	q.owedMu.Lock()
+	defer q.owedMu.Unlock()
+	q.owed = append(q.owed, c)
+}
+
+// payOwed hands back the jobs the server owes, for the Organizations that are served again; one whose Organization is gone is
+// forgotten (its rows go with it), one still suspended stays owed.
+func (q *Queue) payOwed(ctx context.Context) {
+	q.owedMu.Lock()
+	owed := q.owed
+	q.owed = nil
+	q.owedMu.Unlock()
+	for _, c := range owed {
+		err := q.releaseJob(ctx, c)
+		switch {
+		case err == nil, errors.Is(err, tenancy.ErrGone):
+			q.obs.Round("release")
+		case errors.Is(err, tenancy.ErrSuspended):
+			q.owe(c)
+		default:
+			q.obs.Error("release job", err)
+		}
 	}
 }
 

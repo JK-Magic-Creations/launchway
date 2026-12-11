@@ -95,6 +95,10 @@
     "unscoped_indexes": [],
     "kernel_statements": [
       {
+        "statement": "table-storage",
+        "reason": "the tables of the job queue are written all the time (a row of the round, a lease, a retry), so they leave room in each page for updates and are vacuumed after a few hundred dead rows, not a fraction of the table: the migration states it with the table, from a closed list of five options and nothing else (no tablespace, no access method)"
+      },
+      {
         "statement": "create-function",
         "reason": "the kernel's first migration defines kernel.wall, the one function that gives a table its row-level security and its one policy"
       },

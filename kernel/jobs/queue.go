@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,6 +22,8 @@ const (
 	DefaultLease       = 30 * time.Second
 	DefaultPoll        = time.Second
 	DefaultConcurrency = 4
+	// DefaultHang is how long a singleton may go without showing progress.
+	DefaultHang = 5 * time.Minute
 	// DefaultPool and DefaultTxLimit are the data layer's defaults for the size of the pool and its limit on an idle transaction.
 	DefaultPool    = 10
 	DefaultTxLimit = 30 * time.Second
@@ -65,6 +68,9 @@ type Config struct {
 	Retry Retry
 	// Hold is how long an Organization that is suspended is left alone before the next look.
 	Hold time.Duration
+	// Hang is the longest a run of a singleton may go without calling Lease.Progress before it is taken to be hung. Zero is
+	// DefaultHang.
+	Hang time.Duration
 	// Pool is the size of the cell's write pool, which the server holds its own use of to a share of: the handlers and the
 	// heartbeat may hold at most half of it, so the requests of the program are never starved by the jobs. Zero is the pool's
 	// default size. NewQueue refuses a Concurrency that does not fit.
@@ -84,6 +90,7 @@ func (c Config) withDefaults() Config {
 	c.Retry.Base = orDuration(c.Retry.Base, 2*time.Second)
 	c.Retry.Limit = orDuration(c.Retry.Limit, 10*time.Minute)
 	c.Hold = orDuration(c.Hold, 30*time.Second)
+	c.Hang = orDuration(c.Hang, DefaultHang)
 	c.Pool = orInt(c.Pool, DefaultPool)
 	c.TxLimit = orDuration(c.TxLimit, DefaultTxLimit)
 	c.FullRecheck = orDuration(c.FullRecheck, 5*time.Second)
@@ -114,6 +121,13 @@ type Queue struct {
 	cell *admin.Cell
 	obs  Observer
 	name string
+	// cursor is the Organization this server stopped at in the round; the next read starts after it. Guarded by cursorMu.
+	cursor   uuid.UUID
+	cursorMu sync.Mutex
+	// owed are the jobs claimed for an Organization that was suspended before their handler began, to be handed back when it is
+	// served again. Guarded by owedMu.
+	owed   []*claimed
+	owedMu sync.Mutex
 	// beat holds one place: the heartbeats take turns.
 	beat chan struct{}
 	// started is guarded by nothing: Start is called once, from the wiring.
@@ -143,7 +157,11 @@ func NewQueue(cfg Config) (*Queue, error) {
 		}
 		name = id.String()
 	}
-	return &Queue{cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name, beat: make(chan struct{}, 1)}, nil
+	start, err := uuid.NewRandom()
+	if err != nil {
+		return nil, err
+	}
+	return &Queue{cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name, beat: make(chan struct{}, 1), cursor: start}, nil
 }
 
 // fits refuses a configuration whose use of the pool could starve the program's own requests, or a kind that works in a transaction

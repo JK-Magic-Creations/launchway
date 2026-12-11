@@ -336,3 +336,39 @@ func TestAQueueWithNoStateClockUsesTheDatabasesTime(t *testing.T) {
 		t.Fatalf("ran %d jobs by the database's clock, want the one that is ready", n)
 	}
 }
+
+func TestAnOrganizationsScheduleGoesOnWhenLeaseExpiriesUseUpTheAttempts(t *testing.T) {
+	w, runs, _ := digestWorld(t)
+	w.q.cfg.Retry = Retry{Base: time.Second, Limit: time.Second}
+	a := w.org("digest-crash")
+	if err := w.subscribe(a, "digest"); err != nil {
+		t.Fatal(err)
+	}
+	w.clock.Advance(time.Minute)
+	// Every worker that takes the run goes away before its handler is done, until the attempts are used up.
+	for attempt := 1; attempt <= DefaultMaxAttempts; attempt++ {
+		if c := claimFrom(t, w.q); c == nil || c.attempt != attempt {
+			t.Fatalf("attempt %d: claimed %+v", attempt, c)
+		}
+		w.clock.Advance(31 * time.Second)
+		if attempt < DefaultMaxAttempts {
+			claimFrom(t, w.q) // finds the lease ended and makes the job wait for its back-off
+			w.clock.Advance(2 * time.Second)
+		}
+	}
+	claimFrom(t, w.q) // the last lease ended
+	st := w.stuck(a)
+	if len(st) != 1 || st[0].State != "failed" {
+		t.Fatalf("stuck: %+v", st)
+	}
+	if s := w.stats(a); s.Failed != 1 || s.Scheduled != 1 {
+		t.Errorf("the failure is visible and the next run is made: %+v", s)
+	}
+	if w.obs.count(Failed) != 1 {
+		t.Errorf("the observer saw %d failures, want 1", w.obs.count(Failed))
+	}
+	w.clock.Advance(time.Minute)
+	if n := w.drain(w.q); n != 1 || runs.Load() != 1 {
+		t.Errorf("the schedule did not run again: %d jobs, %d runs", n, runs.Load())
+	}
+}

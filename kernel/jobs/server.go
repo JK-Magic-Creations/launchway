@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -43,6 +44,8 @@ type Running struct {
 	picks []uuid.UUID
 	held  map[string]*hold
 	cells []*spawn.Task
+	// cellRuns counts the runs of schedules and singletons that have not ended.
+	cellRuns atomic.Int64
 
 	tasks []*spawn.Task
 }
@@ -53,6 +56,9 @@ type hold struct {
 	cancel   context.CancelFunc
 	finished atomic.Bool
 	task     *spawn.Task
+	// progress is the time of the run's last Progress, in nanoseconds; hung says the run did not show any in time.
+	progress atomic.Int64
+	hung     atomic.Bool
 	// renewedAt is when the lease was last taken or extended; guarded by Running.mu.
 	renewedAt time.Time
 }
@@ -107,12 +113,16 @@ func (r *Running) Stop(ctx context.Context) error {
 	if late != nil {
 		r.stopWork()
 	}
-	for _, t := range append(r.tasks, r.cellTasks()...) {
+	for _, t := range r.tasks {
 		if err := r.await(t); err != nil && !errors.Is(err, context.Canceled) {
 			r.q.obs.Error("stop", err)
 		}
 	}
 	r.stopWork()
+	if n := r.cellRuns.Load(); n > 0 {
+		// Work of the cell that ignores its context is not waited for: Stop is bounded by its deadline whatever a run does.
+		r.q.obs.Error("stop", fmt.Errorf("%w: %d runs of the cell's work are still going", ErrIgnoredStop, n))
+	}
 	return late
 }
 
@@ -194,6 +204,7 @@ func (r *Running) watch(ctx, base, work context.Context) error {
 	q := r.q
 	renewEvery := max(int(q.cfg.Lease/(3*q.cfg.Tick)), 1)
 	for tick := 0; ctx.Err() == nil; tick++ {
+		q.payOwed(ctx)
 		if len(q.reg.schedules) > 0 {
 			if err := r.fireSchedules(ctx, base, work); err != nil && ctx.Err() == nil {
 				q.obs.Error("schedules", err)
@@ -250,7 +261,9 @@ func (q *Queue) lateGrace() time.Duration { return 3*q.cfg.Tick + time.Second }
 // runCell runs the work of a schedule on a task of its own, and writes down that it ended.
 func (r *Running) runCell(base, work context.Context, entry cellEntry, fence int64) {
 	lease := Lease{Name: entry.name, Fence: fence, kind: leaseSchedule, queue: r.q}
+	r.cellRuns.Add(1)
 	t := spawn.Go(work, "jobs.run."+entry.name, func(ctx context.Context) error {
+		defer r.cellRuns.Add(-1)
 		err := entry.run(ctx, lease)
 		ferr := admin.Global(base, r.q.cell, reasonFinish, func(ctx context.Context, tx tenancy.Tx) error {
 			return claimdb.New(tx).FinishSchedule(ctx, claimdb.FinishScheduleParams{Name: entry.name, Fence: fence, Now: r.q.now()})
@@ -276,6 +289,9 @@ func (r *Running) mind(ctx, base, work context.Context, s cellEntry, renew bool)
 		if h.finished.Load() {
 			r.start(base, work, s, h.fence)
 		}
+		return nil
+	}
+	if h != nil && r.hang(s.name, h) {
 		return nil
 	}
 	if h == nil {
@@ -305,6 +321,22 @@ func (r *Running) mind(ctx, base, work context.Context, s cellEntry, renew bool)
 		r.renewed(h)
 	}
 	return nil
+}
+
+// hang says whether the run of a held singleton is hung, which it is when it has shown no progress for Config.Hang: its
+// context is cancelled and its lease is no longer renewed, so another server takes over when the lease ends. This server does not
+// start the singleton again while the hung run lives.
+func (r *Running) hang(name string, h *hold) bool {
+	if h.finished.Load() {
+		h.hung.Store(false)
+		return false
+	}
+	if !h.hung.Load() && r.q.cfg.Clock.Now().UnixNano()-h.progress.Load() > r.q.cfg.Hang.Nanoseconds() {
+		h.hung.Store(true)
+		h.cancel()
+		r.q.obs.Error("singleton "+name, ErrHung)
+	}
+	return h.hung.Load()
 }
 
 // takeSingleton renews the singleton for the server that holds it, or takes it over: a takeover first waits for the writers
@@ -366,8 +398,10 @@ func (r *Running) start(base, work context.Context, s cellEntry, fence int64) {
 	ctx, cancel := context.WithCancel(work)
 	h := &hold{fence: fence, cancel: cancel, renewedAt: r.q.cfg.Clock.Now()}
 	lease := Lease{Name: s.name, Fence: fence, kind: leaseSingleton, queue: r.q}
+	r.cellRuns.Add(1)
 	h.task = spawn.Go(ctx, "jobs.singleton."+s.name, func(ctx context.Context) error {
 		defer h.finished.Store(true)
+		defer r.cellRuns.Add(-1)
 		if err := s.run(ctx, lease); err != nil && !errors.Is(err, context.Canceled) {
 			r.q.obs.Error("singleton "+s.name, err)
 		}

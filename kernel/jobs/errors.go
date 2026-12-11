@@ -8,6 +8,11 @@ func (e Err) Error() string { return string(e) }
 
 // The errors a caller can meet.
 const (
+	// ErrHung is what the Observer is told when the run of a singleton showed no progress for Config.Hang.
+	ErrHung Err = "jobs: a singleton's run showed no progress"
+	// ErrIgnoredStop is what Stop reports to the Observer when work of the cell (a schedule's run or a singleton's) did not end when
+	// told to: it is left behind, so the stop is not held up by it.
+	ErrIgnoredStop Err = "jobs: cell work ignored the stop"
 	// ErrInvalid means an argument the part refuses: an empty or too long name, a payload that is not JSON, a period too short.
 	ErrInvalid Err = "jobs: invalid argument"
 	// ErrPayloadTooLarge means a payload over MaxPayloadBytes.

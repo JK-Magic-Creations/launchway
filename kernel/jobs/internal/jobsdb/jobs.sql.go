@@ -90,7 +90,7 @@ WHERE kernel.jobs.org_id = $4 AND kernel.jobs.id = (
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-RETURNING id, topic, payload_version, payload, attempts, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key,
+RETURNING id, topic, payload_version, payload, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key,
           (extract(epoch FROM (coalesce($1::timestamptz, now()) - run_at)) * 1000)::bigint AS waited_ms
 `
 
@@ -107,6 +107,7 @@ type ClaimJobRow struct {
 	PayloadVersion int32
 	Payload        []byte
 	Attempts       int32
+	Releases       int32
 	MaxAttempts    int32
 	TimeoutMs      int64
 	Fence          int64
@@ -132,6 +133,7 @@ func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (ClaimJobRow
 		&i.PayloadVersion,
 		&i.Payload,
 		&i.Attempts,
+		&i.Releases,
 		&i.MaxAttempts,
 		&i.TimeoutMs,
 		&i.Fence,
@@ -196,6 +198,41 @@ func (q *Queries) DatabaseNow(ctx context.Context) (time.Time, error) {
 	return now, err
 }
 
+const deferJob = `-- name: DeferJob :execrows
+UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0), releases = releases + 1,
+    run_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint,
+    last_error = substring($3::text from 1 for 2000), lease_expires_at = NULL, leased_by = NULL,
+    updated_at = coalesce($1::timestamptz, now())
+WHERE org_id = $4 AND id = $5 AND fence = $6 AND state = 'running'
+`
+
+type DeferJobParams struct {
+	Now     *time.Time
+	DelayMs int64
+	Reason  string
+	OrgID   uuid.UUID
+	ID      uuid.UUID
+	Fence   int64
+}
+
+// A server that does not know the kind or the version of the payload hands the job back for another server to take, after the
+// delay (a rolling deploy has servers of two builds side by side): the attempt it began does not count, and the hand-backs are
+// counted so that a job nobody can run is parked in the end.
+func (q *Queries) DeferJob(ctx context.Context, arg DeferJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deferJob,
+		arg.Now,
+		arg.DelayMs,
+		arg.Reason,
+		arg.OrgID,
+		arg.ID,
+		arg.Fence,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const dropIdleOrganization = `-- name: DropIdleOrganization :exec
 DELETE FROM kernel.job_orgs o
 WHERE o.organization_id = $1
@@ -210,7 +247,7 @@ func (q *Queries) DropIdleOrganization(ctx context.Context, orgID uuid.UUID) err
 	return err
 }
 
-const expireJob = `-- name: ExpireJob :execrows
+const expireJob = `-- name: ExpireJob :one
 UPDATE kernel.jobs SET
     state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'scheduled' END,
     run_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint,
@@ -218,6 +255,7 @@ UPDATE kernel.jobs SET
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce($1::timestamptz, now())
 WHERE org_id = $3 AND id = $4 AND fence = $5 AND state = 'running'
+RETURNING topic, state
 `
 
 type ExpireJobParams struct {
@@ -228,19 +266,23 @@ type ExpireJobParams struct {
 	Fence   int64
 }
 
+type ExpireJobRow struct {
+	Topic string
+	State string
+}
+
 // A job whose lease ended counts as a failed attempt: another try after the delay, or failed when none is left.
-func (q *Queries) ExpireJob(ctx context.Context, arg ExpireJobParams) (int64, error) {
-	result, err := q.db.Exec(ctx, expireJob,
+func (q *Queries) ExpireJob(ctx context.Context, arg ExpireJobParams) (ExpireJobRow, error) {
+	row := q.db.QueryRow(ctx, expireJob,
 		arg.Now,
 		arg.DelayMs,
 		arg.OrgID,
 		arg.ID,
 		arg.Fence,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i ExpireJobRow
+	err := row.Scan(&i.Topic, &i.State)
+	return i, err
 }
 
 const extendLease = `-- name: ExtendLease :execrows
@@ -787,7 +829,7 @@ func (q *Queries) RetryJob(ctx context.Context, arg RetryJobParams) (int64, erro
 }
 
 const settleOrganization = `-- name: SettleOrganization :execrows
-UPDATE kernel.job_orgs SET
+UPDATE kernel.job_orgs o SET
     is_ready = $1::bool AND $2::int < $3::int,
     is_full = $1::bool AND $2::int >= $3::int,
     due_at = CASE
@@ -796,7 +838,15 @@ UPDATE kernel.job_orgs SET
                    CASE WHEN $1::bool THEN coalesce($4::timestamptz, now()) + interval '1 millisecond' * $7::bigint END)
     END,
     weight = $8::int4
-WHERE organization_id = $9
+WHERE o.organization_id = $9
+  AND (o.is_ready IS DISTINCT FROM ($1::bool AND $2::int < $3::int)
+    OR o.is_full IS DISTINCT FROM ($1::bool AND $2::int >= $3::int)
+    OR o.weight IS DISTINCT FROM $8::int4
+    OR (NOT ($1::bool AND $2::int < $3::int) AND o.due_at IS DISTINCT FROM CASE
+        WHEN $1::bool AND $2::int < $3::int THEN coalesce($4::timestamptz, now())
+        ELSE least($5::timestamptz, $6::timestamptz,
+                   CASE WHEN $1::bool THEN coalesce($4::timestamptz, now()) + interval '1 millisecond' * $7::bigint END)
+    END))
 `
 
 type SettleOrganizationParams struct {
@@ -813,7 +863,8 @@ type SettleOrganizationParams struct {
 
 // After a claim, the Organization's row says what it needs next. It is in the round when a job is pending and a slot is free;
 // at its limit it is looked at again when something ends (a completion wakes it) or after the given delay; otherwise it is
-// looked at when a scheduled job comes due or a lease ends.
+// looked at when a scheduled job comes due or a lease ends. The row is written only when it would change: an Organization that
+// stays in the round is visited again and again and its row is not touched, so no row version is made by a turn.
 func (q *Queries) SettleOrganization(ctx context.Context, arg SettleOrganizationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, settleOrganization,
 		arg.HasPending,
@@ -839,17 +890,15 @@ WITH r AS (
 ), cur AS (
     SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = $1::uuid FOR SHARE
 )
-INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at, pass)
-SELECT $1::uuid, $2::bool, false, CASE WHEN $2::bool THEN r.now ELSE r.run_at END,
-       coalesce((SELECT f.pass FROM kernel.job_orgs f WHERE f.is_ready ORDER BY f.pass, f.organization_id LIMIT 1), 0)
+INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
+SELECT $1::uuid, $2::bool, false, CASE WHEN $2::bool THEN r.now ELSE r.run_at END
 FROM r
 WHERE NOT EXISTS (
     SELECT 1 FROM cur WHERE CASE WHEN $2::bool THEN cur.is_ready OR cur.is_full ELSE cur.due_at <= r.run_at END
 )
 ON CONFLICT (organization_id) DO UPDATE SET
     is_ready = (excluded.is_ready AND NOT job_orgs.is_full) OR job_orgs.is_ready,
-    due_at = least(job_orgs.due_at, excluded.due_at),
-    pass = CASE WHEN NOT job_orgs.is_ready AND excluded.is_ready THEN greatest(job_orgs.pass, excluded.pass) ELSE job_orgs.pass END
+    due_at = least(job_orgs.due_at, excluded.due_at)
 `
 
 type TouchOrganizationParams struct {

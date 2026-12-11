@@ -211,10 +211,16 @@ The queue has to be fair across a million Organizations, cost nothing for the id
 
 `kernel.job_orgs` (not walled; one row for each Organization that has work, none for idle ones): this is the round. An
 Organization is ready (it has a pending job and a free slot), full (at its limit; it comes back when one of its jobs ends),
-or waiting for a time (its next scheduled job or lease end). A worker takes the next eight ready Organizations by smallest
-`pass`; each turn adds `1,000,000 / weight` to the Organization's pass (stride scheduling, so weight is the share). New or
-returning Organizations join at the front's pass: time away earns no turns, a backlog earns no more than its weight.
-`FOR UPDATE SKIP LOCKED` makes servers that ask at once take different Organizations.
+or waiting for a time (its next scheduled job or lease end). A worker reads the next eight ready Organizations after the one it stopped at, in the order of their ids, and wraps round at the
+end; an Organization whose weight (its limit of running jobs) is a multiple of the default is in the batch that many times.
+Every Organization gets a turn in each pass over the round, a million jobs or one. A turn writes nothing: the row of the round
+is written when the Organization's state changes (it becomes ready, full or idle) and not before, so a long transaction held
+open elsewhere keeps no pile of dead versions in front of the scan (a design that added to a counter on every turn made the
+cost of a turn grow with the number of turns while one was open: 0.5 to 24 ms over fifty thousand). The visit's lock on the
+row (`FOR UPDATE`) makes servers that visit the same Organization take turns. The tables that are written all the time carry
+their own storage settings in the migration: free room in each page for updates (`fillfactor`) and autovacuum after a few
+hundred dead rows instead of a fraction of the table. The test `TestATurnOfTheRoundCostsTheSameAfterFiftyThousandTurnsWithATransactionHeldOpen`
+holds a repeatable-read transaction open through fifty thousand turns and asserts the cost of a turn stays within a small factor.
 
 `kernel.job_schedules` and `kernel.job_singletons` (not walled; one row per name): the decision of who runs what is one
 `UPDATE` on the database's clock.

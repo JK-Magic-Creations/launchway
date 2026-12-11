@@ -166,7 +166,9 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		{"settle the Organization's row", jobs, "settleOrganization", true, []string{"true", "1", "20", none, none, none, "5000", "20", orgArg}},
 		{"find the holder of a key", jobs, "findPending", true, []string{orgArg, "'work'", "'k'"}},
 		{"look for work", claim, "hasWork", false, []string{none}},
-		{"take turns", claim, "takeTurns", false, nil},
+		{"look for an Organization that is due", claim, "hasDue", false, []string{none}},
+		{"take the next Organizations", claim, "nextOrganizations", false, []string{"'80000000-0000-0000-0000-000000000000'::uuid"}},
+		{"take the first Organizations", claim, "firstOrganizations", false, nil},
 		{"promote Organizations that are due", claim, "promoteDueOrganizations", false, []string{none, "100"}},
 	}
 	for _, c := range cases {

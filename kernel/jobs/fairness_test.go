@@ -146,3 +146,30 @@ func TestADeletingOrganizationsJobsAreNotRunAndAreSweptAway(t *testing.T) {
 		t.Error("the round still has work after everything ran and the Organization was swept")
 	}
 }
+
+func TestAJobClaimedJustBeforeSuspensionIsHandedBackWithItsAttemptAndRunsOnce(t *testing.T) {
+	var runs atomic.Int64
+	w := newWorld(t, func(w *world) { register(t, w, "note", noteHandler(&runs), KindOptions{}) }, func(c *Config) { c.Hold = time.Second })
+	a := w.org("claimed-a")
+	w.enqueue(a, "note", `"a"`, MaxAttempts(1))
+	c := claimFrom(t, w.q)
+	if _, err := w.cell.Suspend(t.Context(), a.Organization().ID()); err != nil {
+		t.Fatal(err)
+	}
+	// The handler's transaction is refused: the Organization is suspended. The job is not failed, and nothing ran.
+	if w.q.execute(t.Context(), t.Context(), c); runs.Load() != 0 || w.obs.count(Held) != 1 || w.obs.count(Failed) != 0 {
+		t.Fatalf("runs %d, held %d, failed %d", runs.Load(), w.obs.count(Held), w.obs.count(Failed))
+	}
+	w.q.payOwed(t.Context())
+	if _, err := w.cell.Resume(t.Context(), a.Organization().ID()); err != nil {
+		t.Fatal(err)
+	}
+	w.q.payOwed(t.Context())
+	w.clock.Advance(time.Minute)
+	if n := w.drain(w.q); n != 1 || runs.Load() != 1 || len(notes(t, a)) != 1 {
+		t.Errorf("after resuming ran %d jobs, %d runs, %d notes", n, runs.Load(), len(notes(t, a)))
+	}
+	if st := w.stuck(a); len(st) != 0 {
+		t.Errorf("the job is stuck: %+v", st)
+	}
+}

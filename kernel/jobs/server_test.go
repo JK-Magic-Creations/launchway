@@ -391,3 +391,80 @@ func TestAnIdleCellWritesNoJobRowsAndAHourCostsTheSameWithAThousandOrganizations
 		}
 	}
 }
+
+func TestStopIsBoundedByItsDeadlineWhenAScheduleRunOrASingletonIgnoresItsContext(t *testing.T) {
+	release := make(chan struct{})
+	entered := make(chan struct{}, 2)
+	w := newWorld(t, func(w *world) {
+		stubborn := func(_ context.Context, _ Lease) error {
+			entered <- struct{}{}
+			<-release // ignores the context
+			return nil
+		}
+		if err := w.reg.Every("tick", time.Minute, stubborn); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.reg.Singleton("sweeper", stubborn); err != nil {
+			t.Fatal(err)
+		}
+	}, func(c *Config) { c.StateClock = nil; c.Tick = 10 * time.Millisecond })
+	r, err := w.q.Start(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-entered // the singleton is running
+	stopCtx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	err = r.Stop(stopCtx)
+	close(release)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Stop returned %v, want the deadline", err)
+	}
+	if w.obs.errors("stop") == 0 {
+		t.Error("the runs left behind were not reported")
+	}
+}
+
+func TestASingletonThatShowsNoProgressIsCancelledAndNotRenewedAndAnotherServerTakesOver(t *testing.T) {
+	started := make(chan int64, 4)
+	w := newWorld(t, func(w *world) {
+		if err := w.reg.Singleton("sweeper", func(ctx context.Context, lease Lease) error {
+			started <- lease.Fence
+			lease.Progress() // once, at the start
+			<-ctx.Done()
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}, func(c *Config) { c.Lease = 30 * time.Second; c.Hang = time.Minute })
+	second := w.another("second", func(c *Config) { c.Lease = 30 * time.Second; c.Hang = time.Minute })
+	r1, r2 := w.runner(w.q), w.runner(second)
+	ctx := t.Context()
+	s := w.reg.singletons[0]
+	if err := r1.mind(ctx, ctx, ctx, s, false); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	// Renewed every 10 seconds, the run shows nothing for a minute and ten seconds.
+	for range 7 {
+		w.clock.Advance(10 * time.Second)
+		if err := r1.mind(ctx, ctx, ctx, s, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.obs.errors("singleton sweeper") != 1 {
+		t.Fatalf("the hang was reported %d times, want once", w.obs.errors("singleton sweeper"))
+	}
+	// The hung run is no longer renewed: its lease ends and the second server holds the singleton with a larger fence.
+	w.clock.Advance(31 * time.Second)
+	if err := r2.mind(ctx, ctx, ctx, s, false); err != nil {
+		t.Fatal(err)
+	}
+	if fence := <-started; fence != 2 {
+		t.Errorf("the second server has fence %d, want 2", fence)
+	}
+	r1.drop("sweeper")
+	r2.drop("sweeper")
+	r1.settle(t)
+	r2.settle(t)
+}

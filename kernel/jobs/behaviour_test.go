@@ -224,7 +224,7 @@ func TestAPoisonJobDoesNotBlockTheJobsBesideItAndItsErrorIsBounded(t *testing.T)
 	}
 }
 
-func TestAJobOfAnUnknownKindOrVersionIsParkedWithAReasonAndNotDropped(t *testing.T) {
+func TestAJobOfAnUnknownKindOrVersionIsHandedBackForAnotherServerAndParkedWithAReasonWhenNoneCanRunIt(t *testing.T) {
 	var runs atomic.Int64
 	w := newWorld(t, func(w *world) { register(t, w, "note", noteHandler(&runs), KindOptions{Version: 2, MinVersion: 2}) }, nil)
 	a := w.org("park-a")
@@ -233,19 +233,42 @@ func TestAJobOfAnUnknownKindOrVersionIsParkedWithAReasonAndNotDropped(t *testing
 	w.enqueue(a, "note", `"new"`, PayloadVersion(3))
 	w.enqueue(a, "note", `"fit"`, PayloadVersion(2))
 	w.drain(w.q)
-	if runs.Load() != 1 {
+	// A rolling deploy: the jobs are handed back, not parked, and the attempt did not count; a server that knows the kind runs it.
+	if st := w.stuck(a); len(st) != 0 || w.stats(a).Scheduled != 3 {
+		t.Fatalf("parked at once: %+v, %+v", st, w.stats(a))
+	}
+	reg := NewRegistry()
+	if err := reg.Register("ghost", noteHandler(&runs), KindOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	newer, err := NewQueue(Config{Cell: w.cell, Registry: reg, Clock: w.clock, StateClock: w.clock, Server: "newer", Poll: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.clock.Advance(31 * time.Second)
+	w.drain(newer)
+	if runs.Load() != 2 {
+		t.Fatalf("the server that knows the kind ran %d jobs", runs.Load())
+	}
+	for range MaxHandBacks {
+		w.clock.Advance(31 * time.Second)
+		w.drain(w.q)
+	}
+	w.clock.Advance(31 * time.Second)
+	w.drain(w.q)
+	if runs.Load() != 2 {
 		t.Errorf("%d runs, want only the version the handler understands", runs.Load())
 	}
 	st := w.stuck(a)
-	if len(st) != 3 {
-		t.Fatalf("parked %d jobs, want 3: %+v", len(st), st)
+	if len(st) != 2 {
+		t.Fatalf("parked %d jobs, want the 2 of a version nobody runs: %+v", len(st), st)
 	}
 	for _, s := range st {
 		if s.State != "parked" || s.Reason == "" {
 			t.Errorf("not parked with a reason: %+v", s)
 		}
 	}
-	if w.obs.count(Parked) != 3 {
+	if w.obs.count(Parked) != 2 {
 		t.Errorf("%d parked outcomes", w.obs.count(Parked))
 	}
 }

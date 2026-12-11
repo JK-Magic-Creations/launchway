@@ -190,6 +190,39 @@ func (q *Queries) FireSchedules(ctx context.Context, arg FireSchedulesParams) ([
 	return items, nil
 }
 
+const firstOrganizations = `-- name: FirstOrganizations :many
+SELECT r.organization_id, r.weight FROM kernel.job_orgs r
+WHERE r.is_ready
+ORDER BY r.organization_id
+LIMIT 8
+`
+
+type FirstOrganizationsRow struct {
+	OrganizationID uuid.UUID
+	Weight         int32
+}
+
+// The first Organizations of the round: where a server starts again after the last one.
+func (q *Queries) FirstOrganizations(ctx context.Context) ([]FirstOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, firstOrganizations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FirstOrganizationsRow{}
+	for rows.Next() {
+		var i FirstOrganizationsRow
+		if err := rows.Scan(&i.OrganizationID, &i.Weight); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const forgetOrganization = `-- name: ForgetOrganization :exec
 DELETE FROM kernel.job_orgs WHERE organization_id = $1
 `
@@ -230,10 +263,22 @@ func (q *Queries) Gauges(ctx context.Context, now *time.Time) (GaugesRow, error)
 	return i, err
 }
 
+const hasDue = `-- name: HasDue :one
+SELECT ((SELECT d.organization_id FROM kernel.job_orgs d WHERE NOT d.is_ready AND d.due_at <= coalesce($1::timestamptz, now()) ORDER BY d.due_at LIMIT 1) IS NOT NULL)::bool AS due
+`
+
+// Is any Organization waiting for a time that has come? One probe of one index, nothing written.
+func (q *Queries) HasDue(ctx context.Context, now *time.Time) (bool, error) {
+	row := q.db.QueryRow(ctx, hasDue, now)
+	var due bool
+	err := row.Scan(&due)
+	return due, err
+}
+
 const hasWork = `-- name: HasWork :one
 
 SELECT (
-    (SELECT r.organization_id FROM kernel.job_orgs r WHERE r.is_ready ORDER BY r.pass, r.organization_id LIMIT 1) IS NOT NULL
+    (SELECT r.organization_id FROM kernel.job_orgs r WHERE r.is_ready ORDER BY r.organization_id LIMIT 1) IS NOT NULL
     OR (SELECT d.organization_id FROM kernel.job_orgs d WHERE NOT d.is_ready AND d.due_at <= coalesce($1::timestamptz, now()) ORDER BY d.due_at LIMIT 1) IS NOT NULL
 )::bool AS has_work
 `
@@ -280,9 +325,43 @@ func (q *Queries) LockSingleton(ctx context.Context, name string) (int64, error)
 	return fence, err
 }
 
+const nextOrganizations = `-- name: NextOrganizations :many
+SELECT r.organization_id, r.weight FROM kernel.job_orgs r
+WHERE r.is_ready AND r.organization_id > $1::uuid
+ORDER BY r.organization_id
+LIMIT 8
+`
+
+type NextOrganizationsRow struct {
+	OrganizationID uuid.UUID
+	Weight         int32
+}
+
+// The next Organizations of the round after the one a server stopped at, in the order of their ids: nothing is written, so a
+// turn costs the table no new row version however many turns are taken. The batch is a constant in the statement, so the planner
+// walks the index from the place asked for and stops after eight rows, whatever the size of the table.
+func (q *Queries) NextOrganizations(ctx context.Context, after uuid.UUID) ([]NextOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, nextOrganizations, after)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NextOrganizationsRow{}
+	for rows.Next() {
+		var i NextOrganizationsRow
+		if err := rows.Scan(&i.OrganizationID, &i.Weight); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const promoteDueOrganizations = `-- name: PromoteDueOrganizations :execrows
-UPDATE kernel.job_orgs SET is_ready = true, is_full = false,
-    pass = greatest(pass, coalesce((SELECT f.pass FROM kernel.job_orgs f WHERE f.is_ready ORDER BY f.pass, f.organization_id LIMIT 1), 0))
+UPDATE kernel.job_orgs SET is_ready = true, is_full = false
 WHERE organization_id IN (
     SELECT d.organization_id FROM kernel.job_orgs d
     WHERE NOT d.is_ready AND d.due_at <= coalesce($1::timestamptz, now())
@@ -297,8 +376,7 @@ type PromoteDueOrganizationsParams struct {
 	BatchSize int32
 }
 
-// Organizations whose time has come (a scheduled job is due, a lease ended, a wait is over) join the round, at the place of the
-// Organization now at the front, so the time they were away earns them no turns. A batch, soonest first.
+// Organizations whose time has come (a scheduled job is due, a lease ended, a wait is over) join the round. A batch, soonest first.
 func (q *Queries) PromoteDueOrganizations(ctx context.Context, arg PromoteDueOrganizationsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, promoteDueOrganizations, arg.Now, arg.BatchSize)
 	if err != nil {
@@ -415,39 +493,4 @@ func (q *Queries) SingletonHeld(ctx context.Context, arg SingletonHeldParams) (b
 	var held bool
 	err := row.Scan(&held)
 	return held, err
-}
-
-const takeTurns = `-- name: TakeTurns :many
-UPDATE kernel.job_orgs SET pass = pass + 1000000 / weight
-WHERE organization_id IN (
-    SELECT p.organization_id FROM kernel.job_orgs p
-    WHERE p.is_ready
-    ORDER BY p.pass, p.organization_id
-    LIMIT 8
-    FOR UPDATE SKIP LOCKED
-)
-RETURNING organization_id
-`
-
-// The next Organizations of the round, the smallest pass first, each given its turn: its pass grows by 1000000 divided by its
-// weight. Servers that ask at once take different Organizations (a row another holds is skipped). The batch is a constant in the
-// statement, so the planner always walks the index from its front and stops after eight rows, whatever the size of the table.
-func (q *Queries) TakeTurns(ctx context.Context) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, takeTurns)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var organization_id uuid.UUID
-		if err := rows.Scan(&organization_id); err != nil {
-			return nil, err
-		}
-		items = append(items, organization_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }

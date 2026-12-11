@@ -47,17 +47,15 @@ WITH r AS (
 ), cur AS (
     SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = @org_id::uuid FOR SHARE
 )
-INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at, pass)
-SELECT @org_id::uuid, @ready::bool, false, CASE WHEN @ready::bool THEN r.now ELSE r.run_at END,
-       coalesce((SELECT f.pass FROM kernel.job_orgs f WHERE f.is_ready ORDER BY f.pass, f.organization_id LIMIT 1), 0)
+INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
+SELECT @org_id::uuid, @ready::bool, false, CASE WHEN @ready::bool THEN r.now ELSE r.run_at END
 FROM r
 WHERE NOT EXISTS (
     SELECT 1 FROM cur WHERE CASE WHEN @ready::bool THEN cur.is_ready OR cur.is_full ELSE cur.due_at <= r.run_at END
 )
 ON CONFLICT (organization_id) DO UPDATE SET
     is_ready = (excluded.is_ready AND NOT job_orgs.is_full) OR job_orgs.is_ready,
-    due_at = least(job_orgs.due_at, excluded.due_at),
-    pass = CASE WHEN NOT job_orgs.is_ready AND excluded.is_ready THEN greatest(job_orgs.pass, excluded.pass) ELSE job_orgs.pass END;
+    due_at = least(job_orgs.due_at, excluded.due_at);
 
 -- name: LockOrganization :one
 -- The Organization's row of the round, held for the rest of the transaction: one claim at a time for an Organization.
@@ -83,7 +81,7 @@ ORDER BY lease_expires_at
 LIMIT @batch_size::int
 FOR UPDATE SKIP LOCKED;
 
--- name: ExpireJob :execrows
+-- name: ExpireJob :one
 -- A job whose lease ended counts as a failed attempt: another try after the delay, or failed when none is left.
 UPDATE kernel.jobs SET
     state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'scheduled' END,
@@ -91,7 +89,8 @@ UPDATE kernel.jobs SET
     last_error = 'the lease ended before the job finished',
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
-WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running';
+WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running'
+RETURNING topic, state;
 
 -- name: PromoteScheduled :execrows
 -- Scheduled jobs whose time has come become pending, a batch at a time, soonest first. The batch is found first, as a list, so
@@ -137,7 +136,7 @@ WHERE kernel.jobs.org_id = @org_id AND kernel.jobs.id = (
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-RETURNING id, topic, payload_version, payload, attempts, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key,
+RETURNING id, topic, payload_version, payload, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key,
           (extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - run_at)) * 1000)::bigint AS waited_ms;
 
 -- name: OrganizationNeeds :one
@@ -151,8 +150,9 @@ SELECT
 -- name: SettleOrganization :execrows
 -- After a claim, the Organization's row says what it needs next. It is in the round when a job is pending and a slot is free;
 -- at its limit it is looked at again when something ends (a completion wakes it) or after the given delay; otherwise it is
--- looked at when a scheduled job comes due or a lease ends.
-UPDATE kernel.job_orgs SET
+-- looked at when a scheduled job comes due or a lease ends. The row is written only when it would change: an Organization that
+-- stays in the round is visited again and again and its row is not touched, so no row version is made by a turn.
+UPDATE kernel.job_orgs o SET
     is_ready = @has_pending::bool AND @running::int < @run_limit::int,
     is_full = @has_pending::bool AND @running::int >= @run_limit::int,
     due_at = CASE
@@ -161,7 +161,15 @@ UPDATE kernel.job_orgs SET
                    CASE WHEN @has_pending::bool THEN coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @recheck_ms::bigint END)
     END,
     weight = @weight::int4
-WHERE organization_id = @org_id;
+WHERE o.organization_id = @org_id
+  AND (o.is_ready IS DISTINCT FROM (@has_pending::bool AND @running::int < @run_limit::int)
+    OR o.is_full IS DISTINCT FROM (@has_pending::bool AND @running::int >= @run_limit::int)
+    OR o.weight IS DISTINCT FROM @weight::int4
+    OR (NOT (@has_pending::bool AND @running::int < @run_limit::int) AND o.due_at IS DISTINCT FROM CASE
+        WHEN @has_pending::bool AND @running::int < @run_limit::int THEN coalesce(sqlc.narg('now')::timestamptz, now())
+        ELSE least(sqlc.narg('next_run')::timestamptz, sqlc.narg('next_lease')::timestamptz,
+                   CASE WHEN @has_pending::bool THEN coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @recheck_ms::bigint END)
+    END));
 
 -- name: DropIdleOrganization :exec
 -- The Organization has no job left to do: its row goes. It checks again, in the one statement, that nothing is waiting.
@@ -207,6 +215,16 @@ WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running';
 -- name: ReleaseJob :execrows
 -- A server that stops hands back what it was running: pending again, and the attempt it began does not count.
 UPDATE kernel.jobs SET state = 'pending', attempts = greatest(attempts - 1, 0), lease_expires_at = NULL, leased_by = NULL,
+    updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
+WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running';
+
+-- name: DeferJob :execrows
+-- A server that does not know the kind or the version of the payload hands the job back for another server to take, after the
+-- delay (a rolling deploy has servers of two builds side by side): the attempt it began does not count, and the hand-backs are
+-- counted so that a job nobody can run is parked in the end.
+UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0), releases = releases + 1,
+    run_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint,
+    last_error = substring(@reason::text from 1 for 2000), lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running';
 

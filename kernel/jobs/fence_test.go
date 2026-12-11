@@ -91,20 +91,15 @@ func TestARunWhoseLeaseCannotBeRenewedIsCancelledBeforeTheLeaseEnds(t *testing.T
 	}
 	<-started
 	h := r1.held["sweeper"]
-	// The database cannot be reached for the renewals: each look at the singleton fails.
-	broken, cancel := context.WithCancel(ctx)
-	cancel()
+	// The database cannot be reached for the renewals: each failed look at the singleton asks whether the run has gone too long
+	// without one.
 	w.clock.Advance(10 * time.Second)
-	if err := r1.mind(broken, ctx, ctx, s, true); err == nil {
-		t.Fatal("a renewal on a dead context did not fail")
-	}
-	if ctx.Err() != nil || r1.held["sweeper"] != h {
+	r1.expire("sweeper", h)
+	if r1.held["sweeper"] != h {
 		t.Fatal("the run was cancelled too early")
 	}
 	w.clock.Advance(11 * time.Second)
-	if err := r1.mind(broken, ctx, ctx, s, true); err == nil {
-		t.Fatal("a renewal on a dead context did not fail")
-	}
+	r1.expire("sweeper", h)
 	if r1.held["sweeper"] != nil {
 		t.Error("the run is still held after two thirds of the lease without a renewal")
 	}
