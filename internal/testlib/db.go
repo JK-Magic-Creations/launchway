@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,6 +41,28 @@ var rolesSQL string
 
 //go:embed ddl/*.sql
 var ddlFiles embed.FS
+
+//go:embed probe/*.sql
+var probeFiles embed.FS
+
+// Probe names one of the fixed scripts ProbeLogin runs. The list is closed: adding a script is adding a constant here.
+type Probe string
+
+// The scripts of internal/testlib/probe, each one a login made to hold one more right than the application login should.
+const (
+	ProbePlain             Probe = "probe_plain"
+	LoginPlain             Probe = "plain"
+	LoginBypassMember      Probe = "bypass_member"
+	LoginProgramMember     Probe = "program_member"
+	LoginOwnerSetTrue      Probe = "owner_set_true"
+	LoginOwnsType          Probe = "owns_type"
+	LoginTruncate          Probe = "truncate"
+	LoginExecuteByHand     Probe = "execute_by_hand"
+	LoginParameterRight    Probe = "parameter_right"
+	LoginDefaultPrivileges Probe = "default_privileges"
+	LoginStoredBinding     Probe = "stored_binding"
+	LoginStoredSearchPath  Probe = "stored_search_path"
+)
 
 // serverLockKey is the advisory lock that serialises making the shared template across test binaries.
 const serverLockKey = 0x6c77_6b65_726e_656c
@@ -107,18 +127,20 @@ func LoginPool(t testing.TB, db *pgxpool.Pool, login string) *pgxpool.Pool {
 	return pool
 }
 
-// ProbeLogin runs a script as the administrator on the database of a pool Database gave, to set up a login for one test:
-// the script is a script with placeholders {{.S}} (a suffix that is unique to the test) and {{.DB}} (the quoted database name),
-// and it creates a role named lwt_probe_{{.S}}, whose password is its name. It returns a pool connected as that login.
-// The roles are dropped when the test ends (they are named for their suffix, so no test meets another's); the database
-// is dropped with its clone.
-func ProbeLogin(t testing.TB, db *pgxpool.Pool, script string) *pgxpool.Pool {
+// ProbeLogin runs one of the fixed scripts of the Probe list as the administrator on the database of a pool Database gave,
+// to set up a login for one test. A script is chosen by name; a test cannot hand over text of its own, so the administrator
+// login runs nothing but the scripts of internal/testlib/probe. A script has placeholders {{.S}} (a suffix that is unique
+// to the test) and {{.DB}} (the quoted database name), and creates a role named lwt_probe_{{.S}}, whose password is its
+// name. It returns a pool connected as that login. The roles are dropped when the test ends (they are named for their
+// suffix, so no test meets another's); the database is dropped with its clone.
+func ProbeLogin(t testing.TB, db *pgxpool.Pool, probe Probe) *pgxpool.Pool {
 	t.Helper()
 	admin := NeedPostgres(t)
 	database := db.Config().ConnConfig.Database
-	text, err := os.ReadFile(filepath.Clean(script))
+	script := string(probe)
+	text, err := probeFiles.ReadFile("probe/" + script + ".sql")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%q is not a probe script of internal/testlib/probe", script)
 	}
 	suffix := randomHex(t)[:8]
 	out, err := fill(script, string(text), map[string]string{"S": suffix, "DB": quote(database)})

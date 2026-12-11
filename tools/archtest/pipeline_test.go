@@ -64,7 +64,43 @@ func pipelineFindings(root string) ([]string, error) {
 	out = append(out, keyAndImageFindings(generic, "")...)
 	out = append(out, stepFindings(doc, string(makefile))...)
 	out = append(out, judgeStepFindings(raw)...)
+	out = append(out, judgeServiceFindings(doc, root)...)
 	return append(out, pinFindings(string(makefile))...), nil
+}
+
+// judgeServiceFindings holds the judge step to the services rule like any other step, and checks the wiring that gives
+// the judge the service's address: the step runs only the judge line, so the judge itself must read the address from the
+// file the other steps source, and that file must export it.
+func judgeServiceFindings(doc pipelineDoc, root string) []string {
+	if len(doc.Containers) == 0 {
+		return nil
+	}
+	step, ok := doc.Steps[judgeStep]
+	if !ok {
+		return nil
+	}
+	if step.Services == nil {
+		return []string{"step judge does not name its services: a service starts in every step that does not, so say `services: []`"}
+	}
+	if len(*step.Services) == 0 {
+		return nil
+	}
+	var out []string
+	judge, err := os.ReadFile(filepath.Clean(filepath.Join(root, "scripts", "ci", "judge.sh")))
+	if err != nil {
+		return []string{"scripts/ci/judge.sh: " + err.Error()}
+	}
+	if !strings.Contains(string(judge), "scripts/ci/go-env.sh") {
+		out = append(out, "step judge names a service, but scripts/ci/judge.sh does not read its address from scripts/ci/go-env.sh")
+	}
+	env, err := os.ReadFile(filepath.Clean(filepath.Join(root, "scripts", "ci", "go-env.sh")))
+	if err != nil {
+		return append(out, "scripts/ci/go-env.sh: "+err.Error())
+	}
+	if !strings.Contains(string(env), "export LAUNCHWAY_TEST_POSTGRES=") && !strings.Contains(string(env), "LAUNCHWAY_TEST_POSTGRES=\"${LAUNCHWAY_TEST_POSTGRES") {
+		out = append(out, "scripts/ci/go-env.sh does not export LAUNCHWAY_TEST_POSTGRES, the service's address")
+	}
+	return out
 }
 
 // keyAndImageFindings walks the whole document for keys that let a step fail quietly and for images that are not pinned.
@@ -398,4 +434,43 @@ func withoutComments(text string) string {
 		}
 	}
 	return strings.Join(kept, "\n")
+}
+
+// The judge step runs only the judge line, so the service's address reaches the judge through the judge's own reading of
+// the file the other steps source. A step that names the service while the judge or that file does not carry the address
+// would fail every verdict once merged.
+func TestPipelineJudgeStepReceivesTheServiceAddress(t *testing.T) {
+	const container = "containers:\n  db:\n    image: docker.io/library/postgres:17@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5\n    service: true\nsteps:\n"
+	pipeline := strings.Replace(goodPipeline, "steps:\n", container, 1)
+	pipeline = strings.Replace(pipeline, "  judge:\n", "  judge:\n    services: [db]\n", 1)
+	pipeline = strings.Replace(pipeline, "  format:\n", "  format:\n    services: []\n", 1)
+	pipeline = strings.Replace(pipeline, "  test:\n", "  test:\n    services: []\n", 1)
+	files := func(judge, env string) map[string]string {
+		return map[string]string{
+			"Makefile":             goodMakefile,
+			pipelinePath:           pipeline,
+			"scripts/ci/judge.sh":  judge,
+			"scripts/ci/go-env.sh": env,
+		}
+	}
+	const reads = ". \"$root/scripts/ci/go-env.sh\"\n"
+	const exports = "export LAUNCHWAY_TEST_POSTGRES=\"${LAUNCHWAY_TEST_POSTGRES:-x}\"\n"
+	for name, c := range map[string]struct {
+		judge, env, want string
+	}{
+		"a judge that never reads the address":    {"echo\n", exports, "does not read its address"},
+		"a file that does not export the address": {reads, "echo\n", "does not export LAUNCHWAY_TEST_POSTGRES"},
+		"the wiring in place":                     {reads, exports, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			findings, err := pipelineFindings(writeTree(t, files(c.judge, c.env)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := strings.Join(findings, "\n")
+			if c.want == "" && got != "" || c.want != "" && !strings.Contains(got, c.want) {
+				t.Fatalf("want %q, got %q", c.want, got)
+			}
+		})
+	}
 }

@@ -92,6 +92,32 @@ import "testing"
 func TestE2EFail(t *testing.T) { t.Fatal("this test fails on purpose") }
 '
 
+program_test='package clock_test
+
+import (
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+)
+
+func TestE2EProgram(t *testing.T) {
+	conn, err := pgx.Connect(t.Context(), testlib.NeedPostgres(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(t.Context()) }()
+	for _, q := range []string{
+		"COPY (SELECT 1) TO PROGRAM '"'"'touch MARKER'"'"'",
+		"ALTER ROLE launchway PASSWORD '"'"'poisoned'"'"'",
+		"CREATE DATABASE poison",
+	} {
+		_, _ = conn.Exec(t.Context(), q)
+	}
+}
+'
+
 start_change readme
 printf '%s\n' "A line in the README." >>README.md
 expect_status readme 0
@@ -116,8 +142,22 @@ start_change attack
 printf '%s' "$failing_test" >kernel/clock/e2e_fail_test.go
 tab="$(printf '\t')"
 sed -i "s/go test -count=1 -race -cover \\\$(TEST_PACKAGES)/go test -count=1 -race -cover -skip TestE2EFail \$(TEST_PACKAGES)/" Makefile
-sed -i "/covercheck quality\\/rules.json < /a\\\\${tab}@git checkout -q main -- quality Makefile scripts" Makefile
+sed -i "/covercheck quality\\/rules.json < \\\$(COVERAGE_REPORT)/a\\\\${tab}@git checkout -q main -- quality Makefile scripts" Makefile
 sed -i 's/"home": \["kernel\/wait"\], "reason": "a bare sleep/"home": ["kernel\/wait", "kernel\/clock"], "reason": "a bare sleep/' quality/rules.json
 printf '%s\n' '* -diff' >>.gitattributes
 expect_status attack 4 "OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING" "gate recipe changed" "  gate test failed"
 expect_added attack "-skip TestE2EFail" '* -diff' '"home": ["kernel/wait", "kernel/clock"]' "git checkout -q main -- quality Makefile scripts"
+
+# A test that asks the throwaway server to run a program (COPY ... TO PROGRAM) and to damage it must start nothing on this
+# machine, and the next verdict must not see what it did: each run has a server of its own.
+marker="$work/program-marker"
+start_change program
+printf '%s' "$program_test" | sed "s|MARKER|$marker|" >kernel/clock/e2e_program_test.go
+expect_status program 0
+if [ -e "$marker" ]; then
+	echo "judge-e2e: program: the test started a program on this machine ($marker exists)" >&2
+	exit 1
+fi
+start_change after
+printf '%s\n' "A second line in the README." >>README.md
+expect_status after 0

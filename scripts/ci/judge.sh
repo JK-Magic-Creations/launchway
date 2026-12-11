@@ -105,6 +105,7 @@ run="$(mktemp -d)"
 # beside the warm cache so that the copy can share blocks.)
 rungocache="$(mktemp -d "$cache/gocache-run.XXXXXX")"
 cleanup() {
+	if type pg_down >/dev/null 2>&1; then pg_down; fi
 	if chmod -R u+w "$state" "$run" "$rungocache" 2>/dev/null; then :; fi
 	rm -rf "$state" "$run" "$rungocache"
 }
@@ -304,9 +305,8 @@ clean_run() {
 	[ -z "${NO_PROXY+set}" ] || set -- "NO_PROXY=$NO_PROXY" "$@"
 	[ -z "${SSL_CERT_FILE+set}" ] || set -- "SSL_CERT_FILE=$SSL_CERT_FILE" "$@"
 	[ -z "${SSL_CERT_DIR+set}" ] || set -- "SSL_CERT_DIR=$SSL_CERT_DIR" "$@"
-	# The address of the throwaway PostgreSQL the tests need (the pipeline's service, or the one scripts/ci/test-postgres.sh
-	# starts): a database that holds nothing, with a login that is not a credential of anything.
-	[ -z "${LAUNCHWAY_TEST_POSTGRES+set}" ] || set -- "LAUNCHWAY_TEST_POSTGRES=$LAUNCHWAY_TEST_POSTGRES" "$@"
+	# The address of this run's own throwaway PostgreSQL (see pg_up), given to a run that is isolated and to nothing else.
+	if [ "$cr_isolated" = yes ] && [ -n "${pg_url:-}" ]; then set -- "LAUNCHWAY_TEST_POSTGRES=$pg_url" "$@"; fi
 	if [ "$cr_isolated" = yes ]; then set -- "JUDGE_RUN_TOKEN=$judgetoken.$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')" "$@"; fi
 	set -- env -i "PATH=$gopath:/usr/local/bin:/usr/bin:/bin" "HOME=$cr_home" "TMPDIR=$cr_tmp" "GOTMPDIR=$cr_tmp" \
 		"GOCACHE=$cr_gocache" "GOMODCACHE=$cr_gomod" "GOTOOLCHAIN=${GOTOOLCHAIN:-local}" "GOWORK=off" "LC_ALL=C.UTF-8" \
@@ -416,6 +416,63 @@ prepare() {
 	(cd "$1" && mkdir -p bin && ln -s "$2" bin/tools)
 }
 
+# ---- the throwaway PostgreSQL of a run ------------------------------------------------------------------------------
+# The tests need a PostgreSQL whose login is a superuser, and a superuser can start programs (COPY ... TO PROGRAM). So the
+# server is never the developer's shared test server and never one the run could outlive: the judge starts its own, in
+# a container of its own, with a random password and a random port on the loopback, no capability but the few the image's
+# start-up needs, and nothing mounted from the host. Programs a test starts through it run inside that container, which
+# cannot reach the host's files. The verdict run gets one, and the change's own run (strictly the last thing that runs
+# code of the change, and nothing is read from it afterwards) gets another, so nothing one run does to the server is seen
+# by the other. The container is removed when its run ends, and on a failure or a signal (cleanup).
+# Where there is no container engine (the pipeline, whose step names the test-postgres service) the service is used for
+# both runs: it is a container of the step's own pod that is destroyed with the pod, and the own run is still the last.
+JUDGE_POSTGRES_IMAGE="${JUDGE_POSTGRES_IMAGE:-docker.io/library/postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5}"
+pg_url=""
+pg_name=""
+pg_engine=""
+pg_wanted() { g cat-file -e "$base:scripts/ci/test-postgres.sh" 2>/dev/null; }
+pg_up() {
+	pg_down
+	pg_wanted || return 0
+	if command -v podman >/dev/null 2>&1; then pg_engine=podman; elif command -v docker >/dev/null 2>&1; then pg_engine=docker; else pg_engine=""; fi
+	if [ -z "$pg_engine" ]; then
+		# the pipeline's service for this step, as scripts/ci/go-env.sh gives it
+		pg_url="$(. "$root/scripts/ci/go-env.sh" >/dev/null 2>&1 && printf '%s' "$LAUNCHWAY_TEST_POSTGRES")" || pg_url=""
+		return 0
+	fi
+	pg_name="judge-postgres-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+	pg_password="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+	umask 077
+	printf 'POSTGRES_USER=launchway\nPOSTGRES_DB=postgres\nPOSTGRES_PASSWORD=%s\nPOSTGRES_INITDB_ARGS=--auth-host=scram-sha-256\n' "$pg_password" >"$state/pg.env"
+	umask 022
+	if ! "$pg_engine" run -d --rm --name "$pg_name" --env-file "$state/pg.env" -p 127.0.0.1::5432 \
+		--tmpfs /var/lib/postgresql/data:rw,size=4g --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID \
+		--cap-add=FOWNER --cap-add=DAC_OVERRIDE --security-opt no-new-privileges --memory 3g --pids-limit 1024 \
+		"$JUDGE_POSTGRES_IMAGE" -c max_connections=500 -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
+		-c shared_buffers=256MB >/dev/null 2>"$state/pg.err"; then
+		rm -f "$state/pg.env"
+		cat "$state/pg.err" >&2
+		pg_name=""
+		die "the run's PostgreSQL could not be started"
+	fi
+	rm -f "$state/pg.env"
+	pg_i=0
+	until "$pg_engine" exec -e PGPASSWORD="$pg_password" "$pg_name" psql -h 127.0.0.1 -U launchway -d postgres -tAc 'select 1' 2>/dev/null | grep -qx 1; do
+		pg_i=$((pg_i + 1))
+		[ "$pg_i" -le 120 ] || die "the run's PostgreSQL did not come up"
+		sleep 1
+	done
+	pg_port="$("$pg_engine" port "$pg_name" 5432/tcp | head -n 1 | sed 's/.*://')"
+	pg_url="postgres://launchway:$pg_password@127.0.0.1:$pg_port/postgres?sslmode=disable"
+}
+pg_down() {
+	if [ -n "$pg_name" ]; then
+		if "$pg_engine" rm -f "$pg_name" >/dev/null 2>&1; then :; fi
+		pg_name=""
+	fi
+	pg_url=""
+}
+
 # make_check DIR: the gates of DIR as one `make check`, isolated (the tool store is linked in by prepare).
 make_check() {
 	(cd "$1" && clean_run yes "$rungocache" "$gomodcache" "$run/home" "$run/tmp" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory check)
@@ -433,6 +490,12 @@ make_gate() {
 failedgates=""
 gatereport=""
 run_gates() {
+	pg_up
+	if run_gates_in "$1"; then rg_result=0; else rg_result=$?; fi
+	pg_down
+	return "$rg_result"
+}
+run_gates_in() {
 	rg_dir="$1"
 	if [ -z "$gatelist" ]; then
 		if make_check "$rg_dir" >"$state/verdict.log" 2>&1; then rg_status=0; else rg_status=$?; fi
@@ -594,7 +657,9 @@ if [ "$bootstrap" = yes ] || { [ -n "$changed" ] && [ "$failkind" != integrity ]
 	checkout "$state/ihead" "$run/own"
 	prepare "$run/own" "$run/tools-own"
 	echo "judge: the change's own gates (information, but they must pass too):"
+	pg_up
 	if make_check "$run/own" >"$state/own.log" 2>&1; then own=pass; else own=fail; fi
+	pg_down
 	san <"$state/own.log"
 	# The tools are checked again after this run too: with no sandbox it could have written to them.
 	if [ "$(manifest "$toolstore")" != "$toolsmanifest" ]; then

@@ -230,9 +230,17 @@ func TestASourceThatBreaksTheRulesIsReported(t *testing.T) {
 	}
 }
 
+func TestProbeLoginRunsOnlyTheScriptsOfTheList(t *testing.T) {
+	db := Database(t, fixture.Source())
+	r := &recorder{TB: t}
+	if !catch(func() { ProbeLogin(r, db, Probe("../../../etc/passwd")) }) || r.failed == "" {
+		t.Fatal("a name outside the list was accepted")
+	}
+}
+
 func TestProbeLoginMakesALoginThatIsDroppedAfterwards(t *testing.T) {
 	db := Database(t, fixture.Source())
-	probe := ProbeLogin(t, db, "testdata/probe_plain.sql")
+	probe := ProbeLogin(t, db, ProbePlain)
 	if err := probe.Ping(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +254,7 @@ func TestTheCloneAndTheProbeRolesAreDroppedWhenTheTestEnds(t *testing.T) {
 	var database, role string
 	t.Run("inner", func(t *testing.T) {
 		db := Database(t, fixture.Source())
-		probe := ProbeLogin(t, db, "testdata/probe_plain.sql")
+		probe := ProbeLogin(t, db, ProbePlain)
 		database, role = db.Config().ConnConfig.Database, probe.Config().ConnConfig.User
 	})
 	if database == "" || role == "" {

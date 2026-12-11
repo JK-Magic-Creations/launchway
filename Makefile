@@ -41,10 +41,10 @@ TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION) $(STAMPS)/govuln
 	$(STAMPS)/goimports-$(GOIMPORTS_VERSION) $(STAMPS)/misspell-$(MISSPELL_VERSION) \
 	$(STAMPS)/shellcheck-$(SHELLCHECK_VERSION) $(STAMPS)/sqlc-$(SQLC_VERSION)
 
-# The gate tools of this repository (tools/doccheck, tools/covercheck, tools/protect) are built once, with the pinned
+# The gate tools of this repository (tools/doccheck, tools/covercheck, tools/lintfilter, tools/protect) are built once, with the pinned
 # tools, into bin/tools/bin, and a gate runs that binary: no gate tool is compiled from a build cache that the tests
 # of the same run could have written. The stamp is keyed by the content of tools/, so it is rebuilt when they change.
-GATE_TOOLS := doccheck covercheck protect
+GATE_TOOLS := doccheck covercheck lintfilter protect
 GATE_KEY := $(shell find tools -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
 GATE_STAMP := $(STAMPS)/gate-tools-$(GATE_KEY)
 $(GATE_STAMP):
@@ -127,7 +127,7 @@ judge:
 # owner (exit 3). Run by hand or by the pipeline it always runs; in `make check` it runs only when a protected path
 # differs from the merge base with main. The judge's own run of the gates skips it, so it does not test itself in a loop.
 judge-e2e: tools
-	$(PG) sh scripts/ci/judge-e2e.sh
+	sh scripts/ci/judge-e2e.sh
 
 # The typed queries (sqlc) are generated from the .sql files beside their package, and the generated code is committed.
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.
@@ -146,9 +146,9 @@ arch:
 	@mkdir -p bin
 	$(PG) go test -count=1 -race -cover $(ARCH_PACKAGES) > $(ARCH_REPORT) 2>&1 || { cat $(ARCH_REPORT); exit 1; }
 	@cat $(ARCH_REPORT)
-	$(TOOLBIN)/covercheck quality/rules.json <$(ARCH_REPORT)
+	$(TOOLBIN)/covercheck quality/rules.json < $(ARCH_REPORT)
 
-lint: $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)
+lint: $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION) $(GATE_STAMP)
 	sh scripts/quality/lint-go.sh
 
 lint-shell: $(STAMPS)/shellcheck-$(SHELLCHECK_VERSION)

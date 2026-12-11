@@ -70,7 +70,7 @@ func importRules(module string) []importRule {
 // dataImporters is the closed list of the places that may import the data layer (and the parts of it), relative to the
 // module. Growing it is a design decision, and a test names every entry so the growth shows in review.
 func dataImporters() []string {
-	return []string{"kernel/data", "kernel/tenancy", "cmd", "tools/migcheck", "internal/testlib"}
+	return []string{"kernel/data", "kernel/tenancy", "cmd/server", "tools/migcheck", "internal/testlib"}
 }
 
 func dataImporter(module, from string) bool {
@@ -330,6 +330,9 @@ var importFixtures = []treeFixture{
 	{"the server's wiring imports the data layer", map[string]string{
 		"cmd/server/main.go": "package main\n\nimport _ \"" + fx + "/kernel/data\"\n\nfunc main() {}\n", "kernel/data/d.go": "package data\n"},
 		""},
+	{"another command imports the data layer", map[string]string{
+		"cmd/other/main.go": "package main\n\nimport _ \"" + fx + "/kernel/data\"\n\nfunc main() {}\n", "kernel/data/d.go": "package data\n"},
+		"only the tenancy part"},
 	{"the migration check imports the data layer", map[string]string{
 		"tools/migcheck/m.go": imports(fx + "/kernel/data"), "kernel/data/d.go": "package data\n"},
 		""},
@@ -393,7 +396,7 @@ func runTreeFixtures(t *testing.T, cases []treeFixture) {
 func TestImportRulesRefuseViolations(t *testing.T) { runTreeFixtures(t, importFixtures) }
 
 func TestTheDataLayerHasExactlyTheseImporters(t *testing.T) {
-	want := "kernel/data kernel/tenancy cmd tools/migcheck internal/testlib"
+	want := "kernel/data kernel/tenancy cmd/server tools/migcheck internal/testlib"
 	if got := strings.Join(dataImporters(), " "); got != want {
 		t.Fatalf("the list of packages that may import the data layer changed: %q, was %q: a change here is a design decision", got, want)
 	}

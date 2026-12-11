@@ -77,7 +77,7 @@ func rulesListing(t *testing.T, files ...string) string {
 
 // A file on the generated-files list is not held to dupl, and to nothing else.
 func TestLintGateSkipsOnlyDuplicateCodeForAGeneratedFile(t *testing.T) {
-	needTools(t, "golangci-lint", "jq")
+	needTools(t, "golangci-lint", "lintfilter")
 	src := strings.Replace(lintSource(), "%s", "rec"+"ieve", 1)
 	listed := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": src, "quality/rules.json": rulesListing(t, "a.go")})
 	r := runScript(t, listed, nil, "scripts/quality/lint-go.sh", listed)
@@ -94,7 +94,7 @@ func TestLintGateSkipsOnlyDuplicateCodeForAGeneratedFile(t *testing.T) {
 
 // The list is matched by exact path: a file next to a listed one, or a listed name in another directory, is judged.
 func TestLintGateStillHoldsEveryOtherFileToDuplicateCode(t *testing.T) {
-	needTools(t, "golangci-lint", "jq")
+	needTools(t, "golangci-lint", "lintfilter")
 	twins := "// Package fx is a fixture.\npackage fx\n\n" + twin("One") + strings.TrimSuffix(twin("Two"), "\n")
 	for name, files := range map[string]map[string]string{
 		"not listed":            {"a.go": twins, "quality/rules.json": rulesListing(t)},

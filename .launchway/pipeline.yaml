@@ -58,6 +58,7 @@ steps:
   # ---- the judge: main's gates over main's protected files and this change's others --------------------
   judge:
     description: The gates of the target branch judge this change; protected paths need the owner's approval
+    services: [test-postgres]
     run: |
       sh scripts/ci/judge.sh refs/remotes/origin/main
     resources: { cpu: 2, cpu_limit: 3, memory: 4Gi, memory_limit: 8Gi }
