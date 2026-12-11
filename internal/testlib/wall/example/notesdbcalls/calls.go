@@ -10,11 +10,14 @@ import (
 )
 
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb.
-func Calls() []call.Call[notesdb.Queries] {
-	return []call.Call[notesdb.Queries]{
-		{Name: "AddNote", Run: runAddNote},
-		{Name: "GetNote", Run: runGetNote},
-		{Name: "ListNotes", Run: runListNotes},
+func Calls() call.Table[notesdb.Queries] {
+	return call.Table[notesdb.Queries]{
+		Names: []string{"AddNote", "GetNote", "ListNotes"},
+		Calls: []call.Call[notesdb.Queries]{
+			{Name: "AddNote", Run: runAddNote},
+			{Name: "GetNote", Run: runGetNote},
+			{Name: "ListNotes", Run: runListNotes},
+		},
 	}
 }
 

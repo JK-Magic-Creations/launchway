@@ -1,6 +1,7 @@
 package archtest
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -205,41 +206,223 @@ func checkKernelImport(s *source, r rule) []hit {
 // wallViolation is a package that registers module migrations and has no test of the wall.
 type wallViolation struct{ rel, msg string }
 
-// checkWallTested refuses a package that hands the kernel module migrations (a literal of kernel/module.Migrations in code
-// that is not a test) and has no test, in the same directory, that calls wall.Run: a module whose tables nobody proved walled
-// is a module that can leak. The rule's targets are two names, the type of the migrations and the suite's entry point, each
-// named from the module's root; its home lists the directories that register migrations on purpose without the test.
+// checkWallTested holds a module to the wall suite. The rule's targets are three names, each from the module's root: the
+// type of the migrations, the suite's entry point and the suite's Module type. It refuses
+//   - a package that makes a value of the migrations type in code that is not a test (a literal, a variable, a conversion,
+//     new, or a function that returns one, whatever name or alias the type is reached by) when no test of the same directory
+//     has wall.Run as one of the top-level statements of a Test function, with nothing before it that can return: a call
+//     under an if, a loop, a switch, a function literal or t.Run may never run;
+//   - a wall.Module that is not given the call table of its generated queries as exactly the call `<package>calls.Calls()`,
+//     in a literal or an assignment, in any file: a hand-cut table would let the suite skip a query.
+//
+// Its home lists the directories that register migrations on purpose without the test.
 func checkWallTested(sources []*source, r rule) []wallViolation {
-	if len(r.Targets) != 2 {
-		return []wallViolation{{rel: "quality/rules.json", msg: "the walltested rule names the migrations type and the suite's entry point"}}
+	if len(r.Targets) != 3 {
+		return []wallViolation{{rel: "quality/rules.json", msg: "the walltested rule names the migrations type, the suite's entry point and its Module type"}}
 	}
+	typeDir := path.Dir(r.Targets[0])
 	registers := make(map[string]*source, len(sources))
 	tested := map[string]bool{}
+	var out []wallViolation
 	for _, s := range sources {
 		dir := path.Dir(s.rel)
-		ast.Inspect(s.file, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.CompositeLit:
-				if sel, ok := n.Type.(*ast.SelectorExpr); ok && !s.isTest && s.namedFrom(sel.Sel, r.Targets[0]) {
-					registers[dir] = s
-				}
-			case *ast.CallExpr:
-				if s.isTest && s.namedFrom(calleeIdent(n.Fun), r.Targets[1]) {
-					tested[dir] = true
-				}
-			}
-			return true
-		})
+		if !s.isTest && dir != typeDir && makesMigrations(s, r.Targets[0]) {
+			registers[dir] = s
+		}
+		if s.isTest && runsTheSuite(s, r.Targets[1]) {
+			tested[dir] = true
+		}
+		out = append(out, uncheckedTables(s, r.Targets[2])...)
 	}
-	var out []wallViolation
 	for dir, s := range registers {
 		if tested[dir] || slices.Contains(r.Home, path.Dir(s.rel)) {
 			continue
 		}
-		out = append(out, wallViolation{rel: dir, msg: "this package registers module migrations and no test in it calls " + r.Targets[1]})
+		out = append(out, wallViolation{rel: dir, msg: "this package makes module migrations and no test in it runs " + r.Targets[1] + " as an unconditional top-level statement of a Test function"})
 	}
-	slices.SortFunc(out, func(a, b wallViolation) int { return strings.Compare(a.rel, b.rel) })
+	slices.SortFunc(out, func(a, b wallViolation) int { return strings.Compare(a.rel+a.msg, b.rel+b.msg) })
 	return out
+}
+
+// typeIs says whether a type, through aliases and a pointer, is the named type the target names.
+func (s *source) typeIs(t types.Type, target string) bool {
+	if t == nil {
+		return false
+	}
+	t = types.Unalias(t)
+	if p, ok := t.(*types.Pointer); ok {
+		t = types.Unalias(p.Elem())
+	}
+	n, ok := t.(*types.Named)
+	return ok && s.keyOf(n.Origin().Obj()) == "//"+target
+}
+
+// makesMigrations says whether the file makes a value of the type: a literal, a variable of the type, a conversion or new
+// of it, or a function that returns it.
+func makesMigrations(s *source, target string) bool {
+	if s.info == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		found = found || s.makesValue(n, target)
+		return true
+	})
+	return found
+}
+
+// makesValue says whether one node makes a value of the type.
+func (s *source) makesValue(n ast.Node, target string) bool {
+	switch n := n.(type) {
+	case *ast.CompositeLit:
+		return s.typeIs(s.info.TypeOf(n), target)
+	case *ast.ValueSpec:
+		return slices.ContainsFunc(n.Names, func(name *ast.Ident) bool { return s.typeIs(s.info.TypeOf(name), target) })
+	case *ast.CallExpr:
+		return s.convertsOrNews(n) && s.typeIs(s.info.TypeOf(n), target)
+	case *ast.FuncType:
+		return n.Results != nil && slices.ContainsFunc(n.Results.List, func(f *ast.Field) bool { return s.typeIs(s.info.TypeOf(f.Type), target) })
+	}
+	return false
+}
+
+// convertsOrNews says whether a call is a conversion to a type or a call of new.
+func (s *source) convertsOrNews(call *ast.CallExpr) bool {
+	if tv, ok := s.info.Types[call.Fun]; ok && tv.IsType() {
+		return true
+	}
+	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	_, builtin := s.info.Uses[id].(*types.Builtin)
+	return builtin
+}
+
+// runsTheSuite says whether a Test function of the file has the entry point as a top-level statement that no earlier
+// statement can skip by returning.
+func runsTheSuite(s *source, target string) bool {
+	for _, decl := range s.file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || fn.Body == nil || !strings.HasPrefix(fn.Name.Name, "Test") {
+			continue
+		}
+		for _, st := range fn.Body.List {
+			if es, isExpr := st.(*ast.ExprStmt); isExpr && s.callsEntry(es.X, target) {
+				return true
+			}
+			if canReturn(st) {
+				break
+			}
+		}
+	}
+	return false
+}
+
+// canReturn says whether a statement holds a return or a goto outside any function literal.
+func canReturn(st ast.Stmt) bool {
+	found := false
+	ast.Inspect(st, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ReturnStmt:
+			found = true
+		case *ast.BranchStmt:
+			found = found || n.Tok == token.GOTO
+		}
+		return !found
+	})
+	return found
+}
+
+// callsEntry says whether the expression is a call of the named function, with or without type arguments.
+func (s *source) callsEntry(e ast.Expr, target string) bool {
+	call, ok := ast.Unparen(e).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	fun := ast.Unparen(call.Fun)
+	switch f := fun.(type) {
+	case *ast.IndexExpr:
+		fun = f.X
+	case *ast.IndexListExpr:
+		fun = f.X
+	}
+	return s.namedFrom(calleeIdent(fun), target)
+}
+
+// uncheckedTables are the places in a file that give a wall.Module something other than the call of a generated table.
+func uncheckedTables(s *source, module string) []wallViolation {
+	if s.info == nil {
+		return nil
+	}
+	var out []wallViolation
+	bad := func(n ast.Node, what string) {
+		out = append(out, wallViolation{rel: fmt.Sprintf("%s:%d", s.rel, s.fset.Position(n.Pos()).Line), msg: what})
+	}
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CompositeLit:
+			s.checkModuleLiteral(n, module, bad)
+		case *ast.AssignStmt:
+			s.checkTableAssignment(n, module, bad)
+		}
+		return true
+	})
+	return out
+}
+
+const notGenerated = "a wall.Module's Calls must be exactly the call <package>calls.Calls() of a generated table"
+
+func (s *source) checkModuleLiteral(n *ast.CompositeLit, module string, bad func(ast.Node, string)) {
+	if !s.typeIs(s.info.TypeOf(n), module) {
+		return
+	}
+	given := false
+	for _, el := range n.Elts {
+		if kv, ok := el.(*ast.KeyValueExpr); ok && isName(kv.Key, "Calls") {
+			given = true
+			if !s.isGeneratedTable(kv.Value) {
+				bad(kv.Value, notGenerated)
+			}
+		}
+	}
+	if !given {
+		bad(n, "a wall.Module without Calls: give it the generated table, <package>calls.Calls()")
+	}
+}
+
+func (s *source) checkTableAssignment(n *ast.AssignStmt, module string, bad func(ast.Node, string)) {
+	for i, lhs := range n.Lhs {
+		sel, ok := lhs.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Calls" || !s.typeIs(s.info.TypeOf(sel.X), module) {
+			continue
+		}
+		if len(n.Rhs) != len(n.Lhs) || !s.isGeneratedTable(n.Rhs[i]) {
+			bad(n, notGenerated)
+		}
+	}
+}
+
+func isName(e ast.Expr, name string) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == name
+}
+
+// isGeneratedTable says whether the expression is the call of a function Calls, with no argument, of a package whose name ends in
+// "calls": the table tools/walltable writes.
+func (s *source) isGeneratedTable(e ast.Expr) bool {
+	call, ok := ast.Unparen(e).(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return false
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Calls" {
+		return false
+	}
+	fn, ok := s.info.Uses[sel.Sel].(*types.Func)
+	return ok && fn.Signature().Recv() == nil && fn.Pkg() != nil && strings.HasSuffix(fn.Pkg().Name(), "calls")
 }
 
 // calleeIdent is the name a call expression calls: the identifier or the selected name.

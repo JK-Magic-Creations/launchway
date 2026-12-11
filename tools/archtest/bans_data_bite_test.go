@@ -32,7 +32,25 @@ var tenancyFixture = map[string]string{
 // wallFixture is a tree with the type of module migrations and the wall suite's entry points.
 var wallFixture = map[string]string{
 	"kernel/module/m.go":            "package module\n\ntype Migrations struct{ Dir string }\n",
-	"internal/testlib/wall/wall.go": "package wall\n\nfunc Run() {}\n\nfunc Check() {}\n",
+	"internal/testlib/wall/wall.go": "package wall\n\nimport \"testing\"\n\ntype Module struct{ Calls any }\n\nfunc Run(t *testing.T) { t.Fatal(\"x\") }\n\nfunc Check(t *testing.T) { t.Fatal(\"x\") }\n",
+	"modules/notes/notescalls/c.go": "package notescalls\n\nfunc Calls(...any) []any { return nil }\n",
+}
+
+// migLit is a module file that makes its migrations with a literal.
+var migLit = head + "import \"example.test/fx/kernel/module\"\n\nfunc f() any { return module.Migrations{Dir: \"migrations\"} }\n"
+
+// wallTestSource is a test file of a module whose one Test function has the body.
+func wallTestSource(body string) string {
+	return head + "import (\n\t\"testing\"\n\n\t\"example.test/fx/internal/testlib/wall\"\n)\n\nfunc TestWall(t *testing.T) {\n\t" + body + "\n}\n"
+}
+
+func wallTest(body string) map[string]string {
+	return map[string]string{"modules/notes/notes_test.go": wallTestSource(body)}
+}
+
+// wallModule is a test file that builds a wall.Module with the given fields.
+func wallModule(fields string) string {
+	return head + "import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nvar tbl = 1\n\nfunc cut(x []any) []any { return x }\n\nfunc f() any {\n\t_ = notescalls.Calls\n\treturn wall.Module{" + fields + "}\n}\n"
 }
 
 func overlay(base map[string]string, more map[string]string) map[string]string {
@@ -72,14 +90,34 @@ var tenancyFixtures = []dataFixture{
 	tf("the Organization read from the context for logs", "kernel/observe/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.OrganizationIDFromContext() }\n", "", tenancyFixture),
 	tf("the Organization read from the context for the audit trail", "kernel/events/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.OrganizationIDFromContext() }\n", "", tenancyFixture),
 	tf("another function of the tenancy part", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.InOrg() }\n", "", tenancyFixture),
-	tf("a module that registers migrations and has no test of the wall", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nfunc f() any { return module.Migrations{Dir: \"migrations\"} }\n", "wall-tested", wallFixture),
-	tf("a module whose test calls wall.Run", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nfunc f() any { return module.Migrations{Dir: \"migrations\"} }\n", "",
-		overlay(wallFixture, map[string]string{"modules/notes/notes_test.go": head + "import \"example.test/fx/internal/testlib/wall\"\n\nfunc f() { wall.Run() }\n"})),
-	tf("a module whose test only calls wall.Check", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nfunc f() any { return module.Migrations{Dir: \"migrations\"} }\n", "wall-tested",
-		overlay(wallFixture, map[string]string{"modules/notes/notes_test.go": head + "import \"example.test/fx/internal/testlib/wall\"\n\nfunc f() { wall.Check() }\n"})),
-	tf("a module that registers migrations in a test of another package", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nfunc f() any { return module.Migrations{Dir: \"migrations\"} }\n", "wall-tested",
-		overlay(wallFixture, map[string]string{"modules/other/other_test.go": head + "import \"example.test/fx/internal/testlib/wall\"\n\nfunc f() { wall.Run() }\n"})),
-	tf("the fixture module that leaks on purpose", "internal/testlib/wall/leaky/leaky.go", head+"import \"example.test/fx/kernel/module\"\n\nfunc f() any { return module.Migrations{Dir: \"migrations\"} }\n", "", wallFixture),
+	tf("a module that registers migrations and has no test of the wall", "modules/notes/notes.go", migLit, "wall-tested", wallFixture),
+	tf("a module whose test calls wall.Run", "modules/notes/notes.go", migLit, "", overlay(wallFixture, wallTest("wall.Run(t)"))),
+	tf("a module whose test only calls wall.Check", "modules/notes/notes.go", migLit, "wall-tested", overlay(wallFixture, wallTest("wall.Check(t)"))),
+	tf("a module that registers migrations in a test of another package", "modules/notes/notes.go", migLit, "wall-tested",
+		overlay(wallFixture, map[string]string{"modules/other/other_test.go": wallTestSource("wall.Run(t)")})),
+	tf("the fixture module that leaks on purpose", "internal/testlib/wall/leaky/leaky.go", migLit, "", wallFixture),
+	tf("migrations made by a variable and a field", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nfunc f() any {\n\tvar m module.Migrations\n\tm.Dir = \"x\"\n\treturn m\n}\n", "wall-tested", wallFixture),
+	tf("migrations made through an alias", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\ntype mig = module.Migrations\n\nfunc f() any { return mig{Dir: \"x\"} }\n", "wall-tested", wallFixture),
+	tf("migrations made by a defined function's result", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nfunc f() (m module.Migrations) { return }\n", "wall-tested", wallFixture),
+	tf("migrations made by new", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nfunc f() any { return new(module.Migrations) }\n", "wall-tested", wallFixture),
+	tf("migrations made by a pointer literal", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nfunc f() any { return &module.Migrations{} }\n", "wall-tested", wallFixture),
+	tf("migrations made by a function value", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nfunc f() any { return func() module.Migrations { return module.Migrations{} } }\n", "wall-tested", wallFixture),
+	tf("wall.Run under an if", "modules/notes/notes.go", migLit, "wall-tested", overlay(wallFixture, wallTest("if t != nil {\n\t\twall.Run(t)\n\t}"))),
+	tf("wall.Run in a loop", "modules/notes/notes.go", migLit, "wall-tested", overlay(wallFixture, wallTest("for range 0 {\n\t\twall.Run(t)\n\t}"))),
+	tf("wall.Run in a switch", "modules/notes/notes.go", migLit, "wall-tested", overlay(wallFixture, wallTest("switch {\n\tcase false:\n\t\twall.Run(t)\n\t}"))),
+	tf("wall.Run in a function literal", "modules/notes/notes.go", migLit, "wall-tested", overlay(wallFixture, wallTest("func() { wall.Run(t) }"))),
+	tf("wall.Run in a subtest", "modules/notes/notes.go", migLit, "wall-tested", overlay(wallFixture, wallTest("t.Run(\"x\", func(t *testing.T) { wall.Run(t) })"))),
+	tf("wall.Run after a return", "modules/notes/notes.go", migLit, "wall-tested", overlay(wallFixture, wallTest("if t == nil {\n\t\treturn\n\t}\n\twall.Run(t)"))),
+	tf("wall.Run in a function that is not a test", "modules/notes/notes.go", migLit, "wall-tested",
+		overlay(wallFixture, map[string]string{"modules/notes/notes_test.go": head + "import (\n\t\"testing\"\n\n\t\"example.test/fx/internal/testlib/wall\"\n)\n\nfunc helper(t *testing.T) { wall.Run(t) }\n"})),
+	tf("a module's table that is the generated call", "modules/m/m_test.go", wallModule("Calls: notescalls.Calls()"), "", wallFixture),
+	tf("a module's table that is cut", "modules/m/m_test.go", wallModule("Calls: cut(notescalls.Calls())"), "wall-tested", wallFixture),
+	tf("a module's table that is a variable", "modules/m/m_test.go", wallModule("Calls: tbl"), "wall-tested", wallFixture),
+	tf("a module's table that is a literal", "modules/m/m_test.go", wallModule("Calls: []any{}"), "wall-tested", wallFixture),
+	tf("a module's table that is a call with an argument", "modules/m/m_test.go", wallModule("Calls: notescalls.Calls(1)"), "wall-tested", wallFixture),
+	tf("a module with no table", "modules/m/m_test.go", wallModule(""), "wall-tested", wallFixture),
+	tf("a module's table assigned later", "modules/m/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()[:0]\n}\n", "wall-tested", wallFixture),
+	tf("a module's table assigned from the generated call", "modules/m/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()\n}\n", "", wallFixture),
 	tf("a local function called Global", "modules/m/a.go", head+"func Global() {}\n\nfunc f() { Global() }\n", "", nil),
 }
 

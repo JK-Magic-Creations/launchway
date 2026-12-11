@@ -48,3 +48,23 @@ func TestTuneCallsTheHookOnlyWhenThereIsOne(t *testing.T) {
 		t.Fatal("Ptr")
 	}
 }
+
+func TestATableMustHoldACallForEveryNameAndNothingElse(t *testing.T) {
+	whole := Table[int]{Names: []string{"A", "B"}, Calls: []Call[int]{{Name: "A"}, {Name: "B"}}}
+	if got := whole.Problems(); len(got) != 0 {
+		t.Fatalf("a whole table: %v", got)
+	}
+	for name, tb := range map[string]Table[int]{
+		"cut":        {Names: []string{"A", "B"}, Calls: []Call[int]{{Name: "A"}}},
+		"extra":      {Names: []string{"A"}, Calls: []Call[int]{{Name: "A"}, {Name: "Z"}}},
+		"empty":      {},
+		"twice":      {Names: []string{"A", "A"}, Calls: []Call[int]{{Name: "A"}}},
+		"two calls":  {Names: []string{"A"}, Calls: []Call[int]{{Name: "A"}, {Name: "A"}}},
+		"names cut":  {Names: []string{"A"}, Calls: []Call[int]{{Name: "A"}, {Name: "B"}}},
+		"only names": {Names: []string{"A"}},
+	} {
+		if len(tb.Problems()) == 0 {
+			t.Errorf("%s: a broken table was accepted", name)
+		}
+	}
+}

@@ -1,19 +1,23 @@
-// Command walltable writes the call table of each generated query package named on the command line (a directory of the
-// repository), to calls.go in a sibling directory named for the package with "calls" added: notesdb gets notesdbcalls.
+// Command walltable writes the call table of each module's generated query package, to calls.go in a sibling directory named for the package with "calls" added: notesdb gets notesdbcalls.
 // With -check it writes nothing and fails when a file differs from what it would write, as `make generated` needs.
-// Usage: walltable [-check] QUERY_DIR...
+// The packages are found, not listed: every output directory of sqlc.yaml that quality/rules.json does not name as a system
+// or fixture query directory (migrations.query_dirs) is a module's, so a module's queries cannot be left out of the check.
+// Usage: walltable [-check]
 package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 
 	"golang.org/x/tools/go/packages"
+	"gopkg.in/yaml.v3"
 
 	"github.com/jk-magic-creations/launchway-kernel/tools/internal/report"
 	"github.com/jk-magic-creations/launchway-kernel/tools/internal/sink"
@@ -39,8 +43,8 @@ func judge(args []string, out, errOut *sink.Sink) int {
 	flags := flag.NewFlagSet("walltable", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	check := flags.Bool("check", false, "write nothing; fail when a table is stale")
-	if err := flags.Parse(args); err != nil || flags.NArg() == 0 {
-		errOut.Println("usage: walltable [-check] QUERY_DIR...")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
+		errOut.Println("usage: walltable [-check]")
 		return 2
 	}
 	root, err := os.OpenRoot(".")
@@ -53,8 +57,17 @@ func judge(args []string, out, errOut *sink.Sink) int {
 			errOut.Println(report.Text(cerr))
 		}
 	}()
+	dirs, err := modulePackages(root)
+	if err != nil {
+		errOut.Println(report.Text(err))
+		return 1
+	}
+	if len(dirs) == 0 {
+		errOut.Println("walltable: sqlc.yaml names no module's queries: a check that sees nothing passes nothing")
+		return 1
+	}
 	status := 0
-	for _, dir := range flags.Args() {
+	for _, dir := range dirs {
 		if msg := table(root, dir, *check); msg != "" {
 			errOut.Println(msg)
 			status = 1
@@ -106,4 +119,50 @@ func textOf(err error) string {
 		return "no error"
 	}
 	return report.Text(err)
+}
+
+// modulePackages are the output directories of sqlc.yaml that are a module's: all but the ones the rules file lists.
+func modulePackages(root *os.Root) ([]string, error) {
+	text, err := root.ReadFile("sqlc.yaml")
+	if err != nil {
+		return nil, err
+	}
+	var cfg struct {
+		SQL []struct {
+			Gen struct {
+				Go struct {
+					Out string `yaml:"out"`
+				} `yaml:"go"`
+			} `yaml:"gen"`
+		} `yaml:"sql"`
+	}
+	if err = yaml.Unmarshal(text, &cfg); err != nil {
+		return nil, err
+	}
+	raw, err := root.ReadFile("quality/rules.json")
+	if err != nil {
+		return nil, err
+	}
+	var rules struct {
+		Migrations struct {
+			QueryDirs []struct {
+				Out string `json:"out"`
+			} `json:"query_dirs"`
+		} `json:"migrations"`
+	}
+	if err = json.Unmarshal(raw, &rules); err != nil {
+		return nil, err
+	}
+	var own []string
+	for _, q := range rules.Migrations.QueryDirs {
+		own = append(own, path.Clean(q.Out))
+	}
+	var out []string
+	for _, e := range cfg.SQL {
+		if dir := path.Clean(e.Gen.Go.Out); !slices.Contains(own, dir) {
+			out = append(out, dir)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
 }

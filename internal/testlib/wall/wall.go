@@ -31,7 +31,7 @@ type Module[Q any] struct {
 	//   notesdbcalls.Calls()
 	// A query added to the package is in the table or `make generated` fails, so the suite runs every query without being
 	// told their names.
-	Calls []call.Call[Q]
+	Calls call.Table[Q]
 	// Seed writes a few rows for one Organization into every table of the module, through the module's own insert queries.
 	// tag is a short text that differs for each Organization: put it in the names and other text so a row of one
 	// Organization can be told from a row of the other. Ids must be fresh (uuid.NewV7). Seed is run bound to the
@@ -131,7 +131,12 @@ func Check[Q any](t testing.TB, m Module[Q]) Result {
 	if _, err := fs.Stat(m.Migrations.FS, orDefault(m.Migrations.Dir, "migrations")); err != nil {
 		t.Fatalf("wall: the module's migrations: %v", err)
 	}
-	return run(t, target{
+	return run(t, targetOf(m))
+}
+
+// targetOf is the module with its types taken away.
+func targetOf[Q any](m Module[Q]) target {
+	return target{
 		name:   m.Name,
 		source: SourceOf(m.Name, m.Migrations),
 		calls:  tableOf(m),
@@ -139,7 +144,7 @@ func Check[Q any](t testing.TB, m Module[Q]) Result {
 			return m.Seed(ctx, m.New(tx), org, tag)
 		},
 		tune: m.Tune,
-	})
+	}
 }
 
 // missing names what a module lacks of what the suite needs, or "".
@@ -151,8 +156,9 @@ func (m Module[Q]) missing() string {
 		return "a New"
 	case m.Seed == nil:
 		return "a Seed"
-	case len(m.Calls) == 0:
-		return "a table of its queries (Calls), written by tools/walltable"
+	}
+	if problems := m.Calls.Problems(); len(problems) > 0 {
+		return "a whole table of its queries (Calls, written by tools/walltable): " + strings.Join(problems, "; ")
 	}
 	return ""
 }
@@ -181,8 +187,8 @@ type targetCall struct {
 }
 
 func tableOf[Q any](m Module[Q]) []targetCall {
-	out := make([]targetCall, 0, len(m.Calls))
-	for _, c := range m.Calls {
+	out := make([]targetCall, 0, len(m.Calls.Calls))
+	for _, c := range m.Calls.Calls {
 		out = append(out, targetCall{name: c.Name, unsupported: c.Unsupported,
 			run: func(ctx context.Context, tx tenancy.Tx, v call.Values, tune call.TuneFunc) call.Outcome {
 				return c.Run(ctx, m.New(tx), v, tune)

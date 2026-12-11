@@ -51,6 +51,45 @@ type Call[Q any] struct {
 	Run func(ctx context.Context, q *Q, v Values, tune TuneFunc) Outcome
 }
 
+// Table is every query of a module's generated query package: Names lists the methods the generator found, Calls how to call
+// each. The two are written together; the suite refuses a table in which they differ.
+type Table[Q any] struct {
+	// Names are the names of the package's queries.
+	Names []string
+	// Calls are the calls, one for each name.
+	Calls []Call[Q]
+}
+
+// Problems says what is wrong with the table: no queries, a query with no call, a call of no query, a name twice.
+func (t Table[Q]) Problems() []string {
+	var out []string
+	if len(t.Names) == 0 {
+		out = append(out, "the table lists no query")
+	}
+	have := make(map[string]int, len(t.Calls))
+	for _, c := range t.Calls {
+		have[c.Name]++
+	}
+	seen := make(map[string]bool, len(t.Names))
+	for _, name := range t.Names {
+		switch {
+		case seen[name]:
+			out = append(out, "the query "+name+" is listed twice")
+		case have[name] == 0:
+			out = append(out, "the query "+name+" has no call in the table")
+		case have[name] > 1:
+			out = append(out, "the query "+name+" has more than one call in the table")
+		}
+		seen[name] = true
+	}
+	for _, c := range t.Calls {
+		if !seen[c.Name] {
+			out = append(out, "the call "+c.Name+" is of no query the table lists")
+		}
+	}
+	return out
+}
+
 // Tune calls the hook, when there is one, for one argument.
 func Tune[T any](f TuneFunc, query string, arg *T) {
 	if f != nil {

@@ -3,7 +3,6 @@ package wall
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -128,19 +127,18 @@ func TestTheSuiteCatchesEachClassOfLeak(t *testing.T) {
 }
 
 func TestAQueryWithAnArgumentOfATypeTheTableCannotMakeIsAFinding(t *testing.T) {
-	m := exampleModule(t)
-	m.Calls = slices.Clone(m.Calls)
-	for i := range m.Calls {
-		if m.Calls[i].Name == "GetNote" {
-			m.Calls[i].Unsupported = []string{"chan int"}
+	tg := targetOf(exampleModule(t))
+	for i := range tg.calls {
+		if tg.calls[i].name == "GetNote" {
+			tg.calls[i].unsupported = []string{"chan int"}
 		}
 	}
-	got := kinds(Check(t, m))
+	got := kinds(run(t, tg))
 	if len(got[CannotCall]) != 1 || got[CannotCall][0].Query != "GetNote" {
 		t.Errorf("a query with an argument the table cannot make: %v", got[CannotCall])
 	}
-	m.Tune = func(string, any) {}
-	if got := kinds(Check(t, m)); len(got[CannotCall]) != 0 {
+	tg.tune = func(string, any) {}
+	if got := kinds(run(t, tg)); len(got[CannotCall]) != 0 {
 		t.Errorf("a module with a Tune function takes the argument on: %v", got[CannotCall])
 	}
 }
@@ -149,10 +147,6 @@ func TestAModuleNeedsACallTable(t *testing.T) {
 	m := exampleModule(t)
 	if got := m.missing(); got != "" {
 		t.Fatalf("a whole module lacks %q", got)
-	}
-	m.Calls = nil
-	if got := m.missing(); !strings.Contains(got, "Calls") {
-		t.Fatalf("a module with no call table lacks %q", got)
 	}
 	for name, mutate := range map[string]func(*Module[notesdb.Queries]){
 		"name": func(m *Module[notesdb.Queries]) { m.Name = "" },

@@ -132,16 +132,15 @@ judge-e2e: tools
 # The typed queries (sqlc) are generated from the .sql files beside their package, and the generated code is committed.
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.
 # The call tables of the wall suite (tools/walltable) are generated from the same sqlc output, one for each module's queries
-# package named here, and checked by the same gate.
-WALL_QUERIES := internal/testlib/wall/example/notesdb internal/testlib/wall/leaky/leakydb
+# package (found from sqlc.yaml, not listed here), and checked by the same gate.
 
 generated: $(STAMPS)/sqlc-$(SQLC_VERSION) $(GATE_STAMP)
 	sh scripts/quality/generated.sh
-	$(TOOLBIN)/walltable -check $(WALL_QUERIES)
+	$(TOOLBIN)/walltable -check
 
 generate: $(STAMPS)/sqlc-$(SQLC_VERSION) $(GATE_STAMP)
 	sqlc generate
-	$(TOOLBIN)/walltable $(WALL_QUERIES)
+	$(TOOLBIN)/walltable
 
 # Import rules, banned calls, forbidden comments, tolerated-list files, the pipeline against this file, and the
 # migration check (which migrates into a throwaway PostgreSQL).

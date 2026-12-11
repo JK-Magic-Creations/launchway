@@ -92,7 +92,7 @@ func TestTheTableCallsEveryQueryAndOnlyTheQueries(t *testing.T) {
 	}
 	text := string(out)
 	for _, want := range []string{
-		`{Name: "Save", Run: runSave}`, `{Name: "Rows", Run: runRows}`, `{Name: "Count", Run: runCount}`, `{Name: "Drop", Run: runDrop}`,
+		`Names: []string{"Count", "Drop", "Rows", "Save", "Short", "Weird"}`, `{Name: "Save", Run: runSave}`, `{Name: "Rows", Run: runRows}`, `{Name: "Count", Run: runCount}`, `{Name: "Drop", Run: runDrop}`,
 		`{Name: "Weird", Run: runWeird, Unsupported: []string{"chan int"}}`, `{Name: "Short", Run: runShort, Unsupported: []string{"int16"}}`,
 		"a1 := q.Status(v.Text())", "out.Number, out.HasNumber = r0, true", "out.Err = qr.Drop(ctx, a1)",
 		"call.Each(&out.Returned, r0, collectqRow)", "call.Deref(dst, v.Maybe, collectqInner)", "call.Bytes(dst, v.Raw)",

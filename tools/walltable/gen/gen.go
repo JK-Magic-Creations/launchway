@@ -36,8 +36,9 @@ func Render(pkg *packages.Package, outName string) ([]byte, error) {
 	}
 	w := &writer{pkg: pkg.Types, imports: map[string]string{}, helpers: map[string]string{}, order: nil}
 	methods := queryMethods(obj.Type())
-	var calls, bodies strings.Builder
+	var calls, bodies, names strings.Builder
 	for _, m := range methods {
+		fmt.Fprintf(&names, "%q, ", m.Name())
 		body, unsupported, err := w.query(m)
 		if err != nil {
 			return nil, err
@@ -63,7 +64,7 @@ func Render(pkg *packages.Package, outName string) ([]byte, error) {
 		src.WriteString("\n")
 	}
 	src.Truncate(src.Len() - 1)
-	fmt.Fprintf(&src, ")\n\n// Calls is every query of %s.\nfunc Calls() []call.Call[%s.Queries] {\n\treturn []call.Call[%s.Queries]{\n%s\t}\n}\n", pkg.PkgPath, pkg.Name, pkg.Name, calls.String())
+	fmt.Fprintf(&src, ")\n\n// Calls is every query of %s.\nfunc Calls() call.Table[%s.Queries] {\n\treturn call.Table[%s.Queries]{\n\t\tNames: []string{%s},\n\t\tCalls: []call.Call[%s.Queries]{\n%s\t\t},\n\t}\n}\n", pkg.PkgPath, pkg.Name, pkg.Name, strings.TrimSuffix(names.String(), ", "), pkg.Name, calls.String())
 	src.WriteString(bodies.String())
 	for _, key := range w.order {
 		src.WriteString(w.helpers[key])

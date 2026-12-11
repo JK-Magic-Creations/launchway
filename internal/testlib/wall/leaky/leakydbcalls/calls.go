@@ -10,16 +10,19 @@ import (
 )
 
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky/leakydb.
-func Calls() []call.Call[leakydb.Queries] {
-	return []call.Call[leakydb.Queries]{
-		{Name: "AddHelperRow", Run: runAddHelperRow},
-		{Name: "AddName", Run: runAddName},
-		{Name: "AddScrap", Run: runAddScrap},
-		{Name: "CountScraps", Run: runCountScraps},
-		{Name: "ListHelperRows", Run: runListHelperRows},
-		{Name: "ListScraps", Run: runListScraps},
-		{Name: "ListScrapsFor", Run: runListScrapsFor},
-		{Name: "RewriteScrap", Run: runRewriteScrap},
+func Calls() call.Table[leakydb.Queries] {
+	return call.Table[leakydb.Queries]{
+		Names: []string{"AddHelperRow", "AddName", "AddScrap", "CountScraps", "ListHelperRows", "ListScraps", "ListScrapsFor", "RewriteScrap"},
+		Calls: []call.Call[leakydb.Queries]{
+			{Name: "AddHelperRow", Run: runAddHelperRow},
+			{Name: "AddName", Run: runAddName},
+			{Name: "AddScrap", Run: runAddScrap},
+			{Name: "CountScraps", Run: runCountScraps},
+			{Name: "ListHelperRows", Run: runListHelperRows},
+			{Name: "ListScraps", Run: runListScraps},
+			{Name: "ListScrapsFor", Run: runListScrapsFor},
+			{Name: "RewriteScrap", Run: runRewriteScrap},
+		},
 	}
 }
 
