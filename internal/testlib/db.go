@@ -109,8 +109,8 @@ func LoginPool(t testing.TB, db *pgxpool.Pool, login string) *pgxpool.Pool {
 // ProbeLogin runs a script as the administrator on the database of a pool Database gave, to set up a login for one test:
 // the script is a script with placeholders {{.S}} (a suffix that is unique to the test) and {{.DB}} (the quoted database name),
 // and it creates a role named lwt_probe_{{.S}}, whose password is its name. It returns a pool connected as that login.
-// The database the script made things in is swept with the others; the roles stay on the throwaway server, named for
-// their suffix so no test meets another's.
+// The roles are dropped when the test ends (they are named for their suffix, so no test meets another's); the database
+// is dropped with its clone.
 func ProbeLogin(t testing.TB, db *pgxpool.Pool, script string) *pgxpool.Pool {
 	t.Helper()
 	admin := NeedPostgres(t)
@@ -128,7 +128,19 @@ func ProbeLogin(t testing.TB, db *pgxpool.Pool, script string) *pgxpool.Pool {
 	if err = runScript(t.Context(), databaseURL(admin, database), out); err != nil {
 		t.Fatalf("probe script %s: %v", script, err)
 	}
+	t.Cleanup(func() {
+		ctx, cancel := CleanupContext()
+		defer cancel()
+		if derr := runScript(ctx, databaseURL(admin, database), dropProbes(suffix)); derr != nil {
+			t.Logf("drop the probe roles: %v", derr)
+		}
+	})
 	return LoginPool(t, db, role)
+}
+
+// dropProbes renders the script that drops every role a probe script made, by their common suffix.
+func dropProbes(suffix string) string {
+	return strings.ReplaceAll(ddlText("drop_probe.sql"), "SUFFIX", suffix)
 }
 
 func clone(t testing.TB, login string, sources []data.Source, empty bool) *pgxpool.Pool {
@@ -184,8 +196,14 @@ func cloneURL(t testing.TB, login string, sources []data.Source, empty bool) str
 	if err = runScript(ctx, databaseURL(admin, name), renderSetup(t, setup.Access)); err != nil {
 		t.Fatalf("grant access: %v", err)
 	}
-	// Nothing drops the clone when the test ends: the context of a test has ended by the time its cleanups run, and a
-	// helper may not make a context of its own. The next run that makes a template sweeps what is an hour old (see sweep).
+	// The sweep (see sweep) is the backstop for a run that is killed before its cleanups run.
+	t.Cleanup(func() {
+		ctx, cancel := CleanupContext()
+		defer cancel()
+		if derr := dropDatabase(ctx, admin, name); derr != nil {
+			t.Logf("drop %s: %v", name, derr)
+		}
+	})
 	return loginURL(admin, login, name)
 }
 

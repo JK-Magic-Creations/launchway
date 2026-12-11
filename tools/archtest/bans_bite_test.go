@@ -64,6 +64,8 @@ var waitFixtures = []banFixture{
 	{"random v2 (a package under math/rand)", code, head + "import _ \"math/rand/v2\"\n", "random"},
 	{"secure random is fine", code, head + "import _ \"crypto/rand\"\n", ""},
 	{"root context", code, body("_ = context.Background()", "context"), "root-context"},
+	{"root context in the test helpers", "internal/testlib/c.go", body("_ = context.Background()", "context"), ""},
+	{"root context in a package under the test helpers", "internal/testlib/wall/c.go", body("_ = context.Background()", "context"), "root-context"},
 	{"todo context", code, body("_ = context.TODO()", "context"), "root-context"},
 	{"root context in main", "cmd/x/main.go", "package main\n\nimport \"context\"\n\nfunc main() { _ = context.Background() }\n", ""},
 	{"root context in a test", test, body("_ = context.Background()", "context"), ""},

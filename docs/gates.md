@@ -9,13 +9,13 @@
 | `tidy` | a `go.mod` or `go.sum` that `go mod tidy` would change |
 | `generated` | committed query code that differs from what `sqlc` generates from the `.sql` files (`make generate` rewrites it) |
 | `arch` | the import rules (including who may import the data layer), the banned things (the database driver outside the data layer, SQL text written in Go, embedded SQL), the shape of the tree, tolerated-list files, a pipeline that differs from the make targets, a migration or a query file that breaks the data conventions (`tools/migcheck`, read in `docs/data.md`) |
-| `lint` | anything the strict `golangci-lint` configuration reports |
+| `lint` | anything the strict `golangci-lint` configuration reports. The one exception: `dupl` does not judge a file on the generated-files list (matched by exact path); every other linter still does |
 | `lint-shell` | anything `shellcheck` reports in any script |
 | `docs` | a broken relative link or a misspelling in the Markdown |
 | `vulncheck` | a reachable known vulnerability in the code or its dependencies |
 | `licenses` | a dependency whose licence is not on the list in `quality/rules.json` |
 | `secrets` | a secret anywhere in the Git history, on any branch |
-| `test` | a failing test under the race detector, or a package below the coverage floor of `quality/rules.json` (80%) |
+| `test` | a failing test under the race detector, or a package below the coverage floor of `quality/rules.json` (80%). The one package exempt from the floor is a package whose every `.go` file is on the generated-files list of `quality/rules.json` (the list `make generated` verifies): one hand-written file, a test file too, and the floor applies again |
 
 `tools/archtest` and `tools/migcheck` run once, in `arch`; `test` runs everything else. The migration check parses with PostgreSQL's own parser through cgo, so building it needs a C compiler (the pinned pipeline image, `golang:1.27.4`, has one) and a throwaway PostgreSQL (`scripts/ci/test-postgres.sh`, a service of the pipeline step).
 
@@ -45,7 +45,7 @@ The rules match the object a name stands for, found by the type checker, not the
 
 - `math/rand`, `unsafe`, `plugin`, `import "C"`, `//go:linkname`, dot imports.
 - Any other expression, template or scripting engine: `text/template`, `html/template`, `expr`, `govaluate`, `sprig`, Lua, JavaScript and Starlark interpreters, `gojq`, Open Policy Agent. The repository has one expression language, CEL, in `kernel/expression`. One language, checked when saved.
-- `context.WithoutCancel`. Root contexts (`context.Background`, `context.TODO`) outside `package main`.
+- `context.WithoutCancel`. Root contexts (`context.Background`, `context.TODO`) outside `package main`, and outside the test helpers (`internal/testlib`, which make the one bounded context a test's cleanup needs: `testlib.CleanupContext`, because the context of a test is cancelled before its cleanups run).
 - The text of an error used as data. `err.Error()` (on any error) is allowed only as an argument to the logger (`log/slog`, `log`) or to a testing value's `Error`, `Fatal` or `Log`, returned from the `Error` method of an error type, or stored in a field of an error type. A function that returns it is refused at its own return. An error is never handed to `fmt.Sprint`, `Sprintf`, `Sprintln`, `Fprint`, `Fprintf`, `Fprintln`, `Append`, `Appendf` or `Appendln`: wrap it with `%w` or log it. The tools turn an error into report text through `tools/internal/report`, and tests through `testlib.ErrorText`; nothing else may. Use `errors.Is`, `errors.As` or a typed error.
 - `log.Fatal*` and `log.Panic*`, `os.Exit` and `syscall.Exit` outside a `package main`, `runtime.Goexit`, and `recover` outside `kernel/spawn` and `kernel/invariant`.
 - Reading the test flags: `flag.Lookup`, `flag.Visit*`, `os.Args` outside `main`, and the text `test.short`, `test.run`, `test.skip`, `test.list`. Methods found by name with `reflect`.
@@ -66,7 +66,7 @@ The rules match the object a name stands for, found by the type checker, not the
 
 **The shape of the tree.**
 
-- Layers: the kernel never reaches a module, a module never reaches another module, nothing reaches a command, product code never reaches `tools/`, and only test files reach `internal/testlib`. "Reaches" follows the whole chain of imports inside the repository, and the message names the chain.
+- Layers: the kernel never reaches a module, a module never reaches another module, nothing reaches a command, product code never reaches `tools/`, and only test files reach `internal/testlib` (the packages inside `internal/testlib` import one another and their own generated queries). "Reaches" follows the whole chain of imports inside the repository, and the message names the chain.
 - Every package sits in a layer named in `quality/rules.json`.
 - No Go code in a directory that starts with `_` or `.`, or in `testdata`, and no import of `testdata`.
 - One module: no other `go.mod`, no `go.work`, no `replace` or `exclude` in `go.mod`, and no `vendor` directory.

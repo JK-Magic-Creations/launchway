@@ -240,6 +240,40 @@ func TestProbeLoginMakesALoginThatIsDroppedAfterwards(t *testing.T) {
 	}
 }
 
+func TestTheCloneAndTheProbeRolesAreDroppedWhenTheTestEnds(t *testing.T) {
+	admin := NeedPostgres(t)
+	var database, role string
+	t.Run("inner", func(t *testing.T) {
+		db := Database(t, fixture.Source())
+		probe := ProbeLogin(t, db, "testdata/probe_plain.sql")
+		database, role = db.Config().ConnConfig.Database, probe.Config().ConnConfig.User
+	})
+	if database == "" || role == "" {
+		t.Fatal("the inner test did not run")
+	}
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := conn.Close(ctx); cerr != nil {
+			t.Error(cerr)
+		}
+	}()
+	databases, err := scalar[bool](ctx, conn, "database_exists.sql", database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles, err := scalar[bool](ctx, conn, "role_exists.sql", role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if databases || roles {
+		t.Fatalf("after the test: the database exists %v, the role exists %v", databases, roles)
+	}
+}
+
 func TestDataPoolRunsWithTheProductionHandleAndLimits(t *testing.T) {
 	pool := DataPool(t, fixture.Source())
 	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
@@ -280,11 +314,13 @@ func TestStaleDatabasesAreRecognisedByTheirDate(t *testing.T) {
 // dropAll removes databases a test made, whichever of them exist.
 func dropAll(t *testing.T, admin string, names ...string) {
 	t.Helper()
+	ctx, cancel := CleanupContext()
+	defer cancel()
 	for _, name := range names {
 		if name == "" {
 			continue
 		}
-		if err := dropDatabase(context.Background(), admin, name); err != nil {
+		if err := dropDatabase(ctx, admin, name); err != nil {
 			t.Logf("drop %s: %v", name, err)
 		}
 	}

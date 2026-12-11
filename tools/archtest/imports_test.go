@@ -56,7 +56,10 @@ func importRules(module string) []importRule {
 			},
 			"a module never imports another module", false, false},
 		{product, func(_, to string) bool { return in("tools")(to) }, "product code never imports the tools", false, false},
-		{anyPkg, func(_, to string) bool { return in("internal/testlib")(to) }, "test helpers are for test files only", true, false},
+		// The helpers' own packages (the helper, its fixtures, the wall suite and their generated queries) import one another;
+		// everything outside them reaches the helpers from test files only.
+		{func(p string) bool { return !in("internal/testlib")(p) }, func(_, to string) bool { return in("internal/testlib")(to) },
+			"test helpers are for test files only", true, false},
 		{func(p string) bool { return moduleOf(module, p) != "" }, func(_, to string) bool { return in("kernel/data")(to) },
 			"a module gets its transactions from the tenancy part, never from the data layer's pool", false, true},
 		{anyPkg, func(from, to string) bool { return in("kernel/data")(to) && !dataImporter(module, from) },
@@ -286,6 +289,15 @@ var importFixtures = []treeFixture{
 	{"product imports test helpers", map[string]string{
 		"kernel/a/a.go": imports(fx + "/internal/testlib"), "internal/testlib/t.go": "package testlib\n"},
 		"test helpers are for test files only"},
+	{"product imports a part of the test helpers", map[string]string{
+		"kernel/a/a.go": imports(fx + "/internal/testlib/wall"), "internal/testlib/wall/w.go": "package wall\n"},
+		"test helpers are for test files only"},
+	{"a tool imports a part of the test helpers", map[string]string{
+		"tools/t/t.go": imports(fx + "/internal/testlib/fixture/fixturedb"), "internal/testlib/fixture/fixturedb/d.go": "package fixturedb\n"},
+		"test helpers are for test files only"},
+	{"product reaches a part of the test helpers through a library", map[string]string{
+		"kernel/a/a.go": imports(fx + "/tools/x"), "tools/x/x.go": imports(fx + "/internal/testlib/wall"), "internal/testlib/wall/w.go": "package wall\n"},
+		"test helpers are for test files only"},
 	{"kernel test imports module", map[string]string{
 		"kernel/a/a.go": "package a\n", "kernel/a/a_test.go": imports(fx + "/modules/m"), "modules/m/m.go": "package m\n"},
 		"the kernel never imports a module"},
@@ -333,6 +345,16 @@ var importFixtures = []treeFixture{
 	{"module imports kernel and itself", map[string]string{
 		"modules/m/a.go": imports(fx + "/kernel/k"), "modules/m/b/b.go": imports(fx + "/modules/m"),
 		"kernel/k/k.go": "package k\n"},
+		""},
+	{"the parts of the test helpers import the helper and their generated queries", map[string]string{
+		"internal/testlib/wall/w.go": imports(fx + "/internal/testlib"), "internal/testlib/t.go": "package testlib\n"},
+		""},
+	{"a part of the test helpers imports its generated queries", map[string]string{
+		"internal/testlib/wall/w.go": imports(fx + "/internal/testlib/wall/walldb"), "internal/testlib/wall/walldb/q.go": "package walldb\n"},
+		""},
+	{"a test of a kernel part imports a part of the test helpers", map[string]string{
+		"kernel/a/a.go": "package a\n", "kernel/a/a_test.go": imports(fx + "/internal/testlib/wall"),
+		"internal/testlib/wall/w.go": "package wall\n"},
 		""},
 	{"test imports test helpers", map[string]string{
 		"kernel/a/a.go": "package a\n", "kernel/a/a_test.go": imports(fx + "/internal/testlib"),
