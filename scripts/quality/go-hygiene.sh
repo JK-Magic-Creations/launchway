@@ -7,13 +7,15 @@ set -eu
 mode="${1:?usage: go-hygiene.sh fmt|vet|tidy [DIR]}"
 dir="${2:-$(cd "$(dirname "$0")/../.." && pwd)}"
 cd "$dir"
+gofiles() {
+	find . \( -name .git -o -name .cache -o -name bin -o -name node_modules \) -prune -o -type f -name '*.go' "$@"
+}
 case "$mode" in
 fmt)
 	module=$(go list -m)
-	files=$(find . \( -name .git -o -name .cache -o -name bin -o -name node_modules \) -prune -o -name '*.go' -print)
-	[ -n "$files" ] || { echo "go-hygiene: no Go files found in $dir" >&2; exit 1; }
-	# shellcheck disable=SC2086 # file names hold no spaces
-	bad=$(gofmt -l $files; goimports -local "$module" -l $files)
+	count=$(gofiles -print | wc -l)
+	[ "$count" -gt 0 ] || { echo "go-hygiene: no Go files found in $dir" >&2; exit 1; }
+	bad="$(gofiles -exec gofmt -l {} + ; gofiles -exec goimports -local "$module" -l {} +)"
 	if [ -n "$bad" ]; then
 		echo "go-hygiene: these files need formatting (run gofmt -w and goimports -w -local $module):" >&2
 		echo "$bad" | sort -u >&2

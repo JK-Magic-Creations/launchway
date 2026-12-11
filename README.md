@@ -23,7 +23,7 @@ The full list is in [CONTRIBUTING.md](CONTRIBUTING.md) and the gates are describ
 
 ## How to run the checks
 
-You need Go (the version in `go.mod`), `make`, `git`, `curl`, `tar` and `xz`. The pinned tools install themselves into `bin/tools` on first use.
+You need Go (the version in `go.mod`), `make`, `git`, `curl`, `tar` and `xz`, and network access for the first run. The pinned tools install themselves into `bin/tools` on first use, and the self-tests of the vulnerability and licence gates download a small dependency.
 
 ```
 make check      # every gate, in the order the pipeline runs them, with the time each took

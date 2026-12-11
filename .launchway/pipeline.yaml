@@ -1,0 +1,171 @@
+# The pipeline of this repository. Every step runs make targets and nothing else: the gates are defined once, in
+# the Makefile, and `make check` runs the same ones in the same order on a laptop. A test in tools/archtest fails
+# when this file and the Makefile disagree, when a step may fail without stopping the run, or when an image or a
+# tool is not pinned.
+#
+# The shape: the quick gates run side by side, each in a pod of its own; the tests wait for all of them. Every
+# step blocks: there is no on_failure and no step that only reports.
+#
+# TODO (docs): the documentation check covers relative links, anchors and spelling. Links to other sites and a
+# rendered documentation site are not checked yet.
+# TODO (tests): the test step runs every package in one pod. When the suite outgrows one pod, deal the packages
+# into shards with for_each and add a test that every package is in exactly one shard.
+pipeline: kernel
+on:
+  push: { branches: [main, "feat/*", "fix/*", "chore/*"] }
+  pull_request: {}
+
+# A newer push to the same branch cancels the older run still going.
+supersede: true
+
+# Go 1.27.4, by digest.
+defaults:
+  image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
+
+steps:
+  # ---- quick gates ---------------------------------------------------------------------------------
+  format:
+    description: gofmt and goimports, go vet, go mod tidy
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+      - name: tools
+        paths: [bin/tools]
+        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        fallback: none
+        max_age: 30d
+    run: |
+      . scripts/ci/go-env.sh
+      make fmt vet tidy
+    resources: { cpu: 1, memory: 2Gi }
+    timeout: 10m
+
+  architecture:
+    description: Import rules, banned calls, forbidden comments, tolerated-list files, this pipeline against the Makefile
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+        save: never
+    run: |
+      . scripts/ci/go-env.sh
+      make arch
+    resources: { cpu: 2, memory: 3Gi }
+    timeout: 10m
+
+  lint:
+    description: golangci-lint with the strict configuration, no baseline
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+        save: never
+      - name: tools
+        paths: [bin/tools]
+        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        fallback: none
+        max_age: 30d
+    run: |
+      . scripts/ci/go-env.sh
+      make lint
+    resources: { cpu: 2, memory: 4Gi, memory_limit: 8Gi }
+    timeout: 20m
+
+  shell:
+    description: shellcheck over every script
+    cache:
+      - name: tools
+        paths: [bin/tools]
+        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        fallback: none
+        max_age: 30d
+    run: |
+      . scripts/ci/go-env.sh
+      make lint-shell
+    resources: { cpu: 500m, memory: 512Mi }
+    timeout: 10m
+
+  docs:
+    description: Relative links, anchors and spelling in the Markdown
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+        save: never
+      - name: tools
+        paths: [bin/tools]
+        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        fallback: none
+        max_age: 30d
+    run: |
+      . scripts/ci/go-env.sh
+      make docs
+    resources: { cpu: 500m, memory: 1Gi }
+    timeout: 10m
+
+  dependencies:
+    description: Reachable known vulnerabilities, and the licence of every dependency
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+        save: never
+      - name: tools
+        paths: [bin/tools]
+        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        fallback: none
+        max_age: 30d
+    run: |
+      . scripts/ci/go-env.sh
+      make vulncheck licenses
+    resources: { cpu: 2, memory: 3Gi, memory_limit: 6Gi }
+    timeout: 20m
+
+  secrets:
+    description: No secret anywhere in the Git history
+    cache:
+      - name: tools
+        paths: [bin/tools]
+        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        fallback: none
+        max_age: 30d
+    run: |
+      . scripts/ci/go-env.sh
+      make secrets
+    resources: { cpu: 1, memory: 2Gi }
+    timeout: 15m
+
+  # ---- tests ---------------------------------------------------------------------------------------
+  # Every test under the race detector, the self-tests that prove each gate refuses a violation, and the coverage
+  # floor of 80% for every package. It waits for every quick gate.
+  test:
+    description: Every test under the race detector, and the coverage floor
+    needs: [format, architecture, lint, shell, docs, dependencies, secrets]
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+        save: never
+      - name: tools
+        paths: [bin/tools]
+        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        fallback: none
+        max_age: 30d
+    run: |
+      . scripts/ci/go-env.sh
+      make test
+    resources: { cpu: 2, cpu_limit: 3, memory: 4Gi, memory_limit: 8Gi }
+    timeout: 30m

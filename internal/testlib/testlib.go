@@ -89,3 +89,20 @@ func Env(root string) []string {
 		"PATH="+filepath.Join(root, "bin", "tools", "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
 	)
 }
+
+// WriteTree writes the files (slash-separated paths relative to a new temporary
+// directory) and returns the directory.
+func WriteTree(t testing.TB, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatalf("make directory for %s: %v", name, err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	return dir
+}

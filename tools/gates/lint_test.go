@@ -1,0 +1,40 @@
+package gates
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+)
+
+// linters the strict configuration must make fire on lintSource.
+var lintersThatMustFire = []string{
+	"errcheck", "errorlint", "gosec", "revive", "gocyclo", "funlen", "dupl", "misspell", "bodyclose",
+	"sqlclosecheck", "unused", "staticcheck", "contextcheck", "noctx", "nilerr", "unconvert", "ineffassign", "govet",
+}
+
+func TestLintGateRefusesEachLinter(t *testing.T) {
+	needTools(t, "golangci-lint")
+	dir := testlib.WriteTree(t, map[string]string{
+		"go.mod": goMod,
+		"a.go":   strings.Replace(lintSource(), "%s", "rec"+"ieve", 1),
+	})
+	r := runScript(t, dir, nil, "scripts/quality/lint-go.sh", dir)
+	refuses(t, r, "")
+	for _, linter := range lintersThatMustFire {
+		if !strings.Contains(r.output, "("+linter+")") {
+			t.Errorf("linter %s did not fire on its violation:\n%s", linter, r.output)
+		}
+	}
+}
+
+func TestLintGateAcceptsCompliantCode(t *testing.T) {
+	needTools(t, "golangci-lint")
+	dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": goodSrc})
+	accepts(t, runScript(t, dir, nil, "scripts/quality/lint-go.sh", dir))
+}
+
+func TestLintGateRefusesAnAbsentTool(t *testing.T) {
+	dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": goodSrc})
+	refuses(t, runScript(t, dir, []string{"PATH=/nonexistent"}, "scripts/quality/lint-go.sh", dir), "")
+}

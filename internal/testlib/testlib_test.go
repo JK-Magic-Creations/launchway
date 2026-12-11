@@ -96,3 +96,18 @@ func TestEnvNeverPrompts(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteTreeWritesNestedFiles(t *testing.T) {
+	dir := WriteTree(t, map[string]string{"a/b/c.txt": "x", "d.txt": "y"})
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "a", "b", "c.txt")))
+	if err != nil || string(data) != "x" {
+		t.Fatalf("got %q, %v", data, err)
+	}
+}
+
+func TestWriteTreeFailsWhenAFileCannotBeWritten(t *testing.T) {
+	r := &recorder{TB: t}
+	if !catch(func() { WriteTree(r, map[string]string{"a/b": "x", "a/b/c": "y"}) }) {
+		t.Fatal("WriteTree must fail the test when a file cannot be written")
+	}
+}

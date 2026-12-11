@@ -1,0 +1,326 @@
+package archtest
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+)
+
+const pipelinePath = ".launchway/pipeline.yaml"
+
+var (
+	gatesLine     = regexp.MustCompile(`(?m)^GATES\s*:=\s*(.+)$`)
+	targetLine    = regexp.MustCompile(`(?m)^([a-z][a-z-]*):`)
+	versionLine   = regexp.MustCompile(`(?m)^([A-Z_]+_VERSION)\s*:=\s*(\S*)$`)
+	exactVersion  = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+	imageDigest   = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
+	goToolLine    = regexp.MustCompile(`go (?:install|run) +([^\s]+)`)
+	movingVersion = regexp.MustCompile(`@(latest|master|main|HEAD)\b`)
+	forbiddenKeys = map[string]bool{"on_failure": true, "allow_failure": true, "continue_on_error": true}
+)
+
+// pipelineStep is the part of a step this check reads.
+type pipelineStep struct {
+	Run   string   `yaml:"run"`
+	Needs []string `yaml:"needs"`
+}
+
+type pipelineDoc struct {
+	Steps map[string]pipelineStep `yaml:"steps"`
+}
+
+// pipelineFindings compares the pipeline file with the Makefile and checks that nothing in the pipeline can
+// pass by not running, fail without stopping the run, or change without a commit.
+func pipelineFindings(root string) ([]string, error) {
+	makefile, err := os.ReadFile(filepath.Clean(filepath.Join(root, "Makefile")))
+	if err != nil {
+		return nil, fmt.Errorf("read Makefile: %w", err)
+	}
+	raw, err := os.ReadFile(filepath.Clean(filepath.Join(root, filepath.FromSlash(pipelinePath))))
+	if err != nil {
+		return nil, fmt.Errorf("read pipeline: %w", err)
+	}
+	var doc pipelineDoc
+	var generic any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("parse pipeline: %w", err)
+	}
+	if err := yaml.Unmarshal(raw, &generic); err != nil {
+		return nil, fmt.Errorf("parse pipeline: %w", err)
+	}
+	var out []string
+	out = append(out, keyAndImageFindings(generic, "")...)
+	out = append(out, stepFindings(doc, string(makefile))...)
+	return append(out, pinFindings(string(makefile))...), nil
+}
+
+// keyAndImageFindings walks the whole document for keys that let a step fail quietly and for images that are not pinned.
+func keyAndImageFindings(node any, where string) []string {
+	var out []string
+	switch v := node.(type) {
+	case map[string]any:
+		for k, child := range v {
+			if forbiddenKeys[k] {
+				out = append(out, fmt.Sprintf("%s%s: a step that may fail without stopping the run", where, k))
+			}
+			if s, ok := child.(string); ok && k == "image" && !imageDigest.MatchString(s) {
+				out = append(out, fmt.Sprintf("%simage %s is not pinned by digest", where, s))
+			}
+			out = append(out, keyAndImageFindings(child, where+k+".")...)
+		}
+	case []any:
+		for _, child := range v {
+			out = append(out, keyAndImageFindings(child, where)...)
+		}
+	}
+	return out
+}
+
+// makeTargets returns the gates the Makefile runs in `make check`, and every target it defines.
+func makeTargets(makefile string) (gates []string, defined map[string]bool) {
+	if m := gatesLine.FindStringSubmatch(makefile); m != nil {
+		gates = strings.Fields(m[1])
+	}
+	defined = map[string]bool{}
+	for _, m := range targetLine.FindAllStringSubmatch(makefile, -1) {
+		defined[m[1]] = true
+	}
+	return gates, defined
+}
+
+// stepFindings compares what the steps run with the gates, and checks the order.
+func stepFindings(doc pipelineDoc, makefile string) []string {
+	gates, defined := makeTargets(makefile)
+	if len(gates) == 0 {
+		return []string{"Makefile: no GATES list found"}
+	}
+	if len(doc.Steps) == 0 {
+		return []string{pipelinePath + ": no steps"}
+	}
+	var out []string
+	run := map[string]bool{}
+	names := make([]string, 0, len(doc.Steps))
+	for name := range doc.Steps {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		step := doc.Steps[name]
+		targets, bad := stepTargets(step.Run, defined)
+		for _, b := range bad {
+			out = append(out, fmt.Sprintf("step %s runs %q, which is not a make target of the Makefile", name, b))
+		}
+		for _, target := range targets {
+			run[target] = true
+			if target == "test" {
+				out = append(out, testNeedsEverything(name, step, names)...)
+			}
+		}
+	}
+	return append(out, gateSetFindings(gates, run)...)
+}
+
+// gateSetFindings reports gates the pipeline never runs and targets it runs that are not gates.
+func gateSetFindings(gates []string, run map[string]bool) []string {
+	var out []string
+	isGate := map[string]bool{}
+	for _, g := range gates {
+		isGate[g] = true
+		if !run[g] {
+			out = append(out, "the pipeline never runs the gate "+g)
+		}
+	}
+	for target := range run {
+		if !isGate[target] {
+			out = append(out, "the pipeline runs make "+target+", which is not one of the gates")
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// testNeedsEverything requires the test step to wait for every other step.
+func testNeedsEverything(name string, step pipelineStep, all []string) []string {
+	needs := map[string]bool{}
+	for _, n := range step.Needs {
+		needs[n] = true
+	}
+	var out []string
+	for _, other := range all {
+		if other != name && !needs[other] {
+			out = append(out, fmt.Sprintf("step %s runs the tests but does not wait for step %s", name, other))
+		}
+	}
+	return out
+}
+
+// stepTargets splits a step's script into make targets and anything else. Only the environment script
+// and `make TARGET...` lines are allowed.
+func stepTargets(script string, defined map[string]bool) (targets, bad []string) {
+	for _, line := range strings.Split(script, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "" || strings.HasPrefix(line, "#") || line == ". scripts/ci/go-env.sh":
+		case strings.HasPrefix(line, "make "):
+			for _, target := range strings.Fields(line)[1:] {
+				if defined[target] {
+					targets = append(targets, target)
+				} else {
+					bad = append(bad, line)
+				}
+			}
+		default:
+			bad = append(bad, line)
+		}
+	}
+	return targets, bad
+}
+
+// pinFindings requires exact tool versions in the Makefile and no moving version anywhere.
+func pinFindings(makefileText string) []string {
+	var out []string
+	makefile := withoutComments(makefileText)
+	versions := versionLine.FindAllStringSubmatch(makefile, -1)
+	if len(versions) == 0 {
+		out = append(out, "Makefile: no pinned tool versions found")
+	}
+	for _, m := range versions {
+		if !exactVersion.MatchString(m[2]) {
+			out = append(out, fmt.Sprintf("Makefile: %s is %q, not an exact version", m[1], m[2]))
+		}
+	}
+	for _, m := range goToolLine.FindAllStringSubmatch(makefile, -1) {
+		if !strings.HasPrefix(m[1], ".") && !strings.Contains(m[1], "@") {
+			out = append(out, "Makefile: go tool "+m[1]+" has no version")
+		}
+	}
+	if movingVersion.MatchString(makefile) {
+		out = append(out, "Makefile: a tool follows a moving version")
+	}
+	return out
+}
+
+func TestPipelineMatchesTheMakefileInRepository(t *testing.T) {
+	findings, err := pipelineFindings(testlib.Root(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range findings {
+		t.Error(f)
+	}
+}
+
+const goodMakefile = `GATES := fmt test
+GO_VERSION := v1.2.3
+fmt:
+	gofmt -l .
+test:
+	go test ./...
+tools:
+	GOBIN=x go install example.com/tool@$(GO_VERSION)
+`
+
+const goodPipeline = `pipeline: x
+defaults:
+  image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
+steps:
+  format:
+    run: |
+      . scripts/ci/go-env.sh
+      make fmt
+  test:
+    needs: [format]
+    run: make test
+`
+
+func pipelineTree(t *testing.T, edit func(makefile, pipeline string) (string, string)) string {
+	t.Helper()
+	makefile, pipeline := goodMakefile, goodPipeline
+	if edit != nil {
+		makefile, pipeline = edit(makefile, pipeline)
+	}
+	return writeTree(t, map[string]string{"Makefile": makefile, pipelinePath: pipeline})
+}
+
+func replace(old, with string) func(string, string) (string, string) {
+	return func(m, p string) (string, string) {
+		if strings.Contains(m, old) {
+			return strings.Replace(m, old, with, 1), p
+		}
+		return m, strings.Replace(p, old, with, 1)
+	}
+}
+
+var pipelineFixtures = []struct {
+	name string
+	edit func(string, string) (string, string)
+	want string
+}{
+	{"a step that may fail", replace("    needs: [format]", "    needs: [format]\n    on_failure: continue"), "may fail without stopping"},
+	{"an unpinned image", replace("golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666", "golang:1.27.4"), "not pinned by digest"},
+	{"a step that runs something else", replace("make test", "go test ./..."), "not a make target"},
+	{"a target that does not exist", replace("make fmt", "make nothing"), "not a make target"},
+	{"a gate the pipeline never runs", replace("make fmt", "echo"), "never runs the gate fmt"},
+	{"a target that is not a gate", replace("make fmt", "make fmt tools"), "which is not one of the gates"},
+	{"tests that do not wait", replace("    needs: [format]\n", ""), "does not wait for step format"},
+	{"a moving tool version", replace("@$(GO_VERSION)", "@latest"), "moving version"},
+	{"a tool without a version", replace("example.com/tool@$(GO_VERSION)", "example.com/tool"), "has no version"},
+	{"an inexact version", replace("v1.2.3", "v1.2"), "not an exact version"},
+	{"no gates list", replace("GATES := fmt test", "# none"), "no GATES list"},
+}
+
+func TestPipelineCheckRefusesDrift(t *testing.T) {
+	for _, c := range pipelineFixtures {
+		t.Run(c.name, func(t *testing.T) {
+			findings, err := pipelineFindings(pipelineTree(t, c.edit))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(strings.Join(findings, "\n"), c.want) {
+				t.Fatalf("expected a finding containing %q, got %v", c.want, findings)
+			}
+		})
+	}
+}
+
+func TestPipelineCheckPassesAMatchingPair(t *testing.T) {
+	findings, err := pipelineFindings(pipelineTree(t, nil))
+	if err != nil || len(findings) != 0 {
+		t.Fatalf("a matching pair was refused: %v, %v", findings, err)
+	}
+}
+
+func TestPipelineCheckFailsOnMissingOrBrokenFiles(t *testing.T) {
+	if _, err := pipelineFindings(writeTree(t, map[string]string{"a.txt": "x"})); err == nil {
+		t.Error("a tree with no Makefile was accepted")
+	}
+	if _, err := pipelineFindings(writeTree(t, map[string]string{"Makefile": goodMakefile})); err == nil {
+		t.Error("a tree with no pipeline was accepted")
+	}
+	if _, err := pipelineFindings(writeTree(t, map[string]string{"Makefile": goodMakefile, pipelinePath: "steps: [\n"})); err == nil {
+		t.Error("a pipeline that does not parse was accepted")
+	}
+	findings, err := pipelineFindings(writeTree(t, map[string]string{"Makefile": goodMakefile, pipelinePath: "pipeline: x\n"}))
+	if err != nil || !strings.Contains(strings.Join(findings, "\n"), "no steps") {
+		t.Errorf("a pipeline with no steps was accepted: %v, %v", findings, err)
+	}
+}
+
+// withoutComments drops the lines that are only a comment.
+func withoutComments(text string) string {
+	var kept []string
+	for _, line := range strings.Split(text, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "#") {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
