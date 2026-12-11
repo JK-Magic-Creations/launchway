@@ -37,6 +37,38 @@ func TestEveryListQueryUsesAnIndexAtTwoHundredThousandOrganizations(t *testing.T
 		t.Fatal(err)
 	}
 	testlib.Analyze(t, url, "kernel.organizations")
+	checkListPlans(t, url)
+}
+
+// The same, when nineteen in twenty of the Organizations are deleted (deleted ones are kept for ever, so a cell comes to hold
+// mostly those): the walk of the active, and of every other state, still reads little more than it returns.
+func TestEveryListQueryStillUsesAnIndexWhenMostOrganizationsAreDeleted(t *testing.T) {
+	url := testlib.DatabaseURL(t, fixture.Source())
+	pool, err := data.Open(t.Context(), data.Config{URL: url, StatementTimeout: 2 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	cell := cellOn(t, pool, "c1")
+	mustCreate(t, cell, "plan-first")
+	db := testlib.AppHandle(t, url)
+	q := organizationsfix.New(db)
+	if err = q.SeedOrganizations(t.Context(), organizationsfix.SeedOrganizationsParams{HomeCell: "c1", Count: seededOrganizations}); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.BeginDeletingAllButEveryNth(t.Context(), organizationsfix.BeginDeletingAllButEveryNthParams{HomeCell: "c1", Every: 20}); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.FinishDeletingAll(t.Context(), "c1"); err != nil {
+		t.Fatal(err)
+	}
+	testlib.Analyze(t, url, "kernel.organizations")
+	checkListPlans(t, url)
+}
+
+// checkListPlans runs every list and find query with a generic plan and judges the plans.
+func checkListPlans(t *testing.T, url string) {
+	t.Helper()
 	deep := fmt.Sprintf("'00000000-0000-7000-8000-%012x'::uuid", seededOrganizations-150)
 	start := "'00000000-0000-0000-0000-000000000000'::uuid"
 	cases := []struct {

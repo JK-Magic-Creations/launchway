@@ -11,6 +11,31 @@ import (
 	"github.com/google/uuid"
 )
 
+const beginDeletingAllButEveryNth = `-- name: BeginDeletingAllButEveryNth :exec
+UPDATE kernel.organizations SET state = 'deleting' WHERE home_cell = $1::text AND (('x' || right(id::text, 12))::bit(48)::bigint % $2::int) <> 0
+`
+
+type BeginDeletingAllButEveryNthParams struct {
+	HomeCell string
+	Every    int32
+}
+
+// The first step of the line for most of a cell's Organizations: all but every n-th one.
+func (q *Queries) BeginDeletingAllButEveryNth(ctx context.Context, arg BeginDeletingAllButEveryNthParams) error {
+	_, err := q.db.Exec(ctx, beginDeletingAllButEveryNth, arg.HomeCell, arg.Every)
+	return err
+}
+
+const finishDeletingAll = `-- name: FinishDeletingAll :exec
+UPDATE kernel.organizations SET state = 'deleted' WHERE home_cell = $1::text AND state = 'deleting'
+`
+
+// The second step: everything being deleted is deleted (the rows stay for ever, as the table keeps its history).
+func (q *Queries) FinishDeletingAll(ctx context.Context, homeCell string) error {
+	_, err := q.db.Exec(ctx, finishDeletingAll, homeCell)
+	return err
+}
+
 const forceState = `-- name: ForceState :one
 UPDATE kernel.organizations SET state = $1::text, previous_state = $2::text WHERE id = $3 RETURNING state
 `
@@ -40,6 +65,29 @@ type InsertWithSlugParams struct {
 
 func (q *Queries) InsertWithSlug(ctx context.Context, arg InsertWithSlugParams) error {
 	_, err := q.db.Exec(ctx, insertWithSlug, arg.ID, arg.Slug)
+	return err
+}
+
+const insertWithState = `-- name: InsertWithState :exec
+INSERT INTO kernel.organizations (id, slug, name, state, previous_state, home_cell)
+VALUES ($1, $2, 'Name', $3::text, $4::text, 'c1')
+`
+
+type InsertWithStateParams struct {
+	ID            uuid.UUID
+	Slug          string
+	State         string
+	PreviousState *string
+}
+
+// Writes a new row with the state and the previous state by hand, as a statement that is not the tenancy part's would.
+func (q *Queries) InsertWithState(ctx context.Context, arg InsertWithStateParams) error {
+	_, err := q.db.Exec(ctx, insertWithState,
+		arg.ID,
+		arg.Slug,
+		arg.State,
+		arg.PreviousState,
+	)
 	return err
 }
 

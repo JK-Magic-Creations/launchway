@@ -17,6 +17,11 @@ DELETE FROM kernel.organizations WHERE id = @id;
 -- name: InsertWithSlug :exec
 INSERT INTO kernel.organizations (id, slug, name, home_cell) VALUES (@id, @slug, 'Name', 'c1');
 
+-- name: InsertWithState :exec
+-- Writes a new row with the state and the previous state by hand, as a statement that is not the tenancy part's would.
+INSERT INTO kernel.organizations (id, slug, name, state, previous_state, home_cell)
+VALUES (@id, @slug, 'Name', @state::text, sqlc.narg('previous_state')::text, 'c1');
+
 -- name: TouchLedger :exec
 -- A write the application login has no right to: the ledger belongs to the owner.
 UPDATE kernel.schema_migrations SET name = name WHERE version < 0;
@@ -29,3 +34,11 @@ FROM generate_series(1, @count::int) AS n;
 
 -- name: SuspendEveryNth :exec
 UPDATE kernel.organizations SET state = 'suspended' WHERE home_cell = @home_cell::text AND (('x' || right(id::text, 12))::bit(48)::bigint % @every::int) = 0;
+
+-- name: BeginDeletingAllButEveryNth :exec
+-- The first step of the line for most of a cell's Organizations: all but every n-th one.
+UPDATE kernel.organizations SET state = 'deleting' WHERE home_cell = @home_cell::text AND (('x' || right(id::text, 12))::bit(48)::bigint % @every::int) <> 0;
+
+-- name: FinishDeletingAll :exec
+-- The second step: everything being deleted is deleted (the rows stay for ever, as the table keeps its history).
+UPDATE kernel.organizations SET state = 'deleted' WHERE home_cell = @home_cell::text AND state = 'deleting';

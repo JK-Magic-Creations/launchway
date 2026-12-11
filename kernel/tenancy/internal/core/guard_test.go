@@ -133,3 +133,27 @@ func TestTheGuardRefusesAReservedSlugWrittenByHand(t *testing.T) {
 		refusedBy(t, login+": a reserved slug", err, "organizations_slug_reserved")
 	}
 }
+
+// A new row begins at the start of the line: active, with no previous state. Anything else is refused, as the owner and as
+// the application login, and the legal start is accepted.
+func TestANewOrganizationIsActiveWithNoPreviousStateWhoeverWritesIt(t *testing.T) {
+	c, byLogin := logins(t)
+	mustCreate(t, c, "seeds-the-list")
+	active, deleting := "active", "deleting"
+	for login, db := range byLogin {
+		q := organizationsfix.New(db)
+		for name, c := range map[string]struct {
+			state    string
+			previous *string
+		}{
+			"suspended": {"suspended", nil}, "deleting": {"deleting", nil}, "deleted": {"deleted", &deleting},
+			"active with a previous state": {"active", &active}, "suspended after active": {"suspended", &active},
+		} {
+			err := q.InsertWithState(t.Context(), organizationsfix.InsertWithStateParams{ID: newID(t), Slug: "new-" + fmt.Sprint(len(name)) + login, State: c.state, PreviousState: c.previous})
+			refusedBy(t, login+": a new Organization that is "+name, err, "organizations_new_active")
+		}
+		if err := q.InsertWithState(t.Context(), organizationsfix.InsertWithStateParams{ID: newID(t), Slug: "fresh-" + login, State: "active"}); err != nil {
+			t.Errorf("%s: an active Organization with no previous state was refused: %v", login, err)
+		}
+	}
+}

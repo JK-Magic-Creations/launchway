@@ -42,8 +42,11 @@ CREATE TABLE kernel.organizations (
 );
 
 -- The list for an operator is a keyset walk of one cell's Organizations in id order; one for a state other than the default
--- walks the small index of the Organizations that are not active (almost all of them are).
+-- walks the small index of the Organizations that are not active. The list of the active ones has an index of its own: deleted
+-- rows are kept for ever, so a cell can come to hold mostly deleted ones, and the walk of the active must not read them to
+-- skip them.
 CREATE INDEX organizations_home_cell_id_idx ON kernel.organizations (home_cell, id);
+CREATE INDEX organizations_home_cell_active_id_idx ON kernel.organizations (home_cell, id) WHERE state = 'active';
 CREATE INDEX organizations_home_cell_state_id_idx ON kernel.organizations (home_cell, state, id) WHERE state <> 'active';
 
 -- The words no Organization may take as its slug, because the product's own addresses and words use them. A table, not a
@@ -97,6 +100,7 @@ CREATE TABLE kernel.audit_outbox (
 
 -- The guard of the table of Organizations. It refuses, whoever asks (the owner too):
 --   a slug that is a reserved word, on insert;
+--   a new Organization that is not active, or that has a previous state, on insert (it begins at the start of the line);
 --   a change to id, slug, home cell or creation time (an Organization keeps its address for its whole life);
 --   a state that is not the next step of the line, and a revival of a deleted Organization;
 --   a previous_state written by hand (it is set here, from the state the row had);
@@ -114,6 +118,9 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         IF EXISTS (SELECT 1 FROM kernel.reserved_slugs r WHERE r.word = NEW.slug) THEN
             RAISE EXCEPTION 'the slug is a reserved word' USING ERRCODE = 'check_violation', CONSTRAINT = 'organizations_slug_reserved';
+        END IF;
+        IF NEW.state <> 'active' OR NEW.previous_state IS NOT NULL THEN
+            RAISE EXCEPTION 'a new Organization is active and has no previous state' USING ERRCODE = 'check_violation', CONSTRAINT = 'organizations_new_active';
         END IF;
         RETURN NEW;
     END IF;
