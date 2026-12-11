@@ -1,35 +1,32 @@
-# Launchway kernel
+# Launchway
 
-This repository is the foundation of a build and delivery platform: a small, stable kernel, a module interface, and the checks that keep both honest.
-It holds no product code yet. What exists is the layout, the tooling and the gates, with a placeholder so everything runs green.
+Launchway is one platform for Git hosting, pipelines, shared libraries and templates, modules and extensions, and artifact and container storage. You can self-host it on Kubernetes or use it as a service. Every feature is free to everyone, and the paid part is support.
 
-## The three layers
+> **This is an early rebuild. Nothing here is usable yet.**
+> There is no Git hosting, no pipeline, no web interface and nothing to install. What exists is the foundation and the checks that protect it. The [status page](docs/status.md) says exactly what is merged, what is in review and what is only planned. An earlier version of Launchway had many of the planned features; the rule of the rebuild is that none of them is lost.
 
-1. **Kernel** (`kernel/`): the few things every feature needs. Tenancy, access, data, events, jobs, storage, the API framework, keys, the module interface and observability. Nothing else.
-2. **Modules** (`modules/`): one folder per feature. A module uses the kernel and nothing else; it never imports another module. Modules are admitted one at a time.
-3. **Commands** (`cmd/`): the programs that start the kernel with its modules. Nothing imports a command.
+## What is in the repository today
 
-Around them: `web/` (the web shell), `deploy/chart/` (the one chart), `quality/` (the rules the gates read), `scripts/` (the gate scripts), `tools/` (the gate programs and their tests), `docs/`.
+- **Quality gates and a judge.** One command runs every check, every check blocks, and the judge runs the checks of the main branch over a change so a change cannot weaken the checks that judge it. See [docs/gates.md](docs/gates.md).
+- **A data layer on PostgreSQL.** Connections, transactions, three database logins with different rights, a migration runner, queries written as SQL and generated into typed Go, and a migration and query checker. See [docs/data.md](docs/data.md).
+- **A placeholder server** (`cmd/server`) that prints one line. It does nothing else.
+- **Named, empty places** for the rest of the kernel (`kernel/`), for modules (`modules/`), for the web shell (`web/`) and for the chart (`deploy/chart/`).
 
-## The rules
+Some work is not on the main branch yet and is in review on branches: tenancy (the wall between Organizations, enforced in the database), the expression package (CEL), a background job queue, and the first piece of the web shell. Until it is merged, it is not counted as built.
 
-- One way to do each thing. The one place that may wait, tell the time, start a process, read the environment, make an HTTP client, start background work or evaluate an expression is an exact package named in `quality/rules.json`; everywhere else is refused.
-- Every check blocks. Every check runs at zero findings.
-- No suppressions: no `nolint`, no `#nosec`, no skipped tests.
-- Gates are judged by `main`: the pipeline runs the gates of the target branch over the change, and a change to the gate files needs the owner's approval.
-- No tolerated lists: no baseline, allow-list, exemption or ignore file. `quality/rules.json` is the only rules file, and a test refuses any other.
-- Every gate has a self-test that feeds it a violating fixture and expects refusal.
+## Build and check
 
-The full list is in [CONTRIBUTING.md](CONTRIBUTING.md) and the gates are described in [docs/gates.md](docs/gates.md).
+You need Go (the version in `go.mod`), `make`, `git`, `curl`, `tar`, `xz` and a C compiler, and network access for the first run. The tests that need a database use a throwaway PostgreSQL server that the make targets start with Podman.
 
-## How to run the checks
-
-You need Go (the version in `go.mod`), `make`, `git`, `curl`, `tar` and `xz`, and network access for the first run. The pinned tools install themselves into `bin/tools` on first use, and the self-tests of the vulnerability and licence gates download a small dependency.
-
-```
+```text
 make check      # every gate, in the order the pipeline runs them, with the time each took
-make prepush    # the same as make check
 make help       # the gates one by one
 ```
 
-The pipeline in `.launchway/pipeline.yaml` calls the same make targets. There is one definition of each gate.
+## Links
+
+- Documentation: [docs/index.md](docs/index.md), published as a site under the path `/launchway/` (see [docs/development.md](docs/development.md) to build it).
+- [Status](docs/status.md) and [roadmap](docs/roadmap/index.md)
+- [Contributing](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md), [governance](GOVERNANCE.md) and [support](SUPPORT.md)
+- [Security policy](SECURITY.md)
+- Licence: [AGPL-3.0](LICENSE); see [LICENSING.md](LICENSING.md) and [COPYRIGHT](COPYRIGHT)
