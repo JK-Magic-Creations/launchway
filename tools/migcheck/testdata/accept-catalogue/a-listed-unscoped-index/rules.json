@@ -6,6 +6,18 @@
       "reason": "the Organizations"
     },
     {
+      "table": "kernel.reserved_slugs",
+      "reason": "the reserved words"
+    },
+    {
+      "table": "kernel.organization_create_keys",
+      "reason": "the creation keys"
+    },
+    {
+      "table": "kernel.audit_outbox",
+      "reason": "the audit trail"
+    },
+    {
       "table": "kernel.schema_migrations",
       "reason": "the ledger"
     }

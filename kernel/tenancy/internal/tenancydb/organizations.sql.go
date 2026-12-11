@@ -7,6 +7,7 @@ package tenancydb
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -28,8 +29,9 @@ type BindOrganizationRow struct {
 	HomeCell string
 }
 
-// Binds the transaction to the Organization (the one statement that does) and says what state it is in and which cell it
-// lives in. No row, no binding: an Organization that does not exist is never bound.
+// Binds the transaction to the Organization (the one statement that does, with BindOrganizationForWrite) and says what
+// state it is in and which cell it lives in. No row, no binding: an Organization that does not exist is never bound. This is
+// the door for reading: no lock.
 func (q *Queries) BindOrganization(ctx context.Context, arg BindOrganizationParams) (BindOrganizationRow, error) {
 	row := q.db.QueryRow(ctx, bindOrganization, arg.Setting, arg.ID)
 	var i BindOrganizationRow
@@ -37,29 +39,119 @@ func (q *Queries) BindOrganization(ctx context.Context, arg BindOrganizationPara
 	return i, err
 }
 
-const getOrganizationByCreateKey = `-- name: GetOrganizationByCreateKey :one
-SELECT id, slug, name, state, previous_state, home_cell, create_key, created_at, updated_at FROM kernel.organizations WHERE create_key = $1
+const bindOrganizationForWrite = `-- name: BindOrganizationForWrite :one
+SELECT kernel.bind_for_write($1::text, $2::uuid)::text AS state, o.home_cell
+FROM kernel.organizations o
+WHERE o.id = $2::uuid
 `
 
-func (q *Queries) GetOrganizationByCreateKey(ctx context.Context, createKey *string) (KernelOrganization, error) {
-	row := q.db.QueryRow(ctx, getOrganizationByCreateKey, createKey)
-	var i KernelOrganization
-	err := row.Scan(
-		&i.ID,
-		&i.Slug,
-		&i.Name,
-		&i.State,
-		&i.PreviousState,
-		&i.HomeCell,
-		&i.CreateKey,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
+type BindOrganizationForWriteParams struct {
+	Setting string
+	ID      uuid.UUID
+}
+
+type BindOrganizationForWriteRow struct {
+	State    string
+	HomeCell string
+}
+
+// The door for writing, in one round trip: binds, holds the Organization's state still (see kernel.bind_for_write) and says
+// what state (read under the lock) and cell (which never changes) it is in. No row, no binding.
+func (q *Queries) BindOrganizationForWrite(ctx context.Context, arg BindOrganizationForWriteParams) (BindOrganizationForWriteRow, error) {
+	row := q.db.QueryRow(ctx, bindOrganizationForWrite, arg.Setting, arg.ID)
+	var i BindOrganizationForWriteRow
+	err := row.Scan(&i.State, &i.HomeCell)
 	return i, err
 }
 
+const clearCreateKeysOfOrganization = `-- name: ClearCreateKeysOfOrganization :exec
+DELETE FROM kernel.organization_create_keys WHERE organization_id = $1
+`
+
+func (q *Queries) ClearCreateKeysOfOrganization(ctx context.Context, organizationID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearCreateKeysOfOrganization, organizationID)
+	return err
+}
+
+const clearExpiredCreateKeys = `-- name: ClearExpiredCreateKeys :one
+WITH gone AS (
+    DELETE FROM kernel.organization_create_keys
+    WHERE id IN (
+        SELECT k.id FROM kernel.organization_create_keys k WHERE k.expires_at <= $1::timestamptz ORDER BY k.expires_at LIMIT $2::int)
+    RETURNING 1
+)
+SELECT count(*)::bigint AS removed FROM gone
+`
+
+type ClearExpiredCreateKeysParams struct {
+	Now       time.Time
+	BatchSize int32
+}
+
+// The entry point the jobs part will schedule: removes one batch of expired keys, and says how many.
+func (q *Queries) ClearExpiredCreateKeys(ctx context.Context, arg ClearExpiredCreateKeysParams) (int64, error) {
+	row := q.db.QueryRow(ctx, clearExpiredCreateKeys, arg.Now, arg.BatchSize)
+	var removed int64
+	err := row.Scan(&removed)
+	return removed, err
+}
+
+const deleteExpiredCreateKey = `-- name: DeleteExpiredCreateKey :exec
+DELETE FROM kernel.organization_create_keys WHERE principal = $1 AND idem_key = $2 AND expires_at <= $3::timestamptz
+`
+
+type DeleteExpiredCreateKeyParams struct {
+	Principal string
+	IdemKey   string
+	Now       time.Time
+}
+
+// A key that expired is replaced by a new request that uses it: the old row is removed first, in the same transaction.
+func (q *Queries) DeleteExpiredCreateKey(ctx context.Context, arg DeleteExpiredCreateKeyParams) error {
+	_, err := q.db.Exec(ctx, deleteExpiredCreateKey, arg.Principal, arg.IdemKey, arg.Now)
+	return err
+}
+
+const findCreateKey = `-- name: FindCreateKey :many
+SELECT organization_id, slug, name FROM kernel.organization_create_keys
+WHERE principal = $1 AND idem_key = $2 AND expires_at > $3::timestamptz
+`
+
+type FindCreateKeyParams struct {
+	Principal string
+	IdemKey   string
+	Now       time.Time
+}
+
+type FindCreateKeyRow struct {
+	OrganizationID uuid.UUID
+	Slug           string
+	Name           string
+}
+
+// The unexpired key of this principal, if there is one.
+func (q *Queries) FindCreateKey(ctx context.Context, arg FindCreateKeyParams) ([]FindCreateKeyRow, error) {
+	rows, err := q.db.Query(ctx, findCreateKey, arg.Principal, arg.IdemKey, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindCreateKeyRow{}
+	for rows.Next() {
+		var i FindCreateKeyRow
+		if err := rows.Scan(&i.OrganizationID, &i.Slug, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getOrganizationByID = `-- name: GetOrganizationByID :one
-SELECT id, slug, name, state, previous_state, home_cell, create_key, created_at, updated_at FROM kernel.organizations WHERE id = $1
+SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at FROM kernel.organizations WHERE id = $1
 `
 
 func (q *Queries) GetOrganizationByID(ctx context.Context, id uuid.UUID) (KernelOrganization, error) {
@@ -72,7 +164,6 @@ func (q *Queries) GetOrganizationByID(ctx context.Context, id uuid.UUID) (Kernel
 		&i.State,
 		&i.PreviousState,
 		&i.HomeCell,
-		&i.CreateKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -80,7 +171,7 @@ func (q *Queries) GetOrganizationByID(ctx context.Context, id uuid.UUID) (Kernel
 }
 
 const getOrganizationBySlug = `-- name: GetOrganizationBySlug :one
-SELECT id, slug, name, state, previous_state, home_cell, create_key, created_at, updated_at FROM kernel.organizations WHERE slug = $1
+SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at FROM kernel.organizations WHERE slug = $1
 `
 
 func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (KernelOrganization, error) {
@@ -93,25 +184,51 @@ func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Kerne
 		&i.State,
 		&i.PreviousState,
 		&i.HomeCell,
-		&i.CreateKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
+const insertCreateKey = `-- name: InsertCreateKey :exec
+INSERT INTO kernel.organization_create_keys (id, principal, idem_key, organization_id, slug, name, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertCreateKeyParams struct {
+	ID             uuid.UUID
+	Principal      string
+	IdemKey        string
+	OrganizationID uuid.UUID
+	Slug           string
+	Name           string
+	ExpiresAt      time.Time
+}
+
+func (q *Queries) InsertCreateKey(ctx context.Context, arg InsertCreateKeyParams) error {
+	_, err := q.db.Exec(ctx, insertCreateKey,
+		arg.ID,
+		arg.Principal,
+		arg.IdemKey,
+		arg.OrganizationID,
+		arg.Slug,
+		arg.Name,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
 const insertOrganization = `-- name: InsertOrganization :one
-INSERT INTO kernel.organizations (id, slug, name, home_cell, create_key)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, slug, name, state, previous_state, home_cell, create_key, created_at, updated_at
+INSERT INTO kernel.organizations (id, slug, name, home_cell)
+VALUES ($1, $2, $3, $4)
+RETURNING id, slug, name, state, previous_state, home_cell, created_at, updated_at
 `
 
 type InsertOrganizationParams struct {
-	ID        uuid.UUID
-	Slug      string
-	Name      string
-	HomeCell  string
-	CreateKey *string
+	ID       uuid.UUID
+	Slug     string
+	Name     string
+	HomeCell string
 }
 
 func (q *Queries) InsertOrganization(ctx context.Context, arg InsertOrganizationParams) (KernelOrganization, error) {
@@ -120,7 +237,6 @@ func (q *Queries) InsertOrganization(ctx context.Context, arg InsertOrganization
 		arg.Slug,
 		arg.Name,
 		arg.HomeCell,
-		arg.CreateKey,
 	)
 	var i KernelOrganization
 	err := row.Scan(
@@ -130,36 +246,102 @@ func (q *Queries) InsertOrganization(ctx context.Context, arg InsertOrganization
 		&i.State,
 		&i.PreviousState,
 		&i.HomeCell,
-		&i.CreateKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
+const insertOutboxEvent = `-- name: InsertOutboxEvent :exec
+INSERT INTO kernel.audit_outbox (id, recorded_at, cell, reason, subject_id) VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertOutboxEventParams struct {
+	ID         uuid.UUID
+	RecordedAt time.Time
+	Cell       string
+	Reason     string
+	SubjectID  *uuid.UUID
+}
+
+func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventParams) error {
+	_, err := q.db.Exec(ctx, insertOutboxEvent,
+		arg.ID,
+		arg.RecordedAt,
+		arg.Cell,
+		arg.Reason,
+		arg.SubjectID,
+	)
+	return err
+}
+
 const listOrganizations = `-- name: ListOrganizations :many
-SELECT id, slug, name, state, previous_state, home_cell, create_key, created_at, updated_at
+SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at
 FROM kernel.organizations
-WHERE id > $1::uuid
-  AND home_cell = $2
-  AND ($3::text IS NULL OR state = $3::text)
+WHERE home_cell = $1 AND id > $2::uuid
 ORDER BY id
-LIMIT $4::int
+LIMIT $3::int
 `
 
 type ListOrganizationsParams struct {
-	AfterID  uuid.UUID
 	HomeCell string
-	State    *string
+	AfterID  uuid.UUID
 	PageSize int32
 }
 
 // Keyset paging in id order (ids are time-ordered), so the last page is as cheap as the first and nothing is counted.
+// Every state has the one walk; a single state has its own query, ListOrganizationsInState, because one
+// query with an optional filter cannot use an index for both.
 func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsParams) ([]KernelOrganization, error) {
-	rows, err := q.db.Query(ctx, listOrganizations,
-		arg.AfterID,
+	rows, err := q.db.Query(ctx, listOrganizations, arg.HomeCell, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KernelOrganization{}
+	for rows.Next() {
+		var i KernelOrganization
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.State,
+			&i.PreviousState,
+			&i.HomeCell,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrganizationsInState = `-- name: ListOrganizationsInState :many
+SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at
+FROM kernel.organizations
+WHERE home_cell = $1 AND state = $2::text AND id > $3::uuid
+ORDER BY id
+LIMIT $4::int
+`
+
+type ListOrganizationsInStateParams struct {
+	HomeCell string
+	State    string
+	AfterID  uuid.UUID
+	PageSize int32
+}
+
+// The same walk over the Organizations in one state, by the index of the states that are not active.
+func (q *Queries) ListOrganizationsInState(ctx context.Context, arg ListOrganizationsInStateParams) ([]KernelOrganization, error) {
+	rows, err := q.db.Query(ctx, listOrganizationsInState,
 		arg.HomeCell,
 		arg.State,
+		arg.AfterID,
 		arg.PageSize,
 	)
 	if err != nil {
@@ -176,7 +358,6 @@ func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsPa
 			&i.State,
 			&i.PreviousState,
 			&i.HomeCell,
-			&i.CreateKey,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -190,29 +371,57 @@ func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsPa
 	return items, nil
 }
 
-const lockOrganization = `-- name: LockOrganization :one
-SELECT state, home_cell FROM kernel.organizations WHERE id = $1 FOR SHARE
+const lockOrganizationForChange = `-- name: LockOrganizationForChange :exec
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.organization:' || ($1::uuid)::text, 0))
 `
 
-type LockOrganizationRow struct {
-	State    string
-	HomeCell string
+// Takes the Organization's lock exclusively for the rest of the transaction: a state change waits for the writers already
+// running (they hold it shared) and every writer after it sees the new state.
+func (q *Queries) LockOrganizationForChange(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockOrganizationForChange, id)
+	return err
 }
 
-// Takes a shared lock on the row for the rest of the transaction, so a state change waits for the writers that began
-// before it and every writer after it sees the new state. Only a read-write transaction can take it.
-func (q *Queries) LockOrganization(ctx context.Context, id uuid.UUID) (LockOrganizationRow, error) {
-	row := q.db.QueryRow(ctx, lockOrganization, id)
-	var i LockOrganizationRow
-	err := row.Scan(&i.State, &i.HomeCell)
-	return i, err
+const pendingOutboxEvents = `-- name: PendingOutboxEvents :many
+SELECT id, recorded_at, cell, reason, subject_id FROM kernel.audit_outbox WHERE id > $1::uuid ORDER BY id LIMIT $2::int
+`
+
+type PendingOutboxEventsParams struct {
+	AfterID  uuid.UUID
+	PageSize int32
+}
+
+func (q *Queries) PendingOutboxEvents(ctx context.Context, arg PendingOutboxEventsParams) ([]KernelAuditOutbox, error) {
+	rows, err := q.db.Query(ctx, pendingOutboxEvents, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KernelAuditOutbox{}
+	for rows.Next() {
+		var i KernelAuditOutbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.RecordedAt,
+			&i.Cell,
+			&i.Reason,
+			&i.SubjectID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const renameOrganization = `-- name: RenameOrganization :one
 UPDATE kernel.organizations
 SET name = $1, updated_at = now()
 WHERE id = $2 AND home_cell = $3 AND state IN ('active', 'suspended')
-RETURNING id, slug, name, state, previous_state, home_cell, create_key, created_at, updated_at
+RETURNING id, slug, name, state, previous_state, home_cell, created_at, updated_at
 `
 
 type RenameOrganizationParams struct {
@@ -231,18 +440,57 @@ func (q *Queries) RenameOrganization(ctx context.Context, arg RenameOrganization
 		&i.State,
 		&i.PreviousState,
 		&i.HomeCell,
-		&i.CreateKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
+const reserveSlug = `-- name: ReserveSlug :exec
+INSERT INTO kernel.reserved_slugs (id, word, reason) VALUES ($1, $2, $3) ON CONFLICT (word) DO NOTHING
+`
+
+type ReserveSlugParams struct {
+	ID     uuid.UUID
+	Word   string
+	Reason string
+}
+
+// Adds a word to the reserved list, or leaves it as it is.
+func (q *Queries) ReserveSlug(ctx context.Context, arg ReserveSlugParams) error {
+	_, err := q.db.Exec(ctx, reserveSlug, arg.ID, arg.Word, arg.Reason)
+	return err
+}
+
+const reservedSlugs = `-- name: ReservedSlugs :many
+SELECT word FROM kernel.reserved_slugs ORDER BY word
+`
+
+func (q *Queries) ReservedSlugs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, reservedSlugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var word string
+		if err := rows.Scan(&word); err != nil {
+			return nil, err
+		}
+		items = append(items, word)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const transitionOrganization = `-- name: TransitionOrganization :one
 UPDATE kernel.organizations
-SET previous_state = state, state = $1::text, updated_at = now()
+SET state = $1::text, updated_at = now()
 WHERE id = $2 AND home_cell = $3 AND state = ANY($4::text[])
-RETURNING id, slug, name, state, previous_state, home_cell, create_key, created_at, updated_at
+RETURNING id, slug, name, state, previous_state, home_cell, created_at, updated_at
 `
 
 type TransitionOrganizationParams struct {
@@ -252,8 +500,8 @@ type TransitionOrganizationParams struct {
 	FromStates []string
 }
 
-// One step along the line of states. The old state becomes previous_state in the same statement, so the table's own CHECK
-// refuses any step that is not on the line even if this query were wrong.
+// One step along the line of states. The table's guard trigger sets previous_state and refuses any step that is not on the
+// line, even if this query were wrong; the transition CHECK refuses it a second time.
 func (q *Queries) TransitionOrganization(ctx context.Context, arg TransitionOrganizationParams) (KernelOrganization, error) {
 	row := q.db.QueryRow(ctx, transitionOrganization,
 		arg.ToState,
@@ -269,9 +517,30 @@ func (q *Queries) TransitionOrganization(ctx context.Context, arg TransitionOrga
 		&i.State,
 		&i.PreviousState,
 		&i.HomeCell,
-		&i.CreateKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const trimOutbox = `-- name: TrimOutbox :one
+WITH gone AS (
+    DELETE FROM kernel.audit_outbox
+    WHERE id IN (SELECT o.id FROM kernel.audit_outbox o WHERE o.id <= $1::uuid ORDER BY o.id LIMIT $2::int)
+    RETURNING 1
+)
+SELECT count(*)::bigint AS removed FROM gone
+`
+
+type TrimOutboxParams struct {
+	UpTo      uuid.UUID
+	BatchSize int32
+}
+
+// Removes one batch of the events the events part has taken over, up to and including an id, and says how many.
+func (q *Queries) TrimOutbox(ctx context.Context, arg TrimOutboxParams) (int64, error) {
+	row := q.db.QueryRow(ctx, trimOutbox, arg.UpTo, arg.BatchSize)
+	var removed int64
+	err := row.Scan(&removed)
+	return removed, err
 }

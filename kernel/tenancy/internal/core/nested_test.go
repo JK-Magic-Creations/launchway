@@ -57,7 +57,7 @@ func TestAPoolOfFourWithFourNestedCallersDoesNotHang(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	cell, _ := cellOn(t, pool, "c1")
+	cell := cellOn(t, pool, "c1")
 	org := mustCreate(t, cell, "pooled")
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()

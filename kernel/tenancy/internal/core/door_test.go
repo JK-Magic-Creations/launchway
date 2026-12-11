@@ -17,7 +17,6 @@ import (
 // world is a cell with two Organizations and a table that is behind the wall (the test fixture's widgets).
 type world struct {
 	cell *Cell
-	rec  *MemoryRecorder
 	url  string
 	a, b Organization
 }
@@ -30,8 +29,8 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	cell, rec := cellOn(t, pool, "c1")
-	return &world{cell: cell, rec: rec, url: url, a: mustCreate(t, cell, "alpha"), b: mustCreate(t, cell, "bravo")}
+	cell := cellOn(t, pool, "c1")
+	return &world{cell: cell, url: url, a: mustCreate(t, cell, "alpha"), b: mustCreate(t, cell, "bravo")}
 }
 
 func widget(t *testing.T, o Organization, name string) uuid.UUID {
@@ -137,7 +136,7 @@ func TestAConnectionThatCarriesABindingIsRefusedAndClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	cell, _ := cellOn(t, pool, "c1")
+	cell := cellOn(t, pool, "c1")
 	o := mustCreate(t, cell, "stale")
 	// The one connection is left bound outside a transaction, as a hostile statement might leave it.
 	err = pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
@@ -205,7 +204,7 @@ func TestTheDoorRefusesAScopeMadeFromNothingAndAnOrganizationItDoesNotKnow(t *te
 	if err := InOrg(t.Context(), OrgScope(ghost), Options{}, noop); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an Organization that does not exist: %v", err)
 	}
-	other, _ := cellOn(t, w.cell.pool, "c2")
+	other := cellOn(t, w.cell.pool, "c2")
 	foreign := Organization{cell: other, id: w.a.ID(), slug: "alpha", state: Active}
 	var here *NotHereError
 	if err := InOrg(t.Context(), OrgScope(foreign), Options{}, noop); !errors.As(err, &here) || here.HomeCell != "c1" {
@@ -231,7 +230,7 @@ func TestReadOnlyWorkRunsOnTheReadLoginWhenTheCellHasOne(t *testing.T) {
 		t.Fatalf("the data layer does not open a pool as the read login: %v", err)
 	}
 	t.Cleanup(read.Close)
-	cell, err := New(Config{Name: "c1", Pool: w.cell.pool, ReadPool: read, Recorder: &MemoryRecorder{}})
+	cell, err := New(Config{Name: "c1", Pool: w.cell.pool, ReadPool: read})
 	if err != nil {
 		t.Fatal(err)
 	}

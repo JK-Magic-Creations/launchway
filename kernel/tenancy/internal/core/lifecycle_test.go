@@ -15,20 +15,36 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
-// cellOn makes a cell of this name on a pool, with a recorder to read.
-func cellOn(t testing.TB, pool *data.Pool, name string) (*Cell, *MemoryRecorder) {
+// cellOn makes a cell of this name on a pool.
+func cellOn(t testing.TB, pool *data.Pool, name string) *Cell {
 	t.Helper()
-	rec := &MemoryRecorder{}
-	c, err := New(Config{Name: name, Pool: pool, Recorder: rec})
+	c, err := New(Config{Name: name, Pool: pool})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c, rec
+	return c
 }
 
-func newCell(t testing.TB) (*Cell, *MemoryRecorder) {
+func newCell(t testing.TB) *Cell {
 	t.Helper()
 	return cellOn(t, testlib.DataPool(t), "c1")
+}
+
+// eventsOf reads every event the cell's global work has left in the outbox.
+func eventsOf(t testing.TB, c *Cell) []Event {
+	t.Helper()
+	var out []Event
+	for after := uuid.Nil; ; {
+		page, err := c.Pending(t.Context(), after, 500)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, page...)
+		if len(page) < 500 {
+			return out
+		}
+		after = page[len(page)-1].ID
+	}
 }
 
 func mustCreate(t testing.TB, c *Cell, slug string) Organization {
@@ -42,28 +58,26 @@ func mustCreate(t testing.TB, c *Cell, slug string) Organization {
 
 func TestNewRefusesAConfigurationThatLacksAPart(t *testing.T) {
 	pool := testlib.DataPool(t)
-	rec := &MemoryRecorder{}
 	for name, c := range map[string]struct {
 		cfg  Config
 		want error
 	}{
-		"no pool":     {Config{Name: "c1", Recorder: rec}, ErrNoPool},
-		"no recorder": {Config{Name: "c1", Pool: pool}, ErrNoRecorder},
-		"no name":     {Config{Pool: pool, Recorder: rec}, ErrNoCell},
-		"bad name":    {Config{Name: "Cell One", Pool: pool, Recorder: rec}, ErrNoCell},
+		"no pool":  {Config{Name: "c1"}, ErrNoPool},
+		"no name":  {Config{Pool: pool}, ErrNoCell},
+		"bad name": {Config{Name: "Cell One", Pool: pool}, ErrNoCell},
 	} {
 		if _, err := New(c.cfg); !errors.Is(err, c.want) {
 			t.Errorf("%s: got %v, want %v", name, err, c.want)
 		}
 	}
-	cell, _ := cellOn(t, pool, "c1")
+	cell := cellOn(t, pool, "c1")
 	if cell.Name() != "c1" {
 		t.Errorf("the cell is called %q", cell.Name())
 	}
 }
 
 func TestCreateMakesAnActiveOrganizationInThisCell(t *testing.T) {
-	c, rec := newCell(t)
+	c := newCell(t)
 	o, err := c.Create(t.Context(), CreateParams{Slug: "acme", Name: "Acme Corp"})
 	if err != nil {
 		t.Fatal(err)
@@ -75,17 +89,24 @@ func TestCreateMakesAnActiveOrganizationInThisCell(t *testing.T) {
 	if err != nil || got != o {
 		t.Fatalf("looked up %+v, %v", got, err)
 	}
-	wantEvents := []Event{{Cell: "c1", Reason: "organization.create", Phase: Began, Subject: o.ID()}, {Cell: "c1", Reason: "organization.create", Phase: Ended, Subject: o.ID()}}
-	for i, e := range rec.Events() {
-		e.At = time.Time{}
-		if e != wantEvents[i] {
-			t.Errorf("event %d is %+v, want %+v", i, e, wantEvents[i])
+	assertOneCreateEvent(t, c, o)
+}
+
+func assertOneCreateEvent(t *testing.T, c *Cell, o Organization) {
+	t.Helper()
+	var creates []Event
+	for _, e := range eventsOf(t, c) {
+		if e.Reason == reasonCreate {
+			creates = append(creates, e)
 		}
+	}
+	if len(creates) != 1 || creates[0].Cell != "c1" || creates[0].Subject != o.ID() || creates[0].At.IsZero() || creates[0].ID.Version() != 7 {
+		t.Errorf("the create left %+v, want one event about %s", creates, o.ID())
 	}
 }
 
 func TestCreateRefusesBadInputWithTypedErrors(t *testing.T) {
-	c, rec := newCell(t)
+	c := newCell(t)
 	ctx := t.Context()
 	cases := []struct {
 		name string
@@ -95,36 +116,73 @@ func TestCreateRefusesBadInputWithTypedErrors(t *testing.T) {
 		{"short slug", CreateParams{Slug: "ab", Name: "N"}, ErrInvalidSlug},
 		{"capitals", CreateParams{Slug: "Acme", Name: "N"}, ErrInvalidSlug},
 		{"uuid-shaped", CreateParams{Slug: uuid.NewString(), Name: "N"}, ErrInvalidSlug},
-		{"reserved", CreateParams{Slug: "admin", Name: "N"}, ErrReservedSlug},
 		{"empty name", CreateParams{Slug: "fine", Name: ""}, ErrInvalidName},
 		{"padded name", CreateParams{Slug: "fine", Name: " x"}, ErrInvalidName},
-		{"short key", CreateParams{Slug: "fine", Name: "N", Key: "k"}, ErrInvalidKey},
+		{"short key", CreateParams{Slug: "fine", Name: "N", Key: "k", By: "p"}, ErrInvalidKey},
+		{"key without a principal", CreateParams{Slug: "fine", Name: "N", Key: "long-enough-key"}, ErrInvalidKey},
 	}
 	for _, tc := range cases {
 		if _, err := c.Create(ctx, tc.p); !errors.Is(err, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
 		}
 	}
-	if n := len(rec.Events()); n != 0 {
+	if n := len(eventsOf(t, c)); n != 0 {
 		t.Errorf("refused input reached the database: %d events", n)
 	}
 }
 
-func TestEveryReservedSlugAndEveryGoodOneAgreeWithTheTable(t *testing.T) {
+func TestEveryReservedWordIsRefusedByTheTableOnceTheCellHasSeededIt(t *testing.T) {
+	c := newCell(t)
+	if _, err := c.Create(t.Context(), CreateParams{Slug: "seeds-the-words", Name: "N"}); err != nil {
+		t.Fatal(err)
+	}
 	pool := testlib.DataPool(t)
+	_ = pool
 	for _, slug := range reservedSlugs() {
-		_, err := insertRaw(t, pool, slug, "N", "c1", nil)
-		if kind, name, ok := data.Violation(err); !ok || kind != data.CheckViolation || name != "organizations_slug_check" {
-			t.Errorf("the table lets the reserved slug %q through: %v", slug, err)
+		if len(slug) < minSlug {
+			continue
 		}
-		// A reserved name shorter than the least a slug may be is refused for its length first.
-		if err = ValidateSlug(slug); !errors.Is(err, ErrReservedSlug) && (len(slug) >= minSlug || !errors.Is(err, ErrInvalidSlug)) {
-			t.Errorf("the code lets the reserved slug %q through: %v", slug, err)
+		_, err := c.Create(t.Context(), CreateParams{Slug: slug, Name: "N"})
+		if !errors.Is(err, ErrReservedSlug) {
+			t.Errorf("the reserved word %q: %v", slug, err)
 		}
 	}
-	// The code and the table give the same answer on the same cases.
+	for _, want := range []string{"launchway", "about", "security", "abuse", "oauth", "graphql", "webhooks", "well-known", "api", "admin", "login", "static", "assets", "health"} {
+		if !slices.Contains(reservedSlugs(), want) {
+			t.Errorf("%q is not reserved", want)
+		}
+	}
+}
+
+func TestAReservedWordCanBeAddedLaterAndBlocksOnlyNewOrganizations(t *testing.T) {
+	c := newCell(t)
+	holder := mustCreate(t, c, "newcomer-word")
+	if err := c.ReserveSlug(t.Context(), "newcomer-word", "kept for a new product page"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.GetBySlug(t.Context(), "newcomer-word"); err != nil || got != holder {
+		t.Errorf("the holder of the word was changed: %+v, %v", got, err)
+	}
+	if _, err := c.Create(t.Context(), CreateParams{Slug: "newcomer-word", Name: "Second"}); !errors.Is(err, ErrReservedSlug) {
+		t.Errorf("the word its holder has and is now reserved: %v", err)
+	}
+	if err := c.ReserveSlug(t.Context(), "later-word", "a word added after the first Organizations"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Create(t.Context(), CreateParams{Slug: "later-word", Name: "N"}); !errors.Is(err, ErrReservedSlug) {
+		t.Errorf("the word added later: %v", err)
+	}
+	for _, bad := range []struct{ word, reason string }{{"Bad Word", "x"}, {"fine-word", ""}} {
+		if err := c.ReserveSlug(t.Context(), bad.word, bad.reason); !errors.Is(err, ErrInvalidSlug) {
+			t.Errorf("reserving %+v: %v", bad, err)
+		}
+	}
+}
+
+func TestTheCodeAndTheTableAgreeOnTheGrammarOfASlug(t *testing.T) {
+	pool := testlib.DataPool(t)
 	for _, slug := range []string{"abc", "a-b", "a--b", "-ab", "ab-", "9ab", "a_b", "ABC", "ab", strings.Repeat("a", 40), strings.Repeat("a", 41), uuid.NewString()} {
-		_, err := insertRaw(t, pool, slug, "N", "c1", nil)
+		_, err := insertRaw(t, pool, slug, "N", "c1")
 		codeOK := ValidateSlug(slug) == nil
 		if codeOK != (err == nil) {
 			t.Errorf("%q: the code says ok=%v, the table says %v", slug, codeOK, err)
@@ -133,8 +191,8 @@ func TestEveryReservedSlugAndEveryGoodOneAgreeWithTheTable(t *testing.T) {
 }
 
 func TestACreateThatIsRetriedReturnsTheSameOrganization(t *testing.T) {
-	c, _ := newCell(t)
-	p := CreateParams{Slug: "retry", Name: "Retry", Key: "create-key-0001"}
+	c := newCell(t)
+	p := CreateParams{Slug: "retry", Name: "Retry", Key: "create-key-0001", By: "operator-1"}
 	first, err := c.Create(t.Context(), p)
 	if err != nil {
 		t.Fatal(err)
@@ -148,8 +206,8 @@ func TestACreateThatIsRetriedReturnsTheSameOrganization(t *testing.T) {
 		t.Fatalf("the retry made a second row: %d, %v", len(page.Items), err)
 	}
 	for name, other := range map[string]CreateParams{
-		"another slug": {Slug: "other", Name: "Retry", Key: p.Key},
-		"another name": {Slug: "retry", Name: "Other", Key: p.Key},
+		"another slug": {Slug: "other", Name: "Retry", Key: p.Key, By: p.By},
+		"another name": {Slug: "retry", Name: "Other", Key: p.Key, By: p.By},
 	} {
 		if _, err = c.Create(t.Context(), other); !errors.Is(err, ErrConflict) {
 			t.Errorf("%s with the same key: got %v, want ErrConflict", name, err)
@@ -157,8 +215,79 @@ func TestACreateThatIsRetriedReturnsTheSameOrganization(t *testing.T) {
 	}
 }
 
+// The reviewer's replay: another principal sends the same key and the same slug and name. It must never be handed the first
+// principal's Organization.
+func TestAnotherPrincipalReplayingAKeyNeverGetsTheFirstOrganization(t *testing.T) {
+	c := newCell(t)
+	first, err := c.Create(t.Context(), CreateParams{Slug: "private-one", Name: "Private", Key: "shared-key-0001", By: "operator-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Create(t.Context(), CreateParams{Slug: "private-one", Name: "Private", Key: "shared-key-0001", By: "operator-2"})
+	if err == nil || got == first || !errors.Is(err, ErrConflict) {
+		t.Fatalf("the replay by another principal got %+v, %v", got, err)
+	}
+	// With another slug the other principal's request is a request of its own: its own Organization, and the first is untouched.
+	second, err := c.Create(t.Context(), CreateParams{Slug: "private-two", Name: "Other", Key: "shared-key-0001", By: "operator-2"})
+	if err != nil || second.ID() == first.ID() {
+		t.Fatalf("the other principal's own create: %+v, %v", second, err)
+	}
+	if again, aerr := c.Create(t.Context(), CreateParams{Slug: "private-one", Name: "Private", Key: "shared-key-0001", By: "operator-1"}); aerr != nil || again != first {
+		t.Errorf("the first principal's retry: %+v, %v", again, aerr)
+	}
+}
+
+type fakeClock struct{ now time.Time }
+
+func (f *fakeClock) Now() time.Time { return f.now }
+
+func TestAKeyExpiresAndIsClearedAndGoesWhenDeletionBegins(t *testing.T) {
+	pool := testlib.DataPool(t)
+	clk := &fakeClock{now: time.Now().UTC()}
+	c, err := New(Config{Name: "c1", Pool: pool, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := CreateParams{Slug: "expiring", Name: "Expiring", Key: "expiring-key-01", By: "op"}
+	first, err := c.Create(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk.now = clk.now.Add(CreateKeyTTL - time.Minute)
+	if again, aerr := c.Create(t.Context(), p); aerr != nil || again != first {
+		t.Fatalf("a retry just before the key expires: %+v, %v", again, aerr)
+	}
+	clk.now = clk.now.Add(2 * time.Minute)
+	// The key is expired: the same request is a new request, and the slug is taken by the first.
+	if _, aerr := c.Create(t.Context(), p); !errors.Is(aerr, ErrConflict) {
+		t.Fatalf("a retry after the key expired: %v", aerr)
+	}
+	if n, cerr := c.ClearExpiredCreateKeys(t.Context(), 10); cerr != nil || n != 1 {
+		t.Fatalf("clearing: %d, %v", n, cerr)
+	}
+	if n, cerr := c.ClearExpiredCreateKeys(t.Context(), 10); cerr != nil || n != 0 {
+		t.Fatalf("clearing again: %d, %v", n, cerr)
+	}
+	// A key that has not expired goes when the deletion of its Organization begins.
+	live := CreateParams{Slug: "deleting-soon", Name: "Soon", Key: "deleting-key-01", By: "op"}
+	o, err := c.Create(t.Context(), live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, derr := c.BeginDeletion(t.Context(), o.ID()); derr != nil {
+		t.Fatal(derr)
+	}
+	if n, cerr := c.ClearExpiredCreateKeys(t.Context(), 10); cerr != nil || n != 0 {
+		t.Errorf("the key of a deleting Organization was still there to expire: %d, %v", n, cerr)
+	}
+	clk.now = clk.now.Add(time.Minute)
+	if _, aerr := c.Create(t.Context(), live); !errors.Is(aerr, ErrConflict) {
+		t.Errorf("a replay after deletion began returned an Organization: %v", aerr)
+	}
+}
+
 func TestASlugTakenIsAConflict(t *testing.T) {
-	c, _ := newCell(t)
+	c := newCell(t)
 	mustCreate(t, c, "taken")
 	if _, err := c.Create(t.Context(), CreateParams{Slug: "taken", Name: "Other"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("got %v, want ErrConflict", err)
@@ -166,7 +295,7 @@ func TestASlugTakenIsAConflict(t *testing.T) {
 }
 
 func TestLookupsFindByIDAndSlugAndSayWhenThereIsNone(t *testing.T) {
-	c, _ := newCell(t)
+	c := newCell(t)
 	o := mustCreate(t, c, "findme")
 	byID, err1 := c.GetByID(t.Context(), o.ID())
 	bySlug, err2 := c.GetBySlug(t.Context(), "findme")
@@ -186,7 +315,7 @@ type principal struct{ id uuid.UUID }
 func (p principal) OrganizationID() uuid.UUID { return p.id }
 
 func TestThePrincipalSeamFindsTheOrganizationAHolderBelongsTo(t *testing.T) {
-	c, _ := newCell(t)
+	c := newCell(t)
 	o := mustCreate(t, c, "member")
 	got, err := c.ForPrincipal(t.Context(), principal{o.ID()})
 	if err != nil || got != o {
@@ -198,7 +327,7 @@ func TestThePrincipalSeamFindsTheOrganizationAHolderBelongsTo(t *testing.T) {
 }
 
 func TestTheLifecycleWalksTheLineAndRefusesTheRest(t *testing.T) {
-	c, rec := newCell(t)
+	c := newCell(t)
 	ctx := t.Context()
 	o := mustCreate(t, c, "walker")
 	check := func(name string, got Organization, err error, want State) {
@@ -234,19 +363,13 @@ func TestTheLifecycleWalksTheLineAndRefusesTheRest(t *testing.T) {
 			t.Errorf("an unknown Organization: %v", err)
 		}
 	}
-	var began int
-	for _, e := range rec.Events() {
-		if e.Phase == Began {
-			began++
-		}
-	}
-	if began < 9 {
-		t.Errorf("only %d uses of global work were recorded", began)
+	if n := len(eventsOf(t, c)); n < 9 {
+		t.Errorf("only %d uses of global work were recorded", n)
 	}
 }
 
 func TestRenameChangesTheNameAndKeepsTheSlug(t *testing.T) {
-	c, _ := newCell(t)
+	c := newCell(t)
 	o := mustCreate(t, c, "namer")
 	got, err := c.Rename(t.Context(), o.ID(), "A Better Name")
 	if err != nil || got.Name() != "A Better Name" || got.Slug() != "namer" {
@@ -291,7 +414,7 @@ func listAll(t *testing.T, c *Cell, size int32) ([]uuid.UUID, int) {
 }
 
 func TestListPagesByKeysetInTheOrderTheOrganizationsWereMade(t *testing.T) {
-	c, _ := newCell(t)
+	c := newCell(t)
 	var made []uuid.UUID
 	for i := range 25 {
 		made = append(made, mustCreate(t, c, fmt.Sprintf("page-%02d", i)).ID())
@@ -315,8 +438,8 @@ func TestListPagesByKeysetInTheOrderTheOrganizationsWereMade(t *testing.T) {
 
 func TestAnOrganizationOfAnotherCellIsNotServedHere(t *testing.T) {
 	pool := testlib.DataPool(t)
-	one, _ := cellOn(t, pool, "c1")
-	two, _ := cellOn(t, pool, "c2")
+	one := cellOn(t, pool, "c1")
+	two := cellOn(t, pool, "c2")
 	o := mustCreate(t, one, "far-away")
 	_, err := two.GetByID(t.Context(), o.ID())
 	var here *NotHereError
@@ -337,16 +460,8 @@ func TestAnOrganizationOfAnotherCellIsNotServedHere(t *testing.T) {
 	}
 }
 
-func TestGlobalWorkThatCannotBeRecordedDoesNotRun(t *testing.T) {
-	c, rec := newCell(t)
-	rec.Err = errors.New("the audit trail is down")
-	if _, err := c.Create(t.Context(), CreateParams{Slug: "unrecorded", Name: "N"}); !errors.Is(err, rec.Err) {
-		t.Fatalf("got %v, want the recorder's error", err)
-	}
-	rec.Err = nil
-	if _, err := c.GetBySlug(t.Context(), "unrecorded"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("the work ran without a record: %v", err)
-	}
+func TestGlobalWorkNeedsAReasonAndACell(t *testing.T) {
+	c := newCell(t)
 	if err := Global(t.Context(), c, "", func(context.Context, data.DBTX) error { return nil }); !errors.Is(err, ErrNoReason) {
 		t.Errorf("no reason: %v", err)
 	}
@@ -355,14 +470,33 @@ func TestGlobalWorkThatCannotBeRecordedDoesNotRun(t *testing.T) {
 	}
 }
 
-func TestAFailedGlobalWorkIsRecordedAsFailed(t *testing.T) {
-	c, rec := newCell(t)
+// The record is written by the transaction of the work: it exists if and only if the work committed, so a failure of the
+// audit trail cannot leave a committed change reported as an error, and a rolled-back change leaves no event.
+func TestTheEventOfGlobalWorkCommitsWithTheWorkAndOnlyWithIt(t *testing.T) {
+	c := newCell(t)
 	boom := errors.New("boom")
 	if err := Global(t.Context(), c, "test.fail", func(context.Context, data.DBTX) error { return boom }); !errors.Is(err, boom) {
 		t.Fatal(err)
 	}
-	events := rec.Events()
-	if len(events) != 2 || !events[1].Failed || events[0].Failed || events[1].Phase != Ended {
-		t.Fatalf("events %+v", events)
+	if n := len(eventsOf(t, c)); n != 0 {
+		t.Fatalf("failed work left %d events", n)
+	}
+	if err := Global(t.Context(), c, "test.ok", func(context.Context, data.DBTX) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	got := eventsOf(t, c)
+	if len(got) != 1 || got[0].Reason != "test.ok" || got[0].Subject != uuid.Nil {
+		t.Fatalf("events %+v", got)
+	}
+	// What the events part does with them: read after an id, then remove up to it.
+	if more, err := c.Pending(t.Context(), got[0].ID, 10); err != nil || len(more) != 0 {
+		t.Errorf("after the last: %d, %v", len(more), err)
+	}
+	if n, err := c.Trim(t.Context(), got[0].ID, 10); err != nil || n != 1 {
+		t.Errorf("trim: %d, %v", n, err)
+	}
+	// The trim itself is global work, and left its own event.
+	if left := eventsOf(t, c); len(left) != 1 || left[0].Reason != reasonTrimOutbox {
+		t.Errorf("after the trim: %+v", left)
 	}
 }

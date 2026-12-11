@@ -21,7 +21,7 @@ func benchPool(b *testing.B) (*data.Pool, *Cell, Organization) {
 		b.Fatal(err)
 	}
 	b.Cleanup(pool.Close)
-	cell, _ := cellOn(b, pool, "bench")
+	cell := cellOn(b, pool, "bench")
 	return pool, cell, mustCreate(b, cell, "benchorg")
 }
 

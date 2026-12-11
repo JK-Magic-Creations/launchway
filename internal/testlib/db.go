@@ -568,3 +568,27 @@ func scalar[T any](ctx context.Context, c *pgx.Conn, file string, args ...any) (
 func serverTime(ctx context.Context, c *pgx.Conn) (int64, error) {
 	return scalar[int64](ctx, c, "server_time.sql")
 }
+
+// OwnerHandle is a handle on the database of appURL as the owner login, outside the data layer: no binding, no limits, no
+// login check. It is for the tests of what the database itself refuses whoever writes, the owner included.
+func OwnerHandle(t testing.TB, appURL string) data.DBTX {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), OwnerURL(t, appURL))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// AppHandle is a handle on the database of appURL as the application login, outside the data layer: no transaction, no
+// binding, no limits. It is for the tests of what the database refuses the application whatever its code does.
+func AppHandle(t testing.TB, appURL string) data.DBTX {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), appURL)
+	if err != nil {
+		t.Fatalf("connect as the application: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}

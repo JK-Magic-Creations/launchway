@@ -55,9 +55,9 @@ func CheckApplicationLogin(ctx context.Context, db DBTX) error {
 }
 
 // pinnedFunctions are the functions, as schema.name, whose rights were set by hand and that the login may still execute.
-// There is one: the deletion sweep's batch, which the setup grants to the application login and which runs with the caller's
+// There are two: the door for writers and the deletion sweep's batch, which the setup grants to the application login and which runs with the caller's
 // rights, so the wall applies to it. A change to this list is a design decision.
-func pinnedFunctions() []string { return []string{"kernel.sweep_batch"} }
+func pinnedFunctions() []string { return []string{"kernel.bind_for_write", "kernel.sweep_batch"} }
 
 // pinnedSettings are the settings the setup stores: the three limits (the pool sets them again in every transaction) and
 // the read login's read-only default.

@@ -1,6 +1,6 @@
 -- name: InsertOrganization :one
-INSERT INTO kernel.organizations (id, slug, name, home_cell, create_key)
-VALUES (@id, @slug, @name, @home_cell, sqlc.narg('create_key'))
+INSERT INTO kernel.organizations (id, slug, name, home_cell)
+VALUES (@id, @slug, @name, @home_cell)
 RETURNING *;
 
 -- name: GetOrganizationByID :one
@@ -9,16 +9,21 @@ SELECT * FROM kernel.organizations WHERE id = @id;
 -- name: GetOrganizationBySlug :one
 SELECT * FROM kernel.organizations WHERE slug = @slug;
 
--- name: GetOrganizationByCreateKey :one
-SELECT * FROM kernel.organizations WHERE create_key = @create_key;
-
 -- name: ListOrganizations :many
 -- Keyset paging in id order (ids are time-ordered), so the last page is as cheap as the first and nothing is counted.
+-- Every state has the one walk; a single state has its own query, ListOrganizationsInState, because one
+-- query with an optional filter cannot use an index for both.
 SELECT *
 FROM kernel.organizations
-WHERE id > @after_id::uuid
-  AND home_cell = @home_cell
-  AND (sqlc.narg('state')::text IS NULL OR state = sqlc.narg('state')::text)
+WHERE home_cell = @home_cell AND id > @after_id::uuid
+ORDER BY id
+LIMIT @page_size::int;
+
+-- name: ListOrganizationsInState :many
+-- The same walk over the Organizations in one state, by the index of the states that are not active.
+SELECT *
+FROM kernel.organizations
+WHERE home_cell = @home_cell AND state = @state::text AND id > @after_id::uuid
 ORDER BY id
 LIMIT @page_size::int;
 
@@ -29,21 +34,77 @@ WHERE id = @id AND home_cell = @home_cell AND state IN ('active', 'suspended')
 RETURNING *;
 
 -- name: TransitionOrganization :one
--- One step along the line of states. The old state becomes previous_state in the same statement, so the table's own CHECK
--- refuses any step that is not on the line even if this query were wrong.
+-- One step along the line of states. The table's guard trigger sets previous_state and refuses any step that is not on the
+-- line, even if this query were wrong; the transition CHECK refuses it a second time.
 UPDATE kernel.organizations
-SET previous_state = state, state = @to_state::text, updated_at = now()
+SET state = @to_state::text, updated_at = now()
 WHERE id = @id AND home_cell = @home_cell AND state = ANY(@from_states::text[])
 RETURNING *;
 
+-- name: LockOrganizationForChange :exec
+-- Takes the Organization's lock exclusively for the rest of the transaction: a state change waits for the writers already
+-- running (they hold it shared) and every writer after it sees the new state.
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.organization:' || (@id::uuid)::text, 0));
+
 -- name: BindOrganization :one
--- Binds the transaction to the Organization (the one statement that does) and says what state it is in and which cell it
--- lives in. No row, no binding: an Organization that does not exist is never bound.
+-- Binds the transaction to the Organization (the one statement that does, with BindOrganizationForWrite) and says what
+-- state it is in and which cell it lives in. No row, no binding: an Organization that does not exist is never bound. This is
+-- the door for reading: no lock.
 SELECT set_config(@setting::text, o.id::text, true)::text AS bound, o.state, o.home_cell
 FROM kernel.organizations o
 WHERE o.id = @id;
 
--- name: LockOrganization :one
--- Takes a shared lock on the row for the rest of the transaction, so a state change waits for the writers that began
--- before it and every writer after it sees the new state. Only a read-write transaction can take it.
-SELECT state, home_cell FROM kernel.organizations WHERE id = @id FOR SHARE;
+-- name: BindOrganizationForWrite :one
+-- The door for writing, in one round trip: binds, holds the Organization's state still (see kernel.bind_for_write) and says
+-- what state (read under the lock) and cell (which never changes) it is in. No row, no binding.
+SELECT kernel.bind_for_write(@setting::text, @id::uuid)::text AS state, o.home_cell
+FROM kernel.organizations o
+WHERE o.id = @id::uuid;
+
+-- name: ReserveSlug :exec
+-- Adds a word to the reserved list, or leaves it as it is.
+INSERT INTO kernel.reserved_slugs (id, word, reason) VALUES (@id, @word, @reason) ON CONFLICT (word) DO NOTHING;
+
+-- name: ReservedSlugs :many
+SELECT word FROM kernel.reserved_slugs ORDER BY word;
+
+-- name: FindCreateKey :many
+-- The unexpired key of this principal, if there is one.
+SELECT organization_id, slug, name FROM kernel.organization_create_keys
+WHERE principal = @principal AND idem_key = @idem_key AND expires_at > @now::timestamptz;
+
+-- name: InsertCreateKey :exec
+INSERT INTO kernel.organization_create_keys (id, principal, idem_key, organization_id, slug, name, expires_at)
+VALUES (@id, @principal, @idem_key, @organization_id, @slug, @name, @expires_at);
+
+-- name: DeleteExpiredCreateKey :exec
+-- A key that expired is replaced by a new request that uses it: the old row is removed first, in the same transaction.
+DELETE FROM kernel.organization_create_keys WHERE principal = @principal AND idem_key = @idem_key AND expires_at <= @now::timestamptz;
+
+-- name: ClearExpiredCreateKeys :one
+-- The entry point the jobs part will schedule: removes one batch of expired keys, and says how many.
+WITH gone AS (
+    DELETE FROM kernel.organization_create_keys
+    WHERE id IN (
+        SELECT k.id FROM kernel.organization_create_keys k WHERE k.expires_at <= @now::timestamptz ORDER BY k.expires_at LIMIT @batch_size::int)
+    RETURNING 1
+)
+SELECT count(*)::bigint AS removed FROM gone;
+
+-- name: ClearCreateKeysOfOrganization :exec
+DELETE FROM kernel.organization_create_keys WHERE organization_id = @organization_id;
+
+-- name: InsertOutboxEvent :exec
+INSERT INTO kernel.audit_outbox (id, recorded_at, cell, reason, subject_id) VALUES (@id, @recorded_at, @cell, @reason, sqlc.narg('subject_id'));
+
+-- name: PendingOutboxEvents :many
+SELECT id, recorded_at, cell, reason, subject_id FROM kernel.audit_outbox WHERE id > @after_id::uuid ORDER BY id LIMIT @page_size::int;
+
+-- name: TrimOutbox :one
+-- Removes one batch of the events the events part has taken over, up to and including an id, and says how many.
+WITH gone AS (
+    DELETE FROM kernel.audit_outbox
+    WHERE id IN (SELECT o.id FROM kernel.audit_outbox o WHERE o.id <= @up_to::uuid ORDER BY o.id LIMIT @batch_size::int)
+    RETURNING 1
+)
+SELECT count(*)::bigint AS removed FROM gone;

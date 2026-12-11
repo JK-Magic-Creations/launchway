@@ -10,6 +10,14 @@ import (
 	"github.com/google/uuid"
 )
 
+type KernelAuditOutbox struct {
+	ID         uuid.UUID
+	RecordedAt time.Time
+	Cell       string
+	Reason     string
+	SubjectID  *uuid.UUID
+}
+
 type KernelOrganization struct {
 	ID            uuid.UUID
 	Slug          string
@@ -17,9 +25,19 @@ type KernelOrganization struct {
 	State         string
 	PreviousState *string
 	HomeCell      string
-	CreateKey     *string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+}
+
+type KernelOrganizationCreateKey struct {
+	ID             uuid.UUID
+	Principal      string
+	IdemKey        string
+	OrganizationID uuid.UUID
+	Slug           string
+	Name           string
+	ExpiresAt      time.Time
+	CreatedAt      time.Time
 }
 
 type KernelOrganizationLimit struct {
@@ -29,6 +47,13 @@ type KernelOrganizationLimit struct {
 	Amount    int64
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type KernelReservedSlug struct {
+	ID      uuid.UUID
+	Word    string
+	Reason  string
+	AddedAt time.Time
 }
 
 type KernelSchemaMigration struct {

@@ -35,7 +35,7 @@ func applicationFunctions() []string {
 func systemFunctions() []string {
 	return []string{"current_database", "has_table_privilege", "has_schema_privilege", "has_function_privilege", "has_database_privilege",
 		"pg_get_expr", "pg_get_constraintdef", "format_type", "aclexplode", "to_regclass", "shobj_description", "pg_try_advisory_lock",
-		"pg_advisory_unlock", "set_config", "kernel.sweep_batch"}
+		"pg_advisory_unlock", "pg_advisory_xact_lock", "hashtextextended", "set_config", "kernel.sweep_batch", "kernel.bind_for_write"}
 }
 
 // fixtureFunctions are what the queries of the test fixture add: they bind an Organization the way the tenancy part will,

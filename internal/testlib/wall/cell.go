@@ -33,7 +33,7 @@ func NewCell(t testing.TB, sources ...data.Source) *admin.Cell {
 		t.Fatalf("wall: open the read pool: %v", err)
 	}
 	t.Cleanup(read.Close)
-	cell, err := admin.New(admin.Config{Name: "wall", Pool: write, ReadPool: read, Recorder: &admin.MemoryRecorder{}})
+	cell, err := admin.New(admin.Config{Name: "wall", Pool: write, ReadPool: read})
 	if err != nil {
 		t.Fatalf("wall: make the cell: %v", err)
 	}

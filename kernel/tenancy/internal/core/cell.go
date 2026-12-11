@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -22,22 +23,23 @@ type Config struct {
 	// right to write, so a read-only transaction is held by the database twice (its mode and its login). When it is
 	// nil, read-only work runs on Pool, in a read-only transaction.
 	ReadPool *data.Pool
-	// Clock tells the time of the events recorded for global work. Nil means the machine's clock.
+	// Clock tells the time of the events recorded for global work and of the expiry of idempotency keys. Nil means the
+	// machine's clock.
 	Clock clock.Clock
-	// Recorder receives an event for every use of global work. Required: global work that leaves no trace is refused at
-	// the start, not discovered later.
-	Recorder Recorder
 }
 
-// Cell is one cell of the installation as the tenancy part sees it: its name, its database and where its global work is
-// recorded. An Organization lives in exactly one cell, and a Cell holds no other cell's data, so nothing here assumes it is
+// Cell is one cell of the installation as the tenancy part sees it: its name and its database. Its global work is recorded in
+// the outbox table by the transactions that do it (see Outbox). An Organization lives in exactly one cell, and a Cell holds no other cell's data, so nothing here assumes it is
 // the only one. The Organizations and Scopes made by a Cell are tied to it: they run their work on its database.
 type Cell struct {
 	name     string
 	pool     *data.Pool
 	readPool *data.Pool
 	clock    clock.Clock
-	recorder Recorder
+
+	reserved sync.Mutex // guards reservedDone
+	// reservedDone is true once the kernel's reserved words are in the table.
+	reservedDone bool
 }
 
 // New makes a Cell and refuses a configuration that lacks a part it cannot work without.
@@ -45,14 +47,12 @@ func New(cfg Config) (*Cell, error) {
 	switch {
 	case cfg.Pool == nil:
 		return nil, ErrNoPool
-	case cfg.Recorder == nil:
-		return nil, ErrNoRecorder
 	case cfg.Name == "":
 		return nil, ErrNoCell
 	case len(cfg.Name) > maxSlug || !wordsPattern.MatchString(cfg.Name):
 		return nil, fmt.Errorf("%w: %q is not in the grammar of a name (lower-case words joined by hyphens, at most %d characters)", ErrNoCell, cfg.Name, maxSlug)
 	}
-	c := &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, clock: cfg.Clock, recorder: cfg.Recorder}
+	c := &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, clock: cfg.Clock}
 	if c.clock == nil {
 		c.clock = clock.System()
 	}

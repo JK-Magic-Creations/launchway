@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/internal/tenancydb"
 )
 
@@ -68,7 +70,8 @@ func Limit(ctx context.Context, tx Tx, scope Scope, key LimitKey) (int64, error)
 }
 
 // SetLimit sets the amount of a limit for an Organization of this cell: the operator's act, so it is a method of the cell and
-// no module can reach it. Errors: ErrInvalidLimit, ErrNotFound, ErrSuspended, ErrGone.
+// no module can reach it. It works on a suspended Organization too (an operator may need to lower or raise a limit while it
+// is held) and not on one that is being deleted. Errors: ErrInvalidLimit, ErrNotFound, ErrGone.
 func (c *Cell) SetLimit(ctx context.Context, org Organization, key LimitKey, amount int64) error {
 	if !key.Valid() || amount < 0 {
 		return fmt.Errorf("%w: %q = %d", ErrInvalidLimit, key, amount)
@@ -77,8 +80,16 @@ func (c *Cell) SetLimit(ctx context.Context, org Organization, key LimitKey, amo
 	if err != nil {
 		return err
 	}
-	return c.inOrg(ctx, org.id, Options{}, modeServe, func(ctx context.Context, tx Tx) error {
-		_, err := tenancydb.New(tx).SetLimit(ctx, tenancydb.SetLimitParams{OrgID: org.id, ID: id, LimitKey: string(key), Amount: amount})
-		return err
+	return c.inOrg(ctx, org.id, Options{}, modeOperate, func(ctx context.Context, tx Tx) error {
+		q := tenancydb.New(tx)
+		if _, err := q.SetLimit(ctx, tenancydb.SetLimitParams{OrgID: org.id, ID: id, LimitKey: string(key), Amount: amount}); err != nil {
+			return err
+		}
+		// The audit event is written by this transaction, so it exists if and only if the limit changed.
+		eventID, err := uuid.NewV7()
+		if err != nil {
+			return err
+		}
+		return q.InsertOutboxEvent(ctx, tenancydb.InsertOutboxEventParams{ID: eventID, RecordedAt: c.clock.Now(), Cell: c.name, Reason: reasonSetLimit, SubjectID: &org.id})
 	})
 }

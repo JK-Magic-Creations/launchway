@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -19,7 +21,16 @@ const (
 	reasonResume        = "organization.resume"
 	reasonBeginDeletion = "organization.begin_deletion"
 	reasonEndDeletion   = "organization.end_deletion"
+	reasonReserveSlugs  = "organization.reserve_slugs"
+	reasonClearKeys     = "organization.clear_create_keys"
+	reasonTrimOutbox    = "audit.trim_outbox"
+	reasonSetLimit      = "organization.set_limit"
 )
+
+// CreateKeyTTL is how long an idempotency key is remembered: a retry of the same create within a day returns the first
+// Organization. After that the key is free again (ClearExpiredCreateKeys removes the rows; a lookup ignores an expired one
+// even before then).
+const CreateKeyTTL = 24 * time.Hour
 
 // Principal is what the identity part gives the tenancy part once it has verified a caller: the Organization the caller
 // belongs to. The tenancy part trusts that the principal was verified (signature, session, token), and still checks that
@@ -34,13 +45,18 @@ type CreateParams struct {
 	Slug string
 	// Name is the display name (ValidateName).
 	Name string
-	// Key, when not empty, is the idempotency key: a retry of the same create, with the same slug and name, returns the
-	// Organization the first one made. The same key with a different slug or name is a conflict.
+	// Key, when not empty, is the idempotency key: a retry of the same create by the same principal, with the same slug and
+	// name, within CreateKeyTTL returns the Organization the first one made. The same key with a different slug or name is
+	// a conflict. A key belongs to the principal that made it: another principal's request with the same key is a request
+	// of its own and never returns the first principal's Organization.
 	Key string
+	// By is the verified principal that asks, as an opaque string of the identity part. It is required with a Key.
+	By string
 }
 
-// Create makes an Organization in this cell, in the active state. The slug and name are checked here and again by the
-// table. With a Key a retry is safe: it returns the first Organization instead of making a second.
+// Create makes an Organization in this cell, in the active state, and writes an event to the outbox in the same
+// transaction. The slug and name are checked here and again by the table. With a Key a retry is safe: it returns the first
+// Organization instead of making a second.
 // Errors: ErrInvalidSlug, ErrReservedSlug, ErrInvalidName, ErrInvalidKey, ErrConflict.
 func (c *Cell) Create(ctx context.Context, p CreateParams) (Organization, error) {
 	if err := ValidateSlug(p.Slug); err != nil {
@@ -49,17 +65,21 @@ func (c *Cell) Create(ctx context.Context, p CreateParams) (Organization, error)
 	if err := ValidateName(p.Name); err != nil {
 		return Organization{}, err
 	}
-	var key *string
 	if p.Key != "" {
 		if err := validateKey(p.Key); err != nil {
 			return Organization{}, err
 		}
-		key = &p.Key
+		if p.By == "" || len(p.By) > 200 {
+			return Organization{}, fmt.Errorf("%w: a key needs the principal that made the request (1 to 200 characters)", ErrInvalidKey)
+		}
+	}
+	if err := c.ensureReserved(ctx); err != nil {
+		return Organization{}, err
 	}
 	// A second create with the same key can win the race between the look and the insert: then the look is repeated once,
 	// and finds it.
 	for attempt := 0; ; attempt++ {
-		org, raced, err := c.createOnce(ctx, p, key)
+		org, raced, err := c.createOnce(ctx, p)
 		if !raced || attempt > 0 {
 			if raced && err == nil {
 				err = fmt.Errorf("%w: the idempotency key is in use", ErrConflict)
@@ -71,36 +91,38 @@ func (c *Cell) Create(ctx context.Context, p CreateParams) (Organization, error)
 
 // createOnce makes the Organization or finds the one this key made. raced is true when the key was taken between the look
 // and the insert.
-func (c *Cell) createOnce(ctx context.Context, p CreateParams, key *string) (org Organization, raced bool, err error) {
+func (c *Cell) createOnce(ctx context.Context, p CreateParams) (org Organization, raced bool, err error) {
 	id, err := newOrganizationID()
 	if err != nil {
 		return Organization{}, false, err
 	}
-	err = c.global(ctx, reasonCreate, id, false, func(ctx context.Context, tx data.DBTX) error {
+	err = c.global(ctx, reasonCreate, id, func(ctx context.Context, tx data.DBTX) error {
 		q := tenancydb.New(tx)
-		if key != nil {
-			row, gerr := q.GetOrganizationByCreateKey(ctx, key)
-			switch {
-			case gerr == nil:
-				if row.Slug != p.Slug || row.Name != p.Name {
-					return fmt.Errorf("%w: the idempotency key was used for another Organization", ErrConflict)
-				}
-				org, gerr = c.organizationFrom(row)
-				return gerr
-			case !data.IsNoRows(gerr):
-				return gerr
+		now := c.clock.Now()
+		if p.Key != "" {
+			found, replay, ferr := c.replayOf(ctx, q, p, now)
+			if ferr != nil || replay {
+				org = found
+				return ferr
 			}
 		}
-		row, ierr := q.InsertOrganization(ctx, tenancydb.InsertOrganizationParams{ID: id, Slug: p.Slug, Name: p.Name, HomeCell: c.name, CreateKey: key})
-		if kind, constraint, ok := data.Violation(ierr); ok && kind == data.UniqueViolation {
-			if constraint == "organizations_create_key_key" {
-				raced = true
-				return ierr
-			}
-			return fmt.Errorf("%w: the slug %q is taken", ErrConflict, p.Slug)
-		}
+		row, ierr := q.InsertOrganization(ctx, tenancydb.InsertOrganizationParams{ID: id, Slug: p.Slug, Name: p.Name, HomeCell: c.name})
 		if ierr != nil {
-			return ierr
+			return insertFailure(ierr, p.Slug)
+		}
+		if p.Key != "" {
+			keyID, kerr := uuid.NewV7()
+			if kerr != nil {
+				return kerr
+			}
+			kerr = q.InsertCreateKey(ctx, tenancydb.InsertCreateKeyParams{ID: keyID, Principal: p.By, IdemKey: p.Key, OrganizationID: id, Slug: p.Slug, Name: p.Name, ExpiresAt: now.Add(CreateKeyTTL)})
+			if kind, _, ok := data.Violation(kerr); ok && kind == data.UniqueViolation {
+				raced = true
+				return kerr
+			}
+			if kerr != nil {
+				return kerr
+			}
 		}
 		org, ierr = c.organizationFrom(row)
 		return ierr
@@ -109,6 +131,95 @@ func (c *Cell) createOnce(ctx context.Context, p CreateParams, key *string) (org
 		return Organization{}, true, nil
 	}
 	return org, false, err
+}
+
+// insertFailure says what a refused insert of an Organization means: a taken slug, a reserved word, or something else.
+func insertFailure(err error, slug string) error {
+	kind, constraint, ok := data.Violation(err)
+	switch {
+	case ok && kind == data.UniqueViolation:
+		return fmt.Errorf("%w: the slug %q is taken", ErrConflict, slug)
+	case ok && kind == data.CheckViolation && constraint == "organizations_slug_reserved":
+		return fmt.Errorf("%w: %q", ErrReservedSlug, slug)
+	}
+	return err
+}
+
+// replayOf looks for the unexpired key of this principal: when there is one, it returns the Organization it made (replay is
+// true) or ErrConflict when the parameters differ. An expired key of the same name is removed so the request can use it again.
+func (c *Cell) replayOf(ctx context.Context, q *tenancydb.Queries, p CreateParams, now time.Time) (org Organization, replay bool, err error) {
+	keys, err := q.FindCreateKey(ctx, tenancydb.FindCreateKeyParams{Principal: p.By, IdemKey: p.Key, Now: now})
+	if err != nil {
+		return Organization{}, false, err
+	}
+	if len(keys) == 0 {
+		return Organization{}, false, q.DeleteExpiredCreateKey(ctx, tenancydb.DeleteExpiredCreateKeyParams{Principal: p.By, IdemKey: p.Key, Now: now})
+	}
+	if keys[0].Slug != p.Slug || keys[0].Name != p.Name {
+		return Organization{}, true, fmt.Errorf("%w: the idempotency key was used for another Organization", ErrConflict)
+	}
+	row, err := q.GetOrganizationByID(ctx, keys[0].OrganizationID)
+	if err != nil {
+		return Organization{}, true, err
+	}
+	org, err = c.organizationFrom(row)
+	return org, true, err
+}
+
+// ClearExpiredCreateKeys removes one batch of expired idempotency keys and says how many it removed: the entry point the jobs
+// part will schedule, repeated until it returns less than batch.
+func (c *Cell) ClearExpiredCreateKeys(ctx context.Context, batch int32) (int64, error) {
+	batch = min(max(batch, 1), MaxPageSize)
+	var removed int64
+	err := c.global(ctx, reasonClearKeys, uuid.Nil, func(ctx context.Context, tx data.DBTX) (err error) {
+		removed, err = tenancydb.New(tx).ClearExpiredCreateKeys(ctx, tenancydb.ClearExpiredCreateKeysParams{Now: c.clock.Now(), BatchSize: batch})
+		return err
+	})
+	return removed, err
+}
+
+// ReserveSlug adds a word to the list of slugs no Organization may take. It blocks new Organizations from taking the word and
+// does not rename the ones that already hold it.
+func (c *Cell) ReserveSlug(ctx context.Context, word, reason string) error {
+	if err := ValidateSlug(word); err != nil && !errors.Is(err, ErrInvalidSlug) {
+		return err
+	}
+	if !wordsPattern.MatchString(word) || len(word) > maxSlug || reason == "" || len(reason) > 200 {
+		return fmt.Errorf("%w: a reserved word is lower-case words joined by hyphens, with a reason", ErrInvalidSlug)
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	return c.global(ctx, reasonReserveSlugs, uuid.Nil, func(ctx context.Context, tx data.DBTX) error {
+		return tenancydb.New(tx).ReserveSlug(ctx, tenancydb.ReserveSlugParams{ID: id, Word: word, Reason: reason})
+	})
+}
+
+// ensureReserved puts the kernel's own reserved words into the table once per Cell, before the first Organization is made.
+func (c *Cell) ensureReserved(ctx context.Context) error {
+	c.reserved.Lock()
+	defer c.reserved.Unlock()
+	if c.reservedDone {
+		return nil
+	}
+	err := c.global(ctx, reasonReserveSlugs, uuid.Nil, func(ctx context.Context, tx data.DBTX) error {
+		q := tenancydb.New(tx)
+		for _, w := range reservedSlugs() {
+			id, err := uuid.NewV7()
+			if err != nil {
+				return err
+			}
+			if err = q.ReserveSlug(ctx, tenancydb.ReserveSlugParams{ID: id, Word: w, Reason: "kept for the product's own addresses and words"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err == nil {
+		c.reservedDone = true
+	}
+	return err
 }
 
 // GetByID looks an Organization up by its id. Errors: ErrNotFound, ErrNotHere.
@@ -177,15 +288,15 @@ func (c *Cell) List(ctx context.Context, p ListParams) (Page, error) {
 		size = DefaultPageSize
 	}
 	size = min(size, MaxPageSize)
-	var state *string
-	if p.State != nil {
-		s := string(*p.State)
-		state = &s
-	}
 	var rows []tenancydb.KernelOrganization
-	err := c.global(ctx, reasonList, uuid.Nil, true, func(ctx context.Context, tx data.DBTX) (err error) {
+	err := c.global(ctx, reasonList, uuid.Nil, func(ctx context.Context, tx data.DBTX) (err error) {
 		// One more than the page, to know whether there is a next page without counting.
-		rows, err = tenancydb.New(tx).ListOrganizations(ctx, tenancydb.ListOrganizationsParams{AfterID: p.After, HomeCell: c.name, State: state, PageSize: size + 1})
+		q := tenancydb.New(tx)
+		if p.State == nil {
+			rows, err = q.ListOrganizations(ctx, tenancydb.ListOrganizationsParams{AfterID: p.After, HomeCell: c.name, PageSize: size + 1})
+			return err
+		}
+		rows, err = q.ListOrganizationsInState(ctx, tenancydb.ListOrganizationsInStateParams{AfterID: p.After, HomeCell: c.name, State: string(*p.State), PageSize: size + 1})
 		return err
 	})
 	if err != nil {
@@ -234,7 +345,10 @@ func (c *Cell) Resume(ctx context.Context, id uuid.UUID) (Organization, error) {
 // its rows (see Sweep). It waits for the writes already running to finish, so the sweep starts on a quiet Organization.
 // Beginning the deletion of one that is already being deleted is not an error. Errors: ErrNotFound, ErrInvalidState.
 func (c *Cell) BeginDeletion(ctx context.Context, id uuid.UUID) (Organization, error) {
-	return c.step(ctx, reasonBeginDeletion, id, Deleting)
+	return c.stepWith(ctx, reasonBeginDeletion, id, Deleting, func(ctx context.Context, q *tenancydb.Queries) error {
+		// The creation keys of an Organization that is going away are of no use to anyone.
+		return q.ClearCreateKeysOfOrganization(ctx, id)
+	})
 }
 
 // finishDeletion is the last step of the sweep: the Organization's own row goes to deleted, after every row of every walled
@@ -245,8 +359,21 @@ func (c *Cell) finishDeletion(ctx context.Context, id uuid.UUID) (Organization, 
 
 // step moves an Organization one step along the line of states.
 func (c *Cell) step(ctx context.Context, reason string, id uuid.UUID, to State) (Organization, error) {
+	return c.stepWith(ctx, reason, id, to, nil)
+}
+
+// stepWith is step with more work in the same transaction. The Organization's lock is taken exclusively first: the step
+// waits for the writers already running and every writer after it sees the new state.
+func (c *Cell) stepWith(ctx context.Context, reason string, id uuid.UUID, to State, more func(ctx context.Context, q *tenancydb.Queries) error) (Organization, error) {
 	return c.change(ctx, reason, id, func(ctx context.Context, q *tenancydb.Queries) (tenancydb.KernelOrganization, error) {
-		return q.TransitionOrganization(ctx, tenancydb.TransitionOrganizationParams{ID: id, HomeCell: c.name, ToState: string(to), FromStates: to.before()})
+		if err := q.LockOrganizationForChange(ctx, id); err != nil {
+			return tenancydb.KernelOrganization{}, err
+		}
+		row, err := q.TransitionOrganization(ctx, tenancydb.TransitionOrganizationParams{ID: id, HomeCell: c.name, ToState: string(to), FromStates: to.before()})
+		if err == nil && more != nil {
+			err = more(ctx, q)
+		}
+		return row, err
 	}, func(o Organization) bool { return o.state == to })
 }
 
@@ -254,7 +381,7 @@ func (c *Cell) step(ctx context.Context, reason string, id uuid.UUID, to State) 
 // Organization, or one in a state that does not allow it, or (when already says so) one that is already as asked.
 func (c *Cell) change(ctx context.Context, reason string, id uuid.UUID, update func(ctx context.Context, q *tenancydb.Queries) (tenancydb.KernelOrganization, error), already func(Organization) bool) (Organization, error) {
 	var out Organization
-	err := c.global(ctx, reason, id, false, func(ctx context.Context, tx data.DBTX) error {
+	err := c.global(ctx, reason, id, func(ctx context.Context, tx data.DBTX) error {
 		q := tenancydb.New(tx)
 		row, err := update(ctx, q)
 		if data.IsNoRows(err) {

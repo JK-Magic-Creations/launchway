@@ -174,6 +174,8 @@ func (fc *fileCheck) statement(raw *pg.RawStmt) {
 		fc.wall(raw, n.SelectStmt)
 	case *pg.Node_CreateFunctionStmt:
 		fc.function(raw, n.CreateFunctionStmt)
+	case *pg.Node_CreateTrigStmt:
+		fc.trigger(raw, n.CreateTrigStmt)
 	default:
 		fc.refuse(raw)
 	}
@@ -632,6 +634,21 @@ func (fc *fileCheck) function(raw *pg.RawStmt, s *pg.CreateFunctionStmt) {
 		fc.ownName(raw, s.Funcname[0].GetString_().GetSval(), s.Funcname[1].GetString_().GetSval())
 	} else {
 		fc.add(RuleSchemaQualified, raw, "name the function schema.function")
+	}
+}
+
+// triggerBefore is how the parser says BEFORE in the timing of a trigger.
+const triggerBefore = 2
+
+// trigger reads the one other statement only the kernel's own migrations may hold: a row trigger on a table of the kernel's
+// own schema that runs a function of the kernel's own schema, before the change.
+func (fc *fileCheck) trigger(raw *pg.RawStmt, s *pg.CreateTrigStmt) {
+	if fc.m.Source != data.KernelName || !fc.rules.kernelMay("create-trig") {
+		fc.add(RuleKernelOnly, raw, "create-trig is allowed only in the kernel's own migrations, and only as listed in quality/rules.json: a trigger hides logic from the code that reads the queries")
+		return
+	}
+	if s.Relation == nil || s.Relation.Schemaname != data.KernelName || !s.Row || s.Timing != triggerBefore || len(s.Funcname) != 2 || s.Funcname[0].GetString_().GetSval() != data.KernelName {
+		fc.add(RuleKernelOnly, raw, "a trigger of the kernel is a BEFORE ROW trigger on a table of the kernel schema that runs a function of the kernel schema")
 	}
 }
 

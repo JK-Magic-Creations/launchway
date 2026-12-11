@@ -30,7 +30,7 @@ type Table struct {
 // Tables lists the tables of the database from the catalogue, in schema and name order. It is global work and is recorded.
 func (c *Cell) Tables(ctx context.Context) ([]Table, error) {
 	var out []Table
-	err := c.global(ctx, reasonTables, uuid.Nil, true, func(ctx context.Context, tx data.DBTX) error {
+	err := c.global(ctx, reasonTables, uuid.Nil, func(ctx context.Context, tx data.DBTX) error {
 		rows, err := tenancydb.New(tx).ListTables(ctx, scopeColumn)
 		for _, r := range rows {
 			out = append(out, Table{Schema: r.SchemaName, Name: r.TableName, HasScope: r.HasScope, HasID: r.HasID, Walled: r.IsWalled})

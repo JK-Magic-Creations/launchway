@@ -14,10 +14,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
-type silent struct{}
-
-func (silent) Record(context.Context, admin.Event) error { return nil }
-
 func world(t *testing.T) (*admin.Cell, tenancy.Organization) {
 	t.Helper()
 	pool, err := data.Open(t.Context(), data.Config{URL: testlib.DatabaseURL(t, fixture.Source()), LockTimeout: time.Second})
@@ -25,7 +21,7 @@ func world(t *testing.T) (*admin.Cell, tenancy.Organization) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	cell, err := admin.New(admin.Config{Name: "c1", Pool: pool, Recorder: silent{}})
+	cell, err := admin.New(admin.Config{Name: "c1", Pool: pool})
 	if err != nil {
 		t.Fatal(err)
 	}

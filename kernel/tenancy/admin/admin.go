@@ -49,20 +49,12 @@ type SweepOptions = core.SweepOptions
 // SweepResult is what one call of Sweep did.
 type SweepResult = core.SweepResult
 
-// Recorder takes the live notice of global work. It is optional; the record itself is the outbox table.
-type Recorder = core.Recorder
-
-// Event is the record of one use of global work.
+// Event is the record of one use of global work, as the outbox keeps it.
 type Event = core.Event
 
-// Phase says which end of a piece of global work an Event records.
-type Phase = core.Phase
-
-// The phases of global work.
-const (
-	Began = core.Began
-	Ended = core.Ended
-)
+// Outbox is what the events part reads: the events of global work, oldest first, and a way to remove those it has taken over.
+// A Cell implements it.
+type Outbox = core.Outbox
 
 // New makes a Cell and refuses a configuration that lacks a part it cannot work without.
 func New(cfg Config) (*Cell, error) { return core.New(cfg) }
@@ -87,6 +79,9 @@ func CanStep(from, to tenancy.State) bool { return core.CanStep(from, to) }
 // States lists the states.
 func States() []tenancy.State { return core.States() }
 
+// CreateKeyTTL is how long an idempotency key is remembered.
+const CreateKeyTTL = core.CreateKeyTTL
+
 // The errors only an operator meets.
 const (
 	ErrNoPool       = core.ErrNoPool
@@ -96,9 +91,5 @@ const (
 	ErrReservedSlug = core.ErrReservedSlug
 	ErrInvalidName  = core.ErrInvalidName
 	ErrInvalidKey   = core.ErrInvalidKey
-	ErrNoRecorder   = core.ErrNoRecorder
 	ErrNoReason     = core.ErrNoReason
 )
-
-// MemoryRecorder is a Recorder that keeps events in memory.
-type MemoryRecorder = core.MemoryRecorder

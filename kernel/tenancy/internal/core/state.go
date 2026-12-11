@@ -69,22 +69,28 @@ var (
 	uuidPattern  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
-// reservedSlugs are the names kept for the product's own addresses and words. The table's CHECK holds the same list.
+// reservedSlugs are the words the kernel keeps for the product's own addresses and words. They are put into the table of
+// reserved words when a Cell starts working (kernel.reserved_slugs holds the live list, to which an operator can add); the
+// database refuses a new Organization that takes one. Adding a word blocks new Organizations from taking it and does not
+// rename the ones that already hold it.
 func reservedSlugs() []string {
-	return []string{"admin", "api", "app", "assets", "auth", "billing", "cell", "console", "dashboard", "docs", "git", "health",
-		"help", "internal", "kernel", "login", "logout", "me", "metrics", "new", "null", "operator", "organization",
-		"organizations", "root", "settings", "signup", "static", "status", "support", "system", "undefined", "www"}
+	return []string{"about", "abuse", "account", "accounts", "admin", "api", "app", "assets", "auth", "billing", "blog", "callback",
+		"careers", "cdn", "cell", "console", "contact", "css", "dashboard", "demo", "dev", "docs", "download", "downloads", "example",
+		"favicon", "ftp", "git", "graphql", "grpc", "health", "help", "hostmaster", "images", "img", "internal", "jobs", "js", "kernel",
+		"launchway", "legal", "localhost", "login", "logout", "mail", "me", "metrics", "new", "no-reply", "noreply", "null", "oauth",
+		"oidc", "operator", "organization", "organizations", "partners", "postmaster", "press", "pricing", "privacy", "prod",
+		"production", "register", "rest", "robots", "root", "saml", "sandbox", "security", "settings", "signin", "signout", "signup",
+		"sitemap", "sso", "ssh", "staging", "static", "status", "support", "system", "team", "teams", "terms", "test", "token",
+		"tokens", "undefined", "user", "users", "v1", "v2", "webhooks", "webmaster", "well-known", "ws", "wss", "www"}
 }
 
 // ValidateSlug says why a slug is refused: ErrInvalidSlug when it breaks the grammar (3 to 40 characters, lower-case
-// letters and digits in words joined by single hyphens, starting with a letter, and not shaped like an id), and
-// ErrReservedSlug when it is one of the reserved names.
+// letters and digits in words joined by single hyphens, starting with a letter, and not shaped like an id). Whether it is a
+// reserved word is the table's to say (Create returns ErrReservedSlug), because the list can grow without a release.
 func ValidateSlug(slug string) error {
 	switch {
 	case len(slug) < minSlug || len(slug) > maxSlug || !wordsPattern.MatchString(slug) || uuidPattern.MatchString(slug):
 		return fmt.Errorf("%w: %d to %d characters, lower-case letters and digits in words joined by single hyphens, starting with a letter", ErrInvalidSlug, minSlug, maxSlug)
-	case slices.Contains(reservedSlugs(), slug):
-		return fmt.Errorf("%w: %q", ErrReservedSlug, slug)
 	}
 	return nil
 }

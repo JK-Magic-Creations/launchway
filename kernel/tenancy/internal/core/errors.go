@@ -43,10 +43,9 @@ const (
 	// ErrNested means InOrg (or global work) was called inside a function InOrg is running.
 	ErrNested Err = "tenancy: InOrg inside InOrg: do the work in one function, or in calls that follow each other"
 
-	// ErrNoRecorder, ErrNoPool and ErrNoCell mean a Cell was configured without a part it cannot work without.
-	ErrNoRecorder Err = "tenancy: no recorder for global work"
-	ErrNoPool     Err = "tenancy: no database pool"
-	ErrNoCell     Err = "tenancy: no cell name"
+	// ErrNoPool and ErrNoCell mean a Cell was configured without a part it cannot work without.
+	ErrNoPool Err = "tenancy: no database pool"
+	ErrNoCell Err = "tenancy: no cell name"
 	// ErrNoReason means global work was asked for without saying why.
 	ErrNoReason Err = "tenancy: global work needs a reason"
 )

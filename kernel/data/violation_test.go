@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
@@ -61,5 +63,17 @@ func TestIsNoRowsSeesAMissingRow(t *testing.T) {
 	}
 	if data.IsNoRows(errors.New("plain")) {
 		t.Error("a plain error was read as a missing row")
+	}
+}
+
+// The two refusals that share a code are told apart by the field that names the routine of the server, never by the text.
+func TestAPolicyRefusalAndAMissingRightAreTwoKinds(t *testing.T) {
+	policy := &pgconn.PgError{Code: "42501", Routine: "ExecWithCheckOptions", Message: "words that mean nothing here"}
+	right := &pgconn.PgError{Code: "42501", Routine: "aclcheck_error", Message: "row-level security policy"}
+	if kind, _, ok := data.Violation(policy); !ok || kind != data.PolicyViolation {
+		t.Errorf("a policy refusal: %d, %v", kind, ok)
+	}
+	if kind, _, ok := data.Violation(right); !ok || kind != data.PermissionDenied {
+		t.Errorf("a missing right whose text mentions a policy: %d, %v", kind, ok)
 	}
 }

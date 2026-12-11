@@ -53,6 +53,9 @@ type mode int
 
 const (
 	modeServe mode = iota
+	// modeOperate is the operator's work on an Organization's own data (its limits): it serves a suspended Organization for
+	// writing too, and still refuses one that is being deleted.
+	modeOperate
 	modeSweep
 )
 
@@ -74,7 +77,7 @@ func admit(state State, readOnly bool, m mode) error {
 	case Active:
 		return nil
 	case Suspended:
-		if readOnly {
+		if readOnly || m == modeOperate {
 			return nil
 		}
 		return ErrSuspended
@@ -128,30 +131,34 @@ func (c *Cell) inOrg(ctx context.Context, id uuid.UUID, opts Options, m mode, fn
 	}
 	return c.poolFor(opts.ReadOnly).InTx(ctx, txOpts, func(ctx context.Context, tx data.DBTX) error {
 		q := tenancydb.New(tx)
-		row, err := q.BindOrganization(ctx, tenancydb.BindOrganizationParams{Setting: data.OrgSetting, ID: id})
-		if data.IsNoRows(err) {
+		// One round trip binds the transaction and, for a writer, holds the Organization's state still (see
+		// kernel.bind_for_write); the sweep and readers take no lock. The state is the one read under the lock.
+		var bound bindRow
+		var err error
+		if opts.ReadOnly || m == modeSweep {
+			var r tenancydb.BindOrganizationRow
+			r, err = q.BindOrganization(ctx, tenancydb.BindOrganizationParams{Setting: data.OrgSetting, ID: id})
+			bound = bindRow{state: r.State, homeCell: r.HomeCell}
+		} else {
+			var r tenancydb.BindOrganizationForWriteRow
+			r, err = q.BindOrganizationForWrite(ctx, tenancydb.BindOrganizationForWriteParams{Setting: data.OrgSetting, ID: id})
+			bound = bindRow{state: r.State, homeCell: r.HomeCell}
+		}
+		if data.IsNoRows(err) || (err == nil && bound.state == "") {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if row.HomeCell != c.name {
-			return &NotHereError{HomeCell: row.HomeCell}
+		if bound.homeCell != c.name {
+			return &NotHereError{HomeCell: bound.homeCell}
 		}
-		if err = admit(State(row.State), opts.ReadOnly, m); err != nil {
+		if err = admit(State(bound.state), opts.ReadOnly, m); err != nil {
 			return err
-		}
-		if !opts.ReadOnly {
-			// The state just read could change before this transaction commits: the lock holds it, and the state is
-			// read again under it.
-			locked, lerr := q.LockOrganization(ctx, id)
-			if lerr != nil {
-				return lerr
-			}
-			if err = admit(State(locked.State), opts.ReadOnly, m); err != nil {
-				return err
-			}
 		}
 		return fn(withOrganization(markInside(ctx), id), tx)
 	})
 }
+
+// bindRow is what binding an Organization says about it.
+type bindRow struct{ state, homeCell string }

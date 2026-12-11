@@ -383,3 +383,17 @@ func TestSweepDropsOnlyWhatIsStaleAndNeverTheTemplateWanted(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTheOwnerAndTheApplicationHandlesAreTwoLoginsOnOneDatabase(t *testing.T) {
+	url := DatabaseURL(t)
+	for name, h := range map[string]data.DBTX{"owner": OwnerHandle(t, url), "application": AppHandle(t, url)} {
+		var who string
+		if err := h.QueryRow(t.Context(), "SELECT current_user::text").Scan(&who); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		want := map[string]string{"owner": OwnerLogin, "application": AppLogin}[name]
+		if who != want {
+			t.Errorf("the %s handle is %s, want %s", name, who, want)
+		}
+	}
+}

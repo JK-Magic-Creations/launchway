@@ -26,6 +26,9 @@ const (
 	NotNullViolation
 	// PolicyViolation means row-level security refused a row: a write to an Organization that is not the bound one.
 	PolicyViolation
+	// PermissionDenied means the login has no right to the statement (SQLSTATE 42501 without a table named): a grant is
+	// missing or was taken away, which is not the wall.
+	PermissionDenied
 )
 
 // Violation says which rule of the database an error broke: its kind and the name of the constraint (empty for a policy
@@ -46,7 +49,14 @@ func Violation(err error) (kind ViolationKind, constraint string, ok bool) {
 	case "23502":
 		return NotNullViolation, "", true
 	case "42501":
-		return PolicyViolation, "", true
+		// Both refusals carry the same code and no table field. What tells them apart, without reading the text, is the
+		// routine of the server that raised the error (a field of its own): a row-level security policy is refused by
+		// ExecWithCheckOptions, a missing right by the checks of privileges. The name is the server's, not ours: a test
+		// that provokes both refusals fails if a new major version renames it.
+		if pgErr.Routine == "ExecWithCheckOptions" {
+			return PolicyViolation, "", true
+		}
+		return PermissionDenied, "", true
 	}
 	return 0, "", false
 }

@@ -8,6 +8,14 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type KernelAuditOutbox struct {
+	ID         pgtype.UUID
+	RecordedAt pgtype.Timestamptz
+	Cell       string
+	Reason     string
+	SubjectID  pgtype.UUID
+}
+
 type KernelOrganization struct {
 	ID            pgtype.UUID
 	Slug          string
@@ -15,9 +23,19 @@ type KernelOrganization struct {
 	State         string
 	PreviousState pgtype.Text
 	HomeCell      string
-	CreateKey     pgtype.Text
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
+}
+
+type KernelOrganizationCreateKey struct {
+	ID             pgtype.UUID
+	Principal      string
+	IdemKey        string
+	OrganizationID pgtype.UUID
+	Slug           string
+	Name           string
+	ExpiresAt      pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
 }
 
 type KernelOrganizationLimit struct {
@@ -27,6 +45,13 @@ type KernelOrganizationLimit struct {
 	Amount    int64
 	CreatedAt pgtype.Timestamptz
 	UpdatedAt pgtype.Timestamptz
+}
+
+type KernelReservedSlug struct {
+	ID      pgtype.UUID
+	Word    string
+	Reason  string
+	AddedAt pgtype.Timestamptz
 }
 
 type KernelSchemaMigration struct {

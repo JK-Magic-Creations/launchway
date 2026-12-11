@@ -128,9 +128,14 @@ func TestTheSweepStatementDeletesOnlyTheBoundOrganizationsRows(t *testing.T) {
 	w := newWorld(t)
 	seedWidgets(t, w.a, 5)
 	seedWidgets(t, w.b, 4)
+	for _, o := range []Organization{w.a, w.b} {
+		if _, err := w.cell.BeginDeletion(t.Context(), o.ID()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	removed := func(o Organization, size int32) (int64, error) {
 		var n int64
-		err := InOrg(t.Context(), OrgScope(o), Options{}, func(ctx context.Context, tx Tx) (err error) {
+		err := w.cell.inOrg(t.Context(), o.ID(), Options{}, modeSweep, func(ctx context.Context, tx Tx) (err error) {
 			n, err = tenancydb.New(tx).SweepBatch(ctx, tenancydb.SweepBatchParams{SchemaName: "fixture", TableName: "widgets", BatchSize: size})
 			return err
 		})
@@ -139,10 +144,10 @@ func TestTheSweepStatementDeletesOnlyTheBoundOrganizationsRows(t *testing.T) {
 	if n, err := removed(w.b, 3); err != nil || n != 3 {
 		t.Fatalf("a batch of 3: %d, %v", n, err)
 	}
-	if got := visible(t, w.a, Options{ReadOnly: true}); got != 5 {
+	if got := rowsLeft(t, w, w.a); got != 5 {
 		t.Errorf("A holds %d widgets after B's sweep, want 5", got)
 	}
-	if got := visible(t, w.b, Options{ReadOnly: true}); got != 1 {
+	if got := rowsLeft(t, w, w.b); got != 1 {
 		t.Errorf("B holds %d widgets after a batch of 3 of 4", got)
 	}
 	if _, err := removed(w.b, 0); err == nil {
@@ -150,10 +155,37 @@ func TestTheSweepStatementDeletesOnlyTheBoundOrganizationsRows(t *testing.T) {
 	}
 }
 
+// The statement checks the state itself: bound to an Organization that is not being deleted, it deletes nothing and fails,
+// whoever calls it and however the transaction was bound.
+func TestTheSweepStatementRefusesAnOrganizationThatIsNotBeingDeleted(t *testing.T) {
+	w := newWorld(t)
+	seedWidgets(t, w.a, 3)
+	for _, state := range []State{Active, Suspended} {
+		if state == Suspended {
+			if _, err := w.cell.Suspend(t.Context(), w.a.ID()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err := InOrg(t.Context(), OrgScope(w.a), Options{ReadOnly: state == Suspended}, func(ctx context.Context, tx Tx) error {
+			_, e := tenancydb.New(tx).SweepBatch(ctx, tenancydb.SweepBatchParams{SchemaName: "fixture", TableName: "widgets", BatchSize: 10})
+			return e
+		})
+		if err == nil {
+			t.Errorf("the sweep statement ran on an %s Organization", state)
+		}
+		if got := visible(t, w.a, Options{ReadOnly: true}); got != 3 {
+			t.Errorf("an %s Organization holds %d widgets after the refused sweep, want 3", state, got)
+		}
+	}
+}
+
 func TestTheSweepStatementRefusesWhatItShould(t *testing.T) {
 	w := newWorld(t)
+	if _, err := w.cell.BeginDeletion(t.Context(), w.a.ID()); err != nil {
+		t.Fatal(err)
+	}
 	other := func(schema, table string) error {
-		return InOrg(t.Context(), OrgScope(w.a), Options{}, func(ctx context.Context, tx Tx) error {
+		return w.cell.inOrg(t.Context(), w.a.ID(), Options{}, modeSweep, func(ctx context.Context, tx Tx) error {
 			_, err := tenancydb.New(tx).SweepBatch(ctx, tenancydb.SweepBatchParams{SchemaName: schema, TableName: table, BatchSize: 10})
 			return err
 		})

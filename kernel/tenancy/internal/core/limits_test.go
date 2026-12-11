@@ -94,18 +94,39 @@ func TestTheTableAllowsExactlyTheLimitKeysOfTheCode(t *testing.T) {
 	}
 }
 
-func TestSettingALimitFollowsTheRulesOfTheDoor(t *testing.T) {
+func TestSettingALimitWorksOnASuspendedOrganizationAndNotOnOneBeingDeleted(t *testing.T) {
 	w := newWorld(t)
 	if _, err := w.cell.Suspend(t.Context(), w.a.ID()); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.cell.SetLimit(t.Context(), w.a, LimitRunningJobs, 1); !errors.Is(err, ErrSuspended) {
-		t.Errorf("a limit of a suspended Organization: %v", err)
+	if err := w.cell.SetLimit(t.Context(), w.a, LimitRunningJobs, 1); err != nil {
+		t.Fatalf("a limit of a suspended Organization: %v", err)
 	}
-	if got := limitOf(t, w.a, LimitRunningJobs); got != LimitRunningJobs.Default() {
-		t.Errorf("a refused change was kept: %d", got)
+	if got := limitOf(t, w.a, LimitRunningJobs); got != 1 {
+		t.Errorf("the limit is %d, want 1", got)
+	}
+	if _, err := w.cell.BeginDeletion(t.Context(), w.a.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.cell.SetLimit(t.Context(), w.a, LimitRunningJobs, 2); !errors.Is(err, ErrGone) {
+		t.Errorf("a limit of an Organization being deleted: %v", err)
 	}
 	if LimitKey("nothing").Default() != 0 || LimitKey("nothing").Valid() {
 		t.Error("a key that is not a limit has a default")
+	}
+}
+
+func TestSettingALimitLeavesAnEventInTheSameTransaction(t *testing.T) {
+	w := newWorld(t)
+	before := len(eventsOf(t, w.cell))
+	if err := w.cell.SetLimit(t.Context(), w.a, LimitStorageBytes, 5); err != nil {
+		t.Fatal(err)
+	}
+	events := eventsOf(t, w.cell)
+	if len(events) != before+1 || events[len(events)-1].Reason != reasonSetLimit || events[len(events)-1].Subject != w.a.ID() {
+		t.Errorf("events %+v", events[before:])
+	}
+	if err := w.cell.SetLimit(t.Context(), w.a, "cpu_seconds", 5); err == nil || len(eventsOf(t, w.cell)) != before+1 {
+		t.Errorf("a refused limit left an event")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/organizationsfix"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
@@ -35,8 +36,26 @@ func TestTablesListsEveryTableWithWhatTheSweepNeedsToKnow(t *testing.T) {
 			t.Errorf("the catalogue's own table %s is listed", name)
 		}
 	}
-	if last := w.rec.Events()[len(w.rec.Events())-1]; last.Reason != reasonTables || last.Phase != Ended {
+	events := eventsOf(t, w.cell)
+	if last := events[len(events)-1]; last.Reason != reasonTables {
 		t.Errorf("listing the tables left %+v", last)
+	}
+}
+
+// Row-level security and a missing right share a code; the answer tells them apart without reading the text.
+func TestAWallRefusalIsNotTakenForAMissingRight(t *testing.T) {
+	_, byLogin := logins(t)
+	err := organizationsfix.New(byLogin["application"]).TouchLedger(t.Context())
+	if kind, _, ok := data.Violation(err); !ok || kind != data.PermissionDenied || IsWallViolation(err) {
+		t.Errorf("a write the login has no right to: %v", err)
+	}
+	w := newWorld(t)
+	wall := InOrg(t.Context(), OrgScope(w.a), Options{}, func(ctx context.Context, tx Tx) error {
+		_, e := fixturedb.New(tx).CreateWidget(ctx, fixturedb.CreateWidgetParams{OrgID: w.b.ID(), ID: newID(t), Name: "planted"})
+		return e
+	})
+	if !IsWallViolation(wall) {
+		t.Errorf("a write for another Organization: %v", wall)
 	}
 }
 

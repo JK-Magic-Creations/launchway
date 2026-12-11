@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
@@ -12,7 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
-func TestACellNeedsAPoolARecorderAndAName(t *testing.T) {
+func TestACellNeedsAPool(t *testing.T) {
 	if _, err := admin.New(admin.Config{}); !errors.Is(err, admin.ErrNoPool) {
 		t.Errorf("no pool: %v", err)
 	}
@@ -33,8 +35,7 @@ func TestTheOperatorsWorkRunsThroughTheAdminPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	rec := &admin.MemoryRecorder{}
-	cell, err := admin.New(admin.Config{Name: "c1", Pool: pool, Recorder: rec})
+	cell, err := admin.New(admin.Config{Name: "c1", Pool: pool})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,8 +48,10 @@ func TestTheOperatorsWorkRunsThroughTheAdminPackage(t *testing.T) {
 	if err != nil || seen != 1 {
 		t.Errorf("global work: %d, %v", seen, err)
 	}
-	if got := rec.Events(); got[len(got)-1].Phase != admin.Ended || got[len(got)-2].Phase != admin.Began {
-		t.Errorf("the events of global work: %+v", got)
+	var out admin.Outbox = cell
+	got, err := out.Pending(t.Context(), uuid.Nil, 100)
+	if err != nil || len(got) < 2 || got[len(got)-1].Reason != "test.admin" {
+		t.Errorf("the events of global work: %+v, %v", got, err)
 	}
 	if admin.OrgScope(org).Organization().ID() != org.ID() {
 		t.Error("the scope is not the Organization's")

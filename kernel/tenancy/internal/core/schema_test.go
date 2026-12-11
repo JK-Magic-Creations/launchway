@@ -31,11 +31,11 @@ func raw(t testing.TB, pool *data.Pool, fn func(ctx context.Context, q *tenancyd
 	})
 }
 
-func insertRaw(t testing.TB, pool *data.Pool, slug, name, cell string, key *string) (tenancydb.KernelOrganization, error) {
+func insertRaw(t testing.TB, pool *data.Pool, slug, name, cell string) (tenancydb.KernelOrganization, error) {
 	t.Helper()
 	var out tenancydb.KernelOrganization
 	err := raw(t, pool, func(ctx context.Context, q *tenancydb.Queries) (err error) {
-		out, err = q.InsertOrganization(ctx, tenancydb.InsertOrganizationParams{ID: newID(t), Slug: slug, Name: name, HomeCell: cell, CreateKey: key})
+		out, err = q.InsertOrganization(ctx, tenancydb.InsertOrganizationParams{ID: newID(t), Slug: slug, Name: name, HomeCell: cell})
 		return err
 	})
 	return out, err
@@ -45,63 +45,48 @@ func TestTheTableRefusesWhatTheSlugGrammarForbids(t *testing.T) {
 	pool := testlib.DataPool(t)
 	good := []string{"abc", "acme", "acme-corp", "a1b2", "team-42-x", strings.Repeat("a", 40)}
 	for i, slug := range good {
-		if _, err := insertRaw(t, pool, slug, "Name", "c1", nil); err != nil {
+		if _, err := insertRaw(t, pool, slug, "Name", "c1"); err != nil {
 			t.Errorf("good slug %d %q refused: %v", i, slug, err)
 		}
 	}
 	bad := []string{"ab", "Acme", "acme_corp", "-acme", "acme-", "ac--me", "1acme", "acme corp", "acme.corp", "", strings.Repeat("a", 41),
-		"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "admin", "kernel", "www", "api", "organizations", "undefined"}
+		"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"}
 	for _, slug := range bad {
-		_, err := insertRaw(t, pool, slug, "Name", "c1", nil)
+		_, err := insertRaw(t, pool, slug, "Name", "c1")
 		if kind, name, ok := data.Violation(err); !ok || kind != data.CheckViolation || name != "organizations_slug_check" {
 			t.Errorf("bad slug %q: got kind %d, constraint %q, ok %v, err %v", slug, kind, name, ok, err)
 		}
 	}
 }
 
-func TestTheTableRefusesBadNamesCellsAndKeys(t *testing.T) {
+func TestTheTableRefusesBadNamesAndCells(t *testing.T) {
 	pool := testlib.DataPool(t)
-	short, long := "short", strings.Repeat("k", 129)
 	cases := []struct {
 		name, constraint string
 		slug, org, cell  string
-		key              *string
 	}{
-		{"empty name", "organizations_name_check", "one", "", "c1", nil},
-		{"padded name", "organizations_name_check", "two", " Two", "c1", nil},
-		{"long name", "organizations_name_check", "three", strings.Repeat("n", 101), "c1", nil},
-		{"capital cell", "organizations_home_cell_check", "four", "Four", "C1", nil},
-		{"empty cell", "organizations_home_cell_check", "five", "Five", "", nil},
-		{"short key", "organizations_create_key_check", "six", "Six", "c1", &short},
-		{"long key", "organizations_create_key_check", "seven", "Seven", "c1", &long},
+		{"empty name", "organizations_name_check", "one", "", "c1"},
+		{"padded name", "organizations_name_check", "two", " Two", "c1"},
+		{"long name", "organizations_name_check", "three", strings.Repeat("n", 101), "c1"},
+		{"capital cell", "organizations_home_cell_check", "four", "Four", "C1"},
+		{"empty cell", "organizations_home_cell_check", "five", "Five", ""},
 	}
 	for _, c := range cases {
-		_, err := insertRaw(t, pool, c.slug, c.org, c.cell, c.key)
+		_, err := insertRaw(t, pool, c.slug, c.org, c.cell)
 		if kind, name, ok := data.Violation(err); !ok || kind != data.CheckViolation || name != c.constraint {
 			t.Errorf("%s: got kind %d, constraint %q, ok %v", c.name, kind, name, ok)
 		}
 	}
 }
 
-func TestTheTableRefusesAnOrganizationOrAKeyTwice(t *testing.T) {
+func TestTheTableRefusesAnOrganizationTwice(t *testing.T) {
 	pool := testlib.DataPool(t)
-	key := "retry-key-1"
-	if _, err := insertRaw(t, pool, "first", "First", "c1", &key); err != nil {
+	if _, err := insertRaw(t, pool, "first", "First", "c1"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := insertRaw(t, pool, "first", "Other", "c1", nil)
+	_, err := insertRaw(t, pool, "first", "Other", "c1")
 	if kind, name, ok := data.Violation(err); !ok || kind != data.UniqueViolation || name != "organizations_slug_key" {
 		t.Errorf("same slug: got kind %d, constraint %q, ok %v", kind, name, ok)
-	}
-	_, err = insertRaw(t, pool, "second", "Second", "c1", &key)
-	if kind, name, ok := data.Violation(err); !ok || kind != data.UniqueViolation || name != "organizations_create_key_key" {
-		t.Errorf("same key: got kind %d, constraint %q, ok %v", kind, name, ok)
-	}
-	// Two creations without a key never meet.
-	for _, slug := range []string{"keyless-a", "keyless-b"} {
-		if _, err = insertRaw(t, pool, slug, "Keyless", "c1", nil); err != nil {
-			t.Errorf("%s: %v", slug, err)
-		}
 	}
 }
 
@@ -131,7 +116,7 @@ func TestTheTableAllowsOnlyTheStepsOnTheLineOfStates(t *testing.T) {
 	for _, from := range all {
 		for _, to := range all {
 			n++
-			o, err := insertRaw(t, pool, fmt.Sprintf("walk-%d", n), "Walk", "c1", nil)
+			o, err := insertRaw(t, pool, fmt.Sprintf("walk-%d", n), "Walk", "c1")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,19 +129,14 @@ func TestTheTableAllowsOnlyTheStepsOnTheLineOfStates(t *testing.T) {
 			if CanStep(State(from), State(to)) != allowed[[2]string{from, to}] {
 				t.Errorf("%s -> %s: the code and the table disagree about the line of states", from, to)
 			}
-			switch kind, _, ok := data.Violation(err); {
-			case allowed[[2]string{from, to}] && err != nil:
-				t.Errorf("%s -> %s refused: %v", from, to, err)
-			case !allowed[[2]string{from, to}] && (!ok || kind != data.CheckViolation):
-				t.Errorf("%s -> %s was not refused by a CHECK: %v", from, to, err)
-			}
+			judgeStep(t, from, to, allowed[[2]string{from, to}], err)
 		}
 	}
 }
 
 func TestAStepRemembersTheStateItLeft(t *testing.T) {
 	pool := testlib.DataPool(t)
-	o, err := insertRaw(t, pool, "remember", "Remember", "c1", nil)
+	o, err := insertRaw(t, pool, "remember", "Remember", "c1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,5 +146,19 @@ func TestAStepRemembersTheStateItLeft(t *testing.T) {
 	o, err = step(t, pool, o.ID, []string{"active"}, "suspended")
 	if err != nil || o.State != "suspended" || o.PreviousState == nil || *o.PreviousState != "active" {
 		t.Fatalf("got %+v, %v", o, err)
+	}
+}
+
+// judgeStep says whether the database did right by one step: a step that is not a change is accepted, a step of the line is
+// accepted, any other is refused by the guard.
+func judgeStep(t *testing.T, from, to string, allowed bool, err error) {
+	t.Helper()
+	switch kind, name, ok := data.Violation(err); {
+	case from == to && err != nil:
+		t.Errorf("%s -> %s (no change) refused: %v", from, to, err)
+	case from != to && allowed && err != nil:
+		t.Errorf("%s -> %s refused: %v", from, to, err)
+	case from != to && !allowed && (!ok || kind != data.CheckViolation || name != "organizations_step"):
+		t.Errorf("%s -> %s was not refused by the guard: %v", from, to, err)
 	}
 }

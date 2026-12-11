@@ -250,16 +250,24 @@ func checkObjects(ctx context.Context, db catq.DBTX, schemas []string) ([]Findin
 }
 
 // unlistedObject says whether an object is one a migration may not make: only the schemas of the sources, the setup's
-// guard and the kernel's own functions (the wall, the sweep's one statement) are listed.
+// guard and the kernel's own functions and triggers are listed.
 func unlistedObject(o catq.ListObjectsRow, schemas []string) (Finding, bool) {
 	switch {
 	case o.Kind == "schema" && !slices.Contains(schemas, o.SchemaName) && o.SchemaName != "public" && o.SchemaName != "lw_guard":
 		return Finding{Rule: RuleSchemaOwner, Where: o.SchemaName, Message: "this schema belongs to no source: a source owns the one schema named after it"}, true
-	case o.Kind == "schema", o.Kind == "function" && o.SchemaName == "lw_guard", o.Kind == "function" && o.SchemaName == "kernel" && (o.ObjectName == "wall" || o.ObjectName == "sweep_batch"):
+	case o.Kind == "schema", o.Kind == "function" && o.SchemaName == "lw_guard", o.Kind == "function" && o.SchemaName == "kernel" && slices.Contains(kernelFunctions(), o.ObjectName),
+		o.Kind == "trigger" && o.SchemaName == "kernel" && slices.Contains(kernelTriggers(), o.ObjectName):
 		return Finding{}, false
 	}
 	return Finding{Rule: RuleUnlistedObject, Where: o.SchemaName + "." + o.ObjectName, Message: fmt.Sprintf("a %s is not something a migration makes", o.Kind)}, true
 }
+
+// kernelFunctions and kernelTriggers are the objects of the kernel's own migrations that are not relations: the wall, the
+// door for writers, the sweep's one statement and the guard of the table of Organizations. A new one is a design decision.
+func kernelFunctions() []string {
+	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard"}
+}
+func kernelTriggers() []string { return []string{"organizations_guard"} }
 
 func snake() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]*$`) }
 func statusName() *regexp.Regexp {
