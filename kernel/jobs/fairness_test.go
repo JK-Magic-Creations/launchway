@@ -203,6 +203,10 @@ func TestTheSweepScheduleTakesADeletingOrganizationToDeletedWithAllItsJobsGone(t
 	if s := w.stats(b); s.Pending != 1 {
 		t.Errorf("the other Organization's job was touched: %+v", s)
 	}
+	// Right after the sweep, before any worker has looked: the swept Organization's place in the round went with it.
+	if n := jobOrgRows(t, w); n != 1 {
+		t.Errorf("%d Organizations are in the round right after the sweep, want only the other one", n)
+	}
 	w.drain(w.q)
 	if runs.Load() != 1 {
 		t.Errorf("%d jobs ran, want only the other Organization's", runs.Load())

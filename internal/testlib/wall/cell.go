@@ -214,3 +214,14 @@ func (w *Watcher) IdleInTransaction(ctx context.Context) bool {
 	}
 	return !strings.Contains(doc, "<idle>0</idle>")
 }
+
+// RowVersions is the version stamp of every row of schema.table, in one text. It differs between two looks when a statement wrote a
+// row in between, even one that gave a column the value it had.
+func (w *Watcher) RowVersions(ctx context.Context, schema, table string) string {
+	w.t.Helper()
+	doc, err := walldb.New(w.h).RowVersions(ctx, walldb.RowVersionsParams{SchemaName: schema, TableName: table})
+	if err != nil {
+		w.t.Fatalf("wall: read the row versions of %s.%s: %v", schema, table, err)
+	}
+	return doc
+}

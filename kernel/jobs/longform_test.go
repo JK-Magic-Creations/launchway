@@ -17,6 +17,10 @@ func TestAKindInATransactionIsRefusedATimeoutThePoolCouldNotHold(t *testing.T) {
 	w := newWorld(t, nil, nil)
 	reg := NewRegistry()
 	h := func(context.Context, tenancy.Tx, Lease, []byte) error { return nil }
+	// The limit itself is under what the pool lets a transaction sit idle, so a handler held to it is never ended by the pool.
+	if MaxTxTimeout >= DefaultTxLimit {
+		t.Errorf("a handler may hold its transaction %s, not less than the %s the pool lets one sit idle", MaxTxTimeout, DefaultTxLimit)
+	}
 	if err := reg.Register("slow", h, KindOptions{Timeout: MaxTxTimeout + time.Second}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a timeout over the limit was accepted: %v", err)
 	}

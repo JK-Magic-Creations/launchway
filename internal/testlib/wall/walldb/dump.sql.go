@@ -59,3 +59,23 @@ func (q *Queries) LockWaiters(ctx context.Context) (string, error) {
 	err := row.Scan(&document)
 	return document, err
 }
+
+const rowVersions = `-- name: RowVersions :one
+SELECT query_to_xml(
+    format('SELECT t.ctid::text AS place, t.xmin::text AS version FROM %I.%I AS t ORDER BY 1', $1::text, $2::text),
+    false, true, '')::text AS document
+`
+
+type RowVersionsParams struct {
+	SchemaName string
+	TableName  string
+}
+
+// The version stamp of every row of a table, as one XML text in a fixed order: the stamp changes whenever a statement writes the row,
+// whether or not its values change, so a test can tell a row that was read from one that was written.
+func (q *Queries) RowVersions(ctx context.Context, arg RowVersionsParams) (string, error) {
+	row := q.db.QueryRow(ctx, rowVersions, arg.SchemaName, arg.TableName)
+	var document string
+	err := row.Scan(&document)
+	return document, err
+}

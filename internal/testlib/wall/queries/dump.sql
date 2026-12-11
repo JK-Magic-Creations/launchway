@@ -19,3 +19,10 @@ SELECT query_to_xml(
 SELECT query_to_xml(
     'SELECT count(*) AS idle FROM pg_stat_activity WHERE datname = current_database() AND state = ''idle in transaction''',
     false, true, '')::text AS document;
+
+-- name: RowVersions :one
+-- The version stamp of every row of a table, as one XML text in a fixed order: the stamp changes whenever a statement writes the row,
+-- whether or not its values change, so a test can tell a row that was read from one that was written.
+SELECT query_to_xml(
+    format('SELECT t.ctid::text AS place, t.xmin::text AS version FROM %I.%I AS t ORDER BY 1', @schema_name::text, @table_name::text),
+    false, true, '')::text AS document;

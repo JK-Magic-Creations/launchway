@@ -43,6 +43,7 @@ func turnsTaken(t *testing.T, w *world, n int) time.Duration {
 // the table of the round gets no new row version from a turn, so the dead ones that the open transaction keeps do not pile up in
 // front of the scan.
 func TestATurnOfTheRoundCostsTheSameAfterFiftyThousandTurnsWithATransactionHeldOpen(t *testing.T) {
+	ctx := t.Context()
 	var runs atomic.Int64
 	// The pool lets the open transaction sit idle for the whole run.
 	w := newWorldIn(t, wall.Pool{IdleInTx: 10 * time.Minute}, func(w *world) { register(t, w, "note", noteHandler(&runs), KindOptions{}) }, func(c *Config) { c.StateClock = nil })
@@ -66,14 +67,27 @@ func TestATurnOfTheRoundCostsTheSameAfterFiftyThousandTurnsWithATransactionHeldO
 	<-opened
 	const segment, segments = 1000, 50
 	turnsTaken(t, w, segment) // warm up
+	watch := wall.Watch(t, w.url)
 	first := turnsTaken(t, w, segment)
 	var last time.Duration
+	written := 0
+	seen := watch.RowVersions(ctx, "kernel", "job_orgs")
 	for range segments - 2 {
 		last = turnsTaken(t, w, segment)
+		if now := watch.RowVersions(ctx, "kernel", "job_orgs"); now != seen {
+			written++
+			seen = now
+		}
 	}
 	close(release)
 	if err := holder.Wait(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	// What the clock above cannot say for certain: a turn does not write the rows of the round (a write of the same values still
+	// makes a new row version). A row changes only when what it says changes, as a backlog drains through a few weights.
+	t.Logf("the round's rows were written in %d of %d segments", written, segments-2)
+	if written > 12 {
+		t.Errorf("turns of the round wrote its rows in %d of %d segments", written, segments-2)
 	}
 	t.Logf("1,000 turns took %s at the start and %s after %d turns, with a transaction open throughout", first, last, segments*segment)
 	if last > 3*first+50*time.Millisecond {
