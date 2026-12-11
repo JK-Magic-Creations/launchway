@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -184,4 +185,79 @@ func checkUnbound(s *source, _ rule) []hit {
 		return true
 	})
 	return out
+}
+
+// checkKernelImport refuses an import of a package of this module, named from the module's root ("kernel/tenancy/admin"):
+// the rules file cannot know the module's path, and a fixture module has another one.
+func checkKernelImport(s *source, r rule) []hit {
+	var out []hit
+	for _, spec := range s.file.Imports {
+		p := importPath(spec)
+		for _, target := range r.Targets {
+			if strings.HasSuffix(p, "/"+target) || strings.Contains(p, "/"+target+"/") {
+				out = append(out, hit{spec.Pos(), "import of " + target})
+			}
+		}
+	}
+	return out
+}
+
+// wallViolation is a package that registers module migrations and has no test of the wall.
+type wallViolation struct{ rel, msg string }
+
+// checkWallTested refuses a package that hands the kernel module migrations (a literal of kernel/module.Migrations in code
+// that is not a test) and has no test, in the same directory, that calls wall.Run: a module whose tables nobody proved walled
+// is a module that can leak. The rule's targets are two names, the type of the migrations and the suite's entry point, each
+// named from the module's root; its home lists the directories that register migrations on purpose without the test.
+func checkWallTested(sources []*source, r rule) []wallViolation {
+	if len(r.Targets) != 2 {
+		return []wallViolation{{rel: "quality/rules.json", msg: "the walltested rule names the migrations type and the suite's entry point"}}
+	}
+	registers := make(map[string]*source, len(sources))
+	tested := map[string]bool{}
+	for _, s := range sources {
+		dir := path.Dir(s.rel)
+		ast.Inspect(s.file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.CompositeLit:
+				if sel, ok := n.Type.(*ast.SelectorExpr); ok && !s.isTest && s.namedFrom(sel.Sel, r.Targets[0]) {
+					registers[dir] = s
+				}
+			case *ast.CallExpr:
+				if s.isTest && s.namedFrom(calleeIdent(n.Fun), r.Targets[1]) {
+					tested[dir] = true
+				}
+			}
+			return true
+		})
+	}
+	var out []wallViolation
+	for dir, s := range registers {
+		if tested[dir] || slices.Contains(r.Home, path.Dir(s.rel)) {
+			continue
+		}
+		out = append(out, wallViolation{rel: dir, msg: "this package registers module migrations and no test in it calls " + r.Targets[1]})
+	}
+	slices.SortFunc(out, func(a, b wallViolation) int { return strings.Compare(a.rel, b.rel) })
+	return out
+}
+
+// calleeIdent is the name a call expression calls: the identifier or the selected name.
+func calleeIdent(fun ast.Expr) *ast.Ident {
+	switch f := ast.Unparen(fun).(type) {
+	case *ast.Ident:
+		return f
+	case *ast.SelectorExpr:
+		return f.Sel
+	}
+	return nil
+}
+
+// namedFrom says whether an identifier stands for the object a target names from the module's root ("kernel/module.Migrations").
+func (s *source) namedFrom(id *ast.Ident, target string) bool {
+	if id == nil || s.info == nil {
+		return false
+	}
+	key := s.keyOf(s.info.Uses[id])
+	return key == "//"+target
 }

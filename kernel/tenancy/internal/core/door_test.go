@@ -11,6 +11,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
@@ -230,7 +231,7 @@ func TestReadOnlyWorkRunsOnTheReadLoginWhenTheCellHasOne(t *testing.T) {
 		t.Fatalf("the data layer does not open a pool as the read login: %v", err)
 	}
 	t.Cleanup(read.Close)
-	cell, err := New(Config{Name: "c1", Pool: w.cell.pool, ReadPool: read})
+	cell, err := New(Config{Name: "c1", Pool: w.cell.pool, ReadPool: read, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))})
 	if err != nil {
 		t.Fatal(err)
 	}

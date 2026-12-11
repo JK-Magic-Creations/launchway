@@ -28,7 +28,7 @@ const Database = "database.sql"
 // Grants is the script the migration runner runs after each migration of a source, for the schema of that source.
 const Grants = "grants.sql"
 
-// Ledger is the script that takes the application login's write rights on the migration ledger. It follows Grants for the
+// Ledger is the script of the rights only the kernel's own schema has (the ledger, the functions the application runs). It follows Grants for the
 // kernel's own schema, the one that holds the ledger.
 const Ledger = "ledger.sql"
 

@@ -1,7 +1,6 @@
 package testlib
 
 import (
-	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -123,7 +122,7 @@ func ExplainGeneric(t testing.TB, appURL, statement string, literals ...string) 
 		t.Fatal(err)
 	}
 	defer func() {
-		if rerr := tx.Rollback(context.WithoutCancel(t.Context())); rerr != nil && !errors.Is(rerr, pgx.ErrTxClosed) {
+		if rerr := tx.Rollback(t.Context()); rerr != nil && !errors.Is(rerr, pgx.ErrTxClosed) {
 			t.Errorf("roll back the plan probe: %v", rerr)
 		}
 	}()

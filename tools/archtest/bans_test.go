@@ -391,7 +391,7 @@ var checkers = map[string]func(*source, rule) []hit{
 	"literal": checkLiteral, "roundtrip": checkRoundTrip, "httpclient": checkHTTPClient, "ifacemethod": checkIfaceMethods,
 	"discard": checkDiscard, "conversion": checkConversion, "emptytable": checkEmptyTable,
 	"sqltext": checkSQLText, "embedsql": checkEmbedSQL, "stmtcall": checkStmtCall, "importonly": checkImportOnly,
-	"reflectcall": checkReflect, "unboundopt": checkUnbound,
+	"reflectcall": checkReflect, "unboundopt": checkUnbound, "kernelimport": checkKernelImport,
 }
 
 // applies reports whether a rule covers a file. A home is one exact package (a directory), never a tree.
@@ -425,6 +425,12 @@ func banFindings(s *scanned, rules []rule) []string {
 		out = append(out, fmt.Sprintf("%s:%d: [%s] %s: %s; use %s", src.rel, src.fset.Position(h.pos).Line, r.ID, h.msg, r.Reason, r.Use))
 	}
 	for _, r := range rules {
+		if r.Kind == "walltested" {
+			for _, v := range checkWallTested(s.sources, r) {
+				out = append(out, fmt.Sprintf("%s: [%s] %s: %s; use %s", v.rel, r.ID, v.msg, r.Reason, r.Use))
+			}
+			continue
+		}
 		var keys map[string]bool
 		if r.Kind == "pkgvar" {
 			keys = packageVarKeys(s)

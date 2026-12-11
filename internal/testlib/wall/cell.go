@@ -7,11 +7,13 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/walldb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
@@ -33,7 +35,7 @@ func NewCell(t testing.TB, sources ...data.Source) *admin.Cell {
 		t.Fatalf("wall: open the read pool: %v", err)
 	}
 	t.Cleanup(read.Close)
-	cell, err := admin.New(admin.Config{Name: "wall", Pool: write, ReadPool: read})
+	cell, err := admin.New(admin.Config{Name: "wall", Pool: write, ReadPool: read, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))})
 	if err != nil {
 		t.Fatalf("wall: make the cell: %v", err)
 	}

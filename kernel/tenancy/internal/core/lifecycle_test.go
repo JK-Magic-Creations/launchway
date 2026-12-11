@@ -12,13 +12,14 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
 // cellOn makes a cell of this name on a pool.
 func cellOn(t testing.TB, pool *data.Pool, name string) *Cell {
 	t.Helper()
-	c, err := New(Config{Name: name, Pool: pool})
+	c, err := New(Config{Name: name, Pool: pool, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +66,7 @@ func TestNewRefusesAConfigurationThatLacksAPart(t *testing.T) {
 		"no pool":  {Config{Name: "c1"}, ErrNoPool},
 		"no name":  {Config{Pool: pool}, ErrNoCell},
 		"bad name": {Config{Name: "Cell One", Pool: pool}, ErrNoCell},
+		"no clock": {Config{Name: "c1", Pool: pool}, ErrNoClock},
 	} {
 		if _, err := New(c.cfg); !errors.Is(err, c.want) {
 			t.Errorf("%s: got %v, want %v", name, err, c.want)
@@ -237,13 +239,9 @@ func TestAnotherPrincipalReplayingAKeyNeverGetsTheFirstOrganization(t *testing.T
 	}
 }
 
-type fakeClock struct{ now time.Time }
-
-func (f *fakeClock) Now() time.Time { return f.now }
-
 func TestAKeyExpiresAndIsClearedAndGoesWhenDeletionBegins(t *testing.T) {
 	pool := testlib.DataPool(t)
-	clk := &fakeClock{now: time.Now().UTC()}
+	clk := clock.NewFake(time.Now().UTC())
 	c, err := New(Config{Name: "c1", Pool: pool, Clock: clk})
 	if err != nil {
 		t.Fatal(err)
@@ -253,11 +251,11 @@ func TestAKeyExpiresAndIsClearedAndGoesWhenDeletionBegins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clk.now = clk.now.Add(CreateKeyTTL - time.Minute)
+	clk.Advance(CreateKeyTTL - time.Minute)
 	if again, aerr := c.Create(t.Context(), p); aerr != nil || again != first {
 		t.Fatalf("a retry just before the key expires: %+v, %v", again, aerr)
 	}
-	clk.now = clk.now.Add(2 * time.Minute)
+	clk.Advance(2 * time.Minute)
 	// The key is expired: the same request is a new request, and the slug is taken by the first.
 	if _, aerr := c.Create(t.Context(), p); !errors.Is(aerr, ErrConflict) {
 		t.Fatalf("a retry after the key expired: %v", aerr)
@@ -280,7 +278,7 @@ func TestAKeyExpiresAndIsClearedAndGoesWhenDeletionBegins(t *testing.T) {
 	if n, cerr := c.ClearExpiredCreateKeys(t.Context(), 10); cerr != nil || n != 0 {
 		t.Errorf("the key of a deleting Organization was still there to expire: %d, %v", n, cerr)
 	}
-	clk.now = clk.now.Add(time.Minute)
+	clk.Advance(time.Minute)
 	if _, aerr := c.Create(t.Context(), live); !errors.Is(aerr, ErrConflict) {
 		t.Errorf("a replay after deletion began returned an Organization: %v", aerr)
 	}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
@@ -47,7 +48,7 @@ var knownKinds = map[string]bool{
 	"import": true, "ref": true, "errtext": true, "gostmt": true, "comment": true, "dotimport": true,
 	"identwords": true, "init": true, "pkgvar": true, "generated": true, "testmain": true, "noassert": true,
 	"literal": true, "roundtrip": true, "httpclient": true, "ifacemethod": true, "discard": true, "conversion": true, "emptytable": true,
-	"sqltext": true, "embedsql": true, "stmtcall": true, "importonly": true, "reflectcall": true, "unboundopt": true,
+	"sqltext": true, "embedsql": true, "stmtcall": true, "importonly": true, "reflectcall": true, "unboundopt": true, "kernelimport": true, "walltested": true,
 }
 
 var knownScopes = map[string]bool{"code": true, "tests": true, "all": true}
@@ -138,17 +139,40 @@ func TestRulesFileRefusesTolerance(t *testing.T) {
 }
 
 // The directories that may use reflection are pinned (the wall suite only): adding one is a design decision.
-func TestTheReflectionHomeListIsExactlyThis(t *testing.T) {
-	found := false
+func TestTheReflectionHomesArePinned(t *testing.T) {
+	want := []string{"internal/testlib/wall"}
+	seen := 0
 	for _, r := range repoRules(t) {
-		if r.Kind == "reflectcall" {
-			found = true
-			if !slices.Equal(r.Home, []string{"internal/testlib/wall"}) {
-				t.Errorf("reflection is allowed in %v: a change here is a design decision", r.Home)
+		if r.Kind == "reflectcall" || r.ID == "reflect-methods" {
+			seen++
+			if !slices.Equal(r.Home, want) {
+				t.Errorf("rule %s allows reflection in %v: a change here is a design decision", r.ID, r.Home)
 			}
 		}
 	}
-	if !found {
-		t.Error("the reflection rule is gone")
+	if seen != 2 {
+		t.Errorf("found %d of the 2 reflection rules", seen)
+	}
+}
+
+// The places that may use the doors out of the wall are pinned: a new one is a design decision, and shows here.
+func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
+	want := map[string][]string{
+		"wall-tested":        {"internal/testlib/wall/leaky"},
+		"tenancy-admin":      {"kernel/tenancy", "kernel/tenancy/admin", "kernel/api", "kernel/access", "kernel/jobs", "cmd/server", "internal/testlib", "internal/testlib/wall", "internal/testlib/wall/example"},
+		"global-work":        {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs", "cmd/server", "internal/testlib", "internal/testlib/wall"},
+		"scope-from-context": {"kernel/tenancy", "kernel/observe", "kernel/events", "internal/testlib"},
+	}
+	seen := 0
+	for _, r := range repoRules(t) {
+		if homes, ok := want[r.ID]; ok {
+			seen++
+			if !slices.Equal(r.Home, homes) {
+				t.Errorf("rule %s has homes %v, was %v: a change here is a design decision", r.ID, r.Home, homes)
+			}
+		}
+	}
+	if seen != len(want) {
+		t.Errorf("found %d of the %d rules this test pins", seen, len(want))
 	}
 }

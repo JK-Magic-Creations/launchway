@@ -46,6 +46,8 @@ const (
 	// ErrNoPool and ErrNoCell mean a Cell was configured without a part it cannot work without.
 	ErrNoPool Err = "tenancy: no database pool"
 	ErrNoCell Err = "tenancy: no cell name"
+	// ErrNoClock means a Cell was configured without a clock.
+	ErrNoClock Err = "tenancy: no clock"
 	// ErrNoReason means global work was asked for without saying why.
 	ErrNoReason Err = "tenancy: global work needs a reason"
 )

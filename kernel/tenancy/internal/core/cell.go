@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/internal/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/internal/tenancydb"
 )
 
@@ -23,8 +23,8 @@ type Config struct {
 	// right to write, so a read-only transaction is held by the database twice (its mode and its login). When it is
 	// nil, read-only work runs on Pool, in a read-only transaction.
 	ReadPool *data.Pool
-	// Clock tells the time of the events recorded for global work and of the expiry of idempotency keys. Nil means the
-	// machine's clock.
+	// Clock tells the time of the events recorded for global work and of the expiry of idempotency keys. It is required:
+	// the real clock is chosen where the program is wired.
 	Clock clock.Clock
 }
 
@@ -51,12 +51,10 @@ func New(cfg Config) (*Cell, error) {
 		return nil, ErrNoCell
 	case len(cfg.Name) > maxSlug || !wordsPattern.MatchString(cfg.Name):
 		return nil, fmt.Errorf("%w: %q is not in the grammar of a name (lower-case words joined by hyphens, at most %d characters)", ErrNoCell, cfg.Name, maxSlug)
+	case cfg.Clock == nil:
+		return nil, ErrNoClock
 	}
-	c := &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, clock: cfg.Clock}
-	if c.clock == nil {
-		c.clock = clock.System()
-	}
-	return c, nil
+	return &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, clock: cfg.Clock}, nil
 }
 
 // Name is the name of the cell.

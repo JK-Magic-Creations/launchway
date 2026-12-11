@@ -17,7 +17,7 @@ func TestTablesListsEveryTableWithWhatTheSweepNeedsToKnow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]Table{}
+	got := make(map[string]Table, len(tables))
 	for _, tb := range tables {
 		got[tb.Schema+"."+tb.Name] = tb
 	}

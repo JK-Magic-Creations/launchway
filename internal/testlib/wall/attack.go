@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
@@ -174,7 +175,7 @@ func runControl(ctx context.Context, t testing.TB, tg target, name string, self 
 		res.add(f)
 	}
 	if got.err != nil && !tenancy.IsNoRows(got.err) {
-		res.add(Finding{Kind: CannotCall, Query: name, Detail: fmt.Sprintf("it failed with plain values of the Organization's own (%v): give the module a Tune function that makes values it accepts", got.err)})
+		res.add(Finding{Kind: CannotCall, Query: name, Detail: fmt.Sprintf("it failed with plain values of the Organization's own (%s): give the module a Tune function that makes values it accepts", testlib.ErrorText(got.err))})
 	}
 }
 

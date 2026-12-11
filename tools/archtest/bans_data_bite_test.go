@@ -1,6 +1,7 @@
 package archtest
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -22,7 +23,69 @@ func df(name, path, src, want string, more ...map[string]string) dataFixture {
 	return f
 }
 
-var dataFixtures = []dataFixture{
+// tenancyFixture is a tree with a tenancy package, so the fixtures can use what the rules about it name.
+var tenancyFixture = map[string]string{
+	"kernel/tenancy/t.go":       "package tenancy\n\nfunc InOrg() {}\n\nfunc OrganizationIDFromContext() {}\n",
+	"kernel/tenancy/admin/a.go": "package admin\n\ntype Cell struct{}\n\nfunc (*Cell) GetByID()       {}\nfunc (*Cell) BeginDeletion() {}\nfunc (*Cell) Sweep()         {}\nfunc (*Cell) List()          {}\nfunc (*Cell) SetLimit()      {}\n\nfunc New() *Cell { return nil }\n\nfunc Global() {}\n\nfunc OrgScope() {}\n",
+}
+
+// wallFixture is a tree with the type of module migrations and the wall suite's entry points.
+var wallFixture = map[string]string{
+	"kernel/module/m.go":            "package module\n\ntype Migrations struct{ Dir string }\n",
+	"internal/testlib/wall/wall.go": "package wall\n\nfunc Run() {}\n\nfunc Check() {}\n",
+}
+
+func overlay(base map[string]string, more map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range more {
+		out[k] = v
+	}
+	return out
+}
+
+func tf(name, path, src, want string, more map[string]string) dataFixture {
+	return dataFixture{banFixture{name, path, src, want}, more}
+}
+
+var tenancyFixtures = []dataFixture{
+	tf("a method reached by a computed name in the wall suite", "internal/testlib/wall/w.go", head+"import \"reflect\"\n\nfunc f(x any) { _ = reflect.ValueOf(x).MethodByName(\"E\" + \"xec\") }\n", "", nil),
+	tf("global work in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nvar g = admin.Global\n", "tenancy-admin", tenancyFixture),
+	tf("a module that makes a Cell", "modules/evil/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nvar c = admin.New()\n", "tenancy-admin", tenancyFixture),
+	tf("a module that opens any Organization", "modules/evil/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *admin.Cell) { c.GetByID(); admin.OrgScope() }\n", "tenancy-admin", tenancyFixture),
+	tf("a module that begins a deletion", "modules/evil/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.BeginDeletion() }\n", "tenancy-admin", tenancyFixture),
+	tf("a module that sweeps", "modules/evil/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.Sweep() }\n", "tenancy-admin", tenancyFixture),
+	tf("a module that lists the Organizations", "modules/evil/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.List() }\n", "tenancy-admin", tenancyFixture),
+	tf("a module that raises its own limits", "modules/evil/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.SetLimit() }\n", "tenancy-admin", tenancyFixture),
+	tf("a module that imports the admin part for its tests", "modules/m/a_test.go", head+"import _ \"example.test/fx/kernel/tenancy/admin\"\n", "tenancy-admin", tenancyFixture),
+	tf("the admin part in the request path", "kernel/api/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.GetByID() }\n", "", tenancyFixture),
+	tf("the admin part in the access part", "kernel/access/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.GetByID() }\n", "", tenancyFixture),
+	tf("the admin part in the jobs part", "kernel/jobs/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.Sweep() }\n", "", tenancyFixture),
+	tf("the admin part in the server's wiring", "cmd/server/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nvar c = a.New()\n", "", tenancyFixture),
+	tf("global work called in another kernel part", "kernel/events/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Global() }\n", "tenancy-admin", tenancyFixture),
+	tf("global work in the jobs part", "kernel/jobs/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Global() }\n", "", tenancyFixture),
+	tf("global work in the request path is refused by its own rule", "kernel/api/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Global() }\n", "global-work", tenancyFixture),
+	tf("the Organization read from the context in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nvar o = tenancy.OrganizationIDFromContext\n", "scope-from-context", tenancyFixture),
+	tf("the Organization read from the context for authorisation", "kernel/access/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.OrganizationIDFromContext() }\n", "scope-from-context", tenancyFixture),
+	tf("the Organization read from the context for logs", "kernel/observe/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.OrganizationIDFromContext() }\n", "", tenancyFixture),
+	tf("the Organization read from the context for the audit trail", "kernel/events/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.OrganizationIDFromContext() }\n", "", tenancyFixture),
+	tf("another function of the tenancy part", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.InOrg() }\n", "", tenancyFixture),
+	tf("a module that registers migrations and has no test of the wall", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nvar m = module.Migrations{Dir: \"migrations\"}\n", "wall-tested", wallFixture),
+	tf("a module whose test calls wall.Run", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nvar m = module.Migrations{Dir: \"migrations\"}\n", "",
+		overlay(wallFixture, map[string]string{"modules/notes/notes_test.go": head + "import \"example.test/fx/internal/testlib/wall\"\n\nfunc f() { wall.Run() }\n"})),
+	tf("a module whose test only calls wall.Check", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nvar m = module.Migrations{Dir: \"migrations\"}\n", "wall-tested",
+		overlay(wallFixture, map[string]string{"modules/notes/notes_test.go": head + "import \"example.test/fx/internal/testlib/wall\"\n\nfunc f() { wall.Check() }\n"})),
+	tf("a module that registers migrations in a test of another package", "modules/notes/notes.go", head+"import \"example.test/fx/kernel/module\"\n\nvar m = module.Migrations{Dir: \"migrations\"}\n", "wall-tested",
+		overlay(wallFixture, map[string]string{"modules/other/other_test.go": head + "import \"example.test/fx/internal/testlib/wall\"\n\nfunc f() { wall.Run() }\n"})),
+	tf("the fixture module that leaks on purpose", "internal/testlib/wall/leaky/leaky.go", head+"import \"example.test/fx/kernel/module\"\n\nvar m = module.Migrations{Dir: \"migrations\"}\n", "", wallFixture),
+	tf("a local function called Global", "modules/m/a.go", head+"func Global() {}\n\nfunc f() { Global() }\n", "", nil),
+}
+
+var dataFixtures = slices.Concat(coreDataFixtures, tenancyFixtures)
+
+var coreDataFixtures = []dataFixture{
 	df("a statement run on a struct", "kernel/a/a.go", "import \"context\"\n\ntype db struct{}\n\nfunc (db) Exec(ctx context.Context, sql string, args ...any) error { return nil }\n\nfunc f(ctx context.Context, d db) { _ = d.Exec(ctx, \"x\") }\n", "statement-call"),
 	df("a statement run through an interface", "kernel/a/a.go", "import \"context\"\n\ntype runner interface {\n\tExec(ctx context.Context, sql string, args ...any) error\n}\n\nfunc f(ctx context.Context, r runner) { _ = r.Exec(ctx, \"x\") }\n", "statement-call"),
 	df("a statement run through a type parameter", "kernel/a/a.go", "import \"context\"\n\nfunc f[T interface {\n\tExec(ctx context.Context, sql string, args ...any) error\n}](ctx context.Context, t T) {\n\t_ = t.Exec(ctx, \"x\")\n}\n", "statement-call"),

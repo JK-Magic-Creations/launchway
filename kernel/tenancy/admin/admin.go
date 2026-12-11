@@ -86,6 +86,7 @@ const CreateKeyTTL = core.CreateKeyTTL
 const (
 	ErrNoPool       = core.ErrNoPool
 	ErrNoCell       = core.ErrNoCell
+	ErrNoClock      = core.ErrNoClock
 	ErrNoIDColumn   = core.ErrNoIDColumn
 	ErrInvalidSlug  = core.ErrInvalidSlug
 	ErrReservedSlug = core.ErrReservedSlug

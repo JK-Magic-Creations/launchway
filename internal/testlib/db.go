@@ -569,6 +569,16 @@ func serverTime(ctx context.Context, c *pgx.Conn) (int64, error) {
 	return scalar[int64](ctx, c, "server_time.sql")
 }
 
+// ReadURL is the address of the same database as the read login: for the tests of the part that sends read-only work there.
+func ReadURL(t testing.TB, appURL string) string {
+	t.Helper()
+	u, err := url.Parse(appURL)
+	if err != nil {
+		t.Fatalf("address: %v", err)
+	}
+	return loginURL(appURL, ReadLogin, strings.TrimPrefix(u.Path, "/"))
+}
+
 // OwnerHandle is a handle on the database of appURL as the owner login, outside the data layer: no binding, no limits, no
 // login check. It is for the tests of what the database itself refuses whoever writes, the owner included.
 func OwnerHandle(t testing.TB, appURL string) data.DBTX {
