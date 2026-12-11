@@ -18,6 +18,7 @@ const (
 	reasonSuspend       = "organization.suspend"
 	reasonResume        = "organization.resume"
 	reasonBeginDeletion = "organization.begin_deletion"
+	reasonEndDeletion   = "organization.end_deletion"
 )
 
 // Principal is what the identity part gives the tenancy part once it has verified a caller: the Organization the caller
@@ -234,6 +235,12 @@ func (c *Cell) Resume(ctx context.Context, id uuid.UUID) (Organization, error) {
 // Beginning the deletion of one that is already being deleted is not an error. Errors: ErrNotFound, ErrInvalidState.
 func (c *Cell) BeginDeletion(ctx context.Context, id uuid.UUID) (Organization, error) {
 	return c.step(ctx, reasonBeginDeletion, id, Deleting)
+}
+
+// finishDeletion is the last step of the sweep: the Organization's own row goes to deleted, after every row of every walled
+// table is gone.
+func (c *Cell) finishDeletion(ctx context.Context, id uuid.UUID) (Organization, error) {
+	return c.step(ctx, reasonEndDeletion, id, Deleted)
 }
 
 // step moves an Organization one step along the line of states.

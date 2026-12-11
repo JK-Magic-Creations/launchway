@@ -27,3 +27,8 @@ SELECT count(*) FROM fixture.widgets;
 
 -- name: Sleep :exec
 SELECT pg_sleep(sqlc.arg(seconds)::float8);
+
+-- name: MoveWidget :one
+-- Moves a row to another Organization: what a hostile or mistaken statement could try. The database refuses it.
+UPDATE fixture.widgets SET org_id = @to_org WHERE org_id = @org_id AND id = @id
+RETURNING *;

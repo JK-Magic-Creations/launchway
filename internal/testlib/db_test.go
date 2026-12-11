@@ -216,6 +216,23 @@ func TestAddressHelpersKeepAnUnparsableAddressAsItIs(t *testing.T) {
 	}
 }
 
+func TestReadURLNamesTheReadLoginOnTheSameDatabase(t *testing.T) {
+	app := DatabaseURL(t, fixture.Source())
+	pool, err := data.Open(t.Context(), data.Config{URL: ReadURL(t, app)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	var who string
+	err = pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) (err error) {
+		who, err = fixturedb.New(tx).LoginName(ctx)
+		return err
+	})
+	if err != nil || who != ReadLogin {
+		t.Fatalf("connected as %q, %v", who, err)
+	}
+}
+
 func TestAnUnreachableServerIsReported(t *testing.T) {
 	_, err := ensureTemplate(t.Context(), "postgres://nobody@127.0.0.1:1/postgres?sslmode=disable&connect_timeout=1", nil, true)
 	if err == nil {

@@ -110,6 +110,31 @@ func (q *Queries) ListWidgets(ctx context.Context, orgID uuid.UUID) ([]FixtureWi
 	return items, nil
 }
 
+const moveWidget = `-- name: MoveWidget :one
+UPDATE fixture.widgets SET org_id = $1 WHERE org_id = $2 AND id = $3
+RETURNING org_id, id, name, state, created_at
+`
+
+type MoveWidgetParams struct {
+	ToOrg uuid.UUID
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Moves a row to another Organization: what a hostile or mistaken statement could try. The database refuses it.
+func (q *Queries) MoveWidget(ctx context.Context, arg MoveWidgetParams) (FixtureWidget, error) {
+	row := q.db.QueryRow(ctx, moveWidget, arg.ToOrg, arg.OrgID, arg.ID)
+	var i FixtureWidget
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.State,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const renameWidget = `-- name: RenameWidget :one
 UPDATE fixture.widgets SET name = $1 WHERE org_id = $2 AND id = $3
 RETURNING org_id, id, name, state, created_at
