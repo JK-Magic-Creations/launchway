@@ -13,9 +13,10 @@ Around them: `web/` (the web shell), `deploy/chart/` (the one chart), `quality/`
 
 ## The rules
 
-- One way to do each thing. The one place that may wait, start a process, read the environment, make an HTTP client or start background work is named in `quality/rules.json`; everywhere else is refused.
+- One way to do each thing. The one place that may wait, tell the time, start a process, read the environment, make an HTTP client, start background work or evaluate an expression is an exact package named in `quality/rules.json`; everywhere else is refused.
 - Every check blocks. Every check runs at zero findings.
 - No suppressions: no `nolint`, no `#nosec`, no skipped tests.
+- Gates only get stricter: a change that loosens a rule, a limit or a recipe is refused by `protect`.
 - No tolerated lists: no baseline, allow-list, exemption or ignore file. `quality/rules.json` is the only rules file, and a test refuses any other.
 - Every gate has a self-test that feeds it a violating fixture and expects refusal.
 

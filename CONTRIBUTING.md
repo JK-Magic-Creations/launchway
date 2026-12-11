@@ -4,9 +4,10 @@ Read this before you change anything. The rules are short, and the checks enforc
 
 ## The rules
 
-1. **One way to do each thing.** If the repository already has a way to wait, run a process, read configuration, make an HTTP request, start background work, generate an identifier or build a query, use it. Do not add a second way. If the one way is not good enough, improve it.
+1. **One way to do each thing.** If the repository already has a way to wait, tell the time, run a process, read configuration, make an HTTP request, start background work, evaluate an expression, generate an identifier or build a query, use it: `kernel/wait`, `kernel/clock`, `kernel/proc`, `kernel/config`, `kernel/httpclient`, `kernel/spawn`, `kernel/expression`. Do not add a second way. If the one way is not good enough, improve it. [docs/gates.md](docs/gates.md) lists each refusal and what to use instead.
 2. **Every check blocks.** A check that can fail without stopping the build is not a check. There is no "report only" step.
 3. **No suppressions.** No `nolint` comment, no `#nosec` comment, no skipped test, no rule switched off for one file. If a check is wrong, fix the check for everyone.
+   **Gates only get stricter.** The `protect` gate compares the rules, the lint configuration, the Makefile, the scripts and the pipeline with `main` and refuses any loosening. You may add rules, targets and gates; you may not remove one, add a home, raise a limit or make a failure pass.
 4. **No tolerated lists.** No baseline, no allow-list, no exemption, no ignore file, no per-package floor. Findings are fixed, not recorded. `quality/rules.json` is the only rules file.
 5. **A gate proves it bites.** Every new gate comes with a test that gives it a violating fixture and expects refusal. A gate that cannot fail is not merged.
 6. **Layers.** The kernel never imports a module. A module never imports another module. Nothing imports a command.
@@ -24,8 +25,9 @@ It must pass with no findings. It runs exactly what the pipeline runs.
 
 - A new kernel part: a package under `kernel/` with a `doc.go` that says in plain words what it is for.
 - A new module: only after it has been discussed and admitted. See `modules/README.md`.
-- A new gate: a script under `scripts/` or a program under `tools/`, a make target, a step in `.launchway/pipeline.yaml`, and a bite test. A test in `tools/archcheck` refuses a pipeline that does not match the make targets.
-- Tests that need an outside tool call `testlib.NeedTool`, which fails when the tool is missing. Tests never skip.
+- A new gate: a script under `scripts/` or a program under `tools/`, a make target, a step in `.launchway/pipeline.yaml`, and a bite test. A test in `tools/archtest` refuses a pipeline that does not match the make targets.
+- Tests that need an outside tool call `testlib.NeedTool`, which fails when the tool is missing. Tests never skip, never check `testing.Short()`, and every test calls something that can fail.
+- Code is written without package-level variables, `init` functions and `panic`; pass values in, return errors. A new helper home is an exact package under `kernel/` with a small exported surface that a test pins (`testlib.PinSurface`).
 
 ## Licence
 
