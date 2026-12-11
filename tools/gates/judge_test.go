@@ -1,6 +1,8 @@
 package gates
 
 import (
+	"archive/zip"
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -304,6 +306,8 @@ func TestJudgeRefusesAChangeThatRewritesProtectedFilesWhileTheGatesRun(t *testin
 		{"a script made a link", "rm scripts/second.sh; ln -s /bin/true scripts/second.sh\n"},
 		{"a script added to a protected directory", "echo 'exit 0' > scripts/extra.sh\n"},
 		{"the rules rewritten", "echo '{}' > quality/rules.json\n"},
+		{"a script made executable", "chmod +x scripts/second.sh\n"},
+		{"a script replaced by a link to a copy", "cp scripts/second.sh \"$TMPDIR/copy\"\nrm scripts/second.sh\nln -s \"$TMPDIR/copy\" scripts/second.sh\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -332,18 +336,18 @@ func TestJudgeLeavesNothingRunningAfterwards(t *testing.T) {
 	needTools(t, "pgrep", "setsid")
 	cases := []struct {
 		name, env, start string
-	}{{"no sandbox, same group", "JUDGE_SANDBOX=none", "sleep %s &\n"}}
+	}{{"no sandbox, same group", "JUDGE_SANDBOX=none", "sleep %s >/dev/null 2>&1 &\n"}}
 	if command(t, t.TempDir(), nil, "sh", "-c", "command -v bwrap").ok {
 		cases = append(cases, struct{ name, env, start string }{"default, in a new session", "JUDGE_SANDBOX=auto", "setsid sleep %s >/dev/null 2>&1 &\n"})
 	}
 	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			unique := fmt.Sprintf("%d.%d%d", 7000+os.Getpid()%1000, i, time.Now().Nanosecond()%1000)
-			t.Cleanup(func() { command(t, t.TempDir(), nil, "pkill", "-f", "sleep "+unique) })
+			t.Cleanup(func() { command(t, t.TempDir(), nil, "pkill", "-f", "sleep."+unique) })
 			repo := judgeRepo(t)
 			change(t, repo, map[string]string{"app-check.sh": fmt.Sprintf(c.start, unique)})
 			accepts(t, judgeMain(t, repo, c.env))
-			if r := command(t, t.TempDir(), nil, "pgrep", "-f", "sleep "+unique); r.ok {
+			if r := command(t, t.TempDir(), nil, "pgrep", "-f", "sleep."+unique); r.ok {
 				t.Fatalf("a process outlived the judge:\n%s", r.output)
 			}
 		})
@@ -372,6 +376,8 @@ func TestJudgeRefusesAChangeThatReplacesAGateTool(t *testing.T) {
 func TestJudgeRefusesWhatWouldSteerTheGateTools(t *testing.T) {
 	cases := []struct{ name, file, body, mention string }{
 		{"a replace directive", "go.mod", "module example.invalid/f\n\ngo 1.27.4\n\nreplace example.invalid/x => ./x\n", "replace directive"},
+		{"a godebug directive", "go.mod", "module example.invalid/f\n\ngo 1.27.4\n\ngodebug x=1\n", "godebug directive"},
+		{"a workspace sum", "go.work.sum", "x\n", "a configuration file a tool would discover"},
 		{"a replace block", "go.mod", "module example.invalid/f\n\ngo 1.27.4\n\nreplace (\n\texample.invalid/x => ./x\n)\n", "replace directive"},
 		{"an exclude directive", "go.mod", "module example.invalid/f\n\ngo 1.27.4\n\nexclude example.invalid/x v1.0.0\n", "exclude directive"},
 		{"a retract directive", "go.mod", "module example.invalid/f\n\ngo 1.27.4\n\nretract v1.0.0\n", "retract directive"},
@@ -452,4 +458,80 @@ func TestJudgeRefusesABinDirectory(t *testing.T) {
 	runIn(t, repo, "git", "add", "-f", "kernel/bin/a.go")
 	runIn(t, repo, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "bin")
 	refuses(t, judgeMain(t, repo), "a directory the gates skip by name")
+}
+
+// The module cache is verified against go.sum after the gates ran: code that edits a downloaded module fails the verdict.
+func TestJudgeRefusesAChangeThatEditsTheModuleCache(t *testing.T) {
+	proxy := t.TempDir()
+	modDir := filepath.Join(proxy, "example.invalid", "dep", "@v")
+	if err := os.MkdirAll(modDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	gomod := "module example.invalid/dep\n\ngo 1.27.4\n"
+	archive := new(bytes.Buffer)
+	zw := zip.NewWriter(archive)
+	for name, body := range map[string]string{"go.mod": gomod, "dep.go": "package dep\n"} {
+		w, err := zw.Create("example.invalid/dep@v1.0.0/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string][]byte{"v1.0.0.zip": archive.Bytes(), "v1.0.0.mod": []byte(gomod), "v1.0.0.info": []byte(`{"Version":"v1.0.0","Time":"2024-01-01T00:00:00Z"}`), "list": []byte("v1.0.0\n")} {
+		if err := os.WriteFile(filepath.Join(modDir, name), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := []string{"GOPROXY=file://" + proxy, "GOSUMDB=off", "GOMODCACHE=" + t.TempDir(), "GOFLAGS=-modcacherw"}
+	files := judgeFixtureFiles(t)
+	files["go.mod"] = "module example.invalid/f\n\ngo 1.27.4\n\nrequire example.invalid/dep v1.0.0\n"
+	files["go.sum"] = ""
+	files["app.go"] = "package app\n\nimport _ \"example.invalid/dep\"\n"
+	repo := gitRepo(t, files)
+	runIn(t, repo, "git", "checkout", "-q", "-b", "change")
+	if r := command(t, repo, env, "go", "mod", "download"); !r.ok {
+		t.Fatalf("the module did not download:\n%s", r.output)
+	}
+	if r := command(t, repo, env, "go", "mod", "tidy"); !r.ok {
+		t.Fatalf("go mod tidy failed:\n%s", r.output)
+	}
+	runIn(t, repo, "git", "add", "-A")
+	runIn(t, repo, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "sums")
+	runIn(t, repo, "git", "checkout", "-q", "main")
+	runIn(t, repo, "git", "merge", "-q", "--ff-only", "change")
+	runIn(t, repo, "git", "checkout", "-q", "change")
+	accepts(t, judgeMain(t, repo, env...))
+	change(t, repo, map[string]string{"app-check.sh": "chmod -R u+w \"$GOMODCACHE\"\necho 'package dep // edited' > \"$GOMODCACHE/example.invalid/dep@v1.0.0/dep.go\"\n"})
+	refuses(t, judgeMain(t, repo, env...), "no longer verifies")
+	// A cache that was already damaged before the run is refused before it.
+	runIn(t, repo, "git", "reset", "-q", "--hard", "HEAD~1")
+	r := judgeMain(t, repo, env...)
+	refuses(t, r, "does not verify")
+}
+
+// A protected file that is executable in the base must still be.
+func TestJudgeRefusesAChangeThatRemovesTheExecuteBitOfAProtectedFile(t *testing.T) {
+	repo := judgeRepo(t)
+	runIn(t, repo, "git", "checkout", "-q", "main")
+	runIn(t, repo, "chmod", "+x", "scripts/second.sh")
+	runIn(t, repo, "git", "add", "scripts/second.sh")
+	runIn(t, repo, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "exec")
+	runIn(t, repo, "git", "checkout", "-q", "change")
+	runIn(t, repo, "git", "merge", "-q", "main")
+	change(t, repo, map[string]string{"forbidden.txt": "x", "app-check.sh": "chmod -x scripts/second.sh\nrm forbidden.txt\n"})
+	refuses(t, judgeMain(t, repo), "(mode)")
+}
+
+// Without a sandbox, code of the gates can reach the repository the judge reads (the scratch tree records where it
+// came from). The judge recomputes what it expects from the base after the run, so damage to it fails the verdict.
+func TestJudgeRefusesAChangeThatDamagesTheRepositoryItReadsFrom(t *testing.T) {
+	repo := judgeRepo(t)
+	attack := "gd=\"$(sed -n 's/.* of //p' .git/FETCH_HEAD | head -1)\"\nfind \"$gd/.git/objects\" -type f -delete\n"
+	change(t, repo, map[string]string{"app-check.sh": attack})
+	refuses(t, judgeMain(t, repo, "JUDGE_SANDBOX=none"), "the gates changed a protected path")
 }
