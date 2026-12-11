@@ -1,0 +1,332 @@
+package check_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/tools/protect/check"
+)
+
+const baseRules = `{"coverage_floor":80,"licenses":["MIT","ISC"],"layers":["kernel","modules"],"bans":[
+{"id":"sleep","kind":"ref","targets":["time.Sleep","time.After"],"scope":"all","home":["kernel/wait"]},
+{"id":"gen","kind":"generated","targets":["a/gen.go"],"scope":"all","home":[]}]}`
+
+const baseLint = `version: "2"
+run:
+  timeout: 10m
+  tests: true
+  modules-download-mode: readonly
+linters:
+  default: none
+  enable: [errcheck, errorlint, govet, staticcheck, ineffassign, unused, gosec, bodyclose, contextcheck, noctx, sqlclosecheck, rowserrcheck, nilerr, unconvert, revive, gocyclo, funlen, dupl, misspell]
+  exclusions:
+    generated: disable
+  settings:
+    errcheck: {check-type-assertions: true, check-blank: true}
+    govet: {enable-all: true, disable: [fieldalignment]}
+    gocyclo: {min-complexity: 15}
+    funlen: {lines: 70, statements: 45}
+    dupl: {threshold: 100}
+    revive:
+      rules:
+        - name: exported
+        - name: unused-parameter
+formatters:
+  enable: [gofmt, goimports]
+  settings:
+    goimports:
+      local-prefixes: [example.test/fx]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+`
+
+const baseMake = `GATES := fmt test
+
+.PHONY: fmt test
+
+fmt: tools
+	sh scripts/quality/go-hygiene.sh fmt
+
+test: tools
+	go test -count=1 -race -cover ./... > report.txt
+	go run ./tools/covercheck < report.txt
+`
+
+const baseScript = "#!/bin/sh\nset -eu\nexec golangci-lint run --config \"$root/.golangci.yml\" ./...\n"
+
+const basePipeline = `pipeline: x
+on:
+  push: { branches: [main, "feat/*"] }
+  pull_request: {}
+steps:
+  format:
+    description: d
+    run: |
+      make fmt
+    timeout: 10m
+  test:
+    needs: [format]
+    cache:
+      - name: go
+        paths: [a]
+        key: { files: [go.sum], text: t }
+    run: |
+      make test
+    resources: { cpu: 1, memory: 1Gi }
+`
+
+func baseTree() check.Tree {
+	return check.Tree{
+		"quality/rules.json":          baseRules,
+		".golangci.yml":               baseLint,
+		"Makefile":                    baseMake,
+		"scripts/quality/lint-go.sh":  baseScript,
+		"scripts/quality/protect.sh":  "#!/bin/sh\nset -eu\ngo build ./tools/protect\n",
+		".launchway/pipeline.yaml":    basePipeline,
+		"tools/protect/check/file.go": "package check\n",
+	}
+}
+
+// change is one edit to the base tree and the text its refusal must hold, or "" when the edit must pass.
+type change struct {
+	name string
+	path string
+	from string // text replaced in the base file; empty means the whole file is replaced by to
+	to   string
+	want string
+}
+
+func (c change) apply(t *testing.T) check.Tree {
+	t.Helper()
+	head := check.Tree{}
+	for k, v := range baseTree() {
+		head[k] = v
+	}
+	switch {
+	case c.to == "<delete>":
+		delete(head, c.path)
+	case c.from == "":
+		head[c.path] = c.to
+	default:
+		if !strings.Contains(head[c.path], c.from) {
+			t.Fatalf("%s: the base of %s does not contain %q", c.name, c.path, c.from)
+		}
+		head[c.path] = strings.Replace(head[c.path], c.from, c.to, 1)
+	}
+	return head
+}
+
+func run(t *testing.T, changes []change) {
+	t.Helper()
+	for _, c := range changes {
+		t.Run(c.name, func(t *testing.T) {
+			got := strings.Join(check.Compare(baseTree(), c.apply(t)), "\n")
+			if c.want == "" && got != "" {
+				t.Fatalf("a change that only tightens was refused:\n%s", got)
+			}
+			if !strings.Contains(got, c.want) {
+				t.Fatalf("expected a refusal containing %q, got:\n%s", c.want, got)
+			}
+		})
+	}
+}
+
+// edit is a change to one file: the name, the text replaced, the text put in its place, and the refusal wanted.
+type edit struct{ name, from, to, want string }
+
+func runEdits(t *testing.T, path string, edits []edit) {
+	t.Helper()
+	changes := make([]change, len(edits))
+	for i, e := range edits {
+		changes[i] = change{e.name, path, e.from, e.to, e.want}
+	}
+	run(t, changes)
+}
+
+// mk is a change to the Makefile.
+func mk(name, from, to, want string) change { return change{name, "Makefile", from, to, want} }
+
+// rl is a change to the rules file.
+func rl(name, from, to, want string) change {
+	return change{name, "quality/rules.json", from, to, want}
+}
+
+func TestNothingChangedPasses(t *testing.T) {
+	if got := check.Compare(baseTree(), baseTree()); len(got) != 0 {
+		t.Fatalf("an unchanged tree was refused: %v", got)
+	}
+}
+
+func TestRulesLoosening(t *testing.T) {
+	run(t, []change{
+		rl("a rule removed", `{"id":"sleep","kind":"ref","targets":["time.Sleep","time.After"],"scope":"all","home":["kernel/wait"]},`, "", "rule sleep was removed"),
+		rl("a target removed", `"time.Sleep","time.After"`, `"time.Sleep"`, "targets removed: time.After"),
+		rl("a home added", `"home":["kernel/wait"]`, `"home":["kernel/wait","kernel/other"]`, "homes added: kernel/other"),
+		rl("a scope narrowed", `"targets":["time.Sleep","time.After"],"scope":"all"`, `"targets":["time.Sleep","time.After"],"scope":"code"`, "scope narrowed"),
+		rl("a kind changed", `"kind":"ref"`, `"kind":"import"`, "kind changed"),
+		rl("main exempted", `"scope":"all","home":["kernel/wait"]`, `"scope":"all","main_ok":true,"home":["kernel/wait"]`, "package main is now exempt"),
+		rl("the floor lowered", `"coverage_floor":80`, `"coverage_floor":70`, "coverage floor was lowered"),
+		rl("a licence added", `"MIT","ISC"`, `"MIT","ISC","GPL-3.0"`, "licences added"),
+		rl("a layer added", `"kernel","modules"`, `"kernel","modules","pkg"`, "layers added"),
+		rl("a generator output added", `"targets":["a/gen.go"]`, `"targets":["a/gen.go","b/gen.go"]`, "generator outputs added"),
+		rl("a file that does not parse", "", "{", "does not parse"),
+		rl("the rules file deleted", "", "<delete>", "a protected file was deleted"),
+		// Tightening passes.
+		rl("the floor raised", `"coverage_floor":80`, `"coverage_floor":90`, ""),
+		rl("a target added", `"time.Sleep","time.After"`, `"time.Sleep","time.After","time.Tick"`, ""),
+		rl("a home removed", `"home":["kernel/wait"]`, `"home":[]`, ""),
+		rl("a licence removed", `"MIT","ISC"`, `"MIT"`, ""),
+		rl("a rule added", `"bans":[`, `"bans":[{"id":"new","kind":"ref","targets":["a.B"],"scope":"all","home":[]},`, ""),
+		rl("a scope widened", `{"id":"gen","kind":"generated","targets":["a/gen.go"],"scope":"all"`, `{"id":"gen","kind":"generated","targets":["a/gen.go"],"scope":"all"`, ""),
+	})
+}
+
+func TestLintLoosening(t *testing.T) {
+	runEdits(t, ".golangci.yml", []edit{
+		{"a linter disabled", "errcheck, errorlint", "errorlint", "linters disabled: errcheck"},
+		{"a formatter disabled", "[gofmt, goimports]", "[gofmt]", "formatters disabled: goimports"},
+		{"a limit raised", "min-complexity: 15", "min-complexity: 25", "gocyclo.min-complexity was raised"},
+		{"the function length raised", "lines: 70", "lines: 90", "funlen.lines was raised"},
+		{"the duplicate threshold raised", "threshold: 100", "threshold: 150", "dupl.threshold was raised"},
+		{"an analyzer disabled", "disable: [fieldalignment]", "disable: [fieldalignment, shadow]", "govet analyzers disabled: shadow"},
+		{"a revive rule removed", "        - name: exported\n", "", "revive rules removed: exported"},
+		{"tests no longer linted", "tests: true", "tests: false", "run.tests"},
+		{"generated files no longer linted", "generated: disable", "generated: lax", "generated files are no longer linted"},
+		{"a setting turned off", "check-blank: true", "check-blank: false", "errcheck.check-blank was turned off"},
+		{"all analyzers no longer enabled", "enable-all: true", "enable-all: false", "govet.enable-all was turned off"},
+		{"the default changed", "default: none", "default: all", "linters.default is no longer none"},
+		{"a local prefix removed", "local-prefixes: [example.test/fx]", "local-prefixes: [other]", "local prefixes removed"},
+		{"a preset", "linters:\n", "linters:\n  presets: [style]\n", "closed schema"},
+		{"an exclusion path", "    generated: disable\n", "    generated: disable\n    paths: [x]\n", "closed schema"},
+		{"a skip setting", "run:\n", "run:\n  skip-dirs: [x]\n", "closed schema"},
+		{"a baseline", "issues:\n", "issues:\n  new-from-rev: HEAD\n", "closed schema"},
+		{"a limit lowered", "min-complexity: 15", "min-complexity: 10", ""},
+		{"a linter added", "misspell]", "misspell, prealloc]", ""},
+		{"a revive rule added", "        - name: exported\n", "        - name: exported\n        - name: range\n", ""},
+	})
+}
+
+func TestMakefileLoosening(t *testing.T) {
+	run(t, []change{
+		mk("a gate removed from the list", "GATES := fmt test", "GATES := fmt", "gates removed from GATES: test"),
+		mk("a target removed", "fmt: tools\n\tsh scripts/quality/go-hygiene.sh fmt\n\n", "", "target fmt was removed"),
+		mk("a prerequisite dropped", "test: tools", "test:", "prerequisites removed: tools"),
+		mk("the race detector dropped", " -race", "", "the flag -race"),
+		mk("a flag dropped", " -count=1", "", "the flag -count"),
+		mk("the coverage check dropped", "\tgo run ./tools/covercheck < report.txt\n", "", "./tools/covercheck"),
+		mk("a recipe made to ignore failure", "\tgo run ./tools/covercheck", "\t-go run ./tools/covercheck", "starts with -"),
+		mk("a recipe made to ignore failure after @", "\tgo run ./tools/covercheck", "\t@-go run ./tools/covercheck", "starts with -"),
+		mk("a recipe replaced by echo", "\tsh scripts/quality/go-hygiene.sh fmt\n", "\t@echo fmt\n", "only prints"),
+		mk("a script no longer run", "sh scripts/quality/go-hygiene.sh fmt", "sh scripts/quality/other.sh fmt", "go-hygiene.sh"),
+		mk("ignore", "GATES :=", ".IGNORE:\nGATES :=", ".IGNORE"),
+		mk("make flags", "GATES :=", "MAKEFLAGS += -k\nGATES :=", "MAKEFLAGS"),
+		mk("one shell", "GATES :=", ".ONESHELL:\nGATES :=", ".ONESHELL"),
+		mk("a failure passed", "-cover ./... > report.txt", "-cover ./... > report.txt || true", "|| true"),
+		mk("a gate added", "GATES := fmt test", "GATES := fmt vet test", ""),
+		mk("a target added", "test: tools", "vet:\n\tgo vet ./...\n\ntest: tools", ""),
+		mk("a flag added", "-cover ./...", "-cover -shuffle=on ./...", ""),
+	})
+}
+
+func TestScriptLoosening(t *testing.T) {
+	const s = "scripts/quality/lint-go.sh"
+	run(t, []change{
+		{"a script deleted", s, "", "<delete>", "a protected file was deleted"},
+		{"the tool replaced", s, "golangci-lint run", "echo run", "golangci-lint"},
+		{"a flag dropped", s, " --config \"$root/.golangci.yml\"", "", "the flag --config"},
+		{"set e dropped", s, "set -eu", "set -u", "set -e is gone"},
+		{"set plus e", s, "set -eu\n", "set -eu\nset +e\n", "`set +e`"},
+		{"exit zero", s, "run --config", "run --exit-zero --config", "`--exit-zero`"},
+		{"exit code zero", s, "run --config", "run --issues-exit-code=0 --exit-code=0 --config", "`--exit-code 0`"},
+		{"or true", s, "./...\n", "./... || true\n", "`|| true`"},
+		{"or colon", s, "./...\n", "./... || :\n", "`|| :`"},
+		{"or exit zero", s, "./...\n", "./... || exit 0\n", "`|| exit 0`"},
+		{"an environment override", s, "set -eu\n", "set -eu\nconfig=\"${LINT_CONFIG:-x}\"\n", "environment override"},
+		{"a shell check switched off", s, "set -eu\n", "set -eu\n# shellcheck disable=SC2086\n", "`shellcheck disable`"},
+		{"a new script with a failure passed", "scripts/quality/new.sh", "", "#!/bin/sh\nfalse || true\n", "`|| true`"},
+		{"the launcher loses a line", "scripts/quality/protect.sh", "go build ./tools/protect\n", "", "may only grow"},
+		{"the launcher grows", "scripts/quality/protect.sh", "go build ./tools/protect\n", "go build ./tools/protect\ngo vet ./tools/protect\n", ""},
+		{"a script grows", s, "set -eu\n", "set -eu\necho more\n", ""},
+		{"the judge deleted", "tools/protect/check/file.go", "", "<delete>", "a protected file was deleted"},
+	})
+}
+
+func TestPipelineLoosening(t *testing.T) {
+	const p = ".launchway/pipeline.yaml"
+	run(t, []change{
+		{"a step removed", p, "  format:\n    description: d\n    run: |\n      make fmt\n    timeout: 10m\n", "", "step format was removed"},
+		{"a target removed from a step", p, "      make test", "      echo test", "no longer runs make test"},
+		{"a wait removed", p, "    needs: [format]\n", "", "no longer waits for format"},
+		{"a trigger removed", p, "  pull_request: {}\n", "", "triggers removed"},
+		{"a branch removed", p, `[main, "feat/*"]`, `[main]`, "triggers removed"},
+		{"a when filter", p, "    description: d\n", "    description: d\n    when: branch == main\n", `the key "when"`},
+		{"an if filter", p, "    description: d\n", "    description: d\n    if: false\n", `the key "if"`},
+		{"a branch filter on a step", p, "    description: d\n", "    description: d\n    branches: [main]\n", `the key "branches"`},
+		{"a step that may fail", p, "    description: d\n", "    description: d\n    allow_failure: true\n", "allow_failure"},
+		{"an on_failure key", p, "    description: d\n", "    description: d\n    on_failure: continue\n", "on_failure"},
+		{"an unknown top key", p, "steps:\n", "retries: 3\nsteps:\n", `the key "retries"`},
+		{"an unknown cache key", p, "        paths: [a]\n", "        paths: [a]\n        skip: true\n", `the key "skip"`},
+		{"an unknown resource key", p, "{ cpu: 1, memory: 1Gi }", "{ cpu: 1, gpu: 1 }", `the key "gpu"`},
+		{"an unknown cache key key", p, "{ files: [go.sum], text: t }", "{ files: [go.sum], when: x }", `the key "when"`},
+		{"an unknown defaults key", p, "steps:\n", "defaults:\n  shell: sh\nsteps:\n", `the key "shell"`},
+		{"a pipeline that does not parse", p, "", "steps: [\n", "does not parse"},
+		{"a step added", p, "steps:\n", "steps:\n  extra:\n    run: |\n      make fmt\n", ""},
+		{"a branch added", p, `[main, "feat/*"]`, `[main, "feat/*", "fix/*"]`, ""},
+	})
+}
+
+func TestLintFindingsJudgeOneFile(t *testing.T) {
+	if got := check.LintFindings(baseLint); len(got) != 0 {
+		t.Fatalf("the complete configuration was refused: %v", got)
+	}
+	bad := map[string]string{
+		"not json yaml":      "version: [",
+		"no tests":           strings.Replace(baseLint, "tests: true", "tests: false", 1),
+		"download mode":      strings.Replace(baseLint, "readonly", "mod", 1),
+		"default":            strings.Replace(baseLint, "default: none", "default: standard", 1),
+		"generated excluded": strings.Replace(baseLint, "generated: disable", "generated: lax", 1),
+		"no generated key":   strings.Replace(baseLint, "  exclusions:\n    generated: disable\n", "", 1),
+		"errcheck":           strings.Replace(baseLint, "check-blank: true", "check-blank: false", 1),
+		"govet":              strings.Replace(baseLint, "enable-all: true", "enable-all: false", 1),
+		"no limits":          strings.Replace(baseLint, "dupl: {threshold: 100}", "dupl: {threshold: 0}", 1),
+		"hidden issues":      strings.Replace(baseLint, "max-issues-per-linter: 0", "max-issues-per-linter: 50", 1),
+		"a linter missing":   strings.Replace(baseLint, "gosec, ", "", 1),
+		"a formatter":        strings.Replace(baseLint, "[gofmt, goimports]", "[gofmt]", 1),
+		"no prefix":          strings.Replace(baseLint, "local-prefixes: [example.test/fx]", "local-prefixes: []", 1),
+		"version":            strings.Replace(baseLint, `version: "2"`, `version: "1"`, 1),
+	}
+	for name, text := range bad {
+		if len(check.LintFindings(text)) == 0 {
+			t.Errorf("%s: an incomplete configuration was accepted", name)
+		}
+	}
+}
+
+func TestPipelineFindingsAcceptTheBase(t *testing.T) {
+	if got := check.PipelineFindings(basePipeline); len(got) != 0 {
+		t.Fatalf("the base pipeline was refused: %v", got)
+	}
+	if got := check.PipelineFindings("steps: ["); len(got) == 0 {
+		t.Fatal("a pipeline that does not parse was accepted")
+	}
+}
+
+func TestReadTreeReadsOnlyProtectedFiles(t *testing.T) {
+	dir := testlib.WriteTree(t, map[string]string{
+		"quality/rules.json": "{}", "Makefile": "x", "main.go": "package main", "scripts/a.sh": "x",
+		".worktrees/w/quality/rules.json": "other", "tools/protect/main.go": "package main",
+	})
+	tree, err := check.ReadTree(dir)
+	if err != nil || len(tree) != 4 || tree[".worktrees/w/quality/rules.json"] != "" {
+		t.Fatalf("got %v, %v", tree, err)
+	}
+	if _, err := check.ReadTree(t.TempDir()); err == nil {
+		t.Fatal("a directory with no protected file was accepted")
+	}
+	if _, err := check.ReadTree(dir + "/missing"); err == nil {
+		t.Fatal("a missing directory was accepted")
+	}
+}

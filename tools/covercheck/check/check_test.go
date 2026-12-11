@@ -26,7 +26,7 @@ func TestCheck(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			res, err := Check(strings.NewReader(c.report), Floor)
+			res, err := Check(strings.NewReader(c.report), 80)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -49,13 +49,18 @@ type brokenReader struct{}
 func (brokenReader) Read([]byte) (int, error) { return 0, errors.New("unreadable") }
 
 func TestCheckReportsReadErrors(t *testing.T) {
-	if _, err := Check(brokenReader{}, Floor); err == nil {
+	if _, err := Check(brokenReader{}, 80); err == nil {
 		t.Fatal("a report that cannot be read must be an error")
 	}
 }
 
-func TestFloorIsEighty(t *testing.T) {
-	if Floor != 80 {
-		t.Fatalf("the floor is %v; the rule is 80 for every package", Floor)
+func TestFloorFromRules(t *testing.T) {
+	if got, err := FloorFromRules(strings.NewReader(`{"coverage_floor": 85, "bans": []}`)); err != nil || got != 85 {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	for _, bad := range []string{`{`, `{}`, `{"coverage_floor": 0}`, `{"coverage_floor": 101}`} {
+		if _, err := FloorFromRules(strings.NewReader(bad)); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
 	}
 }

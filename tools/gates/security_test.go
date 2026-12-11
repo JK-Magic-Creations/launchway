@@ -1,6 +1,8 @@
 package gates
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
@@ -39,11 +41,36 @@ func TestVulnerabilityGateRefusesAKnownVulnerability(t *testing.T) {
 	accepts(t, runScript(t, good, nil, "scripts/security/vulncheck.sh", good))
 }
 
+// licenceScriptWith copies the licence script into a tree whose rules file permits only the given licences,
+// and returns the path of the copy. The script reads the list from the rules file next to it.
+func licenceScriptWith(t *testing.T, permitted string) string {
+	t.Helper()
+	tree := testlib.WriteTree(t, map[string]string{
+		"scripts/security/licenses.sh": repoFile(t, "scripts/security/licenses.sh"),
+		"quality/rules.json":           "{\n  \"licenses\": [" + permitted + "],\n  \"bans\": []\n}\n",
+	})
+	return filepath.Join(tree, "scripts", "security", "licenses.sh")
+}
+
 func TestLicenceGateRefusesAForbiddenLicence(t *testing.T) {
 	needTools(t, "go-licenses")
 	dir := moduleWithText(t, goMod)
 	accepts(t, runScript(t, dir, nil, "scripts/security/licenses.sh", dir))
-	refuses(t, runScript(t, dir, []string{"ALLOWED_LICENSES=MIT"}, "scripts/security/licenses.sh", dir), "golang.org/x/text")
+	// The list is in the rules file: with only MIT permitted, the BSD-licensed dependency is refused.
+	refuses(t, command(t, dir, nil, "sh", licenceScriptWith(t, `"MIT"`), dir), "golang.org/x/text")
+	accepts(t, command(t, dir, nil, "sh", licenceScriptWith(t, `"MIT", "BSD-3-Clause"`), dir))
+}
+
+func TestLicenceGateHasNoEnvironmentOverride(t *testing.T) {
+	needTools(t, "go-licenses")
+	dir := moduleWithText(t, goMod)
+	refuses(t, command(t, dir, []string{"ALLOWED_LICENSES=MIT,BSD-3-Clause"}, "sh", licenceScriptWith(t, `"MIT"`), dir), "golang.org/x/text")
+}
+
+func TestLicenceGateRefusesAnEmptyList(t *testing.T) {
+	needTools(t, "go-licenses")
+	dir := moduleWithText(t, goMod)
+	refuses(t, command(t, dir, nil, "sh", licenceScriptWith(t, ""), dir), "no permitted licences")
 }
 
 const fakeToken = "ghp_" + "kT4mZ9qLx2VbN7rWc3YdE8fHj5sA1uP6oQ0i"
@@ -60,6 +87,21 @@ func TestSecretGateRefusesASecretInHistory(t *testing.T) {
 	runIn(t, leaked, "git", "rm", "-q", "config.txt")
 	runIn(t, leaked, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "remove")
 	refuses(t, runScript(t, leaked, nil, "scripts/security/secrets.sh", leaked), "leaks found")
+}
+
+// A secret that only exists on another branch is still in the history: the scan covers every ref, not just
+// the checked-out one.
+func TestSecretGateScansEveryBranch(t *testing.T) {
+	needTools(t, "gitleaks")
+	repo := gitRepo(t, map[string]string{"a.txt": "nothing here\n"})
+	runIn(t, repo, "git", "checkout", "-q", "-b", "side")
+	if err := os.WriteFile(filepath.Join(repo, "config.txt"), []byte("token = "+fakeToken+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runIn(t, repo, "git", "add", "-A")
+	runIn(t, repo, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "side")
+	runIn(t, repo, "git", "checkout", "-q", "main")
+	refuses(t, runScript(t, repo, nil, "scripts/security/secrets.sh", repo), "leaks found")
 }
 
 func TestSecretGateRefusesAShallowCheckout(t *testing.T) {

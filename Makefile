@@ -12,7 +12,7 @@ SHELL := /bin/sh
 .DEFAULT_GOAL := help
 
 # The gates, in the order `make check` runs them: the quick ones first, then the tests.
-GATES := fmt vet tidy arch lint lint-shell docs vulncheck licenses secrets test
+GATES := fmt vet tidy protect arch lint lint-shell docs vulncheck licenses secrets test
 
 # Pinned tools. A version is an exact release; go install checks the module download against
 # the Go checksum database. shellcheck is a pinned download with a pinned SHA-256
@@ -82,7 +82,13 @@ vet:
 tidy:
 	sh scripts/quality/go-hygiene.sh tidy
 
+# The gate files (rules, lint configuration, this Makefile, the scripts, the pipeline) may only get stricter
+# than on main. The judge is built from the base revision (scripts/quality/protect.sh).
+protect:
+	sh scripts/quality/protect.sh
+
 # Import rules, banned calls, forbidden comments, tolerated-list files, the pipeline against this file.
+# This is the only place tools/archtest runs; the test gate leaves it out.
 arch:
 	go test -count=1 -race ./tools/archtest
 
@@ -106,12 +112,14 @@ licenses: $(STAMPS)/go-licenses-$(GO_LICENSES_VERSION)
 secrets: $(STAMPS)/gitleaks-$(GITLEAKS_VERSION)
 	sh scripts/security/secrets.sh
 
-# Every test under the race detector, then the coverage floor: no package below 80% of its statements.
+# Every test (except tools/archtest, which the arch gate runs) under the race detector, then the coverage
+# floor of quality/rules.json: no package below it.
 # This includes the self-tests that prove each gate refuses a violation. When the suite is large, the
 # packages are dealt into shards here, and a test checks that each package is in exactly one shard.
 COVERAGE_REPORT := $(CURDIR)/bin/coverage.txt
+TEST_PACKAGES = $(shell go list ./... | grep -v '/tools/archtest$$')
 test: tools
 	@mkdir -p bin
-	go test -count=1 -race -cover ./... > $(COVERAGE_REPORT) 2>&1 || { cat $(COVERAGE_REPORT); exit 1; }
+	go test -count=1 -race -cover $(TEST_PACKAGES) > $(COVERAGE_REPORT) 2>&1 || { cat $(COVERAGE_REPORT); exit 1; }
 	@cat $(COVERAGE_REPORT)
-	go run ./tools/covercheck < $(COVERAGE_REPORT)
+	go run ./tools/covercheck quality/rules.json < $(COVERAGE_REPORT)

@@ -1,0 +1,169 @@
+package check
+
+import (
+	"bytes"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// The closed lists of keys a pipeline may hold. A key outside them (when, if, branches, filters and the
+// like on a step) is refused, because it could make a gate run less often than every time.
+func topKeys() []string { return []string{"pipeline", "on", "supersede", "defaults", "steps"} }
+func stepKeys() []string {
+	return []string{"description", "cache", "run", "resources", "timeout", "needs"}
+}
+func cacheKeys() []string {
+	return []string{"name", "paths", "key", "fallback", "max_age", "save"}
+}
+func cacheKeyKeys() []string { return []string{"files", "text", "versions"} }
+func resourceKeys() []string { return []string{"cpu", "cpu_limit", "memory", "memory_limit"} }
+func defaultsKeys() []string { return []string{"image"} }
+
+// as returns v as a T, or the zero value of T when it is something else.
+func as[T any](v any) T {
+	t, ok := v.(T)
+	if !ok {
+		var zero T
+		return zero
+	}
+	return t
+}
+
+func asMap(v any) map[string]any { return as[map[string]any](v) }
+
+func parsePipeline(text string) (map[string]any, error) {
+	var doc map[string]any
+	if err := yaml.NewDecoder(bytes.NewReader([]byte(text))).Decode(&doc); err != nil {
+		return nil, fmt.Errorf("does not parse: %w", err)
+	}
+	return doc, nil
+}
+
+func unknownKeys(where string, m map[string]any, allowed []string) []string {
+	var out []string
+	for k := range m {
+		if !slices.Contains(allowed, k) {
+			out = append(out, fmt.Sprintf("%s: the key %q is not in the permitted list (%s)", where, k, strings.Join(allowed, ", ")))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// PipelineFindings judges one pipeline file on its own against the closed lists of keys.
+func PipelineFindings(text string) []string {
+	doc, err := parsePipeline(text)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	out := unknownKeys("pipeline", doc, topKeys())
+	out = append(out, unknownKeys("defaults", asMap(doc["defaults"]), defaultsKeys())...)
+	steps := asMap(doc["steps"])
+	names := make([]string, 0, len(steps))
+	for name := range steps {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		step := asMap(steps[name])
+		out = append(out, unknownKeys("step "+name, step, stepKeys())...)
+		out = append(out, unknownKeys("step "+name+" resources", asMap(step["resources"]), resourceKeys())...)
+		caches := as[[]any](step["cache"])
+		for _, c := range caches {
+			cache := asMap(c)
+			out = append(out, unknownKeys("step "+name+" cache", cache, cacheKeys())...)
+			out = append(out, unknownKeys("step "+name+" cache key", asMap(cache["key"]), cacheKeyKeys())...)
+		}
+	}
+	return out
+}
+
+// leaves flattens a value into "path=value" strings.
+func leaves(prefix string, v any) []string {
+	switch x := v.(type) {
+	case map[string]any:
+		if len(x) == 0 {
+			return []string{prefix + "={}"}
+		}
+		var out []string
+		for k, child := range x {
+			out = append(out, leaves(prefix+"."+k, child)...)
+		}
+		return out
+	case []any:
+		var out []string
+		for _, child := range x {
+			out = append(out, leaves(prefix, child)...)
+		}
+		return out
+	}
+	return []string{fmt.Sprintf("%s=%v", prefix, v)}
+}
+
+func makeTargetsOf(run string) []string {
+	var out []string
+	for _, line := range strings.Split(run, "\n") {
+		if words := strings.Fields(line); len(words) > 0 && words[0] == "make" {
+			out = append(out, words[1:]...)
+		}
+	}
+	return out
+}
+
+// comparePipeline refuses a step removed, a step that runs fewer make targets, a step that waits for
+// fewer steps, a trigger removed, and any key outside the permitted lists.
+func comparePipeline(base, head string) []string {
+	b, err := parsePipeline(base)
+	if err != nil {
+		return []string{"the base file " + err.Error()}
+	}
+	h, err := parsePipeline(head)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	out := PipelineFindings(head)
+	if gone := missing(leaves("on", b["on"]), leaves("on", h["on"])); len(gone) > 0 {
+		out = append(out, list("triggers removed:", gone))
+	}
+	bs, hs := asMap(b["steps"]), asMap(h["steps"])
+	names := make([]string, 0, len(bs))
+	for name := range bs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		hstep, ok := hs[name]
+		if !ok {
+			out = append(out, "step "+name+" was removed")
+			continue
+		}
+		out = append(out, compareStep(name, asMap(bs[name]), asMap(hstep))...)
+	}
+	return out
+}
+
+func compareStep(name string, b, h map[string]any) []string {
+	var out []string
+	bRun, hRun := as[string](b["run"]), as[string](h["run"])
+	if gone := missing(makeTargetsOf(bRun), makeTargetsOf(hRun)); len(gone) > 0 {
+		out = append(out, fmt.Sprintf("step %s no longer runs make %s", name, strings.Join(gone, ", ")))
+	}
+	bNeeds, hNeeds := stringList(b["needs"]), stringList(h["needs"])
+	if gone := missing(bNeeds, hNeeds); len(gone) > 0 {
+		out = append(out, fmt.Sprintf("step %s no longer waits for %s", name, strings.Join(gone, ", ")))
+	}
+	return out
+}
+
+func stringList(v any) []string {
+	items := as[[]any](v)
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		out = append(out, fmt.Sprint(it))
+	}
+	return out
+}

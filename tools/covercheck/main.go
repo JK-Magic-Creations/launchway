@@ -1,10 +1,12 @@
 // Command covercheck judges a `go test -cover` report, read from standard input,
-// against the coverage floor. Usage: covercheck < REPORT
+// against the coverage floor of the rules file. Usage: covercheck RULES_FILE < REPORT
 package main
 
 import (
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/jk-magic-creations/launchway-kernel/tools/covercheck/check"
 	"github.com/jk-magic-creations/launchway-kernel/tools/internal/sink"
@@ -26,11 +28,16 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func judge(args []string, stdin io.Reader, out, errOut *sink.Sink) int {
-	if len(args) != 0 {
-		errOut.Println("usage: covercheck < REPORT")
+	if len(args) != 1 {
+		errOut.Println("usage: covercheck RULES_FILE < REPORT")
 		return 2
 	}
-	res, err := check.Check(stdin, check.Floor)
+	floor, err := readFloor(args[0])
+	if err != nil {
+		errOut.Println(err)
+		return 2
+	}
+	res, err := check.Check(stdin, floor)
 	if err != nil {
 		errOut.Println(err)
 		return 2
@@ -41,6 +48,27 @@ func judge(args []string, stdin io.Reader, out, errOut *sink.Sink) int {
 	if len(res.Problems) > 0 {
 		return 1
 	}
-	out.Printf("covercheck: %d packages at or above %.0f%%\n", res.Measured, check.Floor)
+	out.Printf("covercheck: %d packages at or above %.0f%%\n", res.Measured, floor)
 	return 0
+}
+
+func readFloor(path string) (floor float64, err error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return 0, fmt.Errorf("open the rules directory: %w", err)
+	}
+	defer func() {
+		if closeErr := root.Close(); err == nil && closeErr != nil {
+			err = fmt.Errorf("close the rules directory: %w", closeErr)
+		}
+	}()
+	file, err := root.Open(filepath.Base(path))
+	if err != nil {
+		return 0, fmt.Errorf("open the rules file: %w", err)
+	}
+	floor, err = check.FloorFromRules(file)
+	if closeErr := file.Close(); err == nil && closeErr != nil {
+		err = fmt.Errorf("close the rules file: %w", closeErr)
+	}
+	return floor, err
 }

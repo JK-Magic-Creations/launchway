@@ -6,9 +6,14 @@ package testlib
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -105,4 +110,104 @@ func WriteTree(t testing.TB, files map[string]string) string {
 		}
 	}
 	return dir
+}
+
+// PinSurface fails the test unless the exported surface of the package in dir is exactly
+// want: every exported function, type, variable and constant ("Name"), and every exported
+// method, interface method and struct field ("Type.Name"), from the non-test files. A
+// helper home pins its surface so that nobody adds an escape hatch without changing a test.
+func PinSurface(t testing.TB, dir string, want []string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read %s: %v", dir, err)
+	}
+	var got []string
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), filepath.Clean(filepath.Join(dir, e.Name())), nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", e.Name(), err)
+		}
+		got = append(got, surfaceOf(file)...)
+	}
+	slices.Sort(got)
+	want = slices.Sorted(slices.Values(want))
+	if !slices.Equal(got, want) {
+		t.Fatalf("the exported surface changed:\n got  %v\n want %v", got, want)
+	}
+}
+
+func surfaceOf(file *ast.File) []string {
+	var out []string
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			out = append(out, funcSurface(d)...)
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				out = append(out, specSurface(spec)...)
+			}
+		}
+	}
+	return out
+}
+
+func funcSurface(d *ast.FuncDecl) []string {
+	if !d.Name.IsExported() {
+		return nil
+	}
+	if d.Recv == nil {
+		return []string{d.Name.Name}
+	}
+	if recv := receiverName(d.Recv.List[0].Type); ast.IsExported(recv) {
+		return []string{recv + "." + d.Name.Name}
+	}
+	return nil
+}
+
+func receiverName(e ast.Expr) string {
+	switch x := e.(type) {
+	case *ast.StarExpr:
+		return receiverName(x.X)
+	case *ast.Ident:
+		return x.Name
+	}
+	return ""
+}
+
+func specSurface(spec ast.Spec) []string {
+	var out []string
+	switch s := spec.(type) {
+	case *ast.ValueSpec:
+		for _, n := range s.Names {
+			if n.IsExported() {
+				out = append(out, n.Name)
+			}
+		}
+	case *ast.TypeSpec:
+		if !s.Name.IsExported() {
+			return nil
+		}
+		out = append(out, s.Name.Name)
+		var fields *ast.FieldList
+		switch typ := s.Type.(type) {
+		case *ast.StructType:
+			fields = typ.Fields
+		case *ast.InterfaceType:
+			fields = typ.Methods
+		}
+		if fields != nil {
+			for _, f := range fields.List {
+				for _, n := range f.Names {
+					if n.IsExported() {
+						out = append(out, s.Name.Name+"."+n.Name)
+					}
+				}
+			}
+		}
+	}
+	return out
 }

@@ -1,5 +1,6 @@
 # golangci-lint configuration (v2). One file, no exclusions, no baseline: any finding fails.
-# Adding an exclusion, a preset, a path rule or a suppression comment is refused by tools/archtest.
+# The schema is closed: tools/protect/check refuses any key that is not already here (a preset, a path rule,
+# a skip setting, a baseline), and tools/protect refuses any loosening against main.
 version: "2"
 
 run:
@@ -9,6 +10,8 @@ run:
 
 linters:
   default: none
+  exclusions:
+    generated: disable
   enable:
     - errcheck
     - errorlint

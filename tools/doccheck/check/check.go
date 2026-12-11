@@ -13,18 +13,28 @@ import (
 	"strings"
 )
 
-var (
-	linkPattern    = regexp.MustCompile(`!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
-	headingPattern = regexp.MustCompile(`^#{1,6}\s+(.*?)\s*#*\s*$`)
-	skippedDirs    = map[string]bool{".git": true, ".cache": true, "bin": true, "node_modules": true, "vendor": true}
-	slugDrop       = regexp.MustCompile(`[^\p{L}\p{N}\s_-]`)
-)
+func linkPattern() *regexp.Regexp {
+	return regexp.MustCompile(`!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
+}
+
+func headingPattern() *regexp.Regexp { return regexp.MustCompile(`^#{1,6}\s+(.*?)\s*#*\s*$`) }
+
+func slugDrop() *regexp.Regexp { return regexp.MustCompile(`[^\p{L}\p{N}\s_-]`) }
+
+// skippedDir says whether a directory is not part of the documentation: Git's, the caches, other worktrees.
+func skippedDir(name string) bool {
+	switch name {
+	case ".git", ".cache", ".worktrees", "bin", "node_modules", "vendor":
+		return true
+	}
+	return false
+}
 
 // slug turns a heading into the anchor GitHub gives it.
 func slug(heading string) string {
 	s := strings.ToLower(strings.TrimSpace(heading))
 	s = strings.NewReplacer("`", "", "*", "").Replace(s)
-	return strings.ReplaceAll(slugDrop.ReplaceAllString(s, ""), " ", "-")
+	return strings.ReplaceAll(slugDrop().ReplaceAllString(s, ""), " ", "-")
 }
 
 // scan returns the links and the heading anchors of one file, ignoring fenced code.
@@ -42,6 +52,7 @@ func scan(path string) ([]link, map[string]bool, error) {
 
 func scanLines(r io.Reader) (links []link, anchors map[string]bool, err error) {
 	anchors = map[string]bool{}
+	heading, links2 := headingPattern(), linkPattern()
 	fenced := false
 	scanner := bufio.NewScanner(r)
 	for n := 1; scanner.Scan(); n++ {
@@ -53,10 +64,10 @@ func scanLines(r io.Reader) (links []link, anchors map[string]bool, err error) {
 		if fenced {
 			continue
 		}
-		if m := headingPattern.FindStringSubmatch(line); m != nil {
+		if m := heading.FindStringSubmatch(line); m != nil {
 			anchors[slug(m[1])] = true
 		}
-		for _, m := range linkPattern.FindAllStringSubmatch(line, -1) {
+		for _, m := range links2.FindAllStringSubmatch(line, -1) {
 			links = append(links, link{target: m[1], line: n})
 		}
 	}
@@ -75,7 +86,7 @@ func markdownFiles(root string) ([]string, error) {
 		switch {
 		case err != nil:
 			return err
-		case d.IsDir() && p != root && skippedDirs[d.Name()]:
+		case d.IsDir() && p != root && skippedDir(d.Name()):
 			return filepath.SkipDir
 		case !d.IsDir() && strings.HasSuffix(p, ".md"):
 			out = append(out, p)

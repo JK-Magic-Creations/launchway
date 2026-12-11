@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/tools/protect/check"
 )
 
 // toleratedName matches the names of files and directories where tolerated findings
@@ -18,9 +19,6 @@ var toleratedName = regexp.MustCompile(`(?i)baseline|allow[-_]?list|allowed|exem
 
 // ignoreFileNames are the only files whose name may match: Git itself needs them.
 var ignoreFileNames = map[string]bool{".gitignore": true}
-
-// toleratedKey matches a configuration key that lists exclusions or a baseline.
-var toleratedKey = regexp.MustCompile(`^\s*(exclusions|exclude\S*|new-from\S*|baseline\S*|presets|nolintlint|skip-\S+|paths-except|issues-exit-code)\s*:`)
 
 // shellSuppression matches a comment that switches a shell check off.
 var shellSuppression = regexp.MustCompile(`shellcheck\s+disable`)
@@ -93,6 +91,9 @@ func contentFindings(root string) ([]string, error) {
 		}
 		found, readErr := linesMatching(p, filepath.ToSlash(rel))
 		out = append(out, found...)
+		if readErr == nil && filepath.ToSlash(rel) == ".golangci.yml" {
+			out = append(out, lintSchemaFindings(p)...)
+		}
 		return readErr
 	})
 	return out, err
@@ -101,6 +102,20 @@ func contentFindings(root string) ([]string, error) {
 // readsForFailureHandling says which files are read for tolerated keys and ignored failures.
 func readsForFailureHandling(rel string) bool {
 	return rel == "Makefile" || rel == ".golangci.yml" || strings.HasPrefix(rel, "scripts/") || strings.HasPrefix(rel, ".launchway/")
+}
+
+// lintSchemaFindings judges the lint configuration against the closed schema: no key that is not listed
+// there, so no exclusion, preset, skip setting or baseline.
+func lintSchemaFindings(path string) []string {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return []string{".golangci.yml: " + err.Error()}
+	}
+	var out []string
+	for _, f := range check.LintFindings(string(data)) {
+		out = append(out, ".golangci.yml: "+f)
+	}
+	return out
 }
 
 func linesMatching(path, rel string) ([]string, error) {
@@ -116,9 +131,6 @@ func linesMatching(path, rel string) ([]string, error) {
 		}
 		if strings.HasPrefix(code, "#") {
 			continue
-		}
-		if rel == ".golangci.yml" && toleratedKey.MatchString(line) {
-			out = append(out, fmt.Sprintf("%s:%d: a lint exclusion or baseline setting: %s", rel, n+1, code))
 		}
 		if failureIgnored.MatchString(line) {
 			out = append(out, fmt.Sprintf("%s:%d: a way to ignore a failure: %s", rel, n+1, code))
@@ -153,8 +165,19 @@ var listFixtures = []struct {
 	{"a secret scanner config", map[string]string{".gitleaks.toml": ""}, ".gitleaks.toml"},
 	{"another rules file", map[string]string{"quality/other.json": "{}"}, "quality/other.json"},
 	{"no rules file", map[string]string{"quality/README.md": "x"}, "the one rules file is missing"},
-	{"lint exclusions", map[string]string{".golangci.yml": "linters:\n  exclusions:\n    paths: [x]\n"}, "exclusion"},
-	{"a lint baseline setting", map[string]string{".golangci.yml": "issues:\n  new-from-rev: HEAD\n"}, "exclusion or baseline"},
+	{"lint exclusions", map[string]string{".golangci.yml": "linters:\n  exclusions:\n    paths: [x]\n"}, "closed schema"},
+	{"a lint baseline setting", map[string]string{".golangci.yml": "issues:\n  new-from-rev: HEAD\n"}, "closed schema"},
+	{"lint presets", map[string]string{".golangci.yml": "linters:\n  exclusions:\n    presets: [comments]\n"}, "closed schema"},
+	{"a lint skip setting", map[string]string{".golangci.yml": "run:\n  skip-dirs: [x]\n"}, "closed schema"},
+	{"a lint skip files setting", map[string]string{".golangci.yml": "run:\n  skip-files: [x]\n"}, "closed schema"},
+	{"a lint exit code setting", map[string]string{".golangci.yml": "issues:\n  issues-exit-code: 0\n"}, "closed schema"},
+	{"a lint configuration that excludes generated files", map[string]string{".golangci.yml": "version: \"2\"\n"}, "generated"},
+	{"a failure ignored with set plus e", map[string]string{"scripts/x.sh": "#!/bin/sh\nset +e\nfalse\n"}, "ignore a failure"},
+	{"a failure ignored with exit zero", map[string]string{"Makefile": "lint:\n\tgolangci-lint run --exit-zero\n"}, "ignore a failure"},
+	{"a failure ignored with exit code zero", map[string]string{"scripts/x.sh": "#!/bin/sh\ngitleaks --exit-code 0\n"}, "ignore a failure"},
+	{"a failure ignored with exit zero in an or", map[string]string{"scripts/x.sh": "#!/bin/sh\nfalse || exit 0\n"}, "ignore a failure"},
+	{"a step allowed to fail", map[string]string{".launchway/pipeline.yaml": "steps:\n  a:\n    allow_failure: true\n"}, "ignore a failure"},
+	{"a step that continues on error", map[string]string{".launchway/pipeline.yaml": "steps:\n  a:\n    continue-on-error: true\n"}, "ignore a failure"},
 	{"a failure ignored in the Makefile", map[string]string{"Makefile": "lint:\n\tgolangci-lint run || true\n"}, "ignore a failure"},
 	{"a shell check switched off", map[string]string{"scripts/x.sh": "#!/bin/sh\n# shellcheck disable=SC2086\nls $1\n"}, "switched off"},
 	{"a failure ignored in a script", map[string]string{"scripts/x.sh": "#!/bin/sh\nfalse || :\n"}, "ignore a failure"},
@@ -185,10 +208,20 @@ func TestListCheckRefusesTolerance(t *testing.T) {
 func TestListCheckPassesACleanTree(t *testing.T) {
 	findings, err := listFindings(writeTree(t, map[string]string{
 		"quality/rules.json": "{}", ".gitignore": "/bin/\n", "Makefile": "lint:\n\tgolangci-lint run\n",
-		".golangci.yml": "linters:\n  enable:\n    - errcheck\n",
+		".golangci.yml": repoFile(t, ".golangci.yml"),
 		"scripts/x.sh":  "#!/bin/sh\n# a comment that says || true is not allowed\nset -eu\n",
 	}))
 	if err != nil || len(findings) != 0 {
 		t.Fatalf("a clean tree was refused: %v, %v", findings, err)
 	}
+}
+
+// repoFile returns the text of a file of the repository.
+func repoFile(t *testing.T, rel string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(testlib.Root(t), filepath.FromSlash(rel))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

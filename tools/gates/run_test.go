@@ -5,6 +5,7 @@ package gates
 import (
 	"bytes"
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -77,4 +78,14 @@ func accepts(t *testing.T, r result) {
 	if !r.ok {
 		t.Fatalf("the gate refused a compliant fixture:\n%s", r.output)
 	}
+}
+
+// repoFile returns the text of a file of the repository.
+func repoFile(t *testing.T, rel string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(testlib.Root(t), filepath.FromSlash(rel))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

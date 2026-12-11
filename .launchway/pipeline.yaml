@@ -3,6 +3,9 @@
 # when this file and the Makefile disagree, when a step may fail without stopping the run, or when an image or a
 # tool is not pinned.
 #
+# The protect step compares the gate files with the target branch, main, which it reads as origin/main: the
+# checkout must hold the full history and that branch.
+#
 # The shape: the quick gates run side by side, each in a pod of its own; the tests wait for all of them. Every
 # step blocks: there is no on_failure and no step that only reports.
 #
@@ -40,6 +43,21 @@ steps:
     run: |
       . scripts/ci/go-env.sh
       make fmt vet tidy
+    resources: { cpu: 1, memory: 2Gi }
+    timeout: 10m
+
+  protect:
+    description: The gate files only get stricter than on main, judged by the tool built from main
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+        save: never
+    run: |
+      . scripts/ci/go-env.sh
+      make protect
     resources: { cpu: 1, memory: 2Gi }
     timeout: 10m
 
@@ -151,7 +169,7 @@ steps:
   # floor of 80% for every package. It waits for every quick gate.
   test:
     description: Every test under the race detector, and the coverage floor
-    needs: [format, architecture, lint, shell, docs, dependencies, secrets]
+    needs: [format, protect, architecture, lint, shell, docs, dependencies, secrets]
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]

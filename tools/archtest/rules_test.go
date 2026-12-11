@@ -26,34 +26,38 @@ type rule struct {
 	Use     string   `json:"use"`
 }
 
+// ruleFile is the whole of quality/rules.json.
 type ruleFile struct {
-	Bans []rule `json:"bans"`
+	CoverageFloor float64  `json:"coverage_floor"`
+	Licenses      []string `json:"licenses"`
+	Layers        []string `json:"layers"`
+	Bans          []rule   `json:"bans"`
 }
 
 var knownKinds = map[string]bool{
-	"import": true, "ref": true, "complit": true, "errtext": true, "gostmt": true,
-	"comment": true, "skip": true, "dotimport": true, "identwords": true,
+	"import": true, "ref": true, "errtext": true, "gostmt": true, "comment": true, "dotimport": true,
+	"identwords": true, "init": true, "pkgvar": true, "generated": true, "testmain": true, "noassert": true,
 }
 
 var knownScopes = map[string]bool{"code": true, "tests": true, "all": true}
 
-// loadRules reads and validates the rules file. Unknown fields are refused, so
+// loadRuleFile reads and validates the rules file. Unknown fields are refused, so
 // a list of tolerated offenders cannot be added to it.
-func loadRules(path string) ([]rule, error) {
+func loadRuleFile(path string) (ruleFile, error) {
+	var file ruleFile
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
-		return nil, fmt.Errorf("read rules: %w", err)
+		return file, fmt.Errorf("read rules: %w", err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	var file ruleFile
 	if err := dec.Decode(&file); err != nil {
-		return nil, fmt.Errorf("decode rules: %w", err)
+		return file, fmt.Errorf("decode rules: %w", err)
 	}
-	if err := validateRules(file.Bans); err != nil {
-		return nil, err
+	if file.CoverageFloor <= 0 || file.CoverageFloor > 100 || len(file.Licenses) == 0 || len(file.Layers) == 0 {
+		return file, fmt.Errorf("rules: coverage_floor, licenses and layers are required")
 	}
-	return file.Bans, nil
+	return file, validateRules(file.Bans)
 }
 
 func validateRules(rules []rule) error {
@@ -74,13 +78,18 @@ func validateRules(rules []rule) error {
 	return nil
 }
 
-func repoRules(t *testing.T) []rule {
+func repoRuleFile(t *testing.T) ruleFile {
 	t.Helper()
-	rules, err := loadRules(filepath.Join(testlib.Root(t), "quality", "rules.json"))
+	file, err := loadRuleFile(filepath.Join(testlib.Root(t), "quality", "rules.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return rules
+	return file
+}
+
+func repoRules(t *testing.T) []rule {
+	t.Helper()
+	return repoRuleFile(t).Bans
 }
 
 func TestRulesFileIsValid(t *testing.T) {
@@ -91,25 +100,27 @@ func TestRulesFileIsValid(t *testing.T) {
 
 func TestRulesFileRefusesTolerance(t *testing.T) {
 	dir := t.TempDir()
+	const head = `{"coverage_floor":80,"licenses":["MIT"],"layers":["kernel"],`
 	cases := map[string]string{
-		"offenders":  `{"bans":[{"id":"a","kind":"ref","scope":"all","reason":"r","use":"u","offenders":{"x.go":1}}]}`,
-		"unknown":    `{"bans":[{"id":"a","kind":"nothing","scope":"all","reason":"r","use":"u"}]}`,
-		"scope":      `{"bans":[{"id":"a","kind":"ref","scope":"some","reason":"r","use":"u"}]}`,
-		"no reason":  `{"bans":[{"id":"a","kind":"ref","scope":"all"}]}`,
-		"repeated":   `{"bans":[{"id":"a","kind":"ref","scope":"all","reason":"r","use":"u"},{"id":"a","kind":"ref","scope":"all","reason":"r","use":"u"}]}`,
+		"offenders":  head + `"bans":[{"id":"a","kind":"ref","scope":"all","reason":"r","use":"u","offenders":{"x.go":1}}]}`,
+		"unknown":    head + `"bans":[{"id":"a","kind":"nothing","scope":"all","reason":"r","use":"u"}]}`,
+		"scope":      head + `"bans":[{"id":"a","kind":"ref","scope":"some","reason":"r","use":"u"}]}`,
+		"no reason":  head + `"bans":[{"id":"a","kind":"ref","scope":"all"}]}`,
+		"repeated":   head + `"bans":[{"id":"a","kind":"ref","scope":"all","reason":"r","use":"u"},{"id":"a","kind":"ref","scope":"all","reason":"r","use":"u"}]}`,
 		"not json":   `{`,
-		"extra root": `{"bans":[],"baseline":{}}`,
+		"extra root": head + `"bans":[],"baseline":{}}`,
+		"no floor":   `{"licenses":["MIT"],"layers":["kernel"],"bans":[]}`,
 	}
 	for name, body := range cases {
 		path := filepath.Join(dir, name+".json")
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := loadRules(path); err == nil {
+		if _, err := loadRuleFile(path); err == nil {
 			t.Errorf("%s: the rules file was accepted", name)
 		}
 	}
-	if _, err := loadRules(filepath.Join(dir, "missing.json")); err == nil {
+	if _, err := loadRuleFile(filepath.Join(dir, "missing.json")); err == nil {
 		t.Error("a missing rules file was accepted")
 	}
 }

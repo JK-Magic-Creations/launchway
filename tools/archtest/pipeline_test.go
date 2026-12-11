@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/tools/protect/check"
 )
 
 const pipelinePath = ".launchway/pipeline.yaml"
@@ -57,6 +58,7 @@ func pipelineFindings(root string) ([]string, error) {
 		return nil, fmt.Errorf("parse pipeline: %w", err)
 	}
 	var out []string
+	out = append(out, check.PipelineFindings(string(raw))...)
 	out = append(out, keyAndImageFindings(generic, "")...)
 	out = append(out, stepFindings(doc, string(makefile))...)
 	return append(out, pinFindings(string(makefile))...), nil
@@ -275,6 +277,10 @@ var pipelineFixtures = []struct {
 	{"a tool without a version", replace("example.com/tool@$(GO_VERSION)", "example.com/tool"), "has no version"},
 	{"an inexact version", replace("v1.2.3", "v1.2"), "not an exact version"},
 	{"no gates list", replace("GATES := fmt test", "# none"), "no GATES list"},
+	{"a when filter on a step", replace("    needs: [format]", "    needs: [format]\n    when: branch == main"), `the key "when"`},
+	{"an if filter on a step", replace("    needs: [format]", "    needs: [format]\n    if: always"), `the key "if"`},
+	{"a branch filter on a step", replace("    needs: [format]", "    needs: [format]\n    branches: [main]"), `the key "branches"`},
+	{"an allow_failure key", replace("    needs: [format]", "    needs: [format]\n    allow_failure: true"), "may fail without stopping"},
 }
 
 func TestPipelineCheckRefusesDrift(t *testing.T) {

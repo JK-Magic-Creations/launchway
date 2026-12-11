@@ -111,3 +111,52 @@ func TestWriteTreeFailsWhenAFileCannotBeWritten(t *testing.T) {
 		t.Fatal("WriteTree must fail the test when a file cannot be written")
 	}
 }
+
+const surfaceSource = `package p
+
+const C = 1
+const hidden = 2
+
+var V, w = 1, 2
+
+type T struct {
+	A int
+	b int
+}
+
+type I interface{ M() }
+
+type hiddenType struct{ X int }
+
+func F() {}
+
+func f() {}
+
+func (*T) Ptr() {}
+func (T) Val()  {}
+func (T) low()  {}
+
+func (hiddenType) Exported() {}
+`
+
+func TestPinSurfaceListsEveryExportedName(t *testing.T) {
+	dir := WriteTree(t, map[string]string{"p.go": surfaceSource, "p_test.go": "package p\n\nfunc TestX() {}\n"})
+	PinSurface(t, dir, []string{"C", "V", "T", "T.A", "I", "I.M", "F", "T.Ptr", "T.Val"})
+}
+
+func TestPinSurfaceFailsOnAnyDifference(t *testing.T) {
+	dir := WriteTree(t, map[string]string{"p.go": surfaceSource})
+	for name, want := range map[string][]string{
+		"missing": {"C", "V", "T", "T.A", "I", "I.M", "F", "T.Ptr"},
+		"extra":   {"C", "V", "T", "T.A", "I", "I.M", "F", "T.Ptr", "T.Val", "Extra"},
+	} {
+		r := &recorder{TB: t}
+		if !catch(func() { PinSurface(r, dir, want) }) {
+			t.Errorf("%s: a changed surface was accepted", name)
+		}
+	}
+	r := &recorder{TB: t}
+	if !catch(func() { PinSurface(r, filepath.Join(dir, "missing"), nil) }) {
+		t.Error("a missing directory was accepted")
+	}
+}

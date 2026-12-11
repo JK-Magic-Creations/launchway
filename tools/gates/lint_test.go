@@ -38,3 +38,11 @@ func TestLintGateRefusesAnAbsentTool(t *testing.T) {
 	dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": goodSrc})
 	refuses(t, runScript(t, dir, []string{"PATH=/nonexistent"}, "scripts/quality/lint-go.sh", dir), "")
 }
+
+// The configuration cannot be swapped for another by an environment variable.
+func TestLintGateHasNoConfigurationOverride(t *testing.T) {
+	needTools(t, "golangci-lint")
+	empty := testlib.WriteTree(t, map[string]string{"empty.yml": "version: \"2\"\nlinters:\n  default: none\n"})
+	dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": strings.Replace(lintSource(), "%s", "rec"+"ieve", 1)})
+	refuses(t, runScript(t, dir, []string{"LINT_CONFIG=" + empty + "/empty.yml"}, "scripts/quality/lint-go.sh", dir), "")
+}

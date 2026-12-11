@@ -1,10 +1,11 @@
 // Package check reads the output of `go test -cover` and refuses any
-// package whose statement coverage is below the floor. The floor is one number
-// for every package; there is no list of exceptions.
+// package whose statement coverage is below the floor, which quality/rules.json states. The floor is
+// one number for every package; there is no list of exceptions.
 package check
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"regexp"
@@ -12,10 +13,24 @@ import (
 	"strings"
 )
 
-// Floor is the least statement coverage, in percent, any package may have.
-const Floor = 80.0
+// FloorFromRules reads the coverage floor, in percent, from the rules file (quality/rules.json). It is the
+// least statement coverage any package may have, one number for every package.
+func FloorFromRules(r io.Reader) (float64, error) {
+	var rules struct {
+		CoverageFloor float64 `json:"coverage_floor"`
+	}
+	if err := json.NewDecoder(r).Decode(&rules); err != nil {
+		return 0, fmt.Errorf("read the rules file: %w", err)
+	}
+	if rules.CoverageFloor <= 0 || rules.CoverageFloor > 100 {
+		return 0, fmt.Errorf("the rules file holds no coverage floor between 0 and 100")
+	}
+	return rules.CoverageFloor, nil
+}
 
-var coverageLine = regexp.MustCompile(`^(?:ok\s+|FAIL\s+)?(\S+)\s.*coverage: (\d+(?:\.\d+)?)% of statements`)
+func coverageLine() *regexp.Regexp {
+	return regexp.MustCompile(`^(?:ok\s+|FAIL\s+)?(\S+)\s.*coverage: (\d+(?:\.\d+)?)% of statements`)
+}
 
 // Result is what a report held.
 type Result struct {
@@ -28,13 +43,14 @@ type Result struct {
 // Check reads a report and judges it against the floor.
 func Check(r io.Reader, floor float64) (Result, error) {
 	var res Result
+	pattern := coverageLine()
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if strings.HasPrefix(line, "FAIL") || strings.HasPrefix(line, "--- FAIL") {
 			res.Problems = append(res.Problems, "failed: "+strings.TrimSpace(line))
 		}
-		match := coverageLine.FindStringSubmatch(line)
+		match := pattern.FindStringSubmatch(line)
 		if match == nil {
 			continue
 		}

@@ -2,58 +2,15 @@ package archtest
 
 import (
 	"fmt"
+	"go/ast"
+	"go/build/constraint"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
-	"golang.org/x/tools/go/packages"
-
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 )
-
-// listedPackage is the part of a loaded package the import rules read.
-type listedPackage struct {
-	ImportPath string
-	Imports    []string
-	// IsTestVariant is true for the copy of a package that is built with its test files, and for external test packages.
-	IsTestVariant bool
-}
-
-// listPackages returns the module path and every package of the module in dir, with
-// its direct imports. A package with test files comes back twice, once as it is built
-// and once with its tests, so the rules see test imports too.
-func listPackages(t *testing.T, dir string) (string, []listedPackage) {
-	t.Helper()
-	cfg := &packages.Config{
-		Mode:  packages.NeedName | packages.NeedImports | packages.NeedModule,
-		Dir:   dir,
-		Tests: true,
-		Env:   testlib.Env(testlib.Root(t)),
-	}
-	pkgs, err := packages.Load(cfg, "./...")
-	if err != nil {
-		t.Fatalf("load packages: %v", err)
-	}
-	module := ""
-	var out []listedPackage
-	for _, p := range pkgs {
-		if strings.HasSuffix(p.ID, ".test") {
-			continue // the generated test main package
-		}
-		if p.Module != nil {
-			module = p.Module.Path
-		}
-		imports := make([]string, 0, len(p.Imports))
-		for path := range p.Imports {
-			imports = append(imports, path)
-		}
-		out = append(out, listedPackage{
-			ImportPath:    strings.TrimSuffix(p.PkgPath, "_test"),
-			Imports:       imports,
-			IsTestVariant: p.ID != p.PkgPath,
-		})
-	}
-	return module, out
-}
 
 // within reports whether path is dir or lies under it.
 func within(path, dir string) bool {
@@ -70,46 +27,211 @@ func moduleOf(module, pkg string) string {
 	return name
 }
 
-// importViolations checks the layer rules: the kernel never imports a module, a
-// module never imports another module, nothing imports a command, product code
-// never imports the tools, and only tests import the test helpers.
+// importRule says which packages must never be reached, directly or through other packages.
+type importRule struct {
+	// from selects the packages the rule is about; bad says which package from them must not reach.
+	from func(pkg string) bool
+	bad  func(from, to string) bool
+	msg  string
+	// productionOnly judges only the packages as they are built, without their test files.
+	productionOnly bool
+}
+
+func importRules(module string) []importRule {
+	in := func(dir string) func(string) bool {
+		return func(p string) bool { return within(p, module+"/"+dir) }
+	}
+	anyPkg := func(string) bool { return true }
+	product := func(p string) bool { return in("kernel")(p) || in("modules")(p) || in("cmd")(p) }
+	return []importRule{
+		{anyPkg, func(_, to string) bool { return in("cmd")(to) }, "nothing imports a command", false},
+		{in("kernel"), func(_, to string) bool { return in("modules")(to) }, "the kernel never imports a module", false},
+		{func(p string) bool { return moduleOf(module, p) != "" },
+			func(from, to string) bool {
+				return moduleOf(module, to) != "" && moduleOf(module, from) != moduleOf(module, to)
+			},
+			"a module never imports another module", false},
+		{product, func(_, to string) bool { return in("tools")(to) }, "product code never imports the tools", false},
+		{anyPkg, func(_, to string) bool { return in("internal/testlib")(to) }, "test helpers are for test files only", true},
+	}
+}
+
+// importViolations checks the layer rules over the whole in-repository import graph: the kernel never
+// reaches a module, a module never reaches another module, nothing reaches a command, product code never
+// reaches the tools, and only tests reach the test helpers. "Reaches" means through any chain of imports.
 func importViolations(module string, pkgs []listedPackage) []string {
-	var out []string
+	all, prod := map[string][]string{}, map[string][]string{}
 	for _, p := range pkgs {
 		for _, imp := range p.Imports {
-			if msg := layerViolation(module, p.ImportPath, imp); msg != "" {
-				out = append(out, fmt.Sprintf("%s imports %s: %s", p.ImportPath, imp, msg))
+			if !within(imp, module) {
+				continue
+			}
+			all[p.ImportPath] = append(all[p.ImportPath], imp)
+			if !p.IsTestVariant {
+				prod[p.ImportPath] = append(prod[p.ImportPath], imp)
 			}
 		}
-		for _, imp := range p.Imports {
-			if !p.IsTestVariant && within(imp, module+"/internal/testlib") {
-				out = append(out, fmt.Sprintf("%s imports %s: test helpers are for test files only", p.ImportPath, imp))
+	}
+	var out []string
+	for _, rule := range importRules(module) {
+		graph := all
+		if rule.productionOnly {
+			graph = prod
+		}
+		for _, from := range sortedKeys(graph) {
+			if rule.from(from) {
+				out = append(out, reachViolations(graph, from, rule)...)
 			}
 		}
 	}
 	return out
 }
 
-func layerViolation(module, from, imp string) string {
-	switch {
-	case within(imp, module+"/cmd"):
-		return "nothing imports a command"
-	case within(from, module+"/kernel") && within(imp, module+"/modules"):
-		return "the kernel never imports a module"
-	case moduleOf(module, from) != "" && moduleOf(module, imp) != "" && moduleOf(module, from) != moduleOf(module, imp):
-		return "a module never imports another module"
-	case (within(from, module+"/kernel") || within(from, module+"/modules") || within(from, module+"/cmd")) && within(imp, module+"/tools"):
-		return "product code never imports the tools"
+func sortedKeys(m map[string][]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
 	}
-	return ""
+	slices.Sort(keys)
+	return keys
+}
+
+// reachViolations walks the imports from one package and reports each package the rule forbids, with the
+// chain that leads to it. The walk does not go on past a forbidden package.
+func reachViolations(graph map[string][]string, from string, rule importRule) []string {
+	var out []string
+	parent := map[string]string{from: ""}
+	queue := []string{from}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, next := range graph[cur] {
+			if _, seen := parent[next]; seen {
+				continue
+			}
+			parent[next] = cur
+			if rule.bad(from, next) {
+				out = append(out, fmt.Sprintf("%s imports %s: %s", from, chain(parent, next), rule.msg))
+				continue
+			}
+			queue = append(queue, next)
+		}
+	}
+	return out
+}
+
+// chain writes the path to a package as "last" for a direct import and "last (through a, b)" for a longer one.
+func chain(parent map[string]string, last string) string {
+	var via []string
+	for p := parent[last]; parent[p] != ""; p = parent[p] {
+		via = append([]string{p}, via...)
+	}
+	if len(via) == 0 {
+		return last
+	}
+	return last + " (through " + strings.Join(via, ", ") + ")"
+}
+
+// layerFindings requires every package to sit in a known layer.
+func layerFindings(s *scanned, layers []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range s.pkgs {
+		if seen[p.ImportPath] {
+			continue
+		}
+		seen[p.ImportPath] = true
+		rel := strings.TrimPrefix(p.ImportPath, s.module+"/")
+		if !slices.ContainsFunc(layers, func(l string) bool { return within(rel, l) }) {
+			out = append(out, fmt.Sprintf("%s: not in a known layer (%s)", p.ImportPath, strings.Join(layers, ", ")))
+		}
+	}
+	return out
+}
+
+var buildTags = regexp.MustCompile(`^go1\.\d+$`)
+
+// allowedTag says whether a build constraint may name the tag: an operating system, an architecture,
+// unix, or a Go release. Anything else (cgo, ignore, a custom tag) makes a file invisible to some builds.
+func allowedTag(tag string) bool {
+	if tag == "unix" || buildTags.MatchString(tag) {
+		return true
+	}
+	for _, p := range platforms {
+		if goos, goarch, _ := strings.Cut(p, "/"); tag == goos || tag == goarch {
+			return true
+		}
+	}
+	return false
+}
+
+// constraintFindings reports build constraints outside the allowed set, files no platform builds and
+// files that were never analysed. never holds the files whose constraints no platform satisfies.
+func constraintFindings(s *scanned, never, unloaded []string) []string {
+	var out []string
+	for _, rel := range never {
+		out = append(out, rel+": the build constraint fits no platform: the file is never built, so no gate sees it")
+	}
+	for _, rel := range unloaded {
+		out = append(out, rel+": no platform loaded this file, so it was not analysed")
+	}
+	for _, src := range s.sources {
+		out = append(out, fileConstraintFindings(src)...)
+	}
+	for _, src := range s.sources {
+		for _, spec := range src.file.Imports {
+			if p := importPath(spec); slices.Contains(strings.Split(p, "/"), "testdata") {
+				out = append(out, fmt.Sprintf("%s: imports %s: testdata is not code to import", src.rel, p))
+			}
+		}
+	}
+	return out
+}
+
+func fileConstraintFindings(src *source) []string {
+	var out []string
+	for _, group := range src.file.Comments {
+		if group.Pos() >= src.file.Package {
+			break
+		}
+		for _, c := range group.List {
+			out = append(out, lineConstraintFindings(src.rel, c)...)
+		}
+	}
+	return out
+}
+
+func lineConstraintFindings(rel string, c *ast.Comment) []string {
+	if !constraint.IsGoBuild(c.Text) && !constraint.IsPlusBuild(c.Text) {
+		return nil
+	}
+	if constraint.IsPlusBuild(c.Text) {
+		return []string{rel + ": a // +build line: use only //go:build, which this repository's Go version reads"}
+	}
+	expr, err := constraint.Parse(c.Text)
+	if err != nil {
+		return []string{rel + ": a build constraint that does not parse: " + err.Error()}
+	}
+	var out []string
+	expr.Eval(func(tag string) bool {
+		if !allowedTag(tag) {
+			out = append(out, fmt.Sprintf("%s: build tag %q: only operating systems, architectures, unix and go1.N may constrain a file", rel, tag))
+		}
+		return false
+	})
+	return out
 }
 
 func TestImportRulesHoldInRepository(t *testing.T) {
-	module, pkgs := listPackages(t, testlib.Root(t))
-	if len(pkgs) < 10 {
-		t.Fatalf("only %d packages found: the rule would pass by seeing nothing", len(pkgs))
+	root := testlib.Root(t)
+	s, err := scanTree(root, repoRuleFile(t))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, v := range importViolations(module, pkgs) {
+	if len(s.pkgs) < 10 {
+		t.Fatalf("only %d packages found: the rule would pass by seeing nothing", len(s.pkgs))
+	}
+	for _, v := range append(slices.Clone(s.layout), importViolations(s.module, s.pkgs)...) {
 		t.Error(v)
 	}
 }
@@ -120,11 +242,13 @@ func imports(path string) string { return fmt.Sprintf(pkgHeader, path) }
 
 const fx = "example.test/fx"
 
-var importFixtures = []struct {
+type treeFixture struct {
 	name  string
 	files map[string]string
-	want  string // text expected in a violation; empty means none
-}{
+	want  string // text expected in a finding; empty means none
+}
+
+var importFixtures = []treeFixture{
 	{"kernel imports module", map[string]string{
 		"kernel/a/a.go": imports(fx + "/modules/m/internal/x"), "modules/m/internal/x/x.go": "package x\n"},
 		"the kernel never imports a module"},
@@ -143,6 +267,17 @@ var importFixtures = []struct {
 	{"kernel test imports module", map[string]string{
 		"kernel/a/a.go": "package a\n", "kernel/a/a_test.go": imports(fx + "/modules/m"), "modules/m/m.go": "package m\n"},
 		"the kernel never imports a module"},
+	{"kernel reaches a module through another layer", map[string]string{
+		"kernel/a/a.go": imports(fx + "/tools/x"), "tools/x/x.go": imports(fx + "/modules/m"), "modules/m/m.go": "package m\n"},
+		"modules/m (through " + fx + "/tools/x)"},
+	{"module reaches another module through a test helper", map[string]string{
+		"modules/m/a.go": imports(fx + "/tools/x"), "tools/x/x.go": imports(fx + "/modules/n"), "modules/n/n.go": "package n\n"},
+		"a module never imports another module"},
+	{"product reaches test helpers through a library", map[string]string{
+		"kernel/a/a.go": imports(fx + "/tools/x"), "tools/x/x.go": imports(fx + "/internal/testlib"), "internal/testlib/t.go": "package testlib\n"},
+		"test helpers are for test files only"},
+	{"a package in no layer", map[string]string{"pkg/p/p.go": "package p\n"}, "not in a known layer"},
+	{"a package at the root of the module", map[string]string{"r.go": "package r\n"}, "not in a known layer"},
 	{"module imports kernel and itself", map[string]string{
 		"modules/m/a.go": imports(fx + "/kernel/k"), "modules/m/b/b.go": imports(fx + "/modules/m"),
 		"kernel/k/k.go": "package k\n"},
@@ -153,17 +288,32 @@ var importFixtures = []struct {
 		""},
 }
 
-func TestImportRulesRefuseViolations(t *testing.T) {
-	for _, c := range importFixtures {
+var fixtureRules = ruleFile{CoverageFloor: 80, Licenses: []string{"MIT"}, Layers: []string{"kernel", "modules", "cmd", "tools", "internal/testlib"}}
+
+// treeFindings runs the layout and import checks on a fixture tree.
+func treeFindings(t *testing.T, files map[string]string) string {
+	t.Helper()
+	s, err := scanTree(writeTree(t, files), fixtureRules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(append(slices.Clone(s.layout), importViolations(s.module, s.pkgs)...), "\n")
+}
+
+func runTreeFixtures(t *testing.T, cases []treeFixture) {
+	t.Helper()
+	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			module, pkgs := listPackages(t, writeTree(t, c.files))
-			got := strings.Join(importViolations(module, pkgs), "\n")
+			t.Parallel()
+			got := treeFindings(t, c.files)
 			if c.want == "" && got != "" {
 				t.Fatalf("a compliant tree was refused:\n%s", got)
 			}
 			if !strings.Contains(got, c.want) {
-				t.Fatalf("expected a violation containing %q, got:\n%s", c.want, got)
+				t.Fatalf("expected a finding containing %q, got:\n%s", c.want, got)
 			}
 		})
 	}
 }
+
+func TestImportRulesRefuseViolations(t *testing.T) { runTreeFixtures(t, importFixtures) }
