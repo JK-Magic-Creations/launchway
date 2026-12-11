@@ -1,0 +1,131 @@
+{
+  "bans": [
+    {
+      "id": "sleep",
+      "kind": "ref",
+      "targets": ["time.Sleep"],
+      "scope": "all",
+      "home": ["kernel/internal/wait"],
+      "reason": "a bare sleep cannot be cancelled and hides a missing event",
+      "use": "the wait helper in kernel/internal/wait"
+    },
+    {
+      "id": "random",
+      "kind": "import",
+      "targets": ["math/rand", "math/rand/v2"],
+      "scope": "all",
+      "home": [],
+      "reason": "predictable numbers are a security fault waiting for a use",
+      "use": "crypto/rand, or the identifier package once it exists"
+    },
+    {
+      "id": "process",
+      "kind": "import",
+      "targets": ["os/exec"],
+      "scope": "code",
+      "home": ["kernel/internal/runner", "internal/testlib"],
+      "reason": "starting a process needs one reviewed place for arguments, environment, limits and cancellation",
+      "use": "the runner package in kernel/internal/runner"
+    },
+    {
+      "id": "http-default",
+      "kind": "ref",
+      "targets": ["net/http.DefaultClient", "net/http.DefaultTransport", "net/http.Get", "net/http.Head", "net/http.Post", "net/http.PostForm"],
+      "scope": "all",
+      "home": ["kernel/internal/httpc"],
+      "reason": "the default client has no timeout and no egress rules",
+      "use": "the client from kernel/internal/httpc"
+    },
+    {
+      "id": "http-client",
+      "kind": "complit",
+      "targets": ["net/http.Client"],
+      "scope": "all",
+      "home": ["kernel/internal/httpc"],
+      "reason": "a hand-made client forgets timeouts and egress rules",
+      "use": "the client from kernel/internal/httpc"
+    },
+    {
+      "id": "environment",
+      "kind": "ref",
+      "targets": ["os.Getenv", "os.LookupEnv", "os.Environ", "os.ExpandEnv"],
+      "scope": "code",
+      "home": ["kernel/internal/config", "internal/testlib"],
+      "reason": "configuration read from anywhere cannot be listed, typed or audited",
+      "use": "the config package in kernel/internal/config"
+    },
+    {
+      "id": "root-context",
+      "kind": "ref",
+      "targets": ["context.Background", "context.TODO"],
+      "scope": "code",
+      "home": [],
+      "main_ok": true,
+      "reason": "a fresh root context drops cancellation, deadlines and the Organization",
+      "use": "the context passed in; only package main makes a root"
+    },
+    {
+      "id": "error-text",
+      "kind": "errtext",
+      "targets": [],
+      "scope": "all",
+      "home": [],
+      "reason": "the text of an error is not a contract and changes with a library upgrade",
+      "use": "errors.Is, errors.As or a typed error"
+    },
+    {
+      "id": "goroutine",
+      "kind": "gostmt",
+      "targets": [],
+      "scope": "code",
+      "home": ["kernel/jobs"],
+      "reason": "background work must be queued, retried, observed and stopped on shutdown",
+      "use": "the kernel's job queue in kernel/jobs"
+    },
+    {
+      "id": "nolint",
+      "kind": "comment",
+      "targets": ["nolint"],
+      "scope": "all",
+      "home": [],
+      "reason": "a suppression hides a finding instead of fixing it",
+      "use": "fix the code, or fix the rule for everyone"
+    },
+    {
+      "id": "nosec",
+      "kind": "comment",
+      "targets": ["#nosec"],
+      "scope": "all",
+      "home": [],
+      "reason": "a suppression hides a finding instead of fixing it",
+      "use": "fix the code, or fix the rule for everyone"
+    },
+    {
+      "id": "skip",
+      "kind": "skip",
+      "targets": [],
+      "scope": "all",
+      "home": [],
+      "reason": "a skipped test is a gate that passed by not running",
+      "use": "testlib.NeedTool, which fails when the tool is missing"
+    },
+    {
+      "id": "dot-import",
+      "kind": "dotimport",
+      "targets": [],
+      "scope": "all",
+      "home": [],
+      "reason": "a dot import hides where a name comes from",
+      "use": "a normal import"
+    },
+    {
+      "id": "feature-words",
+      "kind": "identwords",
+      "targets": ["(?i)(edition|tier|entitlement|licen[cs]e)"],
+      "scope": "code",
+      "home": [],
+      "reason": "every feature is available to everyone: nothing in the code may be gated by plan",
+      "use": "a setting the operator chooses, with a visible value"
+    }
+  ]
+}
