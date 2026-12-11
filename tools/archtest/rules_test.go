@@ -159,9 +159,9 @@ func TestTheReflectionHomesArePinned(t *testing.T) {
 func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 	want := map[string][]string{
 		"wall-tested":        {"internal/testlib/wall/leaky"},
-		"tenancy-admin":      {"kernel/tenancy", "kernel/tenancy/admin", "kernel/api", "kernel/access", "kernel/jobs", "cmd/server", "internal/testlib", "internal/testlib/wall", "internal/testlib/wall/example"},
-		"global-work":        {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs", "cmd/server", "internal/testlib", "internal/testlib/wall"},
-		"scope-from-context": {"kernel/tenancy", "kernel/observe", "kernel/events", "internal/testlib"},
+		"tenancy-admin":      {"kernel/tenancy", "kernel/tenancy/admin", "internal/testlib", "internal/testlib/wall", "internal/testlib/wall/example"},
+		"global-work":        {"kernel/tenancy", "kernel/tenancy/admin", "internal/testlib", "internal/testlib/wall"},
+		"scope-from-context": {"kernel/tenancy", "internal/testlib"},
 	}
 	seen := 0
 	for _, r := range repoRules(t) {
