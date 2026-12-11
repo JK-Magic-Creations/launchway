@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
 // explainSQL holds the few statements the plan helpers send, as files (SQL is written in files, not in Go): each takes the
@@ -83,6 +86,8 @@ type Plan struct {
 	SeqScans []string
 	// Returned is the number of rows the plan's top node handed on.
 	Returned int64
+	// Indexes names the indexes the plan read, each once, in the order the plan walks them.
+	Indexes []string
 	// Discarded is the number of rows the scans read and threw away by a filter, summed over the plan.
 	Discarded int64
 }
@@ -113,7 +118,19 @@ func Analyze(t testing.TB, appURL, table string) {
 // inside a transaction that is rolled back.
 func ExplainGeneric(t testing.TB, appURL, queryDir, constName string, literals ...string) Plan {
 	t.Helper()
-	statement := GeneratedQuery(t, queryDir, constName)
+	return explainGeneric(t, appURL, "", GeneratedQuery(t, queryDir, constName), literals)
+}
+
+// ExplainGenericBound is ExplainGeneric run bound to the Organization org (its id), the way a transaction of the door is, so a
+// statement on a walled table sees that Organization's rows and the plan is the one the program gets. An unbound plan on a
+// walled table sees no rows and proves nothing.
+func ExplainGenericBound(t testing.TB, appURL, org, queryDir, constName string, literals ...string) Plan {
+	t.Helper()
+	return explainGeneric(t, appURL, org, GeneratedQuery(t, queryDir, constName), literals)
+}
+
+func explainGeneric(t testing.TB, appURL, org, statement string, literals []string) Plan {
+	t.Helper()
 	pool, err := pgxpool.New(t.Context(), appURL)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -128,13 +145,21 @@ func ExplainGeneric(t testing.TB, appURL, queryDir, constName string, literals .
 			t.Errorf("roll back the plan probe: %v", rerr)
 		}
 	}()
-	for _, stmt := range []string{explainStatement(t, "generic"), explainStatement(t, "prepare", statement)} {
+	stmts := []string{explainStatement(t, "generic"), explainStatement(t, "prepare", statement)}
+	if org != "" {
+		stmts = append([]string{explainStatement(t, "bind", data.OrgSetting, org)}, stmts...)
+	}
+	for _, stmt := range stmts {
 		if _, err = tx.Exec(t.Context(), stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
 		}
 	}
 	var doc []byte
-	run := explainStatement(t, "execute", strings.Join(literals, ", "))
+	args := ""
+	if len(literals) > 0 {
+		args = "(" + strings.Join(literals, ", ") + ")"
+	}
+	run := explainStatement(t, "execute", args)
 	if err = tx.QueryRow(t.Context(), run, pgx.QueryExecModeSimpleProtocol).Scan(&doc); err != nil {
 		t.Fatalf("%s: %v", run, err)
 	}
@@ -145,6 +170,7 @@ func ExplainGeneric(t testing.TB, appURL, queryDir, constName string, literals .
 type planNode struct {
 	NodeType     string     `json:"Node Type"`
 	Relation     string     `json:"Relation Name"`
+	Index        string     `json:"Index Name"`
 	ActualRows   float64    `json:"Actual Rows"`
 	Loops        float64    `json:"Actual Loops"`
 	RemovedByFlt float64    `json:"Rows Removed by Filter"`
@@ -163,6 +189,9 @@ func readPlan(t testing.TB, doc []byte) Plan {
 	p := Plan{Returned: int64(top[0].Plan.ActualRows * max(top[0].Plan.Loops, 1))}
 	var walk func(n planNode)
 	walk = func(n planNode) {
+		if n.Index != "" && !slices.Contains(p.Indexes, n.Index) {
+			p.Indexes = append(p.Indexes, n.Index)
+		}
 		if n.NodeType == "Seq Scan" {
 			p.SeqScans = append(p.SeqScans, n.Relation)
 		}

@@ -43,6 +43,11 @@ type Module[Q any] struct {
 	// type the suite does not know can be filled in. Without it a query with an argument of a type the suite cannot make is a
 	// finding (CannotCall): a query the suite cannot call is a query it proved nothing about.
 	Tune func(query string, params any)
+	// Tables, when set, names the tables of a part of the kernel itself (a part whose migrations live with the kernel's, in
+	// the schema Name = "kernel"): the suite looks at those tables and no other of the schema, and migrates nothing but the
+	// kernel's own migrations, so Migrations may be empty. A table named here that is not in the catalogue is a finding of the
+	// suite, not a pass.
+	Tables []string
 }
 
 // SourceOf is the migration source of a module, the form the data layer's runner takes.
@@ -128,8 +133,10 @@ func Check[Q any](t testing.TB, m Module[Q]) Result {
 	if missing := m.missing(); missing != "" {
 		t.Fatalf("wall: a module needs %s", missing)
 	}
-	if _, err := fs.Stat(m.Migrations.FS, orDefault(m.Migrations.Dir, "migrations")); err != nil {
-		t.Fatalf("wall: the module's migrations: %v", err)
+	if len(m.Tables) == 0 {
+		if _, err := fs.Stat(m.Migrations.FS, orDefault(m.Migrations.Dir, "migrations")); err != nil {
+			t.Fatalf("wall: the module's migrations: %v", err)
+		}
 	}
 	return run(t, targetOf(m))
 }
@@ -138,6 +145,7 @@ func Check[Q any](t testing.TB, m Module[Q]) Result {
 func targetOf[Q any](m Module[Q]) target {
 	return target{
 		name:   m.Name,
+		only:   m.Tables,
 		source: SourceOf(m.Name, m.Migrations),
 		calls:  tableOf(m),
 		seed: func(ctx context.Context, tx tenancy.Tx, org uuid.UUID, tag string) error {
@@ -173,6 +181,7 @@ func orDefault(s, def string) string {
 // target is a module with its types taken away: the suite below works on this.
 type target struct {
 	name   string
+	only   []string
 	source data.Source
 	calls  []targetCall
 	seed   func(ctx context.Context, tx tenancy.Tx, org uuid.UUID, tag string) error
@@ -233,7 +242,12 @@ type side struct {
 func run(t testing.TB, tg target) Result {
 	t.Helper()
 	ctx := t.Context()
-	cell := NewCell(t, tg.source)
+	var cell *admin.Cell
+	if len(tg.only) > 0 {
+		cell = NewCell(t)
+	} else {
+		cell = NewCell(t, tg.source)
+	}
 	var res Result
 	tables := moduleTables(ctx, t, cell, tg, &res)
 	if len(tables) == 0 {
@@ -300,7 +314,7 @@ func moduleTables(ctx context.Context, t testing.TB, cell *admin.Cell, tg target
 	}
 	var out []string
 	for _, tb := range all {
-		if tb.Schema != tg.name {
+		if tb.Schema != tg.name || (len(tg.only) > 0 && !slices.Contains(tg.only, tb.Name)) {
 			continue
 		}
 		name := tb.Schema + "." + tb.Name
@@ -313,6 +327,11 @@ func moduleTables(ctx context.Context, t testing.TB, cell *admin.Cell, tg target
 			out = append(out, name)
 		default:
 			out = append(out, name)
+		}
+	}
+	for _, want := range tg.only {
+		if !slices.Contains(res.Tables, tg.name+"."+want) {
+			res.Findings = append(res.Findings, Finding{Kind: NoScopeColumn, Table: tg.name + "." + want, Detail: "the table is named for the suite and is not in the catalogue"})
 		}
 	}
 	return out

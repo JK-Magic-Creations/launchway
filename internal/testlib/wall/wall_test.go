@@ -7,13 +7,16 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdbcalls"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky/leakydb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky/leakydbcalls"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 func newV7(t testing.TB) uuid.UUID {
@@ -195,5 +198,46 @@ func TestAFindingReadsAsASentence(t *testing.T) {
 	f := Finding{Kind: ReadLeak, Table: "x.y", Query: "Q", Detail: "d"}
 	if got := f.String(); got != `read-leak: table x.y, query Q: d` {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestAKernelPartNamesItsTablesAndOnlyThoseAreLookedAt(t *testing.T) {
+	m := exampleModule(t)
+	m.Name = "kernel"
+	m.Migrations = module.Migrations{}
+	m.Tables = []string{"organizations", "no_such_table"}
+	res := Check(t, m)
+	if !slices.Equal(res.Tables, []string{"kernel.organizations"}) {
+		t.Errorf("looked at %v, want only kernel.organizations", res.Tables)
+	}
+	var kinds []Kind
+	for _, f := range res.Findings {
+		if f.Kind == NoScopeColumn {
+			kinds = append(kinds, f.Kind)
+		}
+	}
+	if len(kinds) != 2 {
+		t.Errorf("want a finding for the table without a scope column and one for the table that is not there; got %v", res.Findings)
+	}
+}
+
+func TestABoundPlanSeesTheRowsOfItsOrganizationAndAnUnboundOneSeesNone(t *testing.T) {
+	cell, url := NewCellAt(t, SourceOf(example.Name, example.Migrations()))
+	o, err := cell.Create(t.Context(), admin.CreateParams{Slug: "plan-a", Name: "Plan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if _, err = example.Add(t.Context(), admin.OrgScope(o), "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stmt := testlib.GeneratedQuery(t, "internal/testlib/wall/example/notesdb", "listNotes")
+	args := []string{"'" + o.ID().String() + "'::uuid", "'00000000-0000-0000-0000-000000000000'::uuid", "10"}
+	if p := testlib.ExplainGeneric(t, url, stmt, args...); p.Returned != 0 {
+		t.Errorf("an unbound plan returned %d rows", p.Returned)
+	}
+	if p := testlib.ExplainGenericBound(t, url, o.ID().String(), stmt, args...); p.Returned != 3 {
+		t.Errorf("a bound plan returned %d rows, want 3", p.Returned)
 	}
 }

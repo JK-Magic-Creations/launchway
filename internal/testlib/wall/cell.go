@@ -24,6 +24,14 @@ import (
 // the tenancy part and of modules use it.
 func NewCell(t testing.TB, sources ...data.Source) *admin.Cell {
 	t.Helper()
+	cell, _ := NewCellAt(t, sources...)
+	return cell
+}
+
+// NewCellAt is NewCell that also returns the address of the database (as the application login), for a test that looks at
+// the database from outside, such as the plan of a statement (testlib.ExplainGenericBound).
+func NewCellAt(t testing.TB, sources ...data.Source) (cell *admin.Cell, appURL string) {
+	t.Helper()
 	url := testlib.DatabaseURL(t, sources...)
 	write, err := data.Open(t.Context(), data.Config{URL: url, Name: "launchway-wall"})
 	if err != nil {
@@ -35,11 +43,11 @@ func NewCell(t testing.TB, sources ...data.Source) *admin.Cell {
 		t.Fatalf("wall: open the read pool: %v", err)
 	}
 	t.Cleanup(read.Close)
-	cell, err := admin.New(admin.Config{Name: "wall", Pool: write, ReadPool: read, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))})
+	cell, err = admin.New(admin.Config{Name: "wall", Pool: write, ReadPool: read, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))})
 	if err != nil {
 		t.Fatalf("wall: make the cell: %v", err)
 	}
-	return cell
+	return cell, url
 }
 
 // dumpOf reads every row of a table the Organization can see, as the JSON text the database makes of it.

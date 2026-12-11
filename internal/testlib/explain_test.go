@@ -18,6 +18,9 @@ func TestAGeneratedQueryIsFoundByItsConstantAndPlannedWithAGenericPlan(t *testin
 func TestAPlanNamesTheTablesReadFromBeginningToEnd(t *testing.T) {
 	doc := []byte(`[{"Plan":{"Node Type":"Limit","Actual Rows":2,"Actual Loops":1,"Plans":[{"Node Type":"Seq Scan","Relation Name":"things","Actual Rows":2,"Actual Loops":1,"Rows Removed by Filter":40}]}}]`)
 	p := readPlan(t, doc)
+	if len(p.Indexes) != 0 {
+		t.Errorf("indexes %v", p.Indexes)
+	}
 	if len(p.SeqScans) != 1 || p.SeqScans[0] != "things" || p.Returned != 2 || p.Discarded != 40 {
 		t.Errorf("got %+v", p)
 	}
@@ -38,5 +41,13 @@ func TestExplainGenericTakesAQueryByNameOnly(t *testing.T) {
 	r := &recorder{TB: t}
 	if !catch(func() { ExplainGeneric(r, DatabaseURL(t), "kernel/data/internal/dbq", "SELECT 1") }) || r.failed == "" {
 		t.Fatal("text that is not the name of a generated query was run")
+	}
+}
+
+func TestAPlanNamesTheIndexesItReadsOnce(t *testing.T) {
+	doc := []byte(`[{"Plan":{"Node Type":"Nested Loop","Actual Rows":1,"Actual Loops":1,"Plans":[{"Node Type":"Index Scan","Index Name":"a_idx","Relation Name":"a","Actual Rows":1,"Actual Loops":1},{"Node Type":"Index Only Scan","Index Name":"b_idx","Relation Name":"b","Actual Rows":1,"Actual Loops":3},{"Node Type":"Index Scan","Index Name":"a_idx","Relation Name":"a","Actual Rows":1,"Actual Loops":1}]}}]`)
+	p := readPlan(t, doc)
+	if len(p.Indexes) != 2 || p.Indexes[0] != "a_idx" || p.Indexes[1] != "b_idx" || len(p.SeqScans) != 0 {
+		t.Errorf("got %+v", p)
 	}
 }
