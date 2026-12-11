@@ -66,3 +66,14 @@ func TestFloorFromRules(t *testing.T) {
 		}
 	}
 }
+
+func TestGeneratedFromRulesReadsOnlyTheGeneratedRule(t *testing.T) {
+	rules := `{"bans": [{"kind": "ref", "targets": ["a.go"]}, {"kind": "generated", "targets": ["x/db.go", "x/q.sql.go"]}]}`
+	got, err := GeneratedFromRules(strings.NewReader(rules))
+	if err != nil || strings.Join(got, ",") != "x/db.go,x/q.sql.go" {
+		t.Fatalf("%v, %v", got, err)
+	}
+	if _, err := GeneratedFromRules(strings.NewReader("{")); err == nil {
+		t.Fatal("rules that do not parse were accepted")
+	}
+}

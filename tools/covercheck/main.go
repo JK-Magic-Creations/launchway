@@ -88,7 +88,16 @@ func readFloor(path string) (floor float64, err error) {
 // hand-written file (a test file too) in the directory, or a directory with no Go file, and the floor applies. The
 // repository root is the parent of the rules file's directory.
 func generatedOnly(rulesPath string) (func(string) bool, error) {
-	rules, err := os.Open(filepath.Clean(rulesPath))
+	rootDir := filepath.Dir(filepath.Dir(filepath.Clean(rulesPath)))
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return nil, fmt.Errorf("open the repository root: %w", err)
+	}
+	rel, err := filepath.Rel(rootDir, filepath.Clean(rulesPath))
+	if err != nil {
+		return nil, fmt.Errorf("place the rules file: %w", err)
+	}
+	rules, err := root.Open(rel)
 	if err != nil {
 		return nil, fmt.Errorf("open the rules file: %w", err)
 	}
@@ -98,11 +107,6 @@ func generatedOnly(rulesPath string) (func(string) bool, error) {
 	}
 	if err != nil {
 		return nil, err
-	}
-	rootDir := filepath.Dir(filepath.Dir(filepath.Clean(rulesPath)))
-	root, err := os.OpenRoot(rootDir)
-	if err != nil {
-		return nil, fmt.Errorf("open the repository root: %w", err)
 	}
 	mod, err := fs.ReadFile(root.FS(), "go.mod")
 	if err != nil {
