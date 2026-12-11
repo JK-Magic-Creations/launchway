@@ -1,0 +1,11 @@
+{
+  "scope_column": "org_id",
+  "global_tables": [],
+  "query_dirs": [
+    {
+      "dir": "queries",
+      "kind": "system",
+      "reason": "the bookkeeping"
+    }
+  ]
+}

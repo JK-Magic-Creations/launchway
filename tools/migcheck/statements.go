@@ -155,6 +155,7 @@ func kindName(n *pg.Node) string {
 }
 
 func (fc *fileCheck) statement(raw *pg.RawStmt) {
+	fc.expressions(raw)
 	switch n := raw.Stmt.Node.(type) {
 	case *pg.Node_CreateStmt:
 		fc.create(raw, n.CreateStmt)
@@ -174,6 +175,20 @@ func (fc *fileCheck) statement(raw *pg.RawStmt) {
 		fc.function(raw, n.CreateFunctionStmt)
 	default:
 		fc.refuse(raw)
+	}
+}
+
+// expressions walks the whole statement, so every expression in it (CHECK, DEFAULT, generated column, index expression and
+// predicate, partition bound) is read against the closed lists of functions and operators. The one SELECT of a migration
+// (the wall) is read by its own check, and a function's body is text this check does not read (only the kernel may
+// write one, and only as listed).
+func (fc *fileCheck) expressions(raw *pg.RawStmt) {
+	switch raw.Stmt.Node.(type) {
+	case *pg.Node_SelectStmt, *pg.Node_CreateFunctionStmt:
+		return
+	}
+	for _, p := range expressionProblems(raw.Stmt, migrationFunctions(), [3]string{RuleUnlistedFunction, RuleUnlistedOperator, RuleUnlistedExpression}, true) {
+		fc.add(p.rule, raw, "%s", p.text)
 	}
 }
 
@@ -490,6 +505,9 @@ func (fc *fileCheck) index(raw *pg.RawStmt, s *pg.IndexStmt) {
 	if m := s.AccessMethod; m != "" && m != "btree" && m != "gin" && m != "brin" {
 		fc.add(RuleIndexMethod, raw, "an index of the kind %s is not one a migration builds: use btree, gin or brin", m)
 	}
+	if s.TableSpace != "" || len(s.Options) > 0 || indexElementOptions(s) {
+		fc.add(RuleIndexOption, raw, "an index has no storage options, tablespace, collation or operator class: those are an operator's choice, not a migration's")
+	}
 	if s.Concurrent && fc.m.Transactional {
 		fc.add(RuleConcurrentlyNoTx, raw, "CONCURRENTLY cannot run inside the transaction of a migration: put this statement alone in a NNNN_name.notx.sql file")
 	}
@@ -608,4 +626,14 @@ func (fc *fileCheck) function(raw *pg.RawStmt, s *pg.CreateFunctionStmt) {
 	} else {
 		fc.add(RuleSchemaQualified, raw, "name the function schema.function")
 	}
+}
+
+// indexElementOptions says whether a column of an index names a collation, an operator class or its options.
+func indexElementOptions(s *pg.IndexStmt) bool {
+	for _, p := range s.IndexParams {
+		if e := p.GetIndexElem(); e != nil && (len(e.Collation) > 0 || len(e.Opclass) > 0 || len(e.Opclassopts) > 0) {
+			return true
+		}
+	}
+	return false
 }

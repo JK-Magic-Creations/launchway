@@ -2,9 +2,10 @@
   "migrations": {
     "scope_column": "org_id",
     "global_tables": [],
-    "query_set_config_dirs": [
+    "query_dirs": [
       {
         "dir": "x",
+        "kind": "fixture",
         "reason": ""
       }
     ]

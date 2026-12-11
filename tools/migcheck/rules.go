@@ -28,8 +28,9 @@ type Rules struct {
 	// KernelStatements is the short list of extra kinds of statement the kernel's own migrations may hold, each with
 	// the reason. Modules may not use them.
 	KernelStatements []KernelStatement `json:"kernel_statements"`
-	// QuerySetConfigDirs lists the directories of query files that may call set_config, each with the reason.
-	QuerySetConfigDirs []QueryDir `json:"query_set_config_dirs"`
+	// QueryDirs lists the directories of query files that may call more than the application's list of functions, each with
+	// its kind ("system": catalogue reads and the migration lock; "fixture": the test fixture) and the reason.
+	QueryDirs []QueryDir `json:"query_dirs"`
 }
 
 // UnscopedIndex is an index, as schema.name, that may start with another column, with the reason.
@@ -44,9 +45,10 @@ type KernelStatement struct {
 	Reason    string `json:"reason"`
 }
 
-// QueryDir is a directory of query files with the reason it is exempt from a rule.
+// QueryDir is a directory of query files that may call more than the application may, with the reason.
 type QueryDir struct {
 	Dir    string `json:"dir"`
+	Kind   string `json:"kind"`
 	Reason string `json:"reason"`
 }
 
@@ -99,6 +101,11 @@ func (r Rules) validate() error {
 		}
 		seen[g.Table] = true
 	}
+	return r.validateLists()
+}
+
+// validateLists reads the lists after the global tables: each entry has its name and a reason.
+func (r Rules) validateLists() error {
 	for _, u := range r.UnscopedIndexes {
 		if !qualifiedName().MatchString(u.Index) || u.Reason == "" {
 			return fmt.Errorf("an unscoped index needs its schema.name and a reason")
@@ -109,9 +116,9 @@ func (r Rules) validate() error {
 			return fmt.Errorf("a kernel statement needs its kind and a reason")
 		}
 	}
-	for _, d := range r.QuerySetConfigDirs {
-		if d.Dir == "" || d.Reason == "" {
-			return fmt.Errorf("a set_config directory needs its path and a reason")
+	for _, d := range r.QueryDirs {
+		if d.Dir == "" || d.Reason == "" || (d.Kind != "system" && d.Kind != "fixture") {
+			return fmt.Errorf("a query directory needs its path, a kind (system or fixture) and a reason")
 		}
 	}
 	return nil
@@ -142,4 +149,14 @@ func (r Rules) isUnscopedIndex(index string) bool {
 		}
 	}
 	return false
+}
+
+// kindOfDir returns the kind of a directory of query files: "application" unless the rules list it.
+func (r Rules) kindOfDir(dir string) string {
+	for _, d := range r.QueryDirs {
+		if d.Dir == dir {
+			return d.Kind
+		}
+	}
+	return "application"
 }

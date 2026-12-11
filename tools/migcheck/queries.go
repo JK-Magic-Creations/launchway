@@ -14,18 +14,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// forbiddenCalls are functions no query calls, in any directory: they change the session, read or write files, run
-// programs or move large objects. set_config has its own list of directories (Rules.QuerySetConfigDirs).
-func forbiddenCalls() map[string]bool {
-	out := map[string]bool{}
-	for _, f := range []string{"pg_read_file", "pg_read_binary_file", "pg_ls_dir", "pg_stat_file", "lo_import", "lo_export", "lo_create", "lo_unlink",
-		"pg_terminate_backend", "pg_cancel_backend", "pg_reload_conf", "pg_rotate_logfile", "pg_switch_wal", "pg_create_restore_point",
-		"dblink", "dblink_exec", "dblink_connect", "pg_logical_emit_message", "pg_promote"} {
-		out[f] = true
-	}
-	return out
-}
-
 // CheckQueries reads the query files of every sqlc entry of the repository at root. Each query is one statement, and
 // the statement is a SELECT, INSERT, UPDATE or DELETE and nothing else: no SET, DO, CALL, VACUUM, TRUNCATE, COPY or DDL,
 // and no call that changes the session or reaches outside the database.
@@ -82,9 +70,13 @@ func checkQueryFile(where, dir, body string, rules Rules) []Finding {
 	if named != len(tree.Stmts) {
 		out = append(out, Finding{Rule: RuleQueryShape, Where: where, Message: fmt.Sprintf("%d statements but %d queries named: each query is one statement under its own -- name: line", len(tree.Stmts), named)})
 	}
-	setConfigOK := false
-	for _, d := range rules.QuerySetConfigDirs {
-		setConfigOK = setConfigOK || d.Dir == dir
+	kind := rules.kindOfDir(dir)
+	functions := applicationFunctions()
+	switch kind {
+	case "system":
+		functions = append(functions, systemFunctions()...)
+	case "fixture":
+		functions = append(functions, fixtureFunctions()...)
 	}
 	for _, raw := range tree.Stmts {
 		switch raw.Stmt.Node.(type) {
@@ -93,33 +85,37 @@ func checkQueryFile(where, dir, body string, rules Rules) []Finding {
 			out = append(out, Finding{Rule: RuleQueryKind, Where: where, Message: kindName(raw.Stmt) + " is not a query: a query is a SELECT, INSERT, UPDATE or DELETE"})
 			continue
 		}
-		walk(raw.Stmt.ProtoReflect(), func(call *pg.FuncCall) {
-			name := call.Funcname[len(call.Funcname)-1].GetString_().GetSval()
-			switch {
-			case name == "set_config" && !setConfigOK:
-				out = append(out, Finding{Rule: RuleQueryCall, Where: where, Message: "set_config changes the session: only the tenancy part binds the Organization, from a directory listed in quality/rules.json"})
-			case forbiddenCalls()[name]:
-				out = append(out, Finding{Rule: RuleQueryCall, Where: where, Message: name + " reaches outside the database or changes the server"})
-			}
-		})
+		for _, p := range expressionProblems(raw.Stmt, functions, [3]string{RuleQueryCall, RuleQueryOperator, RuleQueryKind}, kind == "application") {
+			out = append(out, Finding{Rule: p.rule, Where: where, Message: p.text})
+		}
+		out = append(out, queryClauseProblems(where, raw.Stmt, kind)...)
 	}
 	return out
 }
 
-// walk calls fn for every function call anywhere inside a message of the parse tree.
-func walk(m protoreflect.Message, fn func(*pg.FuncCall)) {
-	if call, ok := m.Interface().(*pg.FuncCall); ok && len(call.Funcname) > 0 {
-		fn(call)
-	}
-	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		switch {
-		case fd.IsList() && fd.Message() != nil:
-			for i := range v.List().Len() {
-				walk(v.List().Get(i).Message(), fn)
+// queryClauseProblems reads what a query reaches besides functions: a SELECT INTO makes a table, a relation of the
+// catalogue or the information schema is the server's own business (only the data layer's bookkeeping reads them), and a
+// current_setting of a setting of the kernel's own namespace reads the binding of the Organization.
+func queryClauseProblems(where string, stmt *pg.Node, kind string) []Finding {
+	var out []Finding
+	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
+		switch n := m.(type) {
+		case *pg.SelectStmt:
+			if n.IntoClause != nil {
+				out = append(out, Finding{Rule: RuleQueryKind, Where: where, Message: "SELECT INTO makes a table: a query only reads"})
 			}
-		case fd.Message() != nil && !fd.IsMap():
-			walk(v.Message(), fn)
+		case *pg.RangeVar:
+			if kind != "application" {
+				return
+			}
+			if schema := n.Schemaname; schema == "pg_catalog" || schema == "information_schema" || schema == "pg_toast" || strings.HasPrefix(n.Relname, "pg_") {
+				out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: "the catalogue and the information schema are the server's own: an application query reads its own tables"})
+			}
+		case *pg.FuncCall:
+			if name, _ := callName(n); name == "current_setting" && len(n.Args) > 0 && strings.HasPrefix(strings.ToLower(n.Args[0].GetAConst().GetSval().GetSval()), "launchway.") {
+				out = append(out, Finding{Rule: RuleQueryCall, Where: where, Message: "current_setting reads the binding of the Organization: only the policy reads it"})
+			}
 		}
-		return true
 	})
+	return out
 }

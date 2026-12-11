@@ -43,6 +43,10 @@ const (
 	RuleSecurityDefiner    = "security-definer"
 	RuleCommentTarget      = "comment-target"
 	RuleKernelOnly         = "kernel-only"
+	RuleUnlistedFunction   = "unlisted-function"
+	RuleUnlistedOperator   = "unlisted-operator"
+	RuleUnlistedExpression = "unlisted-expression"
+	RuleIndexOption        = "index-option"
 )
 
 // The rules that read the catalogue of the migrated database.
@@ -70,9 +74,11 @@ const (
 
 // The rules that read the query files sqlc turns into Go.
 const (
-	RuleQueryShape = "query-shape"
-	RuleQueryKind  = "query-kind"
-	RuleQueryCall  = "query-call"
+	RuleQueryShape    = "query-shape"
+	RuleQueryOperator = "query-operator"
+	RuleQueryRelation = "query-relation"
+	RuleQueryKind     = "query-kind"
+	RuleQueryCall     = "query-call"
 )
 
 // StatementRules lists every rule that reads statements, so a test can demand a fixture for each.
@@ -80,7 +86,8 @@ func StatementRules() []string {
 	return []string{RuleInvalidSQL, RuleNotAllowed, RuleSchemaQualified, RuleOwnSchema, RuleForbiddenType, RuleColumnDefault,
 		RulePersistence, RulePartition, RuleAlterAction, RuleDrop, RuleRename, RuleAlterType, RuleSetNotNull, RuleAddColumnNotNull,
 		RuleVolatileDefault, RuleConstraintNotValid, RuleUniqueUsingIndex, RuleIndexConcurrently, RuleConcurrentlyNoTx,
-		RuleNoTxShape, RuleDropIndex, RuleIndexMethod, RuleWallForm, RuleSecurityDefiner, RuleCommentTarget, RuleKernelOnly}
+		RuleNoTxShape, RuleDropIndex, RuleIndexMethod, RuleWallForm, RuleSecurityDefiner, RuleCommentTarget, RuleKernelOnly,
+		RuleUnlistedFunction, RuleUnlistedOperator, RuleUnlistedExpression, RuleIndexOption}
 }
 
 // CatalogueRules lists every rule that reads the catalogue.
@@ -91,4 +98,6 @@ func CatalogueRules() []string {
 }
 
 // QueryRules lists every rule that reads query files.
-func QueryRules() []string { return []string{RuleQueryShape, RuleQueryKind, RuleQueryCall} }
+func QueryRules() []string {
+	return []string{RuleQueryShape, RuleQueryKind, RuleQueryCall, RuleQueryOperator, RuleQueryRelation}
+}
