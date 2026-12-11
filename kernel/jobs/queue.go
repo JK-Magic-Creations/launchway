@@ -18,10 +18,12 @@ import (
 // The defaults of a job and of a server.
 const (
 	DefaultMaxAttempts = 5
-	DefaultTimeout     = 5 * time.Minute
 	DefaultLease       = 30 * time.Second
 	DefaultPoll        = time.Second
 	DefaultConcurrency = 4
+	// DefaultPool and DefaultTxLimit are the data layer's defaults for the size of the pool and its limit on an idle transaction.
+	DefaultPool    = 10
+	DefaultTxLimit = 30 * time.Second
 	// bulkChunk is how many jobs EnqueueMany sends in one statement.
 	bulkChunk = 1000
 )
@@ -63,6 +65,13 @@ type Config struct {
 	Retry Retry
 	// Hold is how long an Organization that is suspended is left alone before the next look.
 	Hold time.Duration
+	// Pool is the size of the cell's write pool, which the server holds its own use of to a share of: the handlers and the
+	// heartbeat may hold at most half of it, so the requests of the program are never starved by the jobs. Zero is the pool's
+	// default size. NewQueue refuses a Concurrency that does not fit.
+	Pool int
+	// TxLimit is the pool's limit on a transaction left idle; a kind of job that works inside a transaction is held to a run
+	// shorter than it. Zero is the pool's default.
+	TxLimit time.Duration
 	// FullRecheck is the longest an Organization at its limit waits when no job ends to wake it.
 	FullRecheck time.Duration
 }
@@ -75,6 +84,8 @@ func (c Config) withDefaults() Config {
 	c.Retry.Base = orDuration(c.Retry.Base, 2*time.Second)
 	c.Retry.Limit = orDuration(c.Retry.Limit, 10*time.Minute)
 	c.Hold = orDuration(c.Hold, 30*time.Second)
+	c.Pool = orInt(c.Pool, DefaultPool)
+	c.TxLimit = orDuration(c.TxLimit, DefaultTxLimit)
 	c.FullRecheck = orDuration(c.FullRecheck, 5*time.Second)
 	if c.Observer == nil {
 		c.Observer = silent{}
@@ -103,6 +114,8 @@ type Queue struct {
 	cell *admin.Cell
 	obs  Observer
 	name string
+	// beat holds one place: the heartbeats take turns.
+	beat chan struct{}
 	// started is guarded by nothing: Start is called once, from the wiring.
 	started bool
 }
@@ -118,6 +131,9 @@ func NewQueue(cfg Config) (*Queue, error) {
 		return nil, ErrNoClock
 	}
 	cfg = cfg.withDefaults()
+	if err := cfg.fits(); err != nil {
+		return nil, err
+	}
 	cfg.Registry.sealed = true
 	name := cfg.Server
 	if name == "" {
@@ -127,7 +143,38 @@ func NewQueue(cfg Config) (*Queue, error) {
 		}
 		name = id.String()
 	}
-	return &Queue{cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name}, nil
+	return &Queue{cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name, beat: make(chan struct{}, 1)}, nil
+}
+
+// fits refuses a configuration whose use of the pool could starve the program's own requests, or a kind that works in a transaction
+// for as long as the pool lets one sit idle.
+func (c Config) fits() error {
+	if c.Concurrency+1 > c.Pool/2 {
+		return fmt.Errorf("%w: %d workers and a heartbeat would hold more than half of a pool of %d connections: raise Pool or lower Concurrency", ErrInvalid, c.Concurrency, c.Pool)
+	}
+	for kind, entry := range c.Registry.kinds {
+		if entry.handler != nil && entry.opts.Timeout >= c.TxLimit {
+			return fmt.Errorf("%w: kind %q may run %s inside a transaction, which is not shorter than the %s the pool lets one sit idle: lower its Timeout, or use RegisterLong", ErrInvalid, kind, entry.opts.Timeout, c.TxLimit)
+		}
+	}
+	return nil
+}
+
+// timeoutOf is the time a run of a job of the kind may take: the one asked for, held to what the kind allows; when none was
+// asked for, the kind's own (a kind this server does not know gets the in-transaction default).
+func (q *Queue) timeoutOf(kind string, asked time.Duration) time.Duration {
+	entry, known := q.reg.kinds[kind]
+	most, def := MaxTxTimeout, DefaultTxTimeout
+	if known {
+		def = entry.opts.Timeout
+		if entry.long != nil {
+			most = MaxLongTimeout
+		}
+	}
+	if asked == 0 {
+		return def
+	}
+	return min(asked, most)
 }
 
 // now is the time to write into a statement: nil lets the database use its own clock.
@@ -177,19 +224,19 @@ func Priority(n int) Option { return func(o *options) { o.priority = clamp32(n) 
 // MaxAttempts is how many times the job is tried before it is failed (the default is DefaultMaxAttempts).
 func MaxAttempts(n int) Option { return func(o *options) { o.maxAttempts = clamp32(n) } }
 
-// Timeout is how long one run of the job may take (the default is DefaultTimeout).
+// Timeout is how long one run of the job may take: no more than its kind allows, which is also the default.
 func Timeout(d time.Duration) Option { return func(o *options) { o.timeout = d } }
 
 // PayloadVersion records which version of the payload this is (the default is 1); a handler says which versions it understands.
 func PayloadVersion(n int) Option { return func(o *options) { o.version = clamp32(n) } }
 
 func buildOptions(opts []Option) (options, error) {
-	o := options{maxAttempts: DefaultMaxAttempts, timeout: DefaultTimeout, version: 1}
+	o := options{maxAttempts: DefaultMaxAttempts, version: 1}
 	for _, f := range opts {
 		f(&o)
 	}
 	switch {
-	case o.maxAttempts < 1, o.timeout <= 0, o.version < 1, o.delay < 0:
+	case o.maxAttempts < 1, o.timeout < 0, o.version < 1, o.delay < 0:
 		return o, fmt.Errorf("%w: attempts, timeout and version must be positive and the delay not negative", ErrInvalid)
 	case o.dedup != nil && (*o.dedup == "" || len(*o.dedup) > 200):
 		return o, fmt.Errorf("%w: a deduplication key is 1 to 200 bytes", ErrInvalid)
@@ -235,6 +282,9 @@ func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	}
 	o, err := buildOptions(opts)
 	if err != nil {
+		return uuid.Nil, err
+	}
+	if err = q.holdTimeout(kind, &o); err != nil {
 		return uuid.Nil, err
 	}
 	body, err := encode(payload)
@@ -283,6 +333,9 @@ func (q *Queue) EnqueueMany(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	if err != nil {
 		return nil, err
 	}
+	if err = q.holdTimeout(kind, &o); err != nil {
+		return nil, err
+	}
 	if o.dedup != nil {
 		return nil, fmt.Errorf("%w: many jobs cannot share a deduplication key", ErrInvalid)
 	}
@@ -315,6 +368,21 @@ func (q *Queue) EnqueueMany(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 		}
 	}
 	return ids, nil
+}
+
+// holdTimeout fills in the timeout of a job and refuses one longer than its kind allows, when this server knows the kind.
+func (q *Queue) holdTimeout(kind string, o *options) error {
+	if entry, known := q.reg.kinds[kind]; known && o.timeout > 0 {
+		most := MaxTxTimeout
+		if entry.long != nil {
+			most = MaxLongTimeout
+		}
+		if o.timeout > most {
+			return fmt.Errorf("%w: a run of kind %q may take %s at most", ErrInvalid, kind, most)
+		}
+	}
+	o.timeout = q.timeoutOf(kind, o.timeout)
+	return nil
 }
 
 // touch tells the round that the Organization has work, in the same transaction as the job.

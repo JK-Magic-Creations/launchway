@@ -1,0 +1,99 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+)
+
+func TestAKindInATransactionIsRefusedATimeoutThePoolCouldNotHold(t *testing.T) {
+	w := newWorld(t, nil, nil)
+	reg := NewRegistry()
+	h := func(context.Context, tenancy.Tx, Lease, []byte) error { return nil }
+	if err := reg.Register("slow", h, KindOptions{Timeout: MaxTxTimeout + time.Second}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a timeout over the limit was accepted: %v", err)
+	}
+	if err := reg.Register("ok", h, KindOptions{Timeout: MaxTxTimeout}); err != nil {
+		t.Errorf("the limit itself was refused: %v", err)
+	}
+	long := func(context.Context, Lease, []byte) (Record, error) { return nil, nil }
+	if err := reg.RegisterLong("long", long, KindOptions{Timeout: MaxLongTimeout + time.Second}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a long timeout over the limit was accepted: %v", err)
+	}
+	if err := reg.RegisterLong("long", long, KindOptions{Timeout: 30 * time.Minute}); err != nil {
+		t.Errorf("a long run of the long form was refused: %v", err)
+	}
+	// The queue refuses a pool whose idle limit the kind would reach.
+	cfg := Config{Cell: w.cell, Registry: reg, Clock: w.clock, TxLimit: 20 * time.Second}
+	if _, err := NewQueue(cfg); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a kind that may hold its transaction as long as the pool's idle limit: %v", err)
+	}
+}
+
+func TestAHandlerIdleInItsTransactionPastThePoolsLimitFailsWithBackOffAndAttemptsBounded(t *testing.T) {
+	var runs atomic.Int64
+	w := newWorldIn(t, wall.Pool{IdleInTx: 300 * time.Millisecond}, func(w *world) {
+		register(t, w, "idle", func(ctx context.Context, tx tenancy.Tx, _ Lease, _ []byte) error {
+			runs.Add(1)
+			if err := wait.For(ctx, "the pool to end the idle transaction", 700*time.Millisecond); err != nil {
+				return err
+			}
+			return addNote(ctx, tx, tenancy.Scope{}, "late")
+		}, KindOptions{})
+	}, func(c *Config) { c.Retry = Retry{Base: time.Second, Limit: time.Hour} })
+	a := w.org("idle-a")
+	w.enqueue(a, "idle", nil, MaxAttempts(2))
+	if n := w.drain(w.q); n != 1 {
+		t.Fatalf("first drain ran %d", n)
+	}
+	// A handler fault waits the longest back-off, not the first one.
+	w.clock.Advance(10 * time.Minute)
+	if n := w.drain(w.q); n != 0 {
+		t.Fatal("the job came back after the first back-off, not the longest")
+	}
+	w.clock.Advance(2 * time.Hour)
+	if n := w.drain(w.q); n != 1 {
+		t.Fatal("the job did not come back")
+	}
+	st := w.stuck(a)
+	if len(st) != 1 || st[0].State != "failed" || !strings.Contains(st[0].Reason, "RegisterLong") {
+		t.Errorf("stuck: %+v", st)
+	}
+	if runs.Load() != 2 {
+		t.Errorf("%d runs, want 2", runs.Load())
+	}
+}
+
+func TestALongHandlerWorksWithNoTransactionAndItsResultIsWrittenInAShortOne(t *testing.T) {
+	var held atomic.Int64
+	w := newWorldIn(t, wall.Pool{IdleInTx: 300 * time.Millisecond}, func(w *world) {
+		if err := w.reg.RegisterLong("slow", func(ctx context.Context, lease Lease, _ []byte) (Record, error) {
+			// Longer than the pool's idle limit, and no transaction is held.
+			if err := wait.For(ctx, "slow work", 700*time.Millisecond); err != nil {
+				return nil, err
+			}
+			held.Add(1)
+			return func(ctx context.Context, tx tenancy.Tx) error { return addNote(ctx, tx, lease.Scope, "done") }, nil
+		}, KindOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}, func(c *Config) { c.TxLimit = 300 * time.Millisecond })
+	a := w.org("long-a")
+	w.enqueue(a, "slow", nil)
+	if n := w.drain(w.q); n != 1 {
+		t.Fatalf("ran %d", n)
+	}
+	if got := notes(t, a); len(got) != 1 || got[0].Body != "done" || held.Load() != 1 {
+		t.Errorf("notes %+v after %d runs", got, held.Load())
+	}
+	if s := w.stats(a); s != (Stats{}) {
+		t.Errorf("the job is still there: %+v", s)
+	}
+}

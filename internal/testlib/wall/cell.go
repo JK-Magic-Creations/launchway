@@ -32,8 +32,24 @@ func NewCell(t testing.TB, sources ...data.Source) *admin.Cell {
 // the database from outside, such as the plan of a statement (testlib.ExplainGenericBound).
 func NewCellAt(t testing.TB, sources ...data.Source) (cell *admin.Cell, appURL string) {
 	t.Helper()
+	return NewCellWith(t, Pool{}, sources...)
+}
+
+// Pool is how a test sizes the write pool of a cell; a zero field is the pool's default.
+type Pool struct {
+	// MaxConns is the most connections the pool opens.
+	MaxConns int32
+	// IdleInTx is how long a transaction may sit idle before the database ends it.
+	IdleInTx time.Duration
+	// AcquireTimeout is how long a transaction waits for a free connection.
+	AcquireTimeout time.Duration
+}
+
+// NewCellWith is NewCellAt with the write pool sized as the test says.
+func NewCellWith(t testing.TB, size Pool, sources ...data.Source) (cell *admin.Cell, appURL string) {
+	t.Helper()
 	url := testlib.DatabaseURL(t, sources...)
-	write, err := data.Open(t.Context(), data.Config{URL: url, Name: "launchway-wall"})
+	write, err := data.Open(t.Context(), data.Config{URL: url, Name: "launchway-wall", MaxConns: size.MaxConns, IdleInTxTimeout: size.IdleInTx, AcquireTimeout: size.AcquireTimeout})
 	if err != nil {
 		t.Fatalf("wall: open the pool: %v", err)
 	}

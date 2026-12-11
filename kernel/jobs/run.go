@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -86,6 +87,7 @@ func (q *Queue) runOnce(base, work context.Context, c *claimed) Outcome {
 	case c.version < entry.opts.MinVersion || c.version > entry.opts.Version:
 		return q.park(base, c, "the payload is version "+strconv.Itoa(c.version)+", the handler understands "+strconv.Itoa(entry.opts.MinVersion)+" to "+strconv.Itoa(entry.opts.Version))
 	}
+	c.timeout = q.timeoutOf(c.kind, c.timeout)
 	lease := Lease{Scope: c.scope, Job: c.id, Fence: c.fence, Attempt: c.attempt, kind: leaseJob, queue: q}
 
 	// The run ends when the timeout passes, when the lease is lost (the heartbeat cancels it) or when the server stops waiting.
@@ -103,7 +105,18 @@ func (q *Queue) runOnce(base, work context.Context, c *claimed) Outcome {
 		}
 	}()
 
-	err := tenancy.InOrg(runCtx, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	var err error
+	if entry.long != nil {
+		err = q.runLong(runCtx, work, c, entry, lease)
+	} else {
+		err = q.runInTransaction(runCtx, c, entry, lease)
+	}
+	return q.finish(base, work, runCtx, c, entry, err)
+}
+
+// runInTransaction runs a handler that works inside the transaction that deletes its job.
+func (q *Queue) runInTransaction(runCtx context.Context, c *claimed, entry kindEntry, lease Lease) error {
+	return tenancy.InOrg(runCtx, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		if err := lease.Fenced(ctx, tx); err != nil {
 			return err
 		}
@@ -112,22 +125,60 @@ func (q *Queue) runOnce(base, work context.Context, c *claimed) Outcome {
 		if herr != nil && !stopSchedule {
 			return herr
 		}
-		jq := jobsdb.New(tx)
-		done, err := jq.CompleteJob(ctx, jobsdb.CompleteJobParams{OrgID: c.scope.Organization().ID(), ID: c.id, Fence: c.fence})
-		if err != nil {
+		return q.complete(ctx, tx, c, entry, stopSchedule)
+	})
+}
+
+// runLong runs a handler of the long form with no transaction held, then the short transaction that records its result and
+// deletes the job. The record has its own time (RecordTimeout), whatever is left of the run's.
+func (q *Queue) runLong(runCtx, work context.Context, c *claimed, entry kindEntry, lease Lease) error {
+	task := spawn.Go(runCtx, "jobs.handler."+c.kind, func(ctx context.Context) error {
+		rec, err := entry.long(ctx, lease, c.payload)
+		if err == nil || errors.Is(err, ErrStopSchedule) {
+			c.record = rec
+		}
+		return err
+	})
+	herr := task.Wait(runCtx)
+	stopSchedule := errors.Is(herr, ErrStopSchedule)
+	if herr != nil && !stopSchedule {
+		return herr
+	}
+	if err := context.Cause(runCtx); err != nil {
+		return err
+	}
+	recCtx, stop := context.WithTimeout(work, RecordTimeout)
+	defer stop()
+	return tenancy.InOrg(recCtx, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		if err := lease.Fenced(ctx, tx); err != nil {
 			return err
 		}
-		if done == 0 {
-			return ErrLeaseLost
-		}
-		if entry.period > 0 && !stopSchedule {
-			if err = q.enqueueNext(ctx, tx, c, entry.period); err != nil {
+		if c.record != nil {
+			if err := c.record(ctx, tx); err != nil {
 				return err
 			}
 		}
-		return jq.WakeOrganization(ctx, jobsdb.WakeOrganizationParams{OrgID: c.scope.Organization().ID(), Now: q.now()})
+		return q.complete(ctx, tx, c, entry, stopSchedule)
 	})
-	return q.finish(base, work, runCtx, c, entry, err)
+}
+
+// complete deletes the job in the transaction that holds what it wrote, makes the next run of a schedule and wakes the
+// Organization.
+func (q *Queue) complete(ctx context.Context, tx tenancy.Tx, c *claimed, entry kindEntry, stopSchedule bool) error {
+	jq := jobsdb.New(tx)
+	done, err := jq.CompleteJob(ctx, jobsdb.CompleteJobParams{OrgID: c.scope.Organization().ID(), ID: c.id, Fence: c.fence})
+	if err != nil {
+		return err
+	}
+	if done == 0 {
+		return ErrLeaseLost
+	}
+	if entry.period > 0 && !stopSchedule {
+		if err = q.enqueueNext(ctx, tx, c, entry.period); err != nil {
+			return err
+		}
+	}
+	return jq.WakeOrganization(ctx, jobsdb.WakeOrganizationParams{OrgID: c.scope.Organization().ID(), Now: q.now()})
 }
 
 // callHandler runs the handler on a task of its own, so that a panic comes back as an error of the run, which rolls the
@@ -165,16 +216,24 @@ func (q *Queue) finish(base, work, run context.Context, c *claimed, entry kindEn
 	case base.Err() != nil:
 		return Released
 	}
-	return q.fail(base, c, entry, err)
+	if tenancy.IsIdleInTransaction(err) {
+		// A handler fault, not bad luck: it will happen again at once, so it waits the longest back-off, and its attempts are
+		// the job's own bound.
+		return q.fail(base, c, entry, fmt.Errorf("the handler left its transaction idle longer than the pool allows; slow work belongs outside a transaction (RegisterLong): %w", err), true)
+	}
+	return q.fail(base, c, entry, err, false)
 }
 
-// fail records a failed run: the error (bounded), the delay before the next try, or the final state, in a transaction of its own.
-func (q *Queue) fail(base context.Context, c *claimed, entry kindEntry, cause error) Outcome {
+// fail records a failed run (fault: the handler broke a rule, so the next try waits the longest back-off): the error (bounded), the delay before the next try, or the final state, in a transaction of its own.
+func (q *Queue) fail(base context.Context, c *claimed, entry kindEntry, cause error, fault bool) Outcome {
 	out := Retried
 	text := recorded(cause).text
 	err := tenancy.InOrg(base, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		jq := jobsdb.New(tx)
 		delay := q.retryDelay(c.attempt)
+		if fault {
+			delay = q.cfg.Retry.Limit
+		}
 		row, err := jq.FailJob(ctx, jobsdb.FailJobParams{OrgID: c.scope.Organization().ID(), ID: c.id, Fence: c.fence, Now: q.now(), DelayMs: delay.Milliseconds(), LastError: text})
 		if err != nil {
 			return err
@@ -242,10 +301,14 @@ func (q *Queue) heartbeat(ctx, run context.Context, cancel context.CancelCauseFu
 		}
 		q.obs.Round("heartbeat")
 		var extended int64
+		if err := q.takeBeatSlot(ctx); err != nil {
+			return err
+		}
 		err := tenancy.InOrg(ctx, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
 			extended, err = jobsdb.New(tx).ExtendLease(ctx, jobsdb.ExtendLeaseParams{OrgID: c.scope.Organization().ID(), ID: c.id, Fence: c.fence, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds()})
 			return err
 		})
+		q.releaseBeatSlot()
 		switch {
 		case err == nil && extended == 0:
 			cancel(ErrLeaseLost)
@@ -258,3 +321,16 @@ func (q *Queue) heartbeat(ctx, run context.Context, cancel context.CancelCauseFu
 		// is the judge: if it ends, the job is taken and the handler's transaction cannot complete.
 	}
 }
+
+// takeBeatSlot waits for the one connection the heartbeats of all the running jobs share: a beat is a short statement, and one
+// at a time is enough, so the heartbeats cost the pool one connection however many jobs run.
+func (q *Queue) takeBeatSlot(ctx context.Context) error {
+	select {
+	case q.beat <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (q *Queue) releaseBeatSlot() { <-q.beat }

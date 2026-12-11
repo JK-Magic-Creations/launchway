@@ -66,6 +66,35 @@ something outside the transaction, call `lease.Fenced(ctx, tx)` first.
 A lease is renewed in the background every third of its length while the handler runs. A server that cannot renew (it lost
 the database, or another server took the job) cancels the handler's context.
 
+### What may happen in a transaction, and how long
+
+A handler's transaction is for short database work. The pool ends a transaction that sits idle (30 seconds by default), so a
+handler that waits for something slow inside its transaction is killed, and would be killed again at every try. Two rules
+keep that from happening:
+
+- `Register` takes a handler that works inside the transaction. Its run may take `MaxTxTimeout` (20 seconds) at most, 15
+  by default; `Register` and `Enqueue` refuse more, and `NewQueue` refuses a kind whose timeout is not shorter than the
+  pool's idle limit (`Config.TxLimit`).
+- Slow work is done with no transaction at all. `RegisterLong` takes a handler that is given no transaction, may run up to
+  `MaxLongTimeout` (an hour), and returns a `Record`: the short transaction that writes what it found. The server checks the
+  lease again in that transaction, runs the record, and deletes the job in the same commit (`RecordTimeout`, 10 seconds):
+
+        reg.RegisterLong("report.build", func(ctx context.Context, lease jobs.Lease, payload []byte) (jobs.Record, error) {
+            file, err := buildTheReport(ctx, payload) // slow, no transaction held
+            if err != nil {
+                return nil, err
+            }
+            return func(ctx context.Context, tx tenancy.Tx) error { return reportdb.New(tx).Save(ctx, ...) }, nil
+        }, jobs.KindOptions{Timeout: 10 * time.Minute})
+
+If a handler is killed for sitting idle anyway (a pool configured more tightly than the queue was told), the attempt fails
+with a message that says what to do, and the job waits the longest back-off before its next try; its attempts are the
+bound, as for any failure.
+
+The jobs may hold at most half of the pool: the workers plus one connection for all heartbeats (`Config.Concurrency + 1`)
+must fit in half of `Config.Pool`, which says how large the cell's write pool is. `NewQueue` refuses a larger server, so a
+burst of jobs cannot make a request wait for a connection.
+
 ## Enqueue options
 
     queue.Enqueue(ctx, tx, scope, "report.build", payload,
@@ -128,7 +157,10 @@ Organization that never subscribed costs nothing: no row, no query. Return `jobs
     reg.Singleton("search.reindex", func(ctx context.Context, lease jobs.Lease) error { ... })
 
 Exactly one server of the cell runs it. The holder renews a lease in the database; if it stops or is cut off, another
-server takes over once the lease has ended, with a larger fence, and the old holder's context is cancelled. Cell-wide work
+server takes over once the lease has ended, with a larger fence, and the old holder's context is cancelled. A takeover first
+waits for any write the old holder has under its fence (`lease.Fenced` locks the singleton's row until the transaction
+ends), so the two never write at the same time; and a holder that cannot renew its lease for two thirds of its length
+cancels its own run before the lease ends. Cell-wide work
 checks `lease.Fenced` inside `admin.Global` before a write that must not be repeated.
 
 ## Organizations and states

@@ -125,6 +125,9 @@ func OrganizationIDFromContext(ctx context.Context) (uuid.UUID, bool) {
 // IsNoRows reports whether a query that must return one row returned none.
 func IsNoRows(err error) bool { return core.IsNoRows(err) }
 
+// IsIdleInTransaction reports whether the database ended a transaction because it sat idle longer than the pool allows.
+func IsIdleInTransaction(err error) bool { return core.IsIdleInTransaction(err) }
+
 // IsDuplicate reports whether the database refused a row because a unique index or constraint already holds it.
 func IsDuplicate(err error) bool { return core.IsDuplicate(err) }
 

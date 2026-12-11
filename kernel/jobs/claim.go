@@ -64,7 +64,9 @@ type claimed struct {
 	attempt int
 	max     int
 	timeout time.Duration
-	waited  time.Duration
+	// record is what a handler of the long form returned, for the short transaction that ends the job.
+	record Record
+	waited time.Duration
 }
 
 // visit is the turn of one Organization: it brings the Organization's jobs up to date and claims its next job if its limit of

@@ -13,6 +13,18 @@ import (
 // MaxPayloadBytes is the largest payload of a job. The database holds the same limit.
 const MaxPayloadBytes = 64 << 10
 
+// The time a run may take. A handler that works inside a transaction holds a connection of the pool, and the pool ends a
+// transaction left idle (data.DefaultIdleInTxTimeout), so its run is held below that. Slow work is done by the long form,
+// outside any transaction.
+const (
+	DefaultTxTimeout   = 15 * time.Second
+	MaxTxTimeout       = 20 * time.Second
+	DefaultLongTimeout = 5 * time.Minute
+	MaxLongTimeout     = time.Hour
+	// RecordTimeout is how long the short transaction of the long form may take.
+	RecordTimeout = 10 * time.Second
+)
+
 // MinPeriod is the shortest period of a schedule.
 const MinPeriod = time.Second
 
@@ -27,6 +39,17 @@ type JobID = uuid.UUID
 // enqueued with, as its version was recorded. ctx ends when the job's timeout passes, the lease is lost or the server stops.
 type Handler func(ctx context.Context, tx tenancy.Tx, lease Lease, payload []byte) error
 
+// Record is the short transaction that ends a job of the long form: it writes the result, in the transaction that deletes the
+// job, after the lease was checked again. It is called with a transaction bound to the Organization, which is held for
+// RecordTimeout at most, so it does database work and nothing slow.
+type Record func(ctx context.Context, tx tenancy.Tx) error
+
+// LongHandler is the handler of a job of the long form: slow work with no transaction held (a request to another service, a
+// file, a computation), which returns the Record that writes what it found. It is called with no transaction, so the pool's
+// limit on a transaction left idle cannot end it; the lease is kept by the server while it runs. A nil Record means there is
+// nothing to write, and the job is deleted. An error, or a panic, is a failed attempt: nothing was written.
+type LongHandler func(ctx context.Context, lease Lease, payload []byte) (Record, error)
+
 // CellFunc is the work of a schedule of the cell or of a singleton. It is not bound to an Organization and holds no
 // transaction: it opens its own through the Scope of each Organization it works for, and calls Fenced inside them to make sure
 // the lease is still this server's. ctx ends when the lease is lost or the server stops.
@@ -38,11 +61,17 @@ type KindOptions struct {
 	Version int
 	// MinVersion is the oldest it still understands; zero means 1.
 	MinVersion int
+	// Timeout is how long one run of a job of the kind may take, unless the job asks for less: zero means DefaultTxTimeout for
+	// a handler that works inside a transaction and DefaultLongTimeout for the long form. More than MaxTxTimeout (or
+	// MaxLongTimeout) is refused.
+	Timeout time.Duration
 }
 
 type kindEntry struct {
 	handler Handler
-	opts    KindOptions
+	// long is the handler of the long form; exactly one of handler and long is set.
+	long LongHandler
+	opts KindOptions
 	// period is the period of the schedule of each subscribed Organization, zero when the kind has none.
 	period time.Duration
 }
@@ -96,16 +125,41 @@ func (r *Registry) open(what, name string) error {
 	return nil
 }
 
-// Register adds a kind of job and its handler.
+// Register adds a kind of job whose handler works inside a transaction: short database work, held for at most MaxTxTimeout. A
+// handler that must wait for something slow does that outside any transaction and is registered with RegisterLong.
 func (r *Registry) Register(kind string, h Handler, opts KindOptions) error {
-	if err := r.open("kind", kind); err != nil {
-		return err
-	}
 	if h == nil {
 		return fmt.Errorf("%w: a kind needs a handler", ErrInvalid)
 	}
+	opts, err := r.kindOptions(kind, opts, DefaultTxTimeout, MaxTxTimeout)
+	if err != nil {
+		return err
+	}
+	r.kinds[kind] = kindEntry{handler: h, opts: opts}
+	return nil
+}
+
+// RegisterLong adds a kind of job of the long form: the handler runs with no transaction and returns the short Record that
+// writes its result.
+func (r *Registry) RegisterLong(kind string, h LongHandler, opts KindOptions) error {
+	if h == nil {
+		return fmt.Errorf("%w: a kind needs a handler", ErrInvalid)
+	}
+	opts, err := r.kindOptions(kind, opts, DefaultLongTimeout, MaxLongTimeout)
+	if err != nil {
+		return err
+	}
+	r.kinds[kind] = kindEntry{long: h, opts: opts}
+	return nil
+}
+
+// kindOptions checks the name and the options of a new kind and fills in what is left out.
+func (r *Registry) kindOptions(kind string, opts KindOptions, def, most time.Duration) (KindOptions, error) {
+	if err := r.open("kind", kind); err != nil {
+		return opts, err
+	}
 	if _, ok := r.kinds[kind]; ok {
-		return fmt.Errorf("%w: kind %q", ErrDuplicateName, kind)
+		return opts, fmt.Errorf("%w: kind %q", ErrDuplicateName, kind)
 	}
 	if opts.Version == 0 {
 		opts.Version = 1
@@ -114,10 +168,15 @@ func (r *Registry) Register(kind string, h Handler, opts KindOptions) error {
 		opts.MinVersion = 1
 	}
 	if opts.MinVersion < 1 || opts.Version < opts.MinVersion {
-		return fmt.Errorf("%w: versions %d to %d", ErrInvalid, opts.MinVersion, opts.Version)
+		return opts, fmt.Errorf("%w: versions %d to %d", ErrInvalid, opts.MinVersion, opts.Version)
 	}
-	r.kinds[kind] = kindEntry{handler: h, opts: opts}
-	return nil
+	if opts.Timeout == 0 {
+		opts.Timeout = def
+	}
+	if opts.Timeout < 0 || opts.Timeout > most {
+		return opts, fmt.Errorf("%w: the timeout of kind %q is more than %s: work that takes longer does it outside a transaction (RegisterLong) and writes the result in a short one", ErrInvalid, kind, most)
+	}
+	return opts, nil
 }
 
 // Every registers a schedule of the cell: run is called once for every period however many servers run, decided by the

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/organizationsfix"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -38,7 +39,7 @@ func (r *Running) settle(t *testing.T) {
 
 func TestEightWorkersRunTenThousandJobsEachExactlyOnce(t *testing.T) {
 	var runs atomic.Int64
-	w := newWorld(t, func(w *world) { register(t, w, "note", noteHandler(&runs), KindOptions{}) }, func(c *Config) {
+	w := newWorldIn(t, wall.Pool{MaxConns: 20}, func(w *world) { register(t, w, "note", noteHandler(&runs), KindOptions{}) }, func(c *Config) {
 		c.StateClock = nil
 		c.Concurrency = 8
 		c.Poll = 20 * time.Millisecond

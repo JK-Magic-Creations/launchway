@@ -83,18 +83,25 @@ type world struct {
 	clock *clock.Fake
 	reg   *Registry
 	obs   *counter
+	size  wall.Pool
 	q     *Queue
 }
 
 // newWorld makes a world. register adds what the server can run, tune changes the configuration; the queue is made after both.
 func newWorld(t *testing.T, register func(w *world), tune func(c *Config)) *world {
 	t.Helper()
-	w := &world{t: t, clock: clock.NewFake(start), reg: NewRegistry(), obs: newCounter()}
-	w.cell, w.url = wall.NewCellAt(t, wall.SourceOf(example.Name, example.Migrations()))
+	return newWorldIn(t, wall.Pool{}, register, tune)
+}
+
+// newWorldIn is newWorld on a pool of the size given; Config.Pool says the same size to the queue.
+func newWorldIn(t *testing.T, size wall.Pool, register func(w *world), tune func(c *Config)) *world {
+	t.Helper()
+	w := &world{t: t, clock: clock.NewFake(start), reg: NewRegistry(), obs: newCounter(), size: size}
+	w.cell, w.url = wall.NewCellWith(t, size, wall.SourceOf(example.Name, example.Migrations()))
 	if register != nil {
 		register(w)
 	}
-	cfg := Config{Cell: w.cell, Registry: w.reg, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: "test-server",
+	cfg := Config{Cell: w.cell, Registry: w.reg, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: "test-server", Pool: int(size.MaxConns),
 		Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
 	if tune != nil {
 		tune(&cfg)
@@ -110,7 +117,7 @@ func newWorld(t *testing.T, register func(w *world), tune func(c *Config)) *worl
 // another makes a second queue on the same cell and registry, as a second server.
 func (w *world) another(name string, tune func(c *Config)) *Queue {
 	w.t.Helper()
-	cfg := Config{Cell: w.cell, Registry: w.reg, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: name, Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
+	cfg := Config{Cell: w.cell, Registry: w.reg, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: name, Pool: int(w.size.MaxConns), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
 	if tune != nil {
 		tune(&cfg)
 	}

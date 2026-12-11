@@ -1,12 +1,19 @@
 package core
 
-import "github.com/jk-magic-creations/launchway-kernel/kernel/data"
+import (
+	"errors"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+)
 
 // What a module may ask about an error a query returned. A module cannot import the data layer or the driver, so these are
 // the questions it can ask: each answers from the error's code and fields, never from its text.
 
 // IsNoRows reports whether a query that must return one row returned none.
 func IsNoRows(err error) bool { return data.IsNoRows(err) }
+
+// IsIdleInTransaction reports whether the database ended a transaction because it sat idle longer than the pool allows.
+func IsIdleInTransaction(err error) bool { return errors.Is(err, data.ErrIdleInTransaction) }
 
 // IsDuplicate reports whether the database refused a row because a unique index or constraint already holds it.
 func IsDuplicate(err error) bool { return violated(err, data.UniqueViolation) }
