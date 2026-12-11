@@ -96,6 +96,18 @@ func (q *Queue) nextBatch(ctx context.Context) (orgs []uuid.UUID, due bool, err 
 	return orgs, due, err
 }
 
+// leap moves the place this server stopped at in the round to a random one.
+func (q *Queue) leap() error {
+	next, err := uuid.NewRandom()
+	if err != nil {
+		return err
+	}
+	q.cursorMu.Lock()
+	defer q.cursorMu.Unlock()
+	q.cursor = next
+	return nil
+}
+
 // turnsOf adds an Organization to a batch as many times as its weight earns.
 func turnsOf(orgs []uuid.UUID, org uuid.UUID, weight int32) []uuid.UUID {
 	for range min(max(int(weight)/defaultWeight, 1), batchSize) {
@@ -137,18 +149,23 @@ func (q *Queue) visit(ctx context.Context, org uuid.UUID) (*claimed, error) {
 // pass and nothing waits for it. An Organization that is suspended is left for a while, one that is being deleted is dropped from
 // the round.
 func (q *Queue) visitMany(ctx context.Context, org uuid.UUID, want int) ([]*claimed, error) {
+	got, _, err := q.visitOrg(ctx, org, want)
+	return got, err
+}
+
+// visitOrg is visitMany that also says whether the visit found the Organization's row held by another transaction.
+func (q *Queue) visitOrg(ctx context.Context, org uuid.UUID, want int) (got []*claimed, locked bool, err error) {
 	o, err := q.cell.GetByID(ctx, org)
 	if err != nil {
 		if errors.Is(err, tenancy.ErrNotFound) || errors.Is(err, tenancy.ErrNotHere) {
-			return nil, q.forget(ctx, org)
+			return nil, false, q.forget(ctx, org)
 		}
-		return nil, err
+		return nil, false, err
 	}
 	scope := admin.OrgScope(o)
 	q.obs.Round("claim")
-	var got []*claimed
 	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		got, err = q.claimIn(ctx, tx, scope, want)
+		got, locked, err = q.claimIn(ctx, tx, scope, want)
 		return err
 	})
 	switch {
@@ -156,48 +173,51 @@ func (q *Queue) visitMany(ctx context.Context, org uuid.UUID, want int) ([]*clai
 		if len(got) == 0 {
 			q.obs.Round("claim_empty")
 		}
-		return got, nil
+		return got, locked, nil
 	case errors.Is(err, tenancy.ErrSuspended):
-		return nil, q.hold(ctx, org)
+		return nil, false, q.hold(ctx, org)
 	case errors.Is(err, tenancy.ErrGone):
-		return nil, q.forget(ctx, org)
+		return nil, false, q.forget(ctx, org)
 	}
-	return nil, err
+	return nil, false, err
 }
 
 // claimIn is the visit inside the Organization's transaction. The Organization's row of the round is locked first, so one visit
 // at a time works on an Organization, and a job being enqueued (whose transaction holds the row shared) is either seen or makes
 // the visit leave the Organization alone; the lock is never waited for. Every lock this visit takes after it is on a row it has
 // already locked or skips (docs/jobs.md lists them).
-func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, want int) ([]*claimed, error) {
+func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, want int) (got []*claimed, locked bool, err error) {
 	org := scope.Organization().ID()
 	jq := jobsdb.New(tx)
-	if _, err := jq.LockOrganization(ctx, org); err != nil {
-		if tenancy.IsNoRows(err) {
-			return nil, nil
+	if _, err = jq.LockOrganization(ctx, org); err != nil {
+		if !tenancy.IsNoRows(err) {
+			return nil, false, err
 		}
-		return nil, err
+		exists, eerr := jq.OrganizationRowExists(ctx, org)
+		if exists {
+			q.obs.Round("claim_locked")
+		}
+		return nil, exists, eerr
 	}
 	limit, err := tenancy.Limit(ctx, tx, scope, tenancy.LimitRunningJobs)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err = q.expireLeases(ctx, tx, scope); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err = q.promote(ctx, jq, org); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	running, err := jq.CountRunning(ctx, jobsdb.CountRunningParams{OrgID: org, Cap: clamp32(int(min(max(limit, 0), 1<<30)))})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var got []*claimed
 	if room := limit - int64(running); room > 0 {
 		rows, cerr := jq.ClaimJobs(ctx, jobsdb.ClaimJobsParams{OrgID: org, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds(), LeasedBy: q.name,
 			Batch: clamp32(int(min(int64(max(want, 1)), room, maxClaimBatch)))})
 		if cerr != nil {
-			return nil, cerr
+			return nil, false, cerr
 		}
 		for _, row := range rows {
 			got = append(got, &claimed{scope: scope, id: row.ID, kind: row.Topic, version: int(row.PayloadVersion), payload: row.Payload, fence: row.Fence,
@@ -206,7 +226,7 @@ func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 		}
 		running = clamp32(int(running) + len(rows))
 	}
-	return got, q.settle(ctx, jq, org, int(running), limit)
+	return got, false, q.settle(ctx, jq, org, int(running), limit)
 }
 
 // expireLeases turns the running jobs whose lease has ended into failed attempts. A job a handler holds is skipped.

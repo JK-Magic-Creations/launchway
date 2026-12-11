@@ -53,12 +53,19 @@ type Running struct {
 	// slots is how many jobs this server has claimed and not yet finished, or is about to claim. A worker reserves slots before it
 	// claims, never more than there are workers, so no claimed job waits for a worker that is not free. handoff holds the jobs a
 	// worker claimed beyond the one it runs, for the workers that are free.
-	slots   atomic.Int32
-	handoff chan *claimed
+	slots atomic.Int32
+	// misses is how many visits in a row claimed nothing.
+	misses atomic.Int32
+	// heldInARow is how many visits in a row found the Organization held by another transaction.
+	heldInARow atomic.Int32
+	handoff    chan *claimed
 	// visiting holds the Organizations a worker of this server is visiting, guarded by mu: a second worker does not visit one
 	// the first has, since the database would only tell it to leave it.
 	visiting map[uuid.UUID]bool
 }
+
+// leapAfter is how many Organizations in a row found held make a server start again at a random place of the round.
+const leapAfter = 3
 
 // maxClaimBatch is the most jobs one visit claims for one Organization.
 const maxClaimBatch = 32
@@ -197,15 +204,33 @@ func (r *Running) turn(ctx, base, work context.Context) (idle bool, err error) {
 	if alone {
 		n += r.reserve(maxClaimBatch - 1)
 	}
-	cs, err := r.q.visitMany(ctx, org, n)
+	cs, locked, err := r.q.visitOrg(ctx, org, n)
 	r.end(org)
 	r.slots.Add(-clamp32(n - len(cs)))
 	if err != nil {
 		return false, err
 	}
 	r.dispatch(base, work, cs)
-	if len(cs) == 0 && alone {
-		// Another visit holds the Organization (or a request does), or it has nothing: wait for what that visit hands over.
+	if len(cs) == 0 {
+		// Nothing to claim there now (another server holds the Organization, or has just emptied it): the rest of its turns in
+		// this pass would find the same. When another transaction holds it, a server that walks the round at the pace of another
+		// one meets it again at every step, so this server starts again at a place of the round chosen at random.
+		r.dropPicks(org)
+		if locked && r.heldInARow.Add(1)%leapAfter == 0 {
+			if err = r.q.leap(); err != nil {
+				return false, err
+			}
+		}
+	}
+	if len(cs) > 0 {
+		r.misses.Store(0)
+		r.heldInARow.Store(0)
+		return false, nil
+	}
+	// Another visit holds the Organization (or a request does), or it has nothing. Alone in the pass, the worker waits for what
+	// that visit hands over; and when as many visits as there are workers in a row found nothing, the round has no work for this
+	// server now and the workers wait a poll instead of asking again at once.
+	if alone || r.misses.Add(1) >= clamp32(r.q.cfg.Concurrency) {
 		r.runHanded(ctx, base, work)
 	}
 	return false, nil
@@ -227,6 +252,13 @@ func (r *Running) putBack(org uuid.UUID) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.picks = slices.Insert(r.picks, 0, org)
+}
+
+// dropPicks removes the turns of an Organization that are left in this pass.
+func (r *Running) dropPicks(org uuid.UUID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.picks = slices.DeleteFunc(r.picks, func(o uuid.UUID) bool { return o == org })
 }
 
 // end says the visit is over.

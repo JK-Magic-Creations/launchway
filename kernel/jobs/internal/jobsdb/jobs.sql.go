@@ -794,6 +794,19 @@ func (q *Queries) OrganizationNeeds(ctx context.Context, orgID uuid.UUID) (Organ
 	return i, err
 }
 
+const organizationRowExists = `-- name: OrganizationRowExists :one
+SELECT EXISTS (SELECT 1 FROM kernel.job_orgs WHERE organization_id = $1)::bool AS found
+`
+
+// Whether the Organization has a row in the round, locked by anyone or not (no lock is taken): a visit that got no row from
+// LockOrganization uses it to tell a row that is held from one that is gone.
+func (q *Queries) OrganizationRowExists(ctx context.Context, orgID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, organizationRowExists, orgID)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
 const organizationStats = `-- name: OrganizationStats :one
 SELECT
     count(*) FILTER (WHERE state = 'scheduled')::bigint AS scheduled,

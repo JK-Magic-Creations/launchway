@@ -79,6 +79,11 @@ ON CONFLICT (organization_id) DO UPDATE SET
     is_ready = (excluded.is_ready AND NOT job_orgs.is_full) OR job_orgs.is_ready,
     due_at = least(job_orgs.due_at, excluded.due_at);
 
+-- name: OrganizationRowExists :one
+-- Whether the Organization has a row in the round, locked by anyone or not (no lock is taken): a visit that got no row from
+-- LockOrganization uses it to tell a row that is held from one that is gone.
+SELECT EXISTS (SELECT 1 FROM kernel.job_orgs WHERE organization_id = @org_id)::bool AS found;
+
 -- name: LockOrganization :one
 -- The Organization's row of the round, held for the rest of the transaction: one visit at a time works on an Organization. A row
 -- that another transaction holds is skipped, never waited for: the Organization is left for the next pass (a request that is adding a
