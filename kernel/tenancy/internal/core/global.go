@@ -50,6 +50,24 @@ func Global(ctx context.Context, cell *Cell, reason string, fn func(ctx context.
 	return cell.global(ctx, reason, uuid.Nil, fn)
 }
 
+// ReadGlobal runs fn in a read-only transaction that is bound to no Organization and records nothing. It is for the one kind of
+// work that must look across Organizations without changing anything and must cost nothing when there is nothing to do: the
+// jobs part asks it whether any Organization has work before it takes a turn. Like Global it can read no row of a walled table
+// (the database shows an unbound transaction none) and an architecture rule keeps it to the same few kernel packages; unlike
+// Global it leaves no event, because a read changes nothing to account for and an idle cell that polled would otherwise write
+// to the outbox for every poll. It runs on the read login's pool when the cell has one.
+func ReadGlobal(ctx context.Context, cell *Cell, fn func(ctx context.Context, tx data.DBTX) error) error {
+	if cell == nil {
+		return ErrNoCell
+	}
+	if inside(ctx) {
+		return ErrNested
+	}
+	return cell.poolFor(true).InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+		return fn(markInside(ctx), tx)
+	})
+}
+
 // global is Global with the Organization the work is about.
 func (c *Cell) global(ctx context.Context, reason string, subject uuid.UUID, fn func(ctx context.Context, tx data.DBTX) error) error {
 	if c == nil {

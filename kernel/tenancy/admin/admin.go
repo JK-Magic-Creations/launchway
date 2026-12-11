@@ -67,6 +67,11 @@ func Global(ctx context.Context, cell *Cell, reason string, fn func(ctx context.
 	return core.Global(ctx, cell, reason, fn)
 }
 
+// ReadGlobal runs fn in a read-only transaction that is bound to no Organization and records no event; see core.ReadGlobal.
+func ReadGlobal(ctx context.Context, cell *Cell, fn func(ctx context.Context, tx data.DBTX) error) error {
+	return core.ReadGlobal(ctx, cell, fn)
+}
+
 // ValidateSlug says why a slug is refused.
 func ValidateSlug(slug string) error { return core.ValidateSlug(slug) }
 

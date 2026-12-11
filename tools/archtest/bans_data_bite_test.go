@@ -26,7 +26,7 @@ func df(name, path, src, want string, more ...map[string]string) dataFixture {
 // tenancyFixture is a tree with a tenancy package, so the fixtures can use what the rules about it name.
 var tenancyFixture = map[string]string{
 	"kernel/tenancy/t.go":       "package tenancy\n\nfunc InOrg(args ...any) {}\n\nfunc OrganizationIDFromContext() {}\n",
-	"kernel/tenancy/admin/a.go": "package admin\n\ntype Cell struct{}\n\nfunc (*Cell) GetByID()       {}\nfunc (*Cell) BeginDeletion() {}\nfunc (*Cell) Sweep()         {}\nfunc (*Cell) List()          {}\nfunc (*Cell) SetLimit()      {}\n\nfunc New() *Cell { return nil }\n\nfunc Global(args ...any) {}\n\nfunc OrgScope() {}\n",
+	"kernel/tenancy/admin/a.go": "package admin\n\ntype Cell struct{}\n\nfunc (*Cell) GetByID()       {}\nfunc (*Cell) BeginDeletion() {}\nfunc (*Cell) Sweep()         {}\nfunc (*Cell) List()          {}\nfunc (*Cell) SetLimit()      {}\n\nfunc New() *Cell { return nil }\n\nfunc Global(args ...any) {}\n\nfunc ReadGlobal(args ...any) {}\n\nfunc OrgScope() {}\n",
 }
 
 // wallFixture is a tree with the type of module migrations and the wall suite's entry points.
@@ -127,7 +127,28 @@ var tenancyFixtures = []dataFixture{
 	tf("a local function called Global", "modules/m/a.go", head+"func Global() {}\n\nfunc f() { Global() }\n", "", nil),
 }
 
-var dataFixtures = slices.Concat(coreDataFixtures, tenancyFixtures)
+// waitFixture is a tree with the waiting part, so the fixtures can use what the rule about retries names.
+var waitFixture = map[string]string{
+	"kernel/wait/w.go": "package wait\n\nfunc For() {}\n\nfunc Backoff() {}\n\nfunc Jitter() {}\n",
+}
+
+// The background work of the kernel is the jobs part's: a retry delay, a wait that is a retry loop, and the read of the whole
+// round all stay in the few places that own them.
+var jobsFixtures = []dataFixture{
+	tf("a back-off written by hand in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Backoff() }\n", "retry-loop", waitFixture),
+	tf("a jitter in the request path", "kernel/api/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Jitter() }\n", "retry-loop", waitFixture),
+	tf("a wait inside a retry loop in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() {\n\tfor range 3 {\n\t\twait.For()\n\t}\n}\n", "retry-loop", waitFixture),
+	tf("a wait as a function value", "kernel/a/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() any { return wait.For }\n", "retry-loop", waitFixture),
+	tf("a back-off in a test of a module", "modules/m/a_test.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Backoff() }\n", "retry-loop", waitFixture),
+	tf("a back-off in the jobs part", "kernel/jobs/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Backoff() }\n", "", waitFixture),
+	tf("a wait in the data part", "kernel/data/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.For() }\n", "", waitFixture),
+	tf("a wait in the waiting part itself", "kernel/wait/b.go", head+"func g() { For() }\n", "", waitFixture),
+	tf("read-only global work in the request path", "kernel/api/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.ReadGlobal() }\n", "global-work", tenancyFixture),
+	tf("read-only global work in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() any { return admin.ReadGlobal }\n", "tenancy-admin", tenancyFixture),
+	tf("read-only global work in the jobs part", "kernel/jobs/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.ReadGlobal() }\n", "", tenancyFixture),
+}
+
+var dataFixtures = slices.Concat(coreDataFixtures, tenancyFixtures, jobsFixtures)
 
 var coreDataFixtures = []dataFixture{
 	df("a statement run on a struct", "kernel/a/a.go", "import \"context\"\n\ntype db struct{}\n\nfunc (db) Exec(ctx context.Context, sql string, args ...any) error { return nil }\n\nfunc f(ctx context.Context, d db) { _ = d.Exec(ctx, \"x\") }\n", "statement-call"),

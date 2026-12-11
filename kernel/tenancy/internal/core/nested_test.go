@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
@@ -147,5 +149,39 @@ func TestSequentialCallsAndTheContextMarkOfAFinishedCallAreFine(t *testing.T) {
 	}
 	if err := InOrg(t.Context(), OrgScope(w.a), Options{}, func(context.Context, Tx) error { return nil }); err != nil {
 		t.Errorf("a second call after the first: %v", err)
+	}
+}
+
+func TestReadGlobalWorkRecordsNothingAndIsRefusedInsideOtherWork(t *testing.T) {
+	w := newWorld(t)
+	before, err := w.cell.Pending(t.Context(), uuid.Nil, MaxPageSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ran int
+	if err = ReadGlobal(t.Context(), w.cell, func(context.Context, data.DBTX) error { ran++; return nil }); err != nil || ran != 1 {
+		t.Fatalf("read-only global work: ran %d times, %v", ran, err)
+	}
+	after, err := w.cell.Pending(t.Context(), uuid.Nil, MaxPageSize)
+	if err != nil || len(after) != len(before) {
+		t.Errorf("a read left %d events, had %d: %v", len(after), len(before), err)
+	}
+	if err = ReadGlobal(t.Context(), nil, func(context.Context, data.DBTX) error { return nil }); !errors.Is(err, ErrNoCell) {
+		t.Errorf("no cell: %v", err)
+	}
+	var inner error
+	err = ReadGlobal(t.Context(), w.cell, func(ctx context.Context, _ data.DBTX) error {
+		inner = ReadGlobal(ctx, w.cell, func(context.Context, data.DBTX) error { return nil })
+		return nil
+	})
+	if err != nil || !errors.Is(inner, ErrNested) {
+		t.Errorf("read-only work inside read-only work: %v, %v", err, inner)
+	}
+	err = InOrg(t.Context(), OrgScope(w.a), Options{ReadOnly: true}, func(ctx context.Context, _ Tx) error {
+		inner = ReadGlobal(ctx, w.cell, func(context.Context, data.DBTX) error { return nil })
+		return nil
+	})
+	if err != nil || !errors.Is(inner, ErrNested) {
+		t.Errorf("read-only global work inside the door: %v, %v", err, inner)
 	}
 }
