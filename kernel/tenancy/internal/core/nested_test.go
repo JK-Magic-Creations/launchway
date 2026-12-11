@@ -101,8 +101,9 @@ func TestAPoolOfFourWithFourCallersUsingTheOuterContextFailsFastNotForEver(t *te
 	outerCtx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
-	var holding sync.WaitGroup
+	var holding, asked sync.WaitGroup
 	holding.Add(4)
+	asked.Add(4)
 	errs, outer := make([]error, 4), make([]error, 4)
 	for i := range errs {
 		wg.Add(1)
@@ -112,6 +113,10 @@ func TestAPoolOfFourWithFourCallersUsingTheOuterContextFailsFastNotForEver(t *te
 				holding.Done()
 				holding.Wait() // every connection is held before anyone asks for a second
 				errs[i] = InOrg(outerCtx, OrgScope(org), Options{}, func(context.Context, Tx) error { return nil })
+				// Nobody lets go of its connection until every second ask has been answered, so the pool stays exhausted for
+				// the whole of every ask however late a caller starts: no ask can be served by a connection another released.
+				asked.Done()
+				asked.Wait()
 				return nil
 			})
 		}()

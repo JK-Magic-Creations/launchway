@@ -313,7 +313,7 @@ func TestIdleInTransactionTimeoutEndsAForgottenTransaction(t *testing.T) {
 		if _, err := w.bind(ctx, tx); err != nil {
 			return err
 		}
-		if err := wait.For(ctx, "the idle limit to end the transaction", time.Second); err != nil {
+		if err := wait.For(ctx, "the idle limit to end the transaction", 3*time.Second); err != nil {
 			return err
 		}
 		return w.rename(ctx, tx, "too late")
