@@ -76,3 +76,37 @@ The example module under `internal/testlib/wall/example` is the model.
 5. Run the wall suite on the module (see `wall_test.go` in the example). It finds the table in the catalogue, runs every
    generated query as Organization A with B's ids, and fails on any leak. A module that fails it is not finished.
 6. Run `make check`.
+
+## Packages
+
+`kernel/tenancy` is what a module sees: `InOrg`, the scope it was handed, `Limit`, and the answer helpers. It has no way
+to name an arbitrary Organization. `kernel/tenancy/admin` holds creating, listing, stepping, sweeping, `OrgScope` and
+`Global`; only the pinned importers (api, access, jobs, cmd wiring, testlib) may import it, and the `tenancy-admin` rule
+refuses any module that does.
+
+## Nesting
+
+`InOrg` inside `InOrg` returns `ErrNested` instead of waiting for a second connection (a pool of N with N callers would
+hang). Pass the inner function the transaction you already have; do narrower work through `WithScope`.
+
+## Rules the database holds
+
+- The line of states is a trigger on the organizations table: a step the line does not allow fails for the owner and the
+  application login alike.
+- `sweep_batch` checks the state is `deleting` and holds the exclusive lock.
+- Writers take a shared advisory lock per Organization inside `bind_for_write`; a state change or a sweep takes the
+  exclusive one. At repeatable read and serializable the writer takes FOR SHARE so a stale snapshot fails with a
+  serialization failure rather than writing after deletion began.
+- Create keys are per principal, expire after 24 hours (`ClearExpiredCreateKeys`), and are cleared when deletion begins.
+  A `deleted` row stays: its slug stays taken. Reserved words live in a table.
+- Audit events are written to `audit_outbox` in the same transaction as the change; a reader drains it in id order.
+- Every walled table has an `id uuid` key column (migration check), and listings use per-state queries over a partial
+  index, shown by a generic-plan EXPLAIN test at 200,000 rows.
+
+## The wall suite
+
+A package that registers module migrations must have a test calling `wall.Run` (rule `wall-tested`). The suite checks
+tables, unbound visibility, reads and writes with the other Organization's values, aggregates, and unique constraints. A
+query it cannot call is a finding unless the module supplies values through `Tune`.
+
+The migrations 0002 to 0004 were edited in place because the branch was never merged.
