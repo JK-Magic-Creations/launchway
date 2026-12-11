@@ -30,12 +30,14 @@ var (
 
 // pipelineStep is the part of a step this check reads.
 type pipelineStep struct {
-	Run   string   `yaml:"run"`
-	Needs []string `yaml:"needs"`
+	Run      string    `yaml:"run"`
+	Needs    []string  `yaml:"needs"`
+	Services *[]string `yaml:"services"`
 }
 
 type pipelineDoc struct {
-	Steps map[string]pipelineStep `yaml:"steps"`
+	Containers map[string]any          `yaml:"containers"`
+	Steps      map[string]pipelineStep `yaml:"steps"`
 }
 
 // pipelineFindings compares the pipeline file with the Makefile and checks that nothing in the pipeline can
@@ -119,6 +121,9 @@ func stepFindings(doc pipelineDoc, makefile string) []string {
 	sort.Strings(names)
 	for _, name := range names {
 		step := doc.Steps[name]
+		if len(doc.Containers) > 0 && step.Services == nil {
+			out = append(out, fmt.Sprintf("step %s does not name its services: a service starts in every step that does not, so say `services: []`", name))
+		}
 		targets, bad := stepTargets(step.Run, defined)
 		for _, b := range bad {
 			out = append(out, fmt.Sprintf("step %s runs %q, which is not a make target of the Makefile", name, b))
@@ -339,6 +344,7 @@ var pipelineFixtures = []struct {
 	{"a moving tool version", replace("@$(GO_VERSION)", "@latest"), "moving version"},
 	{"a tool without a version", replace("example.com/tool@$(GO_VERSION)", "example.com/tool"), "has no version"},
 	{"an inexact version", replace("v1.2.3", "v1.2"), "not an exact version"},
+	{"a step that does not name its services", replace("steps:\n", "containers:\n  db:\n    image: docker.io/library/postgres:17@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5\n    service: true\nsteps:\n"), "does not name its services"},
 	{"no gates list", replace("GATES := fmt test", "# none"), "no GATES list"},
 	{"a when filter on a step", replace("    needs: [format]", "    needs: [format]\n    when: branch == main"), `the key "when"`},
 	{"an if filter on a step", replace("    needs: [format]", "    needs: [format]\n    if: always"), `the key "if"`},

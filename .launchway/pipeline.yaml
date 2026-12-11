@@ -27,6 +27,33 @@ supersede: true
 defaults:
   image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
 
+# The throwaway PostgreSQL of the tests: the same image and settings as scripts/ci/test-postgres.sh starts on a laptop. A service
+# starts with the pod of every step that does not name its services, so every step that does not need it says `services: []`.
+# The server's login is a superuser that the test helper uses only to make the three database logins and the databases; the tests
+# connect as the application login. Not credentials of anything.
+containers:
+  test-postgres:
+    image: docker.io/library/postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
+    service: true
+    env:
+      POSTGRES_USER: launchway
+      POSTGRES_PASSWORD: launchway
+      POSTGRES_DB: postgres
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=scram-sha-256
+      PGDATA: /tmp/pgdata
+      PGSERVICEFILE: /tmp/pg_service.conf
+      PGSERVICE: local
+    command:
+      - sh
+      - -c
+      - printf '[local]\nhost=/tmp\n' > /tmp/pg_service.conf && exec docker-entrypoint.sh postgres -c unix_socket_directories=/tmp -c max_connections=500 -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=256MB
+    ready:
+      run: PGPASSWORD=launchway psql -h 127.0.0.1 -U launchway -d postgres -tAc 'select 1' | grep -qx 1
+      every: 2s
+      within: 120s
+    cpu: 1
+    memory: 1Gi
+
 steps:
   # ---- the judge: main's gates over main's protected files and this change's others --------------------
   judge:
@@ -39,6 +66,7 @@ steps:
   # ---- quick gates ---------------------------------------------------------------------------------
   format:
     description: gofmt and goimports, go vet, go mod tidy
+    services: []
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
@@ -58,6 +86,7 @@ steps:
 
   architecture:
     description: Import rules, banned calls, forbidden comments, tolerated-list files, this pipeline against the Makefile
+    services: []
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
@@ -73,6 +102,7 @@ steps:
 
   lint:
     description: golangci-lint with the strict configuration, no baseline
+    services: []
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
@@ -93,6 +123,7 @@ steps:
 
   shell:
     description: shellcheck over every script
+    services: []
     cache:
       - name: tools
         paths: [bin/tools]
@@ -107,6 +138,7 @@ steps:
 
   docs:
     description: Relative links, anchors and spelling in the Markdown
+    services: []
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
@@ -127,6 +159,7 @@ steps:
 
   dependencies:
     description: Reachable known vulnerabilities, and the licence of every dependency
+    services: []
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
@@ -147,6 +180,7 @@ steps:
 
   secrets:
     description: No secret anywhere in the Git history
+    services: []
     cache:
       - name: tools
         paths: [bin/tools]
