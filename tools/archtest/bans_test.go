@@ -391,7 +391,7 @@ var checkers = map[string]func(*source, rule) []hit{
 	"literal": checkLiteral, "roundtrip": checkRoundTrip, "httpclient": checkHTTPClient, "ifacemethod": checkIfaceMethods,
 	"discard": checkDiscard, "conversion": checkConversion, "emptytable": checkEmptyTable,
 	"sqltext": checkSQLText, "embedsql": checkEmbedSQL, "stmtcall": checkStmtCall, "importonly": checkImportOnly,
-	"reflectcall": checkReflect, "unboundopt": checkUnbound, "kernelimport": checkKernelImport,
+	"reflectcall": checkReflect, "unboundopt": checkUnbound, "kernelimport": checkKernelImport, "closurectx": checkClosureContext,
 }
 
 // applies reports whether a rule covers a file. A home is one exact package (a directory), never a tree.

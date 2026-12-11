@@ -22,6 +22,12 @@
 // for ever) and two bindings in one piece of work have no meaning. Work that spans steps is done in one fn, or as sequential
 // InOrg calls that each finish before the next begins.
 //
+// ErrNested is found through the context fn is given, so a call that uses another context (the caller's, captured by the
+// closure, or a fresh one) is not seen: Go has no per-goroutine state to find it by. Two things hold the rest. The
+// architecture rule door-context refuses a function given to InOrg that names a context declared outside it or makes a
+// root one, and a transaction waits only the pool's AcquireTimeout for a connection and then fails with
+// data.ErrPoolExhausted, so such a call cannot wait for ever.
+//
 // # Scope is a parameter, never read from the context
 //
 // A function that works for an Organization takes a Scope as a parameter, explicitly. The context carries the

@@ -203,6 +203,51 @@ func checkKernelImport(s *source, r rule) []hit {
 	return out
 }
 
+// checkClosureContext refuses a function literal given to one of the doors (the rule's targets, named from the module's root)
+// that refers to a context.Context declared outside it, or makes a root context inside it: the door marks the context it
+// gives the function, so only that one is known to be inside, and a call that uses another (the caller's, captured by the
+// closure, or a fresh root) can open a second transaction while the first holds its connection.
+func checkClosureContext(s *source, r rule) []hit {
+	if s.info == nil {
+		return nil
+	}
+	var out []hit
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || !slices.Contains(r.Targets, s.keyOf(s.info.Uses[calleeIdent(ast.Unparen(call.Fun))])) {
+			return true
+		}
+		for _, arg := range call.Args {
+			if lit, isLit := ast.Unparen(arg).(*ast.FuncLit); isLit {
+				out = append(out, s.outsideContexts(lit)...)
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// outsideContexts are the places in a function literal that name a context declared outside it or make a root one.
+func (s *source) outsideContexts(lit *ast.FuncLit) []hit {
+	var out []hit
+	ast.Inspect(lit.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Ident:
+			v, ok := s.info.Uses[n].(*types.Var)
+			if ok && isContext(v.Type()) && (v.Pos() < lit.Pos() || v.Pos() >= lit.End()) {
+				out = append(out, hit{n.Pos(), "the context " + n.Name + " is declared outside the function given to the door"})
+			}
+		case *ast.CallExpr:
+			switch key := s.keyOf(s.info.Uses[calleeIdent(ast.Unparen(n.Fun))]); key {
+			case "context.Background", "context.TODO":
+				out = append(out, hit{n.Pos(), "a root context is made inside the function given to the door"})
+			}
+		}
+		return true
+	})
+	return out
+}
+
 // wallViolation is a package that registers module migrations and has no test of the wall.
 type wallViolation struct{ rel, msg string }
 

@@ -25,8 +25,8 @@ func df(name, path, src, want string, more ...map[string]string) dataFixture {
 
 // tenancyFixture is a tree with a tenancy package, so the fixtures can use what the rules about it name.
 var tenancyFixture = map[string]string{
-	"kernel/tenancy/t.go":       "package tenancy\n\nfunc InOrg() {}\n\nfunc OrganizationIDFromContext() {}\n",
-	"kernel/tenancy/admin/a.go": "package admin\n\ntype Cell struct{}\n\nfunc (*Cell) GetByID()       {}\nfunc (*Cell) BeginDeletion() {}\nfunc (*Cell) Sweep()         {}\nfunc (*Cell) List()          {}\nfunc (*Cell) SetLimit()      {}\n\nfunc New() *Cell { return nil }\n\nfunc Global() {}\n\nfunc OrgScope() {}\n",
+	"kernel/tenancy/t.go":       "package tenancy\n\nfunc InOrg(args ...any) {}\n\nfunc OrganizationIDFromContext() {}\n",
+	"kernel/tenancy/admin/a.go": "package admin\n\ntype Cell struct{}\n\nfunc (*Cell) GetByID()       {}\nfunc (*Cell) BeginDeletion() {}\nfunc (*Cell) Sweep()         {}\nfunc (*Cell) List()          {}\nfunc (*Cell) SetLimit()      {}\n\nfunc New() *Cell { return nil }\n\nfunc Global(args ...any) {}\n\nfunc OrgScope() {}\n",
 }
 
 // wallFixture is a tree with the type of module migrations and the wall suite's entry points.
@@ -118,6 +118,12 @@ var tenancyFixtures = []dataFixture{
 	tf("a module with no table", "modules/m/m_test.go", wallModule(""), "wall-tested", wallFixture),
 	tf("a module's table assigned later", "modules/m/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()[:0]\n}\n", "wall-tested", wallFixture),
 	tf("a module's table assigned from the generated call", "modules/m/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()\n}\n", "", wallFixture),
+	tf("a door's function that uses the caller's context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),
+	tf("a door's function that makes a root context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f() {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = context.Background(), inner })\n}\n", "door-context", tenancyFixture),
+	tf("a door's function that makes a todo context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f() {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = context.TODO(), inner })\n}\n", "door-context", tenancyFixture),
+	tf("the kernel-work door's function that uses the caller's context", "kernel/jobs/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy/admin\"\n)\n\nfunc f(ctx context.Context) {\n\tadmin.Global(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),
+	tf("a door's function that uses only its own context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(inner context.Context) { _ = inner })\n\t_ = ctx\n}\n", "", tenancyFixture),
+	tf("a door's function that shadows the outer name with its own parameter", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(ctx context.Context) { _ = ctx })\n}\n", "", tenancyFixture),
 	tf("a local function called Global", "modules/m/a.go", head+"func Global() {}\n\nfunc f() { Global() }\n", "", nil),
 }
 

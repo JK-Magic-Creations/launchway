@@ -87,6 +87,46 @@ func TestAPoolOfFourWithFourNestedCallersDoesNotHang(t *testing.T) {
 	}
 }
 
+// A nested call that uses the caller's own context (captured by the closure) is not marked as nested: it asks for a second
+// connection. With every connection held that wait would last for ever; it now ends with a clear error after the bound.
+func TestAPoolOfFourWithFourCallersUsingTheOuterContextFailsFastNotForEver(t *testing.T) {
+	url := testlib.DatabaseURL(t, fixture.Source())
+	pool, err := data.Open(t.Context(), data.Config{URL: url, MaxConns: 4, AcquireTimeout: 500 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	cell := cellOn(t, pool, "c1")
+	org := mustCreate(t, cell, "pooled-outer")
+	outerCtx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	var holding sync.WaitGroup
+	holding.Add(4)
+	errs, outer := make([]error, 4), make([]error, 4)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			outer[i] = InOrg(outerCtx, OrgScope(org), Options{}, func(context.Context, Tx) error {
+				holding.Done()
+				holding.Wait() // every connection is held before anyone asks for a second
+				errs[i] = InOrg(outerCtx, OrgScope(org), Options{}, func(context.Context, Tx) error { return nil })
+				return nil
+			})
+		}()
+	}
+	wg.Wait()
+	for i, e := range errs {
+		if outer[i] != nil || !errors.Is(e, data.ErrPoolExhausted) {
+			t.Errorf("caller %d: %v, %v: want the second ask refused with ErrPoolExhausted", i, outer[i], e)
+		}
+	}
+	if outerCtx.Err() != nil {
+		t.Fatal("the callers did not finish in time")
+	}
+}
+
 func TestSequentialCallsAndTheContextMarkOfAFinishedCallAreFine(t *testing.T) {
 	w := newWorld(t)
 	var kept context.Context

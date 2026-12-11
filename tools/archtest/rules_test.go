@@ -48,7 +48,7 @@ var knownKinds = map[string]bool{
 	"import": true, "ref": true, "errtext": true, "gostmt": true, "comment": true, "dotimport": true,
 	"identwords": true, "init": true, "pkgvar": true, "generated": true, "testmain": true, "noassert": true,
 	"literal": true, "roundtrip": true, "httpclient": true, "ifacemethod": true, "discard": true, "conversion": true, "emptytable": true,
-	"sqltext": true, "embedsql": true, "stmtcall": true, "importonly": true, "reflectcall": true, "unboundopt": true, "kernelimport": true, "walltested": true,
+	"sqltext": true, "embedsql": true, "stmtcall": true, "importonly": true, "reflectcall": true, "unboundopt": true, "kernelimport": true, "walltested": true, "closurectx": true,
 }
 
 var knownScopes = map[string]bool{"code": true, "tests": true, "all": true}
