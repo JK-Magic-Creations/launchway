@@ -174,12 +174,11 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		{"promote Organizations that are due", claim, "promoteDueOrganizations", false, []string{none, "100"}},
 	}
 	for _, c := range cases {
-		stmt := testlib.GeneratedQuery(t, c.dir, c.query)
 		var plan testlib.Plan
 		if c.bound {
-			plan = testlib.ExplainGenericBound(t, w.url, org, stmt, c.args...)
+			plan = testlib.ExplainGenericBound(t, w.url, org, c.dir, c.query, c.args...)
 		} else {
-			plan = testlib.ExplainGeneric(t, w.url, stmt, c.args...)
+			plan = testlib.ExplainGeneric(t, w.url, c.dir, c.query, c.args...)
 		}
 		t.Logf("%-36s indexes %v, seq scans %v, rows returned %d, rows read and thrown away %d", c.name, plan.Indexes, plan.SeqScans, plan.Returned, plan.Discarded)
 		if len(plan.SeqScans) != 0 {

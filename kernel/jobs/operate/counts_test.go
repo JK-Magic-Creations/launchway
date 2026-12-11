@@ -162,7 +162,7 @@ func mixedOperations(ctx context.Context, w *world, scopes []tenancy.Scope, clie
 func TestReadingTheCountsNeverTouchesTheJobsTable(t *testing.T) {
 	w := newWorld(t, nil, nil)
 	testlib.Analyze(t, w.url, "kernel.job_counts")
-	plan := testlib.ExplainGeneric(t, w.url, testlib.GeneratedQuery(t, "kernel/jobs/internal/claimdb", "operatorView"), "NULL::timestamptz")
+	plan := testlib.ExplainGeneric(t, w.url, "kernel/jobs/internal/claimdb", "operatorView", "NULL::timestamptz")
 	t.Logf("indexes %v, seq scans %v", plan.Indexes, plan.SeqScans)
 	for _, table := range plan.SeqScans {
 		if table != "kernel.job_counts" && table != "job_counts" && table != "kernel.job_count_changes" && table != "job_count_changes" {

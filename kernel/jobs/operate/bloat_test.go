@@ -125,12 +125,11 @@ func TestPromotingDueOrganizationsReadsThroughAnIndexWithAndWithoutStatistics(t 
 			t.Fatal(err)
 		}
 	}
-	stmt := testlib.GeneratedQuery(t, "kernel/jobs/internal/claimdb", "promoteDueOrganizations")
 	for _, analysed := range []bool{false, true} {
 		if analysed {
 			testlib.Analyze(t, w.url, "kernel.job_orgs")
 		}
-		plan := testlib.ExplainGeneric(t, w.url, stmt, "NULL::timestamptz", "100")
+		plan := testlib.ExplainGeneric(t, w.url, "kernel/jobs/internal/claimdb", "promoteDueOrganizations", "NULL::timestamptz", "100")
 		if len(plan.SeqScans) != 0 {
 			t.Errorf("with statistics %v the promotion reads %v from beginning to end", analysed, plan.SeqScans)
 		}

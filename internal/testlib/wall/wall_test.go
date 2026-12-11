@@ -232,12 +232,12 @@ func TestABoundPlanSeesTheRowsOfItsOrganizationAndAnUnboundOneSeesNone(t *testin
 			t.Fatal(err)
 		}
 	}
-	stmt := testlib.GeneratedQuery(t, "internal/testlib/wall/example/notesdb", "listNotes")
+	dir := "internal/testlib/wall/example/notesdb"
 	args := []string{"'" + o.ID().String() + "'::uuid", "'00000000-0000-0000-0000-000000000000'::uuid", "10"}
-	if p := testlib.ExplainGeneric(t, url, stmt, args...); p.Returned != 0 {
+	if p := testlib.ExplainGeneric(t, url, dir, "listNotes", args...); p.Returned != 0 {
 		t.Errorf("an unbound plan returned %d rows", p.Returned)
 	}
-	if p := testlib.ExplainGenericBound(t, url, o.ID().String(), stmt, args...); p.Returned != 3 {
+	if p := testlib.ExplainGenericBound(t, url, o.ID().String(), dir, "listNotes", args...); p.Returned != 3 {
 		t.Errorf("a bound plan returned %d rows, want 3", p.Returned)
 	}
 }
