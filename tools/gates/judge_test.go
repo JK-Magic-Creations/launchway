@@ -733,7 +733,7 @@ func TestJudgeE2EGateSkipsOnlyWhenItIsSureNothingProtectedChanged(t *testing.T) 
 		t.Helper()
 		resultFile := filepath.Join(t.TempDir(), "result")
 		write(t, filepath.Dir(resultFile), filepath.Base(resultFile), "")
-		r := command(t, repo, append(env, "GATE_RESULT_FILE="+resultFile, "LAUNCHWAY_JUDGE="), "sh", filepath.Join(repo, "scripts", "ci", "judge-e2e.sh"))
+		r := command(t, repo, append(append([]string{"JUDGE_E2E_WHEN="}, env...), "GATE_RESULT_FILE="+resultFile, "LAUNCHWAY_JUDGE="), "sh", filepath.Join(repo, "scripts", "ci", "judge-e2e.sh"))
 		return r, repoFileAt(t, filepath.Dir(resultFile), filepath.Base(resultFile))
 	}
 	prepare := func(t *testing.T) string {
