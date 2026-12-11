@@ -127,7 +127,7 @@ judge:
 # owner (exit 3). Run by hand or by the pipeline it always runs; in `make check` it runs only when a protected path
 # differs from the merge base with main. The judge's own run of the gates skips it, so it does not test itself in a loop.
 judge-e2e: tools
-	sh scripts/ci/judge-e2e.sh
+	$(PG) sh scripts/ci/judge-e2e.sh
 
 # The typed queries (sqlc) are generated from the .sql files beside their package, and the generated code is committed.
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.
