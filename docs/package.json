@@ -1,0 +1,22 @@
+{
+  "name": "launchway-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev . --port 5173",
+    "build": "vitepress build .",
+    "preview": "vitepress preview . --port 4173",
+    "check:links": "node tools/check.mjs links",
+    "check:offline": "node tools/check.mjs offline",
+    "check:spelling": "cspell --no-progress --config cspell.json \"**/*.md\"",
+    "check": "npm run build && npm run check:links && npm run check:offline && npm run check:spelling"
+  },
+  "devDependencies": {
+    "cspell": "10.4.0",
+    "github-slugger": "2.0.0",
+    "vitepress": "1.6.4"
+  },
+  "overrides": {
+    "vite": "^6.4.4"
+  }
+}

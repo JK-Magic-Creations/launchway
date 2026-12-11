@@ -1,0 +1,29 @@
+/* Launchway brand colours on top of the default theme. Contrast checked
+   against the default light and dark backgrounds (WCAG AA for text). */
+:root {
+  --vp-c-brand-1: #2f5bd3;
+  --vp-c-brand-2: #2549b0;
+  --vp-c-brand-3: #2f5bd3;
+  --vp-c-brand-soft: rgba(47, 91, 211, 0.14);
+}
+.dark {
+  --vp-c-brand-1: #8aa8ff;
+  --vp-c-brand-2: #a9c0ff;
+  --vp-c-brand-3: #3b67e0;
+  --vp-c-brand-soft: rgba(138, 168, 255, 0.16);
+}
+/* Wide tables scroll inside themselves on narrow screens. */
+.vp-doc table { display: block; overflow-x: auto; }
+.vp-doc img { border-radius: 8px; }
+
+
+
+/* Status chips used on the status and roadmap pages. */
+.chip { display: inline-block; font-size: 12px; font-weight: 700; padding: 0 9px; border-radius: 10px; border: 1px solid currentColor; line-height: 1.6; white-space: nowrap; }
+.chip.merged { color: #17703f; }
+.chip.review { color: #a14d00; }
+.chip.planned { color: #55607a; border-style: dashed; }
+.dark .chip.merged { color: #5fd08f; }
+.dark .chip.review { color: #f2a65a; }
+.dark .chip.planned { color: #b4b8c2; }
+.early-box { border: 2px solid var(--vp-c-brand-1); border-radius: 8px; padding: 12px 18px; margin: 16px 0; }

@@ -1,0 +1,16 @@
+{
+  "version": "0.2",
+  "language": "en-US",
+  "ignorePaths": ["node_modules/**", ".vitepress/**", "public/**", "package*.json"],
+  "ignoreRegExpList": [
+    "/`[^`\\n]*`/g",
+    "/```[\\s\\S]*?```/g",
+    "/\\]\\([^)]*\\)/g",
+    "/https?:\\/\\/\\S+/g",
+    "/<[^>]+>/g"
+  ],
+  "words": [
+    "Launchway", "PostgreSQL", "Kubernetes", "VitePress", "OCI", "CEL", "sqlc", "migcheck", "Podman",
+    "Terraform", "cgo", "licence", "Licence", "licences", "BYPASSRLS", "pgconn", "pgxpool", "pgtype", "timestamptz", "bytea", "tablespace", "unlogged", "Starlark", "subtest", "analysed", "bubblewrap", "sanitiser"
+  ]
+}
