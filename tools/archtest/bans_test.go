@@ -3,27 +3,26 @@ package archtest
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"io/fs"
-	"os"
+	"go/types"
 	"path"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/packages"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 )
 
-// source is one parsed Go file with its imports resolved to full paths.
+// source is one type-checked Go file.
 type source struct {
-	rel     string
-	fset    *token.FileSet
-	file    *ast.File
-	imports map[string]string // name used in this file -> import path
-	isTest  bool
+	rel    string
+	fset   *token.FileSet
+	file   *ast.File
+	info   *types.Info
+	isTest bool
 }
 
 // hit is one place where a rule is broken.
@@ -32,78 +31,59 @@ type hit struct {
 	msg string
 }
 
-// skippedDirs are never searched for Go files.
-var skippedDirs = map[string]bool{".git": true, ".cache": true, "bin": true, "node_modules": true, "vendor": true, "reports": true}
-
-// goFiles lists the Go files under root, relative to it, in a fixed order.
-func goFiles(root string) ([]string, error) {
-	var out []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() && p != root && skippedDirs[d.Name()] {
-			return filepath.SkipDir
-		}
-		if !d.IsDir() && strings.HasSuffix(p, ".go") {
-			rel, relErr := filepath.Rel(root, p)
-			if relErr != nil {
-				return relErr
-			}
-			out = append(out, filepath.ToSlash(rel))
-		}
-		return nil
-	})
-	return out, err
-}
-
-// importName is the name an import is known by in a file that does not rename it.
-func importName(importPath string) string {
-	elems := strings.Split(importPath, "/")
-	last := elems[len(elems)-1]
-	if regexp.MustCompile(`^v[0-9]+$`).MatchString(last) && len(elems) > 1 {
-		last = elems[len(elems)-2]
+// loadSources loads every package under root with its test files, type-checked, and
+// returns each Go file once. A file that does not parse is an error: a scan must not
+// pass because it could not read.
+func loadSources(root string) ([]*source, error) {
+	cfg := &packages.Config{
+		Mode:  packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
+		Dir:   root,
+		Tests: true,
+		Env:   testlib.Env(root),
 	}
-	return last
-}
-
-func parseSource(root, rel string) (*source, error) {
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, filepath.Join(root, filepath.FromSlash(rel)), nil, parser.ParseComments)
+	pkgs, err := packages.Load(cfg, "./...")
 	if err != nil {
-		return nil, fmt.Errorf("parse %s: %w", rel, err)
+		return nil, fmt.Errorf("load packages: %w", err)
 	}
-	s := &source{rel: rel, fset: fset, file: file, imports: map[string]string{}, isTest: strings.HasSuffix(rel, "_test.go")}
-	for _, spec := range file.Imports {
-		p, err := strconv.Unquote(spec.Path.Value)
-		if err != nil {
-			return nil, fmt.Errorf("import in %s: %w", rel, err)
+	seen := map[string]bool{}
+	var out []*source
+	for _, pkg := range pkgs {
+		for _, e := range pkg.Errors {
+			if e.Kind != packages.TypeError {
+				return nil, fmt.Errorf("package %s: %s", pkg.ID, e.Msg)
+			}
 		}
-		name := importName(p)
-		if spec.Name != nil {
-			name = spec.Name.Name
+		for _, file := range pkg.Syntax {
+			name := pkg.Fset.File(file.Pos()).Name()
+			rel, err := filepath.Rel(root, name)
+			if err != nil || strings.HasPrefix(rel, "..") || seen[rel] {
+				continue
+			}
+			seen[rel] = true
+			out = append(out, &source{rel: filepath.ToSlash(rel), fset: pkg.Fset, file: file, info: pkg.TypesInfo,
+				isTest: strings.HasSuffix(rel, "_test.go")})
 		}
-		s.imports[name] = p
 	}
-	return s, nil
+	return out, nil
 }
 
 // resolve returns "importpath.Member" for a selector that names a member of an
-// imported package. A local name that hides the import is not a package use.
+// imported package. A local name that hides the import is not a package use,
+// because the type checker knows which object the name stands for.
 func (s *source) resolve(n ast.Node) (string, bool) {
 	sel, ok := n.(*ast.SelectorExpr)
 	if !ok {
 		return "", false
 	}
 	id, ok := sel.X.(*ast.Ident)
-	if !ok || id.Obj != nil {
-		return "", false
-	}
-	p, ok := s.imports[id.Name]
 	if !ok {
 		return "", false
 	}
-	return p + "." + sel.Sel.Name, true
+	pkgName, ok := s.info.Uses[id].(*types.PkgName)
+	if !ok {
+		return "", false
+	}
+	return pkgName.Imported().Path() + "." + sel.Sel.Name, true
 }
 
 func contains(list []string, s string) bool {
@@ -115,11 +95,15 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// importPath is the path an import spec names, without its quotes.
+func importPath(spec *ast.ImportSpec) string {
+	return strings.Trim(spec.Path.Value, "\"`")
+}
+
 func checkImport(s *source, r rule) []hit {
 	var out []hit
 	for _, spec := range s.file.Imports {
-		p, _ := strconv.Unquote(spec.Path.Value)
-		if contains(r.Targets, p) {
+		if p := importPath(spec); contains(r.Targets, p) {
 			out = append(out, hit{spec.Pos(), "import of " + p})
 		}
 	}
@@ -235,16 +219,18 @@ func isErrorCall(e ast.Expr) bool {
 var textFuncs = []string{"Contains", "ContainsAny", "HasPrefix", "HasSuffix", "EqualFold", "Index", "Count", "MatchString", "Compare", "Cut"}
 
 // errorTexts finds the variables that hold the text of an error.
-func errorTexts(s *source) map[*ast.Object]bool {
-	tainted := map[*ast.Object]bool{}
+func errorTexts(s *source) map[types.Object]bool {
+	tainted := map[types.Object]bool{}
 	ast.Inspect(s.file, func(n ast.Node) bool {
 		as, ok := n.(*ast.AssignStmt)
 		if !ok || len(as.Lhs) != len(as.Rhs) {
 			return true
 		}
 		for i, rhs := range as.Rhs {
-			if id, ok := as.Lhs[i].(*ast.Ident); ok && id.Obj != nil && isErrorCall(rhs) {
-				tainted[id.Obj] = true
+			if id, ok := as.Lhs[i].(*ast.Ident); ok && isErrorCall(rhs) {
+				if obj := s.info.ObjectOf(id); obj != nil {
+					tainted[obj] = true
+				}
 			}
 		}
 		return true
@@ -256,31 +242,41 @@ func checkErrText(s *source, _ rule) []hit {
 	tainted := errorTexts(s)
 	isText := func(e ast.Expr) bool {
 		id, ok := e.(*ast.Ident)
-		return isErrorCall(e) || ok && id.Obj != nil && tainted[id.Obj]
+		return isErrorCall(e) || ok && tainted[s.info.ObjectOf(id)]
 	}
 	var out []hit
 	ast.Inspect(s.file, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.CallExpr:
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && contains(textFuncs, sel.Sel.Name) {
-				for _, a := range x.Args {
-					if isText(a) {
-						out = append(out, hit{x.Pos(), "matching on error text"})
-					}
-				}
-			}
-		case *ast.BinaryExpr:
-			if (x.Op == token.EQL || x.Op == token.NEQ) && (isText(x.X) || isText(x.Y)) {
-				out = append(out, hit{x.Pos(), "comparing error text"})
-			}
-		case *ast.SwitchStmt:
-			if x.Tag != nil && isText(x.Tag) {
-				out = append(out, hit{x.Pos(), "switching on error text"})
-			}
+		if msg := errTextUse(n, isText); msg != "" {
+			out = append(out, hit{n.Pos(), msg})
 		}
 		return true
 	})
 	return out
+}
+
+// errTextUse says what a node does with the text of an error, or "" when it does nothing of the kind.
+func errTextUse(n ast.Node, isText func(ast.Expr) bool) string {
+	switch x := n.(type) {
+	case *ast.CallExpr:
+		sel, ok := x.Fun.(*ast.SelectorExpr)
+		if !ok || !contains(textFuncs, sel.Sel.Name) {
+			return ""
+		}
+		for _, a := range x.Args {
+			if isText(a) {
+				return "matching on error text"
+			}
+		}
+	case *ast.BinaryExpr:
+		if (x.Op == token.EQL || x.Op == token.NEQ) && (isText(x.X) || isText(x.Y)) {
+			return "comparing error text"
+		}
+	case *ast.SwitchStmt:
+		if x.Tag != nil && isText(x.Tag) {
+			return "switching on error text"
+		}
+	}
+	return ""
 }
 
 var checkers = map[string]func(*source, rule) []hit{
@@ -307,22 +303,18 @@ func applies(r rule, s *source) bool {
 
 // scanBans reports every broken rule under root as "file:line: [id] what (reason; use ...)".
 func scanBans(root string, rules []rule) ([]string, error) {
-	files, err := goFiles(root)
+	sources, err := loadSources(root)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for _, rel := range files {
-		s, err := parseSource(root, rel)
-		if err != nil {
-			return nil, err
-		}
+	for _, s := range sources {
 		for _, r := range rules {
 			if !applies(r, s) {
 				continue
 			}
 			for _, h := range checkers[r.Kind](s, r) {
-				out = append(out, fmt.Sprintf("%s:%d: [%s] %s: %s; use %s", rel, s.fset.Position(h.pos).Line, r.ID, h.msg, r.Reason, r.Use))
+				out = append(out, fmt.Sprintf("%s:%d: [%s] %s: %s; use %s", s.rel, s.fset.Position(h.pos).Line, r.ID, h.msg, r.Reason, r.Use))
 			}
 		}
 	}
@@ -331,9 +323,9 @@ func scanBans(root string, rules []rule) ([]string, error) {
 
 func TestBannedCallsHoldInRepository(t *testing.T) {
 	root := testlib.Root(t)
-	found, err := os.ReadDir(root)
-	if err != nil || len(found) == 0 {
-		t.Fatalf("cannot read the repository: %v", err)
+	sources, err := loadSources(root)
+	if err != nil || len(sources) < 20 {
+		t.Fatalf("saw %d Go files (%v): the scan would pass by seeing nothing", len(sources), err)
 	}
 	violations, err := scanBans(root, repoRules(t))
 	if err != nil {

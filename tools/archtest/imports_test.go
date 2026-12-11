@@ -1,51 +1,58 @@
 package archtest
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"os/exec"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/packages"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 )
 
-// listedPackage is the part of `go list -json` the import rules read.
+// listedPackage is the part of a loaded package the import rules read.
 type listedPackage struct {
-	ImportPath   string
-	Imports      []string
-	TestImports  []string
-	XTestImports []string
+	ImportPath string
+	Imports    []string
+	// IsTestVariant is true for the copy of a package that is built with its test files, and for external test packages.
+	IsTestVariant bool
 }
 
-// listPackages returns the module path and every package of the module in dir.
+// listPackages returns the module path and every package of the module in dir, with
+// its direct imports. A package with test files comes back twice, once as it is built
+// and once with its tests, so the rules see test imports too.
 func listPackages(t *testing.T, dir string) (string, []listedPackage) {
 	t.Helper()
-	goTool := testlib.NeedTool(t, "go")
-	env := testlib.Env(testlib.Root(t))
-	modCmd := exec.Command(goTool, "list", "-m")
-	modCmd.Dir, modCmd.Env = dir, env
-	module, err := modCmd.Output()
-	if err != nil {
-		t.Fatalf("go list -m: %v", err)
+	cfg := &packages.Config{
+		Mode:  packages.NeedName | packages.NeedImports | packages.NeedModule,
+		Dir:   dir,
+		Tests: true,
+		Env:   testlib.Env(testlib.Root(t)),
 	}
-	listCmd := exec.Command(goTool, "list", "-e", "-json", "./...")
-	listCmd.Dir, listCmd.Env = dir, env
-	out, err := listCmd.Output()
+	pkgs, err := packages.Load(cfg, "./...")
 	if err != nil {
-		t.Fatalf("go list: %v", err)
+		t.Fatalf("load packages: %v", err)
 	}
-	var pkgs []listedPackage
-	dec := json.NewDecoder(bytes.NewReader(out))
-	for dec.More() {
-		var p listedPackage
-		if err := dec.Decode(&p); err != nil {
-			t.Fatalf("decode go list: %v", err)
+	module := ""
+	var out []listedPackage
+	for _, p := range pkgs {
+		if strings.HasSuffix(p.ID, ".test") {
+			continue // the generated test main package
 		}
-		pkgs = append(pkgs, p)
+		if p.Module != nil {
+			module = p.Module.Path
+		}
+		imports := make([]string, 0, len(p.Imports))
+		for path := range p.Imports {
+			imports = append(imports, path)
+		}
+		out = append(out, listedPackage{
+			ImportPath:    strings.TrimSuffix(p.PkgPath, "_test"),
+			Imports:       imports,
+			IsTestVariant: p.ID != p.PkgPath,
+		})
 	}
-	return strings.TrimSpace(string(module)), pkgs
+	return module, out
 }
 
 // within reports whether path is dir or lies under it.
@@ -69,14 +76,13 @@ func moduleOf(module, pkg string) string {
 func importViolations(module string, pkgs []listedPackage) []string {
 	var out []string
 	for _, p := range pkgs {
-		all := append(append(append([]string{}, p.Imports...), p.TestImports...), p.XTestImports...)
-		for _, imp := range all {
+		for _, imp := range p.Imports {
 			if msg := layerViolation(module, p.ImportPath, imp); msg != "" {
 				out = append(out, fmt.Sprintf("%s imports %s: %s", p.ImportPath, imp, msg))
 			}
 		}
 		for _, imp := range p.Imports {
-			if within(imp, module+"/internal/testlib") {
+			if !p.IsTestVariant && within(imp, module+"/internal/testlib") {
 				out = append(out, fmt.Sprintf("%s imports %s: test helpers are for test files only", p.ImportPath, imp))
 			}
 		}

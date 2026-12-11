@@ -14,9 +14,9 @@ type recorder struct {
 
 type stop struct{}
 
-func (r *recorder) Helper() {}
+func (*recorder) Helper() {}
 
-func (r *recorder) Fatalf(format string, args ...any) {
+func (r *recorder) Fatalf(format string, _ ...any) {
 	r.failed = format
 	panic(stop{})
 }

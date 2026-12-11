@@ -1,0 +1,96 @@
+# golangci-lint configuration (v2). One file, no exclusions, no baseline: any finding fails.
+# Adding an exclusion, a preset, a path rule or a suppression comment is refused by tools/archtest.
+version: "2"
+
+run:
+  timeout: 10m
+  tests: true
+  modules-download-mode: readonly
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - errorlint
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    - gosec
+    - bodyclose
+    - contextcheck
+    - noctx
+    - sqlclosecheck
+    - rowserrcheck
+    - nilerr
+    - unconvert
+    - revive
+    - gocyclo
+    - funlen
+    - dupl
+    - misspell
+  settings:
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+    gocyclo:
+      min-complexity: 15
+    funlen:
+      lines: 70
+      statements: 45
+    dupl:
+      threshold: 100
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-return
+        - name: error-strings
+        - name: error-naming
+        - name: exported
+        - name: package-comments
+        - name: increment-decrement
+        - name: var-declaration
+        - name: var-naming
+        - name: range
+        - name: receiver-naming
+        - name: time-naming
+        - name: unexported-return
+        - name: indent-error-flow
+        - name: errorf
+        - name: empty-block
+        - name: superfluous-else
+        - name: unreachable-code
+        - name: redefines-builtin-id
+        - name: unused-parameter
+        - name: unused-receiver
+        - name: bool-literal-in-expr
+        - name: constant-logical-expr
+        - name: early-return
+        - name: modifies-parameter
+        - name: string-of-int
+        - name: defer
+        - name: duplicated-imports
+        - name: import-shadowing
+        - name: struct-tag
+        - name: use-any
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/jk-magic-creations/launchway-kernel
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

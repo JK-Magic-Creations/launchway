@@ -1,0 +1,154 @@
+// Package check finds broken relative links and anchors in Markdown files.
+// Links to other sites are not followed: the check needs no network.
+package check
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+var (
+	linkPattern    = regexp.MustCompile(`!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
+	headingPattern = regexp.MustCompile(`^#{1,6}\s+(.*?)\s*#*\s*$`)
+	skippedDirs    = map[string]bool{".git": true, ".cache": true, "bin": true, "node_modules": true, "vendor": true}
+	slugDrop       = regexp.MustCompile(`[^\p{L}\p{N}\s_-]`)
+)
+
+// slug turns a heading into the anchor GitHub gives it.
+func slug(heading string) string {
+	s := strings.ToLower(strings.TrimSpace(heading))
+	s = strings.NewReplacer("`", "", "*", "").Replace(s)
+	return strings.ReplaceAll(slugDrop.ReplaceAllString(s, ""), " ", "-")
+}
+
+// scan returns the links and the heading anchors of one file, ignoring fenced code.
+func scan(path string) ([]link, map[string]bool, error) {
+	file, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return nil, nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	links, anchors, scanErr := scanLines(file)
+	if closeErr := file.Close(); scanErr == nil && closeErr != nil {
+		scanErr = fmt.Errorf("close %s: %w", path, closeErr)
+	}
+	return links, anchors, scanErr
+}
+
+func scanLines(r io.Reader) (links []link, anchors map[string]bool, err error) {
+	anchors = map[string]bool{}
+	fenced := false
+	scanner := bufio.NewScanner(r)
+	for n := 1; scanner.Scan(); n++ {
+		line := scanner.Text()
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			fenced = !fenced
+			continue
+		}
+		if fenced {
+			continue
+		}
+		if m := headingPattern.FindStringSubmatch(line); m != nil {
+			anchors[slug(m[1])] = true
+		}
+		for _, m := range linkPattern.FindAllStringSubmatch(line, -1) {
+			links = append(links, link{target: m[1], line: n})
+		}
+	}
+	return links, anchors, scanner.Err()
+}
+
+type link struct {
+	target string
+	line   int
+}
+
+// markdownFiles lists the Markdown files under root.
+func markdownFiles(root string) ([]string, error) {
+	var out []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && p != root && skippedDirs[d.Name()]:
+			return filepath.SkipDir
+		case !d.IsDir() && strings.HasSuffix(p, ".md"):
+			out = append(out, p)
+		}
+		return nil
+	})
+	return out, err
+}
+
+func external(target string) bool {
+	return strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:")
+}
+
+// Links returns one problem for every relative link under root whose file or anchor does not exist.
+func Links(root string) ([]string, error) {
+	files, err := markdownFiles(root)
+	if err != nil {
+		return nil, fmt.Errorf("list Markdown files: %w", err)
+	}
+	if len(files) == 0 {
+		return []string{"no Markdown files found: a check that sees nothing passes nothing"}, nil
+	}
+	cache := map[string]map[string]bool{}
+	var problems []string
+	for _, f := range files {
+		links, own, err := scan(f)
+		if err != nil {
+			return nil, err
+		}
+		cache[f] = own
+		for _, l := range links {
+			if msg := judge(f, l, cache); msg != "" {
+				problems = append(problems, fmt.Sprintf("%s:%d: %s", relative(root, f), l.line, msg))
+			}
+		}
+	}
+	return problems, nil
+}
+
+// judge returns what is wrong with one link, or "".
+func judge(from string, l link, cache map[string]map[string]bool) string {
+	if external(l.target) {
+		return ""
+	}
+	pathPart, anchor, _ := strings.Cut(l.target, "#")
+	dest := from
+	if pathPart != "" {
+		dest = filepath.Join(filepath.Dir(from), filepath.FromSlash(pathPart))
+		if _, err := os.Stat(dest); err != nil {
+			return "link to a file that does not exist: " + l.target
+		}
+	}
+	if anchor == "" || !strings.HasSuffix(dest, ".md") {
+		return ""
+	}
+	anchors, ok := cache[dest]
+	if !ok {
+		var err error
+		if _, anchors, err = scan(dest); err != nil {
+			return err.Error()
+		}
+		cache[dest] = anchors
+	}
+	if !anchors[anchor] {
+		return "link to a heading that does not exist: " + l.target
+	}
+	return ""
+}
+
+// relative names a file relative to root, or as given when that is not possible.
+func relative(root, file string) string {
+	if rel, err := filepath.Rel(root, file); err == nil {
+		return rel
+	}
+	return file
+}

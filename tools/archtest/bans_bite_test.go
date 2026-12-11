@@ -72,7 +72,7 @@ var banFixtures = []banFixture{
 
 	{"skip", "kernel/a/a_test.go", head + "import \"testing\"\n\nfunc TestA(t *testing.T) { t.Skip(\"x\") }\n", "skip"},
 	{"skipf", "kernel/a/a_test.go", head + "import \"testing\"\n\nfunc TestA(t *testing.T) { t.Skipf(\"x\") }\n", "skip"},
-	{"skip now", "kernel/a/a_test.go", head + "import \"testing\"\n\nfunc TestA(b *testing.B) { b.SkipNow() }\n", "skip"},
+	{"skip now", "kernel/a/a_test.go", head + "import \"testing\"\n\nfunc helper(b *testing.B) { b.SkipNow() }\n", "skip"},
 	{"skip in a helper", "internal/testlib/t.go", head + "import \"testing\"\n\nfunc N(t testing.TB) { t.Skip() }\n", "skip"},
 
 	{"dot import", "kernel/a/a.go", head + "import . \"fmt\"\n\nfunc f() { Println() }\n", "dot-import"},
@@ -125,18 +125,9 @@ func TestScanRefusesUnparsableFiles(t *testing.T) {
 	}
 }
 
-func TestScanSeesFilesInEveryDirectory(t *testing.T) {
-	files, err := goFiles(writeTree(t, map[string]string{
-		"a/b/c/d.go": "package d\n", "node_modules/x/y.go": "package y\n", ".cache/z.go": "package z\n"}))
-	if err != nil || len(files) != 1 || files[0] != "a/b/c/d.go" {
-		t.Fatalf("got %v, %v", files, err)
-	}
-}
-
-func TestImportNames(t *testing.T) {
-	for in, want := range map[string]string{"time": "time", "net/http": "http", "math/rand/v2": "rand"} {
-		if got := importName(in); got != want {
-			t.Errorf("importName(%q) = %q, want %q", in, got, want)
-		}
+func TestScanSeesNestedDirectoriesAndTestFiles(t *testing.T) {
+	sources, err := loadSources(writeTree(t, map[string]string{"a/b/c/d.go": "package d\n", "a/b/c/d_test.go": "package d\n"}))
+	if err != nil || len(sources) != 2 {
+		t.Fatalf("got %d files, %v; want 2", len(sources), err)
 	}
 }
