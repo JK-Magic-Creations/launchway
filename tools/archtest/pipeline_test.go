@@ -61,6 +61,7 @@ func pipelineFindings(root string) ([]string, error) {
 	out = append(out, check.PipelineFindings(string(raw))...)
 	out = append(out, keyAndImageFindings(generic, "")...)
 	out = append(out, stepFindings(doc, string(makefile))...)
+	out = append(out, judgeStepFindings(raw)...)
 	return append(out, pinFindings(string(makefile))...), nil
 }
 
@@ -111,7 +112,9 @@ func stepFindings(doc pipelineDoc, makefile string) []string {
 	run := map[string]bool{}
 	names := make([]string, 0, len(doc.Steps))
 	for name := range doc.Steps {
-		names = append(names, name)
+		if name != judgeStep {
+			names = append(names, name)
+		}
 	}
 	sort.Strings(names)
 	for _, name := range names {
@@ -128,6 +131,49 @@ func stepFindings(doc pipelineDoc, makefile string) []string {
 		}
 	}
 	return append(out, gateSetFindings(gates, run)...)
+}
+
+// judgeStep is the step that runs the judge. It runs the script directly, never a make target: the Makefile
+// belongs to the change, and the pipeline file and the script are the target branch's.
+const (
+	judgeStep = "judge"
+	judgeLine = "sh scripts/ci/judge.sh refs/remotes/origin/main"
+)
+
+// judgeStepFindings requires the judge step to exist, to be the first step of the file and to run only the judge
+// line; no other step may run the judge.
+func judgeStepFindings(raw []byte) []string {
+	var doc struct {
+		Steps yaml.Node `yaml:"steps"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil || len(doc.Steps.Content) == 0 {
+		return nil
+	}
+	var out []string
+	if doc.Steps.Content[0].Value != judgeStep {
+		out = append(out, "the first step must be "+judgeStep+", which runs the judge")
+	}
+	for i := 0; i+1 < len(doc.Steps.Content); i += 2 {
+		var step pipelineStep
+		if err := doc.Steps.Content[i+1].Decode(&step); err != nil {
+			continue
+		}
+		name := doc.Steps.Content[i].Value
+		for _, line := range strings.Split(step.Run, "\n") {
+			line = strings.TrimSpace(line)
+			switch {
+			case line == "" || strings.HasPrefix(line, "#"):
+			case name == judgeStep && line != judgeLine:
+				out = append(out, "step judge runs "+line+", and only "+judgeLine+" is allowed")
+			case name != judgeStep && strings.Contains(line, "judge"):
+				out = append(out, "step "+name+" runs the judge, which only step judge may")
+			}
+		}
+		if name == judgeStep && strings.TrimSpace(step.Run) == "" {
+			out = append(out, "step judge runs nothing")
+		}
+	}
+	return out
 }
 
 // gateSetFindings reports gates the pipeline never runs and targets it runs that are not gates.
@@ -234,6 +280,8 @@ const goodPipeline = `pipeline: x
 defaults:
   image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
 steps:
+  judge:
+    run: sh scripts/ci/judge.sh refs/remotes/origin/main
   format:
     run: |
       . scripts/ci/go-env.sh
@@ -266,6 +314,11 @@ var pipelineFixtures = []struct {
 	edit func(string, string) (string, string)
 	want string
 }{
+	{"a first step that is not the judge", replace("  judge:\n    run: sh scripts/ci/judge.sh refs/remotes/origin/main\n  format:", "  format:"), "the first step must be judge"},
+	{"a judge that runs a make target", replace("run: sh scripts/ci/judge.sh refs/remotes/origin/main", "run: make fmt"), "only sh scripts/ci/judge.sh"},
+	{"a judge against another base", replace("origin/main", "origin/dev"), "only sh scripts/ci/judge.sh"},
+	{"a judge that sources the change", replace("run: sh scripts/ci/judge.sh refs/remotes/origin/main", "run: |\n      . scripts/ci/go-env.sh\n      sh scripts/ci/judge.sh refs/remotes/origin/main"), "only sh scripts/ci/judge.sh"},
+	{"another step that runs the judge", replace("make fmt", "sh scripts/ci/judge.sh refs/heads/main"), "only step judge may"},
 	{"a step that may fail", replace("    needs: [format]", "    needs: [format]\n    on_failure: continue"), "may fail without stopping"},
 	{"an unpinned image", replace("golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666", "golang:1.27.4"), "not pinned by digest"},
 	{"a step that runs something else", replace("make test", "go test ./..."), "not a make target"},

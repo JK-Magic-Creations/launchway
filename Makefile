@@ -12,7 +12,7 @@ SHELL := /bin/sh
 .DEFAULT_GOAL := help
 
 # The gates, in the order `make check` runs them: the quick ones first, then the tests.
-GATES := fmt vet tidy protect arch lint lint-shell docs vulncheck licenses secrets test
+GATES := fmt vet tidy arch lint lint-shell docs vulncheck licenses secrets test
 
 # Pinned tools. A version is an exact release; go install checks the module download against
 # the Go checksum database. shellcheck is a pinned download with a pinned SHA-256
@@ -35,11 +35,12 @@ TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION) $(STAMPS)/govuln
 	$(STAMPS)/goimports-$(GOIMPORTS_VERSION) $(STAMPS)/misspell-$(MISSPELL_VERSION) \
 	$(STAMPS)/shellcheck-$(SHELLCHECK_VERSION)
 
-.PHONY: help check prepush tools $(GATES)
+.PHONY: help check prepush judge tools $(GATES)
 
 help:
 	@echo "make check     every gate, with the time each took: $(GATES)"
 	@echo "make prepush   the same as make check"
+	@echo "make judge     the judge against local main: the gates of main over main's protected files and this change's others"
 	@echo "make tools     install the pinned tools into bin/tools"
 	@echo "make GATE      one gate, for any GATE above"
 
@@ -82,10 +83,11 @@ vet:
 tidy:
 	sh scripts/quality/go-hygiene.sh tidy
 
-# The gate files (rules, lint configuration, this Makefile, the scripts, the pipeline) may only get stricter
-# than on main. The judge is built from the base revision (scripts/quality/protect.sh).
-protect:
-	sh scripts/quality/protect.sh
+# The judge: the gates of main, run over main's protected files and this change's other files, in a clean
+# environment (scripts/ci/judge.sh). It is not one of the gates: the pipeline runs it as its first step, taken
+# from the target branch, and a change to a protected path needs the owner's approval (exit status 3).
+judge:
+	sh scripts/ci/judge.sh refs/heads/main
 
 # Import rules, banned calls, forbidden comments, tolerated-list files, the pipeline against this file.
 # This is the only place tools/archtest runs; the test gate leaves it out.

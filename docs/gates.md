@@ -7,7 +7,6 @@
 | `fmt` | code that `gofmt` or `goimports` would change |
 | `vet` | anything `go vet` reports |
 | `tidy` | a `go.mod` or `go.sum` that `go mod tidy` would change |
-| `protect` | any loosening of the gate files compared with `main` (see below) |
 | `arch` | the import rules, the banned things, the shape of the tree, tolerated-list files, a pipeline that differs from the make targets |
 | `lint` | anything the strict `golangci-lint` configuration reports |
 | `lint-shell` | anything `shellcheck` reports in any script |
@@ -68,17 +67,35 @@ The rules match the object a name stands for, found by the type checker, not the
 - Tolerated-list files and settings: baselines, allow-lists, exemptions, ignore files, failures made to pass (`|| true`, `set +e`, `--exit-zero`, `allow_failure`), shell checks switched off.
 - The pipeline matches the Makefile: it runs exactly the gates, tests wait for everything, images are pinned by digest, tool versions are exact.
 
-## `protect`: the gate files only get stricter
+## The judge: a change is judged by the gates of `main`
 
-`protect` compares `quality/rules.json`, `.golangci.yml`, the `Makefile`, `scripts/`, `.launchway/pipeline.yaml` and the judge itself with the merge base of your change and `main` (`origin/main` when it exists). Nothing can change which; there is no environment variable. The judge is built from the base revision in a directory of its own, so a change cannot weaken the code that judges it.
+A change cannot be trusted to judge itself: it could edit the gates, the scripts that run them, or the file that says what a gate is. So the verdict is never the change's own. `scripts/ci/judge.sh` (run as `make judge` against local `main`, and by the pipeline's first step against `origin/main`) does this:
 
-Allowed: adding rules, targets, linters, gates and steps; narrowing a home; making a limit stricter (a lower complexity limit, a higher coverage floor).
+1. It refuses a history it cannot trust: a shallow clone, replace refs, a grafts file, uncommitted changes, a base that is not `main`, or a `main` whose tip is not an ancestor of your change (rebase first).
+2. It builds a scratch tree with `git read-tree` and `git checkout-index` (never `git archive`; attributes, filters and line-ending conversion are off). The tree holds the **protected files exactly as `main` has them**, and every other file as your change has it. Symlinks and submodules in your files, a second makefile, and a dot-file at the root that no protected path names are refused.
+3. It runs the `make check` of `main` in that tree, in a clean environment: `env -i` with a short list of variables, `SHELL` and `MAKEFLAGS` fixed on the command line, and nothing sourced from your change. **That result is the verdict.**
+4. If your change touches a protected path, it also runs your own `make check`, prints a comparison of what was loosened (information only, never the verdict), lists the protected paths you changed, writes `bin/judge-summary.json` and exits with status 3: the owner's approval is required.
 
-Refused, with a message that names it: a rule or target removed; a home, a licence or a layer added; a scope narrowed; a linter, formatter, analyzer or `revive` rule turned off; a limit raised; a flag such as `-race` or a tool dropped from a recipe or script; a recipe made to ignore failure (a `-` prefix, `@echo` in place of the command, `|| true`, `set +e`, `--exit-zero`, `.IGNORE`, `MAKEFLAGS`); an environment override such as `${NAME:-default}`; a gate removed; a pipeline step removed or running fewer targets; a key outside the permitted lists (`when`, `if`, `branches` and the like on a step).
+Exit status: 0 pass and nothing protected changed; 1 the verdict failed or the history cannot be trusted; 3 the verdict passed and the owner must approve.
 
-`.golangci.yml` has a closed schema: every linter and setting is listed, unknown keys are refused, generated files and tests are linted.
+**The protected set** is the `protected` list in `quality/rules.json`, read from `main`: the `Makefile`, `scripts/`, `tools/`, `quality/`, `.golangci.yml`, `.launchway/`, `.gitattributes`, `.gitignore`, `internal/testlib/`, the test files that pin the exported surface of each home, and this page. The `go`, `toolchain` and `tool` lines of `go.mod` and the pinned tool versions in the `Makefile` count too. A test refuses a list the judge could not read, a missing required path, and a test file that pins a surface but is not listed.
 
-The pipeline compares with `main`, which it reads as `origin/main`, so its checkout needs the full history and that branch. The one change that introduces the judge is not compared, because there is nothing to hold it to.
+`make check` stays the quick feedback while you work; it runs your own gates. It is not the verdict.
+
+### The first merge is the bootstrap
+
+`main` had no judge before this design. The change that introduces it has nothing to be judged by, so the judge says `BOOTSTRAP`, runs the change's own gates and asks for the owner's approval. After that merge, every branch forked before it fails the ancestor check until it is rebased on the new `main`.
+
+### What the build platform must provide
+
+The judge cannot protect the file that runs it, so the trust root sits outside the change. The platform that builds a pull request must:
+
+- take the pipeline file and `scripts/ci/judge.sh` from the **target branch**, not from the change, and run the judge step first;
+- check out the full history and fetch the target branch as `origin/main`;
+- treat exit status 3 (and any change to a protected path) as needing the **owner's approval** before merge, and refuse to merge on any other non-zero status;
+- not let the change edit its own approval rules.
+
+Everything that remains possible from inside a change is a change to a protected path, and each of those needs the owner.
 
 ## Later
 

@@ -31,6 +31,7 @@ type ruleFile struct {
 	CoverageFloor float64  `json:"coverage_floor"`
 	Licenses      []string `json:"licenses"`
 	Layers        []string `json:"layers"`
+	Protected     []string `json:"protected"`
 	Bans          []rule   `json:"bans"`
 }
 
@@ -54,8 +55,8 @@ func loadRuleFile(path string) (ruleFile, error) {
 	if err := dec.Decode(&file); err != nil {
 		return file, fmt.Errorf("decode rules: %w", err)
 	}
-	if file.CoverageFloor <= 0 || file.CoverageFloor > 100 || len(file.Licenses) == 0 || len(file.Layers) == 0 {
-		return file, fmt.Errorf("rules: coverage_floor, licenses and layers are required")
+	if file.CoverageFloor <= 0 || file.CoverageFloor > 100 || len(file.Licenses) == 0 || len(file.Layers) == 0 || len(file.Protected) == 0 {
+		return file, fmt.Errorf("rules: coverage_floor, licenses, layers and protected are required")
 	}
 	return file, validateRules(file.Bans)
 }
@@ -100,16 +101,17 @@ func TestRulesFileIsValid(t *testing.T) {
 
 func TestRulesFileRefusesTolerance(t *testing.T) {
 	dir := t.TempDir()
-	const head = `{"coverage_floor":80,"licenses":["MIT"],"layers":["kernel"],`
+	const head = `{"coverage_floor":80,"licenses":["MIT"],"layers":["kernel"],"protected":["Makefile"],`
 	cases := map[string]string{
-		"offenders":  head + `"bans":[{"id":"a","kind":"ref","scope":"all","reason":"r","use":"u","offenders":{"x.go":1}}]}`,
-		"unknown":    head + `"bans":[{"id":"a","kind":"nothing","scope":"all","reason":"r","use":"u"}]}`,
-		"scope":      head + `"bans":[{"id":"a","kind":"ref","scope":"some","reason":"r","use":"u"}]}`,
-		"no reason":  head + `"bans":[{"id":"a","kind":"ref","scope":"all"}]}`,
-		"repeated":   head + `"bans":[{"id":"a","kind":"ref","scope":"all","reason":"r","use":"u"},{"id":"a","kind":"ref","scope":"all","reason":"r","use":"u"}]}`,
-		"not json":   `{`,
-		"extra root": head + `"bans":[],"baseline":{}}`,
-		"no floor":   `{"licenses":["MIT"],"layers":["kernel"],"bans":[]}`,
+		"offenders":    head + `"bans":[{"id":"a","kind":"ref","scope":"all","reason":"r","use":"u","offenders":{"x.go":1}}]}`,
+		"unknown":      head + `"bans":[{"id":"a","kind":"nothing","scope":"all","reason":"r","use":"u"}]}`,
+		"scope":        head + `"bans":[{"id":"a","kind":"ref","scope":"some","reason":"r","use":"u"}]}`,
+		"no reason":    head + `"bans":[{"id":"a","kind":"ref","scope":"all"}]}`,
+		"repeated":     head + `"bans":[{"id":"a","kind":"ref","scope":"all","reason":"r","use":"u"},{"id":"a","kind":"ref","scope":"all","reason":"r","use":"u"}]}`,
+		"not json":     `{`,
+		"extra root":   head + `"bans":[],"baseline":{}}`,
+		"no floor":     `{"licenses":["MIT"],"layers":["kernel"],"protected":["Makefile"],"bans":[]}`,
+		"no protected": `{"coverage_floor":80,"licenses":["MIT"],"layers":["kernel"],"bans":[]}`,
 	}
 	for name, body := range cases {
 		path := filepath.Join(dir, name+".json")

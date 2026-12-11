@@ -2,6 +2,24 @@
   "coverage_floor": 80,
   "licenses": ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "MIT", "ISC", "MPL-2.0", "Unlicense", "0BSD"],
   "layers": ["kernel", "modules", "cmd", "tools", "internal/testlib"],
+  "protected": [
+    "Makefile",
+    "scripts/",
+    "tools/",
+    "quality/",
+    ".golangci.yml",
+    ".launchway/",
+    ".gitattributes",
+    ".gitignore",
+    "internal/testlib/",
+    "kernel/clock/clock_test.go",
+    "kernel/httpclient/httpclient_test.go",
+    "kernel/invariant/invariant_test.go",
+    "kernel/proc/proc_test.go",
+    "kernel/spawn/spawn_test.go",
+    "kernel/wait/wait_test.go",
+    "docs/gates.md"
+  ],
   "bans": [
     {
       "id": "sleep",

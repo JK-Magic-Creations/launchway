@@ -5,6 +5,7 @@ package gates
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 type result struct {
 	output string
 	ok     bool
+	code   int
 }
 
 // command runs a program in a directory and returns what it printed and whether it succeeded. The program and
@@ -35,7 +37,12 @@ func command(t *testing.T, dir string, extraEnv []string, name string, args ...s
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
-	return result{output: out.String(), ok: err == nil}
+	code := 0
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		code = exit.ExitCode()
+	}
+	return result{output: out.String(), ok: err == nil, code: code}
 }
 
 // runScript runs one of the repository's scripts, with the pinned tools first on the path.

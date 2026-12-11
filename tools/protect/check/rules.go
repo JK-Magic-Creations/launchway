@@ -18,6 +18,7 @@ type rulesDoc struct {
 	CoverageFloor float64     `json:"coverage_floor"`
 	Licenses      []string    `json:"licenses"`
 	Layers        []string    `json:"layers"`
+	Protected     []string    `json:"protected"`
 	Bans          []rulesRule `json:"bans"`
 }
 
@@ -50,6 +51,9 @@ func compareRules(base, head string) []string {
 	}
 	if extra := added(b.Layers, h.Layers); len(extra) > 0 {
 		out = append(out, list("layers added, which admits code the layer rules never judged:", extra))
+	}
+	if gone := missing(b.Protected, h.Protected); len(gone) > 0 {
+		out = append(out, list("paths removed from the protected set:", gone))
 	}
 	headRules := map[string]rulesRule{}
 	for _, r := range h.Bans {

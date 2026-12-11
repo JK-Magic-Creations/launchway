@@ -3,8 +3,10 @@
 # when this file and the Makefile disagree, when a step may fail without stopping the run, or when an image or a
 # tool is not pinned.
 #
-# The protect step compares the gate files with the target branch, main, which it reads as origin/main: the
-# checkout must hold the full history and that branch.
+# The judge step runs first. This file and scripts/ci/judge.sh must be taken from the target branch by the build
+# platform, and a change to a protected path (quality/rules.json, "protected") needs the owner's approval: the
+# judge exits with status 3 for it. The judge reads the target branch as origin/main, so the checkout must hold the
+# full history and that branch. The other steps are the change's own gates, side by side.
 #
 # The shape: the quick gates run side by side, each in a pod of its own; the tests wait for all of them. Every
 # step blocks: there is no on_failure and no step that only reports.
@@ -26,6 +28,14 @@ defaults:
   image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
 
 steps:
+  # ---- the judge: main's gates over main's protected files and this change's others --------------------
+  judge:
+    description: The gates of the target branch judge this change; protected paths need the owner's approval
+    run: |
+      sh scripts/ci/judge.sh refs/remotes/origin/main
+    resources: { cpu: 2, cpu_limit: 3, memory: 4Gi, memory_limit: 8Gi }
+    timeout: 40m
+
   # ---- quick gates ---------------------------------------------------------------------------------
   format:
     description: gofmt and goimports, go vet, go mod tidy
@@ -43,21 +53,6 @@ steps:
     run: |
       . scripts/ci/go-env.sh
       make fmt vet tidy
-    resources: { cpu: 1, memory: 2Gi }
-    timeout: 10m
-
-  protect:
-    description: The gate files only get stricter than on main, judged by the tool built from main
-    cache:
-      - name: go
-        paths: [.cache/go-mod, .cache/go-build]
-        key: { files: ["go.sum"], text: go-1.27 }
-        fallback: latest
-        max_age: 7d
-        save: never
-    run: |
-      . scripts/ci/go-env.sh
-      make protect
     resources: { cpu: 1, memory: 2Gi }
     timeout: 10m
 
@@ -169,7 +164,7 @@ steps:
   # floor of 80% for every package. It waits for every quick gate.
   test:
     description: Every test under the race detector, and the coverage floor
-    needs: [format, protect, architecture, lint, shell, docs, dependencies, secrets]
+    needs: [format, architecture, lint, shell, docs, dependencies, secrets]
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
