@@ -81,9 +81,13 @@ cache="${HOME:-/var/tmp}/.cache/launchway-judge"
 mkdir -p "$cache"
 state="$(mktemp -d "$cache/state.XXXXXX")"
 run="$(mktemp -d)"
+# rungocache: the Go build cache of this run alone. It starts as a copy of a warm cache that only the trusted step
+# writes and is thrown away with the run, so nothing a run writes to a cache is ever read by another run. (It sits
+# beside the warm cache so that the copy can share blocks.)
+rungocache="$(mktemp -d "$cache/gocache-run.XXXXXX")"
 cleanup() {
-	if chmod -R u+w "$state" "$run" 2>/dev/null; then :; fi
-	rm -rf "$state" "$run"
+	if chmod -R u+w "$state" "$run" "$rungocache" 2>/dev/null; then :; fi
+	rm -rf "$state" "$run" "$rungocache"
 }
 trap cleanup EXIT HUP INT TERM
 mkdir -p "$run/tmp" "$run/home" "$state/home" "$state/tmp"
@@ -93,8 +97,14 @@ tab="$(printf '\t')"
 # ---- the protected set: the base's list (the change's own only in the bootstrap) ------------------------------
 rulesrev="$base"
 [ "$bootstrap" = no ] || rulesrev="$head"
-prot="$(g show "$rulesrev:quality/rules.json" | sed -n '/^  "protected": \[$/,/^  \]/p' | sed -n 's/^    "\([^",\\]*\)",\{0,1\}$/\1/p')"
+# The list is read by layout: one path per line between `  "protected": [` and `  ]`. Any line in that block that does
+# not have that layout, or a block that does not end, fails the judge: a shorter list would protect less.
+protblock="$(g show "$rulesrev:quality/rules.json" | sed -n '/^  "protected": \[$/,/^  \]/p')"
+[ -n "$protblock" ] || die "quality/rules.json of the base lists no protected paths"
+printf '%s\n' "$protblock" | tail -n 1 | grep -qx '  \],\{0,1\}' || die "quality/rules.json: the protected list is missing or does not end with a line of two spaces and a bracket"
+prot="$(printf '%s\n' "$protblock" | sed '1d;$d' | sed -n 's/^    "\([^",\\]*\)",\{0,1\}$/\1/p')"
 [ -n "$prot" ] || die "quality/rules.json of the base lists no protected paths"
+[ "$(printf '%s\n' "$protblock" | sed '1d;$d' | wc -l)" -eq "$(printf '%s\n' "$prot" | wc -l)" ] || die "quality/rules.json: a line of the protected list is not of the form '    \"path\",', and a list read in part would protect less"
 
 # select_paths protected|other: filters tree lines (anything, then TAB, then the path) by the protected list. An entry
 # that ends in / is a directory; any other entry is one file.
@@ -143,12 +153,11 @@ if [ "$bootstrap" = no ]; then
 fi
 
 # ---- environment of every run ---------------------------------------------------------------------------------
-gocache="$(go env GOCACHE)"
 gomodcache="$(go env GOMODCACHE)"
 goroot="$(go env GOROOT)"
 gobin="$(command -v go)" || die "go is not installed"
 gopath="$(dirname "$gobin")"
-mkdir -p "$gocache" "$gomodcache"
+mkdir -p "$gomodcache"
 
 sandbox=none
 if [ "${JUDGE_SANDBOX:-auto}" != none ] && command -v bwrap >/dev/null 2>&1 && bwrap --ro-bind / / --unshare-pid true 2>/dev/null; then
@@ -156,7 +165,7 @@ if [ "${JUDGE_SANDBOX:-auto}" != none ] && command -v bwrap >/dev/null 2>&1 && b
 fi
 echo "judge: the run is isolated with: $sandbox"
 
-# isolate COMMAND...: the command runs where it can write only the run's own directories and the build caches, with a
+# isolate COMMAND...: the command runs where it can write only the run's own directories, its own build cache and the module cache, with a
 # private /tmp, no home directory, and nothing left running afterwards: a sandbox when there is one, otherwise a new
 # session whose whole process group is killed when the command ends.
 isolate() {
@@ -164,7 +173,7 @@ isolate() {
 		bwrap --die-with-parent --new-session --unshare-pid --unshare-ipc --unshare-uts \
 			--ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "${HOME:-/tmp}" \
 			--ro-bind "$goroot" "$goroot" --ro-bind "$gopath" "$gopath" --ro-bind "$cache" "$cache" \
-			--bind "$run" "$run" --bind "$gocache" "$gocache" --bind "$gomodcache" "$gomodcache" \
+			--bind "$run" "$run" --bind "$rungocache" "$rungocache" --bind "$gomodcache" "$gomodcache" \
 			"$@"
 		return
 	fi
@@ -215,40 +224,59 @@ index_of() { GIT_INDEX_FILE="$2" g read-tree "$1"; }
 # in the bootstrap), in a tree that holds nothing of the change, with caches of their own that no run writes.
 toolstore="$state/tools-empty"
 mkdir -p "$toolstore"
-build_tools() {
+trusted_done=no
+# trusted_step: everything that must exist before any code of the change runs, built from the base (the change's own
+# only in the bootstrap) in a tree that holds nothing of the change, with caches that no run writes:
+#  - the tools (`make tools`): the pinned ones and this repository's own gate tools, as binaries in a store the run
+#    sees read-only, so no gate tool is compiled from a cache a run could have written;
+#  - the warm build cache (`make warm`): everything the gates compile, from which the run's own cache is copied.
+trusted_step() {
+	[ "$trusted_done" = no ] || return 0
+	trusted_done=yes
 	bt_tree="$state/toolstree"
 	index_of "$rulesrev" "$state/itools"
 	checkout "$state/itools" "$bt_tree" plain
-	if ! (cd "$bt_tree" && make --no-print-directory -n tools >/dev/null 2>&1); then return 0; fi
-	bt_key="$(g rev-parse "$rulesrev:Makefile")-$(g rev-parse --quiet --verify "$rulesrev:scripts" || echo none)"
 	if [ "$sandbox" = bwrap ]; then
-		toolstore="$cache/tools/$bt_key"
 		bt_gocache="$cache/tools-gocache"
 		bt_gomod="$cache/tools-gomod"
 	else
 		# No sandbox: nothing persistent is safe from the run, so everything is built afresh and discarded.
-		toolstore="$state/tools"
 		bt_gocache="$state/tools-gocache"
 		bt_gomod="$state/tools-gomod"
 	fi
-	mkdir -p "$bt_gocache" "$bt_gomod"
-	if [ ! -e "$toolstore/.complete" ]; then
-		echo "judge: building the gate tools (a trusted step, before any code of the change runs)"
-		rm -rf "$toolstore"
-		mkdir -p "$toolstore" "$bt_tree/bin"
-		ln -s "$toolstore" "$bt_tree/bin/tools"
-		(cd "$bt_tree" && clean_run no "$bt_gocache" "$bt_gomod" "$state/home" "$state/tmp" \
-			make SHELL=/bin/sh MAKEFLAGS= --no-print-directory tools) || die "the gate tools could not be built"
-		: >"$toolstore/.complete"
+	mkdir -p "$bt_gocache" "$bt_gomod" "$bt_tree/bin"
+	if (cd "$bt_tree" && make --no-print-directory -n tools >/dev/null 2>&1); then
+		bt_key="$(g rev-parse "$rulesrev:Makefile")-$(g rev-parse --quiet --verify "$rulesrev:scripts" || echo none)-$(g rev-parse --quiet --verify "$rulesrev:tools" || echo none)"
+		if [ "$sandbox" = bwrap ]; then toolstore="$cache/tools/$bt_key"; else toolstore="$state/tools"; fi
+		if [ ! -e "$toolstore/.complete" ]; then
+			echo "judge: building the gate tools (a trusted step, before any code of the change runs)"
+			rm -rf "$toolstore"
+			mkdir -p "$toolstore"
+			ln -sfn "$toolstore" "$bt_tree/bin/tools"
+			(cd "$bt_tree" && clean_run no "$bt_gocache" "$bt_gomod" "$state/home" "$state/tmp" \
+				make SHELL=/bin/sh MAKEFLAGS= --no-print-directory tools) || die "the gate tools could not be built"
+			: >"$toolstore/.complete"
+		fi
+		ln -sfn "$toolstore" "$bt_tree/bin/tools"
+	fi
+	if (cd "$bt_tree" && make --no-print-directory -n warm >/dev/null 2>&1); then
+		bt_warm_key="$(g rev-parse "$rulesrev:go.mod")-$(g rev-parse --quiet --verify "$rulesrev:go.sum" || echo none)"
+		if [ "$sandbox" = bwrap ]; then warmcache="$cache/gocache-warm/$bt_warm_key"; else warmcache="$state/gocache-warm"; fi
+		mkdir -p "$warmcache"
+		echo "judge: warming the build cache (a trusted step)"
+		(cd "$bt_tree" && clean_run no "$warmcache" "$bt_gomod" "$state/home" "$state/tmp" \
+			make SHELL=/bin/sh MAKEFLAGS= --no-print-directory warm) || die "the build cache could not be warmed from the base"
+		cp -a --reflink=auto "$warmcache/." "$rungocache/"
 	fi
 }
+
 # manifest DIR: the hash of every file and link of a directory.
 manifest() { (cd "$1" && find . \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0r sha256sum 2>&1); }
 
 # modules_ok DIR: the module cache holds exactly what the tree's go.sum says; run before and after the gates.
 modules_ok() {
-	(cd "$1" && clean_run no "$gocache" "$gomodcache" "$state/home" "$state/tmp" go mod download && \
-		clean_run no "$gocache" "$gomodcache" "$state/home" "$state/tmp" go mod verify) >"$state/modules.log" 2>&1
+	(cd "$1" && clean_run no "$state/gocache" "$gomodcache" "$state/home" "$state/tmp" go mod download && \
+		clean_run no "$state/gocache" "$gomodcache" "$state/home" "$state/tmp" go mod verify) >"$state/modules.log" 2>&1
 }
 
 # make_check DIR TOOLS: the gates of DIR, isolated. TOOLS is linked in as bin/tools.
@@ -257,7 +285,7 @@ make_check() {
 		cd "$1"
 		mkdir -p bin
 		ln -s "$2" bin/tools
-		clean_run yes "$gocache" "$gomodcache" "$run/home" "$run/tmp" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory check
+		clean_run yes "$rungocache" "$gomodcache" "$run/home" "$run/tmp" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory check
 	)
 }
 
@@ -331,7 +359,7 @@ if [ "$bootstrap" = no ]; then
 		reason="$odd"
 		echo "judge: refused: $reason" >&2
 	else
-		build_tools
+		trusted_step
 		toolsmanifest="$(manifest "$toolstore")"
 		{ lstree "$head" | select_paths other; lstree "$base" | select_paths protected; } |
 			awk -F '\t' '{ split($1, a, " "); print a[1] " " a[3] "\t" $2 }' |
@@ -365,16 +393,16 @@ if [ "$bootstrap" = yes ] || [ -n "$changed" ]; then
 fi
 if [ "$bootstrap" = yes ] || { [ -n "$changed" ] && [ "$verdict" = pass ]; }; then
 	# (a) the change's own gates, in its own checkout, with a writable copy of the tools.
-	[ "$bootstrap" = no ] || build_tools
+	trusted_step
 	cp -a "$toolstore" "$run/tools-own"
 	index_of "$head" "$state/ihead"
 	checkout "$state/ihead" "$run/own"
 	echo "judge: the change's own gates (information, but they must pass too):"
 	if make_check "$run/own" "$run/tools-own"; then own=pass; else own=fail; fi
 	# (b) what the change loosened, by comparison, with the base's comparison tool: information only.
-	if [ "$bootstrap" = no ] && [ -d "$run/verdict/tools/protect" ] && [ -d "$run/own/tools/protect" ]; then
+	if [ "$bootstrap" = no ] && [ -x "$toolstore/bin/protect" ] && [ -d "$run/own/tools/protect" ]; then
 		echo "judge: what was loosened (information only, never the verdict):"
-		if (cd "$run/verdict" && clean_run yes "$gocache" "$gomodcache" "$run/home" "$run/tmp" go run ./tools/protect "$run/verdict" "$run/own"); then
+		if (cd "$run/verdict" && clean_run yes "$rungocache" "$gomodcache" "$run/home" "$run/tmp" "$toolstore/bin/protect" "$run/verdict" "$run/own"); then
 			echo "judge: the comparison found nothing loosened"
 		else
 			echo "judge: the comparison found the loosening listed above (information only)"

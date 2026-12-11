@@ -31,6 +31,8 @@ const fixtureRules = `{
 const fixtureMakefile = "tools: bin/tools/stamp\n" +
 	"bin/tools/stamp:\n" +
 	"\t@mkdir -p bin/tools/bin && printf '[ ! -e tool-forbidden.txt ] || { echo \"tool: tool-forbidden.txt exists\" >&2; exit 1; }\\n' > bin/tools/bin/checker && touch $@\n" +
+	"warm: tools\n" +
+	"\t@mkdir -p \"$$GOCACHE\" && echo seeded > \"$$GOCACHE/seed\"\n" +
 	"check: tools\n" +
 	"\t@sh scripts/gate.sh\n"
 
@@ -534,4 +536,45 @@ func TestJudgeRefusesAChangeThatDamagesTheRepositoryItReadsFrom(t *testing.T) {
 	attack := "gd=\"$(sed -n 's/.* of //p' .git/FETCH_HEAD | head -1)\"\nfind \"$gd/.git/objects\" -type f -delete\n"
 	change(t, repo, map[string]string{"app-check.sh": attack})
 	refuses(t, judgeMain(t, repo, "JUDGE_SANDBOX=none"), "the gates changed a protected path")
+}
+
+// The build cache of a run is a copy of a cache that only the trusted step writes, and it is thrown away with the run:
+// what one run plants in its cache, an entry or a replacement of a seeded one, is not there in the next.
+func TestJudgeGivesEachRunACacheOfItsOwn(t *testing.T) {
+	for _, env := range []string{"JUDGE_SANDBOX=auto", "JUDGE_SANDBOX=none"} {
+		t.Run(env, func(t *testing.T) {
+			repo := judgeRepo(t)
+			change(t, repo, map[string]string{"app-check.sh": "echo \"first: seed=$(cat \"$GOCACHE/seed\")\"\necho planted > \"$GOCACHE/marker\"\necho tampered > \"$GOCACHE/seed\"\n"})
+			first := judgeMain(t, repo, env)
+			accepts(t, first)
+			if !strings.Contains(first.output, "first: seed=seeded") {
+				t.Fatalf("the first run was not seeded from the warm cache:\n%s", first.output)
+			}
+			change(t, repo, map[string]string{"app-check.sh": "echo \"second: seed=$(cat \"$GOCACHE/seed\") marker=$(ls \"$GOCACHE/marker\" 2>&1 | head -c 4)\"\n"})
+			second := judgeMain(t, repo, env)
+			accepts(t, second)
+			if !strings.Contains(second.output, "second: seed=seeded marker=ls: ") {
+				t.Fatalf("the second run saw what the first one wrote to its cache:\n%s", second.output)
+			}
+		})
+	}
+}
+
+// The protected list is read by layout, and a list read in part dies instead of protecting less.
+func TestJudgeRefusesAProtectedListItCannotReadWhole(t *testing.T) {
+	cases := map[string]string{
+		"two paths on a line":    "{\n  \"protected\": [\n    \"Makefile\",\n    \"scripts/\", \"quality/\",\n    \".gitignore\"\n  ]\n}\n",
+		"a tab for the indent":   "{\n  \"protected\": [\n    \"Makefile\",\n\t\"scripts/\",\n    \".gitignore\"\n  ]\n}\n",
+		"a list that never ends": "{\n  \"protected\": [\n    \"Makefile\",\n    \"scripts/\"\n",
+	}
+	for name, rules := range cases {
+		t.Run(name, func(t *testing.T) {
+			files := judgeFixtureFiles(t)
+			files["quality/rules.json"] = rules
+			repo := gitRepo(t, files)
+			runIn(t, repo, "git", "checkout", "-q", "-b", "change")
+			change(t, repo, map[string]string{"app.txt": "two\n"})
+			refuses(t, judgeMain(t, repo), "protected list")
+		})
+	}
 }

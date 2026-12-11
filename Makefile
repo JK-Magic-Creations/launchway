@@ -35,7 +35,7 @@ TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION) $(STAMPS)/govuln
 	$(STAMPS)/goimports-$(GOIMPORTS_VERSION) $(STAMPS)/misspell-$(MISSPELL_VERSION) \
 	$(STAMPS)/shellcheck-$(SHELLCHECK_VERSION)
 
-.PHONY: help check prepush judge tools $(GATES)
+.PHONY: help check prepush judge tools warm $(GATES)
 
 help:
 	@echo "make check     every gate, with the time each took: $(GATES)"
@@ -49,7 +49,26 @@ check: tools
 
 prepush: check
 
-tools: $(TOOL_STAMPS)
+tools: $(TOOL_STAMPS) $(GATE_STAMP)
+
+# The gate tools of this repository (tools/doccheck, tools/covercheck, tools/protect) are built once, with the pinned
+# tools, into bin/tools/bin, and a gate runs that binary: no gate tool is compiled from a build cache that the tests
+# of the same run could have written. The stamp is keyed by the content of tools/, so it is rebuilt when they change.
+GATE_TOOLS := doccheck covercheck protect
+GATE_KEY := $(shell find tools -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
+GATE_STAMP := $(STAMPS)/gate-tools-$(GATE_KEY)
+$(GATE_STAMP):
+	@mkdir -p $(STAMPS) $(TOOLBIN)
+	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
+	@touch $@
+
+# Compile everything the gates compile, so the judge can seed the build cache of a run from this cache (which only
+# the judge's trusted step writes). Nothing is run: the test binaries are built and not started.
+warm: tools
+	go build ./...
+	go vet ./...
+	go test -race -cover -vet=off -count=1 -run '^$$' $(TEST_PACKAGES)
+	go test -race -vet=off -count=1 -run '^$$' ./tools/archtest
 
 # $(call go-tool,name,version,module path)
 define go-tool
@@ -101,8 +120,8 @@ lint-shell: $(STAMPS)/shellcheck-$(SHELLCHECK_VERSION)
 	sh scripts/quality/lint-shell.sh
 
 # Relative links and anchors in the Markdown, and spelling.
-docs: $(STAMPS)/misspell-$(MISSPELL_VERSION)
-	go run ./tools/doccheck .
+docs: $(STAMPS)/misspell-$(MISSPELL_VERSION) $(GATE_STAMP)
+	$(TOOLBIN)/doccheck .
 	sh scripts/quality/spell.sh
 
 vulncheck: $(STAMPS)/govulncheck-$(GOVULNCHECK_VERSION)
@@ -124,4 +143,4 @@ test: tools
 	@mkdir -p bin
 	go test -count=1 -race -cover $(TEST_PACKAGES) > $(COVERAGE_REPORT) 2>&1 || { cat $(COVERAGE_REPORT); exit 1; }
 	@cat $(COVERAGE_REPORT)
-	go run ./tools/covercheck quality/rules.json < $(COVERAGE_REPORT)
+	$(TOOLBIN)/covercheck quality/rules.json < $(COVERAGE_REPORT)
