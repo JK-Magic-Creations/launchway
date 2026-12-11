@@ -9,14 +9,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
 )
 
-// The names of the three database logins. The owner migrates and owns every table; the application reads and
-// writes rows and runs no DDL; the read login only reads. The scripts in package setup make the grants for them.
-const (
-	OwnerLogin = "lw_owner"
-	AppLogin   = "lw_app"
-	ReadLogin  = "lw_read"
-)
-
 // ErrLoginTooPowerful means the login the application connected with can do more than the application may.
 var ErrLoginTooPowerful = errors.New("data: the application's database login has rights it must not have")
 

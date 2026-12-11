@@ -1,5 +1,3 @@
-CREATE SCHEMA IF NOT EXISTS probe;
-
 CREATE TABLE probe.things (
     note text,
     org_id uuid NOT NULL,

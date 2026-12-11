@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/internal/wait"
 )
@@ -42,47 +44,39 @@ func (i Isolation) level() pgx.TxIsoLevel {
 	return pgx.ReadCommitted
 }
 
-// Retry settings: how many times a transaction that failed with a serialization failure or a deadlock is run
-// again, and the wait between runs.
+// Retry settings: the wait between runs of a transaction that failed with a serialization failure or a deadlock, and a
+// number a caller that can re-run its function may pass.
 const (
-	DefaultRetries = 5
-	retryBase      = 10 * time.Millisecond
-	retryLimit     = 500 * time.Millisecond
-	rollbackLimit  = 5 * time.Second
+	DefaultRerun  = 5
+	retryBase     = 10 * time.Millisecond
+	retryLimit    = 500 * time.Millisecond
+	rollbackLimit = 5 * time.Second
 )
 
-// TxOptions says how InTx runs a function. The zero value is a read-write transaction at ReadCommitted that is
-// retried up to DefaultRetries times.
+// TxOptions says how InTx runs a function. The zero value is a read-write transaction at ReadCommitted that runs once.
 type TxOptions struct {
 	// Isolation is the isolation level.
 	Isolation Isolation
 	// ReadOnly makes the database refuse any write (ErrReadOnly).
 	ReadOnly bool
-	// Retries is how many times to run the function again after a serialization failure or a deadlock: 0 means
-	// DefaultRetries and a negative number means never.
-	Retries int
+	// RerunUpTo states that the function is safe to run again (it holds no state outside the transaction, and does
+	// nothing but queries through its handle) and how many more times it may be, after a serialization failure or a
+	// deadlock. Zero, the default, runs it once and returns the conflict as ErrConflict.
+	RerunUpTo int
 }
 
-func (o TxOptions) retries() int {
-	switch {
-	case o.Retries == 0:
-		return DefaultRetries
-	case o.Retries < 0:
-		return 0
-	}
-	return o.Retries
-}
+func (o TxOptions) reruns() int { return max(o.RerunUpTo, 0) }
 
 // InTx runs fn in one transaction and commits it when fn returns nil. When fn returns an error or panics the
 // transaction is rolled back and the error (or panic) goes on. When the database reports a serialization failure
-// or a deadlock, in fn or at commit, the whole of fn is run again in a new transaction, after a short random wait,
-// up to the retry limit, so fn must be safe to run again: it holds no state outside the transaction. The wait ends
-// at once when ctx ends.
+// or a deadlock, in fn or at commit, ErrConflict is returned, unless the caller said fn is safe to run again
+// (TxOptions.RerunUpTo): then the whole of fn is run again in a new transaction, after a short random wait, up to
+// that many times. The wait ends at once when ctx ends.
 //
 // An error that ends the transaction for one of the known reasons is returned as the matching ErrXxx of this
 // package, wrapped around the driver's error; any other error fn returns is returned as it is.
 func (p *Pool) InTx(ctx context.Context, opts TxOptions, fn func(ctx context.Context, tx DBTX) error) error {
-	limit := opts.retries()
+	limit := opts.reruns()
 	for attempt := 0; ; attempt++ {
 		err := p.attempt(ctx, opts, fn)
 		if err == nil {
@@ -92,7 +86,7 @@ func (p *Pool) InTx(ctx context.Context, opts TxOptions, fn func(ctx context.Con
 			return classify(ctx, err)
 		}
 		if attempt >= limit {
-			return fmt.Errorf("%w after %d attempts: %w", ErrConflict, attempt+1, err)
+			return fmt.Errorf("%w after %d run(s): %w", ErrConflict, attempt+1, err)
 		}
 		if werr := wait.Sleep(ctx, wait.Jitter(wait.Backoff(attempt+1, retryBase, retryLimit))); werr != nil {
 			return classify(ctx, werr)
@@ -100,13 +94,18 @@ func (p *Pool) InTx(ctx context.Context, opts TxOptions, fn func(ctx context.Con
 	}
 }
 
-// attempt runs fn once in a new transaction.
+// attempt runs fn once in a new transaction on a connection of its own.
 func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.Context, tx DBTX) error) (err error) {
 	mode := pgx.ReadWrite
 	if opts.ReadOnly {
 		mode = pgx.ReadOnly
 	}
-	tx, err := p.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: opts.Isolation.level(), AccessMode: mode})
+	conn, err := p.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release(ctx, conn)) }()
+	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: opts.Isolation.level(), AccessMode: mode})
 	if err != nil {
 		return err
 	}
@@ -116,12 +115,91 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 			err = errors.Join(err, rollback(ctx, tx))
 		}
 	}()
-	if err = fn(ctx, tx); err != nil {
+	// The limits are set again inside the transaction, so a connection that was handed to us by a pooling proxy, or
+	// changed by an earlier user, runs under them anyway.
+	if err = p.limits.apply(ctx, tx); err != nil {
+		return err
+	}
+	if err = fn(ctx, &handle{tx: tx}); err != nil {
 		return err
 	}
 	done = true // a commit that fails has ended the transaction too
-	return tx.Commit(ctx)
+	if cerr := tx.Commit(ctx); cerr != nil {
+		return commitFailure(cerr)
+	}
+	return nil
 }
+
+// release puts a connection back after its session state is wiped (DISCARD ALL: settings, temporary tables,
+// advisory locks, prepared statements, listening), so nothing one transaction changed outside itself reaches the next.
+// A connection that cannot be wiped is closed instead of reused.
+func release(ctx context.Context, conn *pgxpool.Conn) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackLimit)
+	defer cancel()
+	defer conn.Release()
+	if conn.Conn().IsClosed() {
+		return nil
+	}
+	_, err := conn.Exec(ctx, "DISCARD ALL")
+	if err == nil {
+		err = conn.Conn().DeallocateAll(ctx)
+	}
+	if err != nil {
+		return errors.Join(fmt.Errorf("data: reset connection: %w", err), conn.Conn().Close(ctx))
+	}
+	return nil
+}
+
+// outcomeUnknown is a commit that failed in a way that does not say whether the database applied it.
+type outcomeUnknown struct{ err error }
+
+func (e *outcomeUnknown) Error() string { return "commit outcome unknown: " + e.err.Error() }
+func (e *outcomeUnknown) Unwrap() error { return e.err }
+
+// commitFailure says whether a failed COMMIT is known to have rolled back. An error the server reported (a
+// serialization failure, a deferred constraint) or a commit that the server turned into a rollback is known; a
+// cancelled context or a lost connection is not: the commit may have reached the database before the failure.
+func commitFailure(err error) error {
+	if sqlState(err) != "" || errors.Is(err, pgx.ErrTxCommitRollback) || errors.Is(err, pgx.ErrTxClosed) {
+		return err
+	}
+	return &outcomeUnknown{err: err}
+}
+
+// handle is what a function run by InTx is given: the three methods generated queries need and nothing else. It is
+// not a pgx.Tx, and the rows it returns do not give the connection back, so no code that is handed one can reach the
+// connection, the pool, a batch or a bulk copy.
+type handle struct{ tx pgx.Tx }
+
+func (h *handle) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	return h.tx.Exec(ctx, sql, args...)
+}
+
+func (h *handle) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	r, err := h.tx.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return &rows{inner: r}, nil
+}
+
+func (h *handle) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	return h.tx.QueryRow(ctx, sql, args...)
+}
+
+// rows is a pgx.Rows that does not hand out the connection.
+type rows struct{ inner pgx.Rows }
+
+func (r *rows) Close()                                       { r.inner.Close() }
+func (r *rows) Err() error                                   { return r.inner.Err() }
+func (r *rows) CommandTag() pgconn.CommandTag                { return r.inner.CommandTag() }
+func (r *rows) FieldDescriptions() []pgconn.FieldDescription { return r.inner.FieldDescriptions() }
+func (r *rows) Next() bool                                   { return r.inner.Next() }
+func (r *rows) Scan(dest ...any) error                       { return r.inner.Scan(dest...) }
+func (r *rows) Values() ([]any, error)                       { return r.inner.Values() }
+func (r *rows) RawValues() [][]byte                          { return r.inner.RawValues() }
+func (*rows) Conn() *pgx.Conn                                { return nil }
+func (r *rows) TypeMap() *pgtype.Map                         { return r.inner.TypeMap() }
 
 // rollback ends a transaction that did not commit, even when the caller's context has ended. A transaction the
 // database already ended has nothing to roll back.

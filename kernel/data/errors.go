@@ -25,6 +25,10 @@ var (
 	// ErrConflict means the transaction kept failing with a serialization failure or a deadlock until the retries
 	// were used up.
 	ErrConflict = errors.New("data: conflicting transactions, retries exhausted")
+	// ErrOutcomeUnknown means the commit did not return (the caller's context ended, or the connection was lost while
+	// it ran) and the database may or may not have applied the transaction. It is not a cancellation: the caller must
+	// look, by reading, before it decides to do the work again.
+	ErrOutcomeUnknown = errors.New("data: commit outcome unknown")
 	// ErrReadOnly means a write was attempted in a read-only transaction.
 	ErrReadOnly = errors.New("data: write in a read-only transaction")
 )
@@ -62,6 +66,11 @@ func retryable(err error) bool {
 func classify(ctx context.Context, err error) error {
 	if err == nil {
 		return nil
+	}
+	// A commit that did not answer may have been applied: say so, whatever ended the wait.
+	var unknown *outcomeUnknown
+	if errors.As(err, &unknown) {
+		return fmt.Errorf("%w: %w", ErrOutcomeUnknown, unknown.err)
 	}
 	// A context that has ended explains every error that follows it, whatever shape the driver gave it.
 	switch ctxErr := ctx.Err(); {

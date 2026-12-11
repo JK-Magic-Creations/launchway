@@ -2,9 +2,8 @@
 -- (its source), its number, and a checksum of the file as it was applied. The runner refuses to go on when an applied
 -- migration has changed or has gone missing.
 --
--- It describes the installation, not an Organization, so it is one of the few global tables.
-CREATE SCHEMA kernel;
-
+-- It describes the installation, not an Organization, so it is one of the few global tables. The runner makes the
+-- schema (every source owns one schema, named after it, and no migration creates it) and sets the rights on it.
 CREATE TABLE kernel.schema_migrations (
     id uuid NOT NULL,
     source text NOT NULL,
@@ -22,6 +21,3 @@ CREATE TABLE kernel.schema_migrations (
     CONSTRAINT schema_migrations_checksum_check CHECK (checksum ~ '^[0-9a-f]{64}$'),
     CONSTRAINT schema_migrations_duration_ms_check CHECK (duration_ms >= 0)
 );
-
--- Only the owner login writes the ledger; the application and read logins only read it.
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON kernel.schema_migrations FROM lw_app, lw_read;

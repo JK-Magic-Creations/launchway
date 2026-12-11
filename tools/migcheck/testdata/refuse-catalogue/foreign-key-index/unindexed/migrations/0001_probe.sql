@@ -1,5 +1,3 @@
-CREATE SCHEMA IF NOT EXISTS probe;
-
 CREATE TABLE probe.parents (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
@@ -11,8 +9,6 @@ CREATE TABLE probe.parents (
 ALTER TABLE probe.parents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE probe.parents FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_only ON probe.parents USING (org_id = nullif(current_setting('launchway.org', true), '')::uuid);
-
-CREATE SCHEMA IF NOT EXISTS probe;
 
 CREATE TABLE probe.children (
     org_id uuid NOT NULL,

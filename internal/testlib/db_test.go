@@ -20,7 +20,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
-//go:embed testdata/app_ddl_*.sql testdata/read_write.sql
+//go:embed testdata/app_ddl_*.sql testdata/owner_guard_*.sql testdata/read_write.sql
 var scripts embed.FS
 
 // sqlState is the PostgreSQL error code of an error, or "".
@@ -88,6 +88,24 @@ func TestApplicationLoginRunsNoDDL(t *testing.T) {
 		_, err = pool.Exec(t.Context(), string(body), pgx.QueryExecModeSimpleProtocol)
 		if sqlState(err) != "42501" {
 			t.Errorf("%s: the application login ran DDL or failed another way: %v", name, err)
+		}
+	}
+}
+
+// The guard lives in a schema the administrator owns: the login that migrates cannot drop, disable, replace or take it.
+func TestTheOwnerLoginCannotRemoveTheGuard(t *testing.T) {
+	owner := LoginPool(t, Database(t, fixture.Source()), OwnerLogin)
+	files, err := fs.Glob(scripts, "testdata/owner_guard_*.sql")
+	if err != nil || len(files) < 5 {
+		t.Fatalf("scripts: %v %v", files, err)
+	}
+	for _, name := range files {
+		body, err := fs.ReadFile(scripts, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = owner.Exec(t.Context(), string(body), pgx.QueryExecModeSimpleProtocol); sqlState(err) != "42501" {
+			t.Errorf("%s: the owner login changed the guard or failed another way: %v", name, err)
 		}
 	}
 }

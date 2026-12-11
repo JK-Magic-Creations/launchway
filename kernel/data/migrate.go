@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/internal/wait"
 )
 
@@ -37,8 +39,9 @@ const (
 type MigrateConfig struct {
 	// URL is the address of the database, with the OWNER login and its password.
 	URL string
-	// Owner is the name of the owner login the runner insists on; empty means OwnerLogin.
-	Owner string
+	// Logins names the owner, application and read logins. The runner insists on the owner, and grants the other two
+	// their rights by one fixed rule after each migration.
+	Logins setup.Logins
 	// LockTimeout is how long a statement of a migration waits for a lock before it gives up and is tried again,
 	// so a migration never queues behind a long transaction and, queued, blocks every query behind it. Zero means
 	// DefaultMigrateLockTimeout.
@@ -46,13 +49,6 @@ type MigrateConfig struct {
 	// LockRetries is how many times a migration that gave up on a lock is tried again, after a growing wait. Zero
 	// means DefaultMigrateLockRetries.
 	LockRetries int
-}
-
-func (c MigrateConfig) owner() string {
-	if c.Owner == "" {
-		return OwnerLogin
-	}
-	return c.Owner
 }
 
 func (c MigrateConfig) retries() int {
@@ -78,6 +74,10 @@ func Migrate(ctx context.Context, cfg MigrateConfig, sources ...Source) (done []
 	if err != nil {
 		return nil, err
 	}
+	sc, err := newScripts(cfg.Logins, files)
+	if err != nil {
+		return nil, err
+	}
 	cc := pc.ConnConfig
 	// A migration may run for a long time: only the wait for a lock is bounded, and the idle limit does not apply.
 	cc.RuntimeParams["statement_timeout"] = "0"
@@ -93,7 +93,7 @@ func Migrate(ctx context.Context, cfg MigrateConfig, sources ...Source) (done []
 	}
 	defer finish(&err, func() error { return conn.Close(context.WithoutCancel(ctx)) })
 	q := dbq.New(conn)
-	if err = requireOwner(ctx, q, cfg.owner()); err != nil {
+	if err = requireOwner(ctx, q, cfg.Logins.Owner); err != nil {
 		return nil, err
 	}
 	if err = lockMigrations(ctx, q); err != nil {
@@ -109,7 +109,7 @@ func Migrate(ctx context.Context, cfg MigrateConfig, sources ...Source) (done []
 		return nil, err
 	}
 	for _, m := range pending {
-		if err = applyMigration(ctx, conn, m, cfg.retries()); err != nil {
+		if err = applyMigration(ctx, conn, m, sc, cfg.retries()); err != nil {
 			return done, fmt.Errorf("migration %s %s: %w", m.Source, m.File(), err)
 		}
 		done = append(done, m)
@@ -171,13 +171,37 @@ func readLedger(ctx context.Context, q *dbq.Queries) ([]applied, error) {
 	return out, nil
 }
 
+// scripts are the statements the runner adds around the migrations of a source, rendered once.
+type scripts struct {
+	logins setup.Logins
+	create map[string]string // the statement that makes the schema of a source
+	grants map[string]string // the statements that set the rights on it
+}
+
+func newScripts(l setup.Logins, files []Migration) (*scripts, error) {
+	s := &scripts{logins: l, create: map[string]string{}, grants: map[string]string{}}
+	for _, m := range files {
+		if _, done := s.create[m.Source]; done {
+			continue
+		}
+		var err error
+		if s.create[m.Source], err = setup.Render(setup.Schema, l, setup.Vars{Schema: m.Source}); err != nil {
+			return nil, err
+		}
+		if s.grants[m.Source], err = setup.Render(setup.Grants, l, setup.Vars{Schema: m.Source}); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
 // applyMigration runs one migration, and records it.
-func applyMigration(ctx context.Context, conn *pgx.Conn, m Migration, retries int) error {
+func applyMigration(ctx context.Context, conn *pgx.Conn, m Migration, sc *scripts, retries int) error {
 	if !m.Transactional {
-		return applyOutsideTransaction(ctx, conn, m)
+		return applyOutsideTransaction(ctx, conn, m, sc)
 	}
 	for attempt := 1; ; attempt++ {
-		err := applyInTransaction(ctx, conn, m)
+		err := applyInTransaction(ctx, conn, m, sc)
 		if sqlState(err) != codeLockTimeout || attempt > retries {
 			return classify(ctx, err)
 		}
@@ -187,14 +211,18 @@ func applyMigration(ctx context.Context, conn *pgx.Conn, m Migration, retries in
 	}
 }
 
-func applyInTransaction(ctx context.Context, conn *pgx.Conn, m Migration) error {
+// applyInTransaction makes the schema of the source, runs the file, sets the rights and records the migration, all or
+// nothing.
+func applyInTransaction(ctx context.Context, conn *pgx.Conn, m Migration, sc *scripts) error {
 	start := time.Now()
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, m.SQL, pgx.QueryExecModeSimpleProtocol); err != nil {
-		return errors.Join(err, rollback(ctx, tx))
+	for _, script := range []string{sc.create[m.Source], m.SQL, sc.grants[m.Source]} {
+		if _, err = tx.Exec(ctx, script, pgx.QueryExecModeSimpleProtocol); err != nil {
+			return errors.Join(err, rollback(ctx, tx))
+		}
 	}
 	if err = record(ctx, tx, m, start); err != nil {
 		return errors.Join(err, rollback(ctx, tx))
@@ -202,22 +230,50 @@ func applyInTransaction(ctx context.Context, conn *pgx.Conn, m Migration) error 
 	return tx.Commit(ctx)
 }
 
-// applyOutsideTransaction runs a file that holds one statement that cannot run in a transaction. A statement
-// that failed half way (a concurrent index build) is not undone: the invalid index it leaves is found and refused.
-func applyOutsideTransaction(ctx context.Context, conn *pgx.Conn, m Migration) error {
+// indexOf is the name of the index a .notx.sql file builds, and the schema of its table.
+var indexOf = regexp.MustCompile(`(?is)INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z][a-z0-9_]*)\s+ON\s+(?:ONLY\s+)?([a-z][a-z0-9_]*)\.`)
+
+// applyOutsideTransaction runs a file that holds one statement that cannot run in a transaction. A concurrent build
+// that failed half way leaves an invalid index of the same name: when the file runs again the runner drops that index
+// (concurrently) and builds it anew. An invalid index that belongs to nothing this file builds is none of its business.
+func applyOutsideTransaction(ctx context.Context, conn *pgx.Conn, m Migration, sc *scripts) error {
 	start := time.Now()
-	_, execErr := conn.Exec(ctx, m.SQL, pgx.QueryExecModeSimpleProtocol)
-	invalid, err := dbq.New(conn).InvalidIndexes(ctx)
-	if err != nil {
-		return classify(ctx, errors.Join(execErr, err))
+	q := dbq.New(conn)
+	schema, index := "", ""
+	if found := indexOf.FindStringSubmatch(m.SQL); found != nil {
+		index, schema = found[1], found[2]
+		if err := dropInvalid(ctx, conn, q, sc, schema, index); err != nil {
+			return classify(ctx, err)
+		}
 	}
-	if len(invalid) > 0 {
-		return classify(ctx, errors.Join(fmt.Errorf("%w: %s.%s", ErrInvalidIndex, invalid[0].SchemaName, invalid[0].IndexName), execErr))
+	_, execErr := conn.Exec(ctx, m.SQL, pgx.QueryExecModeSimpleProtocol)
+	if index != "" {
+		invalid, err := q.IsIndexInvalid(ctx, dbq.IsIndexInvalidParams{SchemaName: schema, IndexName: index})
+		if err != nil {
+			return classify(ctx, errors.Join(execErr, err))
+		}
+		if invalid {
+			return classify(ctx, errors.Join(fmt.Errorf("%w: %s.%s", ErrInvalidIndex, schema, index), execErr))
+		}
 	}
 	if execErr != nil {
 		return classify(ctx, execErr)
 	}
 	return classify(ctx, record(ctx, conn, m, start))
+}
+
+// dropInvalid drops the index this migration is about to build, if an earlier run left it invalid.
+func dropInvalid(ctx context.Context, conn *pgx.Conn, q *dbq.Queries, sc *scripts, schema, index string) error {
+	invalid, err := q.IsIndexInvalid(ctx, dbq.IsIndexInvalidParams{SchemaName: schema, IndexName: index})
+	if err != nil || !invalid {
+		return err
+	}
+	drop, err := setup.Render(setup.DropIndex, sc.logins, setup.Vars{Schema: schema, Index: index})
+	if err != nil {
+		return err
+	}
+	_, err = conn.Exec(ctx, drop, pgx.QueryExecModeSimpleProtocol)
+	return err
 }
 
 func record(ctx context.Context, db DBTX, m Migration, start time.Time) error {

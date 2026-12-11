@@ -9,7 +9,3 @@ BEGIN
     END LOOP;
 END
 $roles$;
--- The application login's limits, as the pool sets them in production.
-ALTER ROLE lw_app SET statement_timeout = '30s';
-ALTER ROLE lw_app SET idle_in_transaction_session_timeout = '10s';
-ALTER ROLE lw_read SET default_transaction_read_only = on;

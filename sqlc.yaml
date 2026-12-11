@@ -1,11 +1,12 @@
 # sqlc: every statement the Go code runs is written in a .sql file beside its package and generated into typed Go.
+# sqlc/schemas.sql states the schema of each source, which the runner makes and no migration does.
 # The generated code is committed; `make generate` rewrites it and the generated gate fails when it is stale.
 # Each package that owns queries adds one entry here: its migrations are the schema the queries are checked against.
 version: "2"
 sql:
   # A tiny example schema and its queries, for the tests of the data layer and the test helper.
   - engine: postgresql
-    schema: internal/testlib/fixture/migrations
+    schema: [sqlc/schemas.sql, internal/testlib/fixture/migrations]
     queries: internal/testlib/fixture/queries
     gen:
       go:
@@ -20,7 +21,7 @@ sql:
           - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
   # The data layer's own queries: the migration ledger and the checks of a login.
   - engine: postgresql
-    schema: kernel/data/migrations
+    schema: [sqlc/schemas.sql, kernel/data/migrations]
     queries: kernel/data/queries
     gen:
       go:
@@ -33,7 +34,7 @@ sql:
           - { db_type: timestamptz, go_type: time.Time }
   # What the migration check reads from the catalogue of a migrated database.
   - engine: postgresql
-    schema: kernel/data/migrations
+    schema: [sqlc/schemas.sql, kernel/data/migrations]
     queries: tools/migcheck/queries
     gen:
       go:

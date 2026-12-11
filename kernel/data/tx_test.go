@@ -163,7 +163,7 @@ func TestInTxRunsAgainAfterASerializationFailure(t *testing.T) {
 	var attempts atomic.Int32
 	worker := func(name string) error {
 		first := true
-		return w.pool.InTx(t.Context(), data.TxOptions{Isolation: data.Serializable}, func(ctx context.Context, tx data.DBTX) error {
+		return w.pool.InTx(t.Context(), data.TxOptions{Isolation: data.Serializable, RerunUpTo: data.DefaultRerun}, func(ctx context.Context, tx data.DBTX) error {
 			attempts.Add(1)
 			q, err := w.bind(ctx, tx)
 			if err != nil {
@@ -202,9 +202,9 @@ func TestInTxRunsAgainAfterASerializationFailure(t *testing.T) {
 func TestInTxRetriesAreBounded(t *testing.T) {
 	w := newWidgets(t, data.Config{})
 	conflict := &pgconn.PgError{Code: "40001"}
-	for _, c := range []struct{ retries, runs int }{{0, data.DefaultRetries + 1}, {2, 3}, {-1, 1}} {
+	for _, c := range []struct{ retries, runs int }{{0, 1}, {2, 3}, {-1, 1}} {
 		runs := 0
-		err := w.pool.InTx(t.Context(), data.TxOptions{Retries: c.retries}, func(context.Context, data.DBTX) error {
+		err := w.pool.InTx(t.Context(), data.TxOptions{RerunUpTo: c.retries}, func(context.Context, data.DBTX) error {
 			runs++
 			return conflict
 		})
@@ -221,7 +221,7 @@ func TestInTxRetriesAreBounded(t *testing.T) {
 func TestInTxRetriesADeadlockToo(t *testing.T) {
 	w := newWidgets(t, data.Config{})
 	runs := 0
-	err := w.pool.InTx(t.Context(), data.TxOptions{}, func(context.Context, data.DBTX) error {
+	err := w.pool.InTx(t.Context(), data.TxOptions{RerunUpTo: 2}, func(context.Context, data.DBTX) error {
 		runs++
 		if runs == 1 {
 			return &pgconn.PgError{Code: "40P01"}
@@ -237,7 +237,7 @@ func TestCancellingDuringTheWaitBetweenRetriesStopsAtOnce(t *testing.T) {
 	w := newWidgets(t, data.Config{})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	err := w.pool.InTx(ctx, data.TxOptions{}, func(context.Context, data.DBTX) error {
+	err := w.pool.InTx(ctx, data.TxOptions{RerunUpTo: 2}, func(context.Context, data.DBTX) error {
 		cancel()
 		return &pgconn.PgError{Code: "40001"}
 	})

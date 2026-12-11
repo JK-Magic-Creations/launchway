@@ -1,0 +1,1 @@
+ALTER EVENT TRIGGER lw_refuse_ddl DISABLE;

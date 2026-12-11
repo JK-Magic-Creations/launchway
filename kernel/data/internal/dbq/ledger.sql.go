@@ -39,39 +39,27 @@ func (q *Queries) InsertApplied(ctx context.Context, arg InsertAppliedParams) er
 	return err
 }
 
-const invalidIndexes = `-- name: InvalidIndexes :many
-SELECT n.nspname::text AS schema_name, c.relname::text AS index_name
-FROM pg_catalog.pg_index i
-JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
-JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-WHERE NOT i.indisvalid
-ORDER BY 1, 2
+const isIndexInvalid = `-- name: IsIndexInvalid :one
+SELECT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_index i
+    JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE NOT i.indisvalid AND n.nspname = $1::text AND c.relname = $2::text
+)::boolean AS is_invalid
 `
 
-type InvalidIndexesRow struct {
+type IsIndexInvalidParams struct {
 	SchemaName string
 	IndexName  string
 }
 
-// Indexes a failed concurrent build left behind: they cost writes and serve no query.
-func (q *Queries) InvalidIndexes(ctx context.Context) ([]InvalidIndexesRow, error) {
-	rows, err := q.db.Query(ctx, invalidIndexes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []InvalidIndexesRow{}
-	for rows.Next() {
-		var i InvalidIndexesRow
-		if err := rows.Scan(&i.SchemaName, &i.IndexName); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+// Whether a failed concurrent build left this index behind: it costs writes and serves no query.
+func (q *Queries) IsIndexInvalid(ctx context.Context, arg IsIndexInvalidParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isIndexInvalid, arg.SchemaName, arg.IndexName)
+	var is_invalid bool
+	err := row.Scan(&is_invalid)
+	return is_invalid, err
 }
 
 const ledgerExists = `-- name: LedgerExists :one

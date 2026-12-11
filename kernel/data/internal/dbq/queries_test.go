@@ -63,9 +63,9 @@ func TestSessionQueriesRunAgainstTheCatalogue(t *testing.T) {
 	if err != nil || who.Login != testlib.OwnerLogin || who.IsSuperuser {
 		t.Fatalf("session login: %+v, %v", who, err)
 	}
-	bad, err := q.InvalidIndexes(ctx)
-	if err != nil || len(bad) != 0 {
-		t.Fatalf("invalid indexes: %v, %v", bad, err)
+	bad, err := q.IsIndexInvalid(ctx, dbq.IsIndexInvalidParams{SchemaName: "kernel", IndexName: "schema_migrations_pkey"})
+	if err != nil || bad {
+		t.Fatalf("invalid index: %v, %v", bad, err)
 	}
 	facts, err := q.LoginFacts(ctx)
 	if err != nil || !facts.OwnsRelations || facts.IsSuperuser {

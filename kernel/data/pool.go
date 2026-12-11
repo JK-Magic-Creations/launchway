@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -59,19 +60,36 @@ func (c Config) poolConfig() (*pgxpool.Config, error) {
 	if c.MaxConns > 0 {
 		pc.MaxConns = c.MaxConns
 	}
-	ms := func(d time.Duration) string { return strconv.FormatInt(d.Milliseconds(), 10) }
-	pc.ConnConfig.RuntimeParams["statement_timeout"] = ms(orDefault(c.StatementTimeout, DefaultStatementTimeout))
-	pc.ConnConfig.RuntimeParams["lock_timeout"] = ms(orDefault(c.LockTimeout, DefaultLockTimeout))
-	pc.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = ms(orDefault(c.IdleInTxTimeout, DefaultIdleInTxTimeout))
+	l := c.limits()
+	pc.ConnConfig.RuntimeParams["statement_timeout"] = l.statement
+	pc.ConnConfig.RuntimeParams["lock_timeout"] = l.lock
+	pc.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = l.idle
 	if c.Name != "" {
 		pc.ConnConfig.RuntimeParams["application_name"] = c.Name
 	}
 	return pc, nil
 }
 
+func (c Config) limits() limits {
+	ms := func(d time.Duration) string { return strconv.FormatInt(d.Milliseconds(), 10) }
+	return limits{statement: ms(orDefault(c.StatementTimeout, DefaultStatementTimeout)), lock: ms(orDefault(c.LockTimeout, DefaultLockTimeout)),
+		idle: ms(orDefault(c.IdleInTxTimeout, DefaultIdleInTxTimeout))}
+}
+
 // Pool is a set of connections to the database. Run work through InTx; there is no way to take a connection out.
 type Pool struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
+	limits limits
+}
+
+// limits are the three timeouts, in milliseconds, as set at the start of every transaction.
+type limits struct{ statement, lock, idle string }
+
+// apply sets the timeouts for the rest of the transaction.
+func (l limits) apply(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', $2, true), set_config('idle_in_transaction_session_timeout', $3, true)",
+		l.statement, l.lock, l.idle)
+	return err
 }
 
 // Open connects a Pool, checks that the database answers and that the login is one the application may run as
@@ -93,7 +111,7 @@ func Open(ctx context.Context, cfg Config) (*Pool, error) {
 		pool.Close()
 		return nil, classify(ctx, err)
 	}
-	return &Pool{pool: pool}, nil
+	return &Pool{pool: pool, limits: cfg.limits()}, nil
 }
 
 // Close closes every connection once the work using them is done.

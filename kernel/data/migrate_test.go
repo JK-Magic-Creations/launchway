@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
@@ -17,7 +18,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
 )
 
-//go:embed testdata/hold_lock.sql
+//go:embed testdata/hold_lock.sql testdata/remove_duplicate.sql
 var holdLock embed.FS
 
 // probe is a migration source under the name "probe", from one of the directories of testdata.
@@ -25,7 +26,9 @@ func probe(dir string) data.Source {
 	return data.Source{Name: "probe", FS: os.DirFS("testdata/" + dir)}
 }
 
-func ownerConfig(url string) data.MigrateConfig { return data.MigrateConfig{URL: url} }
+func ownerConfig(url string) data.MigrateConfig {
+	return data.MigrateConfig{URL: url, Logins: testlib.Logins()}
+}
 
 // ledger lists what the database says was applied, as "source/number".
 func ledger(t *testing.T, url string) []string {
@@ -226,7 +229,7 @@ func TestAMigrationWaitsForALockAndTriesAgain(t *testing.T) {
 	release := holdingLock(t, url)
 	defer release()
 	time.AfterFunc(600*time.Millisecond, release)
-	cfg := data.MigrateConfig{URL: url, LockTimeout: 100 * time.Millisecond, LockRetries: 50}
+	cfg := data.MigrateConfig{URL: url, Logins: testlib.Logins(), LockTimeout: 100 * time.Millisecond, LockRetries: 50}
 	done, err := data.Migrate(t.Context(), cfg, probe("lockwait_b"))
 	if err != nil || len(done) != 1 {
 		t.Fatalf("applied %d, %v", len(done), err)
@@ -240,7 +243,7 @@ func TestAMigrationGivesUpWhenTheLockIsNeverFree(t *testing.T) {
 	}
 	release := holdingLock(t, url)
 	defer release()
-	cfg := data.MigrateConfig{URL: url, LockTimeout: 50 * time.Millisecond, LockRetries: 1}
+	cfg := data.MigrateConfig{URL: url, Logins: testlib.Logins(), LockTimeout: 50 * time.Millisecond, LockRetries: 1}
 	if _, err := data.Migrate(t.Context(), cfg, probe("lockwait_b")); !errors.Is(err, data.ErrLockTimeout) {
 		t.Fatalf("got %v, want ErrLockTimeout", err)
 	}
@@ -298,5 +301,25 @@ func TestVerifySchemaRefusesASchemaBehindOrChanged(t *testing.T) {
 	}
 	if err := pool.VerifySchema(t.Context(), probe("gap")); !errors.Is(err, data.ErrInvalidMigration) {
 		t.Errorf("a source with a gap: %v", err)
+	}
+}
+
+// A build that failed half way leaves an invalid index; running the file again drops it and builds it anew.
+func TestAFailedConcurrentIndexIsDroppedAndBuiltAgainOnTheNextRun(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("badindex")); !errors.Is(err, data.ErrInvalidIndex) {
+		t.Fatalf("first run: %v", err)
+	}
+	pool := pgPool(t, url)
+	fix, err := holdLock.ReadFile("testdata/remove_duplicate.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(t.Context(), string(fix), pgx.QueryExecModeSimpleProtocol); err != nil {
+		t.Fatal(err)
+	}
+	done, err := data.Migrate(t.Context(), ownerConfig(url), probe("badindex"))
+	if err != nil || len(done) != 1 || done[0].Version != 3 {
+		t.Fatalf("second run: %v, %v", done, err)
 	}
 }

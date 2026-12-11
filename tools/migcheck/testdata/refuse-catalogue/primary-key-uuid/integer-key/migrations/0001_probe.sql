@@ -1,5 +1,3 @@
-CREATE SCHEMA probe;
-
 CREATE TABLE probe.things (
     org_id uuid NOT NULL,
     n bigint NOT NULL,

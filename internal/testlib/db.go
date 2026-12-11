@@ -34,6 +34,9 @@ const (
 	ReadLogin  = "lw_read"
 )
 
+// Logins are the names of the three logins the tests run with.
+func Logins() setup.Logins { return setup.Logins{Owner: OwnerLogin, App: AppLogin, Read: ReadLogin} }
+
 //go:embed roles.sql
 var rolesSQL string
 
@@ -166,7 +169,7 @@ func cloneURL(t testing.TB, login string, sources []data.Source, empty bool) str
 		t.Fatalf("clone the template: %v", err)
 	}
 	// The rights of the database itself are not copied from the template.
-	if err = runScript(ctx, databaseURL(admin, name), string(setupSQL(setup.Access))); err != nil {
+	if err = runScript(ctx, databaseURL(admin, name), renderSetup(t, setup.Access)); err != nil {
 		t.Fatalf("grant access: %v", err)
 	}
 	// The context of a test has ended when its cleanups run.
@@ -303,7 +306,7 @@ func ensureTemplate(ctx context.Context, admin string, sources []data.Source, em
 // migrations, so a change to any of them makes a new template and nothing stale is ever reused.
 func templateName(files []data.Migration) (string, error) {
 	sum := sha256.New()
-	for _, part := range [][]byte{[]byte(rolesSQL), setupSQL(setup.Database), []byte(data.Fingerprint(files))} {
+	for _, part := range [][]byte{[]byte(rolesSQL), renderedOrNil(setup.Database), renderedOrNil(setup.Access), renderedOrNil(setup.Grants), []byte(data.Fingerprint(files))} {
 		if _, err := sum.Write(part); err != nil {
 			return "", err
 		}
@@ -311,12 +314,34 @@ func templateName(files []data.Migration) (string, error) {
 	return "lw_tpl_" + hex.EncodeToString(sum.Sum(nil))[:16], nil
 }
 
-func setupSQL(name string) []byte {
-	body, err := fs.ReadFile(setup.Files, name)
+// renderedOrNil is a setup script with the test logins filled in, or nothing if it cannot be rendered.
+func renderedOrNil(name string) []byte {
+	body, err := setup.Render(name, Logins(), setup.Vars{Schema: "x"})
 	if err != nil {
 		return nil
 	}
+	return []byte(body)
+}
+
+func renderSetup(t testing.TB, name string) string {
+	t.Helper()
+	body, err := setup.Render(name, Logins(), setup.Vars{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return body
+}
+
+func renderBoth() (string, error) {
+	var out strings.Builder
+	for _, name := range []string{setup.Access, setup.Database} {
+		body, err := setup.Render(name, Logins(), setup.Vars{})
+		if err != nil {
+			return "", err
+		}
+		out.WriteString(body)
+	}
+	return out.String(), nil
 }
 
 // buildTemplate makes the template under a temporary name, so a binary that dies half way leaves nothing another
@@ -333,11 +358,15 @@ func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, sources
 	if err := runDDL(ctx, c, "create_database.sql", map[string]string{"Name": quote(building), "Template": quote("template0")}); err != nil {
 		return err
 	}
-	if err := runScript(ctx, databaseURL(admin, building), string(setupSQL(setup.Access))+string(setupSQL(setup.Database))); err != nil {
+	setupScripts, err := renderBoth()
+	if err != nil {
+		return err
+	}
+	if err := runScript(ctx, databaseURL(admin, building), setupScripts); err != nil {
 		return fmt.Errorf("setup script: %w", err)
 	}
 	if !empty {
-		if _, err := data.Migrate(ctx, data.MigrateConfig{URL: loginURL(admin, OwnerLogin, building)}, sources...); err != nil {
+		if _, err := data.Migrate(ctx, data.MigrateConfig{URL: loginURL(admin, OwnerLogin, building), Logins: Logins()}, sources...); err != nil {
 			return err
 		}
 	}

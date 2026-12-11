@@ -1,8 +1,6 @@
 -- A tiny example table that follows every convention of the data layer. It exists only for tests: it shows a
 -- table of an Organization (org_id first, in the key and the unique index), a status with a CHECK, a time as
 -- timestamptz, and the row-level security that is enabled and forced.
-CREATE SCHEMA fixture;
-
 CREATE TABLE fixture.widgets (
     org_id uuid NOT NULL,
     id uuid NOT NULL,

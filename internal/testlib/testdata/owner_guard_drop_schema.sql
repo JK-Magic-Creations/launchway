@@ -1,0 +1,1 @@
+DROP SCHEMA lw_guard CASCADE;

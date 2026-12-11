@@ -26,11 +26,12 @@ SELECT r.rolname::text AS login, coalesce(r.rolsuper, false)::boolean AS is_supe
 FROM pg_catalog.pg_roles r
 WHERE r.rolname = session_user;
 
--- name: InvalidIndexes :many
--- Indexes a failed concurrent build left behind: they cost writes and serve no query.
-SELECT n.nspname::text AS schema_name, c.relname::text AS index_name
-FROM pg_catalog.pg_index i
-JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
-JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-WHERE NOT i.indisvalid
-ORDER BY 1, 2;
+-- name: IsIndexInvalid :one
+-- Whether a failed concurrent build left this index behind: it costs writes and serves no query.
+SELECT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_index i
+    JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE NOT i.indisvalid AND n.nspname = @schema_name::text AND c.relname = @index_name::text
+)::boolean AS is_invalid;
