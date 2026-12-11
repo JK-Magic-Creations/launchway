@@ -20,7 +20,19 @@ The server refuses to start if its login:
 - is a member of any role at all (a role it belongs to can carry rights the check cannot see, such as BYPASSRLS or a
   predefined `pg_` role, and `SET ROLE` can reach it), however the membership was granted;
 - owns any object, or can create in any schema or in the database;
-- holds TRUNCATE, TRIGGER or REFERENCES on any table.
+- holds TRUNCATE, TRIGGER or REFERENCES on any table;
+- holds EXECUTE on a function whose rights were set by hand (the ones everyone has by default are not listed; a function
+  the setup took from everyone, and that the login was given back, is), has rights on a server setting (`GRANT ... ON
+  PARAMETER`), is named in default privileges, or has stored settings (for itself or for the database) other than the
+  timeouts the setup stores;
+- owns anything in the current database (ownership in another database of the same server does not count).
+
+The read login is the application login's equal in what it sees: the same row-level policy applies to everyone, so
+without a binding it sees no rows of any table of an Organization, and it has SELECT only, so switching off its read-only
+default (a setting it may change for itself) gains it nothing. The large-object functions, which sit outside the tables
+and so outside the policy, are taken from everyone but the administrator, on every database the setup is run on. A way
+for an operator to read across Organizations is a separate, audited login with its own checks; it is not built here, and
+the read login is not it.
 
 A second lock sits behind the missing rights: an event trigger refuses any DDL from the application and read logins. It
 lives in a schema that the database administrator owns, not the owner login, so the login that migrates cannot drop,
@@ -39,9 +51,29 @@ away. Because of that:
   migration check and the test helpers). Everything else gets its handle from the tenancy part;
 - SQL text in Go is refused as a second layer, and so is an embedded `.sql` file outside a `migrations/` directory.
 
+Every statement goes in the extended protocol, one statement per call: the driver would send a call with no arguments in
+the simple protocol, which takes several statements in one text, so the handle never uses it, and refuses the arguments
+that would switch it (a query mode, a rewriter). `SELECT 1; COMMIT` is refused by the server. Only generated code runs
+statements: a type-checked rule refuses any use of a statement-running method (Exec, Query, QueryRow, a batch, a copy, a
+prepare) outside the files sqlc writes, `kernel/data`, `kernel/tenancy` and the test helpers, whether it is called on the
+handle, on an interface or a type parameter it satisfies, through an embedding, or taken as a method value. Driver imports
+are an exact list of paths there (pgx v5 and its pgconn, pgxpool and pgtype), and a `//go:embed` is read as the files it
+reaches, so a directory or a wildcard cannot carry a script in.
+
 Every transaction sets its statement, lock and idle-in-transaction timeouts at its start, as well as the pool and the
-login doing it, so a connection from a pooling proxy cannot lose them. A connection is wiped (`DISCARD ALL`) before it goes
-back to the pool, so nothing a transaction changed outside itself reaches the next one.
+login doing it, so a connection from a pooling proxy cannot lose them. In the same statement it reads the Organization
+setting (`data.OrgSetting`, the one name the wall's policy, the migration check and the tenancy part share): if it is not
+empty, the connection carries a binding from outside a transaction, the transaction is refused (`ErrStaleBinding`) and the
+connection is closed. Nothing is wiped when a connection goes back to the pool, since the handle cannot change session
+state; a connection is closed instead after a commit with an unknown outcome, a failed rollback or a stale binding. A
+database address that sets a setting of the `launchway.` namespace is refused when the pool opens.
+
+`TxOptions.Check` runs after the function and before the commit, in the same transaction; if it fails the transaction is
+rolled back and the error wraps `ErrCheckFailed`. The tenancy part uses it to read `data.BoundOrganization` and confirm the
+binding did not change while the function ran.
+
+A small transaction costs about 0.19 ms on a warm pool of one connection (a begin, the limits, one statement, a commit),
+measured by `BenchmarkSmallTransaction`; it was 0.32 ms when every release ran `DISCARD ALL`.
 
 A function is run again after a serialization failure or a deadlock only if the caller says it is safe to
 (`TxOptions.RerunUpTo`). By default it runs once and the conflict comes back as `ErrConflict`. A commit that did not
@@ -70,8 +102,10 @@ SELECT, INSERT, UPDATE and DELETE on the tables of the source's schema, and the 
 
 Only these, each in its checked form. Everything else is refused by default, with a message.
 
-- `CREATE TABLE`, plain or partitioned. A partitioned table and every one of its partitions are made in the same file, and
-  each partition is checked like a table.
+- `CREATE TABLE`, plain or partitioned. A partition (`CREATE TABLE ... PARTITION OF`) is made of a partitioned table of the
+  same schema, in the same file or a later one, and is checked like a table: the catalogue requires the wall on each
+  child. `ATTACH PARTITION` and `DETACH PARTITION` are refused. A new period is a new file with one `PARTITION OF` and one
+  `kernel.wall`; dropping an old period, and making the next ones ahead of time, is a kernel job to come, not a migration.
 - `ALTER TABLE` with one of: add column, add constraint, validate constraint, set or drop NOT NULL, set or drop a default,
   and (in a contract file) drop column or constraint.
 - `CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY IF EXISTS`, each alone in a `NNNN_name.notx.sql` file. An index
@@ -93,8 +127,9 @@ The older build keeps running while the new one starts, so every change is made 
 - Add a CHECK or a foreign key `NOT VALID`, and validate it in a later file.
 - Add a unique constraint by building a unique index `CONCURRENTLY` first, then `ADD CONSTRAINT ... USING INDEX`.
 - Build an index on an existing table `CONCURRENTLY`, alone in a `.notx.sql` file, with `IF NOT EXISTS`. If the build
-  fails it leaves an invalid index; the next run of the file drops it (concurrently) and builds it again, and leaves
-  other invalid indexes alone.
+  fails it leaves an invalid index. The runner does not read the index's name from the file: before a `.notx.sql` file runs
+  it drops (concurrently) every invalid index in the source's schema, and after it runs any invalid index left there fails
+  the migration.
 - Drop and rename only in a file named `NNNN_contract_name.sql`, after no running build uses the old name.
 
 ## Add a table
@@ -121,8 +156,20 @@ Binding the Organization for a transaction belongs to the tenancy part of the ke
 
 Write the SQL in a `.sql` file in the queries directory beside the package, one statement under each `-- name:` line,
 and run `make generate`. sqlc turns it into typed Go that is committed. A query is a SELECT, INSERT, UPDATE or DELETE
-and nothing else: no SET, DO, CALL, VACUUM, TRUNCATE, COPY or DDL, and no `set_config` outside the directories listed in
-`quality/rules.json`. The check reads the query files too.
+and nothing else: no SET, DO, CALL, VACUUM, TRUNCATE, COPY, SELECT INTO or DDL. A query may call only the functions on a
+pinned list (row and text functions, aggregates, window functions and sqlc's placeholders) and use only the pinned
+operators, wherever they appear (select list, WHERE, DISTINCT ON, WINDOW, locking clauses, RETURNING, a subquery or a
+CTE), so a function that runs text as SQL, takes a lock, sends a notice or changes a setting is refused for not being
+listed. It may not read the catalogue, the information schema or a `pg_` view, or read the Organization binding
+(`current_setting('launchway....')`). Three directories are listed in `quality/rules.json` with their reason and kind:
+the data layer's own bookkeeping and the migration check (kind system: catalogue reads, the migration lock) and the test
+fixture (kind fixture: `set_config`, locks, sleeping). The check reads the query files too.
+
+### Bulk writes
+
+A bulk write is a generated query that takes its columns as parallel arrays (`INSERT ... SELECT unnest($1::uuid[]),
+unnest($2::text[])`), so it is one statement however many rows. `data.InChunks` splits a slice into chunks of
+`data.BulkChunk` (1000) rows and calls the generated query once per chunk, inside one transaction or one each.
 
 ### Patterns for a list screen
 
@@ -182,6 +229,14 @@ reach for the driver.
 - Names are snake_case. A constraint is `table_columns_pkey|key|fkey|check`, an index is `table_columns_idx` (or
   `_key` when unique).
 - Every foreign key has an index that starts with its columns.
+- Every index on a table of an Organization starts with `org_id`: every query of the table filters by it. A deliberate
+  exception is listed with its reason in `quality/rules.json` (`unscoped_indexes`, empty today, pinned by a test).
+- Nothing outside a table's own schema references it: no foreign key into the kernel's schema or another source's, which
+  the check refuses by name. A table of an Organization refers to the Organization by its `org_id` column and nothing more.
+- Deleting an Organization is a state change first (it stops being served), then a batched sweep that deletes by
+  `(org_id, id)` table after table, found from the catalogue (every table with the scope column), and the Organization's
+  own row last. It is never a `ON DELETE CASCADE`: a cascade deletes in one transaction under locks, with no way to stop it
+  or to resume it.
 - A column has one of these types: uuid, text, bool, int2, int4, int8, numeric, float4, float8, date, timestamptz, jsonb,
   bytea, interval (or an array of one).
 
@@ -192,9 +247,15 @@ itself (so layout does not matter and a file that is not PostgreSQL fails), and 
 throwaway database (so it sees the real result, even for a partitioned table). Each rule has a fixture under
 `tools/migcheck/testdata` that it must refuse; a test fails if a rule has none.
 
+Expressions: every expression of every statement (CHECK, DEFAULT, index expression and predicate, partition bound) is
+walked, and may call only the functions on a pinned list (`now`, `transaction_timestamp`, `lower`, `upper`, `length`,
+`char_length`, `octet_length`, `btrim`, `ltrim`, `rtrim`, `abs`, `jsonb_typeof`, `jsonb_array_length`, `starts_with`) and use
+only the pinned operators; a cast to a catalogue-lookup type (`regclass` and the like), an XML function and a collation are
+refused. An index has no `WITH`, tablespace, collation or operator class.
+
 Statements: anything not listed above; a name without its schema, or in a schema that is not the source's own; a column
 type outside the list, a default that is more than a constant or `now()`, an identity or generated column; a table that is
-unlogged or temporary, made with INHERITS or LIKE, or a partition whose parent is not made in the same file; an ALTER
+unlogged or temporary, made with INHERITS or LIKE, or a partition whose parent is not a partitioned table of the source; an ALTER
 action outside the closed set; a DROP, rename or change of type outside the rules above; SET NOT NULL without a validated
 proof; a NOT NULL column without a default; a volatile default; a constraint that is not NOT VALID; a unique constraint
 not built from an index; an index not built concurrently, or concurrently inside a transaction; a `.notx.sql` file of
@@ -209,3 +270,11 @@ entries in the global list. Domains and arrays are read as the type they come to
 
 The check parses with PostgreSQL's own parser, as a C library (cgo), so building the checks needs a C compiler. The
 pipeline image has one. Each of `make check`'s gates runs the architecture and migration checks once.
+
+## Tests that use a database
+
+Each test gets a copy of a template database, made once per set of migrations. The template is named by a hash of every
+migration's text, so changing a migration (or squashing them) makes a new template once and leaves the old one to be swept.
+A squashed baseline, one file that a fresh database starts from and that the ledger records as the whole history up to
+a number, is not built: when the history is long enough to matter, the seam is the template's key (the hash of what the
+build would apply) and the runner's file loading (`data.Load`), which is where a baseline would replace the first N files.
