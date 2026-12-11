@@ -108,13 +108,25 @@ func (p *Pool) InTx(ctx context.Context, opts TxOptions, fn func(ctx context.Con
 	}
 }
 
+// acquireConn takes a connection, waiting at most the pool's AcquireTimeout: a pool whose every connection is held by callers
+// that wait for one another would otherwise wait for ever. A caller whose own context ended gets its own error, not this one.
+func (p *Pool) acquireConn(ctx context.Context) (*pgxpool.Conn, error) {
+	bounded, cancel := context.WithTimeout(ctx, p.acquire)
+	defer cancel()
+	conn, err := p.pool.Acquire(bounded)
+	if err != nil && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("%w (waited %s)", ErrPoolExhausted, p.acquire)
+	}
+	return conn, err
+}
+
 // attempt runs fn once in a new transaction on a connection of its own.
 func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.Context, tx DBTX) error) (err error) {
 	mode := pgx.ReadWrite
 	if opts.ReadOnly {
 		mode = pgx.ReadOnly
 	}
-	conn, err := p.pool.Acquire(ctx)
+	conn, err := p.acquireConn(ctx)
 	if err != nil {
 		return err
 	}

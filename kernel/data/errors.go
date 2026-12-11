@@ -32,6 +32,9 @@ var (
 	// ErrStaleBinding means a connection carried an Organization binding at the start of a transaction: it was
 	// changed outside a transaction. The transaction was not run and the connection was closed.
 	ErrStaleBinding = errors.New("data: the connection carries an Organization binding from outside a transaction")
+	// ErrPoolExhausted means no connection became free within the pool's AcquireTimeout: every connection is held, by work
+	// that is slow or by callers that wait for one another. The transaction was not run.
+	ErrPoolExhausted = errors.New("data: pool exhausted: no connection became free in time")
 	// errRollback marks a rollback that failed, so the connection is not reused.
 	errRollback = errors.New("rollback failed")
 	// ErrConflict means the transaction kept failing with a serialization failure or a deadlock until the retries

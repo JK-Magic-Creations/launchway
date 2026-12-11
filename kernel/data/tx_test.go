@@ -325,3 +325,33 @@ func TestIdleInTransactionTimeoutEndsAForgottenTransaction(t *testing.T) {
 		t.Fatalf("the late write survived: %q", got)
 	}
 }
+
+// Callers that hold every connection and wait for another one would wait for ever: the wait ends with a clear error.
+func TestACallerWaitingForAConnectionNobodyWillReleaseIsRefusedAfterTheBound(t *testing.T) {
+	pool := openPool(t, data.Config{MaxConns: 1, AcquireTimeout: 200 * time.Millisecond})
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, _ data.DBTX) error {
+		return pool.InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: true}, func(context.Context, data.DBTX) error {
+			t.Error("the inner function ran with no connection free")
+			return nil
+		})
+	})
+	if !errors.Is(err, data.ErrPoolExhausted) {
+		t.Fatalf("got %v, want ErrPoolExhausted", err)
+	}
+	if err = pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(context.Context, data.DBTX) error { return nil }); err != nil {
+		t.Fatalf("the pool did not recover: %v", err)
+	}
+}
+
+// A caller whose own context ends while it waits gets its own error, not the pool's.
+func TestACancelledWaitForAConnectionIsTheCallersOwnError(t *testing.T) {
+	pool := openPool(t, data.Config{MaxConns: 1, AcquireTimeout: 30 * time.Second})
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, _ data.DBTX) error {
+		short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		defer cancel()
+		return pool.InTx(short, data.TxOptions{Unbound: true, ReadOnly: true}, func(context.Context, data.DBTX) error { return nil })
+	})
+	if !errors.Is(err, data.ErrDeadline) || errors.Is(err, data.ErrPoolExhausted) {
+		t.Fatalf("got %v, want ErrDeadline", err)
+	}
+}

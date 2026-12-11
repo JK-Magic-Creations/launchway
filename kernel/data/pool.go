@@ -18,6 +18,8 @@ const (
 	DefaultLockTimeout      = 5 * time.Second
 	DefaultIdleInTxTimeout  = 30 * time.Second
 	DefaultMaxConns         = 10
+	// DefaultAcquireTimeout is how long a transaction waits for a free connection before it fails with ErrPoolExhausted.
+	DefaultAcquireTimeout = 5 * time.Second
 )
 
 // Config says how a Pool connects. The zero value of every field but URL means the default.
@@ -35,6 +37,9 @@ type Config struct {
 	IdleInTxTimeout time.Duration
 	// Name is shown in the database's list of sessions, to tell programs apart.
 	Name string
+	// AcquireTimeout is the longest a transaction waits for a free connection. When every connection is held (by callers that
+	// wait for one another, say) it fails with ErrPoolExhausted after this long instead of waiting for ever.
+	AcquireTimeout time.Duration
 }
 
 // ErrNoURL means a Config has no address.
@@ -82,8 +87,9 @@ func (c Config) limits() limits {
 
 // Pool is a set of connections to the database. Run work through InTx; there is no way to take a connection out.
 type Pool struct {
-	pool   *pgxpool.Pool
-	limits limits
+	pool    *pgxpool.Pool
+	limits  limits
+	acquire time.Duration
 }
 
 // limits are the three timeouts, in milliseconds, as set at the start of every transaction.
@@ -135,7 +141,7 @@ func Open(ctx context.Context, cfg Config) (*Pool, error) {
 		pool.Close()
 		return nil, classify(ctx, err)
 	}
-	return &Pool{pool: pool, limits: cfg.limits()}, nil
+	return &Pool{pool: pool, limits: cfg.limits(), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout)}, nil
 }
 
 // Close closes every connection once the work using them is done.
