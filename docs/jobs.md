@@ -1,5 +1,24 @@
 # Jobs
 
+## The principle
+
+A tenant's request transaction (enqueue, cancel, retry, subscribe) takes no lock on any row that the claim, wake, fold, expiry or
+schedule paths need. A request only inserts rows: the job, and an insert-only wake row that says the Organization has changed. It
+never updates or locks a row that is shared by the Organization. The engine's own paths never wait for a lock: they skip what is
+held, and whatever is skipped is visited again within a stated bound. No state that liveness needs lives only in a signal that can
+be lost: every wake is also found by a periodic scan with an index. Every statement below is held to this.
+
+The bounds of the revisit, in one place:
+
+- a wake row that could not be applied because the Organization's row of the round was held stays, and is taken again at the next
+  pass over the wakes of its Organization: within one `Tick` or `Poll` of the server that owns that part of the round;
+- the wakes of a server that has stopped or died wait at most three times `Config.PeerEvery` (the others take its part once its
+  row is old), and at once when it stops cleanly;
+- an Organization is also looked at again by its own `due_at` (the next scheduled job, the end of a lease, or the recheck delay),
+  which needs no wake at all: a lost signal delays an Organization, it never loses it;
+- changes of the counts that were not folded stay in `kernel.job_count_changes` and are folded by the next pass of the fold tasks,
+  at most `Config.FoldEvery` after a pass that emptied the backlog and at once after one that did not.
+
 Background work is a job. It is the only way a module does something later, in the background, on a schedule or again
 after a failure: no timers, no sleeps, no retry loops, no goroutines of your own. A job is a row in the database, so it
 is saved with the change that asked for it, it survives a restart, and it runs with the same Organization wall as every
@@ -253,12 +272,21 @@ across the wall.
 
 The cell as a whole is `OperatorView`: how many jobs are scheduled, ready, running, failed and parked, in how many Organizations,
 and how long the oldest ready job has been ready. Each server reads it every `Config.ViewEvery` and tells the Observer
-(`Counts`). It is read from the counts, never from the jobs. The triggers on `kernel.jobs` do not write the Organization's row of
+(`Counts`). It is read from the counts, never from the jobs. The same tick tells the Observer the backlog
+(`Backlog`): how many changes of the counts wait to be folded (capped at a hundred thousand so the read costs the same at a million),
+how old the oldest is, and how many wake rows wait. The triggers on `kernel.jobs` do not write the Organization's row of
 counts: in the statement that changes the jobs they add one row to `kernel.job_count_changes` for each Organization the statement
 touched (what it added to each state and took from it, and the earliest ready time that joined and that left). Adding a row waits
 for no lock, so no change of a job ever waits for another, and the many workers of one busy Organization do not take turns on one
-row. `FoldCounts`, called every `ViewEvery` by each server, adds an Organization's changes into its row of `kernel.job_counts` in one
-transaction (the row locked with `SKIP LOCKED`: a fold that finds it taken leaves the work to the one that has it) and removes them;
+row. Each server runs fold tasks of its own (`foldWorkers` of them), which add an Organization's changes into its row of
+`kernel.job_counts` in one transaction bound to that Organization (the row locked with `SKIP LOCKED`: a fold that finds it taken
+leaves the work to the one that has it) and remove them. A task folds batch after batch until nothing is left or a time budget is
+spent, and goes on at once if the budget was spent, so a backlog is worked down at the speed the database allows instead of at a
+fixed number of Organizations a second; when the backlog is empty it waits `Config.FoldEvery`. A fold that is cancelled half way
+rolls back and loses nothing. The part of the round a server folds is its own (see below), so servers do not repeat each other's
+work. `TestTenThousandOrganizationsChangingForThirtySecondsLeaveABoundedBacklogOfChanges` changes ten thousand Organizations without
+a break for thirty seconds and asserts the backlog and its age stay bounded and do not grow, and that the rest folds in seconds when
+the changes stop.
 the oldest ready job is looked up again in the index when a job that may have been the oldest left. The cell's counts are the rows
 of both tables added up, exact at every moment; only `OldestReady` is as of the last fold. A check on the table (no count below
 zero) turns a drift into a failed statement. `TestTheCountsEqualAFullCountAfterTenThousandMixedOperationsUnderEightWorkers` and
@@ -266,26 +294,51 @@ zero) turns a drift into a failed statement. `TestTheCountsEqualAFullCountAfterT
 
 ### Locks: who holds what, and why nothing stalls
 
-A request of an Organization (its transaction may stay open as long as the pool allows) takes locks on that Organization's job rows
-and on its row of the round. A worker of a server must never wait for such a lock for as long as the request holds it, because
-the workers are shared by all Organizations. Every lock the server's paths take:
+A request of an Organization (its transaction may stay open as long as the pool allows) inserts rows and locks only the job rows it
+changes (cancel, retry). It takes no lock on the Organization's row of the round, on its row of counts or on any wake. A worker of
+a server must never wait for a lock a request holds, because the workers are shared by all Organizations. Every lock the server's
+paths take:
 
 | Path | Locks | Who else may hold it | Why it cannot stall |
 | --- | --- | --- | --- |
-| claim visit | the Organization's row of the round, `FOR UPDATE SKIP LOCKED` | a request that added a job (its touch holds the row until the request ends), another visit | a held row comes back as none: the Organization is left for the next pass; the visit waits for nothing |
+| request enqueue | none beyond the new rows: the job and one wake row, both inserted | nobody can hold a row that does not exist yet | nothing to wait for; the claim cannot be in the way of a request, and a request cannot be in the way of the claim |
+| request cancel, retry | the job's own row | the claim and expiry (which skip it), a handler | the claim skips a held job; a wake row is inserted, not an Organization row updated |
+| wake discovery | none: a read of the wake index, by the server's own part of the round | - | a read |
+| wake apply | the wake rows of one Organization (`FOR UPDATE SKIP LOCKED`) and its row of the round (a skip-locked upsert) | another server's apply, another visit | a held row is skipped and the wake rows stay for the next pass |
+| claim visit | the Organization's row of the round, `FOR UPDATE SKIP LOCKED` | another visit | a held row comes back as none: the Organization is left for the next pass; the visit waits for nothing |
 | claim visit | jobs: lease expiry and promotion pick their rows `SKIP LOCKED`, the claim `SKIP LOCKED`, all inside the visit's row of the round | a request that cancels or retries a job, a handler | a job held by another is skipped |
 | claim visit | the counts: none (rows are added) | nobody can hold an added row | nothing to wait for |
 | claim visit, settle | the row of the round, already held by the visit | - | already ours |
 | heartbeat | the job's own row (`UPDATE`) | only a request that cancels it | a short statement that waits at most for that one statement; the lease is the judge |
-| complete, fail, park, release, defer | the job's own row, which this run owns by its fence; the counts: none | nobody else changes a running job | no other holder |
-| complete, wake | the row of the round, `FOR UPDATE SKIP LOCKED` (`WakeOrganization`), and `TouchOrganizationFree` for the server's own touches | a request of the same Organization | a held row is left as it is; the Organization is looked at again at its recheck delay or at the end of the lease at the latest |
-| request enqueue | the row of the round, `FOR NO KEY UPDATE`, held to the end of the request | another request of the same Organization; the claim (which skips) | only requests of the same Organization wait for each other (taking the strongest lock first so two cannot deadlock by upgrading) |
+| complete, fail, park, release, defer | the job's own row, which this run owns by its fence; the counts: none; the row of the round by a skip-locked upsert, and a wake row if it was held | nobody else changes a running job | no other holder; a held row of the round leaves a wake row |
 | schedules | `FireSchedules ... FOR UPDATE SKIP LOCKED` on the schedule row | another server | skipped |
 | fold of counts | the Organization's row of counts `SKIP LOCKED` | another fold | skipped |
+| servers' own rows | one row for each server (`kernel.job_servers`), written by that server about every `PeerEvery` | nobody | one row, one writer |
 
-`TestRequestsHoldingTransactionsOpenDoNotSlowAnotherOrganizationsJobs` holds eight requests open over committed rows of the round
-and asserts another Organization's fifty jobs take about as long as without them, with no failed claim (with the claim's lock
-waiting, the same run took 30 s and failed 40 claims).
+`TestAnOrganizationsJobsRunAtTheSameRateWhileItsOwnRequestsOverlapWithoutABreak` keeps four request transactions of a busy
+Organization open at every moment and asserts its jobs run at close to the rate they run with none open (an earlier design that
+locked the Organization's row of the round at enqueue ran two of 571 jobs in fifteen seconds). A held-open request cannot stall
+anything either: `TestRequestsHoldingTransactionsOpenDoNotSlowAnotherOrganizationsJobs` holds eight open and asserts another
+Organization's fifty jobs take about as long as without them. `TestRandomRequestsServersKilledFoldsAndSuspensionsLoseNoJobAndLeaveTheCountsExact`
+runs random requests (some open for a while, some rolled back) while one, two and four servers run, folds are killed and an
+Organization is suspended and resumed, and asserts every committed job ran once, nothing waited more than a stated bound, the counts
+are exact and no lock timed out; the seed is in its log.
+
+### Parts of the round, and limits of one
+
+Each server says it is alive about every `Config.PeerEvery` (one row, the only write of the servers that is not about work). A
+server's place among the live servers, by name, names its part of the round: the Organizations whose id (one hex digit of it)
+gives that place modulo the number of servers. A server visits, folds and applies the wakes of its own part, so two servers do not
+hold the same Organization and none visits what the other has just emptied; a server whose part is empty reads the whole round, so
+no work waits for an idle server. A server that dies is dropped from the list after three times `PeerEvery` and the others take
+its part. `TestSmallOrganizationsFinishAsFastOnManyServersWhileOneHoldsAHundredThousandJobs` runs one Organization of a hundred
+thousand jobs and nine hundred and ninety-nine of ten, with the same thirty-two workers over one, two, four and eight servers, and
+asserts the small ones finish within a stated margin of one server's time, with under 15% of the visits finding nothing.
+
+When an Organization is at a limit of running jobs, the end of a job that was one of the limit wakes it at once (inside its own
+transaction when the row is free, by a wake row when it is held), and the worker that ran the job takes the Organization again
+without reading the round. `TestAnOrganizationWithALimitOfOneRunsOneJobAfterAnotherAtTheHandlersPace` asserts a limit of one with a
+3 ms handler reaches at least 200 jobs a second (it ran about 22 before).
 
 ### One busy Organization
 
@@ -324,8 +377,8 @@ holds a repeatable-read transaction open through fifty thousand turns and assert
 `UPDATE` on the database's clock.
 
 The claim itself runs in the Organization's own transaction (so the wall applies to everything but the round). The only
-cross-Organization reads are the peek ("is anyone ready?", read-only, no outbox event) and the batch that takes turns (one
-`admin.Global` event); an idle cell makes the peek and nothing else, whatever the number of Organizations.
+cross-Organization reads are the peek ("is anyone ready?", read-only, no outbox event) and the batch that takes turns (read
+only); an idle cell makes the peek and nothing else, whatever the number of Organizations.
 
 ## What was measured
 
