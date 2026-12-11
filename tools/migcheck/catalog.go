@@ -250,12 +250,12 @@ func checkObjects(ctx context.Context, db catq.DBTX, schemas []string) ([]Findin
 }
 
 // unlistedObject says whether an object is one a migration may not make: only the schemas of the sources, the setup's
-// guard and the kernel's own wall function are listed.
+// guard and the kernel's own functions (the wall, the sweep's one statement) are listed.
 func unlistedObject(o catq.ListObjectsRow, schemas []string) (Finding, bool) {
 	switch {
 	case o.Kind == "schema" && !slices.Contains(schemas, o.SchemaName) && o.SchemaName != "public" && o.SchemaName != "lw_guard":
 		return Finding{Rule: RuleSchemaOwner, Where: o.SchemaName, Message: "this schema belongs to no source: a source owns the one schema named after it"}, true
-	case o.Kind == "schema", o.Kind == "function" && o.SchemaName == "lw_guard", o.Kind == "function" && o.SchemaName == "kernel" && o.ObjectName == "wall":
+	case o.Kind == "schema", o.Kind == "function" && o.SchemaName == "lw_guard", o.Kind == "function" && o.SchemaName == "kernel" && (o.ObjectName == "wall" || o.ObjectName == "sweep_batch"):
 		return Finding{}, false
 	}
 	return Finding{Rule: RuleUnlistedObject, Where: o.SchemaName + "." + o.ObjectName, Message: fmt.Sprintf("a %s is not something a migration makes", o.Kind)}, true

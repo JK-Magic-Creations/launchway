@@ -20,6 +20,15 @@ type KernelOrganization struct {
 	UpdatedAt     pgtype.Timestamptz
 }
 
+type KernelOrganizationLimit struct {
+	OrgID     pgtype.UUID
+	ID        pgtype.UUID
+	LimitKey  string
+	Amount    int64
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+}
+
 type KernelSchemaMigration struct {
 	ID              pgtype.UUID
 	Source          string

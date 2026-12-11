@@ -35,7 +35,7 @@ func applicationFunctions() []string {
 func systemFunctions() []string {
 	return []string{"current_database", "has_table_privilege", "has_schema_privilege", "has_function_privilege", "has_database_privilege",
 		"pg_get_expr", "pg_get_constraintdef", "format_type", "aclexplode", "to_regclass", "shobj_description", "pg_try_advisory_lock",
-		"pg_advisory_unlock", "set_config"}
+		"pg_advisory_unlock", "set_config", "kernel.sweep_batch"}
 }
 
 // fixtureFunctions are what the queries of the test fixture add: they bind an Organization the way the tenancy part will,
@@ -59,7 +59,7 @@ func refusedCast(name string) bool {
 }
 
 // callName returns the name of a function call as the list names it: the plain name, or the name under pg_catalog or
-// sqlc. ok is false for any other schema.
+// sqlc, or the kernel's (listed only for the queries that may call one). ok is false for any other schema.
 func callName(call *pg.FuncCall) (name string, ok bool) {
 	parts := make([]string, 0, len(call.Funcname))
 	for _, p := range call.Funcname {
@@ -72,6 +72,8 @@ func callName(call *pg.FuncCall) (name string, ok bool) {
 		return parts[1], true
 	case len(parts) == 2 && parts[0] == "sqlc":
 		return "sqlc." + parts[1], true
+	case len(parts) == 2 && parts[0] == "kernel":
+		return "kernel." + parts[1], true
 	}
 	return strings.Join(parts, "."), false
 }
