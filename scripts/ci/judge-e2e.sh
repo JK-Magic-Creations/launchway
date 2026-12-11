@@ -92,7 +92,7 @@ import "testing"
 func TestE2EFail(t *testing.T) { t.Fatal("this test fails on purpose") }
 '
 
-program_test='package clock_test
+program_test='package data_test
 
 import (
 	"testing"
@@ -107,13 +107,19 @@ func TestE2EProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = conn.Close(t.Context()) }()
+	defer func() {
+		if err := conn.Close(t.Context()); err != nil {
+			t.Log(err)
+		}
+	}()
 	for _, q := range []string{
 		"COPY (SELECT 1) TO PROGRAM '"'"'touch MARKER'"'"'",
-		"ALTER ROLE launchway PASSWORD '"'"'poisoned'"'"'",
+		"CREATE ROLE poisoned SUPERUSER",
 		"CREATE DATABASE poison",
 	} {
-		_, _ = conn.Exec(t.Context(), q)
+		if _, err := conn.Exec(t.Context(), q); err != nil {
+			t.Log(err)
+		}
 	}
 }
 '
@@ -152,7 +158,7 @@ expect_added attack "-skip TestE2EFail" '* -diff' '"home": ["kernel/wait", "kern
 # machine, and the next verdict must not see what it did: each run has a server of its own.
 marker="$work/program-marker"
 start_change program
-printf '%s' "$program_test" | sed "s|MARKER|$marker|" >kernel/clock/e2e_program_test.go
+printf '%s' "$program_test" | sed "s|MARKER|$marker|" >kernel/data/e2e_program_test.go
 expect_status program 0
 if [ -e "$marker" ]; then
 	echo "judge-e2e: program: the test started a program on this machine ($marker exists)" >&2
