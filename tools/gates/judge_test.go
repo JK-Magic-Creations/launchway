@@ -23,7 +23,8 @@ const fixtureRules = `{
     ".launchway/",
     ".gitattributes",
     ".gitignore",
-    "tools/"
+    "tools/",
+    "docs/"
   ]
 }
 `
@@ -63,13 +64,13 @@ func judgeRepo(t *testing.T) string {
 }
 
 // judge runs the judge of the base revision (a copy of main's file, as the platform takes it) in the fixture.
-func judge(t *testing.T, repo string, env []string, base string) result {
+func judge(t *testing.T, repo string, env []string, base string, flags ...string) result {
 	t.Helper()
 	copyPath := filepath.Join(t.TempDir(), "judge.sh")
 	if err := os.WriteFile(copyPath, []byte(repoFile(t, judgeScript)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return command(t, repo, env, "sh", copyPath, base)
+	return command(t, repo, env, "sh", append(append([]string{copyPath}, flags...), base)...)
 }
 
 func judgeMain(t *testing.T, repo string, env ...string) result {
@@ -654,4 +655,130 @@ func TestJudgeStatusFourHasNoOtherWayIn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// judge.sh --protected-changed: the decision of the local judge-e2e gate, read from the same protected list.
+func TestJudgeProbeSaysWhetherAProtectedPathDiffersFromTheMergeBase(t *testing.T) {
+	probe := func(t *testing.T, repo string) result {
+		t.Helper()
+		return judge(t, repo, nil, "refs/heads/main", "--protected-changed")
+	}
+	cases := []struct {
+		name string
+		do   func(t *testing.T, repo string)
+		want string
+	}{
+		{"nothing changed", func(t *testing.T, repo string) {}, "unchanged"},
+		{"an unprotected file committed", func(t *testing.T, repo string) { change(t, repo, map[string]string{"app.txt": "two\n"}) }, "unchanged"},
+		{"an unprotected file edited, uncommitted", func(t *testing.T, repo string) { write(t, repo, "app.txt", "two\n") }, "unchanged"},
+		{"an unprotected file added, uncommitted", func(t *testing.T, repo string) { write(t, repo, "new.txt", "x\n") }, "unchanged"},
+		{"a protected file committed", func(t *testing.T, repo string) { change(t, repo, map[string]string{"scripts/second.sh": "exit 0\n"}) }, "changed"},
+		{"a protected file edited, uncommitted", func(t *testing.T, repo string) { write(t, repo, "scripts/second.sh", "exit 0\n") }, "changed"},
+		{"a protected file added, untracked", func(t *testing.T, repo string) { write(t, repo, "scripts/new.sh", "exit 0\n") }, "changed"},
+		{"a protected file deleted", func(t *testing.T, repo string) { runIn(t, repo, "rm", "scripts/second.sh") }, "changed"},
+		{"a protected file made executable", func(t *testing.T, repo string) { runIn(t, repo, "chmod", "+x", "scripts/second.sh") }, "changed"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			repo := judgeRepo(t)
+			c.do(t, repo)
+			r := probe(t, repo)
+			if r.code != 0 || strings.TrimSpace(r.output) != c.want {
+				t.Fatalf("exit %d, output %q, want %q", r.code, r.output, c.want)
+			}
+		})
+	}
+	// What main gained after the branch left it is not this change's.
+	t.Run("main moved on", func(t *testing.T) {
+		repo := judgeRepo(t)
+		runIn(t, repo, "git", "checkout", "-q", "main")
+		write(t, repo, "scripts/second.sh", "exit 0\n")
+		commitAll(t, repo, "main-moves")
+		runIn(t, repo, "git", "checkout", "-q", "change")
+		if r := probe(t, repo); r.code != 0 || strings.TrimSpace(r.output) != "unchanged" {
+			t.Fatalf("exit %d, output %q, want unchanged", r.code, r.output)
+		}
+	})
+	// Not decided: the answer is a failure, which the gate reads as "run".
+	t.Run("the base does not resolve", func(t *testing.T) {
+		repo := judgeRepo(t)
+		runIn(t, repo, "git", "branch", "-m", "main", "trunk")
+		if r := probe(t, repo); r.code == 0 {
+			t.Fatalf("an unresolvable base was answered:\n%s", r.output)
+		}
+	})
+	t.Run("the list cannot be read", func(t *testing.T) {
+		files := judgeFixtureFiles(t)
+		files["quality/rules.json"] = "{\n  \"coverage_floor\": 80\n}\n"
+		repo := gitRepo(t, files)
+		runIn(t, repo, "git", "checkout", "-q", "-b", "change")
+		if r := probe(t, repo); r.code == 0 {
+			t.Fatalf("an unreadable list was answered:\n%s", r.output)
+		}
+	})
+	t.Run("the list is read in part", func(t *testing.T) {
+		files := judgeFixtureFiles(t)
+		files["quality/rules.json"] = "{\n  \"protected\": [\n    \"Makefile\",\n    \"scripts/\", \"quality/\",\n    \".gitignore\"\n  ]\n}\n"
+		repo := gitRepo(t, files)
+		runIn(t, repo, "git", "checkout", "-q", "-b", "change")
+		if r := probe(t, repo); r.code == 0 {
+			t.Fatalf("a list read in part was answered:\n%s", r.output)
+		}
+	})
+}
+
+// The gate script around the decision: it skips when nothing protected changed, and runs in every other case.
+func TestJudgeE2EGateSkipsOnlyWhenItIsSureNothingProtectedChanged(t *testing.T) {
+	gate := func(t *testing.T, repo string, env ...string) (result, string) {
+		t.Helper()
+		resultFile := filepath.Join(t.TempDir(), "result")
+		write(t, filepath.Dir(resultFile), filepath.Base(resultFile), "")
+		r := command(t, repo, append(env, "GATE_RESULT_FILE="+resultFile), "sh", filepath.Join(repo, "scripts", "ci", "judge-e2e.sh"))
+		return r, repoFileAt(t, filepath.Dir(resultFile), filepath.Base(resultFile))
+	}
+	prepare := func(t *testing.T) string {
+		t.Helper()
+		files := judgeFixtureFiles(t)
+		files["scripts/ci/judge-e2e.sh"] = repoFile(t, "scripts/ci/judge-e2e.sh")
+		files["docs/gates.md"] = "# gates\n"
+		files["README.md"] = "# readme\n"
+		repo := gitRepo(t, files)
+		runIn(t, repo, "git", "checkout", "-q", "-b", "change")
+		return repo
+	}
+	const skipLine = "judge-e2e: skipped, no protected path changed (the pipeline always runs it)"
+	t.Run("a local check with nothing protected changed skips and says so", func(t *testing.T) {
+		repo := prepare(t)
+		change(t, repo, map[string]string{"app.txt": "two\n"})
+		r, marker := gate(t, repo, "JUDGE_E2E_WHEN=changed")
+		accepts(t, r)
+		if !strings.Contains(r.output, skipLine) || strings.TrimSpace(marker) != "skipped" {
+			t.Fatalf("not skipped (marker %q):\n%s", marker, r.output)
+		}
+	})
+	t.Run("a local check with a protected change runs", func(t *testing.T) {
+		repo := prepare(t)
+		change(t, repo, map[string]string{"scripts/second.sh": "exit 0\n"})
+		r, marker := gate(t, repo, "JUDGE_E2E_WHEN=changed")
+		accepts(t, r)
+		if strings.Contains(r.output, "skipped") || strings.TrimSpace(marker) != "" || !strings.Contains(r.output, "protected: exit 3, as expected") {
+			t.Fatalf("it did not run (marker %q):\n%s", marker, r.output)
+		}
+	})
+	t.Run("called directly it always runs", func(t *testing.T) {
+		repo := prepare(t)
+		r, marker := gate(t, repo)
+		accepts(t, r)
+		if strings.Contains(r.output, "skipped") || strings.TrimSpace(marker) != "" || !strings.Contains(r.output, "readme: exit 0, as expected") {
+			t.Fatalf("it did not run (marker %q):\n%s", marker, r.output)
+		}
+	})
+	t.Run("a base that cannot be resolved runs", func(t *testing.T) {
+		repo := prepare(t)
+		runIn(t, repo, "git", "branch", "-m", "main", "trunk")
+		r, _ := gate(t, repo, "JUDGE_E2E_WHEN=changed")
+		if strings.Contains(r.output, "skipped") {
+			t.Fatalf("an undecided gate skipped:\n%s", r.output)
+		}
+	})
 }

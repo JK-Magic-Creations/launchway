@@ -46,7 +46,15 @@ g() {
 		-c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
 }
 
-[ $# -eq 1 ] || die "usage: judge.sh refs/remotes/<remote>/main | refs/heads/main"
+# judge.sh --protected-changed BASE_REF only says whether a protected path differs between the working tree (HEAD and
+# whatever is uncommitted) and the merge base with the base: it prints "changed" or "unchanged", and any other
+# outcome, a failure included, must be read as "changed". It reads the protected list exactly as the judge does.
+probe=no
+if [ "${1-}" = --protected-changed ]; then
+	probe=yes
+	shift
+fi
+[ $# -eq 1 ] || die "usage: judge.sh [--protected-changed] refs/remotes/<remote>/main | refs/heads/main"
 case "$1" in
 refs/heads/main | refs/remotes/*/main) ;;
 *) die "the base must be refs/heads/main or refs/remotes/<remote>/main, not $1" ;;
@@ -63,13 +71,17 @@ cd "$root"
 for grafts in "$gitdir/info/grafts" "$(g rev-parse --git-common-dir)/info/grafts"; do
 	[ ! -e "$grafts" ] || die "a grafts file exists; it can rewrite history, so the judge refuses it"
 done
-[ -z "$(g status --porcelain --untracked-files=no)" ] || die "uncommitted changes: the judge judges the committed HEAD, so commit first"
 base="$(g rev-parse --verify --quiet "$baseref^{commit}")" || die "$baseref does not resolve: fetch the target branch first"
 head="$(g rev-parse --verify --quiet 'HEAD^{commit}')" || die "HEAD does not resolve"
-g merge-base --is-ancestor "$base" "$head" || die "the tip of $baseref is not an ancestor of HEAD: rebase on it first"
+if [ "$probe" = yes ]; then
+	base="$(g merge-base "$base" "$head")" || die "no merge base with $baseref"
+else
+	[ -z "$(g status --porcelain --untracked-files=no)" ] || die "uncommitted changes: the judge judges the committed HEAD, so commit first"
+	g merge-base --is-ancestor "$base" "$head" || die "the tip of $baseref is not an ancestor of HEAD: rebase on it first"
+fi
 
 bootstrap=no
-if ! g cat-file -e "$base:scripts/ci/judge.sh" 2>/dev/null; then
+if [ "$probe" = no ] && ! g cat-file -e "$base:scripts/ci/judge.sh" 2>/dev/null; then
 	bootstrap=yes
 	echo "judge: BOOTSTRAP: $baseref has no judge, so this change introduces it and only the owner can approve it"
 fi
@@ -131,6 +143,17 @@ entries() { lstree "$1" | select_paths protected | awk -F '\t' '{ split($1, a, "
 for rev in "$head" "$base"; do
 	[ "$(g ls-tree -r -z --full-tree "$rev" | tr -cd '\n' | wc -c)" -eq 0 ] || die "a path contains a newline"
 done
+
+if [ "$probe" = yes ]; then
+	# The working tree as a tree object: HEAD plus every change on disk, untracked files included.
+	GIT_INDEX_FILE="$state/iprobe" g read-tree "$head"
+	GIT_INDEX_FILE="$state/iprobe" g add -A
+	worktree="$(GIT_INDEX_FILE="$state/iprobe" g write-tree)"
+	entries "$base" >"$state/base-protected.txt"
+	entries "$worktree" >"$state/head-protected.txt"
+	if cmp -s "$state/base-protected.txt" "$state/head-protected.txt"; then echo unchanged; else echo changed; fi
+	exit 0
+fi
 
 # ---- changed protected paths (informational, and the reason for the approval) -------------------------------------
 # Content, mode, additions, removals and renames into or out of the set all show as a difference of the two lists.

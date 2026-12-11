@@ -55,8 +55,10 @@ help:
 	@echo "make tools     install the pinned tools into bin/tools"
 	@echo "make GATE      one gate, for any GATE above"
 
+# In a local check the judge-e2e gate runs only when a protected path changed (it takes minutes); the pipeline runs it
+# always, as its own step, and `make judge-e2e` always runs it.
 check: tools
-	@sh scripts/check.sh $(GATES)
+	@JUDGE_E2E_WHEN=changed sh scripts/check.sh $(GATES)
 
 prepush: check
 
@@ -109,7 +111,8 @@ judge:
 	sh scripts/ci/judge.sh refs/heads/main
 
 # The judge itself, end to end, on a fresh clone: a README change passes (exit 0), a protected change needs the
-# owner (exit 3). The judge's own run of the gates skips this one, so it does not test itself in a loop.
+# owner (exit 3). Run by hand or by the pipeline it always runs; in `make check` it runs only when a protected path
+# differs from the merge base with main. The judge's own run of the gates skips it, so it does not test itself in a loop.
 judge-e2e: tools
 	sh scripts/ci/judge-e2e.sh
 
