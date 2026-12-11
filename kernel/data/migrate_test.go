@@ -79,17 +79,32 @@ func equal(a, b []string) bool {
 	return true
 }
 
+// kernelLedger is what the ledger holds for the kernel's own migrations, whatever their number grows to.
+func kernelLedger(t *testing.T) []string {
+	t.Helper()
+	files, err := data.Load(data.KernelSource())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, f := range files {
+		out = append(out, f.Source+"/"+f.Name)
+	}
+	return out
+}
+
 func TestMigrateAppliesTheKernelFirstThenEachSourceInOrderAndOnlyOnce(t *testing.T) {
 	url := testlib.EmptyDatabaseURL(t)
+	k := len(kernelLedger(t))
 	done, err := data.Migrate(t.Context(), ownerConfig(url), probe("ok"))
-	if err != nil || len(done) != 4 {
+	if err != nil || len(done) != k+3 {
 		t.Fatalf("applied %d, %v", len(done), err)
 	}
-	want := []string{"kernel/ledger_and_wall", "probe/create_things", "probe/add_note", "probe/index_names"}
+	want := append(kernelLedger(t), "probe/create_things", "probe/add_note", "probe/index_names")
 	if got := ledger(t, url); !equal(got, want) {
 		t.Fatalf("ledger %v, want %v", got, want)
 	}
-	if done[0].Source != data.KernelName || done[1].File() != "0001_create_things.sql" || done[3].File() != "0003_index_names.notx.sql" {
+	if done[0].Source != data.KernelName || done[k].File() != "0001_create_things.sql" || done[k+2].File() != "0003_index_names.notx.sql" {
 		t.Fatalf("order of the run: %v", done)
 	}
 	again, err := data.Migrate(t.Context(), ownerConfig(url), probe("ok"))
@@ -163,10 +178,10 @@ func TestMigrateRefusesFilesThatBreakTheRules(t *testing.T) {
 func TestAFailedMigrationLeavesNothingOfItselfBehind(t *testing.T) {
 	url := testlib.EmptyDatabaseURL(t)
 	done, err := data.Migrate(t.Context(), ownerConfig(url), probe("failing"))
-	if err == nil || len(done) != 2 {
+	if err == nil || len(done) != len(kernelLedger(t))+1 {
 		t.Fatalf("applied %d before the failure, %v", len(done), err)
 	}
-	if got := ledger(t, url); !equal(got, []string{"kernel/ledger_and_wall", "probe/create_things"}) {
+	if got := ledger(t, url); !equal(got, append(kernelLedger(t), "probe/create_things")) {
 		t.Fatalf("ledger %v", got)
 	}
 	// The half-done table was rolled back with the migration: running the fixed one starts from the same place.
@@ -190,7 +205,7 @@ func TestTwoRunnersMigrateOnceBetweenThem(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if errs[0] != nil || errs[1] != nil || counts[0]+counts[1] != 4 {
+	if errs[0] != nil || errs[1] != nil || counts[0]+counts[1] != len(kernelLedger(t))+3 {
 		t.Fatalf("applied %v, errors %v", counts, errs)
 	}
 }
@@ -351,7 +366,7 @@ func TestATransactionalFileThatLeavesAnInvalidIndexIsRolledBack(t *testing.T) {
 	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("onlyindex")); !errors.Is(err, data.ErrInvalidIndex) {
 		t.Fatalf("got %v, want ErrInvalidIndex", err)
 	}
-	if got := ledger(t, url); len(got) != 1 || got[0] != "kernel/ledger_and_wall" {
+	if got := ledger(t, url); !equal(got, kernelLedger(t)) {
 		t.Fatalf("the ledger holds %v after the refused file", got)
 	}
 }

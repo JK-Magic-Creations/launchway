@@ -8,6 +8,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type KernelOrganization struct {
+	ID            pgtype.UUID
+	Slug          string
+	Name          string
+	State         string
+	PreviousState pgtype.Text
+	HomeCell      string
+	CreateKey     pgtype.Text
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
 type KernelSchemaMigration struct {
 	ID              pgtype.UUID
 	Source          string

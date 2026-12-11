@@ -28,7 +28,7 @@ func TestLedgerQueriesRunAgainstTheLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err := q.ListApplied(ctx)
-	if err != nil || len(rows) != 2 || rows[0].Source != "kernel" {
+	if err != nil || len(rows) < 2 || rows[0].Source != "kernel" || rows[len(rows)-1].Source != "probe" {
 		t.Fatalf("list: %v, %v", rows, err)
 	}
 	tx, err := pool.Begin(ctx)

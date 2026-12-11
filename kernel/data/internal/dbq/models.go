@@ -8,7 +8,20 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type KernelOrganization struct {
+	ID            uuid.UUID
+	Slug          string
+	Name          string
+	State         string
+	PreviousState pgtype.Text
+	HomeCell      string
+	CreateKey     pgtype.Text
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
 
 type KernelSchemaMigration struct {
 	ID              uuid.UUID

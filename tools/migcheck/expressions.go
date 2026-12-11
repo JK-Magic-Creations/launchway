@@ -31,11 +31,11 @@ func applicationFunctions() []string {
 }
 
 // systemFunctions are what the queries of the data layer's own bookkeeping and of the migration check add: catalogue
-// functions and the migration lock.
+// functions, the migration lock, and the binding of a transaction to an Organization (set_config, run by the tenancy part).
 func systemFunctions() []string {
 	return []string{"current_database", "has_table_privilege", "has_schema_privilege", "has_function_privilege", "has_database_privilege",
 		"pg_get_expr", "pg_get_constraintdef", "format_type", "aclexplode", "to_regclass", "shobj_description", "pg_try_advisory_lock",
-		"pg_advisory_unlock"}
+		"pg_advisory_unlock", "set_config"}
 }
 
 // fixtureFunctions are what the queries of the test fixture add: they bind an Organization the way the tenancy part will,

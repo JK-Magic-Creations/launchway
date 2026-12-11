@@ -2,6 +2,10 @@
   "scope_column": "org_id",
   "global_tables": [
     {
+      "table": "kernel.organizations",
+      "reason": "the Organizations"
+    },
+    {
       "table": "kernel.schema_migrations",
       "reason": "the ledger"
     }

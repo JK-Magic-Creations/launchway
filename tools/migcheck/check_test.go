@@ -451,9 +451,9 @@ func TestTheExemptionListsAreExactlyThese(t *testing.T) {
 	}
 	for name, c := range map[string][2][]string{
 		"indexes that do not lead with the scope column": {unscoped, nil},
-		"global tables":                         {global, {"kernel.schema_migrations"}},
+		"global tables":                         {global, {"kernel.organizations", "kernel.schema_migrations"}},
 		"kernel statements":                     {kernel, {"create-function"}},
-		"query directories with more functions": {dirs, {"kernel/data/queries -> kernel/data/internal/dbq system", "tools/migcheck/queries -> tools/migcheck/internal/catq system", "internal/testlib/fixture/queries -> internal/testlib/fixture/fixturedb fixture"}},
+		"query directories with more functions": {dirs, {"kernel/data/queries -> kernel/data/internal/dbq system", "tools/migcheck/queries -> tools/migcheck/internal/catq system", "kernel/tenancy/queries -> kernel/tenancy/internal/tenancydb system", "internal/testlib/fixture/queries -> internal/testlib/fixture/fixturedb fixture"}},
 	} {
 		if !slices.Equal(c[0], c[1]) {
 			t.Errorf("%s changed: %v, was %v: a change here is a design decision", name, c[0], c[1])
@@ -499,7 +499,7 @@ func TestTheClosedListsArePinned(t *testing.T) {
 	for name, c := range map[string]struct{ got, want string }{
 		"migration functions":   {strings.Join(migrationFunctions(), " "), "now transaction_timestamp lower upper length char_length octet_length btrim ltrim rtrim abs jsonb_typeof jsonb_array_length starts_with"},
 		"application functions": {strings.Join(applicationFunctions(), " "), "now transaction_timestamp lower upper length char_length octet_length btrim ltrim rtrim abs jsonb_typeof jsonb_array_length starts_with count sum min max avg bool_and bool_or array_agg string_agg jsonb_agg jsonb_build_object jsonb_build_array row_number rank dense_rank lag lead unnest array_length cardinality date_part date_trunc make_interval to_char split_part replace concat round floor ceil position substring greatest least extract timezone sqlc.arg sqlc.narg sqlc.slice sqlc.embed"},
-		"system functions":      {strings.Join(systemFunctions(), " "), "current_database has_table_privilege has_schema_privilege has_function_privilege has_database_privilege pg_get_expr pg_get_constraintdef format_type aclexplode to_regclass shobj_description pg_try_advisory_lock pg_advisory_unlock"},
+		"system functions":      {strings.Join(systemFunctions(), " "), "current_database has_table_privilege has_schema_privilege has_function_privilege has_database_privilege pg_get_expr pg_get_constraintdef format_type aclexplode to_regclass shobj_description pg_try_advisory_lock pg_advisory_unlock set_config"},
 		"fixture functions":     {strings.Join(fixtureFunctions(), " "), "set_config current_setting pg_advisory_lock pg_advisory_unlock pg_try_advisory_lock pg_sleep pg_backend_pid current_database shobj_description"},
 		"operators":             {strings.Join(operators(), " "), "= <> != < > <= >= + - * / % ^ || ~~ !~~ ~~* !~~* ~ !~ ~* !~* @> <@ && ? ?| ?& -> ->> #> #>> @ BETWEEN NOT BETWEEN BETWEEN SYMMETRIC NOT BETWEEN SYMMETRIC"},
 	} {
