@@ -16,21 +16,23 @@ import (
 
 // CheckQueries reads the query files of every sqlc entry of the repository at root. Each query is one statement, and
 // the statement is a SELECT, INSERT, UPDATE or DELETE and nothing else: no SET, DO, CALL, VACUUM, TRUNCATE, COPY or DDL,
-// and no call that changes the session or reaches outside the database.
+// and no call that changes the session or reaches outside the database. It also checks the layout of what sqlc writes
+// (see checkLayout).
 func CheckQueries(root string, rules Rules) ([]Finding, error) {
 	text, err := os.ReadFile(filepath.Clean(filepath.Join(root, "sqlc.yaml")))
 	if err != nil {
 		return nil, err
 	}
 	var cfg struct {
-		SQL []struct {
-			Queries string `yaml:"queries"`
-		} `yaml:"sql"`
+		SQL []sqlcEntry `yaml:"sql"`
 	}
-	if err := yaml.Unmarshal(text, &cfg); err != nil {
+	if err = yaml.Unmarshal(text, &cfg); err != nil {
 		return nil, fmt.Errorf("sqlc.yaml: %w", err)
 	}
-	var out []Finding
+	out, err := checkLayout(root, cfg.SQL, rules)
+	if err != nil {
+		return nil, err
+	}
 	for _, e := range cfg.SQL {
 		found, err := checkQueryDir(root, path.Clean(e.Queries), rules)
 		if err != nil {

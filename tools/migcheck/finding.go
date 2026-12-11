@@ -76,6 +76,7 @@ const (
 const (
 	RuleQueryShape    = "query-shape"
 	RuleQueryOperator = "query-operator"
+	RuleQueryLayout   = "query-layout"
 	RuleQueryRelation = "query-relation"
 	RuleQueryKind     = "query-kind"
 	RuleQueryCall     = "query-call"
@@ -99,5 +100,5 @@ func CatalogueRules() []string {
 
 // QueryRules lists every rule that reads query files.
 func QueryRules() []string {
-	return []string{RuleQueryShape, RuleQueryKind, RuleQueryCall, RuleQueryOperator, RuleQueryRelation}
+	return []string{RuleQueryShape, RuleQueryKind, RuleQueryCall, RuleQueryOperator, RuleQueryRelation, RuleQueryLayout}
 }

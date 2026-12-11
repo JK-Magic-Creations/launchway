@@ -1,6 +1,6 @@
 version: "2"
 sql:
-  - queries: queries
+  - queries: internal/testlib/fixture/queries
     gen:
       go:
-        out: out
+        out: internal/testlib/fixture/fixturedb

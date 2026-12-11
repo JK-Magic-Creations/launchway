@@ -39,7 +39,7 @@ sql:
     queries: tools/migcheck/queries
     gen:
       go:
-        package: migcheck
-        out: tools/migcheck
+        package: catq
+        out: tools/migcheck/internal/catq
         sql_package: pgx/v5
         emit_empty_slices: true

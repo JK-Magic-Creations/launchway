@@ -3,9 +3,10 @@
   "global_tables": [],
   "query_dirs": [
     {
-      "dir": "queries",
+      "dir": "internal/testlib/fixture/queries",
+      "out": "internal/testlib/fixture/fixturedb",
       "kind": "fixture",
-      "reason": "the fixture"
+      "reason": "x"
     }
   ]
 }

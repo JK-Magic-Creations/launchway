@@ -3,9 +3,10 @@
   "global_tables": [],
   "query_dirs": [
     {
-      "dir": "queries",
+      "dir": "kernel/data/queries",
+      "out": "kernel/data/internal/dbq",
       "kind": "system",
-      "reason": "the bookkeeping"
+      "reason": "x"
     }
   ]
 }

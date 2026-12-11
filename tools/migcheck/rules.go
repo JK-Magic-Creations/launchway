@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 )
 
 // GlobalTable is a table that belongs to the installation, not to an Organization, with the reason it is exempt
@@ -48,6 +50,7 @@ type KernelStatement struct {
 // QueryDir is a directory of query files that may call more than the application may, with the reason.
 type QueryDir struct {
 	Dir    string `json:"dir"`
+	Out    string `json:"out"`
 	Kind   string `json:"kind"`
 	Reason string `json:"reason"`
 }
@@ -117,8 +120,8 @@ func (r Rules) validateLists() error {
 		}
 	}
 	for _, d := range r.QueryDirs {
-		if d.Dir == "" || d.Reason == "" || (d.Kind != "system" && d.Kind != "fixture") {
-			return fmt.Errorf("a query directory needs its path, a kind (system or fixture) and a reason")
+		if err := d.validate(); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -159,4 +162,27 @@ func (r Rules) kindOfDir(dir string) string {
 		}
 	}
 	return "application"
+}
+
+// validate binds a kind to the places it may live: the fixture's queries and generated code under internal/testlib, the
+// system's generated code under the data layer, the tenancy part or the migration check.
+func (d QueryDir) validate() error {
+	if d.Dir == "" || d.Out == "" || d.Reason == "" {
+		return fmt.Errorf("a query directory needs its queries path, its output path and a reason")
+	}
+	var homes []string
+	switch d.Kind {
+	case "fixture":
+		homes = []string{"internal/testlib/"}
+	case "system":
+		homes = []string{"kernel/data/", "kernel/tenancy/", "tools/migcheck/"}
+	default:
+		return fmt.Errorf("query directory %s has kind %q: system or fixture", d.Dir, d.Kind)
+	}
+	for _, p := range []string{d.Dir, d.Out} {
+		if !slices.ContainsFunc(homes, func(h string) bool { return strings.HasPrefix(p, h) }) {
+			return fmt.Errorf("query directory %s of kind %s: %s must be under %s", d.Dir, d.Kind, p, strings.Join(homes, " or "))
+		}
+	}
+	return nil
 }

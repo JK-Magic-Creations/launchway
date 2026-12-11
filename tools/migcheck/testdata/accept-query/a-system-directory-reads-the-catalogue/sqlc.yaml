@@ -1,6 +1,6 @@
 version: "2"
 sql:
-  - queries: queries
+  - queries: kernel/data/queries
     gen:
       go:
-        out: out
+        out: kernel/data/internal/dbq

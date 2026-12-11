@@ -1,0 +1,6 @@
+version: "2"
+sql:
+  - queries: queries
+    gen:
+      go:
+        out: out

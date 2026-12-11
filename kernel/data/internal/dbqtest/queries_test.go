@@ -1,4 +1,4 @@
-package dbq_test
+package dbqtest_test
 
 import (
 	"context"

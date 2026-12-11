@@ -9,12 +9,13 @@ import (
 	"sort"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/tools/migcheck/internal/catq"
 )
 
 // Check runs both halves of the check on migration sources and the database they were migrated into: the
 // statements of every file (the kernel's first, as the runner orders them), then the catalogue of the database.
 // The database must hold exactly these sources, migrated as the owner login.
-func Check(ctx context.Context, db DBTX, rules Rules, sources ...data.Source) ([]Finding, error) {
+func Check(ctx context.Context, db catq.DBTX, rules Rules, sources ...data.Source) ([]Finding, error) {
 	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
 	if err != nil {
 		return nil, err

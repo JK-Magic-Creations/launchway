@@ -66,3 +66,14 @@ func TestFloorFromRules(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckDoesNotJudgeGeneratedDirectories(t *testing.T) {
+	report := "\tx/gen/out\t\tcoverage: 0.0% of statements\nok  \tx/b\t0.1s\tcoverage: 100.0% of statements\n"
+	res, err := Check(strings.NewReader(report), Floor, "gen/out")
+	if err != nil || len(res.Problems) != 0 || res.Measured != 1 {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	if res, err = Check(strings.NewReader(report), Floor); err != nil || len(res.Problems) != 1 {
+		t.Fatalf("without the list the package is judged: %+v", res)
+	}
+}

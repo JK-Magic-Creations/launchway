@@ -1,0 +1,14 @@
+{
+  "migrations": {
+    "scope_column": "org_id",
+    "global_tables": [],
+    "query_dirs": [
+      {
+        "dir": "internal/testlib/x",
+        "out": "modules/m/out",
+        "kind": "fixture",
+        "reason": "y"
+      }
+    ]
+  }
+}

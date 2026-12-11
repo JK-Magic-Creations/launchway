@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/tools/migcheck/internal/catq"
 )
 
 // column, constraint, index and policy are rows of the catalogue, kept as the rules read them.
@@ -87,8 +88,8 @@ func (t *table) col(name string) (column, bool) {
 type catalogue map[int64]*table
 
 // loadCatalogue reads the tables, columns, constraints, indexes and policies of the database.
-func loadCatalogue(ctx context.Context, db DBTX) (catalogue, error) {
-	q := New(db)
+func loadCatalogue(ctx context.Context, db catq.DBTX) (catalogue, error) {
+	q := catq.New(db)
 	tables, err := q.ListTables(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read tables: %w", err)
@@ -109,7 +110,7 @@ func loadCatalogue(ctx context.Context, db DBTX) (catalogue, error) {
 	return cat, cat.loadPolicies(ctx, q)
 }
 
-func (c catalogue) loadColumns(ctx context.Context, q *Queries) error {
+func (c catalogue) loadColumns(ctx context.Context, q *catq.Queries) error {
 	rows, err := q.ListColumns(ctx)
 	if err != nil {
 		return fmt.Errorf("read columns: %w", err)
@@ -122,7 +123,7 @@ func (c catalogue) loadColumns(ctx context.Context, q *Queries) error {
 	return nil
 }
 
-func (c catalogue) loadConstraints(ctx context.Context, q *Queries) error {
+func (c catalogue) loadConstraints(ctx context.Context, q *catq.Queries) error {
 	rows, err := q.ListConstraints(ctx)
 	if err != nil {
 		return fmt.Errorf("read constraints: %w", err)
@@ -136,7 +137,7 @@ func (c catalogue) loadConstraints(ctx context.Context, q *Queries) error {
 	return nil
 }
 
-func (c catalogue) loadIndexes(ctx context.Context, q *Queries) error {
+func (c catalogue) loadIndexes(ctx context.Context, q *catq.Queries) error {
 	rows, err := q.ListIndexes(ctx)
 	if err != nil {
 		return fmt.Errorf("read indexes: %w", err)
@@ -159,7 +160,7 @@ func (c catalogue) loadIndexes(ctx context.Context, q *Queries) error {
 	return nil
 }
 
-func (c catalogue) loadPolicies(ctx context.Context, q *Queries) error {
+func (c catalogue) loadPolicies(ctx context.Context, q *catq.Queries) error {
 	rows, err := q.ListPolicies(ctx)
 	if err != nil {
 		return fmt.Errorf("read policies: %w", err)
@@ -189,7 +190,7 @@ func handledRelations() map[string]bool {
 
 // CheckCatalogue reads the catalogue of a migrated database and returns what the rules refuse in it. schemas are the
 // schemas the sources own (each source owns the schema of its name); anything outside them is refused.
-func CheckCatalogue(ctx context.Context, db DBTX, rules Rules, schemas []string) ([]Finding, error) {
+func CheckCatalogue(ctx context.Context, db catq.DBTX, rules Rules, schemas []string) ([]Finding, error) {
 	cat, err := loadCatalogue(ctx, db)
 	if err != nil {
 		return nil, err
@@ -220,8 +221,8 @@ func CheckCatalogue(ctx context.Context, db DBTX, rules Rules, schemas []string)
 
 // checkObjects refuses relations of a kind the check does not read, objects a migration may not make, and anything
 // outside the schemas the sources own.
-func checkObjects(ctx context.Context, db DBTX, schemas []string) ([]Finding, error) {
-	q := New(db)
+func checkObjects(ctx context.Context, db catq.DBTX, schemas []string) ([]Finding, error) {
+	q := catq.New(db)
 	relations, err := q.ListRelations(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read relations: %w", err)
@@ -250,7 +251,7 @@ func checkObjects(ctx context.Context, db DBTX, schemas []string) ([]Finding, er
 
 // unlistedObject says whether an object is one a migration may not make: only the schemas of the sources, the setup's
 // guard and the kernel's own wall function are listed.
-func unlistedObject(o ListObjectsRow, schemas []string) (Finding, bool) {
+func unlistedObject(o catq.ListObjectsRow, schemas []string) (Finding, bool) {
 	switch {
 	case o.Kind == "schema" && !slices.Contains(schemas, o.SchemaName) && o.SchemaName != "public" && o.SchemaName != "lw_guard":
 		return Finding{Rule: RuleSchemaOwner, Where: o.SchemaName, Message: "this schema belongs to no source: a source owns the one schema named after it"}, true

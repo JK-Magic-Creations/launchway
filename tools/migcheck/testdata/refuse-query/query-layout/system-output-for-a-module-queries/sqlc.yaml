@@ -1,0 +1,6 @@
+version: "2"
+sql:
+  - queries: modules/m/queries
+    gen:
+      go:
+        out: kernel/data/internal/dbq

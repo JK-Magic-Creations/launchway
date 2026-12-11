@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -40,8 +41,10 @@ type Result struct {
 	Problems []string
 }
 
-// Check reads a report and judges it against the floor.
-func Check(r io.Reader, floor float64) (Result, error) {
+// Check reads a report and judges it against the floor. A package whose path ends with one of the generated directories
+// (the output directories of sqlc, which hold generated files only and are exercised by the tests of their callers) is not
+// judged.
+func Check(r io.Reader, floor float64, generated ...string) (Result, error) {
 	var res Result
 	pattern := coverageLine()
 	scanner := bufio.NewScanner(r)
@@ -55,6 +58,9 @@ func Check(r io.Reader, floor float64) (Result, error) {
 			if f := strings.Fields(line); len(f) >= 3 && f[0] == "ok" && !strings.Contains(line, "coverage:") {
 				res.Problems = append(res.Problems, f[1]+": its tests passed but printed no coverage line (a test main that skips the run?)")
 			}
+			continue
+		}
+		if slices.ContainsFunc(generated, func(g string) bool { return strings.HasSuffix(match[1], "/"+g) }) {
 			continue
 		}
 		percent, err := strconv.ParseFloat(match[2], 64)

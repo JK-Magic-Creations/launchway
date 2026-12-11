@@ -1,0 +1,14 @@
+{
+  "migrations": {
+    "scope_column": "org_id",
+    "global_tables": [],
+    "query_dirs": [
+      {
+        "dir": "modules/m/queries",
+        "out": "modules/m/out",
+        "kind": "system",
+        "reason": "y"
+      }
+    ]
+  }
+}

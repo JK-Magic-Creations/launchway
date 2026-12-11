@@ -5,6 +5,7 @@
     "query_dirs": [
       {
         "dir": "x",
+        "out": "y",
         "kind": "other",
         "reason": "y"
       }

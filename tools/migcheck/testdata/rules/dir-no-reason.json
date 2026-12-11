@@ -4,7 +4,8 @@
     "global_tables": [],
     "query_dirs": [
       {
-        "dir": "x",
+        "dir": "internal/testlib/x",
+        "out": "internal/testlib/y",
         "kind": "fixture",
         "reason": ""
       }

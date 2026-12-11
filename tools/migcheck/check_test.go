@@ -375,7 +375,7 @@ func TestLoadRulesRefusesWhatItCannotUse(t *testing.T) {
 	if _, err := LoadRules("testdata/rules/good.json"); err != nil {
 		t.Fatalf("a good file: %v", err)
 	}
-	for _, name := range []string{"no-section", "not-json", "unknown-field", "no-scope-column", "no-reason", "unqualified", "twice", "kernel-no-reason", "dir-no-reason", "dir-no-kind"} {
+	for _, name := range []string{"no-section", "not-json", "unknown-field", "no-scope-column", "no-reason", "unqualified", "twice", "kernel-no-reason", "dir-no-reason", "dir-no-kind", "fixture-outside-testlib", "system-outside-the-core"} {
 		if _, err := LoadRules("testdata/rules/" + name + ".json"); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
@@ -397,7 +397,7 @@ func TestTheExemptionListsAreExactlyThese(t *testing.T) {
 		kernel = append(kernel, k.Statement)
 	}
 	for _, d := range rules.QueryDirs {
-		dirs = append(dirs, d.Dir+" "+d.Kind)
+		dirs = append(dirs, d.Dir+" -> "+d.Out+" "+d.Kind)
 	}
 	var unscoped []string
 	for _, u := range rules.UnscopedIndexes {
@@ -407,7 +407,7 @@ func TestTheExemptionListsAreExactlyThese(t *testing.T) {
 		"indexes that do not lead with the scope column": {unscoped, nil},
 		"global tables":                         {global, {"kernel.schema_migrations"}},
 		"kernel statements":                     {kernel, {"create-function"}},
-		"query directories with more functions": {dirs, {"kernel/data/queries system", "tools/migcheck/queries system", "internal/testlib/fixture/queries fixture"}},
+		"query directories with more functions": {dirs, {"kernel/data/queries -> kernel/data/internal/dbq system", "tools/migcheck/queries -> tools/migcheck/internal/catq system", "internal/testlib/fixture/queries -> internal/testlib/fixture/fixturedb fixture"}},
 	} {
 		if !slices.Equal(c[0], c[1]) {
 			t.Errorf("%s changed: %v, was %v: a change here is a design decision", name, c[0], c[1])

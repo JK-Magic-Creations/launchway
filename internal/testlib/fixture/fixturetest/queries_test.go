@@ -1,4 +1,4 @@
-package fixturedb_test
+package fixturetest_test
 
 import (
 	"context"
