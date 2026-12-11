@@ -125,7 +125,10 @@ burst of jobs cannot make a request wait for a connection.
   (`KindOptions{Version: 2, MinVersion: 1}`). A job whose version is outside the range is parked, not run.
 
 `EnqueueMany` adds many jobs of one kind in a few statements. `Cancel` removes a job that has not started. `Retry` puts a
-failed or parked job back. `Stuck` lists the jobs that need a person; `Stats` counts an Organization's jobs by state.
+failed or parked job back. `Stuck` lists the jobs that need a person; `Stats` counts an Organization's jobs by state. Every call
+with a scope refuses a scope that is not the transaction's own Organization (`ErrWrongOrganization`) and a zero scope
+(`tenancy.ErrNoScope`): `Cancel`, `Retry`, `Stuck`, `Stats` and `Unsubscribe` compare it on entry, since a query for another
+Organization's rows finds none and would say so as if there were nothing, and the others are refused by the wall.
 
 ## Hand-backs, leaks and state changes
 

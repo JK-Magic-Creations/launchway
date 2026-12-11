@@ -39,32 +39,60 @@ func parseDaily(at, zone string) (*dailyAt, error) {
 	return &dailyAt{hour: h, minute: m, zone: loc}, nil
 }
 
-// next is the first run after t: today's if it is still to come, else tomorrow's. On the day a clock goes forward past the time
-// (the hour does not exist) the run is at the first instant after the gap; on the day it goes back over it (the hour comes twice)
-// the run is at the first of the two, once.
+// next is the first run after t: the run of the earliest local day whose run is still to come. Each local calendar day that exists
+// has one run, on that date: see onDay.
 func (d *dailyAt) next(t time.Time) time.Time {
 	local := t.In(d.zone)
-	for day := range 3 {
-		date := time.Date(local.Year(), local.Month(), local.Day()+day, 0, 0, 0, 0, d.zone)
-		if run := d.onDay(date); run.After(t) {
+	for day := range 4 {
+		date := time.Date(local.Year(), local.Month(), local.Day()+day, 0, 0, 0, 0, time.UTC)
+		if run, ok := d.onDay(date.Year(), date.Month(), date.Day()); ok && run.After(t) {
 			return run
 		}
 	}
 	return t.Add(24 * time.Hour)
 }
 
-// onDay is the first instant of the local day of date whose wall clock has reached the time of day.
-func (d *dailyAt) onDay(date time.Time) time.Time {
-	want := d.hour*60 + d.minute
-	for t := date; ; t = t.Add(time.Minute) {
-		l := t.In(d.zone)
-		if l.Day() != date.Day() {
-			return t
-		}
-		if l.Hour()*60+l.Minute() >= want {
-			return t
-		}
+// onDay is the run of one local calendar day: the first instant of that day whose wall clock has reached the time of day. Where the
+// clock goes forward past the time (the hour does not exist) it is the first instant after the gap; where it goes back over it (the
+// hour comes twice) it is the first of the two. Where the gap reaches the end of the day, so that the wall clock never shows the
+// time, it is the last minute of the day, so the day still has its one run, on its own date. A day that does not exist (a zone
+// that skipped it altogether) has no run, and says so.
+func (d *dailyAt) onDay(year int, month time.Month, day int) (time.Time, bool) {
+	start, ok := d.startOfDay(year, month, day)
+	if !ok {
+		return time.Time{}, false
 	}
+	want := d.hour*60 + d.minute
+	last := start
+	for t := start; sameDate(t.In(d.zone), year, month, day); t = t.Add(time.Minute) {
+		if l := t.In(d.zone); l.Hour()*60+l.Minute() >= want {
+			return t, true
+		}
+		last = t
+	}
+	return last, true
+}
+
+// startOfDay is the first instant of the local calendar day, found from midday backwards (a midnight that a clock change skips
+// or repeats is not a place to start from), and whether the day exists.
+func (d *dailyAt) startOfDay(year int, month time.Month, day int) (time.Time, bool) {
+	t := time.Date(year, month, day, 12, 0, 0, 0, d.zone)
+	if !sameDate(t.In(d.zone), year, month, day) {
+		return time.Time{}, false
+	}
+	for {
+		before := t.Add(-time.Minute)
+		if !sameDate(before.In(d.zone), year, month, day) {
+			return t, true
+		}
+		t = before
+	}
+}
+
+// sameDate says whether the local time falls on the calendar date.
+func sameDate(l time.Time, year int, month time.Month, day int) bool {
+	y, m, d := l.Date()
+	return y == year && m == month && d == day
 }
 
 // nextRun is when a per-Organization schedule of the kind runs after t: at the next whole period or the next time of day, moved by

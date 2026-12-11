@@ -67,7 +67,7 @@ func TestATurnOfTheRoundCostsTheSameAfterFiftyThousandTurnsWithATransactionHeldO
 	<-opened
 	const segment, segments = 1000, 50
 	turnsTaken(t, w, segment) // warm up
-	watch := wall.Watch(t, w.url)
+	watch := testlib.Watch(t, w.url)
 	first := turnsTaken(t, w, segment)
 	var last time.Duration
 	written := 0

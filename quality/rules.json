@@ -105,7 +105,7 @@
       },
       {
         "statement": "create-trig",
-        "reason": "the guard of the table of Organizations is a BEFORE ROW trigger: a CHECK sees only the new row, and the line of states, the immutable address and the reserved words are rules about the old row against the new one, which only a trigger sees; it is the one place the database itself, whoever writes, keeps the line"
+        "reason": "two shapes only, each without a condition: a BEFORE ROW guard (a CHECK sees only the new row, and the line of states, the immutable address, the reserved words and the rule that a transaction bound to one Organization writes only its own row are rules about the old row against the new one, or about the session, which only a trigger sees; the one place the database itself, whoever writes, keeps the line), and an AFTER STATEMENT trigger on the table of jobs alone that reads the rows the statement changed as transition tables and adds one row of changes to the counts, so a count is kept in the statement that changes what it counts and no change of a job waits for another"
       }
     ],
     "query_dirs": [
@@ -131,7 +131,7 @@
         "dir": "kernel/jobs/claimqueries",
         "out": "kernel/jobs/internal/claimdb",
         "kind": "system",
-        "reason": "the claim path reads and writes only the global tables of the jobs part (the Organizations with work, the schedules, the singletons) bound to no Organization, and takes advisory-free row locks with SKIP LOCKED so servers asking at once take different Organizations; it never reads a job"
+        "reason": "the work of the jobs part that is bound to no Organization: it reads and writes the global tables of the jobs part (the round of Organizations with work, the schedules, the singletons), reads the counts of the cell (the folded rows and the changes not yet folded), and deletes an Organization's counts when it is gone; its row locks are taken with SKIP LOCKED so servers asking at once take different rows and none waits; it never reads a job"
       },
       {
         "dir": "kernel/tenancy/queries",

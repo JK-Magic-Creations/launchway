@@ -255,14 +255,148 @@ type wallViolation struct{ rel, msg string }
 // table names fewer queries than the package has.
 const completenessTest = "TestTheCallTableNamesEveryQuery"
 
-// declaresFunc says whether the file declares a top-level function of the name.
-func declaresFunc(s *source, name string) bool {
+// declaredFunc is the top-level function of the name the file declares, or nil.
+func declaredFunc(s *source, name string) *ast.FuncDecl {
 	for _, d := range s.file.Decls {
 		if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == name {
-			return true
+			return fn
 		}
 	}
-	return false
+	return nil
+}
+
+// completeness is what the completeness test must do, said in what its body names: a test that takes the *testing.T, reads the
+// directory of the queries package (os.ReadDir), reads the call table's entries (a .Calls selector) and fails the test
+// (Error, Errorf, Fatal, Fatalf, Fail or FailNow on its T). It is the compensating control for a table kept by hand, so a
+// function of that name that does less than this is not the control and the home is refused.
+func completeness(fn *ast.FuncDecl) bool {
+	param, ok := testParam(fn)
+	if !ok || fn.Body == nil {
+		return false
+	}
+	reads, table, fails := false, false, false
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if sel, isSel := n.(*ast.SelectorExpr); isSel {
+			table = table || sel.Sel.Name == "Calls"
+			reads = reads || isSelector(sel, "os", "ReadDir")
+			fails = fails || isFailure(sel, param)
+		}
+		return true
+	})
+	return reads && table && fails
+}
+
+// testParam is the name of the one *testing.T parameter of a function.
+func testParam(fn *ast.FuncDecl) (string, bool) {
+	if fn.Type.Params == nil || len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) != 1 {
+		return "", false
+	}
+	star, ok := fn.Type.Params.List[0].Type.(*ast.StarExpr)
+	if !ok || !isSelector(star.X, "testing", "T") {
+		return "", false
+	}
+	return fn.Type.Params.List[0].Names[0].Name, true
+}
+
+// isFailure says whether the selector is a call that fails the test on its T.
+func isFailure(sel *ast.SelectorExpr, param string) bool {
+	x, ok := sel.X.(*ast.Ident)
+	return ok && x.Name == param && slices.Contains([]string{"Error", "Errorf", "Fatal", "Fatalf", "Fail", "FailNow"}, sel.Sel.Name)
+}
+
+// isSelector says whether the expression is pkg.name.
+func isSelector(e ast.Expr, pkg, name string) bool {
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != name {
+		return false
+	}
+	x, isIdent := sel.X.(*ast.Ident)
+	return isIdent && x.Name == pkg
+}
+
+// entriesCallTheirQueries refuses a hand-written call table whose entry names one query and runs another: for each literal with a
+// Name that is a string and a Run that is a function of the package, the function's body must call a method of that name. A
+// table that passes the completeness test names every query, and this makes each name mean what it says.
+func entriesCallTheirQueries(sources []*source, dir string) []wallViolation {
+	funcs := map[string]*ast.FuncDecl{}
+	for _, s := range sources {
+		if path.Dir(s.rel) != dir {
+			continue
+		}
+		for _, d := range s.file.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Body != nil {
+				funcs[fn.Name.Name] = fn
+			}
+		}
+	}
+	var out []wallViolation
+	for _, s := range sources {
+		if path.Dir(s.rel) != dir || !s.isTest {
+			continue
+		}
+		ast.Inspect(s.file, func(n ast.Node) bool {
+			lit, ok := n.(*ast.CompositeLit)
+			if !ok {
+				return true
+			}
+			name, run := tableEntry(lit)
+			if name == "" || run == "" {
+				return true
+			}
+			if fn := funcs[run]; fn == nil || !callsMethod(fn.Body, name) {
+				out = append(out, wallViolation{rel: fmt.Sprintf("%s:%d", s.rel, s.fset.Position(lit.Pos()).Line), msg: "the call table entry " + name + " runs " + run + ", which does not call the query " + name})
+			}
+			return true
+		})
+	}
+	return out
+}
+
+// tableEntry is the Name (a string literal) and the Run (a name) of a literal with both fields, else empty.
+func tableEntry(lit *ast.CompositeLit) (name, run string) {
+	for _, el := range lit.Elts {
+		kv, ok := el.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		switch {
+		case isName(kv.Key, "Name"):
+			if b, isLit := kv.Value.(*ast.BasicLit); isLit && b.Kind == token.STRING {
+				name = strings.Trim(b.Value, "\"`")
+			}
+		case isName(kv.Key, "Run"):
+			if id, isIdent := kv.Value.(*ast.Ident); isIdent {
+				run = id.Name
+			}
+		}
+	}
+	return name, run
+}
+
+// callsMethod says whether the body calls a method of the name.
+func callsMethod(body *ast.BlockStmt, name string) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if sel, isSel := call.Fun.(*ast.SelectorExpr); isSel && sel.Sel.Name == name {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// checkCompleteness reads the completeness test a test file declares, if it does: whether it is one, and the violation if it is not.
+func checkCompleteness(s *source) ([]wallViolation, bool) {
+	fn := declaredFunc(s, completenessTest)
+	if !s.isTest || fn == nil {
+		return nil, false
+	}
+	if completeness(fn) {
+		return nil, true
+	}
+	return []wallViolation{{rel: s.rel, msg: "the test " + completenessTest + " must take a *testing.T, read the queries package with os.ReadDir, read the call table's .Calls and fail the test: it is what keeps a table kept by hand complete"}}, true
 }
 
 // checkWallTested holds a module to the wall suite. The rule's targets are three names, each from the module's root: the
@@ -306,8 +440,9 @@ func checkWallTested(sources []*source, r rule) []wallViolation {
 		if s.isTest && runsTheSuite(s, r.Targets[1]) {
 			tested[dir] = true
 		}
-		if s.isTest && declaresFunc(s, completenessTest) {
-			complete[dir] = true
+		if bad, found := checkCompleteness(s); found {
+			complete[dir] = bad == nil
+			out = append(out, bad...)
 		}
 		if unchecked := uncheckedTables(s, r.Targets[2]); !slices.Contains(r.Home, dir) {
 			out = append(out, unchecked...)
@@ -316,6 +451,9 @@ func checkWallTested(sources []*source, r rule) []wallViolation {
 		}
 	}
 	out = append(out, withoutCompleteness(handTables, complete)...)
+	for dir := range handTables {
+		out = append(out, entriesCallTheirQueries(sources, dir)...)
+	}
 	for dir, s := range registers {
 		if tested[dir] || slices.Contains(r.Home, path.Dir(s.rel)) {
 			continue

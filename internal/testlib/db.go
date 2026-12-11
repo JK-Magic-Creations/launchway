@@ -591,9 +591,10 @@ func OwnerHandle(t testing.TB, appURL string) data.DBTX {
 	return pool
 }
 
-// AdministratorHandle is a handle on the database of appURL as the test server's superuser, outside the data layer. It is the only
-// login that sees what the other sessions are doing (their state and what they wait for): for the tests that watch the database.
-func AdministratorHandle(t testing.TB, appURL string) data.DBTX {
+// administratorHandle is a handle on the database of appURL as the test server's superuser, outside the data layer. It is the only
+// login that sees what the other sessions are doing (their state and what they wait for), and it sees every row: it is handed to no
+// test, only to the Watcher, whose methods say what a test may learn with it.
+func administratorHandle(t testing.TB, appURL string) data.DBTX {
 	t.Helper()
 	app, err := url.Parse(appURL)
 	if err != nil {

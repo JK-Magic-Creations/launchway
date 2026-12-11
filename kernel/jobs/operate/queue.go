@@ -3,6 +3,7 @@ package operate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"sync"
@@ -414,6 +415,16 @@ func holds(scope tenancy.Scope) error {
 	return nil
 }
 
+// boundTo refuses a zero scope and a scope for another Organization than the one the transaction is bound to, for the calls that
+// would otherwise find nothing of that other Organization and say so as if there were nothing.
+func boundTo(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
+	err := tenancy.BoundTo(ctx, tx, scope)
+	if errors.Is(err, tenancy.ErrWrongOrganization) {
+		return ErrWrongOrganization
+	}
+	return err
+}
+
 // wrongOrganization names what the wall says when a statement names an Organization the transaction is not bound to.
 func wrongOrganization(err error) error {
 	if tenancy.IsWallViolation(err) {
@@ -451,7 +462,7 @@ func (q *Queue) touch(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, o 
 
 // Cancel removes a job that has not started and says whether it did; a job that is running is left to finish.
 func (*Queue) Cancel(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id JobID) (bool, error) {
-	if err := holds(scope); err != nil {
+	if err := boundTo(ctx, tx, scope); err != nil {
 		return false, err
 	}
 	n, err := jobsdb.New(tx).CancelJob(ctx, jobsdb.CancelJobParams{OrgID: scope.Organization().ID(), ID: id})
@@ -460,7 +471,7 @@ func (*Queue) Cancel(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id
 
 // Retry puts a failed or parked job back in the queue with its attempts again, and says whether there was one.
 func (q *Queue) Retry(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id JobID) (bool, error) {
-	if err := holds(scope); err != nil {
+	if err := boundTo(ctx, tx, scope); err != nil {
 		return false, err
 	}
 	jq := jobsdb.New(tx)
@@ -485,6 +496,9 @@ type Stuck struct {
 
 // Stuck lists the failed and parked jobs of the Organization after the given id, in id order, at most n.
 func (*Queue) Stuck(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after JobID, n int) ([]Stuck, error) {
+	if err := boundTo(ctx, tx, scope); err != nil {
+		return nil, err
+	}
 	rows, err := jobsdb.New(tx).ListStuck(ctx, jobsdb.ListStuckParams{OrgID: scope.Organization().ID(), AfterID: after, PageSize: clamp32(min(max(n, 1), 500))})
 	if err != nil {
 		return nil, err
@@ -512,6 +526,9 @@ type Stats struct {
 
 // Stats reads the Organization's numbers.
 func (q *Queue) Stats(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (Stats, error) {
+	if err := boundTo(ctx, tx, scope); err != nil {
+		return Stats{}, err
+	}
 	r, err := jobsdb.New(tx).OrganizationStats(ctx, jobsdb.OrganizationStatsParams{OrgID: scope.Organization().ID(), Now: q.now()})
 	return Stats{Scheduled: r.Scheduled, Pending: r.Pending, Running: r.Running, Failed: r.Failed, Parked: r.Parked,
 		OldestReady: time.Duration(r.OldestReadyMs) * time.Millisecond}, err
@@ -541,7 +558,7 @@ func (q *Queue) Subscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 // Unsubscribe removes the waiting job of the schedule. A run already under way makes the next one when it ends unless its
 // handler returns ErrStopSchedule.
 func (*Queue) Unsubscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string) error {
-	if err := holds(scope); err != nil {
+	if err := boundTo(ctx, tx, scope); err != nil {
 		return err
 	}
 	key := scheduleKey

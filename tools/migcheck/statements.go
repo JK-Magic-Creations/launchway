@@ -674,20 +674,23 @@ func (fc *fileCheck) trigger(raw *pg.RawStmt, s *pg.CreateTrigStmt) {
 		return
 	}
 	if !kernelTriggerShape(s) {
-		fc.add(RuleKernelOnly, raw, "a trigger of the kernel is a BEFORE ROW trigger, or an AFTER STATEMENT trigger that reads transition tables, on a table of the kernel schema that runs a function of the kernel schema")
+		fc.add(RuleKernelOnly, raw, "a trigger of the kernel has no condition and is a BEFORE ROW trigger, or an AFTER STATEMENT trigger that reads transition tables on the table of jobs only, on a table of the kernel schema that runs a function of the kernel schema")
 	}
 }
+
+// countedTable is the one table whose changes a count may be kept from, in the statement that changes it: the table of jobs.
+const countedTable = "jobs"
 
 // kernelTriggerShape says whether a trigger is one of the two shapes the kernel may make.
 func kernelTriggerShape(s *pg.CreateTrigStmt) bool {
 	if s.Relation == nil || s.Relation.Schemaname != data.KernelName || len(s.Funcname) != 2 || s.Funcname[0].GetString_().GetSval() != data.KernelName {
 		return false
 	}
-	if s.Deferrable || s.Initdeferred || s.Constrrel != nil {
+	if s.Deferrable || s.Initdeferred || s.Constrrel != nil || s.WhenClause != nil {
 		return false
 	}
 	guard := s.Row && s.Timing == triggerBefore && len(s.TransitionRels) == 0
-	count := !s.Row && s.Timing == triggerAfter && len(s.TransitionRels) > 0
+	count := !s.Row && s.Timing == triggerAfter && len(s.TransitionRels) > 0 && s.Relation.Relname == countedTable
 	return guard || count
 }
 

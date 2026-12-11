@@ -178,3 +178,15 @@ DELETE FROM kernel.job_counts WHERE organization_id = @organization_id;
 
 -- name: ForgetChanges :exec
 DELETE FROM kernel.job_count_changes WHERE organization_id = @organization_id;
+
+-- name: OrganizationCounts :one
+-- One Organization's jobs by state, as the counts add up for it (its folded row and the changes not yet folded), and how long its
+-- oldest ready job had waited at its last fold (zero for none).
+SELECT
+    ((SELECT coalesce(sum(b.scheduled), 0) FROM kernel.job_counts b WHERE b.organization_id = @org_id) + (SELECT coalesce(sum(c.scheduled), 0) FROM kernel.job_count_changes c WHERE c.organization_id = @org_id))::bigint AS scheduled,
+    ((SELECT coalesce(sum(b.pending), 0) FROM kernel.job_counts b WHERE b.organization_id = @org_id) + (SELECT coalesce(sum(c.pending), 0) FROM kernel.job_count_changes c WHERE c.organization_id = @org_id))::bigint AS pending,
+    ((SELECT coalesce(sum(b.running), 0) FROM kernel.job_counts b WHERE b.organization_id = @org_id) + (SELECT coalesce(sum(c.running), 0) FROM kernel.job_count_changes c WHERE c.organization_id = @org_id))::bigint AS running,
+    ((SELECT coalesce(sum(b.failed), 0) FROM kernel.job_counts b WHERE b.organization_id = @org_id) + (SELECT coalesce(sum(c.failed), 0) FROM kernel.job_count_changes c WHERE c.organization_id = @org_id))::bigint AS failed,
+    ((SELECT coalesce(sum(b.parked), 0) FROM kernel.job_counts b WHERE b.organization_id = @org_id) + (SELECT coalesce(sum(c.parked), 0) FROM kernel.job_count_changes c WHERE c.organization_id = @org_id))::bigint AS parked,
+    coalesce((SELECT (extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - b.oldest_ready_at)) * 1000)::bigint FROM kernel.job_counts b WHERE b.organization_id = @org_id), 0)::bigint AS oldest_ready_ms,
+    (SELECT count(*) FROM kernel.job_counts b WHERE b.organization_id = @org_id)::bigint AS rows;

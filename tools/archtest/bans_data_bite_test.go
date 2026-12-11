@@ -36,6 +36,20 @@ var wallFixture = map[string]string{
 	"modules/notes/notescalls/c.go": "package notescalls\n\nfunc Calls(...any) []any { return nil }\n",
 }
 
+// completeBody is the body of a completeness test that reads the queries package, reads the table and fails.
+const completeBody = "files, _ := os.ReadDir(\"q\")\n\tvar m struct{ Calls []int }\n\tif len(files) != len(m.Calls) {\n\t\tt.Error(1)\n\t}"
+
+// completeTest is a test file of a home whose one test of the table has the body.
+func completeTest(body string) map[string]string {
+	return map[string]string{"kernel/jobs/operate/c_test.go": head + "import (\n\t\"os\"\n\t\"testing\"\n)\n\nvar _ = os.ReadDir\n\nfunc TestTheCallTableNamesEveryQuery(t *testing.T) {\n\t" + body + "\n}\n"}
+}
+
+// entries is a test file with a hand-written call table of two entries, named A and B, that run the given functions; runA calls
+// the query A and runB the query B.
+func entries(a, b string) map[string]string {
+	return map[string]string{"kernel/jobs/operate/e_test.go": head + "type entry struct {\n\tName string\n\tRun  func()\n}\n\ntype qs struct{}\n\nfunc (qs) A() {}\n\nfunc (qs) B() {}\n\nfunc runA() { qs{}.A() }\n\nfunc runB() { qs{}.B() }\n\nvar _ = []entry{{Name: \"A\", Run: " + a + "}, {Name: \"B\", Run: " + b + "}}\n"}
+}
+
 // migLit is a module file that makes its migrations with a literal.
 var migLit = head + "import \"example.test/fx/kernel/module\"\n\nfunc f() any { return module.Migrations{Dir: \"migrations\"} }\n"
 
@@ -151,7 +165,25 @@ var tenancyFixtures = []dataFixture{
 	tf("a module with no table", "modules/m/m_test.go", wallModule(""), "wall-tested", wallFixture),
 	tf("a home whose hand-written table has no completeness test", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "wall-tested", wallFixture),
 	tf("a home whose hand-written table has its completeness test", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "",
-		overlay(wallFixture, map[string]string{"kernel/jobs/operate/c_test.go": head + "import \"testing\"\n\nfunc TestTheCallTableNamesEveryQuery(t *testing.T) { t.Error(1) }\n"})),
+		overlay(wallFixture, completeTest(completeBody))),
+	tf("a home whose completeness test is empty", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "wall-tested",
+		overlay(wallFixture, completeTest(""))),
+	tf("a home whose completeness test only fails", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "wall-tested",
+		overlay(wallFixture, completeTest("t.Error(1)"))),
+	tf("a home whose completeness test reads and never fails", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "wall-tested",
+		overlay(wallFixture, completeTest("files, _ := os.ReadDir(\"q\")\n\tvar m struct{ Calls []int }\n\t_ = len(files) == len(m.Calls)"))),
+	tf("a home whose completeness test never reads the table", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "wall-tested",
+		overlay(wallFixture, completeTest("files, _ := os.ReadDir(\"q\")\n\tif len(files) != 3 {\n\t\tt.Error(1)\n\t}"))),
+	tf("a home whose completeness test never reads the package", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "wall-tested",
+		overlay(wallFixture, completeTest("var m struct{ Calls []int }\n\tif len(m.Calls) != 3 {\n\t\tt.Error(1)\n\t}"))),
+	tf("a home whose completeness test takes no T", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "wall-tested",
+		overlay(wallFixture, map[string]string{"kernel/jobs/operate/c_test.go": head + "func TestTheCallTableNamesEveryQuery() {}\n"})),
+	tf("a home whose table entries run the queries they name", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "",
+		overlay(wallFixture, overlay(completeTest(completeBody), entries("runA", "runB")))),
+	tf("a home whose table entry runs another query", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "wall-tested",
+		overlay(wallFixture, overlay(completeTest(completeBody), entries("runB", "runB")))),
+	tf("a home whose table entry runs nothing of the package", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "wall-tested",
+		overlay(wallFixture, overlay(completeTest(completeBody), entries("missing", "runB")))),
 	tf("a module's table assigned later", "modules/m/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()[:0]\n}\n", "wall-tested", wallFixture),
 	tf("a module's table assigned from the generated call", "modules/m/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()\n}\n", "", wallFixture),
 	tf("a door's function that uses the caller's context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),

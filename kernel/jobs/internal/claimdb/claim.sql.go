@@ -442,6 +442,49 @@ func (q *Queries) OperatorView(ctx context.Context, now *time.Time) (OperatorVie
 	return i, err
 }
 
+const organizationCounts = `-- name: OrganizationCounts :one
+SELECT
+    ((SELECT coalesce(sum(b.scheduled), 0) FROM kernel.job_counts b WHERE b.organization_id = $1) + (SELECT coalesce(sum(c.scheduled), 0) FROM kernel.job_count_changes c WHERE c.organization_id = $1))::bigint AS scheduled,
+    ((SELECT coalesce(sum(b.pending), 0) FROM kernel.job_counts b WHERE b.organization_id = $1) + (SELECT coalesce(sum(c.pending), 0) FROM kernel.job_count_changes c WHERE c.organization_id = $1))::bigint AS pending,
+    ((SELECT coalesce(sum(b.running), 0) FROM kernel.job_counts b WHERE b.organization_id = $1) + (SELECT coalesce(sum(c.running), 0) FROM kernel.job_count_changes c WHERE c.organization_id = $1))::bigint AS running,
+    ((SELECT coalesce(sum(b.failed), 0) FROM kernel.job_counts b WHERE b.organization_id = $1) + (SELECT coalesce(sum(c.failed), 0) FROM kernel.job_count_changes c WHERE c.organization_id = $1))::bigint AS failed,
+    ((SELECT coalesce(sum(b.parked), 0) FROM kernel.job_counts b WHERE b.organization_id = $1) + (SELECT coalesce(sum(c.parked), 0) FROM kernel.job_count_changes c WHERE c.organization_id = $1))::bigint AS parked,
+    coalesce((SELECT (extract(epoch FROM (coalesce($2::timestamptz, now()) - b.oldest_ready_at)) * 1000)::bigint FROM kernel.job_counts b WHERE b.organization_id = $1), 0)::bigint AS oldest_ready_ms,
+    (SELECT count(*) FROM kernel.job_counts b WHERE b.organization_id = $1)::bigint AS rows
+`
+
+type OrganizationCountsParams struct {
+	OrgID uuid.UUID
+	Now   *time.Time
+}
+
+type OrganizationCountsRow struct {
+	Scheduled     int64
+	Pending       int64
+	Running       int64
+	Failed        int64
+	Parked        int64
+	OldestReadyMs int64
+	Rows          int64
+}
+
+// One Organization's jobs by state, as the counts add up for it (its folded row and the changes not yet folded), and how long its
+// oldest ready job had waited at its last fold (zero for none).
+func (q *Queries) OrganizationCounts(ctx context.Context, arg OrganizationCountsParams) (OrganizationCountsRow, error) {
+	row := q.db.QueryRow(ctx, organizationCounts, arg.OrgID, arg.Now)
+	var i OrganizationCountsRow
+	err := row.Scan(
+		&i.Scheduled,
+		&i.Pending,
+		&i.Running,
+		&i.Failed,
+		&i.Parked,
+		&i.OldestReadyMs,
+		&i.Rows,
+	)
+	return i, err
+}
+
 const promoteDueOrganizations = `-- name: PromoteDueOrganizations :execrows
 UPDATE kernel.job_orgs SET is_ready = true, is_full = false
 WHERE organization_id = ANY (ARRAY(

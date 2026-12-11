@@ -87,7 +87,7 @@ func (q *Queue) foldOrganization(ctx context.Context, org uuid.UUID) error {
 			return err
 		}
 		if err = jq.ApplyCounts(ctx, jobsdb.ApplyCountsParams{OrgID: org, Scheduled: sum.Scheduled, Pending: sum.Pending, Running: sum.Running,
-			Failed: sum.Failed, Parked: sum.Parked, Oldest: oldest(base.Pending + sum.Pending)}); err != nil {
+			Failed: sum.Failed, Parked: sum.Parked, Oldest: oldest}); err != nil {
 			return err
 		}
 		return jq.DropEmptyCounts(ctx, org)
@@ -95,9 +95,9 @@ func (q *Queue) foldOrganization(ctx context.Context, org uuid.UUID) error {
 }
 
 // foldOldest says when the Organization's oldest ready job was due once the changes are added: the earlier of the row's time and
-// the earliest that joined; looked up again in the index when a job that may have been the oldest left; none when no job is ready.
-// It returns a function of the number of ready jobs there will be, which is known only to the caller that applies the sum.
-func (*Queue) foldOldest(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, base jobsdb.LockCountsRowRow, sum jobsdb.SumChangesRow) (func(pending int64) *time.Time, error) {
+// the earliest that joined; looked up again in the index when a job that may have been the oldest left (which finds none when none
+// is ready). Every change of the state of a job names the times it joined or left, so no count of ready jobs is needed.
+func (*Queue) foldOldest(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, base jobsdb.LockCountsRowRow, sum jobsdb.SumChangesRow) (*time.Time, error) {
 	var candidate *time.Time
 	if base.HasOldest {
 		t := base.OldestReadyAt
@@ -119,10 +119,5 @@ func (*Queue) foldOldest(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID,
 			candidate = &t
 		}
 	}
-	return func(pending int64) *time.Time {
-		if pending <= 0 {
-			return nil
-		}
-		return candidate
-	}, nil
+	return candidate, nil
 }

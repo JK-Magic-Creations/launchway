@@ -77,12 +77,27 @@ func TestAScopeForAnotherOrganizationIsRefusedAndNothingIsKept(t *testing.T) {
 			_, e := w.q.EnqueueMany(ctx, tx, b, "note", []any{1, 2})
 			return e
 		},
-		"subscribe": func(ctx context.Context, tx tenancy.Tx) error { return w.q.Subscribe(ctx, tx, b, "note") },
-		"retry":     func(ctx context.Context, tx tenancy.Tx) error { _, e := w.q.Retry(ctx, tx, b, uuid.New()); return e },
+		"subscribe":   func(ctx context.Context, tx tenancy.Tx) error { return w.q.Subscribe(ctx, tx, b, "note") },
+		"retry":       func(ctx context.Context, tx tenancy.Tx) error { _, e := w.q.Retry(ctx, tx, b, uuid.New()); return e },
+		"cancel":      func(ctx context.Context, tx tenancy.Tx) error { _, e := w.q.Cancel(ctx, tx, b, uuid.New()); return e },
+		"stats":       func(ctx context.Context, tx tenancy.Tx) error { _, e := w.q.Stats(ctx, tx, b); return e },
+		"stuck":       func(ctx context.Context, tx tenancy.Tx) error { _, e := w.q.Stuck(ctx, tx, b, uuid.Nil, 10); return e },
+		"unsubscribe": func(ctx context.Context, tx tenancy.Tx) error { return w.q.Unsubscribe(ctx, tx, b, "note") },
 	} {
 		e := tenancy.InOrg(t.Context(), a, tenancy.Options{}, try)
-		if name != "retry" && !errors.Is(e, ErrWrongOrganization) {
+		if !errors.Is(e, ErrWrongOrganization) {
 			t.Errorf("%s with another Organization's scope: %v", name, e)
+		}
+	}
+	for name, try := range map[string]func(ctx context.Context, tx tenancy.Tx) error{
+		"stats": func(ctx context.Context, tx tenancy.Tx) error { _, e := w.q.Stats(ctx, tx, tenancy.Scope{}); return e },
+		"stuck": func(ctx context.Context, tx tenancy.Tx) error {
+			_, e := w.q.Stuck(ctx, tx, tenancy.Scope{}, uuid.Nil, 10)
+			return e
+		},
+	} {
+		if e := tenancy.InOrg(t.Context(), a, tenancy.Options{}, try); !errors.Is(e, tenancy.ErrNoScope) {
+			t.Errorf("%s with no scope: %v", name, e)
 		}
 	}
 	if n := jobOrgRows(t, w); n != 0 || w.stats(a) != (Stats{}) || w.stats(b) != (Stats{}) {

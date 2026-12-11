@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
@@ -44,7 +45,7 @@ func TestAKindInATransactionIsRefusedATimeoutThePoolCouldNotHold(t *testing.T) {
 func TestAHandlerIdleInItsTransactionPastThePoolsLimitFailsWithBackOffAndAttemptsBounded(t *testing.T) {
 	var runs atomic.Int64
 	w := newWorldIn(t, wall.Pool{IdleInTx: 300 * time.Millisecond}, func(w *world) {
-		watch := wall.Watch(t, w.url)
+		watch := testlib.Watch(t, w.url)
 		register(t, w, "idle", func(ctx context.Context, tx tenancy.Tx, lease Lease, _ []byte) error {
 			runs.Add(1)
 			await(ctx, t, "the idle transactions to end", func(ctx context.Context) bool { return !watch.IdleInTransaction(ctx) })
@@ -77,7 +78,7 @@ func TestAHandlerIdleInItsTransactionPastThePoolsLimitFailsWithBackOffAndAttempt
 func TestALongHandlerWorksWithNoTransactionAndItsResultIsWrittenInAShortOne(t *testing.T) {
 	var held atomic.Int64
 	w := newWorldIn(t, wall.Pool{IdleInTx: 300 * time.Millisecond}, func(w *world) {
-		watch := wall.Watch(t, w.url)
+		watch := testlib.Watch(t, w.url)
 		if err := w.reg.RegisterLong("slow", func(ctx context.Context, lease Lease, _ []byte) (Record, error) {
 			// No transaction is held while the work goes on: none sits idle, and the pool's idle limit has nothing to end.
 			await(ctx, t, "the idle transactions to end", func(ctx context.Context) bool { return !watch.IdleInTransaction(ctx) })

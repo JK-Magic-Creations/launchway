@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -39,7 +39,7 @@ func TestATakeoverOfASingletonWaitsForTheWriterUnderTheOldFence(t *testing.T) {
 	takeover := make(chan error, 1)
 	outer := t.Context()
 	var tasks []*spawn.Task
-	watch := wall.Watch(t, w.url)
+	watch := testlib.Watch(t, w.url)
 	err := testGlobal(t, w, func(ctx context.Context, tx tenancy.Tx) error {
 		if err := old.Fenced(ctx, tx); err != nil {
 			return err
