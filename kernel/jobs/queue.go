@@ -1,0 +1,461 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+)
+
+// The defaults of a job and of a server.
+const (
+	DefaultMaxAttempts = 5
+	DefaultTimeout     = 5 * time.Minute
+	DefaultLease       = 30 * time.Second
+	DefaultPoll        = time.Second
+	DefaultConcurrency = 4
+	// bulkChunk is how many jobs EnqueueMany sends in one statement.
+	bulkChunk = 1000
+)
+
+// Retry is the back-off between the attempts of a job: the first retry waits Base, each later one twice as long, never more
+// than Limit, with the random spread kernel/wait gives so jobs that failed together do not come back together.
+type Retry struct {
+	Base  time.Duration
+	Limit time.Duration
+}
+
+// Config is what a Queue is made from.
+type Config struct {
+	// Cell is the cell whose database the queue works in. Required.
+	Cell *admin.Cell
+	// Registry says what the server can run. Required, and sealed by NewQueue.
+	Registry *Registry
+	// Clock is the machine's clock, for measuring how long a handler ran and how long an idle server waits. Required; the real
+	// clock is chosen where the program is wired.
+	Clock clock.Clock
+	// StateClock, when set, is the time written into the tables and compared with them (run times, leases, schedules). It is
+	// for tests, which hold time still or move it by hand. Left nil, every decision about time is made by the database's own
+	// clock, so servers whose clocks disagree still agree on who holds a lease.
+	StateClock clock.Clock
+	// Observer is told what happens; nil is silent.
+	Observer Observer
+	// Server is the name of this server in leases and in the record of a schedule. Empty makes a unique one.
+	Server string
+	// Concurrency is how many jobs this server runs at once.
+	Concurrency int
+	// Lease is how long a claim lasts before the job may be taken from a server that went quiet; a running handler renews it
+	// every third of it.
+	Lease time.Duration
+	// Poll is how long an idle worker waits before it looks for work again.
+	Poll time.Duration
+	// Tick is how often the server looks at its schedules and singletons.
+	Tick time.Duration
+	// Retry is the back-off of a failed job.
+	Retry Retry
+	// Hold is how long an Organization that is suspended is left alone before the next look.
+	Hold time.Duration
+	// FullRecheck is the longest an Organization at its limit waits when no job ends to wake it.
+	FullRecheck time.Duration
+}
+
+func (c Config) withDefaults() Config {
+	c.Concurrency = orInt(c.Concurrency, DefaultConcurrency)
+	c.Lease = orDuration(c.Lease, DefaultLease)
+	c.Poll = orDuration(c.Poll, DefaultPoll)
+	c.Tick = orDuration(c.Tick, time.Second)
+	c.Retry.Base = orDuration(c.Retry.Base, 2*time.Second)
+	c.Retry.Limit = orDuration(c.Retry.Limit, 10*time.Minute)
+	c.Hold = orDuration(c.Hold, 30*time.Second)
+	c.FullRecheck = orDuration(c.FullRecheck, 5*time.Second)
+	if c.Observer == nil {
+		c.Observer = silent{}
+	}
+	return c
+}
+
+func orInt(v, def int) int {
+	if v > 0 {
+		return v
+	}
+	return def
+}
+
+func orDuration(v, def time.Duration) time.Duration {
+	if v > 0 {
+		return v
+	}
+	return def
+}
+
+// Queue is the jobs part of one cell: what producers enqueue into and what a server runs.
+type Queue struct {
+	cfg  Config
+	reg  *Registry
+	cell *admin.Cell
+	obs  Observer
+	name string
+	// started is guarded by nothing: Start is called once, from the wiring.
+	started bool
+}
+
+// NewQueue makes a queue and seals its registry.
+func NewQueue(cfg Config) (*Queue, error) {
+	switch {
+	case cfg.Cell == nil:
+		return nil, ErrNoCell
+	case cfg.Registry == nil:
+		return nil, ErrNoRegistry
+	case cfg.Clock == nil:
+		return nil, ErrNoClock
+	}
+	cfg = cfg.withDefaults()
+	cfg.Registry.sealed = true
+	name := cfg.Server
+	if name == "" {
+		id, err := uuid.NewV7()
+		if err != nil {
+			return nil, err
+		}
+		name = id.String()
+	}
+	return &Queue{cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name}, nil
+}
+
+// now is the time to write into a statement: nil lets the database use its own clock.
+func (q *Queue) now() *time.Time {
+	if q.cfg.StateClock == nil {
+		return nil
+	}
+	t := q.cfg.StateClock.Now()
+	return &t
+}
+
+// databaseNow is the time the tables are judged by, for the places that must compute with it in Go.
+func (q *Queue) databaseNow(ctx context.Context, jq *jobsdb.Queries) (time.Time, error) {
+	if t := q.now(); t != nil {
+		return *t, nil
+	}
+	return jq.DatabaseNow(ctx)
+}
+
+// Option changes how a job is enqueued.
+type Option func(*options)
+
+type options struct {
+	delay       time.Duration
+	runAt       *time.Time
+	dedup       *string
+	priority    int32
+	maxAttempts int32
+	timeout     time.Duration
+	version     int32
+}
+
+// RunAt makes the job wait for the time. The time is the database's: a clock that is ahead or behind it moves the job.
+func RunAt(t time.Time) Option { return func(o *options) { o.runAt = &t } }
+
+// Delay makes the job wait for the duration, counted on the database's clock.
+func Delay(d time.Duration) Option { return func(o *options) { o.delay = d } }
+
+// DedupKey makes the job unique for its Organization and kind while it is waiting: another Enqueue with the same key finds
+// this job and returns its id instead of making a second one. A job that has started no longer holds the key.
+func DedupKey(key string) Option { return func(o *options) { o.dedup = &key } }
+
+// Priority puts the job before others of its Organization with a lower number (the default is zero; negative is lower).
+// It orders the jobs of one Organization only: no Organization's priorities can push another's behind.
+func Priority(n int) Option { return func(o *options) { o.priority = clamp32(n) } }
+
+// MaxAttempts is how many times the job is tried before it is failed (the default is DefaultMaxAttempts).
+func MaxAttempts(n int) Option { return func(o *options) { o.maxAttempts = clamp32(n) } }
+
+// Timeout is how long one run of the job may take (the default is DefaultTimeout).
+func Timeout(d time.Duration) Option { return func(o *options) { o.timeout = d } }
+
+// PayloadVersion records which version of the payload this is (the default is 1); a handler says which versions it understands.
+func PayloadVersion(n int) Option { return func(o *options) { o.version = clamp32(n) } }
+
+func buildOptions(opts []Option) (options, error) {
+	o := options{maxAttempts: DefaultMaxAttempts, timeout: DefaultTimeout, version: 1}
+	for _, f := range opts {
+		f(&o)
+	}
+	switch {
+	case o.maxAttempts < 1, o.timeout <= 0, o.version < 1, o.delay < 0:
+		return o, fmt.Errorf("%w: attempts, timeout and version must be positive and the delay not negative", ErrInvalid)
+	case o.dedup != nil && (*o.dedup == "" || len(*o.dedup) > 200):
+		return o, fmt.Errorf("%w: a deduplication key is 1 to 200 bytes", ErrInvalid)
+	}
+	return o, nil
+}
+
+// encode makes the JSON of a payload and holds it to the limit.
+func encode(payload any) ([]byte, error) {
+	var body []byte
+	switch p := payload.(type) {
+	case nil:
+		body = []byte("{}")
+	case json.RawMessage:
+		body = p
+	default:
+		var err error
+		if body, err = json.Marshal(p); err != nil {
+			return nil, fmt.Errorf("%w: the payload is not JSON: %w", ErrInvalid, err)
+		}
+	}
+	if len(body) > MaxPayloadBytes {
+		return nil, fmt.Errorf("%w: %d bytes, at most %d", ErrPayloadTooLarge, len(body), MaxPayloadBytes)
+	}
+	if !json.Valid(body) {
+		return nil, fmt.Errorf("%w: the payload is not JSON", ErrInvalid)
+	}
+	return body, nil
+}
+
+// Enqueue adds a job to the Organization of scope in the caller's own transaction tx (the one tenancy.InOrg gave it): the job
+// exists if and only if that transaction commits. payload is marshalled as JSON (json.RawMessage is used as it is; nil is {}).
+//
+// With DedupKey, a job of the same kind and key that is still waiting is returned instead of a second one, and nothing is
+// written. The kind need not be registered on the server that enqueues it: any server of the cell may run it, and a server
+// that does not know the kind parks the job, with the reason, instead of dropping it.
+func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payload any, opts ...Option) (JobID, error) {
+	if scope.IsZero() {
+		return uuid.Nil, tenancy.ErrNoScope
+	}
+	if err := checkName("kind", kind); err != nil {
+		return uuid.Nil, err
+	}
+	o, err := buildOptions(opts)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	body, err := encode(payload)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	org := scope.Organization().ID()
+	jq := jobsdb.New(tx)
+	// A job that finishes between the failed insert and the read of its key leaves the key free: the second try inserts.
+	for range 2 {
+		id, err := uuid.NewV7()
+		if err != nil {
+			return uuid.Nil, err
+		}
+		row, err := jq.InsertJob(ctx, jobsdb.InsertJobParams{
+			OrgID: org, ID: id, Topic: kind, PayloadVersion: o.version, Payload: body, Priority: o.priority, DedupKey: o.dedup,
+			MaxAttempts: o.maxAttempts, TimeoutMs: o.timeout.Milliseconds(), RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
+		})
+		if err == nil {
+			return row.ID, q.touch(ctx, jq, org, o)
+		}
+		if !tenancy.IsNoRows(err) || o.dedup == nil {
+			return uuid.Nil, err
+		}
+		existing, err := jq.FindPending(ctx, jobsdb.FindPendingParams{OrgID: org, Topic: kind, DedupKey: o.dedup})
+		if err == nil {
+			return existing, nil
+		}
+		if !tenancy.IsNoRows(err) {
+			return uuid.Nil, err
+		}
+	}
+	return uuid.Nil, tenancy.ErrConflict
+}
+
+// EnqueueMany adds many jobs of one kind with the same options, one statement for each thousand, and returns their ids in order.
+// It takes no DedupKey (the jobs would all have it).
+func (q *Queue) EnqueueMany(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payloads []any, opts ...Option) ([]JobID, error) {
+	if scope.IsZero() {
+		return nil, tenancy.ErrNoScope
+	}
+	if err := checkName("kind", kind); err != nil {
+		return nil, err
+	}
+	o, err := buildOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+	if o.dedup != nil {
+		return nil, fmt.Errorf("%w: many jobs cannot share a deduplication key", ErrInvalid)
+	}
+	org := scope.Organization().ID()
+	jq := jobsdb.New(tx)
+	ids := make([]JobID, 0, len(payloads))
+	for start := 0; start < len(payloads); start += bulkChunk {
+		chunk := payloads[start:min(start+bulkChunk, len(payloads))]
+		chunkIDs := make([]uuid.UUID, len(chunk))
+		bodies := make([][]byte, len(chunk))
+		for i, p := range chunk {
+			if chunkIDs[i], err = uuid.NewV7(); err != nil {
+				return nil, err
+			}
+			if bodies[i], err = encode(p); err != nil {
+				return nil, err
+			}
+		}
+		if _, err = jq.InsertJobs(ctx, jobsdb.InsertJobsParams{
+			OrgID: org, Ids: chunkIDs, Topic: kind, PayloadVersion: o.version, Payloads: bodies, Priority: o.priority,
+			MaxAttempts: o.maxAttempts, TimeoutMs: o.timeout.Milliseconds(), RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
+		}); err != nil {
+			return nil, err
+		}
+		ids = append(ids, chunkIDs...)
+	}
+	if len(ids) > 0 {
+		if err = q.touch(ctx, jq, org, o); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
+}
+
+// touch tells the round that the Organization has work, in the same transaction as the job.
+func (q *Queue) touch(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, o options) error {
+	return jq.TouchOrganization(ctx, jobsdb.TouchOrganizationParams{
+		OrgID: org, Ready: o.delay == 0 && o.runAt == nil, RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
+	})
+}
+
+// Cancel removes a job that has not started and says whether it did; a job that is running is left to finish.
+func (*Queue) Cancel(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id JobID) (bool, error) {
+	n, err := jobsdb.New(tx).CancelJob(ctx, jobsdb.CancelJobParams{OrgID: scope.Organization().ID(), ID: id})
+	return n == 1, err
+}
+
+// Retry puts a failed or parked job back in the queue with its attempts again, and says whether there was one.
+func (q *Queue) Retry(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id JobID) (bool, error) {
+	jq := jobsdb.New(tx)
+	org := scope.Organization().ID()
+	n, err := jq.RetryJob(ctx, jobsdb.RetryJobParams{OrgID: org, ID: id, Now: q.now()})
+	if err != nil || n == 0 {
+		return false, err
+	}
+	return true, q.touch(ctx, jq, org, options{})
+}
+
+// Stuck is a job that needs a person: it failed for good or is parked.
+type Stuck struct {
+	ID       JobID
+	Kind     string
+	State    string
+	Attempts int
+	// Reason is the last error of a failed job or the reason a job is parked, bounded in size.
+	Reason    string
+	UpdatedAt time.Time
+}
+
+// Stuck lists the failed and parked jobs of the Organization after the given id, in id order, at most n.
+func (*Queue) Stuck(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after JobID, n int) ([]Stuck, error) {
+	rows, err := jobsdb.New(tx).ListStuck(ctx, jobsdb.ListStuckParams{OrgID: scope.Organization().ID(), AfterID: after, PageSize: clamp32(min(max(n, 1), 500))})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Stuck, 0, len(rows))
+	for _, r := range rows {
+		s := Stuck{ID: r.ID, Kind: r.Topic, State: r.State, Attempts: int(r.Attempts), UpdatedAt: r.UpdatedAt}
+		switch {
+		case r.ParkReason != nil:
+			s.Reason = *r.ParkReason
+		case r.LastError != nil:
+			s.Reason = *r.LastError
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// Stats says how many jobs of one Organization are in each state, and how long its oldest ready job has waited. It counts, so
+// it is for a person looking, not for a hot path.
+type Stats struct {
+	Scheduled, Pending, Running, Failed, Parked int64
+	OldestReady                                 time.Duration
+}
+
+// Stats reads the Organization's numbers.
+func (q *Queue) Stats(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (Stats, error) {
+	r, err := jobsdb.New(tx).OrganizationStats(ctx, jobsdb.OrganizationStatsParams{OrgID: scope.Organization().ID(), Now: q.now()})
+	return Stats{Scheduled: r.Scheduled, Pending: r.Pending, Running: r.Running, Failed: r.Failed, Parked: r.Parked,
+		OldestReady: time.Duration(r.OldestReadyMs) * time.Millisecond}, err
+}
+
+// Subscribe starts the per-Organization schedule of a kind (see Registry.EveryOrganization) for the Organization of scope: one
+// job at the next whole period, then one after each. It is idempotent. An Organization that never subscribes costs nothing.
+func (q *Queue) Subscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string) error {
+	e, ok := q.reg.kinds[kind]
+	if !ok {
+		return fmt.Errorf("%w: %q", ErrUnknownKind, kind)
+	}
+	if e.period == 0 {
+		return fmt.Errorf("%w: %q", ErrNotPeriodic, kind)
+	}
+	now, err := q.databaseNow(ctx, jobsdb.New(tx))
+	if err != nil {
+		return err
+	}
+	_, err = q.Enqueue(ctx, tx, scope, kind, nil, RunAt(nextWholePeriod(now, e.period)), DedupKey(scheduleKey), MaxAttempts(DefaultMaxAttempts))
+	return err
+}
+
+// Unsubscribe removes the waiting job of the schedule. A run already under way makes the next one when it ends unless its
+// handler returns ErrStopSchedule.
+func (*Queue) Unsubscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string) error {
+	key := scheduleKey
+	_, err := jobsdb.New(tx).CancelScheduled(ctx, jobsdb.CancelScheduledParams{OrgID: scope.Organization().ID(), Topic: kind, DedupKey: &key})
+	return err
+}
+
+// scheduleKey is the deduplication key of the job of a per-Organization schedule.
+const scheduleKey = "every"
+
+// nextWholePeriod is the first multiple of the period after t, counted from the epoch, so every server agrees.
+func nextWholePeriod(t time.Time, period time.Duration) time.Time {
+	p := period.Milliseconds()
+	return time.UnixMilli((t.UnixMilli()/p + 1) * p).UTC()
+}
+
+// failure is a handler's error as the table keeps it: bounded text for the person who reads it, never branched on.
+type failure struct{ text string }
+
+func (f *failure) Error() string { return f.text }
+
+// recorded is the error as the table keeps it: its text, cut at a character to the size the table accepts.
+func recorded(err error) *failure {
+	f := &failure{text: err.Error()}
+	f.text = cutText(f.text, 2000)
+	return f
+}
+
+// cutText cuts text to at most n bytes without splitting a character.
+func cutText(text string, n int) string {
+	if len(text) <= n {
+		return text
+	}
+	cut := n
+	for cut > 0 && !isRuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
+}
+
+func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
+
+var _ error = (*failure)(nil)
+
+// clamp32 is n held to what an int32 can carry.
+func clamp32(n int) int32 {
+	if n > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	if n < math.MinInt32 {
+		return math.MinInt32
+	}
+	return int32(n)
+}

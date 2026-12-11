@@ -1,0 +1,178 @@
+package jobs
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// MaxPayloadBytes is the largest payload of a job. The database holds the same limit.
+const MaxPayloadBytes = 64 << 10
+
+// MinPeriod is the shortest period of a schedule.
+const MinPeriod = time.Second
+
+const maxName = 100
+
+// JobID names a job.
+type JobID = uuid.UUID
+
+// Handler runs one job. It is called inside a transaction bound to the Organization of the job (tx), after the lease was
+// checked in the database. Whatever it writes through tx commits together with the deletion of the job, or not at all: return
+// an error (or panic) and every write is rolled back and the job is tried again later. The payload is the JSON the job was
+// enqueued with, as its version was recorded. ctx ends when the job's timeout passes, the lease is lost or the server stops.
+type Handler func(ctx context.Context, tx tenancy.Tx, lease Lease, payload []byte) error
+
+// CellFunc is the work of a schedule of the cell or of a singleton. It is not bound to an Organization and holds no
+// transaction: it opens its own through the Scope of each Organization it works for, and calls Fenced inside them to make sure
+// the lease is still this server's. ctx ends when the lease is lost or the server stops.
+type CellFunc func(ctx context.Context, lease Lease) error
+
+// KindOptions says which versions of a payload a handler understands. The zero value is version 1 only.
+type KindOptions struct {
+	// Version is the newest version of the payload the handler understands.
+	Version int
+	// MinVersion is the oldest it still understands; zero means 1.
+	MinVersion int
+}
+
+type kindEntry struct {
+	handler Handler
+	opts    KindOptions
+	// period is the period of the schedule of each subscribed Organization, zero when the kind has none.
+	period time.Duration
+}
+
+type cellEntry struct {
+	name   string
+	period time.Duration
+	run    CellFunc
+}
+
+// Registry is what a server knows how to do: the kinds of job and their handlers, the schedules of the cell and its
+// singletons. It is built at start-up and handed to NewQueue; there is no global registry and nothing registers itself.
+type Registry struct {
+	kinds      map[string]kindEntry
+	schedules  []cellEntry
+	singletons []cellEntry
+	names      map[string]bool
+	sealed     bool
+}
+
+// NewRegistry makes an empty registry.
+func NewRegistry() *Registry {
+	return &Registry{kinds: map[string]kindEntry{}, names: map[string]bool{}}
+}
+
+// checkName holds a name to lower-case letters, digits and the marks . _ - , starting with a letter, at most maxName bytes: names
+// are written into tables and logs and are read by people, so they stay plain.
+func checkName(what, name string) error {
+	if name == "" || len(name) > maxName {
+		return fmt.Errorf("%w: a %s is 1 to %d bytes, not %d", ErrInvalid, what, maxName, len(name))
+	}
+	for i := range len(name) {
+		c := name[i]
+		letter := c >= 'a' && c <= 'z'
+		digit := c >= '0' && c <= '9'
+		mark := c == '.' || c == '_' || c == '-'
+		if !letter && (i == 0 || (!digit && !mark)) {
+			return fmt.Errorf("%w: a %s is lower-case letters, digits and . _ - starting with a letter", ErrInvalid, what)
+		}
+	}
+	return nil
+}
+
+func (r *Registry) open(what, name string) error {
+	if r.sealed {
+		return ErrSealed
+	}
+	if err := checkName(what, name); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Register adds a kind of job and its handler.
+func (r *Registry) Register(kind string, h Handler, opts KindOptions) error {
+	if err := r.open("kind", kind); err != nil {
+		return err
+	}
+	if h == nil {
+		return fmt.Errorf("%w: a kind needs a handler", ErrInvalid)
+	}
+	if _, ok := r.kinds[kind]; ok {
+		return fmt.Errorf("%w: kind %q", ErrDuplicateName, kind)
+	}
+	if opts.Version == 0 {
+		opts.Version = 1
+	}
+	if opts.MinVersion == 0 {
+		opts.MinVersion = 1
+	}
+	if opts.MinVersion < 1 || opts.Version < opts.MinVersion {
+		return fmt.Errorf("%w: versions %d to %d", ErrInvalid, opts.MinVersion, opts.Version)
+	}
+	r.kinds[kind] = kindEntry{handler: h, opts: opts}
+	return nil
+}
+
+// Every registers a schedule of the cell: run is called once for every period however many servers run, decided by the
+// database's clock. A server that was down misses the period and the part records it (late start, with the reason), then
+// carries on at the next whole period; a run is never made up. A run is handed to one server only.
+func (r *Registry) Every(name string, period time.Duration, run CellFunc) error {
+	if err := r.open("schedule name", name); err != nil {
+		return err
+	}
+	if run == nil || period < MinPeriod {
+		return fmt.Errorf("%w: a schedule needs a function and a period of at least %s", ErrInvalid, MinPeriod)
+	}
+	if r.names["every:"+name] {
+		return fmt.Errorf("%w: schedule %q", ErrDuplicateName, name)
+	}
+	r.names["every:"+name] = true
+	r.schedules = append(r.schedules, cellEntry{name: name, period: period, run: run})
+	return nil
+}
+
+// EveryOrganization gives a registered kind a schedule of its own for each Organization that asks for it with Queue.Subscribe:
+// one job of the kind per period, enqueued by the run before it, so an Organization that never subscribed costs nothing, and
+// one that did costs the one job it asked for and no more. The job is made again in the transaction that finishes the last
+// one, at the next whole period (so a job that runs past a period does not pile up another).
+func (r *Registry) EveryOrganization(kind string, period time.Duration) error {
+	if r.sealed {
+		return ErrSealed
+	}
+	e, ok := r.kinds[kind]
+	if !ok {
+		return fmt.Errorf("%w: %q", ErrUnknownKind, kind)
+	}
+	if period < MinPeriod {
+		return fmt.Errorf("%w: a period of at least %s", ErrInvalid, MinPeriod)
+	}
+	e.period = period
+	r.kinds[kind] = e
+	return nil
+}
+
+// Singleton registers work that exactly one server of the cell runs. The holder renews a lease in the database; when the
+// holder stops or is cut off, another takes over once the lease has ended, with a larger fence, and the old holder's context
+// is cancelled and its Fenced calls fail. run should return only when ctx ends or when it has no more to do; a run that returns
+// is started again at the next tick while the lease is held.
+func (r *Registry) Singleton(name string, run CellFunc) error {
+	if err := r.open("singleton name", name); err != nil {
+		return err
+	}
+	if run == nil {
+		return fmt.Errorf("%w: a singleton needs a function", ErrInvalid)
+	}
+	if r.names["single:"+name] {
+		return fmt.Errorf("%w: singleton %q", ErrDuplicateName, name)
+	}
+	r.names["single:"+name] = true
+	r.singletons = append(r.singletons, cellEntry{name: name, run: run})
+	return nil
+}

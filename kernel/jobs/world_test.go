@@ -1,0 +1,237 @@
+package jobs
+
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+)
+
+// start is the time the tests begin at: the fake clock reads it, and every time the tables hold is counted from it.
+var start = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+
+// counter is an Observer that counts what the part does.
+type counter struct {
+	mu       sync.Mutex
+	rounds   map[string]int
+	claims   int
+	finished map[Outcome]int
+	late     []string
+	errs     []string
+	// target and done: done is closed when target jobs have succeeded.
+	target int
+	done   chan struct{}
+}
+
+func newCounter() *counter { return &counter{rounds: map[string]int{}, finished: map[Outcome]int{}} }
+
+func (c *counter) Round(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.rounds[name]++
+}
+
+func (c *counter) Claimed(string, time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.claims++
+}
+
+func (c *counter) Finished(_ string, o Outcome, _ time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.finished[o]++
+	if o == Succeeded && c.target > 0 && c.finished[o] == c.target {
+		close(c.done)
+	}
+}
+
+func (c *counter) Error(op string, _ error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.errs = append(c.errs, op)
+}
+
+func (c *counter) Late(name string, _ time.Duration, reason string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.late = append(c.late, name+":"+reason)
+}
+
+func (c *counter) count(o Outcome) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.finished[o]
+}
+
+// world is a cell with the example module (whose notes the handlers write) migrated, a fake clock and a queue.
+type world struct {
+	t     *testing.T
+	cell  *admin.Cell
+	url   string
+	clock *clock.Fake
+	reg   *Registry
+	obs   *counter
+	q     *Queue
+}
+
+// newWorld makes a world. register adds what the server can run, tune changes the configuration; the queue is made after both.
+func newWorld(t *testing.T, register func(w *world), tune func(c *Config)) *world {
+	t.Helper()
+	w := &world{t: t, clock: clock.NewFake(start), reg: NewRegistry(), obs: newCounter()}
+	w.cell, w.url = wall.NewCellAt(t, wall.SourceOf(example.Name, example.Migrations()))
+	if register != nil {
+		register(w)
+	}
+	cfg := Config{Cell: w.cell, Registry: w.reg, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: "test-server",
+		Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
+	if tune != nil {
+		tune(&cfg)
+	}
+	q, err := NewQueue(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.q = q
+	return w
+}
+
+// another makes a second queue on the same cell and registry, as a second server.
+func (w *world) another(name string, tune func(c *Config)) *Queue {
+	w.t.Helper()
+	cfg := Config{Cell: w.cell, Registry: w.reg, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: name, Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
+	if tune != nil {
+		tune(&cfg)
+	}
+	q, err := NewQueue(cfg)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return q
+}
+
+// org makes an Organization and returns its scope.
+func (w *world) org(slug string) tenancy.Scope {
+	w.t.Helper()
+	o, err := w.cell.Create(w.t.Context(), admin.CreateParams{Slug: slug, Name: slug})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return admin.OrgScope(o)
+}
+
+// enqueue adds a job in a transaction of its own and returns its id.
+func (w *world) enqueue(scope tenancy.Scope, kind string, payload any, opts ...Option) JobID {
+	w.t.Helper()
+	var id JobID
+	err := tenancy.InOrg(w.t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		id, err = w.q.Enqueue(ctx, tx, scope, kind, payload, opts...)
+		return err
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return id
+}
+
+// step takes one visit to the round and runs what it claims, in this goroutine; it says how many jobs it ran.
+func (w *world) step(q *Queue) int {
+	w.t.Helper()
+	ctx := w.t.Context()
+	orgs, err := q.takeTurns(ctx)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	ran := 0
+	for _, org := range orgs {
+		c, err := q.visit(ctx, org)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		if c != nil {
+			q.execute(ctx, ctx, c)
+			ran++
+		}
+	}
+	return ran
+}
+
+// drain steps until a step runs nothing, and says how many jobs ran.
+func (w *world) drain(q *Queue) int {
+	w.t.Helper()
+	total := 0
+	for {
+		n := w.step(q)
+		if n == 0 {
+			return total
+		}
+		total += n
+	}
+}
+
+// notes lists the notes of an Organization, all of them.
+func notes(t *testing.T, scope tenancy.Scope) []example.Note {
+	t.Helper()
+	var out []example.Note
+	for after := uuid.Nil; ; {
+		page, err := example.List(t.Context(), scope, after, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, page...)
+		if len(page) < 1000 {
+			return out
+		}
+		after = page[len(page)-1].ID
+	}
+}
+
+// addNote is a handler's effect: one note, whose text says which job wrote it.
+func addNote(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, body string) error {
+	_, err := notesdb.New(tx).AddNote(ctx, notesdb.AddNoteParams{OrgID: scope.Organization().ID(), ID: uuid.New(), Body: body})
+	return err
+}
+
+// noteHandler writes one note with the payload's text and counts the runs.
+func noteHandler(runs *atomic.Int64) Handler {
+	return func(ctx context.Context, tx tenancy.Tx, lease Lease, payload []byte) error {
+		runs.Add(1)
+		return addNote(ctx, tx, lease.Scope, string(payload))
+	}
+}
+
+// hasWork asks the round whether any Organization is ready.
+func hasWork(ctx context.Context, q *Queue, tx tenancy.Tx) (bool, error) {
+	return claimdb.New(tx).HasWork(ctx, q.now())
+}
+
+// testGlobal runs fn in cell-wide work of the test's choosing.
+func testGlobal(t *testing.T, w *world, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	t.Helper()
+	return admin.Global(t.Context(), w.cell, "jobs.test", fn)
+}
+
+// jobOrgRows counts the Organizations in the round.
+func jobOrgRows(t *testing.T, w *world) int {
+	t.Helper()
+	var n int64
+	err := admin.ReadGlobal(t.Context(), w.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		n, err = claimdb.New(tx).CountRound(ctx)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return int(n)
+}

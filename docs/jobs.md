@@ -1,0 +1,209 @@
+# Jobs
+
+Background work is a job. It is the only way a module does something later, in the background, on a schedule or again
+after a failure: no timers, no sleeps, no retry loops, no goroutines of your own. A job is a row in the database, so it
+is saved with the change that asked for it, it survives a restart, and it runs with the same Organization wall as every
+other piece of code.
+
+This page is for module authors first (what to write), then for the people who run a cell (how it behaves), then for
+reviewers (why the tables look the way they do).
+
+## The short version
+
+Register a handler when the program starts:
+
+    reg := jobs.NewRegistry()
+    err := reg.Register("invoice.send", func(ctx context.Context, tx tenancy.Tx, lease jobs.Lease, payload []byte) error {
+        var in struct{ InvoiceID uuid.UUID }
+        if err := json.Unmarshal(payload, &in); err != nil {
+            return err
+        }
+        return invoicedb.New(tx).MarkSent(ctx, invoicedb.MarkSentParams{OrgID: lease.Scope.Organization().ID(), ID: in.InvoiceID})
+    }, jobs.KindOptions{})
+
+Ask for the work inside the transaction that decided it was needed:
+
+    err := tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+        if err := invoicedb.New(tx).Finalize(ctx, ...); err != nil {
+            return err
+        }
+        _, err := queue.Enqueue(ctx, tx, scope, "invoice.send", map[string]any{"InvoiceID": id})
+        return err
+    })
+
+If the transaction rolls back, the job was never made. If it commits, the job will run, at least once, on some server
+of the cell.
+
+## What a handler can count on
+
+The handler is called inside a transaction bound to the job's Organization, the same door every module uses. When it
+returns nil the transaction commits and the job is deleted in the same commit. When it returns an error, panics, runs out
+of time or loses its lease, the transaction rolls back and nothing the handler wrote through `tx` is kept.
+
+So the effect of a job in the database happens exactly once even though the job may be started many times. A handler may
+be started again after a crash, after a lost lease or after an error, and each start begins from the committed state.
+
+What a handler does outside the database (an email, a call to another service) is not rolled back. Make those safe to
+repeat: give the other side an idempotency key made of `lease.Job` (the same for every try of one job) and keep the
+effect small. `lease.Attempt` says which try this is.
+
+The handler gets:
+
+- `ctx`: ends when the job's timeout passes, when the lease is lost, or when the server stops waiting for it. Pass it on
+  to everything the handler calls.
+- `tx`: the Organization-bound transaction. Use it for every write that belongs to the job.
+- `lease`: who you are (`lease.Scope`, `lease.Job`, `lease.Attempt`, `lease.Fence`).
+- `payload`: the JSON the job was enqueued with.
+
+### Fencing
+
+A lease is the right to run a job. Every claim of a job gives it a bigger number, the fence. The handler's transaction
+checks the fence before the handler starts, and the check holds the job against any other claim until the transaction
+ends, so a worker that was paused past its lease and then woke up cannot write: its first check fails with
+`jobs.ErrLeaseLost` and the transaction rolls back. If the handler waits a long time before a write that matters, or does
+something outside the transaction, call `lease.Fenced(ctx, tx)` first.
+
+A lease is renewed in the background every third of its length while the handler runs. A server that cannot renew (it lost
+the database, or another server took the job) cancels the handler's context.
+
+## Enqueue options
+
+    queue.Enqueue(ctx, tx, scope, "report.build", payload,
+        jobs.Delay(10*time.Minute),     // or jobs.RunAt(t)
+        jobs.DedupKey("monthly-2026-03"),
+        jobs.Priority(5),
+        jobs.MaxAttempts(3),
+        jobs.Timeout(2*time.Minute),
+        jobs.PayloadVersion(2),
+    )
+
+- `Delay` and `RunAt`: wait. Times are the database's: a server whose clock is wrong cannot move a job.
+- `DedupKey`: at most one waiting job of this kind and key for the Organization. A second `Enqueue` finds the first and
+  returns its id. Once the job has started the key is free again.
+- `Priority`: higher runs first among the Organization's own jobs. It never lets one Organization pass another.
+- `MaxAttempts` (default 5) and `Timeout` (default 5 minutes).
+- `PayloadVersion`: payloads are JSON, at most 64 KiB, and carry a version. A kind says which versions its handler reads
+  (`KindOptions{Version: 2, MinVersion: 1}`). A job whose version is outside the range is parked, not run.
+
+`EnqueueMany` adds many jobs of one kind in a few statements. `Cancel` removes a job that has not started. `Retry` puts a
+failed or parked job back. `Stuck` lists the jobs that need a person; `Stats` counts an Organization's jobs by state.
+
+## Failure, retries and parking
+
+A failed attempt waits, then tries again: the delay doubles each time from `Config.Retry.Base` up to `Retry.Limit`, with the
+jitter from `kernel/wait` so jobs that failed together do not come back together. After the last attempt the job is
+`failed`: it stays in the table with its error text (cut to 2,000 bytes) until someone retries or cancels it. A failing job
+never blocks the others: they are claimed by their own order, and a failed job is out of the line.
+
+A panic in a handler is caught by `kernel/spawn`, counted as a failed attempt, and rolled back like any other error.
+
+A job whose kind is not registered on the server that claimed it, or whose payload version the handler does not read, is
+parked with the reason written down. Parked is a state to look at, never a drop: deploy the handler and call `Retry`.
+
+## Schedules
+
+    reg.Every("trim.audit", time.Hour, func(ctx context.Context, lease jobs.Lease) error { ... })
+
+A schedule of the cell runs once each period however many servers there are. The servers race on one statement in the
+database and one of them wins; the winner runs the function on its own task. The decision uses the database's clock.
+
+If no server was there at the time (all down, or the queue was behind), the run starts late and the part records how late
+and why: `server_down` (nobody was there) or `queue_backed_up` (the last run was still going or ended after this one was
+due). A missed period is never made up: the next run is at the next whole period. A schedule is not fired again while its
+last run goes on.
+
+For work every Organization wants, register the kind and ask for a schedule per Organization:
+
+    reg.Register("digest.send", handler, jobs.KindOptions{})
+    reg.EveryOrganization("digest.send", 24*time.Hour)
+    ...
+    queue.Subscribe(ctx, tx, scope, "digest.send")   // in the transaction that turns the feature on
+
+A subscribed Organization has one waiting job; the run that finishes enqueues the next one at the next whole period. An
+Organization that never subscribed costs nothing: no row, no query. Return `jobs.ErrStopSchedule` from the handler (or call
+`Unsubscribe`) to end it.
+
+## Singletons
+
+    reg.Singleton("search.reindex", func(ctx context.Context, lease jobs.Lease) error { ... })
+
+Exactly one server of the cell runs it. The holder renews a lease in the database; if it stops or is cut off, another
+server takes over once the lease has ended, with a larger fence, and the old holder's context is cancelled. Cell-wide work
+checks `lease.Fenced` inside `admin.Global` before a write that must not be repeated.
+
+## Organizations and states
+
+- A suspended Organization's jobs wait. They are not claimed; the round looks at the Organization again after
+  `Config.Hold`, so they run soon after it is resumed.
+- A deleting or deleted Organization's jobs are not claimed. The tenancy sweep finds the job table in the catalogue
+  (`org_id` column) and deletes the rows with the rest of the Organization's data.
+- Each Organization may run at most `tenancy.LimitRunningJobs` jobs at once (default 20; the operator can change it per
+  Organization). The same number is its weight in the round.
+
+## Starting and stopping
+
+    queue, err := jobs.NewQueue(jobs.Config{Cell: cell, Registry: reg, Clock: clock.Real(), Observer: obs})
+    running, err := queue.Start(ctx)
+    ...
+    err = running.Stop(shutdownCtx)
+
+`NewQueue` seals the registry: everything is registered at start-up, nothing later. `Start` begins the workers
+(`Config.Concurrency`, default 4) and the task that watches schedules and singletons. `Stop` stops claiming at once, lets
+running handlers finish until its context ends, then cancels the rest. A job whose handler was cancelled by the stop is
+handed back as it was (the interrupted attempt does not count), and singletons are released so another server takes over
+at once. Stop returns the context's error if the handlers did not finish in time.
+
+Servers that must not run jobs (a request-only process) simply never call `Start`; they can still `Enqueue`.
+
+## Watching it
+
+`Config.Observer` is a plain interface; the part imports no metrics package. It is told about each trip to the database that
+the part makes on its own account (`Round`), each claim with how long the job waited (`Claimed`), each end of a run
+(`Finished`, with the outcome and the time), each late schedule (`Late`) and each error the part retries (`Error`). A
+metrics adapter turns these into counters and histograms. The age of the oldest ready job is the largest `Claimed` wait;
+queue depth for an Organization is `Stats`. There is no depth per kind across Organizations on purpose: no query may count
+across the wall.
+
+## Why the tables look like this
+
+The queue has to be fair across a million Organizations, cost nothing for the idle ones, and never scan.
+
+`kernel.jobs` (behind the wall, one row per waiting or stuck job; a finished job is deleted):
+
+- State is one of scheduled (waiting for `run_at`), pending (ready), running (leased), failed, parked.
+- Partial indexes, each led by `org_id`: pending jobs in claim order `(org_id, priority desc, run_at, id)`; scheduled jobs
+  by `(org_id, run_at)`; running jobs by `(org_id, lease_expires_at)`; the deduplication key (unique while scheduled or
+  pending); failed and parked jobs. Each statement of the claim path reads one of them, so cost does not grow with the
+  number of rows of other states or other Organizations.
+- `fence` increases on every claim; `attempts` counts claims.
+
+`kernel.job_orgs` (not walled; one row for each Organization that has work, none for idle ones): this is the round. An
+Organization is ready (it has a pending job and a free slot), full (at its limit; it comes back when one of its jobs ends),
+or waiting for a time (its next scheduled job or lease end). A worker takes the next eight ready Organizations by smallest
+`pass`; each turn adds `1,000,000 / weight` to the Organization's pass (stride scheduling, so weight is the share). New or
+returning Organizations join at the front's pass: time away earns no turns, a backlog earns no more than its weight.
+`FOR UPDATE SKIP LOCKED` makes servers that ask at once take different Organizations.
+
+`kernel.job_schedules` and `kernel.job_singletons` (not walled; one row per name): the decision of who runs what is one
+`UPDATE` on the database's clock.
+
+The claim itself runs in the Organization's own transaction (so the wall applies to everything but the round). The only
+cross-Organization reads are the peek ("is anyone ready?", read-only, no outbox event) and the batch that takes turns (one
+`admin.Global` event); an idle cell makes the peek and nothing else, whatever the number of Organizations.
+
+## What was measured
+
+On a development machine, with one million queued jobs in ten thousand Organizations (seventy ready and thirty waiting in
+each, a mix of priorities, running jobs among them), with generic plans, bound to one Organization:
+
+- every statement of the claim path reads only through indexes: no sequential scan, no row read and thrown away beyond a
+  handful (`TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs` prints the indexes each plan uses);
+- claims a second, claim only (no handler): about 700 with one worker and about 3,100 with eight, measured by the
+  database's clock; the rate is a property of the round trips, not of the table size.
+
+The test fails if any claim-path statement reads a table from beginning to end. One lesson from writing it: under the wall
+a comparison like `run_at <= coalesce($1, now())` cannot use an index (the planner will not trust it with rows the policy
+has not hidden yet), so each time-driven query has a form with plain `now()` and one with a plain parameter.
+
+Fairness is tested directly: with one Organization holding 100,000 jobs and 99 holding ten each, all the small ones finish
+within a thousand claims, and the large one has run about ten.

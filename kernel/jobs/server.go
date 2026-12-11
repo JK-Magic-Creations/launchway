@@ -1,0 +1,357 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+)
+
+// The reasons of the cell-wide work the servers do, as the outbox of the cell records them.
+const (
+	reasonRegister  = "jobs.register_schedules"
+	reasonFire      = "jobs.fire_schedules"
+	reasonFinish    = "jobs.finish_schedule"
+	reasonSingleton = "jobs.hold_singleton"
+	reasonRelease   = "jobs.release_singleton"
+)
+
+// scheduleRunLimit is the least time a run of a schedule is taken to be going on (three periods, if that is more): a run that
+// outlives it is taken to be lost, and the schedule fires again.
+const scheduleRunLimit = time.Minute
+
+// Running is a started server: its workers, and the task that looks after the schedules and singletons.
+type Running struct {
+	q *Queue
+
+	stopClaims context.CancelFunc
+	stopWork   context.CancelFunc
+	// await waits for a task for as long as the server lives (the context Start was given), however short the time Stop was
+	// given: a job whose handler was cancelled must still be handed back before Stop returns.
+	await func(*spawn.Task) error
+
+	mu    sync.Mutex // guards picks and held and cellTasks
+	picks []uuid.UUID
+	held  map[string]*hold
+	cells []*spawn.Task
+
+	tasks []*spawn.Task
+}
+
+// hold is a singleton this server holds.
+type hold struct {
+	fence    int64
+	cancel   context.CancelFunc
+	finished atomic.Bool
+	task     *spawn.Task
+}
+
+// Start starts the workers and the task that watches the schedules and singletons, and returns at once. ctx is the life of
+// the server: ending it stops everything, at once. To stop gracefully call Stop, which lets running jobs finish.
+func (q *Queue) Start(ctx context.Context) (*Running, error) {
+	if q.started {
+		return nil, ErrStarted
+	}
+	q.started = true
+	if err := q.registerSchedules(ctx); err != nil {
+		return nil, err
+	}
+	r := &Running{q: q, held: map[string]*hold{}}
+	claims, stopClaims := context.WithCancel(ctx)
+	work, stopWork := context.WithCancel(ctx)
+	r.stopClaims, r.stopWork = stopClaims, stopWork
+	r.await = func(t *spawn.Task) error { return t.Wait(ctx) }
+	for range q.cfg.Concurrency {
+		r.tasks = append(r.tasks, spawn.Go(claims, "jobs.worker", func(c context.Context) error { return r.worker(c, ctx, work) }))
+	}
+	r.tasks = append(r.tasks, spawn.Go(claims, "jobs.watch", func(c context.Context) error { return r.watch(c, ctx, work) }))
+	return r, nil
+}
+
+// Stop stops the server gracefully: it stops claiming, lets the jobs that are running finish until ctx ends, then cancels
+// those still running (their work is rolled back) and hands their leases back, and lets go of its singletons. It returns when
+// everything has ended; its error is ctx's when the jobs did not finish in time.
+func (r *Running) Stop(ctx context.Context) error {
+	r.stopClaims()
+	r.mu.Lock()
+	for _, h := range r.held {
+		h.cancel()
+	}
+	r.mu.Unlock()
+	var late error
+	for _, t := range r.tasks {
+		if err := t.Wait(ctx); err != nil {
+			late = err
+			break
+		}
+	}
+	for _, t := range r.cellTasks() {
+		if late != nil {
+			break
+		}
+		if err := t.Wait(ctx); err != nil {
+			late = err
+		}
+	}
+	if late != nil {
+		r.stopWork()
+	}
+	for _, t := range append(r.tasks, r.cellTasks()...) {
+		if err := r.await(t); err != nil && !errors.Is(err, context.Canceled) {
+			r.q.obs.Error("stop", err)
+		}
+	}
+	r.stopWork()
+	return late
+}
+
+func (r *Running) cellTasks() []*spawn.Task {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]*spawn.Task(nil), r.cells...)
+}
+
+// worker claims and runs jobs until the claims stop.
+func (r *Running) worker(ctx, base, work context.Context) error {
+	q := r.q
+	for ctx.Err() == nil {
+		org, ok, err := r.nextOrg(ctx)
+		if err == nil && ok {
+			var c *claimed
+			if c, err = q.visit(ctx, org); err == nil {
+				if c != nil {
+					q.execute(base, work, c)
+				}
+				continue
+			}
+		}
+		if err != nil && ctx.Err() == nil {
+			q.obs.Error("claim", err)
+		}
+		if !q.pause(ctx, "the next look at the queue for work", q.cfg.Poll) {
+			break
+		}
+	}
+	return nil
+}
+
+// pause waits and says whether to go on: false when the context ended, which is how a worker is told to stop.
+func (*Queue) pause(ctx context.Context, reason string, d time.Duration) bool {
+	return wait.For(ctx, reason, d) == nil
+}
+
+// nextOrg is the next Organization this server is to serve: one of the turns it has taken, or a visit to the round for more.
+func (r *Running) nextOrg(ctx context.Context) (uuid.UUID, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.picks) == 0 {
+		orgs, err := r.q.takeTurns(ctx)
+		if err != nil || len(orgs) == 0 {
+			return uuid.Nil, false, err
+		}
+		r.picks = orgs
+	}
+	next := r.picks[0]
+	r.picks = r.picks[1:]
+	return next, true, nil
+}
+
+// registerSchedules writes the schedules of the registry into the table, in one piece of cell-wide work, when a server starts.
+func (q *Queue) registerSchedules(ctx context.Context) error {
+	if len(q.reg.schedules) == 0 {
+		return nil
+	}
+	return admin.Global(ctx, q.cell, reasonRegister, func(ctx context.Context, tx tenancy.Tx) error {
+		cq := claimdb.New(tx)
+		for _, s := range q.reg.schedules {
+			id, err := uuid.NewV7()
+			if err != nil {
+				return err
+			}
+			if err = cq.RegisterSchedule(ctx, claimdb.RegisterScheduleParams{ID: id, Name: s.name, PeriodMs: s.period.Milliseconds(), Now: q.now()}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// watch looks after the schedules and singletons once a tick: one read to ask whether any schedule is due, one for each
+// singleton this server does not hold, and nothing written unless there is something to do. The cost does not depend on the
+// number of Organizations.
+func (r *Running) watch(ctx, base, work context.Context) error {
+	q := r.q
+	renewEvery := max(int(q.cfg.Lease/(3*q.cfg.Tick)), 1)
+	for tick := 0; ctx.Err() == nil; tick++ {
+		if len(q.reg.schedules) > 0 {
+			if err := r.fireSchedules(ctx, base, work); err != nil && ctx.Err() == nil {
+				q.obs.Error("schedules", err)
+			}
+		}
+		for _, s := range q.reg.singletons {
+			if err := r.mind(ctx, base, work, s, tick%renewEvery == 0); err != nil && ctx.Err() == nil {
+				q.obs.Error("singleton", err)
+			}
+		}
+		if !q.pause(ctx, "the next look at the schedules and singletons", q.cfg.Tick) {
+			break
+		}
+	}
+	return nil
+}
+
+// fireSchedules asks the database which schedules are due and, if any, takes them: the one UPDATE hands each to one server.
+func (r *Running) fireSchedules(ctx, base, work context.Context) error {
+	q := r.q
+	q.obs.Round("schedules")
+	var due bool
+	if err := admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		due, err = claimdb.New(tx).SchedulesDue(ctx, q.now())
+		return err
+	}); err != nil || !due {
+		return err
+	}
+	var fired []claimdb.FireSchedulesRow
+	err := admin.Global(ctx, q.cell, reasonFire, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		fired, err = claimdb.New(tx).FireSchedules(ctx, claimdb.FireSchedulesParams{
+			Now: q.now(), FiredBy: q.name, RunLimitMs: scheduleRunLimit.Milliseconds(), GraceMs: q.lateGrace().Milliseconds(), BatchSize: 100})
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, f := range fired {
+		if f.LateReason != nil {
+			q.obs.Late(f.Name, time.Duration(f.LateMs)*time.Millisecond, *f.LateReason)
+		}
+		for _, s := range q.reg.schedules {
+			if s.name == f.Name {
+				r.runCell(base, work, s, f.Fence)
+			}
+		}
+	}
+	return nil
+}
+
+// lateGrace is how late a schedule may fire before the lateness is recorded: a few ticks.
+func (q *Queue) lateGrace() time.Duration { return 3*q.cfg.Tick + time.Second }
+
+// runCell runs the work of a schedule on a task of its own, and writes down that it ended.
+func (r *Running) runCell(base, work context.Context, entry cellEntry, fence int64) {
+	lease := Lease{Name: entry.name, Fence: fence, kind: leaseSchedule, queue: r.q}
+	t := spawn.Go(work, "jobs.run."+entry.name, func(ctx context.Context) error {
+		err := entry.run(ctx, lease)
+		ferr := admin.Global(base, r.q.cell, reasonFinish, func(ctx context.Context, tx tenancy.Tx) error {
+			return claimdb.New(tx).FinishSchedule(ctx, claimdb.FinishScheduleParams{Name: entry.name, Fence: fence, Now: r.q.now()})
+		})
+		if err = errors.Join(err, ferr); err != nil && !errors.Is(err, context.Canceled) {
+			r.q.obs.Error("run "+entry.name, err)
+		}
+		return nil
+	})
+	r.mu.Lock()
+	r.cells = append(r.cells, t)
+	r.mu.Unlock()
+}
+
+// mind keeps one singleton: renews it if this server holds it, takes it if nobody does.
+func (r *Running) mind(ctx, base, work context.Context, s cellEntry, renew bool) error {
+	q := r.q
+	r.mu.Lock()
+	h := r.held[s.name]
+	r.mu.Unlock()
+	if h != nil && !renew {
+		if h.finished.Load() {
+			r.start(base, work, s, h.fence)
+		}
+		return nil
+	}
+	if h == nil {
+		q.obs.Round("singleton")
+		var other bool
+		if err := admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+			other, err = claimdb.New(tx).SingletonHeld(ctx, claimdb.SingletonHeldParams{Name: s.name, Holder: q.name, Now: q.now()})
+			return err
+		}); err != nil || other {
+			return err
+		}
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	var fence int64
+	got := true
+	err = admin.Global(ctx, q.cell, reasonSingleton, func(ctx context.Context, tx tenancy.Tx) error {
+		f, aerr := claimdb.New(tx).AcquireSingleton(ctx, claimdb.AcquireSingletonParams{ID: id, Name: s.name, Holder: q.name, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds()})
+		if tenancy.IsNoRows(aerr) {
+			got = false
+			return nil
+		}
+		fence = f
+		return aerr
+	})
+	if err != nil {
+		return err
+	}
+	switch {
+	case !got:
+		r.drop(s.name)
+	case h == nil || h.fence != fence:
+		r.drop(s.name)
+		r.start(base, work, s, fence)
+	case h.finished.Load():
+		r.start(base, work, s, fence)
+	}
+	return nil
+}
+
+// start runs a singleton under a fence, on a task of its own that the server can cancel. When the run ends the hold is
+// given back, so another server takes over at once.
+func (r *Running) start(base, work context.Context, s cellEntry, fence int64) {
+	ctx, cancel := context.WithCancel(work)
+	h := &hold{fence: fence, cancel: cancel}
+	lease := Lease{Name: s.name, Fence: fence, kind: leaseSingleton, queue: r.q}
+	h.task = spawn.Go(ctx, "jobs.singleton."+s.name, func(ctx context.Context) error {
+		defer h.finished.Store(true)
+		if err := s.run(ctx, lease); err != nil && !errors.Is(err, context.Canceled) {
+			r.q.obs.Error("singleton "+s.name, err)
+		}
+		r.giveBack(base, s.name, fence)
+		return nil
+	})
+	r.mu.Lock()
+	r.held[s.name] = h
+	r.cells = append(r.cells, h.task)
+	r.mu.Unlock()
+}
+
+// drop cancels the run of a singleton this server no longer holds.
+func (r *Running) drop(name string) {
+	r.mu.Lock()
+	h := r.held[name]
+	delete(r.held, name)
+	r.mu.Unlock()
+	if h != nil {
+		h.cancel()
+	}
+}
+
+// giveBack lets go of a singleton this server held.
+func (r *Running) giveBack(base context.Context, name string, fence int64) {
+	err := admin.Global(base, r.q.cell, reasonRelease, func(ctx context.Context, tx tenancy.Tx) error {
+		return claimdb.New(tx).ReleaseSingleton(ctx, claimdb.ReleaseSingletonParams{Name: name, Holder: r.q.name, Fence: fence, Now: r.q.now()})
+	})
+	if err != nil {
+		r.q.obs.Error("release singleton "+name, err)
+	}
+}

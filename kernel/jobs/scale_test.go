@@ -1,0 +1,194 @@
+package jobs
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/organizationsfix"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+)
+
+const (
+	scaleOrgs    = 10000
+	scalePerOrg  = 100
+	scaleWorkers = 8
+)
+
+func scaleOrgID(n int) uuid.UUID {
+	return uuid.MustParse(fmt.Sprintf("00000000-0000-7000-8000-%012x", n))
+}
+
+// seedScale fills a cell with a million queued jobs across ten thousand Organizations: in each, seventy ready jobs (some of
+// higher priority) and thirty that wait for a later time. It uses the part's own Enqueue, in parallel, as a busy cell would.
+func seedScale(t *testing.T, w *world) {
+	t.Helper()
+	ctx := t.Context()
+	err := organizationsfix.New(testlib.OwnerHandle(t, w.url)).SeedOrganizations(ctx,
+		organizationsfix.SeedOrganizationsParams{HomeCell: w.cell.Name(), Count: scaleOrgs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payloads := make([]any, 50)
+	for i := range payloads {
+		payloads[i] = i
+	}
+	var tasks []*spawn.Task
+	for worker := range scaleWorkers {
+		tasks = append(tasks, spawn.Go(ctx, "seed", func(ctx context.Context) error {
+			for n := worker + 1; n <= scaleOrgs; n += scaleWorkers {
+				if serr := seedOrganization(ctx, w, scaleOrgID(n), payloads); serr != nil {
+					return serr
+				}
+			}
+			return nil
+		}))
+	}
+	for _, task := range tasks {
+		if err = task.Wait(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// databaseTime is the database's own clock, which a test that measures real time reads (the part's tests keep the machine's clock
+// fake, and the real clock is not for tests).
+func databaseTime(t *testing.T, w *world) time.Time {
+	t.Helper()
+	var now time.Time
+	err := admin.ReadGlobal(t.Context(), w.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		now, err = jobsdb.New(tx).DatabaseNow(ctx)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return now
+}
+
+// seedOrganization gives one Organization its hundred jobs.
+func seedOrganization(ctx context.Context, w *world, id uuid.UUID, payloads []any) error {
+	org, err := w.cell.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	scope := admin.OrgScope(org)
+	return tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		if _, err := w.q.EnqueueMany(ctx, tx, scope, "work", payloads); err != nil {
+			return err
+		}
+		if _, err := w.q.EnqueueMany(ctx, tx, scope, "work", payloads[:20], Priority(5)); err != nil {
+			return err
+		}
+		_, err := w.q.EnqueueMany(ctx, tx, scope, "work", payloads[:30], Delay(time.Hour))
+		return err
+	})
+}
+
+// claimsPerSecond runs workers that each take n claims, one visit at a time, and returns how many a second all of them made.
+func claimsPerSecond(t *testing.T, w *world, workers, n int) float64 {
+	t.Helper()
+	ctx := t.Context()
+	started := databaseTime(t, w)
+	var tasks []*spawn.Task
+	claimed := make([]int, workers)
+	for i := range workers {
+		tasks = append(tasks, spawn.Go(ctx, "claimer", func(ctx context.Context) error {
+			for claimed[i] < n {
+				orgs, err := w.q.takeTurns(ctx)
+				if err != nil {
+					return err
+				}
+				for _, org := range orgs {
+					c, err := w.q.visit(ctx, org)
+					if err != nil {
+						return err
+					}
+					if c != nil {
+						claimed[i]++
+					}
+				}
+			}
+			return nil
+		}))
+	}
+	for _, task := range tasks {
+		if err := task.Wait(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	total := 0
+	for _, c := range claimed {
+		total += c
+	}
+	return float64(total) / databaseTime(t, w).Sub(started).Seconds()
+}
+
+// The claim path reads only through indexes however many jobs are queued, and it claims at a rate that does not fall with the queue.
+func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
+	w := newWorld(t, nil, func(c *Config) { c.StateClock = nil })
+	seedScale(t, w)
+	for _, table := range []string{"kernel.jobs", "kernel.job_orgs"} {
+		testlib.Analyze(t, w.url, table)
+	}
+	// Some jobs are running, so the plans see every state the claim path meets.
+	if rate := claimsPerSecond(t, w, 1, 2000); rate < 1 {
+		t.Fatalf("one worker claims %.1f a second", rate)
+	}
+	for _, table := range []string{"kernel.jobs", "kernel.job_orgs"} {
+		testlib.Analyze(t, w.url, table)
+	}
+	const sample = 5000
+	org := scaleOrgID(sample).String()
+	orgArg, none := "'"+org+"'::uuid", "NULL::timestamptz"
+	jobs := "kernel/jobs/internal/jobsdb"
+	claim := "kernel/jobs/internal/claimdb"
+	cases := []struct {
+		name, dir, query string
+		bound            bool
+		args             []string
+	}{
+		{"claim a job", jobs, "claimJob", true, []string{none, "30000", "'w'", orgArg}},
+		{"find expired leases", jobs, "listExpiredLeases", true, []string{orgArg, "100"}},
+		{"find expired leases at a time", jobs, "listExpiredLeasesAt", true, []string{orgArg, "now()", "100"}},
+		{"promote scheduled jobs", jobs, "promoteScheduled", true, []string{orgArg, "1000"}},
+		{"promote scheduled jobs at a time", jobs, "promoteScheduledAt", true, []string{"now()", orgArg, "1000"}},
+		{"count running jobs", jobs, "countRunning", true, []string{orgArg, "20"}},
+		{"what the Organization needs", jobs, "organizationNeeds", true, []string{orgArg}},
+		{"lock the Organization's row", jobs, "lockOrganization", true, []string{orgArg}},
+		{"settle the Organization's row", jobs, "settleOrganization", true, []string{"true", "1", "20", none, none, none, "5000", "20", orgArg}},
+		{"find the holder of a key", jobs, "findPending", true, []string{orgArg, "'work'", "'k'"}},
+		{"look for work", claim, "hasWork", false, []string{none}},
+		{"take turns", claim, "takeTurns", false, nil},
+		{"promote Organizations that are due", claim, "promoteDueOrganizations", false, []string{none, "100"}},
+	}
+	for _, c := range cases {
+		stmt := testlib.GeneratedQuery(t, c.dir, c.query)
+		var plan testlib.Plan
+		if c.bound {
+			plan = testlib.ExplainGenericBound(t, w.url, org, stmt, c.args...)
+		} else {
+			plan = testlib.ExplainGeneric(t, w.url, stmt, c.args...)
+		}
+		t.Logf("%-36s indexes %v, seq scans %v, rows returned %d, rows read and thrown away %d", c.name, plan.Indexes, plan.SeqScans, plan.Returned, plan.Discarded)
+		if len(plan.SeqScans) != 0 {
+			t.Errorf("%s reads %v from beginning to end", c.name, plan.SeqScans)
+		}
+		if plan.Discarded > 200 {
+			t.Errorf("%s reads %d rows and throws them away: its index does not hold its filter", c.name, plan.Discarded)
+		}
+	}
+	rate := claimsPerSecond(t, w, scaleWorkers, 500)
+	one := claimsPerSecond(t, w, 1, 500)
+	t.Logf("claims a second with 1,000,000 jobs queued in %d Organizations: %.0f with one worker, %.0f with %d", scaleOrgs, one, rate, scaleWorkers)
+	if rate < 50 {
+		t.Errorf("only %.0f claims a second with %d workers", rate, scaleWorkers)
+	}
+}

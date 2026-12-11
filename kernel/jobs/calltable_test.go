@@ -1,0 +1,678 @@
+package jobs
+
+// The call table of the wall suite for the queries of the walled job table: tools/walltable writes such a table next to a
+// queries package, and the same text is kept here, in a test file, because a kernel package may not import the test helpers
+// from code that ships. TestTheCallTableNamesEveryQuery fails when a query is added to the package and not to the table.
+// Two things differ from the tool's output: the queries whose arguments hold a time are filled in below (the tool leaves
+// them empty), and the one query that returns only a time ignores it.
+
+import (
+	"context"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
+)
+
+// jobsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb.
+func jobsCalls() []call.Call[jobsdb.Queries] {
+	return []call.Call[jobsdb.Queries]{
+		{Name: "CancelJob", Run: runCancelJob},
+		{Name: "CancelScheduled", Run: runCancelScheduled},
+		{Name: "CheckFence", Run: runCheckFence, Unsupported: []string{"jobsdb.CheckFenceParams"}},
+		{Name: "ClaimJob", Run: runClaimJob, Unsupported: []string{"jobsdb.ClaimJobParams"}},
+		{Name: "CompleteJob", Run: runCompleteJob},
+		{Name: "CountRunning", Run: runCountRunning},
+		{Name: "DatabaseNow", Run: runDatabaseNow},
+		{Name: "DropIdleOrganization", Run: runDropIdleOrganization},
+		{Name: "ExpireJob", Run: runExpireJob, Unsupported: []string{"jobsdb.ExpireJobParams"}},
+		{Name: "ExtendLease", Run: runExtendLease, Unsupported: []string{"jobsdb.ExtendLeaseParams"}},
+		{Name: "FailJob", Run: runFailJob, Unsupported: []string{"jobsdb.FailJobParams"}},
+		{Name: "FindPending", Run: runFindPending},
+		{Name: "InsertJob", Run: runInsertJob, Unsupported: []string{"jobsdb.InsertJobParams"}},
+		{Name: "InsertJobs", Run: runInsertJobs, Unsupported: []string{"jobsdb.InsertJobsParams"}},
+		{Name: "ListExpiredLeases", Run: runListExpiredLeases},
+		{Name: "ListExpiredLeasesAt", Run: runListExpiredLeasesAt},
+		{Name: "ListStuck", Run: runListStuck},
+		{Name: "LockOrganization", Run: runLockOrganization},
+		{Name: "OrganizationNeeds", Run: runOrganizationNeeds},
+		{Name: "OrganizationStats", Run: runOrganizationStats, Unsupported: []string{"jobsdb.OrganizationStatsParams"}},
+		{Name: "ParkJob", Run: runParkJob, Unsupported: []string{"jobsdb.ParkJobParams"}},
+		{Name: "PromoteScheduled", Run: runPromoteScheduled},
+		{Name: "PromoteScheduledAt", Run: runPromoteScheduledAt},
+		{Name: "ReleaseJob", Run: runReleaseJob, Unsupported: []string{"jobsdb.ReleaseJobParams"}},
+		{Name: "RetryJob", Run: runRetryJob, Unsupported: []string{"jobsdb.RetryJobParams"}},
+		{Name: "SettleOrganization", Run: runSettleOrganization, Unsupported: []string{"jobsdb.SettleOrganizationParams"}},
+		{Name: "TouchOrganization", Run: runTouchOrganization, Unsupported: []string{"jobsdb.TouchOrganizationParams"}},
+		{Name: "WakeOrganization", Run: runWakeOrganization, Unsupported: []string{"jobsdb.WakeOrganizationParams"}},
+	}
+}
+
+func runCancelJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbCancelJobParams(v)
+	call.Tune(tune, "CancelJob", &a1)
+	collectjobsdbCancelJobParams(&out.Given, a1)
+	r0, err := qr.CancelJob(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runCancelScheduled(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbCancelScheduledParams(v)
+	call.Tune(tune, "CancelScheduled", &a1)
+	collectjobsdbCancelScheduledParams(&out.Given, a1)
+	r0, err := qr.CancelScheduled(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runCheckFence(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbCheckFenceParams(v)
+	call.Tune(tune, "CheckFence", &a1)
+	collectjobsdbCheckFenceParams(&out.Given, a1)
+	r0, err := qr.CheckFence(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runClaimJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbClaimJobParams(v)
+	call.Tune(tune, "ClaimJob", &a1)
+	collectjobsdbClaimJobParams(&out.Given, a1)
+	r0, err := qr.ClaimJob(ctx, a1)
+	out.Err = err
+	collectjobsdbClaimJobRow(&out.Returned, r0)
+	return out
+}
+
+func runCompleteJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbCompleteJobParams(v)
+	call.Tune(tune, "CompleteJob", &a1)
+	collectjobsdbCompleteJobParams(&out.Given, a1)
+	r0, err := qr.CompleteJob(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runCountRunning(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbCountRunningParams(v)
+	call.Tune(tune, "CountRunning", &a1)
+	collectjobsdbCountRunningParams(&out.Given, a1)
+	r0, err := qr.CountRunning(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = int64(r0), true
+	return out
+}
+
+func runDatabaseNow(ctx context.Context, qr *jobsdb.Queries, _ call.Values, _ call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	_, err := qr.DatabaseNow(ctx)
+	out.Err = err
+	return out
+}
+
+func runDropIdleOrganization(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "DropIdleOrganization", &a1)
+	call.ID(&out.Given, a1)
+	out.Err = qr.DropIdleOrganization(ctx, a1)
+	return out
+}
+
+func runExpireJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbExpireJobParams(v)
+	call.Tune(tune, "ExpireJob", &a1)
+	collectjobsdbExpireJobParams(&out.Given, a1)
+	r0, err := qr.ExpireJob(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runExtendLease(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbExtendLeaseParams(v)
+	call.Tune(tune, "ExtendLease", &a1)
+	collectjobsdbExtendLeaseParams(&out.Given, a1)
+	r0, err := qr.ExtendLease(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runFailJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbFailJobParams(v)
+	call.Tune(tune, "FailJob", &a1)
+	collectjobsdbFailJobParams(&out.Given, a1)
+	r0, err := qr.FailJob(ctx, a1)
+	out.Err = err
+	collectjobsdbFailJobRow(&out.Returned, r0)
+	return out
+}
+
+func runFindPending(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbFindPendingParams(v)
+	call.Tune(tune, "FindPending", &a1)
+	collectjobsdbFindPendingParams(&out.Given, a1)
+	r0, err := qr.FindPending(ctx, a1)
+	out.Err = err
+	call.ID(&out.Returned, r0)
+	return out
+}
+
+func runInsertJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbInsertJobParams(v)
+	call.Tune(tune, "InsertJob", &a1)
+	collectjobsdbInsertJobParams(&out.Given, a1)
+	r0, err := qr.InsertJob(ctx, a1)
+	out.Err = err
+	collectjobsdbInsertJobRow(&out.Returned, r0)
+	return out
+}
+
+func runInsertJobs(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbInsertJobsParams(v)
+	call.Tune(tune, "InsertJobs", &a1)
+	collectjobsdbInsertJobsParams(&out.Given, a1)
+	r0, err := qr.InsertJobs(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runListExpiredLeases(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbListExpiredLeasesParams(v)
+	call.Tune(tune, "ListExpiredLeases", &a1)
+	collectjobsdbListExpiredLeasesParams(&out.Given, a1)
+	r0, err := qr.ListExpiredLeases(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectjobsdbListExpiredLeasesRow)
+	return out
+}
+
+func runListExpiredLeasesAt(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbListExpiredLeasesAtParams(v)
+	call.Tune(tune, "ListExpiredLeasesAt", &a1)
+	collectjobsdbListExpiredLeasesAtParams(&out.Given, a1)
+	r0, err := qr.ListExpiredLeasesAt(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectjobsdbListExpiredLeasesAtRow)
+	return out
+}
+
+func runListStuck(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbListStuckParams(v)
+	call.Tune(tune, "ListStuck", &a1)
+	collectjobsdbListStuckParams(&out.Given, a1)
+	r0, err := qr.ListStuck(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectjobsdbListStuckRow)
+	return out
+}
+
+func runLockOrganization(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "LockOrganization", &a1)
+	call.ID(&out.Given, a1)
+	r0, err := qr.LockOrganization(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = int64(r0), true
+	return out
+}
+
+func runOrganizationNeeds(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "OrganizationNeeds", &a1)
+	call.ID(&out.Given, a1)
+	r0, err := qr.OrganizationNeeds(ctx, a1)
+	out.Err = err
+	collectjobsdbOrganizationNeedsRow(&out.Returned, r0)
+	return out
+}
+
+func runOrganizationStats(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbOrganizationStatsParams(v)
+	call.Tune(tune, "OrganizationStats", &a1)
+	collectjobsdbOrganizationStatsParams(&out.Given, a1)
+	r0, err := qr.OrganizationStats(ctx, a1)
+	out.Err = err
+	collectjobsdbOrganizationStatsRow(&out.Returned, r0)
+	return out
+}
+
+func runParkJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbParkJobParams(v)
+	call.Tune(tune, "ParkJob", &a1)
+	collectjobsdbParkJobParams(&out.Given, a1)
+	r0, err := qr.ParkJob(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runPromoteScheduled(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbPromoteScheduledParams(v)
+	call.Tune(tune, "PromoteScheduled", &a1)
+	collectjobsdbPromoteScheduledParams(&out.Given, a1)
+	r0, err := qr.PromoteScheduled(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runPromoteScheduledAt(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbPromoteScheduledAtParams(v)
+	call.Tune(tune, "PromoteScheduledAt", &a1)
+	collectjobsdbPromoteScheduledAtParams(&out.Given, a1)
+	r0, err := qr.PromoteScheduledAt(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runReleaseJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbReleaseJobParams(v)
+	call.Tune(tune, "ReleaseJob", &a1)
+	collectjobsdbReleaseJobParams(&out.Given, a1)
+	r0, err := qr.ReleaseJob(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runRetryJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbRetryJobParams(v)
+	call.Tune(tune, "RetryJob", &a1)
+	collectjobsdbRetryJobParams(&out.Given, a1)
+	r0, err := qr.RetryJob(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runSettleOrganization(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbSettleOrganizationParams(v)
+	call.Tune(tune, "SettleOrganization", &a1)
+	collectjobsdbSettleOrganizationParams(&out.Given, a1)
+	r0, err := qr.SettleOrganization(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runTouchOrganization(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbTouchOrganizationParams(v)
+	call.Tune(tune, "TouchOrganization", &a1)
+	collectjobsdbTouchOrganizationParams(&out.Given, a1)
+	out.Err = qr.TouchOrganization(ctx, a1)
+	return out
+}
+
+func runWakeOrganization(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbWakeOrganizationParams(v)
+	call.Tune(tune, "WakeOrganization", &a1)
+	collectjobsdbWakeOrganizationParams(&out.Given, a1)
+	out.Err = qr.WakeOrganization(ctx, a1)
+	return out
+}
+
+func makejobsdbCancelJobParams(v call.Values) jobsdb.CancelJobParams {
+	var out jobsdb.CancelJobParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectjobsdbCancelJobParams(dst *[]string, v jobsdb.CancelJobParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makejobsdbCancelScheduledParams(v call.Values) jobsdb.CancelScheduledParams {
+	var out jobsdb.CancelScheduledParams
+	out.OrgID = v.OrgID()
+	out.Topic = v.Text()
+	out.DedupKey = call.Ptr(v.Text())
+	return out
+}
+
+func collectjobsdbCancelScheduledParams(dst *[]string, v jobsdb.CancelScheduledParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Topic)
+	call.TextPtr(dst, v.DedupKey)
+}
+
+func collectjobsdbCheckFenceParams(dst *[]string, v jobsdb.CheckFenceParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectjobsdbClaimJobParams(dst *[]string, v jobsdb.ClaimJobParams) {
+	call.Text(dst, v.LeasedBy)
+	call.ID(dst, v.OrgID)
+}
+
+func collectjobsdbClaimJobRow(dst *[]string, v jobsdb.ClaimJobRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Topic)
+	call.Bytes(dst, v.Payload)
+	call.TextPtr(dst, v.DedupKey)
+}
+
+func makejobsdbCompleteJobParams(v call.Values) jobsdb.CompleteJobParams {
+	var out jobsdb.CompleteJobParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Fence = int64(100)
+	return out
+}
+
+func collectjobsdbCompleteJobParams(dst *[]string, v jobsdb.CompleteJobParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makejobsdbCountRunningParams(v call.Values) jobsdb.CountRunningParams {
+	var out jobsdb.CountRunningParams
+	out.OrgID = v.OrgID()
+	out.Cap = int32(100)
+	return out
+}
+
+func collectjobsdbCountRunningParams(dst *[]string, v jobsdb.CountRunningParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func collectjobsdbExpireJobParams(dst *[]string, v jobsdb.ExpireJobParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectjobsdbExtendLeaseParams(dst *[]string, v jobsdb.ExtendLeaseParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectjobsdbFailJobParams(dst *[]string, v jobsdb.FailJobParams) {
+	call.Text(dst, v.LastError)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectjobsdbFailJobRow(dst *[]string, v jobsdb.FailJobRow) {
+	call.Text(dst, v.State)
+}
+
+func makejobsdbFindPendingParams(v call.Values) jobsdb.FindPendingParams {
+	var out jobsdb.FindPendingParams
+	out.OrgID = v.OrgID()
+	out.Topic = v.Text()
+	out.DedupKey = call.Ptr(v.Text())
+	return out
+}
+
+func collectjobsdbFindPendingParams(dst *[]string, v jobsdb.FindPendingParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Topic)
+	call.TextPtr(dst, v.DedupKey)
+}
+
+func collectjobsdbInsertJobParams(dst *[]string, v jobsdb.InsertJobParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Topic)
+	call.Bytes(dst, v.Payload)
+	call.TextPtr(dst, v.DedupKey)
+}
+
+func collectjobsdbInsertJobRow(dst *[]string, v jobsdb.InsertJobRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.State)
+}
+
+func collectjobsdbInsertJobsParams(dst *[]string, v jobsdb.InsertJobsParams) {
+	call.ID(dst, v.OrgID)
+	call.IDs(dst, v.Ids)
+	call.Text(dst, v.Topic)
+}
+
+func makejobsdbListExpiredLeasesParams(v call.Values) jobsdb.ListExpiredLeasesParams {
+	var out jobsdb.ListExpiredLeasesParams
+	out.OrgID = v.OrgID()
+	out.BatchSize = int32(100)
+	return out
+}
+
+func collectjobsdbListExpiredLeasesParams(dst *[]string, v jobsdb.ListExpiredLeasesParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func collectjobsdbListExpiredLeasesRow(dst *[]string, v jobsdb.ListExpiredLeasesRow) {
+	call.ID(dst, v.ID)
+}
+
+func makejobsdbListExpiredLeasesAtParams(v call.Values) jobsdb.ListExpiredLeasesAtParams {
+	var out jobsdb.ListExpiredLeasesAtParams
+	out.OrgID = v.OrgID()
+	out.BatchSize = int32(100)
+	return out
+}
+
+func collectjobsdbListExpiredLeasesAtParams(dst *[]string, v jobsdb.ListExpiredLeasesAtParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func collectjobsdbListExpiredLeasesAtRow(dst *[]string, v jobsdb.ListExpiredLeasesAtRow) {
+	call.ID(dst, v.ID)
+}
+
+func makejobsdbListStuckParams(v call.Values) jobsdb.ListStuckParams {
+	var out jobsdb.ListStuckParams
+	out.OrgID = v.OrgID()
+	out.AfterID = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectjobsdbListStuckParams(dst *[]string, v jobsdb.ListStuckParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.AfterID)
+}
+
+func collectjobsdbListStuckRow(dst *[]string, v jobsdb.ListStuckRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Topic)
+	call.Text(dst, v.State)
+	call.TextPtr(dst, v.LastError)
+	call.TextPtr(dst, v.ParkReason)
+}
+
+func collectjobsdbOrganizationNeedsRow(_ *[]string, _ jobsdb.OrganizationNeedsRow) {
+}
+
+func collectjobsdbOrganizationStatsParams(dst *[]string, v jobsdb.OrganizationStatsParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func collectjobsdbOrganizationStatsRow(_ *[]string, _ jobsdb.OrganizationStatsRow) {
+}
+
+func collectjobsdbParkJobParams(dst *[]string, v jobsdb.ParkJobParams) {
+	call.Text(dst, v.ParkReason)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makejobsdbPromoteScheduledParams(v call.Values) jobsdb.PromoteScheduledParams {
+	var out jobsdb.PromoteScheduledParams
+	out.OrgID = v.OrgID()
+	out.BatchSize = int32(100)
+	return out
+}
+
+func collectjobsdbPromoteScheduledParams(dst *[]string, v jobsdb.PromoteScheduledParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func makejobsdbPromoteScheduledAtParams(v call.Values) jobsdb.PromoteScheduledAtParams {
+	var out jobsdb.PromoteScheduledAtParams
+	out.OrgID = v.OrgID()
+	out.BatchSize = int32(100)
+	return out
+}
+
+func collectjobsdbPromoteScheduledAtParams(dst *[]string, v jobsdb.PromoteScheduledAtParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func collectjobsdbReleaseJobParams(dst *[]string, v jobsdb.ReleaseJobParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectjobsdbRetryJobParams(dst *[]string, v jobsdb.RetryJobParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectjobsdbSettleOrganizationParams(dst *[]string, v jobsdb.SettleOrganizationParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func collectjobsdbTouchOrganizationParams(dst *[]string, v jobsdb.TouchOrganizationParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func collectjobsdbWakeOrganizationParams(dst *[]string, v jobsdb.WakeOrganizationParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func makejobsdbCheckFenceParams(v call.Values) jobsdb.CheckFenceParams {
+	var out jobsdb.CheckFenceParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func makejobsdbClaimJobParams(v call.Values) jobsdb.ClaimJobParams {
+	var out jobsdb.ClaimJobParams
+	out.LeasedBy = v.Text()
+	out.OrgID = v.OrgID()
+	return out
+}
+
+func makejobsdbExpireJobParams(v call.Values) jobsdb.ExpireJobParams {
+	var out jobsdb.ExpireJobParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func makejobsdbExtendLeaseParams(v call.Values) jobsdb.ExtendLeaseParams {
+	var out jobsdb.ExtendLeaseParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func makejobsdbFailJobParams(v call.Values) jobsdb.FailJobParams {
+	var out jobsdb.FailJobParams
+	out.LastError = v.Text()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func makejobsdbInsertJobParams(v call.Values) jobsdb.InsertJobParams {
+	var out jobsdb.InsertJobParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Topic = v.Text()
+	out.Payload = []byte(`{}`)
+	out.DedupKey = call.Ptr(v.Text())
+	return out
+}
+
+func makejobsdbInsertJobsParams(v call.Values) jobsdb.InsertJobsParams {
+	var out jobsdb.InsertJobsParams
+	out.OrgID = v.OrgID()
+	out.Ids = v.IDs()
+	out.Topic = v.Text()
+	out.Payloads = [][]byte{[]byte(`{}`)}
+	return out
+}
+
+func makejobsdbOrganizationStatsParams(v call.Values) jobsdb.OrganizationStatsParams {
+	var out jobsdb.OrganizationStatsParams
+	out.OrgID = v.OrgID()
+	return out
+}
+
+func makejobsdbParkJobParams(v call.Values) jobsdb.ParkJobParams {
+	var out jobsdb.ParkJobParams
+	out.ParkReason = v.Text()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func makejobsdbReleaseJobParams(v call.Values) jobsdb.ReleaseJobParams {
+	var out jobsdb.ReleaseJobParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func makejobsdbRetryJobParams(v call.Values) jobsdb.RetryJobParams {
+	var out jobsdb.RetryJobParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func makejobsdbSettleOrganizationParams(v call.Values) jobsdb.SettleOrganizationParams {
+	var out jobsdb.SettleOrganizationParams
+	out.OrgID = v.OrgID()
+	return out
+}
+
+func makejobsdbTouchOrganizationParams(v call.Values) jobsdb.TouchOrganizationParams {
+	var out jobsdb.TouchOrganizationParams
+	out.OrgID = v.OrgID()
+	return out
+}
+
+func makejobsdbWakeOrganizationParams(v call.Values) jobsdb.WakeOrganizationParams {
+	var out jobsdb.WakeOrganizationParams
+	out.OrgID = v.OrgID()
+	return out
+}
