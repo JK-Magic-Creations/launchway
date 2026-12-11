@@ -6,6 +6,3 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {{.Schema}} TO {{.A
 GRANT SELECT ON ALL TABLES IN SCHEMA {{.Schema}} TO {{.Read}};
 GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA {{.Schema}} TO {{.App}};
 GRANT SELECT ON ALL SEQUENCES IN SCHEMA {{.Schema}} TO {{.Read}};
-{{if eq .Schema "kernel"}}-- The ledger is written by the owner login only.
-REVOKE INSERT, UPDATE, DELETE ON kernel.schema_migrations FROM {{.App}};
-{{end}}

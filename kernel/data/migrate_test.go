@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
 )
@@ -27,7 +28,7 @@ func probe(dir string) data.Source {
 }
 
 func ownerConfig(url string) data.MigrateConfig {
-	return data.MigrateConfig{URL: url, Logins: testlib.Logins()}
+	return data.MigrateConfig{URL: url, Logins: testlib.Logins(), Clock: clock.NewFake(time.Unix(0, 0))}
 }
 
 // ledger lists what the database says was applied, as "source/number".
@@ -103,10 +104,10 @@ func TestMigrateRunsOnlyAsTheOwnerLogin(t *testing.T) {
 	if _, err := data.Migrate(t.Context(), ownerConfig(testlib.NeedPostgres(t))); !errors.Is(err, data.ErrNotOwner) {
 		t.Errorf("a superuser: %v", err)
 	}
-	if _, err := data.Migrate(t.Context(), data.MigrateConfig{}); !errors.Is(err, data.ErrNoURL) {
+	if _, err := data.Migrate(t.Context(), data.MigrateConfig{Clock: clock.NewFake(time.Unix(0, 0))}); !errors.Is(err, data.ErrNoURL) {
 		t.Errorf("no address: %v", err)
 	}
-	if _, err := data.Migrate(t.Context(), data.MigrateConfig{URL: "postgres://nobody@127.0.0.1:1/none?connect_timeout=1&sslmode=disable"}); err == nil {
+	if _, err := data.Migrate(t.Context(), data.MigrateConfig{URL: "postgres://nobody@127.0.0.1:1/none?connect_timeout=1&sslmode=disable", Clock: clock.NewFake(time.Unix(0, 0))}); err == nil {
 		t.Error("an unreachable server")
 	}
 }
@@ -229,7 +230,7 @@ func TestAMigrationWaitsForALockAndTriesAgain(t *testing.T) {
 	release := holdingLock(t, url)
 	defer release()
 	time.AfterFunc(600*time.Millisecond, release)
-	cfg := data.MigrateConfig{URL: url, Logins: testlib.Logins(), LockTimeout: 100 * time.Millisecond, LockRetries: 50}
+	cfg := data.MigrateConfig{URL: url, Logins: testlib.Logins(), Clock: clock.NewFake(time.Unix(0, 0)), LockTimeout: 100 * time.Millisecond, LockRetries: 50}
 	done, err := data.Migrate(t.Context(), cfg, probe("lockwait_b"))
 	if err != nil || len(done) != 1 {
 		t.Fatalf("applied %d, %v", len(done), err)
@@ -243,7 +244,7 @@ func TestAMigrationGivesUpWhenTheLockIsNeverFree(t *testing.T) {
 	}
 	release := holdingLock(t, url)
 	defer release()
-	cfg := data.MigrateConfig{URL: url, Logins: testlib.Logins(), LockTimeout: 50 * time.Millisecond, LockRetries: 1}
+	cfg := data.MigrateConfig{URL: url, Logins: testlib.Logins(), Clock: clock.NewFake(time.Unix(0, 0)), LockTimeout: 50 * time.Millisecond, LockRetries: 1}
 	if _, err := data.Migrate(t.Context(), cfg, probe("lockwait_b")); !errors.Is(err, data.ErrLockTimeout) {
 		t.Fatalf("got %v, want ErrLockTimeout", err)
 	}

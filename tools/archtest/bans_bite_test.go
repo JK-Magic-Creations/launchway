@@ -266,6 +266,9 @@ func TestEveryRuleHasAFixtureThatIsRefused(t *testing.T) {
 	for _, c := range crossFixtures {
 		covered[strings.Trim(c.want, "[]")] = true
 	}
+	for _, f := range dataFixtures {
+		covered[f.want] = true
+	}
 	for _, r := range repoRules(t) {
 		if !covered[r.ID] {
 			t.Errorf("rule %s has no fixture that proves it refuses a violation", r.ID)

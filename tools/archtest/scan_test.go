@@ -34,6 +34,10 @@ type source struct {
 	all *scanned
 }
 
+// generated reports whether this file is a declared generator output (a file sqlc writes): its path is listed in the
+// generated-header rule, whatever header the file carries.
+func (s *source) generated() bool { return s.all != nil && s.all.generator[s.rel] }
+
 // keyOf names an object as the rules do, with the module's own packages written as //path
 // ("//kernel/clock.Real"), so a rule does not depend on the module's name.
 func (s *source) keyOf(obj types.Object) string {
@@ -58,6 +62,9 @@ type scanned struct {
 	module  string
 	sources []*source
 	pkgs    []listedPackage
+	// generator is the set of files that quality/rules.json declares as generator output (the generated-header rule's
+	// targets): paths below the root.
+	generator map[string]bool
 	// layout holds the findings about the shape of the tree: directories, go.mod files, constraints.
 	layout []string
 }
@@ -196,6 +203,14 @@ func scanTree(root string, rules ruleFile) (*scanned, error) {
 		return nil, fmt.Errorf("walk %s: %w", root, err)
 	}
 	s := &scanned{root: root}
+	s.generator = map[string]bool{}
+	for _, r := range rules.Bans {
+		if r.Kind == "generated" {
+			for _, t := range r.Targets {
+				s.generator[t] = true
+			}
+		}
+	}
 	s.module, s.layout = moduleFindings(root, tree.modFiles)
 	for _, dir := range tree.vendor {
 		s.layout = append(s.layout, dir+": a vendor directory holds copies of dependencies that no one reviewed or scanned; dependencies come from go.mod and go.sum")

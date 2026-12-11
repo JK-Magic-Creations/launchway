@@ -37,6 +37,8 @@ type importRule struct {
 	msg  string
 	// productionOnly judges only the packages as they are built, without their test files.
 	productionOnly bool
+	// direct judges only what a package imports itself, not what it reaches through others.
+	direct bool
 }
 
 func importRules(module string) []importRule {
@@ -46,16 +48,35 @@ func importRules(module string) []importRule {
 	anyPkg := func(string) bool { return true }
 	product := func(p string) bool { return in("kernel")(p) || in("modules")(p) || in("cmd")(p) }
 	return []importRule{
-		{anyPkg, func(_, to string) bool { return in("cmd")(to) }, "nothing imports a command", false},
-		{in("kernel"), func(_, to string) bool { return in("modules")(to) }, "the kernel never imports a module", false},
+		{anyPkg, func(_, to string) bool { return in("cmd")(to) }, "nothing imports a command", false, false},
+		{in("kernel"), func(_, to string) bool { return in("modules")(to) }, "the kernel never imports a module", false, false},
 		{func(p string) bool { return moduleOf(module, p) != "" },
 			func(from, to string) bool {
 				return moduleOf(module, to) != "" && moduleOf(module, from) != moduleOf(module, to)
 			},
-			"a module never imports another module", false},
-		{product, func(_, to string) bool { return in("tools")(to) }, "product code never imports the tools", false},
-		{anyPkg, func(_, to string) bool { return in("internal/testlib")(to) }, "test helpers are for test files only", true},
+			"a module never imports another module", false, false},
+		{product, func(_, to string) bool { return in("tools")(to) }, "product code never imports the tools", false, false},
+		{anyPkg, func(_, to string) bool { return in("internal/testlib")(to) }, "test helpers are for test files only", true, false},
+		{func(p string) bool { return moduleOf(module, p) != "" }, func(_, to string) bool { return in("kernel/data")(to) },
+			"a module gets its transactions from the tenancy part, never from the data layer's pool", false, true},
+		{anyPkg, func(from, to string) bool { return in("kernel/data")(to) && !dataImporter(module, from) },
+			"only the tenancy part, the server's wiring, the migration check and the test helpers import the data layer: everything else gets its database handle from the tenancy part", false, true},
 	}
+}
+
+// dataImporters is the closed list of the places that may import the data layer (and the parts of it), relative to the
+// module. Growing it is a design decision, and a test names every entry so the growth shows in review.
+func dataImporters() []string {
+	return []string{"kernel/data", "kernel/tenancy", "cmd", "tools/migcheck", "internal/testlib"}
+}
+
+func dataImporter(module, from string) bool {
+	for _, d := range dataImporters() {
+		if within(from, module+"/"+d) {
+			return true
+		}
+	}
+	return false
 }
 
 // importViolations checks the layer rules over the whole in-repository import graph: the kernel never
@@ -116,7 +137,9 @@ func reachViolations(graph map[string][]string, from string, rule importRule) []
 				out = append(out, fmt.Sprintf("%s imports %s: %s", from, chain(parent, next), rule.msg))
 				continue
 			}
-			queue = append(queue, next)
+			if !rule.direct {
+				queue = append(queue, next)
+			}
 		}
 	}
 	return out
@@ -277,6 +300,36 @@ var importFixtures = []treeFixture{
 		"test helpers are for test files only"},
 	{"a package in no layer", map[string]string{"pkg/p/p.go": "package p\n"}, "not in a known layer"},
 	{"a package at the root of the module", map[string]string{"r.go": "package r\n"}, "not in a known layer"},
+	{"module imports the data layer", map[string]string{
+		"modules/m/a.go": imports(fx + "/kernel/data"), "kernel/data/d.go": "package data\n"},
+		"never from the data layer's pool"},
+	{"module imports a part of the data layer", map[string]string{
+		"modules/m/a.go": imports(fx + "/kernel/data/setup"), "kernel/data/setup/s.go": "package setup\n"},
+		"never from the data layer's pool"},
+	{"another kernel part imports the data layer", map[string]string{
+		"kernel/events/e.go": imports(fx + "/kernel/data"), "kernel/data/d.go": "package data\n"},
+		"only the tenancy part"},
+	{"an internal package imports the data layer", map[string]string{
+		"internal/other/o.go": imports(fx + "/kernel/data/setup"), "kernel/data/setup/s.go": "package setup\n"},
+		"only the tenancy part"},
+	{"a tool other than the migration check imports the data layer", map[string]string{
+		"tools/other/o.go": imports(fx + "/kernel/data"), "kernel/data/d.go": "package data\n"},
+		"only the tenancy part"},
+	{"the server's wiring imports the data layer", map[string]string{
+		"cmd/server/main.go": "package main\n\nimport _ \"" + fx + "/kernel/data\"\n\nfunc main() {}\n", "kernel/data/d.go": "package data\n"},
+		""},
+	{"the migration check imports the data layer", map[string]string{
+		"tools/migcheck/m.go": imports(fx + "/kernel/data"), "kernel/data/d.go": "package data\n"},
+		""},
+	{"the data layer imports its own parts", map[string]string{
+		"kernel/data/d.go": imports(fx + "/kernel/data/setup"), "kernel/data/setup/s.go": "package setup\n"},
+		""},
+	{"tenancy imports the data layer", map[string]string{
+		"kernel/tenancy/t.go": imports(fx + "/kernel/data"), "kernel/data/d.go": "package data\n"},
+		""},
+	{"a part that reaches the data layer only through the tenancy part", map[string]string{
+		"kernel/events/e.go": imports(fx + "/kernel/tenancy"), "kernel/tenancy/t.go": imports(fx + "/kernel/data"), "kernel/data/d.go": "package data\n"},
+		""},
 	{"module imports kernel and itself", map[string]string{
 		"modules/m/a.go": imports(fx + "/kernel/k"), "modules/m/b/b.go": imports(fx + "/modules/m"),
 		"kernel/k/k.go": "package k\n"},
@@ -316,3 +369,10 @@ func runTreeFixtures(t *testing.T, cases []treeFixture) {
 }
 
 func TestImportRulesRefuseViolations(t *testing.T) { runTreeFixtures(t, importFixtures) }
+
+func TestTheDataLayerHasExactlyTheseImporters(t *testing.T) {
+	want := "kernel/data kernel/tenancy cmd tools/migcheck internal/testlib"
+	if got := strings.Join(dataImporters(), " "); got != want {
+		t.Fatalf("the list of packages that may import the data layer changed: %q, was %q: a change here is a design decision", got, want)
+	}
+}

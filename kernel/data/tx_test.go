@@ -15,7 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/internal/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // openPool opens a Pool on a fresh migrated database, as the application login, with the limits cfg sets.
@@ -308,7 +308,7 @@ func TestIdleInTransactionTimeoutEndsAForgottenTransaction(t *testing.T) {
 		if _, err := w.bind(ctx, tx); err != nil {
 			return err
 		}
-		if err := wait.Sleep(ctx, time.Second); err != nil {
+		if err := wait.For(ctx, "the idle limit to end the transaction", time.Second); err != nil {
 			return err
 		}
 		return w.rename(ctx, tx, "too late")

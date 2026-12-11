@@ -17,12 +17,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"text/template"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
 )
@@ -96,7 +97,7 @@ func LoginPool(t testing.TB, db *pgxpool.Pool, login string) *pgxpool.Pool {
 }
 
 // ProbeLogin runs a script as the administrator on the database of a pool Database gave, to set up a login for one test:
-// the script is a text template over {{.S}} (a suffix that is unique to the test) and {{.DB}} (the quoted database name),
+// the script is a script with placeholders {{.S}} (a suffix that is unique to the test) and {{.DB}} (the quoted database name),
 // and it creates a role named lwt_probe_{{.S}}, whose password is its name. It returns a pool connected as that login.
 // Whatever the script made is dropped when the test ends, and so is the role (the other roles the script made, named
 // lwt_..._{{.S}}, are dropped with it).
@@ -109,16 +110,12 @@ func ProbeLogin(t testing.TB, db *pgxpool.Pool, script string) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	suffix := randomHex(t)[:8]
-	tpl, err := template.New(script).Parse(string(text))
+	out, err := fill(script, string(text), map[string]string{"S": suffix, "DB": quote(database)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out bytes.Buffer
-	if err = tpl.Execute(&out, map[string]string{"S": suffix, "DB": quote(database)}); err != nil {
-		t.Fatal(err)
-	}
 	role := "lwt_probe_" + suffix
-	if err = runScript(t.Context(), databaseURL(admin, database), out.String()); err != nil {
+	if err = runScript(t.Context(), databaseURL(admin, database), out); err != nil {
 		t.Fatalf("probe script %s: %v", script, err)
 	}
 	t.Cleanup(func() {
@@ -261,16 +258,26 @@ func runDDL(ctx context.Context, c *pgx.Conn, file string, names map[string]stri
 	if err != nil {
 		return err
 	}
-	tpl, err := template.New(file).Parse(string(text))
+	out, err := fill(file, string(text), names)
 	if err != nil {
 		return err
 	}
-	var out bytes.Buffer
-	if err = tpl.Execute(&out, names); err != nil {
-		return err
-	}
-	_, err = c.Exec(ctx, out.String(), pgx.QueryExecModeSimpleProtocol)
+	_, err = c.Exec(ctx, out, pgx.QueryExecModeSimpleProtocol)
 	return err
+}
+
+// fill puts the values into the {{.Name}} placeholders of a script. A placeholder that no value fills is an error, so a
+// misspelt name is found when the script runs and not when the server refuses it.
+func fill(name, text string, values map[string]string) (string, error) {
+	pairs := make([]string, 0, 2*len(values))
+	for key, value := range values {
+		pairs = append(pairs, "{{."+key+"}}", value)
+	}
+	out := strings.NewReplacer(pairs...).Replace(text)
+	if i := strings.Index(out, "{{"); i >= 0 {
+		return "", fmt.Errorf("%s holds a placeholder that nothing fills in: %.20s", name, out[i:])
+	}
+	return out, nil
 }
 
 // dropDatabase removes a test database, after its pools are closed.
@@ -333,7 +340,7 @@ func ensureTemplate(ctx context.Context, admin string, sources []data.Source, em
 // migrations, so a change to any of them makes a new template and nothing stale is ever reused.
 func templateName(files []data.Migration) (string, error) {
 	sum := sha256.New()
-	for _, part := range [][]byte{[]byte(rolesSQL), renderedOrNil(setup.Database), renderedOrNil(setup.Access), renderedOrNil(setup.Grants), []byte(data.Fingerprint(files))} {
+	for _, part := range [][]byte{[]byte(rolesSQL), renderedOrNil(setup.Database), renderedOrNil(setup.Access), renderedOrNil(setup.Grants), renderedOrNil(setup.Ledger), []byte(data.Fingerprint(files))} {
 		if _, err := sum.Write(part); err != nil {
 			return "", err
 		}
@@ -396,7 +403,7 @@ func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, sources
 		return fmt.Errorf("setup script: %w", err)
 	}
 	if !empty {
-		if _, err := data.Migrate(ctx, data.MigrateConfig{URL: loginURL(admin, OwnerLogin, building), Logins: Logins()}, sources...); err != nil {
+		if _, err := data.Migrate(ctx, data.MigrateConfig{URL: loginURL(admin, OwnerLogin, building), Logins: Logins(), Clock: clock.NewFake(time.Unix(0, 0))}, sources...); err != nil {
 			return err
 		}
 	}

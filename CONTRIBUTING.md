@@ -26,7 +26,7 @@ It must pass with no findings. It runs exactly what the pipeline runs.
 - A new kernel part: a package under `kernel/` with a `doc.go` that says in plain words what it is for.
 - A new module: only after it has been discussed and admitted. See `modules/README.md`.
 - A new gate: a script under `scripts/` or a program under `tools/`, a make target, a step in `.launchway/pipeline.yaml`, and a bite test. A test in `tools/archtest` refuses a pipeline that does not match the make targets.
-- Tests that need an outside tool call `testlib.NeedTool`, which fails when the tool is missing. Tests never skip, never check `testing.Short()`, and every test calls something that can fail.
+- Tests that need an outside tool call `testlib.NeedTool`, which fails when the tool is missing. Tests that need PostgreSQL call `testlib.NeedPostgres`, which fails with a clear message when the database is not there. Tests never skip, never check `testing.Short()`, and every test calls something that can fail.
 - Code is written without package-level variables, `init` functions and `panic`; pass values in, return errors. A new helper home is an exact package under `kernel/` with a small exported surface that a test pins (`testlib.PinSurface`).
 
 ## Licence

@@ -5,14 +5,14 @@
 package setup
 
 import (
-	"bytes"
 	"embed"
 	"fmt"
 	"regexp"
-	"text/template"
+	"strings"
 )
 
-// Files holds the setup scripts, plain .sql files that are templates over the names of the logins.
+// Files holds the setup scripts, plain .sql files with placeholders ({{.Owner}}, {{.App}}, {{.Read}}, {{.Schema}} and
+// {{.Index}}) for the names of the logins and of the schema.
 //
 //go:embed *.sql
 var Files embed.FS
@@ -27,6 +27,10 @@ const Database = "database.sql"
 
 // Grants is the script the migration runner runs after each migration of a source, for the schema of that source.
 const Grants = "grants.sql"
+
+// Ledger is the script that takes the application login's write rights on the migration ledger. It follows Grants for the
+// kernel's own schema, the one that holds the ledger.
+const Ledger = "ledger.sql"
 
 // Schema is the script that makes the schema of a source, and DropIndex the one that drops an index a failed build left.
 const (
@@ -80,13 +84,10 @@ func Render(name string, l Logins, vars Vars) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("setup: %w", err)
 	}
-	tpl, err := template.New(name).Parse(string(text))
-	if err != nil {
-		return "", fmt.Errorf("setup: %w", err)
+	out := strings.NewReplacer("{{.Owner}}", l.Owner, "{{.App}}", l.App, "{{.Read}}", l.Read,
+		"{{.Schema}}", vars.Schema, "{{.Index}}", vars.Index).Replace(string(text))
+	if i := strings.Index(out, "{{"); i >= 0 {
+		return "", fmt.Errorf("setup: %s holds a placeholder that nothing fills in: %.20s", name, out[i:])
 	}
-	var out bytes.Buffer
-	err = tpl.Execute(&out, struct {
-		Owner, App, Read, Schema, Index string
-	}{l.Owner, l.App, l.Read, vars.Schema, vars.Index})
-	return out.String(), err
+	return out, nil
 }

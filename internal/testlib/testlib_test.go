@@ -167,3 +167,18 @@ func TestErrorTextIsTheTextOfTheError(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestNeedPostgresReturnsTheAddress(t *testing.T) {
+	t.Setenv(EnvPostgres, "postgres://x")
+	if got := NeedPostgres(t); got != "postgres://x" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestNeedPostgresFailsWhenTheServerIsMissing(t *testing.T) {
+	t.Setenv(EnvPostgres, "")
+	r := &recorder{TB: t}
+	if !catch(func() { NeedPostgres(r) }) || r.failed == "" {
+		t.Fatalf("a missing server must fail the test (failed=%q)", r.failed)
+	}
+}

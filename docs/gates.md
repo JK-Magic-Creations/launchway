@@ -7,7 +7,8 @@
 | `fmt` | code that `gofmt` or `goimports` would change |
 | `vet` | anything `go vet` reports |
 | `tidy` | a `go.mod` or `go.sum` that `go mod tidy` would change |
-| `arch` | the import rules, the banned things, the shape of the tree, tolerated-list files, a pipeline that differs from the make targets |
+| `generated` | committed query code that differs from what `sqlc` generates from the `.sql` files (`make generate` rewrites it) |
+| `arch` | the import rules (including who may import the data layer), the banned things (the database driver outside the data layer, SQL text written in Go, embedded SQL), the shape of the tree, tolerated-list files, a pipeline that differs from the make targets, a migration or a query file that breaks the data conventions (`tools/migcheck`, read in `docs/data.md`) |
 | `lint` | anything the strict `golangci-lint` configuration reports |
 | `lint-shell` | anything `shellcheck` reports in any script |
 | `docs` | a broken relative link or a misspelling in the Markdown |
@@ -16,7 +17,7 @@
 | `secrets` | a secret anywhere in the Git history, on any branch |
 | `test` | a failing test under the race detector, or a package below the coverage floor of `quality/rules.json` (80%) |
 
-`tools/archtest` runs once, in `arch`; `test` runs everything else.
+`tools/archtest` and `tools/migcheck` run once, in `arch`; `test` runs everything else. The migration check parses with PostgreSQL's own parser through cgo, so building it needs a C compiler (the pinned pipeline image, `golang:1.27.4`, has one) and a throwaway PostgreSQL (`scripts/ci/test-postgres.sh`, a service of the pipeline step).
 
 ## What `arch` refuses, and what to do instead
 

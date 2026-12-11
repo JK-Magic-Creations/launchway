@@ -24,6 +24,8 @@ var (
 	ErrIdleInTransaction = errors.New("data: idle in transaction too long")
 	// ErrCheckFailed means the check TxOptions.Check runs before the commit refused it; the transaction was rolled back.
 	ErrCheckFailed = errors.New("data: the check before commit refused the transaction")
+	// ErrNoClock means Migrate was given no Clock.
+	ErrNoClock = errors.New("data: Migrate needs a Clock")
 	// ErrNoCheck means a transaction was asked for with no check before its commit and without saying it is unbound, or
 	// with both a check and the unbound option.
 	ErrNoCheck = errors.New("data: a transaction needs a Check, or the Unbound option and nothing else")

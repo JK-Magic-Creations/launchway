@@ -390,14 +390,21 @@ var checkers = map[string]func(*source, rule) []hit{
 	"pkgvar": checkPkgVar, "generated": checkGenerated, "testmain": checkTestMain, "noassert": checkNoAssertion,
 	"literal": checkLiteral, "roundtrip": checkRoundTrip, "httpclient": checkHTTPClient, "ifacemethod": checkIfaceMethods,
 	"discard": checkDiscard, "conversion": checkConversion, "emptytable": checkEmptyTable,
+	"sqltext": checkSQLText, "embedsql": checkEmbedSQL, "stmtcall": checkStmtCall, "importonly": checkImportOnly,
+	"reflectcall": checkReflect, "unboundopt": checkUnbound,
 }
 
 // applies reports whether a rule covers a file. A home is one exact package (a directory), never a tree.
 func applies(r rule, s *source) bool {
+	if r.Kind == "importonly" {
+		return s.generated() || slices.Contains(r.Home, path.Dir(s.rel))
+	}
 	switch {
 	case r.Scope == "code" && s.isTest, r.Scope == "tests" && !s.isTest:
 		return false
 	case r.MainOK && s.file.Name.Name == "main" && !s.isTest:
+		return false
+	case r.GeneratedOK && s.generated():
 		return false
 	}
 	return !slices.Contains(r.Home, path.Dir(s.rel))

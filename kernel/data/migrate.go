@@ -13,8 +13,8 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/internal/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/internal/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // ErrNotOwner means migrations were started under a login that is not the owner login.
@@ -50,7 +50,8 @@ type MigrateConfig struct {
 	// LockRetries is how many times a migration that gave up on a lock is tried again, after a growing wait. Zero
 	// means DefaultMigrateLockRetries.
 	LockRetries int
-	// Clock is where the runner reads the time (to record how long a migration took); nil means the system's.
+	// Clock is where the runner reads the time, to record how long a migration took. It is required: the real clock is
+	// chosen where the program is wired, and a test passes a fake one.
 	Clock clock.Clock
 }
 
@@ -81,10 +82,10 @@ func Migrate(ctx context.Context, cfg MigrateConfig, sources ...Source) (done []
 	if err != nil {
 		return nil, err
 	}
-	sc.clock = cfg.Clock
-	if sc.clock == nil {
-		sc.clock = clock.System()
+	if cfg.Clock == nil {
+		return nil, ErrNoClock
 	}
+	sc.clock = cfg.Clock
 	cc := pc.ConnConfig
 	// A migration may run for a long time: only the wait for a lock is bounded, and the idle limit does not apply.
 	cc.RuntimeParams["statement_timeout"] = "0"
@@ -134,7 +135,7 @@ func lockMigrations(ctx context.Context, q *dbq.Queries) error {
 		if locked {
 			return nil
 		}
-		if err := wait.Sleep(ctx, wait.Jitter(lockPoll)); err != nil {
+		if err := wait.For(ctx, "the migration lock to be free", wait.Jitter(lockPoll)); err != nil {
 			return classify(ctx, err)
 		}
 	}
@@ -199,6 +200,13 @@ func newScripts(l setup.Logins, files []Migration) (*scripts, error) {
 		if s.grants[m.Source], err = setup.Render(setup.Grants, l, setup.Vars{Schema: m.Source}); err != nil {
 			return nil, err
 		}
+		if m.Source == KernelName {
+			ledger, lerr := setup.Render(setup.Ledger, l, setup.Vars{})
+			if lerr != nil {
+				return nil, lerr
+			}
+			s.grants[m.Source] += ledger
+		}
 	}
 	return s, nil
 }
@@ -213,7 +221,7 @@ func applyMigration(ctx context.Context, conn *pgx.Conn, m Migration, sc *script
 		if sqlState(err) != codeLockTimeout || attempt > retries {
 			return classify(ctx, err)
 		}
-		if werr := wait.Sleep(ctx, wait.Jitter(wait.Backoff(attempt, 100*time.Millisecond, 2*time.Second))); werr != nil {
+		if werr := wait.For(ctx, "a lock held by another transaction to be released", wait.Jitter(wait.Backoff(attempt, 100*time.Millisecond, 2*time.Second))); werr != nil {
 			return classify(ctx, werr)
 		}
 	}

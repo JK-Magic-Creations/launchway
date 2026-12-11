@@ -22,8 +22,14 @@ type rule struct {
 	Scope   string   `json:"scope"`
 	Home    []string `json:"home"`
 	MainOK  bool     `json:"main_ok"`
-	Reason  string   `json:"reason"`
-	Use     string   `json:"use"`
+	// GeneratedOK exempts the files sqlc writes (the exact output paths listed in sqlc.yaml), and no other file,
+	// whatever header a file carries.
+	GeneratedOK bool `json:"generated_ok"`
+	// Paths lists the exact import paths an "importonly" rule permits in its home files and in the files sqlc writes; any
+	// other import from the rule's target families there is refused.
+	Paths  []string `json:"paths"`
+	Reason string   `json:"reason"`
+	Use    string   `json:"use"`
 }
 
 // ruleFile is the whole of quality/rules.json.
@@ -33,12 +39,15 @@ type ruleFile struct {
 	Layers        []string `json:"layers"`
 	Protected     []string `json:"protected"`
 	Bans          []rule   `json:"bans"`
+	// Migrations is read by the migration check (tools/migcheck), which refuses what it does not know.
+	Migrations json.RawMessage `json:"migrations"`
 }
 
 var knownKinds = map[string]bool{
 	"import": true, "ref": true, "errtext": true, "gostmt": true, "comment": true, "dotimport": true,
 	"identwords": true, "init": true, "pkgvar": true, "generated": true, "testmain": true, "noassert": true,
 	"literal": true, "roundtrip": true, "httpclient": true, "ifacemethod": true, "discard": true, "conversion": true, "emptytable": true,
+	"sqltext": true, "embedsql": true, "stmtcall": true, "importonly": true, "reflectcall": true, "unboundopt": true,
 }
 
 var knownScopes = map[string]bool{"code": true, "tests": true, "all": true}
@@ -125,5 +134,21 @@ func TestRulesFileRefusesTolerance(t *testing.T) {
 	}
 	if _, err := loadRuleFile(filepath.Join(dir, "missing.json")); err == nil {
 		t.Error("a missing rules file was accepted")
+	}
+}
+
+// The directories that may use reflection are pinned (none today): adding one is a design decision.
+func TestTheReflectionHomeListIsExactlyThis(t *testing.T) {
+	found := false
+	for _, r := range repoRules(t) {
+		if r.Kind == "reflectcall" {
+			found = true
+			if len(r.Home) != 0 {
+				t.Errorf("reflection is allowed in %v: a change here is a design decision", r.Home)
+			}
+		}
+	}
+	if !found {
+		t.Error("the reflection rule is gone")
 	}
 }

@@ -24,6 +24,12 @@ GITLEAKS_VERSION := v8.30.1
 GOIMPORTS_VERSION := v0.54.0
 MISSPELL_VERSION := v0.8.0
 SHELLCHECK_VERSION := v0.11.0
+SQLC_VERSION := v1.31.1
+
+# scripts/ci/go-env.sh); on a laptop scripts/ci/test-postgres.sh starts one with Podman. A test that needs the server fails
+# when it is missing.
+# `go test` of one package skips the tests that need it, `make` never does.
+PG = LAUNCHWAY_TEST_POSTGRES="$$(sh scripts/ci/test-postgres.sh ensure)"
 
 TOOLS := $(CURDIR)/bin/tools
 TOOLBIN := $(TOOLS)/bin
@@ -33,7 +39,7 @@ export PATH := $(TOOLBIN):$(PATH)
 TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION) $(STAMPS)/govulncheck-$(GOVULNCHECK_VERSION) \
 	$(STAMPS)/go-licenses-$(GO_LICENSES_VERSION) $(STAMPS)/gitleaks-$(GITLEAKS_VERSION) \
 	$(STAMPS)/goimports-$(GOIMPORTS_VERSION) $(STAMPS)/misspell-$(MISSPELL_VERSION) \
-	$(STAMPS)/shellcheck-$(SHELLCHECK_VERSION)
+	$(STAMPS)/shellcheck-$(SHELLCHECK_VERSION) $(STAMPS)/sqlc-$(SQLC_VERSION)
 
 # The gate tools of this repository (tools/doccheck, tools/covercheck, tools/protect) are built once, with the pinned
 # tools, into bin/tools/bin, and a gate runs that binary: no gate tool is compiled from a build cache that the tests
@@ -88,6 +94,7 @@ $(eval $(call go-tool,govulncheck,$(GOVULNCHECK_VERSION),golang.org/x/vuln/cmd/g
 $(eval $(call go-tool,go-licenses,$(GO_LICENSES_VERSION),github.com/google/go-licenses/v2))
 $(eval $(call go-tool,gitleaks,$(GITLEAKS_VERSION),github.com/zricethezav/gitleaks/v8))
 $(eval $(call go-tool,goimports,$(GOIMPORTS_VERSION),golang.org/x/tools/cmd/goimports))
+$(eval $(call go-tool,sqlc,$(SQLC_VERSION),github.com/sqlc-dev/sqlc/cmd/sqlc))
 $(eval $(call go-tool,misspell,$(MISSPELL_VERSION),github.com/golangci/misspell/cmd/misspell))
 
 $(STAMPS)/shellcheck-$(SHELLCHECK_VERSION):
@@ -122,10 +129,24 @@ judge:
 judge-e2e: tools
 	sh scripts/ci/judge-e2e.sh
 
-# Import rules, banned calls, forbidden comments, tolerated-list files, the pipeline against this file.
-# This is the only place tools/archtest runs; the test gate leaves it out.
+# The typed queries (sqlc) are generated from the .sql files beside their package, and the generated code is committed.
+# `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.
+generated: $(STAMPS)/sqlc-$(SQLC_VERSION)
+	sh scripts/quality/generated.sh
+
+generate: $(STAMPS)/sqlc-$(SQLC_VERSION)
+	sqlc generate
+
+# Import rules, banned calls, forbidden comments, tolerated-list files, the pipeline against this file, and the
+# migration check (which migrates into a throwaway PostgreSQL).
+# These two packages run here and nowhere else (the test gate leaves them out), under the same coverage floor.
+ARCH_PACKAGES := ./tools/archtest ./tools/migcheck
+ARCH_REPORT := $(CURDIR)/bin/coverage-arch.txt
 arch:
-	go test -count=1 -race ./tools/archtest
+	@mkdir -p bin
+	$(PG) go test -count=1 -race -cover $(ARCH_PACKAGES) > $(ARCH_REPORT) 2>&1 || { cat $(ARCH_REPORT); exit 1; }
+	@cat $(ARCH_REPORT)
+	go run ./tools/covercheck quality/rules.json < $(ARCH_REPORT)
 
 lint: $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)
 	sh scripts/quality/lint-go.sh
@@ -147,14 +168,14 @@ licenses: $(STAMPS)/go-licenses-$(GO_LICENSES_VERSION)
 secrets: $(STAMPS)/gitleaks-$(GITLEAKS_VERSION)
 	sh scripts/security/secrets.sh
 
-# Every test (except tools/archtest, which the arch gate runs) under the race detector, then the coverage
-# floor of quality/rules.json: no package below it.
+# Every test (except tools/archtest and tools/migcheck, which the arch gate runs) under the race detector, then the
+# coverage floor of quality/rules.json: no package below it.
 # This includes the self-tests that prove each gate refuses a violation. When the suite is large, the
 # packages are dealt into shards here, and a test checks that each package is in exactly one shard.
 COVERAGE_REPORT := $(CURDIR)/bin/coverage.txt
-TEST_PACKAGES = $(shell go list ./... | grep -v '/tools/archtest$$')
+TEST_PACKAGES = $(shell go list ./... | grep -v -e '/tools/archtest$$' -e '/tools/migcheck$$')
 test: tools
 	@mkdir -p bin
-	go test -count=1 -race -cover $(TEST_PACKAGES) > $(COVERAGE_REPORT) 2>&1 || { cat $(COVERAGE_REPORT); exit 1; }
+	$(PG) go test -count=1 -race -cover $(TEST_PACKAGES) > $(COVERAGE_REPORT) 2>&1 || { cat $(COVERAGE_REPORT); exit 1; }
 	@cat $(COVERAGE_REPORT)
 	$(TOOLBIN)/covercheck quality/rules.json < $(COVERAGE_REPORT)
