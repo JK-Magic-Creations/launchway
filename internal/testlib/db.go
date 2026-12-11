@@ -591,6 +591,22 @@ func OwnerHandle(t testing.TB, appURL string) data.DBTX {
 	return pool
 }
 
+// AdministratorHandle is a handle on the database of appURL as the test server's superuser, outside the data layer. It is the only
+// login that sees what the other sessions are doing (their state and what they wait for): for the tests that watch the database.
+func AdministratorHandle(t testing.TB, appURL string) data.DBTX {
+	t.Helper()
+	app, err := url.Parse(appURL)
+	if err != nil {
+		t.Fatalf("address: %v", err)
+	}
+	pool, err := pgxpool.New(t.Context(), databaseURL(NeedPostgres(t), strings.TrimPrefix(app.Path, "/")))
+	if err != nil {
+		t.Fatalf("connect as the administrator: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
 // AppHandle is a handle on the database of appURL as the application login, outside the data layer: no transaction, no
 // binding, no limits. It is for the tests of what the database refuses the application whatever its code does.
 func AppHandle(t testing.TB, appURL string) data.DBTX {

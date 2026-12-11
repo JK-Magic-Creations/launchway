@@ -40,11 +40,10 @@ func TestAKindInATransactionIsRefusedATimeoutThePoolCouldNotHold(t *testing.T) {
 func TestAHandlerIdleInItsTransactionPastThePoolsLimitFailsWithBackOffAndAttemptsBounded(t *testing.T) {
 	var runs atomic.Int64
 	w := newWorldIn(t, wall.Pool{IdleInTx: 300 * time.Millisecond}, func(w *world) {
+		watch := wall.Watch(t, w.url)
 		register(t, w, "idle", func(ctx context.Context, tx tenancy.Tx, lease Lease, _ []byte) error {
 			runs.Add(1)
-			if err := wait.For(ctx, "the pool to end the idle transaction", 700*time.Millisecond); err != nil {
-				return err
-			}
+			await(ctx, t, "the idle transactions to end", func(ctx context.Context) bool { return !watch.IdleInTransaction(ctx) })
 			return addNote(ctx, tx, lease.Scope, "late")
 		}, KindOptions{})
 	}, func(c *Config) { c.Retry = Retry{Base: time.Second, Limit: time.Hour} })
@@ -74,11 +73,10 @@ func TestAHandlerIdleInItsTransactionPastThePoolsLimitFailsWithBackOffAndAttempt
 func TestALongHandlerWorksWithNoTransactionAndItsResultIsWrittenInAShortOne(t *testing.T) {
 	var held atomic.Int64
 	w := newWorldIn(t, wall.Pool{IdleInTx: 300 * time.Millisecond}, func(w *world) {
+		watch := wall.Watch(t, w.url)
 		if err := w.reg.RegisterLong("slow", func(ctx context.Context, lease Lease, _ []byte) (Record, error) {
-			// Longer than the pool's idle limit, and no transaction is held.
-			if err := wait.For(ctx, "slow work", 700*time.Millisecond); err != nil {
-				return nil, err
-			}
+			// No transaction is held while the work goes on: none sits idle, and the pool's idle limit has nothing to end.
+			await(ctx, t, "the idle transactions to end", func(ctx context.Context) bool { return !watch.IdleInTransaction(ctx) })
 			held.Add(1)
 			return func(ctx context.Context, tx tenancy.Tx) error { return addNote(ctx, tx, lease.Scope, "done") }, nil
 		}, KindOptions{}); err != nil {

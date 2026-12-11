@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // A singleton whose run is told to stop when its context ends.
@@ -39,6 +39,7 @@ func TestATakeoverOfASingletonWaitsForTheWriterUnderTheOldFence(t *testing.T) {
 	takeover := make(chan error, 1)
 	outer := t.Context()
 	var tasks []*spawn.Task
+	watch := wall.Watch(t, w.url)
 	err := testGlobal(t, w, func(ctx context.Context, tx tenancy.Tx) error {
 		if err := old.Fenced(ctx, tx); err != nil {
 			return err
@@ -50,9 +51,8 @@ func TestATakeoverOfASingletonWaitsForTheWriterUnderTheOldFence(t *testing.T) {
 			return nil
 		})
 		tasks = append(tasks, task)
-		if werr := wait.For(ctx, "the takeover to try the lock", 300*time.Millisecond); werr != nil {
-			return werr
-		}
+		// The takeover is held up by the old holder's lock, which the database itself says: a session waits for a lock.
+		await(ctx, t, "a session to wait for a lock", watch.LockWaiting)
 		select {
 		case terr := <-takeover:
 			return errors.Join(errors.New("the takeover went on while the old holder's transaction was open"), terr)
@@ -125,16 +125,16 @@ func TestAScheduleIsNotFiredAgainWhileTheOldRunHoldsItsFence(t *testing.T) {
 	}
 	r.settle(t)
 	old := Lease{Name: "tick", Fence: <-fences, kind: leaseSchedule, queue: w.q}
-	var tasks []*spawn.Task
 	err := testGlobal(t, w, func(ctx context.Context, tx tenancy.Tx) error {
 		if err := old.Fenced(ctx, tx); err != nil {
 			return err
 		}
 		w.clock.Advance(2 * time.Minute)
-		tasks = append(tasks, spawn.Go(outer, "fire", func(c context.Context) error { return r.fireSchedules(c, c, c) }))
-		if werr := wait.For(ctx, "the schedule to try to fire", 300*time.Millisecond); werr != nil {
-			return werr
+		// The firing skips a schedule whose row is locked, and does not wait for it: it returns, and nothing was started.
+		if ferr := r.fireSchedules(outer, outer, outer); ferr != nil {
+			return ferr
 		}
+		r.settle(t)
 		if len(fences) != 0 {
 			return errors.New("the schedule fired a new run while the old run held its fence")
 		}
@@ -142,11 +142,6 @@ func TestAScheduleIsNotFiredAgainWhileTheOldRunHoldsItsFence(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	for _, task := range tasks {
-		if err = task.Wait(t.Context()); err != nil {
-			t.Fatal(err)
-		}
 	}
 	// The old run's turn is over; the next firing is skipped once, and then the schedule fires.
 	if err = r.fireSchedules(ctx, ctx, ctx); err != nil {

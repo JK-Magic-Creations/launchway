@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // start is the time the tests begin at: the fake clock reads it, and every time the tables hold is counted from it.
@@ -273,4 +274,19 @@ func (c *counter) leaked(kind string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.leakedNow[kind]
+}
+
+// await looks again and again until the condition holds, ending only at a long safety limit, as a failure: no outcome depends on
+// a pause being long enough.
+func await(ctx context.Context, t *testing.T, what string, holds func(context.Context) bool) {
+	t.Helper()
+	for range 6000 {
+		if holds(ctx) {
+			return
+		}
+		if err := wait.For(ctx, what, 5*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Fatalf("%s did not happen within thirty seconds", what)
 }

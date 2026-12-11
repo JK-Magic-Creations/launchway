@@ -180,3 +180,37 @@ func isUUID(s string) bool {
 	_, err := uuid.Parse(s)
 	return err == nil && len(s) == 36
 }
+
+// Watcher looks at what the other sessions of one test database are doing, as the test server's superuser: the owner and the
+// application login see no state or wait of a session that is not theirs. A test uses it to know that a statement is held up by
+// a lock, or that the pool has ended an idle transaction, instead of guessing from a pause.
+type Watcher struct {
+	t testing.TB
+	h data.DBTX
+}
+
+// Watch is a Watcher of the database at appURL.
+func Watch(t testing.TB, appURL string) *Watcher {
+	t.Helper()
+	return &Watcher{t: t, h: testlib.AdministratorHandle(t, appURL)}
+}
+
+// LockWaiting says whether some session is waiting for a lock right now.
+func (w *Watcher) LockWaiting(ctx context.Context) bool {
+	w.t.Helper()
+	doc, err := walldb.New(w.h).LockWaiters(ctx)
+	if err != nil {
+		w.t.Fatalf("wall: look for a waiting session: %v", err)
+	}
+	return !strings.Contains(doc, "<waiting>0</waiting>")
+}
+
+// IdleInTransaction says whether some session sits idle inside an open transaction right now.
+func (w *Watcher) IdleInTransaction(ctx context.Context) bool {
+	w.t.Helper()
+	doc, err := walldb.New(w.h).IdleInTransaction(ctx)
+	if err != nil {
+		w.t.Fatalf("wall: look for idle transactions: %v", err)
+	}
+	return !strings.Contains(doc, "<idle>0</idle>")
+}

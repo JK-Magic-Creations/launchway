@@ -29,3 +29,33 @@ func (q *Queries) DumpTable(ctx context.Context, arg DumpTableParams) (string, e
 	err := row.Scan(&document)
 	return document, err
 }
+
+const idleInTransaction = `-- name: IdleInTransaction :one
+SELECT query_to_xml(
+    'SELECT count(*) AS idle FROM pg_stat_activity WHERE datname = current_database() AND state = ''idle in transaction''',
+    false, true, '')::text AS document
+`
+
+// The sessions of this database that sit idle inside an open transaction right now, as the XML of one row with one count: what a
+// test looks at to know that the pool has ended a transaction its holder left idle.
+func (q *Queries) IdleInTransaction(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, idleInTransaction)
+	var document string
+	err := row.Scan(&document)
+	return document, err
+}
+
+const lockWaiters = `-- name: LockWaiters :one
+SELECT query_to_xml(
+    'SELECT count(*) AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = ''Lock''',
+    false, true, '')::text AS document
+`
+
+// The sessions of this database waiting for a lock right now, as the XML of one row with one count: what a test looks at to know
+// that a statement is held up by another transaction, instead of guessing from a pause. Read like the dump, through the XML.
+func (q *Queries) LockWaiters(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, lockWaiters)
+	var document string
+	err := row.Scan(&document)
+	return document, err
+}

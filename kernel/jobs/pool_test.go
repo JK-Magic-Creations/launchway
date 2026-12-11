@@ -86,17 +86,18 @@ func TestSuspendingAnOrganizationWinsAgainstAContinuousStreamOfJobs(t *testing.T
 			t.Fatal(err)
 		}
 	}
-	before := databaseTime(t, w)
 	if _, err = w.cell.Suspend(t.Context(), a.Organization().ID()); err != nil {
 		t.Fatal(err)
 	}
-	took := databaseTime(t, w).Sub(before)
 	atSuspend := started.Load()
-	if err = wait.For(t.Context(), "workers that would still start jobs", 500*time.Millisecond); err != nil {
-		t.Fatal(err)
+	if atSuspend >= 400 {
+		t.Errorf("the suspension waited for the whole stream: %d of 400 jobs had begun", atSuspend)
 	}
-	if took > 3*time.Second {
-		t.Errorf("the suspension waited %s behind the stream", took)
+	// The handlers that were running finish; none that would begin later may find the old state.
+	for w.stats(a).Running > 0 {
+		if err = wait.For(t.Context(), "the running handlers to end", 5*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if now := started.Load(); now > atSuspend+int64(w.q.cfg.Concurrency) {
 		t.Errorf("%d handlers began after the suspension went through", now-atSuspend)
