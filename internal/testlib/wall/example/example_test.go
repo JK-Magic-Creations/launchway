@@ -13,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdbcalls"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
@@ -147,6 +148,7 @@ func TestTheWallSuitePassesTheExampleModule(t *testing.T) {
 		Name:       example.Name,
 		Migrations: example.Migrations(),
 		New:        func(tx tenancy.Tx) *notesdb.Queries { return notesdb.New(tx) },
+		Calls:      notesdbcalls.Calls(),
 		Seed: func(ctx context.Context, q *notesdb.Queries, org uuid.UUID, tag string) error {
 			for _, body := range []string{tag + " one", tag + " two"} {
 				if _, err := q.AddNote(ctx, notesdb.AddNoteParams{OrgID: org, ID: uuid.New(), Body: body}); err != nil {

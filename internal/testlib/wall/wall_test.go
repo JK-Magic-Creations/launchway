@@ -2,7 +2,6 @@ package wall
 
 import (
 	"context"
-	"reflect"
 	"slices"
 	"testing"
 
@@ -10,8 +9,10 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdbcalls"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky/leakydb"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky/leakydbcalls"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -29,6 +30,7 @@ func exampleModule(t testing.TB) Module[notesdb.Queries] {
 		Name:       example.Name,
 		Migrations: example.Migrations(),
 		New:        func(tx tenancy.Tx) *notesdb.Queries { return notesdb.New(tx) },
+		Calls:      notesdbcalls.Calls(),
 		Seed: func(ctx context.Context, q *notesdb.Queries, org uuid.UUID, tag string) error {
 			for _, body := range []string{tag + " first note", tag + " second note"} {
 				if _, err := q.AddNote(ctx, notesdb.AddNoteParams{OrgID: org, ID: newV7(t), Body: body}); err != nil {
@@ -45,6 +47,7 @@ func leakyModule(t testing.TB) Module[leakydb.Queries] {
 		Name:       leaky.Name,
 		Migrations: leaky.Migrations(),
 		New:        func(tx tenancy.Tx) *leakydb.Queries { return leakydb.New(tx) },
+		Calls:      leakydbcalls.Calls(),
 		Seed: func(ctx context.Context, q *leakydb.Queries, org uuid.UUID, tag string) error {
 			if _, err := q.AddScrap(ctx, leakydb.AddScrapParams{OrgID: org, ID: newV7(t), Body: tag + " scrap"}); err != nil {
 				return err
@@ -123,15 +126,46 @@ func TestTheSuiteCatchesEachClassOfLeak(t *testing.T) {
 	}
 }
 
-func TestAQueryWithAnArgumentOfATypeTheSuiteCannotMakeIsAFinding(t *testing.T) {
+func TestAQueryWithAnArgumentOfATypeTheTableCannotMakeIsAFinding(t *testing.T) {
 	m := exampleModule(t)
-	if got := unsupportedArgs(struct{ A func() }{}, "A"); got != nil {
-		t.Fatalf("no such method: %v", got)
+	m.Calls = slices.Clone(m.Calls)
+	for i := range m.Calls {
+		if m.Calls[i].Name == "GetNote" {
+			m.Calls[i].Unsupported = []string{"chan int"}
+		}
 	}
-	if supportedType(reflect.TypeFor[chan int]()) || !supportedType(reflect.TypeFor[string]()) {
-		t.Fatal("supportedType")
+	got := kinds(Check(t, m))
+	if len(got[CannotCall]) != 1 || got[CannotCall][0].Query != "GetNote" {
+		t.Errorf("a query with an argument the table cannot make: %v", got[CannotCall])
 	}
-	_ = m
+	m.Tune = func(string, any) {}
+	if got := kinds(Check(t, m)); len(got[CannotCall]) != 0 {
+		t.Errorf("a module with a Tune function takes the argument on: %v", got[CannotCall])
+	}
+}
+
+func TestACallTableIsRequired(t *testing.T) {
+	ft := &fatalRecorder{TB: t}
+	m := exampleModule(t)
+	m.Calls = nil
+	func() {
+		defer func() { _ = recover() }()
+		Check(ft, m)
+	}()
+	if !ft.failed {
+		t.Fatal("a module with no call table was run")
+	}
+}
+
+// fatalRecorder notes a Fatal and stops the call that made it.
+type fatalRecorder struct {
+	testing.TB
+	failed bool
+}
+
+func (f *fatalRecorder) Fatal(...any) {
+	f.failed = true
+	panic("fatal")
 }
 
 func TestTheSuiteRefusesATableSeedLeftEmpty(t *testing.T) {

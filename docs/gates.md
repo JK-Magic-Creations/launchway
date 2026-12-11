@@ -7,7 +7,7 @@
 | `fmt` | code that `gofmt` or `goimports` would change |
 | `vet` | anything `go vet` reports |
 | `tidy` | a `go.mod` or `go.sum` that `go mod tidy` would change |
-| `generated` | committed query code that differs from what `sqlc` generates from the `.sql` files (`make generate` rewrites it) |
+| `generated` | committed query code that differs from what `sqlc` generates from the `.sql` files, or a call table of the wall suite (`tools/walltable`) that differs from what it writes from that code (`make generate` rewrites both) |
 | `arch` | the import rules (including who may import the data layer), the banned things (the database driver outside the data layer, SQL text written in Go, embedded SQL), the shape of the tree, tolerated-list files, a pipeline that differs from the make targets, a migration or a query file that breaks the data conventions (`tools/migcheck`, read in `docs/data.md`) |
 | `lint` | anything the strict `golangci-lint` configuration reports. The one exception: `dupl` does not judge a file on the generated-files list (matched by exact path); every other linter still does |
 | `lint-shell` | anything `shellcheck` reports in any script |
@@ -48,7 +48,7 @@ The rules match the object a name stands for, found by the type checker, not the
 - `context.WithoutCancel`. Root contexts (`context.Background`, `context.TODO`) outside `package main`, and outside `internal/testlib/cleanup`, which makes the one bounded context a test's cleanup needs (`cleanup.Context`, because the context of a test is cancelled before its cleanups run).
 - The text of an error used as data. `err.Error()` (on any error) is allowed only as an argument to the logger (`log/slog`, `log`) or to a testing value's `Error`, `Fatal` or `Log`, returned from the `Error` method of an error type, or stored in a field of an error type. A function that returns it is refused at its own return. An error is never handed to `fmt.Sprint`, `Sprintf`, `Sprintln`, `Fprint`, `Fprintf`, `Fprintln`, `Append`, `Appendf` or `Appendln`: wrap it with `%w` or log it. The tools turn an error into report text through `tools/internal/report`, and tests through `testlib.ErrorText`; nothing else may. Use `errors.Is`, `errors.As` or a typed error.
 - `log.Fatal*` and `log.Panic*`, `os.Exit` and `syscall.Exit` outside a `package main`, `runtime.Goexit`, and `recover` outside `kernel/spawn` and `kernel/invariant`.
-- Reading the test flags: `flag.Lookup`, `flag.Visit*`, `os.Args` outside `main`, and the text `test.short`, `test.run`, `test.skip`, `test.list`. Methods found by name with `reflect`.
+- Reading the test flags: `flag.Lookup`, `flag.Visit*`, `os.Args` outside `main`, and the text `test.short`, `test.run`, `test.skip`, `test.list`. Methods found by name with `reflect`, and reflection anywhere: the wall suite runs a call table generated from the sqlc output instead.
 - An interface that declares `Skip`, `SkipNow`, `Skipf` or `Go`, and a testing value or a `sync.WaitGroup` handed to one: a call through an interface is not seen by the rules that ban the method on its concrete type.
 - Suppression directives: `//nolint`, `#nosec`, `//lint:`, `//revive:disable`, `//golangci-lint`, `//go:build ignore`. Only the directive form is refused: a comment that talks about the word is fine.
 - `init` functions.

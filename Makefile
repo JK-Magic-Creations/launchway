@@ -44,7 +44,7 @@ TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION) $(STAMPS)/govuln
 # The gate tools of this repository (tools/doccheck, tools/covercheck, tools/lintfilter, tools/protect) are built once, with the pinned
 # tools, into bin/tools/bin, and a gate runs that binary: no gate tool is compiled from a build cache that the tests
 # of the same run could have written. The stamp is keyed by the content of tools/, so it is rebuilt when they change.
-GATE_TOOLS := doccheck covercheck lintfilter protect
+GATE_TOOLS := doccheck covercheck lintfilter protect walltable
 GATE_KEY := $(shell find tools -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
 GATE_STAMP := $(STAMPS)/gate-tools-$(GATE_KEY)
 $(GATE_STAMP):
@@ -131,11 +131,17 @@ judge-e2e: tools
 
 # The typed queries (sqlc) are generated from the .sql files beside their package, and the generated code is committed.
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.
-generated: $(STAMPS)/sqlc-$(SQLC_VERSION)
-	sh scripts/quality/generated.sh
+# The call tables of the wall suite (tools/walltable) are generated from the same sqlc output, one for each module's queries
+# package named here, and checked by the same gate.
+WALL_QUERIES := internal/testlib/wall/example/notesdb internal/testlib/wall/leaky/leakydb
 
-generate: $(STAMPS)/sqlc-$(SQLC_VERSION)
+generated: $(STAMPS)/sqlc-$(SQLC_VERSION) $(GATE_STAMP)
+	sh scripts/quality/generated.sh
+	$(TOOLBIN)/walltable -check $(WALL_QUERIES)
+
+generate: $(STAMPS)/sqlc-$(SQLC_VERSION) $(GATE_STAMP)
 	sqlc generate
+	$(TOOLBIN)/walltable $(WALL_QUERIES)
 
 # Import rules, banned calls, forbidden comments, tolerated-list files, the pipeline against this file, and the
 # migration check (which migrates into a throwaway PostgreSQL).

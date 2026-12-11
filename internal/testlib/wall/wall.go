@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -26,6 +27,11 @@ type Module[Q any] struct {
 	// New wraps a handle in the module's generated queries, usually
 	//   func(tx tenancy.Tx) *notesdb.Queries { return notesdb.New(tx) }
 	New func(tx tenancy.Tx) *Q
+	// Calls is the table of the module's queries that tools/walltable writes from the generated package: usually
+	//   notesdbcalls.Calls()
+	// A query added to the package is in the table or `make generated` fails, so the suite runs every query without being
+	// told their names.
+	Calls []call.Call[Q]
 	// Seed writes a few rows for one Organization into every table of the module, through the module's own insert queries.
 	// tag is a short text that differs for each Organization: put it in the names and other text so a row of one
 	// Organization can be told from a row of the other. Ids must be fresh (uuid.NewV7). Seed is run bound to the
@@ -98,7 +104,7 @@ func (f Finding) String() string {
 type Result struct {
 	// Tables are the tables of the module the suite found in the catalogue ("schema.table").
 	Tables []string
-	// Queries are the queries it found by reflection and ran.
+	// Queries are the queries of the module's call table, which it ran.
 	Queries []string
 	// Findings are what is wrong. An empty list is a pass.
 	Findings []Finding
@@ -119,16 +125,16 @@ func Run[Q any](t testing.TB, m Module[Q]) {
 // Check runs the suite on a module and returns what it found, for a test that expects findings.
 func Check[Q any](t testing.TB, m Module[Q]) Result {
 	t.Helper()
-	if m.Name == "" || m.New == nil || m.Seed == nil {
-		t.Fatal("wall: a module needs a name, a New and a Seed")
+	if m.Name == "" || m.New == nil || m.Seed == nil || len(m.Calls) == 0 {
+		t.Fatal("wall: a module needs a name, a New, a Seed and a table of its queries (Calls)")
 	}
 	if _, err := fs.Stat(m.Migrations.FS, orDefault(m.Migrations.Dir, "migrations")); err != nil {
 		t.Fatalf("wall: the module's migrations: %v", err)
 	}
 	return run(t, target{
-		name:       m.Name,
-		source:     SourceOf(m.Name, m.Migrations),
-		newQueries: func(tx tenancy.Tx) any { return m.New(tx) },
+		name:   m.Name,
+		source: SourceOf(m.Name, m.Migrations),
+		calls:  tableOf(m),
 		seed: func(ctx context.Context, tx tenancy.Tx, org uuid.UUID, tag string) error {
 			return m.Seed(ctx, m.New(tx), org, tag)
 		},
@@ -145,11 +151,49 @@ func orDefault(s, def string) string {
 
 // target is a module with its types taken away: the suite below works on this.
 type target struct {
-	name       string
-	source     data.Source
-	newQueries func(tx tenancy.Tx) any
-	seed       func(ctx context.Context, tx tenancy.Tx, org uuid.UUID, tag string) error
-	tune       func(query string, params any)
+	name   string
+	source data.Source
+	calls  []targetCall
+	seed   func(ctx context.Context, tx tenancy.Tx, org uuid.UUID, tag string) error
+	tune   func(query string, params any)
+}
+
+// targetCall is one query of a module with its type taken away.
+type targetCall struct {
+	name        string
+	unsupported []string
+	run         func(ctx context.Context, tx tenancy.Tx, v call.Values, tune call.TuneFunc) call.Outcome
+}
+
+func tableOf[Q any](m Module[Q]) []targetCall {
+	out := make([]targetCall, 0, len(m.Calls))
+	for _, c := range m.Calls {
+		out = append(out, targetCall{name: c.Name, unsupported: c.Unsupported,
+			run: func(ctx context.Context, tx tenancy.Tx, v call.Values, tune call.TuneFunc) call.Outcome {
+				return c.Run(ctx, m.New(tx), v, tune)
+			}})
+	}
+	return out
+}
+
+// queryNames are the names of the module's queries, sorted.
+func (tg target) queryNames() []string {
+	out := make([]string, 0, len(tg.calls))
+	for _, c := range tg.calls {
+		out = append(out, c.name)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// find is the query of the name; the names come from the table, so it is there.
+func (tg target) find(name string) targetCall {
+	for _, c := range tg.calls {
+		if c.name == name {
+			return c
+		}
+	}
+	return targetCall{name: name}
 }
 
 // side is one of the two Organizations and what the suite learned about its rows.
