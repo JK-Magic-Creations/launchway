@@ -146,7 +146,7 @@ arch:
 	@mkdir -p bin
 	$(PG) go test -count=1 -race -cover $(ARCH_PACKAGES) > $(ARCH_REPORT) 2>&1 || { cat $(ARCH_REPORT); exit 1; }
 	@cat $(ARCH_REPORT)
-	$(TOOLBIN)/covercheck quality/rules.json < $(ARCH_REPORT)
+	$(TOOLBIN)/covercheck quality/rules.json <$(ARCH_REPORT)
 
 lint: $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)
 	sh scripts/quality/lint-go.sh

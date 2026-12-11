@@ -304,6 +304,9 @@ clean_run() {
 	[ -z "${NO_PROXY+set}" ] || set -- "NO_PROXY=$NO_PROXY" "$@"
 	[ -z "${SSL_CERT_FILE+set}" ] || set -- "SSL_CERT_FILE=$SSL_CERT_FILE" "$@"
 	[ -z "${SSL_CERT_DIR+set}" ] || set -- "SSL_CERT_DIR=$SSL_CERT_DIR" "$@"
+	# The address of the throwaway PostgreSQL the tests need (the pipeline's service, or the one scripts/ci/test-postgres.sh
+	# starts): a database that holds nothing, with a login that is not a credential of anything.
+	[ -z "${LAUNCHWAY_TEST_POSTGRES+set}" ] || set -- "LAUNCHWAY_TEST_POSTGRES=$LAUNCHWAY_TEST_POSTGRES" "$@"
 	if [ "$cr_isolated" = yes ]; then set -- "JUDGE_RUN_TOKEN=$judgetoken.$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')" "$@"; fi
 	set -- env -i "PATH=$gopath:/usr/local/bin:/usr/bin:/bin" "HOME=$cr_home" "TMPDIR=$cr_tmp" "GOTMPDIR=$cr_tmp" \
 		"GOCACHE=$cr_gocache" "GOMODCACHE=$cr_gomod" "GOTOOLCHAIN=${GOTOOLCHAIN:-local}" "GOWORK=off" "LC_ALL=C.UTF-8" \

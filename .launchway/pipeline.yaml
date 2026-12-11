@@ -216,6 +216,7 @@ steps:
 
   judge-test:
     description: The real judge on a fresh clone, end to end - a README change passes, a protected change needs the owner
+    services: [test-postgres]
     cache:
       - name: tools
         paths: [bin/tools]
