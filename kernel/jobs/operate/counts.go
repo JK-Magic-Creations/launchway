@@ -18,17 +18,27 @@ import (
 // it folded. The numbers OperatorView gives are the same before and after (they add the changes up themselves); what a fold
 // settles is the time of the oldest ready job, and the size of the table of changes.
 func (q *Queue) FoldCounts(ctx context.Context) (int, error) {
+	n, _, err := q.foldBatchOf(ctx)
+	return n, err
+}
+
+// foldBatchOf is one batch of FoldCounts.
+// It says whether the batch was full: when it was not, every Organization that had changes has been looked at.
+func (q *Queue) foldBatchOf(ctx context.Context) (folded int, full bool, err error) {
 	q.obs.Round("fold_counts")
 	q.foldMu.Lock()
 	after := q.foldAfter
 	q.foldMu.Unlock()
+	q.cursorMu.Lock()
+	parts, part := max(q.share.parts, 1), q.share.part
+	q.cursorMu.Unlock()
 	var orgs []uuid.UUID
-	err := admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		orgs, err = claimdb.New(tx).ChangedOrganizations(ctx, after)
+	err = admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		orgs, err = claimdb.New(tx).ChangedOrganizations(ctx, claimdb.ChangedOrganizationsParams{After: after, Parts: parts, Part: part})
 		return err
 	})
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	q.foldMu.Lock()
 	if len(orgs) < foldBatch {
@@ -38,7 +48,6 @@ func (q *Queue) FoldCounts(ctx context.Context) (int, error) {
 	}
 	q.foldMu.Unlock()
 	var failed error
-	folded := 0
 	for _, org := range orgs {
 		switch ferr := q.foldOrganization(ctx, org); {
 		case ferr == nil:
@@ -49,7 +58,67 @@ func (q *Queue) FoldCounts(ctx context.Context) (int, error) {
 			failed = errors.Join(failed, ferr)
 		}
 	}
-	return folded, failed
+	return folded, len(orgs) >= foldBatch, failed
+}
+
+// foldBudget is the longest one call of a fold task goes on at once while changes wait, before it looks again at whether to wait.
+const foldBudget = 2 * time.Second
+
+// backlogCap is the most changes or wakes the backlog is counted to: a larger one is reported as this many.
+const backlogCap = 100000
+
+// FoldUntil folds the changes of the counts until none are left or the budget is spent, and says how many Organizations it folded
+// and whether it found none left. A server calls it as fast as changes come, so the table of changes holds the changes of about one
+// pass over the Organizations that changed, however many Organizations change at once.
+func (q *Queue) FoldUntil(ctx context.Context, budget time.Duration) (folded int, drained bool, err error) {
+	started := q.cfg.Clock.Now()
+	q.foldMu.Lock()
+	wrapped := q.foldAfter == uuid.Nil
+	q.foldMu.Unlock()
+	for ctx.Err() == nil {
+		n, full, ferr := q.foldBatchOf(ctx)
+		folded += n
+		if ferr != nil {
+			return folded, false, ferr
+		}
+		if n == 0 {
+			return folded, true, nil
+		}
+		if !full {
+			// The end of the round: everything that changed after where this call began has been looked at, and what changed before it
+			// is looked at by the next batch, which starts again at the beginning.
+			if wrapped {
+				return folded, true, nil
+			}
+			wrapped = true
+		}
+		if q.cfg.Clock.Since(started) >= budget {
+			return folded, false, nil
+		}
+	}
+	return folded, false, ctx.Err()
+}
+
+// reportBacklog tells the Observer how many changes of the counts and how many wakes wait, and how long the oldest change has.
+func (q *Queue) reportBacklog(ctx context.Context) error {
+	var changes, wakes, oldestMs int64
+	err := admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) error {
+		cq := claimdb.New(tx)
+		b, err := cq.ChangesBacklog(ctx, backlogCap)
+		if err != nil {
+			return err
+		}
+		w, err := cq.WakeBacklog(ctx, backlogCap)
+		if err != nil {
+			return err
+		}
+		changes, oldestMs, wakes = b.Rows, b.OldestMs, w
+		return nil
+	})
+	if err == nil {
+		q.obs.Backlog(changes, time.Duration(oldestMs)*time.Millisecond, wakes)
+	}
+	return err
 }
 
 // foldBatch is how many Organizations one call of FoldCounts looks after (the statement that finds them returns at most this many).
@@ -58,21 +127,28 @@ const foldBatch = 64
 // foldOrganization folds one Organization's changes in a transaction that sees one snapshot, so that the changes it adds up are
 // exactly the ones it removes. The row of counts is locked first; a fold that finds it locked leaves the work to the one that has it.
 func (q *Queue) foldOrganization(ctx context.Context, org uuid.UUID) error {
-	o, err := q.cell.GetByID(ctx, org)
+	if !q.folding.begin(org) {
+		return nil
+	}
+	defer q.folding.end(org)
+	scope, err := q.scopeOf(ctx, org)
 	if err != nil {
 		return err
 	}
-	scope := admin.OrgScope(o)
-	return tenancy.InOrg(ctx, scope, tenancy.Options{Isolation: tenancy.RepeatableRead}, func(ctx context.Context, tx tenancy.Tx) error {
+	return tenancy.InOrg(ctx, scope, tenancy.Options{Isolation: tenancy.RepeatableRead, RerunUpTo: 5}, func(ctx context.Context, tx tenancy.Tx) error {
 		jq := jobsdb.New(tx)
-		if err := jq.EnsureCounts(ctx, org); err != nil {
-			return err
-		}
 		base, err := jq.LockCountsRow(ctx, org)
-		if err != nil {
+		if tenancy.IsNoRows(err) {
+			// No row of counts yet, or another fold holds it: make the row (a row that is there is left as it is) and look again.
+			if err = jq.EnsureCounts(ctx, org); err != nil {
+				return err
+			}
+			base, err = jq.LockCountsRow(ctx, org)
 			if tenancy.IsNoRows(err) {
 				return nil
 			}
+		}
+		if err != nil {
 			return err
 		}
 		sum, err := jq.SumChanges(ctx, org)
@@ -89,6 +165,9 @@ func (q *Queue) foldOrganization(ctx context.Context, org uuid.UUID) error {
 		if err = jq.ApplyCounts(ctx, jobsdb.ApplyCountsParams{OrgID: org, Scheduled: sum.Scheduled, Pending: sum.Pending, Running: sum.Running,
 			Failed: sum.Failed, Parked: sum.Parked, Oldest: oldest}); err != nil {
 			return err
+		}
+		if base.Scheduled+base.Pending+base.Running+base.Failed+base.Parked+sum.Scheduled+sum.Pending+sum.Running+sum.Failed+sum.Parked != 0 {
+			return nil
 		}
 		return jq.DropEmptyCounts(ctx, org)
 	})

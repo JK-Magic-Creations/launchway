@@ -3,8 +3,11 @@ package operate
 import (
 	"context"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -21,37 +24,65 @@ func (c *counter) roundsNow() map[string]int {
 	return out
 }
 
-// More servers do not make the cell slower: the same thirty-two workers, spread over one, two, four or eight servers, work through
-// the same jobs of many Organizations at about the same rate, and no more than a stated share of the visits come back with
-// nothing (visits a server makes to an Organization that another server holds, or has just emptied).
-func TestMoreServersServeTheSameJobsNoSlowerAndWithFewWastedVisits(t *testing.T) {
-	w := newWorldIn(t, wall.Pool{MaxConns: 120}, func(w *world) {
-		register(t, w, "tick", func(context.Context, tenancy.Tx, Lease, []byte) error { return nil }, KindOptions{})
+// More servers do not make the cell slower, and do not visit what has nothing: one Organization holds a hundred thousand jobs and
+// nine hundred and ninety-nine others ten each, and the same thirty-two workers, spread over one, two, four or eight servers,
+// finish the small ones in about the time one server needs (within a stated margin, which grows with the per-server work of each
+// server that is added), with no more than a stated share of the visits finding nothing.
+func TestSmallOrganizationsFinishAsFastOnManyServersWhileOneHoldsAHundredThousandJobs(t *testing.T) {
+	counts := &perOrg{runs: map[uuid.UUID]int{}}
+	var smallDone atomic.Int64
+	var finished chan struct{}
+	var target atomic.Int64
+	var bigID atomic.Value
+	w := newWorldIn(t, wall.Pool{MaxConns: 160}, func(w *world) {
+		register(t, w, "tick", func(ctx context.Context, tx tenancy.Tx, lease Lease, p []byte) error {
+			if lease.Scope.Organization().ID() == bigID.Load() {
+				return nil
+			}
+			if smallDone.Add(1) == target.Load() {
+				close(finished)
+			}
+			return counts.handler(ctx, tx, lease, p)
+		}, KindOptions{})
 	}, func(c *Config) { c.StateClock = nil })
-	const orgs, each, workers = 200, 60, 32
-	scopes := make([]tenancy.Scope, orgs)
+	const smalls, each, workers = 999, 10, 32
+	big := w.org("servers-big")
+	bigID.Store(big.Organization().ID())
+	for range 10 {
+		w.enqueueMany(big, "tick", 10000)
+	}
+	scopes := make([]tenancy.Scope, smalls)
 	for i := range scopes {
 		scopes[i] = w.org("servers-" + strconv.Itoa(i))
 	}
-	done := 0
-	var first float64
+	var one time.Duration
 	for _, servers := range []int{1, 2, 4, 8} {
 		for _, s := range scopes {
 			w.enqueueMany(s, "tick", each)
 		}
-		done += orgs * each
+		finished = make(chan struct{})
+		smallDone.Store(0)
+		target.Store(smalls * each)
 		before := w.obs.roundsNow()
-		took := w.runServers(servers, workers/servers, done)
+		started := databaseTime(t, w)
+		runs := w.startServers(servers, workers/servers)
+		<-finished
+		took := databaseTime(t, w).Sub(started)
+		w.stopServers(runs)
 		after := w.obs.roundsNow()
 		visits, empty := after["claim"]-before["claim"], after["claim_empty"]-before["claim_empty"]
-		rate := float64(orgs*each) / took.Seconds()
 		wasted := float64(empty) / float64(max(visits, 1))
-		t.Logf("%d servers: %.0f jobs a second, %d visits, %d of them with nothing (%.0f%%), %d held by another transaction", servers, rate, visits, empty, 100*wasted, after["claim_locked"]-before["claim_locked"])
+		t.Logf("%d servers: the small Organizations finished in %s, %d visits, %d of them with nothing (%.0f%%), %d held by another visit",
+			servers, took.Round(time.Millisecond), visits, empty, 100*wasted, after["claim_locked"]-before["claim_locked"])
 		if servers == 1 {
-			first = rate
+			one = took
 		}
-		if rate < first*0.8 {
-			t.Errorf("%d servers served %.0f jobs a second, one server %.0f", servers, rate, first)
+		margin := one / 2
+		if underRace() {
+			margin = 2 * one // the race detector and a loaded machine move the times of a few seconds a lot; the visits below are the exact check
+		}
+		if took > one+margin+200*time.Millisecond {
+			t.Errorf("%d servers took %s for the small Organizations, one server %s", servers, took, one)
 		}
 		if wasted > 0.15 {
 			t.Errorf("%d servers: %.0f%% of the visits found nothing", servers, 100*wasted)
@@ -59,30 +90,32 @@ func TestMoreServersServeTheSameJobsNoSlowerAndWithFewWastedVisits(t *testing.T)
 	}
 }
 
-// runServers starts n servers of the given number of workers each, stops them when target jobs have succeeded in all, and says how
-// long that took by the database's clock.
-func (w *world) runServers(n, workers, target int) time.Duration {
+// startServers starts n servers of the given number of workers each.
+func (w *world) startServers(n, workers int) []*Running {
 	w.t.Helper()
-	w.obs.mu.Lock()
-	w.obs.target, w.obs.done = target, make(chan struct{})
-	done := w.obs.done
-	w.obs.mu.Unlock()
-	var runs []*Running
-	started := databaseTime(w.t, w)
+	runs := make([]*Running, 0, n)
 	for i := range n {
-		q := w.another("servers-"+strconv.Itoa(n)+"-"+strconv.Itoa(i), func(c *Config) { c.StateClock = nil; c.Concurrency = workers })
+		q := w.another("servers-"+strconv.Itoa(n)+"-"+strconv.Itoa(i), func(c *Config) {
+			c.StateClock = nil
+			c.Concurrency = workers
+			c.Tick = 50 * time.Millisecond
+			c.PeerEvery = 100 * time.Millisecond
+		})
 		r, err := q.Start(w.t.Context())
 		if err != nil {
 			w.t.Fatal(err)
 		}
 		runs = append(runs, r)
 	}
-	<-done
-	took := databaseTime(w.t, w).Sub(started)
+	return runs
+}
+
+// stopServers stops the servers.
+func (w *world) stopServers(runs []*Running) {
+	w.t.Helper()
 	for _, r := range runs {
 		if err := r.Stop(w.t.Context()); err != nil {
 			w.t.Fatal(err)
 		}
 	}
-	return took
 }

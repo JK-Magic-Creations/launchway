@@ -61,6 +61,7 @@ type KernelJobCountChange struct {
 	Parked         int64
 	JoinedOldestAt *time.Time
 	LeftOldestAt   *time.Time
+	ChangedAt      time.Time
 }
 
 type KernelJobOrg struct {
@@ -86,12 +87,26 @@ type KernelJobSchedule struct {
 	LateReason     *string
 }
 
+type KernelJobServer struct {
+	ID     uuid.UUID
+	Name   string
+	SeenAt time.Time
+}
+
 type KernelJobSingleton struct {
 	ID             uuid.UUID
 	Name           string
 	Holder         string
 	Fence          int64
 	LeaseExpiresAt time.Time
+}
+
+type KernelJobWake struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	IsReady        bool
+	IsFullClear    bool
+	DueAt          time.Time
 }
 
 type KernelOrganization struct {

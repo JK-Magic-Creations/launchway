@@ -37,47 +37,47 @@ FROM r;
 SELECT id FROM kernel.jobs
 WHERE org_id = @org_id AND topic = @topic AND dedup_key = @dedup_key AND state IN ('scheduled', 'pending');
 
--- name: TouchOrganization :exec
--- Says the Organization has work: a ready job puts it in the round (unless it is at its limit), a later one sets when to look
--- again. It writes nothing when the row already says so, and takes the row's lock that a write takes (no key update), held until the transaction ends: the
--- claim path skips a row it finds so held and leaves the Organization for its next pass, so it never decides an Organization is idle
--- while a job is being added, and never waits. Two requests of one Organization wait for each other here (taking the lock first, not
--- upgrading a shared one, so they cannot deadlock); no other Organization's work does.
-WITH r AS (
-    SELECT coalesce(sqlc.narg('run_at')::timestamptz, sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint AS run_at,
-           coalesce(sqlc.narg('now')::timestamptz, now()) AS now
-), cur AS (
-    SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = @org_id::uuid FOR NO KEY UPDATE
-)
-INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
-SELECT @org_id::uuid, @ready::bool, false, CASE WHEN @ready::bool THEN r.now ELSE r.run_at END
-FROM r
-WHERE NOT EXISTS (
-    SELECT 1 FROM cur WHERE CASE WHEN @ready::bool THEN cur.is_ready OR cur.is_full ELSE cur.due_at <= r.run_at END
-)
-ON CONFLICT (organization_id) DO UPDATE SET
-    is_ready = (excluded.is_ready AND NOT job_orgs.is_full) OR job_orgs.is_ready,
-    due_at = least(job_orgs.due_at, excluded.due_at);
+-- name: InsertWake :exec
+-- Says the Organization has work or that a job of one at its limit ended. It only adds a row: it takes no lock on the Organization's
+-- row of the round or on any row another transaction holds, so nothing a request does can stand in the way of a claim. A ready job
+-- is due now; a later one is due at its time.
+INSERT INTO kernel.job_wakes (id, organization_id, is_ready, is_full_clear, due_at)
+VALUES (@id::uuid, @org_id::uuid, @ready::bool, @clears::bool,
+        CASE WHEN @ready::bool THEN coalesce(sqlc.narg('now')::timestamptz, now())
+             ELSE coalesce(sqlc.narg('run_at')::timestamptz, sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint END);
 
--- name: TouchOrganizationFree :exec
--- TouchOrganization for the server's own writes (a failed try, a hand-back, the next run of a schedule), which never wait for a
--- lock a request holds: a row held by another transaction is left as it is, and the Organization is looked at again when the lease
--- of the job that was running ends at the latest (every visit works out when from the jobs). A row that does not exist yet is made.
-WITH r AS (
-    SELECT coalesce(sqlc.narg('run_at')::timestamptz, sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint AS run_at,
-           coalesce(sqlc.narg('now')::timestamptz, now()) AS now
-), cur AS (
+-- name: TakeWakes :many
+-- The Organization's wakes, oldest first, a batch at a time, skipping any that another server holds.
+SELECT id, is_ready, is_full_clear, due_at FROM kernel.job_wakes
+WHERE organization_id = @org_id
+ORDER BY id
+LIMIT @batch::int
+FOR UPDATE SKIP LOCKED;
+
+-- name: ApplyWake :one
+-- What the wakes of an Organization say, written into its row of the round: the Organization is in the round when a job is ready (and
+-- it is not at its limit, or a job ended), or is looked at again when the time comes. It writes nothing when the row already says so.
+-- It says whether it could: false when another transaction holds the row (a visit), which is skipped, never waited for, and the wakes
+-- are kept for a later pass.
+WITH cur AS (
     SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = @org_id::uuid FOR NO KEY UPDATE SKIP LOCKED
+), up AS (
+    INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
+    SELECT @org_id::uuid, @ready::bool, false, coalesce(sqlc.narg('due_at')::timestamptz, now())
+    WHERE (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = @org_id::uuid))
+      AND NOT EXISTS (
+        SELECT 1 FROM cur WHERE CASE WHEN @ready::bool THEN cur.is_ready OR (cur.is_full AND NOT @clears::bool) ELSE cur.due_at <= coalesce(sqlc.narg('due_at')::timestamptz, now()) END)
+    ON CONFLICT (organization_id) DO UPDATE SET
+        is_ready = CASE WHEN @ready::bool THEN (NOT job_orgs.is_full OR @clears::bool) OR job_orgs.is_ready ELSE job_orgs.is_ready END,
+        is_full = CASE WHEN @ready::bool AND @clears::bool THEN false ELSE job_orgs.is_full END,
+        due_at = least(job_orgs.due_at, excluded.due_at)
+    RETURNING 1
 )
-INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
-SELECT @org_id::uuid, @ready::bool, false, CASE WHEN @ready::bool THEN r.now ELSE r.run_at END
-FROM r
-WHERE (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = @org_id::uuid)) AND NOT EXISTS (
-    SELECT 1 FROM cur WHERE CASE WHEN @ready::bool THEN cur.is_ready OR cur.is_full ELSE cur.due_at <= r.run_at END
-)
-ON CONFLICT (organization_id) DO UPDATE SET
-    is_ready = (excluded.is_ready AND NOT job_orgs.is_full) OR job_orgs.is_ready,
-    due_at = least(job_orgs.due_at, excluded.due_at);
+SELECT (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = @org_id::uuid))::bool AS applied;
+
+-- name: DeleteWakes :exec
+-- The wakes that were applied are removed, in the transaction that applied them.
+DELETE FROM kernel.job_wakes WHERE organization_id = @org_id AND id = ANY (@ids::uuid[]);
 
 -- name: OrganizationRowExists :one
 -- Whether the Organization has a row in the round, locked by anyone or not (no lock is taken): a visit that got no row from
@@ -209,12 +209,6 @@ WHERE o.organization_id = @org_id
   AND NOT EXISTS (SELECT 1 FROM kernel.jobs j WHERE j.org_id = @org_id AND j.state = 'pending')
   AND NOT EXISTS (SELECT 1 FROM kernel.jobs j WHERE j.org_id = @org_id AND j.state = 'scheduled')
   AND NOT EXISTS (SELECT 1 FROM kernel.jobs j WHERE j.org_id = @org_id AND j.state = 'running');
-
--- name: WakeOrganization :exec
--- A job ended: an Organization that was at its limit is in the round again.
--- A row held by a request is left: the Organization is looked at again after its recheck delay, and never waited for.
-UPDATE kernel.job_orgs SET is_ready = true, is_full = false, due_at = coalesce(sqlc.narg('now')::timestamptz, now())
-WHERE organization_id = ANY (ARRAY(SELECT w.organization_id FROM kernel.job_orgs w WHERE w.organization_id = @org_id AND w.is_full FOR UPDATE SKIP LOCKED));
 
 -- name: CompleteJob :execrows
 -- The job is done and gone. Nothing happens unless the lease is still this worker's: the same fence, still running.

@@ -25,8 +25,9 @@ func TestEveryStatementThatWritesTheRoundRefusesAnotherOrganizationsRowInABoundT
 	w.enqueue(b, "note", nil, Delay(time.Hour)) // b has a row that is waiting; a has none
 	bID, now := b.Organization().ID(), w.q.now()
 	writes := map[string]func(ctx context.Context, tx tenancy.Tx) error{
-		"touch the row": func(ctx context.Context, tx tenancy.Tx) error {
-			return jobsdb.New(tx).TouchOrganization(ctx, jobsdb.TouchOrganizationParams{OrgID: bID, Ready: true, Now: now})
+		"apply a wake to the row": func(ctx context.Context, tx tenancy.Tx) error {
+			_, err := jobsdb.New(tx).ApplyWake(ctx, jobsdb.ApplyWakeParams{OrgID: bID, Ready: true, DueAt: now})
+			return err
 		},
 		"settle the row": func(ctx context.Context, tx tenancy.Tx) error {
 			_, err := jobsdb.New(tx).SettleOrganization(ctx, jobsdb.SettleOrganizationParams{OrgID: bID, HasPending: true, RunLimit: 20, Weight: 20, RecheckMs: 1000, Now: now})

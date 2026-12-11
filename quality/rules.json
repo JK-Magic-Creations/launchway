@@ -177,11 +177,19 @@
       },
       {
         "table": "kernel.job_counts",
-        "reason": "the operator reads how many jobs the whole cell has in each state without counting them: one row for each Organization that has jobs, kept by triggers in the statement that changes the jobs, holding numbers and one time, never a job or a name, and removed when the Organization has none; a transaction bound to an Organization writes only its own row"
+        "reason": "the operator reads how many jobs the whole cell has in each state without counting them: one row for each Organization that has jobs, folded by the server from the rows of kernel.job_count_changes in a transaction bound to that Organization (a request never writes it), holding numbers and one time, never a job or a name, and removed when the Organization has none"
       },
       {
         "table": "kernel.job_count_changes",
         "reason": "what each statement that changed jobs added to or took from the counts of its Organization, as rows that are only added so that no change of a job ever waits for another; folded into kernel.job_counts by the server and removed; numbers and times, never a job or a name; a transaction bound to an Organization writes only its own rows"
+      },
+      {
+        "table": "kernel.job_wakes",
+        "reason": "a row that says an Organization has work or that a job of one at its limit ended, only ever added by a request or a server so that nothing a request does takes a lock the claim path needs, read and removed by the server in a transaction of that Organization; an id and times, never a job or a name; a transaction bound to an Organization writes only its own rows"
+      },
+      {
+        "table": "kernel.job_servers",
+        "reason": "the servers of the cell that are alive, so that they share the round between them and do not visit the same Organizations at once; a name and a time, about the installation, not an Organization"
       },
       {
         "table": "kernel.job_schedules",

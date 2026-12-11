@@ -49,12 +49,21 @@ func (q *Queries) AcquireSingleton(ctx context.Context, arg AcquireSingletonPara
 }
 
 const changedOrganizations = `-- name: ChangedOrganizations :many
-SELECT DISTINCT c.organization_id FROM kernel.job_count_changes c WHERE c.organization_id > $1::uuid ORDER BY c.organization_id LIMIT 64
+SELECT DISTINCT c.organization_id FROM kernel.job_count_changes c
+WHERE c.organization_id > $1::uuid AND (position(substring(c.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % $2::int = $3::int
+ORDER BY c.organization_id LIMIT 64
 `
 
-// The next Organizations after the given one that have changes of their counts to fold, in the order of their ids.
-func (q *Queries) ChangedOrganizations(ctx context.Context, after uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, changedOrganizations, after)
+type ChangedOrganizationsParams struct {
+	After uuid.UUID
+	Parts int32
+	Part  int32
+}
+
+// The next Organizations of the server's share of the round after the given one that have changes of their counts to fold, in the order
+// of their ids.
+func (q *Queries) ChangedOrganizations(ctx context.Context, arg ChangedOrganizationsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, changedOrganizations, arg.After, arg.Parts, arg.Part)
 	if err != nil {
 		return nil, err
 	}
@@ -71,6 +80,25 @@ func (q *Queries) ChangedOrganizations(ctx context.Context, after uuid.UUID) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const changesBacklog = `-- name: ChangesBacklog :one
+SELECT (SELECT count(*) FROM (SELECT 1 FROM kernel.job_count_changes LIMIT $1::int) c)::bigint AS rows,
+       coalesce((SELECT (extract(epoch FROM (now() - min(o.changed_at))) * 1000)::bigint FROM kernel.job_count_changes o), 0)::bigint AS oldest_ms
+`
+
+type ChangesBacklogRow struct {
+	Rows     int64
+	OldestMs int64
+}
+
+// How many changes of the counts wait to be folded, counted no higher than the cap, and how long the oldest has waited, in milliseconds
+// (zero for none): the first entry of the index by time.
+func (q *Queries) ChangesBacklog(ctx context.Context, cap int32) (ChangesBacklogRow, error) {
+	row := q.db.QueryRow(ctx, changesBacklog, cap)
+	var i ChangesBacklogRow
+	err := row.Scan(&i.Rows, &i.OldestMs)
+	return i, err
 }
 
 const checkSchedule = `-- name: CheckSchedule :one
@@ -217,19 +245,24 @@ func (q *Queries) FireSchedules(ctx context.Context, arg FireSchedulesParams) ([
 
 const firstOrganizations = `-- name: FirstOrganizations :many
 SELECT r.organization_id, r.weight FROM kernel.job_orgs r
-WHERE r.is_ready
+WHERE r.is_ready AND (position(substring(r.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % $1::int = $2::int
 ORDER BY r.organization_id
 LIMIT 8
 `
+
+type FirstOrganizationsParams struct {
+	Parts int32
+	Part  int32
+}
 
 type FirstOrganizationsRow struct {
 	OrganizationID uuid.UUID
 	Weight         int32
 }
 
-// The first Organizations of the round: where a server starts again after the last one.
-func (q *Queries) FirstOrganizations(ctx context.Context) ([]FirstOrganizationsRow, error) {
-	rows, err := q.db.Query(ctx, firstOrganizations)
+// The first Organizations of the share: where a server starts again after the last one.
+func (q *Queries) FirstOrganizations(ctx context.Context, arg FirstOrganizationsParams) ([]FirstOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, firstOrganizations, arg.Parts, arg.Part)
 	if err != nil {
 		return nil, err
 	}
@@ -274,6 +307,25 @@ DELETE FROM kernel.job_orgs WHERE organization_id = $1
 // The Organization is being deleted, or is gone: no more turns. Its jobs are swept with the rest of its rows.
 func (q *Queries) ForgetOrganization(ctx context.Context, organizationID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, forgetOrganization, organizationID)
+	return err
+}
+
+const forgetServer = `-- name: ForgetServer :exec
+DELETE FROM kernel.job_servers WHERE name = $1
+`
+
+// A server that stops takes its row away.
+func (q *Queries) ForgetServer(ctx context.Context, name string) error {
+	_, err := q.db.Exec(ctx, forgetServer, name)
+	return err
+}
+
+const forgetWakes = `-- name: ForgetWakes :exec
+DELETE FROM kernel.job_wakes WHERE organization_id = $1
+`
+
+func (q *Queries) ForgetWakes(ctx context.Context, organizationID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, forgetWakes, organizationID)
 	return err
 }
 
@@ -356,6 +408,70 @@ func (q *Queries) HoldOrganization(ctx context.Context, arg HoldOrganizationPara
 	return err
 }
 
+const listWoken = `-- name: ListWoken :many
+SELECT DISTINCT w.organization_id FROM kernel.job_wakes w
+WHERE w.organization_id > $1::uuid AND (position(substring(w.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % $2::int = $3::int
+ORDER BY w.organization_id LIMIT 64
+`
+
+type ListWokenParams struct {
+	After uuid.UUID
+	Parts int32
+	Part  int32
+}
+
+// The next Organizations of the server's share of the round after the given one that have wakes to apply, in the order of their ids.
+// Nothing is locked.
+func (q *Queries) ListWoken(ctx context.Context, arg ListWokenParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listWoken, arg.After, arg.Parts, arg.Part)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var organization_id uuid.UUID
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const liveServers = `-- name: LiveServers :many
+SELECT name FROM kernel.job_servers WHERE seen_at > coalesce($1::timestamptz, now()) - interval '1 millisecond' * $2::bigint ORDER BY name
+`
+
+type LiveServersParams struct {
+	Now      *time.Time
+	WithinMs int64
+}
+
+// The servers seen within the given time, by name.
+func (q *Queries) LiveServers(ctx context.Context, arg LiveServersParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, liveServers, arg.Now, arg.WithinMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSingleton = `-- name: LockSingleton :one
 SELECT fence FROM kernel.job_singletons WHERE name = $1 FOR UPDATE
 `
@@ -371,21 +487,29 @@ func (q *Queries) LockSingleton(ctx context.Context, name string) (int64, error)
 
 const nextOrganizations = `-- name: NextOrganizations :many
 SELECT r.organization_id, r.weight FROM kernel.job_orgs r
-WHERE r.is_ready AND r.organization_id > $1::uuid
+WHERE r.is_ready AND r.organization_id > $1::uuid AND (position(substring(r.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % $2::int = $3::int
 ORDER BY r.organization_id
 LIMIT 8
 `
+
+type NextOrganizationsParams struct {
+	After uuid.UUID
+	Parts int32
+	Part  int32
+}
 
 type NextOrganizationsRow struct {
 	OrganizationID uuid.UUID
 	Weight         int32
 }
 
-// The next Organizations of the round after the one a server stopped at, in the order of their ids: nothing is written, so a
-// turn costs the table no new row version however many turns are taken. The batch is a constant in the statement, so the planner
-// walks the index from the place asked for and stops after eight rows, whatever the size of the table.
-func (q *Queries) NextOrganizations(ctx context.Context, after uuid.UUID) ([]NextOrganizationsRow, error) {
-	rows, err := q.db.Query(ctx, nextOrganizations, after)
+// The next Organizations of the round after the one a server stopped at, in the order of their ids, among the share of the round the
+// server owns: with parts servers alive, the server whose place is part takes the Organizations whose id names it (the low byte of
+// the id, a random one, modulo parts), so two servers do not visit the same Organization at once; one server (parts one) takes all.
+// Nothing is written, so a turn costs the table no new row version however many turns are taken. The batch is a constant in the
+// statement, so the planner walks the index from the place asked for and stops after eight rows of the share.
+func (q *Queries) NextOrganizations(ctx context.Context, arg NextOrganizationsParams) ([]NextOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, nextOrganizations, arg.After, arg.Parts, arg.Part)
 	if err != nil {
 		return nil, err
 	}
@@ -537,6 +661,23 @@ func (q *Queries) RegisterSchedule(ctx context.Context, arg RegisterSchedulePara
 	return err
 }
 
+const registerServer = `-- name: RegisterServer :exec
+INSERT INTO kernel.job_servers (id, name, seen_at) VALUES ($1::uuid, $2::text, coalesce($3::timestamptz, now()))
+ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at
+`
+
+type RegisterServerParams struct {
+	ID   uuid.UUID
+	Name string
+	Now  *time.Time
+}
+
+// The server is alive: its row says so, with the time.
+func (q *Queries) RegisterServer(ctx context.Context, arg RegisterServerParams) error {
+	_, err := q.db.Exec(ctx, registerServer, arg.ID, arg.Name, arg.Now)
+	return err
+}
+
 const releaseSingleton = `-- name: ReleaseSingleton :exec
 UPDATE kernel.job_singletons SET lease_expires_at = coalesce($1::timestamptz, now())
 WHERE name = $2 AND holder = $3 AND fence = $4
@@ -620,4 +761,16 @@ func (q *Queries) SingletonHeld(ctx context.Context, arg SingletonHeldParams) (b
 	var held bool
 	err := row.Scan(&held)
 	return held, err
+}
+
+const wakeBacklog = `-- name: WakeBacklog :one
+SELECT (SELECT count(*) FROM (SELECT 1 FROM kernel.job_wakes LIMIT $1::int) c)::bigint AS rows
+`
+
+// How many wakes wait, counted no higher than the cap.
+func (q *Queries) WakeBacklog(ctx context.Context, cap int32) (int64, error) {
+	row := q.db.QueryRow(ctx, wakeBacklog, cap)
+	var rows int64
+	err := row.Scan(&rows)
+	return rows, err
 }

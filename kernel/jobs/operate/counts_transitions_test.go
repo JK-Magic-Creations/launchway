@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
@@ -115,15 +116,22 @@ func (r *exactRun) cancel(id JobID) {
 	}
 }
 
-// retryStuck puts back the one failed job of a.
-func (r *exactRun) retryStuck() {
+// retryStuck puts back the job of a that is in the given state (failed or parked); there is one of it.
+func (r *exactRun) retryStuck(state string) {
 	r.t.Helper()
 	err := tenancy.InOrg(r.ctx, r.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		stuck, serr := r.w.q.Stuck(ctx, tx, r.a, JobID{}, 10)
-		if serr != nil || len(stuck) != 1 {
+		var id JobID
+		n := 0
+		for _, s := range stuck {
+			if s.State == state {
+				id, n = s.ID, n+1
+			}
+		}
+		if serr != nil || n != 1 {
 			r.t.Fatalf("stuck: %v, %v", stuck, serr)
 		}
-		ok, rerr := r.w.q.Retry(ctx, tx, r.a, stuck[0].ID)
+		ok, rerr := r.w.q.Retry(ctx, tx, r.a, id)
 		if rerr == nil && !ok {
 			r.t.Error("the job was not retried")
 		}
@@ -150,9 +158,10 @@ func TestTheCountsAreExactForEachKindOfChangeOfAJob(t *testing.T) {
 	r.joinAndLeave()
 	r.endAndRetry()
 	r.leaseAndEmpty()
-	if got, want := w.stats(r.a), (Stats{Pending: 5, Running: 1, Failed: 1, Parked: 1, OldestReady: time.Hour + time.Minute}); got != want {
+	if got, want := w.stats(r.a), (Stats{Pending: 6, Running: 1, Failed: 1, OldestReady: time.Hour + time.Minute}); got != want {
 		t.Errorf("after the last step a holds %+v, want %+v", got, want)
 	}
+	r.becomesReadyByUpdate()
 }
 
 // joinAndLeave: jobs of every kind join, and the oldest is cancelled.
@@ -182,7 +191,7 @@ func (r *exactRun) endAndRetry() {
 	r.step("a run ends and its job goes", func() { w.q.execute(ctx, ctx, running) }, Stats{Pending: 5, OldestReady: time.Hour})
 	r.step("a job that will fail for good joins first in line", func() { w.enqueue(a, "bad", 6, Priority(9), MaxAttempts(1)) }, Stats{Pending: 6, OldestReady: time.Hour})
 	r.step("its run fails for good", func() { w.q.execute(ctx, ctx, r.claim()) }, Stats{Pending: 5, Failed: 1, OldestReady: time.Hour})
-	r.step("the failed job is put back", r.retryStuck, Stats{Pending: 6, OldestReady: time.Hour})
+	r.step("the failed job is put back", func() { r.retryStuck("failed") }, Stats{Pending: 6, OldestReady: time.Hour})
 	r.step("a job that may try again joins first in line", func() { w.enqueue(a, "bad", 8, Priority(10), MaxAttempts(3)) }, Stats{Pending: 7, OldestReady: time.Hour})
 	r.step("a run fails and its job waits for another try", func() { w.q.execute(ctx, ctx, r.claim()) }, Stats{Scheduled: 1, Pending: 6, OldestReady: time.Hour})
 	r.step("a job of a version nobody reads joins", func() { w.enqueue(a, "old", 7, Priority(11), PayloadVersion(2)) }, Stats{Scheduled: 1, Pending: 7, OldestReady: time.Hour})
@@ -191,6 +200,22 @@ func (r *exactRun) endAndRetry() {
 		c.releases = MaxHandBacks
 		w.q.execute(ctx, ctx, c)
 	}, Stats{Scheduled: 1, Pending: 6, Parked: 1, OldestReady: time.Hour})
+}
+
+// becomesReadyByUpdate: a job that waited for its time becomes ready by an update of its row, which is how the oldest ready job of an
+// Organization that had none is set.
+func (r *exactRun) becomesReadyByUpdate() {
+	d := r.w.org("exact-d")
+	r.w.enqueue(d, "ok", 1, Delay(time.Hour))
+	r.w.checkOrganization("a job waits", d, Stats{Scheduled: 1})
+	r.advance(2 * time.Hour)
+	err := tenancy.InOrg(r.ctx, d, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return r.w.q.promote(ctx, jobsdb.New(tx), d.Organization().ID())
+	})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.w.checkOrganization("its time comes and it becomes ready", d, Stats{Pending: 1, OldestReady: time.Hour})
 }
 
 // leaseAndEmpty: a claim is handed back, a lease ends, and an Organization's last job ends.
@@ -203,6 +228,8 @@ func (r *exactRun) leaseAndEmpty() {
 	r.advance(time.Minute)
 	r.step("its lease ends (it has no try left, so it fails) and the retry is due: the next visit promotes and claims", func() { r.claim() },
 		Stats{Pending: 5, Running: 1, Failed: 1, Parked: 1, OldestReady: time.Hour + time.Minute})
+	r.step("a parked job is put back", func() { r.retryStuck("parked") },
+		Stats{Pending: 6, Running: 1, Failed: 1, OldestReady: time.Hour + time.Minute})
 	// An Organization whose last job ends has no row of counts left, and its oldest ready job is none.
 	c := w.org("exact-c")
 	w.enqueue(c, "ok", 1)

@@ -64,8 +64,14 @@ func seedScale(t *testing.T, w *world) {
 // fake, and the real clock is not for tests).
 func databaseTime(t *testing.T, w *world) time.Time {
 	t.Helper()
+	return databaseTimeAt(t.Context(), t, w)
+}
+
+// databaseTimeAt is databaseTime for code that has a context of its own to pass.
+func databaseTimeAt(ctx context.Context, t *testing.T, w *world) time.Time {
+	t.Helper()
 	var now time.Time
-	err := admin.ReadGlobal(t.Context(), w.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+	err := admin.ReadGlobal(ctx, w.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		now, err = jobsdb.New(tx).DatabaseNow(ctx)
 		return err
 	})
@@ -82,16 +88,20 @@ func seedOrganization(ctx context.Context, w *world, id uuid.UUID, payloads []an
 		return err
 	}
 	scope := admin.OrgScope(org)
-	return tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		if _, err := w.q.EnqueueMany(ctx, tx, scope, "work", payloads); err != nil {
-			return err
+	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		if _, eerr := w.q.EnqueueMany(ctx, tx, scope, "work", payloads); eerr != nil {
+			return eerr
 		}
-		if _, err := w.q.EnqueueMany(ctx, tx, scope, "work", payloads[:20], Priority(5)); err != nil {
-			return err
+		if _, eerr := w.q.EnqueueMany(ctx, tx, scope, "work", payloads[:20], Priority(5)); eerr != nil {
+			return eerr
 		}
-		_, err := w.q.EnqueueMany(ctx, tx, scope, "work", payloads[:30], Delay(time.Hour))
-		return err
+		_, eerr := w.q.EnqueueMany(ctx, tx, scope, "work", payloads[:30], Delay(time.Hour))
+		return eerr
 	})
+	if err != nil {
+		return err
+	}
+	return w.q.applyWakes(ctx, []uuid.UUID{id})
 }
 
 // claimsPerSecond runs workers that each take n claims, one visit at a time, and returns how many a second all of them made.
@@ -104,7 +114,7 @@ func claimsPerSecond(t *testing.T, w *world, workers, n int) float64 {
 	for i := range workers {
 		tasks = append(tasks, spawn.Go(ctx, "claimer", func(ctx context.Context) error {
 			for claimed[i] < n {
-				orgs, err := w.q.takeTurns(ctx)
+				orgs, err := takeTurnsApplied(ctx, w.q)
 				if err != nil {
 					return err
 				}
@@ -169,8 +179,8 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		{"find the holder of a key", jobs, "findPending", true, []string{orgArg, "'work'", "'k'"}},
 		{"look for work", claim, "hasWork", false, []string{none}},
 		{"look for an Organization that is due", claim, "hasDue", false, []string{none}},
-		{"take the next Organizations", claim, "nextOrganizations", false, []string{"'80000000-0000-0000-0000-000000000000'::uuid"}},
-		{"take the first Organizations", claim, "firstOrganizations", false, nil},
+		{"take the next Organizations", claim, "nextOrganizations", false, []string{"'80000000-0000-0000-0000-000000000000'::uuid", "2", "1"}},
+		{"take the first Organizations", claim, "firstOrganizations", false, []string{"2", "1"}},
 		{"promote Organizations that are due", claim, "promoteDueOrganizations", false, []string{none, "100"}},
 	}
 	for _, c := range cases {

@@ -59,6 +59,7 @@ type KernelJobCountChange struct {
 	Parked         int64
 	JoinedOldestAt pgtype.Timestamptz
 	LeftOldestAt   pgtype.Timestamptz
+	ChangedAt      pgtype.Timestamptz
 }
 
 type KernelJobOrg struct {
@@ -84,12 +85,26 @@ type KernelJobSchedule struct {
 	LateReason     pgtype.Text
 }
 
+type KernelJobServer struct {
+	ID     pgtype.UUID
+	Name   string
+	SeenAt pgtype.Timestamptz
+}
+
 type KernelJobSingleton struct {
 	ID             pgtype.UUID
 	Name           string
 	Holder         string
 	Fence          int64
 	LeaseExpiresAt pgtype.Timestamptz
+}
+
+type KernelJobWake struct {
+	ID             pgtype.UUID
+	OrganizationID pgtype.UUID
+	IsReady        bool
+	IsFullClear    bool
+	DueAt          pgtype.Timestamptz
 }
 
 type KernelOrganization struct {

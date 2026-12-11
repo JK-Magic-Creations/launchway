@@ -27,20 +27,55 @@ WHERE organization_id = ANY (ARRAY(
 ));
 
 -- name: NextOrganizations :many
--- The next Organizations of the round after the one a server stopped at, in the order of their ids: nothing is written, so a
--- turn costs the table no new row version however many turns are taken. The batch is a constant in the statement, so the planner
--- walks the index from the place asked for and stops after eight rows, whatever the size of the table.
+-- The next Organizations of the round after the one a server stopped at, in the order of their ids, among the share of the round the
+-- server owns: with parts servers alive, the server whose place is part takes the Organizations whose id names it (the low byte of
+-- the id, a random one, modulo parts), so two servers do not visit the same Organization at once; one server (parts one) takes all.
+-- Nothing is written, so a turn costs the table no new row version however many turns are taken. The batch is a constant in the
+-- statement, so the planner walks the index from the place asked for and stops after eight rows of the share.
 SELECT r.organization_id, r.weight FROM kernel.job_orgs r
-WHERE r.is_ready AND r.organization_id > @after::uuid
+WHERE r.is_ready AND r.organization_id > @after::uuid AND (position(substring(r.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % @parts::int = @part::int
 ORDER BY r.organization_id
 LIMIT 8;
 
 -- name: FirstOrganizations :many
--- The first Organizations of the round: where a server starts again after the last one.
+-- The first Organizations of the share: where a server starts again after the last one.
 SELECT r.organization_id, r.weight FROM kernel.job_orgs r
-WHERE r.is_ready
+WHERE r.is_ready AND (position(substring(r.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % @parts::int = @part::int
 ORDER BY r.organization_id
 LIMIT 8;
+
+-- name: ListWoken :many
+-- The next Organizations of the server's share of the round after the given one that have wakes to apply, in the order of their ids.
+-- Nothing is locked.
+SELECT DISTINCT w.organization_id FROM kernel.job_wakes w
+WHERE w.organization_id > @after::uuid AND (position(substring(w.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % @parts::int = @part::int
+ORDER BY w.organization_id LIMIT 64;
+
+-- name: WakeBacklog :one
+-- How many wakes wait, counted no higher than the cap.
+SELECT (SELECT count(*) FROM (SELECT 1 FROM kernel.job_wakes LIMIT @cap::int) c)::bigint AS rows;
+
+-- name: ForgetWakes :exec
+DELETE FROM kernel.job_wakes WHERE organization_id = @organization_id;
+
+-- name: RegisterServer :exec
+-- The server is alive: its row says so, with the time.
+INSERT INTO kernel.job_servers (id, name, seen_at) VALUES (@id::uuid, @name::text, coalesce(sqlc.narg('now')::timestamptz, now()))
+ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at;
+
+-- name: LiveServers :many
+-- The servers seen within the given time, by name.
+SELECT name FROM kernel.job_servers WHERE seen_at > coalesce(sqlc.narg('now')::timestamptz, now()) - interval '1 millisecond' * @within_ms::bigint ORDER BY name;
+
+-- name: ForgetServer :exec
+-- A server that stops takes its row away.
+DELETE FROM kernel.job_servers WHERE name = @name;
+
+-- name: ChangesBacklog :one
+-- How many changes of the counts wait to be folded, counted no higher than the cap, and how long the oldest has waited, in milliseconds
+-- (zero for none): the first entry of the index by time.
+SELECT (SELECT count(*) FROM (SELECT 1 FROM kernel.job_count_changes LIMIT @cap::int) c)::bigint AS rows,
+       coalesce((SELECT (extract(epoch FROM (now() - min(o.changed_at))) * 1000)::bigint FROM kernel.job_count_changes o), 0)::bigint AS oldest_ms;
 
 -- name: HoldOrganization :exec
 -- The Organization is suspended: it leaves the round and is looked at again after the given delay.
@@ -169,8 +204,11 @@ SELECT
     coalesce((SELECT (extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - min(b.oldest_ready_at))) * 1000)::bigint FROM kernel.job_counts b), 0)::bigint AS oldest_ready_ms;
 
 -- name: ChangedOrganizations :many
--- The next Organizations after the given one that have changes of their counts to fold, in the order of their ids.
-SELECT DISTINCT c.organization_id FROM kernel.job_count_changes c WHERE c.organization_id > @after::uuid ORDER BY c.organization_id LIMIT 64;
+-- The next Organizations of the server's share of the round after the given one that have changes of their counts to fold, in the order
+-- of their ids.
+SELECT DISTINCT c.organization_id FROM kernel.job_count_changes c
+WHERE c.organization_id > @after::uuid AND (position(substring(c.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % @parts::int = @part::int
+ORDER BY c.organization_id LIMIT 64;
 
 -- name: ForgetCounts :exec
 -- The Organization is gone with its jobs: its counts and changes go too.

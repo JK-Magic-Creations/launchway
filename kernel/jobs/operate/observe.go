@@ -47,6 +47,9 @@ type Observer interface {
 	Leaked(kind string, running int)
 	// Counts is called every Config.ViewEvery by each server with the cell's jobs by state and the age of the oldest ready one.
 	Counts(view View)
+	// Backlog is called every Config.ViewEvery by each server with how many changes of the counts wait to be folded (counted up to
+	// a bound), how long the oldest has waited, and how many wakes wait to be applied (counted up to a bound).
+	Backlog(changes int64, oldest time.Duration, wakes int64)
 }
 
 type silent struct{}
@@ -58,3 +61,4 @@ func (silent) Error(string, error)                     {}
 func (silent) Late(string, time.Duration, string)      {}
 func (silent) Leaked(string, int)                      {}
 func (silent) Counts(View)                             {}
+func (silent) Backlog(int64, time.Duration, int64)     {}

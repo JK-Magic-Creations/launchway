@@ -43,6 +43,47 @@ func (q *Queries) ApplyCounts(ctx context.Context, arg ApplyCountsParams) error 
 	return err
 }
 
+const applyWake = `-- name: ApplyWake :one
+WITH cur AS (
+    SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = $1::uuid FOR NO KEY UPDATE SKIP LOCKED
+), up AS (
+    INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
+    SELECT $1::uuid, $2::bool, false, coalesce($3::timestamptz, now())
+    WHERE (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = $1::uuid))
+      AND NOT EXISTS (
+        SELECT 1 FROM cur WHERE CASE WHEN $2::bool THEN cur.is_ready OR (cur.is_full AND NOT $4::bool) ELSE cur.due_at <= coalesce($3::timestamptz, now()) END)
+    ON CONFLICT (organization_id) DO UPDATE SET
+        is_ready = CASE WHEN $2::bool THEN (NOT job_orgs.is_full OR $4::bool) OR job_orgs.is_ready ELSE job_orgs.is_ready END,
+        is_full = CASE WHEN $2::bool AND $4::bool THEN false ELSE job_orgs.is_full END,
+        due_at = least(job_orgs.due_at, excluded.due_at)
+    RETURNING 1
+)
+SELECT (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = $1::uuid))::bool AS applied
+`
+
+type ApplyWakeParams struct {
+	OrgID  uuid.UUID
+	Ready  bool
+	DueAt  *time.Time
+	Clears bool
+}
+
+// What the wakes of an Organization say, written into its row of the round: the Organization is in the round when a job is ready (and
+// it is not at its limit, or a job ended), or is looked at again when the time comes. It writes nothing when the row already says so.
+// It says whether it could: false when another transaction holds the row (a visit), which is skipped, never waited for, and the wakes
+// are kept for a later pass.
+func (q *Queries) ApplyWake(ctx context.Context, arg ApplyWakeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, applyWake,
+		arg.OrgID,
+		arg.Ready,
+		arg.DueAt,
+		arg.Clears,
+	)
+	var applied bool
+	err := row.Scan(&applied)
+	return applied, err
+}
+
 const cancelJob = `-- name: CancelJob :execrows
 DELETE FROM kernel.jobs WHERE org_id = $1 AND id = $2 AND state IN ('scheduled', 'pending')
 `
@@ -289,6 +330,21 @@ DELETE FROM kernel.job_count_changes WHERE organization_id = $1
 // and a change added since stays.
 func (q *Queries) DeleteChanges(ctx context.Context, orgID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteChanges, orgID)
+	return err
+}
+
+const deleteWakes = `-- name: DeleteWakes :exec
+DELETE FROM kernel.job_wakes WHERE organization_id = $1 AND id = ANY ($2::uuid[])
+`
+
+type DeleteWakesParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// The wakes that were applied are removed, in the transaction that applied them.
+func (q *Queries) DeleteWakes(ctx context.Context, arg DeleteWakesParams) error {
+	_, err := q.db.Exec(ctx, deleteWakes, arg.OrgID, arg.Ids)
 	return err
 }
 
@@ -555,6 +611,39 @@ func (q *Queries) InsertJobs(ctx context.Context, arg InsertJobsParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const insertWake = `-- name: InsertWake :exec
+INSERT INTO kernel.job_wakes (id, organization_id, is_ready, is_full_clear, due_at)
+VALUES ($1::uuid, $2::uuid, $3::bool, $4::bool,
+        CASE WHEN $3::bool THEN coalesce($5::timestamptz, now())
+             ELSE coalesce($6::timestamptz, $5::timestamptz, now()) + interval '1 millisecond' * $7::bigint END)
+`
+
+type InsertWakeParams struct {
+	ID      uuid.UUID
+	OrgID   uuid.UUID
+	Ready   bool
+	Clears  bool
+	Now     *time.Time
+	RunAt   *time.Time
+	DelayMs int64
+}
+
+// Says the Organization has work or that a job of one at its limit ended. It only adds a row: it takes no lock on the Organization's
+// row of the round or on any row another transaction holds, so nothing a request does can stand in the way of a claim. A ready job
+// is due now; a later one is due at its time.
+func (q *Queries) InsertWake(ctx context.Context, arg InsertWakeParams) error {
+	_, err := q.db.Exec(ctx, insertWake,
+		arg.ID,
+		arg.OrgID,
+		arg.Ready,
+		arg.Clears,
+		arg.Now,
+		arg.RunAt,
+		arg.DelayMs,
+	)
+	return err
 }
 
 const listExpiredLeases = `-- name: ListExpiredLeases :many
@@ -1070,101 +1159,48 @@ func (q *Queries) SumChanges(ctx context.Context, orgID uuid.UUID) (SumChangesRo
 	return i, err
 }
 
-const touchOrganization = `-- name: TouchOrganization :exec
-WITH r AS (
-    SELECT coalesce($3::timestamptz, $4::timestamptz, now()) + interval '1 millisecond' * $5::bigint AS run_at,
-           coalesce($4::timestamptz, now()) AS now
-), cur AS (
-    SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = $1::uuid FOR NO KEY UPDATE
-)
-INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
-SELECT $1::uuid, $2::bool, false, CASE WHEN $2::bool THEN r.now ELSE r.run_at END
-FROM r
-WHERE NOT EXISTS (
-    SELECT 1 FROM cur WHERE CASE WHEN $2::bool THEN cur.is_ready OR cur.is_full ELSE cur.due_at <= r.run_at END
-)
-ON CONFLICT (organization_id) DO UPDATE SET
-    is_ready = (excluded.is_ready AND NOT job_orgs.is_full) OR job_orgs.is_ready,
-    due_at = least(job_orgs.due_at, excluded.due_at)
+const takeWakes = `-- name: TakeWakes :many
+SELECT id, is_ready, is_full_clear, due_at FROM kernel.job_wakes
+WHERE organization_id = $1
+ORDER BY id
+LIMIT $2::int
+FOR UPDATE SKIP LOCKED
 `
 
-type TouchOrganizationParams struct {
-	OrgID   uuid.UUID
-	Ready   bool
-	RunAt   *time.Time
-	Now     *time.Time
-	DelayMs int64
-}
-
-// Says the Organization has work: a ready job puts it in the round (unless it is at its limit), a later one sets when to look
-// again. It writes nothing when the row already says so, and takes the row's lock that a write takes (no key update), held until the transaction ends: the
-// claim path skips a row it finds so held and leaves the Organization for its next pass, so it never decides an Organization is idle
-// while a job is being added, and never waits. Two requests of one Organization wait for each other here (taking the lock first, not
-// upgrading a shared one, so they cannot deadlock); no other Organization's work does.
-func (q *Queries) TouchOrganization(ctx context.Context, arg TouchOrganizationParams) error {
-	_, err := q.db.Exec(ctx, touchOrganization,
-		arg.OrgID,
-		arg.Ready,
-		arg.RunAt,
-		arg.Now,
-		arg.DelayMs,
-	)
-	return err
-}
-
-const touchOrganizationFree = `-- name: TouchOrganizationFree :exec
-WITH r AS (
-    SELECT coalesce($3::timestamptz, $4::timestamptz, now()) + interval '1 millisecond' * $5::bigint AS run_at,
-           coalesce($4::timestamptz, now()) AS now
-), cur AS (
-    SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = $1::uuid FOR NO KEY UPDATE SKIP LOCKED
-)
-INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
-SELECT $1::uuid, $2::bool, false, CASE WHEN $2::bool THEN r.now ELSE r.run_at END
-FROM r
-WHERE (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = $1::uuid)) AND NOT EXISTS (
-    SELECT 1 FROM cur WHERE CASE WHEN $2::bool THEN cur.is_ready OR cur.is_full ELSE cur.due_at <= r.run_at END
-)
-ON CONFLICT (organization_id) DO UPDATE SET
-    is_ready = (excluded.is_ready AND NOT job_orgs.is_full) OR job_orgs.is_ready,
-    due_at = least(job_orgs.due_at, excluded.due_at)
-`
-
-type TouchOrganizationFreeParams struct {
-	OrgID   uuid.UUID
-	Ready   bool
-	RunAt   *time.Time
-	Now     *time.Time
-	DelayMs int64
-}
-
-// TouchOrganization for the server's own writes (a failed try, a hand-back, the next run of a schedule), which never wait for a
-// lock a request holds: a row held by another transaction is left as it is, and the Organization is looked at again when the lease
-// of the job that was running ends at the latest (every visit works out when from the jobs). A row that does not exist yet is made.
-func (q *Queries) TouchOrganizationFree(ctx context.Context, arg TouchOrganizationFreeParams) error {
-	_, err := q.db.Exec(ctx, touchOrganizationFree,
-		arg.OrgID,
-		arg.Ready,
-		arg.RunAt,
-		arg.Now,
-		arg.DelayMs,
-	)
-	return err
-}
-
-const wakeOrganization = `-- name: WakeOrganization :exec
-UPDATE kernel.job_orgs SET is_ready = true, is_full = false, due_at = coalesce($1::timestamptz, now())
-WHERE organization_id = ANY (ARRAY(SELECT w.organization_id FROM kernel.job_orgs w WHERE w.organization_id = $2 AND w.is_full FOR UPDATE SKIP LOCKED))
-`
-
-type WakeOrganizationParams struct {
-	Now   *time.Time
+type TakeWakesParams struct {
 	OrgID uuid.UUID
+	Batch int32
 }
 
-// A job ended: an Organization that was at its limit is in the round again.
-// A row held by a request is left: the Organization is looked at again after its recheck delay, and never waited for.
-func (q *Queries) WakeOrganization(ctx context.Context, arg WakeOrganizationParams) error {
-	_, err := q.db.Exec(ctx, wakeOrganization, arg.Now, arg.OrgID)
-	return err
+type TakeWakesRow struct {
+	ID          uuid.UUID
+	IsReady     bool
+	IsFullClear bool
+	DueAt       time.Time
+}
+
+// The Organization's wakes, oldest first, a batch at a time, skipping any that another server holds.
+func (q *Queries) TakeWakes(ctx context.Context, arg TakeWakesParams) ([]TakeWakesRow, error) {
+	rows, err := q.db.Query(ctx, takeWakes, arg.OrgID, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TakeWakesRow{}
+	for rows.Next() {
+		var i TakeWakesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.IsReady,
+			&i.IsFullClear,
+			&i.DueAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

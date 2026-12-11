@@ -193,7 +193,28 @@ func (q *Queue) complete(ctx context.Context, tx tenancy.Tx, c *claimed, entry k
 			return err
 		}
 	}
-	return jq.WakeOrganization(ctx, jobsdb.WakeOrganizationParams{OrgID: c.scope.Organization().ID(), Now: q.now()})
+	return q.ended(ctx, jq, c)
+}
+
+// ended tells the round a job of an Organization that was at its limit when the job was claimed has ended, so its next job can be
+// claimed: it adds a wake, which takes no lock.
+func (q *Queue) ended(ctx context.Context, jq *jobsdb.Queries, c *claimed) error {
+	org := c.scope.Organization().ID()
+	// The job is already gone from this transaction's view: the Organization was at its limit when the others still running are one
+	// short of it. Two jobs that end at once may both see it and both add a wake, which costs a row.
+	if c.limit > 1 {
+		running, err := jq.CountRunning(ctx, jobsdb.CountRunningParams{OrgID: org, Cap: clamp32(int(min(c.limit, 1<<30)))})
+		if err != nil || int64(running)+1 < c.limit {
+			return err
+		}
+	}
+	// The Organization's row is written at once when no one holds it (this is the server's own path, which skips a held row and never
+	// waits); when a visit holds it the wake is added as a row, to be applied on a later pass.
+	applied, err := jq.ApplyWake(ctx, jobsdb.ApplyWakeParams{OrgID: org, Ready: true, Clears: true, DueAt: q.now()})
+	if err != nil || applied {
+		return err
+	}
+	return q.wake(ctx, jq, org, true, true, nil, 0)
 }
 
 // callHandler runs the handler on a task of its own, so that a panic comes back as an error of the run, which rolls the
@@ -208,7 +229,7 @@ func (q *Queue) enqueueNext(ctx context.Context, tx tenancy.Tx, c *claimed, entr
 	if err != nil {
 		return err
 	}
-	_, err = q.Enqueue(ctx, tx, c.scope, c.kind, nil, RunAt(nextRun(entry, c.scope.Organization().ID(), now)), DedupKey(scheduleKey), withoutWaiting())
+	_, err = q.Enqueue(ctx, tx, c.scope, c.kind, nil, RunAt(nextRun(entry, c.scope.Organization().ID(), now)), DedupKey(scheduleKey))
 	return err
 }
 
@@ -262,10 +283,10 @@ func (q *Queue) fail(base context.Context, c *claimed, entry kindEntry, cause er
 					return err
 				}
 			}
-		} else if err = jobsdb.New(tx).TouchOrganizationFree(ctx, jobsdb.TouchOrganizationFreeParams{OrgID: c.scope.Organization().ID(), Ready: false, Now: q.now(), DelayMs: delay.Milliseconds()}); err != nil {
+		} else if err = q.wake(ctx, jq, c.scope.Organization().ID(), false, false, nil, delay); err != nil {
 			return err
 		}
-		return jq.WakeOrganization(ctx, jobsdb.WakeOrganizationParams{OrgID: c.scope.Organization().ID(), Now: q.now()})
+		return q.ended(ctx, jq, c)
 	})
 	if err != nil {
 		q.obs.Error("record failure", err)
@@ -290,7 +311,10 @@ func (q *Queue) unrunnable(base context.Context, c *claimed, reason string) Outc
 		if err != nil || n == 0 {
 			return err
 		}
-		return jq.TouchOrganizationFree(ctx, jobsdb.TouchOrganizationFreeParams{OrgID: c.scope.Organization().ID(), Ready: false, Now: q.now(), DelayMs: q.cfg.Hold.Milliseconds()})
+		if err = q.wake(ctx, jq, c.scope.Organization().ID(), false, false, nil, q.cfg.Hold); err != nil {
+			return err
+		}
+		return q.ended(ctx, jq, c)
 	})
 	if err != nil {
 		q.obs.Error("hand back job", err)
@@ -306,7 +330,7 @@ func (q *Queue) park(base context.Context, c *claimed, reason string) Outcome {
 		if _, err := jq.ParkJob(ctx, jobsdb.ParkJobParams{OrgID: c.scope.Organization().ID(), ID: c.id, Fence: c.fence, Now: q.now(), ParkReason: reason}); err != nil {
 			return err
 		}
-		return jq.WakeOrganization(ctx, jobsdb.WakeOrganizationParams{OrgID: c.scope.Organization().ID(), Now: q.now()})
+		return q.ended(ctx, jq, c)
 	})
 	if err != nil {
 		q.obs.Error("park job", err)
@@ -331,7 +355,7 @@ func (q *Queue) releaseJob(ctx context.Context, c *claimed) error {
 		if err != nil || n == 0 {
 			return err
 		}
-		return jq.TouchOrganizationFree(ctx, jobsdb.TouchOrganizationFreeParams{OrgID: c.scope.Organization().ID(), Ready: true, Now: q.now()})
+		return q.wake(ctx, jq, c.scope.Organization().ID(), true, true, nil, 0)
 	})
 }
 

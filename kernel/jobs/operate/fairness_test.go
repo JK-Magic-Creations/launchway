@@ -30,6 +30,7 @@ func (w *world) enqueueMany(scope tenancy.Scope, kind string, n int, opts ...Opt
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.wakeUp(scope)
 }
 
 // perOrg counts the runs of a kind for each Organization.

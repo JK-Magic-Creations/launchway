@@ -2,6 +2,7 @@ package operate
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
@@ -23,19 +25,31 @@ import (
 var start = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 
 // counter is an Observer that counts what the part does.
+// backlog is one report of the changes and wakes that wait.
+type backlog struct {
+	changes int64
+	oldest  time.Duration
+	wakes   int64
+}
+
 type counter struct {
-	mu       sync.Mutex
-	rounds   map[string]int
-	claims   int
-	finished map[Outcome]int
-	late     []string
-	errs     []string
+	mu     sync.Mutex
+	rounds map[string]int
+	claims int
+	// longestWait is the longest a job was ready before it was claimed.
+	longestWait time.Duration
+	finished    map[Outcome]int
+	late        []string
+	errs        []string
+	errTexts    []string
 	// leakedNow is the last count of leaked runs told for each kind, and leakedMax the largest of any.
 	leakedNow map[string]int
 	leakedMax int
 	// view is the last counts told, and views how many times.
 	view  View
 	views int
+	// backlogs is every backlog told.
+	backlogs []backlog
 	// target and done: done is closed when target jobs have succeeded.
 	target int
 	done   chan struct{}
@@ -51,10 +65,11 @@ func (c *counter) Round(name string) {
 	c.rounds[name]++
 }
 
-func (c *counter) Claimed(string, time.Duration) {
+func (c *counter) Claimed(_ string, waited time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.claims++
+	c.longestWait = max(c.longestWait, waited)
 }
 
 func (c *counter) Finished(_ string, o Outcome, _ time.Duration) {
@@ -66,16 +81,23 @@ func (c *counter) Finished(_ string, o Outcome, _ time.Duration) {
 	}
 }
 
-func (c *counter) Error(op string, _ error) {
+func (c *counter) Error(op string, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.errs = append(c.errs, op)
+	c.errTexts = append(c.errTexts, op+": "+testlib.ErrorText(err))
 }
 
 func (c *counter) Late(name string, _ time.Duration, reason string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.late = append(c.late, name+":"+reason)
+}
+
+func (c *counter) Backlog(changes int64, oldest time.Duration, wakes int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.backlogs = append(c.backlogs, backlog{changes: changes, oldest: oldest, wakes: wakes})
 }
 
 func (c *counter) Counts(v View) {
@@ -165,14 +187,23 @@ func (w *world) enqueue(scope tenancy.Scope, kind string, payload any, opts ...O
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.wakeUp(scope)
 	return id
+}
+
+// wakeUp applies the wakes of the Organization, as a server would a moment after the request committed.
+func (w *world) wakeUp(scope tenancy.Scope) {
+	w.t.Helper()
+	if err := w.q.applyWakes(w.t.Context(), []uuid.UUID{scope.Organization().ID()}); err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 // step takes one visit to the round and runs what it claims, in this goroutine; it says how many jobs it ran.
 func (w *world) step(q *Queue) int {
 	w.t.Helper()
 	ctx := w.t.Context()
-	orgs, err := q.takeTurns(ctx)
+	orgs, err := takeTurnsApplied(ctx, q)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -299,4 +330,30 @@ func await(ctx context.Context, t *testing.T, what string, holds func(context.Co
 		}
 	}
 	t.Fatalf("%s did not happen within thirty seconds", what)
+}
+
+// takeTurnsApplied is the next batch of the round once the wakes that wait have been applied, as a worker would have them.
+func takeTurnsApplied(ctx context.Context, q *Queue) ([]uuid.UUID, error) {
+	orgs, woken, err := q.takeTurns(ctx)
+	if err != nil || len(woken) == 0 {
+		return orgs, err
+	}
+	if err = q.applyWakes(ctx, woken); err != nil {
+		return nil, err
+	}
+	orgs, _, err = q.takeTurns(ctx)
+	return orgs, err
+}
+
+// texts are the messages of the errors told for the operation.
+func (c *counter) texts(op string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for _, e := range c.errTexts {
+		if strings.HasPrefix(e, op+": ") {
+			out = append(out, e)
+		}
+	}
+	return out
 }

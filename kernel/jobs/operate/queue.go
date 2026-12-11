@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,6 +29,10 @@ const (
 	DefaultHang = 5 * time.Minute
 	// DefaultViewEvery is how often a server tells the Observer how many jobs the cell has in each state.
 	DefaultViewEvery = 10 * time.Second
+	// DefaultPeerEvery is how often a server says it is alive.
+	DefaultPeerEvery = 5 * time.Second
+	// DefaultFoldEvery is how long a fold waits when nothing is left to fold.
+	DefaultFoldEvery = time.Second
 	// DefaultPool and DefaultTxLimit are the data layer's defaults for the size of the pool and its limit on an idle transaction.
 	DefaultPool    = 10
 	DefaultTxLimit = 30 * time.Second
@@ -89,6 +94,13 @@ type Config struct {
 	FullRecheck time.Duration
 	// ViewEvery is how often each server reads the cell's counts and tells the Observer; zero is DefaultViewEvery.
 	ViewEvery time.Duration
+	// PeerEvery is how often a server says it is alive and learns which servers are, to share the round with them; zero is
+	// DefaultPeerEvery. A server not heard of for three times it is taken to be gone.
+	PeerEvery time.Duration
+	// FoldEvery is how long a fold of the counts waits after it has folded every change there was; it goes on at once when the
+	// changes were more than it could fold in a pass (a backlog), so a large backlog is folded as fast as the server can. Zero is
+	// DefaultFoldEvery.
+	FoldEvery time.Duration
 }
 
 func (c Config) withDefaults() Config {
@@ -105,6 +117,8 @@ func (c Config) withDefaults() Config {
 	c.TxLimit = orDuration(c.TxLimit, DefaultTxLimit)
 	c.FullRecheck = orDuration(c.FullRecheck, 5*time.Second)
 	c.ViewEvery = orDuration(c.ViewEvery, DefaultViewEvery)
+	c.PeerEvery = orDuration(c.PeerEvery, DefaultPeerEvery)
+	c.FoldEvery = orDuration(c.FoldEvery, DefaultFoldEvery)
 	if c.Observer == nil {
 		c.Observer = silent{}
 	}
@@ -135,9 +149,22 @@ type Queue struct {
 	// cursor is the Organization this server stopped at in the round; the next read starts after it. Guarded by cursorMu.
 	cursor   uuid.UUID
 	cursorMu sync.Mutex
+	// wakeAfter is the Organization the last read of the wakes stopped at, and share this server's part of the round. Guarded by cursorMu.
+	wakeAfter uuid.UUID
+	share     share
 	// foldAfter is the Organization the last fold of counts stopped at. Guarded by foldMu.
 	foldAfter uuid.UUID
 	foldMu    sync.Mutex
+	// scopes remembers the Scope of the Organizations the server has served: the door reads the Organization's state again for every
+	// transaction, so the state in a remembered scope is never relied on. Guarded by scopeMu.
+	scopes  map[uuid.UUID]tenancy.Scope
+	scopeMu sync.Mutex
+	// applying holds the Organizations whose wakes a worker of this server is applying, and folding those whose counts a fold of this
+	// server is adding up: a second worker does not, since the database would show it nothing (or, for a fold, a conflict).
+	applying orgSet
+	// behind says the last pass of a fold spent its budget without emptying the backlog.
+	behind  atomic.Bool
+	folding orgSet
 	// owed are the jobs claimed for an Organization that was suspended before their handler began, to be handed back when it is
 	// served again. Guarded by owedMu.
 	owed   []*claimed
@@ -177,7 +204,7 @@ func NewQueue(cfg Config) (*Queue, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Queue{cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name, beat: make(chan struct{}, 1), cursor: start}, nil
+	return &Queue{cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name, beat: make(chan struct{}, 1), cursor: start, scopes: map[uuid.UUID]tenancy.Scope{}, applying: orgSet{m: map[uuid.UUID]bool{}}, folding: orgSet{m: map[uuid.UUID]bool{}}}, nil
 }
 
 // fits refuses a configuration whose use of the pool could starve the program's own requests, or a kind that works in a transaction
@@ -239,8 +266,6 @@ type options struct {
 	maxAttempts int32
 	timeout     time.Duration
 	version     int32
-	// free says the write that tells the round never waits for a lock a request holds (the server's own enqueues).
-	free bool
 }
 
 // RunAt makes the job wait for the time. The time is the database's: a clock that is ahead or behind it moves the job.
@@ -448,16 +473,19 @@ func (q *Queue) holdTimeout(kind string, o *options) error {
 	return nil
 }
 
-// touch tells the round that the Organization has work, in the same transaction as the job.
+// touch tells the round that the Organization has work, in the same transaction as the job: it adds a row (a wake) and takes no lock.
 func (q *Queue) touch(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, o options) error {
-	if o.free {
-		return wrongOrganization(jq.TouchOrganizationFree(ctx, jobsdb.TouchOrganizationFreeParams{
-			OrgID: org, Ready: o.delay == 0 && o.runAt == nil, RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
-		}))
+	return wrongOrganization(q.wake(ctx, jq, org, o.delay == 0 && o.runAt == nil, false, o.runAt, o.delay))
+}
+
+// wake adds a wake of the Organization: a ready job (ready), a job that ended in an Organization that was at its limit (clears), or a
+// later time to look. It only adds a row, so no transaction that writes it waits for another or makes another wait.
+func (q *Queue) wake(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, ready, clears bool, runAt *time.Time, delay time.Duration) error {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return err
 	}
-	return wrongOrganization(jq.TouchOrganization(ctx, jobsdb.TouchOrganizationParams{
-		OrgID: org, Ready: o.delay == 0 && o.runAt == nil, RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
-	}))
+	return jq.InsertWake(ctx, jobsdb.InsertWakeParams{ID: id, OrgID: org, Ready: ready, Clears: clears, RunAt: runAt, Now: q.now(), DelayMs: delay.Milliseconds()})
 }
 
 // Cancel removes a job that has not started and says whether it did; a job that is running is left to finish.
@@ -603,6 +631,30 @@ func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
 var _ error = (*failure)(nil)
 
+// orgSet is a set of Organizations that one piece of work at a time may hold.
+type orgSet struct {
+	mu sync.Mutex
+	m  map[uuid.UUID]bool
+}
+
+// begin takes the Organization, and says false when it is already taken.
+func (s *orgSet) begin(org uuid.UUID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m[org] {
+		return false
+	}
+	s.m[org] = true
+	return true
+}
+
+// end gives the Organization back.
+func (s *orgSet) end(org uuid.UUID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.m, org)
+}
+
 // clamp32 is n held to what an int32 can carry.
 func clamp32(n int) int32 {
 	if n > math.MaxInt32 {
@@ -637,6 +689,3 @@ func (q *Queue) OperatorView(ctx context.Context) (View, error) {
 	})
 	return v, err
 }
-
-// withoutWaiting is the server's own enqueue, whose write to the round never waits for a lock a request holds.
-func withoutWaiting() Option { return func(o *options) { o.free = true } }

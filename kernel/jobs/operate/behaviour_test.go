@@ -111,7 +111,7 @@ func (w *world) claimRounds(rounds int) []*claimed {
 	ctx := w.t.Context()
 	var held []*claimed
 	for range rounds {
-		orgs, err := w.q.takeTurns(ctx)
+		orgs, err := takeTurnsApplied(ctx, w.q)
 		if err != nil {
 			w.t.Fatal(err)
 		}
@@ -313,7 +313,7 @@ func TestAClaimedJobWhoseWorkerDiedIsRunAgainOnceAfterItsLeaseEnds(t *testing.T)
 	a := w.org("crash-a")
 	w.enqueue(a, "note", `"x"`)
 	ctx := t.Context()
-	orgs, err := w.q.takeTurns(ctx)
+	orgs, err := takeTurnsApplied(ctx, w.q)
 	if err != nil || len(orgs) != 1 {
 		t.Fatalf("%v %v", orgs, err)
 	}
@@ -340,7 +340,7 @@ func claimFrom(t *testing.T, q *Queue) *claimed {
 	t.Helper()
 	ctx := t.Context()
 	for range 3 {
-		orgs, err := q.takeTurns(ctx)
+		orgs, err := takeTurnsApplied(ctx, q)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
@@ -19,7 +21,7 @@ func turnsTaken(t *testing.T, w *world, n int) time.Duration {
 	ctx := t.Context()
 	from := databaseTime(t, w)
 	for i := range n {
-		orgs, err := w.q.takeTurns(ctx)
+		orgs, err := takeTurnsApplied(ctx, w.q)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,6 +116,9 @@ func TestPromotingDueOrganizationsReadsThroughAnIndexWithAndWithoutStatistics(t 
 					return e
 				})
 				if err != nil {
+					return err
+				}
+				if err = w.q.applyWakes(ctx, []uuid.UUID{scopes[i].Organization().ID()}); err != nil {
 					return err
 				}
 			}

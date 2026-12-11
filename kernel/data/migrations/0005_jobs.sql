@@ -109,6 +109,42 @@ $$;
 CREATE TRIGGER job_orgs_bound BEFORE INSERT OR UPDATE OR DELETE ON kernel.job_orgs
     FOR EACH ROW EXECUTE FUNCTION kernel.job_orgs_bound();
 
+-- A wake: a row that says an Organization has work, or that a job of an Organization at its limit ended. A request (an enqueue, a
+-- retry) and the server's own writes (a failed try, a hand-back, an end) only ever add a row here: none of them takes a lock on the
+-- Organization's row of the round, so no transaction of an Organization's requests can stop its own jobs, or anyone's, from being
+-- claimed. The server reads the wakes of an Organization in a transaction of that Organization, writes what they say into its row of the
+-- round, and removes them in the same transaction: a wake is never lost (it goes only with the write it asks for), and one the server
+-- could not apply because the row was held stays and is applied on a later pass.
+--
+--   is_ready     a job is ready: the Organization is in the round (unless it is at its limit)
+--   is_full_clear  a job ended: an Organization that was at its limit is in the round again
+--   due_at       when the Organization next needs a look (now for a ready job)
+CREATE TABLE kernel.job_wakes (
+    id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    is_ready bool NOT NULL,
+    is_full_clear bool NOT NULL,
+    due_at timestamptz NOT NULL,
+    CONSTRAINT job_wakes_pkey PRIMARY KEY (id)
+) WITH (fillfactor = 100, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 200, autovacuum_analyze_scale_factor = 0, autovacuum_analyze_threshold = 500);
+
+CREATE INDEX job_wakes_organization_id_id_idx ON kernel.job_wakes (organization_id, id);
+
+CREATE TRIGGER job_wakes_bound BEFORE INSERT OR UPDATE OR DELETE ON kernel.job_wakes
+    FOR EACH ROW EXECUTE FUNCTION kernel.job_orgs_bound();
+
+-- The servers of the cell that are alive: each writes its row now and then, and the servers that have a row that is recent share the
+-- round between them (each takes the Organizations whose place among the ready ones its own place among the servers names), so two
+-- servers do not visit the same Organizations at the same time.
+CREATE TABLE kernel.job_servers (
+    id uuid NOT NULL,
+    name text NOT NULL,
+    seen_at timestamptz NOT NULL,
+    CONSTRAINT job_servers_pkey PRIMARY KEY (id),
+    CONSTRAINT job_servers_name_key UNIQUE (name),
+    CONSTRAINT job_servers_name_check CHECK (length(name) BETWEEN 1 AND 200)
+) WITH (fillfactor = 50, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 20);
+
 -- How many jobs each Organization has in each state, and when its oldest ready job was due: what the operator reads to see the
 -- whole cell without counting the jobs. The changes are written by triggers on the jobs table, in the statement that changes the
 -- jobs, as rows that are only ever added (kernel.job_count_changes): adding a row waits for nothing, so no transaction that
@@ -142,10 +178,13 @@ CREATE TABLE kernel.job_count_changes (
     parked bigint NOT NULL,
     joined_oldest_at timestamptz,
     left_oldest_at timestamptz,
+    changed_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT job_count_changes_pkey PRIMARY KEY (id)
 ) WITH (fillfactor = 70, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 200, autovacuum_analyze_scale_factor = 0, autovacuum_analyze_threshold = 500);
 
 CREATE INDEX job_count_changes_organization_id_idx ON kernel.job_count_changes (organization_id);
+-- The age of the oldest change nobody has folded: the first entry of this index.
+CREATE INDEX job_count_changes_changed_at_idx ON kernel.job_count_changes (changed_at);
 
 CREATE TRIGGER job_count_changes_bound BEFORE INSERT OR UPDATE OR DELETE ON kernel.job_count_changes
     FOR EACH ROW EXECUTE FUNCTION kernel.job_orgs_bound();
@@ -196,7 +235,7 @@ BEGIN
     FROM (
         SELECT o.org_id, o.state AS old_state, o.run_at AS old_run_at, n.state AS new_state, n.run_at AS new_run_at
         FROM old_rows o JOIN new_rows n ON n.org_id = o.org_id AND n.id = o.id
-        WHERE o.state <> n.state OR (n.state = 'pending' AND o.run_at <> n.run_at)
+        WHERE o.state <> n.state
     ) m
     GROUP BY m.org_id;
     RETURN NULL;
