@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/cleanup"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
@@ -314,7 +315,7 @@ func TestStaleDatabasesAreRecognisedByTheirDate(t *testing.T) {
 // dropAll removes databases a test made, whichever of them exist.
 func dropAll(t *testing.T, admin string, names ...string) {
 	t.Helper()
-	ctx, cancel := CleanupContext()
+	ctx, cancel := cleanup.Context()
 	defer cancel()
 	for _, name := range names {
 		if name == "" {

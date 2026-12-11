@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/cleanup"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
@@ -129,7 +130,7 @@ func ProbeLogin(t testing.TB, db *pgxpool.Pool, script string) *pgxpool.Pool {
 		t.Fatalf("probe script %s: %v", script, err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := CleanupContext()
+		ctx, cancel := cleanup.Context()
 		defer cancel()
 		if derr := runScript(ctx, databaseURL(admin, database), dropProbes(suffix)); derr != nil {
 			t.Logf("drop the probe roles: %v", derr)
@@ -198,7 +199,7 @@ func cloneURL(t testing.TB, login string, sources []data.Source, empty bool) str
 	}
 	// The sweep (see sweep) is the backstop for a run that is killed before its cleanups run.
 	t.Cleanup(func() {
-		ctx, cancel := CleanupContext()
+		ctx, cancel := cleanup.Context()
 		defer cancel()
 		if derr := dropDatabase(ctx, admin, name); derr != nil {
 			t.Logf("drop %s: %v", name, derr)
