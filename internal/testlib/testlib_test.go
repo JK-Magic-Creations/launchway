@@ -1,6 +1,7 @@
 package testlib
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -158,5 +159,11 @@ func TestPinSurfaceFailsOnAnyDifference(t *testing.T) {
 	r := &recorder{TB: t}
 	if !catch(func() { PinSurface(r, filepath.Join(dir, "missing"), nil) }) {
 		t.Error("a missing directory was accepted")
+	}
+}
+
+func TestErrorTextIsTheTextOfTheError(t *testing.T) {
+	if got := ErrorText(errors.New("boom")); got != "boom" {
+		t.Fatalf("got %q", got)
 	}
 }

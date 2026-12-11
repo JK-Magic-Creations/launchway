@@ -52,6 +52,9 @@ func Check(r io.Reader, floor float64) (Result, error) {
 		}
 		match := pattern.FindStringSubmatch(line)
 		if match == nil {
+			if f := strings.Fields(line); len(f) >= 3 && f[0] == "ok" && !strings.Contains(line, "coverage:") {
+				res.Problems = append(res.Problems, f[1]+": its tests passed but printed no coverage line (a test main that skips the run?)")
+			}
 			continue
 		}
 		percent, err := strconv.ParseFloat(match[2], 64)

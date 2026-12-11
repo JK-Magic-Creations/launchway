@@ -2,6 +2,8 @@ package archtest
 
 import (
 	"go/ast"
+	"go/constant"
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -16,22 +18,30 @@ func isTestingType(s *source, e ast.Expr, name string) bool {
 	return ok && sel.Sel.Name == name && objKey(s.info.Uses[sel.Sel]) == "testing."+name
 }
 
-// checkTestMain refuses a TestMain that calls os.Exit with anything but the result of m.Run().
+// checkTestMain refuses a TestMain that is anything but `os.Exit(m.Run())`: one that does not run the tests,
+// runs something first or exits with another code. A package whose tests ran no test prints no coverage line,
+// which the coverage gate refuses too.
 func checkTestMain(s *source, _ rule) []hit {
 	var out []hit
 	for _, decl := range s.file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil || fn.Name.Name != "TestMain" || fn.Body == nil {
-			continue
+		if ok && fn.Recv == nil && fn.Name.Name == "TestMain" && !sanctionedTestMain(s, fn) {
+			out = append(out, hit{fn.Pos(), "TestMain is anything but the one form os.Exit(m.Run())"})
 		}
-		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			if call, ok := n.(*ast.CallExpr); ok && objKey(calleeObject(s.info, call.Fun)) == "os.Exit" && !exitsWithRun(s, call) {
-				out = append(out, hit{call.Pos(), "os.Exit in TestMain with something other than the result of m.Run()"})
-			}
-			return true
-		})
 	}
 	return out
+}
+
+func sanctionedTestMain(s *source, fn *ast.FuncDecl) bool {
+	if fn.Body == nil || len(fn.Body.List) != 1 {
+		return false
+	}
+	stmt, ok := fn.Body.List[0].(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	call, ok := stmt.X.(*ast.CallExpr)
+	return ok && objKey(calleeObject(s.info, call.Fun)) == "os.Exit" && exitsWithRun(s, call)
 }
 
 // exitsWithRun reports whether the call is os.Exit(m.Run()).
@@ -39,16 +49,17 @@ func exitsWithRun(s *source, call *ast.CallExpr) bool {
 	if len(call.Args) != 1 {
 		return false
 	}
-	inner, ok := ast.Unparen(call.Args[0]).(*ast.CallExpr)
-	return ok && objKey(calleeObject(s.info, inner.Fun)) == "testing.M.Run"
+	inner, ok := call.Args[0].(*ast.CallExpr)
+	return ok && len(inner.Args) == 0 && objKey(calleeObject(s.info, inner.Fun)) == "testing.M.Run"
 }
 
 var failureMethods = []string{"Error", "Errorf", "Fatal", "Fatalf", "Fail", "FailNow"}
 
-// checkNoAssertion refuses a Test function that cannot fail: one with no call of the Error or Fatal
-// family on a testing value, no call of a function that takes a testing.TB or a *testing.T (a helper
-// that asserts for it), and no call of anything from the repository's one test helper package. Calls
-// inside the closures of subtests count.
+// checkNoAssertion refuses a Test function that cannot fail. It needs a call of the Error or Fatal family
+// on a testing value, or a call of a function of this repository that takes a testing value and whose own body
+// reaches such a call, and the call must be reachable: not under a condition that is constant false, not after
+// a statement that ends the function. A closure counts when it is called on the spot, deferred, or handed to
+// t.Run. Naming a helper without calling it (`_ = testlib.X`) counts for nothing.
 func checkNoAssertion(s *source, _ rule) []hit {
 	var out []hit
 	for _, decl := range s.file.Decls {
@@ -56,8 +67,9 @@ func checkNoAssertion(s *source, _ rule) []hit {
 		if !ok || fn.Recv != nil || fn.Body == nil || !isTestFunc(s, fn) {
 			continue
 		}
-		if !hasAssertion(s, fn.Body) {
-			out = append(out, hit{fn.Pos(), "test " + fn.Name.Name + " has no assertion: it can never fail"})
+		a := &asserter{visiting: map[string]bool{}}
+		if !a.block(s, fn.Body.List) {
+			out = append(out, hit{fn.Pos(), "test " + fn.Name.Name + " has no reachable assertion: it can never fail"})
 		}
 	}
 	return out
@@ -68,45 +80,199 @@ func isTestFunc(s *source, fn *ast.FuncDecl) bool {
 	return strings.HasPrefix(fn.Name.Name, "Test") && len(params) == 1 && len(params[0].Names) <= 1 && isTestingType(s, params[0].Type, "T")
 }
 
-func hasAssertion(s *source, body *ast.BlockStmt) bool {
+// asserter follows helpers into their bodies once each.
+type asserter struct{ visiting map[string]bool }
+
+// block reports whether the statements reach a failure call before something ends them.
+func (a *asserter) block(s *source, stmts []ast.Stmt) bool {
+	for _, st := range stmts {
+		if a.stmt(s, st) {
+			return true
+		}
+		if ends(s, st) {
+			return false
+		}
+	}
+	return false
+}
+
+func (a *asserter) stmt(s *source, st ast.Stmt) bool {
+	switch x := st.(type) {
+	case *ast.ExprStmt:
+		return a.expr(s, x.X)
+	case *ast.AssignStmt:
+		return slices.ContainsFunc(x.Rhs, func(e ast.Expr) bool { return a.expr(s, e) })
+	case *ast.DeclStmt:
+		return false
+	case *ast.DeferStmt:
+		return a.call(s, x.Call)
+	case *ast.BlockStmt:
+		return a.block(s, x.List)
+	case *ast.LabeledStmt:
+		return a.stmt(s, x.Stmt)
+	case *ast.IfStmt:
+		return a.ifStmt(s, x)
+	case *ast.ForStmt:
+		return !constantFalse(s, x.Cond) && a.block(s, x.Body.List)
+	case *ast.RangeStmt:
+		return a.block(s, x.Body.List)
+	case *ast.SwitchStmt:
+		return a.clauses(s, x.Body)
+	case *ast.TypeSwitchStmt:
+		return a.clauses(s, x.Body)
+	case *ast.SelectStmt:
+		return a.clauses(s, x.Body)
+	}
+	return false
+}
+
+func (a *asserter) ifStmt(s *source, x *ast.IfStmt) bool {
+	if x.Init != nil && a.stmt(s, x.Init) {
+		return true
+	}
+	then, other := a.block(s, x.Body.List), x.Else != nil && a.stmt(s, x.Else)
+	switch {
+	case constantFalse(s, x.Cond):
+		return other
+	case constantTrue(s, x.Cond):
+		return then
+	}
+	return then || other || a.expr(s, x.Cond)
+}
+
+// clauses reports whether a switch or select has an asserting case.
+func (a *asserter) clauses(s *source, body *ast.BlockStmt) bool {
+	for _, c := range body.List {
+		switch x := c.(type) {
+		case *ast.CaseClause:
+			if a.block(s, x.Body) {
+				return true
+			}
+		case *ast.CommClause:
+			if a.block(s, x.Body) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func constantBool(s *source, e ast.Expr) (value, known bool) {
+	if e == nil {
+		return false, false
+	}
+	tv, ok := s.info.Types[e]
+	if !ok || tv.Value == nil || tv.Value.Kind() != constant.Bool {
+		return false, false
+	}
+	return constant.BoolVal(tv.Value), true
+}
+
+func constantFalse(s *source, e ast.Expr) bool { v, ok := constantBool(s, e); return ok && !v }
+func constantTrue(s *source, e ast.Expr) bool  { v, ok := constantBool(s, e); return ok && v }
+
+// ends reports whether a statement ends the function, so what follows it never runs.
+func ends(s *source, st ast.Stmt) bool {
+	switch x := st.(type) {
+	case *ast.ReturnStmt:
+		return true
+	case *ast.BranchStmt:
+		return x.Tok == token.GOTO
+	case *ast.ExprStmt:
+		call, ok := x.X.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		key := objKey(calleeObject(s.info, call.Fun))
+		return key == "builtin.panic" || key == "os.Exit" || key == "runtime.Goexit"
+	}
+	return false
+}
+
+// expr reports whether an expression calls a failure call, or a closure or helper that reaches one.
+func (a *asserter) expr(s *source, e ast.Expr) bool {
 	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		if call, ok := n.(*ast.CallExpr); ok && !found && callAsserts(s, call) {
-			found = true
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.CallExpr:
+			if !found && a.call(s, x) {
+				found = true
+			}
 		}
 		return !found
 	})
 	return found
 }
 
-func callAsserts(s *source, call *ast.CallExpr) bool {
-	if obj := calleeObject(s.info, call.Fun); obj != nil && obj.Pkg() != nil {
-		pkg := obj.Pkg().Path()
-		if pkg == "testing" && slices.Contains(failureMethods, obj.Name()) || strings.HasSuffix(pkg, "/internal/testlib") {
-			return true
-		}
+// call reports whether one call is, or reaches, a failure call.
+func (a *asserter) call(s *source, call *ast.CallExpr) bool {
+	if lit, ok := ast.Unparen(call.Fun).(*ast.FuncLit); ok {
+		return a.block(s, lit.Body.List)
 	}
-	t := s.info.TypeOf(call.Fun)
-	if t == nil {
+	obj := calleeObject(s.info, call.Fun)
+	if obj == nil {
 		return false
 	}
-	sig, ok := t.Underlying().(*types.Signature)
-	if !ok {
-		return false
-	}
-	for param := range sig.Params().Variables() {
-		if isTestingValue(param.Type()) {
+	key := objKey(obj)
+	if obj.Pkg() != nil && obj.Pkg().Path() == "testing" {
+		if slices.Contains(failureMethods, obj.Name()) {
 			return true
 		}
+		return obj.Name() == "Run" && slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return a.runArgument(s, arg) })
 	}
-	return false
+	return a.helper(s, call, key)
+}
+
+// runArgument judges what is handed to t.Run: a closure, or a function of the repository.
+func (a *asserter) runArgument(s *source, arg ast.Expr) bool {
+	if lit, ok := ast.Unparen(arg).(*ast.FuncLit); ok {
+		return a.block(s, lit.Body.List)
+	}
+	return a.body(s, objKey(calleeObject(s.info, arg)))
+}
+
+// helper reports whether a call goes to a function of this repository that takes a testing value and whose body
+// reaches a failure call.
+func (a *asserter) helper(s *source, call *ast.CallExpr, key string) bool {
+	sig, ok := s.info.TypeOf(call.Fun).(*types.Signature)
+	if !ok || !slices.ContainsFunc(slices.Collect(sig.Params().Variables()), func(v *types.Var) bool { return isTestingValue(v.Type()) }) {
+		return false
+	}
+	return a.body(s, key)
+}
+
+// body reports whether the function with this key, defined in the repository, reaches a failure call.
+func (a *asserter) body(s *source, key string) bool {
+	if key == "" || a.visiting[key] || s.all == nil {
+		return false
+	}
+	decl, home := s.all.function(key)
+	if decl == nil || decl.Body == nil {
+		return false
+	}
+	a.visiting[key] = true
+	defer delete(a.visiting, key)
+	return a.block(home, decl.Body.List)
+}
+
+// function finds the declaration of a function or method by its key in the files that were type-checked.
+func (s *scanned) function(key string) (*ast.FuncDecl, *source) {
+	for _, src := range s.sources {
+		if !src.typed {
+			continue
+		}
+		for _, decl := range src.file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && objKey(src.info.Defs[fn.Name]) == key {
+				return fn, src
+			}
+		}
+	}
+	return nil, nil
 }
 
 // isTestingValue reports whether a type is testing.TB, *testing.T, *testing.B or *testing.F.
 func isTestingValue(t types.Type) bool {
-	if p, ok := t.(*types.Pointer); ok {
-		t = p.Elem()
-	}
-	n, ok := t.(*types.Named)
-	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "testing" && slices.Contains([]string{"TB", "T", "B", "F"}, n.Obj().Name())
+	return isNamed(t, "testing", "TB") || isNamed(t, "testing", "T") || isNamed(t, "testing", "B") || isNamed(t, "testing", "F")
 }

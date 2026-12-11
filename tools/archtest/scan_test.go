@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jk-magic-creations/launchway-kernel/tools/internal/report"
+
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/packages"
 
@@ -28,6 +30,18 @@ type source struct {
 	info   *types.Info
 	typed  bool
 	isTest bool
+	// all is the scan this file belongs to, for the checks that follow a call into another file.
+	all *scanned
+}
+
+// keyOf names an object as the rules do, with the module's own packages written as //path
+// ("//kernel/clock.Real"), so a rule does not depend on the module's name.
+func (s *source) keyOf(obj types.Object) string {
+	key := objKey(obj)
+	if s.all != nil && s.all.module != "" && strings.HasPrefix(key, s.all.module+"/") {
+		return "//" + strings.TrimPrefix(key, s.all.module+"/")
+	}
+	return key
 }
 
 // listedPackage is the part of a loaded package the import rules read.
@@ -61,6 +75,7 @@ var platforms = strings.Fields(`linux/amd64 linux/arm64 darwin/arm64 darwin/amd6
 type treeFiles struct {
 	goFiles  []string
 	modFiles []string
+	vendor   []string
 }
 
 // walkTree lists every .go file and every go.mod or go.work, skipping what is not part of the
@@ -79,6 +94,9 @@ func walkTree(root string) (treeFiles, error) {
 		if d.IsDir() {
 			if skippedDir(rel, d.Name()) {
 				return filepath.SkipDir
+			}
+			if d.Name() == "vendor" {
+				out.vendor = append(out.vendor, rel)
 			}
 			return nil
 		}
@@ -179,6 +197,9 @@ func scanTree(root string, rules ruleFile) (*scanned, error) {
 	}
 	s := &scanned{root: root}
 	s.module, s.layout = moduleFindings(root, tree.modFiles)
+	for _, dir := range tree.vendor {
+		s.layout = append(s.layout, dir+": a vendor directory holds copies of dependencies that no one reviewed or scanned; dependencies come from go.mod and go.sum")
+	}
 	visible := slices.DeleteFunc(slices.Clone(tree.goFiles), hiddenFromTools)
 	for _, rel := range tree.goFiles {
 		if hiddenFromTools(rel) {
@@ -230,7 +251,7 @@ func (s *scanned) addPackages(pkgs []*packages.Package, seen map[string]bool) {
 			}
 			seen[rel] = true
 			s.sources = append(s.sources, &source{rel: rel, fset: pkg.Fset, file: file, info: pkg.TypesInfo, typed: true,
-				isTest: strings.HasSuffix(rel, "_test.go")})
+				isTest: strings.HasSuffix(rel, "_test.go"), all: s})
 		}
 	}
 }
@@ -256,7 +277,7 @@ func (s *scanned) parseRest(all []string, seen map[string]bool) error {
 		if err != nil {
 			return fmt.Errorf("parse %s: %w", rel, err)
 		}
-		s.sources = append(s.sources, &source{rel: rel, fset: fset, file: file, info: &types.Info{}, isTest: strings.HasSuffix(rel, "_test.go")})
+		s.sources = append(s.sources, &source{rel: rel, fset: fset, file: file, info: &types.Info{}, isTest: strings.HasSuffix(rel, "_test.go"), all: s})
 	}
 	return nil
 }
@@ -270,11 +291,11 @@ func moduleFindings(root string, modFiles []string) (module string, findings []s
 	}
 	data, err := os.ReadFile(filepath.Clean(filepath.Join(root, "go.mod")))
 	if err != nil {
-		return "", append(findings, "go.mod: "+err.Error())
+		return "", append(findings, "go.mod: "+report.Text(err))
 	}
 	mod, err := modfile.Parse("go.mod", data, nil)
 	if err != nil {
-		return "", append(findings, "go.mod: "+err.Error())
+		return "", append(findings, "go.mod: "+report.Text(err))
 	}
 	for _, r := range mod.Replace {
 		findings = append(findings, fmt.Sprintf("go.mod: replace %s: a replaced dependency is not the code that was reviewed and scanned", r.Old.Path))

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jk-magic-creations/launchway-kernel/tools/internal/report"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -93,7 +95,7 @@ func ParseLint(text string) (LintConfig, error) {
 func LintFindings(text string) []string {
 	cfg, err := ParseLint(text)
 	if err != nil {
-		return []string{err.Error()}
+		return []string{report.Text(err)}
 	}
 	var out []string
 	need := func(ok bool, what string) {
@@ -137,11 +139,11 @@ func reviveRules(cfg LintConfig) []string {
 func compareLint(base, head string) []string {
 	b, err := ParseLint(base)
 	if err != nil {
-		return []string{"the base file " + err.Error()}
+		return []string{"the base file " + report.Text(err)}
 	}
 	h, err := ParseLint(head)
 	if err != nil {
-		return []string{err.Error()}
+		return []string{report.Text(err)}
 	}
 	var out []string
 	if gone := missing(b.Linters.Enable, h.Linters.Enable); len(gone) > 0 {

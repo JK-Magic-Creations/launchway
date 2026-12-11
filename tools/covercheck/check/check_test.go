@@ -21,6 +21,8 @@ func TestCheck(t *testing.T) {
 		{"a failed package", "FAIL\tx/a\t0.1s\nok  \tx/b\t0.1s\tcoverage: 100.0% of statements\n", 1, "failed: FAIL\tx/a"},
 		{"a failed test", "--- FAIL: TestA (0.00s)\nok  \tx/b\t0.1s\tcoverage: 100.0% of statements\n", 1, "failed: --- FAIL: TestA"},
 		{"a failed package with coverage", "FAIL\tx/a\t0.1s\tcoverage: 95.0% of statements\n", 1, "failed: FAIL\tx/a"},
+		{"tests that print no coverage", "ok  \tx/a\t0.1s\nok  \tx/b\t0.1s\tcoverage: 100.0% of statements\n", 1, "x/a: its tests passed but printed no coverage"},
+		{"a cached package prints coverage", "ok  \tx/a\t(cached)\tcoverage: 100.0% of statements\n", 1, ""},
 		{"nothing measured", "?   \tx/a\t[no test files]\n", 0, "holds no coverage"},
 		{"an empty report", "", 0, "holds no coverage"},
 	}

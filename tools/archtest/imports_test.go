@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/tools/internal/report"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 )
 
@@ -207,7 +209,7 @@ func lineConstraintFindings(rel string, c *ast.Comment) []string {
 	}
 	expr, err := constraint.Parse(c.Text)
 	if err != nil {
-		return []string{rel + ": a build constraint that does not parse: " + err.Error()}
+		return []string{rel + ": a build constraint that does not parse: " + report.Text(err)}
 	}
 	var out []string
 	expr.Eval(func(tag string) bool {

@@ -8,7 +8,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/tools/protect/check"
 )
 
-const baseRules = `{"coverage_floor":80,"licenses":["MIT","ISC"],"layers":["kernel","modules"],"bans":[
+const baseRules = `{"coverage_floor":80,"licenses":["MIT","ISC"],"layers":["kernel","modules"],"protected":["Makefile","scripts/"],"bans":[
 {"id":"sleep","kind":"ref","targets":["time.Sleep","time.After"],"scope":"all","home":["kernel/wait"]},
 {"id":"gen","kind":"generated","targets":["a/gen.go"],"scope":"all","home":[]}]}`
 
@@ -381,4 +381,11 @@ func TestAnUnparsableBaseIsRefused(t *testing.T) {
 			t.Errorf("%s: an unparsable base was accepted: %q", path, got)
 		}
 	}
+}
+
+func TestProtectedSetLoosening(t *testing.T) {
+	run(t, []change{
+		rl("a path removed", `"protected":["Makefile","scripts/"]`, `"protected":["Makefile"]`, "paths removed from the protected set: scripts/"),
+		rl("a path added", `"protected":["Makefile","scripts/"]`, `"protected":["Makefile","scripts/","tools/"]`, ""),
+	})
 }

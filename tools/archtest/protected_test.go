@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/tools/internal/report"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 )
 
@@ -72,7 +74,7 @@ func protectedProblems(root, raw string, list []string) []string {
 func unprotectedPins(root string, seen map[string]bool) []string {
 	r, err := os.OpenRoot(root)
 	if err != nil {
-		return []string{"opening the repository: " + err.Error()}
+		return []string{"opening the repository: " + report.Text(err)}
 	}
 	var out []string
 	err = fs.WalkDir(r.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
@@ -95,10 +97,10 @@ func unprotectedPins(root string, seen map[string]bool) []string {
 		return nil
 	})
 	if err != nil {
-		out = append(out, "walking the repository: "+err.Error())
+		out = append(out, "walking the repository: "+report.Text(err))
 	}
 	if err := r.Close(); err != nil {
-		out = append(out, "closing the repository: "+err.Error())
+		out = append(out, "closing the repository: "+report.Text(err))
 	}
 	return out
 }

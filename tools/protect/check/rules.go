@@ -3,6 +3,8 @@ package check
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/jk-magic-creations/launchway-kernel/tools/internal/report"
 )
 
 type rulesRule struct {
@@ -36,11 +38,11 @@ func parseRules(text string) (rulesDoc, error) {
 func compareRules(base, head string) []string {
 	b, err := parseRules(base)
 	if err != nil {
-		return []string{"the base file " + err.Error()}
+		return []string{"the base file " + report.Text(err)}
 	}
 	h, err := parseRules(head)
 	if err != nil {
-		return []string{err.Error()}
+		return []string{report.Text(err)}
 	}
 	var out []string
 	if h.CoverageFloor < b.CoverageFloor {

@@ -211,3 +211,7 @@ func specSurface(spec ast.Spec) []string {
 	}
 	return out
 }
+
+// ErrorText returns the text of an error, for a test that checks what a person will read. Nothing else in the
+// repository may read the text of an error; a test that branches on it is checking the wrong thing.
+func ErrorText(err error) string { return err.Error() }

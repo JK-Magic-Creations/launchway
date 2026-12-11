@@ -21,294 +21,53 @@
     "docs/gates.md"
   ],
   "bans": [
-    {
-      "id": "sleep",
-      "kind": "ref",
-      "targets": ["time.Sleep"],
-      "scope": "all",
-      "home": ["kernel/wait"],
-      "reason": "a bare sleep cannot be cancelled and hides a missing event",
-      "use": "wait.For in kernel/wait, which takes a context and a reason"
-    },
-    {
-      "id": "timers",
-      "kind": "ref",
-      "targets": ["time.After", "time.NewTimer", "time.Tick", "time.NewTicker", "time.AfterFunc", "context.AfterFunc"],
-      "scope": "all",
-      "home": ["kernel/wait"],
-      "reason": "a timer made by hand leaks, cannot be named and is a second way to wait",
-      "use": "wait.For in kernel/wait"
-    },
-    {
-      "id": "clock",
-      "kind": "ref",
-      "targets": ["time.Now", "time.Since", "time.Until"],
-      "scope": "code",
-      "home": ["kernel/clock"],
-      "reason": "code that reads the machine clock directly cannot be tested without waiting",
-      "use": "a clock.Clock passed in; clock.Real() in main, clock.NewFake in tests"
-    },
-    {
-      "id": "random",
-      "kind": "import",
-      "targets": ["math/rand"],
-      "scope": "all",
-      "home": [],
-      "reason": "predictable numbers are a security fault waiting for a use",
-      "use": "crypto/rand, or the identifier package once it exists"
-    },
-    {
-      "id": "process",
-      "kind": "import",
-      "targets": ["os/exec"],
-      "scope": "code",
-      "home": ["kernel/proc", "internal/testlib"],
-      "reason": "starting a process needs one reviewed place for arguments, environment, limits and cancellation",
-      "use": "proc.Run in kernel/proc"
-    },
-    {
-      "id": "process-start",
-      "kind": "ref",
-      "targets": ["os.StartProcess", "syscall.ForkExec", "syscall.Exec"],
-      "scope": "all",
-      "home": [],
-      "reason": "a process started below os/exec skips every limit the runner sets",
-      "use": "proc.Run in kernel/proc"
-    },
-    {
-      "id": "http-default",
-      "kind": "ref",
-      "targets": ["net/http.DefaultClient", "net/http.DefaultTransport", "net/http.Get", "net/http.Head", "net/http.Post", "net/http.PostForm"],
-      "scope": "all",
-      "home": ["kernel/httpclient"],
-      "reason": "the default client has no timeout and no egress rules",
-      "use": "the client from kernel/httpclient"
-    },
-    {
-      "id": "http-client",
-      "kind": "ref",
-      "targets": ["net/http.Client", "net/http.Transport"],
-      "scope": "all",
-      "home": ["kernel/httpclient"],
-      "reason": "a hand-made client or transport forgets timeouts and egress rules",
-      "use": "the client from kernel/httpclient"
-    },
-    {
-      "id": "environment",
-      "kind": "ref",
-      "targets": ["os.Getenv", "os.LookupEnv", "os.Environ", "os.ExpandEnv", "os.Setenv", "os.Unsetenv", "syscall.Getenv", "syscall.Environ"],
-      "scope": "code",
-      "home": ["kernel/config", "internal/testlib"],
-      "reason": "configuration read from or written to the environment cannot be listed, typed or audited",
-      "use": "the config package, kernel/config"
-    },
-    {
-      "id": "root-context",
-      "kind": "ref",
-      "targets": ["context.Background", "context.TODO"],
-      "scope": "code",
-      "home": [],
-      "main_ok": true,
-      "reason": "a fresh root context drops cancellation, deadlines and the Organization",
-      "use": "the context passed in; only package main makes a root"
-    },
-    {
-      "id": "context-detach",
-      "kind": "ref",
-      "targets": ["context.WithoutCancel"],
-      "scope": "all",
-      "home": [],
-      "reason": "a detached context outlives the request that owns it and drops its deadline",
-      "use": "spawn.Go in kernel/spawn with a context of its own"
-    },
-    {
-      "id": "error-text",
-      "kind": "errtext",
-      "targets": [],
-      "scope": "all",
-      "home": [],
-      "reason": "the text of an error is not a contract and changes with a library upgrade",
-      "use": "errors.Is, errors.As or a typed error"
-    },
-    {
-      "id": "goroutine",
-      "kind": "gostmt",
-      "targets": [],
-      "scope": "code",
-      "home": ["kernel/spawn"],
-      "reason": "background work must have a context, a name and a panic handler",
-      "use": "spawn.Go in kernel/spawn"
-    },
-    {
-      "id": "waitgroup-go",
-      "kind": "ref",
-      "targets": ["sync.WaitGroup.Go"],
-      "scope": "code",
-      "home": ["kernel/spawn"],
-      "reason": "a goroutine started this way has no name and no panic handler",
-      "use": "spawn.Go in kernel/spawn"
-    },
-    {
-      "id": "errgroup",
-      "kind": "import",
-      "targets": ["golang.org/x/sync/errgroup"],
-      "scope": "code",
-      "home": ["kernel/spawn"],
-      "reason": "a second way to start goroutines, with no name and no panic handler",
-      "use": "spawn.Go in kernel/spawn"
-    },
-    {
-      "id": "nolint",
-      "kind": "comment",
-      "targets": ["//nolint"],
-      "scope": "all",
-      "home": [],
-      "reason": "a suppression hides a finding instead of fixing it",
-      "use": "fix the code, or fix the rule for everyone"
-    },
-    {
-      "id": "nosec",
-      "kind": "comment",
-      "targets": ["#nosec"],
-      "scope": "all",
-      "home": [],
-      "reason": "a suppression hides a finding instead of fixing it",
-      "use": "fix the code, or fix the rule for everyone"
-    },
-    {
-      "id": "lint-directive",
-      "kind": "comment",
-      "targets": ["//revive:disable", "//lint:", "//golangci-lint"],
-      "scope": "all",
-      "home": [],
-      "reason": "a suppression hides a finding instead of fixing it",
-      "use": "fix the code, or fix the rule for everyone"
-    },
-    {
-      "id": "build-ignore",
-      "kind": "comment",
-      "targets": ["//go:build ignore", "// +build ignore"],
-      "scope": "all",
-      "home": [],
-      "reason": "a file excluded from every build is code no gate ever sees",
-      "use": "delete the file"
-    },
-    {
-      "id": "linkname",
-      "kind": "comment",
-      "targets": ["//go:linkname"],
-      "scope": "all",
-      "home": [],
-      "reason": "linkname reaches into another package's private names and breaks without warning",
-      "use": "use the package's exported API"
-    },
-    {
-      "id": "unsafe",
-      "kind": "import",
-      "targets": ["unsafe", "plugin", "C"],
-      "scope": "all",
-      "home": [],
-      "reason": "unsafe memory access, plugins and cgo escape the checks the compiler and the scanners make",
-      "use": "a safe standard library API"
-    },
-    {
-      "id": "generated-header",
-      "kind": "generated",
-      "targets": [],
-      "scope": "all",
-      "home": [],
-      "reason": "a file that claims to be generated is skipped by tools; it must be an output of make generate",
-      "use": "write the file by hand without the header, or list the generator output in quality/rules.json"
-    },
-    {
-      "id": "skip",
-      "kind": "ref",
-      "targets": ["testing.TB.Skip", "testing.TB.Skipf", "testing.TB.SkipNow", "testing.common.Skip", "testing.common.Skipf", "testing.common.SkipNow", "testing.Short"],
-      "scope": "all",
-      "home": [],
-      "reason": "a skipped test is a gate that passed by not running",
-      "use": "testlib.NeedTool, which fails when the tool is missing"
-    },
-    {
-      "id": "testmain-exit",
-      "kind": "testmain",
-      "targets": [],
-      "scope": "tests",
-      "home": [],
-      "reason": "a TestMain that exits with anything but the result of m.Run hides failures",
-      "use": "os.Exit(m.Run()), or no os.Exit at all"
-    },
-    {
-      "id": "test-assertion",
-      "kind": "noassert",
-      "targets": [],
-      "scope": "tests",
-      "home": [],
-      "reason": "a test that can never fail proves nothing",
-      "use": "call t.Error, t.Fatal or a helper that takes a testing.TB, or an assertion from internal/testlib"
-    },
-    {
-      "id": "dot-import",
-      "kind": "dotimport",
-      "targets": [],
-      "scope": "all",
-      "home": [],
-      "reason": "a dot import hides where a name comes from",
-      "use": "a normal import"
-    },
-    {
-      "id": "feature-words",
-      "kind": "identwords",
-      "targets": ["edition", "tier", "entitlement", "paywall", "premium"],
-      "scope": "code",
-      "home": [],
-      "reason": "every feature is available to everyone: nothing in the code may be gated by plan, and these words, as whole words in a name, stand for a plan",
-      "use": "a setting the operator chooses, with a visible value"
-    },
-    {
-      "id": "init",
-      "kind": "init",
-      "targets": [],
-      "scope": "all",
-      "home": [],
-      "reason": "an init function runs before main, in an order nobody chose, and hides setup",
-      "use": "an explicit constructor called from main"
-    },
-    {
-      "id": "package-var",
-      "kind": "pkgvar",
-      "targets": [],
-      "scope": "code",
-      "home": [],
-      "reason": "a package-level variable is global mutable state: it breaks tests that run side by side and hides data flow",
-      "use": "a constant, a function that returns the value, or a field of a struct passed in; only var _ T = x assertions, errors made by errors.New and go:embed values may be package variables"
-    },
-    {
-      "id": "panic",
-      "kind": "ref",
-      "targets": ["builtin.panic"],
-      "scope": "code",
-      "home": ["kernel/invariant"],
-      "reason": "a panic is for a state the code has made impossible, never for an error",
-      "use": "return an error; for an impossible state, invariant.Broken in kernel/invariant"
-    },
-    {
-      "id": "expression-engines",
-      "kind": "import",
-      "targets": ["github.com/expr-lang/expr", "github.com/antonmedv/expr", "github.com/Knetic/govaluate", "text/template", "html/template", "github.com/Masterminds/sprig", "github.com/yuin/gopher-lua", "github.com/dop251/goja", "github.com/robertkrimen/otto", "go.starlark.net", "github.com/itchyny/gojq", "github.com/open-policy-agent/opa"],
-      "scope": "all",
-      "home": [],
-      "reason": "one language, checked when saved: a second expression, template or scripting language is a second thing to learn, secure and audit",
-      "use": "CEL, through kernel/expression"
-    },
-    {
-      "id": "expression-library",
-      "kind": "import",
-      "targets": ["github.com/google/cel-go", "cel.dev/expr"],
-      "scope": "all",
-      "home": ["kernel/expression"],
-      "reason": "one language, checked when saved: the expression library is used in one place so every expression is checked the same way",
-      "use": "the kernel/expression package"
-    }
+    {"id": "sleep", "kind": "ref", "targets": ["time.Sleep", "syscall.Nanosleep"], "scope": "all", "home": ["kernel/wait"], "reason": "a bare sleep cannot be cancelled and hides a missing event", "use": "wait.For in kernel/wait, which takes a context and a reason"},
+    {"id": "timers", "kind": "ref", "targets": ["time.After", "time.NewTimer", "time.Tick", "time.NewTicker", "time.AfterFunc", "context.AfterFunc"], "scope": "all", "home": ["kernel/wait"], "reason": "a timer made by hand leaks, cannot be named and is a second way to wait", "use": "wait.For in kernel/wait"},
+    {"id": "clock", "kind": "ref", "targets": ["time.Now", "time.Since", "time.Until", "syscall.Gettimeofday", "syscall.Time"], "scope": "code", "home": ["kernel/clock"], "reason": "code that reads the machine clock directly cannot be tested without waiting", "use": "a clock.Clock passed in; clock.Real() in main, clock.NewFake in tests"},
+    {"id": "random", "kind": "import", "targets": ["math/rand"], "scope": "all", "home": [], "reason": "predictable numbers are a security fault waiting for a use", "use": "crypto/rand, or the identifier package once it exists"},
+    {"id": "process", "kind": "import", "targets": ["os/exec"], "scope": "code", "home": ["kernel/proc", "internal/testlib"], "reason": "starting a process needs one reviewed place for arguments, environment, limits and cancellation", "use": "proc.Run in kernel/proc"},
+    {"id": "process-start", "kind": "ref", "targets": ["os.StartProcess", "syscall.ForkExec", "syscall.Exec", "syscall.StartProcess"], "scope": "all", "home": [], "reason": "a process started below os/exec skips every limit the runner sets", "use": "proc.Run in kernel/proc"},
+    {"id": "http-default", "kind": "ref", "targets": ["net/http.DefaultClient", "net/http.DefaultTransport", "net/http.Get", "net/http.Head", "net/http.Post", "net/http.PostForm"], "scope": "all", "home": ["kernel/httpclient"], "reason": "the default client has no timeout and no egress rules", "use": "the client from kernel/httpclient"},
+    {"id": "http-client", "kind": "httpclient", "targets": ["net/http.Client"], "scope": "all", "home": ["kernel/httpclient"], "reason": "a hand-made client forgets timeouts, redirect limits and egress rules; its Timeout, Transport, CheckRedirect and Jar are the home's to set", "use": "the *http.Client that kernel/httpclient hands out (Client.HTTPClient); a *http.Client may appear in a signature"},
+    {"id": "environment", "kind": "ref", "targets": ["os.Getenv", "os.LookupEnv", "os.Environ", "os.ExpandEnv", "os.Setenv", "os.Unsetenv", "syscall.Getenv", "syscall.Environ", "os.Clearenv", "syscall.Setenv", "syscall.Unsetenv", "syscall.Clearenv"], "scope": "code", "home": ["kernel/config", "internal/testlib"], "reason": "configuration read from or written to the environment cannot be listed, typed or audited", "use": "the config package, kernel/config"},
+    {"id": "root-context", "kind": "ref", "targets": ["context.Background", "context.TODO"], "scope": "code", "home": [], "main_ok": true, "reason": "a fresh root context drops cancellation, deadlines and the Organization", "use": "the context passed in; only package main makes a root"},
+    {"id": "context-detach", "kind": "ref", "targets": ["context.WithoutCancel"], "scope": "all", "home": [], "reason": "a detached context outlives the request that owns it and drops its deadline", "use": "spawn.Go in kernel/spawn with a context of its own"},
+    {"id": "error-text", "kind": "errtext", "targets": [], "scope": "all", "home": ["tools/internal/report", "internal/testlib"], "reason": "the text of an error is not a contract and changes with a library upgrade; an error flattened into text loses its type and its chain", "use": "errors.Is, errors.As or a typed error; wrap with %w; log with the structured logger; error text only as a logger argument, in an Error method of an error type, or in a field of one"},
+    {"id": "goroutine", "kind": "gostmt", "targets": [], "scope": "code", "home": ["kernel/spawn"], "reason": "background work must have a context, a name and a panic handler", "use": "spawn.Go in kernel/spawn"},
+    {"id": "waitgroup-go", "kind": "ref", "targets": ["sync.WaitGroup.Go"], "scope": "code", "home": ["kernel/spawn"], "reason": "a goroutine started this way has no name and no panic handler", "use": "spawn.Go in kernel/spawn"},
+    {"id": "errgroup", "kind": "import", "targets": ["golang.org/x/sync/errgroup"], "scope": "code", "home": ["kernel/spawn"], "reason": "a second way to start goroutines, with no name and no panic handler", "use": "spawn.Go in kernel/spawn"},
+    {"id": "nolint", "kind": "comment", "targets": ["//nolint"], "scope": "all", "home": [], "reason": "a suppression hides a finding instead of fixing it", "use": "fix the code, or fix the rule for everyone"},
+    {"id": "nosec", "kind": "comment", "targets": ["#nosec"], "scope": "all", "home": [], "reason": "a suppression hides a finding instead of fixing it", "use": "fix the code, or fix the rule for everyone"},
+    {"id": "lint-directive", "kind": "comment", "targets": ["//revive:disable", "//lint:", "//golangci-lint"], "scope": "all", "home": [], "reason": "a suppression hides a finding instead of fixing it", "use": "fix the code, or fix the rule for everyone"},
+    {"id": "build-ignore", "kind": "comment", "targets": ["//go:build ignore", "// +build ignore"], "scope": "all", "home": [], "reason": "a file excluded from every build is code no gate ever sees", "use": "delete the file"},
+    {"id": "linkname", "kind": "comment", "targets": ["//go:linkname"], "scope": "all", "home": [], "reason": "linkname reaches into another package's private names and breaks without warning", "use": "use the package's exported API"},
+    {"id": "unsafe", "kind": "import", "targets": ["unsafe", "plugin", "C"], "scope": "all", "home": [], "reason": "unsafe memory access, plugins and cgo escape the checks the compiler and the scanners make", "use": "a safe standard library API"},
+    {"id": "generated-header", "kind": "generated", "targets": [], "scope": "all", "home": [], "reason": "a file that claims to be generated is skipped by tools; it must be an output of make generate", "use": "write the file by hand without the header, or list the generator output in quality/rules.json"},
+    {"id": "skip", "kind": "ref", "targets": ["testing.TB.Skip", "testing.TB.Skipf", "testing.TB.SkipNow", "testing.common.Skip", "testing.common.Skipf", "testing.common.SkipNow", "testing.Short"], "scope": "all", "home": [], "reason": "a skipped test is a gate that passed by not running", "use": "testlib.NeedTool, which fails when the tool is missing"},
+    {"id": "testmain-exit", "kind": "testmain", "targets": [], "scope": "tests", "home": [], "reason": "a TestMain that is anything but os.Exit(m.Run()) can skip the tests or hide their failure", "use": "os.Exit(m.Run()) as the whole body, or no TestMain"},
+    {"id": "test-assertion", "kind": "noassert", "targets": [], "scope": "tests", "home": [], "reason": "a test that can never fail proves nothing; a failure call under a constant-false condition, after a return, or in a helper that never fails does not count", "use": "call t.Error or t.Fatal where it can be reached, or a helper in this repository whose body does"},
+    {"id": "dot-import", "kind": "dotimport", "targets": [], "scope": "all", "home": [], "reason": "a dot import hides where a name comes from", "use": "a normal import"},
+    {"id": "feature-words", "kind": "identwords", "targets": ["edition", "tier", "entitlement", "paywall", "premium"], "scope": "code", "home": [], "reason": "every feature is available to everyone: nothing in the code may be gated by plan, and these words, as whole words in a name, stand for a plan", "use": "a setting the operator chooses, with a visible value"},
+    {"id": "init", "kind": "init", "targets": [], "scope": "all", "home": [], "reason": "an init function runs before main, in an order nobody chose, and hides setup", "use": "an explicit constructor called from main"},
+    {"id": "package-var", "kind": "pkgvar", "targets": [], "scope": "code", "home": [], "reason": "a package-level variable is global mutable state: it breaks tests that run side by side and hides data flow; a value made by a call at start-up is code that runs before main", "use": "a constant, a function that returns the value, or a field of a struct passed in; only var _ T = x assertions without a call, go:embed values, errors.New or regexp.MustCompile of a constant, and sync.OnceValue or OnceValues of a function literal may be package variables, and none of them may be assigned or have its address taken"},
+    {"id": "panic", "kind": "ref", "targets": ["builtin.panic"], "scope": "code", "home": ["kernel/invariant"], "reason": "a panic is for a state the code has made impossible, never for an error", "use": "return an error; for an impossible state, invariant.Broken in kernel/invariant"},
+    {"id": "expression-engines", "kind": "import", "targets": ["github.com/expr-lang/expr", "github.com/antonmedv/expr", "github.com/Knetic/govaluate", "text/template", "html/template", "github.com/Masterminds/sprig", "github.com/yuin/gopher-lua", "github.com/dop251/goja", "github.com/robertkrimen/otto", "go.starlark.net", "github.com/itchyny/gojq", "github.com/open-policy-agent/opa"], "scope": "all", "home": [], "reason": "one language, checked when saved: a second expression, template or scripting language is a second thing to learn, secure and audit", "use": "CEL, through kernel/expression"},
+    {"id": "expression-library", "kind": "import", "targets": ["github.com/google/cel-go", "cel.dev/cel-go", "cel.dev/expr"], "scope": "all", "home": ["kernel/expression"], "reason": "one language, checked when saved: the expression library is used in one place so every expression is checked the same way", "use": "the kernel/expression package"},
+    {"id": "clock-real", "kind": "ref", "targets": ["//kernel/clock.Real"], "scope": "all", "home": ["kernel/clock"], "main_ok": true, "reason": "the real clock is chosen once, where the program is wired; anywhere else it cannot be replaced in a test", "use": "a clock.Clock passed in; clock.Real() in a command's main only"},
+    {"id": "environ-file", "kind": "literal", "targets": ["/proc/self/environ", "/proc/thread-self/environ", "/environ$"], "scope": "code", "home": [], "reason": "the environment of a process read as a file skips the configuration package", "use": "the config package, kernel/config"},
+    {"id": "log-exit", "kind": "ref", "targets": ["log.Fatal", "log.Fatalf", "log.Fatalln", "log.Panic", "log.Panicf", "log.Panicln", "log.Logger.Fatal", "log.Logger.Fatalf", "log.Logger.Fatalln", "log.Logger.Panic", "log.Logger.Panicf", "log.Logger.Panicln"], "scope": "all", "home": [], "reason": "a logger that ends the process skips every deferred cleanup and every handler", "use": "return an error; the command decides the exit"},
+    {"id": "process-exit", "kind": "ref", "targets": ["os.Exit", "syscall.Exit"], "scope": "code", "home": [], "main_ok": true, "reason": "a process that exits in the middle skips every deferred cleanup", "use": "return an error to main, which is the only place that exits"},
+    {"id": "goexit", "kind": "ref", "targets": ["runtime.Goexit"], "scope": "all", "home": [], "reason": "ending a goroutine from inside runs the deferred calls and then vanishes: a test that calls it passes without finishing", "use": "return"},
+    {"id": "recover", "kind": "ref", "targets": ["builtin.recover"], "scope": "all", "home": ["kernel/spawn", "kernel/invariant", "internal/testlib"], "reason": "a recover that swallows a panic hides the failure it was raised for", "use": "spawn.Go reports a panic as an error; invariant.Require for an impossible state"},
+    {"id": "http-proxy", "kind": "import", "targets": ["net/http/httputil"], "scope": "all", "home": ["kernel/httpclient"], "reason": "a reverse proxy forwards requests to anywhere with none of the client's limits", "use": "the client from kernel/httpclient"},
+    {"id": "http-transport", "kind": "ref", "targets": ["net/http.Transport", "net/http.RoundTripper", "net/http.NewFileTransport", "net/http.NewFileTransportFS"], "scope": "all", "home": ["kernel/httpclient"], "reason": "a hand-made transport forgets timeouts and egress rules", "use": "the client from kernel/httpclient"},
+    {"id": "http-roundtripper", "kind": "roundtrip", "targets": [], "scope": "all", "home": ["kernel/httpclient"], "reason": "a type with a RoundTrip method sees every request and can send it anywhere", "use": "the client from kernel/httpclient"},
+    {"id": "interface-escape", "kind": "ifacemethod", "targets": ["Skip", "SkipNow", "Skipf", "Go"], "scope": "all", "home": [], "reason": "a method called through an interface is not seen by the rules that ban it on its concrete type", "use": "call testlib.NeedTool or spawn.Go directly; declare no interface with these methods"},
+    {"id": "test-flags", "kind": "ref", "targets": ["flag.Lookup", "flag.Visit", "flag.VisitAll", "flag.FlagSet.Lookup", "flag.FlagSet.Visit", "flag.FlagSet.VisitAll", "os.Args"], "scope": "all", "home": [], "main_ok": true, "reason": "reading the test flags (test.short, test.run) is a way to skip work that the gates need done", "use": "nothing: tests run the same everywhere; a command reads its arguments in main"},
+    {"id": "test-flag-names", "kind": "literal", "targets": ["test.short", "test.run", "test.skip", "test.list"], "scope": "code", "home": [], "reason": "naming a test flag is reading it", "use": "nothing: tests run the same everywhere"},
+    {"id": "reflect-methods", "kind": "ref", "targets": ["reflect.Value.MethodByName", "reflect.Value.Method", "reflect.Type.MethodByName", "reflect.Type.Method"], "scope": "all", "home": [], "reason": "a method found by name at run time is a banned method called by another name", "use": "call the method directly"},
+    {"id": "spawn-result", "kind": "discard", "targets": ["//kernel/spawn.Go"], "scope": "all", "home": ["kernel/spawn"], "reason": "a task whose result is dropped hides its panic and its error", "use": "keep the *spawn.Task and Wait for it"},
+    {"id": "script-conversion", "kind": "conversion", "targets": ["//kernel/proc.Script"], "scope": "all", "home": ["kernel/proc"], "reason": "a shell script built at run time is an injection waiting for an input", "use": "a constant script, or a script file in the repository"},
+    {"id": "empty-table", "kind": "emptytable", "targets": [], "scope": "tests", "home": [], "reason": "a loop over a table with no cases runs nothing and passes", "use": "put the cases in the table"}
   ]
 }

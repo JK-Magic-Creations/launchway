@@ -2,6 +2,12 @@
 // list of arguments (never a shell line), an environment the caller states in full, and
 // a timeout; a command missing any of these is refused. The process is killed when its
 // context ends or the timeout passes.
+//
+// Run refuses a shell as the program, and an interpreter asked to run text (python -c,
+// perl -e): the text would be a program that no one reviewed. The one way to run a shell
+// is Shell, whose script is a constant (the type Script cannot be made from a variable:
+// a rule refuses the conversion) or a file of the repository, and whose timeout is cut
+// to MaxShellTimeout.
 package proc
 
 import (
@@ -11,6 +17,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
@@ -24,7 +33,34 @@ var (
 	ErrNoEnv = errors.New("proc: a command needs an explicit environment")
 	// ErrNoTimeout is returned for a command with no positive timeout.
 	ErrNoTimeout = errors.New("proc: a command needs a timeout")
+	// ErrShell is returned by Run for a shell, or an interpreter asked to run text.
+	ErrShell = errors.New("proc: a shell is run with Shell, never as the program of Run")
+	// ErrShellInput is returned by Shell unless exactly one of Script and File is set.
+	ErrShellInput = errors.New("proc: a shell command needs exactly one of a script and a file")
+	// ErrShellFile is returned by Shell for a file that is not a relative path inside Dir.
+	ErrShellFile = errors.New("proc: a script file must be a relative path inside the directory")
 )
+
+// MaxShellTimeout is the longest a shell command may run; a longer timeout is cut to it.
+const MaxShellTimeout = 10 * time.Minute
+
+// Script is the text of a shell script. It can only be written as a constant: a rule
+// refuses the conversion of anything else to this type.
+type Script string
+
+// ShellCommand describes one shell script to run with /bin/sh.
+type ShellCommand struct {
+	// Script is the text to run. Set exactly one of Script and File.
+	Script Script
+	// File is a script of the repository: a path relative to Dir.
+	File string
+	// Env is the whole environment, as KEY=value entries. It must not be nil.
+	Env []string
+	// Dir is the working directory; it is required when File is set.
+	Dir string
+	// Timeout is how long the script may run, at most MaxShellTimeout.
+	Timeout time.Duration
+}
 
 // Command describes one process to run.
 type Command struct {
@@ -47,23 +83,109 @@ type Result struct {
 	ExitCode int
 }
 
+// isShell reports whether a program name is a shell, or starts one that runs text.
+func isShell(name string) bool {
+	switch name {
+	case "sh", "bash", "dash", "zsh", "ash", "ksh", "csh", "tcsh", "fish", "busybox", "cmd", "powershell", "pwsh",
+		"env", "xargs", "sudo", "su", "doas", "nohup", "exec", "command", "eval", "start", "wsl", "script":
+		return true
+	}
+	return false
+}
+
+// isInterpreter reports whether a program name is an interpreter that runs text when given an eval flag.
+func isInterpreter(name string) bool {
+	switch name {
+	case "python", "python2", "python3", "perl", "ruby", "node", "nodejs", "php", "lua", "awk", "gawk", "osascript":
+		return true
+	}
+	return false
+}
+
+// isEvalFlag reports whether an argument tells an interpreter to run the text that follows.
+func isEvalFlag(arg string) bool {
+	switch arg {
+	case "-c", "-e", "-E", "-r", "-eval", "--eval", "--command", "-command", "-encodedcommand", "/c", "/k":
+		return true
+	}
+	return false
+}
+
+// programName is the name a program runs under, lower case, without a directory or an .exe.
+func programName(path string) string {
+	return strings.TrimSuffix(strings.ToLower(filepath.Base(path)), ".exe")
+}
+
+// runsText reports whether the program, found at path, runs text given to it: a shell, or an interpreter with an eval flag.
+func runsText(program, path string, args []string) bool {
+	for _, name := range []string{programName(program), programName(path)} {
+		if isShell(name) || isInterpreter(name) && slices.ContainsFunc(args, isEvalFlag) {
+			return true
+		}
+	}
+	return false
+}
+
 // Run starts the command and waits for it. A process that exits with a non-zero code
 // returns the Result and an error that wraps *exec.ExitError. A process still running
 // when the timeout passes or the context ends is killed, and the error wraps the
-// context's error.
+// context's error. A shell, or an interpreter asked to run text, is refused with ErrShell.
 func Run(ctx context.Context, c Command) (Result, error) {
-	switch {
-	case c.Program == "":
-		return Result{}, ErrNoProgram
-	case c.Env == nil:
-		return Result{}, ErrNoEnv
-	case c.Timeout <= 0:
-		return Result{}, ErrNoTimeout
+	if err := check(c); err != nil {
+		return Result{}, err
 	}
 	path, err := exec.LookPath(c.Program)
 	if err != nil {
 		return Result{}, fmt.Errorf("find %s: %w", c.Program, err)
 	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return Result{}, fmt.Errorf("resolve %s: %w", path, err)
+	}
+	if runsText(c.Program, resolved, c.Args) {
+		return Result{}, fmt.Errorf("%s: %w", c.Program, ErrShell)
+	}
+	return start(ctx, c, path)
+}
+
+// Shell runs a script with /bin/sh: a constant text or a file of the repository. A timeout over
+// MaxShellTimeout is cut to it.
+func Shell(ctx context.Context, c ShellCommand) (Result, error) {
+	hasScript, hasFile := c.Script != "", c.File != ""
+	switch {
+	case hasScript == hasFile:
+		return Result{}, ErrShellInput
+	case hasFile && (c.Dir == "" || !filepath.IsLocal(c.File)):
+		return Result{}, ErrShellFile
+	}
+	args := []string{"--", c.File}
+	if hasScript {
+		args = []string{"-c", string(c.Script)}
+	}
+	cmd := Command{Program: "/bin/sh", Args: args, Env: c.Env, Dir: c.Dir, Timeout: shellTimeout(c.Timeout)}
+	if err := check(cmd); err != nil {
+		return Result{}, err
+	}
+	return start(ctx, cmd, cmd.Program)
+}
+
+// shellTimeout cuts a timeout to MaxShellTimeout.
+func shellTimeout(d time.Duration) time.Duration { return min(d, MaxShellTimeout) }
+
+func check(c Command) error {
+	switch {
+	case c.Program == "":
+		return ErrNoProgram
+	case c.Env == nil:
+		return ErrNoEnv
+	case c.Timeout <= 0:
+		return ErrNoTimeout
+	}
+	return nil
+}
+
+// start runs the program found at path and waits for it.
+func start(ctx context.Context, c Command, path string) (Result, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := &exec.Cmd{Path: path, Args: append([]string{c.Program}, c.Args...), Env: c.Env, Dir: c.Dir, Stdout: &stdout, Stderr: &stderr}
 	if err := cmd.Start(); err != nil {

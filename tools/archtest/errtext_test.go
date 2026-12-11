@@ -2,137 +2,139 @@ package archtest
 
 import (
 	"go/ast"
-	"go/token"
 	"go/types"
 	"slices"
 )
 
-// matchPackages are the packages whose functions look inside a string.
-var matchPackages = []string{"strings", "regexp", "bytes"}
+// formatters print their arguments into text. Handing them an error makes text of it.
+var formatters = []string{"fmt.Sprint", "fmt.Sprintf", "fmt.Sprintln", "fmt.Fprint", "fmt.Fprintf", "fmt.Fprintln",
+	"fmt.Append", "fmt.Appendf", "fmt.Appendln"}
 
-// textFinder finds the expressions that hold the text of an error: the result of x.Error(), a variable
-// that was assigned one, a fmt.Sprint or fmt.Sprintf("%v" or "%s") of an error, or one of these joined to
-// another string.
-type textFinder struct {
-	s       *source
-	tainted map[types.Object]bool
-}
+// recorders are the packages whose functions and methods record a message for a person: logging.
+var recorders = []string{"log/slog", "log"}
 
-func (f *textFinder) isError(e ast.Expr) bool {
-	t := f.s.info.TypeOf(e)
+// testRecorders are the methods of testing values that record a message.
+var testRecorders = []string{"Log", "Logf", "Error", "Errorf", "Fatal", "Fatalf"}
+
+// errorInterface is the type error.
+func errorInterface() *types.Interface {
 	iface, ok := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
-	return t != nil && ok && types.Implements(t, iface)
-}
-
-func (f *textFinder) isText(e ast.Expr) bool {
-	switch x := ast.Unparen(e).(type) {
-	case *ast.Ident:
-		return f.tainted[f.s.info.ObjectOf(x)]
-	case *ast.BinaryExpr:
-		return x.Op == token.ADD && (f.isText(x.X) || f.isText(x.Y))
-	case *ast.CallExpr:
-		return f.isErrorCall(x) || f.isFormatOfError(x) || f.isConversionOfText(x)
+	if !ok {
+		return nil
 	}
-	return false
+	return iface
 }
 
-// isConversionOfText reports whether the call is a conversion, such as []byte(text), of error text.
-func (f *textFinder) isConversionOfText(call *ast.CallExpr) bool {
-	tv, ok := f.s.info.Types[call.Fun]
-	return ok && tv.IsType() && len(call.Args) == 1 && f.isText(call.Args[0])
+func implementsError(t types.Type) bool {
+	iface := errorInterface()
+	return t != nil && iface != nil && types.Implements(t, iface)
 }
 
-// isErrorCall reports whether the call is x.Error() on an error.
-func (f *textFinder) isErrorCall(call *ast.CallExpr) bool {
+// errorText reports whether the call is x.Error() on a value that is an error.
+func errorText(s *source, call *ast.CallExpr) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	return ok && sel.Sel.Name == "Error" && len(call.Args) == 0 && f.isError(sel.X)
-}
-
-// isFormatOfError reports whether the call is fmt.Sprint, fmt.Sprintln or fmt.Sprintf("%v" or "%s") of an error.
-func (f *textFinder) isFormatOfError(call *ast.CallExpr) bool {
-	key := objKey(calleeObject(f.s.info, call.Fun))
-	if key != "fmt.Sprint" && key != "fmt.Sprintln" && key != "fmt.Sprintf" {
+	if !ok || sel.Sel.Name != "Error" || len(call.Args) != 0 {
 		return false
 	}
-	return slices.ContainsFunc(call.Args, f.isError)
+	obj, isFunc := s.info.Uses[sel.Sel].(*types.Func)
+	return isFunc && obj.Signature().Results().Len() == 1 && implementsError(s.info.TypeOf(sel.X))
 }
 
-// collect marks the variables assigned error text, again and again until no new variable is found, so that
-// a chain of assignments is followed wherever the assignments sit.
-func (f *textFinder) collect() {
-	for changed := true; changed; {
-		before := len(f.tainted)
-		ast.Inspect(f.s.file, func(n ast.Node) bool {
-			switch x := n.(type) {
-			case *ast.AssignStmt:
-				f.mark(exprs(x.Lhs), x.Rhs)
-			case *ast.ValueSpec:
-				f.mark(exprs(x.Names), x.Values)
-			}
-			return true
-		})
-		changed = len(f.tainted) > before
-	}
-}
-
-func exprs[T ast.Expr](list []T) []ast.Expr {
-	out := make([]ast.Expr, len(list))
-	for i, e := range list {
-		out[i] = e
-	}
-	return out
-}
-
-func (f *textFinder) mark(lhs, rhs []ast.Expr) {
-	if len(lhs) != len(rhs) {
-		return
-	}
-	for i, r := range rhs {
-		if id, ok := lhs[i].(*ast.Ident); ok && f.isText(r) {
-			if obj := f.s.info.ObjectOf(id); obj != nil {
-				f.tainted[obj] = true
-			}
-		}
-	}
-}
-
-// matchesText reports whether a call hands error text to a function of strings, regexp or bytes.
-func (f *textFinder) matchesText(call *ast.CallExpr) bool {
-	obj := calleeObject(f.s.info, call.Fun)
-	if obj == nil || obj.Pkg() == nil || !slices.Contains(matchPackages, obj.Pkg().Path()) {
-		return false
-	}
-	return slices.ContainsFunc(call.Args, f.isText)
-}
-
+// checkErrText refuses the text of an error used as data. The text may be handed to a logger (or to a testing
+// value's Error, Fatal, Log), be returned from the Error method of an error type, or be stored in a field of an
+// error type. It is never compared, matched, joined, formatted or returned from anywhere else, and an error is
+// never handed to a formatter such as fmt.Sprintf: wrap it with %w or log it with the structured logger.
 func checkErrText(s *source, _ rule) []hit {
-	f := &textFinder{s: s, tainted: map[types.Object]bool{}}
-	f.collect()
 	var out []hit
+	var stack []ast.Node
 	ast.Inspect(s.file, func(n ast.Node) bool {
-		if msg := f.use(n); msg != "" {
-			out = append(out, hit{n.Pos(), msg})
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		stack = append(stack, n)
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if errorText(s, call) && !textAllowed(s, stack) {
+			out = append(out, hit{call.Pos(), "the text of an error used as data"})
+		}
+		if slices.Contains(formatters, s.keyOf(calleeObject(s.info, call.Fun))) && slices.ContainsFunc(call.Args, func(a ast.Expr) bool { return implementsError(s.info.TypeOf(a)) }) {
+			out = append(out, hit{call.Pos(), "an error handed to a formatter, which flattens it into text"})
 		}
 		return true
 	})
 	return out
 }
 
-// use says what a node does with the text of an error, or "" when it does nothing of the kind.
-func (f *textFinder) use(n ast.Node) string {
-	switch x := n.(type) {
-	case *ast.CallExpr:
-		if f.matchesText(x) {
-			return "matching on error text"
-		}
-	case *ast.BinaryExpr:
-		if (x.Op == token.EQL || x.Op == token.NEQ) && (f.isText(x.X) || f.isText(x.Y)) {
-			return "comparing error text"
-		}
-	case *ast.SwitchStmt:
-		if x.Tag != nil && f.isText(x.Tag) {
-			return "switching on error text"
+// textAllowed judges where the call on top of the stack sits.
+func textAllowed(s *source, stack []ast.Node) bool {
+	call := stack[len(stack)-1]
+	for i := len(stack) - 2; i >= 0; i-- {
+		switch x := stack[i].(type) {
+		case *ast.CallExpr:
+			if i == len(stack)-2 && isRecorder(s, x) {
+				return true
+			}
+		case *ast.KeyValueExpr:
+			if i == len(stack)-2 && x.Value == call && fieldOfError(s, stack, i) {
+				return true
+			}
+		case *ast.AssignStmt:
+			if i == len(stack)-2 && assignsErrorField(s, x) {
+				return true
+			}
+		case *ast.ReturnStmt:
+			return inErrorMethod(s, stack[:i])
+		case *ast.FuncLit, *ast.FuncDecl:
+			return false
 		}
 	}
-	return ""
+	return false
+}
+
+func isRecorder(s *source, call *ast.CallExpr) bool {
+	obj := calleeObject(s.info, call.Fun)
+	if obj == nil || obj.Pkg() == nil {
+		return false
+	}
+	pkg := obj.Pkg().Path()
+	return slices.Contains(recorders, pkg) || pkg == "testing" && slices.Contains(testRecorders, obj.Name())
+}
+
+// fieldOfError reports whether the key-value at stack[i] belongs to a composite literal of an error type.
+func fieldOfError(s *source, stack []ast.Node, i int) bool {
+	if i == 0 {
+		return false
+	}
+	lit, ok := stack[i-1].(*ast.CompositeLit)
+	return ok && implementsError(types.NewPointer(s.info.TypeOf(lit)))
+}
+
+// assignsErrorField reports whether the assignment is x.f = ... where x is an error.
+func assignsErrorField(s *source, as *ast.AssignStmt) bool {
+	for _, lhs := range as.Lhs {
+		sel, ok := lhs.(*ast.SelectorExpr)
+		if !ok || !implementsError(s.info.TypeOf(sel.X)) && !implementsError(types.NewPointer(s.info.TypeOf(sel.X))) {
+			return false
+		}
+	}
+	return len(as.Lhs) > 0
+}
+
+// inErrorMethod reports whether the innermost function around is the Error() string method of an error type.
+func inErrorMethod(s *source, outer []ast.Node) bool {
+	for i := len(outer) - 1; i >= 0; i-- {
+		switch fn := outer[i].(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.FuncDecl:
+			if fn.Recv == nil || fn.Name.Name != "Error" || len(fn.Recv.List) == 0 {
+				return false
+			}
+			return implementsError(s.info.TypeOf(fn.Recv.List[0].Type))
+		}
+	}
+	return false
 }

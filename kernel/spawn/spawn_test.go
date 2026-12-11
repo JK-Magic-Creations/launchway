@@ -30,7 +30,7 @@ func TestPanicIsCapturedWithItsStack(t *testing.T) {
 	if err := task.Wait(t.Context()); !errors.As(err, &pe) || pe.Value != "oops" || len(pe.Stack) == 0 {
 		t.Fatalf("got %v, want a PanicError with a stack", err)
 	}
-	if len(pe.Error()) == 0 {
+	if testlib.ErrorText(pe) == "" {
 		t.Fatal("empty panic text")
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jk-magic-creations/launchway-kernel/tools/internal/report"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -58,7 +60,7 @@ func unknownKeys(where string, m map[string]any, allowed []string) []string {
 func PipelineFindings(text string) []string {
 	doc, err := parsePipeline(text)
 	if err != nil {
-		return []string{err.Error()}
+		return []string{report.Text(err)}
 	}
 	out := unknownKeys("pipeline", doc, topKeys())
 	out = append(out, unknownKeys("defaults", asMap(doc["defaults"]), defaultsKeys())...)
@@ -119,11 +121,11 @@ func makeTargetsOf(run string) []string {
 func comparePipeline(base, head string) []string {
 	b, err := parsePipeline(base)
 	if err != nil {
-		return []string{"the base file " + err.Error()}
+		return []string{"the base file " + report.Text(err)}
 	}
 	h, err := parsePipeline(head)
 	if err != nil {
-		return []string{err.Error()}
+		return []string{report.Text(err)}
 	}
 	out := PipelineFindings(head)
 	if gone := missing(leaves("on", b["on"]), leaves("on", h["on"])); len(gone) > 0 {

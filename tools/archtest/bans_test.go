@@ -74,7 +74,7 @@ func checkRef(s *source, r rule) []hit {
 	var out []hit
 	ast.Inspect(s.file, func(n ast.Node) bool {
 		if id, ok := n.(*ast.Ident); ok {
-			if key := objKey(s.info.Uses[id]); key != "" && slices.Contains(r.Targets, key) {
+			if key := s.keyOf(s.info.Uses[id]); key != "" && slices.Contains(r.Targets, key) {
 				out = append(out, hit{id.Pos(), "use of " + key})
 			}
 		}
@@ -197,8 +197,9 @@ func checkInit(s *source, _ rule) []hit {
 	return out
 }
 
-// checkPkgVar refuses package-level variables, except var _ T = x (a compile-time assertion), an error
-// made by one errors.New call, and a value marked //go:embed.
+// checkPkgVar refuses package-level variables, except var _ T = x (a compile-time assertion with no call in it),
+// a value marked //go:embed, and the three forms that make a value once and never change it: errors.New or
+// regexp.MustCompile with a constant, and sync.OnceValue or sync.OnceValues with a function literal.
 func checkPkgVar(s *source, _ rule) []hit {
 	var out []hit
 	for _, decl := range s.file.Decls {
@@ -220,24 +221,136 @@ func allowedPackageVar(s *source, gen *ast.GenDecl, vs *ast.ValueSpec) bool {
 		return true
 	}
 	if vs.Type != nil && !slices.ContainsFunc(vs.Names, func(n *ast.Ident) bool { return n.Name != "_" }) {
-		return true
+		return !slices.ContainsFunc(vs.Values, func(v ast.Expr) bool { return callsFunction(s, v) })
 	}
 	if len(vs.Values) == 0 || len(vs.Values) != len(vs.Names) {
 		return false
 	}
-	return !slices.ContainsFunc(vs.Values, func(v ast.Expr) bool { return !isErrorsNew(s, v) })
+	return !slices.ContainsFunc(vs.Values, func(v ast.Expr) bool { return !sanctionedValue(s, v) })
+}
+
+// callsFunction reports whether an expression calls anything but a conversion.
+func callsFunction(s *source, e ast.Expr) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if tv, isType := s.info.Types[call.Fun]; !isType || !tv.IsType() {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// sanctionedValue reports whether an initialiser is one of the three forms that make a value once.
+func sanctionedValue(s *source, e ast.Expr) bool {
+	call, ok := e.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	switch objKey(calleeObject(s.info, call.Fun)) {
+	case "errors.New", "regexp.MustCompile":
+		return len(call.Args) == 1 && s.info.Types[call.Args[0]].Value != nil
+	case "sync.OnceValue", "sync.OnceValues":
+		if len(call.Args) != 1 {
+			return false
+		}
+		_, lit := call.Args[0].(*ast.FuncLit)
+		return lit
+	}
+	return false
+}
+
+// packageVarKeys lists the package-level variables that were allowed by their initialiser, which must then
+// never be assigned or have their address taken anywhere.
+func packageVarKeys(all *scanned) map[string]bool {
+	keys := map[string]bool{}
+	for _, src := range all.sources {
+		for _, decl := range src.file.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				vs, isSpec := spec.(*ast.ValueSpec)
+				if !isSpec || !allowedPackageVar(src, gen, vs) {
+					continue
+				}
+				for _, name := range vs.Names {
+					if name.Name != "_" {
+						keys[objKey(src.info.Defs[name])] = true
+					}
+				}
+			}
+		}
+	}
+	delete(keys, "")
+	return keys
+}
+
+// changedVars finds every place a variable of the set is assigned, incremented or has its address taken.
+func changedVars(s *source, keys map[string]bool) []hit {
+	var out []hit
+	flag := func(e ast.Expr, what string) {
+		if key := rootVar(s, e); key != "" && keys[key] {
+			out = append(out, hit{e.Pos(), what + " of the package variable " + key + ", which must stay as it was made"})
+		}
+	}
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range x.Lhs {
+				flag(lhs, "assignment")
+			}
+		case *ast.IncDecStmt:
+			flag(x.X, "change")
+		case *ast.UnaryExpr:
+			if x.Op == token.AND {
+				flag(x.X, "address")
+			}
+		case *ast.RangeStmt:
+			if x.Tok == token.ASSIGN {
+				for _, e := range []ast.Expr{x.Key, x.Value} {
+					if e != nil {
+						flag(e, "assignment")
+					}
+				}
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// rootVar names the variable at the root of an assignable expression: x, x.f, x[i], *x, pkg.x.
+func rootVar(s *source, e ast.Expr) string {
+	for {
+		switch x := ast.Unparen(e).(type) {
+		case *ast.Ident:
+			if v, ok := s.info.Uses[x].(*types.Var); ok {
+				return objKey(v)
+			}
+			return ""
+		case *ast.SelectorExpr:
+			if v, ok := s.info.Uses[x.Sel].(*types.Var); ok && !v.IsField() {
+				return objKey(v)
+			}
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.StarExpr:
+			e = x.X
+		case *ast.SliceExpr:
+			e = x.X
+		default:
+			return ""
+		}
+	}
 }
 
 func hasEmbed(doc *ast.CommentGroup) bool {
 	return doc != nil && slices.ContainsFunc(doc.List, func(c *ast.Comment) bool { return strings.HasPrefix(c.Text, "//go:embed ") })
-}
-
-func isErrorsNew(s *source, e ast.Expr) bool {
-	call, ok := e.(*ast.CallExpr)
-	if !ok || len(call.Args) != 1 {
-		return false
-	}
-	return objKey(calleeObject(s.info, call.Fun)) == "errors.New"
 }
 
 // calleeObject returns the function, method or variable a call expression names.
@@ -275,6 +388,8 @@ var checkers = map[string]func(*source, rule) []hit{
 	"import": checkImport, "ref": checkRef, "gostmt": checkGoStmt, "comment": checkComment,
 	"dotimport": checkDotImport, "identwords": checkIdentWords, "errtext": checkErrText, "init": checkInit,
 	"pkgvar": checkPkgVar, "generated": checkGenerated, "testmain": checkTestMain, "noassert": checkNoAssertion,
+	"literal": checkLiteral, "roundtrip": checkRoundTrip, "httpclient": checkHTTPClient, "ifacemethod": checkIfaceMethods,
+	"discard": checkDiscard, "conversion": checkConversion, "emptytable": checkEmptyTable,
 }
 
 // applies reports whether a rule covers a file. A home is one exact package (a directory), never a tree.
@@ -299,13 +414,25 @@ func scanBans(root string, rules ruleFile) ([]string, error) {
 
 func banFindings(s *scanned, rules []rule) []string {
 	var out []string
-	for _, src := range s.sources {
-		for _, r := range rules {
-			if !applies(r, src) {
-				continue
+	report := func(src *source, r rule, h hit) {
+		out = append(out, fmt.Sprintf("%s:%d: [%s] %s: %s; use %s", src.rel, src.fset.Position(h.pos).Line, r.ID, h.msg, r.Reason, r.Use))
+	}
+	for _, r := range rules {
+		var keys map[string]bool
+		if r.Kind == "pkgvar" {
+			keys = packageVarKeys(s)
+		}
+		for _, src := range s.sources {
+			if applies(r, src) {
+				for _, h := range checkers[r.Kind](src, r) {
+					report(src, r, h)
+				}
 			}
-			for _, h := range checkers[r.Kind](src, r) {
-				out = append(out, fmt.Sprintf("%s:%d: [%s] %s: %s; use %s", src.rel, src.fset.Position(h.pos).Line, r.ID, h.msg, r.Reason, r.Use))
+			// A variable that was allowed because it is made once must stay so, in tests and in every package.
+			if keys != nil && !slices.Contains(r.Home, path.Dir(src.rel)) {
+				for _, h := range changedVars(src, keys) {
+					report(src, r, h)
+				}
 			}
 		}
 	}

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/tools/internal/report"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/tools/protect/check"
 )
@@ -109,7 +111,7 @@ func readsForFailureHandling(rel string) bool {
 func lintSchemaFindings(path string) []string {
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
-		return []string{".golangci.yml: " + err.Error()}
+		return []string{".golangci.yml: " + report.Text(err)}
 	}
 	var out []string
 	for _, f := range check.LintFindings(string(data)) {

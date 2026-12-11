@@ -36,7 +36,7 @@ const (
 	test = "kernel/a/a_test.go"
 )
 
-var banFixtures = slices.Concat(waitFixtures, processFixtures, httpFixtures, textFixtures, directiveFixtures, testFixtures, shapeFixtures, engineFixtures)
+var banFixtures = slices.Concat(waitFixtures, processFixtures, httpFixtures, textFixtures, directiveFixtures, testFixtures, shapeFixtures, engineFixtures, moreFixtures)
 
 var waitFixtures = []banFixture{
 	{"sleep", code, body("time.Sleep(1)", "time"), "sleep"},
@@ -114,8 +114,7 @@ var httpFixtures = []banFixture{
 	{"client from var", code, body("var c http.Client\n\t_ = c", "net/http"), "http-client"},
 	{"client through an alias", code, imp("net/http") + "type C = http.Client\n", "http-client"},
 	{"client in an embedded struct", code, imp("net/http") + "type S struct{ http.Client }\n", "http-client"},
-	{"transport", code, imp("net/http") + "func f() any { return &http.Transport{} }\n", "http-client"},
-	{"client in a parameter", code, imp("net/http") + "func f(c *http.Client) { _ = c }\n", "http-client"},
+	{"transport", code, imp("net/http") + "func f() any { return &http.Transport{} }\n", "http-transport"},
 	{"client in its home", "kernel/httpclient/c.go", imp("net/http") + "func f() any { return &http.Client{} }\n", ""},
 	{"client in a test", test, imp("net/http") + "func f() any { return &http.Client{} }\n", "http-client"},
 	{"http request is fine", code, imp("net/http") + "func f() (*http.Request, error) { return http.NewRequest(\"GET\", \"x\", nil) }\n", ""},
@@ -143,8 +142,8 @@ var textFixtures = []banFixture{
 	{"error text in bytes", code, imp("bytes") + "func f(err error) bool { return bytes.Contains([]byte(err.Error()), []byte(\"x\")) }\n", "error-text"},
 	{"error text passed along a loop", code,
 		head + "func f(err error) bool {\n\tvar a, b string\n\tfor i := 0; i < 2; i++ {\n\t\tb = a\n\t\ta = err.Error()\n\t}\n\treturn b == \"x\"\n}\n", "error-text"},
-	{"error text printed", code, imp("fmt") + "func f(err error) string { return fmt.Sprint(err.Error()) }\n", ""},
-	{"error formatted and returned", code, imp("fmt") + "func f(err error) string { return fmt.Sprintf(\"%v\", err) }\n", ""},
+	{"error text printed", code, imp("fmt") + "func f(err error) string { return fmt.Sprint(err.Error()) }\n", "error-text"},
+	{"error formatted and returned", code, imp("fmt") + "func f(err error) string { return fmt.Sprintf(\"%v\", err) }\n", "error-text"},
 	{"another Error method is not error text", code, head + "type e struct{}\n\nfunc (e) Error() string { return \"\" }\n\nfunc f(x struct{ Error func() string }) bool { return x.Error() == \"\" }\n", ""},
 }
 
@@ -188,7 +187,6 @@ var testFixtures = []banFixture{
 	{"test main exits with a stored result", test, imp("os", "testing") + "func TestMain(m *testing.M) {\n\tcode := m.Run()\n\tos.Exit(code)\n}\n", "testmain-exit"},
 	{"test main exits in a closure", test, imp("os", "testing") + "func TestMain(m *testing.M) {\n\tdefer func() { os.Exit(m.Run() * 0) }()\n}\n", "testmain-exit"},
 	{"test main exits with the run result", test, imp("os", "testing") + "func TestMain(m *testing.M) { os.Exit(m.Run()) }\n", ""},
-	{"test main that does not exit", test, imp("testing") + "func TestMain(m *testing.M) { m.Run() }\n", ""},
 	{"a test that only logs", test, imp("testing") + "func TestA(t *testing.T) { t.Log(\"x\") }\n", "test-assertion"},
 	{"an empty test", test, imp("testing") + "func TestA(t *testing.T) {}\n", "test-assertion"},
 	{"a test that ignores its argument", test, imp("testing") + "func TestA(t *testing.T) { _ = t }\n", "test-assertion"},
@@ -201,7 +199,7 @@ var testFixtures = []banFixture{
 	{"a test with a helper", test, imp("testing") + "func check(t testing.TB) { t.Fatal(\"x\") }\n\nfunc TestA(t *testing.T) { check(t) }\n", ""},
 	{"a test with a helper that takes the test", test, imp("testing") + "func check(t *testing.T) { t.Fatal(\"x\") }\n\nfunc TestA(t *testing.T) { check(t) }\n", ""},
 	{"a test with an asserting subtest", test, imp("testing") + "func TestA(t *testing.T) { t.Run(\"x\", func(t *testing.T) { t.Fatal(\"x\") }) }\n", ""},
-	{"a test with a test helper package call", "kernel/a/a_test.go", imp("testing", fx+"/internal/testlib") + "func TestA(t *testing.T) { testlib.Check() }\n", ""},
+	{"a test with a test helper package call", "kernel/a/a_test.go", imp("testing", fx+"/internal/testlib") + "func TestA(t *testing.T) { testlib.Check(t) }\n", ""},
 	{"a function that is not a test", test, imp("testing") + "func TestHelper(t *testing.T, x int) {}\n", ""},
 }
 
@@ -222,7 +220,7 @@ var shapeFixtures = []banFixture{
 	{"an init method is fine", code, head + "type t struct{}\n\nfunc (t) init() {}\n", ""},
 	{"a package variable", code, head + "var x = 1\n", "package-var"},
 	{"a package variable without a value", code, head + "var x, y int\n", "package-var"},
-	{"a compiled regular expression", code, imp("regexp") + "var re = regexp.MustCompile(\"x\")\n", "package-var"},
+	{"a compiled regular expression of a constant", code, imp("regexp") + "var re = regexp.MustCompile(\"x\")\n", ""},
 	{"a blank variable that calls", code, head + "func g() int { return 1 }\n\nvar _ = g()\n", "package-var"},
 	{"an error made with something else", code, imp("fmt") + "var ErrX = fmt.Errorf(\"x\")\n", "package-var"},
 	{"a package variable in a test", test, head + "var cases = []int{1}\n", ""},
@@ -265,6 +263,9 @@ func TestEveryRuleHasAFixtureThatIsRefused(t *testing.T) {
 	for _, f := range banFixtures {
 		covered[f.want] = true
 	}
+	for _, c := range crossFixtures {
+		covered[strings.Trim(c.want, "[]")] = true
+	}
 	for _, r := range repoRules(t) {
 		if !covered[r.ID] {
 			t.Errorf("rule %s has no fixture that proves it refuses a violation", r.ID)
@@ -277,7 +278,7 @@ func TestBansRefuseViolationsAndPassCompliantCode(t *testing.T) {
 	for _, f := range banFixtures {
 		t.Run(f.name, func(t *testing.T) {
 			t.Parallel()
-			files := map[string]string{f.path: f.src, "internal/testlib/testlib.go": "package testlib\n\nfunc Check() {}\n"}
+			files := map[string]string{f.path: f.src, "internal/testlib/testlib.go": testlibStub}
 			got, err := scanBans(writeTree(t, files), rules)
 			if err != nil {
 				t.Fatal(err)

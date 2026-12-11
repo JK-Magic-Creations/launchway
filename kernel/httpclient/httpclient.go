@@ -1,7 +1,14 @@
 // Package httpclient is the one place that makes an HTTP client. Every request takes a
-// context, and the client sets a limit on the whole request and on each stage of the
-// connection (dialling, the TLS handshake, waiting for the first byte), so no call can
-// hang for ever.
+// context, and the client sets a limit on the whole request (at most MaxTimeout) and on
+// each stage of the connection, so no call can hang for ever.
+//
+// It also decides where a request may go. A connection is refused when the address it
+// would be made to (checked after the name is resolved, so a name that resolves to an
+// inside address does not get through) is loopback, link-local (which holds the cloud
+// metadata address), private, a carrier-grade or multicast range, unless the caller names
+// a range to allow. A redirect may only stay on the host of the first request, a bounded
+// number of times, and may not leave https for http. There is no proxy: a proxy would be
+// the address the guard sees.
 package httpclient
 
 import (
@@ -11,34 +18,179 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
+	"syscall"
 	"time"
 )
 
-// ErrNoTimeout is returned by New when the timeout is not positive.
-var ErrNoTimeout = errors.New("httpclient: a client needs a positive timeout")
+var (
+	// ErrNoTimeout is returned by New when the timeout is not positive.
+	ErrNoTimeout = errors.New("httpclient: a client needs a positive timeout")
+	// ErrTimeoutTooLong is returned by New when the timeout is over MaxTimeout.
+	ErrTimeoutTooLong = errors.New("httpclient: the timeout is over the maximum")
+	// ErrBadOption is returned by New for an option that cannot be used.
+	ErrBadOption = errors.New("httpclient: a bad option")
+	// ErrBlockedAddress is the error of a connection to an address the guard refuses.
+	ErrBlockedAddress = errors.New("httpclient: the address is not allowed")
+	// ErrRedirect is the error of a redirect the policy refuses.
+	ErrRedirect = errors.New("httpclient: the redirect is not allowed")
+)
 
-// Client sends requests with a limit on the time each may take.
+const (
+	// MaxTimeout is the longest timeout a client may have.
+	MaxTimeout = 5 * time.Minute
+	// MaxRedirects is the most redirects a client may be allowed to follow.
+	MaxRedirects     = 10
+	defaultRedirects = 5
+)
+
+// Range is a named address range a caller allows, such as the cluster's pod network.
+type Range struct {
+	Name   string
+	Prefix netip.Prefix
+}
+
+// Guard judges an address a connection is about to be made to. It returns an error to refuse it. It
+// can only add to what the client already refuses.
+type Guard func(addr netip.Addr) error
+
+// Option changes how New makes a client.
+type Option func(*settings) error
+
+type settings struct {
+	allowed   []Range
+	guards    []Guard
+	redirects int
+	hosts     []string
+}
+
+// WithAllowedRange lets connections to addresses inside the range, which are refused by default.
+func WithAllowedRange(r Range) Option {
+	return func(s *settings) error {
+		if r.Name == "" || !r.Prefix.IsValid() {
+			return fmt.Errorf("%w: a range needs a name and a valid prefix", ErrBadOption)
+		}
+		s.allowed = append(s.allowed, r)
+		return nil
+	}
+}
+
+// WithGuard adds a check on every address a connection is made to.
+func WithGuard(g Guard) Option {
+	return func(s *settings) error {
+		if g == nil {
+			return fmt.Errorf("%w: a nil guard", ErrBadOption)
+		}
+		s.guards = append(s.guards, g)
+		return nil
+	}
+}
+
+// WithMaxRedirects sets how many redirects are followed, from 0 to MaxRedirects. The default is 5.
+func WithMaxRedirects(n int) Option {
+	return func(s *settings) error {
+		if n < 0 || n > MaxRedirects {
+			return fmt.Errorf("%w: redirects must be from 0 to %d", ErrBadOption, MaxRedirects)
+		}
+		s.redirects = n
+		return nil
+	}
+}
+
+// WithRedirectHosts names hosts a redirect may go to besides the host of the first request.
+func WithRedirectHosts(hosts ...string) Option {
+	return func(s *settings) error {
+		if slices.Contains(hosts, "") {
+			return fmt.Errorf("%w: an empty host", ErrBadOption)
+		}
+		s.hosts = append(s.hosts, hosts...)
+		return nil
+	}
+}
+
+// Client sends requests with a limit on the time each may take and a guard on where they go.
 type Client struct {
 	c *http.Client
 }
 
+// carrierGrade is the shared address range of carrier-grade NAT, which is inside someone's network.
+func carrierGrade() netip.Prefix { return netip.MustParsePrefix("100.64.0.0/10") }
+
+// blocked reports whether an address is one that connections are refused to unless a range allows it.
+func blocked(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	return addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsInterfaceLocalMulticast() ||
+		addr.IsMulticast() || addr.IsPrivate() || addr.IsUnspecified() || carrierGrade().Contains(addr)
+}
+
+// check is the guard of the dialler: it runs for every address a connection is made to.
+func (s *settings) check(addr netip.Addr) error {
+	addr = addr.Unmap()
+	if blocked(addr) && !slices.ContainsFunc(s.allowed, func(r Range) bool { return r.Prefix.Contains(addr) }) {
+		return fmt.Errorf("%w: %s is loopback, link-local, private or reserved", ErrBlockedAddress, addr)
+	}
+	for _, g := range s.guards {
+		if err := g(addr); err != nil {
+			return fmt.Errorf("%w: %w", ErrBlockedAddress, err)
+		}
+	}
+	return nil
+}
+
+// control is net.Dialer.Control: it sees the resolved address before the connection is made.
+func (s *settings) control(_, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBlockedAddress, err)
+	}
+	return s.check(ap.Addr())
+}
+
+// redirect is http.Client.CheckRedirect: same host (or a named one), bounded, never https to http.
+func (s *settings) redirect(req *http.Request, via []*http.Request) error {
+	if len(via) > s.redirects {
+		return fmt.Errorf("%w: more than %d redirects", ErrRedirect, s.redirects)
+	}
+	first := via[0]
+	switch {
+	case first.URL.Scheme == "https" && req.URL.Scheme != "https":
+		return fmt.Errorf("%w: from https to %s", ErrRedirect, req.URL.Scheme)
+	case req.URL.Hostname() != first.URL.Hostname() && !slices.Contains(s.hosts, req.URL.Hostname()):
+		return fmt.Errorf("%w: to another host, %s", ErrRedirect, req.URL.Hostname())
+	}
+	return nil
+}
+
 // New returns a client whose requests end after timeout, however slow the server is.
-func New(timeout time.Duration) (*Client, error) {
-	if timeout <= 0 {
+func New(timeout time.Duration, opts ...Option) (*Client, error) {
+	switch {
+	case timeout <= 0:
 		return nil, ErrNoTimeout
+	case timeout > MaxTimeout:
+		return nil, fmt.Errorf("%w: %s", ErrTimeoutTooLong, MaxTimeout)
+	}
+	s := &settings{redirects: defaultRedirects}
+	for _, opt := range opts {
+		if err := opt(s); err != nil {
+			return nil, err
+		}
 	}
 	stage := min(timeout, 10*time.Second)
 	transport := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           (&net.Dialer{Timeout: stage, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:           (&net.Dialer{Timeout: stage, KeepAlive: 30 * time.Second, Control: s.control}).DialContext,
 		TLSHandshakeTimeout:   stage,
 		ResponseHeaderTimeout: timeout,
 		IdleConnTimeout:       90 * time.Second,
 		MaxIdleConns:          100,
 		ForceAttemptHTTP2:     true,
 	}
-	return &Client{c: &http.Client{Timeout: timeout, Transport: transport}}, nil
+	return &Client{c: &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: s.redirect}}, nil
 }
+
+// HTTPClient returns the configured *http.Client, for a library that needs one. It has the same limits, guard
+// and redirect policy; a caller must not change its fields.
+func (c *Client) HTTPClient() *http.Client { return c.c }
 
 // Do sends the request with ctx. The caller closes the response body.
 func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error) {

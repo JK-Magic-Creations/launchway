@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/tools/internal/report"
 )
 
 func linkPattern() *regexp.Regexp {
@@ -146,7 +148,7 @@ func judge(from string, l link, cache map[string]map[string]bool) string {
 	if !ok {
 		var err error
 		if _, anchors, err = scan(dest); err != nil {
-			return err.Error()
+			return report.Text(err)
 		}
 		cache[dest] = anchors
 	}
