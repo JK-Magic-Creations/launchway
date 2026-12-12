@@ -7,6 +7,8 @@ package records_test
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb"
 )
@@ -103,17 +105,26 @@ func collectrecordsdbInsertEntryParams(dst *[]string, v recordsdb.InsertEntryPar
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Topic)
 	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
+	collectWho(dst, v.ActorKind, v.Via, v.ActorRef, v.OnBehalfRef, v.TokenRef)
+	collectWhat(dst, v.Operation, v.Request, v.TargetTopic, v.TargetID)
 	call.Bytes(dst, v.Facts)
 	call.Bytes(dst, v.EntrySum)
+}
+
+// collectWho and collectWhat are the parts of an entry that the insert and the reads have in common.
+func collectWho(dst *[]string, kind, via string, ref, behalf, token *uuid.UUID) {
+	call.Text(dst, kind)
+	call.IDPtr(dst, ref)
+	call.IDPtr(dst, behalf)
+	call.Text(dst, via)
+	call.IDPtr(dst, token)
+}
+
+func collectWhat(dst *[]string, operation, request *string, topic string, id uuid.UUID) {
+	call.TextPtr(dst, operation)
+	call.TextPtr(dst, request)
+	call.Text(dst, topic)
+	call.ID(dst, id)
 }
 
 func makerecordsdbListEntriesParams(v call.Values) recordsdb.ListEntriesParams {
@@ -134,15 +145,8 @@ func collectrecordsdbListEntriesRow(dst *[]string, v recordsdb.ListEntriesRow) {
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Topic)
 	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
+	collectWho(dst, v.ActorKind, v.Via, v.ActorRef, v.OnBehalfRef, v.TokenRef)
+	collectWhat(dst, v.Operation, v.Request, v.TargetTopic, v.TargetID)
 	call.Text(dst, v.Facts)
 	call.Bytes(dst, v.EntrySum)
 }
