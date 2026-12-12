@@ -106,7 +106,7 @@ func (q *Queue) runOnce(base, work context.Context, c *claimed) Outcome {
 	lease := Lease{Scope: c.scope, Job: c.id, Fence: c.fence, Attempt: c.attempt, kind: leaseJob, queue: q}
 
 	// The run ends when the timeout passes, when the lease is lost (the heartbeat cancels it) or when the server stops waiting.
-	runCtx, cancel := context.WithCancelCause(work)
+	runCtx, cancel := context.WithCancelCause(asJob(work, c.kind, c.id))
 	defer cancel(nil)
 	runCtx, stop := context.WithTimeout(runCtx, c.timeout)
 	defer stop()
@@ -162,7 +162,7 @@ func (q *Queue) runLong(runCtx, work context.Context, c *claimed, entry kindEntr
 	if err := context.Cause(runCtx); err != nil {
 		return err
 	}
-	recCtx, stop := context.WithTimeout(work, RecordTimeout)
+	recCtx, stop := context.WithTimeout(asJob(work, c.kind, c.id), RecordTimeout)
 	defer stop()
 	return tenancy.InOrg(recCtx, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		if err := lease.Fenced(ctx, tx); err != nil {
