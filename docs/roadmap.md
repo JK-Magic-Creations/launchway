@@ -10,7 +10,7 @@ Maturity labels: **Available** (on the main branch and covered by the checks), *
 |---|---|---|
 | [Quality gates and the judge](concepts/quality-gates.md) | Available | The checks every change must pass, and a judge that runs them with the main branch's rules. |
 | [Data layer](concepts/data-layer.md) | Available | Bounded connections and transactions, three logins, checked migrations, generated queries. |
-| [Multi-tenancy](concepts/tenancy.md) | In review | Organizations isolated by the database. |
+| [Multi-tenancy](concepts/tenancy.md) | Available | Organizations isolated by the database. |
 | [Expression language](concepts/expressions.md) | In review | One expression language, checked on save and metered when run. |
 | [Job queue](concepts/job-queue.md) | In review | Background work in the database, fair between Organizations. |
 | [Web application](concepts/web-app.md) | In development | A dashboard of cards, Projects, repository pages and pull requests, running on preview data. |

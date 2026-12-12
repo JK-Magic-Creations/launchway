@@ -8,7 +8,7 @@ const page = (path: string) => (path.endsWith('/') ? withBase(path) : withBase(p
 const flow = [
   { id: 'gates', label: 'Gates', note: 'Quality gates and a judge that runs them with the main branch\'s rules. Available.', status: 'built' },
   { id: 'data', label: 'Data', note: 'The data layer: bounded transactions, three logins, checked migrations. Available.', status: 'built' },
-  { id: 'wall', label: 'Tenancy', note: 'Organizations isolated by the database. In review.', status: 'partial' },
+  { id: 'wall', label: 'Tenancy', note: 'Organizations isolated by the database. Available.', status: 'built' },
   { id: 'cel', label: 'Rules', note: 'The expression language, checked on save and metered. In review.', status: 'partial' },
   { id: 'jobs', label: 'Jobs', note: 'A job queue, fair between Organizations. In review.', status: 'partial' },
   { id: 'web', label: 'Web', note: 'The web application: dashboard, repositories and pull requests. In development.', status: 'partial' },
@@ -19,7 +19,7 @@ type Tile = { title: string; text: string; link: string; status: 'built' | 'revi
 const tiles: Tile[] = [
   { title: 'Quality gates and the judge', text: 'Every change passes the same checks. The judge runs them with the main branch\'s rules, so a change cannot weaken the checks that judge it.', link: '/concepts/quality-gates', status: 'built' },
   { title: 'Data layer', text: 'One layer for all database access: bounded statements, three least-privilege logins, checked migrations and generated queries.', link: '/concepts/data-layer', status: 'built' },
-  { title: 'Multi-tenancy', text: 'Organizations are isolated by PostgreSQL row-level security, so application code cannot cross the wall by mistake.', link: '/concepts/tenancy', status: 'review' },
+  { title: 'Multi-tenancy', text: 'Organizations are isolated by PostgreSQL row-level security, so application code cannot cross the wall by mistake.', link: '/concepts/tenancy', status: 'built' },
   { title: 'Expression language', text: 'One language (CEL) for conditions and values, validated when saved and metered when evaluated.', link: '/concepts/expressions', status: 'review' },
   { title: 'Job queue', text: 'Durable background work in the database, with leases, retries and fairness between Organizations.', link: '/concepts/job-queue', status: 'review' },
   { title: 'Web application', text: 'A dashboard of cards, Projects, repository pages and pull requests, running on preview data.', link: '/concepts/web-app', status: 'building' },
@@ -35,9 +35,9 @@ const label = (s: string) => ({ built: 'Available', review: 'In review', buildin
         <p class="lw-eyebrow">Open source · AGPL-3.0-only</p>
         <h1 id="lw-hero-title">A build and delivery platform on a small, strict kernel.</h1>
         <p class="lw-lead">
-          Launchway is built from a small kernel and modules on top of it. The kernel isolates Organizations in the
-          database, runs background work from a durable queue, validates rules in one expression language and holds every
-          change to the same checks.
+          Launchway is built from a small kernel and modules on top of it. The kernel holds every change to the same
+          checks, gives all database access one layer and isolates Organizations in the database. A job queue and an
+          expression language are written and in review.
         </p>
         <div class="lw-actions">
           <a class="lw-btn lw-btn-primary" :href="page('/concepts/')">Concepts</a>
@@ -52,7 +52,7 @@ const label = (s: string) => ({ built: 'Available', review: 'In review', buildin
       <figure class="lw-flow" aria-labelledby="lw-flow-caption">
         <svg viewBox="0 64 640 112" role="img" aria-labelledby="lw-flow-title lw-flow-desc">
           <title id="lw-flow-title">The six areas</title>
-          <desc id="lw-flow-desc">Gates, data, tenancy, rules, jobs and web. Two are available, three are in review and one is in development.</desc>
+          <desc id="lw-flow-desc">Gates, data, tenancy, rules, jobs and web. Three are available, two are in review and one is in development.</desc>
           <path class="lw-track" d="M 40 105 H 600" />
           <path class="lw-pulse" d="M 40 105 H 600" />
           <g v-for="(s, i) in flow" :key="s.id" :transform="`translate(${40 + i * 112}, 105)`"

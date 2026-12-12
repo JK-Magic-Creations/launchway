@@ -8,8 +8,8 @@ Level 3 of the documentation describes the mechanisms: schemas and key tables, S
 |---|---|---|---|
 | Quality gates and the judge | Available | [Internals](quality-gates.md) | [Gates](../gates.md), [make targets](../reference/make-targets.md) |
 | Data layer | Available | [Internals](data-layer.md) | [Data conventions](../data.md) |
-| Multi-tenancy | In review | [Internals](tenancy.md) | [Tenancy API](../reference/tenancy.md) |
-| Expression language | In review | [Internals](expressions.md) | [Expression reference](../reference/expressions.md) |
+| Multi-tenancy | Available | [Internals](tenancy.md) | [Tenancy API](../reference/tenancy.md) |
+| Expression language | In review | [Internals](expressions.md) | |
 | Job queue | In review | [Internals](job-queue.md) | [Jobs API](../reference/jobs.md) |
 | Web application | In development | [Internals](web-app.md) | |
 

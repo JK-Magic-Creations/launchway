@@ -1,8 +1,8 @@
 # Architecture: multi-tenancy
 
-<Status s="review" />
+<Status s="built" />
 
-This page describes how the tenancy part is built: its components, the path of a request through the wall, the lifecycle of an Organization, the invariants and where each is enforced, failure modes, security considerations and the decisions behind the design. The tenancy part is on a branch in review; everything below is checked against that branch. For the idea in short, read [the concept page](../concepts/tenancy.md). For schemas and SQL, see [the internals](../internals/tenancy.md).
+This page describes how the tenancy part is built: its components, the path of a request through the wall, the lifecycle of an Organization, the invariants and where each is enforced, failure modes, security considerations and the decisions behind the design. For the idea in short, read [the concept page](../concepts/tenancy.md). For schemas and SQL, see [the internals](../internals/tenancy.md).
 
 ## Components
 
@@ -130,6 +130,19 @@ Two exceptions are internal: the sweep is the only caller that works on a `delet
 - **Global code is a short, pinned list.** The rules name the tenancy part, the jobs part and the server's wiring, plus test helpers.
 - **Error classification does not read text.** `data.Violation` distinguishes a policy refusal from a missing right by the server routine name, and a test fails if a PostgreSQL version changes it.
 - **Slugs are public addresses.** They have a grammar, a reserved-word table, and are never reassigned: a `deleted` row stays.
+
+## Scale characteristics
+
+The tests that assert scale are integration tests against PostgreSQL in `kernel/tenancy/internal/core/plan_test.go`. They are about the shape of the query plan, not elapsed time.
+
+| Measure | Value asserted | Test |
+|---|---|---|
+| Organizations seeded | 200,000, one in twenty suspended | `TestEveryListQueryUsesAnIndexAtTwoHundredThousandOrganizations` |
+| Sequential scans in a list or find query | none | same |
+| Rows a list or find query reads and discards | at most 10 times the rows it returns plus 100, at any depth of the cursor | same |
+| The same, when nineteen in twenty Organizations are deleted | same bounds | `TestEveryListQueryStillUsesAnIndexWhenMostOrganizationsAreDeleted` |
+
+Listing is a keyset walk, so a deep page costs no more than the first. No latency or throughput figure is asserted.
 
 ## Decisions
 

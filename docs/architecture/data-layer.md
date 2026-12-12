@@ -20,7 +20,7 @@ This page describes the components of the data layer in `kernel/data`, how a req
 | Migration check | `tools/migcheck` | Build-time check of migration files, the migrated catalog and the query files. |
 | Generated queries | `sqlc.yaml`, `kernel/data/internal/dbq` | Typed Go generated from `.sql` files. |
 
-The tenancy part wraps `Pool.InTx` and is the intended importer of the data layer. It is [In review](../architecture/tenancy.md); the data layer itself knows nothing about Organizations except for the name of one session setting, `data.OrgSetting`.
+The tenancy part wraps `Pool.InTx` and is the intended importer of the data layer. It is described in [multi-tenancy](../architecture/tenancy.md); the data layer itself knows nothing about Organizations except for the name of one session setting, `data.OrgSetting`.
 
 ## Request flow
 

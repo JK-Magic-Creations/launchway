@@ -18,7 +18,7 @@ A small panel on the home page that answers one question, such as what needs you
 The Common Expression Language, the single language Launchway uses for small rules and conditions. See [the expression language](concepts/expressions.md).
 
 ### Cell
-The deployment unit of the tenancy part: a name and the database pools of one installation. An Organization has a home cell. See [multi-tenancy](architecture/tenancy.md).
+The `Cell` type of the tenancy part: a name plus the database pools it uses. An Organization records the name of its home cell. See [multi-tenancy](architecture/tenancy.md).
 
 ### Change
 An edit to a program.

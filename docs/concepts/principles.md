@@ -22,7 +22,7 @@ Every statement the code runs is written in a `.sql` file and turned into typed 
 
 ## The wall between Organizations is held by the database
 
-An Organization owns its data, and no Organization can read or change another's rows. The database enforces this, so a mistake in the code above it cannot open the wall. See [the wall](tenancy.md). This part is in review.
+An Organization owns its data, and no Organization can read or change another's rows. The database enforces this, so a mistake in the code above it cannot open the wall. See [the wall](tenancy.md).
 
 ## One expression language
 

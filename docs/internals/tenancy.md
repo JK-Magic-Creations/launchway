@@ -1,8 +1,8 @@
 # Internals: multi-tenancy
 
-<Status s="review" />
+<Status s="built" />
 
-The mechanisms of the tenancy part, as implemented on the branch where it is in review. Concepts are on [the concept page](../concepts/tenancy.md); the component view and decisions are in [the architecture](../architecture/tenancy.md). The API surface is also listed in [the tenancy API reference](../reference/tenancy.md).
+The mechanisms of the tenancy part. Concepts are on [the concept page](../concepts/tenancy.md); the component view and decisions are in [the architecture page](../architecture/tenancy.md).
 
 ## Schema
 
@@ -210,7 +210,7 @@ DELETE FROM <table> WHERE (org_id, id) IN
   (SELECT org_id, id FROM <table> WHERE org_id = $1 ORDER BY id LIMIT $2);
 ```
 
-The application login is granted `EXECUTE` on exactly two kernel functions, `kernel.bind_for_write` and `kernel.sweep_batch`; `pinnedFunctions()` in `kernel/data/logins.go` lists them, and the login check refuses any other function with hand-set rights. Tests (integration against PostgreSQL): `TestTheSweepDeletesAnOrganizationInBatchesAndItsRowLast`, `TestTheSweepFindsTheTablesFromTheCatalog`, `TestTheSweepStatementDeletesOnlyTheBoundOrganizationsRows`, `TestTheSweepStatementRefusesAnOrganizationThatIsNotBeingDeleted`.
+The application login is granted `EXECUTE` on exactly two kernel functions, `kernel.bind_for_write` and `kernel.sweep_batch`; `pinnedFunctions()` in `kernel/data/logins.go` lists them, and the login check refuses any other function with hand-set rights. Tests (integration against PostgreSQL): `TestTheSweepDeletesAnOrganizationInBatchesAndItsRowLast`, `TestTheSweepFindsTheTablesFromTheCatalogue`, `TestTheSweepStatementDeletesOnlyTheBoundOrganizationsRows`, `TestTheSweepStatementRefusesAnOrganizationThatIsNotBeingDeleted`.
 
 ## Limits
 

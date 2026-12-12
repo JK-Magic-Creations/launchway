@@ -124,7 +124,7 @@ Limits are per evaluation, and the package does not cap how many evaluations run
 
 **One language, one package.** Alternatives: a language per area, or a general scripting language. Several languages multiply what must be learned, secured and audited; a scripting language cannot be bounded by a static cost estimate. CEL is non-Turing-complete by design, and confining it to one package, with a gate, keeps every expression checked the same way.
 
-**Check at save time.** Alternative: report mistakes when the expression runs. Mistakes in a pipeline that runs rarely would surface in production. Save-time checking gives positions and suggestions to the author while the context is fresh.
+**Check at save time.** Alternative: report mistakes when the expression runs. Mistakes in a rule that runs rarely would surface in production. Save-time checking gives positions and suggestions to the author while the context is fresh.
 
 **Estimate and meter.** Alternative: a timeout only. A deadline cannot stop a single long call, and it is not deterministic. Pricing every function by the bytes it reads and makes bounds each call before it runs, and the meter gives a second, run-time bound.
 

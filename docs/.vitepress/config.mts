@@ -24,8 +24,8 @@ const referenceItems = [
   { text: 'Internals', link: '/internals/' },
   { text: 'The gates and the judge', link: '/gates' },
   { text: 'Data conventions', link: '/data' },
+  { text: 'Tenancy', link: '/tenancy' },
   { text: 'The tenancy API', link: '/reference/tenancy' },
-  { text: 'The expression language', link: '/reference/expressions' },
   { text: 'The jobs API', link: '/reference/jobs' },
   { text: 'Repository layout', link: '/reference/repository-layout' },
   { text: 'Make targets', link: '/reference/make-targets' },
@@ -159,6 +159,7 @@ export default defineConfig({
       '/reference/': [{ text: 'Reference', items: referenceItems }],
       '/gates': [{ text: 'Reference', items: referenceItems }],
       '/data': [{ text: 'Reference', items: referenceItems }],
+      '/tenancy': [{ text: 'Reference', items: referenceItems }],
       '/development/': [{
         text: 'Development',
         items: [

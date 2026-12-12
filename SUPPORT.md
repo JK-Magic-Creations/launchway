@@ -9,17 +9,11 @@ There is no release yet, so there is nothing to upgrade and no version to suppor
 - **A bug or a feature request:** open an issue. Say which commit you are on, and remove secrets
   and private addresses from anything you paste.
 - **A security problem:** privately, as [SECURITY.md](SECURITY.md) describes. Never in an issue.
-- **Conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Conduct reports go to the maintainers and are separate from security reports. A public contact for them is not set up yet.
+- **Conduct:** report conduct concerns privately to the maintainers through the private reporting form of the repository on its hosting site (Security tab, "Report a vulnerability"), and mark the report "Code of conduct". It reaches the maintainers only. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
-<!-- TODO(coordinator): add the conduct contact here. No non-personal contact exists yet, so none is listed. -->
 
 The project is maintained by one person ([GOVERNANCE.md](GOVERNANCE.md)): answers are given on a
 best-effort basis, with no response-time commitment except for security reports.
-
-## Paid support
-
-Launchway's model is that every feature is free to everyone and the paid part is support. Paid
-support is not offered yet. A commercial license is a separate matter; see [LICENSING.md](LICENSING.md).
 
 ## Versions
 

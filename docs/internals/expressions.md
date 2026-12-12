@@ -2,7 +2,7 @@
 
 <Status s="review" />
 
-This page documents the mechanisms of the `kernel/expression` package, from the `expression` branch. For the structure see [architecture](../architecture/expressions.md); for the function list see the generated [function reference](../reference/expressions.md). Identifiers are quoted from the code.
+This page documents the mechanisms of the `kernel/expression` package, from the `expression` branch. For the structure see [architecture](../architecture/expressions.md). Identifiers are quoted from the code.
 
 ## Public surface of the package
 

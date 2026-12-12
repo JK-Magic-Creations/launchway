@@ -67,7 +67,7 @@ State is held by one `DevForge` instance created in `src/devserver/store.ts`, an
 | Code | `.../files`, `.../commits`, `.../commits/:sha`, `.../diff`, `.../diff/patch`, `.../branches` (`GET`, `POST`, `DELETE`), `.../tags`, `.../protected-branches` (`GET`, `PUT`), `.../activity`, `.../languages`, `.../contributors`, `.../search`, `.../compare`, `.../signatures`, `.../inspections` |
 | Pull requests | `GET`/`POST .../pulls`, `GET`/`PATCH .../pulls/:n`, `POST .../pulls/:n/merge`, `GET .../pulls/:n/files`, `/patch`, `/commits`, `/conversation`, `/checks`, `/viewed` (`GET`, `PUT`), `/owners`; `POST .../pulls/:n/comments`, `/reviews`; `GET .../merge-rules`, `.../pull-settings`, `.../pull-template` |
 
-Lists for areas that are not built (`runs`, `environments`, `libraries`, `approvals`, `projects`, `pipelines`) answer an empty array, `.../inspections` answers `available: false` with the reason "Pipelines are not built yet.", and `.../checks` answers an empty list. This is why no page shows an invented number.
+Lists for areas that are not built answer an empty array, and a call for an unbuilt area answers `available: false` with a reason. This is why no page shows an invented number.
 
 Merge rules in the preview (`forge.ts`, `blockers()`): a draft cannot merge; conflicting changes block the merge; if the target branch has a rule, it needs `requiredApprovals` approvals; any latest review of `changes_requested` blocks. `POST .../merge` takes `method` of `merge`, `squash` or `rebase` (default `squash`) and answers `400` with the first blocker.
 
@@ -80,28 +80,28 @@ Merge rules in the preview (`forge.ts`, `blockers()`): a draft cannot merge; con
 | `id` | Widget id, equal to its file name in `src/dash/widgets/` |
 | `title`, `description` | Title and the one question the card answers |
 | `sizes` | `s`, `m`, `l`; the first is the default |
-| `levels` | Where the card may appear: `home`, `project`, `application`, `environment`, `repository`, `pipeline` |
+| `levels` | Where the card may appear: `home`, `project`, `repository` and further levels for areas not yet built |
 | `viewing` | `["mine","team","all"]` if the card follows the page's viewing, else empty |
 | `views`, `filters` | Optional number view; optional filters (`project` is the machine key for a repository, and `branch`) |
 | `multiple`, `who`, `hide_when_empty` | Optional: allowed more than once; `administrator` or `runners` only; hidden while empty |
 | `settings` | JSON Schema object of string settings with `title`, `format` (`line`, `textarea`, `address`) and `maxLength` |
 
-The catalog lists 19 widgets: `activity`, `branches`, `clearances`, `contributors`, `finished`, `launches`, `metrics`, `mine`, `needs`, `note`, `pinned`, `projects`, `prs`, `queue`, `recent`, `running`, `security`, `setup`, `work`. `note` and `pinned` are `multiple`; `queue` requires `runners` and `setup` requires `administrator`. Regenerate the file with `npm run widgets:catalog`, which runs `catalog.test.ts` with `UPDATE_CATALOG=1`; without the variable the same test fails when the file is out of date.
+The catalog lists the cards. The cards that are built are `activity`, `branches`, `contributors`, `mine`, `needs`, `note`, `pinned`, `projects`, `prs`, `recent`, `setup` and `work`; `note` and `pinned` are `multiple`, and `setup` requires `administrator`. Cards for areas not yet built carry `comingLater` and show Coming later. Regenerate the file with `npm run widgets:catalog`, which runs `catalog.test.ts` with `UPDATE_CATALOG=1`; without the variable the same test fails when the file is out of date.
 
 Cards read through `src/dash/context.ts` and `src/dash/api.ts`; custom widget definitions (`api/dashboard.ts`: `CustomWidget`, `WidgetQuery`, `CustomSource`) are typed, and the preview answers `GET /dashboard/custom-widgets` with an empty list.
 
 ## Layouts, roles and saved state
 
-Default layouts in the preview (`src/devserver/layouts.ts`), by role at Home:
+Default layouts in the preview (`src/devserver/layouts.ts`) are defined by role at Home. Cards for areas not yet built appear in the defaults as Coming later; the built cards in each role's default are:
 
 | Role | Cards |
 |---|---|
-| developer | needs, prs, mine, recent, projects, activity, running, clearances, finished |
-| team-lead | needs, projects, recent, activity, metrics, security, queue |
-| approver | clearances, needs, finished |
-| administrator | needs, setup, projects, recent, activity, queue, security, metrics, finished |
+| developer | needs, prs, mine, recent, projects, activity |
+| team-lead | needs, projects, recent, activity |
+| approver | needs |
+| administrator | needs, setup, projects, recent, activity |
 
-Below Home, defaults are keyed by level (`project`, `repository`, `application`, `environment`, `pipeline`). Saved layouts are kept in a `Map` keyed `role|level|id`, in memory. A `PUT` merges the body into the current layout; a `DELETE` removes the saved entry, which restores the default.
+Below Home, defaults are keyed by level (`project`, `repository`). Saved layouts are kept in a `Map` keyed `role|level|id`, in memory. A `PUT` merges the body into the current layout; a `DELETE` removes the saved entry, which restores the default.
 
 ## Routing
 
@@ -123,7 +123,7 @@ flowchart TD
 
 Allow-listed patterns (`REAL` in `src/shell/unbuilt.ts`): `/`, `/projects`, `/projects/:name`, `/repositories`, `/repositories/:owner/:name`, `/repositories/:owner/:name/commit/:sha`, `.../pulls`, `.../pulls/new`, `.../pulls/:number`, `.../settings`, `/learn`, `/learn/:a`, `/learn/:a/:b` and `/kit`. For `/repositories/:owner/:name/:view`, the working views are `overview`, `code`, `blame`, `commits`, `compare`, `branches`, `tags` and `search` (`REAL_VIEWS`). The working sidebar items are `home`, `projects` and `repositories`; the working repository tabs are `overview`, `code`, `commits`, `branches`, `pulls` and `settings`.
 
-Repository code views (`src/pages/repo/Route.tsx`, `RepoCodeRoute`) map a view name to a page: `overview`, `code`, `blame`, `commits`, `commit` (with a SHA), `compare`, `branches`, `tags` and `search`; other names (`security`, `pipelines`, `flights`, `releases`, `tests`, `insights`) have page components that only render when modules are marked built. An unknown view shows "Nothing here".
+Repository code views (`src/pages/repo/Route.tsx`, `RepoCodeRoute`) map a view name to a page: `overview`, `code`, `blame`, `commits`, `commit` (with a SHA), `compare`, `branches`, `tags` and `search`. Views for areas not yet built show Coming later. An unknown view shows "Nothing here".
 
 The pull request page (`src/pages/PullRequest.tsx`) keeps its tab (`conversation`, `commits`, `files`), diff mode and compared revision in the address, for example `?tab=files&mode=split&since=2`, so a review can be linked.
 
@@ -138,13 +138,13 @@ The pull request page (`src/pages/PullRequest.tsx`) keeps its tab (`conversation
 | Catalog consistency | part of `npm test` | `src/dash/catalog.test.ts` |
 | Build | `npm run build` | Type check, then `vite build` |
 
-The test setup (`src/test/setup.ts`) installs the vocabulary table, calls `setModulesBuilt(true)` and `setPreview(false)`, so component tests run each card against a mocked server (`src/test/mockApi`) rather than the preview. Tests that exercise the unbuilt behavior set `setModulesBuilt(false)` and restore it afterwards.
+The test setup (`src/test/setup.ts`) installs the vocabulary table and runs each card against a mocked server (`src/test/mockApi`) rather than the preview. Tests of the Coming later behavior restore the setup afterwards.
 
 Scripts in `web/e2e/` and `web/scripts/` (Playwright-based smoke test, browser accessibility and keyboard scripts, content-security-policy check, screenshots, bundle-size check) are not wired into `npm test`. The bundle-size check reads `web/bundle-budget.json`, which is not on the branch.
 
 ## Not covered here
 
-- Pages for unbuilt areas (pipelines, runs, deployments, insights, settings areas) exist in the source and render only when `setModulesBuilt(true)` is called; they are not part of the working application.
+- Cards and views for areas not yet built show Coming later; they are not part of the working application.
 - Sign-in, setup and accept pages are in the source (`App.tsx`); the preview answers `/api/v1/me` as signed in, so they are not shown.
 
 Related: [data layer](data-layer.md), [multi-tenancy](tenancy.md), [job queue](job-queue.md), [quality gates](quality-gates.md), [expression language](expressions.md), [glossary](../glossary.md).

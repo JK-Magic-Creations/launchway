@@ -1,0 +1,187 @@
+{
+  "sections": [
+    {
+      "id": "concepts",
+      "title": "Concepts",
+      "blurb": "What each area is, why it exists and what it guarantees.",
+      "items": [
+        {
+          "slug": "concepts/index",
+          "title": "Overview"
+        },
+        {
+          "slug": "concepts/principles",
+          "title": "Design principles"
+        },
+        {
+          "slug": "concepts/quality-gates",
+          "title": "Quality gates and the judge"
+        },
+        {
+          "slug": "concepts/data-layer",
+          "title": "Data layer"
+        },
+        {
+          "slug": "concepts/tenancy",
+          "title": "Multi-tenancy"
+        },
+        {
+          "slug": "concepts/expressions",
+          "title": "Expression language"
+        },
+        {
+          "slug": "concepts/job-queue",
+          "title": "Job queue"
+        },
+        {
+          "slug": "concepts/web-app",
+          "title": "Web application"
+        }
+      ]
+    },
+    {
+      "id": "architecture",
+      "title": "Architecture",
+      "blurb": "Components, request flow, state, invariants, failure modes and design decisions.",
+      "items": [
+        {
+          "slug": "architecture/index",
+          "title": "Overview"
+        },
+        {
+          "slug": "architecture/quality-gates",
+          "title": "Quality gates and the judge"
+        },
+        {
+          "slug": "architecture/data-layer",
+          "title": "Data layer"
+        },
+        {
+          "slug": "architecture/tenancy",
+          "title": "Multi-tenancy"
+        },
+        {
+          "slug": "architecture/expressions",
+          "title": "Expression language"
+        },
+        {
+          "slug": "architecture/job-queue",
+          "title": "Job queue"
+        },
+        {
+          "slug": "architecture/web-app",
+          "title": "Web application"
+        }
+      ]
+    },
+    {
+      "id": "internals",
+      "title": "Internals",
+      "blurb": "Schemas, SQL, algorithms, limits, errors and source files.",
+      "items": [
+        {
+          "slug": "internals/index",
+          "title": "Overview"
+        },
+        {
+          "slug": "internals/quality-gates",
+          "title": "Quality gates and the judge"
+        },
+        {
+          "slug": "internals/data-layer",
+          "title": "Data layer"
+        },
+        {
+          "slug": "internals/tenancy",
+          "title": "Multi-tenancy"
+        },
+        {
+          "slug": "internals/expressions",
+          "title": "Expression language"
+        },
+        {
+          "slug": "internals/job-queue",
+          "title": "Job queue"
+        },
+        {
+          "slug": "internals/web-app",
+          "title": "Web application"
+        }
+      ]
+    },
+    {
+      "id": "reference",
+      "title": "Reference",
+      "blurb": "Conventions and interfaces, written beside the code.",
+      "items": [
+        "gates",
+        "data",
+        "tenancy",
+        "reference/index",
+        "reference/tenancy",
+        "reference/jobs",
+        "reference/repository-layout",
+        "reference/make-targets",
+        "reference/vocabulary"
+      ]
+    },
+    {
+      "id": "glossary",
+      "title": "Glossary",
+      "blurb": "The terms used in the documentation.",
+      "items": [
+        "glossary"
+      ]
+    }
+  ],
+  "paths": [
+    {
+      "id": "overview",
+      "title": "Understand the platform",
+      "who": "Engineers and technical decision makers who want the shape of the system.",
+      "steps": [
+        "concepts/index",
+        "architecture/index",
+        "concepts/principles",
+        "concepts/quality-gates",
+        "concepts/data-layer",
+        "concepts/tenancy"
+      ]
+    },
+    {
+      "id": "tenancy",
+      "title": "How Organizations stay apart",
+      "who": "Engineers who need to know where isolation is enforced.",
+      "steps": [
+        "concepts/tenancy",
+        "architecture/tenancy",
+        "internals/tenancy",
+        "architecture/data-layer"
+      ]
+    },
+    {
+      "id": "background-work",
+      "title": "Background work and rules",
+      "who": "Engineers building features that run work or evaluate rules.",
+      "steps": [
+        "concepts/job-queue",
+        "architecture/job-queue",
+        "internals/job-queue",
+        "concepts/expressions",
+        "architecture/expressions",
+        "internals/expressions"
+      ]
+    },
+    {
+      "id": "checks",
+      "title": "How changes are checked",
+      "who": "Contributors and reviewers.",
+      "steps": [
+        "concepts/quality-gates",
+        "architecture/quality-gates",
+        "internals/quality-gates",
+        "gates"
+      ]
+    }
+  ]
+}

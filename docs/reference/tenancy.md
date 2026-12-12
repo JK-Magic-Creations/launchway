@@ -1,8 +1,8 @@
 # The tenancy API
 
-<Status s="review" />
+<Status s="built" />
 
-This describes the tenancy part as written on its branch. It is not on the main branch yet, and names can change before it is. How the wall works is explained in [the wall](../concepts/tenancy.md).
+This describes the tenancy part. How the wall works is explained in [the wall](../concepts/tenancy.md).
 
 ## For a module
 

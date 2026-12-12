@@ -60,7 +60,7 @@ sequenceDiagram
 Details verified in code:
 
 - `call()` sends `credentials: "same-origin"`, adds the header `X-Launchway-CSRF: 1` to every non-GET request, and adds `X-Launchway-Background: 1` when the caller marks the read as background (polling and live refresh). A `401` response dispatches the `launchway:signed-out` event; any non-2xx response throws `ApiError` carrying status, message, problems, fields and code.
-- `toQuery()` in `src/dash/context.ts` turns a card's context into query parameters: `view` (viewing), `unit` (Project), `project` (repository, the machine key), `application`, `environment`, `pipeline`, `branch` and `days` (period). The page does not filter; it passes the context and displays what comes back.
+- `toQuery()` in `src/dash/context.ts` turns a card's context into query parameters: `view` (viewing), `unit` (Project), `project` (repository, the machine key), `branch` and `days` (period). The page does not filter; it passes the context and displays what comes back.
 - `once()` in `src/dash/once.ts` shares a request within three seconds (500 ms for background reads), so several cards that need the same data cause one call.
 
 ## The dashboard model
@@ -104,7 +104,7 @@ stateDiagram-v2
 | The server-side catalog equals the widget definitions | `src/dash/catalog.ts`, `contract/widgets.json` | Unit test: `catalog.test.ts` regenerates the file content and fails when `contract/widgets.json` differs; another test requires every registry id to be listed once |
 | Every catalog entry has sizes, levels, a title and a question ending in "?" | `catalog.test.ts` | Unit test |
 | A card whose module is not built reads nothing and shows no number | `Shell.tsx` (`comingLater()`) | Component test `comingLater.test.tsx`: renders "Coming later", asserts `load` was not called, then asserts `load` is called after modules are marked built |
-| A page is unbuilt unless allow-listed | `src/shell/unbuilt.ts` (`REAL`, `REAL_VIEWS`) | Unit test `unbuilt.test.ts`: allow-listed pages are real, others (`/activity`, `/deployments`, `/settings/access`, repository view `pipelines`) are not; unbuilt pages describe the area without digits |
+| A page is unbuilt unless allow-listed | `src/shell/unbuilt.ts` (`REAL`, `REAL_VIEWS`) | Unit test `unbuilt.test.ts`: allow-listed pages are real and others are not; pages for areas not yet built describe the area without digits |
 | The sidebar marks only Home, Projects and Repositories as real | `REAL_SIDE`, `REAL_TABS` | Same test |
 | Preview data is always labeled | `src/shell/Frame.tsx` renders the marker when `previewOn()` | Covered by the end-to-end smoke script, which looks for "Preview data:" |
 | Pages have no detectable accessibility violations | `src/a11y/*.a11y.test.tsx` | axe-core scan of each routed page, light and dark; `baseline.json` lists tolerated findings and is empty (`"pages": []`); a stale baseline line also fails |
@@ -115,7 +115,7 @@ stateDiagram-v2
 - **A card fails to load.** The card shows "This could not be loaded." with the reason (a network failure reads "The server could not be reached.") and a "Try again" button; the card has `role="alert"`.
 - **A background reload fails after a success.** The old data stays and the card shows "Not up to date: the last try to read this again failed."
 - **A card is empty.** The widget's `empty` sentence is shown.
-- **A card is for an unbuilt module.** Seven catalog widgets carry `comingLater` (Clearances waiting, finished runs, latest deployments, delivery metrics, queue and runners, running runs, security findings). They show a "Coming later" chip and a sentence, and never call `load`. Modules count as built only if `setModulesBuilt(true)` is called; no application code calls it, so the application as it runs treats them as not built. The test setup calls it with `true` so card tests run against a mocked server.
+- **A card is for an area not yet built.** Its catalog entry carries `comingLater`. It shows a "Coming later" chip and a sentence, and never calls `load`. The test setup runs cards against a mocked server.
 - **A page is unbuilt.** `PageFor` renders `ComingPage` with a description of what the area will do and when it appears; it contains no numbers.
 - **The preview has no handler for a call.** The router answers HTTP 404 with `{ error: "This is not part of the preview data yet.", code: "not_in_preview" }` and records `METHOD /path` in `window.__previewUnhandled`.
 - **A preview operation is refused.** Handlers throw `HttpError`, serialized as `{ error, code }` with the status; pull request operations answer `400` with the message, such as a merge blocked by a draft, a conflict, missing approvals, or requested changes.

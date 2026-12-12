@@ -42,7 +42,7 @@ A template is text with <code v-pre>${{ ... }}</code> segments, each of which is
 
 ## Status
 
-The `expression` package is in review on a branch and is not yet on the main branch. The [function reference](../reference/expressions.md) is published when it lands.
+The `expression` package is in review on a branch and is not yet on the main branch.
 
 ## Go deeper
 

@@ -26,4 +26,4 @@ Every change passes gates that include a scan for reachable known vulnerabilitie
 
 ## Rules that matter for security
 
-The [principles](../concepts/principles.md) list the rules the existing code follows: every check blocks, a change cannot weaken the checks that judge it, queries are generated, and the database holds the wall between Organizations (in review). No security check is weakened to make a change pass. The [status page](../roadmap.md) says what exists.
+The [principles](../concepts/principles.md) list the rules the existing code follows: every check blocks, a change cannot weaken the checks that judge it, queries are generated, and the database holds the wall between Organizations. No security check is weakened to make a change pass. The [status page](../roadmap.md) says what exists.

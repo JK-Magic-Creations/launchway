@@ -20,6 +20,6 @@
   "skip": [
     "gates.md",
     "data.md",
-    "reference/expressions.md"
+    "tenancy.md"
   ]
 }

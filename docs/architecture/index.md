@@ -40,7 +40,7 @@ flowchart TB
 |---|---|---|
 | Quality gates and judge | Available | The `make check` gates, the judge, the layout and ban rules. See [quality gates](quality-gates.md). |
 | `data` | Available | Pool, transactions, three logins, migrations, generated queries, the migration checker. See [data layer](data-layer.md). |
-| `tenancy` | In review | The Organization wall in the database. See [multi-tenancy](tenancy.md). |
+| `tenancy` | Available | The Organization wall in the database. See [multi-tenancy](tenancy.md). |
 | `expression` | In review | The expression language. See [expression language](expressions.md). |
 | `jobs` | In review | The queue. See [job queue](job-queue.md). |
 | Web application | In development | The web interface. See [web application](web-app.md). |
@@ -48,7 +48,7 @@ flowchart TB
 
 ## How a request is meant to travel
 
-The sequence below is the design the layer rules and the data-layer code enforce. Only `tenancy` and `data` have working code today; the other steps are named parts without code and are shown dashed.
+The sequence below is the design the layer rules and the data-layer code enforce. Only `tenancy` and `data` have working code in the request path today; the API and access steps are named parts without code and are marked "not written yet" in the diagram.
 
 ```mermaid
 %% alt: A request enters through the API part, is identified by the access part, is given a handle bound to one Organization by the tenancy part, and the module runs generated queries in a transaction from the data layer against PostgreSQL. API and access are not written yet.

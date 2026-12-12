@@ -109,11 +109,11 @@ erDiagram
 | Table | Walled | Purpose |
 |---|---|---|
 | `kernel.jobs` | Yes, `SELECT kernel.wall('kernel.jobs')` | One row per waiting, running or stuck job. A finished job is deleted. |
-| `kernel.job_orgs` | No (trigger `job_orgs_bound`) | The round: one row per Organization that has work. `is_ready`, `is_full`, `due_at`, `weight` (check 1 to 1,000,000, default 20). |
-| `kernel.job_wakes` | No (trigger) | Insert-only signals that an Organization has work or that a job at its limit ended. |
+| `kernel.job_orgs` | No (trigger `job_orgs_bound`, which runs the shared function `kernel.job_orgs_bound()`) | The round: one row per Organization that has work. `is_ready`, `is_full`, `due_at`, `weight` (check 1 to 1,000,000, default 20). |
+| `kernel.job_wakes` | No (trigger `job_wakes_bound`) | Insert-only signals that an Organization has work or that a job at its limit ended. |
 | `kernel.job_servers` | No | One row per live server: `name` (unique) and `seen_at`. |
-| `kernel.job_counts` | No (trigger) | Folded counts of jobs by state per Organization, and `oldest_ready_at`. |
-| `kernel.job_count_changes` | No (trigger) | Insert-only deltas of the counts, written by statement-level triggers on `kernel.jobs`. |
+| `kernel.job_counts` | No (trigger `job_counts_bound`) | Folded counts of jobs by state per Organization, and `oldest_ready_at`. |
+| `kernel.job_count_changes` | No (trigger `job_count_changes_bound`) | Insert-only deltas of the counts, written by statement-level triggers on `kernel.jobs`. |
 | `kernel.job_schedules` | No | One row per schedule of the installation: `period_ms >= 1000`, `next_at`, `fence`, lateness fields. |
 | `kernel.job_singletons` | No | One row per singleton: `holder`, `fence`, `lease_expires_at`. |
 

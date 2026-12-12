@@ -8,7 +8,7 @@ Launchway is a build and delivery platform built from a small kernel and modules
 |---|---|---|
 | Quality gates and the judge | Available | One command runs every check, every check blocks, and the judge runs the main branch's checks over a change. See [docs/gates.md](docs/gates.md). |
 | Data layer | Available | PostgreSQL access with bounded statements and transactions, three database logins, a migration runner, generated queries and a migration checker. See [docs/data.md](docs/data.md). |
-| Multi-tenancy | In review | Organizations isolated by the database. |
+| Multi-tenancy | Available | Organizations isolated by the database. |
 | Expression language | In review | CEL, validated when saved and metered when evaluated. |
 | Job queue | In review | Durable background work, fair between Organizations. |
 | Web application | In development | A dashboard of cards, Projects, repository pages and pull requests, on preview data. |

@@ -171,7 +171,6 @@ Nothing here is enforced in the database. The data-layer-specific invariants (SQ
 - **Caches.** The run's build cache is a copy of a warm cache that only the trusted step writes, and is discarded with the run.
 - **Network.** The judge does not unshare the network: module and tool downloads need it, so egress limits belong to the platform.
 - **What the maintainer sees.** The owner view is computed from the two Git trees before any code of the change runs, in a scratch bare repository whose attributes reset every filter and diff driver. Every line from the change is printed through a sanitizer that makes control characters visible and prefixes the line with `| `.
-- **Known open point.** The pipeline's `go` cache is keyed by `go.sum` with `fallback: latest`, and the `format` step saves it. A cache written by a pull request run can therefore seed a run on `main` until the platform keeps pull request caches out of other runs' restore set. The judge itself reads no pipeline cache. This is stated in [the gates reference](../gates.md).
 
 ## Scale characteristics
 

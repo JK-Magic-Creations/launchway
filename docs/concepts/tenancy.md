@@ -1,6 +1,6 @@
 # Multi-tenancy: Organizations and the wall
 
-<Status s="review" />
+<Status s="built" />
 
 An **Organization** is the unit that owns data. Everything a customer creates belongs to exactly one Organization, and no Organization can read or change the rows of another. The mechanism that keeps them apart is called **the wall**.
 

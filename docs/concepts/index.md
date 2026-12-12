@@ -16,7 +16,7 @@ Launchway is a build and delivery platform. The documentation has three levels, 
 |---|---|---|
 | [Quality gates and the judge](quality-gates.md) | Available | Every change passes the same checks, run with the main branch's rules. |
 | [Data layer](data-layer.md) | Available | All database access goes through one layer with bounded time, least-privilege logins and checked migrations. |
-| [Multi-tenancy](tenancy.md) | In review | Organizations are isolated by the database, not by application code. |
+| [Multi-tenancy](tenancy.md) | Available | Organizations are isolated by the database, not by application code. |
 | [Expression language](expressions.md) | In review | One language for conditions and values, checked when saved and metered when run. |
 | [Job queue](job-queue.md) | In review | Background work kept in the database, fair between Organizations. |
 | [Web application](web-app.md) | In development | The web interface: a dashboard of cards, Projects, repositories and pull requests. |
