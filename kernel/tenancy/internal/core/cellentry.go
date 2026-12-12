@@ -90,11 +90,22 @@ func (w cellWriter) RecordCell(ctx context.Context, tx data.DBTX, e CellEntry) e
 		OperatorRef: optional(e.OperatorRef), SubjectOrgID: optional(e.SubjectOrg), Facts: facts, EntrySum: sum,
 	})
 	if IsNoPartition(err) {
-		// The database's error is kept for people to read, not unwrapped: the values are fine, so it must not read as one.
-		return fmt.Errorf("%w: %v", ErrTrailHasNoMonth, err)
+		return worded{word: ErrTrailHasNoMonth, cause: err}
 	}
 	return err
 }
+
+// worded is a refusal of the database told in the words of this part: errors.Is matches the word, and the database's error is
+// kept for people to read but is not unwrapped, so a caller that asks whether its values were refused is told no.
+type worded struct {
+	word  Err
+	cause error
+}
+
+func (w worded) Error() string { return w.word.Error() + ": " + w.cause.Error() }
+
+// Is matches the word.
+func (w worded) Is(target error) bool { return target == w.word }
 
 func optional(id uuid.UUID) *uuid.UUID {
 	if id == uuid.Nil {

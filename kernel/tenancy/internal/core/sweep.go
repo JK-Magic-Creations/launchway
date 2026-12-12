@@ -92,17 +92,8 @@ func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (Swee
 		return SweepResult{}, err
 	}
 	var res SweepResult
-	for {
-		before := res.Removed
-		for _, tb := range plan.app {
-			stop, serr := c.sweepTable(ctx, c.pool, id, tb, batch, opts.MaxBatches, &res)
-			if serr != nil || stop {
-				return res, serr
-			}
-		}
-		if res.Removed == before {
-			break
-		}
+	if stop, perr := c.sweepPasses(ctx, c.pool, id, plan.app, batch, opts.MaxBatches, &res); perr != nil || stop {
+		return res, perr
 	}
 	// The ledger goes last, on the owner login: it says what the Organization did up to its deletion, so it outlives the rest.
 	if stop, lerr := c.sweepLedger(ctx, id, plan.ledger, batch, opts.MaxBatches, &res); lerr != nil || stop {
@@ -166,10 +157,16 @@ func (c *Cell) sweepLedger(ctx context.Context, id uuid.UUID, tables []Table, ba
 		}
 		return false, err
 	}
+	return c.sweepPasses(ctx, c.ownerPool, id, tables, batch, maxBatches, res)
+}
+
+// sweepPasses goes over the tables, on the pool given, until a whole pass removes nothing, so rows another sweeper was deleting at
+// the same moment cannot be missed. stop is true when the call has used its batches.
+func (c *Cell) sweepPasses(ctx context.Context, pool *data.Pool, id uuid.UUID, tables []Table, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
 	for {
 		before := res.Removed
 		for _, tb := range tables {
-			if stop, err = c.sweepTable(ctx, c.ownerPool, id, tb, batch, maxBatches, res); err != nil || stop {
+			if stop, err = c.sweepTable(ctx, pool, id, tb, batch, maxBatches, res); err != nil || stop {
 				return stop, err
 			}
 		}
