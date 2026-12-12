@@ -100,7 +100,7 @@ var processFixtures = []banFixture{
 	{"syscall environment", code, body("_, _ = syscall.Getenv(\"X\")", "syscall"), "environment"},
 	{"syscall environment list", code, body("_ = syscall.Environ()", "syscall"), "environment"},
 	{"environment as a function value", code, imp("os") + "func f() func(string) string { return os.Getenv }\n", "environment"},
-	{"environment in its home", "kernel/config/c.go", body("_ = os.Getenv(\"X\")", "os"), ""},
+	{"environment in its home", "internal/testlib/c.go", body("_ = os.Getenv(\"X\")", "os"), ""},
 	{"environment in a test", test, body("_ = os.Getenv(\"X\")", "os"), ""},
 }
 

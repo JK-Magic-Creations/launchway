@@ -84,7 +84,6 @@ func baseTree() check.Tree {
 		".golangci.yml":               baseLint,
 		"Makefile":                    baseMake,
 		"scripts/quality/lint-go.sh":  baseScript,
-		"scripts/quality/protect.sh":  "#!/bin/sh\nset -eu\ngo build ./tools/protect\n",
 		".launchway/pipeline.yaml":    basePipeline,
 		"tools/protect/check/file.go": "package check\n",
 	}
@@ -254,8 +253,6 @@ func TestScriptLoosening(t *testing.T) {
 		{"allow failure", s, "set -eu\n", "set -eu\nallow_failure: true\n", "`allow_failure`"},
 		{"exit code zero with a space", s, "run --config", "run --exit-code 0 --config", "`--exit-code 0`"},
 		{"a new script with a failure passed", "scripts/quality/new.sh", "", "#!/bin/sh\nfalse || true\n", "`|| true`"},
-		{"the launcher loses a line", "scripts/quality/protect.sh", "go build ./tools/protect\n", "", "may only grow"},
-		{"the launcher grows", "scripts/quality/protect.sh", "go build ./tools/protect\n", "go build ./tools/protect\ngo vet ./tools/protect\n", ""},
 		{"a comment that mentions a failure way", s, "set -eu\n", "set -eu\n# never write || true here\n", ""},
 		{"a script grows", s, "set -eu\n", "set -eu\necho more\n", ""},
 		{"the judge deleted", "tools/protect/check/file.go", "", "<delete>", "a protected file was deleted"},

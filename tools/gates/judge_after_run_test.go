@@ -196,3 +196,20 @@ func TestJudgeStopsAtTheFirstGateThatChangedAProtectedFile(t *testing.T) {
 		t.Fatalf("a run that tampered with the gates reached the approval path:\n%s", r.output)
 	}
 }
+
+// The comparison tool says 2 when it could not read a tree. That is a failure of its own, reported as such: it is not a loosening, and it
+// is not silence that lets an approval through.
+func TestJudgeReportsAComparisonThatCouldNotReadTheTreesAsItsOwnFailure(t *testing.T) {
+	needTools(t, "go", "make", "bwrap")
+	files := judgeFixtureFiles(t)
+	files["tools/protect/main.txt"] = "the comparison tool\n"
+	files["force-read-error"] = "x\n"
+	repo := gitRepo(t, files)
+	runIn(t, repo, "git", "checkout", "-q", "-b", "change")
+	change(t, repo, map[string]string{"scripts/second.sh": "exit 0\n"})
+	r := judgeMain(t, repo)
+	refuses(t, r, "the comparison of the protected files could not run")
+	if strings.Contains(r.output, "OWNER APPROVAL REQUIRED") {
+		t.Fatalf("a comparison that could not read the trees reached the approval path:\n%s", r.output)
+	}
+}

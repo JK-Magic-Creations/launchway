@@ -59,7 +59,8 @@ $(GATE_STAMP):
 .PHONY: help check prepush judge tools toolchain warm gates generate kernel-ci-image fuzz timing bench-jobs $(GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
-# installation's own registry and name it by digest in .launchway/pipeline.yaml.
+# installation's own registry. The pipeline does not use it yet: .launchway/pipeline.yaml names the plain Go image, which has no bubblewrap
+# (so the judge there has no sandbox) and no per-run database credentials; both are requirements of the judge rebuild.
 IMAGE ?= localhost/kernel-ci:$(GOTOOLCHAIN)
 kernel-ci-image:
 	podman build -f deploy/images/kernel-ci/Containerfile -t $(IMAGE) \

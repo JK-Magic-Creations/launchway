@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
@@ -176,4 +177,49 @@ func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 	if seen != len(want) {
 		t.Errorf("found %d of the %d rules this test pins", seen, len(want))
 	}
+}
+
+// Every home a rule names is a package that exists: a home that names nothing is a rule that bans without an allowed place, or
+// worse, one that will allow whatever is later created there.
+func TestEveryHomeNamesAnExistingPackage(t *testing.T) {
+	root := testlib.Root(t)
+	for _, r := range repoRules(t) {
+		for _, h := range r.Home {
+			if !homeHasGo(root, h) {
+				t.Errorf("rule %q: home %q is not a package of this repository", r.ID, h)
+			}
+		}
+	}
+}
+
+func TestAHomeThatNamesNothingIsRefused(t *testing.T) {
+	root := t.TempDir()
+	if homeHasGo(root, "kernel/config") {
+		t.Fatal("a missing directory was accepted as a home")
+	}
+	if err := os.MkdirAll(filepath.Join(root, "kernel/config"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if homeHasGo(root, "kernel/config") {
+		t.Fatal("a directory without Go files was accepted as a home")
+	}
+	if err := os.WriteFile(filepath.Join(root, "kernel/config/c.go"), []byte("package config\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !homeHasGo(root, "kernel/config") {
+		t.Fatal("a package was refused as a home")
+	}
+}
+
+func homeHasGo(root, home string) bool {
+	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(home)))
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") {
+			return true
+		}
+	}
+	return false
 }

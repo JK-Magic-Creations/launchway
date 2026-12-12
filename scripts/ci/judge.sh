@@ -826,6 +826,7 @@ fi
 own=skipped
 approval=no
 compared=no
+cmpstatus=0
 if [ "$bootstrap" = yes ] || [ -n "$changed" ]; then
 	approval=yes
 	echo "judge: the change touches the protected set:"
@@ -864,11 +865,15 @@ if [ "$bootstrap" = yes ] || { [ -n "$changed" ] && [ "$failkind" != integrity ]
 		checkout "$state/icbase" "$state/cmp-base" plain
 		checkout "$state/ihead" "$state/cmp-head" plain
 		compared=yes
-		if comparelog="$(cd "$state" && clean_run no "$state/gocache" "$gomodcache" "$state/home" "$state/tmp" "$toolstore/bin/protect" "$state/cmp-base" "$state/cmp-head" 2>&1)"; then
-			loosened=no
-		else
-			loosened=yes
-		fi
+		# The tool says 0 when nothing is loosened, 1 when something is, and 2 when it could not read a tree: a read error is its own
+		# finding, never a loosening.
+		cmpstatus=0
+		comparelog="$(cd "$state" && clean_run no "$state/gocache" "$gomodcache" "$state/home" "$state/tmp" "$toolstore/bin/protect" "$state/cmp-base" "$state/cmp-head" 2>&1)" || cmpstatus=$?
+		case "$cmpstatus" in
+		0) loosened=no ;;
+		1) loosened=yes ;;
+		*) compared=failed ;;
+		esac
 	fi
 fi
 # Anything the change's protected files differ in beyond the one documentation page is something the comparison alone
@@ -876,6 +881,11 @@ fi
 beyonddocs="$(printf '%s\n' "$changed" | sed '/^$/d; /^docs\/gates\.md$/d')"
 show_comparison() {
 	echo "judge: what was loosened (information only, never the verdict):"
+	if [ "$compared" = failed ]; then
+		echo "  the comparison could not read the trees (status $cmpstatus); it makes no claim either way. Its output:"
+		printf '%s\n' "$comparelog" | san
+		return 0
+	fi
 	if [ "$compared" != yes ]; then
 		echo "  the comparison did not run"
 		return 0
@@ -899,6 +909,13 @@ if [ -s "$state/survivors" ]; then
 		failkind=integrity
 		reason="the change left a process running"
 	fi
+	own=fail
+fi
+# A comparison that could not read the trees is a failure of its own, never a loosening and never silence.
+if [ "$compared" = failed ] && [ "$bootstrap" = no ]; then
+	verdict=fail
+	failkind=integrity
+	reason="the comparison of the protected files could not run: its tool could not read the trees (status $cmpstatus)"
 	own=fail
 fi
 

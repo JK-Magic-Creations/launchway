@@ -46,7 +46,7 @@ const fixtureRules = `{
 // The fixture's tools are made by `make tools` into bin/tools, as the real ones are.
 const fixtureMakefile = "tools: bin/tools/stamp\n" +
 	"bin/tools/stamp:\n" +
-	"\t@mkdir -p bin/tools/bin && printf '[ ! -e tool-forbidden.txt ] || { echo \"tool: tool-forbidden.txt exists\" >&2; exit 1; }\\n' > bin/tools/bin/checker && printf '#!/bin/sh\\necho comparison-ran\\n' > bin/tools/bin/protect && chmod +x bin/tools/bin/protect && touch $@\n" +
+	"\t@mkdir -p bin/tools/bin && printf '[ ! -e tool-forbidden.txt ] || { echo \"tool: tool-forbidden.txt exists\" >&2; exit 1; }\\n' > bin/tools/bin/checker && printf '#!/bin/sh\\n[ ! -e \"$$1/force-read-error\" ] || { echo cannot-read-the-trees >&2; exit 2; }\\necho comparison-ran\\n' > bin/tools/bin/protect && chmod +x bin/tools/bin/protect && touch $@\n" +
 	"warm: tools\n" +
 	"\t@mkdir -p \"$$GOCACHE\" && echo seeded > \"$$GOCACHE/seed\"\n" +
 	"gates:\n" +
