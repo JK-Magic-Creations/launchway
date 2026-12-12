@@ -7,6 +7,8 @@ package profile
 import (
 	"context"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/profile/internal/profiledb"
@@ -27,7 +29,7 @@ const (
 	ErrNoName Err = "profile: no name set"
 )
 
-// maxName is the longest display name, in bytes.
+// maxName is the longest display name, in characters.
 const maxName = 100
 
 // Profiles reads and writes the profiles of Organizations.
@@ -48,10 +50,14 @@ func New(keys *crypt.Service) (*Profiles, error) {
 	return &Profiles{keys: keys, col: col}, nil
 }
 
-// ValidateName says why a display name is refused: it is 1 to 100 bytes with no space at either end.
+// ValidateName says why a display name is refused: it is valid UTF-8 of 1 to 100 characters, with no space of any kind at either
+// end.
 func ValidateName(name string) error {
-	if name == "" || len(name) > maxName || name[0] == ' ' || name[len(name)-1] == ' ' {
-		return fmt.Errorf("%w: 1 to %d bytes, no space at either end", ErrInvalidName, maxName)
+	if !utf8.ValidString(name) || name != strings.TrimSpace(name) {
+		return fmt.Errorf("%w: valid text with no space at either end", ErrInvalidName)
+	}
+	if n := utf8.RuneCountInString(name); n < 1 || n > maxName {
+		return fmt.Errorf("%w: 1 to %d characters", ErrInvalidName, maxName)
 	}
 	return nil
 }

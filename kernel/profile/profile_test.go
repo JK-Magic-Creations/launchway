@@ -92,6 +92,17 @@ func TestANameThatIsRefusedIsNeverSealed(t *testing.T) {
 	}
 }
 
+func TestANameIsCountedInCharactersAndRefusesAnySpaceAtEitherEndAndBrokenText(t *testing.T) {
+	if err := profile.ValidateName(strings.Repeat("名", 100)); err != nil {
+		t.Errorf("a name of 100 characters (300 bytes) was refused: %v", err)
+	}
+	for _, bad := range []string{strings.Repeat("名", 101), "\tname", "name\n", "\u00a0name", "name\u3000", "na\xffme"} {
+		if err := profile.ValidateName(bad); !errors.Is(err, profile.ErrInvalidName) {
+			t.Errorf("%q was accepted: %v", bad, err)
+		}
+	}
+}
+
 func TestTheNameOfADeletedOrganizationIsGoneWithItsKey(t *testing.T) {
 	w := newWorld(t)
 	if err := w.set(w.a, marker); err != nil {
