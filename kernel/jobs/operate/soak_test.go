@@ -78,8 +78,6 @@ type soak struct {
 	pinStarted chan struct{}
 	// cancels end the life of the servers, which is how they are killed.
 	cancels map[*Running]context.CancelFunc
-	// gate is held by a handler while it is in the middle of a statement, and by a kill while it ends a server's life.
-	gate sync.RWMutex
 	// killedAt is how many claims the servers had made when two of them were killed.
 	killedAt int
 }
@@ -100,10 +98,6 @@ func (s *soak) handler(ctx context.Context, tx tenancy.Tx, lease Lease, payload 
 	}
 	// The run's effect is a note in its own transaction: a run on a server that is killed is rolled back with it, so the notes, not the
 	// runs, are what says a job was done exactly once.
-	// The server is never killed while a handler is in the middle of a statement: ending a server's life at once abandons a run that is
-	// still using its transaction, and the rollback then races the statement inside the database driver.
-	s.gate.RLock()
-	defer s.gate.RUnlock()
 	return addNote(ctx, tx, lease.Scope, string(payload))
 }
 
@@ -153,9 +147,7 @@ func (s *soak) ranAll() (ran, committed int) {
 
 // kill ends a server's life at once, as a crash does: nothing is handed back, its row stays, and its leases run out.
 func (s *soak) kill(ctx context.Context, r *Running) {
-	s.gate.Lock()
 	s.cancels[r]()
-	s.gate.Unlock()
 	for _, task := range r.tasks {
 		if err := task.Wait(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			s.w.t.Logf("a killed server's task ended with %v", err)

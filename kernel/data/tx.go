@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -130,16 +131,32 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, release(ctx, conn, err)) }()
+	abandoned := false
+	defer func() {
+		if !abandoned { // an abandoned connection is no longer the pool's to take back
+			err = errors.Join(err, release(ctx, conn, err))
+		}
+	}()
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: opts.Isolation.level(), AccessMode: mode})
 	if err != nil {
 		return err
 	}
 	done := false
+	h := &handle{tx: tx}
 	defer func() {
-		if !done { // fn failed or panicked: the panic goes on after the rollback
-			err = errors.Join(err, rollback(ctx, tx))
+		if done { // fn failed or panicked: the panic goes on after the rollback
+			return
 		}
+		if h.seal() {
+			// A statement of fn is still going: fn returned (or its caller gave up on it) without waiting for the statement to
+			// end. Nothing may be sent on a connection another goroutine is using, so the transaction is not rolled back
+			// here: the connection leaves the pool and is closed by the statement's goroutine as soon as the statement ends,
+			// and the database rolls back what the closed connection left open.
+			abandoned = true
+			h.abandon(ctx, conn.Hijack())
+			return
+		}
+		err = errors.Join(err, rollback(ctx, tx))
 	}()
 	// The limits are set again inside the transaction, so a connection that was handed to us by a pooling proxy, or
 	// changed by an earlier user, runs under them anyway. The same statement reads the Organization setting: a
@@ -147,7 +164,6 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 	if err = p.limits.apply(ctx, tx); err != nil {
 		return err
 	}
-	h := &handle{tx: tx}
 	if err = fn(ctx, h); err != nil {
 		return err
 	}
@@ -198,7 +214,67 @@ func commitFailure(err error) error {
 // handle is what a function run by InTx is given: the three methods generated queries need and nothing else. It is
 // not a pgx.Tx, and the rows it returns do not give the connection back, so no code that is handed one can reach the
 // connection, the pool, a batch or a bulk copy.
-type handle struct{ tx pgx.Tx }
+//
+// The handle knows which statements are still going. A function that was given up on (its context ended and its caller went on)
+// may have a statement in the middle of a call when the transaction ends; ending the transaction on the same connection then
+// would race that call inside the driver. seal refuses every later statement and says whether one is going.
+type handle struct {
+	tx pgx.Tx
+
+	mu      sync.Mutex
+	busy    int    // statements, and result sets not yet closed, that are going
+	sealed  bool   // the transaction has ended: no statement may start
+	pending func() // closes the abandoned connection; set when sealed with statements going
+}
+
+// begin marks a statement as going, or refuses it when the transaction has ended.
+func (h *handle) begin() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.sealed {
+		return pgx.ErrTxClosed
+	}
+	h.busy++
+	return nil
+}
+
+// end marks a statement as finished. The last one to finish on an abandoned connection closes it.
+func (h *handle) end() {
+	h.mu.Lock()
+	h.busy--
+	closeIt := h.sealed && h.busy == 0 && h.pending != nil
+	pending := h.pending
+	h.pending = nil
+	h.mu.Unlock()
+	if closeIt {
+		pending()
+	}
+}
+
+// seal ends the handle's use and says whether a statement is going.
+func (h *handle) seal() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.sealed = true
+	return h.busy > 0
+}
+
+// abandon takes over a connection that a statement is still using: the statement's end closes it.
+func (h *handle) abandon(ctx context.Context, conn *pgx.Conn) {
+	closer := func() {
+		closeCtx, cancel := context.WithTimeout(ctx, rollbackLimit)
+		defer cancel()
+		_ = conn.Close(closeCtx) // the server rolls back what the connection left open; the error says nothing more
+	}
+	h.mu.Lock()
+	if h.busy == 0 {
+		h.mu.Unlock()
+		closer()
+		return
+	}
+	h.pending = closer
+	h.mu.Unlock()
+}
 
 // errUnsafeArgument is returned for a statement that carries an argument which changes how it is sent.
 var errUnsafeArgument = errors.New("data: an argument that changes how the statement is sent (a query mode or rewriter) is not allowed")
@@ -226,6 +302,10 @@ func (h *handle) Exec(ctx context.Context, sql string, args ...any) (pgconn.Comm
 	if err := check(sql, args); err != nil {
 		return pgconn.CommandTag{}, err
 	}
+	if err := h.begin(); err != nil {
+		return pgconn.CommandTag{}, err
+	}
+	defer h.end()
 	r, err := h.tx.Query(ctx, sql, args...)
 	if err != nil {
 		return pgconn.CommandTag{}, err
@@ -238,18 +318,36 @@ func (h *handle) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, 
 	if err := check(sql, args); err != nil {
 		return nil, err
 	}
-	r, err := h.tx.Query(ctx, sql, args...)
-	if err != nil {
+	if err := h.begin(); err != nil {
 		return nil, err
 	}
-	return &rows{inner: r}, nil
+	r, err := h.tx.Query(ctx, sql, args...)
+	if err != nil {
+		h.end()
+		return nil, err
+	}
+	return &rows{inner: r, h: h}, nil
 }
 
 func (h *handle) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 	if err := check(sql, args); err != nil {
 		return errRow{err}
 	}
-	return h.tx.QueryRow(ctx, sql, args...)
+	if err := h.begin(); err != nil {
+		return errRow{err}
+	}
+	return &scanRow{inner: h.tx.QueryRow(ctx, sql, args...), h: h}
+}
+
+// scanRow is a row whose scan ends the statement.
+type scanRow struct {
+	inner pgx.Row
+	h     *handle
+}
+
+func (r *scanRow) Scan(dest ...any) error {
+	defer r.h.end()
+	return r.inner.Scan(dest...)
 }
 
 // errRow is a row that holds the error that kept the query from running.
@@ -258,13 +356,31 @@ type errRow struct{ err error }
 func (r errRow) Scan(...any) error { return r.err }
 
 // rows is a pgx.Rows that does not hand out the connection.
-type rows struct{ inner pgx.Rows }
+type rows struct {
+	inner pgx.Rows
+	h     *handle
+	once  sync.Once
+}
 
-func (r *rows) Close()                                       { r.inner.Close() }
+// finish ends the statement the rows belong to, once.
+func (r *rows) finish() { r.once.Do(r.h.end) }
+
+func (r *rows) Close() {
+	r.inner.Close()
+	r.finish()
+}
+
+func (r *rows) Next() bool {
+	if r.inner.Next() {
+		return true
+	}
+	r.finish()
+	return false
+}
+
 func (r *rows) Err() error                                   { return r.inner.Err() }
 func (r *rows) CommandTag() pgconn.CommandTag                { return r.inner.CommandTag() }
 func (r *rows) FieldDescriptions() []pgconn.FieldDescription { return r.inner.FieldDescriptions() }
-func (r *rows) Next() bool                                   { return r.inner.Next() }
 func (r *rows) Scan(dest ...any) error                       { return r.inner.Scan(dest...) }
 func (r *rows) Values() ([]any, error)                       { return r.inner.Values() }
 func (r *rows) RawValues() [][]byte                          { return r.inner.RawValues() }
