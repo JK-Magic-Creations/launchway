@@ -7,8 +7,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
-// ParticipantName is the name the key service takes in a cell's list of participants of a deletion.
-const ParticipantName = "crypt"
+// ParticipantName is the name the key service takes in a cell's list of participants of a deletion: the name the cell holds to the
+// first place, so that a wrapper around the participant, which hides its marker, keeps its place by the name it must keep.
+const ParticipantName = tenancy.FirstName
 
 // Participant is the part's share of deleting an Organization: it destroys the Organization's keys. It is a tenancy.First: the
 // cell refuses a list of participants where it is not the first, so the keys go before anything else is erased: once they are

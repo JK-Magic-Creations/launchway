@@ -271,7 +271,8 @@ func (s *Service) load(ctx context.Context, tx tenancy.Tx, org uuid.UUID) (*orgK
 	if len(recs) == 0 {
 		return nil, ErrNoKey
 	}
-	e := &orgKeys{org: org, loaded: now, expires: now.Add(s.cache.ttl - s.cache.jitter()), records: map[keyID]KeyRecord{}, active: map[Purpose]uint32{}, keys: map[keyID]*heldKey{}}
+	e := &orgKeys{org: org, loaded: now, expires: now.Add(s.cache.ttl - s.cache.jitter()), records: map[keyID]KeyRecord{}, active: map[Purpose]uint32{}, keys: map[keyID]*heldKey{},
+		unwrapping: make(chan struct{}, 1)}
 	for _, r := range recs {
 		e.records[keyID{r.Purpose, r.Version}] = r
 		switch r.State {
@@ -313,13 +314,19 @@ func (s *Service) providerUnwrap(ctx context.Context, ref KeyRef, wrapped, bound
 	return out, nil
 }
 
-// Warm reads the Organization's keys and unwraps them, in a transaction of its own. A caller that is about to open a
-// transaction for work that seals or opens values calls it first, so that the call to the key service does not happen inside
-// that transaction: it is made once, here, and the keys are in memory when the transaction needs them.
+// Warm reads the Organization's keys and unwraps the active one of each purpose, in a transaction of its own. A caller that is
+// about to open a transaction for work that seals or opens values calls it first, so that the call to the key service does not
+// happen inside that transaction: it is made once, here, and the keys are in memory when the transaction needs them. Warm leaves
+// the entry and the active keys at least half a TTL to live (it reads and unwraps again when less is left), so that a transaction
+// that keeps one snapshot can seal and open for that long after Warm returns. Retired versions are unwrapped when a value names
+// them, not here.
 func (s *Service) Warm(ctx context.Context, scope tenancy.Scope) error {
 	org := scope.Organization().ID()
 	if org == uuid.Nil {
 		return ErrInvalid
+	}
+	if e, fresh := s.cache.get(org); fresh && !s.cache.lasts(e, s.cache.margin(), nil) {
+		s.cache.expire(org)
 	}
 	var e *orgKeys
 	if err := tenancy.InOrg(ctx, scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
@@ -328,9 +335,9 @@ func (s *Service) Warm(ctx context.Context, scope tenancy.Scope) error {
 	}); err != nil {
 		return err
 	}
-	for id, rec := range e.records {
-		if rec.State == StateDestroyed {
-			continue
+	for _, id := range e.activeIDs() {
+		if !s.cache.lasts(e, s.cache.margin(), []keyID{id}) {
+			s.cache.forgetKey(e, id)
 		}
 		key, err := s.unwrapped(ctx, e, id)
 		if err != nil {
@@ -341,13 +348,25 @@ func (s *Service) Warm(ctx context.Context, scope tenancy.Scope) error {
 	return nil
 }
 
-// unwrapped returns a copy of the key, asking the provider the first time.
+// unwrapped returns a copy of the key, asking the provider the first time. One caller at a time asks for the keys of an
+// Organization; another waits for it no longer than its own context allows nor than the provider's timeout, and then gives up:
+// with its context's error, or ErrKeyUnavailable.
 func (s *Service) unwrapped(ctx context.Context, e *orgKeys, id keyID) (k [keyLen]byte, err error) {
 	if cached, ok := s.cache.keyOf(e, id); ok {
 		return cached, nil
 	}
-	e.unwrapping.Lock()
-	defer e.unwrapping.Unlock()
+	wait, cancel := context.WithTimeout(ctx, s.timeout)
+	select {
+	case e.unwrapping <- struct{}{}:
+		cancel()
+	case <-wait.Done():
+		cancel()
+		if err = ctx.Err(); err != nil {
+			return k, err
+		}
+		return k, ErrKeyUnavailable
+	}
+	defer func() { <-e.unwrapping }()
 	if cached, ok := s.cache.keyOf(e, id); ok {
 		return cached, nil
 	}

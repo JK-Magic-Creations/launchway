@@ -18,7 +18,7 @@ import (
 // jobsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb.
 func jobsCalls() call.Table[jobsdb.Queries] {
 	return call.Table[jobsdb.Queries]{
-		Names: []string{"ApplyCounts", "ApplyWake", "CancelJob", "CancelScheduled", "CheckFence", "ClaimJobs", "CompleteJob", "CountRunning", "DatabaseNow", "DeferJob", "DeleteChanges", "DeleteWakes", "DropEmptyCounts", "DropIdleOrganization", "EnsureCounts", "ExpireJob", "ExtendLease", "FailJob", "FindPending", "InsertJob", "InsertJobs", "InsertWake", "ListExpiredLeases", "ListExpiredLeasesAt", "ListStuck", "LockCountsRow", "LockOrganization", "OldestPending", "OrganizationNeeds", "OrganizationRowExists", "OrganizationStats", "ParkJob", "PromoteScheduled", "PromoteScheduledAt", "ReleaseJob", "RetryJob", "SettleOrganization", "SumChanges", "TakeWakes"},
+		Names: []string{"ApplyCounts", "ApplyWake", "CancelJob", "CancelScheduled", "CheckFence", "ClaimJobs", "CompleteJob", "CountRunning", "DatabaseNow", "DeferJob", "DeleteChanges", "DeleteWakes", "DropEmptyCounts", "DropIdleOrganization", "EnsureCounts", "ExpireJob", "ExtendLease", "FailJob", "FindPending", "HoldJob", "InsertJob", "InsertJobs", "InsertWake", "ListExpiredLeases", "ListExpiredLeasesAt", "ListStuck", "LockCountsRow", "LockOrganization", "OldestPending", "OrganizationNeeds", "OrganizationRowExists", "OrganizationStats", "ParkJob", "PromoteScheduled", "PromoteScheduledAt", "ReleaseJob", "RetryJob", "SettleOrganization", "SumChanges", "TakeWakes"},
 		Calls: []call.Call[jobsdb.Queries]{
 			{Name: "ApplyCounts", Run: runApplyCounts, Unsupported: []string{"jobsdb.ApplyCountsParams"}},
 			{Name: "ApplyWake", Run: runApplyWake, Unsupported: []string{"jobsdb.ApplyWakeParams"}},
@@ -39,6 +39,7 @@ func jobsCalls() call.Table[jobsdb.Queries] {
 			{Name: "ExtendLease", Run: runExtendLease, Unsupported: []string{"jobsdb.ExtendLeaseParams"}},
 			{Name: "FailJob", Run: runFailJob, Unsupported: []string{"jobsdb.FailJobParams"}},
 			{Name: "FindPending", Run: runFindPending},
+			{Name: "HoldJob", Run: runHoldJob, Unsupported: []string{"jobsdb.HoldJobParams"}},
 			{Name: "InsertJob", Run: runInsertJob, Unsupported: []string{"jobsdb.InsertJobParams"}},
 			{Name: "InsertJobs", Run: runInsertJobs, Unsupported: []string{"jobsdb.InsertJobsParams"}},
 			{Name: "InsertWake", Run: runInsertWake, Unsupported: []string{"jobsdb.InsertWakeParams"}},
@@ -152,6 +153,17 @@ func runExpireJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune c
 	collectjobsdbExpireJobParams(&out.Given, a1)
 	_, err := qr.ExpireJob(ctx, a1)
 	out.Err = err
+	return out
+}
+
+func runHoldJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makejobsdbHoldJobParams(v)
+	call.Tune(tune, "HoldJob", &a1)
+	collectjobsdbHoldJobParams(&out.Given, a1)
+	r0, err := qr.HoldJob(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -402,6 +414,11 @@ func collectjobsdbExpireJobParams(dst *[]string, v jobsdb.ExpireJobParams) {
 	call.ID(dst, v.ID)
 }
 
+func collectjobsdbHoldJobParams(dst *[]string, v jobsdb.HoldJobParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func collectjobsdbExtendLeaseParams(dst *[]string, v jobsdb.ExtendLeaseParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
@@ -567,6 +584,13 @@ func makejobsdbCheckFenceParams(v call.Values) jobsdb.CheckFenceParams {
 
 func makejobsdbExpireJobParams(v call.Values) jobsdb.ExpireJobParams {
 	var out jobsdb.ExpireJobParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func makejobsdbHoldJobParams(v call.Values) jobsdb.HoldJobParams {
+	var out jobsdb.HoldJobParams
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	return out

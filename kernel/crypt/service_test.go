@@ -997,9 +997,156 @@ func TestACellWithTheKeyParticipantAnywhereButFirstIsRefused(t *testing.T) {
 	}{
 		"first":  {[]tenancy.Participant{svc.Participant(), &after{}}, true},
 		"second": {[]tenancy.Participant{&after{}, svc.Participant()}, false},
+		// a decorator around it (to log, to count) keeps its name, and is held to its place by it
+		"wrapped, second": {[]tenancy.Participant{&after{}, struct{ tenancy.Participant }{svc.Participant()}}, false},
 	} {
 		if refused := wall.RefusesParticipants(t, c.parts); refused == c.ok {
 			t.Errorf("%s: refused %v", name, refused)
 		}
+	}
+}
+
+// Warm leaves the keys at least half a TTL to live, so that a snapshot transaction begun just after it can seal and open for that
+// long; an entry with less left is read again.
+func TestWarmLeavesAtLeastHalfATTL(t *testing.T) {
+	const ttl = time.Minute
+	w := newWorld(t, func(c *crypt.Config) { c.CacheTTL = ttl })
+	w.provision(w.a)
+	if err := w.svc.Warm(t.Context(), w.a); err != nil {
+		t.Fatal(err)
+	}
+	w.clock.Advance(ttl - 10*time.Second)
+	if err := w.svc.Warm(t.Context(), w.a); err != nil {
+		t.Fatal(err)
+	}
+	col := w.column("token_sealed")
+	err := tenancy.InOrg(t.Context(), w.a, tenancy.Options{Isolation: tenancy.RepeatableRead}, func(ctx context.Context, tx tenancy.Tx) error {
+		for range 2 {
+			if _, err := w.svc.Seal(ctx, tx, w.a, col, uuid.New(), []byte("x")); err != nil {
+				return err
+			}
+			w.clock.Advance(ttl/2 - time.Second)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("a snapshot transaction begun just after Warm: %v", err)
+	}
+}
+
+// Warm unwraps the keys in use (the active one of each purpose), not every retired version once a TTL.
+func TestWarmUnwrapsOnlyTheActiveKeys(t *testing.T) {
+	const ttl = time.Minute
+	var probe *probeProvider
+	w := newWorld(t, func(c *crypt.Config) {
+		probe = &probeProvider{KeyProvider: c.Provider}
+		c.Provider, c.CacheTTL = probe, ttl
+	})
+	probe.scope = w.a
+	w.provision(w.a)
+	for range 3 {
+		if err := w.svc.Rotate(t.Context(), w.a, crypt.PurposeData); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for round := range 3 {
+		w.clock.Advance(ttl + time.Second)
+		before := probe.unwrap.Load()
+		if err := w.svc.Warm(t.Context(), w.a); err != nil {
+			t.Fatal(err)
+		}
+		if n := probe.unwrap.Load() - before; n != 2 {
+			t.Errorf("round %d: Warm unwrapped %d keys, want the 2 active ones", round, n)
+		}
+	}
+}
+
+// hungProvider holds every unwrap until it is let go, whatever its caller's context says, as a key service that does not answer
+// and does not let go of the connection would.
+type hungProvider struct {
+	crypt.KeyProvider
+	entered chan struct{}
+	release chan struct{}
+	done    atomic.Bool
+}
+
+func (h *hungProvider) Unwrap(ctx context.Context, ref crypt.KeyRef, wrapped, bound []byte) ([]byte, error) {
+	select {
+	case h.entered <- struct{}{}:
+	default:
+	}
+	<-h.release
+	h.done.Store(true)
+	return h.KeyProvider.Unwrap(ctx, ref, wrapped, bound)
+}
+
+// A caller that waits behind another's call to a key service that does not answer gives up when its own context ends: callers do
+// not queue behind a hung key service without limit.
+func TestACallerWaitingBehindAHungKeyServiceGivesUpWithItsContext(t *testing.T) {
+	hung := &hungProvider{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	w := newWorld(t, func(c *crypt.Config) {
+		hung.KeyProvider = c.Provider
+		c.Provider = hung
+	})
+	w.provision(w.a)
+	col := w.column("token_sealed")
+	first := make(chan error, 1)
+	go func() {
+		first <- w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error {
+			_, err := w.svc.Seal(ctx, tx, w.a, col, uuid.New(), []byte("x"))
+			return err
+		})
+	}()
+	<-hung.entered
+	ctx, cancel := context.WithCancel(t.Context())
+	err := tenancy.InOrg(ctx, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		cancel()
+		_, err := w.svc.Seal(ctx, tx, w.a, col, uuid.New(), []byte("x"))
+		return err
+	})
+	stillHung := !hung.done.Load()
+	close(hung.release)
+	if ferr := <-first; ferr != nil {
+		t.Fatalf("the first caller: %v", ferr)
+	}
+	if !stillHung || !errors.Is(err, context.Canceled) {
+		t.Fatalf("the caller behind it returned %v, with the key service still hung: %v", err, stillHung)
+	}
+}
+
+// advancingStore moves the clock while it reads, as a slow read does.
+type advancingStore struct {
+	crypt.KeyStore
+	clock *clock.Fake
+	by    time.Duration
+	lists atomic.Int64
+}
+
+func (s *advancingStore) List(ctx context.Context, tx tenancy.Tx, org uuid.UUID) ([]crypt.KeyRecord, error) {
+	s.lists.Add(1)
+	recs, err := s.KeyStore.List(ctx, tx, org)
+	s.clock.Advance(s.by)
+	return recs, err
+}
+
+// The life of the keys in memory is counted from before the read that filled it: a read that took long does not stretch it past a
+// TTL from the moment the read began.
+func TestTheLifeOfTheKeysIsCountedFromBeforeTheirRead(t *testing.T) {
+	const ttl = time.Minute
+	var store *advancingStore
+	w := newWorld(t, func(c *crypt.Config) {
+		store = &advancingStore{KeyStore: c.Store, by: 50 * time.Second}
+		c.Store, c.CacheTTL = store, ttl
+	})
+	store.clock = w.clock
+	w.provision(w.a)
+	col := w.column("token_sealed")
+	w.svc.Forget(w.a.Organization().ID())
+	before := store.lists.Load()
+	w.seal(w.svc, w.a, col, uuid.New(), "x") // reads, and the read takes 50 s
+	w.clock.Advance(11 * time.Second)        // 61 s after the read began, 11 s after it ended
+	w.seal(w.svc, w.a, col, uuid.New(), "x")
+	if n := store.lists.Load() - before; n != 2 {
+		t.Fatalf("%d reads of the store, want 2: the keys outlived a TTL from the start of their read", n)
 	}
 }

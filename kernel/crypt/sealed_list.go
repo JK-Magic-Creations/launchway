@@ -12,8 +12,9 @@ func SealedBytes(values []Sealed) [][]byte {
 	return out
 }
 
-// IsWarm says the Organization's keys are in memory and fresh, so that sealing and opening for it will not read the store or call the
-// key service. A caller that is about to open a transaction checks it, and calls Warm first when it is false.
+// IsWarm says the Organization's keys are in memory with at least the life Warm leaves them (half a TTL), so that sealing and
+// opening with its active keys will not read the store or call the key service for that long. A caller that is about to open a
+// transaction checks it, and calls Warm first when it is false.
 func (s *Service) IsWarm(org uuid.UUID) bool {
 	if s.cache.isDead(org) {
 		return true // nothing will be read for it: the call will fail at once
@@ -22,15 +23,5 @@ func (s *Service) IsWarm(org uuid.UUID) bool {
 	if e == nil || !fresh {
 		return false
 	}
-	e.unwrapping.Lock()
-	defer e.unwrapping.Unlock()
-	for id, rec := range e.records {
-		if rec.State == StateDestroyed {
-			continue
-		}
-		if _, ok := s.cache.keyOf(e, id); !ok {
-			return false
-		}
-	}
-	return true
+	return s.cache.lasts(e, s.cache.margin(), e.activeIDs())
 }

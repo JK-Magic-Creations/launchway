@@ -21,8 +21,9 @@ type orgKeys struct {
 	active   map[Purpose]uint32
 	keys     map[keyID]*heldKey
 	shredded bool
-	// unwrapping is held while one caller asks the provider for a key, so that others who need it wait for the answer.
-	unwrapping sync.Mutex
+	// unwrapping holds a token while one caller asks the provider for a key, so that others who need it wait for the answer. It
+	// is a channel, not a mutex, so that a waiter gives up when its context ends or its wait passes the provider's timeout.
+	unwrapping chan struct{}
 	elem       *list.Element
 }
 
@@ -37,6 +38,15 @@ type keyID struct {
 type heldKey struct {
 	key   [keyLen]byte
 	until time.Time
+}
+
+// activeIDs names the active key of each purpose. The entry's records and active versions do not change once it is loaded.
+func (o *orgKeys) activeIDs() []keyID {
+	ids := make([]keyID, 0, len(o.active))
+	for p, v := range o.active {
+		ids = append(ids, keyID{p, v})
+	}
+	return ids
 }
 
 func (o *orgKeys) wipe() {
@@ -197,6 +207,36 @@ func (c *cache) size() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.byOrg)
+}
+
+// margin is the least life Warm leaves the keys of an Organization: half a TTL. A transaction that keeps one snapshot is served from
+// memory only, so it can seal and open for at least that long after Warm returns.
+func (c *cache) margin() time.Duration { return c.ttl / 2 }
+
+// lasts says the entry, and each key named, will be good for at least d from now.
+func (c *cache) lasts(e *orgKeys, d time.Duration, ids []keyID) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	end := c.clock.Now().Add(d)
+	if c.byOrg[e.org] != e || e.expires.Before(end) {
+		return false
+	}
+	for _, id := range ids {
+		if p := e.keys[id]; p == nil || p.until.Before(end) {
+			return false
+		}
+	}
+	return true
+}
+
+// forgetKey drops one unwrapped key of the entry, so that the next use asks the key service again.
+func (c *cache) forgetKey(e *orgKeys, id keyID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if p := e.keys[id]; p != nil {
+		clear(p.key[:])
+		delete(e.keys, id)
+	}
 }
 
 // keyOf returns the unwrapped key, if the service unwrapped it less than a TTL ago.
