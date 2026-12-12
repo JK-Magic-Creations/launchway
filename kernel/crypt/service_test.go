@@ -203,8 +203,9 @@ func TestATransactionThatStartedBeforeAShredCannotRefillTheCache(t *testing.T) {
 	sealed := w.seal(w.svc, w.a, col, row, marker)
 	w.svc.Forget(w.a.Organization().ID())
 	var inside error
+	shred := func() error { return w.svc.Shred(t.Context(), w.a) } // from a transaction of its own, which the one below cannot see
 	err := tenancy.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true, Isolation: tenancy.RepeatableRead}, func(ctx context.Context, tx tenancy.Tx) error {
-		if serr := w.svc.Shred(t.Context(), w.a); serr != nil {
+		if serr := shred(); serr != nil {
 			return serr
 		}
 		_, inside = w.svc.Open(ctx, tx, w.a, col, row, sealed)
@@ -752,7 +753,7 @@ func TestAtMostOneOfManyRotationsAtOnceMakesEachVersion(t *testing.T) {
 	}
 	col, row := w.column("token_sealed"), uuid.New()
 	sealed := w.seal(w.build(), w.a, col, row, marker)
-	if want := uint32(1 + done.Load()); sealed.KeyVersion() != want {
+	if want := 1 + done.Load(); int64(sealed.KeyVersion()) != want {
 		t.Fatalf("the active version is %d after %d successful rotations, want %d", sealed.KeyVersion(), done.Load(), want)
 	}
 }

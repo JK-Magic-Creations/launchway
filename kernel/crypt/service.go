@@ -221,6 +221,12 @@ func (s *Service) keyOfVersion(ctx context.Context, tx tenancy.Tx, org uuid.UUID
 	return s.unwrapped(ctx, e, id)
 }
 
+// lead reads the Organization's keys for every caller that waits on the flight, and lands the flight whatever comes of it.
+func (s *Service) lead(ctx context.Context, tx tenancy.Tx, org uuid.UUID, f *flight) (*orgKeys, error) {
+	defer s.cache.land(org, f)
+	return s.load(ctx, tx, org)
+}
+
 // entry returns the Organization's keys from memory, or reads them from the store with the caller's transaction. Many callers
 // that need the same keys at once make one read: the others wait for it. An Organization whose keys were destroyed is never
 // served again by this process, whatever a transaction with an older snapshot still sees.
@@ -234,8 +240,7 @@ func (s *Service) entry(ctx context.Context, tx tenancy.Tx, org uuid.UUID) (*org
 		}
 		f, leader := s.cache.join(org)
 		if leader {
-			defer s.cache.land(org, f)
-			return s.load(ctx, tx, org)
+			return s.lead(ctx, tx, org, f)
 		}
 		select {
 		case <-f.done:

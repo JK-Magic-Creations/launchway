@@ -3,6 +3,7 @@ package operate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,7 +35,7 @@ func TestTheArgumentsAndTheErrorOfAJobAreStoredSealedAndReadBack(t *testing.T) {
 	if n := w.drain(w.q); n != 1 {
 		t.Fatalf("ran %d jobs, want 1", n)
 	}
-	if got, _ := seen.Load().(string); !strings.Contains(got, payloadMarker) {
+	if got := fmt.Sprint(seen.Load()); !strings.Contains(got, payloadMarker) {
 		t.Errorf("the handler was given %q", got)
 	}
 	st := w.stuck(a)

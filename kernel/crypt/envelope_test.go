@@ -2,6 +2,7 @@ package crypt
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -272,6 +273,11 @@ func checkParse(t *testing.T, in []byte) {
 	}
 }
 
+// nonzeroByte is the byte 1 + n for n in 0 to 254, made without a narrowing conversion.
+func nonzeroByte(n int) byte {
+	return binary.BigEndian.AppendUint64(nil, uint64(1+n))[7]
+}
+
 // The test gate runs the checks of the fuzz target on 20000 mutations of an envelope, from a fixed seed, so a run is the same
 // everywhere and writes nothing to the fuzz cache. `make fuzz-crypt` is the open-ended run.
 func TestTheParserHoldsOnMutatedEnvelopes(t *testing.T) {
@@ -287,7 +293,7 @@ func TestTheParserHoldsOnMutatedEnvelopes(t *testing.T) {
 	for range 20000 {
 		in := bytes.Clone(good)
 		for range 1 + next(3) {
-			in[next(len(in))] ^= byte(1 + next(255))
+			in[next(len(in))] ^= nonzeroByte(next(255))
 		}
 		if next(4) == 0 {
 			in = in[:next(len(in)+1)]

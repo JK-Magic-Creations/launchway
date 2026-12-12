@@ -44,6 +44,9 @@ func Provision(t testing.TB, svc *crypt.Service, scope tenancy.Scope) {
 func Envelope() crypt.Sealed {
 	b := make([]byte, crypt.MinSealedBytes)
 	b[0], b[1], b[5] = 1, 1, 1
-	s, _ := crypt.ParseSealed(b)
+	s, err := crypt.ParseSealed(b)
+	if err != nil {
+		return crypt.Sealed{}
+	}
 	return s
 }

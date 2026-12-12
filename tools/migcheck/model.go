@@ -193,7 +193,7 @@ func (w *walker) constraint(raw *pg.RawStmt, t *TableInfo, c *pg.Constraint, imp
 
 // constraintName is the name of a constraint: the one the migration gave it, or the one PostgreSQL gives (the table, the first column and
 // a suffix), which is what a later ALTER TABLE names.
-func (w *walker) constraintName(t *TableInfo, c *pg.Constraint, cols []string) string {
+func (*walker) constraintName(t *TableInfo, c *pg.Constraint, cols []string) string {
 	if c.Conname != "" {
 		return c.Conname
 	}
@@ -336,39 +336,55 @@ func (w *walker) rename(s *pg.RenameStmt) {
 	switch {
 	case t == nil:
 	case s.RenameType == pg.ObjectType_OBJECT_COLUMN:
-		if c := t.Column(s.Subname); c != nil {
-			c.Name = s.Newname
-		}
-		for i, r := range w.m.refs {
-			if r.table == t.Key() {
-				w.m.refs[i].cols = slices.Clone(r.cols)
-				for j, name := range r.cols {
-					if name == s.Subname {
-						w.m.refs[i].cols[j] = s.Newname
-					}
-				}
-			}
-		}
+		w.renameColumn(t, s)
 	case s.RenameType == pg.ObjectType_OBJECT_TABCONSTRAINT:
-		for i, r := range w.m.refs {
-			if r.table == t.Key() && r.name == s.Subname {
-				w.m.refs[i].name = s.Newname
-			}
-		}
-		for _, c := range t.Columns {
-			if c.envelopeBy == s.Subname {
-				c.envelopeBy = s.Newname
-			}
-		}
+		w.renameConstraint(t, s)
 	case s.RenameType == pg.ObjectType_OBJECT_TABLE:
-		delete(w.m.byKey, t.Key())
-		old := t.Key()
-		t.Name = s.Newname
-		w.m.byKey[t.Key()] = t
-		for i, r := range w.m.refs {
-			if r.table == old {
-				w.m.refs[i].table = t.Key()
+		w.renameTable(t, s)
+	}
+}
+
+// renameColumn renames a column and the places that name it.
+func (w *walker) renameColumn(t *TableInfo, s *pg.RenameStmt) {
+	if c := t.Column(s.Subname); c != nil {
+		c.Name = s.Newname
+	}
+	for i, r := range w.m.refs {
+		if r.table != t.Key() {
+			continue
+		}
+		w.m.refs[i].cols = slices.Clone(r.cols)
+		for j, name := range r.cols {
+			if name == s.Subname {
+				w.m.refs[i].cols[j] = s.Newname
 			}
+		}
+	}
+}
+
+// renameConstraint renames a constraint and the envelope CHECK a column holds by that name.
+func (w *walker) renameConstraint(t *TableInfo, s *pg.RenameStmt) {
+	for i, r := range w.m.refs {
+		if r.table == t.Key() && r.name == s.Subname {
+			w.m.refs[i].name = s.Newname
+		}
+	}
+	for _, c := range t.Columns {
+		if c.envelopeBy == s.Subname {
+			c.envelopeBy = s.Newname
+		}
+	}
+}
+
+// renameTable renames a table and the places that name it.
+func (w *walker) renameTable(t *TableInfo, s *pg.RenameStmt) {
+	delete(w.m.byKey, t.Key())
+	old := t.Key()
+	t.Name = s.Newname
+	w.m.byKey[t.Key()] = t
+	for i, r := range w.m.refs {
+		if r.table == old {
+			w.m.refs[i].table = t.Key()
 		}
 	}
 }

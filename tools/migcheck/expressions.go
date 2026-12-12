@@ -127,12 +127,8 @@ func expressionProblems(stmt *pg.Node, functions []string, rules [3]string, cast
 	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
 		switch n := m.(type) {
 		case *pg.FuncCall:
-			name, ok := callName(n)
-			if ok && name == "get_byte" && envelope[n] {
-				return
-			}
-			if !ok || !slices.Contains(functions, name) || (name == "substring" && !fixedSubstring(n)) {
-				out = append(out, problem{rules[0], "the function " + name + " is not on the list of functions this may call (substring only as substring(text from n for m), with whole numbers: its other forms take a pattern)"})
+			if p, bad := functionProblem(n, functions, envelope, rules[0]); bad {
+				out = append(out, p)
 			}
 		case *pg.A_Expr:
 			if len(n.Name) != 1 || !slices.Contains(operators(), n.Name[0].GetString_().GetSval()) {
@@ -152,6 +148,19 @@ func expressionProblems(stmt *pg.Node, functions []string, rules [3]string, cast
 		}
 	})
 	return out
+}
+
+// functionProblem says whether a call is outside the list of functions: get_byte is allowed only inside the envelope CHECK, and
+// substring only in the form that cuts by position.
+func functionProblem(n *pg.FuncCall, functions []string, envelope map[*pg.FuncCall]bool, rule string) (problem, bool) {
+	name, ok := callName(n)
+	if ok && name == "get_byte" && envelope[n] {
+		return problem{}, false
+	}
+	if ok && slices.Contains(functions, name) && (name != "substring" || fixedSubstring(n)) {
+		return problem{}, false
+	}
+	return problem{rule, "the function " + name + " is not on the list of functions this may call (substring only as substring(text from n for m), with whole numbers: its other forms take a pattern)"}, true
 }
 
 // envelopeCalls finds the calls of get_byte that are part of the CHECK every sealed column carries: nothing else may call it, since it
