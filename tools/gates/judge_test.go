@@ -559,8 +559,8 @@ func TestJudgeRefusesABinDirectory(t *testing.T) {
 	refuses(t, judgeMain(t, repo), "a directory the gates skip by name")
 }
 
-// A module cache is a run's own: what a run edits in a downloaded module is gone with it, and never reaches the user's cache.
-func TestJudgeKeepsWhatARunDoesToItsModuleCacheToThatRun(t *testing.T) {
+// A module cache is a run's own, and what a gate edits in it is refused at once, and never reaches the user's cache.
+func TestJudgeRefusesAChangeThatEditsTheModuleCache(t *testing.T) {
 	proxy := t.TempDir()
 	modDir := filepath.Join(proxy, "example.invalid", "dep", "@v")
 	if err := os.MkdirAll(modDir, 0o750); err != nil {
@@ -606,11 +606,10 @@ func TestJudgeKeepsWhatARunDoesToItsModuleCacheToThatRun(t *testing.T) {
 	runIn(t, repo, "git", "checkout", "-q", "change")
 	accepts(t, judgeMain(t, repo, env...))
 	change(t, repo, map[string]string{"app-check.sh": "chmod -R u+w \"$GOMODCACHE\"\necho 'package dep // edited' > \"$GOMODCACHE/example.invalid/dep@v1.0.0/dep.go\"\n"})
-	// The run edits a module in its own module cache. That cache is thrown away with the run and nothing outside the sandbox reads it
-	// afterwards, so there is nothing to refuse and nothing to keep: the judge accepts, and the user's cache is as it was.
-	accepts(t, judgeMain(t, repo, env...))
-	// What a run wrote to its module cache does not survive it: the same tree without the damaging step is accepted, and the
-	// user's cache still verifies.
+	// A gate edits a module in the cache the gates of the run share: a later gate would compile the edit. The judge verifies the
+	// cache against go.sum after every gate (inside the sandbox, on the run's own copy) and stops at the first that fails.
+	refuses(t, judgeMain(t, repo, env...), "the module cache no longer verifies against go.sum after gate first ran")
+	// The same tree without the damaging step is accepted, and the user's cache still verifies.
 	runIn(t, repo, "git", "reset", "-q", "--hard", "HEAD~1")
 	accepts(t, judgeMain(t, repo, env...))
 	if r := command(t, repo, env, "go", "mod", "verify"); !r.ok {

@@ -327,6 +327,13 @@ case "${GOPROXY:-}" in
 esac
 if [ -d "$usermodcache/cache/download" ]; then GOPROXY="file://$usermodcache/cache/download,$GOPROXY"; fi
 export GOPROXY
+# pg_service_url: where the pipeline's test database is, for a step with no container engine. The step's own environment first;
+# otherwise the default that scripts/ci/go-env.sh of the rules revision writes, read from Git as data (one line is matched; nothing is
+# sourced, and nothing of the change's checkout is read).
+pg_service_url="${LAUNCHWAY_TEST_POSTGRES:-}"
+if [ -z "$pg_service_url" ]; then
+	pg_service_url="$(g show "$rulesrev:scripts/ci/go-env.sh" 2>/dev/null | grep -m 1 "^export LAUNCHWAY_TEST_POSTGRES=" | cut -d '-' -f 2- | tr -d '"}')"
+fi
 # gomodcache: the judge's private copy, filled by its trusted steps; a run gets a copy of it of its own (rungomod).
 gomodcache="$state/modcache"
 mkdir -p "$gomodcache"
@@ -396,7 +403,14 @@ reap() {
 			fi
 		done
 		[ -n "$rp_found" ] || return 0
-		echo "$rp_found" >>"$state/survivors"
+		# A write that fails (a full disk) must never read as "no survivors": the run it belongs to fails instead.
+		if ! printf '%s\n' "$rp_found" >>"$state/survivors"; then
+			echo "judge: the survivors of a run could not be recorded" >&2
+			for rp_pid in $rp_found; do
+				if kill -KILL "$rp_pid" 2>/dev/null; then :; fi
+			done
+			exit 1
+		fi
 		for rp_pid in $rp_found; do
 			if kill -KILL "$rp_pid" 2>/dev/null; then :; fi
 		done
@@ -530,6 +544,12 @@ modules_ok() {
 		clean_run no "$state/gocache" "$2" "$state/home" "$state/tmp" go mod verify) >"$state/modules.log" 2>&1
 }
 
+# modules_verify DIR: the module cache of the run still holds what go.sum says. It runs where the run runs (the sandbox), on the
+# run's own tree and cache: nothing about it is read or run outside.
+modules_verify() {
+	(cd "$1" && clean_run yes "$rungocache" "$rungomod" "$run/home" "$run/tmp" go mod verify)
+}
+
 # prepare DIR TOOLS: bin/tools of DIR is the tool store.
 prepare() {
 	(cd "$1" && mkdir -p bin && ln -s "$2" bin/tools)
@@ -575,11 +595,7 @@ pg_up() {
 	[ -f "$1/scripts/ci/test-postgres.sh" ] || return 0
 	if command -v podman >/dev/null 2>&1; then pg_engine=podman; elif command -v docker >/dev/null 2>&1; then pg_engine=docker; else pg_engine=""; fi
 	if [ -z "$pg_engine" ]; then
-		# the pipeline's service for this step, as scripts/ci/go-env.sh gives it
-		# Asked once, before the first run: the file is read from the checkout the judge itself came from, never again afterwards.
-		if [ -z "${pg_service_url+set}" ]; then
-			pg_service_url="$(. "$root/scripts/ci/go-env.sh" >/dev/null 2>&1 && printf '%s' "$LAUNCHWAY_TEST_POSTGRES")" || pg_service_url=""
-		fi
+		# the pipeline's service for this step (pg_service_url, worked out before any run)
 		pg_url="$pg_service_url"
 		return 0
 	fi
@@ -632,6 +648,9 @@ make_gate() {
 # is run whole and the end of its output is all that can be shown.
 failedgates=""
 gatereport=""
+# gate_touched: set by the first gate after which a protected file is not what the base has, or the module cache does not verify.
+# The run stops there: a later gate could otherwise put it back before the end.
+gate_touched=""
 run_gates() {
 	seed_modcache
 	pg_up "$1"
@@ -656,6 +675,16 @@ $(tail -n 40 "$state/verdict.log" | san)"
 		echo "== $rg_gate"
 		if make_gate "$rg_dir" "$rg_gate" >"$state/gate.log" 2>&1; then rg_status=0; else rg_status=$?; fi
 		san <"$state/gate.log"
+		# After EACH gate: the protected files are still the base's, and the module cache still verifies (inside the sandbox). The
+		# first difference ends the run.
+		if rg_touched="$(protected_intact "$rg_dir" "$expected")"; then :; else
+			gate_touched="gate $rg_gate changed a protected path while it ran: $rg_touched"
+			return 1
+		fi
+		if ! modules_verify "$rg_dir" >"$state/modules.log" 2>&1; then
+			gate_touched="the module cache no longer verifies against go.sum after gate $rg_gate ran: $(tr '\n' ' ' <"$state/modules.log")"
+			return 1
+		fi
 		if [ "$rg_status" -ne 0 ]; then
 			rg_all=1
 			failedgates="$failedgates $rg_gate"
@@ -693,10 +722,12 @@ protected_intact() {
 			case "$entry" in
 			*/)
 				[ -d "${entry%/}" ] || continue
-				find "${entry%/}" ! -type d | LC_ALL=C sort >"$state/actual.txt"
-				printf '%s\n' "$pi_expected" | cut -f1 | awk -v e="$entry" 'index($0, e) == 1' | LC_ALL=C sort >"$state/wanted.txt"
-				if ! cmp -s "$state/actual.txt" "$state/wanted.txt"; then
-					LC_ALL=C comm -3 "$state/actual.txt" "$state/wanted.txt" | head -1 | tr -d '\t'
+				# Held in variables, never in files: a write that fails cannot leave an old list to compare with.
+				pi_actual="$(find "${entry%/}" ! -type d | LC_ALL=C sort)" || { echo "$entry (listing)"; exit 1; }
+				pi_wanted="$(printf '%s\n' "$pi_expected" | cut -f1 | awk -v e="$entry" 'index($0, e) == 1' | LC_ALL=C sort)" || { echo "$entry (listing)"; exit 1; }
+				if [ "$pi_actual" != "$pi_wanted" ]; then
+					pi_first="$(printf '%s\n' "$pi_actual" | LC_ALL=C grep -vxF -e "$pi_wanted" | head -n 1)"
+					echo "${pi_first:-$entry}"
 					exit 1
 				fi
 				;;
@@ -775,6 +806,11 @@ if [ "$bootstrap" = no ]; then
 			verdict=fail
 			failkind=integrity
 			reason="a gate tool changed while the gates ran"
+		fi
+		if [ -n "$gate_touched" ]; then
+			verdict=fail
+			failkind=integrity
+			reason="$gate_touched"
 		fi
 		if [ -s "$state/survivors" ]; then
 			verdict=fail
@@ -886,13 +922,13 @@ finish() {
 		fin_status=1
 	fi
 	mkdir -p "$root/bin"
-	if [ -n "$ownerview" ]; then printf '%s\n' "$ownerview" >"$root/bin/judge-owner-view.diff"; fi
+	if [ -n "$ownerview" ]; then printf '%s\n' "$ownerview" >"$root/bin/judge-owner-view.diff" || { echo "judge: the owner view could not be written" >&2; exit 1; }; fi
 	{
 		printf '{\n  "verdict": "%s",\n  "own_check": "%s",\n  "bootstrap": "%s",\n  "approval_required": "%s",\n  "approve_despite_failing_base": "%s",\n' "$verdict" "$own" "$bootstrap" "$approval" "$despite"
 		printf '  "base": "%s",\n  "head": "%s",\n  "protected_changed": [' "$base" "$head"
 		printf '%s' "$(printf '%s\n' "$changed" | sed '/^$/d' | cat -v | sed 's/[\\"]/?/g; s/.*/"&"/' | paste -sd, -)"
 		printf ']\n}\n'
-	} >"$root/bin/judge-summary.json"
+	} >"$root/bin/judge-summary.json" || { echo "judge: the summary could not be written" >&2; exit 1; }
 	cleanup
 }
 

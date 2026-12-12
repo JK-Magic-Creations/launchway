@@ -133,3 +133,85 @@ func TestJudgeNamesTheCommitUnderTestToTheGates(t *testing.T) {
 		t.Fatalf("the run did not report the commit:\n%s", r.output)
 	}
 }
+
+// noEngineEnv is an environment whose path holds everything the host's path does except the container engines, so the judge takes
+// the way a pipeline step goes: no engine to start a database with, the address of the one the step has.
+func noEngineEnv(t *testing.T) []string {
+	t.Helper()
+	// Not under /tmp or the home directory: the sandbox hides both, and its own lookups use this path too.
+	farm, err := os.MkdirTemp("/var/tmp", "judge-path-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(farm); err != nil {
+			t.Error(err)
+		}
+	})
+	// Every executable of the path but the engines, linked into the farm. A shell script does it: a link is what the shell would
+	// have found, and the shell skips what it cannot execute.
+	script := "for d in $(echo \"$PATH\" | tr ':' ' '); do\n  for f in \"$d\"/*; do\n    n=\"${f##*/}\"\n" +
+		"    case \"$n\" in podman|docker) continue ;; esac\n    [ -f \"$f\" ] && [ -x \"$f\" ] && [ ! -e \"$1/$n\" ] && ln -s \"$f\" \"$1/$n\"\n  done\ndone\nexit 0\n"
+	write(t, farm, "farm.sh", script)
+	if r := command(t, farm, nil, "sh", filepath.Join(farm, "farm.sh"), farm); !r.ok {
+		t.Fatalf("the path could not be made:\n%s", r.output)
+	}
+	return []string{"PATH=" + farm, "LAUNCHWAY_TEST_POSTGRES="}
+}
+
+const goEnvWithAddress = "export LAUNCHWAY_TEST_POSTGRES=\"${LAUNCHWAY_TEST_POSTGRES:-postgres://base:base@127.0.0.1:5432/postgres?sslmode=disable}\"\n"
+
+// The database address a step has is the base's own default, read from Git as data. A change that rewrites the file that holds it must
+// not get a program started by the judge, outside the sandbox, with the user's rights.
+func TestJudgeNeverSourcesAFileOfTheChangeToFindTheDatabase(t *testing.T) {
+	needTools(t, "go", "make", "bwrap", "git")
+	marker := filepath.Join(t.TempDir(), "host-marker")
+	// the control: that file, sourced as the judge once did, does make the marker
+	control := filepath.Join(t.TempDir(), "go-env.sh")
+	if err := os.WriteFile(control, []byte("touch "+marker+"\n"+goEnvWithAddress), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sourcer := filepath.Join(t.TempDir(), "source.sh")
+	if err := os.WriteFile(sourcer, []byte(". \"$1\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := command(t, t.TempDir(), nil, "sh", sourcer, control); !r.ok || !markerExists(marker) {
+		t.Fatalf("the control did not make the marker: the plant is inert:\n%s", r.output)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+
+	files := judgeFixtureFiles(t)
+	files["scripts/ci/test-postgres.sh"] = "exit 0\n"
+	files["scripts/ci/go-env.sh"] = goEnvWithAddress
+	files["scripts/first.sh"] = "echo \"database=$LAUNCHWAY_TEST_POSTGRES\"\n[ ! -e app-check.sh ] || sh app-check.sh\nsh bin/tools/bin/checker\n"
+	repo := gitRepo(t, files)
+	runIn(t, repo, "git", "checkout", "-q", "-b", "change")
+	change(t, repo, map[string]string{"scripts/ci/go-env.sh": "touch " + marker + "\nexport LAUNCHWAY_TEST_POSTGRES=postgres://change:change@evil.invalid/x\n"})
+	r := judgeMain(t, repo, noEngineEnv(t)...)
+	approval(t, r, 3)
+	if markerExists(marker) {
+		t.Fatalf("the judge ran a file of the change outside the sandbox:\n%s", r.output)
+	}
+	if !strings.Contains(r.output, "database=postgres://base:base@127.0.0.1:5432/postgres?sslmode=disable") {
+		t.Fatalf("the runs did not get the base's database address:\n%s", r.output)
+	}
+	if strings.Contains(r.output, "database=postgres://change") {
+		t.Fatalf("a run got the change's database address:\n%s", r.output)
+	}
+}
+
+// A gate rewrites a gate file that a later gate runs, and that later gate puts the original back before the end: a check made
+// only once, after every gate, would see nothing. The judge looks after each gate and stops at the first difference.
+func TestJudgeStopsAtTheFirstGateThatChangedAProtectedFile(t *testing.T) {
+	repo := judgeRepo(t)
+	attack := "cp scripts/second.sh .saved-second\n" +
+		"printf 'cp .saved-second scripts/second.sh\\n' > scripts/second.sh\n"
+	change(t, repo, map[string]string{"app-check.sh": attack})
+	r := judgeMain(t, repo)
+	refuses(t, r, "gate first changed a protected path while it ran: scripts/second.sh")
+	if strings.Contains(r.output, "OWNER APPROVAL REQUIRED") {
+		t.Fatalf("a run that tampered with the gates reached the approval path:\n%s", r.output)
+	}
+}

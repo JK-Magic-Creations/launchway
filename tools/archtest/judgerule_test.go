@@ -18,7 +18,12 @@ var (
 	gitCommand = regexp.MustCompile("(^|[|;&(`]|\\$\\()\\s*(exec\\s+)?(env\\s+\\S+=\\S+\\s+)*git\\s")
 	runPath    = regexp.MustCompile(`\$run\b|\$\{run\}|\$rungocache|\$rungomod|\$pi_tree`)
 	bareGo     = regexp.MustCompile(`(^|[\s(;&|"'=])go (env|mod|build|test|version|install|list|run|vet)\b`)
-	callWord   = regexp.MustCompile(`[a-z_]+`)
+	// a program started on a path or a name of a run: a command word in command position
+	runCommand = regexp.MustCompile(`(^|[;&|(]|\$\()\s*(exec\s+)?(sh|bash|dash|make|go|eval|env|xargs|python3?|perl|node|\./\S+)\s`)
+	// a variable made to hold a run's directory, so that a later line can use it by another name
+	runAlias = regexp.MustCompile(`(^|[;&|(\s])[A-Za-z_]+=("|\$\()?\$\{?(run|rungocache|rungomod|pi_tree)\b`)
+	runFor   = regexp.MustCompile(`\bfor\s+[a-z_]+\s+in\b.*(\$run\b|\$rungocache|\$rungomod)`)
+	callWord = regexp.MustCompile(`[a-z_]+`)
 )
 
 // judgeFunc is one function of the script: its name, and the lines of its body with their numbers in the file.
@@ -112,14 +117,19 @@ func (j judgeText) afterRun() map[int]bool {
 // the functions that may name a run directory: each reads it with plain file reads or runs a command inside the sandbox.
 func runDirFunction(name string) bool {
 	switch name {
-	case "protected_intact", "fresh_run", "seed_modcache", "cleanup", "make_check", "make_gate", "isolate", "prepare", "run_gates", "run_gates_in", "checkout", "pg_up":
+	case "protected_intact", "fresh_run", "seed_modcache", "cleanup", "make_check", "make_gate", "isolate", "prepare", "run_gates", "run_gates_in", "checkout", "modules_verify":
 		return true
 	}
 	return false
 }
 
+// sandboxWrapper: the functions whose whole job is to start one command inside the sandbox, in a run's tree.
+func sandboxWrapper(owner string) bool {
+	return owner == "make_check" || owner == "make_gate" || owner == "modules_verify"
+}
+
 func runDirTopLevel(line string) bool {
-	for _, ok := range []string{"clean_run yes", "fresh_run", "checkout ", "prepare ", "pg_up ", "make_check ", "run_gates ", "protected_intact ", `cp -a "$toolstore" "$run/tools-own"`, "modules_ok "} {
+	for _, ok := range []string{"clean_run yes", "fresh_run", "checkout ", "prepare ", "pg_up ", "modules_verify ", "make_check ", "run_gates ", "protected_intact ", `cp -a "$toolstore" "$run/tools-own"`, "modules_ok "} {
 		if strings.Contains(line, ok) {
 			return true
 		}
@@ -191,14 +201,25 @@ func commandFindings(line, owner string, bad func(string)) {
 	if strings.Contains(line, "clean_run no") && (runPath.MatchString(line) || !strings.Contains(line, `cd "$state"`)) {
 		bad("a command run outside the sandbox must run from the judge's state directory and may not name a run's directory or cache")
 	}
-	if bareGo.MatchString(line) && !strings.Contains(line, "die ") && !strings.Contains(line, "echo ") {
+	if bareGo.MatchString(line) && !strings.Contains(line, "clean_run ") && !strings.Contains(line, "die ") && !strings.Contains(line, "echo ") {
 		bad("go is only run through clean_run")
 	}
 	if runPath.MatchString(line) && !runDirFunction(owner) && !runDirTopLevel(line) {
 		bad("a run's directory is named outside a sandbox wrapper or a function that only reads files")
 	}
-	if regexp.MustCompile(`(^|[;&|(]|\$\()\s*(\.|source)\s`).MatchString(line) && owner != "pg_up" {
+	aliasFindings(line, owner, bad)
+	if regexp.MustCompile(`(^|[;&|(]|\$\()\s*(\.|source)\s`).MatchString(line) {
 		bad("a file is sourced after a run")
+	}
+}
+
+// aliasFindings: a program started on a run's directory outside the sandbox wrappers, and a run's directory held under another name.
+func aliasFindings(line, owner string, bad func(string)) {
+	if runPath.MatchString(line) && runCommand.MatchString(line) && !sandboxWrapper(owner) {
+		bad("a program is started on a run's directory outside the sandbox wrappers (make_check, make_gate, modules_verify)")
+	}
+	if (runAlias.MatchString(line) || runFor.MatchString(line)) && owner != "fresh_run" && owner != "cleanup" {
+		bad("a run's directory is copied into another name, so a later line could use it unseen")
 	}
 }
 
@@ -269,20 +290,25 @@ func TestJudgeAfterARunRuleRefusesEachWayToBreakIt(t *testing.T) {
 		t.Fatal("the marker line has changed: update this test")
 	}
 	mutations := map[string][2]string{
-		"git run by name":                       {`g hash-object --no-filters -- "$path"`, `git hash-object --no-filters -- "$path"`},
-		"git in a run's directory":              {after, after + "gn -C \"$run/verdict\" status\n"},
-		"the post-run module download":          {after, after + "modules_ok \"$run/verdict\" \"$rungomod\"\n"},
-		"an unsandboxed go command on a run":    {after, after + "(cd \"$run/verdict\" && clean_run no \"$state/gocache\" \"$gomodcache\" \"$state/home\" \"$state/tmp\" go mod download)\n"},
-		"a script of the run":                   {after, after + "sh \"$run/verdict/build.sh\"\n"},
-		"the user's repository":                 {after, after + "g --git-dir=\"$gitdir\" log\n"},
-		"the trusted step again":                {after, after + "trusted_step\n"},
-		"a bare go command":                     {after, after + "go env GOROOT\n"},
-		"no GOVCS in clean_run":                 {`"GOVCS=*:off" `, ``},
-		"no protocol limit in clean_run":        {`"GIT_ALLOW_PROTOCOL=$cr_protocols" `, ``},
-		"a copy in the reader":                  {"\t\tcd \"$pi_tree\"\n", "\t\tcd \"$pi_tree\"\n\t\tcp -a x y\n"},
-		"a file sourced after a run":            {after, after + ". \"$run/verdict/env.sh\"\n"},
-		"no marker, so no rule":                 {after, "\n"},
-		"a run's directory handed to a command": {after, after + "tar -C \"$run/verdict\" -cf x .\n"},
+		"git run by name":                        {`g hash-object --no-filters -- "$path"`, `git hash-object --no-filters -- "$path"`},
+		"git in a run's directory":               {after, after + "gn -C \"$run/verdict\" status\n"},
+		"the post-run module download":           {after, after + "modules_ok \"$run/verdict\" \"$rungomod\"\n"},
+		"an unsandboxed go command on a run":     {after, after + "(cd \"$run/verdict\" && clean_run no \"$state/gocache\" \"$gomodcache\" \"$state/home\" \"$state/tmp\" go mod download)\n"},
+		"a script of the run":                    {after, after + "sh \"$run/verdict/build.sh\"\n"},
+		"the user's repository":                  {after, after + "g --git-dir=\"$gitdir\" log\n"},
+		"the trusted step again":                 {after, after + "trusted_step\n"},
+		"a bare go command":                      {after, after + "go env GOROOT\n"},
+		"no GOVCS in clean_run":                  {`"GOVCS=*:off" `, ``},
+		"no protocol limit in clean_run":         {`"GIT_ALLOW_PROTOCOL=$cr_protocols" `, ``},
+		"a copy in the reader":                   {"\t\tcd \"$pi_tree\"\n", "\t\tcd \"$pi_tree\"\n\t\tcp -a x y\n"},
+		"a file sourced after a run":             {after, after + ". \"$run/verdict/env.sh\"\n"},
+		"no marker, so no rule":                  {after, "\n"},
+		"a run's directory handed to a command":  {after, after + "tar -C \"$run/verdict\" -cf x .\n"},
+		"a script of the run inside fresh_run":   {"\tmkdir -p \"$run/tmp\" \"$run/home\"\n", "\tmkdir -p \"$run/tmp\" \"$run/home\"\n\tsh \"$run/verdict/x\"\n"},
+		"the run's directory under another name": {after, after + "d=$run\nsh \"$d/x\"\n"},
+		"a loop over a run's directory":          {after, after + "for d in \"$run/verdict\"; do :; done\n"},
+		"make in a run's tree after a prepare":   {after, after + "prepare \"$run/own\" x; make -C \"$run/own\" check\n"},
+		"a file sourced from the pipeline":       {"pg_url=\"$pg_service_url\"\n", ". \"$root/scripts/ci/go-env.sh\"\n"},
 	}
 	for name, m := range mutations {
 		t.Run(name, func(t *testing.T) {

@@ -16,11 +16,15 @@ import (
 // The closed lists of keys a pipeline may hold. A key outside them (when, if, branches, filters and the
 // like on a step) is refused, because it could make a gate run less often than every time.
 func topKeys() []string {
-	return []string{"pipeline", "on", "supersede", "containers", "steps"}
+	return []string{"pipeline", "on", "supersede", "inputs", "containers", "steps"}
 }
 func stepKeys() []string {
 	return []string{"description", "cache", "run", "resources", "timeout", "needs", "container", "image"}
 }
+
+// An input of the pipeline only takes a variable of the project (from), with no default and no condition: the one in use names the
+// repository address the judge step needs.
+func inputKeys() []string { return []string{"type", "from", "description"} }
 func cacheKeys() []string {
 	return []string{"name", "paths", "key", "fallback", "save"}
 }
@@ -73,6 +77,9 @@ func PipelineFindings(text string) []string {
 	}
 	out := unknownKeys("pipeline", doc, topKeys())
 	out = append(out, containerFindings(asMap(doc["containers"]))...)
+	for name, in := range asMap(doc["inputs"]) {
+		out = append(out, unknownKeys("input "+name, asMap(in), inputKeys())...)
+	}
 	steps := asMap(doc["steps"])
 	names := make([]string, 0, len(steps))
 	for name := range steps {

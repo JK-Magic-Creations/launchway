@@ -422,3 +422,21 @@ func TestProtectedSetLoosening(t *testing.T) {
 		rl("a path added", `"protected":["Makefile","scripts/"]`, `"protected":["Makefile","scripts/","tools/"]`, ""),
 	})
 }
+
+func TestPipelineInputTakesOnlyAVariableOfTheProject(t *testing.T) {
+	with := func(input string) string {
+		return strings.Replace(basePipeline, "steps:\n", "inputs:\n  judge_origin: { "+input+" }\nsteps:\n", 1)
+	}
+	if got := check.PipelineFindings(with("type: string, from: judge_origin")); len(got) != 0 {
+		t.Fatalf("a variable of the project was refused: %v", got)
+	}
+	for name, input := range map[string]string{
+		"a default":   "type: string, from: judge_origin, default: x",
+		"a condition": "type: string, from: judge_origin, when: 'true'",
+		"a required":  "type: string, required: true",
+	} {
+		if got := strings.Join(check.PipelineFindings(with(input)), "\n"); !strings.Contains(got, "is not in the permitted list") {
+			t.Errorf("%s: accepted: %q", name, got)
+		}
+	}
+}

@@ -8,6 +8,8 @@
     "tools/",
     "quality/",
     ".golangci.yml",
+    "sqlc.yaml",
+    "docs/cspell.json",
     ".launchway/",
     ".github/",
     "docs/.gitignore",

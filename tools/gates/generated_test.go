@@ -79,3 +79,18 @@ func TestGeneratedGateRefusesATreeWithNoConfiguration(t *testing.T) {
 	empty := t.TempDir()
 	refuses(t, runScript(t, empty, nil, generatedGate, empty), "no sqlc.yaml")
 }
+
+// sqlc starts a program for a configuration that names a plugin: the gate refuses every such key before it runs sqlc at all.
+func TestGeneratedGateRefusesAConfigurationThatNamesAPlugin(t *testing.T) {
+	for name, config := range map[string]string{
+		"a plugins list":    "version: \"2\"\nplugins:\n  - name: x\n    process:\n      cmd: touch\nsql: []\n",
+		"a process entry":   "version: \"2\"\nsql:\n  - codegen:\n      - plugin: x\n        out: o\n",
+		"a wasm entry":      "version: \"2\"\nplugins:\n  - name: x\n    wasm:\n      url: file:///x.wasm\n",
+		"the plugin engine": "version: \"2\"\nsql:\n  - engine: plugin\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := testlib.WriteTree(t, map[string]string{"sqlc.yaml": config})
+			refuses(t, runScript(t, dir, nil, generatedGate, dir), "names a plugin")
+		})
+	}
+}

@@ -19,7 +19,7 @@ import (
 // documentation of the gates. The judge (scripts/ci/judge.sh) reads the list from quality/rules.json.
 var requiredProtected = []string{
 	"Makefile", "scripts/", "tools/", "quality/", ".golangci.yml", ".launchway/", ".gitattributes", ".gitignore",
-	"internal/testlib/", "docs/gates.md", ".github/",
+	"internal/testlib/", "docs/gates.md", ".github/", "sqlc.yaml", "docs/cspell.json",
 }
 
 var (
