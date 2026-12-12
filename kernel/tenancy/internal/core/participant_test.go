@@ -39,10 +39,10 @@ func (p *part) Refuse(ctx context.Context, scope Scope) error {
 		p.sawAtRefusal, err = fixturedb.New(tx).CountVisibleWidgets(ctx)
 		return err
 	})
-	if err != nil {
+	if err != nil || p.refuse == nil {
 		return err
 	}
-	return p.refuse
+	return Refused(p.refuse)
 }
 
 func (p *part) Erase(ctx context.Context, e *Erasure) (bool, error) {
@@ -67,17 +67,31 @@ func (p *part) Erase(ctx context.Context, e *Erasure) (bool, error) {
 // worldWith is a world whose cell has these participants.
 func worldWith(t *testing.T, parts ...Participant) *world {
 	t.Helper()
-	url := testlib.DatabaseURL(t, fixture.Source())
-	pool, err := data.Open(t.Context(), data.Config{URL: url, LockTimeout: 400 * time.Millisecond})
+	return worldOn(t, data.Config{LockTimeout: 400 * time.Millisecond}, parts...)
+}
+
+// worldOn is a world whose pool is made from cfg (its address filled in) and whose cell has these participants.
+func worldOn(t *testing.T, cfg data.Config, parts ...Participant) *world {
+	t.Helper()
+	cfg.URL = testlib.DatabaseURL(t, fixture.Source())
+	pool, err := data.Open(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	cell, err := New(Config{Name: "c1", Pool: pool, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)), Participants: parts})
+	cell := cellWith(t, pool, nil, parts...)
+	return &world{cell: cell, url: cfg.URL, a: mustCreate(t, cell, "alpha"), b: mustCreate(t, cell, "bravo")}
+}
+
+// cellWith is a cell named c1 on these pools with these participants: a second server of the same cell when the pool is
+// another world's.
+func cellWith(t *testing.T, pool, readPool *data.Pool, parts ...Participant) *Cell {
+	t.Helper()
+	cell, err := New(Config{Name: "c1", Pool: pool, ReadPool: readPool, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)), Participants: parts})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &world{cell: cell, url: url, a: mustCreate(t, cell, "alpha"), b: mustCreate(t, cell, "bravo")}
+	return cell
 }
 
 type namedOnly struct {

@@ -22,7 +22,9 @@ type Config struct {
 	Pool *data.Pool
 	// ReadPool, when set, is the connections for work that is read-only: it connects as the read login, which has no
 	// right to write, so a read-only transaction is held by the database twice (its mode and its login). When it is
-	// nil, read-only work runs on Pool, in a read-only transaction.
+	// nil, read-only work runs on Pool, in a read-only transaction. The start of a deletion does not use it: what a
+	// participant reads there runs on Pool, read-only, so it sees everything committed before the lock was taken even
+	// when the read login connects to a copy that lags behind.
 	ReadPool *data.Pool
 	// Clock tells the time of the events recorded for global work and of the expiry of idempotency keys. It is required:
 	// the real clock is chosen where the program is wired.
@@ -43,6 +45,10 @@ type Cell struct {
 	clock    clock.Clock
 	// participants are asked before a deletion begins and before its sweep deletes a row. The list never changes.
 	participants []Participant
+	// starting holds the one start of a deletion of this process that is asking its participants: the start holds a
+	// connection while a participant takes a second, so starts side by side could each hold one and wait for ever for the
+	// next.
+	starting chan struct{}
 
 	reserved sync.Mutex // guards reservedDone
 	// reservedDone is true once the kernel's reserved words are in the table.
@@ -64,15 +70,17 @@ func New(cfg Config) (*Cell, error) {
 	if err := checkParticipants(cfg.Participants); err != nil {
 		return nil, err
 	}
-	return &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, clock: cfg.Clock, participants: slices.Clone(cfg.Participants)}, nil
+	return &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, clock: cfg.Clock, participants: slices.Clone(cfg.Participants),
+		starting: make(chan struct{}, 1)}, nil
 }
 
 // Name is the name of the cell.
 func (c *Cell) Name() string { return c.name }
 
-// poolFor is the pool a piece of work runs on: the read login's for read-only work when there is one.
-func (c *Cell) poolFor(readOnly bool) *data.Pool {
-	if readOnly && c.readPool != nil {
+// poolFor is the pool a piece of work runs on: the read login's for read-only work when there is one, except for what a
+// participant reads while a deletion starts (see refusing).
+func (c *Cell) poolFor(ctx context.Context, readOnly bool) *data.Pool {
+	if readOnly && c.readPool != nil && !refusing(ctx) {
 		return c.readPool
 	}
 	return c.pool
@@ -90,7 +98,7 @@ func (c *Cell) organizationFrom(row tenancydb.KernelOrganization) (Organization,
 // lookups and lifecycle steps; it leaves no event (the lookup is on the path of every request), so work that changes
 // something goes through global instead.
 func (c *Cell) unbound(ctx context.Context, readOnly bool, fn func(ctx context.Context, q *tenancydb.Queries) error) error {
-	return c.poolFor(readOnly).InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: readOnly}, func(ctx context.Context, tx data.DBTX) error {
+	return c.poolFor(ctx, readOnly).InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: readOnly}, func(ctx context.Context, tx data.DBTX) error {
 		return fn(ctx, tenancydb.New(tx))
 	})
 }

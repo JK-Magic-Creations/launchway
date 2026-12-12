@@ -507,7 +507,7 @@ func TestEachStateHasItsOwnListAndAnUnknownStateIsRefused(t *testing.T) {
 		byState[s] = o.ID()
 		steps := map[State][]State{Suspended: {Suspended}, Deleting: {Deleting}, Deleted: {Deleting, Deleted}}[s]
 		for _, step := range steps {
-			if _, err := c.stepWith(t.Context(), reasonSuspend, o.ID(), step, nil); err != nil {
+			if _, err := c.stepWith(t.Context(), reasonSuspend, o.ID(), step, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 		}

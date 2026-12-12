@@ -37,6 +37,9 @@ func TestPoolCarriesTheDefaultLimits(t *testing.T) {
 			t.Errorf("%s is %q, want %q", name, got, want)
 		}
 	}
+	if got := pool.IdleInTxTimeout(); got != data.DefaultIdleInTxTimeout {
+		t.Errorf("the pool says its idle limit is %s", got)
+	}
 }
 
 func TestPoolCarriesTheLimitsItWasGiven(t *testing.T) {
@@ -51,6 +54,9 @@ func TestPoolCarriesTheLimitsItWasGiven(t *testing.T) {
 		if got := setting(t, pool, name); got != want {
 			t.Errorf("%s is %q, want %q", name, got, want)
 		}
+	}
+	if got := pool.IdleInTxTimeout(); got != 4*time.Second {
+		t.Errorf("the pool says its idle limit is %s", got)
 	}
 }
 

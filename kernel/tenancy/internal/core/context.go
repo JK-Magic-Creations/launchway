@@ -42,3 +42,17 @@ func inside(ctx context.Context) bool {
 	v, ok := ctx.Value(insideKey{}).(bool)
 	return ok && v
 }
+
+// refusingKey marks the context a participant is handed to say whether an Organization may be deleted.
+type refusingKey struct{}
+
+func markRefusing(ctx context.Context) context.Context {
+	return context.WithValue(ctx, refusingKey{}, true)
+}
+
+// refusing says whether the context is one a participant was handed to say whether an Organization may be deleted: its
+// reads run on the write pool (read-only), never on the read login, which may connect to a copy that lags behind.
+func refusing(ctx context.Context) bool {
+	v, ok := ctx.Value(refusingKey{}).(bool)
+	return ok && v
+}

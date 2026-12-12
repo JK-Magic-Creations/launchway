@@ -94,6 +94,14 @@ type Participant = core.Participant
 // Erasure is what a participant is handed to erase what it keeps of one Organization being deleted; see core.Erasure.
 type Erasure = core.Erasure
 
+// Finisher is what a participant also implements to be told, after the sweep, that an Organization is deleted; see
+// core.Finisher.
+type Finisher = core.Finisher
+
+// Refused is how a participant refuses the deletion of an Organization: its Refuse returns Refused(reason). Any other
+// error is a failure to answer, not a refusal.
+func Refused(reason error) error { return core.Refused(reason) }
+
 // NotHereError is ErrNotHere with the name of the cell the Organization lives in.
 type NotHereError = core.NotHereError
 

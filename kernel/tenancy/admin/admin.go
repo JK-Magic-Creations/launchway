@@ -99,4 +99,6 @@ const (
 	ErrInvalidKey     = core.ErrInvalidKey
 	ErrNoReason       = core.ErrNoReason
 	ErrBadParticipant = core.ErrBadParticipant
+	// ErrParticipantMissing is the sweep of an Organization whose deletion recorded a participant this server lacks.
+	ErrParticipantMissing = core.ErrParticipantMissing
 )

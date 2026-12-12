@@ -237,18 +237,24 @@ func (c *Cell) GetBySlug(ctx context.Context, slug string) (Organization, error)
 }
 
 func (c *Cell) get(ctx context.Context, find func(ctx context.Context, q *tenancydb.Queries) (tenancydb.KernelOrganization, error)) (Organization, error) {
+	row, err := c.getRow(ctx, find)
+	if err != nil {
+		return Organization{}, err
+	}
+	return c.organizationFrom(row)
+}
+
+// getRow is the Organization's row as the table holds it. Errors: ErrNotFound.
+func (c *Cell) getRow(ctx context.Context, find func(ctx context.Context, q *tenancydb.Queries) (tenancydb.KernelOrganization, error)) (tenancydb.KernelOrganization, error) {
 	var row tenancydb.KernelOrganization
 	err := c.unbound(ctx, true, func(ctx context.Context, q *tenancydb.Queries) (err error) {
 		row, err = find(ctx, q)
 		return err
 	})
 	if data.IsNoRows(err) {
-		return Organization{}, ErrNotFound
+		return tenancydb.KernelOrganization{}, ErrNotFound
 	}
-	if err != nil {
-		return Organization{}, err
-	}
-	return c.organizationFrom(row)
+	return row, err
 }
 
 // ForPrincipal is the identity seam: the Organization a verified principal belongs to. Errors: ErrNotFound, ErrNotHere.
@@ -359,10 +365,21 @@ func (c *Cell) Resume(ctx context.Context, id uuid.UUID) (Organization, error) {
 // BeginDeletion starts the deletion of an Organization: it stops being served at once (ErrGone), and the sweep then removes
 // what its participants keep and its rows (see Sweep). It waits for the writes already running to finish, then asks every
 // participant of the cell whether the Organization may go (see Participant): when one refuses, nothing has changed and the
-// error is ErrDeletionRefused with the participant's reason. Beginning the deletion of one that is already being deleted
-// is not an error and asks nobody. Errors: ErrNotFound, ErrInvalidState, ErrDeletionRefused.
+// error is ErrDeletionRefused with the participant's reason; when one fails to answer, or takes too long, nothing has
+// changed either and the error names it. The names of the participants are recorded with the step, so a sweep by a server
+// that lacks one deletes nothing (ErrParticipantMissing). One start of a deletion at a time asks the participants in this
+// process: another waits for it, or for its own context. Beginning the deletion of one that is already being deleted is not
+// an error and asks nobody. Errors: ErrNotFound, ErrInvalidState, ErrDeletionRefused.
 func (c *Cell) BeginDeletion(ctx context.Context, id uuid.UUID) (Organization, error) {
-	return c.stepWith(ctx, reasonBeginDeletion, id, Deleting, func(inside context.Context, q *tenancydb.Queries, stepped tenancydb.KernelOrganization) error {
+	if len(c.participants) > 0 {
+		select {
+		case c.starting <- struct{}{}:
+			defer func() { <-c.starting }()
+		case <-ctx.Done():
+			return Organization{}, ctx.Err()
+		}
+	}
+	return c.stepWith(ctx, reasonBeginDeletion, id, Deleting, c.participantNames(), func(inside context.Context, q *tenancydb.Queries, stepped tenancydb.KernelOrganization) error {
 		// The step is made and not committed, and the Organization's lock is held: the participants read, through the door
 		// and on the caller's context, an Organization no writer can change, and a refusal rolls the step back.
 		o, err := c.organizationFrom(stepped)
@@ -389,17 +406,18 @@ func (c *Cell) finishDeletion(ctx context.Context, id uuid.UUID) (Organization, 
 
 // step moves an Organization one step along the line of states.
 func (c *Cell) step(ctx context.Context, reason string, id uuid.UUID, to State) (Organization, error) {
-	return c.stepWith(ctx, reason, id, to, nil)
+	return c.stepWith(ctx, reason, id, to, nil, nil)
 }
 
 // stepWith is step with more work in the same transaction. The Organization's lock is taken exclusively first: the step
-// waits for the writers already running and every writer after it sees the new state.
-func (c *Cell) stepWith(ctx context.Context, reason string, id uuid.UUID, to State, more func(ctx context.Context, q *tenancydb.Queries, row tenancydb.KernelOrganization) error) (Organization, error) {
+// waits for the writers already running and every writer after it sees the new state. erasers, when not nil, are the names
+// of the participants of a deletion, written with the step to deleting (the table refuses them with any other).
+func (c *Cell) stepWith(ctx context.Context, reason string, id uuid.UUID, to State, erasers []string, more func(ctx context.Context, q *tenancydb.Queries, row tenancydb.KernelOrganization) error) (Organization, error) {
 	return c.change(ctx, reason, id, func(ctx context.Context, q *tenancydb.Queries) (tenancydb.KernelOrganization, error) {
 		if err := q.LockOrganizationForChange(ctx, id); err != nil {
 			return tenancydb.KernelOrganization{}, err
 		}
-		row, err := q.TransitionOrganization(ctx, tenancydb.TransitionOrganizationParams{ID: id, HomeCell: c.name, ToState: string(to), FromStates: to.before()})
+		row, err := q.TransitionOrganization(ctx, tenancydb.TransitionOrganizationParams{ID: id, HomeCell: c.name, ToState: string(to), FromStates: to.before(), Erasers: erasers})
 		if err == nil && more != nil {
 			err = more(ctx, q, row)
 		}
