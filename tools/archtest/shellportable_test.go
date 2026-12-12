@@ -28,23 +28,23 @@ func shellPortabilityFindings(name, text string) []string {
 
 func TestScriptsRunUnderDash(t *testing.T) {
 	root := testlib.Root(t)
-	var out []string
-	for _, dir := range []string{"scripts"} {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(p string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".sh") {
-				return err
-			}
-			raw, readErr := os.ReadFile(filepath.Clean(p))
-			if readErr != nil {
-				return readErr
-			}
-			rel, _ := filepath.Rel(root, p)
-			out = append(out, shellPortabilityFindings(rel, string(raw))...)
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
+	var files []string
+	err := filepath.WalkDir(filepath.Join(root, "scripts"), func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".sh") {
+			files = append(files, p)
 		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, p := range files {
+		rel, relErr := filepath.Rel(root, p)
+		if relErr != nil {
+			t.Fatal(relErr)
+		}
+		out = append(out, shellPortabilityFindings(rel, repoFile(t, filepath.ToSlash(rel)))...)
 	}
 	if len(out) > 0 {
 		t.Fatal(strings.Join(out, "\n"))
