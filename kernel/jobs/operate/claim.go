@@ -16,7 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
-// The reasons of the work done across Organizations, as the outbox of the cell records them.
+// The reasons of the work done across Organizations, as the installation's trail records them.
 const (
 	reasonTakeTurns = "jobs.take_turns"
 	// batchSize is how many Organizations one read of the round returns; defaultWeight is the weight of an Organization with the

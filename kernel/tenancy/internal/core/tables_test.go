@@ -22,9 +22,13 @@ func TestTablesListsEveryTableWithWhatTheSweepNeedsToKnow(t *testing.T) {
 		got[tb.Schema+"."+tb.Name] = tb
 	}
 	want := map[string]Table{
-		"fixture.widgets":          {Schema: "fixture", Name: "widgets", HasScope: true, HasID: true, Walled: true},
-		"kernel.organizations":     {Schema: "kernel", Name: "organizations", HasID: true},
+		"fixture.widgets":          {Schema: "fixture", Name: "widgets", HasScope: true, HasID: true, Walled: true, CanDelete: true},
+		"kernel.organizations":     {Schema: "kernel", Name: "organizations", HasID: true, CanDelete: true},
 		"kernel.schema_migrations": {Schema: "kernel", Name: "schema_migrations", HasID: true},
+		// The tables that only ever grow: the application may not delete from them.
+		"kernel.record_entries": {Schema: "kernel", Name: "record_entries", HasScope: true, HasID: true, Walled: true},
+		"kernel.record_private": {Schema: "kernel", Name: "record_private", HasScope: true, HasID: true, Walled: true},
+		"kernel.cell_entries":   {Schema: "kernel", Name: "cell_entries", HasID: true},
 	}
 	for name, tb := range want {
 		if got[name] != tb {
@@ -37,7 +41,7 @@ func TestTablesListsEveryTableWithWhatTheSweepNeedsToKnow(t *testing.T) {
 		}
 	}
 	events := eventsOf(t, w.cell)
-	if last := events[len(events)-1]; last.Reason != reasonTables {
+	if last := events[len(events)-1]; last.Kind != reasonTables {
 		t.Errorf("listing the tables left %+v", last)
 	}
 }

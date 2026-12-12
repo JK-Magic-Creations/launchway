@@ -56,6 +56,12 @@ import (
 // cannot make one; it receives the Scope of the Organization it works for.
 type Organization = core.Organization
 
+// CellEntry is one record of the installation's own work, kept in its own trail and not in any Organization's ledger.
+type CellEntry = core.CellEntry
+
+// CellRecorder writes the installation's trail in the transaction of the work it records.
+type CellRecorder = core.CellRecorder
+
 // Scope is what a piece of work acts on, and the one thing InOrg asks for.
 type Scope = core.Scope
 

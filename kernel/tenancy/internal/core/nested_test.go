@@ -154,7 +154,7 @@ func TestSequentialCallsAndTheContextMarkOfAFinishedCallAreFine(t *testing.T) {
 
 func TestReadGlobalWorkRecordsNothingAndIsRefusedInsideOtherWork(t *testing.T) {
 	w := newWorld(t)
-	before, err := w.cell.Pending(t.Context(), uuid.Nil, MaxPageSize)
+	before, err := w.cell.Trail(t.Context(), uuid.Nil, MaxPageSize)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestReadGlobalWorkRecordsNothingAndIsRefusedInsideOtherWork(t *testing.T) {
 	if err = ReadGlobal(t.Context(), w.cell, func(context.Context, data.DBTX) error { ran++; return nil }); err != nil || ran != 1 {
 		t.Fatalf("read-only global work: ran %d times, %v", ran, err)
 	}
-	after, err := w.cell.Pending(t.Context(), uuid.Nil, MaxPageSize)
+	after, err := w.cell.Trail(t.Context(), uuid.Nil, MaxPageSize)
 	if err != nil || len(after) != len(before) {
 		t.Errorf("a read left %d events, had %d: %v", len(after), len(before), err)
 	}

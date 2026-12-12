@@ -118,17 +118,13 @@ SELECT count(*)::bigint AS removed FROM gone;
 -- name: ClearCreateKeysOfOrganization :exec
 DELETE FROM kernel.organization_create_keys WHERE organization_id = @organization_id;
 
--- name: InsertOutboxEvent :exec
-INSERT INTO kernel.audit_outbox (id, recorded_at, cell, reason, subject_id) VALUES (@id, @recorded_at, @cell, @reason, sqlc.narg('subject_id'));
+-- name: InsertCellEntry :exec
+-- One record of the installation's own work, written by the transaction of the work. The sum is the one the writer computed
+-- over the canonical form of the entry.
+INSERT INTO kernel.cell_entries (id, happened_at, cell, kind, actor_kind, operator_ref, subject_org_id, facts, entry_sum)
+VALUES (@id, @happened_at, @cell, @kind, @actor_kind, sqlc.narg('operator_ref'), sqlc.narg('subject_org_id'), @facts::jsonb, @entry_sum);
 
--- name: PendingOutboxEvents :many
-SELECT id, recorded_at, cell, reason, subject_id FROM kernel.audit_outbox WHERE id > @after_id::uuid ORDER BY id LIMIT @page_size::int;
-
--- name: TrimOutbox :one
--- Removes one batch of the events the events part has taken over, up to and including an id, and says how many.
-WITH gone AS (
-    DELETE FROM kernel.audit_outbox
-    WHERE id IN (SELECT o.id FROM kernel.audit_outbox o WHERE o.id <= @up_to::uuid ORDER BY o.id LIMIT @batch_size::int)
-    RETURNING 1
-)
-SELECT count(*)::bigint AS removed FROM gone;
+-- name: ListCellEntries :many
+-- The installation's trail after one id, oldest first by id (ids are time-ordered): for the operator's own tools and the tests.
+SELECT id, txn_at, happened_at, cell, kind, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
+FROM kernel.cell_entries WHERE id > @after_id::uuid ORDER BY id LIMIT @page_size::int;

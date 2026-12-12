@@ -31,12 +31,12 @@ func newCell(t testing.TB) *Cell {
 	return cellOn(t, testlib.DataPool(t), "c1")
 }
 
-// eventsOf reads every event the cell's global work has left in the outbox.
-func eventsOf(t testing.TB, c *Cell) []Event {
+// eventsOf reads every entry the cell's global work has left in the installation's trail.
+func eventsOf(t testing.TB, c *Cell) []TrailEntry {
 	t.Helper()
-	var out []Event
+	var out []TrailEntry
 	for after := uuid.Nil; ; {
-		page, err := c.Pending(t.Context(), after, 500)
+		page, err := c.Trail(t.Context(), after, 500)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,13 +96,13 @@ func TestCreateMakesAnActiveOrganizationInThisCell(t *testing.T) {
 
 func assertOneCreateEvent(t *testing.T, c *Cell, o Organization) {
 	t.Helper()
-	var creates []Event
+	var creates []TrailEntry
 	for _, e := range eventsOf(t, c) {
-		if e.Reason == reasonCreate {
+		if e.Kind == reasonCreate {
 			creates = append(creates, e)
 		}
 	}
-	if len(creates) != 1 || creates[0].Cell != "c1" || creates[0].Subject != o.ID() || creates[0].At.IsZero() || creates[0].ID.Version() != 7 {
+	if len(creates) != 1 || creates[0].Cell != "c1" || creates[0].SubjectOrg != o.ID() || creates[0].At.IsZero() || creates[0].ID.Version() != 7 {
 		t.Errorf("the create left %+v, want one event about %s", creates, o.ID())
 	}
 }
@@ -453,19 +453,11 @@ func TestTheEventOfGlobalWorkCommitsWithTheWorkAndOnlyWithIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := eventsOf(t, c)
-	if len(got) != 1 || got[0].Reason != "test.ok" || got[0].Subject != uuid.Nil {
+	if len(got) != 1 || got[0].Kind != "test.ok" || got[0].SubjectOrg != uuid.Nil {
 		t.Fatalf("events %+v", got)
 	}
-	// What the events part does with them: read after an id, then remove up to it.
-	if more, err := c.Pending(t.Context(), got[0].ID, 10); err != nil || len(more) != 0 {
-		t.Errorf("after the last: %d, %v", len(more), err)
-	}
-	if n, err := c.Trim(t.Context(), got[0].ID, 10); err != nil || n != 1 {
-		t.Errorf("trim: %d, %v", n, err)
-	}
-	// The trim itself is global work, and left its own event.
-	if left := eventsOf(t, c); len(left) != 1 || left[0].Reason != reasonTrimOutbox {
-		t.Errorf("after the trim: %+v", left)
+	if got[0].ActorKind != "system" || len(got[0].Sum) != 32 || string(got[0].Facts) != "{}" || got[0].Cell != "c1" {
+		t.Errorf("the entry is %+v", got[0])
 	}
 }
 

@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/google/uuid"
-
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/internal/tenancydb"
 )
 
@@ -85,11 +83,7 @@ func (c *Cell) SetLimit(ctx context.Context, org Organization, key LimitKey, amo
 		if _, err := q.SetLimit(ctx, tenancydb.SetLimitParams{OrgID: org.id, ID: id, LimitKey: string(key), Amount: amount}); err != nil {
 			return err
 		}
-		// The audit event is written by this transaction, so it exists if and only if the limit changed.
-		eventID, err := uuid.NewV7()
-		if err != nil {
-			return err
-		}
-		return q.InsertOutboxEvent(ctx, tenancydb.InsertOutboxEventParams{ID: eventID, RecordedAt: c.clock.Now(), Cell: c.name, Reason: reasonSetLimit, SubjectID: &org.id})
+		// The entry of the trail is written by this transaction, so it exists if and only if the limit changed.
+		return c.recorder.RecordCell(ctx, tx, c.entry(reasonSetLimit, org.id, map[string]any{"limit": string(key), "amount": amount}))
 	})
 }

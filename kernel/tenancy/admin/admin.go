@@ -4,7 +4,7 @@
 // besides the wiring and the tests; an architecture rule (tenancy-admin in quality/rules.json) keeps the list of importers
 // pinned, and a fixture refuses a module that calls each of these.
 //
-// A Cell is one cell of the installation: its name, its database pools and the audit trail of its global work. An
+// A Cell is one cell of the installation: its name, its database pools and the trail of its global work. An
 // Organization lives in exactly one cell and a Cell serves only its own (the others answer ErrNotHere).
 package admin
 
@@ -49,12 +49,8 @@ type SweepOptions = core.SweepOptions
 // SweepResult is what one call of Sweep did.
 type SweepResult = core.SweepResult
 
-// Event is the record of one use of global work, as the outbox keeps it.
-type Event = core.Event
-
-// Outbox is what the events part reads: the events of global work, oldest first, and a way to remove those it has taken over.
-// A Cell implements it.
-type Outbox = core.Outbox
+// TrailEntry is one record of the installation's trail as it is read back.
+type TrailEntry = core.TrailEntry
 
 // New makes a Cell and refuses a configuration that lacks a part it cannot work without.
 func New(cfg Config) (*Cell, error) { return core.New(cfg) }
@@ -67,7 +63,7 @@ func Global(ctx context.Context, cell *Cell, reason string, fn func(ctx context.
 	return core.Global(ctx, cell, reason, fn)
 }
 
-// ReadGlobal runs fn in a read-only transaction that is bound to no Organization and records no event; see core.ReadGlobal.
+// ReadGlobal runs fn in a read-only transaction that is bound to no Organization and records no entry; see core.ReadGlobal.
 func ReadGlobal(ctx context.Context, cell *Cell, fn func(ctx context.Context, tx data.DBTX) error) error {
 	return core.ReadGlobal(ctx, cell, fn)
 }

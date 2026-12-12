@@ -22,7 +22,6 @@ const (
 	reasonEndDeletion   = "organization.end_deletion"
 	reasonReserveSlugs  = "organization.reserve_slugs"
 	reasonClearKeys     = "organization.clear_create_keys"
-	reasonTrimOutbox    = "audit.trim_outbox"
 	reasonSetLimit      = "organization.set_limit"
 )
 
@@ -52,7 +51,7 @@ type CreateParams struct {
 	By uuid.UUID
 }
 
-// Create makes an Organization in this cell, in the active state, and writes an event to the outbox in the same
+// Create makes an Organization in this cell, in the active state, and writes an entry to the installation's trail in the same
 // transaction. The slug is checked here and again by the table. The display name is not the tenancy part's: it is the customer's content, and is set sealed under the Organization's own key (package profile). With a Key a retry is safe: it returns the first
 // Organization instead of making a second.
 // Errors: ErrInvalidSlug, ErrReservedSlug, ErrInvalidKey, ErrConflict.

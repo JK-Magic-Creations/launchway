@@ -18,7 +18,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
-// The reasons of the cell-wide work the servers do, as the outbox of the cell records them.
+// The reasons of the cell-wide work the servers do, as the installation's trail records them.
 const (
 	reasonRegister  = "jobs.register_schedules"
 	reasonFire      = "jobs.fire_schedules"

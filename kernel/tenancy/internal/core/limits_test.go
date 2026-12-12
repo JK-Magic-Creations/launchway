@@ -123,7 +123,7 @@ func TestSettingALimitLeavesAnEventInTheSameTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := eventsOf(t, w.cell)
-	if len(events) != before+1 || events[len(events)-1].Reason != reasonSetLimit || events[len(events)-1].Subject != w.a.ID() {
+	if len(events) != before+1 || events[len(events)-1].Kind != reasonSetLimit || events[len(events)-1].SubjectOrg != w.a.ID() || string(events[len(events)-1].Facts) != `{"amount":5,"limit":"storage_bytes"}` {
 		t.Errorf("events %+v", events[before:])
 	}
 	if err := w.cell.SetLimit(t.Context(), w.a, "cpu_seconds", 5); err == nil || len(eventsOf(t, w.cell)) != before+1 {

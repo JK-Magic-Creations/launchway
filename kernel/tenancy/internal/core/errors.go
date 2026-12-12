@@ -48,6 +48,8 @@ const (
 	ErrNoClock Err = "tenancy: no clock"
 	// ErrNoReason means global work was asked for without saying why.
 	ErrNoReason Err = "tenancy: global work needs a reason"
+	// ErrInvalidCellEntry means an entry of the installation's trail whose kind, actor or facts are not allowed.
+	ErrInvalidCellEntry Err = "tenancy: the entry of the installation's trail is not allowed"
 )
 
 // NotHereError is ErrNotHere with the name of the cell the Organization lives in, for a router that wants to send the

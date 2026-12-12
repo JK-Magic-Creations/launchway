@@ -25,6 +25,9 @@ type Table struct {
 	HasID bool
 	// Walled is true when row-level security is enabled and forced on the table.
 	Walled bool
+	// CanDelete is true when the login that listed the tables may delete from the table. A table that only ever grows
+	// (the ledger of the Organizations) is not deletable by the application, and the sweep does not visit it.
+	CanDelete bool
 }
 
 // Tables lists the tables of the database from the catalogue, in schema and name order. It is global work and is recorded.
@@ -33,7 +36,7 @@ func (c *Cell) Tables(ctx context.Context) ([]Table, error) {
 	err := c.global(ctx, reasonTables, uuid.Nil, func(ctx context.Context, tx data.DBTX) error {
 		rows, err := tenancydb.New(tx).ListTables(ctx, scopeColumn)
 		for _, r := range rows {
-			out = append(out, Table{Schema: r.SchemaName, Name: r.TableName, HasScope: r.HasScope, HasID: r.HasID, Walled: r.IsWalled})
+			out = append(out, Table{Schema: r.SchemaName, Name: r.TableName, HasScope: r.HasScope, HasID: r.HasID, Walled: r.IsWalled, CanDelete: r.CanDelete})
 		}
 		return err
 	})

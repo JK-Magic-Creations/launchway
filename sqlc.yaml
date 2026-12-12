@@ -30,6 +30,7 @@ sql:
         out: kernel/data/internal/dbq
         sql_package: pgx/v5
         emit_empty_slices: true
+        omit_unused_structs: true
         overrides:
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
           - { db_type: timestamptz, go_type: time.Time }
@@ -43,6 +44,7 @@ sql:
         out: kernel/jobs/internal/jobsdb
         sql_package: pgx/v5
         emit_empty_slices: true
+        omit_unused_structs: true
         overrides:
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
           - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
@@ -60,6 +62,24 @@ sql:
         out: kernel/jobs/internal/claimdb
         sql_package: pgx/v5
         emit_empty_slices: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
+          - { db_type: text, nullable: true, go_type: { type: string, pointer: true } }
+  # The records part: the ledger of an Organization, written in the transaction of the change it records.
+  - engine: postgresql
+    schema: [sqlc/schemas.sql, kernel/data/migrations]
+    queries: kernel/records/queries
+    gen:
+      go:
+        package: recordsdb
+        out: kernel/records/internal/recordsdb
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        omit_unused_structs: true
         overrides:
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
           - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
@@ -77,6 +97,7 @@ sql:
         out: tools/migcheck/internal/catq
         sql_package: pgx/v5
         emit_empty_slices: true
+        omit_unused_structs: true
   # The keys of Organizations (kernel/crypt): the wrapped data keys, behind the wall. A column named *_wrapped is a crypt.Wrapped and a
   # column named *_sealed is a crypt.Sealed, whatever table it is in: the migration check holds every sqlc entry to both overrides.
   - engine: postgresql
@@ -119,6 +140,7 @@ sql:
         out: kernel/tenancy/internal/tenancydb
         sql_package: pgx/v5
         emit_empty_slices: true
+        omit_unused_structs: true
         overrides:
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
           - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
@@ -136,6 +158,7 @@ sql:
         out: internal/testlib/organizationsfix
         sql_package: pgx/v5
         emit_empty_slices: true
+        omit_unused_structs: true
         overrides:
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
           - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }

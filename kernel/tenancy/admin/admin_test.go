@@ -50,13 +50,12 @@ func TestTheOperatorsWorkRunsThroughTheAdminPackage(t *testing.T) {
 	if err != nil || seen != 1 {
 		t.Errorf("global work: %d, %v", seen, err)
 	}
-	var out admin.Outbox = cell
 	seen = 0
 	if err = admin.ReadGlobal(t.Context(), cell, func(context.Context, data.DBTX) error { seen++; return nil }); err != nil || seen != 1 {
 		t.Errorf("read-only global work: %d, %v", seen, err)
 	}
-	got, err := out.Pending(t.Context(), uuid.Nil, 100)
-	if err != nil || len(got) < 2 || got[len(got)-1].Reason != "test.admin" {
+	got, err := cell.Trail(t.Context(), uuid.Nil, 100)
+	if err != nil || len(got) < 2 || got[len(got)-1].Kind != "test.admin" {
 		t.Errorf("the events of global work: %+v, %v", got, err)
 	}
 	if admin.OrgScope(org).Organization().ID() != org.ID() {

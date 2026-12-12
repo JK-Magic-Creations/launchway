@@ -29,7 +29,7 @@ type SweepResult struct {
 	Removed int64
 	// Batches is how many transactions it ran to delete them.
 	Batches int
-	// Done is true when no table holds a row of the Organization and its own row has moved to deleted.
+	// Done is true when no table the application may delete from holds a row of the Organization and its own row has moved to deleted.
 	Done bool
 	// Waiting names the participant that has not finished erasing what it keeps: while there is one, the call deleted no
 	// row. Empty when every participant is done.
@@ -120,6 +120,7 @@ func (c *Cell) sweptTables(ctx context.Context) ([]Table, error) {
 	for _, tb := range all {
 		switch {
 		case !tb.HasScope:
+		case !tb.CanDelete: // append-only: the application may not delete from it, so the sweep has nothing to do there
 		case !tb.HasID:
 			return nil, fmt.Errorf("%w: %s.%s", ErrNoIDColumn, tb.Schema, tb.Name)
 		default:
