@@ -56,13 +56,16 @@ func TestAStatementStillGoingWhenTheFunctionIsGivenUpOnIsNotRolledBackOnItsConne
 // would be sent on a connection that is in use. The error names the cause, nothing is written, and the connection leaves the pool.
 func TestAFunctionThatReturnsWithRowsOpenIsNotCommitted(t *testing.T) {
 	w := newWidgets(t, data.Config{MaxConns: 1, AbandonGrace: 50 * time.Millisecond})
+	var held pgx.Rows
 	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		if err := w.rename(ctx, tx, "never"); err != nil {
 			return err
 		}
-		_, err := tx.Query(ctx, "select 1") // never closed
+		var err error
+		held, err = tx.Query(ctx, "select 1") // not closed before the function returns
 		return err
 	})
+	defer held.Close() // ends the statement, which closes the abandoned connection
 	if !errors.Is(err, data.ErrStatementRunning) {
 		t.Fatalf("got %v, want ErrStatementRunning", err)
 	}

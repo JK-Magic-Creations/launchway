@@ -94,6 +94,8 @@ type Pool struct {
 	limits  limits
 	acquire time.Duration
 	grace   time.Duration
+	life    context.Context
+	stop    context.CancelFunc
 }
 
 // limits are the three timeouts, in milliseconds, as set at the start of every transaction.
@@ -145,11 +147,15 @@ func Open(ctx context.Context, cfg Config) (*Pool, error) {
 		pool.Close()
 		return nil, classify(ctx, err)
 	}
-	return &Pool{pool: pool, limits: cfg.limits(), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace)}, nil
+	life, stop := context.WithCancel(ctx)
+	return &Pool{pool: pool, limits: cfg.limits(), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace), life: life, stop: stop}, nil
 }
 
 // Close closes every connection once the work using them is done.
-func (p *Pool) Close() { p.pool.Close() }
+func (p *Pool) Close() {
+	p.stop()
+	p.pool.Close()
+}
 
 // Ping reports whether the database answers.
 func (p *Pool) Ping(ctx context.Context) error {
