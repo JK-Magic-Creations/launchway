@@ -73,34 +73,7 @@ func TestTenThousandReadyOrganizationsOfASaturatedServerAreServedAtTheIdleServer
 		organizationsfix.SeedOrganizationsParams{HomeCell: w.cell.Name(), Count: ready}); err != nil {
 		t.Fatal(err)
 	}
-	var tasks []*spawn.Task
-	for worker := range scaleWorkers {
-		tasks = append(tasks, spawn.Go(ctx, "ready", func(ctx context.Context) error {
-			for n := worker + 1; n <= ready; n += scaleWorkers {
-				org, err := w.cell.GetByID(ctx, scaleOrgID(n))
-				if err != nil {
-					return err
-				}
-				scope := admin.OrgScope(org)
-				err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-					_, eerr := w.q.Enqueue(ctx, tx, scope, "work", n)
-					return eerr
-				})
-				if err != nil {
-					return err
-				}
-				if err = w.q.applyWakes(ctx, []uuid.UUID{org.ID()}); err != nil {
-					return err
-				}
-			}
-			return nil
-		}))
-	}
-	for _, task := range tasks {
-		if err := task.Wait(ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
+	seedReady(t, w, ready)
 	saturated, idle := w.q, w.another("zz-idle", nil)
 	for _, step := range []struct {
 		q    *Queue
@@ -226,5 +199,39 @@ func TestAHundredThousandHeldWakesDoNotKeepAnotherOrganizationsOldWakeFromBeingA
 	}
 	if err != nil || got == nil {
 		t.Errorf("the other Organization's old wake was not applied within two sweeps behind a hundred thousand held ones: %v, %v", got, err)
+	}
+}
+
+// seedReady gives each of the first n Organizations scaleOrgID names one ready job, in parallel, and applies its wake.
+func seedReady(t *testing.T, w *world, n int) {
+	t.Helper()
+	ctx := t.Context()
+	var tasks []*spawn.Task
+	for worker := range scaleWorkers {
+		tasks = append(tasks, spawn.Go(ctx, "ready", func(ctx context.Context) error {
+			for i := worker + 1; i <= n; i += scaleWorkers {
+				org, err := w.cell.GetByID(ctx, scaleOrgID(i))
+				if err != nil {
+					return err
+				}
+				scope := admin.OrgScope(org)
+				err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+					_, eerr := w.q.Enqueue(ctx, tx, scope, "work", i)
+					return eerr
+				})
+				if err != nil {
+					return err
+				}
+				if err = w.q.applyWakes(ctx, []uuid.UUID{org.ID()}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}))
+	}
+	for _, task := range tasks {
+		if err := task.Wait(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

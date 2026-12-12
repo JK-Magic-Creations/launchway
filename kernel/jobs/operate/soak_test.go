@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -76,6 +78,8 @@ type soak struct {
 	pinStarted chan struct{}
 	// cancels end the life of the servers, which is how they are killed.
 	cancels map[*Running]context.CancelFunc
+	// gate is held by a handler while it is in the middle of a statement, and by a kill while it ends a server's life.
+	gate sync.RWMutex
 	// killedAt is how many claims the servers had made when two of them were killed.
 	killedAt int
 }
@@ -96,6 +100,10 @@ func (s *soak) handler(ctx context.Context, tx tenancy.Tx, lease Lease, payload 
 	}
 	// The run's effect is a note in its own transaction: a run on a server that is killed is rolled back with it, so the notes, not the
 	// runs, are what says a job was done exactly once.
+	// The server is never killed while a handler is in the middle of a statement: ending a server's life at once abandons a run that is
+	// still using its transaction, and the rollback then races the statement inside the database driver.
+	s.gate.RLock()
+	defer s.gate.RUnlock()
 	return addNote(ctx, tx, lease.Scope, string(payload))
 }
 
@@ -145,7 +153,9 @@ func (s *soak) ranAll() (ran, committed int) {
 
 // kill ends a server's life at once, as a crash does: nothing is handed back, its row stays, and its leases run out.
 func (s *soak) kill(ctx context.Context, r *Running) {
+	s.gate.Lock()
 	s.cancels[r]()
+	s.gate.Unlock()
 	for _, task := range r.tasks {
 		if err := task.Wait(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			s.w.t.Logf("a killed server's task ended with %v", err)
@@ -344,7 +354,7 @@ func (s *soak) drain(ctx context.Context) {
 			last, still = ran, 0
 		}
 		if still >= 100 {
-			s.w.t.Fatalf("no progress: %d of %d committed jobs have run (seed %d)", ran, committed, s.seed)
+			s.w.t.Fatalf("no progress: %d of %d committed jobs have run, left: %s (seed %d)", ran, committed, s.leftover(ctx), s.seed)
 		}
 		s.waitProgress(ctx)
 	}
@@ -358,6 +368,17 @@ func (s *soak) nothingLeft(ctx context.Context) bool {
 		}
 	}
 	return true
+}
+
+// leftover says which tenants still have jobs, and in which states.
+func (s *soak) leftover(ctx context.Context) string {
+	var out []string
+	for i, sc := range s.scopes {
+		if st := s.w.statsAt(ctx, sc); st != (Stats{}) {
+			out = append(out, fmt.Sprintf("tenant %d %+v", i, st))
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 // verify checks what the run left behind.
@@ -383,7 +404,8 @@ func (s *soak) verify(t *testing.T) {
 	if longest > maxClaimsAJobMayWait {
 		t.Errorf("a job waited through %d of the %d claims the servers made, more than %d (seed %d)", longest, total, maxClaimsAJobMayWait, s.seed)
 	}
-	for _, e := range []string{"claim", "wake", "record failure", "release job", "fold counts", "stop"} {
+	// A server that is killed cannot hand its jobs back ("release job"): its leases run out instead.
+	for _, e := range []string{"claim", "wake", "record failure", "fold counts", "stop"} {
 		if n := w.obs.errors(e); n != 0 {
 			t.Errorf("%d errors of %q (seed %d): %v", n, e, s.seed, w.obs.texts(e))
 		}
