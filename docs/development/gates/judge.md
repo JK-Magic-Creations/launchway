@@ -230,6 +230,23 @@ Cost: a new release is a new line in a protected file.
 
 The tests that need a sandbox take the refusal path where none exists; they are not skipped. Not tested: a runner's own isolation of the judge step.
 
+## The judge in Go (in development)
+
+`tools/judge` is a second implementation of the judge, in Go. It keeps the contract of `scripts/ci/judge.sh`: the exit statuses 0, 1, 3 and 4, the verdict rules, the protected list read by layout, and the comparison of `tools/protect/check`, which it calls as a library. The pipeline does not run it yet.
+
+| Property | How |
+|---|---|
+| Sandbox | Every gate runs in a fresh `bwrap` sandbox over a fresh export of the tree from Git, with its own home, temporary directory and caches, a clean environment, and its own process namespace. The source and the gate tools are read-only, so a run cannot rewrite them. Without the sandbox the judge fails closed and names what the image must hold. |
+| Network | None, except for the gates named in one table in `tools/judge/gate` (`vulncheck` and `test`, the same allowance as the shell judge) and the trusted steps that fetch tools and modules. A test pins the table. |
+| Database | Each run of gates that has database tests gets a PostgreSQL server of its own, started with `podman` from a pinned image, with no network, on a socket, and with a password the judge generates for that run. |
+| Toolchain | The Go release that the rules revision's `go.mod` names, checked against `tools/toolchain.pins`. The judge never downloads it: it uses a matching installation or a cached archive with the pinned hash. |
+| Module cache | Filled from `go.mod` and `go.sum` of the change, and verified after every gate against the two files read from Git. |
+| Processes | No process outlives its gate: the sandbox's process namespace ends with the gate, and the command's process group is killed when it exits or its deadline passes. |
+| Deadlines | A gate: 2 hours (`proc.LongMaxTimeout`, allowed only to the judge by the rule `process-long`). The sandbox probe: 1 minute. Output still held after a kill: 1 minute. A database server's health check: 600 tries, 1 second apart. |
+| Owner view | Also written to `bin/judge-owner-view.diff`: the diff of the protected paths only. |
+
+It needs `bwrap` 0.8 or later with unprivileged user namespaces, and `podman` holding the pinned PostgreSQL image. The tests are in `tools/judge`; `tools/judge/e2e` runs the real binary on fixture repositories, and compares its exit status with the shell judge's on the same fixtures.
+
 ## Known limits
 
 - The judge does not restrict the network of a run, and a run can read any file that the judge's user can read. See [Judge threat model](judge-threat-model.md).
