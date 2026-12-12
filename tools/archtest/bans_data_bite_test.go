@@ -216,7 +216,7 @@ var jobsFixtures = []dataFixture{
 	tf("read-only global work in the jobs part", "kernel/jobs/operate/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.ReadGlobal() }\n", "", tenancyFixture),
 }
 
-var dataFixtures = slices.Concat(coreDataFixtures, tenancyFixtures, jobsFixtures, operateFixtures)
+var dataFixtures = slices.Concat(coreDataFixtures, tenancyFixtures, jobsFixtures, operateFixtures, recordsFixtures)
 
 var coreDataFixtures = []dataFixture{
 	df("a statement run on a struct", "kernel/a/a.go", "import \"context\"\n\ntype db struct{}\n\nfunc (db) Exec(ctx context.Context, sql string, args ...any) error { return nil }\n\nfunc f(ctx context.Context, d db) { _ = d.Exec(ctx, \"x\") }\n", "statement-call"),
@@ -298,4 +298,38 @@ func TestDataBansRefuseViolationsAndPassCompliantCode(t *testing.T) {
 			}
 		})
 	}
+}
+
+// entryFixture is a tree with the records part's entry package: the context it reads who acts from, and the type of a kind.
+var entryFixture = map[string]string{
+	"kernel/records/entry/e.go": "package entry\n\nimport \"context\"\n\ntype Kind string\n\ntype Actor struct{}\n\ntype Call struct{}\n\n" +
+		"func WithActor(ctx context.Context, _ Actor) context.Context { return ctx }\n\nfunc WithCall(ctx context.Context, _ Call) context.Context { return ctx }\n",
+}
+
+// stamps is a file that puts an actor, or a call, in the context.
+func stamps(call string) string {
+	return head + "import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/records/entry\"\n)\n\nfunc f(ctx context.Context) context.Context { return " + call + " }\n"
+}
+
+// kinds is a file that makes a kind of entry from the expression.
+func kinds(expr string) string {
+	return head + "import \"example.test/fx/kernel/records/entry\"\n\nconst done = \"x.done\"\n\nfunc f(s string) entry.Kind { _ = s; return " + expr + " }\n"
+}
+
+var recordsFixtures = []dataFixture{
+	tf("a module that says who is acting", "modules/evil/a.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "actor-context", entryFixture),
+	tf("a module that says which request is served", "modules/evil/a.go", stamps("entry.WithCall(ctx, entry.Call{})"), "actor-context", entryFixture),
+	tf("a module's test that says who is acting", "modules/m/a_test.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "actor-context", entryFixture),
+	tf("the tenancy part says who is acting", "kernel/tenancy/a.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "actor-context", entryFixture),
+	tf("the records part says who is acting", "kernel/records/a.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "actor-context", entryFixture),
+	tf("the request path, which has no home yet", "kernel/api/a.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "actor-context", entryFixture),
+	tf("the jobs server says a job is acting", "kernel/jobs/operate/a.go", stamps("entry.WithCall(entry.WithActor(ctx, entry.Actor{}), entry.Call{})"), "", entryFixture),
+	tf("a test of the records part says who is acting", "kernel/records/a_test.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "", entryFixture),
+	tf("a test of the entry package says which request is served", "kernel/records/entry/a_test.go", stamps("entry.WithCall(ctx, entry.Call{})"), "", entryFixture),
+	tf("a test of the tenancy part says who is acting", "kernel/tenancy/a_test.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "", entryFixture),
+	tf("a kind made from text at run time", "modules/m/a.go", kinds("entry.Kind(s)"), "records-kinds", entryFixture),
+	tf("a kind made from joined text", "kernel/jobs/a.go", kinds("entry.Kind(done + s)"), "records-kinds", entryFixture),
+	tf("a kind made from a constant", "modules/m/a.go", kinds("entry.Kind(done)"), "", entryFixture),
+	tf("a kind that is a constant", "modules/m/a.go", kinds("\"x.done\""), "", entryFixture),
+	tf("the records part reads a stored kind back", "kernel/records/a.go", kinds("entry.Kind(s)"), "", entryFixture),
 }
