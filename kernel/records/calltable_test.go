@@ -101,14 +101,11 @@ func makerecordsdbInsertEntryParams(v call.Values) recordsdb.InsertEntryParams {
 }
 
 func collectrecordsdbInsertEntryParams(dst *[]string, v recordsdb.InsertEntryParams) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	collectWho(dst, v.ActorKind, v.Via, v.ActorRef, v.OnBehalfRef, v.TokenRef)
-	collectWhat(dst, v.Operation, v.Request, v.TargetTopic, v.TargetID)
-	call.Bytes(dst, v.Facts)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbListEntriesRow(dst, recordsdb.ListEntriesRow{
+		OrgID: v.OrgID, ID: v.ID, Topic: v.Topic, Outcome: v.Outcome, ActorKind: v.ActorKind, ActorRef: v.ActorRef, OnBehalfRef: v.OnBehalfRef,
+		Via: v.Via, TokenRef: v.TokenRef, Operation: v.Operation, Request: v.Request, TargetTopic: v.TargetTopic, TargetID: v.TargetID,
+		Facts: string(v.Facts), EntrySum: v.EntrySum,
+	})
 }
 
 // collectWho and collectWhat are the parts of an entry that the insert and the reads have in common.
