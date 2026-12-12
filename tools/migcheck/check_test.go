@@ -558,3 +558,35 @@ func TestSubstringIsAllowedOnlyWhereItCutsByPosition(t *testing.T) {
 		}
 	}
 }
+
+// The audit outbox is retired: no query of the repository reads or writes it. A query directory is read as the statements it holds,
+// and any relation named audit_outbox in them fails the test.
+func TestNoQueryNamesTheRetiredAuditOutbox(t *testing.T) {
+	root := testlib.Root(t)
+	rules := repoRules(t)
+	if len(rules.QueryDirs) == 0 {
+		t.Fatal("the rules list no query directory")
+	}
+	for _, d := range rules.QueryDirs {
+		files, err := os.ReadDir(filepath.Join(root, d.Dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			if !strings.HasSuffix(f.Name(), ".sql") {
+				continue
+			}
+			body, rerr := os.ReadFile(filepath.Join(root, d.Dir, f.Name()))
+			if rerr != nil {
+				t.Fatal(rerr)
+			}
+			tree, perr := pg.ParseToJSON(string(body))
+			if perr != nil {
+				t.Fatal(perr)
+			}
+			if strings.Contains(tree, `"relname":"audit_outbox"`) {
+				t.Errorf("%s/%s names the retired kernel.audit_outbox", d.Dir, f.Name())
+			}
+		}
+	}
+}

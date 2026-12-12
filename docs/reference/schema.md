@@ -57,7 +57,7 @@ erDiagram
 | `kernel.organizations` | Global | `0002_organizations.sql` | One row per Organization |
 | `kernel.reserved_slugs` | Global | `0002_organizations.sql` | Words no new Organization may take as a slug |
 | `kernel.organization_create_keys` | Global | `0002_organizations.sql` | Idempotency keys of Organization creation |
-| `kernel.audit_outbox` | Global | `0002_organizations.sql` | Events of global work; no longer written |
+| `kernel.audit_outbox` | Global | `0002_organizations.sql` | Retired: events of global work, replaced by `kernel.cell_entries`; nothing writes or reads it and it holds nothing new |
 | `kernel.cell_entries` | Global, insert only | `0009_cell_entries.sql` | Entries about what the cell did |
 | `kernel.record_entries` | Walled, insert only | `0008_records.sql` | The entries of each Organization |
 | `kernel.record_private` | Walled, insert only | `0008_records.sql` | Sealed private fields of entries; no writer yet |
@@ -145,6 +145,8 @@ The trigger refuses, with a check violation that names one of these constraints:
 Unique: `organization_create_keys_principal_ref_idem_key_key (principal_ref, idem_key)`. Indexes: `organization_create_keys_expires_at_idx (expires_at)`, `organization_create_keys_organization_id_idx (organization_id)`.
 
 ### kernel.audit_outbox
+
+Retired. Nothing writes or reads this table and it holds nothing new; `kernel.cell_entries` replaced it. It stays because a migration may not drop a table.
 
 | Column | Type | Null | Constraint |
 |---|---|---|---|

@@ -99,7 +99,7 @@ The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) 
 | Two clocks | `happened_at` from the writer, `txn_at` from the database | One of them | The database's time cannot be forged and files the entry; the writer's time is testable with a fake clock | Two columns |
 | Memory recorder | Shares `entry.Maker` with the real one | A separate fake | One set of refusals | `entry` carries the logic of the registry |
 | Canonical JSON | Own RFC 8785 code | A library | No dependency in the part the sum depends on | The code is ours to test |
-| Table drop | `kernel.audit_outbox` stays | Drop it in a migration | The migration check does not let a migration drop a table | An unused table until the check allows a drop in a contract file |
+| Table drop | `kernel.audit_outbox` stays, retired and unused | Drop it in a migration | The migration check does not let a migration drop a table | An unused table until the check allows a drop in a contract file |
 
 ## Verification
 
@@ -111,6 +111,6 @@ The tests are Go tests; those with a database run against PostgreSQL in the test
 - No check that declared kinds match the code that records them.
 - `kernel.record_private` has no writer, and a person's data cannot yet be kept apart from the entry.
 - No anchors, export, retention or job that adds partitions.
-- The sweep of a deleted Organization skips insert-only tables, so its entries remain.
+- The sweep of a deleted Organization skips insert-only tables. Its entries in `kernel.record_entries` (and `kernel.record_private`) stay after the deletion: nobody reads them through the door, which refuses a deleted Organization, and nothing removes them until a retention job of the owner login exists. The entry of a deletion is therefore kept; `kernel.cell_entries` about the Organization stays too.
 - No items, links or change control.
 - The reads by actor and by kind may use the primary key and discard rows when the filter is rare in a month; the plan test requires an index that starts with `org_id` and one partition, not the best index.

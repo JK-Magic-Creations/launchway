@@ -43,6 +43,7 @@ Out of scope: who may ask for a step. The request path that will carry that deci
 | LIFE-19 | A row a participant adds when it is asked to erase is removed by the same sweep call: the participants are asked once, before the passes, and the last pass removes nothing | Code (`Sweep`) | `TestAParticipantThatAddsARowOnEveryEraseLeavesNoneBehindTheSweep` |
 | LIFE-20 | Every `Finisher` is told, in order, once the Organization is deleted, and again by every later sweep of it; a failure comes back with `Done` true | Code (`Sweep`, `finished`) | `TestFinishersAreToldOnceTheOrganizationIsDeletedAndAgainUntilTheyAgree` |
 | LIFE-21 | A participant that is a `First` (one that must erase before every other), or is named `FirstName` (a wrapper hides the marker but keeps the name every server records), is refused anywhere but first in the list, and two of them are refused: the cell is not made | Code (`New`, `checkParticipants`, `ErrBadParticipant`) | `TestNewRefusesAParticipantThatMustBeFirstAnywhereElse` |
+| LIFE-21 | A deleted Organization holds no row except in the tables that only ever grow (`kernel.record_entries`, `kernel.record_private`): the application login cannot delete from them, so the sweep skips them and the entries of the Organization stay, readable by nobody through the door, which refuses a deleted Organization | Database: the revokes of the ledger; code (`sweptTables` skips a table the application cannot delete from) | `TestADeletedOrganizationHoldsNoRowExceptInTheTablesThatOnlyGrow` |
 
 ## Components
 
@@ -234,6 +235,7 @@ The tests are in `kernel/tenancy/internal/core` and `kernel/tenancy/admin/admin_
 
 ## Known limits
 
+- A deleted Organization is not wholly gone: the entries of its ledger stay (LIFE-21). The sweep deletes as the application login, which holds no right to delete from the tables that only grow, so it leaves them; they are not read by anyone once the Organization is deleted, and nothing yet removes them. Removing them is a task of the owner login that is not built (no retention exists), and until it is, they stay. `kernel.cell_entries` is about the installation and keeps its rows about the Organization too.
 - `Sweep` removes rows by `(org_id, id)`; what a part keeps outside the database goes through its participant. No part on `main` is a participant, and a server wired without a participant its parts need leaves those things behind.
 - `Refuse` runs while `BeginDeletion` holds one connection of `Pool` and a participant reads on a second connection of `Pool`: with or without a `ReadPool`, the start of a deletion with participants needs two connections of `Pool`, and one process runs one such start at a time. A cell with no participants needs one.
 - The participants are asked once per `Sweep` call, before its passes. `Erase` on another server at the same moment, after this call's last pass, could add a row that the step to `deleted` leaves behind; a participant must add no row.

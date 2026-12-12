@@ -225,7 +225,7 @@
       },
       {
         "table": "kernel.audit_outbox",
-        "reason": "the old audit trail of the kernel's global work, no longer written by anything: it is about the installation, and it stays until a migration may drop a table, when kernel.cell_entries has replaced it"
+        "reason": "retired: the old audit trail of the kernel's global work. Nothing writes or reads it any more (a test fails if a query directory names it) and it holds nothing new; kernel.cell_entries replaced it, and the table stays only because a migration may not drop a table"
       },
       {
         "table": "kernel.cell_entries",

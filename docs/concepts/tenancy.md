@@ -50,7 +50,7 @@ flowchart LR
 | A transaction that rebinds itself to another Organization is rolled back. | The binding is checked again before every commit. | [Wall invariants](../architecture/tenancy/wall.md#invariants) |
 | After the start of a deletion returns, no write for that Organization commits. | Tested at read committed, repeatable read and serializable. After a suspension returns, the same is tested at read committed only. | [Wall invariants](../architecture/tenancy/wall.md#invariants) |
 | An Organization moves only along its four states, and the database refuses any other step, whoever writes it. | None. | [Lifecycle invariants](../architecture/tenancy/lifecycle.md#invariants) |
-| The deletion sweep removes only the bound Organization's rows, only while it is deleting, and finds its tables from the database catalog. | None. | [Lifecycle invariants](../architecture/tenancy/lifecycle.md#invariants) |
+| The deletion sweep removes only the bound Organization's rows, only while it is deleting, and finds its tables from the database catalog. | It leaves the tables that only grow, so a deleted Organization still holds its ledger entries, which nobody reads through the door; nothing removes them yet. | [Lifecycle invariants](../architecture/tenancy/lifecycle.md#invariants) |
 
 ## What it does not do
 
