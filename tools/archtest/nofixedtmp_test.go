@@ -48,9 +48,7 @@ func TestNoScriptOrTestNamesAFixedTemporaryDirectory(t *testing.T) {
 	}
 	var out []string
 	for _, rel := range files {
-		inScope := strings.HasPrefix(rel, "scripts/") || strings.HasPrefix(rel, "tools/")
-		if !inScope || strings.Contains(rel, "testdata/") || strings.HasSuffix(rel, "nofixedtmp_test.go") ||
-			!(strings.HasSuffix(rel, ".sh") || strings.HasSuffix(rel, "_test.go")) {
+		if !judgedForFixedTemp(rel) {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Clean(filepath.Join(root, filepath.FromSlash(rel))))
@@ -83,4 +81,15 @@ func TestFixedTemporaryDirectoryRuleRefusesEachForm(t *testing.T) {
 			t.Fatalf("refused %q", ok)
 		}
 	}
+}
+
+// judgedForFixedTemp says whether a tracked path is a script or a test of the gates: the only files this check reads.
+func judgedForFixedTemp(rel string) bool {
+	if !strings.HasPrefix(rel, "scripts/") && !strings.HasPrefix(rel, "tools/") {
+		return false
+	}
+	if strings.Contains(rel, "testdata/") || strings.HasSuffix(rel, "nofixedtmp_test.go") {
+		return false
+	}
+	return strings.HasSuffix(rel, ".sh") || strings.HasSuffix(rel, "_test.go")
 }
