@@ -1,0 +1,102 @@
+// Package gate runs the gates of one run of the judge, each in a fresh sandbox over a fresh export of the tree, and
+// checks what the judge trusts after each one.
+//
+// A run is the verdict run (the base's gates over the base's protected files and the change's other files) or the
+// change's own run. For every gate of the list:
+//
+//  1. the tree is exported from Git into a new directory (never the working directory, never a tree an earlier gate
+//     used), and new, empty directories are made for the gate's home, temporary files, bin directory and cache
+//     overlays;
+//  2. `make GATE` runs in the sandbox with no network, a clean environment (Env), the source read-only except bin/,
+//     the gate tools and the Go toolchain read-only, and the build and module caches as overlays over the caches
+//     the trusted step filled: the gate writes its own copy and the judge's caches never change;
+//  3. the judge reads its exit status, then checks, with plain file reads of the gate's tree, that every protected
+//     file still has the base's content and mode and that nothing was added under a protected directory
+//     (Intact); then it runs `go mod verify` in another fresh sandbox, over go.mod and go.sum exported again from
+//     Git and the module cache as the gate left it. The first difference ends the run as an integrity failure.
+//
+// The trusted steps (Trusted) run before any code of the change: the base's `make tools`, `make gates` and
+// `make warm`, and the download and verification of the modules, each in the sandbox, over an export of the base,
+// with the network and writable outputs, so that nothing they produce can come from the change.
+package gate
+
+import (
+	"context"
+
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/sandbox"
+)
+
+// The paths a gate sees inside the sandbox. They are the same for every gate, so nothing a gate prints depends on
+// where the judge keeps its directories.
+const (
+	SourceDir  = "/judge/src"
+	HomeDir    = "/judge/home"
+	TempDir    = "/judge/tmp"
+	GoRoot     = "/judge/go"
+	BuildCache = "/judge/gocache"
+	ModCache   = "/judge/gomod"
+	ObjectsDir = "/judge/objects"
+	ProxyDir   = "/judge/proxy"
+	DatabaseIn = "/judge/db"
+)
+
+// Tree writes a fresh export of a revision into an empty directory.
+type Tree func(ctx context.Context, dir string) error
+
+// Result is the outcome of one gate.
+type Result struct {
+	Gate string
+	// Status is the exit status of `make GATE` as the sandbox reported it.
+	Status int
+	// Output is what the gate printed (standard output, then standard error).
+	Output []byte
+	// Touched names the first protected path the gate changed, or is empty.
+	Touched string
+	// Modules is the output of a `go mod verify` that failed after the gate, or is empty.
+	Modules string
+}
+
+// Failed says whether the gate's own exit status was a failure.
+func (r Result) Failed() bool { return r.Status != 0 }
+
+// Integrity says whether the gate changed something the judge trusts.
+func (r Result) Integrity() bool { return r.Touched != "" || r.Modules != "" }
+
+// Runner runs the gates of one run. Its fields are filled by the judge's command.
+type Runner struct {
+	Sandbox sandbox.Sandbox
+	// Tree exports the run's tree; ModFiles exports go.mod and go.sum only, from the same revision.
+	Tree     Tree
+	ModFiles Tree
+	// Work is a directory of the judge where each gate gets new directories.
+	Work string
+	// Layout holds the host directories the gates read.
+	Layout Layout
+	// Env is added to the fixed environment of every gate (the commit under test, the database address).
+	Env []string
+	// Network gives the gates the network. The judge sets it only when the caller asks for it.
+	Network bool
+	// Expected is the protected files of the base, as the judge holds them; Protected is the protected list.
+	Expected  []Expected
+	Protected []string
+	// OwnTools gives the gates a writable copy of the tools (an overlay), for the change's own run.
+	OwnTools bool
+}
+
+// Layout is where the trusted inputs of a gate are on the host.
+type Layout struct {
+	GoRoot    string
+	Tools     string
+	BuildWarm string
+	Modules   string
+	Objects   string
+	Proxy     string
+	Database  string
+}
+
+// Expected is one protected file as the base has it: path, mode and the Git object name of its content.
+type Expected struct {
+	Path   string
+	Mode   string
+	Object string
+}
