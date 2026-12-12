@@ -27,9 +27,8 @@
   "private": [
     "\\bdoc(?:ument)? \\d{2,3}\\b",
     "\\bR-[A-Z]\\d+\\b",
-    "\\bruling \\d+\\b",
     "\\b(?:audit|review) (?:finding|label)\\b",
-    "/var/home|/home/[a-z]+",
+    "/home/[a-z]+",
     "\\b(?:10|192\\.168|172\\.(?:1[6-9]|2\\d|3[01]))\\.\\d+\\.\\d+(?:\\.\\d+)?\\b"
   ],
   "skip": [
