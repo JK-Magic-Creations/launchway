@@ -8,16 +8,29 @@ SELECT query_to_xml(
 
 -- name: DumpPage :one
 -- The rows of a table that are stored in blocks from one number up to another, as one JSON text: the scan of what the tests left in a
--- database reads a table with a million rows a range of blocks at a time, since one JSON text of them all would be larger than the
--- database allows. A range of blocks is read by the identifier of the rows, with no sort. With a list of columns only those are read,
--- and with none, all of them. With the suspect flag only the rows that break the shape of a sealed column (fewer bytes than the shortest
--- envelope, or a first byte other than 1) or hold an empty wrapped one are read: the rest cannot be judged wrong.
+-- database looks for a test's marker in every column of a table a range of blocks at a time, since one JSON text of a large table would
+-- be larger than the database allows. A range of blocks is read by the identifier of the rows, with no sort.
 SELECT query_to_xml(
-    format('SELECT coalesce(jsonb_agg(to_jsonb(p)), ''[]''::jsonb)::text AS dump FROM (SELECT %s FROM %I.%I AS t WHERE t.ctid >= ''(%s,0)''::tid AND t.ctid < ''(%s,0)''::tid AND (%s)) AS p', coalesce((SELECT string_agg(format('%I', c), ', ') FROM unnest(@columns::text[]) AS c), '*'), @schema_name::text, @table_name::text, @from_block::int8, @to_block::int8,
-        CASE WHEN @suspect::bool THEN coalesce((SELECT string_agg(cond, ' OR ') FROM (
-            SELECT format('(to_jsonb(t) ->> %L IS NOT NULL AND (length(to_jsonb(t) ->> %L) < 126 OR substr(to_jsonb(t) ->> %L, 3, 2) <> ''01''))', c, c, c) AS cond FROM unnest(@sealed_columns::text[]) AS c
+    format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb)::text AS dump FROM %I.%I AS t WHERE t.ctid >= ''(%s,0)''::tid AND t.ctid < ''(%s,0)''::tid', @schema_name::text, @table_name::text, @from_block::int8, @to_block::int8),
+    false, true, '')::text AS document;
+
+-- name: ShapeFaults :one
+-- How many rows of a table break the shape of each of the protected columns given, as the XML of one row with one count for each
+-- column, named f1, f2, ... in the order of the sealed columns, then the wrapped ones, then the others: for a sealed column, a value
+-- that is shorter than the shortest envelope (62 bytes) or whose first byte is not the version (1); for a wrapped one, an empty value;
+-- for a protected column of another type than bytea, any value. It is one aggregate over the table, judged in the database, so the
+-- work is one statement whatever the size of the table and no value leaves the database.
+SELECT query_to_xml(
+    format('SELECT %s FROM %I.%I AS t', (
+        SELECT string_agg(f, ', ' ORDER BY n) FROM (
+            SELECT s.n, format('count(*) FILTER (WHERE t.%I IS NOT NULL AND NOT (octet_length(t.%I) >= 62 AND get_byte(t.%I, 0) = 1)) AS f%s', s.c, s.c, s.c, s.n) AS f
+            FROM unnest(@sealed_columns::text[]) WITH ORDINALITY AS s(c, n)
             UNION ALL
-            SELECT format('(to_jsonb(t) ->> %L = ''\x'')', c) AS cond FROM unnest(@wrapped_columns::text[]) AS c) AS conds), 'false') ELSE 'true' END),
+            SELECT w.n + cardinality(@sealed_columns::text[]), format('count(*) FILTER (WHERE t.%I IS NOT NULL AND octet_length(t.%I) = 0) AS f%s', w.c, w.c, w.n + cardinality(@sealed_columns::text[]))
+            FROM unnest(@wrapped_columns::text[]) WITH ORDINALITY AS w(c, n)
+            UNION ALL
+            SELECT o.n + cardinality(@sealed_columns::text[]) + cardinality(@wrapped_columns::text[]), format('count(t.%I) AS f%s', o.c, o.n + cardinality(@sealed_columns::text[]) + cardinality(@wrapped_columns::text[]))
+            FROM unnest(@other_columns::text[]) WITH ORDINALITY AS o(c, n)) AS parts), @schema_name::text, @table_name::text),
     false, true, '')::text AS document;
 
 -- name: RelationBlocks :one

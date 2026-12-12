@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/cleanup"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/walldb"
@@ -21,6 +22,10 @@ import (
 // row, bytes that are an envelope (or a wrapped key), and the text a test put in as plaintext must be in no other column. It cannot find
 // what a test did not write, and it finds nothing about a value that is derived from the marker, but it catches the code that wrote
 // plaintext where the declaration says an envelope, which no static check sees.
+
+// scanLimit bounds the scan of one test's database. It is far above what the scan takes (one aggregate a table with no marker), so
+// that a loaded machine does not reach it; it still ends a scan that hangs.
+const scanLimit = 15 * time.Minute
 
 // MinMarker is the shortest marker the scan accepts: a shorter one is found in ordinary text and proves nothing.
 const MinMarker = 8
@@ -40,7 +45,7 @@ func Guard(t testing.TB, appURL string, markers ...string) {
 	t.Helper()
 	b := NewBackstop(t, appURL, markers...)
 	t.Cleanup(func() {
-		ctx, cancel := cleanup.Context()
+		ctx, cancel := cleanup.ContextFor(scanLimit)
 		defer cancel()
 		for _, f := range b.Scan(ctx) {
 			t.Errorf("backstop: %s", f)
@@ -79,7 +84,7 @@ func (c columnRow) declaredKind() string {
 }
 
 // Scan reads every table and returns what is wrong: one line for each cell that breaks the rules, naming the table, the column and the
-// row's place, never the value.
+// row's place, never the value; with no marker, one line for each protected column whose shape is broken in some rows, with how many.
 func (b *Backstop) Scan(ctx context.Context) []string {
 	b.t.Helper()
 	columns, err := b.columns(ctx)
@@ -98,6 +103,7 @@ func (b *Backstop) Scan(ctx context.Context) []string {
 	var out []string
 	for _, table := range order {
 		declared := map[string]string{}
+		types := map[string]string{}
 		for _, c := range byTable[table] {
 			if kind := c.declaredKind(); kind != "" {
 				declared[c.Column] = kind
@@ -105,17 +111,25 @@ func (b *Backstop) Scan(ctx context.Context) []string {
 			if sealed, wrapped := isProtected(c.Column); sealed || wrapped {
 				declared[c.Column] = map[bool]string{true: "sealed", false: "wrapped"}[sealed]
 			}
-		}
-		// With no marker there is only the shape of the protected columns to read: the tables without one are not dumped.
-		if len(b.markers) == 0 && len(declared) == 0 {
-			continue
+			types[c.Column] = c.Type
 		}
 		first := byTable[table][0]
-		err := b.eachPage(ctx, first.Schema, first.Table, declared, func(rows []map[string]any) {
-			out = append(out, b.judge(table, rows, declared)...)
-		})
-		if err != nil {
-			b.t.Fatalf("backstop: read %s: %v", table, err)
+		switch {
+		case len(b.markers) == 0 && len(declared) == 0:
+			// With no marker only the shape of protected columns is judged: a table without one is not read.
+		case len(b.markers) == 0:
+			faults, ferr := b.shapeFaults(ctx, first.Schema, first.Table, declared, types)
+			if ferr != nil {
+				b.t.Fatalf("backstop: judge %s: %v", table, ferr)
+			}
+			out = append(out, faults...)
+		default:
+			err := b.eachPage(ctx, first.Schema, first.Table, func(rows []map[string]any) {
+				out = append(out, b.judge(table, rows, declared)...)
+			})
+			if err != nil {
+				b.t.Fatalf("backstop: read %s: %v", table, err)
+			}
 		}
 	}
 	return out
@@ -134,21 +148,51 @@ func (b *Backstop) columns(ctx context.Context) ([]columnRow, error) {
 	return out, json.Unmarshal([]byte(text), &out)
 }
 
-func (b *Backstop) eachPage(ctx context.Context, schema, table string, declared map[string]string, each func([]map[string]any)) error {
-	q := walldb.New(b.handle)
-	// With no marker to look for, only the protected columns are read, and only the rows whose shape is wrong.
-	var columns, sealedCols, wrappedCols []string
-	suspect := len(b.markers) == 0
-	if suspect {
-		columns = slices.Sorted(maps.Keys(declared))
-		for _, c := range columns {
-			if declared[c] == "sealed" {
-				sealedCols = append(sealedCols, c)
-			} else {
-				wrappedCols = append(wrappedCols, c)
+// shapeFaults counts, in the database and in one statement, the rows of a table whose protected columns do not have the shape their
+// declaration says, and says which columns and how many rows.
+func (b *Backstop) shapeFaults(ctx context.Context, schema, table string, declared, types map[string]string) ([]string, error) {
+	// An empty list, never a NULL one: the numbering of the counts adds the lengths of the lists before.
+	byKind := map[string][]string{"sealed": {}, "wrapped": {}, "other": {}}
+	for _, c := range slices.Sorted(maps.Keys(declared)) {
+		kind := declared[c]
+		if types[c] != "bytea" {
+			kind = "other"
+		}
+		byKind[kind] = append(byKind[kind], c)
+	}
+	doc, err := walldb.New(b.handle).ShapeFaults(ctx, walldb.ShapeFaultsParams{SchemaName: schema, TableName: table,
+		SealedColumns: byKind["sealed"], WrappedColumns: byKind["wrapped"], OtherColumns: byKind["other"]})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	field := 0
+	for _, kind := range []struct{ name, what string }{
+		{"sealed", "is a sealed column that holds bytes which are not an envelope"},
+		{"wrapped", "is a wrapped column that holds no bytes"},
+		{"other", "is a protected column that is not bytes"},
+	} {
+		for _, c := range byKind[kind.name] {
+			field++
+			text, err := xmlField(doc, "f"+strconv.Itoa(field))
+			if err != nil {
+				return nil, err
+			}
+			n, err := strconv.ParseInt(text, 10, 64)
+			if err != nil {
+				return nil, err
+			}
+			if n > 0 {
+				out = append(out, fmt.Sprintf("%s.%s.%s %s in %d rows", schema, table, c, kind.what, n))
 			}
 		}
 	}
+	return out, nil
+}
+
+// eachPage reads every column of a table a range of blocks at a time, for the markers.
+func (b *Backstop) eachPage(ctx context.Context, schema, table string, each func([]map[string]any)) error {
+	q := walldb.New(b.handle)
 	doc, err := q.RelationBlocks(ctx, walldb.RelationBlocksParams{SchemaName: schema, TableName: table})
 	if err != nil {
 		return err
@@ -162,7 +206,7 @@ func (b *Backstop) eachPage(ctx context.Context, schema, table string, declared 
 		return err
 	}
 	for from := int64(0); from <= blocks; from += scanBlocks {
-		doc, err = q.DumpPage(ctx, walldb.DumpPageParams{SchemaName: schema, TableName: table, FromBlock: from, ToBlock: from + scanBlocks, Columns: columns, Suspect: suspect, SealedColumns: sealedCols, WrappedColumns: wrappedCols})
+		doc, err = q.DumpPage(ctx, walldb.DumpPageParams{SchemaName: schema, TableName: table, FromBlock: from, ToBlock: from + scanBlocks})
 		if err != nil {
 			return err
 		}

@@ -16,3 +16,10 @@ const cleanupLimit = 30 * time.Second
 func Context() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), cleanupLimit)
 }
+
+// ContextFor is Context with a limit the caller chooses, for work at the end of a test that grows with what the test made, such as
+// the scan of every table a test filled: a short fixed limit that a loaded machine can reach would fail a test that did nothing
+// wrong. The limit still ends a cleanup that hangs.
+func ContextFor(limit time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), limit)
+}

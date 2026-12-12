@@ -1,13 +1,18 @@
 package testlib
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/walldb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
@@ -89,19 +94,67 @@ func TestTheBackstopReadsARealDatabaseAndRefusesAShortMarker(t *testing.T) {
 	}
 }
 
-// With no marker the scan reads only the rows whose shape is wrong, in the database: of four rows it finds the one whose sealed bytes
-// are too short, the one whose first byte is not the version and the one whose wrapped bytes are empty, and not the right one.
+// With no marker the scan counts, in the database, the rows whose shape is wrong: of four rows it finds the one whose sealed bytes are
+// too short and the one whose first byte is not the version (two rows of the sealed column), and the one whose wrapped bytes are
+// empty, and not the right one.
 func TestTheBackstopFindsTheMalformedRowsOfARealTableWithNoMarker(t *testing.T) {
 	url := DatabaseURL(t, data.Source{Name: "probe", FS: os.DirFS("testdata/sealedprobe")})
 	b := NewBackstop(t, url)
 	got := strings.Join(b.Scan(t.Context()), "\n")
-	for _, want := range []string{"things.body_sealed", "things.key_wrapped"} {
+	for _, want := range []string{"probe.things.body_sealed is a sealed column that holds bytes which are not an envelope in 2 rows", "probe.things.key_wrapped is a wrapped column that holds no bytes in 1 rows"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the scan did not find %q in:\n%s", want, got)
 		}
 	}
-	if n := strings.Count(got, "\n") + 1; n != 3 {
-		t.Errorf("the scan found %d things, want 3 (short, wrong version, empty wrapped):\n%s", n, got)
+	if n := strings.Count(got, "\n") + 1; n != 2 {
+		t.Errorf("the scan found %d things, want 2 (the sealed column, the wrapped column):\n%s", n, got)
+	}
+}
+
+// countingHandle counts the statements sent through it.
+type countingHandle struct {
+	walldb.DBTX
+	n int
+}
+
+func (c *countingHandle) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	c.n++
+	return c.DBTX.Exec(ctx, sql, args...)
+}
+
+func (c *countingHandle) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	c.n++
+	return c.DBTX.Query(ctx, sql, args...)
+}
+
+func (c *countingHandle) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	c.n++
+	return c.DBTX.QueryRow(ctx, sql, args...)
+}
+
+// With no marker the scan judges the shape of every protected column of a table in one statement that counts what is wrong in the
+// database: it does not read the table a range of blocks at a time, so its work does not grow with the size of the table in round
+// trips or in what crosses the wire, and a table of a million rows is one aggregate.
+func TestTheBackstopJudgesEachTableInOneStatementWithNoMarker(t *testing.T) {
+	url := DatabaseURL(t, data.Source{Name: "probe", FS: os.DirFS("testdata/sealedprobe")})
+	b := NewBackstop(t, url)
+	columns, err := b.columns(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables := map[string]bool{}
+	for _, c := range columns {
+		if c.declaredKind() != "" {
+			tables[c.Schema+"."+c.Table] = true
+		}
+	}
+	counting := &countingHandle{DBTX: b.handle}
+	b.handle = counting
+	if got := b.Scan(t.Context()); len(got) == 0 {
+		t.Fatal("the scan found nothing in a table that holds malformed rows")
+	}
+	if want := 1 + len(tables); counting.n != want {
+		t.Fatalf("the scan sent %d statements for %d tables with protected columns, want %d: one for the catalogue and one for each table", counting.n, len(tables), want)
 	}
 }
 
