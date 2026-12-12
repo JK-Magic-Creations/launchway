@@ -23,7 +23,10 @@ type rule struct {
 	Targets []string `json:"targets"`
 	Scope   string   `json:"scope"`
 	Home    []string `json:"home"`
-	MainOK  bool     `json:"main_ok"`
+	// TestHome lists directories whose test files (and only those) may use what an import or ref rule bans there; their production files
+	// stay refused, and, as with Home, a directory under one is not covered.
+	TestHome []string `json:"test_home"`
+	MainOK   bool     `json:"main_ok"`
 	// GeneratedOK exempts the files sqlc writes (the exact output paths listed in sqlc.yaml), and no other file,
 	// whatever header a file carries.
 	GeneratedOK bool `json:"generated_ok"`
@@ -86,7 +89,30 @@ func validateRules(rules []rule) error {
 		case r.Reason == "" || r.Use == "":
 			return fmt.Errorf("rule %s: reason and use are required", r.ID)
 		}
+		if err := validateTestHome(r); err != nil {
+			return err
+		}
 		seen[r.ID] = true
+	}
+	return nil
+}
+
+// validateTestHome refuses a test_home that cannot mean what it says: on a kind that does not take one, on a rule that never looks at
+// tests, or naming a directory that is also a home (a directory cannot be allowed everything and tests only).
+func validateTestHome(r rule) error {
+	if len(r.TestHome) == 0 {
+		return nil
+	}
+	switch {
+	case r.Kind != "import" && r.Kind != "ref" && r.Kind != "kernelimport":
+		return fmt.Errorf("rule %s: test_home is only for the import, ref and kernelimport kinds", r.ID)
+	case r.Scope == "code":
+		return fmt.Errorf("rule %s: test_home on a rule whose scope is code means nothing: it never looks at tests", r.ID)
+	}
+	for _, d := range r.TestHome {
+		if slices.Contains(r.Home, d) {
+			return fmt.Errorf("rule %s: %s is in both home and test_home", r.ID, d)
+		}
 	}
 	return nil
 }
@@ -182,13 +208,33 @@ func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 // Every home a rule names is a package that exists: a home that names nothing is a rule that bans without an allowed place, or
 // worse, one that will allow whatever is later created there.
 func TestEveryHomeNamesAnExistingPackage(t *testing.T) {
-	root := testlib.Root(t)
-	for _, r := range repoRules(t) {
-		for _, h := range r.Home {
-			if !homeHasGo(root, h) {
-				t.Errorf("rule %q: home %q is not a package of this repository", r.ID, h)
+	for _, m := range missingHomes(testlib.Root(t), repoRules(t)) {
+		t.Error(m)
+	}
+}
+
+// missingHomes names every home and test_home of the rules that is not a package of the tree under root.
+func missingHomes(root string, rules []rule) []string {
+	var out []string
+	for _, r := range rules {
+		for kind, list := range map[string][]string{"home": r.Home, "test_home": r.TestHome} {
+			for _, h := range list {
+				if !homeHasGo(root, h) {
+					out = append(out, fmt.Sprintf("rule %q: %s %q is not a package of this repository", r.ID, kind, h))
+				}
 			}
 		}
+	}
+	return out
+}
+
+func TestATestHomeThatNamesNothingIsRefused(t *testing.T) {
+	root := t.TempDir()
+	if got := missingHomes(root, []rule{{ID: "x", TestHome: []string{"kernel/none"}}}); len(got) != 1 || !strings.Contains(got[0], "test_home") {
+		t.Fatalf("a test_home that names nothing was not refused: %v", got)
+	}
+	if got := missingHomes(root, []rule{{ID: "x", Home: []string{"kernel/none"}}}); len(got) != 1 {
+		t.Fatalf("a home that names nothing was not refused: %v", got)
 	}
 }
 

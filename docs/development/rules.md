@@ -111,5 +111,6 @@ The reason text of `tenancy-admin` names importers that its home list does not a
 | `generated_ok` | The rule does not apply to the exact output paths that `sqlc.yaml` lists. | `sql-text`, `database-driver`, `driver-paths`, `statement-call` |
 | `paths` | The import paths that an `importonly` rule permits in its home and in generated files. | `driver-paths` |
 | `home` | The packages where a rule does not apply. A home is one package. | every rule that lists one |
+| `test_home` | The packages whose `_test.go` files alone may use what an `import`, `ref` or `kernelimport` rule bans; their production files stay refused. Exact like a home. It must name an existing package, may not also be a `home`, and is not allowed on a rule of scope `code`. | rules that list one |
 
 The six packages `kernel/clock`, `kernel/httpclient`, `kernel/invariant`, `kernel/proc`, `kernel/spawn` and `kernel/wait` are homes whose exported surface a test pins; each pinning test is a protected path. A test refuses a home that is not a package of the repository.

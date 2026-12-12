@@ -394,7 +394,8 @@ var checkers = map[string]func(*source, rule) []hit{
 	"reflectcall": checkReflect, "unboundopt": checkUnbound, "kernelimport": checkKernelImport, "closurectx": checkClosureContext,
 }
 
-// applies reports whether a rule covers a file. A home is one exact package (a directory), never a tree.
+// applies reports whether a rule covers a file. A home is one exact package (a directory), never a tree; a test_home is one too, and
+// excuses only the files whose names end in _test.go.
 func applies(r rule, s *source) bool {
 	if r.Kind == "importonly" {
 		return s.generated() || slices.Contains(r.Home, path.Dir(s.rel))
@@ -407,7 +408,11 @@ func applies(r rule, s *source) bool {
 	case r.GeneratedOK && s.generated():
 		return false
 	}
-	return !slices.Contains(r.Home, path.Dir(s.rel))
+	dir := path.Dir(s.rel)
+	if slices.Contains(r.Home, dir) || (s.isTest && slices.Contains(r.TestHome, dir)) {
+		return false
+	}
+	return true
 }
 
 // scanBans reports every broken rule under root as "file:line: [id] what (reason; use ...)".
