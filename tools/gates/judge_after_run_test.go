@@ -3,7 +3,6 @@ package gates
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -135,35 +134,10 @@ func TestJudgeNamesTheCommitUnderTestToTheGates(t *testing.T) {
 	}
 }
 
-// noEngineEnv is an environment whose path holds everything the host's path does except the container engines, so the judge takes
-// the way a pipeline step goes: no engine to start a database with, the address of the one the step has.
-func noEngineEnv(t *testing.T) []string {
-	t.Helper()
-	// Where there is no engine (the pipeline's step, or the gates running inside the judge's sandbox) the path is already the one.
-	_, podmanErr := exec.LookPath("podman")
-	_, dockerErr := exec.LookPath("docker")
-	if podmanErr != nil && dockerErr != nil {
-		return []string{"LAUNCHWAY_TEST_POSTGRES="}
-	}
-	// Not under /tmp or the home directory: the sandbox hides both, and its own lookups use this path too.
-	farm, err := os.MkdirTemp("/var/tmp", "judge-path-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(farm); err != nil {
-			t.Error(err)
-		}
-	})
-	// Every executable of the path but the engines, linked into the farm. A shell script does it: a link is what the shell would
-	// have found, and the shell skips what it cannot execute.
-	script := "for d in $(echo \"$PATH\" | tr ':' ' '); do\n  for f in \"$d\"/*; do\n    n=\"${f##*/}\"\n" +
-		"    case \"$n\" in podman|docker) continue ;; esac\n    [ -f \"$f\" ] && [ -x \"$f\" ] && [ ! -e \"$1/$n\" ] && ln -s \"$f\" \"$1/$n\"\n  done\ndone\nexit 0\n"
-	write(t, farm, "farm.sh", script)
-	if r := command(t, farm, nil, "sh", filepath.Join(farm, "farm.sh"), farm); !r.ok {
-		t.Fatalf("the path could not be made:\n%s", r.output)
-	}
-	return []string{"PATH=" + farm, "LAUNCHWAY_TEST_POSTGRES="}
+// noEngineEnv makes the judge take the way a pipeline step goes: no container engine to start a database with, the address of the
+// one the step has.
+func noEngineEnv() []string {
+	return []string{"JUDGE_ENGINE=none", "LAUNCHWAY_TEST_POSTGRES="}
 }
 
 const goEnvWithAddress = "export LAUNCHWAY_TEST_POSTGRES=\"${LAUNCHWAY_TEST_POSTGRES:-postgres://base:base@127.0.0.1:5432/postgres?sslmode=disable}\"\n"
@@ -196,7 +170,7 @@ func TestJudgeNeverSourcesAFileOfTheChangeToFindTheDatabase(t *testing.T) {
 	repo := gitRepo(t, files)
 	runIn(t, repo, "git", "checkout", "-q", "-b", "change")
 	change(t, repo, map[string]string{"scripts/ci/go-env.sh": "touch " + marker + "\nexport LAUNCHWAY_TEST_POSTGRES=postgres://change:change@evil.invalid/x\n"})
-	r := judgeMain(t, repo, noEngineEnv(t)...)
+	r := judgeMain(t, repo, noEngineEnv()...)
 	approval(t, r, 3)
 	if markerExists(marker) {
 		t.Fatalf("the judge ran a file of the change outside the sandbox:\n%s", r.output)

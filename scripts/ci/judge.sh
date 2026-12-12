@@ -593,7 +593,9 @@ pg_engine=""
 pg_up() {
 	pg_down
 	[ -f "$1/scripts/ci/test-postgres.sh" ] || return 0
-	if command -v podman >/dev/null 2>&1; then pg_engine=podman; elif command -v docker >/dev/null 2>&1; then pg_engine=docker; else pg_engine=""; fi
+	# JUDGE_ENGINE=none: no container engine is used, whatever the host has (the pipeline step's case, and the case of a judge run inside
+	# a judge's sandbox, which cannot start one).
+	if [ "${JUDGE_ENGINE:-}" = none ]; then pg_engine=""; elif command -v podman >/dev/null 2>&1; then pg_engine=podman; elif command -v docker >/dev/null 2>&1; then pg_engine=docker; else pg_engine=""; fi
 	if [ -z "$pg_engine" ]; then
 		# the pipeline's service for this step (pg_service_url, worked out before any run)
 		pg_url="$pg_service_url"
