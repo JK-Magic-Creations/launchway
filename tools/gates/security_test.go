@@ -148,3 +148,47 @@ func gitRepo(t *testing.T, files map[string]string) string {
 	runIn(t, dir, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "one")
 	return dir
 }
+
+// A repository path is not a credential value, and nothing else changes: the generic rule read the path of a query directory as a key
+// when it followed a word like api on the same line, whatever order the directories were listed in.
+func TestSecretGateDoesNotTakeARepositoryPathForACredential(t *testing.T) {
+	needTools(t, "gitleaks")
+	const first, second = `"kernel/api/queries", "kernel/api/internal/apidb"`, `"billing/orders/invoices/refunds"`
+	lines := map[string]string{
+		"a path after the api directories": `"dirs": [` + first + `, ` + second + "]\n",
+		"a path before them":               `"dirs": [` + second + `, ` + first + "]\n",
+		"a path after a key word":          `api = ` + second + "\n",
+	}
+	for name, line := range lines {
+		t.Run(name, func(t *testing.T) {
+			// The default rules alone do flag the line (so the test proves the allowance, not an absent finding), the repository's do not.
+			if name != "a path before them" {
+				plain := filepath.Join(t.TempDir(), "plain.toml")
+				write(t, filepath.Dir(plain), filepath.Base(plain), "[extend]\nuseDefault = true\n")
+				repo := gitRepo(t, map[string]string{"rules.txt": line})
+				refuses(t, command(t, repo, nil, "gitleaks", "git", repo, "--config", plain, "--no-banner", "--redact", "--exit-code", "1"), "leaks found")
+			}
+			repo := gitRepo(t, map[string]string{"rules.txt": line})
+			accepts(t, runScript(t, repo, nil, "scripts/security/secrets.sh", repo))
+		})
+	}
+}
+
+// The allowance is a value shape, not a place: a real-looking key on the same kind of line, and a path with a random segment, are caught.
+func TestSecretGateStillCatchesWhatLooksLikeACredential(t *testing.T) {
+	needTools(t, "gitleaks")
+	// The random parts are put together here, so that no line of this file holds one whole.
+	key := strings.Join([]string{"kJ8dLq2Zx9", "PvB3nM7rTa", "Wc5Y"}, "")
+	segment := strings.Join([]string{"q9Fx2LmZ", "8vTbKw3r"}, "")
+	for name, line := range map[string]string{
+		"a key after api":                "api_key = \"" + key + "\"\n",
+		"a key on a line of paths":       `"dirs": ["kernel/api/queries", "kernel/api/internal/apidb"], "api_key": "` + key + "\"\n",
+		"a path with a random segment":   "api = \"billing/orders/" + segment + "\"\n",
+		"a path with a long random part": "api = \"billing/orders/" + key + "\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := gitRepo(t, map[string]string{"rules.txt": line})
+			refuses(t, runScript(t, repo, nil, "scripts/security/secrets.sh", repo), "leaks found")
+		})
+	}
+}
