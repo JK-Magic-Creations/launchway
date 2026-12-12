@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -93,7 +94,7 @@ func judge(t *testing.T, repo string, env []string, base string, flags ...string
 	if os.Getenv("JUDGE_SANDBOX") == "none" {
 		env = append(env[:len(env):len(env)], "JUDGE_SANDBOX=none")
 	}
-	return command(t, repo, env, "sh", append(append([]string{copyPath}, flags...), base)...)
+	return command(t, repo, env, judgeShell(), append(append([]string{copyPath}, flags...), base)...)
 }
 
 // noSandboxRefusal is what the judge says when a run has no sandbox and the outcome needs one.
@@ -1081,4 +1082,14 @@ func hostileViewWants(t *testing.T) []string {
 		wants = append(wants, despiteBanner, "  gate second failed:", "gate: forbidden.txt exists")
 	}
 	return wants
+}
+
+// judgeShell is the shell the judge runs under: dash where the machine has it (it is /bin/sh in the step image, and stricter than
+// bash about what a script may do, such as `kill -- -PGID`), otherwise sh. The static check TestScriptsRunUnderDash covers the
+// constructs dash refuses on a machine that has no dash.
+func judgeShell() string {
+	if _, err := exec.LookPath("dash"); err == nil {
+		return "dash"
+	}
+	return "sh"
 }
