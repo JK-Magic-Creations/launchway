@@ -38,15 +38,19 @@ func rightsOf(t *testing.T, url, login, table string) []dbq.TableRightsRow {
 }
 
 // rightsProblems reads what a login may do to a table of the growing kind and to each partition of it, and says what is wrong: the
-// application and the owner may select and insert and nothing else, and the read login may select only.
+// application and the owner may select and insert and nothing else, the application naming every column but txn_at, and the read
+// login may select only.
 func rightsProblems(t *testing.T, url, table string) []string {
 	t.Helper()
 	var out []string
 	for _, login := range []string{testlib.AppLogin, testlib.OwnerLogin, testlib.ReadLogin} {
 		for _, r := range rightsOf(t, url, login, table) {
-			may := r.CanInsert
-			if login == testlib.ReadLogin {
-				may = !r.CanInsert
+			may := r.CanInsertRows
+			switch login {
+			case testlib.ReadLogin:
+				may = !r.CanInsertRows
+			case testlib.AppLogin:
+				may = may && !r.CanInsertTxnAt
 			}
 			if !r.CanSelect || !may || r.CanUpdate || r.CanDelete || r.CanTruncate {
 				out = append(out, login+" on "+r.TableName+": "+fmt.Sprintf("%+v", r))
@@ -159,7 +163,7 @@ func checkNewPartitions(t *testing.T, login string, before, after map[string]dbq
 			continue
 		}
 		found++
-		wantSelectInsert := login != testlib.AppLogin || (r.CanSelect && r.CanInsert)
+		wantSelectInsert := login != testlib.AppLogin || (r.CanSelect && r.CanInsertRows && !r.CanInsertTxnAt)
 		if r.CanUpdate || r.CanDelete || r.CanTruncate || !wantSelectInsert {
 			t.Errorf("%s on the new partition %s: %+v", login, name, r)
 		}
@@ -169,5 +173,27 @@ func checkNewPartitions(t *testing.T, login string, before, after map[string]dbq
 	}
 	if found != len(growOnly) {
 		t.Errorf("%s: %d new partitions, want one for each of %v", login, found, growOnly)
+	}
+}
+
+// txn_at is the database's: the start of the writing transaction, which sealing will rely on. The application login cannot name it in
+// an insert, on any table that only grows, and can insert a row that leaves it to the database.
+func TestTheApplicationCannotSupplyTheTimeOfTheWritingTransaction(t *testing.T) {
+	appURL := testlib.DatabaseURL(t)
+	app := testlib.AppHandle(t, appURL)
+	const (
+		ledger  = "INSERT INTO kernel.record_entries (org_id, id, txn_at, happened_at, topic, outcome, actor_kind, via, target_topic, target_id, entry_sum) VALUES (gen_random_uuid(), gen_random_uuid(), '2027-03-01', now(), 'a.b', 'succeeded', 'system', 'job', 'x', gen_random_uuid(), sha256('x'))"
+		private = "INSERT INTO kernel.record_private (org_id, id, txn_at, fields_sealed) VALUES (gen_random_uuid(), gen_random_uuid(), '2027-03-01', sha256('x'))"
+		trail   = "INSERT INTO kernel.cell_entries (id, txn_at, happened_at, cell, topic, actor_kind, entry_sum) VALUES (gen_random_uuid(), '2027-03-01', now(), 'c1', 'a.b', 'system', sha256('x'))"
+		left    = "INSERT INTO kernel.cell_entries (id, happened_at, cell, topic, actor_kind, entry_sum) VALUES (gen_random_uuid(), now(), 'c1', 'a.b', 'system', sha256('x'))"
+	)
+	for name, stmt := range map[string]string{"the ledger": ledger, "the sealed side": private, "the installation's trail": trail} {
+		_, err := app.Exec(t.Context(), stmt)
+		if kind, _, ok := pgxdata.Violation(err); !ok || kind != pgxdata.PermissionDenied {
+			t.Errorf("%s: an insert that names txn_at ended with: %s", name, testlib.Describe(err))
+		}
+	}
+	if _, err := app.Exec(t.Context(), left); err != nil {
+		t.Errorf("an insert that leaves txn_at to the database: %v", err)
 	}
 }

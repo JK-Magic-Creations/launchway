@@ -180,6 +180,20 @@ SELECT
     c.relname::text AS table_name,
     has_table_privilege($1::text, c.oid, 'SELECT')::boolean AS can_select,
     has_table_privilege($1::text, c.oid, 'INSERT')::boolean AS can_insert,
+    -- Whether the login may insert rows naming some of the columns (a grant on the table, or on columns), and whether one of the
+    -- columns it may name is txn_at, the database's own time of the writing transaction.
+    (has_table_privilege($1::text, c.oid, 'INSERT') OR EXISTS (
+        SELECT 1 FROM pg_catalog.pg_attribute a
+        CROSS JOIN LATERAL aclexplode(a.attacl) x
+        JOIN pg_catalog.pg_roles r ON r.oid = x.grantee
+        WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND x.privilege_type = 'INSERT' AND r.rolname = $1::text
+    ))::boolean AS can_insert_rows,
+    (has_table_privilege($1::text, c.oid, 'INSERT') OR EXISTS (
+        SELECT 1 FROM pg_catalog.pg_attribute a
+        CROSS JOIN LATERAL aclexplode(a.attacl) x
+        JOIN pg_catalog.pg_roles r ON r.oid = x.grantee
+        WHERE a.attrelid = c.oid AND a.attname = 'txn_at' AND x.privilege_type = 'INSERT' AND r.rolname = $1::text
+    ))::boolean AS can_insert_txn_at,
     has_table_privilege($1::text, c.oid, 'UPDATE')::boolean AS can_update,
     has_table_privilege($1::text, c.oid, 'DELETE')::boolean AS can_delete,
     has_table_privilege($1::text, c.oid, 'TRUNCATE')::boolean AS can_truncate,
@@ -197,18 +211,20 @@ type TableRightsParams struct {
 }
 
 type TableRightsRow struct {
-	TableName   string
-	CanSelect   bool
-	CanInsert   bool
-	CanUpdate   bool
-	CanDelete   bool
-	CanTruncate bool
-	IsWalled    bool
-	Policies    int32
+	TableName      string
+	CanSelect      bool
+	CanInsert      bool
+	CanInsertRows  bool
+	CanInsertTxnAt bool
+	CanUpdate      bool
+	CanDelete      bool
+	CanTruncate    bool
+	IsWalled       bool
+	Policies       int32
 }
 
 // A table and, below it, every partition of it (the tree is walked through pg_inherits, so a partition made later is in it), with
-// what one login may do to each and whether the wall holds it: row-level security enabled and forced, and exactly one policy.
+// what one login may do to each (the right to insert counted on the table and on its columns) and whether the wall holds it: row-level security enabled and forced, and exactly one policy.
 func (q *Queries) TableRights(ctx context.Context, arg TableRightsParams) ([]TableRightsRow, error) {
 	rows, err := q.db.Query(ctx, tableRights, arg.Login, arg.SchemaName, arg.TableName)
 	if err != nil {
@@ -222,6 +238,8 @@ func (q *Queries) TableRights(ctx context.Context, arg TableRightsParams) ([]Tab
 			&i.TableName,
 			&i.CanSelect,
 			&i.CanInsert,
+			&i.CanInsertRows,
+			&i.CanInsertTxnAt,
 			&i.CanUpdate,
 			&i.CanDelete,
 			&i.CanTruncate,

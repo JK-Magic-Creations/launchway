@@ -58,7 +58,7 @@ ORDER BY c.relname;
 
 -- name: TableRights :many
 -- A table and, below it, every partition of it (the tree is walked through pg_inherits, so a partition made later is in it), with
--- what one login may do to each and whether the wall holds it: row-level security enabled and forced, and exactly one policy.
+-- what one login may do to each (the right to insert counted on the table and on its columns) and whether the wall holds it: row-level security enabled and forced, and exactly one policy.
 WITH RECURSIVE tree AS (
     SELECT c.oid FROM pg_catalog.pg_class c
     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -70,6 +70,20 @@ SELECT
     c.relname::text AS table_name,
     has_table_privilege(@login::text, c.oid, 'SELECT')::boolean AS can_select,
     has_table_privilege(@login::text, c.oid, 'INSERT')::boolean AS can_insert,
+    -- Whether the login may insert rows naming some of the columns (a grant on the table, or on columns), and whether one of the
+    -- columns it may name is txn_at, the database's own time of the writing transaction.
+    (has_table_privilege(@login::text, c.oid, 'INSERT') OR EXISTS (
+        SELECT 1 FROM pg_catalog.pg_attribute a
+        CROSS JOIN LATERAL aclexplode(a.attacl) x
+        JOIN pg_catalog.pg_roles r ON r.oid = x.grantee
+        WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND x.privilege_type = 'INSERT' AND r.rolname = @login::text
+    ))::boolean AS can_insert_rows,
+    (has_table_privilege(@login::text, c.oid, 'INSERT') OR EXISTS (
+        SELECT 1 FROM pg_catalog.pg_attribute a
+        CROSS JOIN LATERAL aclexplode(a.attacl) x
+        JOIN pg_catalog.pg_roles r ON r.oid = x.grantee
+        WHERE a.attrelid = c.oid AND a.attname = 'txn_at' AND x.privilege_type = 'INSERT' AND r.rolname = @login::text
+    ))::boolean AS can_insert_txn_at,
     has_table_privilege(@login::text, c.oid, 'UPDATE')::boolean AS can_update,
     has_table_privilege(@login::text, c.oid, 'DELETE')::boolean AS can_delete,
     has_table_privilege(@login::text, c.oid, 'TRUNCATE')::boolean AS can_truncate,

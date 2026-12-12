@@ -56,11 +56,12 @@ CREATE INDEX record_entries_topic_idx ON kernel.record_entries (org_id, topic, i
 
 -- The personal and customer-content fields of an entry, sealed, in a row of their own that can be erased without touching the
 -- entry. The table is made now and has no writer yet: the sealing part is not built, and an entry that carries private fields is
--- refused until it is. id is the entry's id and txn_at its partition month.
+-- refused until it is. id is the entry's id; txn_at, like the entry's, is the start of the writing transaction, which the
+-- database sets (the application may not name it), so the side row lands in the entry's month.
 CREATE TABLE kernel.record_private (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
-    txn_at timestamptz NOT NULL,
+    txn_at timestamptz NOT NULL DEFAULT now(),
     subject_ref uuid,
     fields_sealed bytea NOT NULL,
     CONSTRAINT record_private_pkey PRIMARY KEY (org_id, id, txn_at),
