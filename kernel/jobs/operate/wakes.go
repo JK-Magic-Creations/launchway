@@ -23,8 +23,9 @@ const staleWakes = 4
 const wakeWorkers = 4
 
 // staleRows is how many Organizations one walk of the old wakes looks at (the statement's own limit); every staleRestart-th sweep walks
-// from the start instead of from where the last stopped, so an old wake behind the place the walk has reached waits for at most that
-// many sweeps, whatever flow of wakes there is ahead of it.
+// from the start instead of from where the last stopped. An old wake of one of the first staleRows Organizations that have wakes is
+// therefore reached within staleRestart sweeps, whatever flow of wakes there is ahead of it; one of the others waits for the walk to
+// come to it, at most (the Organizations that have any wakes) / staleRows sweeps.
 const (
 	staleRows    = 256
 	staleRestart = 4

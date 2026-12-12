@@ -21,7 +21,8 @@ The bounds of the revisit, in one place:
   part are applied by the rule above;
 - the old wakes are found by a walk of the Organizations that have wakes, one probe of an index for each Organization (so one with a
   million wakes costs one probe and one whose row is held is passed at once), 256 Organizations a sweep from where the last sweep
-  stopped, and every fourth sweep from the start: an old wake waits at most four sweeps behind the place the walk has reached, and a
+  stopped, and every fourth sweep from the start: an old wake of one of the first 256 Organizations that have wakes is reached within
+  four sweeps; one of the others waits for the walk to come to it, at most (the Organizations that have any wakes) / 256 sweeps; a
   held Organization's wakes never keep another Organization's from being reached in the same sweep;
 - a server whose workers have all been busy at two samples in a row (samples are a `PeerEvery` apart) marks itself saturated in its row,
   and the others leave saturated servers out when they work out the parts, as if they were dead; it is not saturated again until a
@@ -182,7 +183,9 @@ Organization's rows finds none and would say so as if there were nothing, and th
   deploy may. The job goes back for `Hold` and the count of hand-backs is kept; after `MaxHandBacks` (20) it is parked with the
   reason and the count.
 - A handler that ignores its context is given up on when the run's time ends; its goroutine is counted (`Observer.Leaked`)
-  until it ends. At `Config.MaxLeaked` (3) runs of one kind going on, the kind is parked with a message for the operator, and
+  until it ends. A handler that is in the middle of a statement then is not waited for and its transaction is not rolled back on the
+  connection the statement is using (two users of one connection is a race in the driver): later statements through the handle are
+  refused, the connection leaves the pool, and the statement's own end closes it, so the database rolls back. At `Config.MaxLeaked` (3) runs of one kind going on, the kind is parked with a message for the operator, and
   is served again when the stuck runs end.
 - Suspending or deleting an Organization waits only for the handlers running now. Each holds the Organization's lock for the
   few seconds its transaction may last (the long form holds it only for the short record), and the jobs that were to begin after
@@ -465,3 +468,9 @@ has not hidden yet), so each time-driven query has a form with plain `now()` and
 
 Fairness is tested directly: with one Organization holding 100,000 jobs and 99 holding ten each, all the small ones finish
 within a thousand claims, and the large one has run about ten.
+
+## Known follow-up
+
+Resuming a parked Organization is bounded by `Config.Hold`, because the tenancy part does not write to the jobs' tables. The better
+form is a consumer on the jobs side of the resume event the tenancy part's outbox already carries, which re-arms the Organization at
+once and replaces the `Hold` bound. Not built yet.
