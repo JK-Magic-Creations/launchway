@@ -1,11 +1,50 @@
 {
-  "comment": "The words of record, as data. docs/glossary.md is the page people read. tools/vocabulary.mjs (npm run check:vocabulary) reads this file and fails on a banned spelling, a term used two ways or text that must never appear on a public page.",
+  "comment": "The words of record, as data. docs/glossary.md is the page people read. tools/vocabulary.mjs (npm run check:vocabulary) reads this file and fails on a banned spelling, a term with no glossary entry or text that must never appear on a public page.",
   "terms": {
+    "Abandoned transaction": "an InTx attempt whose function returned while a statement was still running",
+    "Admin package": "kernel/tenancy/admin, the only package that can produce a scope for an arbitrary Organization",
+    "Application login": "the database login the server connects as: row rights on its schemas, no DDL, no ownership, no role membership, checked at start by CheckApplicationLogin",
+    "Audit outbox": "kernel.audit_outbox, a table of event rows written in the same transaction as the change they record",
+    "Ban": "an entry of bans in quality/rules.json that names a construct the arch gate refuses outside its home packages",
+    "Binding": "the transaction-local setting launchway.org that names the Organization a transaction is bound to",
+    "Cell": "one deployment unit of the service with its own PostgreSQL database",
+    "Check before commit": "TxOptions.Check, a function run in the transaction after the caller's function and before commit",
+    "Clearance": "an approval required before a Flight or a Launch proceeds. Named in the web application",
+    "Contract": "the OpenAPI 3.1 document built from the core and the module fragments (api/openapi.yaml)",
+    "Door": "the one function through which code reaches Organization rows: tenancy.InOrg. In development: the API framework adds kernel/api/internal/door, the one place that calls it for a request",
+    "Fence": "kernel.jobs.fence, a counter incremented on every claim",
+    "Flight": "one run of a pipeline. Named in the web application",
+    "Fold": "the task that adds the insert-only count changes (kernel.job_count_changes) into the per-Organization counts (kernel.job_counts)",
+    "Gate": "one make target in GATES that refuses a class of defect",
+    "Home": "the one package allowed to use a banned construct, for example kernel/wait for timers",
+    "Idempotency key": "a caller-chosen key of 8 to 128 characters that makes a repeated unsafe request return the first answer",
+    "Judge": "scripts/ci/judge.sh, which runs the gates of main over a tree that holds the protected files of main and returns status 0, 1, 3 or 4",
+    "Launch": "a deployment of a built version to an environment. Named in the web application",
+    "Lease": "the time until which a claimed job belongs to its claimant (lease_expires_at), renewed every third of Config.Lease",
+    "Migration": "a numbered SQL file applied once by the owner login and recorded with its SHA-256 checksum in kernel.schema_migrations",
+    "Module": "a product feature in modules/<name> built on the kernel",
     "Organization": "the unit that owns data; no Organization can see another's",
+    "Owner": "the person or account that may approve a change to a protected path, through the owner-only bypass of the hosting side",
+    "Owner login": "the database login that owns the schemas and runs migrations",
+    "Project": "a folder of repositories inside an Organization. Named in the web application",
+    "Protected path": "a path in the protected list of quality/rules.json, plus the toolchain lines of go.mod",
+    "pull request": "a proposed change to a repository, reviewed before it is merged",
+    "Ratchet": "a recorded count or list under quality/web/ratchets/ that a change may lower and never raise",
+    "Read login": "the database login with SELECT only and default_transaction_read_only = on",
     "repository": "one Git repository",
-    "pull request": "a proposed change to a repository, reviewed before it is merged"
+    "Round": "kernel.job_orgs, one row per Organization with work, walked in id order to give each ready Organization a turn",
+    "Route class": "the body limit and the time limit of an API operation: quick, default, bulk or stream",
+    "Saturated server": "a job server whose workers were all busy at two consecutive samples",
+    "Scope": "a value that names one Organization, created only by the kernel",
+    "Station": "The program that runs on the customer's side and connects outbound only",
+    "Stream": "an API operation that holds a server-sent-events session with declared heartbeat, idle, re-check and buffer limits",
+    "Surface": "a named place where expressions are written, declaring the values they may read, the result kind and the limits",
+    "Sweep": "the batched deletion of the rows of an Organization in state deleting, table by table, with its own row moved to deleted last",
+    "Wake": "an insert-only row in kernel.job_wakes that tells the claim path an Organization has work or a slot was freed",
+    "Wall": "the row-level policy org_wall on every table with an org_id column, created only by kernel.wall(...)",
+    "Wall suite": "internal/testlib/wall, the integration test every module with tables must pass to show that no query crosses Organizations"
   },
-  "britishSpelling": "\\b(organisation\\w*|colour\\w*|behaviour\\w*|favour\\w*|licence[sd]?|initialis\\w+|authoris\\w+|customis\\w+|summaris\\w+|recognis\\w+|normalis\\w+|synchronis\\w+|catalogue[sd]?|centre[sd]?|defence|artefacts?)\\b",
+  "britishSpelling": "\\b(organisation\\w*|colour\\w*|behaviour\\w*|favour\\w*|licence[sd]?|initialis\\w+|authoris\\w+|customis\\w+|summaris\\w+|recognis\\w+|normalis\\w+|synchronis\\w+|catalogue[sd]?|cancell(ed|ing)|centre[sd]?|defence|artefacts?)\\b",
   "shorthand": [
     "\\borgs?\\b",
     "\\brepos?\\b"
@@ -17,9 +56,5 @@
     "/home/[a-z]+",
     "\\b(?:10|192\\.168|172\\.(?:1[6-9]|2\\d|3[01]))\\.\\d+\\.\\d+(?:\\.\\d+)?\\b"
   ],
-  "skip": [
-    "gates.md",
-    "data.md",
-    "tenancy.md"
-  ]
+  "skip": []
 }

@@ -1,0 +1,209 @@
+---
+title: "Organization lifecycle: architecture"
+level: architecture
+status: exists
+question: "How does an Organization change state and get deleted?"
+---
+
+# Organization lifecycle: architecture
+
+**Question.** How does an Organization change state and get deleted?
+
+**Up:** [The wall](wall.md)  
+**Down:** [Sweep](../../internals/tenancy/sweep.md)
+
+## Problem and scope
+
+An Organization has a state, and the state decides what the [door](wall.md#what-admit-decides) serves. This page covers the four states and who may step between them, how a step is ordered against running writers, creation with idempotency keys, the deletion sweep, stored limits and the audit outbox.
+
+Out of scope: who may ask for a step. The request path that will carry that decision is not built; on `main` the caller is the code that holds `admin.Cell`.
+
+## Invariants
+
+| Id | Property | Enforced by | Test |
+|---|---|---|---|
+| LIFE-1 | An Organization moves only along `active` to `suspended` or `deleting`, `suspended` to `active` or `deleting`, and `deleting` to `deleted`; the database refuses every other step whoever writes it | Database: CHECK `organizations_transition_check`, trigger `organizations_guard`; code `CanStep` agrees | `TestTheDatabaseRefusesEveryIllegalStepWhoeverWritesIt`, `TestTheTableAllowsOnlyTheStepsOnTheLineOfStates`, `TestTheLifecycleWalksTheLineAndRefusesTheRest` |
+| LIFE-2 | A new row is `active` with no previous state | Trigger (`organizations_new_active`) | `TestANewOrganizationIsActiveWithNoPreviousStateWhoeverWritesIt` |
+| LIFE-3 | The trigger records the state a row left, and a hand-written `previous_state` is replaced | Trigger (`organizations_step`) | `TestAStepRemembersTheStateItLeft`, `TestAHandWrittenPreviousStateIsReplacedByTheRealOne` |
+| LIFE-4 | An Organization is never removed, and its `id`, `slug`, `home_cell` and `created_at` never change; a deleted Organization keeps its slug and cannot be revived | Trigger (`organizations_never_removed`, `organizations_immutable`) | `TestAnOrganizationKeepsItsAddressAndIsNeverRemovedWhoeverWrites`, `TestADeletedOrganizationKeepsItsSlugAndCannotBeRevived` |
+| LIFE-5 | When `BeginDeletion` returns, no write for that Organization is running or can commit, at three isolation levels; for `Suspend` the tests cover `read committed` only | Locks: exclusive advisory lock of the step against the shared lock of `bind_for_write` | `TestWritersNeverCommitAfterTheDeletionBeganAtAnyIsolationLevel` (deletion), `TestAWriterBlocksASuspensionUntilItCommitsAndAReaderDoesNot` (suspension) |
+| LIFE-6 | A sweep removes only the rows of the bound Organization and only while it is `deleting`, and its own row moves to `deleted` last | `kernel.sweep_batch`; code (`Sweep`) | `TestTheSweepStatementDeletesOnlyTheBoundOrganizationsRows`, `TestTheSweepStatementRefusesAnOrganizationThatIsNotBeingDeleted`, `TestTheSweepDeletesAnOrganizationInBatchesAndItsRowLast` |
+| LIFE-7 | `Tables` reads the catalog at each `Sweep` call; a table needs no registration | Code (`Tables`) | `TestTheSweepFindsTheTablesFromTheCatalogue`, `TestTablesListsEveryTableWithWhatTheSweepNeedsToKnow` |
+| LIFE-8 | A slug follows one grammar in code and in the table, and the words reserved for product addresses are refused for a new Organization only | Database: `organizations_slug_check`, trigger constraint `organizations_slug_reserved`; code `ValidateSlug` | `TestTheCodeAndTheTableAgreeOnTheGrammarOfASlug`, `TestEveryReservedWordIsRefusedByTheTableOnceTheCellHasSeededIt`, `TestAReservedWordCanBeAddedLaterAndBlocksOnlyNewOrganizations` |
+| LIFE-9 | A create repeated with the same key by the same principal returns the first Organization; another principal never gets it | Database: `UNIQUE (principal, idem_key)` | `TestACreateThatIsRetriedReturnsTheSameOrganization`, `TestAnotherPrincipalReplayingAKeyNeverGetsTheFirstOrganization` |
+| LIFE-10 | Global work and its audit event commit together or not at all | Code (`global`), one transaction | `TestTheEventOfGlobalWorkCommitsWithTheWorkAndOnlyWithIt` |
+
+## Components
+
+| Component | Path | Responsibility |
+|---|---|---|
+| `Cell` | `kernel/tenancy/internal/core/cell.go` | `Create`, `GetByID`, `GetBySlug`, `List`, `Rename`, `Suspend`, `Resume`, `BeginDeletion`, `Sweep`, `SetLimit`, `Pending`, `Trim` |
+| `organizations_guard` | `0002_organizations.sql` | Row trigger that makes LIFE-1 to LIFE-4 and LIFE-8 hold whoever writes |
+| `kernel.bind_for_write`, `kernel.sweep_batch` | `0004_sweep_batch.sql` | The ordering lock, and the batch delete |
+| `Limit` | `internal/core/limits.go` | Reads one limit inside `InOrg` |
+
+## Mechanism
+
+### States
+
+```mermaid
+%% alt: Organization states: active moves to suspended or deleting; suspended returns to active or moves to deleting; deleting ends at deleted.
+stateDiagram-v2
+  [*] --> active: Create
+  active --> suspended: Suspend
+  suspended --> active: Resume
+  active --> deleting: BeginDeletion
+  suspended --> deleting: BeginDeletion
+  deleting --> deleted: Sweep, finishDeletion
+  deleted --> [*]
+```
+
+*Figure: `deleted` is final, and nothing moves out of `deleting` except to `deleted`.*
+
+| State | Reads | Writes | Who may leave it |
+|---|---|---|---|
+| `active` | Served | Served | `Suspend`, `BeginDeletion` |
+| `suspended` | Served | `ErrSuspended`, except `SetLimit` | `Resume`, `BeginDeletion` |
+| `deleting` | `ErrGone`, except the sweep | `ErrGone`, except the sweep | `Sweep` |
+| `deleted` | `ErrGone` | `ErrGone` | Nobody |
+
+`Suspend` of a suspended Organization and `Resume` of an active one return it unchanged, with no error.
+
+### A step against running writers
+
+```mermaid
+%% alt: A writer holds a shared lock on the Organization until it commits; a state step waits for the exclusive lock, then updates the state; a writer that begins afterward reads the new state and is refused.
+sequenceDiagram
+  participant W as writer (InOrg)
+  participant DB as PostgreSQL
+  participant S as Suspend or BeginDeletion
+  W->>DB: bind_for_write: shared lock, read state active
+  S->>DB: LockOrganizationForChange: exclusive lock
+  Note over S,DB: waits for the writer
+  W->>DB: writes, COMMIT, lock released
+  DB-->>S: lock granted
+  S->>DB: UPDATE state (guard trigger sets previous_state)
+  S->>DB: COMMIT
+  W->>DB: next writer: bind_for_write reads the new state
+  DB-->>W: ErrSuspended or ErrGone
+```
+
+*Figure: the lock orders a step after every write that began before it, so no write commits after the step returns (tested at read committed, repeatable read and serializable for deletion; read committed for suspension).*
+
+1. `stepWith` runs as global work with the reason of the step.
+2. `LockOrganizationForChange` takes `pg_advisory_xact_lock` on the key `'launchway.organization:' || id`. The writers hold the shared form of the same lock, so the step waits for them.
+3. `TransitionOrganization` updates the state; the trigger sets `previous_state`.
+4. `BeginDeletion` also deletes the Organization's create keys in that transaction.
+5. At `RepeatableRead` and `Serializable`, a writer's snapshot may predate the step. The writer takes `FOR SHARE` on the Organization row, so the step's update conflicts with it and the writer fails with a serialization failure (`ErrConflict`, or a rerun when `RerunUpTo` is set).
+
+### Create
+
+`Create` validates the slug, the name and the key, then seeds the reserved words once (`ensureReserved`). Inside one global transaction it looks up the key, inserts the Organization with `home_cell` set to this cell, and inserts the key with an expiry of `CreateKeyTTL`. Two creates with one key can race between the look and the insert: the loser's insert violates the unique key, and the look is repeated once. A key in use that still finds nothing gives `ErrConflict`.
+
+A taken slug gives `ErrConflict`; a reserved slug gives `ErrReservedSlug`. `ClearExpiredCreateKeys(batch)` deletes expired keys in batches.
+
+### Sweep
+
+`Sweep(id, opts)` deletes an Organization's rows in batches, each in its own `InOrg` transaction in sweep mode.
+
+1. A `deleted` Organization returns `Done` at once; any state other than `deleting` returns `ErrInvalidState`.
+2. It reads the walled tables from the catalog. A table with `org_id` and no `id` returns `ErrNoIDColumn`.
+3. For each table it runs `kernel.sweep_batch` until a batch returns fewer than `BatchSize` rows.
+4. It passes over all tables again until a whole pass removes nothing, then moves the Organization to `deleted`.
+
+`MaxBatches` ends a call early so a job can give the worker back; calling `Sweep` again resumes. The details are on [Sweep](../../internals/tenancy/sweep.md).
+
+## Data model
+
+```mermaid
+%% alt: Four global tables hold Organization lifecycle data and one walled table, organization_limits, holds stored limits; no foreign key joins them.
+erDiagram
+  ORGANIZATIONS {
+    uuid id PK
+    text slug UK
+    text state
+    text previous_state
+    text home_cell
+  }
+  RESERVED_SLUGS {
+    uuid id PK
+    text word UK
+  }
+  ORGANIZATION_CREATE_KEYS {
+    uuid id PK
+    text principal
+    text idem_key
+    uuid organization_id
+    timestamptz expires_at
+  }
+  AUDIT_OUTBOX {
+    uuid id PK
+    text cell
+    text reason
+    uuid subject_id
+  }
+  ORGANIZATION_LIMITS {
+    uuid org_id PK
+    uuid id PK
+    text limit_key
+    bigint amount
+  }
+```
+
+*Figure: only `organization_limits` is walled (column `org_id`); the migrations declare no foreign key between any of the five tables.*
+
+The columns, constraints and indexes are in [Schema](../../reference/schema.md).
+
+## Failure modes
+
+| Situation | What happens | Error value | Test |
+|---|---|---|---|
+| A step not on the line | Refused by the code, and by the database if code is bypassed | `ErrInvalidState` | `TestTheLifecycleWalksTheLineAndRefusesTheRest`, `TestTheDatabaseRefusesEveryIllegalStepWhoeverWritesIt` |
+| Create with a bad slug, name or key | Refused before any write | `ErrInvalidSlug`, `ErrInvalidName`, `ErrInvalidKey` | `TestCreateRefusesBadInputWithTypedErrors` |
+| Slug taken | Refused | `ErrConflict` | `TestASlugTakenIsAConflict` |
+| Sweep of an Organization that is not deleting | Nothing deleted | `ErrInvalidState` | `TestTheSweepDeletesAnOrganizationInBatchesAndItsRowLast` (asserts it), `TestTheSweepStatementRefusesAnOrganizationThatIsNotBeingDeleted` (the SQL function) |
+| A step on an Organization of another cell | Refused with the home cell | `ErrNotHere` | `TestAnOrganizationOfAnotherCellIsNotServedHere` |
+| Limit set for a deleting Organization | Refused | `ErrGone` | `TestSettingALimitWorksOnASuspendedOrganizationAndNotOnOneBeingDeleted` |
+| A limit key outside the three, or a negative amount | Refused | `ErrInvalidLimit` | `TestALimitThatIsNotOneOrIsNegativeIsRefused` |
+| Global work with no reason or no cell | Refused | `ErrNoReason`, `ErrNoCell` | `TestGlobalWorkNeedsAReasonAndACell` |
+
+## Limits
+
+| Limit | Value | Source |
+|---|---|---|
+| Slug length | 3 to 40 characters | `organizations_slug_check`, `ValidateSlug` |
+| Display name length | 1 to 100 characters, no padding | `organizations_name_check` |
+| Idempotency key length | 8 to 128 characters | `organization_create_keys_idem_key_check` |
+| Principal length | 1 to 200 characters | `organization_create_keys_principal_check` |
+| Key lifetime | 24 h | `CreateKeyTTL` |
+| List page size | 100 default, 1000 at most | `DefaultPageSize`, `MaxPageSize` |
+| Rows per sweep batch | `data.BulkChunk` (1000) unless `SweepOptions.BatchSize` says otherwise | `Sweep` |
+| Outbox batch | at most `MaxPageSize` | `Trim` |
+| Default limits | `running_jobs` 20, `storage_bytes` 10 GiB (`10<<30`), `requests_per_minute` 600 | `LimitKey.Default` |
+
+### Stored limits
+
+An Organization's limits are rows of the walled table `kernel.organization_limits`, unique per `(org_id, limit_key)`, with `limit_key` one of `running_jobs`, `storage_bytes` and `requests_per_minute` and `amount` at least 0. `SetLimit` writes one in operate mode, which serves a suspended Organization, and records an audit event in the same transaction. `Limit(ctx, tx, scope, key)` reads one and returns the default when no row exists. Nothing in the tenancy part enforces a limit; the component that spends the resource decides.
+
+### Audit outbox
+
+`SetLimit` is not global work: it writes its event inside its own `InOrg` transaction. Each use of global work inserts one row into `kernel.audit_outbox` with the cell, the reason and, when there is one, the Organization as `subject_id`. The ids are UUIDv7, so `Pending(after, n)` returns the events oldest first. `Trim(upTo, batch)` deletes events the reader has taken over. No consumer reads the outbox on `main`.
+
+## Trade-offs
+
+**A state with a deleting phase, not a cascade.** Rejected: `ON DELETE CASCADE` from the Organization. A cascade is one transaction with no bound and a lock on every table. Cost: deleting takes several calls, and a failed sweep leaves the Organization in `deleting` until it is called again.
+
+**Trigger and CHECK as well as code.** Rejected: rely on `CanStep`. A statement run by hand, or a later code path, would skip it. Cost: three places state the line, and `TestTheTableAllowsOnlyTheStepsOnTheLineOfStates` keeps them equal.
+
+**The Organization row stays after deletion.** Rejected: remove the row. A removed slug could be taken by another Organization, and an audit event would point nowhere. Cost: the table of Organizations only grows.
+
+## Verification
+
+The tests are in `kernel/tenancy/internal/core` and `kernel/tenancy/admin/admin_test.go` against a real PostgreSQL. `TestEveryListQueryUsesAnIndexAtTwoHundredThousandOrganizations` seeds 200 000 Organizations and fails on a sequential scan or on more discarded rows than ten times those returned plus 100. `BenchmarkDoorBareReadOnly`, `BenchmarkDoorInOrgReadOnly`, `BenchmarkDoorBareReadWrite` and `BenchmarkDoorInOrgReadWrite` report the cost of the door and assert nothing.
+
+## Known limits
+
+- `Sweep` removes rows by `(org_id, id)` and does not remove files or objects outside the database; none exist on `main`.
+- The sweep cannot find a table that has `org_id` and no `id` column; it stops with `ErrNoIDColumn` and the migration check requires an `id` for a walled table (rule `walled-id`).
+- No request path calls the lifecycle on `main`; the callers are the tests.
+- `deleting` has no way back: `Resume` of a deleting Organization returns `ErrInvalidState`.

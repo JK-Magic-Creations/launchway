@@ -1,21 +1,23 @@
 # Launchway
 
-Launchway is a build and delivery platform built from a small kernel and modules on top of it.
+Launchway is a build and delivery platform.
 
 ## Areas
 
 | Area | Maturity | Summary |
 |---|---|---|
-| Quality gates and the judge | Available | One command runs every check, every check blocks, and the judge runs the main branch's checks over a change. See [docs/gates.md](docs/gates.md). |
-| Data layer | Available | PostgreSQL access with bounded statements and transactions, three database logins, a migration runner, generated queries and a migration checker. See [docs/data.md](docs/data.md). |
-| Multi-tenancy | Available | Organizations isolated by the database. |
-| Expression language | In review | CEL, validated when saved and metered when evaluated. |
-| Job queue | In review | Durable background work, fair between Organizations. |
+| Data layer | Exists | PostgreSQL access with bounded statements and transactions, three database logins, a migration runner and generated queries. See [docs/architecture/data/index.md](docs/architecture/data/index.md). |
+| Multi-tenancy | Exists | Organizations isolated by the database. |
+| Expression language | Exists | CEL, validated when saved and metered when evaluated. |
+| Job queue | Exists | Durable background work, fair between Organizations. |
+| API | In development | One contract for every operation; every Organization route runs in one bound transaction. |
 | Web application | In development | A dashboard of cards, Projects, repository pages and pull requests, on preview data. |
 
-"In review" means written and on a branch, not yet on the main branch. The server in `cmd/server` is a placeholder that prints one line. The [roadmap](docs/roadmap.md) lists what is current and what comes next.
+"Exists" means on the main branch. "In development" means on a branch or being written. The server in `cmd/server` is a placeholder that prints one line. The [roadmap](docs/roadmap.md) lists what is current and what comes next.
 
-## Build and check
+## Developing Launchway
+
+The gates, the judge, the rules and the make targets are this project's own development practice. They bind no one who uses the platform; see [Developing Launchway](docs/development/index.md).
 
 You need Go (the version in `go.mod`), `make`, `git`, `curl`, `tar`, `xz` and a C compiler, and network access for the first run. The tests that need a database use a throwaway PostgreSQL server that the make targets start with Podman.
 

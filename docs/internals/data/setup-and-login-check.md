@@ -1,0 +1,108 @@
+---
+title: "Setup and login check: internals"
+level: internals
+status: exists
+question: "How are the three logins made, and how is the application login checked?"
+---
+
+# Setup and login check: internals
+
+**Question.** How are the three logins made, and how is the application login checked?
+
+**Up:** [Data layer](../../architecture/data/index.md)  
+**Down:** [Configuration](../../reference/configuration.md)
+
+## Code map
+
+| Symbol | File | Role |
+|---|---|---|
+| `setup.Files`, `setup.Render`, `setup.Logins`, `setup.Vars` | `kernel/data/setup/doc.go` | Embedded SQL templates, rendered with the login and schema names |
+| `access.sql`, `database.sql` | `kernel/data/setup/` | Run once per database by the administrator |
+| `schema.sql`, `grants.sql`, `ledger.sql`, `drop_index.sql` | `kernel/data/setup/` | Run by `Migrate` |
+| `CheckApplicationLogin`, `ErrLoginTooPowerful` | `kernel/data/logins.go` | The 17 conditions |
+| `LoginFacts` | `kernel/data/queries/logins.sql` | One catalog query for the session login |
+| `pinnedFunctions`, `pinnedSettings` | `logins.go` | What the login may hold beyond the default |
+| `Open` | `kernel/data/pool.go` | Pings, then runs the check |
+
+## Algorithm
+
+### Setup
+
+`Render` replaces the five placeholders Owner, App, Read, Schema and Index, written in double braces with a leading dot, with the names in `setup.Logins` and `setup.Vars`. A login name must match `^[a-z][a-z0-9_]{0,39}$`, and the three names must differ; `TestBadNamesAreRefused` covers both. The administrator runs `access.sql` and then `database.sql` on each database after the three logins exist.
+
+| Script | Run by | Effect |
+|---|---|---|
+| `access.sql` | Administrator, every database | Revokes all database rights from `PUBLIC`; grants `CONNECT` to the three logins and `CREATE` to the owner; sets `statement_timeout` 30 s, `lock_timeout` 5 s and `idle_in_transaction_session_timeout` 30 s on the application and read logins; sets `default_transaction_read_only = on` on the read login; revokes the large-object functions (`lo_*`, `loread`, `lowrite`) from `PUBLIC` |
+| `database.sql` | Administrator, once per database | Gives the owner the `public` schema and removes `PUBLIC` from it; revokes default `EXECUTE` on the owner's future functions from `PUBLIC`; creates schema `lw_guard`, function `lw_guard.refuse_ddl()` and the event trigger `lw_refuse_ddl` on `ddl_command_start` |
+| `schema.sql` | `Migrate`, before each file | `CREATE SCHEMA IF NOT EXISTS` for the source's schema, authorized to the owner login |
+| `grants.sql` | `Migrate`, after each file | `USAGE` on the schema to the application and read logins; `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tables and `USAGE`, `SELECT`, `UPDATE` on sequences to the application login; `SELECT` to the read login |
+| `ledger.sql` | `Migrate`, after each kernel file | Revokes `INSERT`, `UPDATE`, `DELETE` on `kernel.schema_migrations` from the application login; grants `EXECUTE` on `kernel.bind_for_write(text, uuid)` and `kernel.sweep_batch(text, text, integer)` when they exist |
+| `drop_index.sql` | `Migrate` | Drops one invalid index concurrently |
+
+`lw_refuse_ddl` raises `insufficient_privilege` when `session_user` is the application or read login. The administrator owns the trigger, so the owner login cannot drop it (`TestTheOwnerLoginCannotRemoveTheGuard`).
+
+### Login check
+
+`CheckApplicationLogin(ctx, db)` runs `LoginFacts` once, with the pinned functions and settings as arguments, and joins the names of the failed conditions into one `ErrLoginTooPowerful`.
+
+| Condition | Catalog source |
+|---|---|
+| Is a superuser | `pg_roles.rolsuper` |
+| Bypasses row-level security | `rolbypassrls` |
+| Can create roles | `rolcreaterole` |
+| Can create databases | `rolcreatedb` |
+| Can replicate | `rolreplication` |
+| Owns tables, views, sequences or foreign tables | `pg_class.relowner`, kinds `r p v m S f` |
+| Owns schemas | `pg_namespace.nspowner` |
+| Owns functions | `pg_proc.proowner` |
+| Can create in a schema other than `pg_*` and `information_schema` | `has_schema_privilege(..., 'CREATE')` |
+| Can create schemas | `has_database_privilege(..., 'CREATE')` |
+| Is a member of another role, however granted | `pg_auth_members` |
+| Owns any object | `pg_shdepend` with `deptype = 'o'` |
+| Holds `EXECUTE` on a function whose ACL is not the default and that is not pinned | `pg_proc.proacl`, `has_function_privilege` |
+| Holds a right on a server setting | `pg_parameter_acl` |
+| Is named in default privileges | `pg_default_acl` |
+| Has a stored setting other than the four pinned | `pg_db_role_setting` for this login, the database or everyone |
+| Holds `TRUNCATE`, `TRIGGER` or `REFERENCES` on a table | `has_table_privilege` |
+
+`Open` calls the check after the ping. A pool opened under a failing login is closed and `Open` returns the error. No server calls `Open` on `main`: `cmd/server` is a placeholder. The check reads `session_user`; a role switched to with `SET ROLE` is not checked.
+
+## State machine
+
+None. Setup scripts are idempotent where they say so (`access.sql` begins "Safe to run again"); `database.sql` creates a schema and a trigger and fails on a second run.
+
+## Transactions and locks
+
+The check is one `SELECT` and takes no lock. `Migrate` runs each setup script through the simple protocol inside the migration transaction, as the owner login, so the grants of a file's schema commit with the file.
+
+## Concurrent cases
+
+None. A role changed after `Open` is not seen until the next start.
+
+## Complexity and scale
+
+`LoginFacts` scans `pg_class` and `pg_proc` for the login: the cost grows with the number of tables and functions in the cluster, once per pool opening. No test measures it.
+
+## Constants
+
+| Name | Value | File |
+|---|---|---|
+| Statement timeout on the logins | 30 s | `access.sql` |
+| Lock timeout on the logins | 5 s | `access.sql` |
+| Idle-in-transaction timeout on the logins | 30 s | `access.sql` |
+| `pinnedFunctions` | `kernel.bind_for_write`, `kernel.sweep_batch` | `logins.go` |
+| `pinnedSettings` | `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`, `default_transaction_read_only` | `logins.go` |
+| Login name | `^[a-z][a-z0-9_]{0,39}$` | `setup/doc.go` |
+
+## Errors
+
+| Error | Cause |
+|---|---|
+| `ErrLoginTooPowerful` | One or more of the 17 conditions; the message lists them |
+| `data: check the login: ...` | The catalog could not be read |
+| `ErrNotOwner` | `Migrate` was given a login that is not the owner |
+| `ErrOwnerTooPowerful` | `Migrate` was given an owner that can switch row-level security off; see [Migration runner](migration-runner.md) |
+
+## Tests
+
+`kernel/data/logins_test.go`: `TestTheApplicationAndReadLoginsPassTheCheck`, `TestTheOwnerAndTheSuperuserFailTheCheck`, `TestOpenRefusesToStartUnderTheOwnerLogin`, `TestCheckReportsADatabaseThatCannotBeAsked`, `TestTheCheckRefusesEveryWayToHoldMorePower` and `TestTheReadLoginGainsNothingByTurningOffReadOnly`. The last shows that the read login may turn off `default_transaction_read_only` for its session and still has `SELECT` only. `kernel/data/setup/setup_test.go`: `TestEveryScriptRendersWithTheNamesFilledIn`, `TestBadNamesAreRefused`. `internal/testlib/db_test.go`: `TestApplicationLoginRunsNoDDL`, `TestReadLoginReadsAndCannotWrite`, `TestTheOwnerLoginCannotRemoveTheGuard`.

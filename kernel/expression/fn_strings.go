@@ -20,7 +20,7 @@ func stringDocs() []FuncDoc {
 		doc("padStart", "strings", "Pads the beginning with a character (or text) until the text is the given length. Longer text is left as it is.",
 			ex("'7'.padStart(3, '0')", "'007'"), ex("'abcd'.padStart(2, '0')", "'abcd'"), bad("'7'.padStart(3, '')", "padding")),
 		doc("padEnd", "strings", "Pads the end with a character (or text) until the text is the given length.", ex("'ab'.padEnd(5, '.')", "'ab...'")),
-		doc("lower", "strings", "All letters in lower case, for every alphabet, the same on every machine (not just A-Z).", ex("'Hello Ärger'.lower()", "'hello ärger'")),
+		doc("lower", "strings", "All letters in lower case, for every alphabet, the same on every machine (not only A-Z).", ex("'Hello Ärger'.lower()", "'hello ärger'")),
 		doc("upper", "strings", "All letters in upper case, for every alphabet, the same on every machine.", ex("'Hello ärger'.upper()", "'HELLO ÄRGER'")),
 		doc("kebabCase", "strings", "Words in lower case joined with dashes; useful for names and image tags.", ex("'Release Candidate_2'.kebabCase()", "'release-candidate-2'"), ex("'HTTPServerName'.kebabCase()", "'http-server-name'")),
 		doc("snakeCase", "strings", "Words in lower case joined with underscores.", ex("'fooBar baz'.snakeCase()", "'foo_bar_baz'")),

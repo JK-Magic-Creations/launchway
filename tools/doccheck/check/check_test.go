@@ -43,6 +43,8 @@ var cases = []struct {
 	{"node_modules is read", map[string]string{"node_modules/a.md": "[x](nope.md)\n"}, "nope.md"},
 	{"vendor is read", map[string]string{"vendor/a.md": "[x](nope.md)\n"}, "nope.md"},
 	{"the root's bin is not", map[string]string{"bin/a.md": "[x](nope.md)\n", "b.md": "# B\n"}, ""},
+	{"an unwritten page", map[string]string{"a.md": "# A\n\n> Not written. <!-- lw:unwritten -->\n"}, "a.md: the page is not written"},
+	{"the marker in a nested page", map[string]string{"d/e/a.md": "<!-- lw:unwritten -->\n"}, "d/e/a.md: the page is not written"},
 	{"no Markdown at all", map[string]string{"a.txt": "x"}, "no Markdown files found"},
 }
 

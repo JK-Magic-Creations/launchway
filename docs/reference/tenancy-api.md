@@ -1,0 +1,103 @@
+---
+title: "Tenancy API"
+level: reference
+status: exists
+question: "Which identifiers do the tenancy packages export?"
+---
+
+# Tenancy API
+
+**Question.** Which identifiers do the tenancy packages export?
+
+**Up:** [The wall](../architecture/tenancy/wall.md)
+
+## kernel/tenancy
+
+The package a module imports. Match every error with `errors.Is`.
+
+| Identifier | Kind | Meaning |
+|---|---|---|
+| `InOrg(ctx, scope, opts, fn)` | func | Runs `fn(ctx, tx)` in a transaction bound to the Scope's Organization |
+| `Scope` | type | What a piece of work acts on; has `Organization()` and `IsZero()` |
+| `Organization` | type | A verified Organization of one cell; has `ID()`, `Slug()`, `Name()`, `State()`, `CreatedAt()`, `IsZero()` |
+| `Tx` | type | The handle `fn` receives: `Exec`, `Query`, `QueryRow` |
+| `Options` | type | `ReadOnly bool`, `Isolation Isolation`, `RerunUpTo int`; the zero value is a read-write transaction at `ReadCommitted` that runs once |
+| `Isolation` | type | `ReadCommitted`, `RepeatableRead`, `Serializable` |
+| `State` | type | `Active`, `Suspended`, `Deleting`, `Deleted`; has `Valid()` |
+| `LimitKey` | type | `LimitRunningJobs`, `LimitStorageBytes`, `LimitRequestsPerMinute`; has `Default()` and `Valid()` |
+| `LimitKeys()` | func | The three keys |
+| `Limit(ctx, tx, scope, key)` | func | The Organization's amount, or the default; errors `ErrInvalidLimit`, `ErrNoScope` |
+| `WithScope(ctx, scope)` | func | A context that carries the Organization id, for logs and audit only |
+| `OrganizationIDFromContext(ctx)` | func | The id a context carries, and whether it carries one |
+| `IsDuplicate(err)` | func | A unique index or constraint refused the row |
+| `IsNoRows(err)` | func | A query that must return one row returned none |
+| `IsRefusedValue(err)` | func | A CHECK or NOT NULL refused the row |
+| `IsWallViolation(err)` | func | A row-level policy refused the write |
+| `NotHereError` | type | `ErrNotHere` with the `HomeCell` name |
+
+| Error | Returned when |
+|---|---|
+| `ErrNotFound` | No Organization has the id or slug |
+| `ErrConflict` | The change clashes with what exists: slug taken, key in use |
+| `ErrInvalidState` | The Organization's state does not allow the change |
+| `ErrNoScope` | A zero `Scope` |
+| `ErrSuspended` | A write to a suspended Organization |
+| `ErrGone` | Any access to a deleting or deleted Organization |
+| `ErrNotHere` | The Organization lives in another cell |
+| `ErrWrongOrganization` | The transaction was bound to another Organization at the check before commit |
+| `ErrInvalidLimit` | A limit key that is not one of the three, or a negative amount |
+| `ErrNested` | `InOrg` or global work inside a function `InOrg` is running |
+
+Default limits: `LimitRunningJobs` 20, `LimitStorageBytes` 10 GiB, `LimitRequestsPerMinute` 600.
+
+## kernel/tenancy/admin
+
+The package that can name any Organization. Only the tenancy part and the test helpers import it (rule `tenancy-admin`).
+
+| Identifier | Kind | Meaning |
+|---|---|---|
+| `New(Config)` | func | Makes a `Cell`; errors `ErrNoPool`, `ErrNoCell`, `ErrNoClock` |
+| `Config` | type | `Name`, `Pool`, `ReadPool`, `Clock` |
+| `Cell` | type | One cell: its name, pools and outbox |
+| `OrgScope(o)` | func | The `Scope` of an Organization |
+| `Global(ctx, cell, reason, fn)` | func | Runs `fn` bound to no Organization and records the reason |
+| `ValidateSlug`, `ValidateName` | func | Say why a slug or name is refused |
+| `CanStep(from, to)` | func | Whether the line of states allows the step |
+| `States()` | func | The four states |
+| `CreateKeyTTL` | const | 24 hours |
+| `DefaultPageSize`, `MaxPageSize` | const | 100 and 1000 |
+| `CreateParams` | type | `Slug`, `Name`, `Key`, `By` |
+| `ListParams`, `Page` | type | `After`, `State`, `PageSize`; `Items`, `Next` |
+| `Principal` | type | Interface with `OrganizationID() uuid.UUID` |
+| `Table` | type | `Schema`, `Name`, `HasScope`, `HasID`, `Walled` |
+| `SweepOptions`, `SweepResult` | type | `BatchSize`, `MaxBatches`; `Removed`, `Batches`, `Done` |
+| `Event`, `Outbox` | type | `ID`, `At`, `Cell`, `Reason`, `Subject`; `Pending`, `Trim` |
+
+### Cell methods
+
+| Method | Reason recorded | Errors |
+|---|---|---|
+| `Name()` | | |
+| `Create(ctx, CreateParams)` | `organization.create` | `ErrInvalidSlug`, `ErrReservedSlug`, `ErrInvalidName`, `ErrInvalidKey`, `ErrConflict` |
+| `GetByID`, `GetBySlug`, `ForPrincipal` | | `ErrNotFound`, `ErrNotHere` |
+| `List(ctx, ListParams)` | `organization.list` | |
+| `Rename(ctx, id, name)` | `organization.rename` | `ErrInvalidName`, `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
+| `Suspend`, `Resume` | `organization.suspend`, `organization.resume` | `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
+| `BeginDeletion` | `organization.begin_deletion` | `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
+| `Sweep(ctx, id, SweepOptions)` | `organization.end_deletion` at the end; `catalogue.list_tables` for the table list | `ErrInvalidState`, `ErrNoIDColumn`, `ErrNotFound`, `ErrNotHere` |
+| `SetLimit(ctx, org, key, amount)` | None: runs inside `InOrg` in operate mode and writes the event `organization.set_limit` itself | `ErrInvalidLimit`, `ErrGone`, `ErrNotFound` |
+| `ReserveSlug(ctx, word, reason)` | `organization.reserve_slugs` | `ErrInvalidSlug` |
+| `ClearExpiredCreateKeys(ctx, batch)` | `organization.clear_create_keys` | |
+| `Tables(ctx)` | `catalogue.list_tables` | |
+| `Pending(ctx, after, n)`, `Trim(ctx, upTo, batch)` | `audit.trim_outbox` for `Trim` | |
+
+### Global work reasons
+
+Every use of global work records one of these reasons in `kernel.audit_outbox`: `organization.create`, `organization.list`, `organization.rename`, `organization.suspend`, `organization.resume`, `organization.begin_deletion`, `organization.end_deletion`, `organization.reserve_slugs`, `organization.clear_create_keys`, `audit.trim_outbox` and `catalogue.list_tables`. `organization.set_limit` is also an event reason, but `SetLimit` writes it inside `InOrg`, not through global work. The wall suite adds `wall.unbound_look` in its own test database.
+
+| Error | Returned when |
+|---|---|
+| `ErrNoPool`, `ErrNoCell`, `ErrNoClock` | `New` lacks a part |
+| `ErrNoIDColumn` | A table with `org_id` has no `id` |
+| `ErrInvalidSlug`, `ErrReservedSlug`, `ErrInvalidName`, `ErrInvalidKey` | Create input refused |
+| `ErrNoReason` | Global work with an empty reason |

@@ -1,15 +1,29 @@
+---
+title: "Reference"
+level: reference
+status: exists
+question: "Which reference page holds the value I need?"
+---
+
 # Reference
 
-What exists, written so it cannot drift from the code. Where a page is generated from the code, it says so.
+**Question.** Which reference page holds the value I need?
 
-| Page | Badge | Source |
+**Up:** [How to read these docs](../how-to-read.md)
+
+A reference page holds tables, one row for each identifier, each with its source path. The last column names the source the page is written from. Only the expression reference is checked by a test; the others are written from the source named.
+
+## By lookup need
+
+| I need | Page | Source |
 |---|---|---|
-| [The gates and the judge](../gates.md) | Available | Written beside the gates. |
-| [Data conventions](../data.md) | Available | Written beside the data layer. |
-| [Tenancy](../tenancy.md) | Available | Written beside the tenancy part. |
-| [The tenancy API](tenancy.md) | Available | The tenancy part's own page. |
-| [The jobs API](jobs.md) | In review | The job queue's own page. |
-| [The expression language](expressions.md) | In review | Generated from the code: every function, operator and limit. |
-| [Repository layout](repository-layout.md) | Available | The tree. |
-| [Make targets](make-targets.md) | Available | The make file. |
-| [Vocabulary](vocabulary.md) | Available | The words of record. |
+| A configuration field, flag or environment variable and its default | [Configuration](configuration.md) | The configuration structs and `cmd/server`. |
+| A numeric limit and where it is defined | [Limits](limits.md) | The constants, migrations and `core.yaml`. |
+| What an error value or a problem code means | [Errors](errors.md) | The error declarations and `kernel/api/core.yaml`. |
+| A table, its columns and whether it is walled | [Schema](schema.md) | The migrations in `kernel/data/migrations`. |
+| An exported function of `kernel/tenancy` | [Tenancy API](tenancy-api.md) | `go doc`. |
+| An exported function of `kernel/jobs` and its options | [Jobs API](jobs-api.md) | `go doc`. |
+| An operation, route class, stream field or contract extension | [API contract](api-contract.md) | `kernel/api/core.yaml` and `api/openapi.yaml`. |
+| A function or a limit of the expression language | [Expressions](expressions.md) | Tables generated from the code and checked by `TestReferenceInTheDocumentIsCurrent`. |
+
+This project's own gates, rules and make targets are in [Developing Launchway](../development/index.md); they bind no one who uses the platform.

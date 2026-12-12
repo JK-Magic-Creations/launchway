@@ -127,10 +127,10 @@ func TestCelFunctionsAreChargedBySize(t *testing.T) {
 	}
 }
 
-// TestTheReviewersCasesAreRefusedAtSave names the three expressions that were reported to kill or stall the
-// process, and checks that each is now refused when it is saved.
-func TestTheReviewersCasesAreRefusedAtSave(t *testing.T) {
-	s, err := NewSurface("review", "", ResultAny, []Var{{Name: "pad", Type: StringType(), MaxText: 1024}, {Name: "l", Type: ListOf(StringType())}}, Limits{})
+// TestHostileExpressionsAreRefusedAtSave names the expressions that would kill or stall the
+// process, and checks that each is refused when it is saved.
+func TestHostileExpressionsAreRefusedAtSave(t *testing.T) {
+	s, err := NewSurface("hostile", "", ResultAny, []Var{{Name: "pad", Type: StringType(), MaxText: 1024}, {Name: "l", Type: ListOf(StringType())}}, Limits{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitepress'
 import GithubSlugger from 'github-slugger'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -20,18 +20,62 @@ const slugify = (s: string) => {
 const base = process.env.DOCS_BASE || '/launchway/'
 
 const referenceItems = [
-  { text: 'Overview', link: '/reference/' },
-  { text: 'Internals', link: '/internals/' },
-  { text: 'The gates and the judge', link: '/gates' },
-  { text: 'Data conventions', link: '/data' },
-  { text: 'Tenancy', link: '/tenancy' },
-  { text: 'The tenancy API', link: '/reference/tenancy' },
-  { text: 'The jobs API', link: '/reference/jobs' },
-  { text: 'The expression language', link: '/reference/expressions' },
-  { text: 'Repository layout', link: '/reference/repository-layout' },
-  { text: 'Make targets', link: '/reference/make-targets' },
-  { text: 'Vocabulary', link: '/reference/vocabulary' },
+  { text: "Reference", link: '/reference/' },
+  { text: "Configuration", link: '/reference/configuration' },
+  { text: "Limits", link: '/reference/limits' },
+  { text: "Errors", link: '/reference/errors' },
+  { text: "Schema", link: '/reference/schema' },
+  { text: "Tenancy API", link: '/reference/tenancy-api' },
+  { text: "Jobs API", link: '/reference/jobs-api' },
+  { text: "API contract", link: '/reference/api-contract' },
+  { text: "Expressions reference", link: '/reference/expressions' },
 ]
+
+const developingItems = [
+  { text: "Developing Launchway", link: '/development/' },
+  { text: "Build and check", link: '/development/build-and-check' },
+  { text: "Make targets", link: '/development/make-targets' },
+  { text: "Repository layout", link: '/development/repository-layout' },
+  { text: "CI runner requirements", link: '/development/ci-runner-requirements' },
+  { text: "Gates and the judge", collapsed: false, items: [
+    { text: "Gates", link: '/development/gates/' },
+    { text: "The judge", link: '/development/gates/judge' },
+    { text: "Judge threat model", link: '/development/gates/judge-threat-model' },
+    { text: "Judge stages", link: '/development/gates/judge-stages' },
+    { text: "Web gates", link: '/development/gates/web-gates' },
+    { text: "Architecture tests", link: '/development/gates/archtest' },
+    { text: "Layers and import rules", link: '/development/layers' },
+    { text: "Rules", link: '/development/rules' },
+    { text: "Migration check", link: '/development/migration-check' },
+    { text: "Gates reference", link: '/gates' },
+  ] },
+  { text: "Changing the code", collapsed: false, items: [
+    { text: "Add a walled table", link: '/development/add-a-walled-table' },
+    { text: "Add a migration", link: '/development/add-a-migration' },
+    { text: "Add a query", link: '/development/add-a-query' },
+    { text: "Add a job kind", link: '/development/add-a-job-kind' },
+    { text: "Add an API operation", link: '/development/add-an-api-operation' },
+    { text: "Add a rule or a gate", link: '/development/add-a-rule-or-gate' },
+    { text: "The review standard", link: '/development/review-standard' },
+    { text: "Commit conventions", link: '/development/commits' },
+    { text: "This documentation site", link: '/development/this-site' },
+  ] },
+  { text: "Contributing", collapsed: false, items: [
+    { text: "How to contribute", link: '/contributing/' },
+    { text: "License and the contributor agreement", link: '/contributing/licensing' },
+    { text: "Writing documentation pages", link: '/contributing/writing-pages' },
+    { text: "Security policy", link: '/contributing/security' },
+  ] },
+]
+
+const startItems = [{
+  text: 'Start',
+  items: [
+    { text: "How to read these docs", link: '/how-to-read' },
+    { text: "Glossary", link: '/glossary' },
+    { text: "Roadmap", link: '/roadmap' },
+  ],
+}]
 
 // A diagram is drawn once in light and once in dark by tools/render-diagrams.mjs, named by a hash of its source, and
 // the page shows the drawing that fits the reader's theme. Nothing is drawn in the browser. A diagram without a drawing
@@ -41,12 +85,22 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 
 export default defineConfig({
   title: 'Launchway',
-  description: 'Launchway is a build and delivery platform: quality gates, a data layer, multi-tenancy, an expression language, a job queue and a web application.',
+  description: 'Launchway is a build and delivery platform. These pages describe its parts: Organizations and isolation, a data layer, an expression language, a job queue, an API and a web application.',
   lang: 'en-US',
   base,
   cleanUrls: false,
   lastUpdated: false,
   srcExclude: ['**/node_modules/**', 'README.md'],
+  // A page that moved keeps its old address: redirects.json names the successor, and a small page is written for each.
+  buildEnd(siteConfig) {
+    const { redirects } = JSON.parse(readFileSync(join(docsDir, 'redirects.json'), 'utf8')) as { redirects: Record<string, string> }
+    const url = (md: string) => base + md.replace(/\.md$/, '.html')
+    for (const [from, to] of Object.entries(redirects)) {
+      const file = join(siteConfig.outDir, from.replace(/\.md$/, '.html'))
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, `<!DOCTYPE html>\n<html lang="en-US">\n<head>\n<meta charset="utf-8">\n<title>This page moved</title>\n<meta name="robots" content="noindex">\n<meta http-equiv="refresh" content="0; url=${url(to)}">\n<link rel="canonical" href="${url(to)}">\n</head>\n<body>\n<p>This page moved to <a href="${url(to)}">${url(to)}</a>.</p>\n</body>\n</html>\n`)
+    }
+  },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg` }],
     ['meta', { name: 'theme-color', content: '#2f5bd3' }],
@@ -112,74 +166,113 @@ export default defineConfig({
       { text: 'Architecture', link: '/architecture/' },
       { text: 'Internals', link: '/internals/' },
       { text: 'Reference', link: '/reference/' },
-      { text: 'Development', link: '/development/' },
       { text: 'Roadmap', link: '/roadmap' },
       { text: 'Glossary', link: '/glossary' },
-      { text: 'Contributing', link: '/contributing/' },
       { text: 'Security', link: '/contributing/security' },
+      { text: 'Developing Launchway', link: '/development/' },
     ],
     socialLinks: [{ icon: 'github', link: 'https://github.com/JK-Magic-Creations/launchway' }],
     sidebar: {
       '/concepts/': [{
         text: 'Concepts',
         items: [
-          { text: 'Overview', link: '/concepts/' },
-          { text: 'Design principles', link: '/concepts/principles' },
-          { text: 'Quality gates and the judge', link: '/concepts/quality-gates' },
-          { text: 'Data layer', link: '/concepts/data-layer' },
-          { text: 'Multi-tenancy', link: '/concepts/tenancy' },
-          { text: 'Expression language', link: '/concepts/expressions' },
-          { text: 'Job queue', link: '/concepts/job-queue' },
-          { text: 'Web application', link: '/concepts/web-app' },
+          { text: "Concepts", link: '/concepts/' },
+          { text: "Product model", link: '/concepts/product-model' },
+          { text: "Design invariants", link: '/concepts/principles' },
+          { text: "Security model", link: '/concepts/security-model' },
+          { text: "Scale model", link: '/concepts/scale-model' },
+          { text: "Data layer", link: '/concepts/data-layer' },
+          { text: "Multi-tenancy", link: '/concepts/tenancy' },
+          { text: "Expression language", link: '/concepts/expressions' },
+          { text: "Job queue", link: '/concepts/job-queue' },
+          { text: "API framework", link: '/concepts/api' },
+          { text: "Web application", link: '/concepts/web-app' },
+          { text: "Your pipeline is yours", link: '/concepts/your-pipeline-is-yours' },
+          { text: "Protected pipeline definitions", link: '/concepts/protected-pipeline-definitions' },
+          { text: "Next", collapsed: false, items: [
+            { text: "Stations", link: '/concepts/next/stations' },
+            { text: "Storage placement", link: '/concepts/next/storage-placement' },
+            { text: "Records", link: '/concepts/next/records' },
+            { text: "Identity and access", link: '/concepts/next/identity-and-access' },
+            { text: "Modules", link: '/concepts/next/modules' },
+          ] },
         ],
       }],
       '/architecture/': [{
         text: 'Architecture',
         items: [
-          { text: 'Overview', link: '/architecture/' },
-          { text: 'Quality gates and the judge', link: '/architecture/quality-gates' },
-          { text: 'Data layer', link: '/architecture/data-layer' },
-          { text: 'Multi-tenancy', link: '/architecture/tenancy' },
-          { text: 'Expression language', link: '/architecture/expressions' },
-          { text: 'Job queue', link: '/architecture/job-queue' },
-          { text: 'Web application', link: '/architecture/web-app' },
+          { text: "Architecture", link: '/architecture/' },
+          { text: "Security", link: '/architecture/security' },
+          { text: "Scale", link: '/architecture/scale' },
+          { text: "Data layer", collapsed: true, items: [
+            { text: "Data layer", link: '/architecture/data/' },
+            { text: "Transactions", link: '/architecture/data/transactions' },
+            { text: "Migrations", link: '/architecture/data/migrations' },
+          ] },
+          { text: "Multi-tenancy", collapsed: true, items: [
+            { text: "The wall", link: '/architecture/tenancy/wall' },
+            { text: "Organization lifecycle", link: '/architecture/tenancy/lifecycle' },
+          ] },
+          { text: "Expression language", collapsed: true, items: [
+            { text: "Expression language", link: '/architecture/expressions' },
+          ] },
+          { text: "Job queue", collapsed: true, items: [
+            { text: "Job queue", link: '/architecture/jobs/' },
+            { text: "Leases and fencing", link: '/architecture/jobs/leases-and-fencing' },
+            { text: "Fairness", link: '/architecture/jobs/fairness' },
+          ] },
+          { text: "API framework", collapsed: true, items: [
+            { text: "API framework", link: '/architecture/api/' },
+            { text: "Streams", link: '/architecture/api/streams' },
+          ] },
+          { text: "Web application", collapsed: true, items: [
+            { text: "Web application", link: '/architecture/web/' },
+            { text: "Web security", link: '/architecture/web/security' },
+          ] },
         ],
       }],
       '/internals/': [{
         text: 'Internals',
         items: [
-          { text: 'Overview', link: '/internals/' },
-          { text: 'Quality gates and the judge', link: '/internals/quality-gates' },
-          { text: 'Data layer', link: '/internals/data-layer' },
-          { text: 'Multi-tenancy', link: '/internals/tenancy' },
-          { text: 'Expression language', link: '/internals/expressions' },
-          { text: 'Job queue', link: '/internals/job-queue' },
-          { text: 'Web application', link: '/internals/web-app' },
+          { text: "Internals", link: '/internals/' },
+          { text: "Data layer", collapsed: true, items: [
+            { text: "Transaction handle", link: '/internals/data/transaction-handle' },
+            { text: "Migration runner", link: '/internals/data/migration-runner' },
+            { text: "Setup and login check", link: '/internals/data/setup-and-login-check' },
+          ] },
+          { text: "Multi-tenancy", collapsed: true, items: [
+            { text: "Binding", link: '/internals/tenancy/binding' },
+            { text: "Sweep", link: '/internals/tenancy/sweep' },
+            { text: "Wall suite", link: '/internals/tenancy/wall-suite' },
+          ] },
+          { text: "Job queue", collapsed: true, items: [
+            { text: "Claim path", link: '/internals/jobs/claim-path' },
+            { text: "Wakes and folds", link: '/internals/jobs/wakes-and-folds' },
+            { text: "Servers and saturation", link: '/internals/jobs/servers-and-saturation' },
+            { text: "Failure, schedules and singletons", link: '/internals/jobs/failure-schedules-singletons' },
+          ] },
+          { text: "Expression language", collapsed: true, items: [
+            { text: "Expression check", link: '/internals/expressions/check' },
+            { text: "Expression metering", link: '/internals/expressions/metering' },
+          ] },
+          { text: "API framework", collapsed: true, items: [
+            { text: "Request pipeline", link: '/internals/api/pipeline' },
+            { text: "Idempotency and audit", link: '/internals/api/idempotency-and-audit' },
+            { text: "Limits and cursors", link: '/internals/api/limits-and-cursors' },
+            { text: "Contract checks", link: '/internals/api/contract-checks' },
+          ] },
+          { text: "Web application", collapsed: true, items: [
+            { text: "Web structure", link: '/internals/web/structure' },
+          ] },
         ],
       }],
       '/reference/': [{ text: 'Reference', items: referenceItems }],
-      '/gates': [{ text: 'Reference', items: referenceItems }],
-      '/data': [{ text: 'Reference', items: referenceItems }],
-      '/tenancy': [{ text: 'Reference', items: referenceItems }],
-      '/development/': [{
-        text: 'Development',
-        items: [
-          { text: 'Build and check', link: '/development/' },
-          { text: 'Add a migration, a query or a rule', link: '/development/adding-things' },
-          { text: 'The review standard', link: '/development/review-standard' },
-          { text: 'Commit conventions', link: '/development/commits' },
-          { text: 'This documentation site', link: '/development/this-site' },
-        ],
-      }],
-      '/contributing/': [{
-        text: 'Contributing',
-        items: [
-          { text: 'How to contribute', link: '/contributing/' },
-          { text: 'License and the contributor agreement', link: '/contributing/licensing' },
-          { text: 'Security policy', link: '/contributing/security' },
-        ],
-      }],
-      '/glossary': [{ text: 'Glossary', items: [{ text: 'Glossary', link: '/glossary' }, { text: 'Vocabulary', link: '/reference/vocabulary' }] }],
+      '/development/': [{ text: 'Developing Launchway', items: developingItems }],
+      '/contributing/': [{ text: 'Developing Launchway', items: developingItems }],
+      '/gates': [{ text: 'Developing Launchway', items: developingItems }],
+      '/how-to-read': startItems,
+      '/glossary': startItems,
+      '/roadmap': startItems,
     },
     footer: { message: 'Released under AGPL-3.0-only.' },
   },

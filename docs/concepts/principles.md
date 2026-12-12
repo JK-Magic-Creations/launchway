@@ -1,30 +1,36 @@
-# Principles
+---
+title: "Design principles"
+level: concepts
+status: exists
+question: "Which principles shape the platform, and which part carries each?"
+---
 
-<Status s="built" />
+# Design principles
 
-These are the rules the existing code already follows. This page does not list intentions for parts that do not exist.
+**Question.** Which principles shape the platform, and which part carries each?
 
-## Every check blocks
+**Up:** [Concepts](index.md)  
+**Down:** [Architecture](../architecture/index.md)
 
-There is no baseline, no allow-list, no suppression comment and no switch that turns a check off. A check that is wrong is fixed for everyone. Every check has a test that feeds it a violation and expects it to refuse. See [the gates](../gates.md).
+A **design principle** is a choice that holds across the parts of the platform. Each row names the part that carries it and the status of that part. A principle is listed only when a part carries it or the design states it; a principle whose part is not built says so.
 
-## A change cannot weaken the checks that judge it
+## The principles
 
-The judge runs the gates of the main branch over the protected files of the main branch, so a change cannot loosen them to pass. A change to a protected file needs the maintainer's approval. See [the judge](quality-gates.md).
+| Principle | What it means | Carried by | Status |
+|---|---|---|---|
+| Isolation is enforced in the database, not by convention. | The rule that keeps an Organization's data from another is a row-level policy, so no query can leave it out. | [Organizations and isolation](tenancy.md), [data layer](data-layer.md) | Exists |
+| Every state change leaves records. | A change is recorded in the same transaction as the change, so the record exists if and only if the change does. The change-and-audit pairing exists for global work and, in the API, for every change. The record store that reads them as a dependency graph, an inventory and a change ledger is not built. | [Records](next/records.md), [API](api.md) | Next; the same-transaction outbox exists for global work and is in development in the API |
+| Work is bounded. | Every transaction, expression, request, stream and job has a stated bound on time or work, and a test asserts the bounds that do not depend on the machine. | [Data layer](data-layer.md), [expression language](expressions.md), [API](api.md), [job queue](job-queue.md), [scale model](scale-model.md) | Exists for the data layer, expressions and the job queue; in development for the API |
+| One expression language. | Every condition and computed value is written in one language, checked when saved and metered when run. | [Expression language](expressions.md) | Exists |
+| Secret values stay with the customer. | The service holds references to secrets, and they are resolved on the customer's side by the [Station](next/stations.md). | [Stations](next/stations.md) | Next |
+| Your pipeline is yours. | The platform offers defaults and suggestions and does not control what a person does in their own pipeline or environment. | [Your pipeline is yours](your-pipeline-is-yours.md), [protected pipeline definitions](protected-pipeline-definitions.md) | Next |
+| Contract first. | One document describes every operation; a route that is not in it does not exist, and a change may add to it but not break it. | [API](api.md) | In development |
 
-## One way to do each thing
+## What a principle is not
 
-Waiting, telling the time, starting a process, making an HTTP client, starting background work, reading configuration and evaluating an expression each have one home package. Everywhere else is refused by a check.
+A principle is not a feature. It does not say a part is complete: the status column does. It also does not bind how anyone develops the platform's code; that is described in [Developing Launchway](../development/index.md) and binds no one who uses the platform.
 
-## Queries are written as SQL and generated
+## Go deeper
 
-Every statement the code runs is written in a `.sql` file and turned into typed code. SQL text written in Go is refused, and a migration or query that breaks the data conventions fails the build. See [the data layer](../data.md).
-
-## The wall between Organizations is held by the database
-
-An Organization owns its data, and no Organization can read or change another's rows. The database enforces this, so a mistake in the code above it cannot open the wall. See [the wall](tenancy.md).
-
-## One expression language
-
-There is one expression language, CEL, checked when it is saved. No other template or scripting engine is allowed, and a check refuses one. See [the expression language](expressions.md). This part is in review.
-
+- [Security model](security-model.md): which threats these principles answer.
+- [Architecture](../architecture/index.md): the invariants, with the check that holds each.

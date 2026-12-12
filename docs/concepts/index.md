@@ -1,24 +1,68 @@
+---
+title: Concepts
+level: concepts
+status: exists
+question: What are the parts of the platform and how far is each built?
+---
+
 # Concepts
 
-<Status s="built" />
+**Question.** What are the parts of the platform and how far is each built?
 
-Launchway is a build and delivery platform. The documentation has three levels, and every page links down to the next.
-
-| Level | Section | Answers |
-|---|---|---|
-| 1 | **Concepts** (this section) | What an area is, why it exists and what it guarantees. One screenful and one diagram per area. |
-| 2 | [Architecture](../architecture/index.md) | How it works: components, flows, state, invariants, failure modes, design decisions. |
-| 3 | [Internals](../internals/index.md) and [Reference](../reference/index.md) | The mechanisms: schemas, SQL, algorithms, limits, errors and source files. |
+Each part of the platform has one Concepts page: what the part is for, its model, the guarantees it gives and the conditions under which each holds, what it does not do, and its status. [How to read these docs](../how-to-read.md) explains how the levels connect.
 
 ## Areas
 
-| Area | Maturity | In one sentence |
-|---|---|---|
-| [Quality gates and the judge](quality-gates.md) | Available | Every change passes the same checks, run with the main branch's rules. |
-| [Data layer](data-layer.md) | Available | All database access goes through one layer with bounded time, least-privilege logins and checked migrations. |
-| [Multi-tenancy](tenancy.md) | Available | Organizations are isolated by the database, not by application code. |
-| [Expression language](expressions.md) | In review | One language for conditions and values, checked when saved and metered when run. |
-| [Job queue](job-queue.md) | In review | Background work kept in the database, fair between Organizations. |
-| [Web application](web-app.md) | In development | The web interface: a dashboard of cards, Projects, repositories and pull requests. |
+### Foundations that exist
 
-Maturity labels mean: **Available**, on the main branch and covered by the checks. **In review**, written and on a branch. **In development**, being written now. **Next**, nothing written yet. The [roadmap](../roadmap.md) lists what is current. Terms are defined in the [glossary](../glossary.md).
+| Area | Status | In one sentence |
+|---|---|---|
+| [Organizations and isolation](tenancy.md) | Exists | A row-level policy in the database isolates Organizations from each other. |
+| [Data layer](data-layer.md) | Exists | All database access goes through one layer with bounded time, three logins, each with one holder, and checked migrations. |
+| [Expression language](expressions.md) | Exists | One language for conditions and values, checked when saved and metered when run. |
+| [Job queue](job-queue.md) | Exists | Background work is kept in the database and shared fairly between Organizations. |
+
+### In development
+
+| Area | Status | In one sentence |
+|---|---|---|
+| [API](api.md) | In development | One contract describes every operation, and every Organization route runs in one bound transaction. |
+| [Web application](web-app.md) | In development | A dashboard of cards, Projects, repository pages and pull requests, on preview data. |
+
+### Next
+
+| Area | Status | In one sentence |
+|---|---|---|
+| [Stations](next/stations.md) | Next | The program on the customer's side, which connects outbound only. |
+| [Storage placement](next/storage-placement.md) | Next | One interface for stored bytes, with a placement chosen per Organization. |
+| [Records](next/records.md) | Next | One record store seen as a dependency graph, an inventory and a change ledger. |
+| [Identity and access](next/identity-and-access.md) | Next | People, Stations and automated agents under one permission system. |
+| [Modules](next/modules.md) | Next | The way a product feature attaches to the platform; the migration part is built. |
+
+Two further parts are named and have no page of their own: **pipelines and Flights**, and **delivery** (Launches and Clearances). The [product model](product-model.md#delivery) defines their terms, and nothing of either is built.
+
+## Your pipeline
+
+Two pages state what the platform does and does not control in a pipeline: [your pipeline is yours](your-pipeline-is-yours.md) and [protected pipeline definitions](protected-pipeline-definitions.md).
+
+## Cross-cutting pages
+
+| Page | Answers |
+|---|---|
+| [Product model](product-model.md) | What are Organization, Project, repository, pull request, Flight, Launch, Clearance, Station and cell? |
+| [Design principles](principles.md) | Which principles shape the platform, and which part carries each? |
+| [Security model](security-model.md) | What does the platform defend against, and where? |
+| [Scale model](scale-model.md) | What is a cell, and which bounds are tested? |
+
+## The levels
+
+| Level | Section | Answers |
+|---|---|---|
+| 1 | Concepts (this section) | What is it, and what does it guarantee? |
+| 2 | [Architecture](../architecture/index.md) | How does it work? Invariants, components, mechanism, failure modes, limits, trade-offs. |
+| 3 | [Internals](../internals/index.md) | How does it work exactly? Algorithm, state, locks, races, constants, tests. |
+| R | [Reference](../reference/index.md) | Which value? Tables, one row per identifier. |
+| Last section | [Developing Launchway](../development/index.md) | How is this project's own code built and checked? It binds no one who uses the platform. |
+
+**Up:** [How to read these docs](../how-to-read.md)  
+**Down:** [Architecture](../architecture/index.md)

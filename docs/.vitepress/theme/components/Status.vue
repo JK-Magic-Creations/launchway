@@ -1,23 +1,22 @@
 <script setup lang="ts">
-// The badge at the top of every page that describes a part of the product.
-//   built     on the main branch of the repository
-//   review    written, on a branch, being reviewed
-//   building  being written now
-//   next      the next part to be built; nothing is written yet
-import { withBase } from 'vitepress'
-const props = defineProps<{ s: 'built' | 'review' | 'building' | 'next' }>()
-const words = {
-  built: { label: 'Available', note: 'On the main branch and covered by the checks.', chip: 'merged' },
-  review: { label: 'In review', note: 'Written and on a branch; not yet on the main branch.', chip: 'review' },
-  building: { label: 'In development', note: 'Being written now. Details will change.', chip: 'building' },
-  next: { label: 'Next', note: 'The next area to be built. Nothing is written yet.', chip: 'planned' },
+// The status of a page, read from its front matter (`status: exists | in-development | next`). Layout.vue places it
+// above the page, so a page never types its own status.
+//   exists          on the main branch and covered by the checks
+//   in-development  on a branch (named by `branch` in the front matter) or being written; details can change
+//   next            not built; the page states what is fixed
+import { useData, withBase } from 'vitepress'
+const { frontmatter } = useData()
+const words: Record<string, { label: string; note: string; chip: string }> = {
+  exists: { label: 'Exists', note: 'On the main branch and covered by the checks.', chip: 'merged' },
+  'in-development': { label: 'In development', note: 'On a branch or being written. Details can change.', chip: 'building' },
+  next: { label: 'Next', note: 'Not built. The page states what is fixed.', chip: 'planned' },
 }
 </script>
 
 <template>
-  <p class="status-line" :class="props.s">
-    <span class="chip" :class="words[props.s].chip">{{ words[props.s].label }}</span>
-    <span class="status-note">{{ words[props.s].note }} <a :href="withBase('/roadmap.html')">Roadmap</a></span>
+  <p v-if="words[frontmatter.status]" class="status-line" :class="frontmatter.status">
+    <span class="chip" :class="words[frontmatter.status].chip">{{ words[frontmatter.status].label }}</span>
+    <span class="status-note">{{ words[frontmatter.status].note }}<template v-if="frontmatter.status === 'in-development' && frontmatter.branch"> The code this page describes is on the branch <code>{{ frontmatter.branch }}</code> and is not merged.</template> <a :href="withBase('/roadmap.html')">Roadmap</a></span>
   </p>
 </template>
 

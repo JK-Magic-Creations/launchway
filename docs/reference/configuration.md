@@ -1,0 +1,167 @@
+---
+title: "Configuration"
+level: reference
+status: exists
+question: "Which configuration value exists, and what is its default?"
+---
+
+# Configuration
+
+**Question.** Which configuration value exists, and what is its default?
+
+**Up:** [Reference](index.md)
+
+This page lists every Go configuration field, environment variable and server flag. The column "Where" is `main` unless it names a branch. A default of "none" means the field must be set. The page reads the structs in the source; the source wins.
+
+## Go configuration
+
+### `data.Config` (`kernel/data/pool.go`)
+
+| Field | Default | Meaning | Where |
+|---|---|---|---|
+| `URL` | none | The database address with the login and its password. The application connects as the application login. | `main` |
+| `MaxConns` | `DefaultMaxConns` (10) | The most connections the pool opens. | `main` |
+| `StatementTimeout` | `DefaultStatementTimeout` (30 s) | Ends a statement that runs longer. Set in every transaction. | `main` |
+| `LockTimeout` | `DefaultLockTimeout` (5 s) | Ends a statement that waits longer for a lock. | `main` |
+| `IdleInTxTimeout` | `DefaultIdleInTxTimeout` (30 s) | Ends a transaction that sits idle longer. | `main` |
+| `Name` | empty | The application name shown in the database's session list. | `main` |
+| `AcquireTimeout` | `DefaultAcquireTimeout` (5 s) | The longest a transaction waits for a free connection before `ErrPoolExhausted`. | `main` |
+| `AbandonGrace` | 30 s (`abandonGrace` in `kernel/data/tx.go`) | How long the connection of an abandoned transaction waits for its statement before it is closed. | `main` |
+
+### `data.MigrateConfig` (`kernel/data/migrate.go`)
+
+| Field | Default | Meaning |
+|---|---|---|
+| `URL` | none | The database address with the owner login. |
+| `Logins` | none | `setup.Logins`: `Owner`, `App` and `Read`, three different lower-case identifiers of at most 40 characters. |
+| `LockTimeout` | `DefaultMigrateLockTimeout` (2 s) | How long a statement of a migration waits for a lock before it is tried again. |
+| `LockRetries` | `DefaultMigrateLockRetries` (10) | How many times a migration that gave up on a lock is tried again. |
+| `Clock` | none | Where the runner reads the time; required (`ErrNoClock`). |
+
+### `data.TxOptions` (`kernel/data/tx.go`)
+
+| Field | Default | Meaning |
+|---|---|---|
+| `Isolation` | `ReadCommitted` | The isolation level. |
+| `ReadOnly` | false | The database refuses a write (`ErrReadOnly`). |
+| `RerunUpTo` | 0 | How many more times the function may run after a serialization failure or a deadlock. `DefaultRerun` (5) is a constant for callers that choose to rerun. |
+| `Check` | nil | Runs after the function and before the commit; a refusal rolls back with `ErrCheckFailed`. |
+| `Unbound` | false | Says the transaction is bound to no Organization. A transaction needs exactly one of `Check` and `Unbound` (`ErrNoCheck`). |
+
+### `tenancy.Options` (`kernel/tenancy/internal/core/door.go`)
+
+| Field | Default | Meaning |
+|---|---|---|
+| `ReadOnly` | false | A read-only transaction; a suspended Organization is served. |
+| `Isolation` | `ReadCommitted` | The isolation level. |
+| `RerunUpTo` | 0 | How many more times the function may run after a conflict. |
+
+### `admin.Config` (`kernel/tenancy/internal/core/cell.go`)
+
+| Field | Default | Meaning |
+|---|---|---|
+| `Name` | none | The cell's name, lower-case words joined by hyphens, at most 40 characters (`ErrNoCell`). |
+| `Pool` | none | The write pool, on the application login (`ErrNoPool`). |
+| `ReadPool` | nil | The pool on the read login. When nil, read-only work runs on `Pool` in a read-only transaction. |
+| `Clock` | none | The clock for global-work events and idempotency expiry (`ErrNoClock`). |
+
+### `admin.SweepOptions` (`kernel/tenancy/internal/core/sweep.go`)
+
+| Field | Default | Meaning |
+|---|---|---|
+| `BatchSize` | `data.BulkChunk` (1,000) | The most rows one transaction deletes. |
+| `MaxBatches` | 0 (no limit) | Ends a call after this many batches. |
+
+### `operate.Config` (`kernel/jobs/operate/queue.go`)
+
+All fields are on `main`. A zero value means the default.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `Cell` | none | The cell whose database the queue works in. |
+| `Registry` | none | What the server can run; sealed by `NewQueue`. |
+| `Clock` | none | Measures how long handlers ran and how long an idle server waited. |
+| `StateClock` | nil | When nil, the database's clock decides every time comparison. For tests. |
+| `Observer` | silent | Told what happens. |
+| `Server` | unique name | This server's name in leases and schedule records. |
+| `Concurrency` | `DefaultConcurrency` (4) | Jobs run at once. |
+| `Lease` | `DefaultLease` (30 s) | How long a claim lasts. Renewed every third of it. |
+| `Poll` | `DefaultPoll` (1 s) | How long an idle worker waits before it looks again. |
+| `Tick` | 1 s | How often the server looks at schedules and singletons. |
+| `Retry` | base 2 s, limit 10 min | Back-off between attempts. |
+| `Hold` | 30 s | How long a suspended Organization is left alone. |
+| `MaxLeaked` | `DefaultMaxLeaked` (3) | Runs that ignored cancellation before the kind is parked. |
+| `Hang` | `DefaultHang` (5 min) | The longest a singleton may go without progress. |
+| `Pool` | `DefaultPool` (10) | The write pool's size; handlers and heartbeat may hold at most half. |
+| `TxLimit` | `DefaultTxLimit` (30 s) | The pool's limit on an idle transaction. |
+| `FullRecheck` | 5 s | The longest an Organization at its limit waits when no job ends. |
+| `ViewEvery` | `DefaultViewEvery` (10 s) | How often a server reads the cell's counts for the Observer. |
+| `PeerEvery` | `DefaultPeerEvery` (5 s) | How often a server says it is alive. |
+| `FoldEvery` | `DefaultFoldEvery` (1 s) | How long a fold waits when nothing is left to fold. |
+
+### `api.Config` (`kernel/api/server.go`)
+
+All fields are on `api`. Only `Logger`, `Clock`, `CursorKeys` and `Cell` are required.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `Core` | the embedded `core.yaml` | Overrides the core contract; for tests. |
+| `Modules` | none | The modules whose operations the server serves. |
+| `Organizations` | none | Finds the Organization of a route; required with an Organization route. |
+| `Platform` | none | Opens the transaction of a global route that changes something. |
+| `Authenticator` | `RefuseAll()` | Refuses every request that needs a credential. |
+| `Authorizer` | `DenyAll()` | Allows nothing. |
+| `Limiter` | `NewTokenBucket(Clock, DefaultBuckets())` | The rate limiter. |
+| `Auditor` | `LogAuditor(Logger)` | Receives one record for each changing request. |
+| `Metrics` | none | Counts. |
+| `Ready` | none | The checks of the readiness route. |
+| `Logger`, `Clock` | none | Required. |
+| `CursorKeys` | none | At least one key of at least 32 bytes; the first signs, all verify. |
+| `Pause` | `wait.For` | Waits for a stream's heartbeat. |
+| `StreamGrace` | 5 s | How long a stream's handler has to return after the stream ended. |
+| `PurgeEvery` | 5 min | The rest between passes that remove expired idempotency keys. |
+| `StreamRecheckFailures` | 3 | Failed re-checks in a row before a stream is closed as unverified. |
+| `StreamUnverifiedMax` | 5 min | The longest a stream goes without a successful re-check. |
+| `TrustedProxies` | none | Peers whose `X-Forwarded-For` is believed. |
+| `MaxInFlight` | 4096 | Requests served at once. |
+| `MaxInFlightPerOrganization` | 256 | Requests of one Organization served at once. |
+| `ReadyCacheFor` | 2 s | How long a readiness answer is reused. |
+| `Cell` | none | The cell's name, written on every audit record. |
+| `UncheckedResponses` | false | Switches off the check of each response against the contract. |
+
+### `api.BucketConfig` and `api.Bucket` (`kernel/api/limiter.go`)
+
+`DefaultBuckets()` sets the values. A `Bucket` has `PerSecond` and `Burst`. All on `api`.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `Caller` | 50 a second, burst 100 | Limit of one caller. |
+| `Organization` | 200 a second, burst 400 | Limit of all callers of one Organization together. |
+| `Address` | 100 a second, burst 200 | Requests of one address from no known caller. |
+| `AuthFailure` | 0.5 a second, burst 10 | Refused credentials of one address and one credential. |
+| `AuthFailureAddress` | 20 a second, burst 500 | All refused credentials of one address. |
+| `StreamsPerCaller` | 8 | Streams open at once for a caller. |
+| `StreamsPerOrganization` | 64 | Streams open at once for an Organization. |
+| `MaxKeys` | 100,000 | Keys held in each table of the limiter. |
+
+### `expression.Limits` (`kernel/expression/limits.go`)
+
+All fields are on `main`. [Limits](limits.md#expression-language) lists the defaults and the highest values.
+
+## Environment variables
+
+No product code reads the environment. The variables that this project's own checks read are in [Make targets](../development/make-targets.md#variables).
+
+## Server flags
+
+The flags belong to `cmd/server` on the `api` branch (`cmd/server/serve.go`). On `main` the command prints one line and exits with status 2 if given an argument.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-listen` | `127.0.0.1:8080` | The address to listen on. |
+| `-cell` | `main` | The name of this cell. |
+| `-database-url-file` | none, required | A file holding the database address (the application login). |
+| `-cursor-key-file` | none, required | A file holding the key that signs cursors, at least 32 bytes. |
+| `-trusted-proxies` | empty | Networks in CIDR form, separated by commas, whose `X-Forwarded-For` is believed. |
+
+`server contract` prints the merged contract and exits.

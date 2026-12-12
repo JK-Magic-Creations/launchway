@@ -1,0 +1,122 @@
+---
+title: "Layers and import rules"
+level: architecture
+status: exists
+question: "Which package may import which, and how is that enforced?"
+---
+
+# Layers and import rules
+
+**Question.** Which package may import which, and how is that enforced?
+
+**Up:** [Developing Launchway](index.md) · [Principles](../concepts/principles.md)  
+**Down:** [Rules](rules.md) · [Architecture tests](gates/archtest.md)
+
+Two mechanisms hold the structure. The **import rules** in `tools/archtest/imports_test.go` decide which package may import which, through any chain of imports. The **bans** in `quality/rules.json` give each dangerous construct a home package and refuse it everywhere else. Both run in the `arch` gate and in the judge.
+
+## Rules
+
+Each rule is applied to the import graph of the repository, and a violation is reported with the chain of imports that causes it.
+
+| Rule | Meaning | Test |
+|---|---|---|
+| Nothing imports a command. | `cmd/*` is the top of the graph. | `TestImportRulesHoldInRepository` |
+| The kernel never imports a module. | Modules depend on the kernel, never the reverse. | `TestImportRulesHoldInRepository` |
+| A module never imports another module. | Modules reach each other through the kernel. | `TestImportRulesHoldInRepository` |
+| Product code never imports the tools. | `kernel`, `modules` and `cmd` do not reach `tools/*`. | `TestImportRulesHoldInRepository` |
+| Test helpers are for test files only. | `internal/testlib` is imported only by test files, apart from its own packages. | `TestImportRulesHoldInRepository` |
+| A module gets its transactions from the tenancy part. | A module package never imports `kernel/data` directly. | `TestImportRulesHoldInRepository` |
+| Only a closed list imports the data layer. | See the next section. | `TestTheDataLayerHasExactlyTheseImporters` |
+| Every package is in a known layer. | `kernel`, `modules`, `cmd`, `tools` or `internal/testlib`. | `TestImportRulesHoldInRepository` |
+| A file has no build tag that hides it. | Only operating systems, architectures, `unix` and Go releases may constrain a file; a file that no platform builds is refused. | `TestImportRulesHoldInRepository` |
+
+The fixtures that make each rule refuse are in `TestImportRulesRefuseViolations`.
+
+```mermaid
+%% alt: The import rules are applied in order to every import, and an import that passes all of them is allowed.
+flowchart TB
+  I["package A imports package B"] -- "first rule" --> C{"B is under cmd?"}
+  C -- "yes" --> X["refused"]
+  C -- "no" --> K{"A is kernel and B is a module?"}
+  K -- "yes" --> X
+  K -- "no" --> M{"A and B are different modules?"}
+  M -- "yes" --> X
+  M -- "no" --> T{"A is product code and B is under tools?"}
+  T -- "yes" --> X
+  T -- "no" --> L{"B is under kernel/data and A is not on the closed list?"}
+  L -- "yes" --> X
+  L -- "no" --> OK["allowed"]
+```
+
+*Figure: An import is refused by the first rule it breaks, and the data layer is guarded by a closed list instead of a layer rule.*
+
+## Closed importer lists
+
+A **closed list** names every package that may use a capability. A test or a rule pins the list, so growing it is a change to a protected file and shows in review.
+
+| Capability | Members | Pinned by | Where |
+|---|---|---|---|
+| Import `kernel/data` | `kernel/data`, `kernel/tenancy`, `cmd/server`, `tools/migcheck`, `internal/testlib` | `TestTheDataLayerHasExactlyTheseImporters` | `main` |
+| Import `kernel/tenancy/admin` (rule `tenancy-admin`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`, `internal/testlib/wall/example`; `kernel/jobs/operate`; `kernel/api` and `cmd/server` on `api` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main`, `api` |
+| Call `admin.Global` (rule `global-work`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`; `kernel/jobs/operate` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main` |
+| Call `tenancy.InOrg` in product code (rule `org-door`) | `kernel/tenancy`, `kernel/tenancy/internal/core`, `kernel/api/internal/door`, and the wall suite packages | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `api` |
+| Import `kernel/jobs/operate` (rule `jobs-operate`) | `kernel/jobs`, `kernel/jobs/operate` | `TestEveryRuleHasAFixtureThatIsRefused` | `main` |
+| Call `admin.PlatformWork` (rule `platform-work`) | `kernel/tenancy`, `kernel/tenancy/admin`, `kernel/api` | `TestEveryRuleHasAFixtureThatIsRefused` | `api` |
+
+```mermaid
+%% alt: Only the listed packages reach the data layer and the admin part of tenancy, and a request reaches InOrg only through the door.
+flowchart LR
+  TEN["kernel/tenancy"]
+  ADM["kernel/tenancy/admin"]
+  DAT["kernel/data"]
+  MIG["tools/migcheck"]
+  SRV["cmd/server"]
+  DOOR["kernel/api/internal/door"]
+  OP["kernel/jobs/operate"]
+  MOD["modules/*"]
+  TEN -- "imports, closed list" --> DAT
+  MIG -- "imports, closed list" --> DAT
+  SRV -- "imports, closed list" --> DAT
+  DOOR -- "calls InOrg, rule org-door" --> TEN
+  OP -- "imports, rule tenancy-admin" --> ADM
+  MOD -. "refused by rule tenancy-admin" .-> ADM
+  MOD -. "refused: a module gets its transactions from tenancy (import rule)" .-> DAT
+```
+
+*Figure: Modules reach rows only with the `Scope` the kernel gives them, because the packages that can name any Organization or open the database have closed lists.*
+
+## Homes
+
+A **home** is the one package allowed to use a banned construct. The table lists, for each home package on `main`, the rules for which it is a home. The rules `retry-loop` (homes `kernel/wait`, `kernel/jobs/operate` and `kernel/data`) and `jobs-operate` are on `main`; the rules on the `api` branch add `org-door` and `platform-work`.
+
+| Home package | Rules it is the home of |
+|---|---|
+| `kernel/clock` | `clock`, `clock-real` |
+| `kernel/data` | `sql-text`, `database-driver`, `driver-paths`, `statement-call`, `unbound-transaction`, `embedded-sql` |
+| `kernel/data/setup` | `embedded-sql` |
+| `kernel/expression` | `expression-library` |
+| `kernel/httpclient` | `http-default`, `http-client`, `http-proxy`, `http-transport`, `http-roundtripper` |
+| `kernel/invariant` | `panic`, `recover` |
+| `kernel/proc` | `process`, `script-conversion` |
+| `kernel/spawn` | `goroutine`, `waitgroup-go`, `errgroup`, `recover`, `spawn-result` |
+| `kernel/tenancy`, `kernel/tenancy/admin` | `tenancy-admin`, `global-work`; `kernel/tenancy` also `scope-from-context` |
+| `kernel/tenancy/internal/core` | `unbound-transaction` |
+| `kernel/wait` | `sleep`, `timers` |
+| `tools/migcheck` | `unbound-transaction` |
+| `tools/internal/report` | `error-text` |
+| `internal/testlib` and its packages | the test-helper side of `process`, `environment`, `error-text`, the data and tenancy rules, `embedded-sql`, `recover`; `root-context` in `internal/testlib/cleanup`; `wall-tested` in `internal/testlib/wall/leaky` |
+| `kernel/config` | `environment`. The package does not exist, so no product code may read the environment. |
+
+A rule with an empty home has no package that may use its construct. Examples are `random`, `unsafe`, `reflection`, `init` and `package-var`. [Rules](rules.md) lists every ban with its replacement.
+
+## Verification
+
+| Gate or test | What it holds |
+|---|---|
+| `arch` gate | Runs `tools/archtest` and `tools/migcheck`: the import rules, every ban, the layers. |
+| `TestImportRulesHoldInRepository` | The repository obeys the import rules and sees at least ten packages, so the rule cannot pass by seeing nothing. |
+| `TestImportRulesRefuseViolations` | Each import rule refuses a fixture tree that breaks it. |
+| `TestEveryRuleHasAFixtureThatIsRefused` | Each entry of `bans` refuses a fixture. |
+| `TestTheReflectionHomesArePinned`, `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | The homes of the reflection and door rules are exactly the listed ones. |
+
+Not tested: that a closed list is the right list. A change to a list is a design decision, and review is the only check on it.

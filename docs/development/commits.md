@@ -1,6 +1,13 @@
+---
+title: Commit conventions
+level: how-to
+status: exists
+question: "How is a commit written?"
+---
+
 # Commit conventions
 
-<Status s="built" />
+**Up:** [Developing Launchway](index.md)
 
 - One idea per commit, with a plain message that says what changed and why.
 - Small commits. A reviewer reads each one.
@@ -15,8 +22,8 @@ A commit is one saved change with a note. Small commits with a clear note let a 
 
 ## A good message
 
-The first line says what changed, in plain words, in about 70 characters. A short paragraph below it says why. For example: "Refuse a login that can change the database shape" on the first line, then two sentences about the risk it removes.
+The first line says what changed, in plain words, in 70 characters or fewer. A short paragraph below it says why. For example: "Refuse a login that can change the database shape" on the first line, then two sentences about the risk it removes.
 
 ## Before it is merged
 
-The gates run on every change, and the judge runs them with the main version's rulebook. See [the judge](../concepts/quality-gates.md) and [the review standard](review-standard.md).
+The gates run on every change, and the judge runs them with the main version's rulebook. See [the judge](gates/index.md) and [the review standard](review-standard.md).

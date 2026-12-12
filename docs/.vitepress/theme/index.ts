@@ -1,13 +1,13 @@
 import DefaultTheme from 'vitepress/theme'
 import type { Theme } from 'vitepress'
 import Landing from './components/Landing.vue'
-import Status from './components/Status.vue'
+import Layout from './Layout.vue'
 import './custom.css'
 
 export default {
   extends: DefaultTheme,
+  Layout,
   enhanceApp({ app }) {
     app.component('Landing', Landing)
-    app.component('Status', Status)
   },
 } satisfies Theme

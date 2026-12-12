@@ -24,9 +24,9 @@ func encodeDocs() []FuncDoc {
 			ex("url.encodePath('a b/c?d')", "'a%20b/c%3Fd'"), ex("url.encodePath('a//b/')", "'a//b/'"), bad("url.encodePath('a/../b')", "folder")),
 		doc("url.parse", "url", "Splits a URL into a map with scheme, host, port, path, query (a map from each name to the list of its values) and fragment, each written out the way it was sent, decoded. The URL must be absolute (have a scheme). A URL with a user name or password in it is an error, because it would be copied into logs.",
 			ex("url.parse('https://example.com:8443/a%20b?x=1&x=2#top').host", "'example.com'"), ex("url.parse('https://example.com:8443/a%20b?x=1&x=2#top').port", "'8443'"),
-			ex("url.parse('https://example.com/a%20b').path", "'/a b'"), ex("url.parse('https://e.com/?x=1&x=2').query.x", "['1', '2']"),
-			bad("url.parse('https://user:pw@example.com/')", "user name or password"), bad("url.parse('/just/a/path')", "scheme")),
-		doc("path.join", "path", "Joins the parts of a path with /, then tidies the result: a // or a . goes. It works on the text only and never looks at any file. A part that goes up a folder (a .. anywhere in it) is an error, and so is a part after the first that starts with /, since either can take the path out of the folder it is meant to stay in (use path.dir to go up on purpose, and path.inside to check a path stays in a folder).",
+			ex("url.parse('https://example.com/a%20b').path", "'/a b'"), ex("url.parse('https://example.com/?x=1&x=2').query.x", "['1', '2']"),
+			bad("url.parse('https://user:pw@example.com/')", "user name or password"), bad("url.parse('/a/path')", "scheme")),
+		doc("path.join", "path", "Joins the parts of a path with /, then tidies the result: a // or a . goes. It works on the text only and never looks at any file. A part that goes up a folder (a .. anywhere in it) is an error, and so is a part after the first that starts with /, since either can take the path out of the folder the earlier parts name (use path.dir to go up on purpose, and path.inside to check a path stays in a folder).",
 			ex("path.join(['a', 'b/', 'c'])", "'a/b/c'"), ex("path.join(['/a', 'b'])", "'/a/b'"), ex("path.join([])", "''"), bad("path.join(['a', '../c'])", "goes up a folder"), bad("path.join(['a', '/etc'])", "starts with /")),
 		doc("path.inside", "path", "True when the path is the folder or is inside it, once both are tidied (a path that is not absolute is taken as being in the folder). It works on the text only: no file is looked at, so a link in the real folders can still lead out of the folder. Use it on the result of path.join, or on a path that came from outside, before using the path.",
 			ex("path.inside('/work', 'a/b')", "true"), ex("path.inside('/work', '/work/a')", "true"), ex("path.inside('/work', '../etc')", "false"), ex("path.inside('/work', '/work2/a')", "false"), ex("path.inside('/work', '/work')", "true")),
@@ -204,7 +204,7 @@ func pathJoin(v ref.Val, limit int) (any, error) {
 func checkJoinPart(index int64, part string) error {
 	for _, element := range strings.Split(part, "/") {
 		if element == ".." {
-			return hinted(errf("path.join", "the part %q goes up a folder with .., which could leave the folder the path is meant to stay in", part),
+			return hinted(errf("path.join", "the part %q goes up a folder with .., which could leave the folder the earlier parts name", part),
 				"use path.dir(x) to go up a folder on purpose, and path.inside(folder, x) to check that a path stays inside a folder")
 		}
 	}

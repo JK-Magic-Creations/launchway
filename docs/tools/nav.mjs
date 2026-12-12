@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { pages } from './pages.mjs'
 
 const docs = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const EXCLUDED = [/^roadmap(\/|\.md$)/, /^contributing\//, /^development\//, /^tools\//, /^index\.md$/]
+const EXCLUDED = [/^roadmap(\/|\.md$)/, /^contributing\//, /^development\//, /^tools\//, /^index\.md$/, /^gates\.md$/]
 const slug = (f) => f.replace(/^learn\//, '').replace(/\.md$/, '')
 const inLearn = new Map(pages(docs).filter((f) => !EXCLUDED.some((r) => r.test(f))).map((f) => [slug(f), f]))
 const nav = JSON.parse(readFileSync(join(docs, 'learn/nav.json'), 'utf8'))

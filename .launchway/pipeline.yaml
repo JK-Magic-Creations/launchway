@@ -11,7 +11,7 @@
 # The shape: the quick gates run side by side, each in a pod of its own; the tests wait for all of them. Every
 # step blocks: there is no on_failure and no step that only reports.
 #
-# What today's platform cannot say, and what is used meanwhile, is written down in docs/platform-gaps.md.
+# What a CI runner must provide for the judge is written down in docs/development/ci-runner-requirements.md.
 #
 # TODO (docs): the documentation check covers relative links, anchors and spelling. Links to other sites and a
 # rendered documentation site are not checked yet.

@@ -112,7 +112,11 @@ func external(target string) bool {
 	return strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:")
 }
 
-// Links returns one problem for every relative link under root whose file or anchor does not exist.
+// Unwritten is the marker a page holds while it is not written. A page that holds it cannot be published.
+const Unwritten = "lw:unwritten"
+
+// Links returns one problem for every relative link under root whose file or anchor does not exist, and one for every page
+// that still holds the marker Unwritten.
 func Links(root string) ([]string, error) {
 	files, err := markdownFiles(root)
 	if err != nil {
@@ -129,6 +133,13 @@ func Links(root string) ([]string, error) {
 			return nil, err
 		}
 		cache[f] = own
+		held, err := holdsMarker(f)
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			problems = append(problems, fmt.Sprintf("%s: the page is not written (it holds the marker %q)", relative(root, f), Unwritten))
+		}
 		for _, l := range links {
 			if msg := judge(f, l, cache); msg != "" {
 				problems = append(problems, fmt.Sprintf("%s:%d: %s", relative(root, f), l.line, msg))
@@ -174,4 +185,13 @@ func relative(root, file string) string {
 		return rel
 	}
 	return file
+}
+
+// holdsMarker says whether a file contains the marker of a page that is not written.
+func holdsMarker(path string) (bool, error) {
+	text, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return false, fmt.Errorf("read %s: %w", path, err)
+	}
+	return strings.Contains(string(text), Unwritten), nil
 }

@@ -1,0 +1,106 @@
+---
+title: "Make targets"
+level: reference
+status: exists
+question: "Which make target does what?"
+---
+
+# Make targets
+
+**Question.** Which make target does what?
+
+**Up:** [Build and check](build-and-check.md)
+
+Source: `Makefile`. `make` with no target prints the same help (`.DEFAULT_GOAL := help`). Every command runs under the Go release that `go.mod` names (`scripts/ci/toolchain.sh print`); the `Makefile` stops with the reason when that release cannot run.
+
+## Targets
+
+| Target | What it does | Source |
+|---|---|---|
+| `help` | Prints the main targets. | `Makefile` |
+| `check` | Installs the tools, then runs every gate in order and prints a table of results and times. A failed gate does not stop the others. `judge-e2e` runs only when a protected path differs from the merge base with `main` (`JUDGE_E2E_WHEN=changed`). | `scripts/check.sh` |
+| `prepush` | The same as `check`. | `Makefile` |
+| `gates` | Prints the gate names on one line, in run order. The judge reads this list. | `Makefile` |
+| `judge` | Runs `scripts/ci/judge.sh refs/heads/main` and prints the script's exit status last, because `make` reports a failed recipe as status 2. | `scripts/ci/judge.sh` |
+| `tools` | Checks the toolchain, installs the eight pinned tools into `bin/tools`, and builds the five gate tools. | `Makefile` |
+| `toolchain` | Fails with the reason when the Go release of `go.mod` cannot run. | `scripts/ci/toolchain.sh` |
+| `warm` | Builds and vets every package and builds every test binary without running it, so the judge can seed the build cache of a run. | `Makefile` |
+| `generate` | Regenerates the committed query code with `sqlc` and the call tables with `walltable`. | `Makefile` |
+| `kernel-ci-image` | Builds an image that meets the CI-runner prerequisites from `deploy/images/kernel-ci/Containerfile` with `podman`; the pipeline file does not name it. | `Makefile` |
+| `timing` | The periodic check of time of the expression package: every wall-clock bound in its tests, and the time of every function (`LAUNCHWAY_TIMING=1`). Not a gate; run it on a quiet machine. | `Makefile` |
+| `fuzz` | Fuzzes `FuzzCheck` and `FuzzEval` of the expression package for longer than `check` does (`FUZZTIME`, 30 seconds each). Not a gate. | `Makefile` |
+
+## Gates
+
+Each gate is a target of the same name, in this order.
+
+| Gate | Command | Refuses |
+|---|---|---|
+| `fmt` | `scripts/quality/go-hygiene.sh fmt` | Code that `gofmt` or `goimports` would change. |
+| `vet` | `scripts/quality/go-hygiene.sh vet` | Anything `go vet` reports. |
+| `tidy` | `scripts/quality/go-hygiene.sh tidy` | A `go.mod` or `go.sum` that `go mod tidy` would change. |
+| `generated` | `scripts/quality/generated.sh`, then `walltable -check` | Committed code that differs from what `sqlc` or `walltable` generates. |
+| `arch` | `go test -count=1 -race -cover ./tools/archtest ./tools/migcheck`, then `covercheck` | A broken rule of [Rules](rules.md), a migration or query that breaks the data conventions, drift between the pipeline and the `Makefile`. |
+| `lint` | `scripts/quality/lint-go.sh` | A finding of `golangci-lint` under `.golangci.yml`. |
+| `lint-shell` | `scripts/quality/lint-shell.sh` | A finding of `shellcheck` at style severity in any script. |
+| `docs` | `doccheck .`, then `scripts/quality/spell.sh` | A broken relative link or anchor in Markdown; a misspelling. |
+| `vulncheck` | `scripts/security/vulncheck.sh` | A reachable known vulnerability. |
+| `licenses` | `scripts/security/licenses.sh` | A dependency with a license that `quality/rules.json` does not list. |
+| `secrets` | `scripts/security/secrets.sh` | A secret in any branch of the history. |
+| `judge-e2e` | `scripts/ci/judge-e2e.sh` | A judge that gives another exit status than expected on one of six changes. |
+| `test` | `go test -count=1 -race -cover` over every package except `tools/archtest` and `tools/migcheck`, then `covercheck` | A failing test; a package below the coverage floor. |
+
+## Pinned tools
+
+| Tool | Version | Installed by |
+|---|---|---|
+| `golangci-lint` | v2.15.0 | `go install`, or copied from `/opt/kernel-ci/tools` after its checksum matches |
+| `govulncheck` | v1.10.0 | the same |
+| `go-licenses` | v2.0.1 | the same |
+| `gitleaks` | v8.30.1 | the same |
+| `goimports` | v0.54.0 | the same |
+| `misspell` | v0.8.0 | the same |
+| `sqlc` | v1.31.1 | the same |
+| `shellcheck` | v0.11.0 | `scripts/security/install-shellcheck.sh`, a download with a pinned checksum, or copied from `/opt/kernel-ci/tools` |
+
+The gate tools `doccheck`, `covercheck`, `lintfilter`, `protect` and `walltable` are built from `tools/` into `bin/tools/bin`. The stamp that marks them built is keyed by the content of `tools/` and by the toolchain.
+
+## Variables
+
+| Variable | Effect | Source |
+|---|---|---|
+| `IMAGE` | Name of the image that `kernel-ci-image` builds; default `localhost/kernel-ci:` and the toolchain. | `Makefile` |
+| `JUDGE_E2E_WHEN` | `changed` makes `judge-e2e` run only when a protected path changed. `check` sets it. | `scripts/ci/judge-e2e.sh` |
+| `JUDGE_E2E_SCENARIOS` | `basic` runs only the first two scenarios. | `scripts/ci/judge-e2e.sh` |
+| `JUDGE_ENGINE` | `none` makes the judge use no container engine. | `scripts/ci/judge.sh` |
+| `JUDGE_SANDBOX` | `none` makes the judge run without the sandbox. | `scripts/ci/judge.sh` |
+| `LAUNCHWAY_TEST_POSTGRES` | The address of the test PostgreSQL; by default `scripts/ci/test-postgres.sh ensure` starts one with Podman. `scripts/ci/go-env.sh` sets a default line, and `scripts/ci/test-postgres.sh up` prints the address of a new server. | `Makefile`, `internal/testlib/postgres.go`, `scripts/ci/go-env.sh`, `scripts/ci/test-postgres.sh` |
+| `JUDGE_SANDBOX` | `auto` (default) uses `bwrap` when it works; `none` runs without a sandbox. | `scripts/ci/judge.sh` |
+| `JUDGE_ENGINE` | `none` uses no container engine, whatever the host has; the database address is then read as data. This is the pipeline step's case and the case of a judge run inside a judge's sandbox. | `scripts/ci/judge.sh` |
+| `JUDGE_POSTGRES_IMAGE` | The PostgreSQL image for the judge's run. | `scripts/ci/judge.sh` |
+| `LAUNCHWAY_JUDGE` | Set by the judge to 1 in its run. Setting it elsewhere can only make a run local. | `scripts/ci/toolchain.sh`, `scripts/ci/judge-e2e.sh` |
+| `LAUNCHWAY_INPUT_JUDGE_ORIGIN`, `LAUNCHWAY_COMMIT`, `LAUNCHWAY_EVENT`, `LAUNCHWAY_PULL_REQUEST_INTO` | Set by the pipeline for the judge step: the canonical repository address, the commit, the event and the target branch. | `.launchway/pipeline.yaml` |
+| `GATE_RESULT_FILE` | The file a gate writes `skipped` to when it did not need to run. | `scripts/check.sh` |
+| `NAME`, `PORT`, `POSTGRES_IMAGE`, `CONTAINER_ENGINE` | The container name, listening socket, image and engine (`podman` or `docker`) of the test server. | `scripts/ci/test-postgres.sh` |
+| `DOCS_CHROME` | The path of a Chromium used to draw the diagrams of this site. | `docs/tools/render-diagrams.mjs` |
+
+## In development
+
+These targets exist on the branch `web-gates`, not on `main`. They are in the `GATES` list of that branch before `judge-e2e`. See [Web gates](gates/web-gates.md).
+
+| Target | What it does |
+|---|---|
+| `web-install` | Installs the packages of `web` and `docs` from the lock files and checks them. |
+| `web-format`, `web-lint`, `web-typecheck` | Format, lint and type checks of `web/src`. |
+| `web-build` | The production build and its contents. |
+| `web-security` | Advisories, licenses, unsafe HTML, frames, trusted types. |
+| `web-secrets` | The secret scan for the web tree. |
+| `web-architecture` | Import boundaries of `web/src`. |
+| `web-ratchets` | Ratchet files against the merge base. |
+| `web-test` | Unit tests with coverage. |
+| `web-e2e-1`, `web-e2e-2`, `web-e2e-3` | Browser tests in three shards. |
+| `web-accessibility-1`, `web-accessibility-2` | Accessibility checks in two shards. |
+| `web-performance` | Request and size budgets. |
+| `web-e2e`, `web-accessibility`, `web-advisories` | Not gates: the runs of all shards at once and the advisory snapshot refresh. |
+
+The branch `docs-current` adds the gate `docs-current` after `docs`: it fails when a change to code does not change the pages of its area. It is in development.

@@ -1,0 +1,44 @@
+---
+title: "Add a migration"
+level: how-to
+status: exists
+question: "How do I change the schema?"
+---
+
+# Add a migration
+
+**Question.** How do I change the schema?
+
+**Up:** [Migrations](../architecture/data/migrations.md)
+
+## Steps
+
+1. Find the source: `kernel/data/migrations` for the kernel, `modules/<name>/migrations` for a module. Take the next number, written with four digits, with no gap: `0005_add_color.sql` after `0004_...`. Never edit a migration that has been applied; the runner refuses it (`ErrChanged`).
+2. Write only statements the check lists, each in the checked form: `CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY IF EXISTS`, `COMMENT` and `SELECT kernel.wall('schema.table')`. Name the schema in every object, and use only the schema of the source.
+3. Choose the file kind:
+   - A change that runs in a transaction: `NNNN_name.sql`.
+   - An index on a table made by an earlier file: its own file `NNNN_name.notx.sql` holding the one statement, `CREATE INDEX CONCURRENTLY IF NOT EXISTS`.
+   - Removing a column or constraint, or renaming: `NNNN_contract_name.sql`, in a release after no running build reads the old name.
+4. Add in steps when the table already has rows. A new column is nullable or has a constant default. A constraint is `NOT VALID` in one file and `VALIDATE CONSTRAINT` in a later one. A `NOT NULL` is a validated `CHECK (col IS NOT NULL)` and then `SET NOT NULL`. A change of type is a new column, a fill, a switch and a contract file. No migration statement writes rows, so the fill runs as application code in batches inside `InOrg`, not as a migration.
+5. Do not write `GRANT`, `CREATE SCHEMA`, `CREATE POLICY` or `CREATE FUNCTION` (the kernel source may hold the last as `quality/rules.json` lists it). The runner makes the schema and sets the rights after each file.
+6. Run the checks: `make arch`. A finding names the rule and the change to make.
+7. Run the tests that migrate: `make test`. The test template database is rebuilt when any migration changes.
+8. Deploy the migration before the build that needs it. `VerifySchema` returns `ErrBehind` when the schema lacks a migration the build has, and accepts a schema ahead of it; no server calls it on `main`.
+
+## What the gates check
+
+| Gate | Rule or test | What it refuses |
+|---|---|---|
+| `arch` | Statement rules (32), such as `unlisted-statement`, `schema-qualified`, `own-schema`, `forbidden-type`, `column-default`, `volatile-default`, `add-column-not-null`, `set-not-null`, `constraint-not-valid`, `unique-using-index`, `index-concurrently`, `notx-shape`, `drop`, `rename`, `alter-type`, `security-definer`, `identifier` | A statement or form outside the list, with the safe form in the message |
+| `arch` | Catalog rules (20), such as `primary-key-uuid`, `time-column`, `status-check`, `boolean-column`, `scope-column`, `naming`, `unvalidated-constraint`, `foreign-key-index` | A migrated database that breaks the conventions |
+| `test` | `TestMigrateRefusesFilesThatBreakTheRules` | A gap, repeat or bad name in the numbers, an empty file, a source registered twice |
+| `test` | `TestMigrateRefusesAChangedPastMigration`, `TestMigrateRefusesAMissingPastMigration`, `TestPlanRefusesAMigrationAddedBehindTheLedger` | A changed, missing or out-of-order migration |
+| `test` | `TestAFailedConcurrentIndexIsFoundAndRefused` | An invalid index left by a file |
+
+[Migrations](../architecture/data/migrations.md#rules-for-a-migration) gives the reason for each rule.
+
+## Done when
+
+- `make arch` reports no finding and the migration tests pass.
+- The file is numbered one above the source's highest and has not changed since it was committed.
+- Every table made is walled (see [Add a walled table](add-a-walled-table.md)) or listed as global in `quality/rules.json` with a reason.

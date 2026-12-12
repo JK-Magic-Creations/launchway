@@ -1,40 +1,62 @@
-# Build and check
+---
+title: "Developing Launchway"
+level: contributing
+status: exists
+question: "How is this project's own code built and checked?"
+---
 
-<Status s="built" />
+# Developing Launchway
 
-This page is for people who want to read, build or change the code.
+**Question.** How is this project's own code built and checked?
 
-## What you need
+**Up:** [How to read these docs](../how-to-read.md)  
+**Down:** [Build and check](build-and-check.md) · [Gates](gates/index.md) · [How to contribute](../contributing/index.md)
 
-Go (the version named in `go.mod`), `make`, `git`, `curl`, `tar` and `xz`, a C compiler for the migration checker, and either Podman or a PostgreSQL server for the tests that need a database. The first run needs network access to install the pinned tools into `bin/tools`.
+This section describes how this project's own code is built and checked. None of it is required of anyone who uses the platform: an Organization sets up its own pipelines and environment, and the platform does not impose these tools or rules (see [Your pipeline is yours](../concepts/your-pipeline-is-yours.md)).
 
 ## Build and check
 
-```text
-make check      # every gate, in the order the pipeline runs them, with the time each took
-make help       # the gates one by one
-make fmt        # one gate, for any gate named in make help
-```
+| Page | Holds |
+|---|---|
+| [Build and check](build-and-check.md) | Prerequisites, the test database and the order of the gates. |
+| [Make targets](make-targets.md) | Every `make` target. |
+| [Repository layout](repository-layout.md) | What each directory holds. |
+| [CI runner requirements](ci-runner-requirements.md) | What a runner must provide for this project's own pipeline. |
 
-`make check` must pass with no findings before you commit. It runs exactly what the pipeline runs. There is one definition of each gate, in the make file, and the pipeline calls the same targets. See [make targets](../reference/make-targets.md).
+## Gates and the judge
 
-```mermaid
-%% alt: make check runs the quick gates first: fmt, vet, tidy, generated, arch, lint, lint-shell, docs, vulncheck, licenses and secrets. Then the judge's end-to-end test when a protected file changed, then the tests with the race detector and the coverage floor.
-flowchart LR
-  Q["fmt, vet,<br/>tidy,<br/>generated"] --> A["arch"] --> L["lint"] --> D["docs"] --> S["vulncheck,<br/>licenses,<br/>secrets"] --> J["judge-e2e"] --> T["test"]
-```
+| Page | Holds |
+|---|---|
+| [Gates](gates/index.md) | The gates, their invariants and the order they run in. |
+| [The judge](gates/judge.md) | How a change is checked by the rules of the target branch. |
+| [Judge threat model](gates/judge-threat-model.md) | What the judge defends against and its known limits. |
+| [Judge stages](gates/judge-stages.md) | The stages of a run, with constants and tests. |
+| [Web gates](gates/web-gates.md) | The gates for the web application. |
+| [Architecture tests](gates/archtest.md) | The tests that hold import rules, bans and the shape of the tree. |
+| [Layers and import rules](layers.md) | Which package may import which. |
+| [Rules](rules.md) | Every ban, its home package and its replacement. |
+| [Migration check](migration-check.md) | The development tool that refuses a migration that breaks the data conventions. |
+| [Gates reference](../gates.md) | The tables of gates, judge statuses and messages. |
 
-## The gates
+## Changing the code
 
-Every gate blocks. There is no baseline, no allow-list, no suppression comment and no switch to turn a gate off. [The gates](../gates.md) lists each gate, what it refuses and what to do instead. For example, code cannot call `time.Now` or `time.Sleep` directly, start a process or make an HTTP client, because one package for each does those things safely.
+| Page | Holds |
+|---|---|
+| [Add a walled table](add-a-walled-table.md) | The files a new walled table touches. |
+| [Add a migration](add-a-migration.md) | A schema change under the rules. |
+| [Add a query](add-a-query.md) | A generated query. |
+| [Add a job kind](add-a-job-kind.md) | A new kind of job. |
+| [Add an API operation](add-an-api-operation.md) | A new operation of the contract. |
+| [Add a rule or a gate](add-a-rule-or-gate.md) | A new ban or check. |
+| [The review standard](review-standard.md) | What a change meets before it is merged. |
+| [Commit conventions](commits.md) | The form of a commit. |
+| [This documentation site](this-site.md) | How a page is added and checked. |
 
-## The judge
+## Contributing
 
-A change cannot weaken the checks that judge it. See [the judge](../concepts/quality-gates.md). `make judge` runs it locally.
-
-## More
-
-- [Add a migration, a query or a rule](adding-things.md)
-- [The review standard](review-standard.md)
-- [Commit conventions](commits.md)
-- [This documentation site](this-site.md)
+| Page | Holds |
+|---|---|
+| [How to contribute](../contributing/index.md) | What to read before a pull request. |
+| [License and the contributor agreement](../contributing/licensing.md) | The license and the agreement a contribution needs. |
+| [Writing documentation pages](../contributing/writing-pages.md) | The rules a page follows. |
+| [Security policy](../contributing/security.md) | Where to report a vulnerability. |

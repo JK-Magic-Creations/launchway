@@ -17,10 +17,10 @@ func TestCheckProblems(t *testing.T) {
 		message    string
 		suggestion string
 	}{
-		{"unknown value, nearest name", "brnch == 'x'", 1, 1, "there is no value or function called brnch here", "did you mean branch?"},
+		{"unknown value, nearest name", "brnch == 'x'", 1, 1, "there is no value or function called brnch here", "the closest name is branch"},
 		{"unknown value, no near name", "zzzzzz", 1, 1, "there is no value or function called zzzzzz here", "the values here are: branch, build, count, nums, payload, tags"},
-		{"unknown function", "sizee(tags) > 1", 1, 6, "there is no value or function called sizee here", "did you mean size?"},
-		{"syntax", "1 +", 1, 4, "the expression stops where a value is needed", "what the operator should work on"},
+		{"unknown function", "sizee(tags) > 1", 1, 6, "there is no value or function called sizee here", "the closest name is size"},
+		{"syntax", "1 +", 1, 4, "the expression stops where a value is needed", "the value the operator works on"},
 		{"second line", "count ==\n  nope", 2, 3, "there is no value or function called nope here", ""},
 		{"wrong kinds", "branch > 1", 1, 8, "cannot be used with", "convert with"},
 		{"empty", "  \n ", 1, 1, "the expression is empty", "for example"},

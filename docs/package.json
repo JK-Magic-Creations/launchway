@@ -9,10 +9,11 @@
     "check:links": "node tools/check.mjs links",
     "check:offline": "node tools/check.mjs offline",
     "check:spelling": "cspell --no-progress --config cspell.json \"**/*.md\"",
-    "check": "npm run check:diagrams && npm run check:vocabulary && npm run check:nav && npm run build && npm run check:links && npm run check:offline && npm run check:spelling",
+    "check": "npm run check:diagrams && npm run check:vocabulary && npm run check:nav && npm run check:structure && npm run build && npm run check:links && npm run check:offline && npm run check:spelling",
     "diagrams": "node tools/render-diagrams.mjs",
     "check:diagrams": "node tools/render-diagrams.mjs --check",
     "check:nav": "node tools/nav.mjs",
+    "check:structure": "node tools/structure.mjs",
     "check:vocabulary": "node tools/vocabulary.mjs"
   },
   "devDependencies": {

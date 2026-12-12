@@ -1,27 +1,38 @@
+---
+title: Roadmap
+level: frame
+status: exists
+question: What exists, what is in development and what is next?
+---
+
 # Roadmap
 
-This page lists what is in development now and what comes next. It has no dates and it is updated as work lands.
+**Question.** What exists, what is in development and what is next?
 
-Maturity labels: **Available** (on the main branch and covered by the checks), **In review** (written, on a branch), **In development** (being written now), **Next** (nothing written yet).
+The status of a part is one of **Exists** (on the main branch, covered by the checks), **In development** (on a branch or being written) and **Next** (not built, or built only in part as stated). The page carries no dates and orders nothing within a status.
 
 ## Now
 
-| Area | Maturity | What it provides |
+| Area | Status | What it provides |
 |---|---|---|
-| [Quality gates and the judge](concepts/quality-gates.md) | Available | The checks every change must pass, and a judge that runs them with the main branch's rules. |
-| [Data layer](concepts/data-layer.md) | Available | Bounded connections and transactions, three logins, checked migrations, generated queries. |
-| [Multi-tenancy](concepts/tenancy.md) | Available | Organizations isolated by the database. |
-| [Expression language](concepts/expressions.md) | In review | One expression language, checked on save and metered when run. |
-| [Job queue](concepts/job-queue.md) | In review | Background work in the database, fair between Organizations. |
-| [Web application](concepts/web-app.md) | In development | A dashboard of cards, Projects, repository pages and pull requests, running on preview data. |
-| Blob storage and the API framework | Next | Named parts in `kernel/storage` and `kernel/api` with no working code yet. |
+| [Organizations and isolation](concepts/tenancy.md) | Exists | Organizations isolated by a row-level policy, with a lifecycle and deletion. |
+| [Data layer](concepts/data-layer.md) | Exists | Bounded connections and transactions, three logins, checked migrations, generated queries. |
+| [Expression language](concepts/expressions.md) | Exists | One expression language, checked on save and metered when run. |
+| [Job queue](concepts/job-queue.md) | Exists | Background work in the database, fair between Organizations. |
+| [API](concepts/api.md) | In development | One contract, one error shape, idempotency and audit in the effect's transaction. |
+| [Web application](concepts/web-app.md) | In development | A dashboard of cards, Projects, repository pages and pull requests, on preview data. |
 
 ## Next
 
-**Code hosting with pull requests on a real server.** Repositories, code browsing and pull requests with reviews, served by the application instead of preview data. It is the first area that lets a person do real work.
+Each item links to the page that states what is fixed.
 
-Nothing beyond this is listed until it is in development.
+- [Stations](concepts/next/stations.md): the program on the customer's side that connects outbound only.
+- [Storage placement](concepts/next/storage-placement.md): one interface for stored bytes, with a placement chosen per Organization.
+- [Records](concepts/next/records.md): one record store seen as a dependency graph, an inventory and a change ledger.
+- [Identity and access](concepts/next/identity-and-access.md): people, Stations and automated agents under one permission system.
+- [Modules](concepts/next/modules.md): the way a product feature attaches to the platform; the migration part is built.
+- Pipelines and Flights, and delivery (Launches and Clearances): named in the [product model](concepts/product-model.md#delivery); the two pages below state what is fixed about who controls a pipeline.
+- [Your pipeline is yours](concepts/your-pipeline-is-yours.md) and [protected pipeline definitions](concepts/protected-pipeline-definitions.md): what the platform controls in a pipeline and what it leaves to the Organization.
 
-## What you can do today
-
-The server is a placeholder that prints a line and exits. You can read the code, build it and run its checks; [Development](development/index.md) describes how.
+**Up:** [Launchway](index.md)  
+**Down:** [Concepts](concepts/index.md)

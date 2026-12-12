@@ -284,7 +284,7 @@ url.encodePath('a b/c?d') => a%20b/c%3Fd @est=1048598
 url.parse('https://example.com:8443/a%20b?x=1&x=2#top') => {"fragment":"top","host":"example.com","path":"/a b","port":"8443","query":{"x":["1","2"]},"scheme":"https"} @est=1048913
 url.parse('https://user:pw@example.com/') => !url.parse: the URL has a user name or password in it @est=1048801
 url.parse('/just/a/path') => !url.parse: the URL has no scheme @est=1048673
-path.join(['a', 'b/', '../c']) => !path.join: the part "../c" goes up a folder with .., which could leave the folder the path is meant to stay in @est=1048599
+path.join(['a', 'b/', '../c']) => !path.join: the part "../c" goes up a folder with .., which could leave the folder the earlier parts name @est=1048599
 path.join(['/a', '', 'b', '.']) => /a/b @est=1048595
 path.base('a/b/c.txt') => c.txt @est=20
 path.dir('a/b/c.txt') => a/b @est=20

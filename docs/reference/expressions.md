@@ -1,32 +1,25 @@
-# The expression language
+---
+title: "Expressions reference"
+level: reference
+status: exists
+question: "Which surfaces, functions and limits does the expression language define?"
+---
 
-<Status s="review" />
+# Expressions reference
 
-This page is the reference for authors: the language, every function and operator, and the limits. How the language is built is in [architecture](../architecture/expressions.md) and [internals](../internals/expressions.md); why it exists is in [concepts](../concepts/expressions.md). The reference tables below are generated from the code and a test fails when they are out of date.
+**Question.** Which surfaces, functions and limits does the expression language define?
+
+**Up:** [Expression language](../architecture/expressions.md)
+
+This page lists the language, every function and the limits. The design is in [architecture](../architecture/expressions.md), and the algorithms are in [expression check](../internals/expressions/check.md) and [expression metering](../internals/expressions/metering.md). The tables under "Functions" are generated from the code, and a test fails when they are out of date. A test runs every line of every `cel` block. Template and text blocks are not run.
 
 ::: v-pre
 
-An expression is a short piece of text that works out one value from other values. It is how a person says "run this step only on release branches", "name the image after the version", or "fail unless the score is above 80", without writing a program.
+## Surfaces
 
-The product has exactly one expression language, called CEL (Common Expression Language). It has no loops that run forever, no variables that change, no way to read a file, call the network or ask the time. Everything an expression can use is either written in it or handed to it.
+A **Surface** is a place where expressions are allowed, such as "step condition". It declares the values readable there, each with a type, and the kind of answer it needs: true or false, text, a list of text, a map, a number, a scalar, or anything. The examples use these values.
 
-This page teaches the language from nothing, lists every function with an example, explains what happens to missing data, and explains the limits and why they exist. Every example in it is run by a test, so what you read here is what happens.
-
-## Where expressions are used
-
-A place where expressions are allowed is called a surface (for example "step condition"). Each surface says two things:
-
-- which values you can read there, each with a type (for example `branch` is text and `tags` is a list of text), and
-- what kind of answer it needs: true or false, text, a list of text, a map, a number, or anything.
-
-Your expression is checked twice:
-
-1. **When you save it.** Mistakes are found at once and shown with the line and column, a message in plain words, and a suggestion where one is cheap (for example "did you mean branch?"). A saved expression is known to be well formed, to give the right kind of answer, and to be cheap enough to run.
-2. **When it runs.** The values are real now, so a few things can still go wrong (a missing field, a list that is too short, a bad conversion). Those are errors with a message that says what to do.
-
-The examples below use these values. They are the same on every example line:
-
-| Value | Type | What it holds |
+| Value | Type | Holds |
 |---|---|---|
 | `branch` | text | `"release/1.2"` |
 | `count` | whole number | `3` |
@@ -35,11 +28,9 @@ The examples below use these values. They are the same on every example line:
 | `build` | map | `{"id": "x9", "attempt": 2, "labels": {"team": "core", "env": "prod"}}` |
 | `payload` | any | `{"items": [{"name": "one", "size": 5}, {"name": "two", "size": 7}]}` |
 
-In the example blocks, the line `expression => answer` means that the expression gives that answer, and `expression => error: words` means it fails with a message containing those words. Both sides are written in the language itself.
+In an example block, `expression => answer` gives that answer, and `expression => error: words` fails with a message that contains those words.
 
-## The language by example
-
-### Values
+### Values and operators
 
 ```cel
 1 + 2 * 3                    => 7
@@ -58,9 +49,7 @@ null == null                 => true
 b'bytes'.size()              => 5
 ```
 
-Whole numbers and decimals do not mix in arithmetic: `1 + 1.5` is refused when you save it, and you write `double(1) + 1.5`. Whole numbers divide to whole numbers, rounding toward zero. A number followed by `u` is unsigned. Text can be written with single or double quotes, over several lines with three quotes, or raw (`r'...'`) when backslashes should stay as they are.
-
-### Comparing and combining
+Whole numbers and decimals do not mix in arithmetic. Whole numbers divide to whole numbers and round toward zero. A number followed by `u` is unsigned.
 
 ```cel
 count > 2                    => true
@@ -77,9 +66,7 @@ count > 2 ? 'many' : 'few'   => 'many'
 'team' in build.labels       => true
 ```
 
-`&&` and `||` stop as soon as the answer is known, so `has(build.x) && build.x == 1` is safe when `x` may be missing. Numbers of different kinds can be ordered (`count < 3.5` works), but `count == 3.0` is refused when you save it: write `double(count) == 3.0`. Comparing a number with text is refused too.
-
-### Reading inside values
+`&&` and `||` stop as soon as the answer is known. Numbers of different kinds can be ordered, and equality needs one kind: `double(count) == 3.0`.
 
 ```cel
 tags[0]                      => 'b'
@@ -92,9 +79,7 @@ size(tags)                   => 3
 tags.size() == 3             => true
 ```
 
-A dot reads a field of a map; square brackets read a position of a list (counting from 0) or a key of a map. Text is joined with `+`. Everything else about text is a function: `'abc'.contains('b')`, `'abc'.size()` and so on (see the reference below).
-
-### Converting
+A dot reads a field of a map. Square brackets read a position of a list, counting from 0, or a key of a map.
 
 ```cel
 int('42') + 1                => 43
@@ -108,17 +93,11 @@ int(1e30)                    => error: overflow
 uint(-1)                     => error: overflow
 ```
 
-A conversion that cannot be done is an error, never a quiet zero or an empty string. `int(3.9)` is 3 because cutting off the fraction is what `int` is documented to do; use `math.round`, `math.floor` or `math.ceil` first when you want something else.
+A conversion that cannot be done is an error. It is never a quiet zero or an empty text.
 
-## How long text is
+### Length of text
 
-Length is counted in code points, the units of Unicode: `size('héllo')` is 5 whether the é is one code point or an e
-followed by a combining accent that was typed as two (then the answer is 6, because there are six code points). A
-character that looks like one but is made of several code points (some emoji, letters with several accents) counts as
-more than one. Every position and length that a text function takes or gives is in code points too: `charAt`,
-`substring`, `indexOf`, `lastIndexOf`, `padStart`, `padEnd`, `truncate` and the like. Bytes are counted only for bytes:
-`size(bytes('é'))` is 2. The limits on text (`TextBytes`, `PatternBytes`, `SourceBytes`) are in bytes, because they
-protect memory, so a text of 1,000 code points can be up to 4,000 bytes.
+Length is counted in code points. Every position and length that a text function takes or gives is in code points. Bytes are counted only for bytes. The limits on text (`TextBytes`, `PatternBytes`, `SourceBytes`) are in bytes.
 
 ```cel
 size('héllo')              => 5
@@ -129,9 +108,9 @@ size(bytes('é'))           => 2
 'héllo'.substring(1, 3)    => 'él'
 ```
 
-## Missing data
+### Missing data
 
-Reading something that is not there is an error, not an empty value. That is on purpose: a quiet empty value turns a typing mistake in `build.lables.team` into a condition that is silently false.
+Reading something that is not there is an error and not an empty value.
 
 ```cel
 build.nothing                => error: the key "nothing" is missing
@@ -139,7 +118,7 @@ tags[9]                      => error: no item at position 9
 build.labels.nothing         => error: orValue
 ```
 
-The error message tells you the two ways to say that absence is fine:
+`has(a.b)` is true when `b` is present. `a.?b` gives an optional value, opened with `.orValue(default)`, `.value()` or `.hasValue()`. After `.?` the rest of the chain is optional. `value.getPath('a.b.0.c', default)` reads nested data in one call. A value that is present and `null` is present.
 
 ```cel
 has(build.nothing)                     => false
@@ -155,15 +134,9 @@ build.getPath('labels.team')           => 'core'
 build.getPath('labels.zone', 'none')   => 'none'
 ```
 
-- `has(a.b)` is true when `b` is there. Use it in a condition.
-- `a.?b` ("optional navigation") gives an optional value, which is either something or nothing. `.orValue(default)` opens it with a default, `.value()` opens it and fails if it is empty, and `.hasValue()` asks. Once you use `.?` the rest of the chain is optional too, so `a.?b.c.d` does not fail if `b` or `c` is missing.
-- `value.getPath('a.b.0.c', default)` reads deep into nested data in one step (see the reference).
+### Loops and optional values
 
-A value that is present but `null` is present: `has` is true and `.?` gives `null`. A value that the surface lists but the caller did not pass is a different mistake, reported as "has no value here".
-
-## Loops over lists and maps
-
-There are no loop statements. A list or map is walked by a small set of named operations that take a name for each item and an expression using it:
+The language has named operations over lists and maps and no loop statements. A walk over a map is in sorted key order, and so are `keys()` and `values()`. `first()` and `last()` give optional values.
 
 ```cel
 nums.all(n, n > 0)                     => true
@@ -181,12 +154,6 @@ tags.transformList(i, v, string(i) + v)       => ['0b', '1a', '2c']
 cel.bind(total, nums.sum(), total * 2) => 12
 ```
 
-When a loop walks a map, the entries come in sorted key order, always, so the answer never depends on an accident of memory. The same holds for `keys()` and `values()`.
-
-## Optional values, and the empty list
-
-`first()` and `last()` on a list give optional values, because an empty list has no first item:
-
 ```cel
 nums.first().value()                   => 3
 nums.last().orValue(0)                 => 2
@@ -194,9 +161,9 @@ nums.last().orValue(0)                 => 2
 nums.sort().first().value()            => 1
 ```
 
-## Times and durations
+### Times and durations
 
-An expression cannot ask what time it is: `now()` does not exist, because the same expression would give different answers each time it ran. A surface that needs the time passes it in as a value (for example `run.started`), and the expression works with that.
+`now()` does not exist, because the same expression would give a different answer on each run. A surface that needs the time passes it as a value. All times are in UTC, and parsing accepts RFC 3339 text only.
 
 ```cel
 timestamp('2024-03-01T10:00:00Z') + duration('36h') == timestamp('2024-03-02T22:00:00Z') => true
@@ -211,147 +178,74 @@ timestamp('2024-03-01T10:00:00+02:00') == timestamp('2024-03-01T08:00:00Z') => t
 timestamp('last friday')                                => error: not a time that can be read
 ```
 
-All times are in UTC. Parsing accepts RFC 3339 text only ("2024-03-01T10:00:00Z"), and anything else is an error. Adding a duration, subtracting two timestamps (which gives a duration) and comparing are the plain `+`, `-` and `<` operators.
+### Text with expressions inside
 
-## Text with expressions inside
-
-Some places take text rather than an expression, such as a message or an image name. In them, anything between `${{` and `}}` is an expression, and its value is written into the text:
+In text that a surface accepts as a template, anything between `${{` and `}}` is an expression.
 
 ```
 Deploying ${{ branch }} (attempt ${{ build.attempt }}) to ${{ build.labels.env.upper() }}
 ```
 
-gives `Deploying release/1.2 (attempt 2) to PROD`. This is the only templating in the product.
+This text gives `Deploying release/1.2 (attempt 2) to PROD`.
 
-- Each segment must give text, a number or true or false. A list or a map is an error with a hint: write it out yourself, for example `${{ json.encode(tags) }}` or `${{ tags.join(', ') }}`. Whole numbers are written in decimal and other numbers in their shortest exact form (`2.5`, and `2` for `2.0`).
-- A literal `${{` is written `$${{`. Everything else, including a lone `$`, `{{` or `}}`, is ordinary text.
-- The `}}` that ends a segment is the first one that is outside quotes and outside any `{ }` of the expression, so `${{ {'a': {'b': 1}}.a.b }}` and `${{ '}}' }}` both work. Quotes may be single, double, triple or raw.
-- A segment that is never closed is reported at the `${{` that opened it. Every other problem in a segment is reported at its place inside the whole text, counting lines and columns from 1 and columns in characters.
-- A segment may span lines. Each segment is checked on its own, and then the whole text is held to the same limits as one expression: the worst cases of all its segments added together must be under the save-time cost ceiling, and at run time the segments share one deadline, one budget of steps and one limit on the size of the text made, so a hundred heavy segments cannot each take a turn at the full limit. A template may hold at most 200 segments.
+| Rule | Behavior |
+|---|---|
+| Segment result | Text, a number or true or false. A list or a map is an error with a hint, for example `${{ json.encode(tags) }}`. |
+| Numbers | Whole numbers in decimal, other numbers in their shortest exact form. |
+| Literal marker | `$${{` is the literal `${{`. A lone `$`, `{{` or `}}` is text. |
+| End of a segment | The first `}}` outside quotes and outside any `{ }`. Quotes may be single, double, triple or raw. |
+| Unclosed segment | Reported at the `${{` that opened it. Other problems are reported at their place in the whole text, from line 1 and column 1, in characters. |
+| Limits | At most 200 segments. One check ceiling, one deadline, one budget of steps and one limit on the size of the text made are shared by all segments. |
 
-## What every surface has, and what none has
+### What every surface has
 
-Every surface has the same functions and the same limits; only the values and the kind of answer differ. No expression can read a file, make a network call, run a program, read the environment, or read a clock. Given the same values, an expression always gives the same answer.
+Every surface has the same functions and limits. No expression can read a file, call a network, run a program, read the environment or read a clock. Names such as `math`, `json`, `semver`, `base64`, `sets`, `lists`, `regex`, `strings`, `optional` and `cel` start groups of functions, so no surface may use them as the name of a value. The words of the language are reserved too. A surface that declares such a name is refused when it is made.
 
-Names such as `math`, `json`, `semver`, `base64`, `sets`, `lists`, `regex`, `strings`, `optional` and `cel` start groups of functions, so no surface may use them as the name of a value. The words of the language (`true`, `in`, `if` and a few more) are reserved as well. A surface that declares such a name is refused when it is made.
+The functions the product adds follow one rule. A function on one value is written on that value in lowerCamelCase (`text.trimPrefix('v')`). A function with no natural subject is in a lowercase group (`json.parse(text)`). A failure is an error that names the function. Absence is written with optional values or a default argument.
 
-### How functions are named
+### For module authors: what a template gives is data
 
-The names of the functions this product adds follow one rule, so you can guess them:
+A template or expression result may be controlled by someone outside the module, such as a branch name or a commit message. It is data and never program text.
 
-- A function that works on one value is written on that value, in lowerCamelCase: `text.trimPrefix('v')`, `list.chunk(2)`, `when.addMonths(1)`.
-- A function with no natural subject, or one that makes a value from text, lives in a lowercase group: `json.parse(text)`, `semver.compare(a, b)`, `base64.decodeUrl(text)`.
-- A failure is an error that names the function and says what was wrong. Nothing returns an empty or zero value to hide a failure. Absence is spelled with optional values or a default you pass in.
+- Pass it as an argument or an environment variable to the program a step runs.
+- Never splice it into a script, command line, SQL statement, URL or YAML file with `${{ }}`. A branch called `x; rm -rf ~` becomes a command that way.
+- Where it must go inside one of those, use the function for the place: `shell.quote(text)` for one word of a POSIX shell command, `url.encode(text)` and `url.encodePath(text)` for a part of a URL, `path.join`, `path.base`, `path.dir`, `path.ext` and `path.inside(folder, p)` for paths as text, and `json.encode(value)` for JSON and YAML. `path.join` refuses a part that goes up a folder.
 
-The functions that come with the CEL libraries (strings, math, lists, sets, base64, regular expressions, optional values and two-variable loops) keep the names they have there.
-
-## The limits, and why
-
-Every limit is checked when you save, when it runs, or both, and every one has a test that proves it stops what it should. Surfaces may set tighter or looser values than these defaults, but never past the highest value in the last column: asking for more is a fault in the surface's declaration, found when the surface is made.
-
-| Limit | Default | Highest | What it protects |
-|---|---|---|---|
-| Length of the expression | 4096 bytes | 65536 | A runaway paste cannot reach the parser. Long text belongs in a value, not in the expression. |
-| Nesting depth | 40 levels | 100 | A deeply nested expression cannot overflow the parser's stack. |
-| Cost estimate at save time | 5000000 steps | 20000000 | The checker works out the worst case from the declared sizes of the values (1000 entries, and texts of the surface's one-text limit, unless the surface says otherwise) and from the most each function can make. A loop inside a loop over a big list, or text padded to a megabyte a thousand times, is refused when saved, not found when it runs. |
-| Cost at run time | 5000000 steps | 20000000 | The run is counted step by step and stopped when it passes the limit. Every function charges about one step for each byte it reads and each byte it makes. |
-| Memory of one run | 16777216 bytes | 67108864 | The bytes of text, bytes, lists and maps that all the calls of one run (or of one template, with all its parts) make, counted as they are made. The run stops with `ErrMemory` (which also wraps `ErrLimit`) when it passes the limit. |
-| Time | 1 second, and the caller's own deadline | 5 seconds | A loop looks for cancellation and the deadline at every step, so a stopped pipeline stops its expressions too. One call of a function is never longer than about 100 milliseconds on the biggest input, because the text it works on is bounded as below. |
-| Regular expression length | 256 bytes | 1024 | Patterns are RE2, which cannot take exponential time and has no look-ahead or back-references. A pattern must be written out in the expression, never taken from data, so no payload can bring its own slow pattern. The same length limit holds for glob patterns and version ranges. |
-| Text, bytes and lists made by one function | 262144 bytes | 1048576 | One call cannot build something huge. Each function works out how large its result will be and refuses before building any of it. Lists count 16 bytes for each item and 64 for each list or map made. Padding, chunking, zipping, grouping, parsing JSON, encoding JSON and base64 all stay under this. JSON may nest 64 levels, and a path may have 32 steps. |
-| One text handed in | 65536 bytes | 1048576 | The longest single text or bytes among the values the caller hands in, at every depth, unless the value declares less (`Var.MaxText`). The save-time estimate prices a text of a value at this length, and the items of a list or map at their share of the whole value (the size of a value handed in, shared among the entries), so a list of a thousand texts is not priced as a thousand times the longest. |
-| Size of the answer | 262144 bytes | 4194304 | An answer that gets kept (in a log, a database, a message) has a bound. Counted in the bytes of text and the entries of lists and maps. |
-| Size of a value handed in | 1048576 bytes | 8388608 | The program that runs the expression hands it values. Each is checked against its declaration, at every depth, before anything runs: its kind, the kind of what it holds, its sizes and its total. |
-| Entries of a value | 1000 | 5000 | The most entries a list or map in a value may have, at every depth, when the surface does not say (`Var.MaxEntries`). The save-time estimate and the run-time check use the same number. It is a separate declaration from the length of a text: a payload of two thousand paths may hold a text of six kilobytes. |
-
-Two more rules are about trust rather than size. A function never reads the clock or anything outside its arguments. And maps carry no order, so every walk over a map is in sorted key order and `json.encode` writes sorted keys: the same values always give the same text, which matters when the text is a cache key or a signature.
-
-### How the limits keep one call short, and the memory of a run
-
-The time limit is checked between the steps of an expression and at every step of a loop, never in the middle of one
-call of a function. So each call has to be short by itself, and it is: every function works out the size of what it will
-make before making it, reads its input once, and is limited by the sizes above, so that on the biggest input the highest
-limits allow no call takes more than about 100 milliseconds (a test runs every function on such an input and checks this on a build without the race detector, which slows tight loops far more than it can be scaled for).
-The one kind of call whose time depends on more than the size of the text is a regular expression, whose time grows with
-the text and with the size of the compiled pattern. So before it starts, the bytes of the text times the steps of the
-compiled pattern must be at most 8,000,000, or the call is refused; for fixed text use `contains`, `startsWith` or
-`endsWith`, which have no such limit. A loop costs one check for each of its steps, and a loop that builds a list is
-slower than its step count suggests only by the size of the list.
-
-Memory has a counter of its own. Every function, operator and macro an expression can call is one overload on a closed
-table (see "The table of functions" below), and the table says what each overload makes: a value of fixed size, a value
-that already existed, or new text, bytes, a list or a map. The run keeps one account for the whole evaluation, a template
-with all its parts included, and charges every call that makes new data the bytes of its answer as it returns, counting
-16 bytes for each entry of a list or map and each text. A list or map written in the expression is charged too, each
-time it is made. When the account passes the memory limit the call that did it is replaced by an error that wraps
-`ErrMemory`, so a run goes over by at most the one call that is running. Comparing two values with `==` is charged by the
-smaller of the two. The functions that compare each item with other items (`sets.contains`, `sets.equivalent`,
-`sets.intersects`, `distinct`, `hasAll`, `hasAny`, `hasOnly`, `hasExactly`, `in`, and sorting) are charged before they
-run, by the bytes they would go through, so a list of long lists cannot make one of them run long; counting the
-characters of a text (`size`) is charged by the length of the text. These charges count against the run cost, and the one
-call that goes over is refused without running. A value handed in is checked against its declaration and the size
-limits before the run starts.
-
-What one evaluation can use at most is `Surface.MemoryCeiling()`: the memory limit, plus the largest values handed in,
-plus the answer, plus the working space of the one call that is running. `Checked.EvalMeasured` says what a run used
-(`Usage.MemoryBytes` and `Usage.Steps`), failed runs included. The package does not cap how many evaluations run at once;
-the program that calls it must, and can admit each evaluation by that ceiling.
-
-At the default limits the ceiling is 18,612,224 bytes (about 17.75 MiB: 16 MiB the calls may make, 1 MiB of values, a 256 KiB answer and 512 KiB of working space), and at the highest limits 81,788,928 bytes (78 MiB). That is the most one evaluation holds live, and a test enforces it: it watches the heap in use, with the collector set to be eager, while the worst runs that were reported go on (loops that split, reverse, flatten, sort, match and join, written typed and through `dyn`). At the default collector setting garbage is left until the heap has doubled, so a server that runs evaluations at the same time reserves `HeapFactor` (2) times the ceiling for each, and the same test holds the heap to that at the default setting. A call that goes through `dyn` is charged exactly as the same call with its kinds known, which a test proves for every overload on the table, and lists each of the few it cannot write a call for, with the reason. A call may also not allocate more than it is charged: a test runs every overload on the table with the largest values a surface allows, and again with the largest whole number a limit allows for each that takes one, and holds what it allocates to three times the bytes counted for it, plus what it reads (four bytes for each byte handed in, a hundred for each item of a list) and, for the runs on large values, thirty-two bytes for each step. That test is part of `make check`. The time a call takes is held to its steps (250 nanoseconds a step, three times over) by a periodic check that is not a gate, `make timing`, because time on a loaded machine is not a number a gate can be built on.
-
-A run stopped by a limit fails with an error that you can recognize in code (it wraps `ErrLimit`) and that says in words what was exceeded and what to try.
-
-### Values handed in are checked
-
-`Eval` refuses a value that does not match what the surface declared, before running anything, with a `ValueError` (a different type from `EvalError`, because the fault is the caller's and not the author's). A whole number where a decimal number was declared (or the other way round), `nil` where nothing was declared to allow it, text where a list was declared, an item of the wrong kind inside a list or map, a list, map or text longer than the declared size, and a value that nests more than 64 levels (a map that holds itself, for example) are all refused. A value declared with `OptionalOf` may be `nil`, and the expression reads it with `orValue`.
-
-A surface hands in parsed payloads: a pull request, a webhook or an event arrives as lists, maps and texts with declared
-sizes, parsed by the program that runs the expression (which can refuse a payload that is too big or too deep before it
-makes a value of it). It does not hand in raw JSON text for expressions to parse, because the declared size of a text says
-nothing about what is in it; `json.parse` is there for the odd value that is itself JSON. To test many branch names or
-paths against one pattern use `anyMatch`, `allMatch` or `countMatch` on the list, which make one pass, not a loop.
-
-The package does not limit how many evaluations run at the same time, and does not need to be asked to: whatever
-runs them caps the number in flight (a server admits an evaluation by `Surface.MemoryCeiling()`), since each can use up to
-that much memory and up to the time limit.
-
-## For module authors: what a template gives is data
-
-A template or expression result is text that someone outside the module may control: a branch name, a commit message,
-a tag, a value from a pull request. Treat it as data, never as program text.
-
-- Pass it as an argument, or as the value of an environment variable, to the program a step runs. The program receives
-  exactly the text, and nothing in it can change what the command is.
-- Never splice it into a script, a command line, a SQL statement, a URL or a YAML file by writing it in with `${{ }}`
-  inside the script text. A branch called `x; rm -rf ~` becomes a command that way.
-- Where text has to go inside one of those anyway, use the function made for the place: `shell.quote(text)` for one word
-  of a POSIX shell command (not for PowerShell or cmd.exe, and not for text already inside quotes), `url.encode(text)` or
-  `url.encodePath(text)` for a part of a URL (a `.` or `..` folder in a path is an error, and an empty folder is kept as
-  written), `path.join`, `path.base`, `path.dir` and `path.ext` for file paths (they work on the text only and never look
-  at a file; `path.join` refuses a part that goes up a folder or starts again at the root, and `path.inside(folder, p)`
-  says whether a path stays inside a folder, which a link in the real folders can still defeat), and
-  `json.encode(value)` for JSON and for YAML. JSON text is also valid YAML,
-  so build the value as a map and encode it rather than writing YAML by hand; `json.encode('a: b')` is `"a: b"`, which
-  YAML reads as the text `a: b`.
-
-Step results and file fingerprints reach an expression the same way as everything else: the host puts them in the values
-of the surface (the `Vars` given to `NewSurface`) before the expression runs, and the expression only reads them. A
-surface for the conditions of later steps might declare a map `steps` from a step name to a map holding its `status`,
-and a map `files` from a path to the SHA-256 fingerprint of that file, which the host computed (the language does not
-read files; `sha256()` is for text and bytes the host passes in). Then the conditions read like this:
+The host puts step results and file fingerprints in the values of the surface before the expression runs, and the expression reads them.
 
 ```text
 steps.build.status == 'succeeded'
 steps.test.status in ['succeeded', 'skipped'] && files['dist/app'] != previous['dist/app']
 ```
 
-and a template can pass a value on without any quoting by making it an environment value of the step, for example the
-setting `RELEASE_TAG: ${{ tag }}`, never the script line `echo ${{ tag }}`.
+A template passes a value on without quoting by making it an environment value of the step, for example `RELEASE_TAG: ${{ tag }}`, and never the script line `echo ${{ tag }}`.
 
-## Common mistakes
+## Functions
 
-These are the mistakes people make most, with exactly what the checker says about each and what to write instead. This
-list is produced from the same table the checker uses, and a test runs every row.
+### The table of functions
+
+Every function, operator and macro an expression can call is one overload with an id. `kernel/expression/table.go` names each id under a language version (354 for version 1). An overload that is not on the table of a version does not run in it. Building a surface refuses an environment that has one, and a test fails when the environment and the table differ. The table states what each call makes, which the memory account charges.
+
+### Versions of the language, and the rule that keeps them still
+
+`LibraryVersion` is 1. Every checked expression and template reports the version it was checked under (`LibraryVersion()`), and the module that stores an expression stores that number with its text. `CheckVersion` refuses a version this release does not support, with a suggestion, and `SupportedLibraryVersions` lists the supported versions. An expression is run by the version it was checked under.
+
+The rule: nothing that an expression written under an existing version means or gives may change under that version. A release that changes what a function gives, what an expression is refused for, or what a limit costs raises the version. A new function that makes no existing expression mean something else does not raise it.
+
+Two things hold the rule.
+
+- Every library the language is built on is pinned to an explicit version. A test compares each pin with the newest and fails until new functions are examined.
+- The golden corpus `kernel/expression/testdata/corpus_v1.txt` lists 472 expressions with their exact results and save-time estimates, one `expression => result @est=N` per line. A test fails when a result or an estimate differs. A changed estimate changes which expressions may be saved, so it is a change of the language.
+
+The table of a later version is built from the table of version 1 by `extendTable`. A changed function keeps its overload id and gets a new binding in the later version's environment only (`TestTwoVersionsOfTheTableCoexist`).
+
+### For editors and the API
+
+`Surface.Describe()` returns the values with types, the limits, and every function with its signatures, a summary and examples. A test refuses a function that has no summary or no example.
+
+### Common mistakes
+
+Each row is a common mistake, what the checker says and what to write instead. The list is produced from the table the checker uses, and a test runs every row.
 
 <!-- mistakes:begin -->
 
@@ -412,7 +306,7 @@ list is produced from the same table the checker uses, and a test runs every row
   - Write instead: `count > 1`
 
 - Written: `branch ==`
-  - Says: the expression stops where a value is needed. Write what the operator should work on.
+  - Says: the expression stops where a value is needed. Write the value the operator works on.
   - Write instead: `branch == 'main'`
 
 - Written: `${{ count > 1 }}`
@@ -444,11 +338,11 @@ list is produced from the same table the checker uses, and a test runs every row
   - Write instead: `build['in'] == 1`
 
 - Written: `branch == main`
-  - Says: there is no value or function called main here. The values here are: branch, build, count, nums, payload, tags; if you meant the text main, write it in quotes: 'main'.
+  - Says: there is no value or function called main here. The values here are: branch, build, count, nums, payload, tags; for the text main, write it in quotes: 'main'.
   - Write instead: `branch == 'main'`
 
 - Written: `branch.startWith('a')`
-  - Says: there is no value or function called branch.startWith here. Did you mean startsWith?.
+  - Says: there is no value or function called branch.startWith here. The closest name is startsWith.
   - Write instead: `branch.startsWith('a')`
 
 - Written: `True`
@@ -548,68 +442,9 @@ list is produced from the same table the checker uses, and a test runs every row
   - Write instead: `duration('48h') > duration('1h')`
 <!-- mistakes:end -->
 
-## The table of functions
+### Reference
 
-Every function, operator and macro that an expression can call, from cel-go or from this package, is one overload with
-an id, and `kernel/expression/table.go` names each id under the version of the language it belongs to (354 for
-version 1). An overload that is not on the table of a version does not run in that version: building a surface
-refuses an environment that has one, and a test lists every overload of the environment and fails if one is not on the
-table, or if the table names one that is gone. So a function cannot reach an expression by being added to a library
-the language is built on; upgrading cel-go cannot add one unseen (the pins in the next section say the same of the
-libraries). For each overload the table says what a call makes, which is what the memory account of a run charges:
-nothing but a small header (numbers, flags, times, and values that already existed), the entries of a new list or map
-that holds values that already existed (sorting, reversing, slicing, zipping), or new text, bytes, lists or maps counted
-in full. The functions that go through every item of a list against others, or compare deep values, are charged by
-the bytes they go through, before they run (see the memory paragraph above).
-
-## Versions of the language, and the rule that keeps them still
-
-The language and its function library have a version number, `LibraryVersion` (now 1). Every checked expression and
-template reports the version it was checked under (`LibraryVersion()`), and whatever stores an expression should store
-that number with its text. `CheckVersion` checks text that was saved under a version and refuses, with a suggestion, one
-this release does not support (`SupportedLibraryVersions` lists them).
-An expression is run by the version it was checked under, not by the newest: each surface keeps the environment and the
-table of functions of every version it supports (`Surface.LibraryVersions`), and a checked expression carries its own. A test
-adds a version 2 that changes one function and shows the same text, checked under each, giving the two answers side by side.
-
-The rule: nothing that an expression written under an existing version means or gives may change under that version.
-A release that changes what any function gives, what any expression is refused for, or what any limit costs raises the
-version, and either keeps the old rules working or lists the saved expressions it affects. A new function that makes no
-existing expression mean something else does not raise it.
-
-Two things hold the rule in place. Every library the language is built on is pinned to an explicit version, so upgrading
-a dependency cannot add or change a function unseen (a test compares each pin with the newest and fails until the new
-functions are looked at). And a golden corpus, `kernel/expression/testdata/corpus_v1.txt`, lists more than 450
-expressions with their exact results and the estimate the save-time check gives them, one `expression => result @est=N` per line (`-` when the text is refused when saved), covering every function and the edge cases
-(errors are written as `!` and the message). A test fails if any result or any estimate differs: a changed estimate changes which expressions may be saved, so it is as much a change of the language as a changed result. The corpus has lines that hold the rounding of the median, the case of Unicode letters (Turkish dotted and dotless i, the German sharp s), the parts of a URL that are missing (empty text, not null), the text of decimal numbers, the order of equal items in a sort, and which functions give an error and which give an empty or optional answer, the order of pre-release versions (numbers by value and below text), the width of a `^0.x` range and the nanoseconds that `addMonths` keeps. A line that has a result is never
-edited under version 1, with one exception: the words of an error message that was wrong (it said "too large for a number" for a division by zero, for example) may be corrected, and so may a time or a length of time written as text that cannot be read, which failed at every run and is now refused when saved, and `path.join` of a part that leaves its folder, which was a way to escape one and is now an error, with the line changed to match and the change named in the commit; lines may be added at the end, and new lines get their result with
-`go test ./kernel/expression -run TestGoldenCorpus -update`, which fills in only lines that have none.
-
-### What version 2 will be
-
-Nothing here is in force. It is the plan for the first release that has to change what an existing expression gives, so
-that the change is made in one way. A version is a table (see the table of functions), and version 2 is
-built from version 1 by `extendTable`: every overload of version 1 stays, with the same implementation, and the changed
-ones get a new id (a `string_upper_v2`, say) that only the version 2 table names. An expression saved under version 1
-is checked and run with the version 1 table for as long as it is kept, and a new expression gets the newest version
-unless it asks for another. The package keeps both implementations side by side, which is why a changed function
-is a new overload and not an edit.
-
-What a release that raises the version must bring: `testdata/corpus_v2.txt`, which holds every line of the version 1
-corpus (with the lines whose result changes marked) and the new lines; a test that runs the version 1 file under the
-version 1 table and the version 2 file under the version 2 table, so that neither moves; and a list of which saved
-expressions change, which is the lines of the version 1 corpus that differ plus a run of every stored expression under
-both tables, so the people who own them can be told before they upgrade. Candidates, none decided: full case mapping
-for text (`'ß'.upper()` is now `ß`, where the full mapping gives `SS`, and the dotted capital I), the text of a decimal
-number that is minus zero (`-0`), and the error messages that name a function by its old form.
-
-## For editors and the API
-
-`Surface.Describe()` returns everything an editor needs to offer completion and help for a surface: the values with types and one-line descriptions, the limits, and every function with its signatures, a one-line summary and examples. It is built from the same declarations the checker uses, and a test refuses a function that has no summary or no example, so it cannot fall behind. This page's reference is generated from the same table.
-
-## Reference
-
-The functions below are the same on every surface. Types are written as in the signatures: `list(T)` is a list of anything, `map(K, V)` is a map, `optional(T)` is an optional value, `dyn` is any value. `x.name(...)` is a function written on a value.
+The functions below are the same on every surface. `list(T)` is a list, `map(K, V)` is a map, `optional(T)` is an optional value, `dyn` is any value, and `x.name(...)` is a function written on a value.
 
 <!-- reference:begin -->
 
@@ -666,7 +501,7 @@ size('héllo') => 5
 
 `type(A) -> type(A)`
 
-The type of a value, to compare with int, string, bool, double, list, map and so on.
+The type of a value, to compare with int, string, bool, double, list and map.
 
 ```cel
 type(1) == int => true
@@ -896,7 +731,7 @@ The position of the last occurrence, or -1.
 
 `string.lower() -> string`
 
-All letters in lower case, for every alphabet, the same on every machine (not just A-Z).
+All letters in lower case, for every alphabet, the same on every machine (not only A-Z).
 
 ```cel
 'Hello Ärger'.lower() => 'hello ärger'
@@ -1656,7 +1491,7 @@ Looks up a value inside nested maps and lists by a path such as "a.b.0.c" (numbe
 
 `json.encode(dyn) -> string`
 
-Writes a value as compact JSON text with the keys in sorted order, so the same value always gives the same text. The text is also valid YAML (YAML contains JSON), so this is how to write YAML safely: build the value as a map and encode it, and never splice text into YAML by hand.
+Writes a value as compact JSON text with the keys in sorted order, so the same value always gives the same text. The text is also valid YAML (YAML contains JSON), so to write YAML, build the value as a map and encode it, and never splice text into YAML by hand.
 
 ```cel
 json.encode({'b': [1, 'x'], 'a': null}) => '{"a":null,"b":[1,"x"]}'
@@ -1748,9 +1583,9 @@ Splits a URL into a map with scheme, host, port, path, query (a map from each na
 url.parse('https://example.com:8443/a%20b?x=1&x=2#top').host => 'example.com'
 url.parse('https://example.com:8443/a%20b?x=1&x=2#top').port => '8443'
 url.parse('https://example.com/a%20b').path => '/a b'
-url.parse('https://e.com/?x=1&x=2').query.x => ['1', '2']
+url.parse('https://example.com/?x=1&x=2').query.x => ['1', '2']
 url.parse('https://user:pw@example.com/') => error: user name or password
-url.parse('/just/a/path') => error: scheme
+url.parse('/a/path') => error: scheme
 ```
 
 ### File paths
@@ -1808,7 +1643,7 @@ path.inside('/work', '/work') => true
 
 `path.join(list(string)) -> string`
 
-Joins the parts of a path with /, then tidies the result: a // or a . goes. It works on the text only and never looks at any file. A part that goes up a folder (a .. anywhere in it) is an error, and so is a part after the first that starts with /, since either can take the path out of the folder it is meant to stay in (use path.dir to go up on purpose, and path.inside to check a path stays in a folder).
+Joins the parts of a path with /, then tidies the result: a // or a . goes. It works on the text only and never looks at any file. A part that goes up a folder (a .. anywhere in it) is an error, and so is a part after the first that starts with /, since either can take the path out of the folder the earlier parts name (use path.dir to go up on purpose, and path.inside to check a path stays in a folder).
 
 ```cel
 path.join(['a', 'b/', 'c']) => 'a/b/c'
@@ -2393,5 +2228,26 @@ A map built from one single-entry map per item, for changing keys as well as val
 {'a': 1}.transformMapEntry(k, v, {k + '!': v + 1}) => {'a!': 2}
 ```
 <!-- reference:end -->
+
+## Limits
+
+A surface may set tighter or looser values than the defaults and never past the highest value. `NewSurface` refuses a value over the highest (`TestNoSurfaceCanRaiseALimitPastItsMaximum`, which covers every limit except `MemoryBytes` and `StringBytes`). The time limit is 1 second, and the caller's own deadline applies when it is earlier. The highest time limit is 5 seconds.
+
+| Limit | Default | Highest | Source | Stops |
+|---|---|---|---|---|
+| Length of the expression | 4096 bytes | 65536 | `SourceBytes` | An oversized paste before the parser |
+| Nesting depth | 40 levels | 100 | `ParseDepth` | A parser stack overflow |
+| Cost estimate at save time | 5000000 steps | 20000000 | `CheckCost` | An expression whose worst case is too costly, using 1000 entries and the surface's one-text limit unless declared |
+| Cost at run time | 5000000 steps | 20000000 | `RunCost` | A run that takes too many steps |
+| Memory of one run | 16777216 bytes | 67108864 | `MemoryBytes` | Data made by calls, with `ErrMemory` wrapping `ErrLimit` |
+| Time | 1 second | 5 seconds | `Timeout` | A run that outlasts its deadline |
+| Regular expression length | 256 bytes | 1024 | `PatternBytes` | A pattern over the limit; also globs and version ranges |
+| Text, bytes and lists made by one function | 262144 bytes | 1048576 | `TextBytes` | A call that would build a huge result; JSON nests at most 64 levels and a path has at most 32 steps |
+| One text handed in | 65536 bytes | 1048576 | `StringBytes` | A longer text in a value, unless the value declares less (`Var.MaxText`) |
+| Size of the answer | 262144 bytes | 4194304 | `ResultBytes` | An answer that is too large to keep |
+| Size of a value handed in | 1048576 bytes | 8388608 | `ValueBytes` | A value over its total size, checked at every depth before the run |
+| Entries of a value | 1000 | 5000 | `VarSize`, `Var.MaxEntries` | A list or map with more entries, at every depth |
+
+The charging rules, the regular expression guard and the ceilings (18,612,224 bytes at the defaults and 81,788,928 at the highest limits) are in [expression metering](../internals/expressions/metering.md). A value that does not match its declaration is refused with a `ValueError` before the run. A run stopped by a limit fails with an error that wraps `ErrLimit`.
 
 :::

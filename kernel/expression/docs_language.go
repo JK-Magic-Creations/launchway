@@ -16,7 +16,7 @@ func languageDocs1() []FuncDoc {
 			ex("'release/1.2'.matches('^release/[0-9.]+$')", "true"), ex("matches('abc', 'b')", "true")),
 		doc("has", "language", "True when a field or key is present. Use it before reading what may be missing.",
 			ex("has({'a': 1}.a)", "true"), ex("has({'a': 1}.b)", "false")).sig("has(x.field)"),
-		doc("type", "language", "The type of a value, to compare with int, string, bool, double, list, map and so on.",
+		doc("type", "language", "The type of a value, to compare with int, string, bool, double, list and map.",
 			ex("type(1) == int", "true"), ex("type('a') == string", "true")),
 		doc("dyn", "language", "Marks a value as of unknown type, so the checker does not object to how it is used.", ex("dyn(1) == 1", "true")),
 		// conversions

@@ -1,0 +1,145 @@
+---
+title: "Limits"
+level: reference
+status: exists
+question: "What is the value of each numeric limit, and where is it defined?"
+---
+
+# Limits
+
+**Question.** What is the value of each numeric limit, and where is it defined?
+
+**Up:** [Scale](../architecture/scale.md)
+
+Every row names the file and the identifier that define the value. The column "Where" is `main` unless it names a branch. A value in a column is the one in the source, not a measurement.
+
+## By part
+
+### Data layer
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Statement timeout | 30 s | `kernel/data/pool.go`, `DefaultStatementTimeout` | `main` |
+| Lock timeout | 5 s | `kernel/data/pool.go`, `DefaultLockTimeout` | `main` |
+| Idle-in-transaction timeout | 30 s | `kernel/data/pool.go`, `DefaultIdleInTxTimeout` | `main` |
+| Connections in a pool | 10 | `kernel/data/pool.go`, `DefaultMaxConns` | `main` |
+| Wait for a free connection | 5 s | `kernel/data/pool.go`, `DefaultAcquireTimeout` | `main` |
+| Reruns named by a caller that chooses to rerun | 5 | `kernel/data/tx.go`, `DefaultRerun` | `main` |
+| Wait before the first rerun, and its ceiling | 10 ms and 500 ms | `kernel/data/tx.go`, `retryBase`, `retryLimit` | `main` |
+| Time allowed for a rollback | 5 s | `kernel/data/tx.go`, `rollbackLimit` | `main` |
+| Grace of an abandoned transaction's connection | 30 s | `kernel/data/pool.go`, `Config.AbandonGrace`; default `abandonGrace` in `kernel/data/tx.go` | `main` |
+| Rows of one bulk statement | 1,000 | `kernel/data/bulk.go`, `BulkChunk` | `main` |
+| Wait for a lock in a migration | 2 s | `kernel/data/migrate.go`, `DefaultMigrateLockTimeout` | `main` |
+| Retries of a migration that gave up on a lock | 10 | `kernel/data/migrate.go`, `DefaultMigrateLockRetries` | `main` |
+| Poll for the migration lock | 200 ms | `kernel/data/migrate.go`, `lockPoll` | `main` |
+
+### Tenancy
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Length of a slug | 3 to 40 characters | `kernel/tenancy/internal/core/state.go`, `minSlug`, `maxSlug`; constraint `organizations_slug_check` | `main` |
+| Length of a name | 1 to 100 characters | `state.go`, `maxName`; constraint `organizations_name_check` | `main` |
+| Length of an idempotency key of Create | 8 to 128 characters | `state.go`, `minKey`, `maxKey` | `main` |
+| Lifetime of a Create key | 24 h | `kernel/tenancy/internal/core/lifecycle.go`, `CreateKeyTTL` | `main` |
+| Running jobs of an Organization | 20 | `kernel/tenancy/internal/core/limits.go`, `LimitRunningJobs` default | `main`; enforced |
+| Stored bytes of an Organization | 10 GiB | `limits.go`, `LimitStorageBytes` default | `main`; not enforced |
+| Requests a minute of an Organization | 600 | `limits.go`, `LimitRequestsPerMinute` default | `main`; not enforced |
+| Rows a sweep transaction deletes | 1,000 | `kernel/tenancy/internal/core/sweep.go`, `SweepOptions.BatchSize` (`data.BulkChunk`) | `main` |
+
+### Job queue
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Payload of a job | 64 KiB | `kernel/jobs/operate/registry.go`, `MaxPayloadBytes` | `main` |
+| Attempts of a job | 5 | `kernel/jobs/operate/queue.go`, `DefaultMaxAttempts` | `main` |
+| Lease | 30 s | `queue.go`, `DefaultLease` | `main` |
+| Poll of an idle worker | 1 s | `queue.go`, `DefaultPoll` | `main` |
+| Workers of a server | 4 | `queue.go`, `DefaultConcurrency` | `main` |
+| Time without progress of a singleton | 5 min | `queue.go`, `DefaultHang` | `main` |
+| Report of counts to the observer | every 10 s | `queue.go`, `DefaultViewEvery` | `main` |
+| Heartbeat of a server | every 5 s | `queue.go`, `DefaultPeerEvery` | `main` |
+| Wait of a fold with nothing to fold | 1 s | `queue.go`, `DefaultFoldEvery` | `main` |
+| Back-off between attempts | 2 s base, 10 min ceiling | `queue.go`, `Config.withDefaults` | `main` |
+| Pool size and idle-transaction limit assumed | 10 and 30 s | `queue.go`, `DefaultPool`, `DefaultTxLimit` | `main` |
+| Jobs of one `EnqueueMany` statement | 1,000 | `queue.go`, `bulkChunk` | `main` |
+| Timeout of a job in a transaction | 15 s, at most 20 s | `registry.go`, `DefaultTxTimeout`, `MaxTxTimeout` | `main` |
+| Timeout of a long job | 5 min, at most 1 h | `registry.go`, `DefaultLongTimeout`, `MaxLongTimeout` | `main` |
+| Transaction that records a long job's result | 10 s | `registry.go`, `RecordTimeout` | `main` |
+| Shortest period of a schedule | 1 s | `registry.go`, `MinPeriod` | `main` |
+| Hand-backs of a job to another server | 20 | `kernel/jobs/operate/run.go`, `MaxHandBacks` | `main` |
+| Runs that ignored cancellation before a kind is parked | 3 | `kernel/jobs/operate/leak.go`, `DefaultMaxLeaked` | `main` |
+| Weight of an Organization in the Round | 1 to 1,000,000, default 20 | `kernel/data/migrations/0005_jobs.sql`, constraint `job_orgs_weight_check` | `main` |
+| Organizations in one read of the Round | 8 | `kernel/jobs/operate/claim.go`, `batchSize` | `main` |
+| Batches between reads of the whole Round | 4 | `claim.go`, `stealEvery` | `main` |
+| Organizations with wakes applied in one sweep, rows of one read | 64 and 256 | `claim.go`, `wakeBatch`, `wakeRows` | `main` |
+| Buckets of the Round | 16 | `claim.go`, `bucketCount` | `main` |
+| Tasks of one server that apply wakes | 4 | `kernel/jobs/operate/wakes.go`, `wakeWorkers` | `main` |
+| Organizations in one walk of old wakes, sweeps between restarts | 256 and 4 | `wakes.go`, `staleRows`, `staleRestart` | `main` |
+| Periods of silence before a server's row is removed | 10 | `kernel/jobs/operate/peers.go`, `forgetServersAfter` | `main` |
+| Tasks of one server that fold counts, of which always running | 8, 2 | `kernel/jobs/operate/server.go`, `foldWorkers`, `baseFoldWorkers` | `main` |
+| Largest spread of a periodic schedule, spread of a daily one | 5 min, 1 min | `kernel/jobs/operate/schedule.go`, `maxJitter`, `dailyJitter` | `main` |
+
+### API framework
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Class `quick` | no body, 5 s | `kernel/api/core.yaml`, `x-launchway-classes` | `api` |
+| Class `default` | 1 MiB, 15 s | `core.yaml` | `api` |
+| Class `bulk` | 8 MiB, 60 s | `core.yaml` | `api` |
+| Class `stream` | no body, 5 s to accept | `core.yaml` | `api` |
+| Idempotency key | 8 to 128 characters of `A-Za-z0-9._~-` | `core.yaml`, parameter `IdempotencyKey` | `api` |
+| Lifetime of an idempotency key | 24 h | `kernel/api/exec.go`, `IdempotencyTTL` | `api` |
+| Lifetime of a cursor | 24 h | `kernel/api/cursor.go`, `CursorTTL` | `api` |
+| Length of a cursor key | at least 32 bytes | `cursor.go`, `minCursorKey` | `api` |
+| Nesting of a JSON body | 64 | `kernel/api/body.go`, `maxJSONDepth` | `api` |
+| Length of a request path | 2,048 | `kernel/api/serve.go`, `maxPath` | `api` |
+| Time to send the headers | 10 s | `kernel/api/server.go`, `readHeaderTimeout` | `api` |
+| Time to send a whole request | 30 s | `server.go`, `readTimeout` | `api` |
+| Idle time between requests | 60 s | `server.go`, `idleTimeout` | `api` |
+| Time to write an answer of an unmatched route, margin for a matched one | 30 s, 5 s | `server.go`, `writeTimeout`, `writeMargin` | `api` |
+| Bytes of request headers | 16 KiB | `server.go`, `MaxHeaderBytes` of the `http.Server` | `api` |
+| Requests in flight, and for one Organization | 4,096 and 256 | `server.go`, `Config.MaxInFlight`, `Config.MaxInFlightPerOrganization` | `api` |
+| Time a readiness answer is reused | 2 s | `server.go`, `Config.ReadyCacheFor` | `api` |
+| Shutdown grace | 20 s | `cmd/server/serve.go`, `shutdownGrace` | `api` |
+| Rate of a caller, an Organization, an address | 50, 200 and 100 a second; bursts 100, 400 and 200 | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
+| Rate of refused credentials | 0.5 a second for one address and credential, burst 10; 20 a second for one address, burst 500 | `limiter.go`, `DefaultBuckets` | `api` |
+| Keys in each table of the limiter | 100,000 | `limiter.go`, `DefaultBuckets().MaxKeys` | `api` |
+| Shards of each table, keys looked at to forget one | 64 and 8 | `limiter.go`, `shardCount`, `evictLooks` | `api` |
+| Streams open for a caller, for an Organization | 8 and 64 | `limiter.go`, `DefaultBuckets` | `api` |
+| Failed re-checks before a stream closes, longest time unverified | 3 and 5 min | `server.go`, `Config.StreamRecheckFailures`, `Config.StreamUnverifiedMax` | `api` |
+| Time a stream's handler has to return, rest between key purges | 5 s and 5 min | `server.go`, `Config.StreamGrace`, `Config.PurgeEvery` | `api` |
+
+### Expression language
+
+Each limit has a default (`DefaultLimits`) and a highest value (`MaxLimits`) in `kernel/expression/limits.go`. A surface may set a limit up to its highest value and no higher. All on `main`.
+
+| Limit | Default | Highest | Identifier |
+|---|---|---|---|
+| Length of an expression | 4,096 bytes | 65,536 | `SourceBytes` |
+| Nesting depth | 40 | 100 | `ParseDepth` |
+| Static cost estimate at save time | 5,000,000 steps | 20,000,000 | `CheckCost` |
+| Cost at run time | 5,000,000 steps | 20,000,000 | `RunCost` |
+| Length of a regular expression, glob or version range | 256 bytes | 1,024 | `PatternBytes` |
+| Memory of one run | 16,777,216 bytes | 67,108,864 | `MemoryBytes` |
+| One text handed in | 65,536 bytes | 1,048,576 | `StringBytes` |
+| A text, bytes or list one function builds | 262,144 bytes | 1,048,576 | `TextBytes` |
+| Size of the answer | 262,144 bytes | 4,194,304 | `ResultBytes` |
+| Size of a value handed in | 1,048,576 bytes | 8,388,608 | `ValueBytes` |
+| Time of one evaluation | 1 s | 5 s | `Timeout` |
+| Entries of a list or map in a value | 1,000 | 5,000 | `VarSize` |
+| Memory ceiling of one evaluation at the defaults | 18,612,224 bytes | | `Surface.MemoryCeiling` |
+
+### Home packages
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Longest timeout of an HTTP client | 5 min | `kernel/httpclient/httpclient.go`, `MaxTimeout` | `main` |
+| Redirects an HTTP client may follow, and the default | at most 10, default 5 | `httpclient.go`, `MaxRedirects`, `defaultRedirects` | `main` |
+| Longest time a process may run | 10 min | `kernel/proc/proc.go`, `MaxTimeout` | `main` |
+
+### Gates and the test database
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Coverage floor of every package | 80 percent | `quality/rules.json`, `coverage_floor` | `main` |
+| Data of the test PostgreSQL server | a memory file system of 4 GiB, 500 connections | `scripts/ci/test-postgres.sh` | `main` |

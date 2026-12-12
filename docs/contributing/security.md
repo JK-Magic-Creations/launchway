@@ -1,29 +1,43 @@
+---
+title: "Security policy"
+level: contributing
+status: exists
+question: "How do I report a vulnerability?"
+---
+
 # Security policy
 
-There is no released server yet. This policy is about the code in the repository and the way it is built.
+**Question.** How do I report a vulnerability?
 
-## Reporting a problem
+**Up:** [How to contribute](index.md)
 
-Report security problems privately, using the private vulnerability reporting of the host that holds the repository (the Security tab of the repository). Do not use a public issue, a discussion or a pull request. Say what you found, how to reproduce it, which commit, and what you think an attacker gains. Do not include real secrets, and do not test against servers you do not own.
+This policy covers the code in this repository and the way it is built. There is no released server; only the `main` branch is supported, and a fix goes into it. `SECURITY.md` at the repository root states the same policy.
 
-What to expect:
+## Reporting
 
-- An acknowledgement within 3 working days, and a first assessment within 10: accepted, needs more information, or not a vulnerability, with the reason.
-- A fix for a confirmed high or critical problem aimed at within 30 days, and lower severities in the normal course of work. These are aims for a project run by one maintainer, not promises. If one will be missed, you will be told why.
-- Updates while the work goes on, and notice before anything is published.
+Report a vulnerability privately, through the private vulnerability reporting of the host of this repository (the Security tab). Do not use a public issue, a discussion or a pull request.
 
-## Disclosure
+A report states what you found, how to reproduce it, the commit, and what an attacker gains. Do not include real secrets, and do not test against servers you do not own.
 
-Coordinated disclosure: we ask for a reasonable time to fix a problem before you disclose it, and no more than 90 days from your report unless we agree a different date together. When a fix is released, we publish a security advisory, with a CVE where one applies, describing the affected and fixed versions, and we credit you if you want it. If a problem is being actively exploited, we may publish sooner. Reports made in good faith, within this policy, that avoid harming other people's data and services, will not be met with legal action. There is no bug bounty.
+| Step | Time |
+|---|---|
+| Acknowledgement | 3 working days. |
+| First assessment: accepted, more information needed, or not a vulnerability, with the reason | 10 working days. |
+| Fix of a confirmed high or critical problem | Aimed at within 30 days. A lower severity follows in the normal course of work. |
 
-## Supported versions
+The fix dates are aims, and reports go to the project's security contact. When a date will be missed, the reporter is told why. The reporter receives updates while the work goes on, and notice before anything is published.
 
-There is no release yet. Only the main branch is supported, and a fix goes into it. When releases exist, this page will say which receive fixes.
+Disclosure is coordinated. The reporter allows time to fix the problem and discloses no later than 90 days after the report, unless both sides agree another date. A problem under active exploitation may be published sooner. When a fix is released, a security advisory is published, with a CVE where one applies. It lists the affected and fixed versions and credits the reporter on request.
 
-## How the code is checked
+A report made in good faith, within this policy, that avoids harm to other people's data and services meets no legal action. There is no bug bounty.
 
-Every change passes gates that include a scan for reachable known vulnerabilities in the code and its dependencies, a check of dependency licenses, and a scan for secrets across the whole Git history. See [the gates](../gates.md). The gates and the judge that protects them are described in [Development](../development/index.md).
+## What is in scope
 
-## Rules that matter for security
+| In scope | Where it is described |
+|---|---|
+| The code in this repository: the kernel, the commands, the scripts and the gate tools. | [Security architecture](../architecture/security.md) |
+| A way past the Organization wall, the database logins, the job queue's leases or the API's checks. | [Security model](../concepts/security-model.md) |
+| A way past the judge, a protected path or a gate, so that a change passes without the checks of `main`. | [Gates](../gates.md) |
+| A secret, a vulnerable dependency or a license problem that the `secrets`, `vulncheck` and `licenses` gates exist to refuse. | [Build and check](../development/build-and-check.md) |
 
-The [principles](../concepts/principles.md) list the rules the existing code follows: every check blocks, a change cannot weaken the checks that judge it, queries are generated, and the database holds the wall between Organizations. No security check is weakened to make a change pass. The [status page](../roadmap.md) says what exists.
+The [security architecture](../architecture/security.md) lists the limits that are known and stated: the network of a judge run is not restricted, and no `Authenticator` or `Authorizer` is built in. A report that restates a known limit is accepted as a report and answered with the page that states it.

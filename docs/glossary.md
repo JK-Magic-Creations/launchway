@@ -1,160 +1,290 @@
+---
+title: Glossary
+level: frame
+status: exists
+question: What does this term mean exactly?
+---
+
 # Glossary
 
-The terms used on this site, in alphabetical order. One name is used for each concept.
+**Question.** What does this term mean exactly?
+
+Platform terms come first, in alphabetical order. Terms that concern only this project's own development come last. Each entry has one definition and a link to the page that describes the term in depth. A definition that begins "In development" describes code that is on a branch; "Next" marks a term for something that is not built.
+
+## Platform terms
+
+### Abandoned transaction
+
+An `InTx` attempt whose function returned while a statement was still running; nothing is committed and the connection is closed after its statement ends or `AbandonGrace` passes.
+
+See [Transactions](architecture/data/transactions.md)
+
+### Admin package
+
+`kernel/tenancy/admin`, the only package that can produce a scope for an arbitrary Organization; modules may not import it, and a build-time rule of this project refuses the import (see [Rules](development/rules.md)).
+
+See [The wall](architecture/tenancy/wall.md)
 
 ### Application login
-The database login the running program uses. It can read and write information, but it cannot change the shape of the database. See [Login](#login).
 
-### Badge
-The label on a page that gives the maturity of an area: Available (on the main branch and covered by the checks), In review (written, on a branch), In development (being written now) or Next (nothing written yet).
+The database login the server connects as: row rights on its schemas, no DDL, no ownership, no role membership, checked at start by `CheckApplicationLogin`.
 
-### Branch
-A separate line of work in a project, where changes can be tried without touching the main text. See [the code-hosting screens](concepts/web-app.md).
+See [Data layer](architecture/data/index.md)
 
-### Card
-A small panel on the home page that answers one question, such as what needs your attention. You can rearrange cards and click one to see more.
+### Audit outbox
 
-### CEL
-The Common Expression Language, the single language Launchway uses for small rules and conditions. See [the expression language](concepts/expressions.md).
+`kernel.audit_outbox`, a table of event rows written in the same transaction as the change they record.
+
+See [Organization lifecycle](architecture/tenancy/lifecycle.md)
+
+### Binding
+
+The transaction-local setting `launchway.org` that names the Organization a transaction is bound to.
+
+See [The wall](architecture/tenancy/wall.md)
 
 ### Cell
-The `Cell` type of the tenancy part: a name plus the database pools it uses. An Organization records the name of its home cell. See [multi-tenancy](architecture/tenancy.md).
 
-### Change
-An edit to a program.
+One deployment unit of the service with its own PostgreSQL database; every Organization has one home cell, and a cell serves only its own Organizations.
 
-### Commit
-One saved change in a project's history, with a note about who made it and why.
+See [Scale](architecture/scale.md)
 
-### Expression
-A short rule that works out one value from other values, such as whether a change is on a release branch.
+### Check before commit
+
+`TxOptions.Check`, a function run in the transaction after the caller's function and before commit; a refusal rolls back with `ErrCheckFailed`.
+
+See [Transactions](architecture/data/transactions.md)
+
+### Clearance
+
+An approval the platform requires before something proceeds: a Flight step, a Launch, or a change to a protected pipeline definition. Named in the web application; no server code exists for it.
+
+See [Product model](concepts/product-model.md)
+
+### Contract
+
+In development. The OpenAPI 3.1 document built from the core and the module fragments (`api/openapi.yaml`); the server is checked against it.
+
+See [API framework](architecture/api/index.md)
+
+### Door
+
+The one function through which code reaches Organization rows: `tenancy.InOrg`. In development: the API framework adds `kernel/api/internal/door`, the one place that calls it for a request.
+
+See [The wall](architecture/tenancy/wall.md)
 
 ### Fence
-A number that grows each time a job is taken. A worker with an out-of-date number cannot save its work. See [the job queue](concepts/job-queue.md).
 
-### Fencing token
-A number that grows each time a job is claimed. A worker holding an out-of-date number cannot record a result. See [the job queue](architecture/job-queue.md).
+`kernel.jobs.fence`, a counter incremented on every claim; every write of a running job matches it, so only the current claimant can change the job.
 
-### Function
-A named tool inside the expression language, such as one that checks whether text starts with some other text.
+See [Leases and fencing](architecture/jobs/leases-and-fencing.md)
 
-### Fuzzer
-A tool that makes a great many odd inputs, to find the ones that make a program crash.
+### Flight
 
-### Gate
-One automatic check that every change must pass. If a gate fails, the change is stopped. See [gates and the judge](concepts/quality-gates.md).
+One run of a pipeline. Named in the web application; no server code exists for it.
 
-### Generated code
-Code written by a tool from a description, instead of by hand.
+See [Product model](concepts/product-model.md)
 
-### Home package
-The single carefully written place that is allowed to do a risky thing, such as waiting, reading the clock or starting another program. Everywhere else is refused.
+### Fold
 
-### Job
-A piece of work that runs in the background, later, so that nobody has to wait for it.
+The task that adds the insert-only count changes (`kernel.job_count_changes`) into the per-Organization counts (`kernel.job_counts`).
 
-### Judge
-The program that runs the gates using the rulebook of the main version, so a change cannot loosen the rules it is judged by.
+See [Fairness](architecture/jobs/fairness.md)
 
-### Kernel
-The small, stable core that every module builds on: the packages under `kernel/`. It holds no product features. See [the architecture overview](architecture/index.md).
+### Idempotency key
+
+In development. A caller-chosen key of 8 to 128 characters that makes a repeated unsafe request return the first answer; stored in `kernel.idempotency_keys` in the effect's transaction.
+
+See [API framework](architecture/api/index.md)
+
+### Launch
+
+A deployment of a built version to an environment. Named in the web application; no server code exists for it.
+
+See [Product model](concepts/product-model.md)
 
 ### Lease
-The right to run a job for a limited time. If the worker stalls, the lease runs out and another worker takes over.
 
-### License
-The legal permission to use a piece of software.
+The time until which a claimed job belongs to its claimant (`lease_expires_at`), renewed every third of `Config.Lease`.
 
-### Lock
-A mark that says someone is using something, so others wait their turn.
-
-### Login
-A key that lets a program into the database, with set powers. Launchway uses three: owner, application and read.
-
-### Main version
-The official, accepted copy of the code. Changes are added to it only after they pass.
-
-### Merge
-To add approved changes to the main text.
-
-### Meter
-The price and limit placed on how much work one rule may do.
+See [Leases and fencing](architecture/jobs/leases-and-fencing.md)
 
 ### Migration
-A numbered file that changes the shape of the database. It is applied in order and never edited afterwards.
+
+A numbered SQL file applied once by the owner login and recorded with its SHA-256 checksum in `kernel.schema_migrations`.
+
+See [Migrations](architecture/data/migrations.md)
 
 ### Module
-The way a feature is packaged. It uses the kernel and never another module's insides.
+
+A product feature built on the platform's core; it never depends on another module or on the data layer. Only its migrations are built so far.
+
+See [Modules](concepts/next/modules.md)
 
 ### Organization
-One customer: a company, a team or a person. It owns its information, and no other Organization can see it. See [the wall](concepts/tenancy.md).
+
+The unit that owns data; every walled row carries its `org_id`, and no Organization can see another's.
+
+See [The wall](architecture/tenancy/wall.md)
 
 ### Owner login
-The database login that can change the shape of the database. It is used for migrations and nothing else.
+
+The database login that owns the schemas and runs migrations; nothing else uses it.
+
+See [Data layer](architecture/data/index.md)
 
 ### Pipeline
-Automatic steps that test and package a change. In this repository the pipeline runs the gates.
 
-### PostgreSQL
-The database Launchway uses. It is free and widely trusted.
+The steps a person defines to build, test and deliver the code of a repository. The platform offers defaults and does not control what a person puts in their own. Named in the web application; no server code exists for it.
 
-### Preview data
-Seeded, in-memory data that the web application answers its own requests with, because no real server is connected. A permanent marker says so. See [the web application](architecture/web-app.md).
+See [Your pipeline is yours](concepts/your-pipeline-is-yours.md)
 
-### Protected path
-A file or folder that cannot be changed without the owner's approval, such as the rulebook.
+### Project
+
+A folder of repositories inside an Organization. Named in the web application; no server code exists for it.
+
+See [Product model](concepts/product-model.md)
+
+### Protected pipeline definition
+
+Next. A pipeline or policy file that an Organization has marked as protected; a change that touches it is checked by the definitions on its target branch and needs a Clearance.
+
+See [Protected pipeline definitions](concepts/protected-pipeline-definitions.md)
 
 ### Pull request
-A request to add a branch's changes to the main text. It asks a second reviewer to read the change first.
 
-### Query
-A question or an instruction sent to the database.
+A proposed change to a repository, reviewed before it is merged. Named in the web application; no server code exists for it.
 
-### Queue
-A line of jobs waiting to be done.
+See [Product model](concepts/product-model.md)
 
 ### Read login
-The database login that can only read information, used for reports.
+
+The database login with `SELECT` only and `default_transaction_read_only = on`; it is subject to the same row-level policy.
+
+See [Data layer](architecture/data/index.md)
 
 ### Repository
-A project's whole body of code, with its full history.
 
-### Review
-A second reviewer reading a change, leaving comments, and approving it or asking for more work.
+One Git repository held by a Project. Named in the web application; no server code exists for it.
 
-### Row
-One entry in a table of information, like one line in a spreadsheet.
+See [Product model](concepts/product-model.md)
 
-### Row-level security
-A database feature that limits which rows a connection can see or change. The wall is built on it.
+### Round
 
-### Rulebook
-The file that lists the rules the gates enforce and which paths are protected.
+`kernel.job_orgs`, one row per Organization with work, walked in id order to give each ready Organization a turn.
+
+See [Fairness](architecture/jobs/fairness.md)
+
+### Route class
+
+In development. The body limit and the time limit of an API operation: `quick`, `default`, `bulk` or `stream`.
+
+See [API framework](architecture/api/index.md)
+
+### Saturated server
+
+A job server whose workers were all busy at two consecutive samples; the other servers take its part of the round.
+
+See [Fairness](architecture/jobs/fairness.md)
 
 ### Scope
-A value that names one Organization. Only the kernel can make one, and a function that needs one must ask for it.
 
-### Secret
-A password or key that must stay private.
+A value that names one Organization, created only by the kernel; `InOrg` requires it.
 
-### sqlc
-The tool that turns database questions written as forms into safe, typed code.
+See [The wall](architecture/tenancy/wall.md)
 
-### Suspended
-Paused. Information can still be read, but not changed.
+### Setup profile
 
-### Test
-A small experiment that checks that a piece of code does what it should.
+Next. A named set of defaults, from permissive to strict, that an Organization starts from and may override.
 
-### Timeout
-A limit on how long something may take.
+See [Your pipeline is yours](concepts/your-pipeline-is-yours.md)
 
-### Transaction
-A group of changes to the database that all succeed together or not at all.
+### Station
+
+Next. The program that runs on the customer's side and connects outbound only. Secret values stay on that side.
+
+See [Stations](concepts/next/stations.md)
+
+### Stream
+
+In development. An API operation that holds a server-sent-events session with declared heartbeat, idle, re-check and buffer limits.
+
+See [Streams](architecture/api/streams.md)
+
+### Surface
+
+A named place where expressions are written, declaring the values they may read, the result kind and the limits.
+
+See [Expression language](architecture/expressions.md)
+
+### Sweep
+
+The batched deletion of the rows of an Organization in state `deleting`, table by table, with its own row moved to `deleted` last.
+
+See [Organization lifecycle](architecture/tenancy/lifecycle.md)
+
+### Wake
+
+An insert-only row in `kernel.job_wakes` that tells the claim path an Organization has work or a slot was freed.
+
+See [Fairness](architecture/jobs/fairness.md)
 
 ### Wall
-The separation that keeps each Organization's information apart, enforced by the database itself.
 
-### Web application
-The web interface: TypeScript, React and Vite, with a dashboard of cards, Projects, repository pages and pull requests. See [the web application](concepts/web-app.md).
+The row-level policy `org_wall` on every table with an `org_id` column, created only by `kernel.wall(...)`.
 
+See [The wall](architecture/tenancy/wall.md)
+
+## Development terms
+
+These terms describe how this project develops its own code. They are not platform concepts and bind no one who uses the platform. See [Developing Launchway](development/index.md).
+
+### Ban
+
+An entry of the project's rules that names a construct refused outside its home packages. A development term.
+
+See [Developing Launchway](development/layers.md)
+
+### Gate
+
+One of the project's own checks of its code, each of which refuses a class of defect. A development term, not a platform concept.
+
+See [Developing Launchway](development/gates/index.md)
+
+### Home
+
+The one package of this project allowed to use a banned construct. A development term.
+
+See [Developing Launchway](development/layers.md)
+
+### Judge
+
+The project's own program that runs the checks of the main branch over a change. It is part of how this project's code is developed, not of the platform.
+
+See [Developing Launchway](development/gates/judge.md)
+
+### Owner
+
+The person or account that may approve a change to a protected path of this project. A development term.
+
+See [Developing Launchway](development/gates/judge.md)
+
+### Protected path
+
+A path of this project's repository whose change needs approval before it is accepted. A development term.
+
+See [Developing Launchway](development/gates/judge-threat-model.md)
+
+### Ratchet
+
+In development. A recorded count or list that this project's web checks let a change lower and never raise. A development term.
+
+See [Developing Launchway](development/gates/web-gates.md)
+
+### Wall suite
+
+The test this project requires of every module that adds tables, to show that no query crosses Organizations. A development term.
+
+See [Developing Launchway](development/add-a-walled-table.md)
+
+**Up:** [How to read these docs](how-to-read.md)

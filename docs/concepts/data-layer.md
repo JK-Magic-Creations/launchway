@@ -1,39 +1,62 @@
+---
+title: "Data layer"
+level: concepts
+status: exists
+question: "How does the platform reach its database, and what does that layer guarantee?"
+---
+
 # Data layer
 
-<Status s="built" />
+**Question.** How does the platform reach its database, and what does that layer guarantee?
 
-The data layer is the one component through which Launchway talks to its database. PostgreSQL is the only database. The layer owns connections, transactions, schema migrations and the conventions every table follows.
+**Up:** [Concepts](index.md)  
+**Down:** [Data layer](../architecture/data/index.md)
 
-## Why it exists
+The **data layer** owns the connections to PostgreSQL, the transactions, the schema migrations and the database logins. PostgreSQL is the only database. Every statement the platform runs is written as SQL and compiled into typed code ahead of time.
 
-A platform that stores code metadata, approvals and audit records for many customers cannot let each feature open its own connections, write its own SQL strings and decide for itself which database account to use. One flaw in any of those places would then reach every customer's data. The data layer concentrates these decisions in one reviewed place and lets the build refuse code that goes around it.
+## What it is for
+
+A feature that opens its own connection, writes its own SQL text or picks its own database login can bypass every protection the other features rely on, including [the wall between Organizations](tenancy.md). The data layer gives connections, SQL text and logins one owner, so that a protection placed there holds for every feature.
+
+## The model
+
+- Three database logins, each with one holder. The **owner login** owns the schemas and runs migrations; the runner refuses an owner that can bypass row-level security. The **application login** is what the server uses: it reads and writes rows and cannot change the schema. The **read login** can only read.
+- Code runs a statement through one handle with three operations: execute, query and query one row. It cannot reach the connection, a batch or a bulk copy.
+- Every transaction is bounded in time, and the outcome of every transaction is one of a closed set of errors a caller can tell apart.
+- A migration is a numbered SQL file, applied once and recorded with its checksum.
+
+```mermaid
+%% alt: Feature code reaches PostgreSQL through one handle on the application login; the read login can only read, and only the migration runner holds the owner login.
+flowchart LR
+  C["feature code"] -- "handle: execute, query, query one row" --> P["transaction"]
+  P -- "application login: rows, no schema changes" --> PG[("PostgreSQL")]
+  R["read transaction"] -- "read login: select only" --> PG
+  M["migration runner"] -- "owner login: schema changes and grants" --> PG
+```
+
+*Figure: three logins, one holder each; feature code has no path to the database except a handle.*
 
 ## Guarantees
 
-- **One door.** Application code runs queries only through a transaction handle that `Pool.InTx` supplies. The handle exposes three methods and no access to the connection, the pool, batches or bulk copy.
-- **Bounded work.** Every connection carries a statement timeout, a lock timeout and an idle-in-transaction timeout, and a transaction waits only a bounded time for a free connection.
-- **Typed, reviewed SQL.** Every statement lives in a `.sql` file and is generated into typed Go code. SQL text written in Go is refused by a gate.
-- **Least-privilege logins.** Three database logins separate owning the schema, reading and writing rows, and reading only. The server refuses to start under a login with more power than it needs.
-- **Checked migrations.** Schema changes are numbered files, recorded in a ledger with a checksum. An edited, missing or out-of-order migration stops the run.
-- **Honest outcomes.** A transaction runs once by default. A conflict is reported as a distinct error. A commit whose result is unknown is reported as such and is never mistaken for a cancellation.
+| Guarantee | Condition | Held by |
+|---|---|---|
+| One statement is sent per call, in the extended protocol. | None. | [Data layer invariants](../architecture/data/index.md#invariants) |
+| A transaction sets a statement timeout of 30 seconds, a lock timeout of 5 seconds and an idle-in-transaction timeout of 30 seconds, and a caller waits at most 5 seconds for a connection. | These are the defaults; the pool's configuration can change them. | [Data layer invariants](../architecture/data/index.md#invariants) |
+| A transaction runs once unless the caller states that rerunning is safe. A conflict is reported as a conflict. | None. | [Data layer invariants](../architecture/data/index.md#invariants) |
+| A commit whose answer was lost is reported as an unknown outcome, never as a cancellation. | None. | [Data layer invariants](../architecture/data/index.md#invariants) |
+| The pool refuses to open under a login that owns objects, can change the schema, is a superuser or bypasses row-level security. | The server must open its pool through the data layer. The server on the API branch does; the server on the main branch is a placeholder that opens nothing. | [Data layer invariants](../architecture/data/index.md#invariants) |
+| A migration that changed after it was applied, went missing or sits behind the ledger stops the run. | Applies when migrations run through the platform's runner. | [Migration invariants](../architecture/data/migrations.md#invariants) |
+| A function that returns while a statement is still running commits nothing. | None. | [Transaction invariants](../architecture/data/transactions.md#invariants) |
 
-## Overview
+## What it does not do
 
-```mermaid
-%% alt: The data layer sits between application code and PostgreSQL. Code gets a handle from Pool.InTx; the migration runner uses the owner login; the server uses the application login; reports use the read login.
-flowchart LR
-  APP["Application code<br/>(tenancy part, modules)"] -->|"handle: Exec, Query, QueryRow"| TX["Pool.InTx"]
-  TX -->|"application login"| PG[("PostgreSQL")]
-  MIG["Migration runner"] -->|"owner login"| PG
-  RPT["Reports and tools"] -->|"read login"| PG
-  GATES["Gates and migration check"] -.->|"refuse code that bypasses the door"| APP
-```
-
-*Figure: The data layer is the single path from code to the database. Each of the three logins has one user. The dashed arrow is the build-time enforcement.*
+- It does not know which Organization a transaction belongs to. It runs a check the caller supplies before commit. Binding belongs to [Organizations and isolation](tenancy.md).
+- It is not a query builder or an object mapper. The queries are written and generated ahead of time, and the layer runs them.
+- It does not retry on its own. Work that must be retried is a job; see [the job queue](job-queue.md).
+- It does not choose a database product. PostgreSQL is fixed.
 
 ## Go deeper
 
-- Architecture: [how the data layer is structured and why](../architecture/data-layer.md).
-- Internals: [tables, SQL, the migration algorithm, limits and the error catalog](../internals/data-layer.md).
-- Related areas: [multi-tenancy](../concepts/tenancy.md) builds on the data layer, and [quality gates](../concepts/quality-gates.md) enforce its rules.
-- Conventions and checks as a how-to: [data conventions](../data.md).
+- Architecture: [data layer](../architecture/data/index.md), [transactions](../architecture/data/transactions.md), [migrations](../architecture/data/migrations.md).
+- Internals: [transaction handle](../internals/data/transaction-handle.md), [migration runner](../internals/data/migration-runner.md), [setup and login check](../internals/data/setup-and-login-check.md).
+- Reference: [schema](../reference/schema.md), [configuration](../reference/configuration.md), [limits](../reference/limits.md).

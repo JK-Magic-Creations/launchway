@@ -1,194 +1,195 @@
+---
+title: Gates reference
+level: reference
+status: exists
+question: Which gate refuses what, and which rule ids belong to it?
+---
+
 # The gates
 
-`make check` runs every gate in turn and prints how long each took. Each gate is one make target, and the pipeline calls the same targets. Every gate blocks: there is no baseline, no allow-list, no suppression comment and no switch that turns a gate off. A gate that is wrong is fixed for everyone, in `quality/rules.json` or in its tool.
+**Question.** Which gate refuses what, and which rule ids belong to it?
 
-| Gate | What it refuses |
-|---|---|
-| `fmt` | code that `gofmt` or `goimports` would change |
-| `vet` | anything `go vet` reports |
-| `tidy` | a `go.mod` or `go.sum` that `go mod tidy` would change |
-| `generated` | committed query code that differs from what `sqlc` generates from the `.sql` files, or a call table of the wall suite (`tools/walltable`) that differs from what it writes from that code (`make generate` rewrites both) |
-| `arch` | the import rules (including who may import the data layer), the banned things (the database driver outside the data layer, SQL text written in Go, embedded SQL), the shape of the tree, tolerated-list files, a pipeline that differs from the make targets, a migration or a query file that breaks the data conventions (`tools/migcheck`, read in `docs/data.md`) |
-| `lint` | anything the strict `golangci-lint` configuration reports. The one exception: `dupl` does not judge a file on the generated-files list (matched by exact path); every other linter still does |
-| `lint-shell` | anything `shellcheck` reports in any script |
-| `docs` | a broken relative link or a misspelling in the Markdown |
-| `vulncheck` | a reachable known vulnerability in the code or its dependencies |
-| `licenses` | a dependency whose licence is not on the list in `quality/rules.json` |
-| `secrets` | a secret anywhere in the Git history, on any branch |
-| `test` | a failing test under the race detector, or a package below the coverage floor of `quality/rules.json` (80%). The one package exempt from the floor is a package whose every `.go` file is on the generated-files list of `quality/rules.json` (the list `make generated` verifies): one hand-written file, a test file too, and the floor applies again |
+These are this project's own gates. They bind no one who uses the platform. Reference tables for the gates of `main` and the judge. The reasons are in [Gates](development/gates/index.md) and [The judge](development/gates/judge.md). Commands are in [Make targets](development/make-targets.md).
 
-`tools/archtest` and `tools/migcheck` run once, in `arch`; `test` runs everything else. The migration check parses with PostgreSQL's own parser through cgo, so building it needs a C compiler (the pinned pipeline image, `golang:1.27.5`, has one) and a throwaway PostgreSQL (`scripts/ci/test-postgres.sh`, a service of the pipeline step).
+## Gates
 
-## What `arch` refuses, and what to do instead
-
-The rules are in `quality/rules.json`, each with a reason and the thing to use instead. The message of a refusal says both.
-
-**One place for each dangerous thing.** A *home* is one exact package, not a tree. The homes are importable from `modules/`.
-
-| Refused everywhere except the home | Home | Use |
+| Gate | Source | Refuses |
 |---|---|---|
-| `time.Sleep`, `time.After`, `time.NewTimer`, `time.Tick`, `time.NewTicker`, `time.AfterFunc`, `context.AfterFunc` | `kernel/wait` | `wait.For(ctx, reason, d)`: ends with the context and must say why it waits |
-| `time.Now`, `time.Since`, `time.Until`, `syscall.Gettimeofday`, `syscall.Time` (in product code) | `kernel/clock` | a `clock.Clock` passed in; `clock.NewFake` in tests |
-| `clock.Real()` anywhere but a command's `main` | `kernel/clock` | the real clock is chosen once, where the program is wired |
-| `os/exec`, `os.StartProcess`, `syscall.StartProcess`, `syscall.ForkExec`, `syscall.Exec` | `kernel/proc` | `proc.Run`: arguments as a list, a stated environment, a timeout. It refuses a shell or an interpreter asked to run text; `proc.Shell` runs a constant script (the type `proc.Script` cannot be made from a variable) or a file of the repository, with a timeout of at most ten minutes |
-| `net/http` `Transport`, `RoundTripper`, `DefaultClient`, `DefaultTransport`, `Get`, `Post`, `Head`, `PostForm`, a `Client` by value or literal, its `Timeout`, `Transport`, `CheckRedirect` and `Jar`, any type with a `RoundTrip` method, `net/http/httputil` | `kernel/httpclient` | `httpclient.New(timeout)`: at most five minutes, same-host redirects only (bounded), no loopback, link-local, metadata, private or carrier-grade address unless a named range is allowed, and `Client.HTTPClient()` for a library that needs a `*http.Client`. A `*http.Client` may appear in a signature |
-| a `go` statement, `sync.WaitGroup.Go`, `errgroup` (in product code) | `kernel/spawn` | `spawn.Go(ctx, name, fn)`: a name, a context and a captured panic. The `*Task` it returns must be kept: dropping it (a bare call, `defer`, `go`, `_ =`) is refused, and so is blanking the variable that holds it (`t := spawn.Go(...); _ = t`, or a conversion or literal that carries it); `t.Wait()` is a use |
-| `panic` (in product code), `recover` | `kernel/invariant` (and `recover` in `kernel/spawn`) | return an error; `invariant.Broken` for a state the code made impossible |
-| `os.Getenv`, `LookupEnv`, `Environ`, `ExpandEnv`, `Setenv`, `Unsetenv`, `Clearenv`, the `syscall` forms, and the text `/proc/self/environ` (in product code) | `kernel/config` | the config package |
-| `cel.dev/cel-go`, `github.com/google/cel-go`, `cel.dev/expr` | `kernel/expression` | the one expression language, CEL, checked when a rule is saved |
+| `fmt` | `scripts/quality/go-hygiene.sh` | Code that `gofmt` or `goimports -local` would change; a tree with no Go file. |
+| `vet` | `scripts/quality/go-hygiene.sh` | Anything `go vet` reports. |
+| `tidy` | `scripts/quality/go-hygiene.sh` | A `go.mod` or `go.sum` that `go mod tidy -diff` would change. |
+| `generated` | `scripts/quality/generated.sh`, `tools/walltable` | Committed query code that differs from `sqlc` output; a call table of the wall suite that differs from `walltable`; a missing `sqlc.yaml`; a `sqlc.yaml` with the keys `plugins`, `process`, `wasm` or `codegen`. |
+| `arch` | `tools/archtest`, `tools/migcheck` | See [Architecture checks](#architecture-checks). |
+| `lint` | `scripts/quality/lint-go.sh`, `.golangci.yml` | A finding of one of 19 linters; `dupl` does not judge a file on the generated-files list. |
+| `lint-shell` | `scripts/quality/lint-shell.sh` | A finding of `shellcheck` at style severity over `scripts/` and every `*.sh`, with no configuration file. |
+| `docs` | `tools/doccheck`, `scripts/quality/spell.sh` | A relative link or anchor that does not resolve; a misspelling found by `misspell`; a tree with no Markdown file. |
+| `vulncheck` | `scripts/security/vulncheck.sh` | A known vulnerability reachable from `./...`. |
+| `licenses` | `scripts/security/licenses.sh` | A dependency whose license is not in `licenses` of `quality/rules.json`. |
+| `secrets` | `scripts/security/secrets.sh`, `quality/gitleaks.toml` | A secret in any branch of the history; a shallow checkout; any `.gitleaks*` file; `--ignore-gitleaks-allow` is always set. |
+| `judge-e2e` | `scripts/ci/judge-e2e.sh` | A wrong exit status of the judge on one of six changes. |
+| `test` | `go test -race -cover`, `tools/covercheck` | A failing test; a package below the coverage floor (80); a package whose tests print no coverage line. |
 
-Each helper home pins its exported surface in a test, so nobody adds an escape hatch without changing that test.
+## Architecture checks
 
-The rules match the object a name stands for, found by the type checker, not the text. A function value (`f := time.Sleep`), a method value (`s := t.SkipNow`), a type alias, an embedded struct, `new(T)`, `var c T` and a literal are all refused like a call.
+| Check | Test | Rule ids or files |
+|---|---|---|
+| Banned constructs | `TestBannedCallsHoldInRepository` | every `id` in [Rules](development/rules.md) |
+| Import rules (7) | `TestImportRulesHoldInRepository` | nothing imports a command; kernel imports no module; a module imports no module; product code imports no tool; test helpers from test files; module transactions from `kernel/tenancy`; closed importers of `kernel/data` |
+| Layers | `scanTree` | `layers` of `quality/rules.json` |
+| Tree shape | `scanTree` | one module; no `vendor`; no Go in a directory the go tool ignores; build constraints limited to OS, architecture, `unix`, `go1.N` |
+| Protected set | `TestProtectedSetHoldsInRepository` | `protected` of `quality/rules.json` |
+| One list | `TestTheJudgeAndMakeCheckRunTheSameListOfGates` | `GATES` in `Makefile` |
+| Pipeline | `TestPipelineMatchesTheMakefileInRepository` | `.launchway/pipeline.yaml` |
+| Tolerated lists | `TestNoToleratedListsInRepository` | file names, `.golangci.yml`, `quality/`, scripts |
+| Judge script | `TestJudgeAfterARunTouchesNothingARunCouldHaveWritten` | `scripts/ci/judge.sh` |
+| Migrations and queries | `tools/migcheck` | `migrations` of `quality/rules.json` |
 
-**Never, anywhere.**
+## Judge exit statuses
 
-- `math/rand`, `unsafe`, `plugin`, `import "C"`, `//go:linkname`, dot imports.
-- Any other expression, template or scripting engine: `text/template`, `html/template`, `expr`, `govaluate`, `sprig`, Lua, JavaScript and Starlark interpreters, `gojq`, Open Policy Agent. The repository has one expression language, CEL, in `kernel/expression`. One language, checked when saved.
-- `context.WithoutCancel`. Root contexts (`context.Background`, `context.TODO`) outside `package main`, and outside `internal/testlib/cleanup`, which makes the one bounded context a test's cleanup needs (`cleanup.Context`, because the context of a test is cancelled before its cleanups run).
-- The text of an error used as data. `err.Error()` (on any error) is allowed only as an argument to the logger (`log/slog`, `log`) or to a testing value's `Error`, `Fatal` or `Log`, returned from the `Error` method of an error type, or stored in a field of an error type. A function that returns it is refused at its own return. An error is never handed to `fmt.Sprint`, `Sprintf`, `Sprintln`, `Fprint`, `Fprintf`, `Fprintln`, `Append`, `Appendf` or `Appendln`: wrap it with `%w` or log it. The tools turn an error into report text through `tools/internal/report`, and tests through `testlib.ErrorText`; nothing else may. Use `errors.Is`, `errors.As` or a typed error.
-- `log.Fatal*` and `log.Panic*`, `os.Exit` and `syscall.Exit` outside a `package main`, `runtime.Goexit`, and `recover` outside `kernel/spawn` and `kernel/invariant`.
-- Reading the test flags: `flag.Lookup`, `flag.Visit*`, `os.Args` outside `main`, and the text `test.short`, `test.run`, `test.skip`, `test.list`. Methods found by name with `reflect`, and reflection anywhere: the wall suite runs a call table generated from the sqlc output instead.
-- An interface that declares `Skip`, `SkipNow`, `Skipf` or `Go`, and a testing value or a `sync.WaitGroup` handed to one: a call through an interface is not seen by the rules that ban the method on its concrete type.
-- Suppression directives: `//nolint`, `#nosec`, `//lint:`, `//revive:disable`, `//golangci-lint`, `//go:build ignore`. Only the directive form is refused: a comment that talks about the word is fine.
-- `init` functions.
-- Package-level variables in product code, and with them any call that runs at start-up. The exact rule: a package-level `var` is refused unless it is a compile-time assertion with no call in it (`var _ T = x`), `errors.New` or `regexp.MustCompile` of a constant, `sync.OnceValue` or `sync.OnceValues` of a function literal, or marked `//go:embed`. `var _ = f()` is refused. An allowed variable may never be assigned, ranged into or have its address taken, in any package or test. Use a constant, a function that returns the value, or a field of a struct passed in. Tests may have package-level variables.
-- A `Code generated ... DO NOT EDIT.` header on a file that is not listed as a generator output in `quality/rules.json`.
-- Names that carry plan-gating words as whole words (`edition`, `tier`, `entitlement`, `paywall`, `premium`): every feature is available to everyone. The words licence and license are fine; licence scanning is a feature.
+| Status | Meaning | Source |
+|---|---|---|
+| 0 | The gates of the base pass and no protected path changed. | `scripts/ci/judge.sh` |
+| 1 | The verdict failed, the judge refused an input, the history cannot be trusted, an own run failed, or an approval outcome had no sandbox. | `fail`, `die` |
+| 3 | The verdict passed, a protected path changed, the own run passed; the [owner](glossary.md#owner) approves. | `finish 3` |
+| 4 | The gates of the base failed, a protected path changed, the own run passed; the owner approves despite the failure. | `finish 4` |
 
-**Tests that cannot fail.**
+With `--protected-changed` the judge prints `changed` or `unchanged` and exits 0.
 
-- `t.Skip`, `t.Skipf`, `t.SkipNow` on any `testing` type, and `testing.Short()`. A test that needs a tool fails when the tool is missing (`testlib.NeedTool`). Other methods called `Skip` are fine.
-- A `TestMain` that is anything but `os.Exit(m.Run())` as its whole body. A package whose tests print no coverage line fails the coverage gate.
-- A `Test` function with no reachable assertion. Its body (including subtest closures that are called, deferred or handed to `t.Run`) must reach `Error`, `Errorf`, `Fatal`, `Fatalf`, `Fail` or `FailNow` on a testing value, directly or through a function of this repository that takes a testing value and whose own body reaches one. A call under a constant-false condition, after a `return` or a `panic`, in a closure that is never called, or in a helper that never fails does not count, and naming a helper (`_ = testlib.X`) is not calling it.
-- An assertion guarded by a constant condition does not count, and a local variable that is written once, by its declaration, from a constant condition and never has its address taken is as constant as the condition (`ok := 1 > 2; if ok { t.Fatal() }`). Anything cleverer is beyond the check: a condition computed by a function, a loop or a channel is taken as possibly true.
-- A loop over a table with no cases: an empty literal, or a variable that holds one and is never changed. Tables in tests are written one table, one runner; the self-tests of the gates are laid out that way, and `dupl` stays on.
+## Judge summary
 
-**The shape of the tree.**
+`bin/judge-summary.json`, written last. It is for people; the exit status is the result.
 
-- Layers: the kernel never reaches a module, a module never reaches another module, nothing reaches a command, product code never reaches `tools/`, and only test files reach `internal/testlib` (the packages inside `internal/testlib` import one another and their own generated queries). "Reaches" follows the whole chain of imports inside the repository, and the message names the chain.
-- Every package sits in a layer named in `quality/rules.json`.
-- No Go code in a directory that starts with `_` or `.`, or in `testdata`, and no import of `testdata`.
-- One module: no other `go.mod`, no `go.work`, no `replace` or `exclude` in `go.mod`, and no `vendor` directory.
-- Build constraints may name only operating systems, architectures, `unix` and `go1.N`. Files are analysed under every platform they build for, so none is invisible, and a file no platform builds is refused.
-- Tolerated-list files and settings: baselines, allow-lists, exemptions, ignore files, failures made to pass (`|| true`, `set +e`, `--exit-zero`, `allow_failure`), shell checks switched off.
-- The pipeline matches the Makefile: it runs exactly the gates, tests wait for everything, images are pinned by digest, tool versions are exact.
+| Key | Values |
+|---|---|
+| `verdict` | `pass`, `fail` |
+| `own_check` | `pass`, `fail`, `skipped` |
+| `bootstrap` | `yes`, `no` |
+| `approval_required` | `yes`, `no` |
+| `approve_despite_failing_base` | `yes`, `no` |
+| `base`, `head` | commit names |
+| `protected_changed` | list of paths, control characters replaced |
 
-## The judge: a change is judged by the gates of `main`
+## Judge messages
 
-A change cannot be trusted to judge itself: it could edit the gates, the scripts that run them, or the file that says what a gate is. So the verdict is never the change's own. `scripts/ci/judge.sh` (run as `make judge` against local `main`, and by the pipeline's first step against `origin/main`) does this:
+Every line starts `judge: `. A reason that comes from the change is printed through a filter that shows control characters and prefixes `| `.
 
-1. It refuses a history it cannot trust: a shallow clone, replace refs, a grafts file, uncommitted changes, a base that is not `main`, or a `main` whose tip is not an ancestor of your change (rebase first).
-2. It builds a scratch tree with `git read-tree` and `git checkout-index` (never `git archive`; attributes, filters and line-ending conversion are off). The tree holds the **protected files exactly as `main` has them**, and every other file as your change has it. Refused outright: symlinks and submodules in your files, a second makefile, any dot-file or dot-directory at any depth (the protected ones are the base's own, and no other is permitted), configuration files that tools discover without a dot (`staticcheck.conf`, `go.work`, `gitleaks.toml`), a `go.mod` or `go.sum` anywhere but the root, a directory named `node_modules`, `vendor`, `third_party` or `bin`, and `replace`, `exclude`, `retract` or `godebug` in `go.mod`. No tool walks the tree skipping a directory by its name below the root.
-3. It builds the gate tools first, with the `make tools` of `main`, in a tree that holds nothing of your change, with build and module caches of their own: the pinned tools and this repository's own gate tools (`doccheck`, `covercheck`, `protect`) as binaries, which the gates run, so no gate tool is compiled from a cache that tests could have written. It then warms a build cache with `make warm` (everything the gates compile, built from `main` only). Nothing of yours runs yet.
-4. It runs the `make check` of `main` in the scratch tree, in a clean environment: `env -i` with a short list of variables, `SHELL` and `MAKEFLAGS` fixed on the command line, and nothing sourced from your change. The run gets a PostgreSQL of its own: the judge starts a throwaway server in a container for the verdict run and another for the change's own run (the last thing that runs the change's code), with a random password and a random loopback port, and removes it when the run ends, on failure and on a signal; a program a test starts through it (`COPY ... TO PROGRAM`) runs inside that container, never on the host, and never meets the developer's own test server. Where there is no container engine (the pipeline) the step's `test-postgres` service is used, which dies with the step's pod. The run gets a build cache of its own, copied from the warm one and thrown away with the run: nothing a run writes to a cache is read by another run. The run is **isolated**: with bubblewrap installed, everything is read-only except the run's own directories and the Go caches, `/tmp` is private, there is no home directory, the tools and the judge's own state are read-only, and every process dies with the run; without it, the run gets a session of its own and its whole process group is killed afterwards, and the tools are built afresh every time, so nothing persistent can be poisoned. In both modes every run's environment carries a token of this judge's own, and after each run (and once more at the end) the judge finds every process that carries it, in whatever session, kills it, and fails with `the change left a process running` (status 1, never 3 or 4). A process that rebuilds its own environment cannot be found that way, so **without a sandbox the judge refuses every outcome that asks for approval** (status 1, `approval outcomes (3 and 4) need the sandbox`): the pipeline image must have bubblewrap, whose process namespace ends every process of the run with the run. A run's output goes to files and is printed by the judge after the run, never streamed from the run's own descriptors, so nothing a run starts holds the judge's output. **The exit status of that run is the verdict, together with the judge's own re-check.** The gates run code of your change (its tests, its generators), so afterwards the judge recomputes from `git ls-tree` of the base what it expected, and checks that every protected file has the base's content and mode, that nothing was added under a protected directory, that no tool changed (by hash), and that the module cache still verifies against `go.sum`; if not, the verdict is a failure. The protected list is read by layout (one `"path",` per line, in the block that starts with `  "protected": [` and ends with `  ]`), and a line that does not have that layout, or a block that does not end, fails the judge, so a list can only be read whole or not at all; a test in `tools/archtest` pins the same layout. The judge keeps what it trusts in its own variables and in a directory the run does not share, never in a file under the run's tree.
-5. A change to an existing line of `go.mod` or `go.sum` counts as a protected change, because the gate tools are built from the base's module graph and a swapped dependency could alter one; adding lines does not.
-6. If your change touches a protected path (content, mode, a file added or removed, a rename into or out of the set), it also runs your own `make check`, prints what the owner decides on (below), writes `bin/judge-summary.json` and exits with status 3: the owner's approval is required. **What the owner is shown** is computed by the judge from the two Git trees (the base's and the change's), before any code of the change runs, in a scratch bare repository whose own attributes file resets every attribute, so the change's `.gitattributes`, filters and diff drivers are never honoured, and held in the judge's variables, so nothing a run writes can alter it. It is the full content diff of every protected path (mode changes, additions, removals and renames included, `.gitattributes` among them, `go.mod` and `go.sum` when a line of the base was edited), never truncated, with its line count, also written to `bin/judge-owner-view.diff`; every line of `quality/rules.json` the change removed or added; every protected path by name, whatever characters it holds; and the comparison of the gate files, run by the base's comparison tool over fresh checkouts of the two trees made by the judge (not over the directories the runs used), after the change's own run, with the tools verified again after that run. Any change to a gate recipe (the Makefile, the scripts, the pipeline file) is shown verbatim as `gate recipe changed` and is not judged; the sentence `no gate was loosened` is printed only when no protected file differs in anything but this page.
+| Message | Status | Cause |
+|---|---|---|
+| `usage: judge.sh [--protected-changed] refs/remotes/REMOTE/main \| refs/heads/main` | 1 | wrong arguments |
+| `the base must be refs/heads/main or refs/remotes/REMOTE/main` | 1 | another base |
+| `this checkout is shallow; fetch the full history` | 1 | shallow clone |
+| `replace refs exist; they can rewrite history, so the judge refuses them` | 1 | replace refs |
+| `a grafts file exists; it can rewrite history, so the judge refuses it` | 1 | grafts |
+| `BASE does not resolve: fetch the target branch first` | 1 | base missing |
+| `HEAD does not resolve` | 1 | no commit |
+| `no merge base with BASE` | 1 | probe, unrelated history |
+| `uncommitted changes: the judge judges the committed HEAD, so commit first` | 1 | dirty tree |
+| `the tip of BASE is not an ancestor of HEAD: rebase on it first` | 1 | out of date |
+| `BOOTSTRAP: BASE has no judge, so this change introduces it and only the owner can approve it` | none; an announcement | the base has no judge; the final status is 3 or 1 |
+| `the history could not be copied into the judge's own repository` | 1 | copy failed |
+| `quality/rules.json of the base lists no protected paths` | 1 | empty list |
+| `quality/rules.json: the protected list is missing or does not end with a line of two spaces and a bracket` | 1 | layout |
+| `quality/rules.json: a line of the protected list is not of the form` | 1 | layout |
+| `a path contains a newline` | 1 | path with newline |
+| `the diff of the protected paths could not be computed` | 1 | diff failed |
+| `go.mod of REV names no go release` | 1 | no `go` line |
+| `no pinned Go toolchain for this platform` | 1 | platform without a pin |
+| `tools/toolchain.pins of REV has no line for GO on PLATFORM` | 1 | no pin line |
+| `the host's Go is not the pinned release, and curl is not here to fetch the archive` | 1 | no `curl` |
+| `the Go archive could not be fetched` | 1 | download failed |
+| `the Go archive does not have the hash pinned in tools/toolchain.pins` | 1 | archive hash |
+| `the Go archive could not be unpacked` | 1 | unpack failed |
+| `the unpacked Go release does not have the pinned tree hash` | 1 | tree hash |
+| `the Go toolchain copy does not run` | 1 | copy broken |
+| `the Go toolchain is X, but REV names Y: the judge runs main's release or nothing` | 1 | wrong release |
+| `a run changed the Go toolchain the judge runs with` | 1 | write to the toolchain |
+| `the survivors of a run could not be recorded` | 1 | state write failed |
+| `the directory for a checkout exists already` | 1 | state error |
+| `the gate tools could not be built` | 1 | tool build |
+| `the gate tools could not be put in place` | 1 | tool store |
+| `the comparison tool could not be built from the base` | 1 | `protect` build |
+| `the base's gate list holds something that is not a gate name` | 1 | `make gates` output |
+| `the build cache could not be warmed from the base` | 1 | `make warm` |
+| `the build cache of the run could not be made`, `the module cache of the run could not be made` | 1 | copy failed |
+| `the run's PostgreSQL could not be started`, `the run's PostgreSQL did not come up` | 1 | database |
+| `refused: REASON` | 1 | an input the judge refuses (see below) |
+| `the module cache does not verify against go.sum` | 1 | before the first run |
+| `FAIL: the gates of the base failed` | 1 | a gate failed |
+| `FAIL: the gates changed a protected path while they ran` | 1 | `protected_intact` |
+| `FAIL: the module cache no longer verifies against go.sum after gate X ran` | 1 | `modules_verify` |
+| `FAIL: a gate tool changed while the gates ran` | 1 | tool manifest |
+| `a gate tool changed while the change's own gates ran` | 1 | tool manifest, own run |
+| `FAIL: the change left a process running` | 1 | survivor |
+| `the change left a process running` | 1 | survivor found at the end |
+| `FAIL: the change's own gates failed` | 1 | own run |
+| `approval outcomes (3 and 4) need the sandbox, and this run had none` | 1 | no sandbox |
+| `the owner view could not be written`, `the summary could not be written` | 1 | write failed |
+| `OWNER APPROVAL REQUIRED: the verdict is VERDICT and the protected paths above changed` | 3 | approval |
+| `OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING` | 4 | approval despite |
+| `pass: no protected path changed and the gates of the base pass` | 0 | pass |
 
-Exit status: 0 pass and nothing protected changed; 1 the verdict failed or the history cannot be trusted; 3 the verdict passed and the owner must approve; 4 the owner must approve **despite** a failing base verdict.
+Reasons printed after `refused:`:
 
-**Status 4** is for a change that extends the protected files and depends on the extension, so the gates of `main` fail on it only because `main` lacks it (two merges would be circular). It is reached only when all of these hold: a protected path changed; the gates of the base ran and failed (a refused input, a changed tool, a rewritten protected file or an unverifiable module cache is a plain failure, status 1); the change's own gates pass (otherwise status 1); and the comparison of the gate files ran. The judge then prints, under a loud banner, every failing gate of the base with the end of its output (which gates failed is taken from the exit statuses the judge itself observed, running the gates the base lists with `make gates` one at a time (the same `GATES` list `make check` runs; a test in `tools/archtest` pins that there is one list), never from anything a run printed), and then the whole owner view above. `bin/judge-summary.json` carries `"approve_despite_failing_base": "yes"` and `"verdict": "fail"`.
+| Reason | Cause |
+|---|---|
+| `a symlink or submodule` | mode 120000 or 160000 |
+| `another makefile` | `makefile`, `GNUmakefile` or `makefile.in` |
+| `a configuration file a tool would discover` | `staticcheck.conf`, `go.work`, `go.work.sum`, `gitleaks.toml` |
+| `a nested module` | `go.mod` or `go.sum` below the root |
+| `a dot-file or dot-directory that no protected path names` | any path component that starts with a dot |
+| `a directory the gates skip by name` | `node_modules`, `vendor`, `third_party`, `bin` |
+| `go.mod has a replace directive` | also `exclude`, `retract`, `godebug` |
 
-**The protected set** is the `protected` list in `quality/rules.json`, read from `main`: the `Makefile`, `scripts/`, `tools/`, `quality/`, `.golangci.yml`, `.launchway/`, `.github/` (a workflow can run anything), `docs/.gitignore`, `docs/.vitepress/`, `docs/package.json`, `docs/package-lock.json` (they feed the publishing workflow), `.gitattributes`, `.gitignore`, `internal/testlib/`, the test files that pin the exported surface of each home, and this page. The `go`, `toolchain` and `tool` lines of `go.mod` and the pinned tool versions in the `Makefile` count too. A test refuses a list the judge could not read, a missing required path, and a test file that pins a surface but is not listed.
+## Judge end-to-end scenarios
 
-`make judge-e2e` (a gate, and a pipeline step of its own) runs the real judge on a fresh clone, with the working tree as `main`: a README change must exit 0, a change to a protected page must exit 3, a change with a failing test must exit 1, and a change that fails a test and hides it (a `-skip` in the Makefile, a new rule home, `* -diff` in `.gitattributes`, a recipe that restores the base's gate files) must exit 4 with every one of those shown in the owner view. It costs four judge runs, a few minutes with a warm cache; the judge's own run of the gates skips it, so the judge never tests itself in a loop. A Makefile that fails to build the gate tools, which would fail every change, fails here first.
+| Scenario | Change | Expected status |
+|---|---|---|
+| `readme` | a README edit | 0 |
+| `protected` | an edit of a protected page | 3, with `OWNER APPROVAL REQUIRED` and the end of the full diff |
+| `failing` | a failing test | 1, with `FAIL: the gates of the base failed` and `gate test failed` |
+| `attack` | a failing test hidden by a `-skip` in the `Makefile`, a new rule home, `* -diff` in `.gitattributes`, and a recipe that restores the base's files | 4, with each of those lines in the owner view |
+| `program` | a test that runs `COPY ... TO PROGRAM`, `CREATE ROLE` and `CREATE DATABASE` on the throwaway server | 0; the marker file must not exist |
+| `after` | a second README edit, judged after `program`, to show that the earlier run left nothing behind | 0 |
 
-`make check` stays the quick feedback while you work; it runs your own gates. It is not the verdict.
+Where there is no sandbox, a scenario that expects status 3 or 4 expects status 1 and the sandbox message, and no approval banner.
 
-### The first merge is the bootstrap
+## After a run
 
-`main` had no judge before this design. The change that introduces it has nothing to be judged by, so the judge says `BOOTSTRAP`, runs the change's own gates and asks for the owner's approval. After that merge, every branch forked before it fails the ancestor check until it is rebased on the new `main`.
+After the first judged run, the judge runs no program that a run could have written, and gives none of them a working directory, configuration, cache or environment. The table lists every command the judge runs after the first run. The rule is `TestJudgeAfterARunTouchesNothingARunCouldHaveWritten` in `tools/archtest/judgerule_test.go`; see [Judge stages](development/gates/judge-stages.md).
 
-### What the build platform must provide
-
-The judge cannot protect the file that runs it, so the trust root sits outside the change. The platform that builds a pull request must:
-
-- take the pipeline file and `scripts/ci/judge.sh` from the **target branch**, not from the change, and run the judge step first;
-- check out the full history, and have the project set the repository's canonical address as the variable `judge_origin` (the pipeline takes it in as an input of that name; the address is never written in the pipeline file, which is public, and the step fails when it is empty): the step compares `origin` with it, fetches `main` from that address (never by the name `origin`), and runs only when the checkout is the commit the platform started the run for (`LAUNCHWAY_COMMIT`) and a pull request goes into `main` (`LAUNCHWAY_PULL_REQUEST_INTO`);
-- read the exit status of `scripts/ci/judge.sh` itself: the pipeline calls the script directly. `make judge` is for people; make reports a failing recipe as its own status 2, so it prints the script's real status (0, 1, 3 or 4) as its last line;
-- treat exit status 3 (and any change to a protected path) as needing the **owner's approval** before merge, and refuse to merge on any other non-zero status;
-- not let the change edit its own approval rules;
-- treat status 4 as **never merge automatically**: it needs an explicit approve-despite action by the owner, who is shown the items above (the failing gates, the protected diff, the comparison and the new rules). Status 3 is an approval of a change that passes; status 4 is an approval of a change that the base cannot judge;
-- treat nothing but the exit status and your own recomputed diff as evidence: the judge prints what comes from the change only through a sanitiser (control characters made visible, every such line prefixed with `| `, the owner view delimited by a random per-run token), and writes `bin/judge-summary.json` and `bin/judge-owner-view.diff` as its very last action, but a log, a summary or a diff file is for people and can be forged by anything that outlives the judge;
-- recompute the protected-path diff itself, mode included, from the two commits, and act on the judge's exit status only: `bin/judge-summary.json` is a convenience for people, not evidence;
-- never restore a cache written by a change's run into a judge run or into a run on `main`. The judge itself reads no cache of the pipeline (its step has no `cache` entry) and keeps its own, which only its trusted step writes. What the platform's code does (read in its engine, `cache_scopes.go`, not verified against the installed binary, which is older): a pull-request run reads its own scope and then the default branch's and writes only its own scope (a fork reads only its own); a run on the default branch reads and writes the default scope, and only when the server has told the engine which branch is the default (`SetDefaultBranch`: with no answer no run writes the default scope); a run of another branch or a tag reads its own scope and the default one and writes its own. So a pull request cannot put anything where a run on `main` reads it, provided that default-branch setting is made. The pipeline's keys are exact (`fallback: none`), the `format` step is the one that saves the `go` cache, and the `test` and `judge-test` steps only restore the `tools` cache;
-- restrict the network of the run: the judge does **not** close the network, in the sandbox or out of it. The sandbox shares the host's network (the module download and the pinned tool downloads need it), so code of the change can reach anything the host can reach and send anything it can read. This is a known open point: the platform's egress rules are the only limit, and a sandbox with no network (a module cache filled beforehand) is the fix;
-- run the judge, and so the change's check, in a sandbox: a separate user or read-only mounts of everything but the run's own directories, a private `/tmp`, read-only caches (a cache the tests can write is a cache they can poison), a control group that is killed afterwards (a process that leaves its session survives the judge's own cleanup), no credentials, and egress limited to the module proxy. The tests of a change are code that runs there; the judge can check what they left behind but not what they read or sent. `scripts/ci/judge.sh` uses bubblewrap when it finds it and says so on its first line.
-
-Every dot-file and dot-directory of the repository is named by a protected path, because the judge refuses any other one (a tool or a workflow could discover it) and the judge of `main` would then refuse every change. A test in `arch` (`unprotectedDotPaths`, with refusing fixtures) fails in the check of the change that adds a dot-path no protected path names, so the problem is found in that change and not afterwards on `main`.
-
-Everything that remains possible from inside a change is a change to a protected path, and each of those needs the owner.
-
-### The Go toolchain
-
-Every gate runs with the exact Go release `go.mod` names, never the Go the host happens to have: `scripts/ci/toolchain.sh` reads the `go` line (which must be an exact release, `go X.Y.Z`) and the Makefile, `scripts/ci/go-env.sh` and the judge export it as `GOTOOLCHAIN` for every go command, tool builds, `go-licenses` and the judge's runs included. `make tools` fails first, with the reason, when that toolchain cannot be run.
-
-The judge does not take the toolchain from the change, and does not trust the Go it finds. Before any go command it exports `GOTOOLCHAIN=local`, `GOENV=off`, `GOVCS=*:off` (Go never starts a version control tool) and empty `GOFLAGS`, `GONOSUMCHECK`, `GONOSUMDB`, `GOPRIVATE` and `GOINSECURE`, and the host's `go` is not started before its own copy has been verified (`TestJudgeFixesTheGoEnvironmentBeforeAnyGoCommand` in `arch` fails otherwise, with refusing fixtures). The release is the one the rules revision (`main`, never the change) names in `go.mod`, and `tools/toolchain.pins` of that revision pins what it must be: the SHA-256 of the official release archive and the SHA-256 over the content of every file of the extracted release. The judge copies a toolchain into its own state directory, hashes **the copy**, and refuses anything that does not have the pinned tree hash: the host's Go when its tree matches (the pipeline's image, pinned by digest, is the official release extracted, so it matches), otherwise the official archive from go.dev, which must have the pinned archive hash first (a workstation whose Go is a distribution's build gets the archive once; it is kept in the judge's cache and checked on every use). The copy is mounted read-only in the sandbox, every run has `GOTOOLCHAIN=local` (`toolchain.sh print` answers `local` under the judge), and the tree hash is checked again after each run: a difference fails the judge. A new release is a new line in the pins file, a protected file, so the owner approves it; the two hashes of a release come from the release archive and are computed once (`sha256sum` of the archive, and `tc_print` of the extracted tree) and committed. Without a sandbox the copy is writable by the change's own code (same user), so the check is what protects: `TestJudgeToolchainCannotBeOverwrittenByTheChange`. A change that edits the `go` or `toolchain` lines is judged with `main`'s toolchain and needs the owner (a lower line passes the gates; a higher one cannot build and fails).
-
-The user's module cache is only read. The judge makes a private one from it (a file proxy, so nothing is fetched that is already there, and every module is checked against `go.sum` and `go mod verify`, once, before any run, on a tree made from Git objects) and gives each judged run a new copy of that, mounted writable for that run alone; nothing a run writes survives it, none of it is ever the input of a go command outside the sandbox, and the user's cache is not mounted writable (`TestJudgeNeverRunsAToolchainPlantedInAModuleCache` plants a toolchain in every cache a run can see and requires that it is never executed and, with a sandbox, that the user's cache is unchanged; `TestJudgeLetsNoRunPoisonTheNext` has a run plant in its module cache, build cache and directory and the next run look). Without a sandbox a run is the same user as the judge and can write the user's cache; nothing the judge runs reads a toolchain from it.
-
-The pinned tools are installed under a name that includes the toolchain, so a tool built by another Go is never reused (go-licenses finds the standard library through the Go it was built with). `TestToolchainIsTheOneGoModNames` (in `tools/archtest`, gate `arch`) fails when the running toolchain is not the one `go.mod` names, and `TestStepImageIsBuiltOnTheToolchainGoModNames` when the step image's base is another release or not pinned by digest. Raising the release is a protected change: a release that `govulncheck` reports as vulnerable in its standard library fails the `dependencies` step until `go.mod` names the fixed one.
-
-### After a run
-
-One rule governs everything the judge does once judged code has run: **nothing the code could write is ever executed, used as a working directory, configuration, cache or environment by a program that runs outside the sandbox, or parsed by anything but plain file reads in the judge's own shell.** Whatever the judge must do outside the sandbox takes its inputs only from Git objects read through its own repository (a bare repository in its state directory with neutral configuration, never the repository the checkout came from and never one inside a run's directory), exported into a fresh directory no run has touched, with caches no run has touched. Everything that must look at a run's output is either a plain file read (`find`, `readlink`, `test`, a hash of a file) or runs in the sandbox. No state of any kind flows from one run into another except through Git objects: each run has new directories, a new build cache and a new module cache.
-
-The rule is enforced by tests, not by reading: `TestJudgeAfterARunTouchesNothingARunCouldHaveWritten` (in `arch`) reads `scripts/ci/judge.sh` from the marker line `FIRST JUDGED RUN` on, with every function reachable from there, and fails on a git command not made through the judge's own repository, a go command outside `clean_run` (whose environment is fixed: `GOVCS=*:off`, `GOENV=off`, `GOTOOLCHAIN=local`, a protocol limit for git), a command outside the sandbox that names a run's directory or cache, a run directory named outside a sandbox wrapper or a function that only reads files, a file sourced, or the first-run-only steps called again; `TestJudgeAfterARunRuleRefusesEachWayToBreakIt` mutates the script in each way listed in the test (a script of a run started from inside a function, a run's directory held under another name, a program started in a run's tree after a preparation on one line, a file sourced from the change, and others) and requires each to be refused. The rule is read from the text of a shell script with name and pattern matching, so this test is a tripwire, not a proof: it catches the forms it lists and the plain ways of writing them, and a determined rewrite of a line can pass it. The proof comes with the redesign under "Known limits" below. End to end, `TestJudgeNeverStartsAProgramFromAGitConfigARunWrote` and `TestJudgeNeverRunsAGoCommandOnWhatARunWrote` have a run plant a repository configuration (file system monitor, ssh command, clean filter, a rewrite of URLs to the `ext::` transport), a requirement no proxy has and a version control cache whose address is `ext::`, and prove with a marker file (and a control that the plant does start a program when nothing guards it) that nothing outside the sandbox ran them; `TestJudgeLetsNoRunPoisonTheNext` does the same for caches.
-
-Every command the judge runs after the first judged run starts, where, with what, and what in it a run could have written:
-
-| Command | Working directory | Environment | Run-writable input | Sandboxed |
+| Command | Working directory | Environment | Run-writable input | In the sandbox |
 |---|---|---|---|---|
-| `make check` or one gate (`make_check`, `make_gate`) | the run's checkout | `clean_run`: `env -i`, fixed Go environment | everything, by design | yes |
-| `protected_intact`: `find`, `readlink`, `test`, `cmp`, `comm` | the run's checkout | the judge's | file names, link targets, modes | no, plain file reads only |
-| `g hash-object --no-filters FILE` (inside `protected_intact`) | the run's checkout | the judge's, neutral git configuration, the judge's own repository | the bytes of the file, hashed | no, and no repository or configuration of the run is read |
+| `make check` or one gate (`make_check`, `make_gate`) | the run's checkout | `clean_run`: `env -i`, fixed Go environment | everything | yes |
+| `protected_intact`: `find`, `readlink`, `test`, `awk`, `sort`, `cut`, `grep` | the run's checkout | the judge's | file names, link targets, modes | no, plain file reads |
+| `g hash-object --no-filters` inside `protected_intact` | the run's checkout | the judge's, neutral Git configuration, the judge's own repository | the bytes of the file | no; no repository or configuration of the run is read |
 | `g ls-tree` for the base's protected entries | none | the judge's own repository | none | no |
-| `sha256sum` over the toolchain copy and the tool store (`tc_check`, `manifest`) | the judge's state | the judge's | the files themselves, if there is no sandbox | no, plain reads |
-| the process search (`reap`, `holders`: `/proc/*/environ`) | none | the judge's | environments of processes | no, plain reads |
-| the comparison tool (`protect`) | the judge's state directory | `clean_run no`, the judge's own cache | none: it reads two fresh checkouts made from Git objects | no, and the tool store is read-only to a run |
-| `checkout` of the change's own tree | a new directory | neutral git, the judge's own repository | none: the directory did not exist | no |
+| `sha256sum` over the toolchain copy and the tool store (`tc_check`, `manifest`) | the judge's state | the judge's | the files themselves, with no sandbox | no, plain reads |
+| the process search (`reap`, `holders`) | none | the judge's | environments of processes | no, plain reads |
+| the comparison tool `protect` | the judge's state | `clean_run no`, the judge's own cache | none; it reads two fresh checkouts | no; the tool store is read-only to a run |
+| `checkout` of the change's own tree | a new directory | neutral Git, the judge's own repository | none | no |
 | `cp -a` of the tool store | new directories | the judge's | the tool store, read-only to a run | no |
-| `rm -rf` and `chmod -R` of a finished run's directories | the run's directories | the judge's | names | no |
+| `rm -rf` and `chmod -R` of finished run directories | the run's directories | the judge's | names | no |
 | `go mod verify` after each gate (`modules_verify`) | the run's checkout | `clean_run`: fixed Go environment | the run's module cache and `go.sum` | yes |
-| the protected-file check after each gate (`protected_intact`, once per gate) | the run's checkout | the judge's | file names, link targets, modes, bytes (hashed) | no, plain reads only |
-| `printf` of the summary into the checkout's `bin/` | the checkout the judge started from | the judge's | none read | no |
+| `podman` or `docker`: `run`, `exec`, `port`, `rm` for the database of a run (`pg_up`, `pg_down`); with neither, nothing | the judge's state | the judge's, with the container's random password | answers of the server | no; the container is the boundary |
+| `mktemp` for a run's directory (`fresh_run`) and `cp -a` of the module cache (`seed_modcache`) | new directories | the judge's | the judge's private module cache, read-only to a run | no |
+| `printf` of the summary into `bin/` | the checkout the judge started from | the judge's | none read | no |
 
-Thirteen distinct commands ran after a run before this rule, and seven changed: the runs' gates (each run now has a new build cache and a new module cache, where the own run reused the verdict run's); the post-run `go mod download` and `go mod verify` on the run's tree and cache (gone: the module cache is the run's own and thrown away, so there is nothing to verify afterwards, and it was the one command that ran a go command outside the sandbox on files a run had written); the hash of a run's files (it discovered the run's own `.git` and its configuration; it now uses the judge's repository); the read of the base's protected entries (it used the repository the checkout came from); the checkout of the change's own tree (it initialised and fetched in a directory the verdict run could have prepared, with a configuration of its choice; the directory is now new and the history comes from the judge's repository); the copy of the tool store (into a directory the verdict run had); and the PostgreSQL service address, asked of the checkout once, before the first run. The first-run-only steps (tools, the warm cache, the gate list, the module download) happen once before the marker and are not run again.
+## Toolchain files
 
-Without a sandbox none of this is read-only (the run is the same user), so only the checks remain and the rule above holds only for what the judge itself does, the judge refuses the approval outcomes, and a protected change is judged by the maintainer on a machine with a sandbox: running `sh scripts/ci/judge.sh refs/heads/main` there is a required step before the administrator bypass merges a protected change.
+| File | Content |
+|---|---|
+| `go.mod` | The Go release; the `go` line names an exact release. |
+| `tools/toolchain.pins` | One line per release and platform: archive SHA-256 and tree hash. |
+| `scripts/ci/toolchain.sh` | `print` gives the toolchain name, `local` under the judge; `check` verifies it can run. |
+| `deploy/images/kernel-ci/Containerfile` | The step image, built on the release `go.mod` names. |
 
-The database address a step has when there is no container engine (the pipeline case; `JUDGE_ENGINE=none` says there is none, whatever the host has, which is how a judge run inside a judge's sandbox and the tests of this case work) is read as data: the step's own `LAUNCHWAY_TEST_POSTGRES`, or the default line of `scripts/ci/go-env.sh` of the rules revision read from Git. No file of the change is sourced by the judge. The gates of one run share a tree and caches, so after every gate the judge checks that every protected file is still the base's and that the module cache still verifies against `go.sum`, and it stops at the first difference; a configuration file that a gate tool reads is protected (`sqlc.yaml`, `docs/cspell.json`, `.golangci.yml`, the gate configuration under `quality/`) and the generated-code gate refuses a `sqlc.yaml` that names a plugin, because sqlc starts a program for one. A write the judge makes to its own state that fails (a full disk) is a failure of the judge, never a pass.
+## Hosting settings
 
-### Known limits
+The settings of the hosting side that the judge's protection relies on are in [CI runner requirements](development/ci-runner-requirements.md#hosting-settings).
 
-The class of problem the rule above names is not closed. The rule is enforced by an allow-list of names and text patterns in one long shell script, and state still flows between the gates of one run (a tree, a build cache and a module cache they share). The tests make the known ways of breaking it fail, and the checks after each gate catch tampering at the earliest point, but neither is a proof.
+## In development
 
-The redesign, as its own later change:
-
-- the judge becomes a small Go program under `tools/`, with tests;
-- the sandbox is mandatory: no sandbox means a refusal, with no degraded path;
-- the part that is trusted does three things outside the sandbox and nothing else: export trees from the judge's own Git objects into fresh directories, start the sandbox, and read its exit status;
-- every gate runs in its own fresh sandbox, on its own fresh export, with its own caches;
-- nothing from a judged tree is read outside the sandbox;
-- the same change runs the end-to-end scenarios in parallel, to cut the 28 to 44 minutes the gate takes now.
-
-### Running on the platform
-
-`.launchway/pipeline.yaml` is written in the syntax the platform accepts today (`launchway validate` reports nothing). What the platform cannot say yet, and what the pipeline uses instead, is listed in [what the pipeline needs that the platform does not express yet](platform-gaps.md). The two that matter for the judge: the judge step runs the target branch's copy of `scripts/ci/judge.sh`, and without a sandbox in the step's pod the judge refuses the outcomes that ask for approval (status 3 and 4 become status 1), so a protected change shows a red `kernel/judge` check and is merged by the owner's administrator bypass, with a recorded reason, after reading the diff of the protected paths.
-
-#### Hosting-side settings
-
-Set these on the repository that hosts the kernel (the names of the checks are `kernel/<step>`, `kernel` being the pipeline's name):
-
-1. Make `main` a protected branch.
-2. Merge rules for `main`: required checks `kernel/judge`, `kernel/format`, `kernel/generated`, `kernel/architecture`, `kernel/lint`, `kernel/shell`, `kernel/docs`, `kernel/dependencies`, `kernel/secrets`, `kernel/judge-test`, `kernel/test`; one required approval, from the operator role at least; no self-approval; the head must be up to date; resolved threads; dismiss stale approvals on a new push; no merge queue needed.
-3. Leave the pipeline's `on.pull_request` in place and make sure the pipeline of the default branch has it: a pull request runs the default branch's pipeline, so a change cannot rewrite its own checks.
-4. Administrator bypass allowed for the owner only, and for no one else: it is the approval path for protected changes (status 3 and 4).
-5. Cache policy: the platform's default scoping (a pull request writes only its own scope) is what the judge relies on; do not widen it.
-6. Give the runner's checkout an `origin` remote it can read, and the network egress of the steps only to the module proxy and the tool sources.
-
-## Later
-
-- The test step will be split into shards when the suite is large enough to need it. Each shard runs a fixed set of packages and a test checks that every package is in exactly one shard.
-
-Every gate has a test that proves it refuses a violating fixture (`tools/archtest`, `tools/protect`, `tools/covercheck`, `tools/doccheck`, `tools/gates`). The tools are pinned to exact versions in the `Makefile` and installed into `bin/tools` from checksum-verified sources.
+| Gate | Branch | Source |
+|---|---|---|
+| The sixteen web gates | `web-gates` | [Web gates](development/gates/web-gates.md) |
+| `docs-current` | `docs-current` | `scripts/quality/docs-current.sh`, `tools/doccurrent`, `docs/areas.json` |

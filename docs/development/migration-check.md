@@ -1,0 +1,130 @@
+---
+title: "Migration check: internals"
+level: internals
+status: exists
+question: "Which rules does the migration check apply, and how?"
+---
+
+# Migration check: internals
+
+**Question.** Which rules does the migration check apply, and how?
+
+**Up:** [Migrations](../architecture/data/migrations.md)  
+**Down:** [Add a migration](add-a-migration.md) · [Schema](../reference/schema.md)
+
+## Code map
+
+| Symbol | File | Role |
+|---|---|---|
+| `Check`, `CheckPool`, `Discover` | `tools/migcheck/check.go` | Runs both halves; reads the catalog through a read-only transaction; finds the sources |
+| `CheckStatements` | `tools/migcheck/statements.go` | Parses every migration file with a PostgreSQL parser and applies the statement rules |
+| `CheckCatalogue` | `tools/migcheck/catalog.go` | Reads the migrated database and applies the catalog rules |
+| `CheckQueries` | `tools/migcheck/queries.go`, `layout.go` | Reads the query files and the sqlc layout |
+| `expressionProblems` | `tools/migcheck/expressions.go` | Lists the functions, operators and expression kinds a statement may use |
+| `Rules`, `LoadRules` | `tools/migcheck/rules.go` | The `migrations` object of `quality/rules.json` |
+| `Finding` | `tools/migcheck/finding.go` | Rule id, place and message; rule ids are constants |
+
+## Algorithm
+
+The check has three parts. It has no command line; `make arch` runs it as a Go test.
+
+1. **Statements.** For each file, in the order the runner uses, `CheckStatements` parses the SQL. A file that does not parse gives `invalid-sql`. Each statement is matched against the kinds a migration may hold; any other kind gives `unlisted-statement` with a hint. The rules of the kinds apply. The state of tables made by earlier files is kept per source: a table made by an earlier file counts as having rows, and a table made in the same file does not.
+2. **Catalog.** `CheckCatalogue` runs against a database migrated as the owner login with exactly the sources under check. It reads each table's columns, keys, indexes, policies and constraints and applies the catalog rules. It also lists every object in the schemas and refuses what a migration may not make.
+3. **Queries.** `CheckQueries` parses each `-- name:` query under the directories `sqlc.yaml` lists and applies the query rules.
+
+`Discover` returns `kernel/data/migrations` and each `modules/*/migrations`. Any other `kernel/*/migrations` is refused: the kernel has one source and one numbering.
+
+### Statement rules (32)
+
+`invalid-sql`, `unlisted-statement`, `schema-qualified`, `own-schema`, `forbidden-type`, `column-default`, `persistence`, `partition`, `alter-action`, `drop`, `rename`, `alter-type`, `set-not-null`, `add-column-not-null`, `volatile-default`, `constraint-not-valid`, `unique-using-index`, `index-concurrently`, `concurrently-needs-notx`, `notx-shape`, `drop-index`, `index-method`, `wall-form`, `security-definer`, `comment-target`, `kernel-only`, `unlisted-function`, `unlisted-operator`, `unlisted-expression`, `index-option`, `index-only`, `identifier`. The reason for each is in the table on [Migrations](../architecture/data/migrations.md#rules-for-a-migration).
+
+Details that table does not give:
+
+- A column type is one of 14: `uuid`, `text`, `bool`, `int2`, `int4`, `int8`, `numeric`, `float4`, `float8`, `date`, `timestamptz`, `jsonb`, `bytea`, `interval`.
+- A default is a constant, a cast of a constant, `now()` or `transaction_timestamp()`. A generated or identity column is refused.
+- A `.notx.sql` file holds one statement: `CREATE INDEX CONCURRENTLY IF NOT EXISTS` or `DROP INDEX CONCURRENTLY IF EXISTS`.
+- A contract file is named `NNNN_contract_name.sql`. It is the only file that may drop a column or constraint or rename.
+- An expression may call the 16 functions `now`, `transaction_timestamp`, `lower`, `upper`, `length`, `char_length`, `octet_length`, `btrim`, `ltrim`, `rtrim`, `abs`, `jsonb_typeof`, `jsonb_array_length`, `starts_with`, `position` and `substring`, the last only as `substring(text from n for m)` with whole numbers, and the operators in a closed list. A cast to `reg*`, `oid`, `xml`, `xid`, `cid` or `tid`, an XML expression and a collation are refused.
+- An index method is `btree`, `gin` or `brin`.
+- A name is lower-case letters, digits and underscores, starts with a letter and has at most 63 bytes.
+- A function or trigger is allowed only in the kernel source and only as `quality/rules.json` lists it (`create-function`, `create-trig`). A function is `SECURITY INVOKER`. A trigger is a `BEFORE ROW` trigger on a kernel table that runs a kernel function. The kernel functions are `wall`, `bind_for_write`, `sweep_batch` and `organizations_guard`; the kernel trigger is `organizations_guard`.
+
+### Catalog rules (20)
+
+| Rule | What it requires |
+|---|---|
+| `primary-key-uuid` | Every table has a primary key made of `uuid` columns |
+| `id-column-uuid` | A column named `id` is `uuid` |
+| `walled-id` | A walled table has a `uuid` column `id`, and it is part of the primary key |
+| `time-column` | An instant is `timestamptz` named `*_at`; a day is `date` named `*_on`; a duration is `bigint` named `*_ms` |
+| `status-check` | A status column of type text has a `CHECK (col IN (...))` |
+| `boolean-column` | A boolean is named `is_`, `has_` or `allow_` and is `NOT NULL` |
+| `scope-column` | A table has `org_id uuid NOT NULL` as its first column, or is a listed global table |
+| `row-security` | A walled table has row-level security enabled and forced |
+| `policy-exact` | A walled table has exactly one policy, the one `kernel.wall` makes |
+| `scoped-foreign-key` | A reference to a walled table names `org_id` on both sides; a global table may not reference a walled one |
+| `scoped-unique-index` | A unique index on a walled table starts with `org_id` |
+| `scoped-index` | An index on a walled table starts with `org_id`; `unscoped_indexes` in `quality/rules.json` lists exceptions (none on `main`) |
+| `foreign-key-index` | Some index starts with the columns of each foreign key |
+| `naming` | Tables, columns, constraints and indexes are snake case; a constraint is `TABLE_..._suffix`; an index is `TABLE_COLUMNS_key` or `TABLE_COLUMNS_idx` |
+| `unvalidated-constraint` | No constraint remains `NOT VALID` and no index remains invalid |
+| `global-table-listed` | Every table the rules file lists as global exists in a migrated schema |
+| `global-table-has-scope` | A listed global table has no `org_id` column |
+| `relation-kind` | Every relation is a plain, logged table |
+| `unlisted-object` | A migration makes no object kind the check does not read (for example a view or a type) |
+| `schema-owner` | Every schema belongs to a source and is named after it |
+
+### Query rules (6)
+
+| Rule | What it requires |
+|---|---|
+| `query-shape` | Each file parses, and the number of statements equals the number of `-- name:` lines |
+| `query-kind` | A statement is `SELECT`, `INSERT`, `UPDATE` or `DELETE`; `SELECT INTO` is refused |
+| `query-call` | A query calls only the functions of its directory's kind; an application query may not call `current_setting` |
+| `query-operator` | Operators come from the closed list |
+| `query-relation` | An application query does not read schema `kernel`, the catalog, `information_schema` or a `pg_*` relation |
+| `query-layout` | One root `sqlc.yaml`; output directories hold only `db.go`, `models.go` and `NAME.sql.go`; query and output directories are unique per entry |
+
+Directory kinds, from `quality/rules.json` `query_dirs`: `system` (catalog reads and the migration lock), `tenancy` (the system's plus `pg_advisory_xact_lock`, `hashtextextended`, `set_config`, `kernel.sweep_batch`, `kernel.bind_for_write`) and `fixture` (the test fixture's own list). An application directory gets none of those.
+
+## State machine
+
+None. The check reads files and a database and holds no state between runs.
+
+## Transactions and locks
+
+`CheckPool` runs `Check` in one read-only `Unbound` transaction. The check takes no locks beyond the shared locks of catalog reads.
+
+## Concurrent cases
+
+None. The check reads a database that nothing else writes: the test creates it from a template for one test.
+
+## Complexity and scale
+
+The statement check is linear in the size of the files. The catalog check reads a fixed number of catalog queries and then works in memory per table. The check runs once per build, so no scale target applies and no test measures it.
+
+## Constants
+
+| Name | Value | File |
+|---|---|---|
+| Column types | 14, listed above | `statements.go` |
+| Allowed migration functions | 14 | `expressions.go` (`migrationFunctions`) |
+| Index methods | `btree`, `gin`, `brin` | `statements.go` |
+| Identifier length | 63 bytes | `statements.go` |
+| Scope column | `org_id` | `quality/rules.json` `migrations.scope_column` |
+| Global tables | 5 | `quality/rules.json` `migrations.global_tables` |
+| Coverage floor | 80 percent | `quality/rules.json` `coverage_floor` |
+
+## Errors
+
+The check returns findings, not errors, for what it refuses; an error means the check could not run (for example `data.ErrInvalidMigration` from `Load`, or a rules file with an unknown field, which `LoadRules` refuses). A finding prints as `where: [rule] message`, and the message says what to do instead.
+
+## Tests
+
+`tools/migcheck/check_test.go` holds the proof that each rule works.
+
+- `TestEachStatementRuleRefusesItsFixtures`, `TestTheCatalogueRulesRefuseTheirFixturesAndPassTheControls` and `TestEachQueryRuleRefusesItsFixturesAndTheControlsPass` fail when a rule has no fixture that violates it.
+- `TestNoFixtureIsForAnUnknownRule` fails when a fixture names a rule that does not exist.
+- `TestTheClosedListsArePinned` and `TestTheExemptionListsAreExactlyThese` pin the function, operator, global-table, kernel-statement and index-exception lists, so a list grows only with a visible edit.
+- `TestLoadRulesRefusesWhatItCannotUse` and `TestDiscoverFindsModuleMigrationsAndRefusesStrayKernelOnes` cover the rules file and the discovery.
+- `TestTheRepositoryMigrationsFollowTheConventions` runs the whole check on the repository's migrations and queries, and fails when the catalog holds no table.

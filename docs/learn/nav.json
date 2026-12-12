@@ -1,21 +1,40 @@
 {
   "sections": [
     {
+      "id": "start",
+      "title": "Start",
+      "blurb": "How the pages are organized, and what the words mean.",
+      "items": [
+        {
+          "slug": "how-to-read",
+          "title": "How to read these docs"
+        }
+      ]
+    },
+    {
       "id": "concepts",
       "title": "Concepts",
-      "blurb": "What each area is, why it exists and what it guarantees.",
+      "blurb": "What each area is and what it guarantees.",
       "items": [
         {
           "slug": "concepts/index",
-          "title": "Overview"
+          "title": "Concepts"
+        },
+        {
+          "slug": "concepts/product-model",
+          "title": "Product model"
         },
         {
           "slug": "concepts/principles",
-          "title": "Design principles"
+          "title": "Design invariants"
         },
         {
-          "slug": "concepts/quality-gates",
-          "title": "Quality gates and the judge"
+          "slug": "concepts/security-model",
+          "title": "Security model"
+        },
+        {
+          "slug": "concepts/scale-model",
+          "title": "Scale model"
         },
         {
           "slug": "concepts/data-layer",
@@ -34,96 +53,234 @@
           "title": "Job queue"
         },
         {
+          "slug": "concepts/api",
+          "title": "API framework"
+        },
+        {
           "slug": "concepts/web-app",
           "title": "Web application"
+        },
+        {
+          "slug": "concepts/next/stations",
+          "title": "Stations"
+        },
+        {
+          "slug": "concepts/next/storage-placement",
+          "title": "Storage placement"
+        },
+        {
+          "slug": "concepts/next/records",
+          "title": "Records"
+        },
+        {
+          "slug": "concepts/next/identity-and-access",
+          "title": "Identity and access"
+        },
+        {
+          "slug": "concepts/next/modules",
+          "title": "Modules"
+        },
+        {
+          "slug": "concepts/your-pipeline-is-yours",
+          "title": "Your pipeline is yours"
+        },
+        {
+          "slug": "concepts/protected-pipeline-definitions",
+          "title": "Protected pipeline definitions"
         }
       ]
     },
     {
       "id": "architecture",
       "title": "Architecture",
-      "blurb": "Components, request flow, state, invariants, failure modes and design decisions.",
+      "blurb": "Invariants, components, mechanism, failure modes, limits and trade-offs.",
       "items": [
         {
           "slug": "architecture/index",
-          "title": "Overview"
+          "title": "Architecture"
         },
         {
-          "slug": "architecture/quality-gates",
-          "title": "Quality gates and the judge"
+          "slug": "architecture/security",
+          "title": "Security"
         },
         {
-          "slug": "architecture/data-layer",
+          "slug": "architecture/scale",
+          "title": "Scale"
+        },
+        {
+          "slug": "architecture/data/index",
           "title": "Data layer"
         },
         {
-          "slug": "architecture/tenancy",
-          "title": "Multi-tenancy"
+          "slug": "architecture/data/transactions",
+          "title": "Transactions"
+        },
+        {
+          "slug": "architecture/data/migrations",
+          "title": "Migrations"
+        },
+        {
+          "slug": "architecture/tenancy/wall",
+          "title": "The wall"
+        },
+        {
+          "slug": "architecture/tenancy/lifecycle",
+          "title": "Organization lifecycle"
         },
         {
           "slug": "architecture/expressions",
           "title": "Expression language"
         },
         {
-          "slug": "architecture/job-queue",
+          "slug": "architecture/jobs/index",
           "title": "Job queue"
         },
         {
-          "slug": "architecture/web-app",
+          "slug": "architecture/jobs/leases-and-fencing",
+          "title": "Leases and fencing"
+        },
+        {
+          "slug": "architecture/jobs/fairness",
+          "title": "Fairness"
+        },
+        {
+          "slug": "architecture/api/index",
+          "title": "API framework"
+        },
+        {
+          "slug": "architecture/api/streams",
+          "title": "Streams"
+        },
+        {
+          "slug": "architecture/web/index",
           "title": "Web application"
+        },
+        {
+          "slug": "architecture/web/security",
+          "title": "Web security"
         }
       ]
     },
     {
       "id": "internals",
       "title": "Internals",
-      "blurb": "Schemas, SQL, algorithms, limits, errors and source files.",
+      "blurb": "Algorithms, SQL, locks, races, constants and tests.",
       "items": [
         {
           "slug": "internals/index",
-          "title": "Overview"
+          "title": "Internals"
         },
         {
-          "slug": "internals/quality-gates",
-          "title": "Quality gates and the judge"
+          "slug": "internals/data/transaction-handle",
+          "title": "Transaction handle"
         },
         {
-          "slug": "internals/data-layer",
-          "title": "Data layer"
+          "slug": "internals/data/migration-runner",
+          "title": "Migration runner"
         },
         {
-          "slug": "internals/tenancy",
-          "title": "Multi-tenancy"
+          "slug": "internals/data/setup-and-login-check",
+          "title": "Setup and login check"
         },
         {
-          "slug": "internals/expressions",
-          "title": "Expression language"
+          "slug": "internals/tenancy/binding",
+          "title": "Binding"
         },
         {
-          "slug": "internals/job-queue",
-          "title": "Job queue"
+          "slug": "internals/tenancy/sweep",
+          "title": "Sweep"
         },
         {
-          "slug": "internals/web-app",
-          "title": "Web application"
+          "slug": "internals/tenancy/wall-suite",
+          "title": "Wall suite"
+        },
+        {
+          "slug": "internals/jobs/claim-path",
+          "title": "Claim path"
+        },
+        {
+          "slug": "internals/jobs/wakes-and-folds",
+          "title": "Wakes and folds"
+        },
+        {
+          "slug": "internals/jobs/servers-and-saturation",
+          "title": "Servers and saturation"
+        },
+        {
+          "slug": "internals/jobs/failure-schedules-singletons",
+          "title": "Failure, schedules and singletons"
+        },
+        {
+          "slug": "internals/expressions/check",
+          "title": "Expression check"
+        },
+        {
+          "slug": "internals/expressions/metering",
+          "title": "Expression metering"
+        },
+        {
+          "slug": "internals/api/pipeline",
+          "title": "Request pipeline"
+        },
+        {
+          "slug": "internals/api/idempotency-and-audit",
+          "title": "Idempotency and audit"
+        },
+        {
+          "slug": "internals/api/limits-and-cursors",
+          "title": "Limits and cursors"
+        },
+        {
+          "slug": "internals/api/contract-checks",
+          "title": "Contract checks"
+        },
+        {
+          "slug": "internals/web/structure",
+          "title": "Web structure"
         }
       ]
     },
     {
       "id": "reference",
       "title": "Reference",
-      "blurb": "Conventions and interfaces, written beside the code.",
+      "blurb": "Tables of exact values, each with its source.",
       "items": [
-        "gates",
-        "data",
-        "tenancy",
-        "reference/index",
-        "reference/tenancy",
-        "reference/jobs",
-        "reference/expressions",
-        "reference/repository-layout",
-        "reference/make-targets",
-        "reference/vocabulary"
+        {
+          "slug": "reference/index",
+          "title": "Reference"
+        },
+        {
+          "slug": "reference/configuration",
+          "title": "Configuration"
+        },
+        {
+          "slug": "reference/limits",
+          "title": "Limits"
+        },
+        {
+          "slug": "reference/errors",
+          "title": "Errors"
+        },
+        {
+          "slug": "reference/schema",
+          "title": "Schema"
+        },
+        {
+          "slug": "reference/tenancy-api",
+          "title": "Tenancy API"
+        },
+        {
+          "slug": "reference/jobs-api",
+          "title": "Jobs API"
+        },
+        {
+          "slug": "reference/api-contract",
+          "title": "API contract"
+        },
+        {
+          "slug": "reference/expressions",
+          "title": "Expressions reference"
+        }
       ]
     },
     {
@@ -131,7 +288,10 @@
       "title": "Glossary",
       "blurb": "The terms used in the documentation.",
       "items": [
-        "glossary"
+        {
+          "slug": "glossary",
+          "title": "Glossary"
+        }
       ]
     }
   ],
@@ -141,12 +301,13 @@
       "title": "Understand the platform",
       "who": "Engineers and technical decision makers who want the shape of the system.",
       "steps": [
+        "how-to-read",
         "concepts/index",
-        "architecture/index",
+        "concepts/product-model",
         "concepts/principles",
-        "concepts/quality-gates",
-        "concepts/data-layer",
-        "concepts/tenancy"
+        "concepts/security-model",
+        "concepts/scale-model",
+        "architecture/index"
       ]
     },
     {
@@ -155,9 +316,10 @@
       "who": "Engineers who need to know where isolation is enforced.",
       "steps": [
         "concepts/tenancy",
-        "architecture/tenancy",
-        "internals/tenancy",
-        "architecture/data-layer"
+        "architecture/tenancy/wall",
+        "internals/tenancy/binding",
+        "internals/tenancy/wall-suite",
+        "reference/schema"
       ]
     },
     {
@@ -166,22 +328,23 @@
       "who": "Engineers building features that run work or evaluate rules.",
       "steps": [
         "concepts/job-queue",
-        "architecture/job-queue",
-        "internals/job-queue",
+        "architecture/jobs/index",
+        "architecture/jobs/leases-and-fencing",
+        "internals/jobs/claim-path",
         "concepts/expressions",
         "architecture/expressions",
-        "internals/expressions"
+        "internals/expressions/check"
       ]
     },
     {
-      "id": "checks",
-      "title": "How changes are checked",
-      "who": "Contributors and reviewers.",
+      "id": "api",
+      "title": "The programming interface",
+      "who": "Engineers who call or extend the API.",
       "steps": [
-        "concepts/quality-gates",
-        "architecture/quality-gates",
-        "internals/quality-gates",
-        "gates"
+        "concepts/api",
+        "architecture/api/index",
+        "internals/api/pipeline",
+        "reference/api-contract"
       ]
     }
   ]

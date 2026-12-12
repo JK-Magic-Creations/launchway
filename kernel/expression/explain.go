@@ -155,11 +155,11 @@ func (s *Surface) undeclared(name string) (string, string) {
 	}
 	msg := fmt.Sprintf("there is no value or function called %s here", name)
 	if n := nearest(name[strings.LastIndex(name, ".")+1:], s.names); n != "" {
-		return msg, "did you mean " + n + "?"
+		return msg, "the closest name is " + n
 	}
 	hint := "the values here are: " + joinNames(s.valueNames())
 	if isIdentifier(name) {
-		hint += "; if you meant the text " + name + ", write it in quotes: '" + name + "'"
+		hint += "; for the text " + name + ", write it in quotes: '" + name + "'"
 	}
 	return msg, hint
 }

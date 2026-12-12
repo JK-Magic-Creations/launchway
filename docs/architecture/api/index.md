@@ -1,0 +1,333 @@
+---
+title: "API framework"
+level: architecture
+status: in-development
+branch: api
+question: "How does a request become a committed effect?"
+---
+
+# API framework
+
+**Question.** How does a request become a committed effect?
+
+**Up:** [API framework](../../concepts/api.md)  
+**Down:** [Streams](streams.md) · [Request pipeline](../../internals/api/pipeline.md)
+
+## Problem and scope
+
+The framework turns an HTTP request into one of three outcomes: a refusal that names a code of a closed catalog, a committed effect with its answer, or a stored answer replayed. It covers the operations of the contract, the request pipeline, the error model, paging, idempotency, optimistic concurrency, rate limiting, timeouts and the trusted-proxy rule. [Streams](streams.md) have their own page.
+
+**In scope.** `kernel/api`, `kernel/api/contract`, `kernel/api/internal/door`, the core contract `kernel/api/core.yaml`, the committed contract files in `api/`, the server command `cmd/server` and the example module `modules/ping`.
+
+**Out of scope.** Identity and access: `Authenticator`, `Authorizer` and `Principal` are the seams of the framework, and no implementation of the first two exists. Durable shipping of audit records belongs to the events part. The row-level wall belongs to the [tenancy part](../tenancy/wall.md).
+
+**Callers.** `cmd/server` builds a `Server` from a `Config` and serves it. A module supplies a `Module` (`Name`, `Contract`, `Register`) and its handlers.
+
+## Invariants
+
+| Id | Property | Enforced by | Test |
+|---|---|---|---|
+| API-1 | Every operation of the contract has a handler of the same scope and stream kind, every handler has an operation, and every example of the contract is read by the handler's Go types; otherwise `NewServer` returns a `MismatchError` and the server does not start | `Registry.verify` | `TestTheServerDoesNotStartWhenTheContractAndTheHandlersDisagree` |
+| API-2 | `api/openapi.yaml` is what the code builds; the built contract breaks no promise of `api/released.yaml` unless `api/approved-breaks.json` names the break with a reason; an entry that allows nothing fails | `contract.Breaking`, `contract.Unreviewed` | `TestTheCommittedContractIsTheOneTheCodeBuilds`, `TestTheContractHasBrokenNoPromiseOfTheReleasedOne` |
+| API-3 | The merged contract passes `Document.Lint` at server start and in tests | `Document.Lint` in `buildContract` | `TestTheBuiltContractIsGoodEnoughToBuildAnExplorerOn`, `TestLintRefusesEachWayTheDocumentIsNotGoodEnough` |
+| API-4 | Address and refused-credential limits are asked before the `Authenticator`, and no step after authentication runs for a caller who is not known | `Server.admit`, `pipe.authenticate` | `TestRequestsFromOneAddressAreLimitedBeforeAnyoneIsKnown`, `TestAnAddressWhoseCredentialsAreRefusedTooOftenIsNotAskedAgain`, `TestWithNoAuthenticatorEveryRequestThatNeedsOneIsRefused` |
+| API-5 | The `Authorizer` is asked for every Organization route whether or not the Organization exists; a missing Organization, one in another cell and a denial are one answer, `not_found`, after the same work | `pipe.organization`, `pipe.authorize` | `TestACallerOfAnotherOrganizationAndAMissingOrganizationAreTheSameAnswer`, `TestWithNoAuthorizerNothingIsAllowed` |
+| API-6 | A credential bound to one Organization (`Principal.Organization`) is refused in every other with `not_found`, unless the principal is an `Operator` | `Principal.boundElsewhere` | `TestACredentialBoundToAnOrganizationActsOnlyInIt` |
+| API-7 | The handler of an Organization route runs in the transaction `door.Org` opens for the route's Organization, read-only for a safe method; only `kernel/api/internal/door` calls `tenancy.InOrg`; a row of another Organization is not visible | rule `org-door`, the wall | `TestAnOrganizationRouteIsServedToAMemberInsideTheBoundTransaction`, `TestTheWallHoldsForStoredObjectsOfTwoOrganizations` |
+| API-8 | An idempotency key holds an answer if and only if the effect committed | claim and answer in the transaction of the effect | `TestRequestsWithTheSameKeyAtTheSameTimeDoTheWorkOnce`, `TestAFailedRequestLeavesTheKeyFree` |
+| API-9 | A change and its row in `kernel.audit_outbox` commit together; a read, a replay and a refused change write none | `door.Org`, rules `org-door` and `platform-work` | `TestEveryChangeHasItsAuditRecordInTheSameTransactionAndNothingElseDoes`, `TestOrgWritesTheRecordOfAChangeInItsTransactionAndOnlyThen` |
+| API-10 | A response that does not fit its contract is answered `internal_error` and the transaction rolls back | `pipe.checkResponse` | `TestAResponseWithAFieldTheContractLacksIsRefusedAndTheChangeIsRolledBack` |
+| API-11 | The route class bounds the request body and the time of the request; a handler that ignores cancellation is answered when the time is up | `Server.admit`, `pipe.readBody`, `Server.respond` | `TestABodyLargerThanTheClassAllowsIsRefusedWhateverHowItIsSent`, `TestAHandlerThatIgnoresCancellationIsAnsweredWhenTheTimeIsUp`, `TestEveryRouteHasATimeToReadAndATimeToWrite` |
+| API-12 | Every error answer is a problem document whose code is in the catalog and is declared by the operation or universal, and holds no internal detail | `Server.problem` | `TestEveryErrorIsAProblemDocumentThatNamesNoInternals` |
+| API-13 | A cursor is accepted only for the operation, Organization, sort and filter it was made for, and only within 24 hours; a list walk skips and repeats no row | `CursorCodec.Decode` | `TestATamperedOrExpiredCursorIsRefused`, `TestAListIsReadPageByPageWithNoRowSkippedOrRepeated`, `TestASortAndAFilterAreHonouredAndBoundIntoTheCursor` |
+| API-14 | A refused credential is always counted; when it cannot be counted the attempt is answered `429`, not `401` | `pipe.recordRefusal` | `TestRefusedCredentialsAreNeverLeftUncountedWhenTheTablesAreFull` |
+| API-15 | The server answers at once past its caps instead of queueing; the limiter holds a bounded number of keys and spends a bounded number of steps per call | `flight.enter`, `shard.makeRoom` | `TestTheServerShedsRequestsPastTheCapsInsteadOfQueueingThem`, `TestOnlyAKeyThatOwesNothingIsForgottenAndTheTableIsBounded`, `TestACallCostsABoundedNumberOfStepsHoweverManyKeysAreTracked` |
+| API-16 | `X-Forwarded-For` is read only when the peer is in `Config.TrustedProxies`, and from the right | `Server.clientAddress` | `TestTheForwardedHeaderIsBelievedOnlyFromATrustedProxyAndReadFromTheRight` |
+| API-17 | An operation declared `x-launchway-concurrency: etag` is refused without `If-Match`, and a stale `If-Match` is refused | `pipe.parameters`, `Call.CheckIfMatch` | `TestAnUpdateNeedsTheVersionItChanges` (missing and stale `If-Match`) |
+
+## Components
+
+| Component | Path | Responsibility |
+|---|---|---|
+| Server | `kernel/api/server.go`, `serve.go`, `run.go`, `exec.go`, `respond.go` | Builds routes from the contract, runs the pipeline, writes the answer once |
+| Contract model | `kernel/api/contract` | Merges fragments, validates values against schemas, lints, compares with the released contract |
+| Core contract | `kernel/api/core.yaml` | Route classes, the error catalog, shared schemas and parameters, the operations `getHealth`, `getReadiness` and `getContract` |
+| Registry | `kernel/api/registry.go` | Binds handlers to operation ids with `Handle`, `HandleOrg`, `HandleStream` and `HandleOrgStream`; proves they agree with the contract |
+| Hooks | `kernel/api/hooks.go` | The interfaces `Authenticator`, `Authorizer`, `RateLimiter`, `StreamLimiter`, `Auditor` and `Metrics` |
+| Door | `kernel/api/internal/door` | The one place that opens a transaction for a request, and writes the audit row in it |
+| Limiter and caps | `kernel/api/limiter.go`, `pressure.go` | The default `RateLimiter`, the caps on requests in flight, the client address |
+| Cursors and ETags | `kernel/api/cursor.go`, `etag.go` | Signed cursors, paging helpers, `ETagOf`, `If-Match` |
+| Idempotency and audit | `kernel/api/queries`, `kernel/api/internal/apidb`, `purge.go` | Generated queries for `kernel.idempotency_keys` and `kernel.audit_outbox`, and the purge task |
+| Streams | `kernel/api/stream.go`, `stream_run.go`, `slots.go`, `grace.go` | Long-lived sessions ([Streams](streams.md)) |
+| Committed contract | `api/openapi.yaml`, `api/released.yaml`, `api/approved-breaks.json` | The built document, the last released document, the reviewed breaks |
+| Server command | `cmd/server` | Wires a cell, the database and the modules; `server contract` writes the document |
+| Example module | `modules/ping` | Operations `ping`, `whoami`, `echo` and the stream `watch` |
+
+```mermaid
+%% alt: Only the door calls InOrg for a request, and a module reaches the framework through registration and never reaches the admin part.
+flowchart LR
+  S["cmd/server"] -- "Config, Modules" --> A["kernel/api"]
+  M["modules/ping"] -- "api.Handle, Contract" --> A
+  A -- "door.Org" --> D["kernel/api/internal/door"]
+  D -- "InOrg, rule org-door" --> T["kernel/tenancy"]
+  A -- "Organization, Scope" --> AD["kernel/tenancy/admin"]
+  M -. "refused by rule tenancy-admin" .-> AD
+```
+
+*Figure: the framework opens transactions only in the door, and modules cannot import the part that names any Organization.*
+
+### Route classes
+
+A class sets the largest body and the time of a request. The classes are declared in `core.yaml` (`x-launchway-classes`), and the lint refuses an operation that names an undeclared class.
+
+| Class | Largest body | Time | Used by (committed contract) |
+|---|---|---|---|
+| `quick` | 0 bytes | 5 s | `getHealth`, `getReadiness`, `getContract`, `ping` |
+| `default` | 1,048,576 bytes | 15 s | `whoami`, `echo` |
+| `bulk` | 8,388,608 bytes | 60 s | no operation |
+| `stream` | 0 bytes | 5 s, the time to accept | `watch` |
+
+The scope of an operation, `organization` or `global`, and whether it is a stream decide what its handler is given. An `organization` route gets an `OrgCall` with a `Scope` and a bound `Tx`. A `global` route gets a `Call` with no scope and no transaction. A global route that changes something calls `Call.Platform`, which runs `fn` in a transaction bound to no Organization and writes the audit row in it (`Config.Platform`; rule `platform-work`). A stream of an Organization has no transaction and opens one for each piece of work with `StreamCall.Work`; a global stream cannot.
+
+## Mechanism
+
+### Request pipeline
+
+The order is fixed. Limits that need no identity come first, and nothing that costs work runs for a caller the server cannot place.
+
+```mermaid
+%% alt: Limits and the credential check come before the Organization and the body, and the response is checked before the key's answer and the audit row are written in the same transaction.
+sequenceDiagram
+  participant C as client
+  participant S as Server
+  participant L as RateLimiter
+  participant A as Authenticator
+  participant Z as Authorizer
+  participant D as door.Org
+  participant H as handler
+  C->>S: request
+  S->>L: address limit (no credential routes), in-flight cap
+  S->>L: peek refused credential counts
+  S->>A: Authenticate
+  S->>L: Allow(caller)
+  S->>S: parameters against the contract
+  S->>Z: Organization lookup then Authorize, always
+  S->>L: Allow(Organization), Organization in-flight cap
+  S->>S: read body, check against schema
+  S->>D: Org(scope, readOnly)
+  D->>D: BEGIN bound, claim key if sent
+  D->>H: handler(OrgCall)
+  H-->>D: value
+  D->>D: check response, store answer, insert audit row, COMMIT
+  D-->>S: response
+  S-->>C: answer, then log, Metrics, Auditor
+```
+
+*Figure: the transaction opens after every check on the request, and the answer, the key and the audit row commit together.*
+
+1. **Request id.** The caller's `X-Request-Id` is kept when it matches `^[A-Za-z0-9._-]{8,64}$`, and replaced by a new UUID otherwise.
+2. **Route.** The escaped path is matched against the contract segment by segment. No match is `404`; a match for another method is `405` with `Allow`; a segment that decodes to a slash, a backslash or a control character is `400`.
+3. **Size and load.** A route that needs no credential is first counted against its address. Then a declared `Content-Length` above the class limit is `413`, before anything is read. Then a route that needs a credential is counted against the server-wide cap on requests in flight (`503` at the cap).
+4. **Task.** The remaining steps run in a task under the class time with a recover. A panic is one uniform `500`.
+5. **Authentication.** The counts of refused credentials are peeked, then the `Authenticator` is asked. An unauthenticated request is counted and answered `401`.
+6. **Caller limit, then parameters.** Path, query and header parameters are checked against their schemas; an undeclared or repeated query parameter is refused; an `etag` operation without `If-Match` is `428`.
+7. **Organization and authorization.** The Organization is looked up, the `Authorizer` is asked whatever the lookup found, and a credential bound elsewhere is refused. Then the Organization limit and its in-flight cap apply.
+8. **Body.** The body is read within the class limit, must be `application/json`, must have no repeated name, and must fit the schema; unknown fields are refused.
+9. **Effect.** `door.Org` opens the bound transaction. When the request carries an `Idempotency-Key` the key is claimed first, then the handler runs.
+10. **Response check, key answer, audit row.** The value is serialized and checked against the response schema of its status. The answer is stored under the key, the audit row is inserted, and the transaction commits.
+11. **After the answer.** The answer is written once. The request is logged without bodies or credentials, counted by `Metrics`, and, for a method that can change something, passed to the `Auditor`.
+
+### Contract first and compatibility
+
+The contract is built from `core.yaml` and one fragment per module (`Module.Contract`). A fragment may set only `paths`, `components.schemas`, `components.parameters`, `x-launchway-errors` and `tags`; a name another fragment holds is refused, so the result does not depend on module order.
+
+`NewServer` refuses to start in these cases:
+
+- The fragments do not merge, or `Lint` reports a finding.
+- The handlers and the contract disagree (`MismatchError`: no handler, no operation, scope, stream, request example, response example).
+- A global operation with an unsafe method has no `Platform`, or an Organization operation has no `Organizations`.
+- `Config` lacks a `Logger`, a `Clock`, a cursor key of at least 32 bytes, or a cell name of lower-case words joined by hyphens.
+
+`api/openapi.yaml` is the committed output of `server contract` and is served at `/v1/openapi.json`. `api/released.yaml` is the contract as last released, read as `main` has it, and both it and `api/approved-breaks.json` change only with the owner's approval (see [Developing Launchway](../../development/gates/judge.md)). The comparison is `contract.Breaking`. [Contract checks](../../internals/api/contract-checks.md) lists every rule.
+
+### Error model
+
+Every error answer is a problem document (RFC 9457) with `type`, `title`, `status`, `detail`, `code`, `request_id` and, for a request that did not fit, `violations`. The catalog is closed and declared in the contract; [Errors](../../reference/errors.md#http-problem-catalog) lists every code with its status and the condition that raises it. A handler returns an `*api.Error` made with `api.NewError(code, detail)`. `asProblem` maps the errors of the tenancy part and the data layer to codes. Anything else is `internal_error`, and its text goes to the log only.
+
+### Lists and cursors
+
+A list is a keyset walk; there is no offset. The operation declares `x-launchway-list` (sorts, default sort, default and maximum page size, at most 200) and the parameters `limit`, `cursor` and `sort`. The handler asks the query for `PageRequest.Fetch()` rows, one more than the page, and `Paginate` cuts the page and makes the next cursor. A cursor holds the position after the last row, the time it was made and an HMAC-SHA256 signature. The signature covers the version tag `launchway-cursor-v1`, the operation id, the Organization, the sort, the filter (every query parameter except `limit`, `cursor` and `sort`, sorted) and the payload. The first key signs and every key verifies, so a key rotates without breaking pages being read.
+
+### Idempotency and audit
+
+An unsafe Organization operation may declare `x-launchway-idempotency` as `optional` or `required` and takes the header `Idempotency-Key` (8 to 128 characters of `A-Za-z0-9._~-`). The key belongs to the caller and the Organization, is remembered for 24 hours, and its answer is stored in the transaction of the effect.
+
+```mermaid
+%% alt: Two requests with one key do the work once because the second claim waits on the unique index until the first transaction ends.
+sequenceDiagram
+  participant R1 as request 1
+  participant DB as kernel.idempotency_keys
+  participant R2 as request 2
+  R1->>DB: ClaimKey (inserts row, status 0)
+  R2->>DB: ClaimKey (waits on the unique index)
+  R1->>R1: run handler
+  R1->>DB: CompleteKey (status, body)
+  R1->>DB: COMMIT
+  DB-->>R2: no row returned
+  R2->>DB: GetKey
+  DB-->>R2: first answer
+  R2-->>R2: replay, Idempotency-Replayed true
+```
+
+*Figure: a concurrent duplicate waits for the first request and replays its stored answer; the handler runs once.*
+
+If the first request fails, its claim rolls back with its transaction, the second claim inserts the row, and the second request runs. The same key with another operation, path, query or body is `idempotency_key_reuse`. The record of a change is `kernel.audit_outbox` with reason `api.change` for an Organization route and a stream, and `api.<operation>` for a global route. [Idempotency and audit](../../internals/api/idempotency-and-audit.md) holds the statements.
+
+### Optimistic concurrency
+
+A resource that can be updated carries an ETag, set with `call.SetETag(api.ETagOf(parts...))`: a quoted prefix of 32 hexadecimal digits of a SHA-256 over the parts. An operation declared `x-launchway-concurrency: etag` is answered `precondition_required` without `If-Match`, and its handler calls `call.CheckIfMatch(current)`, which answers `precondition_failed` for a stale version. `If-Match` compares strongly and accepts `*`. A `GET` that sets an ETag is answered `304` without a body when `If-None-Match` names it, with a weak comparison.
+
+### Rate limiting and shedding
+
+The default `RateLimiter` is the generic cell rate algorithm with one table for each of five kinds of key, in 64 shards each. [Limits and cursors](../../internals/api/limits-and-cursors.md) describes the algorithm; the numbers are below.
+
+| Kind of key | Counted for | Rate | Burst |
+|---|---|---|---|
+| Address | A request from nobody known: a route that needs no credential, no credential, a refused credential, no route | 100 per second | 200 |
+| Refused credential | One address and one credential fingerprint | 0.5 per second | 10 |
+| Refused address | All refused credentials of one address | 20 per second | 500 |
+| Caller | One `Principal.ID` | 50 per second | 100 |
+| Organization | All callers of one Organization | 200 per second | 400 |
+
+An accepted credential is never counted against its address, because callers behind one address often share it. Past `MaxKeys` (100,000 for each kind, rounded up to the shards) the limiter forgets only a key that owes nothing, looking at no more than eight least recently used keys of the full shard. A shard that holds only keys that still owe time refuses a key it has not seen. The refusal lasts as long as the soonest of the looked-at keys still owes: at least one interval of the new key and never longer than its window. Caps on requests in flight, `MaxInFlight` (4096) and `MaxInFlightPerOrganization` (256), answer `503` with `Retry-After` at once.
+
+### Timeouts
+
+| Time | Value | Source |
+|---|---|---|
+| Headers | 10 s | `readHeaderTimeout` in `server.go` |
+| Whole request | 30 s | `readTimeout` |
+| Idle connection | 60 s | `idleTimeout` |
+| Answer of a route that matched nothing | 30 s | `writeTimeout` |
+| Answer of a matched route | class time plus 5 s | `writeMargin` |
+| Read deadline of a matched route | class time less a quarter of it | `setDeadlines` |
+| Readiness answer reused | 2 s | `ReadyCacheFor` |
+| Graceful shutdown | 20 s | `shutdownGrace` in `cmd/server` |
+
+### Trusted proxies
+
+The client address is the peer of the connection. The header `X-Forwarded-For` is read only when the peer is in `Config.TrustedProxies` (`-trusted-proxies` of `cmd/server`, CIDR networks). The hops are read from the right, hops that are trusted proxies are skipped, and the first address that is not one is the client's. From any other peer the header is ignored whole. An IPv6 client counts as its `/64`.
+
+## Data model
+
+```mermaid
+%% alt: The key table is walled by org_id, and the audit outbox has no org_id and names the Organization as its subject.
+erDiagram
+  IDEMPOTENCY_KEYS {
+    uuid org_id PK
+    uuid id PK
+    text principal
+    text idem_key
+    text operation
+    text request_hash
+    int status
+    bytea response_body
+    timestamptz expires_at
+  }
+  AUDIT_OUTBOX {
+    uuid id PK
+    timestamptz recorded_at
+    text cell
+    text reason
+    uuid subject_id
+    text principal
+    text operation
+    text method
+    text request
+  }
+```
+
+*Figure: `kernel.idempotency_keys` is walled and unique on `(org_id, principal, idem_key)`; `kernel.audit_outbox` is written in the same transaction and names the Organization in `subject_id`.*
+
+`kernel.idempotency_keys` has the constraints `idempotency_keys_org_id_principal_idem_key_key` (unique), `idempotency_keys_idem_key_check` (length 8 to 128), `idempotency_keys_request_hash_check` (length 64) and `idempotency_keys_status_check` (0, or 200 to 299), and the index `idempotency_keys_org_id_expires_at_idx`. It is walled by `kernel.wall('kernel.idempotency_keys')`. `kernel.audit_outbox` has no `org_id` column.
+
+## Failure modes
+
+| Situation | What happens | Error | Test |
+|---|---|---|---|
+| Handler and contract disagree | The server does not start | `MismatchError` | `TestTheServerDoesNotStartWhenTheContractAndTheHandlersDisagree` |
+| No authenticator configured | Every request that needs a credential is refused | `unauthenticated` | `TestWithNoAuthenticatorEveryRequestThatNeedsOneIsRefused` |
+| No authorizer configured | Nothing is allowed | `not_found` (Organization), `forbidden` (global) | `TestWithNoAuthorizerNothingIsAllowed` |
+| Authenticator or Authorizer fails | The request is refused, not allowed | `unavailable` with `Retry-After: 1` | none |
+| Handler panics | One uniform answer; the server continues | `internal_error` | `TestAHandlerThatPanicsDoesNotTakeTheServerDown` |
+| Handler ignores cancellation | Answered when the class time is up; its result is dropped | `timeout` | `TestAHandlerThatIgnoresCancellationIsAnsweredWhenTheTimeIsUp` |
+| Response does not fit the contract | Rolled back | `internal_error` | `TestAResponseWithAFieldTheContractLacksIsRefusedAndTheChangeIsRolledBack` |
+| Claim waits and runs out of lock time | Retry with the same key | `unavailable` | none |
+| Commit outcome unknown | The caller reads before retrying | `outcome_unknown` | none |
+| Server past a cap | Answered at once | `unavailable` | `TestTheServerShedsRequestsPastTheCapsInsteadOfQueueingThem` |
+| Client sends the body slowly | Cut off; the handler never runs | `request_timeout` | `TestASlowClientIsCutOffAndTheHandlerIsNeverRun` |
+
+## Limits
+
+| Limit | Value | Source |
+|---|---|---|
+| Route class bodies and times | See [Route classes](#route-classes) | `core.yaml` `x-launchway-classes` |
+| Path length | 2048 bytes | `maxPath` in `serve.go` |
+| Header bytes | 16 KiB | `MaxHeaderBytes` in `server.go` |
+| JSON nesting | 64 levels | `maxJSONDepth` in `body.go` |
+| Violations in one answer | 20 | `maxViolations` in `contract/schema.go` |
+| Request id length | 8 to 64 characters | `requestIDPattern` in `serve.go` |
+| List page size | at most 200 | `Lint`, rule `list` |
+| Cursor lifetime | 24 hours | `CursorTTL` in `cursor.go` |
+| Cursor key | at least 32 bytes | `minCursorKey` in `cursor.go` |
+| Idempotency key lifetime | 24 hours | `IdempotencyTTL` in `exec.go` |
+| Requests in flight | 4096 for the server, 256 for one Organization | `withDefaults` in `server.go` |
+| Streams open | 8 for a caller, 64 for an Organization | `DefaultBuckets` in `limiter.go` |
+
+## Trade-offs
+
+**Server-sent events, not WebSocket.**
+- *Rejected:* a WebSocket transport; a full-duplex streaming `POST`.
+- *Why:* server-sent events need nothing beyond the standard library, pass through ordinary HTTP proxies, authenticate with the headers of every other route, and reconnect with `Last-Event-ID`. A WebSocket transport adds a dependency outside the standard library.
+- *Cost accepted:* a stream flows one way; what a client has to say goes in ordinary requests that carry a session id and an `Idempotency-Key`.
+
+**A per-server limiter.**
+- *Rejected:* a limiter shared through the database or another store.
+- *Why:* a shared limiter puts a network round trip and a shared failure point on every request, including the requests that are refused for lack of a credential.
+- *Cost accepted:* behind a load balancer a caller may make as many requests as the limit times the number of servers.
+
+**One transaction door.**
+- *Rejected:* letting a handler open its own transaction.
+- *Why:* a handler that opened its own transaction would write without the audit row; the door writes both together, and rule `org-door` refuses every other call of `tenancy.InOrg` outside the tenancy part.
+- *Cost accepted:* a handler cannot choose its own isolation or retry policy.
+
+**Response validation at run time.**
+- *Rejected:* trusting the handler's types to match the contract.
+- *Why:* a field the contract lacks is an information leak; checking the body in the transaction makes the contract and the answer one fact.
+- *Cost accepted:* each response is serialized, parsed and validated; `Config.UncheckedResponses` switches it off.
+
+## Verification
+
+| Gate or test file | Holds |
+|---|---|
+| `kernel/api/pipeline_test.go`, `hostile_test.go`, `strict_test.go`, `pressure_test.go` | API-4, API-5, API-10, API-11, API-12, API-14, API-15, API-16 against an in-memory world |
+| `kernel/api/orgwall_test.go`, `wall_test.go`, `internal/door/door_test.go` | API-6, API-7, API-9 against PostgreSQL |
+| `kernel/api/idempotency_test.go`, `purge_test.go` | API-8 against PostgreSQL |
+| `kernel/api/page_test.go`, `cursor_test.go` | API-13 |
+| `kernel/api/limiter_test.go`, `limiter_bench_test.go` | API-15; the benchmark runs the limiter at a million keys (`make bench-api`) |
+| `cmd/server/contract_test.go` | API-1, API-2, API-3 |
+| `kernel/api/contract/*_test.go` | Lint, merge and breaking-change rules |
+| Rules `org-door`, `platform-work`, `tenancy-admin` in `quality/rules.json` | API-7, API-9 at build time (`arch` gate) |
+
+Not tested: throughput of the server, the latency of a request, and the behavior of several servers behind one address.
+
+## Known limits
+
+- **No authenticator or authorizer exists.** `cmd/server` runs with the refuse-all and deny-all defaults, so it answers only the routes that need no credential: `getHealth`, `getReadiness`, `getContract` and `ping`.
+- **No explorer.** The lint requires each operation to carry the texts and examples an explorer needs; no explorer is built.
+- **No WebSocket transport.**
+- **The limiter is per server.** Its counts are in the memory of one server, and they are lost at a restart.
+- **Audit shipping is not built.** `kernel.audit_outbox` rows accumulate until the events part reads them.
+- **The `Auditor` hook logs.** The default `Auditor` writes the record of a request to the log; the durable record is the row in `kernel.audit_outbox`.
+- **A stream holds a place of `MaxInFlight`.** A stream is counted against the server-wide cap on requests in flight until it ends, and against no per-Organization in-flight cap; its own caps are the stream caps.
+- **The web application does not call the framework.** The application's API modules address `/api/v1/` paths and the framework serves `/v1/` paths.

@@ -1,16 +1,45 @@
+---
+title: "Internals"
+level: internals
+status: exists
+question: "Which package holds which mechanism?"
+---
+
 # Internals
 
-<Status s="built" />
+**Question.** Which package holds which mechanism?
 
-Level 3 of the documentation describes the mechanisms: schemas and key tables, SQL patterns, algorithms, limits, error values and the source files that implement them. Read the [concepts](../concepts/index.md) and the [architecture](../architecture/index.md) pages first.
+**Up:** [Architecture](../architecture/index.md)  
+**Down:** [Reference](../reference/index.md)
 
-| Area | Maturity | Page | Related reference |
+Level 3 of the documentation describes mechanisms: algorithms, SQL statements, locks, races, constants and the tests that hold them. A reader has the source open beside the page. [Concepts](../concepts/index.md) and [Architecture](../architecture/index.md) come first.
+
+## Code map
+
+The table gives each package with its Internals pages and the status of its area.
+
+| Area | Status | Package or path | Internals pages |
 |---|---|---|---|
-| Quality gates and the judge | Available | [Internals](quality-gates.md) | [Gates](../gates.md), [make targets](../reference/make-targets.md) |
-| Data layer | Available | [Internals](data-layer.md) | [Data conventions](../data.md) |
-| Multi-tenancy | Available | [Internals](tenancy.md) | [Tenancy API](../reference/tenancy.md) |
-| Expression language | In review | [Internals](expressions.md) | |
-| Job queue | In review | [Internals](job-queue.md) | [Jobs API](../reference/jobs.md) |
-| Web application | In development | [Internals](web-app.md) | |
+| Data layer | Exists | `kernel/data`, `kernel/data/setup` | [Transaction handle](data/transaction-handle.md), [Migration runner](data/migration-runner.md), [Setup and login check](data/setup-and-login-check.md) |
+| Multi-tenancy | Exists | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib/wall` | [Binding](tenancy/binding.md), [Sweep](tenancy/sweep.md), [Wall suite](tenancy/wall-suite.md) |
+| Expression language | Exists | `kernel/expression` | [Check](expressions/check.md), [Metering](expressions/metering.md) |
+| Job queue | Exists | `kernel/jobs`, `kernel/jobs/operate` | [Claim path](jobs/claim-path.md), [Wakes and folds](jobs/wakes-and-folds.md), [Servers and saturation](jobs/servers-and-saturation.md), [Failure, schedules and singletons](jobs/failure-schedules-singletons.md) |
+| API framework | In development | `kernel/api`, `kernel/api/contract`, `kernel/api/internal/door` | [Pipeline](api/pipeline.md), [Idempotency and audit](api/idempotency-and-audit.md), [Limits and cursors](api/limits-and-cursors.md), [Contract checks](api/contract-checks.md) |
+| Web application | In development | `web` | [Structure](web/structure.md) |
 
-Where a page describes code that is not on the main branch, it says so. A statement on these pages was checked against the code; where a detail could not be verified it is left out.
+The packages that have no Internals page each hold one capability, described in the `doc.go` of the package.
+
+| Package | Capability |
+|---|---|
+| `kernel/clock` | The clock, real or fake. |
+| `kernel/wait` | Waiting with a reason, back-off and jitter. |
+| `kernel/proc` | Running a process with an explicit environment and a timeout. |
+| `kernel/httpclient` | The HTTP client with timeouts, redirect limits and an egress guard. |
+| `kernel/spawn` | Goroutines with a name and a panic handler. |
+| `kernel/invariant` | A state the code has made impossible. |
+| `kernel/module` | The files of a module's migrations. |
+| `kernel/access`, `events`, `keys`, `observe`, `storage` | A `doc.go` only; see [Concepts](../concepts/index.md#next) for the planned parts. |
+
+## How these pages are checked
+
+How these pages are checked is described in [This documentation site](../development/this-site.md).

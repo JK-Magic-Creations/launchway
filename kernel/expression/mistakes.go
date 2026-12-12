@@ -59,7 +59,7 @@ func syntaxMistakes() []mistake {
 		{"unclosed-text", "branch == 'main", "branch == 'main'", "the text that starts here is never closed", "end it with the same quote it began with"},
 		{"unclosed-bracket", "count > (1 + 2", "count > (1 + 2)", "a bracket is opened here and never closed", "add the matching closing bracket"},
 		{"extra-bracket", "count > 1)", "count > 1", "this closing bracket has no opening bracket", "remove it, or add the opening bracket it belongs to"},
-		{"ends-early", "branch ==", "branch == 'main'", "the expression stops where a value is needed", "write what the operator should work on"},
+		{"ends-early", "branch ==", "branch == 'main'", "the expression stops where a value is needed", "write the value the operator works on"},
 		{"template-markers", "${{ count > 1 }}", "count > 1", "${{ and }} are not written inside an expression", "they mark an expression inside text; here write the expression alone"},
 		{"curly-quotes", "branch == ‘main’", "branch == 'main'", "these are typographic quotes, which are not quotes here", "use plain ' or \" (word processors and chat tools swap them in)"},
 		{"backticks", "branch == `main`", "branch == 'main'", "backticks do not quote text here", "use ' or \" around text"},
@@ -73,8 +73,8 @@ func syntaxMistakes() []mistake {
 // wordMistakes are names that are not values or functions of the language.
 func wordMistakes() []mistake {
 	return []mistake{
-		{"unquoted-word", "branch == main", "branch == 'main'", "there is no value or function called main here", "the values here are: branch, build, count, nums, payload, tags; if you meant the text main, write it in quotes: 'main'"},
-		{"unknown-function", "branch.startWith('a')", "branch.startsWith('a')", "there is no value or function called branch.startWith here", "did you mean startsWith?"},
+		{"unquoted-word", "branch == main", "branch == 'main'", "there is no value or function called main here", "the values here are: branch, build, count, nums, payload, tags; for the text main, write it in quotes: 'main'"},
+		{"unknown-function", "branch.startWith('a')", "branch.startsWith('a')", "there is no value or function called branch.startWith here", "the closest name is startsWith"},
 		{"capital-true", "True", "true", "True is not a value here", "true, false and null are written in lower case"},
 		{"none-nil", "build.id == None", "build.id == null", "None is not a value here", "write null, in lower case, for no value"},
 		{"len-function", "len(tags) > 1", "size(tags) > 1", "there is no function called len", "to count characters or items write size(x) or x.size()"},
