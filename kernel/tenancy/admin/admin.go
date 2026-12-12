@@ -89,13 +89,14 @@ const CreateKeyTTL = core.CreateKeyTTL
 
 // The errors only an operator meets.
 const (
-	ErrNoPool       = core.ErrNoPool
-	ErrNoCell       = core.ErrNoCell
-	ErrNoClock      = core.ErrNoClock
-	ErrNoIDColumn   = core.ErrNoIDColumn
-	ErrInvalidSlug  = core.ErrInvalidSlug
-	ErrReservedSlug = core.ErrReservedSlug
-	ErrInvalidName  = core.ErrInvalidName
-	ErrInvalidKey   = core.ErrInvalidKey
-	ErrNoReason     = core.ErrNoReason
+	ErrNoPool         = core.ErrNoPool
+	ErrNoCell         = core.ErrNoCell
+	ErrNoClock        = core.ErrNoClock
+	ErrNoIDColumn     = core.ErrNoIDColumn
+	ErrInvalidSlug    = core.ErrInvalidSlug
+	ErrReservedSlug   = core.ErrReservedSlug
+	ErrInvalidName    = core.ErrInvalidName
+	ErrInvalidKey     = core.ErrInvalidKey
+	ErrNoReason       = core.ErrNoReason
+	ErrBadParticipant = core.ErrBadParticipant
 )

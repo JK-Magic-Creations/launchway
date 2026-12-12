@@ -1,0 +1,260 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+)
+
+// errHeld is what the test's participant refuses a deletion with.
+var errHeld = errors.New("held")
+
+// part is a participant a test steers: it refuses while refuse is set, says it has erased once left reaches zero, and keeps
+// what it was asked and what it saw through the doors it was given.
+type part struct {
+	name   string
+	refuse error
+	left   int
+	fail   error
+	calls  *[]string
+	// sawAtRefusal and sawAtErase are how many widgets the Organization held when the participant looked.
+	sawAtRefusal, sawAtErase int64
+}
+
+func (p *part) Name() string { return p.name }
+
+func (p *part) Refuse(ctx context.Context, scope Scope) error {
+	*p.calls = append(*p.calls, "refuse "+p.name)
+	err := InOrg(ctx, scope, Options{ReadOnly: true}, func(ctx context.Context, tx Tx) (err error) {
+		p.sawAtRefusal, err = fixturedb.New(tx).CountVisibleWidgets(ctx)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return p.refuse
+}
+
+func (p *part) Erase(ctx context.Context, e *Erasure) (bool, error) {
+	*p.calls = append(*p.calls, "erase "+p.name)
+	if p.fail != nil {
+		return false, p.fail
+	}
+	err := e.InOrg(ctx, Options{ReadOnly: true}, func(ctx context.Context, tx Tx) (err error) {
+		p.sawAtErase, err = fixturedb.New(tx).CountVisibleWidgets(ctx)
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	if p.left > 0 {
+		p.left--
+		return false, nil
+	}
+	return true, nil
+}
+
+// worldWith is a world whose cell has these participants.
+func worldWith(t *testing.T, parts ...Participant) *world {
+	t.Helper()
+	url := testlib.DatabaseURL(t, fixture.Source())
+	pool, err := data.Open(t.Context(), data.Config{URL: url, LockTimeout: 400 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	cell, err := New(Config{Name: "c1", Pool: pool, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)), Participants: parts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &world{cell: cell, url: url, a: mustCreate(t, cell, "alpha"), b: mustCreate(t, cell, "bravo")}
+}
+
+type namedOnly struct {
+	Participant
+	name string
+}
+
+func (n namedOnly) Name() string { return n.name }
+
+func TestNewRefusesAParticipantItCannotTell(t *testing.T) {
+	pool := testlib.DataPool(t)
+	for name, parts := range map[string][]Participant{
+		"no participant":    {nil},
+		"no name":           {namedOnly{name: ""}},
+		"the same name":     {namedOnly{name: "blob"}, namedOnly{name: "blob"}},
+		"not in grammar":    {namedOnly{name: "Blob Store"}},
+		"one good, one not": {namedOnly{name: "keys"}, nil},
+	} {
+		_, err := New(Config{Name: "c1", Pool: pool, Clock: clock.NewFake(time.Unix(0, 0)), Participants: parts})
+		if !errors.Is(err, ErrBadParticipant) {
+			t.Errorf("%s: %v, want ErrBadParticipant", name, err)
+		}
+	}
+}
+
+func TestAParticipantRefusesTheDeletionAndNothingChanges(t *testing.T) {
+	var calls []string
+	keys := &part{name: "keys", calls: &calls}
+	blob := &part{name: "blob", calls: &calls, refuse: errHeld}
+	last := &part{name: "last", calls: &calls}
+	w := worldWith(t, keys, blob, last)
+	seedWidgets(t, w.a, 3)
+
+	_, err := w.cell.BeginDeletion(t.Context(), w.a.ID())
+	if !errors.Is(err, ErrDeletionRefused) || !errors.Is(err, errHeld) {
+		t.Fatalf("a refused deletion: %v, want ErrDeletionRefused and the participant's reason", err)
+	}
+	if want := []string{"refuse keys", "refuse blob"}; !slices.Equal(calls, want) {
+		t.Fatalf("asked %v, want %v: in order, and nobody after the one who refused", calls, want)
+	}
+	if blob.sawAtRefusal != 3 {
+		t.Fatalf("the participant saw %d rows through the door while the deletion waited, want 3", blob.sawAtRefusal)
+	}
+	if o, gerr := w.cell.GetByID(t.Context(), w.a.ID()); gerr != nil || o.State() != Active {
+		t.Fatalf("the Organization is %s after a refused deletion, %v", o.State(), gerr)
+	}
+	// It is still served for writing: the refusal left no lock and no state behind.
+	widget(t, w.a, "after-the-refusal")
+
+	// Once nothing refuses, the deletion begins; beginning it again asks nobody.
+	blob.refuse = nil
+	calls = nil
+	if _, err = w.cell.BeginDeletion(t.Context(), w.a.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"refuse keys", "refuse blob", "refuse last"}; !slices.Equal(calls, want) {
+		t.Fatalf("asked %v, want %v", calls, want)
+	}
+	calls = nil
+	if _, err = w.cell.BeginDeletion(t.Context(), w.a.ID()); err != nil || len(calls) != 0 {
+		t.Fatalf("beginning a deletion already begun: %v, asked %v", err, calls)
+	}
+}
+
+func TestASuspendedOrganizationIsAskedTheSame(t *testing.T) {
+	var calls []string
+	blob := &part{name: "blob", calls: &calls, refuse: errHeld}
+	w := worldWith(t, blob)
+	if _, err := w.cell.Suspend(t.Context(), w.a.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.cell.BeginDeletion(t.Context(), w.a.ID()); !errors.Is(err, ErrDeletionRefused) {
+		t.Fatalf("a refused deletion of a suspended Organization: %v", err)
+	}
+	if o, gerr := w.cell.GetByID(t.Context(), w.a.ID()); gerr != nil || o.State() != Suspended {
+		t.Fatalf("the Organization is %s, %v", o.State(), gerr)
+	}
+}
+
+func TestTheSweepDeletesNoRowUntilEveryParticipantHasErased(t *testing.T) {
+	var calls []string
+	keys := &part{name: "keys", calls: &calls, left: 1}
+	blob := &part{name: "blob", calls: &calls, left: 2}
+	w := worldWith(t, keys, blob)
+	seedWidgets(t, w.a, 7)
+	seedWidgets(t, w.b, 4)
+	if _, err := w.cell.BeginDeletion(t.Context(), w.a.ID()); err != nil {
+		t.Fatal(err)
+	}
+	calls = nil
+
+	// keys is not done: blob is not asked, no row goes.
+	steps := []struct {
+		waiting string
+		calls   []string
+	}{
+		{"keys", []string{"erase keys"}},
+		{"blob", []string{"erase keys", "erase blob"}},
+		{"blob", []string{"erase keys", "erase blob"}},
+	}
+	for i, step := range steps {
+		calls = nil
+		assertSweepWaits(t, w, i, step.waiting, 7)
+		if !slices.Equal(calls, step.calls) {
+			t.Fatalf("call %d asked %v, want %v", i, calls, step.calls)
+		}
+	}
+	if blob.sawAtErase != 7 {
+		t.Fatalf("the participant read %d rows of the Organization being deleted through its door, want 7", blob.sawAtErase)
+	}
+
+	assertSweepFinishes(t, w, 7, 4)
+	// A deleted Organization is nobody's to erase again.
+	calls = nil
+	if res, err := w.cell.Sweep(t.Context(), w.a.ID(), SweepOptions{}); err != nil || !res.Done || len(calls) != 0 {
+		t.Fatalf("a sweep of a deleted Organization: %+v, %v, asked %v", res, err, calls)
+	}
+}
+
+// assertSweepWaits calls the sweep of A and checks it deleted nothing and waits for this participant.
+func assertSweepWaits(t *testing.T, w *world, call int, waiting string, rows int64) {
+	t.Helper()
+	res, err := w.cell.Sweep(t.Context(), w.a.ID(), SweepOptions{})
+	if err != nil || res.Done || res.Removed != 0 || res.Batches != 0 || res.Waiting != waiting {
+		t.Fatalf("call %d: %+v, %v, want waiting for %s and nothing removed", call, res, err, waiting)
+	}
+	if got := rowsLeft(t, w, w.a); got != rows {
+		t.Fatalf("call %d: %d rows left while a participant had not erased, want %d", call, got, rows)
+	}
+	if o, gerr := w.cell.GetByID(t.Context(), w.a.ID()); gerr != nil || o.State() != Deleting {
+		t.Fatalf("call %d: the Organization is %s, %v", call, o.State(), gerr)
+	}
+}
+
+// assertSweepFinishes calls the sweep of A once every participant has erased: A's rows go, A is deleted, B is as it was.
+func assertSweepFinishes(t *testing.T, w *world, rowsOfA, rowsOfB int64) {
+	t.Helper()
+	res, err := w.cell.Sweep(t.Context(), w.a.ID(), SweepOptions{})
+	if err != nil || !res.Done || res.Removed != rowsOfA || res.Waiting != "" {
+		t.Fatalf("the call after everyone erased: %+v, %v", res, err)
+	}
+	if o, gerr := w.cell.GetByID(t.Context(), w.a.ID()); gerr != nil || o.State() != Deleted {
+		t.Fatalf("the Organization is %s, %v", o.State(), gerr)
+	}
+	if got := visible(t, w.b, Options{ReadOnly: true}); got != rowsOfB {
+		t.Fatalf("the other Organization holds %d rows, want %d", got, rowsOfB)
+	}
+}
+
+func TestAParticipantThatFailsStopsTheSweepWithItsRowsInPlace(t *testing.T) {
+	var calls []string
+	boom := errors.New("the store is away")
+	blob := &part{name: "blob", calls: &calls}
+	w := worldWith(t, blob)
+	seedWidgets(t, w.a, 5)
+	if _, err := w.cell.BeginDeletion(t.Context(), w.a.ID()); err != nil {
+		t.Fatal(err)
+	}
+	blob.fail = boom
+	res, err := w.cell.Sweep(t.Context(), w.a.ID(), SweepOptions{})
+	if !errors.Is(err, boom) || res.Done || res.Removed != 0 {
+		t.Fatalf("a sweep whose participant failed: %+v, %v", res, err)
+	}
+	if got := rowsLeft(t, w, w.a); got != 5 {
+		t.Fatalf("%d rows left after a participant failed, want 5", got)
+	}
+}
+
+func TestTheErasureDoorServesOnlyTheOrganizationBeingDeleted(t *testing.T) {
+	w := worldWith(t)
+	// B is active: the door of an erasure refuses it, so a participant handed an erasure cannot work on a live Organization.
+	e := &Erasure{cell: w.cell, id: w.b.ID()}
+	err := e.InOrg(t.Context(), Options{ReadOnly: true}, func(context.Context, Tx) error { return nil })
+	if !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("an erasure's door on a live Organization: %v", err)
+	}
+	if e.Organization() != w.b.ID() || (&Erasure{}).Organization() != uuid.Nil {
+		t.Fatal("an erasure names its Organization")
+	}
+}

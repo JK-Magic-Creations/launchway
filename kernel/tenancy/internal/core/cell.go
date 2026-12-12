@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/google/uuid"
@@ -26,6 +27,10 @@ type Config struct {
 	// Clock tells the time of the events recorded for global work and of the expiry of idempotency keys. It is required:
 	// the real clock is chosen where the program is wired.
 	Clock clock.Clock
+	// Participants are the parts that keep something of an Organization outside its rows, in the order they erase it (see
+	// Participant). A server whose parts keep such things and that leaves one out deletes Organizations and leaves those
+	// things behind, so the list is made where the program is wired, beside the parts themselves.
+	Participants []Participant
 }
 
 // Cell is one cell of the installation as the tenancy part sees it: its name and its database. Its global work is recorded in
@@ -36,6 +41,8 @@ type Cell struct {
 	pool     *data.Pool
 	readPool *data.Pool
 	clock    clock.Clock
+	// participants are asked before a deletion begins and before its sweep deletes a row. The list never changes.
+	participants []Participant
 
 	reserved sync.Mutex // guards reservedDone
 	// reservedDone is true once the kernel's reserved words are in the table.
@@ -54,7 +61,10 @@ func New(cfg Config) (*Cell, error) {
 	case cfg.Clock == nil:
 		return nil, ErrNoClock
 	}
-	return &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, clock: cfg.Clock}, nil
+	if err := checkParticipants(cfg.Participants); err != nil {
+		return nil, err
+	}
+	return &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, clock: cfg.Clock, participants: slices.Clone(cfg.Participants)}, nil
 }
 
 // Name is the name of the cell.
