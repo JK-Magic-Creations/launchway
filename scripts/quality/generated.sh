@@ -3,7 +3,8 @@
 # when a committed generated file differs from what sqlc would write now, is missing, or has no query behind it.
 # A directory with no sqlc.yaml is refused, so the gate cannot pass by seeing nothing.
 set -eu
-dir="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
+here="$(cd "$(dirname "$0")" && pwd)"
+dir="${1:-$(cd "$here/../.." && pwd)}"
 cd "$dir"
 [ -f sqlc.yaml ] || { echo "generated: no sqlc.yaml in $dir" >&2; exit 1; }
 # sqlc runs a program for a configuration that names a plugin (a process, or WebAssembly), and a gate must not start what the
@@ -20,7 +21,7 @@ tar --exclude=./.git --exclude=./bin --exclude=./.cache -cf - . | tar -xf - -C "
 outs=$(sed -n 's/^[[:space:]]*out:[[:space:]]*//p' sqlc.yaml | tr -d "\"'")
 for out in $outs; do find "$work/$out" -type f -name "*.go" -delete; done
 (cd "$work" && sqlc generate)
-sh scripts/quality/format-generated.sh "$work"
+sh "$here/format-generated.sh" "$work"
 status=0
 for out in $outs; do
 	diff -r "$out" "$work/$out" || status=1

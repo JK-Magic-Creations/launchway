@@ -37,7 +37,7 @@ func (m *Model) checkTable(t *TableInfo, rules Rules) []Finding {
 			add(RuleClassMissing, "the column %s.%s has no class: every column says what it holds with COMMENT ON COLUMN %s.%s IS 'class=...'", t.Key(), c.Name, t.Key(), c.Name)
 			continue
 		}
-		out = append(out, m.checkColumn(t, c, rules)...)
+		out = append(out, checkColumn(t, c, rules)...)
 		if c.Decl.Class.rank() > strictest.rank() {
 			strictest = c.Decl.Class
 		}
@@ -54,7 +54,7 @@ func (m *Model) checkTable(t *TableInfo, rules Rules) []Finding {
 	return out
 }
 
-func (m *Model) checkColumn(t *TableInfo, c *ColumnInfo, rules Rules) []Finding {
+func checkColumn(t *TableInfo, c *ColumnInfo, rules Rules) []Finding {
 	var out []Finding
 	where := t.where
 	if c.where != "" {

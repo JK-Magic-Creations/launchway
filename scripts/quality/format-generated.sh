@@ -9,7 +9,7 @@ dir="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
 cd "$dir"
 [ -f sqlc.yaml ] || { echo "format-generated: no sqlc.yaml in $dir" >&2; exit 1; }
 # A tree with no go.mod (a test fixture) has no module of its own, so its imports are only sorted.
-module=$(go list -m 2>/dev/null || true)
+if ! module=$(go list -m 2>/dev/null); then module=""; fi
 format() {
 	if [ -n "$module" ]; then goimports -local "$module" -w "$1"; else goimports -w "$1"; fi
 }
