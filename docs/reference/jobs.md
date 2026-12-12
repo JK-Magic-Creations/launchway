@@ -9,7 +9,7 @@ This describes the job queue as written on its branch. It is not on the main bra
 | Package | Who uses it | What it holds |
 |---|---|---|
 | `kernel/jobs` | Modules | `Register`, `RegisterLong`, `EveryOrganization`, `Enqueue`, `EnqueueMany`, `Cancel`, `Retry`, `Stats`, `Stuck`, `Subscribe`, `Unsubscribe`, and the lease. |
-| `kernel/jobs/operate` | The operator's wiring | Makes the registry and the queue, starts and stops the queue, registers the schedules of the whole cell, sweeps Organizations being deleted, reads counts across Organizations. A module may not import it, and a rule refuses it. |
+| `kernel/jobs/operate` | The operator's wiring | Makes the registry and the queue, starts and stops the queue, registers the schedules of the server, sweeps Organizations being deleted, reads counts across Organizations. A module may not import it, and a rule refuses it. |
 
 ## A handler
 

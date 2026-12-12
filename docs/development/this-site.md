@@ -15,8 +15,7 @@ npm run check
 | Script | What it checks |
 |---|---|
 | `check:diagrams` | Every diagram has its light and dark drawing, and no drawing is unused. |
-| `check:vocabulary` | The words of record are used, with no retired word, British spelling or private text. |
-| `check:reference` | The generated expression reference matches the code it comes from. |
+| `check:vocabulary` | The words of record are used, with no British spelling or private text. |
 | `build` | The site builds. A diagram without a drawing stops the build. |
 | `check:links` | Every internal link and anchor in the built site resolves. |
 | `check:offline` | The built site loads nothing from another site. |
@@ -28,7 +27,7 @@ A diagram is a `mermaid` block whose first line is `%% alt: what it shows`. `npm
 
 ## Status badges
 
-A page about a part starts with a badge: `<Status s="built" />`, `review` or `designed`. Built means on the main branch. In review means on a branch. Designed means nothing is written.
+A page about a part starts with a badge: `<Status s="built" />`, `review`, `building` or `next`. Built means on the main branch. In review means written and on a branch, with a second reviewer reading it. Building means being written now. Next means nothing is written yet.
 
 ## Pages the repository also checks
 

@@ -51,7 +51,7 @@ Another common problem: a typo in a rule is only found at two in the morning, wh
 
 ## For engineers
 
-- [The expression language reference](../reference/expressions.md) lists every function with an example. It is generated from the code, so it cannot drift.
+- [The expression language reference](../reference/expressions.md) will list every function with an example once the package is on the main branch.
 - [The gates](../gates.md) explains how the single-language rule is enforced.
 
 ::: tip Words we use

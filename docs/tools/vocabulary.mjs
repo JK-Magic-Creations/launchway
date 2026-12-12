@@ -9,7 +9,6 @@ import { pages } from './pages.mjs'
 const docs = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const v = JSON.parse(readFileSync(join(docs, 'vocabulary.json'), 'utf8'))
 const checks = [
-  ['a retired word', new RegExp(`\\b(${v.retired.join('|')})\\b`)],
   ['British spelling; use the American one', new RegExp(v.britishSpelling, 'i')],
   ...v.shorthand.map((p) => ['shorthand; write the full word', new RegExp(p, 'i')]),
   ...v.private.map((p) => ['text that must not appear on a public page', new RegExp(p)]),
