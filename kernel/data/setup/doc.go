@@ -12,7 +12,8 @@ import (
 )
 
 // Files holds the setup scripts, plain .sql files with placeholders ({{.Owner}}, {{.App}}, {{.Read}}, {{.Schema}} and
-// {{.Index}}) for the names of the logins and of the schema.
+// {{.Index}}) for the names of the logins and of the schema, and two for the pinned list of the tables that only grow
+// ({{.AppendOnly}}, all of them, and {{.Erased}}, those whose rows of a deleted Organization are removed; see AppendOnly).
 //
 //go:embed *.sql
 var Files embed.FS
@@ -84,8 +85,9 @@ func Render(name string, l Logins, vars Vars) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("setup: %w", err)
 	}
+	all, erased := appendOnlyArrays()
 	out := strings.NewReplacer("{{.Owner}}", l.Owner, "{{.App}}", l.App, "{{.Read}}", l.Read,
-		"{{.Schema}}", vars.Schema, "{{.Index}}", vars.Index).Replace(string(text))
+		"{{.Schema}}", vars.Schema, "{{.Index}}", vars.Index, "{{.AppendOnly}}", all, "{{.Erased}}", erased).Replace(string(text))
 	if i := strings.Index(out, "{{"); i >= 0 {
 		return "", fmt.Errorf("setup: %s holds a placeholder that nothing fills in: %.20s", name, out[i:])
 	}

@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
 )
 
 // Defaults of the limits every connection of a pool carries.
@@ -178,3 +180,9 @@ func refuseOrgSetting(params map[string]string) error {
 	}
 	return nil
 }
+
+// AppendOnlyTable is one of the tables that only ever grow; see setup.AppendOnlyTable.
+type AppendOnlyTable = setup.AppendOnlyTable
+
+// AppendOnly is the pinned list of the tables that only ever grow, the one the setup of the kernel's schema holds the database to.
+func AppendOnly() []AppendOnlyTable { return setup.AppendOnly() }

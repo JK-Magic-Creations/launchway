@@ -19,8 +19,15 @@ import (
 //go:embed testdata/future_partition.sql
 var futurePartition embed.FS
 
-// growOnly are the tables that only grow: the application and the owner may add rows and read them and nothing else.
-var growOnly = []string{"record_entries", "record_private", "cell_entries"}
+// growOnly are the tables that only grow, from the pinned list the setup is filled in with: the application and the owner may add
+// rows and read them and nothing else (the owner may also delete from the ones that are erased).
+func growOnly() []string {
+	var out []string
+	for _, t := range pgxdata.AppendOnly() {
+		out = append(out, strings.TrimPrefix(t.Name, "kernel."))
+	}
+	return out
+}
 
 // rightsOf reads, for one login, what it may do to a table and to every partition of it.
 func rightsOf(t *testing.T, url, login, table string) []dbq.TableRightsRow {
@@ -78,7 +85,7 @@ func wallProblems(t *testing.T, url, table string) []string {
 func TestTheTablesThatOnlyGrowRefuseUpdateDeleteAndTruncateToEveryLoginOnEveryPartition(t *testing.T) {
 	appURL := testlib.DatabaseURL(t)
 	owner := testlib.OwnerAccessTo(t.Context(), t, appURL)
-	for _, table := range growOnly {
+	for _, table := range growOnly() {
 		rows := rightsOf(t, appURL, testlib.AppLogin, table)
 		if len(rows) < 25 {
 			t.Fatalf("%s: %d relations, want the table and two years of months", table, len(rows))
@@ -141,7 +148,7 @@ func TestAPartitionMadeLaterIsHeldTheSameWay(t *testing.T) {
 // relationsOf reads the rights of a login on every growing table and its partitions, by table name.
 func relationsOf(ctx context.Context, tx pgxdata.DBTX, login string) (map[string]dbq.TableRightsRow, error) {
 	out := map[string]dbq.TableRightsRow{}
-	for _, table := range growOnly {
+	for _, table := range growOnly() {
 		rows, err := dbq.New(tx).TableRights(ctx, dbq.TableRightsParams{SchemaName: "kernel", TableName: table, Login: login})
 		if err != nil {
 			return nil, err
@@ -171,8 +178,8 @@ func checkNewPartitions(t *testing.T, login string, before, after map[string]dbq
 			t.Errorf("%s is not behind the wall: %+v", name, r)
 		}
 	}
-	if found != len(growOnly) {
-		t.Errorf("%s: %d new partitions, want one for each of %v", login, found, growOnly)
+	if found != len(growOnly()) {
+		t.Errorf("%s: %d new partitions, want one for each of %v", login, found, growOnly())
 	}
 }
 

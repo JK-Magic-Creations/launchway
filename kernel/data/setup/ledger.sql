@@ -14,9 +14,10 @@ BEGIN
     END IF;
 END
 $grant$;
--- The tables that only ever grow: the ledger of the Organizations, the sealed side of its entries and the installation's own
--- trail. The application and the read login may read them and the application may insert; nobody may change or remove a row
--- or empty a table, the owner login included (it can still drop a whole partition, which is a change of shape, not a delete).
+-- The tables that only ever grow (the pinned list of the setup package, AppendOnly): the ledger of the Organizations, the sealed
+-- side of its entries and the installation's own trail. The application and the read login may read them and the application
+-- may insert; nobody may change or remove a row or empty a table, the owner login included (it can still drop a whole
+-- partition, which is a change of shape, not a delete).
 -- The application inserts naming every column but txn_at, which only the database sets (to the start of the writing
 -- transaction): an insert that names it is refused. Each table and every one of its partitions is named by walking the
 -- partition tree, so a partition made later is held the same way the day it is made: this script runs after every migration.
@@ -27,7 +28,7 @@ DECLARE
     child regclass;
     insertable text;
 BEGIN
-    FOREACH parent IN ARRAY ARRAY['kernel.record_entries', 'kernel.record_private', 'kernel.cell_entries'] LOOP
+    FOREACH parent IN ARRAY {{.AppendOnly}} LOOP
         IF to_regclass(parent) IS NOT NULL THEN
             FOR child IN SELECT relid FROM pg_partition_tree(to_regclass(parent)) LOOP
                 SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY a.attnum) INTO insertable
