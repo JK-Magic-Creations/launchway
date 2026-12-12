@@ -25,7 +25,7 @@ GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses sec
 BROWSER_GATES := web-e2e
 # The gates that run once a day on main, not on every change (they take minutes, and the judge already runs on every change; the
 # test of a real object store needs a service the daily run is given).
-DAILY_GATES := judge-e2e real-store
+DAILY_GATES := judge-e2e real-store judge-go-e2e
 
 # Pinned tools. A version is an exact release; go install checks the module download against
 # the Go checksum database. shellcheck is a pinned download with a pinned SHA-256
@@ -183,6 +183,11 @@ judge-e2e: tools
 real-store:
 	GO_TEST_TIMEOUT=$(GO_TEST_TIMEOUT) sh scripts/ci/real-store.sh
 
+# The judge in Go (tools/judge), end to end: the lite fixture's scenarios, the comparison with judge.sh, and the full
+# gate list of this repository. A daily gate (DAILY_GATES); the judge's other packages are in `test`.
+judge-go-e2e: tools
+	go test -timeout $(GO_TEST_TIMEOUT) -count=1 ./tools/judge/e2e
+
 # The typed queries (sqlc) are generated from the .sql files beside their package, and the generated code is committed.
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.
 # The call tables of the wall suite (tools/walltable) are generated from the same sqlc output, one for each module's queries
@@ -275,7 +280,7 @@ COVERAGE_REPORT := $(CURDIR)/bin/coverage.txt
 # The fuzz target of the envelope parser runs in the test gate on its seed inputs and on a fixed set of mutations (a plain test,
 # which writes nothing to the fuzz cache); `make fuzz-crypt` is the open-ended run, outside the gates: FUZZ_LONG=10m make fuzz-crypt.
 FUZZ_LONG ?= 5m
-TEST_PACKAGES = $(shell go list ./... | grep -v -e '/tools/archtest$$' -e '/tools/migcheck$$')
+TEST_PACKAGES = $(shell go list ./... | grep -v -e '/tools/archtest$$' -e '/tools/migcheck$$' -e '/tools/judge/e2e$$')
 # Longer fuzzing of the expression package than `make check` does (which only runs the seed inputs). Not a gate.
 FUZZTIME ?= 30s
 fuzz:

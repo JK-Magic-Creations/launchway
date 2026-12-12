@@ -238,14 +238,21 @@ The tests that need a sandbox take the refusal path where none exists; they are 
 |---|---|
 | Sandbox | Every gate runs in a fresh `bwrap` sandbox over a fresh export of the tree from Git, with its own home, temporary directory and caches, a clean environment, and its own process namespace. The source and the gate tools are read-only, so a run cannot rewrite them. Without the sandbox the judge fails closed and names what the image must hold. |
 | Network | None, except for the gates named in one table in `tools/judge/gate` (`vulncheck` and `test`, the same allowance as the shell judge) and the trusted steps that fetch tools and modules. A test pins the table. |
-| Database | Each run of gates that has database tests gets a PostgreSQL server of its own, started with `podman` from a pinned image, with no network, on a socket, and with a password the judge generates for that run. |
+| Database | Each run of gates that has database tests gets a PostgreSQL server of its own, started with `podman` from a pinned image, reachable on a socket and on a port of the loopback interface, and with a password the judge generates for that run. The gates that use it (`test`) connect on the port, as the pipeline's tests connect to its service. |
 | Toolchain | The Go release that the rules revision's `go.mod` names, checked against `tools/toolchain.pins`. The judge never downloads it: it uses a matching installation or a cached archive with the pinned hash. |
 | Module cache | Filled from `go.mod` and `go.sum` of the change, and verified after every gate against the two files read from Git. |
 | Processes | No process outlives its gate: the sandbox's process namespace ends with the gate, and the command's process group is killed when it exits or its deadline passes. |
 | Deadlines | A gate: 2 hours (`proc.LongMaxTimeout`, allowed only to the judge by the rule `process-long`). The sandbox probe: 1 minute. Output still held after a kill: 1 minute. A database server's health check: 600 tries, 1 second apart. |
 | Owner view | Also written to `bin/judge-owner-view.diff`: the diff of the protected paths only. |
 
-It needs `bwrap` 0.8 or later with unprivileged user namespaces, and `podman` holding the pinned PostgreSQL image. The tests are in `tools/judge`; `tools/judge/e2e` runs the real binary on fixture repositories, and compares its exit status with the shell judge's on the same fixtures.
+It differs from `judge.sh` in two stated ways:
+
+| Difference | Reason | Why it is safe |
+|---|---|---|
+| A gate that writes into the source fails on the write, where `judge.sh` lets the write happen and then fails the run as an integrity failure (status 1). | The source of a gate is read-only, so a run cannot change a protected file at all, rather than being caught after it did. | A failed write is a failed command: a gate whose work needs the write fails by its own exit status, and the base's gates judge the tree exactly as it was exported. A test (`source-write-fails-the-gate`) holds this. |
+| A change that fails the base's gates only because it extends the protected set reaches the owner (status 4) even when the base cannot build `tools/protect`, where `judge.sh` then says 1. | The comparison of the protected files runs inside the judge, so it always runs. | Status 4 is never merged automatically. A test of every outcome in which the base's gates failed holds that the status is then 1 or 4, never 0 or 3. |
+
+It needs `bwrap` 0.8 or later with unprivileged user namespaces, and `podman` holding the pinned PostgreSQL image. The unit tests of `tools/judge` are in the `test` gate. The daily gate `judge-go-e2e` runs `tools/judge/e2e`, the real binary on fixture repositories with its exit status compared to the shell judge's on the same fixtures, and the full gate list of this repository.
 
 ## Known limits
 

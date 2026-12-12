@@ -19,7 +19,7 @@ Source: `Makefile`. `make` with no target prints the same help (`.DEFAULT_GOAL :
 |---|---|---|
 | `help` | Prints the main targets. | `Makefile` |
 | `check` | Installs the tools, then runs every gate in order and prints a table of results and times. A failed gate does not stop the others. It does not run `judge-e2e`, which is a daily gate, nor the browser gate `web-e2e`. | `scripts/check.sh` |
-| `daily` | Runs the daily gates (`DAILY_GATES` in the `Makefile`: `judge-e2e`, `real-store`) and prints the same table. The daily job calls it once a day on `main`. | `scripts/check.sh` |
+| `daily` | Runs the daily gates (`DAILY_GATES` in the `Makefile`: `judge-e2e`, `real-store`, `judge-go-e2e`) and prints the same table. The daily job calls it once a day on `main`. | `scripts/check.sh` |
 | `check-browser` | Runs the gates that need a browser (`BROWSER_GATES`: `web-e2e`). | `scripts/check.sh` |
 | `prepush` | The same as `check`. | `Makefile` |
 | `gates` | Prints the gate names on one line, in run order. The judge reads this list. | `Makefile` |
@@ -53,6 +53,7 @@ Each gate is a target of the same name, in this order.
 | `secrets` | `scripts/security/secrets.sh` | A secret in any branch of the history. |
 | `judge-e2e` (daily) | `scripts/ci/judge-e2e.sh` | A judge that gives another exit status than expected on one of six changes. Run by `make daily`. |
 | `real-store` (daily) | `scripts/ci/real-store.sh` | A real S3-compatible service, named by `LAUNCHWAY_TEST_S3`, that breaks a rule of the blob store. Without one it prints that it did not run and shows as skipped. Run by `make daily`. |
+| `judge-go-e2e` (daily) | `tools/judge/e2e` | A scenario of the judge in Go that ends with another status than expected, a status that differs from `judge.sh` on a fixture where the two must agree, or a full gate list that does not pass. Run by `make daily`. |
 | `test` | `go test -count=1 -race -cover` over every package except `tools/archtest` and `tools/migcheck`, then `covercheck` | A failing test; a package below the coverage floor. |
 
 ## Pinned tools
