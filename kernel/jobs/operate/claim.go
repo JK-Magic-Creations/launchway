@@ -16,15 +16,11 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
-// The reasons of the work done across Organizations, as the installation's trail records them.
+// batchSize is how many Organizations one read of the round returns; defaultWeight is the weight of an Organization with the
+// default limit of running jobs, which earns one turn in each pass.
 const (
-	reasonTakeTurns = "jobs.take_turns"
-	// batchSize is how many Organizations one read of the round returns; defaultWeight is the weight of an Organization with the
-	// default limit of running jobs, which earns one turn in each pass.
 	batchSize     = 8
 	defaultWeight = 20
-	reasonHold    = "jobs.hold_organization"
-	reasonForget  = "jobs.forget_organization"
 )
 
 // The sizes of one visit to an Organization.
@@ -46,7 +42,7 @@ func (q *Queue) takeTurns(ctx context.Context) (orgs []uuid.UUID, err error) {
 	}
 	if due {
 		q.obs.Round("take_turns")
-		err = admin.Global(ctx, q.cell, reasonTakeTurns, func(ctx context.Context, tx tenancy.Tx) error {
+		err = admin.Housekeep(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) error {
 			_, perr := claimdb.New(tx).PromoteDueOrganizations(ctx, claimdb.PromoteDueOrganizationsParams{Now: q.now(), BatchSize: dueBatch})
 			return perr
 		})
@@ -195,7 +191,7 @@ func (q *Queue) applyWakesOf(ctx context.Context, org uuid.UUID) error {
 // so the cost of the wakes of suspended Organizations is paid once for each wait, not at every pass.
 func (q *Queue) parkOrganization(ctx context.Context, org uuid.UUID) error {
 	q.obs.Round("hold")
-	return admin.Global(ctx, q.cell, reasonHold, func(ctx context.Context, tx tenancy.Tx) error {
+	return admin.Housekeep(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) error {
 		return claimdb.New(tx).ParkOrganization(ctx, claimdb.ParkOrganizationParams{OrganizationID: org, Now: q.now(), DelayMs: q.cfg.Hold.Milliseconds()})
 	})
 }
@@ -653,7 +649,7 @@ func fromMillis(ms int64) *time.Time {
 // hold takes a suspended Organization out of the round for a while: its jobs wait.
 func (q *Queue) hold(ctx context.Context, org uuid.UUID) error {
 	q.obs.Round("hold")
-	return admin.Global(ctx, q.cell, reasonHold, func(ctx context.Context, tx tenancy.Tx) error {
+	return admin.Housekeep(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) error {
 		return claimdb.New(tx).HoldOrganization(ctx, claimdb.HoldOrganizationParams{OrganizationID: org, Now: q.now(), DelayMs: q.cfg.Hold.Milliseconds()})
 	})
 }
@@ -662,7 +658,7 @@ func (q *Queue) hold(ctx context.Context, org uuid.UUID) error {
 func (q *Queue) forget(ctx context.Context, org uuid.UUID) error {
 	q.obs.Round("forget")
 	q.forgetScope(org)
-	return admin.Global(ctx, q.cell, reasonForget, func(ctx context.Context, tx tenancy.Tx) error {
+	return admin.Housekeep(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) error {
 		return forgetRows(ctx, claimdb.New(tx), org)
 	})
 }

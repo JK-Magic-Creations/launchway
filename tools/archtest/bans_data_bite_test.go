@@ -26,7 +26,7 @@ func df(name, path, src, want string, more ...map[string]string) dataFixture {
 // tenancyFixture is a tree with a tenancy package, so the fixtures can use what the rules about it name.
 var tenancyFixture = map[string]string{
 	"kernel/tenancy/t.go":       "package tenancy\n\nfunc InOrg(args ...any) {}\n\nfunc OrganizationIDFromContext() {}\n",
-	"kernel/tenancy/admin/a.go": "package admin\n\ntype Cell struct{}\n\nfunc (*Cell) GetByID()       {}\nfunc (*Cell) BeginDeletion() {}\nfunc (*Cell) Sweep()         {}\nfunc (*Cell) List()          {}\nfunc (*Cell) SetLimit()      {}\n\nfunc New() *Cell { return nil }\n\nfunc Global(args ...any) {}\n\nfunc ReadGlobal(args ...any) {}\n\nfunc OrgScope() {}\n",
+	"kernel/tenancy/admin/a.go": "package admin\n\ntype Cell struct{}\n\nfunc (*Cell) GetByID()       {}\nfunc (*Cell) BeginDeletion() {}\nfunc (*Cell) Sweep()         {}\nfunc (*Cell) List()          {}\nfunc (*Cell) SetLimit()      {}\n\nfunc New() *Cell { return nil }\n\nfunc Global(args ...any) {}\n\nfunc ReadGlobal(args ...any) {}\n\nfunc Housekeep(args ...any) {}\n\nfunc OrgScope() {}\n",
 }
 
 // wallFixture is a tree with the type of module migrations and the wall suite's entry points.
@@ -131,6 +131,9 @@ var tenancyFixtures = []dataFixture{
 	tf("the admin part in the server's wiring, which has no home yet", "cmd/server/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() any { return a.New() }\n", "tenancy-admin", tenancyFixture),
 	tf("global work called in another kernel part", "kernel/events/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Global() }\n", "tenancy-admin", tenancyFixture),
 	tf("global work in the jobs part", "kernel/jobs/operate/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Global() }\n", "", tenancyFixture),
+	tf("bookkeeping in the request path is refused by the rule of global work", "kernel/api/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Housekeep() }\n", "global-work", tenancyFixture),
+	tf("bookkeeping in the jobs part", "kernel/jobs/operate/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Housekeep() }\n", "", tenancyFixture),
+	tf("the bookkeeping door's function that uses the caller's context", "kernel/jobs/operate/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy/admin\"\n)\n\nfunc f(ctx context.Context) {\n\tadmin.Housekeep(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),
 	tf("global work in the request path is refused by its own rule", "kernel/api/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Global() }\n", "global-work", tenancyFixture),
 	tf("the Organization read from the context in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() any { return tenancy.OrganizationIDFromContext }\n", "scope-from-context", tenancyFixture),
 	tf("the Organization read from the context for authorisation", "kernel/access/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.OrganizationIDFromContext() }\n", "scope-from-context", tenancyFixture),

@@ -29,11 +29,10 @@ func SweepDeletions(reg *Registry, cell *admin.Cell, period time.Duration) error
 
 // sweepDeleting sweeps every Organization that is being deleted, one page of them at a time.
 func sweepDeleting(ctx context.Context, cell *admin.Cell) error {
-	deleting := tenancy.Deleting
 	var after uuid.UUID
 	var failed error
 	for ctx.Err() == nil {
-		page, err := cell.List(ctx, admin.ListParams{After: after, State: &deleting})
+		page, err := cell.Deleting(ctx, after)
 		if err != nil {
 			return errors.Join(failed, err)
 		}
@@ -41,7 +40,7 @@ func sweepDeleting(ctx context.Context, cell *admin.Cell) error {
 			res, err := cell.Sweep(ctx, o.ID(), admin.SweepOptions{MaxBatches: sweepBatches})
 			if err == nil && res.Done {
 				// Its jobs went with its rows; its place in the round goes too, now and not when its next job would have come due.
-				err = admin.Global(ctx, cell, reasonForget, func(ctx context.Context, tx tenancy.Tx) error {
+				err = admin.Housekeep(ctx, cell, func(ctx context.Context, tx tenancy.Tx) error {
 					return forgetRows(ctx, claimdb.New(tx), o.ID())
 				})
 			}

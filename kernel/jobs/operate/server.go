@@ -18,15 +18,10 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
-// The reasons of the cell-wide work the servers do, as the installation's trail records them.
-const (
-	reasonRegister  = "jobs.register_schedules"
-	reasonFire      = "jobs.fire_schedules"
-	reasonFinish    = "jobs.finish_schedule"
-	reasonSingleton = "jobs.hold_singleton"
-	reasonRelease   = "jobs.release_singleton"
-	reasonServer    = "jobs.server_alive"
-)
+// reasonRegister is the one change of the cell-wide work of the servers the installation's trail records: the schedules and
+// singletons registered. The rest (saying a server is alive, taking turns, firing a schedule, holding a singleton) is
+// bookkeeping that runs over and over and goes through admin.Housekeep, which records nothing.
+const reasonRegister = "jobs.register_schedules"
 
 // scheduleRunLimit is the least time a run of a schedule is taken to be going on (three periods, if that is more): a run that
 // outlives it is taken to be lost, and the schedule fires again.
@@ -547,7 +542,7 @@ func (r *Running) fireSchedules(ctx, base, work context.Context) error {
 		return err
 	}
 	var fired []claimdb.FireSchedulesRow
-	err := admin.Global(ctx, q.cell, reasonFire, func(ctx context.Context, tx tenancy.Tx) (err error) {
+	err := admin.Housekeep(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		fired, err = claimdb.New(tx).FireSchedules(ctx, claimdb.FireSchedulesParams{
 			Now: q.now(), FiredBy: q.name, RunLimitMs: scheduleRunLimit.Milliseconds(), GraceMs: q.lateGrace().Milliseconds(), BatchSize: 100})
 		return err
@@ -578,7 +573,7 @@ func (r *Running) runCell(base, work context.Context, entry cellEntry, fence int
 	t := spawn.Go(work, "jobs.run."+entry.name, func(ctx context.Context) error {
 		defer r.cellRuns.Add(-1)
 		err := entry.run(ctx, lease)
-		ferr := admin.Global(base, r.q.cell, reasonFinish, func(ctx context.Context, tx tenancy.Tx) error {
+		ferr := admin.Housekeep(base, r.q.cell, func(ctx context.Context, tx tenancy.Tx) error {
 			return claimdb.New(tx).FinishSchedule(ctx, claimdb.FinishScheduleParams{Name: entry.name, Fence: fence, Now: r.q.now()})
 		})
 		if err = errors.Join(err, ferr); err != nil && !errors.Is(err, context.Canceled) {
@@ -660,7 +655,7 @@ func (r *Running) takeSingleton(ctx context.Context, s cellEntry, h *hold) (fenc
 	if err != nil {
 		return 0, false, err
 	}
-	err = admin.Global(ctx, q.cell, reasonSingleton, func(ctx context.Context, tx tenancy.Tx) error {
+	err = admin.Housekeep(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) error {
 		cq := claimdb.New(tx)
 		if h != nil {
 			n, rerr := cq.RenewSingleton(ctx, claimdb.RenewSingletonParams{Name: s.name, Holder: q.name, Fence: h.fence, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds()})
@@ -740,7 +735,7 @@ func (r *Running) drop(name string) {
 
 // giveBack lets go of a singleton this server held.
 func (r *Running) giveBack(base context.Context, name string, fence int64) {
-	err := admin.Global(base, r.q.cell, reasonRelease, func(ctx context.Context, tx tenancy.Tx) error {
+	err := admin.Housekeep(base, r.q.cell, func(ctx context.Context, tx tenancy.Tx) error {
 		return claimdb.New(tx).ReleaseSingleton(ctx, claimdb.ReleaseSingletonParams{Name: name, Holder: r.q.name, Fence: fence, Now: r.q.now()})
 	})
 	if err != nil {

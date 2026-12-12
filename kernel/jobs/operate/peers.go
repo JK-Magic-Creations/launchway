@@ -24,7 +24,7 @@ func (q *Queue) refreshPeers(ctx context.Context, saturated bool) error {
 		return err
 	}
 	var live []claimdb.LiveServersRow
-	err = admin.Global(ctx, q.cell, reasonServer, func(ctx context.Context, tx tenancy.Tx) (err error) {
+	err = admin.Housekeep(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		cq := claimdb.New(tx)
 		if err = cq.RegisterServer(ctx, claimdb.RegisterServerParams{ID: id, Name: q.name, Now: q.now(), IsSaturated: saturated}); err != nil {
 			return err
@@ -65,7 +65,7 @@ func unsaturated(live []claimdb.LiveServersRow) []string {
 
 // forgetServer takes this server's row away when it stops, so the others take its part of the round at once.
 func (q *Queue) forgetServer(ctx context.Context) {
-	err := admin.Global(ctx, q.cell, reasonServer, func(ctx context.Context, tx tenancy.Tx) error {
+	err := admin.Housekeep(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) error {
 		return claimdb.New(tx).ForgetServer(ctx, q.name)
 	})
 	if err != nil {

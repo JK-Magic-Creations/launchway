@@ -44,6 +44,31 @@ func ReadGlobal(ctx context.Context, cell *Cell, fn func(ctx context.Context, tx
 	})
 }
 
+// Housekeep runs fn in a transaction that is bound to no Organization, like Global, and records nothing. It is for the
+// installation's own bookkeeping that changes nobody's state an auditor asks about and runs over and over: a server saying it
+// is alive, the jobs part taking turns round the Organizations, firing a schedule, holding and handing back a singleton,
+// clearing expired idempotency keys. Recorded, each run would add an entry the trail keeps for good, thousands a day for a
+// cell that does nothing; the trail is for changes (an Organization made, suspended, deleted; a schedule registered), and the
+// work those runs set going records its own changes. It runs on the write pool, can read no row of a walled table, and the
+// same architecture rule as Global keeps it to the same few kernel packages.
+func Housekeep(ctx context.Context, cell *Cell, fn func(ctx context.Context, tx data.DBTX) error) error {
+	if cell == nil {
+		return ErrNoCell
+	}
+	return cell.housekeep(ctx, false, fn)
+}
+
+// housekeep is Housekeep, read-only when asked: a read of the catalogue or of the table of Organizations that must be judged
+// with the write login's rights.
+func (c *Cell) housekeep(ctx context.Context, readOnly bool, fn func(ctx context.Context, tx data.DBTX) error) error {
+	if inside(ctx) {
+		return ErrNested
+	}
+	return c.pool.InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: readOnly}, func(ctx context.Context, tx data.DBTX) error {
+		return fn(markInside(ctx), tx)
+	})
+}
+
 // global is Global with the Organization the work is about.
 func (c *Cell) global(ctx context.Context, reason string, subject uuid.UUID, fn func(ctx context.Context, tx data.DBTX) error) error {
 	if c == nil {

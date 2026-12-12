@@ -13,6 +13,7 @@ import (
 
 func TestTablesListsEveryTableWithWhatTheSweepNeedsToKnow(t *testing.T) {
 	w := newWorld(t)
+	trail := len(eventsOf(t, w.cell))
 	tables, err := w.cell.Tables(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -40,9 +41,9 @@ func TestTablesListsEveryTableWithWhatTheSweepNeedsToKnow(t *testing.T) {
 			t.Errorf("the catalogue's own table %s is listed", name)
 		}
 	}
-	events := eventsOf(t, w.cell)
-	if last := events[len(events)-1]; last.Kind != reasonTables {
-		t.Errorf("listing the tables left %+v", last)
+	// Reading the catalogue changes nothing, so it leaves nothing in the trail.
+	if n := len(eventsOf(t, w.cell)) - trail; n != 0 {
+		t.Errorf("listing the tables left %d entries", n)
 	}
 }
 

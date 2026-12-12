@@ -21,7 +21,6 @@ const (
 	reasonBeginDeletion = "organization.begin_deletion"
 	reasonEndDeletion   = "organization.end_deletion"
 	reasonReserveSlugs  = "organization.reserve_slugs"
-	reasonClearKeys     = "organization.clear_create_keys"
 	reasonSetLimit      = "organization.set_limit"
 )
 
@@ -161,11 +160,12 @@ func (c *Cell) replayOf(ctx context.Context, q *tenancydb.Queries, p CreateParam
 }
 
 // ClearExpiredCreateKeys removes one batch of expired idempotency keys and says how many it removed: the entry point the jobs
-// part will schedule, repeated until it returns less than batch.
+// part will schedule, repeated until it returns less than batch. It is bookkeeping and records nothing: a key that expired
+// changes nothing an Organization or an auditor sees.
 func (c *Cell) ClearExpiredCreateKeys(ctx context.Context, batch int32) (int64, error) {
 	batch = min(max(batch, 1), MaxPageSize)
 	var removed int64
-	err := c.global(ctx, reasonClearKeys, uuid.Nil, func(ctx context.Context, tx data.DBTX) (err error) {
+	err := c.housekeep(ctx, false, func(ctx context.Context, tx data.DBTX) (err error) {
 		removed, err = tenancydb.New(tx).ClearExpiredCreateKeys(ctx, tenancydb.ClearExpiredCreateKeysParams{Now: c.clock.Now(), BatchSize: batch})
 		return err
 	})
@@ -283,13 +283,29 @@ type Page struct {
 // List returns a page of this cell's Organizations for an operator, in the order they were made, by keyset: the cost of a
 // page does not depend on how far into the list it is, and no count is taken. It is global work and is recorded.
 func (c *Cell) List(ctx context.Context, p ListParams) (Page, error) {
+	return c.list(ctx, p, func(ctx context.Context, fn func(ctx context.Context, tx data.DBTX) error) error {
+		return c.global(ctx, reasonList, uuid.Nil, fn)
+	})
+}
+
+// Deleting returns a page of this cell's Organizations that are being deleted, for the sweep that finishes them, and records
+// nothing: the sweep looks every period, and what it then deletes is recorded when the deletion ends.
+func (c *Cell) Deleting(ctx context.Context, after uuid.UUID) (Page, error) {
+	deleting := Deleting
+	return c.list(ctx, ListParams{After: after, State: &deleting}, func(ctx context.Context, fn func(ctx context.Context, tx data.DBTX) error) error {
+		return c.housekeep(ctx, true, fn)
+	})
+}
+
+// list is List in the door it is given.
+func (c *Cell) list(ctx context.Context, p ListParams, door func(ctx context.Context, fn func(ctx context.Context, tx data.DBTX) error) error) (Page, error) {
 	size := p.PageSize
 	if size <= 0 {
 		size = DefaultPageSize
 	}
 	size = min(size, MaxPageSize)
 	var rows []tenancydb.KernelOrganization
-	err := c.global(ctx, reasonList, uuid.Nil, func(ctx context.Context, tx data.DBTX) (err error) {
+	err := door(ctx, func(ctx context.Context, tx data.DBTX) (err error) {
 		// One more than the page, to know whether there is a next page without counting.
 		q := tenancydb.New(tx)
 		if p.State == nil {
