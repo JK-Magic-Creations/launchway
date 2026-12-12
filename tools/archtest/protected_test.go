@@ -219,6 +219,8 @@ func TestProtectedSetRefusesWeakeningForms(t *testing.T) {
 		{"a pin test left out", complete, nil, pinned, "pins an exported surface"},
 		{"a pin test inside a protected directory", append([]string{"kernel/x/"}, complete...), nil, pinned, ""},
 	}
+	// The fixtures are repositories with an index and no commit: the judge's way of naming a commit does not apply to them.
+	t.Setenv("JUDGE_COMMIT", "")
 	for _, c := range cases {
 		root := writeTree(t, withFiles(c.files))
 		gitTrack(t, root)

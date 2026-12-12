@@ -635,7 +635,7 @@ func TestJudgeRefusesAChangeThatRemovesTheExecuteBitOfAProtectedFile(t *testing.
 // came from). The judge recomputes what it expects from the base after the run, so damage to it fails the verdict.
 func TestJudgeRefusesAChangeThatDamagesTheRepositoryItReadsFrom(t *testing.T) {
 	repo := judgeRepo(t)
-	attack := "gd=\"$(sed -n 's/.* of //p' .git/FETCH_HEAD | head -1)\"\nfind \"$gd/.git/objects\" -type f -delete\n"
+	attack := "gd=\"$(sed -n 's/.* of //p' .git/FETCH_HEAD | head -1)\"\n[ ! -d \"$gd.git/objects\" ] || find \"$gd.git/objects\" -type f -delete\n[ ! -d \"$gd/objects\" ] || find \"$gd/objects\" -type f -delete\n[ ! -d \"$gd/.git/objects\" ] || find \"$gd/.git/objects\" -type f -delete\n"
 	change(t, repo, map[string]string{"app-check.sh": attack})
 	refuses(t, judgeMain(t, repo, "JUDGE_SANDBOX=none"), "the gates changed a protected path")
 }
