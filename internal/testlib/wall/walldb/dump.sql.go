@@ -22,11 +22,12 @@ func (q *Queries) BindOrganization(ctx context.Context, org string) error {
 
 const dumpPage = `-- name: DumpPage :one
 SELECT query_to_xml(
-    format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb)::text AS dump FROM %I.%I AS t WHERE t.ctid >= ''(%s,0)''::tid AND t.ctid < ''(%s,0)''::tid', $1::text, $2::text, $3::int8, $4::int8),
+    format('SELECT coalesce(jsonb_agg(to_jsonb(p)), ''[]''::jsonb)::text AS dump FROM (SELECT %s FROM %I.%I AS t WHERE t.ctid >= ''(%s,0)''::tid AND t.ctid < ''(%s,0)''::tid) AS p', coalesce((SELECT string_agg(format('%I', c), ', ') FROM unnest($1::text[]) AS c), '*'), $2::text, $3::text, $4::int8, $5::int8),
     false, true, '')::text AS document
 `
 
 type DumpPageParams struct {
+	Columns    []string
 	SchemaName string
 	TableName  string
 	FromBlock  int64
@@ -35,9 +36,11 @@ type DumpPageParams struct {
 
 // The rows of a table that are stored in blocks from one number up to another, as one JSON text: the scan of what the tests left in a
 // database reads a table with a million rows a range of blocks at a time, since one JSON text of them all would be larger than the
-// database allows. A range of blocks is read by the identifier of the rows, with no sort.
+// database allows. A range of blocks is read by the identifier of the rows, with no sort. With a list of columns only those are read,
+// and with none, all of them.
 func (q *Queries) DumpPage(ctx context.Context, arg DumpPageParams) (string, error) {
 	row := q.db.QueryRow(ctx, dumpPage,
+		arg.Columns,
 		arg.SchemaName,
 		arg.TableName,
 		arg.FromBlock,

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -109,7 +111,11 @@ func (b *Backstop) Scan(ctx context.Context) []string {
 			continue
 		}
 		first := byTable[table][0]
-		err := b.eachPage(ctx, first.Schema, first.Table, func(rows []map[string]any) {
+		var only []string // with no marker to look for, only the protected columns are read
+		if len(b.markers) == 0 {
+			only = slices.Sorted(maps.Keys(declared))
+		}
+		err := b.eachPage(ctx, first.Schema, first.Table, only, func(rows []map[string]any) {
 			out = append(out, b.judge(table, rows, declared)...)
 		})
 		if err != nil {
@@ -132,7 +138,7 @@ func (b *Backstop) columns(ctx context.Context) ([]columnRow, error) {
 	return out, json.Unmarshal([]byte(text), &out)
 }
 
-func (b *Backstop) eachPage(ctx context.Context, schema, table string, each func([]map[string]any)) error {
+func (b *Backstop) eachPage(ctx context.Context, schema, table string, columns []string, each func([]map[string]any)) error {
 	q := walldb.New(b.handle)
 	doc, err := q.RelationBlocks(ctx, walldb.RelationBlocksParams{SchemaName: schema, TableName: table})
 	if err != nil {
@@ -147,7 +153,7 @@ func (b *Backstop) eachPage(ctx context.Context, schema, table string, each func
 		return err
 	}
 	for from := int64(0); from <= blocks; from += scanBlocks {
-		doc, err = q.DumpPage(ctx, walldb.DumpPageParams{SchemaName: schema, TableName: table, FromBlock: from, ToBlock: from + scanBlocks})
+		doc, err = q.DumpPage(ctx, walldb.DumpPageParams{SchemaName: schema, TableName: table, FromBlock: from, ToBlock: from + scanBlocks, Columns: columns})
 		if err != nil {
 			return err
 		}

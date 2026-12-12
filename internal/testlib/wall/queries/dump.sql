@@ -9,9 +9,10 @@ SELECT query_to_xml(
 -- name: DumpPage :one
 -- The rows of a table that are stored in blocks from one number up to another, as one JSON text: the scan of what the tests left in a
 -- database reads a table with a million rows a range of blocks at a time, since one JSON text of them all would be larger than the
--- database allows. A range of blocks is read by the identifier of the rows, with no sort.
+-- database allows. A range of blocks is read by the identifier of the rows, with no sort. With a list of columns only those are read,
+-- and with none, all of them.
 SELECT query_to_xml(
-    format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb)::text AS dump FROM %I.%I AS t WHERE t.ctid >= ''(%s,0)''::tid AND t.ctid < ''(%s,0)''::tid', @schema_name::text, @table_name::text, @from_block::int8, @to_block::int8),
+    format('SELECT coalesce(jsonb_agg(to_jsonb(p)), ''[]''::jsonb)::text AS dump FROM (SELECT %s FROM %I.%I AS t WHERE t.ctid >= ''(%s,0)''::tid AND t.ctid < ''(%s,0)''::tid) AS p', coalesce((SELECT string_agg(format('%I', c), ', ') FROM unnest(@columns::text[]) AS c), '*'), @schema_name::text, @table_name::text, @from_block::int8, @to_block::int8),
     false, true, '')::text AS document;
 
 -- name: RelationBlocks :one
