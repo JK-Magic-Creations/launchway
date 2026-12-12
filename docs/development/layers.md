@@ -105,7 +105,6 @@ A **home** is the one package allowed to use a banned construct. The table lists
 | `tools/migcheck` | `unbound-transaction` |
 | `tools/internal/report` | `error-text` |
 | `internal/testlib` and its packages | the test-helper side of `process`, `environment`, `error-text`, the data and tenancy rules, `embedded-sql`, `recover`; `root-context` in `internal/testlib/cleanup`; `wall-tested` in `internal/testlib/wall/leaky` |
-| `kernel/config` | `environment`. The package does not exist, so no product code may read the environment. |
 
 A rule with an empty home has no package that may use its construct. Examples are `random`, `unsafe`, `reflection`, `init` and `package-var`. [Rules](rules.md) lists every ban with its replacement.
 
