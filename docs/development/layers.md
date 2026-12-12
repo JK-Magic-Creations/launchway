@@ -99,7 +99,7 @@ A **home** is the one package allowed to use a banned construct. The table lists
 | `kernel/expression` | `expression-library` |
 | `kernel/httpclient` | `http-default`, `http-client`, `http-proxy`, `http-transport`, `http-roundtripper` |
 | `kernel/invariant` | `panic`, `recover` |
-| `kernel/proc` | `process`, `script-conversion` |
+| `kernel/proc` | `process`, `process-long`, `script-conversion` |
 | `kernel/spawn` | `goroutine`, `waitgroup-go`, `errgroup`, `recover`, `spawn-result` |
 | `kernel/tenancy`, `kernel/tenancy/admin` | `tenancy-admin`, `global-work`; `kernel/tenancy` also `scope-from-context` |
 | `kernel/tenancy/internal/core` | `unbound-transaction` |
@@ -108,6 +108,7 @@ A **home** is the one package allowed to use a banned construct. The table lists
 | `cmd/server` | `tenancy-admin`, `global-work`, `jobs-operate` |
 | `kernel/wait` | `sleep`, `timers` |
 | `tools/migcheck` | `unbound-transaction` |
+| `tools/judge/sandbox` | `process-long` |
 | `tools/internal/report` | `error-text` |
 | `internal/testlib` and its packages | the test-helper side of `process`, `environment`, `error-text`, the data and tenancy rules, `embedded-sql`, `recover`; `root-context` in `internal/testlib/cleanup`; `wall-tested` in `internal/testlib/wall/leaky` |
 

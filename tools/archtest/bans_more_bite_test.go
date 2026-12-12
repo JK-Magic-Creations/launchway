@@ -11,7 +11,7 @@ import (
 const (
 	clockHome = "package clock\n\ntype Clock interface{}\n\nfunc Real() Clock { return nil }\n"
 	spawnHome = "package spawn\n\ntype Task struct{}\n\nfunc Go() *Task { return &Task{} }\n"
-	procHome  = "package proc\n\ntype Script string\n"
+	procHome  = "package proc\n\ntype Script string\n\nfunc RunLong() {}\n"
 )
 
 func files(kv ...string) map[string]string {
@@ -39,6 +39,11 @@ var crossFixtures = []treeFixture{
 	{"a script built from a variable", files("kernel/proc/p.go", procHome, "kernel/a/a.go", imp(fx+"/kernel/proc")+"func f(s string) proc.Script { return proc.Script(s) }\n"), "[script-conversion]"},
 	{"a script from a constant", files("kernel/proc/p.go", procHome, "kernel/a/a.go", imp(fx+"/kernel/proc")+"const c = \"echo\"\n\nfunc f() proc.Script { return proc.Script(c) }\n"), ""},
 	{"a script literal", files("kernel/proc/p.go", procHome, "kernel/a/a.go", imp(fx+"/kernel/proc")+"func f() proc.Script { return \"echo\" }\n"), ""},
+	{"a long process in the kernel", files("kernel/proc/p.go", procHome, "kernel/a/a.go", imp(fx+"/kernel/proc")+"func f() { proc.RunLong() }\n"), "[process-long]"},
+	{"a long process in a module's test", files("kernel/proc/p.go", procHome, "modules/m/a_test.go", imp(fx+"/kernel/proc")+"func f() { proc.RunLong() }\n"), "[process-long]"},
+	{"a long process as a value in a judge package that is not the sandbox", files("kernel/proc/p.go", procHome, "tools/judge/gate/a.go", imp(fx+"/kernel/proc")+"func f() any { return proc.RunLong }\n"), "[process-long]"},
+	{"a long process in the judge's sandbox", files("kernel/proc/p.go", procHome, "tools/judge/sandbox/a.go", imp(fx+"/kernel/proc")+"func f() { proc.RunLong() }\n"), ""},
+	{"a long process in its home", files("kernel/proc/p.go", procHome+"\nfunc g() { RunLong() }\n"), ""},
 	{"a script converted in its home", files("kernel/proc/p.go", procHome+"\nfunc f(s string) Script { return Script(s) }\n"), ""},
 	{"a package variable assigned in another package", files("kernel/a/a.go", imp("errors")+"var ErrX = errors.New(\"x\")\n",
 		"kernel/b/b.go", imp(fx+"/kernel/a")+"func f() { p.ErrX = nil }\n"), "package-var"},
