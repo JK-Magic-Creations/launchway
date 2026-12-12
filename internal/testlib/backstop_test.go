@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 const marker = "marker-ada-lovelace-1815"
@@ -29,8 +28,8 @@ func scanner(t *testing.T) (*Backstop, func(stmt string, args ...any)) {
 // A sealed column that holds an envelope passes; bytes that are not an envelope, a marker in a clear column, in text or as bytes, fail.
 func TestTheBackstopFindsPlaintextWhereTheDeclarationSaysEnvelope(t *testing.T) {
 	b, exec := scanner(t)
-	envelope := make([]byte, crypt.MinSealedBytes)
-	envelope[0], envelope[1] = crypt.FormatVersion, 1
+	envelope := make([]byte, envelopeMin)
+	envelope[0], envelope[1] = envelopeVersion, 1
 	exec(`INSERT INTO public.scan_probe VALUES (1, $1, 'ordinary', $2)`, envelope, []byte{1, 2, 3})
 	if got := b.Scan(t.Context()); len(got) != 0 {
 		t.Fatalf("a clean database was refused: %v", got)

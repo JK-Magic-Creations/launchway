@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/walldb"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 // The run-time backstop of the classification. The migration check proves what the declarations and the queries say; this looks at what
@@ -188,9 +187,16 @@ func bytesOf(v any) ([]byte, bool) {
 	return raw, err == nil
 }
 
+// The shape of an envelope as the database check holds it: the version byte and the shortest length. They are written here and not
+// taken from kernel/crypt, which the tests of the tenancy part could not then use this package beside (an import cycle); a test in
+// kernel/crypt pins that they agree.
+const (
+	envelopeVersion = 1
+	envelopeMin     = 62
+)
+
 func isEnvelope(raw []byte) bool {
-	_, err := crypt.ParseSealed(raw)
-	return err == nil
+	return len(raw) >= envelopeMin && raw[0] == envelopeVersion
 }
 
 // ScanText fails the test when the text (a captured log, the body of a response) holds a marker, without saying where the marker is

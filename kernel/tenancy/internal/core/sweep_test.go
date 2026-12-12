@@ -118,7 +118,7 @@ func TestTheSweepFindsTheTablesFromTheCatalogue(t *testing.T) {
 	for _, tb := range tables {
 		names = append(names, tb.Schema+"."+tb.Name)
 	}
-	want := []string{"fixture.widgets", "kernel.jobs", "kernel.organization_limits"}
+	want := []string{"fixture.widgets", "kernel.jobs", "kernel.org_keys", "kernel.organization_limits"}
 	if fmt.Sprint(names) != fmt.Sprint(want) {
 		t.Fatalf("the sweep would visit %v, want %v: the kernel's own walled tables (limits and jobs) and the module's, nothing else", names, want)
 	}

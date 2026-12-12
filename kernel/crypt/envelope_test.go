@@ -268,3 +268,12 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+// The scan of the test database (internal/testlib) cannot import this package, so it holds its own copy of the shape of an envelope:
+// the version byte and the shortest length. Seal a value and check that the copy accepts what is made and what the database CHECK
+// of migration 0006 and the migration check hold to.
+func TestTheShapeTheTestScanHoldsIsTheShapeOfAnEnvelope(t *testing.T) {
+	if MinSealedBytes != 62 || FormatVersion != 1 {
+		t.Fatalf("the envelope is %d bytes at least, version %d: update internal/testlib/backstop.go and the CHECK of every sealed column", MinSealedBytes, FormatVersion)
+	}
+}
