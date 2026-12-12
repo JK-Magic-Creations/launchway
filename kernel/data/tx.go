@@ -153,7 +153,7 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 			// here: the connection leaves the pool and is closed by the statement's goroutine as soon as the statement ends,
 			// and the database rolls back what the closed connection left open.
 			abandoned = true
-			h.abandon(ctx, conn.Hijack())
+			err = errors.Join(err, h.abandon(ctx, conn.Hijack()))
 			return
 		}
 		err = errors.Join(err, rollback(ctx, tx))
@@ -222,9 +222,9 @@ type handle struct {
 	tx pgx.Tx
 
 	mu      sync.Mutex
-	busy    int    // statements, and result sets not yet closed, that are going
-	sealed  bool   // the transaction has ended: no statement may start
-	pending func() // closes the abandoned connection; set when sealed with statements going
+	busy    int          // statements, and result sets not yet closed, that are going
+	sealed  bool         // the transaction has ended: no statement may start
+	pending func() error // closes the abandoned connection; set when sealed with statements going
 }
 
 // begin marks a statement as going, or refuses it when the transaction has ended.
@@ -239,7 +239,7 @@ func (h *handle) begin() error {
 }
 
 // end marks a statement as finished. The last one to finish on an abandoned connection closes it.
-func (h *handle) end() {
+func (h *handle) end() error {
 	h.mu.Lock()
 	h.busy--
 	closeIt := h.sealed && h.busy == 0 && h.pending != nil
@@ -247,8 +247,9 @@ func (h *handle) end() {
 	h.pending = nil
 	h.mu.Unlock()
 	if closeIt {
-		pending()
+		return pending()
 	}
+	return nil
 }
 
 // seal ends the handle's use and says whether a statement is going.
@@ -260,20 +261,20 @@ func (h *handle) seal() bool {
 }
 
 // abandon takes over a connection that a statement is still using: the statement's end closes it.
-func (h *handle) abandon(ctx context.Context, conn *pgx.Conn) {
-	closer := func() {
+func (h *handle) abandon(ctx context.Context, conn *pgx.Conn) error {
+	closer := func() error {
 		closeCtx, cancel := context.WithTimeout(ctx, rollbackLimit)
 		defer cancel()
-		_ = conn.Close(closeCtx) // the server rolls back what the connection left open; the error says nothing more
+		return conn.Close(closeCtx) // the server rolls back what the connection left open
 	}
 	h.mu.Lock()
 	if h.busy == 0 {
 		h.mu.Unlock()
-		closer()
-		return
+		return closer()
 	}
 	h.pending = closer
 	h.mu.Unlock()
+	return nil
 }
 
 // errUnsafeArgument is returned for a statement that carries an argument which changes how it is sent.
@@ -298,14 +299,14 @@ func check(sql string, args []any) error {
 // Exec runs a statement that returns no rows. It is sent as a query, always in the extended protocol: the driver sends
 // a call with no arguments in the simple protocol, which carries several statements, so Exec never goes to the driver's
 // Exec. A text with more than one statement is refused by the server.
-func (h *handle) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	if err := check(sql, args); err != nil {
+func (h *handle) Exec(ctx context.Context, sql string, args ...any) (tag pgconn.CommandTag, err error) {
+	if err = check(sql, args); err != nil {
 		return pgconn.CommandTag{}, err
 	}
-	if err := h.begin(); err != nil {
+	if err = h.begin(); err != nil {
 		return pgconn.CommandTag{}, err
 	}
-	defer h.end()
+	defer func() { err = errors.Join(err, h.end()) }()
 	r, err := h.tx.Query(ctx, sql, args...)
 	if err != nil {
 		return pgconn.CommandTag{}, err
@@ -323,8 +324,7 @@ func (h *handle) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, 
 	}
 	r, err := h.tx.Query(ctx, sql, args...)
 	if err != nil {
-		h.end()
-		return nil, err
+		return nil, errors.Join(err, h.end())
 	}
 	return &rows{inner: r, h: h}, nil
 }
@@ -346,8 +346,8 @@ type scanRow struct {
 }
 
 func (r *scanRow) Scan(dest ...any) error {
-	defer r.h.end()
-	return r.inner.Scan(dest...)
+	err := r.inner.Scan(dest...)
+	return errors.Join(err, r.h.end())
 }
 
 // errRow is a row that holds the error that kept the query from running.
@@ -360,10 +360,12 @@ type rows struct {
 	inner pgx.Rows
 	h     *handle
 	once  sync.Once
+	// closeErr is the error of closing the connection, when this was the last statement of an abandoned transaction.
+	closeErr error
 }
 
 // finish ends the statement the rows belong to, once.
-func (r *rows) finish() { r.once.Do(r.h.end) }
+func (r *rows) finish() { r.once.Do(func() { r.closeErr = r.h.end() }) }
 
 func (r *rows) Close() {
 	r.inner.Close()
@@ -378,7 +380,7 @@ func (r *rows) Next() bool {
 	return false
 }
 
-func (r *rows) Err() error                                   { return r.inner.Err() }
+func (r *rows) Err() error                                   { return errors.Join(r.inner.Err(), r.closeErr) }
 func (r *rows) CommandTag() pgconn.CommandTag                { return r.inner.CommandTag() }
 func (r *rows) FieldDescriptions() []pgconn.FieldDescription { return r.inner.FieldDescriptions() }
 func (r *rows) Scan(dest ...any) error                       { return r.inner.Scan(dest...) }
