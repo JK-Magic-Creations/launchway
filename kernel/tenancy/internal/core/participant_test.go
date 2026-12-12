@@ -117,6 +117,32 @@ func TestNewRefusesAParticipantItCannotTell(t *testing.T) {
 	}
 }
 
+// first is a participant that must erase before every other.
+type first struct{ namedOnly }
+
+func (first) ErasesFirst() {}
+
+// A participant that must erase first (an Organization's keys) is refused anywhere else in the list: a cell with it in the wrong
+// place cannot be made, so a deletion cannot run in the wrong order.
+func TestNewRefusesAParticipantThatMustBeFirstAnywhereElse(t *testing.T) {
+	pool := testlib.DataPool(t)
+	keys, blobs := first{namedOnly{name: "keys"}}, namedOnly{name: "blobs"}
+	for name, c := range map[string]struct {
+		parts []Participant
+		ok    bool
+	}{
+		"first":              {[]Participant{keys, blobs}, true},
+		"alone":              {[]Participant{keys}, true},
+		"second":             {[]Participant{blobs, keys}, false},
+		"two that are first": {[]Participant{keys, first{namedOnly{name: "more-keys"}}}, false},
+	} {
+		_, err := New(Config{Name: "c1", Pool: pool, Clock: clock.NewFake(time.Unix(0, 0)), Participants: c.parts})
+		if c.ok != (err == nil) || (!c.ok && !errors.Is(err, ErrBadParticipant)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestAParticipantRefusesTheDeletionAndNothingChanges(t *testing.T) {
 	var calls []string
 	keys := &part{name: "keys", calls: &calls}

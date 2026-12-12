@@ -157,7 +157,7 @@ func (c *Cell) inOrg(ctx context.Context, id uuid.UUID, opts Options, m mode, fn
 		if err = admit(State(bound.state), opts.ReadOnly, m); err != nil {
 			return err
 		}
-		return fn(withOrganization(markInside(ctx), id), tx)
+		return fn(withOrganization(withIsolation(markInside(ctx), opts.Isolation), id), tx)
 	})
 }
 

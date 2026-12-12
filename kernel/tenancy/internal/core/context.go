@@ -43,6 +43,23 @@ func inside(ctx context.Context) bool {
 	return ok && v
 }
 
+// isolationKey carries the isolation level of the transaction a running door opened.
+type isolationKey struct{}
+
+func withIsolation(ctx context.Context, level Isolation) context.Context {
+	return context.WithValue(ctx, isolationKey{}, level)
+}
+
+// ReadsCommitted says the context is one the door gave to a function that runs in a READ COMMITTED transaction: each statement
+// of it sees everything committed before the statement began. A REPEATABLE READ or SERIALIZABLE transaction sees one snapshot,
+// taken by its first statement, to its end, so what it reads may be older than any time the caller can name; a context the door
+// did not give says nothing, and is false too. A part that must not act on what has since changed (keys that were destroyed) reads
+// only when this is true.
+func ReadsCommitted(ctx context.Context) bool {
+	level, ok := ctx.Value(isolationKey{}).(Isolation)
+	return ok && level == ReadCommitted
+}
+
 // refusingKey marks the context a participant is handed to say whether an Organization may be deleted.
 type refusingKey struct{}
 

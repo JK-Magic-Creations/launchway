@@ -185,3 +185,24 @@ func TestReadGlobalWorkRecordsNothingAndIsRefusedInsideOtherWork(t *testing.T) {
 		t.Errorf("read-only global work inside the door: %v, %v", err, inner)
 	}
 }
+
+// The door tells a function whether each of its statements sees what was committed before it began: at ReadCommitted only. A
+// context the door did not give says no.
+func TestTheDoorSaysWhetherItsTransactionReadsWhatIsCommitted(t *testing.T) {
+	w := newWorld(t)
+	for level, want := range map[Isolation]bool{ReadCommitted: true, RepeatableRead: false, Serializable: false} {
+		var got bool
+		if err := InOrg(t.Context(), OrgScope(w.a), Options{ReadOnly: true, Isolation: level}, func(ctx context.Context, _ Tx) error {
+			got = ReadsCommitted(ctx)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("isolation %d: ReadsCommitted is %v", level, got)
+		}
+	}
+	if ReadsCommitted(t.Context()) {
+		t.Error("a context the door did not give says it reads what is committed")
+	}
+}

@@ -76,6 +76,16 @@ type Finisher interface {
 	Finished(ctx context.Context, id uuid.UUID) error
 }
 
+// First is what a participant also implements when it must erase before every other: the keys of an Organization, whose
+// destruction makes everything sealed under them unreadable at once, so that a deletion that stops half way leaves nothing
+// readable behind. A cell refuses a list of participants where one that is First is not the first (ErrBadParticipant), so the
+// order cannot be got wrong where the program is wired: a server so wired does not start.
+type First interface {
+	Participant
+	// ErasesFirst marks the participant; it does nothing.
+	ErasesFirst()
+}
+
 // Erasure is what a participant is handed to erase what it keeps of one Organization that is being deleted. Its door is the
 // only way to that Organization's rows now (the door of a Scope refuses an Organization being deleted), and it opens on
 // nothing else: on an Organization that is not being deleted it fails with ErrInvalidState, and a zero Erasure opens on
@@ -104,7 +114,7 @@ func (e *Erasure) InOrg(ctx context.Context, opts Options, fn func(ctx context.C
 	return e.cell.inOrg(ctx, e.id, opts, modeSweep, fn)
 }
 
-// checkParticipants refuses a list the cell could not tell apart.
+// checkParticipants refuses a list the cell could not tell apart, and one where a participant that is First is not the first.
 func checkParticipants(parts []Participant) error {
 	seen := make(map[string]bool, len(parts))
 	for i, p := range parts {
@@ -117,6 +127,9 @@ func checkParticipants(parts []Participant) error {
 			return fmt.Errorf("%w: participant %d is named %q", ErrBadParticipant, i, name)
 		case seen[name]:
 			return fmt.Errorf("%w: two are named %q", ErrBadParticipant, name)
+		}
+		if _, first := p.(First); first && i != 0 {
+			return fmt.Errorf("%w: %q erases before every other and is listed at %d", ErrBadParticipant, name, i)
 		}
 		seen[name] = true
 	}

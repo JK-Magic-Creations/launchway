@@ -91,6 +91,10 @@ const (
 // sweep deletes a row.
 type Participant = core.Participant
 
+// First is what a participant also implements when it must erase before every other (an Organization's keys); a cell refuses a
+// list where it is not the first. See core.First.
+type First = core.First
+
 // Erasure is what a participant is handed to erase what it keeps of one Organization being deleted; see core.Erasure.
 type Erasure = core.Erasure
 
@@ -137,6 +141,10 @@ func WithScope(ctx context.Context, scope Scope) context.Context { return core.W
 func OrganizationIDFromContext(ctx context.Context) (uuid.UUID, bool) {
 	return core.OrganizationIDFromContext(ctx)
 }
+
+// ReadsCommitted says the context is one InOrg gave to a function that runs at ReadCommitted, where each statement sees everything
+// committed before it began; see core.ReadsCommitted.
+func ReadsCommitted(ctx context.Context) bool { return core.ReadsCommitted(ctx) }
 
 // IsNoRows reports whether a query that must return one row returned none.
 func IsNoRows(err error) bool { return core.IsNoRows(err) }
