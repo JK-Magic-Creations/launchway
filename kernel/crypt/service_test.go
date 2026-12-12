@@ -19,6 +19,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // marker is a plaintext no key, error or log line may ever contain.
@@ -324,6 +325,118 @@ func TestARevokedKeyEncryptionKeyIsACryptoShredOfWhatItProtects(t *testing.T) {
 		return serr
 	}); !errors.Is(err, crypt.ErrKeyRevoked) {
 		t.Fatalf("sealing after the revocation: %v", err)
+	}
+}
+
+// try seals and opens once for the Organization in a transaction of its own, and returns both errors.
+func (w *world) try(svc *crypt.Service, scope tenancy.Scope, col crypt.Column, row uuid.UUID, sealed crypt.Sealed) (sealErr, openErr error) {
+	w.t.Helper()
+	err := w.in(scope, func(ctx context.Context, tx tenancy.Tx) error {
+		_, sealErr = svc.Seal(ctx, tx, scope, col, uuid.New(), []byte("x"))
+		_, openErr = svc.Open(ctx, tx, scope, col, row, sealed)
+		return nil
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return sealErr, openErr
+}
+
+// A revocation happens at the key service, and the key rows do not change: a process that keeps the Organization warm all along must
+// still ask the key service again once a TTL has passed since it unwrapped a key, and then fail.
+func TestARevokedKeyEncryptionKeyStopsAProcessThatKeepsTheOrganizationWarmWithinOneTTL(t *testing.T) {
+	const ttl = time.Minute
+	w := newWorld(t, func(c *crypt.Config) { c.CacheTTL = ttl })
+	w.provision(w.a)
+	col, row := w.column("token_sealed"), uuid.New()
+	sealed := w.seal(w.svc, w.a, col, row, marker)
+	w.clock.Advance(30 * time.Second) // the key was unwrapped half a TTL before the revocation
+	w.ring.Revoke("kek-1")
+	revoked := w.clock.Now()
+	var lastSeal, lastOpen time.Time
+	for range 24 { // eight minutes, a use every twenty seconds
+		w.clock.Advance(20 * time.Second)
+		sealErr, openErr := w.try(w.svc, w.a, col, row, sealed)
+		for _, c := range []struct {
+			err  error
+			last *time.Time
+		}{{sealErr, &lastSeal}, {openErr, &lastOpen}} {
+			switch {
+			case c.err == nil:
+				*c.last = w.clock.Now()
+			case !errors.Is(c.err, crypt.ErrKeyRevoked):
+				t.Fatalf("after the revocation a call failed otherwise: %v", c.err)
+			}
+		}
+	}
+	if lastSeal.Sub(revoked) >= ttl || lastOpen.Sub(revoked) >= ttl {
+		t.Fatalf("a warm process still sealed %v and opened %v after the key-encryption key was revoked, with a TTL of %v", lastSeal.Sub(revoked), lastOpen.Sub(revoked), ttl)
+	}
+}
+
+// An explicit shred of a live Organization holds on another server, with a clock of its own, within one TTL: also for a transaction
+// that began before the shred and still sees the live key rows, and for the new transactions after it.
+func TestAnExplicitShredHoldsOnAnotherServerWithinOneTTLEvenForATransactionThatBeganBefore(t *testing.T) {
+	const ttl = time.Minute
+	w := newWorld(t, func(c *crypt.Config) { c.CacheTTL = ttl })
+	w.provision(w.a)
+	otherClock := clock.NewFake(time.Date(2031, 7, 8, 9, 10, 11, 0, time.UTC))
+	cfg := w.cfg
+	cfg.Clock = otherClock
+	other, err := crypt.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	col, row := w.column("token_sealed"), uuid.New()
+	sealed := w.seal(other, w.a, col, row, marker) // the other server holds the keys
+	var sealErr, openErr error
+	shred := func() error { return w.svc.Shred(t.Context(), w.a) } // on the first server, in a transaction of its own
+	err = tenancy.InOrg(t.Context(), w.a, tenancy.Options{Isolation: tenancy.RepeatableRead}, func(ctx context.Context, tx tenancy.Tx) error {
+		if _, oerr := other.Open(ctx, tx, w.a, col, row, sealed); oerr != nil { // the transaction has its snapshot now
+			return oerr
+		}
+		if serr := shred(); serr != nil {
+			return serr
+		}
+		otherClock.Advance(ttl)
+		_, sealErr = other.Seal(ctx, tx, w.a, col, uuid.New(), []byte("x"))
+		_, openErr = other.Open(ctx, tx, w.a, col, row, sealed)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(sealErr, crypt.ErrSnapshot) || !errors.Is(openErr, crypt.ErrSnapshot) {
+		t.Fatalf("a transaction that began before the shred, a TTL after it: seal %v, open %v", sealErr, openErr)
+	}
+	for range 3 {
+		if sealErr, openErr = w.try(other, w.a, col, row, sealed); !errors.Is(sealErr, crypt.ErrDestroyed) || !errors.Is(openErr, crypt.ErrDestroyed) {
+			t.Fatalf("a new transaction on the other server after the shred: seal %v, open %v", sealErr, openErr)
+		}
+		otherClock.Advance(ttl)
+	}
+}
+
+// A transaction that keeps one snapshot is served from memory: the keys are read before it, by Warm, and not from its snapshot.
+func TestARepeatableReadTransactionUsesTheKeysWarmedBeforeIt(t *testing.T) {
+	w := newWorld(t, nil)
+	w.provision(w.a)
+	w.svc.Forget(w.a.Organization().ID())
+	col, row := w.column("token_sealed"), uuid.New()
+	sealIn := func() error {
+		return tenancy.InOrg(t.Context(), w.a, tenancy.Options{Isolation: tenancy.RepeatableRead}, func(ctx context.Context, tx tenancy.Tx) error {
+			_, err := w.svc.Seal(ctx, tx, w.a, col, row, []byte("x"))
+			return err
+		})
+	}
+	if err := sealIn(); !errors.Is(err, crypt.ErrSnapshot) {
+		t.Fatalf("keys read from the snapshot of a repeatable read transaction: %v", err)
+	}
+	if err := w.svc.Warm(t.Context(), w.a); err != nil {
+		t.Fatal(err)
+	}
+	if err := sealIn(); err != nil {
+		t.Fatalf("after Warm: %v", err)
 	}
 }
 
@@ -673,7 +786,7 @@ func TestManyTransactionsThatNeedTheSameKeysMakeOneReadAndOneUnwrap(t *testing.T
 	}
 }
 
-func TestARefreshReadsTheStoreAndAsksTheKeyServiceOnlyForWhatChanged(t *testing.T) {
+func TestARefreshReadsTheStoreAndAsksTheKeyServiceOnlyForWhatChangedOrOnceATTL(t *testing.T) {
 	var probe *probeProvider
 	w := newWorld(t, func(c *crypt.Config) {
 		probe = &probeProvider{KeyProvider: c.Provider}
@@ -682,20 +795,34 @@ func TestARefreshReadsTheStoreAndAsksTheKeyServiceOnlyForWhatChanged(t *testing.
 	})
 	probe.scope = w.a
 	w.provision(w.a)
-	col := w.column("token_sealed")
-	w.seal(w.svc, w.a, col, uuid.New(), "warm")
+	col, row := w.column("token_sealed"), uuid.New()
+	sealed := w.seal(w.svc, w.a, col, row, "warm")
+	forged := sealed.Bytes()
+	forged[5] = 99 // a version nobody made: opening it makes the service read the store again
+	unknown, err := crypt.ParseSealed(forged)
+	if err != nil {
+		t.Fatal(err)
+	}
 	reads, unwraps := w.store.lists.Load(), probe.unwrap.Load()
 	for range 20 {
-		w.clock.Advance(2 * time.Minute) // past every entry's life, each time
+		w.clock.Advance(2 * time.Second) // twenty reads of the store within one TTL of the unwrap
+		if _, oerr := w.open(w.svc, w.a, col, row, unknown); oerr == nil {
+			t.Fatal("a value of a version nobody made opened")
+		}
 		w.seal(w.svc, w.a, col, uuid.New(), "again")
 	}
 	if n := w.store.lists.Load() - reads; n != 20 {
-		t.Fatalf("20 expiries read the store %d times", n)
+		t.Fatalf("20 values of an unknown version read the store %d times", n)
 	}
 	if n := probe.unwrap.Load() - unwraps; n != 0 {
-		t.Fatalf("20 refreshes of keys that did not change asked the key service %d times", n)
+		t.Fatalf("20 reads of keys that did not change, within a TTL, asked the key service %d times", n)
 	}
-	if err := w.svc.Rotate(t.Context(), w.a, crypt.PurposeData); err != nil {
+	w.clock.Advance(time.Minute)
+	w.seal(w.svc, w.a, col, uuid.New(), "a TTL after the unwrap")
+	if n := probe.unwrap.Load() - unwraps; n != 1 {
+		t.Fatalf("a TTL after the unwrap the key service was asked %d times, want 1", n)
+	}
+	if err = w.svc.Rotate(t.Context(), w.a, crypt.PurposeData); err != nil {
 		t.Fatal(err)
 	}
 	unwraps = probe.unwrap.Load()
@@ -854,6 +981,28 @@ func TestTheKeysAreDestroyedBeforeAnythingElseOfADeletedOrganizationIsErased(t *
 	for _, r := range watcher.seen {
 		if r.State != crypt.StateDestroyed || !r.Wrapped.IsZero() {
 			t.Fatalf("a key was still there when the next participant looked: %v", r.State)
+		}
+	}
+}
+
+// The keys go first, and the composition cannot say otherwise: a cell whose list puts the key participant anywhere but first is
+// refused when it is made.
+func TestACellWithTheKeyParticipantAnywhereButFirstIsRefused(t *testing.T) {
+	svc, err := crypt.New(crypt.Config{Provider: &crypt.Keyring{}, Store: keystore.New(), Refs: crypt.FixedRef("kek-1"), Clock: clock.NewFake(time.Unix(0, 0))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := testlib.DataPool(t)
+	for name, c := range map[string]struct {
+		parts []tenancy.Participant
+		ok    bool
+	}{
+		"first":  {[]tenancy.Participant{svc.Participant(), &after{}}, true},
+		"second": {[]tenancy.Participant{&after{}, svc.Participant()}, false},
+	} {
+		_, err = admin.New(admin.Config{Name: "keys-order", Pool: pool, Clock: clock.NewFake(time.Unix(0, 0)), Participants: c.parts})
+		if c.ok != (err == nil) || (!c.ok && !errors.Is(err, admin.ErrBadParticipant)) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

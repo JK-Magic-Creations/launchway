@@ -39,6 +39,10 @@ const (
 	// ErrConflict means another caller changed the Organization's keys while this call prepared its change (a rotation that
 	// another server made first): nothing was changed, and the call may be made again.
 	ErrConflict Err = "crypt: the Organization's keys changed meanwhile: try again"
+	// ErrSnapshot means the Organization's keys are not in memory and the caller's transaction cannot read them: it keeps one
+	// snapshot from its start (REPEATABLE READ, SERIALIZABLE), which may be older than a shred, or its context is not the one the
+	// door gave it. Call Warm before such a transaction, or run the work at READ COMMITTED.
+	ErrSnapshot Err = "crypt: the keys are not in memory and this transaction cannot read them as they are now"
 	// ErrNotConfigured means a service made without something it needs.
 	ErrNotConfigured Err = "crypt: the service is missing a provider, a clock or a reference policy"
 )

@@ -10,13 +10,17 @@ import (
 // ParticipantName is the name the key service takes in a cell's list of participants of a deletion.
 const ParticipantName = "crypt"
 
-// Participant is the part's share of deleting an Organization: it destroys the Organization's keys. List it first in the cell's
-// participants, so that the keys go before anything else is erased: once they are gone nothing the Organization sealed can be
-// read by anyone, and a deletion that stops half way leaves nothing readable behind. It runs under the Organization's exclusive
-// state (the sweep's door), it refuses nothing, and it is safe to call again: destroying destroyed keys is not an error.
-func (s *Service) Participant() tenancy.Participant { return participant{s} }
+// Participant is the part's share of deleting an Organization: it destroys the Organization's keys. It is a tenancy.First: the
+// cell refuses a list of participants where it is not the first, so the keys go before anything else is erased: once they are
+// gone nothing the Organization sealed can be read by anyone, and a deletion that stops half way leaves nothing readable behind.
+// It runs under the Organization's exclusive state (the sweep's door), it refuses nothing, and it is safe to call again:
+// destroying destroyed keys is not an error.
+func (s *Service) Participant() tenancy.First { return participant{s} }
 
 type participant struct{ s *Service }
+
+// ErasesFirst says the keys are destroyed before anything else of the Organization is erased.
+func (participant) ErasesFirst() {}
 
 func (participant) Name() string { return ParticipantName }
 

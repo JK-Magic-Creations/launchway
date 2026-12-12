@@ -19,7 +19,7 @@ type orgKeys struct {
 	expires  time.Time
 	records  map[keyID]KeyRecord
 	active   map[Purpose]uint32
-	keys     map[keyID]*[keyLen]byte
+	keys     map[keyID]*heldKey
 	shredded bool
 	// unwrapping is held while one caller asks the provider for a key, so that others who need it wait for the answer.
 	unwrapping sync.Mutex
@@ -31,9 +31,17 @@ type keyID struct {
 	version uint32
 }
 
+// heldKey is a key the key service unwrapped, and the moment after which it is not used again without asking the key service once
+// more: the time it was unwrapped plus the TTL. A key-encryption key revoked at the key service changes no row of the store, so
+// this is how a process that keeps an Organization warm learns of a revocation.
+type heldKey struct {
+	key   [keyLen]byte
+	until time.Time
+}
+
 func (o *orgKeys) wipe() {
 	for _, k := range o.keys {
-		clear(k[:])
+		clear(k.key[:])
 	}
 	clear(o.keys)
 }
@@ -74,8 +82,8 @@ func (c *cache) jitter() time.Duration {
 }
 
 // get returns the entry of the Organization and whether it is fresh. A stale entry is kept: its unwrapped keys are carried over
-// to the entry that replaces it when their wrapped bytes did not change, so that a refresh costs one read, not one call to the
-// key service for each key.
+// to the entry that replaces it when their wrapped bytes did not change and they were unwrapped less than a TTL ago, so that a
+// refresh costs one read, and a key costs one call to the key service a TTL, not one each time the store is read.
 func (c *cache) get(org uuid.UUID) (e *orgKeys, fresh bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -139,7 +147,7 @@ func (c *cache) land(org uuid.UUID, f *flight) {
 
 // put stores a freshly loaded entry, replacing any older one and evicting the least recently used when full. It refuses an
 // Organization whose keys were destroyed. The unwrapped keys of the entry it replaces are carried over for every key whose
-// reference and wrapped bytes are the same.
+// reference and wrapped bytes are the same and whose time is not up; a key carried over keeps the time it had.
 func (c *cache) put(e *orgKeys) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -147,9 +155,10 @@ func (c *cache) put(e *orgKeys) bool {
 		return false
 	}
 	if old := c.byOrg[e.org]; old != nil {
+		now := c.clock.Now()
 		for id, k := range old.keys {
-			was, now := old.records[id], e.records[id]
-			if was.Ref == now.Ref && bytes.Equal(was.Wrapped.b, now.Wrapped.b) && len(now.Wrapped.b) > 0 {
+			was, is := old.records[id], e.records[id]
+			if was.Ref == is.Ref && bytes.Equal(was.Wrapped.b, is.Wrapped.b) && len(is.Wrapped.b) > 0 && now.Before(k.until) {
 				kept := *k
 				e.keys[id] = &kept
 			}
@@ -190,17 +199,18 @@ func (c *cache) size() int {
 	return len(c.byOrg)
 }
 
-// keyOf returns the unwrapped key, if the service has unwrapped it already.
+// keyOf returns the unwrapped key, if the service unwrapped it less than a TTL ago.
 func (c *cache) keyOf(e *orgKeys, id keyID) (k [keyLen]byte, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if p := e.keys[id]; p != nil {
-		return *p, true
+	if p := e.keys[id]; p != nil && c.clock.Now().Before(p.until) {
+		return p.key, true
 	}
 	return k, false
 }
 
-// remember stores an unwrapped key in the entry, when the entry is still the Organization's current one.
+// remember stores a key the key service has just unwrapped in the entry, for a TTL from now, when the entry is still the
+// Organization's current one.
 func (c *cache) remember(e *orgKeys, id keyID, k *[keyLen]byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -208,8 +218,7 @@ func (c *cache) remember(e *orgKeys, id keyID, k *[keyLen]byte) {
 		return
 	}
 	if old := e.keys[id]; old != nil {
-		clear(old[:])
+		clear(old.key[:])
 	}
-	kept := *k
-	e.keys[id] = &kept
+	e.keys[id] = &heldKey{key: *k, until: c.clock.Now().Add(c.ttl)}
 }

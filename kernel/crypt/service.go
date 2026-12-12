@@ -250,8 +250,15 @@ func (s *Service) entry(ctx context.Context, tx tenancy.Tx, org uuid.UUID) (*org
 	}
 }
 
-// load reads the Organization's keys and puts them in memory.
+// load reads the Organization's keys and puts them in memory. It reads them only in a transaction whose statements each see what
+// was committed before they began (tenancy.ReadsCommitted): a transaction that keeps the snapshot of its start may be older than a
+// shred, and its rows would show keys that are destroyed. The entry's life is counted from before the read, so that it ends at
+// most a TTL after any change the read could have missed.
 func (s *Service) load(ctx context.Context, tx tenancy.Tx, org uuid.UUID) (*orgKeys, error) {
+	if !tenancy.ReadsCommitted(ctx) {
+		return nil, ErrSnapshot
+	}
+	now := s.cache.clock.Now()
 	recs, err := s.store.List(ctx, tx, org)
 	if err != nil {
 		return nil, err
@@ -259,8 +266,7 @@ func (s *Service) load(ctx context.Context, tx tenancy.Tx, org uuid.UUID) (*orgK
 	if len(recs) == 0 {
 		return nil, ErrNoKey
 	}
-	now := s.cache.clock.Now()
-	e := &orgKeys{org: org, loaded: now, expires: now.Add(s.cache.ttl - s.cache.jitter()), records: map[keyID]KeyRecord{}, active: map[Purpose]uint32{}, keys: map[keyID]*[keyLen]byte{}}
+	e := &orgKeys{org: org, loaded: now, expires: now.Add(s.cache.ttl - s.cache.jitter()), records: map[keyID]KeyRecord{}, active: map[Purpose]uint32{}, keys: map[keyID]*heldKey{}}
 	for _, r := range recs {
 		e.records[keyID{r.Purpose, r.Version}] = r
 		switch r.State {
