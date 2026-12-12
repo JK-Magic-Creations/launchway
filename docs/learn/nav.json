@@ -120,6 +120,7 @@
         "reference/index",
         "reference/tenancy",
         "reference/jobs",
+        "reference/expressions",
         "reference/repository-layout",
         "reference/make-targets",
         "reference/vocabulary"

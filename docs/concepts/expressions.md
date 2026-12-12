@@ -46,6 +46,7 @@ The `expression` package is in review on a branch and is not yet on the main bra
 
 ## Go deeper
 
+- [The expression language, for authors](../reference/expressions.md): the language taught from nothing, every function and operator, and the limits, generated from the code.
 - [Architecture of the expression language](../architecture/expressions.md): components, the check and evaluate flow, invariants, failure modes and design decisions.
 - [Internals of the expression language](../internals/expressions.md): the check pipeline, the metering algorithm, the limits table and the error catalog.
 - Related: [multi-tenancy](tenancy.md), [the job queue](job-queue.md), [quality gates](quality-gates.md). Terms are in the [glossary](../glossary.md).

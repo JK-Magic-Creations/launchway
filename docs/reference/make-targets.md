@@ -11,6 +11,8 @@
 | `make judge` | Runs the judge against local main. |
 | `make judge-e2e` | Runs the judge itself, end to end, on a fresh clone. |
 | `make generate` | Rewrites the generated query code from the `.sql` files. |
+| `make timing` | The periodic check of time of the expression package: every wall-clock bound in its tests, and the time of every function. Not a gate. Run it on a quiet machine. |
+| `make fuzz` | Fuzzes the expression package for longer than the gates do (`FUZZTIME`, 30 seconds each). Not a gate. |
 | `make tools` | Installs the pinned tools into `bin/tools`. |
 | `make warm` | Compiles everything the gates compile, so the judge can seed its cache. |
 

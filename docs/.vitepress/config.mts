@@ -27,6 +27,7 @@ const referenceItems = [
   { text: 'Tenancy', link: '/tenancy' },
   { text: 'The tenancy API', link: '/reference/tenancy' },
   { text: 'The jobs API', link: '/reference/jobs' },
+  { text: 'The expression language', link: '/reference/expressions' },
   { text: 'Repository layout', link: '/reference/repository-layout' },
   { text: 'Make targets', link: '/reference/make-targets' },
   { text: 'Vocabulary', link: '/reference/vocabulary' },

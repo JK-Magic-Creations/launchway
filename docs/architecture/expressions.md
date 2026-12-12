@@ -111,7 +111,7 @@ Limits are per evaluation, and the package does not cap how many evaluations run
 
 - Every function's allocation is held to its charge in `make check` (`table_ratio_test.go`, an allocation measurement that is the same on every run).
 - Time per call is held by a periodic check, `make timing`, which is not a gate because time on a loaded machine is not a number a gate can be built on.
-- The heap of the worst runs is held to the ceiling (`bounds_test.go`).
+- The heap of the worst runs is held to the ceiling (`TestTheLiveHeapOfARunStaysUnderTheCeiling` in `bounds_time_test.go`, which returns under the race detector and runs in the plain run of the package).
 - Fuzz tests (`FuzzCheck`, `FuzzEval`) run their seeds in `make check`; `make fuzz` mutates them for longer.
 
 ## Security considerations
