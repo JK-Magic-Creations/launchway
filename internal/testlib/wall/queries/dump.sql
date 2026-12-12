@@ -10,9 +10,13 @@ SELECT query_to_xml(
 -- The rows of a table that are stored in blocks from one number up to another, as one JSON text: the scan of what the tests left in a
 -- database reads a table with a million rows a range of blocks at a time, since one JSON text of them all would be larger than the
 -- database allows. A range of blocks is read by the identifier of the rows, with no sort. With a list of columns only those are read,
--- and with none, all of them.
+-- and with none, all of them. With the suspect flag only the rows that break the shape of a sealed column (fewer bytes than the shortest
+-- envelope, or a first byte other than 1) or hold an empty wrapped one are read: the rest cannot be judged wrong.
 SELECT query_to_xml(
-    format('SELECT coalesce(jsonb_agg(to_jsonb(p)), ''[]''::jsonb)::text AS dump FROM (SELECT %s FROM %I.%I AS t WHERE t.ctid >= ''(%s,0)''::tid AND t.ctid < ''(%s,0)''::tid) AS p', coalesce((SELECT string_agg(format('%I', c), ', ') FROM unnest(@columns::text[]) AS c), '*'), @schema_name::text, @table_name::text, @from_block::int8, @to_block::int8),
+    format('SELECT coalesce(jsonb_agg(to_jsonb(p)), ''[]''::jsonb)::text AS dump FROM (SELECT %s FROM %I.%I AS t WHERE t.ctid >= ''(%s,0)''::tid AND t.ctid < ''(%s,0)''::tid AND (%s)) AS p', coalesce((SELECT string_agg(format('%I', c), ', ') FROM unnest(@columns::text[]) AS c), '*'), @schema_name::text, @table_name::text, @from_block::int8, @to_block::int8,
+        CASE WHEN @suspect::bool THEN coalesce(nullif(concat_ws(' OR ',
+            (SELECT string_agg(format('(to_jsonb(t) ->> %L IS NOT NULL AND (length(to_jsonb(t) ->> %L) < 126 OR substr(to_jsonb(t) ->> %L, 3, 2) <> ''01''))', c, c, c), ' OR ') FROM unnest(@sealed_columns::text[]) AS c),
+            (SELECT string_agg(format('(to_jsonb(t) ->> %L = ''\x'')', c), ' OR ') FROM unnest(@wrapped_columns::text[]) AS c)), ''), 'false') ELSE 'true' END),
     false, true, '')::text AS document;
 
 -- name: RelationBlocks :one

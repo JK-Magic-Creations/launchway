@@ -111,11 +111,7 @@ func (b *Backstop) Scan(ctx context.Context) []string {
 			continue
 		}
 		first := byTable[table][0]
-		var only []string // with no marker to look for, only the protected columns are read
-		if len(b.markers) == 0 {
-			only = slices.Sorted(maps.Keys(declared))
-		}
-		err := b.eachPage(ctx, first.Schema, first.Table, only, func(rows []map[string]any) {
+		err := b.eachPage(ctx, first.Schema, first.Table, declared, func(rows []map[string]any) {
 			out = append(out, b.judge(table, rows, declared)...)
 		})
 		if err != nil {
@@ -138,8 +134,21 @@ func (b *Backstop) columns(ctx context.Context) ([]columnRow, error) {
 	return out, json.Unmarshal([]byte(text), &out)
 }
 
-func (b *Backstop) eachPage(ctx context.Context, schema, table string, columns []string, each func([]map[string]any)) error {
+func (b *Backstop) eachPage(ctx context.Context, schema, table string, declared map[string]string, each func([]map[string]any)) error {
 	q := walldb.New(b.handle)
+	// With no marker to look for, only the protected columns are read, and only the rows whose shape is wrong.
+	var columns, sealedCols, wrappedCols []string
+	suspect := len(b.markers) == 0
+	if suspect {
+		columns = slices.Sorted(maps.Keys(declared))
+		for _, c := range columns {
+			if declared[c] == "sealed" {
+				sealedCols = append(sealedCols, c)
+			} else {
+				wrappedCols = append(wrappedCols, c)
+			}
+		}
+	}
 	doc, err := q.RelationBlocks(ctx, walldb.RelationBlocksParams{SchemaName: schema, TableName: table})
 	if err != nil {
 		return err
@@ -153,7 +162,7 @@ func (b *Backstop) eachPage(ctx context.Context, schema, table string, columns [
 		return err
 	}
 	for from := int64(0); from <= blocks; from += scanBlocks {
-		doc, err = q.DumpPage(ctx, walldb.DumpPageParams{SchemaName: schema, TableName: table, FromBlock: from, ToBlock: from + scanBlocks, Columns: columns})
+		doc, err = q.DumpPage(ctx, walldb.DumpPageParams{SchemaName: schema, TableName: table, FromBlock: from, ToBlock: from + scanBlocks, Columns: columns, Suspect: suspect, SealedColumns: sealedCols, WrappedColumns: wrappedCols})
 		if err != nil {
 			return err
 		}

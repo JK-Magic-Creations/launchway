@@ -91,6 +91,23 @@ func (q *Queries) InsertWithState(ctx context.Context, arg InsertWithStateParams
 	return err
 }
 
+const plantEmptyKey = `-- name: PlantEmptyKey :exec
+WITH bound AS (SELECT set_config('launchway.org', $2::text, true) AS org)
+INSERT INTO kernel.org_keys (org_id, id, purpose, version, state, kek_ref, key_wrapped)
+SELECT bound.org::uuid, $1, 'data', 1, 'active', 'planted', '\x'::bytea FROM bound
+`
+
+type PlantEmptyKeyParams struct {
+	ID    uuid.UUID
+	OrgID string
+}
+
+// Writes an active key whose wrapped bytes are empty, as no key store would: what the scan of the tests must find in a wrapped column.
+func (q *Queries) PlantEmptyKey(ctx context.Context, arg PlantEmptyKeyParams) error {
+	_, err := q.db.Exec(ctx, plantEmptyKey, arg.ID, arg.OrgID)
+	return err
+}
+
 const removeOrganization = `-- name: RemoveOrganization :exec
 DELETE FROM kernel.organizations WHERE id = $1
 `
