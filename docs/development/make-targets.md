@@ -69,6 +69,7 @@ The gate tools `doccheck`, `covercheck`, `lintfilter`, `protect` and `walltable`
 
 | Variable | Effect | Source |
 |---|---|---|
+| `GO_TEST_TIMEOUT` | The one limit every `go test` of a gate runs with (`30m`). A hang still fails; go test's own ten-minute default is not used. A test refuses a `go test` line without it. | `Makefile` |
 | `IMAGE` | Name of the image that `kernel-ci-image` builds; default `localhost/kernel-ci:` and the toolchain. | `Makefile` |
 | `JUDGE_E2E_WHEN` | `changed` makes `judge-e2e` run only when a protected path changed. `check` sets it. | `scripts/ci/judge-e2e.sh` |
 | `JUDGE_E2E_SCENARIOS` | `basic` runs only the first two scenarios. | `scripts/ci/judge-e2e.sh` |
