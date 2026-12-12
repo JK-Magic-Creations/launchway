@@ -79,7 +79,9 @@ func TestRunTimeLimitsStop(t *testing.T) {
 	if err := run(Limits{CheckCost: MaxLimits().CheckCost, RunCost: 100}, "nums.all(a, a >= 0)", context.Background()); !errors.Is(err, ErrLimit) {
 		t.Errorf("run-time cost limit: err = %v, want ErrLimit", err)
 	}
-	if err := run(Limits{CheckCost: MaxLimits().CheckCost}, loop, context.Background()); err != nil {
+	// The time limit is the highest a surface may have, so this case proves the default cost limit alone; the time limit has its
+	// own case below.
+	if err := run(Limits{CheckCost: MaxLimits().CheckCost, Timeout: MaxLimits().Timeout}, loop, context.Background()); err != nil {
 		t.Errorf("the same loop under the default run limit: %v", err)
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
