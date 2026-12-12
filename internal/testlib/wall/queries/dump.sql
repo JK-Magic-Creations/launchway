@@ -31,3 +31,11 @@ SELECT query_to_xml(
 -- Binds the transaction to an Organization the way the tenancy part does, on a handle that is not the tenancy part's: the wall
 -- suite uses it to look at the tables as the owner login, which the data layer will not open a pool for.
 SELECT set_config('launchway.org', @org::text, true);
+
+-- name: ProtectedTables :one
+-- Every ordinary table of the database outside the system schemas, with each of its columns and the type of the column, as one JSON
+-- text in a fixed order, read through the XML like the dump. A scan of what the tests left in the database looks at every column, and
+-- must know which ones are sealed.
+SELECT query_to_xml(
+    'SELECT coalesce(jsonb_agg(jsonb_build_object(''schema'', n.nspname, ''table'', c.relname, ''column'', a.attname, ''type'', format_type(a.atttypid, a.atttypmod)) ORDER BY n.nspname, c.relname, a.attnum), ''[]''::jsonb)::text AS columns FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid WHERE c.relkind IN (''r'', ''p'') AND a.attnum > 0 AND NOT a.attisdropped AND n.nspname NOT IN (''pg_catalog'', ''information_schema'') AND n.nspname NOT LIKE ''pg_toast%''',
+    false, true, '')::text AS document;

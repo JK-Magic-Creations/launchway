@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
@@ -65,7 +66,8 @@ func newWorld(t *testing.T, tune func(*crypt.Config)) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cell := wall.NewCell(t)
+	cell, url := wall.NewCellAt(t)
+	testlib.Guard(t, url, marker)
 	w := &world{t: t, ring: ring, store: &countingStore{KeyStore: keystore.New()}, clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), logs: &logBuffer{}}
 	w.a, w.b = wall.NewOrganization(t, cell, "org-a"), wall.NewOrganization(t, cell, "org-b")
 	w.cfg = crypt.Config{Provider: ring, Store: w.store, Refs: crypt.FixedRef("kek-1"), Clock: w.clock, Logger: w.logs.logger()}
@@ -73,6 +75,7 @@ func newWorld(t *testing.T, tune func(*crypt.Config)) *world {
 		tune(&w.cfg)
 	}
 	w.svc = w.build()
+	t.Cleanup(func() { testlib.ScanText(t, "the log of the service", w.logs.String(), marker) })
 	return w
 }
 

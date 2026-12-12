@@ -1,0 +1,208 @@
+package testlib
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/walldb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+)
+
+// The run-time backstop of the classification. The migration check proves what the declarations and the queries say; this looks at what
+// the tests left in the database, as the superuser, which sees every row: a column named *_sealed or *_wrapped must hold, in every
+// row, bytes that are an envelope (or a wrapped key), and the text a test put in as plaintext must be in no other column. It cannot find
+// what a test did not write, and it finds nothing about a value that is derived from the marker, but it catches the code that wrote
+// plaintext where the declaration says an envelope, which no static check sees.
+
+// MinMarker is the shortest marker the scan accepts: a shorter one is found in ordinary text and proves nothing.
+const MinMarker = 8
+
+// Backstop is the scan of one test database. It is made by Guard, or by NewBackstop to be run by hand.
+type Backstop struct {
+	t       testing.TB
+	handle  walldb.DBTX
+	markers []string
+}
+
+// Guard scans the database at appURL when the test and its sub-tests have ended, and fails the test with what it found. Call it after
+// the database is made, so that the scan runs before the database is dropped. Each marker is text the test wrote as a secret or
+// personal value (a password, an address): none may appear in any column that is not sealed, and a marker shorter than MinMarker
+// fails the test at once.
+func Guard(t testing.TB, appURL string, markers ...string) {
+	t.Helper()
+	b := NewBackstop(t, appURL, markers...)
+	t.Cleanup(func() {
+		for _, f := range b.Scan(context.WithoutCancel(t.Context())) {
+			t.Errorf("backstop: %s", f)
+		}
+	})
+}
+
+// NewBackstop is a scan of the database at appURL for the markers.
+func NewBackstop(t testing.TB, appURL string, markers ...string) *Backstop {
+	t.Helper()
+	for _, m := range markers {
+		if len(m) < MinMarker {
+			t.Fatalf("backstop: the marker %q is shorter than %d bytes, which is found in ordinary text and proves nothing", m, MinMarker)
+		}
+	}
+	return &Backstop{t: t, handle: administratorHandle(t, appURL), markers: markers}
+}
+
+type columnRow struct {
+	Schema string `json:"schema"`
+	Table  string `json:"table"`
+	Column string `json:"column"`
+	Type   string `json:"type"`
+}
+
+// Scan reads every table and returns what is wrong: one line for each cell that breaks the rules, naming the table, the column and the
+// row's place, never the value.
+func (b *Backstop) Scan(ctx context.Context) []string {
+	b.t.Helper()
+	columns, err := b.columns(ctx)
+	if err != nil {
+		b.t.Fatalf("backstop: read the catalogue: %v", err)
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, c := range columns {
+		table := c.Schema + "." + c.Table
+		if seen[table] {
+			continue
+		}
+		seen[table] = true
+		rows, err := b.rows(ctx, c.Schema, c.Table)
+		if err != nil {
+			b.t.Fatalf("backstop: read %s: %v", table, err)
+		}
+		out = append(out, b.judge(table, rows)...)
+	}
+	return out
+}
+
+func (b *Backstop) columns(ctx context.Context) ([]columnRow, error) {
+	doc, err := walldb.New(b.handle).ProtectedTables(ctx)
+	if err != nil {
+		return nil, err
+	}
+	text, err := xmlField(doc, "columns")
+	if err != nil {
+		return nil, err
+	}
+	var out []columnRow
+	return out, json.Unmarshal([]byte(text), &out)
+}
+
+func (b *Backstop) rows(ctx context.Context, schema, table string) ([]map[string]any, error) {
+	doc, err := walldb.New(b.handle).DumpTable(ctx, walldb.DumpTableParams{SchemaName: schema, TableName: table})
+	if err != nil {
+		return nil, err
+	}
+	text, err := xmlField(doc, "dump")
+	if err != nil {
+		return nil, err
+	}
+	var out []map[string]any
+	return out, json.Unmarshal([]byte(text), &out)
+}
+
+func xmlField(doc, name string) (string, error) {
+	var row struct {
+		Fields []struct {
+			XMLName xml.Name
+			Text    string `xml:",chardata"`
+		} `xml:",any"`
+	}
+	if err := xml.Unmarshal([]byte(doc), &row); err != nil {
+		return "", err
+	}
+	for _, f := range row.Fields {
+		if f.XMLName.Local == name {
+			return f.Text, nil
+		}
+	}
+	return "", fmt.Errorf("no field %s in the document", name)
+}
+
+func isProtected(column string) (sealed, wrapped bool) {
+	return strings.HasSuffix(column, "_sealed"), strings.HasSuffix(column, "_wrapped")
+}
+
+// judge reads the rows of one table. A value of a protected column must be NULL or an envelope; any other value must not hold a marker,
+// as text or as the hex of its bytes.
+func (b *Backstop) judge(table string, rows []map[string]any) []string {
+	var out []string
+	for i, row := range rows {
+		for column, value := range row {
+			where := fmt.Sprintf("%s.%s (row %d)", table, column, i+1)
+			sealed, wrapped := isProtected(column)
+			switch {
+			case sealed || wrapped:
+				if value == nil {
+					continue
+				}
+				raw, ok := bytesOf(value)
+				if !ok {
+					out = append(out, where+" is not bytes")
+				} else if sealed && !isEnvelope(raw) {
+					out = append(out, where+" is a sealed column that holds bytes which are not an envelope")
+				} else if wrapped && len(raw) == 0 {
+					out = append(out, where+" is a wrapped column that holds no bytes")
+				}
+			default:
+				text := fmt.Sprint(value)
+				if raw, ok := bytesOf(value); ok {
+					text += "\x00" + string(raw)
+				}
+				if b.holdsMarker(text) {
+					out = append(out, where+" holds a test marker in the clear: a column that is not sealed holds a protected value")
+				}
+			}
+		}
+	}
+	return out
+}
+
+func (b *Backstop) holdsMarker(text string) bool {
+	for _, m := range b.markers {
+		if strings.Contains(text, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// bytesOf decodes the text form of a bytea value, `\x` and hex, which is how the database writes bytes into JSON.
+func bytesOf(v any) ([]byte, bool) {
+	s, ok := v.(string)
+	if !ok || !strings.HasPrefix(s, `\x`) {
+		return nil, false
+	}
+	raw, err := hex.DecodeString(s[2:])
+	return raw, err == nil
+}
+
+func isEnvelope(raw []byte) bool {
+	_, err := crypt.ParseSealed(raw)
+	return err == nil
+}
+
+// ScanText fails the test when the text (a captured log, the body of a response) holds a marker, without saying where the marker is
+// beyond its position, so the failure does not repeat the value.
+func ScanText(t testing.TB, what, text string, markers ...string) {
+	t.Helper()
+	for _, m := range markers {
+		if len(m) < MinMarker {
+			t.Fatalf("backstop: the marker %q is shorter than %d bytes, which is found in ordinary text and proves nothing", m, MinMarker)
+		}
+		if i := strings.Index(text, m); i >= 0 {
+			t.Errorf("backstop: %s holds a test marker in the clear at byte %d", what, i)
+		}
+	}
+}
