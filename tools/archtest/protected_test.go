@@ -1,10 +1,11 @@
 package archtest
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
+	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -76,84 +77,45 @@ func protectedProblems(root, raw string, list []string) []string {
 // change (a tool or a workflow could discover it), and main's own copy of the judge refuses every change once main holds one, so
 // the change that adds the path fails here, in its own check, and not afterwards on main.
 func unprotectedDotPaths(root string, seen map[string]bool) []string {
-	r, err := os.OpenRoot(root)
+	files, err := trackedFiles(root)
 	if err != nil {
-		return []string{"opening the repository: " + report.Text(err)}
+		return []string{"listing the files Git tracks: " + report.Text(err)}
 	}
 	var out []string
-	ignored := map[string][]string{}
-	err = fs.WalkDir(r.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() && skippedDir(rel) {
-			return fs.SkipDir
-		}
-		if gitIgnored(rel, d, ignored) {
-			return skipEntry(d)
-		}
-		if d.IsDir() {
-			ignored[rel] = readIgnorePatterns(r, rel)
-		}
-		if d.Name() == ".git" || !strings.HasPrefix(d.Name(), ".") || d.Name() == "." {
-			return nil
-		}
-		if !seen[rel] && !seen[rel+"/"] && !underProtectedDir(rel, seen) {
-			out = append(out, rel+" is a dot-path that no protected path names: add it to the protected list in quality/rules.json (or remove it)")
-		}
-		return skipEntry(d)
-	})
-	if err != nil {
-		out = append(out, "walking the repository: "+report.Text(err))
-	}
-	if err := r.Close(); err != nil {
-		out = append(out, "closing the repository: "+report.Text(err))
-	}
-	return out
-}
-
-// readIgnorePatterns reads the simple patterns of a directory's .gitignore: a name, or a name with * wildcards, with or without a
-// slash at its end. Negations and patterns with a slash inside are not understood and are not used to skip anything.
-func readIgnorePatterns(r *os.Root, dir string) []string {
-	data, err := r.ReadFile(path.Join(dir, ".gitignore"))
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		line = strings.TrimSuffix(strings.TrimPrefix(line, "/"), "/")
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") || strings.Contains(line, "/") {
-			continue
-		}
-		out = append(out, line)
-	}
-	return out
-}
-
-// gitIgnored says whether a .gitignore of the entry's directory or one above it names the entry: what Git itself does not track (a
-// checkout of docs/ with its node_modules is not a change).
-func gitIgnored(rel string, d fs.DirEntry, ignored map[string][]string) bool {
-	if rel == "." {
-		return false
-	}
-	for dir := path.Dir(rel); ; dir = path.Dir(dir) {
-		for _, pattern := range ignored[dir] {
-			if ok, err := path.Match(pattern, d.Name()); err == nil && ok {
-				return true
+	reported := map[string]bool{}
+	for _, file := range files {
+		parts := strings.Split(file, "/")
+		for i, part := range parts {
+			if !strings.HasPrefix(part, ".") {
+				continue
 			}
-		}
-		if dir == "." {
-			return false
+			rel := strings.Join(parts[:i+1], "/")
+			if seen[rel] || seen[rel+"/"] || underProtectedDir(rel, seen) || reported[rel] {
+				break
+			}
+			reported[rel] = true
+			out = append(out, rel+" is a dot-path that no protected path names: add it to the protected list in quality/rules.json (or remove it)")
+			break
 		}
 	}
+	return out
 }
 
-func skipEntry(d fs.DirEntry) error {
-	if d.IsDir() {
-		return fs.SkipDir
+// trackedFiles is what Git tracks in root, staged files included (the index): a .gitignore anywhere cannot hide a path from it.
+func trackedFiles(root string) ([]string, error) {
+	cmd := exec.CommandContext(context.Background(), "git", "ls-files", "-z", "--cached")
+	cmd.Dir = root
+	raw, err := cmd.Output()
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	var out []string
+	for _, f := range strings.Split(string(raw), "\x00") {
+		if f != "" {
+			out = append(out, f)
+		}
+	}
+	return out, nil
 }
 
 // unprotectedPins lists the test files that pin an exported surface and are not protected.
@@ -163,19 +125,12 @@ func unprotectedPins(root string, seen map[string]bool) []string {
 		return []string{"opening the repository: " + report.Text(err)}
 	}
 	var out []string
-	ignored := map[string][]string{}
 	err = fs.WalkDir(r.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() && skippedDir(rel) {
 			return fs.SkipDir
-		}
-		if gitIgnored(rel, d, ignored) {
-			return skipEntry(d)
-		}
-		if d.IsDir() {
-			ignored[rel] = readIgnorePatterns(r, rel)
 		}
 		if d.IsDir() || !strings.HasSuffix(rel, "_test.go") || seen[rel] || underProtectedDir(rel, seen) {
 			return nil
@@ -253,12 +208,14 @@ func TestProtectedSetRefusesWeakeningForms(t *testing.T) {
 		{"a dot-file no protected path names", complete, nil, map[string]string{"kernel/.hidden": "x\n"}, "no protected path names"},
 		{"an ignored dot-directory is not a change", complete, nil, map[string]string{".gitignore": "node_modules\n", "docs/node_modules/.bin/x": "x\n"}, ""},
 		{"a dot-directory under a name nothing ignores", complete, nil, map[string]string{".gitignore": "other\n", "docs/node_modules/.bin/x": "x\n"}, "no protected path names"},
+		{"a .gitignore that hides dot-files is itself a dot-path", complete, nil, map[string]string{"kernel/.gitignore": ".*\n!.gitignore\n", "kernel/.hidden": "x\n"}, "kernel/.gitignore is a dot-path"},
 		{"a dot-directory a protected path names", append([]string{".extra/"}, complete...), nil, map[string]string{".extra/run.yml": "x: 1\n"}, ""},
 		{"a pin test left out", complete, nil, pinned, "pins an exported surface"},
 		{"a pin test inside a protected directory", append([]string{"kernel/x/"}, complete...), nil, pinned, ""},
 	}
 	for _, c := range cases {
 		root := writeTree(t, withFiles(c.files))
+		gitTrack(t, root)
 		raw := protectedBody(c.paths...)
 		if c.raw != nil {
 			raw = c.raw(c.paths)
@@ -267,6 +224,21 @@ func TestProtectedSetRefusesWeakeningForms(t *testing.T) {
 		if c.want == "" && got != "" || c.want != "" && !strings.Contains(got, c.want) {
 			t.Errorf("%s: want %q, got %q", c.name, c.want, got)
 		}
+	}
+}
+
+// gitTrack makes the tree a repository with every file not ignored staged, as a change would be.
+func gitTrack(t *testing.T, root string) {
+	t.Helper()
+	init := exec.CommandContext(t.Context(), "git", "init", "-q")
+	init.Dir = root
+	if out, err := init.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	add := exec.CommandContext(t.Context(), "git", "add", "-A")
+	add.Dir = root
+	if out, err := add.CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v\n%s", err, out)
 	}
 }
 

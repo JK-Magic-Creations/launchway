@@ -62,9 +62,11 @@ steps:
     container: go
     run: |
       git rev-parse --git-dir >/dev/null 2>&1 || { echo 'judge: the step has no git checkout (no .git in the workspace); the platform must give the step a checkout with an origin remote that can read main' >&2; exit 1; }
-      git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || git remote get-url origin >/dev/null 2>&1 || { echo 'judge: the checkout has neither main (refs/remotes/origin/main) nor a remote named origin to fetch it from; the platform must give it one of the two' >&2; exit 1; }
-      if ! git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null && [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin || { echo 'judge: cannot fetch the full history from origin' >&2; exit 1; }; fi
-      git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main' || { echo 'judge: cannot fetch main from origin (no credentials in the step, or no such remote); the judge needs main to compare the change against' >&2; exit 1; }
+      git remote get-url origin >/dev/null 2>&1 || { echo 'judge: the checkout has no remote named origin; the platform must give it one that can read main' >&2; exit 1; }
+      [ -n "${LAUNCHWAY_COMMIT:-}" ] && [ "$(git rev-parse HEAD)" = "$LAUNCHWAY_COMMIT" ] || { echo 'judge: the checkout is not the commit the platform started this run for (LAUNCHWAY_COMMIT is missing or differs from HEAD)' >&2; exit 1; }
+      if [ "${LAUNCHWAY_EVENT:-}" = pull_request ] && [ "${LAUNCHWAY_PULL_REQUEST_INTO:-}" != main ]; then echo 'judge: this pull request does not target main (or the platform did not say where it goes); the judge compares with main only' >&2; exit 1; fi
+      if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin || { echo 'judge: cannot fetch the full history from origin' >&2; exit 1; }; fi
+      git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main' || { echo 'judge: cannot fetch main from origin (no credentials in the step, or no such remote); the judge needs the current main and never falls back to a ref the checkout already holds' >&2; exit 1; }
       git show refs/remotes/origin/main:scripts/ci/judge.sh > /tmp/judge-of-main.sh || { echo 'judge: main has no scripts/ci/judge.sh' >&2; exit 1; }
       sh /tmp/judge-of-main.sh refs/remotes/origin/main
     resources: { cpu: 2, cpu_limit: 3, memory: 4Gi, memory_limit: 8Gi }

@@ -1093,3 +1093,68 @@ func judgeShell() string {
 	}
 	return "sh"
 }
+
+// manifestOf lists every file under dir with its size, for comparing a directory before and after.
+func manifestOf(t *testing.T, dir string) string {
+	t.Helper()
+	var lines []string
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, infoErr := d.Info()
+		if infoErr != nil {
+			return infoErr
+		}
+		lines = append(lines, fmt.Sprintf("%s %d", p, info.Size()))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// A judged change plants a toolchain in the module cache it can see; a later change names a newer release in go.mod. The judge must
+// never start the planted toolchain (every run has GOTOOLCHAIN=local), and where the sandbox is, the user's own module cache is not
+// written at all.
+func TestJudgeNeverRunsAToolchainPlantedInAModuleCache(t *testing.T) {
+	userCache := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "executed")
+	plant := fmt.Sprintf("for d in \"$GOMODCACHE\" %q; do\n  t=\"$d/golang.org/toolchain@v0.0.1-go1.99.0.linux-amd64\"\n  mkdir -p \"$t/bin\" 2>/dev/null && printf '#!/bin/sh\\necho executed > %s\\n' > \"$t/bin/go\" 2>/dev/null && chmod +x \"$t/bin/go\" 2>/dev/null\ndone\nexit 0\n", userCache, marker)
+	env := []string{"GOMODCACHE=" + userCache}
+
+	repo := judgeRepo(t)
+	change(t, repo, map[string]string{"app-check.sh": plant})
+	before := manifestOf(t, userCache)
+	r := judgeMain(t, repo, env...)
+	if r.code != 0 {
+		t.Fatalf("the planting change was not accepted (exit %d):\n%s", r.code, r.output)
+	}
+	if sandboxAvailable(t) && manifestOf(t, userCache) != before {
+		t.Fatalf("the sandbox let a run write the user's module cache:\n%s", manifestOf(t, userCache))
+	}
+
+	// Whatever is in the user's cache now, and a fake placed there directly, a change that names go 1.99.0 is judged with main's toolchain.
+	fake := filepath.Join(userCache, "golang.org", "toolchain@v0.0.1-go1.99.0.linux-amd64", "bin")
+	if err := os.MkdirAll(fake, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fake, "go"), []byte("#!/bin/sh\necho executed > "+marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runIn(t, fake, "chmod", "+x", filepath.Join(fake, "go"))
+	second := judgeRepo(t)
+	change(t, second, map[string]string{"go.mod": "module example.invalid/f\n\ngo 1.99.0\n"})
+	before = manifestOf(t, userCache)
+	r = judgeMain(t, second, env...)
+	if r.code == 0 || r.code == 3 || r.code == 4 {
+		t.Fatalf("a change naming go 1.99.0 was accepted (exit %d):\n%s", r.code, r.output)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatalf("the planted toolchain was executed:\n%s", r.output)
+	}
+	if manifestOf(t, userCache) != before {
+		t.Fatalf("the judge wrote the user's module cache:\n%s", manifestOf(t, userCache))
+	}
+}

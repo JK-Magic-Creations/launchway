@@ -34,6 +34,11 @@ unset SSH_ASKPASS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_
 	GIT_COMMON_DIR GIT_NAMESPACE GIT_CEILING_DIRECTORIES GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
 export GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
+# The Go environment of the judge itself, before ANY go command: never another toolchain (the module cache a toolchain would be
+# fetched into is one a run can write), no go.env file, no flags or private-module settings from the caller. Every go command before
+# the toolchain copy is made runs from the judge's state directory, never inside the change's tree.
+export GOTOOLCHAIN=local GOENV=off GOFLAGS='' GONOSUMCHECK='' GONOSUMDB='' GOPRIVATE='' GOINSECURE='' GOWORK=off
+unset GOROOT
 
 # safe TEXT: one line, control characters visible. Everything that comes from the change and is printed passes through
 # safe (one line) or san (many lines), so no line of the change can look like a line of the judge.
@@ -234,19 +239,27 @@ EOF_PROT
 if [ "$probe" = no ] && [ -n "$changed" ]; then owner_view; fi
 
 # ---- environment of every run ---------------------------------------------------------------------------------
-gomodcache="$(go env GOMODCACHE)"
 command -v go >/dev/null || die "go is not installed"
+# The user's own module cache is only ever read: it seeds a private one (a proxy of files), and no run can see it writable.
+usermodcache="$(cd "$state" && go env GOMODCACHE)"
+case "${GOPROXY:-}" in
+"") GOPROXY="$(cd "$state" && go env GOPROXY)" ;;
+esac
+if [ -d "$usermodcache/cache/download" ]; then GOPROXY="file://$usermodcache/cache/download,$GOPROXY"; fi
+export GOPROXY
+# gomodcache: the judge's private copy, filled by its trusted steps; a run gets a copy of it of its own (rungomod).
+gomodcache="$state/modcache"
 mkdir -p "$gomodcache"
 
 # ---- the Go toolchain of every run: main's release, in a private copy no run can write -----------------------------
 # The release is the one the rules revision (main, never the change) names. It is resolved and copied here, before any code of the
 # change runs: into the judge's own state directory, mounted read-only in the sandbox. Every run has GOTOOLCHAIN=local, so no run
-# ever starts a toolchain from the module cache (which a run can write). A hash of every executable of the copy and a manifest of the
-# rest are taken now and checked after each run: a difference fails the judge.
+# ever starts a toolchain from a module cache. A hash of every file of the copy is taken now and checked after each run: a
+# difference fails the judge. The hash of a release is recorded on first use and compared on every later one.
 tcwant="$(g show "$rulesrev:go.mod" 2>/dev/null | awk '$1 == "go" { print $2; exit }')"
-tchost="$(go env GOROOT)"
+tchost="$(cd "$state" && go env GOROOT)"
 tcsource="$tchost"
-if [ -n "$tcwant" ] && [ "$(go env GOVERSION)" != "go$tcwant" ]; then
+if [ -n "$tcwant" ] && [ "$(cd "$state" && go env GOVERSION)" != "go$tcwant" ]; then
 	# A trusted step with its own private module cache: the toolchain is fetched and verified by Go's checksum database there.
 	mkdir -p "$state/tcache" "$state/tcwork"
 	if ! tcsource="$(cd "$state/tcwork" && env GOMODCACHE="$state/tcache" GOTOOLCHAIN="go$tcwant" GOWORK=off GOFLAGS=-modcacherw go env GOROOT 2>"$state/tc.log")"; then
@@ -257,18 +270,23 @@ goroot="$state/goroot"
 cp -a "$tcsource" "$goroot" || die "the Go toolchain could not be copied"
 chmod -R a-w "$goroot"
 gopath="$goroot/bin"
-tchave="$(env -i PATH=/usr/bin:/bin GOROOT="$goroot" GOTOOLCHAIN=local GOFLAGS= HOME="$state/home" "$goroot/bin/go" env GOVERSION)" || die "the Go toolchain copy does not run"
+tchave="$(cd "$state" && env -i PATH=/usr/bin:/bin GOROOT="$goroot" GOTOOLCHAIN=local GOFLAGS= HOME="$state/home" "$goroot/bin/go" env GOVERSION)" || die "the Go toolchain copy does not run"
 if [ -n "$tcwant" ] && [ "$tchave" != "go$tcwant" ]; then
 	die "the Go toolchain is $tchave, but $rulesrev names go$tcwant: the judge runs main's release or nothing"
 fi
-# tc_print: the toolchain copy as a hash: every executable and every tool binary in full, every other file by name, size and mode.
+# tc_print: the copy as one hash over the content of every file (and its path).
 tc_print() {
-	(cd "$goroot" && {
-		find bin pkg/tool -type f -exec sha256sum {} +
-		find . -type f -printf '%p %s %m\n'
-	} | LC_ALL=C sort | sha256sum)
+	(cd "$goroot" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -P4 -n200 sha256sum | LC_ALL=C sort | sha256sum)
 }
 tcprint="$(tc_print)"
+# Trust on first use: the hash a release had the first time this machine judged with it. A host toolchain that has changed since
+# (a replaced file) is refused; the stronger anchor is the pinned image digest of the pipeline.
+mkdir -p "$cache/toolchain-hash"
+if [ -e "$cache/toolchain-hash/$tchave" ]; then
+	[ "$(cat "$cache/toolchain-hash/$tchave")" = "$tcprint" ] || die "the Go toolchain $tchave is not what this machine judged with before (its recorded hash differs): refusing to run it"
+else
+	printf '%s\n' "$tcprint" >"$cache/toolchain-hash/$tchave"
+fi
 # tc_check: after a run, the copy is what it was.
 tc_check() {
 	[ "$(tc_print)" = "$tcprint" ] || die "a run changed the Go toolchain the judge runs with (a binary or a file of $goroot): no verdict can be trusted"
@@ -291,7 +309,7 @@ isolate() {
 		bwrap --die-with-parent --new-session --unshare-pid --unshare-ipc --unshare-uts \
 			--ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "${HOME:-/tmp}" \
 			--ro-bind "$goroot" "$goroot" --ro-bind "$gopath" "$gopath" --ro-bind "$cache" "$cache" \
-			--bind "$run" "$run" --bind "$rungocache" "$rungocache" --bind "$gomodcache" "$gomodcache" \
+			--bind "$run" "$run" --bind "$rungocache" "$rungocache"\
 			"$@" </dev/null || status=$?
 		reap
 		tc_check
@@ -530,12 +548,12 @@ pg_down() {
 
 # make_check DIR: the gates of DIR as one `make check`, isolated (the tool store is linked in by prepare).
 make_check() {
-	(cd "$1" && clean_run yes "$rungocache" "$gomodcache" "$run/home" "$run/tmp" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory check)
+	(cd "$1" && clean_run yes "$rungocache" "$rungomod" "$run/home" "$run/tmp" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory check)
 }
 
 # make_gate DIR GATE: one gate of DIR, isolated.
 make_gate() {
-	(cd "$1" && clean_run yes "$rungocache" "$gomodcache" "$run/home" "$run/tmp" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory "$2")
+	(cd "$1" && clean_run yes "$rungocache" "$rungomod" "$run/home" "$run/tmp" make SHELL=/bin/sh MAKEFLAGS= --no-print-directory "$2")
 }
 
 # run_gates DIR: the gates the base's Makefile lists (`make gates`), one at a time, each one's exit status observed here
@@ -545,6 +563,11 @@ make_gate() {
 failedgates=""
 gatereport=""
 run_gates() {
+	# A module cache of this run alone, a copy of the judge's private one: whatever a run writes there is gone with it.
+	rungomod="$run/gomod"
+	if [ -d "$rungomod" ]; then chmod -R u+w "$rungomod"; rm -rf "$rungomod"; fi
+	mkdir -p "$rungomod"
+	cp -a --reflink=auto "$gomodcache/." "$rungomod/" || die "the module cache of the run could not be made"
 	pg_up "$1"
 	if run_gates_in "$1"; then rg_result=0; else rg_result=$?; fi
 	pg_down
