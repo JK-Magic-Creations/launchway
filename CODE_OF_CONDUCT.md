@@ -36,7 +36,9 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at a private message to the maintainers through the private vulnerability reporting form of the repository host, with the word "conduct" in the title. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the maintainers through the contact given in [SUPPORT.md](SUPPORT.md). Conduct reports are not security reports: do not use the security reporting route for them.
+
+<!-- TODO(coordinator): SUPPORT.md has no non-personal conduct contact yet. Add one there (a project mailbox or a private form); do not publish a personal address or a made-up one. --> All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

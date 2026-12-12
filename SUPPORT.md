@@ -10,7 +10,9 @@ to upgrade and no version to support. This page says where to ask and what to ex
 - **A bug or a feature request:** open an issue. Say which commit you are on, and remove secrets
   and private addresses from anything you paste.
 - **A security problem:** privately, as [SECURITY.md](SECURITY.md) describes. Never in an issue.
-- **Conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- **Conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Conduct reports go to the maintainers and are separate from security reports. A public contact for them is not set up yet.
+
+<!-- TODO(coordinator): add the conduct contact here. No non-personal contact exists yet, so none is listed. -->
 
 The project is maintained by one person ([GOVERNANCE.md](GOVERNANCE.md)): answers are given on a
 best-effort basis, with no response-time commitment except for security reports.

@@ -6,7 +6,7 @@ This is a plain-language summary, not legal advice, and it is not the license. T
 
 ## Free and open source
 
-Launchway is released under the GNU Affero General Public License, version 3 (AGPL-3.0). The copyright is held by JK Magic Creations. **Every feature is in the open-source release, and nothing is held back for paying customers.** The paid part is support.
+Launchway is released under the GNU Affero General Public License, version 3 (AGPL-3.0-only). The copyright is held by JK Magic Creations. **Every feature is in the open-source release, and nothing is held back for paying customers.** The paid part is support.
 
 ## What you can do without asking
 

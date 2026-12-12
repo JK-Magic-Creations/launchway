@@ -31,7 +31,7 @@ It must pass with no findings. It runs exactly what the pipeline runs.
 
 ## License and contributor license agreement
 
-The code is under the GNU Affero General Public License, version 3 (AGPL-3.0); see [LICENSE](LICENSE), and [LICENSING.md](LICENSING.md) for what that means in plain words. JK Magic Creations, which owns Launchway, also offers a commercial license to organizations that cannot accept the AGPL's terms.
+The code is under the GNU Affero General Public License, version 3 (AGPL-3.0-only); see [LICENSE](LICENSE), and [LICENSING.md](LICENSING.md) for what that means in plain words. JK Magic Creations, which owns Launchway, also offers a commercial license to organizations that cannot accept the AGPL's terms.
 
 To make that possible, every contributor agrees to the [contributor license agreement](CLA.md) (CLA):
 

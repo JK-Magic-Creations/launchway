@@ -7,10 +7,10 @@ lawyer.
 ## Launchway is free and open source
 
 Launchway is released under the [GNU Affero General Public License, version 3](LICENSE)
-(AGPL-3.0). The copyright is held by JK Magic Creations; see [COPYRIGHT](COPYRIGHT).
+(AGPL-3.0-only). The copyright is held by JK Magic Creations; see [COPYRIGHT](COPYRIGHT).
 
 **Every feature is in the open-source release. Nothing is held back for paying customers.** That
-is a standing decision of the owner, not a temporary offer. The paid part is support.
+The paid part is support.
 
 ## What you can do without asking anyone
 
