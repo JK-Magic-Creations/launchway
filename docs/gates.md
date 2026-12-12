@@ -111,11 +111,26 @@ The judge cannot protect the file that runs it, so the trust root sits outside t
 - treat status 4 as **never merge automatically**: it needs an explicit approve-despite action by the owner, who is shown the items above (the failing gates, the protected diff, the comparison and the new rules). Status 3 is an approval of a change that passes; status 4 is an approval of a change that the base cannot judge;
 - treat nothing but the exit status and your own recomputed diff as evidence: the judge prints what comes from the change only through a sanitiser (control characters made visible, every such line prefixed with `| `, the owner view delimited by a random per-run token), and writes `bin/judge-summary.json` and `bin/judge-owner-view.diff` as its very last action, but a log, a summary or a diff file is for people and can be forged by anything that outlives the judge;
 - recompute the protected-path diff itself, mode included, from the two commits, and act on the judge's exit status only: `bin/judge-summary.json` is a convenience for people, not evidence;
-- never restore a cache written by a change's run into a judge run or into a run on `main`. The judge itself reads no cache of the pipeline (its step has no `cache` entry) and keeps its own, which only its trusted step writes. The other steps of `.launchway/pipeline.yaml` key the `go` cache by `go.sum` with `fallback: latest`, and the `format` step saves it on every push and pull request, so today a pull request's run can seed the cache that a run on `main` restores: that does not yet hold, and the platform must keep a cache written by a pull request out of every other run's restore set (or the `format` step must stop saving it);
+- never restore a cache written by a change's run into a judge run or into a run on `main`. The judge itself reads no cache of the pipeline (its step has no `cache` entry) and keeps its own, which only its trusted step writes. On the platform today a pull request's run reads its own scope and then the default branch's, and writes only its own scope, so a pull request can never put anything where a run on `main` will read it; the pipeline's keys are exact (`fallback: none`) and the `format` step is the one that saves the `go` cache;
 - restrict the network of the run to the module proxy: the judge does not unshare the network (the module download and the pinned tool downloads need it), so the platform's egress rules are the only limit;
 - run the judge, and so the change's check, in a sandbox: a separate user or read-only mounts of everything but the run's own directories, a private `/tmp`, read-only caches (a cache the tests can write is a cache they can poison), a control group that is killed afterwards (a process that leaves its session survives the judge's own cleanup), no credentials, and egress limited to the module proxy. The tests of a change are code that runs there; the judge can check what they left behind but not what they read or sent. `scripts/ci/judge.sh` uses bubblewrap when it finds it and says so on its first line.
 
 Everything that remains possible from inside a change is a change to a protected path, and each of those needs the owner.
+
+### Running on the platform
+
+`.launchway/pipeline.yaml` is written in the syntax the platform accepts today (`launchway validate` reports nothing). What the platform cannot say yet, and what the pipeline uses instead, is listed in [what the pipeline needs that the platform does not express yet](platform-gaps.md). The two that matter for the judge: the judge step runs the target branch's copy of `scripts/ci/judge.sh`, and without a sandbox in the step's pod the judge refuses the outcomes that ask for approval (status 3 and 4 become status 1), so a protected change shows a red `kernel/judge` check and is merged by the owner's administrator bypass, with a recorded reason, after reading the diff of the protected paths.
+
+#### Hosting-side settings
+
+Set these on the repository that hosts the kernel (the names of the checks are `kernel/<step>`, `kernel` being the pipeline's name):
+
+1. Make `main` a protected branch.
+2. Merge rules for `main`: required checks `kernel/judge`, `kernel/format`, `kernel/generated`, `kernel/architecture`, `kernel/lint`, `kernel/shell`, `kernel/docs`, `kernel/dependencies`, `kernel/secrets`, `kernel/judge-test`, `kernel/test`; one required approval, from the operator role at least; no self-approval; the head must be up to date; resolved threads; dismiss stale approvals on a new push; no merge queue needed.
+3. Leave the pipeline's `on.pull_request` in place and make sure the pipeline of the default branch has it: a pull request runs the default branch's pipeline, so a change cannot rewrite its own checks.
+4. Administrator bypass allowed for the owner only, and for no one else: it is the approval path for protected changes (status 3 and 4).
+5. Cache policy: the platform's default scoping (a pull request writes only its own scope) is what the judge relies on; do not widen it.
+6. Give the runner's checkout an `origin` remote it can read, and the network egress of the steps only to the module proxy and the tool sources.
 
 ## Later
 

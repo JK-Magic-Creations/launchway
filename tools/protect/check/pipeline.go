@@ -16,21 +16,20 @@ import (
 // The closed lists of keys a pipeline may hold. A key outside them (when, if, branches, filters and the
 // like on a step) is refused, because it could make a gate run less often than every time.
 func topKeys() []string {
-	return []string{"pipeline", "on", "supersede", "defaults", "containers", "steps"}
+	return []string{"pipeline", "on", "supersede", "containers", "steps"}
 }
 func stepKeys() []string {
-	return []string{"description", "cache", "run", "resources", "timeout", "needs", "services"}
+	return []string{"description", "cache", "run", "resources", "timeout", "needs", "container", "image"}
 }
 func cacheKeys() []string {
-	return []string{"name", "paths", "key", "fallback", "max_age", "save"}
+	return []string{"name", "paths", "key", "fallback", "save"}
 }
-func cacheKeyKeys() []string { return []string{"files", "text", "versions"} }
+func cacheKeyKeys() []string { return []string{"files", "text"} }
 func resourceKeys() []string { return []string{"cpu", "cpu_limit", "memory", "memory_limit"} }
 func containerKeys() []string {
 	return []string{"image", "service", "env", "command", "ready", "cpu", "memory"}
 }
-func readyKeys() []string    { return []string{"run", "every", "within"} }
-func defaultsKeys() []string { return []string{"image"} }
+func readyKeys() []string { return []string{"run", "every", "within"} }
 
 // pinnedByDigest matches an image reference that names its content: a tag alone can move.
 var pinnedByDigest = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
@@ -73,7 +72,6 @@ func PipelineFindings(text string) []string {
 		return []string{report.Text(err)}
 	}
 	out := unknownKeys("pipeline", doc, topKeys())
-	out = append(out, unknownKeys("defaults", asMap(doc["defaults"]), defaultsKeys())...)
 	out = append(out, containerFindings(asMap(doc["containers"]))...)
 	steps := asMap(doc["steps"])
 	names := make([]string, 0, len(steps))
@@ -84,10 +82,13 @@ func PipelineFindings(text string) []string {
 	for _, name := range names {
 		step := asMap(steps[name])
 		out = append(out, unknownKeys("step "+name, step, stepKeys())...)
-		for _, svc := range stringList(step["services"]) {
-			if _, ok := asMap(doc["containers"])[svc]; !ok {
-				out = append(out, fmt.Sprintf("step %s names the service %q, which is not a container of the pipeline", name, svc))
+		if c := as[string](step["container"]); c != "" {
+			if _, ok := asMap(doc["containers"])[c]; !ok {
+				out = append(out, fmt.Sprintf("step %s runs in the container %q, which is not a container of the pipeline", name, c))
 			}
+		}
+		if image := as[string](step["image"]); image != "" && !pinnedByDigest.MatchString(image) {
+			out = append(out, fmt.Sprintf("step %s: the image %q is not pinned by digest (@sha256:...)", name, image))
 		}
 		out = append(out, unknownKeys("step "+name+" resources", asMap(step["resources"]), resourceKeys())...)
 		caches := as[[]any](step["cache"])

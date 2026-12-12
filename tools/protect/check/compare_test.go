@@ -279,7 +279,11 @@ func TestPipelineLoosening(t *testing.T) {
 		{"an unknown cache key", p, "        paths: [a]\n", "        paths: [a]\n        skip: true\n", `the key "skip"`},
 		{"an unknown resource key", p, "{ cpu: 1, memory: 1Gi }", "{ cpu: 1, gpu: 1 }", `the key "gpu"`},
 		{"an unknown cache key key", p, "{ files: [go.sum], text: t }", "{ files: [go.sum], when: x }", `the key "when"`},
-		{"an unknown defaults key", p, "steps:\n", "defaults:\n  shell: sh\nsteps:\n", `the key "shell"`},
+		{"a defaults key, which the platform does not have", p, "steps:\n", "defaults:\n  image: x\nsteps:\n", `the key "defaults"`},
+		{"a services key, which the platform does not have", p, "    description: d\n", "    description: d\n    services: []\n", `the key "services"`},
+		{"a max_age key, which the platform does not have", p, "        paths: [a]\n", "        paths: [a]\n        max_age: 7d\n", `the key "max_age"`},
+		{"an image that is not pinned", p, "    description: d\n", "    description: d\n    image: golang:1.27\n", "not pinned by digest"},
+		{"a container the pipeline lacks", p, "    description: d\n", "    description: d\n    container: nothing\n", "not a container of the pipeline"},
 		{"a pipeline that does not parse", p, "", "steps: [\n", "does not parse"},
 		{"a step added", p, "steps:\n", "steps:\n  extra:\n    run: |\n      make fmt\n", ""},
 		{"a branch added", p, `[main, "feat/*"]`, `[main, "feat/*", "fix/*"]`, ""},
@@ -326,8 +330,7 @@ const pinnedService = "docker.io/library/postgres:17@sha256:57a828ad76b719bbed49
 
 // withService adds a container and a step that names it to the base pipeline.
 func withService(image, extra string) string {
-	pipeline := strings.Replace(basePipeline, "steps:\n", "containers:\n  db:\n    image: "+image+"\n    service: true\n"+extra+"steps:\n", 1)
-	return strings.Replace(pipeline, "    needs: [format]\n", "    needs: [format]\n    services: [db]\n", 1)
+	return strings.Replace(basePipeline, "steps:\n", "containers:\n  db:\n    image: "+image+"\n    service: true\n"+extra+"steps:\n", 1)
 }
 
 func TestPipelineAcceptsServicesPinnedByDigest(t *testing.T) {
@@ -339,12 +342,11 @@ func TestPipelineAcceptsServicesPinnedByDigest(t *testing.T) {
 
 func TestPipelineRefusesAServiceThatIsNotPinnedOrNotPermitted(t *testing.T) {
 	for name, c := range map[string]struct{ pipeline, want string }{
-		"a tag only":         {withService("docker.io/library/postgres:17", ""), "not pinned by digest"},
-		"no image":           {withService("''", ""), "not pinned by digest"},
-		"a short digest":     {withService("docker.io/library/postgres@sha256:abc", ""), "not pinned by digest"},
-		"another key":        {withService(pinnedService, "    privileged: true\n"), `the key "privileged"`},
-		"another ready key":  {withService(pinnedService, "    ready:\n      skip: true\n"), `the key "skip"`},
-		"an unknown service": {strings.Replace(withService(pinnedService, ""), "services: [db]", "services: [other]", 1), "not a container"},
+		"a tag only":        {withService("docker.io/library/postgres:17", ""), "not pinned by digest"},
+		"no image":          {withService("''", ""), "not pinned by digest"},
+		"a short digest":    {withService("docker.io/library/postgres@sha256:abc", ""), "not pinned by digest"},
+		"another key":       {withService(pinnedService, "    privileged: true\n"), `the key "privileged"`},
+		"another ready key": {withService(pinnedService, "    ready:\n      skip: true\n"), `the key "skip"`},
 	} {
 		got := strings.Join(check.PipelineFindings(c.pipeline), "\n")
 		if !strings.Contains(got, c.want) {

@@ -11,6 +11,8 @@
 # The shape: the quick gates run side by side, each in a pod of its own; the tests wait for all of them. Every
 # step blocks: there is no on_failure and no step that only reports.
 #
+# What today's platform cannot say, and what is used meanwhile, is written down in docs/platform-gaps.md.
+#
 # TODO (docs): the documentation check covers relative links, anchors and spelling. Links to other sites and a
 # rendered documentation site are not checked yet.
 # TODO (tests): the test step runs every package in one pod. When the suite outgrows one pod, deal the packages
@@ -23,15 +25,14 @@ on:
 # A newer push to the same branch cancels the older run still going.
 supersede: true
 
-# Go 1.27.4, by digest.
-defaults:
-  image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
-
-# The throwaway PostgreSQL of the tests: the same image and settings as scripts/ci/test-postgres.sh starts on a laptop. A service
-# starts with the pod of every step that does not name its services, so every step that does not need it says `services: []`.
+# The throwaway PostgreSQL of the tests: the same image and settings as scripts/ci/test-postgres.sh starts on a laptop. The platform
+# starts every service in the pod of every step (a step cannot name the services it needs), so every step has the database.
 # The server's login is a superuser that the test helper uses only to make the three database logins and the databases; the tests
 # connect as the application login. Not credentials of anything.
 containers:
+  # Go 1.27.4, by digest: the image every step runs in.
+  go:
+    image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
   test-postgres:
     image: docker.io/library/postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
     service: true
@@ -58,27 +59,28 @@ steps:
   # ---- the judge: main's gates over main's protected files and this change's others --------------------
   judge:
     description: The gates of the target branch judge this change; protected paths need the owner's approval
-    services: [test-postgres]
+    container: go
     run: |
-      sh scripts/ci/judge.sh refs/remotes/origin/main
+      if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow; fi
+      git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+      git show refs/remotes/origin/main:scripts/ci/judge.sh > /tmp/judge-of-main.sh
+      sh /tmp/judge-of-main.sh refs/remotes/origin/main
     resources: { cpu: 2, cpu_limit: 3, memory: 4Gi, memory_limit: 8Gi }
     timeout: 40m
 
   # ---- quick gates ---------------------------------------------------------------------------------
   format:
     description: gofmt and goimports, go vet, go mod tidy
-    services: []
+    container: go
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
         key: { files: ["go.sum"], text: go-1.27 }
-        fallback: latest
-        max_age: 7d
+        fallback: none
       - name: tools
         paths: [bin/tools]
-        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        key: { files: [Makefile], text: tools }
         fallback: none
-        max_age: 30d
     run: |
       . scripts/ci/go-env.sh
       make fmt vet tidy
@@ -87,19 +89,17 @@ steps:
 
   generated:
     description: The committed query code is what sqlc generates from the queries
-    services: []
+    container: go
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
         key: { files: ["go.sum"], text: go-1.27 }
-        fallback: latest
-        max_age: 7d
+        fallback: none
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        key: { files: [Makefile], text: tools }
         fallback: none
-        max_age: 30d
     run: |
       . scripts/ci/go-env.sh
       make generated
@@ -108,13 +108,12 @@ steps:
 
   architecture:
     description: Import rules, banned calls, forbidden comments, tolerated-list files, this pipeline against the Makefile, the migrations
-    services: [test-postgres]
+    container: go
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
         key: { files: ["go.sum"], text: go-1.27 }
-        fallback: latest
-        max_age: 7d
+        fallback: none
         save: never
     run: |
       . scripts/ci/go-env.sh
@@ -124,19 +123,17 @@ steps:
 
   lint:
     description: golangci-lint with the strict configuration, no baseline
-    services: []
+    container: go
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
         key: { files: ["go.sum"], text: go-1.27 }
-        fallback: latest
-        max_age: 7d
+        fallback: none
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        key: { files: [Makefile], text: tools }
         fallback: none
-        max_age: 30d
     run: |
       . scripts/ci/go-env.sh
       make lint
@@ -145,13 +142,12 @@ steps:
 
   shell:
     description: shellcheck over every script
-    services: []
+    container: go
     cache:
       - name: tools
         paths: [bin/tools]
-        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        key: { files: [Makefile], text: tools }
         fallback: none
-        max_age: 30d
     run: |
       . scripts/ci/go-env.sh
       make lint-shell
@@ -160,19 +156,17 @@ steps:
 
   docs:
     description: Relative links, anchors and spelling in the Markdown
-    services: []
+    container: go
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
         key: { files: ["go.sum"], text: go-1.27 }
-        fallback: latest
-        max_age: 7d
+        fallback: none
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        key: { files: [Makefile], text: tools }
         fallback: none
-        max_age: 30d
     run: |
       . scripts/ci/go-env.sh
       make docs
@@ -181,19 +175,17 @@ steps:
 
   dependencies:
     description: Reachable known vulnerabilities, and the licence of every dependency
-    services: []
+    container: go
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
         key: { files: ["go.sum"], text: go-1.27 }
-        fallback: latest
-        max_age: 7d
+        fallback: none
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        key: { files: [Makefile], text: tools }
         fallback: none
-        max_age: 30d
     run: |
       . scripts/ci/go-env.sh
       make vulncheck licenses
@@ -202,13 +194,12 @@ steps:
 
   secrets:
     description: No secret anywhere in the Git history
-    services: []
+    container: go
     cache:
       - name: tools
         paths: [bin/tools]
-        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        key: { files: [Makefile], text: tools }
         fallback: none
-        max_age: 30d
     run: |
       . scripts/ci/go-env.sh
       make secrets
@@ -217,13 +208,12 @@ steps:
 
   judge-test:
     description: The real judge on a fresh clone, end to end - a README change passes, a protected change needs the owner
-    services: [test-postgres]
+    container: go
     cache:
       - name: tools
         paths: [bin/tools]
-        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        key: { files: [Makefile], text: tools }
         fallback: none
-        max_age: 30d
     run: |
       . scripts/ci/go-env.sh
       make judge-e2e
@@ -235,20 +225,18 @@ steps:
   # floor of 80% for every package. It waits for every quick gate.
   test:
     description: Every test under the race detector, and the coverage floor
-    services: [test-postgres]
+    container: go
     needs: [format, generated, architecture, lint, shell, docs, dependencies, secrets, judge-test]
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
         key: { files: ["go.sum"], text: go-1.27 }
-        fallback: latest
-        max_age: 7d
+        fallback: none
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { versions: ["grep -E '_VERSION :=' Makefile"], text: tools }
+        key: { files: [Makefile], text: tools }
         fallback: none
-        max_age: 30d
     run: |
       . scripts/ci/go-env.sh
       make test

@@ -30,9 +30,10 @@ var (
 
 // pipelineStep is the part of a step this check reads.
 type pipelineStep struct {
-	Run      string    `yaml:"run"`
-	Needs    []string  `yaml:"needs"`
-	Services *[]string `yaml:"services"`
+	Run       string   `yaml:"run"`
+	Needs     []string `yaml:"needs"`
+	Container string   `yaml:"container"`
+	Image     string   `yaml:"image"`
 }
 
 type pipelineDoc struct {
@@ -68,21 +69,29 @@ func pipelineFindings(root string) ([]string, error) {
 	return append(out, pinFindings(string(makefile))...), nil
 }
 
-// judgeServiceFindings holds the judge step to the services rule like any other step, and checks the wiring that gives
-// the judge the service's address: the step runs only the judge line, so the judge itself must read the address from the
-// file the other steps source, and that file must export it.
+// hasService says whether the pipeline declares a service container (the throwaway database of the tests).
+func isService(container map[string]any) bool {
+	service, ok := container["service"].(bool)
+	return ok && service
+}
+
+func hasService(doc pipelineDoc) bool {
+	for _, c := range doc.Containers {
+		if m, ok := c.(map[string]any); ok && isService(m) {
+			return true
+		}
+	}
+	return false
+}
+
+// judgeServiceFindings checks the wiring that gives the judge the service's address: the platform starts every
+// service in every step's pod, and the judge step runs only the judge line, so the judge itself must read the address
+// from the file the other steps source, and that file must export it.
 func judgeServiceFindings(doc pipelineDoc, root string) []string {
-	if len(doc.Containers) == 0 {
+	if !hasService(doc) {
 		return nil
 	}
-	step, ok := doc.Steps[judgeStep]
-	if !ok {
-		return nil
-	}
-	if step.Services == nil {
-		return []string{"step judge does not name its services: a service starts in every step that does not, so say `services: []`"}
-	}
-	if len(*step.Services) == 0 {
+	if _, ok := doc.Steps[judgeStep]; !ok {
 		return nil
 	}
 	var out []string
@@ -91,7 +100,7 @@ func judgeServiceFindings(doc pipelineDoc, root string) []string {
 		return []string{"scripts/ci/judge.sh is needed to check the judge step's wiring, and cannot be read"}
 	}
 	if !strings.Contains(string(judge), "scripts/ci/go-env.sh") {
-		out = append(out, "step judge names a service, but scripts/ci/judge.sh does not read its address from scripts/ci/go-env.sh")
+		out = append(out, "the pipeline has a service, but scripts/ci/judge.sh does not read its address from scripts/ci/go-env.sh")
 	}
 	env, err := os.ReadFile(filepath.Clean(filepath.Join(root, "scripts", "ci", "go-env.sh")))
 	if err != nil {
@@ -137,6 +146,25 @@ func makeTargets(makefile string) (gates []string, defined map[string]bool) {
 	return gates, defined
 }
 
+// imageFindings requires every step to say what it runs in: an image (pinned by digest, checked elsewhere) or a
+// container of the pipeline that is not a service.
+func imageFindings(name string, step pipelineStep, containers map[string]any) []string {
+	switch {
+	case step.Container == "" && step.Image == "":
+		return []string{fmt.Sprintf("step %s runs in no image: name a container of the pipeline or an image", name)}
+	case step.Container == "":
+		return nil
+	}
+	c, ok := containers[step.Container].(map[string]any)
+	if !ok {
+		return []string{fmt.Sprintf("step %s runs in the container %q, which the pipeline does not define", name, step.Container)}
+	}
+	if isService(c) {
+		return []string{fmt.Sprintf("step %s runs in the container %q, which is a service", name, step.Container)}
+	}
+	return nil
+}
+
 // stepFindings compares what the steps run with the gates, and checks the order.
 func stepFindings(doc pipelineDoc, makefile string) []string {
 	gates, defined := makeTargets(makefile)
@@ -157,9 +185,7 @@ func stepFindings(doc pipelineDoc, makefile string) []string {
 	sort.Strings(names)
 	for _, name := range names {
 		step := doc.Steps[name]
-		if len(doc.Containers) > 0 && step.Services == nil {
-			out = append(out, fmt.Sprintf("step %s does not name its services: a service starts in every step that does not, so say `services: []`", name))
-		}
+		out = append(out, imageFindings(name, step, doc.Containers)...)
 		targets, bad := stepTargets(step.Run, defined)
 		for _, b := range bad {
 			out = append(out, fmt.Sprintf("step %s runs %q, which is not a make target of the Makefile", name, b))
@@ -178,8 +204,18 @@ func stepFindings(doc pipelineDoc, makefile string) []string {
 // belongs to the change, and the pipeline file and the script are the target branch's.
 const (
 	judgeStep = "judge"
-	judgeLine = "sh scripts/ci/judge.sh refs/remotes/origin/main"
+	judgeLine = "sh /tmp/judge-of-main.sh refs/remotes/origin/main"
 )
+
+// judgeSetupLines are the only other lines the judge step may run: the platform checks out one commit, the judge needs the
+// whole history and the target branch as origin/main, and the judge that runs is the target branch's own copy of the script,
+// never the change's. They are in the pipeline file, which the platform takes from the target branch, and not in a script
+// of the change.
+var judgeSetupLines = map[string]bool{
+	`if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow; fi`: true,
+	`git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main'`:                   true,
+	`git show refs/remotes/origin/main:scripts/ci/judge.sh > /tmp/judge-of-main.sh`:                    true,
+}
 
 // judgeStepFindings requires the judge step to exist, to be the first step of the file and to run only the judge
 // line; no other step may run the judge.
@@ -205,8 +241,8 @@ func judgeStepFindings(raw []byte) []string {
 				out = append(out, f)
 			}
 		}
-		if name == judgeStep && strings.TrimSpace(step.Run) == "" {
-			out = append(out, "step judge runs nothing")
+		if name == judgeStep && !strings.Contains(step.Run, judgeLine) {
+			out = append(out, "step judge does not run "+judgeLine)
 		}
 	}
 	return out
@@ -218,9 +254,9 @@ func judgeLineFinding(step, line string) string {
 	switch {
 	case line == "" || strings.HasPrefix(line, "#"):
 		return ""
-	case step == judgeStep && line != judgeLine:
-		return "step judge runs " + line + ", and only " + judgeLine + " is allowed"
-	case step != judgeStep && (strings.Contains(line, "scripts/ci/judge.sh") || line == "make judge"):
+	case step == judgeStep && line != judgeLine && !judgeSetupLines[line]:
+		return "step judge runs " + line + ", and only " + judgeLine + " (after the three setup lines) is allowed"
+	case step != judgeStep && (strings.Contains(line, "scripts/ci/judge.sh") || strings.Contains(line, "judge-of-main.sh") || line == "make judge"):
 		return "step " + step + " runs the judge, which only step judge may"
 	}
 	return ""
@@ -327,16 +363,20 @@ tools:
 `
 
 const goodPipeline = `pipeline: x
-defaults:
-  image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
+containers:
+  go:
+    image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
 steps:
   judge:
-    run: sh scripts/ci/judge.sh refs/remotes/origin/main
+    container: go
+    run: sh /tmp/judge-of-main.sh refs/remotes/origin/main
   format:
+    container: go
     run: |
       . scripts/ci/go-env.sh
       make fmt
   test:
+    container: go
     needs: [format]
     run: make test
 `
@@ -364,12 +404,16 @@ var pipelineFixtures = []struct {
 	edit func(string, string) (string, string)
 	want string
 }{
-	{"a first step that is not the judge", replace("  judge:\n    run: sh scripts/ci/judge.sh refs/remotes/origin/main\n  format:", "  format:"), "the first step must be judge"},
-	{"a judge that runs a make target", replace("run: sh scripts/ci/judge.sh refs/remotes/origin/main", "run: make fmt"), "only sh scripts/ci/judge.sh"},
-	{"a judge against another base", replace("origin/main", "origin/dev"), "only sh scripts/ci/judge.sh"},
-	{"a judge that sources the change", replace("run: sh scripts/ci/judge.sh refs/remotes/origin/main", "run: |\n      . scripts/ci/go-env.sh\n      sh scripts/ci/judge.sh refs/remotes/origin/main"), "only sh scripts/ci/judge.sh"},
+	{"a first step that is not the judge", replace("  judge:\n    container: go\n    run: sh /tmp/judge-of-main.sh refs/remotes/origin/main\n  format:", "  format:"), "the first step must be judge"},
+	{"a judge that runs a make target", replace("run: sh /tmp/judge-of-main.sh refs/remotes/origin/main", "run: make fmt"), "only sh /tmp/judge-of-main.sh"},
+	{"a judge that only fetches", replace("run: sh /tmp/judge-of-main.sh refs/remotes/origin/main", "run: git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main'"), "does not run sh /tmp/judge-of-main.sh"},
+	{"a judge with another fetch", replace("run: sh /tmp/judge-of-main.sh refs/remotes/origin/main", "run: |\n      git fetch origin evil\n      sh /tmp/judge-of-main.sh refs/remotes/origin/main"), "only sh /tmp/judge-of-main.sh"},
+	{"a judge against another base", replace("origin/main", "origin/dev"), "only sh /tmp/judge-of-main.sh"},
+	{"a judge that sources the change", replace("run: sh /tmp/judge-of-main.sh refs/remotes/origin/main", "run: |\n      . scripts/ci/go-env.sh\n      sh /tmp/judge-of-main.sh refs/remotes/origin/main"), "only sh /tmp/judge-of-main.sh"},
 	{"another step that runs make judge", replace("make fmt", "make judge"), "only step judge may"},
 	{"another step that runs the judge", replace("make fmt", "sh scripts/ci/judge.sh refs/heads/main"), "only step judge may"},
+	{"another step that runs main's copy of the judge", replace("make fmt", "sh /tmp/judge-of-main.sh refs/remotes/origin/main"), "only step judge may"},
+	{"a judge that runs the change's own script", replace("run: sh /tmp/judge-of-main.sh refs/remotes/origin/main", "run: sh scripts/ci/judge.sh refs/remotes/origin/main"), "only sh /tmp/judge-of-main.sh"},
 	{"a step that may fail", replace("    needs: [format]", "    needs: [format]\n    on_failure: continue"), "may fail without stopping"},
 	{"an unpinned image", replace("golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666", "golang:1.27.4"), "not pinned by digest"},
 	{"a step that runs something else", replace("make test", "go test ./..."), "not a make target"},
@@ -380,7 +424,12 @@ var pipelineFixtures = []struct {
 	{"a moving tool version", replace("@$(GO_VERSION)", "@latest"), "moving version"},
 	{"a tool without a version", replace("example.com/tool@$(GO_VERSION)", "example.com/tool"), "has no version"},
 	{"an inexact version", replace("v1.2.3", "v1.2"), "not an exact version"},
-	{"a step that does not name its services", replace("steps:\n", "containers:\n  db:\n    image: docker.io/library/postgres:17@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5\n    service: true\nsteps:\n"), "does not name its services"},
+	{"a step that runs in no image", replace("  test:\n    container: go\n", "  test:\n"), "runs in no image"},
+	{"a step in a container the pipeline lacks", replace("  test:\n    container: go\n", "  test:\n    container: other\n"), "which the pipeline does not define"},
+	{"a step that runs in a service", func(m, p string) (string, string) {
+		p = strings.Replace(p, "steps:\n", "  db:\n    image: docker.io/library/postgres:17@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5\n    service: true\nsteps:\n", 1)
+		return m, strings.Replace(p, "  test:\n    container: go\n", "  test:\n    container: db\n", 1)
+	}, "which is a service"},
 	{"no gates list", replace("GATES := fmt test", "# none"), "no GATES list"},
 	{"a when filter on a step", replace("    needs: [format]", "    needs: [format]\n    when: branch == main"), `the key "when"`},
 	{"an if filter on a step", replace("    needs: [format]", "    needs: [format]\n    if: always"), `the key "if"`},
@@ -440,11 +489,8 @@ func withoutComments(text string) string {
 // the file the other steps source. A step that names the service while the judge or that file does not carry the address
 // would fail every verdict once merged.
 func TestPipelineJudgeStepReceivesTheServiceAddress(t *testing.T) {
-	const container = "containers:\n  db:\n    image: docker.io/library/postgres:17@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5\n    service: true\nsteps:\n"
+	const container = "  db:\n    image: docker.io/library/postgres:17@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5\n    service: true\nsteps:\n"
 	pipeline := strings.Replace(goodPipeline, "steps:\n", container, 1)
-	pipeline = strings.Replace(pipeline, "  judge:\n", "  judge:\n    services: [db]\n", 1)
-	pipeline = strings.Replace(pipeline, "  format:\n", "  format:\n    services: []\n", 1)
-	pipeline = strings.Replace(pipeline, "  test:\n", "  test:\n    services: []\n", 1)
 	files := func(judge, env string) map[string]string {
 		return map[string]string{
 			"Makefile":             goodMakefile,
