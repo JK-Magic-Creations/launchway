@@ -60,8 +60,9 @@ func TestARegistryRefusesWhatItCannotRun(t *testing.T) {
 func TestAQueueNeedsItsPartsAndSealsTheRegistry(t *testing.T) {
 	w := newWorld(t, nil, nil)
 	for name, cfg := range map[string]Config{
-		"no cell":     {Registry: w.reg, Clock: w.clock},
-		"no registry": {Cell: w.cell, Clock: w.clock},
+		"no cell":     {Registry: w.reg, Crypt: w.keys, Clock: w.clock},
+		"no registry": {Cell: w.cell, Crypt: w.keys, Clock: w.clock},
+		"no keys":     {Cell: w.cell, Registry: w.reg, Clock: w.clock},
 		"no clock":    {Cell: w.cell, Registry: w.reg},
 	} {
 		if _, err := NewQueue(cfg); err == nil {

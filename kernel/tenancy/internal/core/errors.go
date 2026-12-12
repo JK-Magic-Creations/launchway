@@ -23,8 +23,6 @@ const (
 	ErrInvalidSlug Err = "tenancy: invalid slug"
 	// ErrReservedSlug means a slug is a name kept for the product's own addresses.
 	ErrReservedSlug Err = "tenancy: reserved slug"
-	// ErrInvalidName means a display name is empty, padded or too long.
-	ErrInvalidName Err = "tenancy: invalid name"
 	// ErrInvalidKey means an idempotency key is shorter or longer than the limits.
 	ErrInvalidKey Err = "tenancy: invalid idempotency key"
 

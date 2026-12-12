@@ -327,6 +327,7 @@ func (q *Queue) forgetScope(org uuid.UUID) {
 func (q *Queue) visitScope(ctx context.Context, scope tenancy.Scope, want int, again bool) (got []*claimed, locked bool, err error) {
 	org := scope.Organization().ID()
 	q.obs.Round("claim")
+	q.warm(ctx, scope) // the key service is called, when it must be, before the transaction that holds the Organization's locks
 	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		got, locked, err = q.claimIn(ctx, tx, scope, want, again)
 		return err
@@ -387,7 +388,11 @@ func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 			return nil, false, cerr
 		}
 		for _, row := range rows {
-			got = append(got, &claimed{scope: scope, id: row.ID, kind: row.Topic, version: int(row.PayloadVersion), payload: row.Payload, fence: row.Fence,
+			body, oerr := q.openPayload(ctx, tx, scope, row.ID, row.PayloadSealed)
+			if oerr != nil {
+				return nil, false, oerr
+			}
+			got = append(got, &claimed{scope: scope, id: row.ID, kind: row.Topic, version: int(row.PayloadVersion), payload: body, fence: row.Fence,
 				attempt: int(row.Attempts), releases: int(row.Releases), max: int(row.MaxAttempts), timeout: time.Duration(row.TimeoutMs) * time.Millisecond,
 				waited: time.Duration(row.WaitedMs) * time.Millisecond})
 		}

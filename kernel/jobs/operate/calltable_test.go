@@ -9,7 +9,9 @@ package operate
 import (
 	"context"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
 )
 
@@ -406,7 +408,7 @@ func collectjobsdbExtendLeaseParams(dst *[]string, v jobsdb.ExtendLeaseParams) {
 }
 
 func collectjobsdbFailJobParams(dst *[]string, v jobsdb.FailJobParams) {
-	call.Text(dst, v.LastError)
+	call.Bytes(dst, v.LastErrorSealed.Bytes())
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }
@@ -433,7 +435,7 @@ func collectjobsdbInsertJobParams(dst *[]string, v jobsdb.InsertJobParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Topic)
-	call.Bytes(dst, v.Payload)
+	call.Bytes(dst, v.PayloadSealed.Bytes())
 	call.TextPtr(dst, v.DedupKey)
 }
 
@@ -495,7 +497,7 @@ func collectjobsdbListStuckRow(dst *[]string, v jobsdb.ListStuckRow) {
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Topic)
 	call.Text(dst, v.State)
-	call.TextPtr(dst, v.LastError)
+	call.Bytes(dst, v.LastErrorSealed.Bytes())
 	call.TextPtr(dst, v.ParkReason)
 }
 
@@ -579,7 +581,7 @@ func makejobsdbExtendLeaseParams(v call.Values) jobsdb.ExtendLeaseParams {
 
 func makejobsdbFailJobParams(v call.Values) jobsdb.FailJobParams {
 	var out jobsdb.FailJobParams
-	out.LastError = v.Text()
+	out.LastErrorSealed = crypttest.Envelope()
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	return out
@@ -590,7 +592,7 @@ func makejobsdbInsertJobParams(v call.Values) jobsdb.InsertJobParams {
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	out.Topic = v.Text()
-	out.Payload = []byte(`{}`)
+	out.PayloadSealed = crypttest.Envelope()
 	out.DedupKey = call.Ptr(v.Text())
 	return out
 }
@@ -600,7 +602,7 @@ func makejobsdbInsertJobsParams(v call.Values) jobsdb.InsertJobsParams {
 	out.OrgID = v.OrgID()
 	out.Ids = v.IDs()
 	out.Topic = v.Text()
-	out.Payloads = [][]byte{[]byte(`{}`)}
+	out.PayloadsSealed = crypt.SealedBytes([]crypt.Sealed{crypttest.Envelope()})
 	return out
 }
 
@@ -738,7 +740,7 @@ func makejobsdbClaimJobsParams(v call.Values) jobsdb.ClaimJobsParams {
 func collectjobsdbClaimJobsRow(dst *[]string, v jobsdb.ClaimJobsRow) {
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Topic)
-	call.Bytes(dst, v.Payload)
+	call.Bytes(dst, v.PayloadSealed.Bytes())
 	call.TextPtr(dst, v.DedupKey)
 }
 

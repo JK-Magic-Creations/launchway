@@ -17,7 +17,6 @@ type Organization struct {
 	cell      *Cell
 	id        uuid.UUID
 	slug      string
-	name      string
 	state     State
 	createdAt time.Time
 }
@@ -27,9 +26,6 @@ func (o Organization) ID() uuid.UUID { return o.id }
 
 // Slug is the Organization's URL-safe name. It does not change.
 func (o Organization) Slug() string { return o.slug }
-
-// Name is the display name when the Organization was looked up.
-func (o Organization) Name() string { return o.name }
 
 // State is the state when the Organization was looked up.
 func (o Organization) State() State { return o.state }

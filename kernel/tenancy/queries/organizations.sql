@@ -1,6 +1,6 @@
 -- name: InsertOrganization :one
-INSERT INTO kernel.organizations (id, slug, name, home_cell)
-VALUES (@id, @slug, @name, @home_cell)
+INSERT INTO kernel.organizations (id, slug, home_cell)
+VALUES (@id, @slug, @home_cell)
 RETURNING *;
 
 -- name: GetOrganizationByID :one
@@ -55,12 +55,6 @@ WHERE home_cell = @home_cell AND state = 'deleted' AND id > @after_id::uuid
 ORDER BY id
 LIMIT @page_size::int;
 
--- name: RenameOrganization :one
-UPDATE kernel.organizations
-SET name = @name, updated_at = now()
-WHERE id = @id AND home_cell = @home_cell AND state IN ('active', 'suspended')
-RETURNING *;
-
 -- name: TransitionOrganization :one
 -- One step along the line of states. The table's guard trigger sets previous_state and refuses any step that is not on the
 -- line, even if this query were wrong; the transition CHECK refuses it a second time.
@@ -98,16 +92,16 @@ SELECT word FROM kernel.reserved_slugs ORDER BY word;
 
 -- name: FindCreateKey :many
 -- The unexpired key of this principal, if there is one.
-SELECT organization_id, slug, name FROM kernel.organization_create_keys
-WHERE principal = @principal AND idem_key = @idem_key AND expires_at > @now::timestamptz;
+SELECT organization_id, slug FROM kernel.organization_create_keys
+WHERE principal_ref = @principal_ref AND idem_key = @idem_key AND expires_at > @now::timestamptz;
 
 -- name: InsertCreateKey :exec
-INSERT INTO kernel.organization_create_keys (id, principal, idem_key, organization_id, slug, name, expires_at)
-VALUES (@id, @principal, @idem_key, @organization_id, @slug, @name, @expires_at);
+INSERT INTO kernel.organization_create_keys (id, principal_ref, idem_key, organization_id, slug, expires_at)
+VALUES (@id, @principal_ref, @idem_key, @organization_id, @slug, @expires_at);
 
 -- name: DeleteExpiredCreateKey :exec
 -- A key that expired is replaced by a new request that uses it: the old row is removed first, in the same transaction.
-DELETE FROM kernel.organization_create_keys WHERE principal = @principal AND idem_key = @idem_key AND expires_at <= @now::timestamptz;
+DELETE FROM kernel.organization_create_keys WHERE principal_ref = @principal_ref AND idem_key = @idem_key AND expires_at <= @now::timestamptz;
 
 -- name: ClearExpiredCreateKeys :one
 -- The entry point the jobs part will schedule: removes one batch of expired keys, and says how many.

@@ -108,11 +108,12 @@ func (b *Backstop) Scan(ctx context.Context) []string {
 			continue
 		}
 		first := byTable[table][0]
-		rows, err := b.rows(ctx, first.Schema, first.Table)
+		err := b.eachPage(ctx, first.Schema, first.Table, func(rows []map[string]any) {
+			out = append(out, b.judge(table, rows, declared)...)
+		})
 		if err != nil {
 			b.t.Fatalf("backstop: read %s: %v", table, err)
 		}
-		out = append(out, b.judge(table, rows, declared)...)
 	}
 	return out
 }
@@ -130,18 +131,29 @@ func (b *Backstop) columns(ctx context.Context) ([]columnRow, error) {
 	return out, json.Unmarshal([]byte(text), &out)
 }
 
-func (b *Backstop) rows(ctx context.Context, schema, table string) ([]map[string]any, error) {
-	doc, err := walldb.New(b.handle).DumpTable(ctx, walldb.DumpTableParams{SchemaName: schema, TableName: table})
-	if err != nil {
-		return nil, err
+func (b *Backstop) eachPage(ctx context.Context, schema, table string, each func([]map[string]any)) error {
+	for skip := int64(0); ; skip += scanPage {
+		doc, err := walldb.New(b.handle).DumpPage(ctx, walldb.DumpPageParams{SchemaName: schema, TableName: table, PageSize: scanPage, Skip: skip})
+		if err != nil {
+			return err
+		}
+		text, err := xmlField(doc, "dump")
+		if err != nil {
+			return err
+		}
+		var page []map[string]any
+		if err = json.Unmarshal([]byte(text), &page); err != nil {
+			return err
+		}
+		each(page)
+		if int64(len(page)) < scanPage {
+			return nil
+		}
 	}
-	text, err := xmlField(doc, "dump")
-	if err != nil {
-		return nil, err
-	}
-	var out []map[string]any
-	return out, json.Unmarshal([]byte(text), &out)
 }
+
+// scanPage is how many rows of a table the scan reads at once.
+const scanPage = 20000
 
 func xmlField(doc, name string) (string, error) {
 	var row struct {

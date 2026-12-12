@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
@@ -32,9 +33,11 @@ func noWork(context.Context, tenancy.Tx, Lease, []byte) error { return nil }
 // newModule registers a module's kinds through this part and makes the queue the operator would, in a cell with one Organization.
 func newModule(t *testing.T) *module {
 	t.Helper()
-	cell := wall.NewCell(t)
+	keys := crypttest.New(t)
+	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{keys.Participant()}})
 	m := &module{t: t, scope: wall.NewOrganization(t, cell, "module-a"), ran: make(chan Lease, 16), failed: make(chan struct{}, 4)}
 	reg := operate.NewRegistry()
+	crypttest.Provision(t, keys, m.scope)
 	m.reg = RegistryOf(reg)
 	m.must(m.reg.Register("note", func(ctx context.Context, tx tenancy.Tx, lease Lease, _ []byte) error {
 		if err := Fenced(ctx, tx, lease); err != nil {
@@ -55,7 +58,7 @@ func newModule(t *testing.T) *module {
 	if err := m.reg.Register("note", noWork, KindOptions{}); !errors.Is(err, ErrDuplicateName) {
 		t.Errorf("a kind registered twice: %v", err)
 	}
-	op, err := operate.NewQueue(operate.Config{Cell: cell, Registry: reg, Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond})
+	op, err := operate.NewQueue(operate.Config{Cell: cell, Registry: reg, Crypt: keys, Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond})
 	m.must(err)
 	m.op, m.queue = op, QueueOf(op)
 	if err = m.reg.Register("late", noWork, KindOptions{}); !errors.Is(err, ErrSealed) {

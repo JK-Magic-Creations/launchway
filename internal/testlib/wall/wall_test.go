@@ -260,7 +260,7 @@ func TestAKernelPartNamesItsTablesAndOnlyThoseAreLookedAt(t *testing.T) {
 
 func TestABoundPlanSeesTheRowsOfItsOrganizationAndAnUnboundOneSeesNone(t *testing.T) {
 	cell, url := NewCellAt(t, SourceOf(example.Name, example.Migrations()))
-	o, err := cell.Create(t.Context(), admin.CreateParams{Slug: "plan-a", Name: "Plan"})
+	o, err := cell.Create(t.Context(), admin.CreateParams{Slug: "plan-a"})
 	if err != nil {
 		t.Fatal(err)
 	}

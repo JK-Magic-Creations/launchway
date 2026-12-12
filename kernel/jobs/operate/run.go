@@ -279,7 +279,7 @@ func (q *Queue) fail(base context.Context, c *claimed, entry kindEntry, cause er
 		if fault {
 			delay = q.cfg.Retry.Limit
 		}
-		row, err := jq.FailJob(ctx, jobsdb.FailJobParams{OrgID: c.scope.Organization().ID(), ID: c.id, Fence: c.fence, Now: q.now(), DelayMs: delay.Milliseconds(), LastError: text})
+		row, err := jq.FailJob(ctx, jobsdb.FailJobParams{OrgID: c.scope.Organization().ID(), ID: c.id, Fence: c.fence, Now: q.now(), DelayMs: delay.Milliseconds(), LastErrorSealed: q.sealError(ctx, tx, c.scope, c.id, text)})
 		if err != nil {
 			return err
 		}
@@ -314,7 +314,7 @@ func (q *Queue) unrunnable(base context.Context, c *claimed, reason string) Outc
 	}
 	err := tenancy.InOrg(base, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		jq := jobsdb.New(tx)
-		n, err := jq.DeferJob(ctx, jobsdb.DeferJobParams{OrgID: c.scope.Organization().ID(), ID: c.id, Fence: c.fence, Now: q.now(), DelayMs: q.cfg.Hold.Milliseconds(), Reason: reason})
+		n, err := jq.DeferJob(ctx, jobsdb.DeferJobParams{OrgID: c.scope.Organization().ID(), ID: c.id, Fence: c.fence, Now: q.now(), DelayMs: q.cfg.Hold.Milliseconds(), LastErrorSealed: q.sealError(ctx, tx, c.scope, c.id, reason)})
 		if err != nil || n == 0 {
 			return err
 		}

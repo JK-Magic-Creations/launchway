@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
-	"unicode/utf8"
 )
 
 // State is where an Organization stands in its life.
@@ -59,7 +57,6 @@ func (s State) before() []string {
 const (
 	minSlug = 3
 	maxSlug = 40
-	maxName = 100
 	minKey  = 8
 	maxKey  = 128
 )
@@ -91,14 +88,6 @@ func ValidateSlug(slug string) error {
 	switch {
 	case len(slug) < minSlug || len(slug) > maxSlug || !wordsPattern.MatchString(slug) || uuidPattern.MatchString(slug):
 		return fmt.Errorf("%w: %d to %d characters, lower-case letters and digits in words joined by single hyphens, starting with a letter", ErrInvalidSlug, minSlug, maxSlug)
-	}
-	return nil
-}
-
-// ValidateName says whether a display name is acceptable: 1 to 100 characters, no space at either end.
-func ValidateName(name string) error {
-	if n := utf8.RuneCountInString(name); n < 1 || n > maxName || name != strings.TrimSpace(name) {
-		return fmt.Errorf("%w: 1 to %d characters, no space at either end", ErrInvalidName, maxName)
 	}
 	return nil
 }

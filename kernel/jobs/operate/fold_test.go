@@ -97,6 +97,9 @@ func (w *world) changeOrganizations(p int, started time.Time, d time.Duration) *
 				return err
 			}
 			scope := admin.OrgScope(o)
+			if err = w.ensureKeys(ctx, scope); err != nil {
+				return err
+			}
 			err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 				_, eerr := w.q.Enqueue(ctx, tx, scope, "tick", i)
 				return eerr

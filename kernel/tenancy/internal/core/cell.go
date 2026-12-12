@@ -83,7 +83,7 @@ func (c *Cell) organizationFrom(row tenancydb.KernelOrganization) (Organization,
 	if row.HomeCell != c.name {
 		return Organization{}, &NotHereError{HomeCell: row.HomeCell}
 	}
-	return Organization{cell: c, id: row.ID, slug: row.Slug, name: row.Name, state: State(row.State), createdAt: row.CreatedAt}, nil
+	return Organization{cell: c, id: row.ID, slug: row.Slug, state: State(row.State), createdAt: row.CreatedAt}, nil
 }
 
 // unbound runs fn in a transaction bound to no Organization, for the one table that is not behind the wall. It is for

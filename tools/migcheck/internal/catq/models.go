@@ -22,7 +22,7 @@ type KernelAuditOutbox struct {
 	SubjectID pgtype.UUID
 }
 
-// class=operational; about=the queue of background jobs of each Organization
+// class=customer-content; about=background work: what is to run, for which Organization, and how it is going
 type KernelJob struct {
 	// class=operational
 	OrgID pgtype.UUID
@@ -32,8 +32,6 @@ type KernelJob struct {
 	Topic string
 	// class=operational
 	PayloadVersion int32
-	// class=operational; note=the parameters of a job: identifiers and settings, JSON of at most 64 KiB, a job never carries a secret, personal data or customer content in its payload but a reference to where that is kept
-	Payload []byte
 	// class=operational
 	State string
 	// class=operational
@@ -56,14 +54,16 @@ type KernelJob struct {
 	LeaseExpiresAt pgtype.Timestamptz
 	// class=operational; note=the name of the server that holds the lease
 	LeasedBy pgtype.Text
-	// class=operational; note=the text of the error of the last failed run, cut to 2000 characters, and errors carry no values of protected data
-	LastError pgtype.Text
 	// class=operational; note=why a job was parked, in the kernel words
 	ParkReason pgtype.Text
 	// class=operational
 	CreatedAt pgtype.Timestamptz
 	// class=operational
 	UpdatedAt pgtype.Timestamptz
+	// class=customer-content; enc=sealed; purpose=giving the handler what it needs to run; retention=row-lifetime; note=sealed under the Organization key with the job id as the row
+	PayloadSealed []byte
+	// class=customer-content; enc=sealed; purpose=telling an operator why the last run failed; retention=row-lifetime; note=the text of the error of a handler, which may hold the customer content it was working on
+	LastErrorSealed []byte
 }
 
 // class=operational; about=how many jobs each Organization has in each state, folded from the changes
@@ -214,14 +214,12 @@ type KernelOrgKey struct {
 	RetiredAt pgtype.Timestamptz
 }
 
-// class=operational; about=the Organizations of the installation: the address, the display name, the state and the cell of each
+// class=operational; about=the Organizations of the installation: the address, the state and the cell of each
 type KernelOrganization struct {
 	// class=operational
 	ID pgtype.UUID
 	// class=operational; note=the Organization address, which appears in URLs
 	Slug string
-	// class=operational; note=the display name the customer chose, shown to its members: a business name, never a place for personal or secret data
-	Name string
 	// class=operational
 	State string
 	// class=operational
@@ -234,24 +232,22 @@ type KernelOrganization struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
-// class=operational; about=idempotency keys of requests that create an Organization, kept for a day
+// class=personal; about=idempotency keys of requests that create an Organization, kept for a day
 type KernelOrganizationCreateKey struct {
 	// class=operational
 	ID pgtype.UUID
-	// class=operational; note=an opaque identifier that the identity part gives the caller, never a name or an address (the key is a reference to the caller, not data about them)
-	Principal string
 	// class=operational; note=a random key the caller made up for the request
 	IdemKey string
 	// class=operational
 	OrganizationID pgtype.UUID
 	// class=operational; note=the Organization address, as in kernel.organizations
 	Slug string
-	// class=operational; note=the display name the customer chose, as in kernel.organizations
-	Name string
 	// class=operational
 	ExpiresAt pgtype.Timestamptz
 	// class=operational
 	CreatedAt pgtype.Timestamptz
+	// class=personal; enc=ref; purpose=telling one caller from another in a retried request; retention=1d; note=the uuid the identity part gives the caller, never a name or an address
+	PrincipalRef pgtype.UUID
 }
 
 // class=operational; about=a number for each named limit of an Organization
@@ -266,6 +262,18 @@ type KernelOrganizationLimit struct {
 	Amount int64
 	// class=operational
 	CreatedAt pgtype.Timestamptz
+	// class=operational
+	UpdatedAt pgtype.Timestamptz
+}
+
+// class=customer-content; about=what an Organization says about itself, sealed under its own key
+type KernelOrganizationProfile struct {
+	// class=operational
+	OrgID pgtype.UUID
+	// class=operational
+	ID pgtype.UUID
+	// class=customer-content; enc=sealed; purpose=showing the Organization to its members; retention=org-lifetime; note=the display name the customer chose
+	NameSealed []byte
 	// class=operational
 	UpdatedAt pgtype.Timestamptz
 }

@@ -2,6 +2,7 @@ package migcheck
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -35,19 +36,11 @@ func TestTheMigratedDatabaseHoldsTheClassificationTheFilesDeclare(t *testing.T) 
 
 // What the comparison refuses, on what a database could hold that the files do not say.
 func TestTheComparisonOfTheClassificationRefusesEveryDifference(t *testing.T) {
-	files := func(extra string) *Model {
-		return BuildModel([]data.Migration{{Source: "probe", Name: "0001_t.sql", SQL: `CREATE TABLE probe.t (
-    org_id uuid NOT NULL,
-    id uuid NOT NULL,
-    w_sealed bytea,
-    CONSTRAINT t_pkey PRIMARY KEY (org_id, id)` + extra + `
-);
-COMMENT ON TABLE probe.t IS 'class=secret; about=a test table';
-COMMENT ON COLUMN probe.t.org_id IS 'class=operational';
-COMMENT ON COLUMN probe.t.id IS 'class=operational';
-COMMENT ON COLUMN probe.t.w_sealed IS 'class=secret; enc=sealed';`}})
+	sql, err := os.ReadFile("testdata/classification-probe/0001_t.sql")
+	if err != nil {
+		t.Fatal(err)
 	}
-	model := files(`, CONSTRAINT t_w_check CHECK (octet_length(w_sealed) >= 62 AND get_byte(w_sealed, 0) = 1)`)
+	model := BuildModel([]data.Migration{{Source: "probe", Name: "0001_t.sql", SQL: string(sql)}})
 	same := func() map[string]string {
 		return map[string]string{
 			"probe.t":          "class=secret; about=a test table",

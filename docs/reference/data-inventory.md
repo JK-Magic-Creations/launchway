@@ -1,19 +1,28 @@
-# The data inventory
+---
+title: "Data inventory"
+level: reference
+status: exists
+question: "Which table and column holds what class of data, and how is it protected?"
+---
 
-<Status s="built" />
+# Data inventory
 
-This page is generated from the declarations in the migrations (`make data-inventory`), and the `generated` gate fails when it differs from what they say. Do not edit it: change the `COMMENT` in the migration, as [the classification](../classification.md) describes. Every table and column of the kernel and of every module is here, with what it holds and how it is protected.
+**Question.** Which table and column holds what class of data, and how is it protected?
+
+**Up:** [Data classification](../architecture/classification/index.md)
+
+This page is generated from the declarations in the migrations (`make data-inventory`), and the `generated` gate fails when it differs from what they say. Do not edit it: change the `COMMENT` in the migration, as [the classification](../internals/classification/checks.md) describes. Every table and column of the kernel and of every module is here, with what it holds and how it is protected.
 
 ## Summary
 
-15 tables and 117 columns.
+16 tables and 119 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 1 |
-| personal | 0 |
-| customer-content | 0 |
-| operational | 116 |
+| personal | 1 |
+| customer-content | 3 |
+| operational | 114 |
 | public | 0 |
 
 ## Tables
@@ -28,11 +37,12 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.job_servers` | operational | the servers of the cell that are alive |
 | `kernel.job_singletons` | operational | the work that exactly one server of the cell does, and who holds it |
 | `kernel.job_wakes` | operational | a note that an Organization has work or that a job at its limit ended |
-| `kernel.jobs` | operational | the queue of background jobs of each Organization |
+| `kernel.jobs` | customer-content | background work: what is to run, for which Organization, and how it is going |
 | `kernel.org_keys` | secret | the wrapped data keys and index keys of each Organization |
-| `kernel.organization_create_keys` | operational | idempotency keys of requests that create an Organization, kept for a day |
+| `kernel.organization_create_keys` | personal | idempotency keys of requests that create an Organization, kept for a day |
 | `kernel.organization_limits` | operational | a number for each named limit of an Organization |
-| `kernel.organizations` | operational | the Organizations of the installation: the address, the display name, the state and the cell of each |
+| `kernel.organization_profiles` | customer-content | what an Organization says about itself, sealed under its own key |
+| `kernel.organizations` | operational | the Organizations of the installation: the address, the state and the cell of each |
 | `kernel.reserved_slugs` | operational | the words no Organization may take as its address |
 | `kernel.schema_migrations` | operational | the ledger of the migrations that have been applied, with a checksum of each file |
 
@@ -97,7 +107,6 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.jobs` | `id` | operational | clear | - | - | - |
 | `kernel.jobs` | `topic` | operational | clear | - | - | - |
 | `kernel.jobs` | `payload_version` | operational | clear | - | - | - |
-| `kernel.jobs` | `payload` | operational | clear | - | - | the parameters of a job: identifiers and settings, JSON of at most 64 KiB, a job never carries a secret, personal data or customer content in its payload but a reference to where that is kept |
 | `kernel.jobs` | `state` | operational | clear | - | - | - |
 | `kernel.jobs` | `priority` | operational | clear | - | - | - |
 | `kernel.jobs` | `run_at` | operational | clear | - | - | - |
@@ -109,10 +118,11 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.jobs` | `fence` | operational | clear | - | - | - |
 | `kernel.jobs` | `lease_expires_at` | operational | clear | - | - | - |
 | `kernel.jobs` | `leased_by` | operational | clear | - | - | the name of the server that holds the lease |
-| `kernel.jobs` | `last_error` | operational | clear | - | - | the text of the error of the last failed run, cut to 2000 characters, and errors carry no values of protected data |
 | `kernel.jobs` | `park_reason` | operational | clear | - | - | why a job was parked, in the kernel words |
 | `kernel.jobs` | `created_at` | operational | clear | - | - | - |
 | `kernel.jobs` | `updated_at` | operational | clear | - | - | - |
+| `kernel.jobs` | `payload_sealed` | customer-content | sealed | giving the handler what it needs to run | `row-lifetime` | sealed under the Organization key with the job id as the row |
+| `kernel.jobs` | `last_error_sealed` | customer-content | sealed | telling an operator why the last run failed | `row-lifetime` | the text of the error of a handler, which may hold the customer content it was working on |
 | `kernel.org_keys` | `org_id` | operational | clear | - | - | - |
 | `kernel.org_keys` | `id` | operational | clear | - | - | - |
 | `kernel.org_keys` | `purpose` | operational | clear | - | - | - |
@@ -124,22 +134,24 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.org_keys` | `rewrapped_at` | operational | clear | - | - | - |
 | `kernel.org_keys` | `retired_at` | operational | clear | - | - | - |
 | `kernel.organization_create_keys` | `id` | operational | clear | - | - | - |
-| `kernel.organization_create_keys` | `principal` | operational | clear | - | - | an opaque identifier that the identity part gives the caller, never a name or an address (the key is a reference to the caller, not data about them) |
 | `kernel.organization_create_keys` | `idem_key` | operational | clear | - | - | a random key the caller made up for the request |
 | `kernel.organization_create_keys` | `organization_id` | operational | clear | - | - | - |
 | `kernel.organization_create_keys` | `slug` | operational | clear | - | - | the Organization address, as in kernel.organizations |
-| `kernel.organization_create_keys` | `name` | operational | clear | - | - | the display name the customer chose, as in kernel.organizations |
 | `kernel.organization_create_keys` | `expires_at` | operational | clear | - | - | - |
 | `kernel.organization_create_keys` | `created_at` | operational | clear | - | - | - |
+| `kernel.organization_create_keys` | `principal_ref` | personal | ref | telling one caller from another in a retried request | `1d` | the uuid the identity part gives the caller, never a name or an address |
 | `kernel.organization_limits` | `org_id` | operational | clear | - | - | - |
 | `kernel.organization_limits` | `id` | operational | clear | - | - | - |
 | `kernel.organization_limits` | `limit_key` | operational | clear | - | - | - |
 | `kernel.organization_limits` | `amount` | operational | clear | - | - | - |
 | `kernel.organization_limits` | `created_at` | operational | clear | - | - | - |
 | `kernel.organization_limits` | `updated_at` | operational | clear | - | - | - |
+| `kernel.organization_profiles` | `org_id` | operational | clear | - | - | - |
+| `kernel.organization_profiles` | `id` | operational | clear | - | - | - |
+| `kernel.organization_profiles` | `name_sealed` | customer-content | sealed | showing the Organization to its members | `org-lifetime` | the display name the customer chose |
+| `kernel.organization_profiles` | `updated_at` | operational | clear | - | - | - |
 | `kernel.organizations` | `id` | operational | clear | - | - | - |
 | `kernel.organizations` | `slug` | operational | clear | - | - | the Organization address, which appears in URLs |
-| `kernel.organizations` | `name` | operational | clear | - | - | the display name the customer chose, shown to its members: a business name, never a place for personal or secret data |
 | `kernel.organizations` | `state` | operational | clear | - | - | - |
 | `kernel.organizations` | `previous_state` | operational | clear | - | - | - |
 | `kernel.organizations` | `home_cell` | operational | clear | - | - | - |

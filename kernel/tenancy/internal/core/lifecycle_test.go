@@ -50,7 +50,7 @@ func eventsOf(t testing.TB, c *Cell) []Event {
 
 func mustCreate(t testing.TB, c *Cell, slug string) Organization {
 	t.Helper()
-	o, err := c.Create(t.Context(), CreateParams{Slug: slug, Name: "Org " + slug})
+	o, err := c.Create(t.Context(), CreateParams{Slug: slug})
 	if err != nil {
 		t.Fatalf("create %s: %v", slug, err)
 	}
@@ -80,11 +80,11 @@ func TestNewRefusesAConfigurationThatLacksAPart(t *testing.T) {
 
 func TestCreateMakesAnActiveOrganizationInThisCell(t *testing.T) {
 	c := newCell(t)
-	o, err := c.Create(t.Context(), CreateParams{Slug: "acme", Name: "Acme Corp"})
+	o, err := c.Create(t.Context(), CreateParams{Slug: "acme"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.IsZero() || o.Slug() != "acme" || o.Name() != "Acme Corp" || o.State() != Active || o.ID().Version() != 7 || o.CreatedAt().IsZero() {
+	if o.IsZero() || o.Slug() != "acme" || o.State() != Active || o.ID().Version() != 7 || o.CreatedAt().IsZero() {
 		t.Fatalf("got %+v", o)
 	}
 	got, err := c.GetByID(t.Context(), o.ID())
@@ -115,13 +115,11 @@ func TestCreateRefusesBadInputWithTypedErrors(t *testing.T) {
 		p    CreateParams
 		want error
 	}{
-		{"short slug", CreateParams{Slug: "ab", Name: "N"}, ErrInvalidSlug},
-		{"capitals", CreateParams{Slug: "Acme", Name: "N"}, ErrInvalidSlug},
-		{"uuid-shaped", CreateParams{Slug: uuid.NewString(), Name: "N"}, ErrInvalidSlug},
-		{"empty name", CreateParams{Slug: "fine", Name: ""}, ErrInvalidName},
-		{"padded name", CreateParams{Slug: "fine", Name: " x"}, ErrInvalidName},
-		{"short key", CreateParams{Slug: "fine", Name: "N", Key: "k", By: "p"}, ErrInvalidKey},
-		{"key without a principal", CreateParams{Slug: "fine", Name: "N", Key: "long-enough-key"}, ErrInvalidKey},
+		{"short slug", CreateParams{Slug: "ab"}, ErrInvalidSlug},
+		{"capitals", CreateParams{Slug: "Acme"}, ErrInvalidSlug},
+		{"uuid-shaped", CreateParams{Slug: uuid.NewString()}, ErrInvalidSlug},
+		{"short key", CreateParams{Slug: "fine", Key: "k", By: asker(3)}, ErrInvalidKey},
+		{"key without a principal", CreateParams{Slug: "fine", Key: "long-enough-key"}, ErrInvalidKey},
 	}
 	for _, tc := range cases {
 		if _, err := c.Create(ctx, tc.p); !errors.Is(err, tc.want) {
@@ -135,7 +133,7 @@ func TestCreateRefusesBadInputWithTypedErrors(t *testing.T) {
 
 func TestEveryReservedWordIsRefusedByTheTableOnceTheCellHasSeededIt(t *testing.T) {
 	c := newCell(t)
-	if _, err := c.Create(t.Context(), CreateParams{Slug: "seeds-the-words", Name: "N"}); err != nil {
+	if _, err := c.Create(t.Context(), CreateParams{Slug: "seeds-the-words"}); err != nil {
 		t.Fatal(err)
 	}
 	pool := testlib.DataPool(t)
@@ -144,7 +142,7 @@ func TestEveryReservedWordIsRefusedByTheTableOnceTheCellHasSeededIt(t *testing.T
 		if len(slug) < minSlug {
 			continue
 		}
-		_, err := c.Create(t.Context(), CreateParams{Slug: slug, Name: "N"})
+		_, err := c.Create(t.Context(), CreateParams{Slug: slug})
 		if !errors.Is(err, ErrReservedSlug) {
 			t.Errorf("the reserved word %q: %v", slug, err)
 		}
@@ -165,13 +163,13 @@ func TestAReservedWordCanBeAddedLaterAndBlocksOnlyNewOrganizations(t *testing.T)
 	if got, err := c.GetBySlug(t.Context(), "newcomer-word"); err != nil || got != holder {
 		t.Errorf("the holder of the word was changed: %+v, %v", got, err)
 	}
-	if _, err := c.Create(t.Context(), CreateParams{Slug: "newcomer-word", Name: "Second"}); !errors.Is(err, ErrReservedSlug) {
+	if _, err := c.Create(t.Context(), CreateParams{Slug: "newcomer-word"}); !errors.Is(err, ErrReservedSlug) {
 		t.Errorf("the word its holder has and is now reserved: %v", err)
 	}
 	if err := c.ReserveSlug(t.Context(), "later-word", "a word added after the first Organizations"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Create(t.Context(), CreateParams{Slug: "later-word", Name: "N"}); !errors.Is(err, ErrReservedSlug) {
+	if _, err := c.Create(t.Context(), CreateParams{Slug: "later-word"}); !errors.Is(err, ErrReservedSlug) {
 		t.Errorf("the word added later: %v", err)
 	}
 	for _, bad := range []struct{ word, reason string }{{"Bad Word", "x"}, {"fine-word", ""}} {
@@ -184,7 +182,7 @@ func TestAReservedWordCanBeAddedLaterAndBlocksOnlyNewOrganizations(t *testing.T)
 func TestTheCodeAndTheTableAgreeOnTheGrammarOfASlug(t *testing.T) {
 	pool := testlib.DataPool(t)
 	for _, slug := range []string{"abc", "a-b", "a--b", "-ab", "ab-", "9ab", "a_b", "ABC", "ab", strings.Repeat("a", 40), strings.Repeat("a", 41), uuid.NewString()} {
-		_, err := insertRaw(t, pool, slug, "N", "c1")
+		_, err := insertRaw(t, pool, slug, "c1")
 		codeOK := ValidateSlug(slug) == nil
 		if codeOK != (err == nil) {
 			t.Errorf("%q: the code says ok=%v, the table says %v", slug, codeOK, err)
@@ -194,7 +192,7 @@ func TestTheCodeAndTheTableAgreeOnTheGrammarOfASlug(t *testing.T) {
 
 func TestACreateThatIsRetriedReturnsTheSameOrganization(t *testing.T) {
 	c := newCell(t)
-	p := CreateParams{Slug: "retry", Name: "Retry", Key: "create-key-0001", By: "operator-1"}
+	p := CreateParams{Slug: "retry", Key: "create-key-0001", By: asker(1)}
 	first, err := c.Create(t.Context(), p)
 	if err != nil {
 		t.Fatal(err)
@@ -208,8 +206,7 @@ func TestACreateThatIsRetriedReturnsTheSameOrganization(t *testing.T) {
 		t.Fatalf("the retry made a second row: %d, %v", len(page.Items), err)
 	}
 	for name, other := range map[string]CreateParams{
-		"another slug": {Slug: "other", Name: "Retry", Key: p.Key, By: p.By},
-		"another name": {Slug: "retry", Name: "Other", Key: p.Key, By: p.By},
+		"another slug": {Slug: "other", Key: p.Key, By: p.By},
 	} {
 		if _, err = c.Create(t.Context(), other); !errors.Is(err, ErrConflict) {
 			t.Errorf("%s with the same key: got %v, want ErrConflict", name, err)
@@ -217,24 +214,24 @@ func TestACreateThatIsRetriedReturnsTheSameOrganization(t *testing.T) {
 	}
 }
 
-// The reviewer's replay: another principal sends the same key and the same slug and name. It must never be handed the first
+// A replay: another principal sends the same key and the same slug. It must never be handed the first
 // principal's Organization.
 func TestAnotherPrincipalReplayingAKeyNeverGetsTheFirstOrganization(t *testing.T) {
 	c := newCell(t)
-	first, err := c.Create(t.Context(), CreateParams{Slug: "private-one", Name: "Private", Key: "shared-key-0001", By: "operator-1"})
+	first, err := c.Create(t.Context(), CreateParams{Slug: "private-one", Key: "shared-key-0001", By: asker(1)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := c.Create(t.Context(), CreateParams{Slug: "private-one", Name: "Private", Key: "shared-key-0001", By: "operator-2"})
+	got, err := c.Create(t.Context(), CreateParams{Slug: "private-one", Key: "shared-key-0001", By: asker(2)})
 	if err == nil || got == first || !errors.Is(err, ErrConflict) {
 		t.Fatalf("the replay by another principal got %+v, %v", got, err)
 	}
 	// With another slug the other principal's request is a request of its own: its own Organization, and the first is untouched.
-	second, err := c.Create(t.Context(), CreateParams{Slug: "private-two", Name: "Other", Key: "shared-key-0001", By: "operator-2"})
+	second, err := c.Create(t.Context(), CreateParams{Slug: "private-two", Key: "shared-key-0001", By: asker(2)})
 	if err != nil || second.ID() == first.ID() {
 		t.Fatalf("the other principal's own create: %+v, %v", second, err)
 	}
-	if again, aerr := c.Create(t.Context(), CreateParams{Slug: "private-one", Name: "Private", Key: "shared-key-0001", By: "operator-1"}); aerr != nil || again != first {
+	if again, aerr := c.Create(t.Context(), CreateParams{Slug: "private-one", Key: "shared-key-0001", By: asker(1)}); aerr != nil || again != first {
 		t.Errorf("the first principal's retry: %+v, %v", again, aerr)
 	}
 }
@@ -246,7 +243,7 @@ func TestAKeyExpiresAndIsClearedAndGoesWhenDeletionBegins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := CreateParams{Slug: "expiring", Name: "Expiring", Key: "expiring-key-01", By: "op"}
+	p := CreateParams{Slug: "expiring", Key: "expiring-key-01", By: asker(4)}
 	first, err := c.Create(t.Context(), p)
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +264,7 @@ func TestAKeyExpiresAndIsClearedAndGoesWhenDeletionBegins(t *testing.T) {
 		t.Fatalf("clearing again: %d, %v", n, cerr)
 	}
 	// A key that has not expired goes when the deletion of its Organization begins.
-	live := CreateParams{Slug: "deleting-soon", Name: "Soon", Key: "deleting-key-01", By: "op"}
+	live := CreateParams{Slug: "deleting-soon", Key: "deleting-key-01", By: asker(4)}
 	o, err := c.Create(t.Context(), live)
 	if err != nil {
 		t.Fatal(err)
@@ -287,7 +284,7 @@ func TestAKeyExpiresAndIsClearedAndGoesWhenDeletionBegins(t *testing.T) {
 func TestASlugTakenIsAConflict(t *testing.T) {
 	c := newCell(t)
 	mustCreate(t, c, "taken")
-	if _, err := c.Create(t.Context(), CreateParams{Slug: "taken", Name: "Other"}); !errors.Is(err, ErrConflict) {
+	if _, err := c.Create(t.Context(), CreateParams{Slug: "taken"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("got %v, want ErrConflict", err)
 	}
 }
@@ -353,9 +350,6 @@ func TestTheLifecycleWalksTheLineAndRefusesTheRest(t *testing.T) {
 			t.Errorf("%s while deleting: %v", name, err)
 		}
 	}
-	if _, err = c.Rename(ctx, o.ID(), "New name"); !errors.Is(err, ErrInvalidState) {
-		t.Errorf("rename while deleting: %v", err)
-	}
 	for _, step := range []func(context.Context, uuid.UUID) (Organization, error){c.Suspend, c.Resume, c.BeginDeletion} {
 		if _, err = step(ctx, newID(t)); !errors.Is(err, ErrNotFound) {
 			t.Errorf("an unknown Organization: %v", err)
@@ -363,27 +357,6 @@ func TestTheLifecycleWalksTheLineAndRefusesTheRest(t *testing.T) {
 	}
 	if n := len(eventsOf(t, c)); n < 9 {
 		t.Errorf("only %d uses of global work were recorded", n)
-	}
-}
-
-func TestRenameChangesTheNameAndKeepsTheSlug(t *testing.T) {
-	c := newCell(t)
-	o := mustCreate(t, c, "namer")
-	got, err := c.Rename(t.Context(), o.ID(), "A Better Name")
-	if err != nil || got.Name() != "A Better Name" || got.Slug() != "namer" {
-		t.Fatalf("got %+v, %v", got, err)
-	}
-	if _, err = c.Suspend(t.Context(), o.ID()); err != nil {
-		t.Fatal(err)
-	}
-	if got, err = c.Rename(t.Context(), o.ID(), "While Suspended"); err != nil || got.Name() != "While Suspended" {
-		t.Errorf("rename while suspended: %+v, %v", got, err)
-	}
-	if _, err = c.Rename(t.Context(), o.ID(), " "); !errors.Is(err, ErrInvalidName) {
-		t.Errorf("a blank name: %v", err)
-	}
-	if _, err = c.Rename(t.Context(), newID(t), "Nobody"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("rename of nobody: %v", err)
 	}
 }
 
@@ -444,16 +417,13 @@ func TestAnOrganizationOfAnotherCellIsNotServedHere(t *testing.T) {
 	if !errors.Is(err, ErrNotHere) || !errors.As(err, &here) || here.HomeCell != "c1" {
 		t.Fatalf("got %v, want not here, home c1", err)
 	}
-	if _, err = two.Rename(t.Context(), o.ID(), "Stolen"); !errors.Is(err, ErrNotHere) {
-		t.Errorf("rename from the other cell: %v", err)
-	}
 	if _, err = two.Suspend(t.Context(), o.ID()); !errors.Is(err, ErrNotHere) {
 		t.Errorf("suspend from the other cell: %v", err)
 	}
 	if page, lerr := two.List(t.Context(), ListParams{}); lerr != nil || len(page.Items) != 0 {
 		t.Errorf("the other cell lists %d, %v", len(page.Items), lerr)
 	}
-	if got, gerr := one.GetByID(t.Context(), o.ID()); gerr != nil || got.Name() != o.Name() || got.State() != Active {
+	if got, gerr := one.GetByID(t.Context(), o.ID()); gerr != nil || got.State() != Active {
 		t.Errorf("the home cell sees %+v, %v", got, gerr)
 	}
 }
@@ -522,4 +492,11 @@ func TestEachStateHasItsOwnListAndAnUnknownStateIsRefused(t *testing.T) {
 	if _, err := c.List(t.Context(), ListParams{State: &unknown}); !errors.Is(err, ErrInvalidState) {
 		t.Errorf("an unknown state: %v", err)
 	}
+}
+
+// asker makes the identifier the identity part would give a caller.
+func asker(n byte) uuid.UUID {
+	id := uuid.UUID{}
+	id[0], id[6], id[8], id[15] = n, 0x70, 0x80, n
+	return id
 }

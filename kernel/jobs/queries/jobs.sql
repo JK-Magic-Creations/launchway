@@ -12,11 +12,10 @@ WITH r AS (
     SELECT coalesce(sqlc.narg('run_at')::timestamptz, sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint AS run_at,
            coalesce(sqlc.narg('now')::timestamptz, now()) AS now
 )
-INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload, state, priority, run_at, dedup_key, max_attempts, timeout_ms, created_at, updated_at)
-SELECT @org_id::uuid, @id::uuid, @topic::text, @payload_version::int4, @payload::bytea,
-       CASE WHEN r.run_at <= r.now THEN 'pending' ELSE 'scheduled' END,
-       @priority::int4, r.run_at, sqlc.narg('dedup_key')::text, @max_attempts::int4, @timeout_ms::bigint, r.now, r.now
-FROM r
+INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload_sealed, state, priority, run_at, dedup_key, max_attempts, timeout_ms, created_at, updated_at)
+VALUES (@org_id, @id, @topic, @payload_version, @payload_sealed,
+        (SELECT CASE WHEN r.run_at <= r.now THEN 'pending' ELSE 'scheduled' END FROM r),
+        @priority, (SELECT r.run_at FROM r), sqlc.narg('dedup_key'), @max_attempts, @timeout_ms, (SELECT r.now FROM r), (SELECT r.now FROM r))
 ON CONFLICT (org_id, topic, dedup_key) WHERE dedup_key IS NOT NULL AND state IN ('scheduled', 'pending') DO NOTHING
 RETURNING id, state, run_at;
 
@@ -26,8 +25,8 @@ WITH r AS (
     SELECT coalesce(sqlc.narg('run_at')::timestamptz, sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint AS run_at,
            coalesce(sqlc.narg('now')::timestamptz, now()) AS now
 )
-INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload, state, priority, run_at, max_attempts, timeout_ms, created_at, updated_at)
-SELECT @org_id::uuid, unnest(@ids::uuid[]), @topic::text, @payload_version::int4, unnest(@payloads::bytea[]),
+INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload_sealed, state, priority, run_at, max_attempts, timeout_ms, created_at, updated_at)
+SELECT @org_id::uuid, unnest(@ids::uuid[]), @topic::text, @payload_version::int4, unnest(@payloads_sealed::bytea[]),
        CASE WHEN r.run_at <= r.now THEN 'pending' ELSE 'scheduled' END,
        @priority::int4, r.run_at, @max_attempts::int4, @timeout_ms::bigint, r.now, r.now
 FROM r;
@@ -115,7 +114,7 @@ FOR UPDATE SKIP LOCKED;
 UPDATE kernel.jobs SET
     state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'scheduled' END,
     run_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint,
-    last_error = 'the lease ended before the job finished',
+    last_error_sealed = NULL,
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running'
@@ -167,7 +166,7 @@ WHERE kernel.jobs.org_id = @org_id AND kernel.jobs.id = ANY (ARRAY(
     LIMIT @batch::int
     FOR UPDATE SKIP LOCKED
 ))
-RETURNING id, topic, payload_version, payload, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority,
+RETURNING id, topic, payload_version, payload_sealed, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority,
           (extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - run_at)) * 1000)::bigint AS waited_ms;
 
 -- name: OrganizationNeeds :one
@@ -215,11 +214,12 @@ WHERE o.organization_id = @org_id
 DELETE FROM kernel.jobs WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running';
 
 -- name: FailJob :one
--- A failed attempt: another try after the delay, or failed for good when none is left. The error text is cut to what the table keeps.
+-- A failed attempt: another try after the delay, or failed for good when none is left. The error text is cut to what the table keeps
+-- (2000 characters) and sealed by the caller.
 UPDATE kernel.jobs SET
     state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'scheduled' END,
     run_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint,
-    last_error = substring(@last_error::text from 1 for 2000),
+    last_error_sealed = @last_error_sealed,
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running'
@@ -250,7 +250,7 @@ WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running';
 -- counted so that a job nobody can run is parked in the end.
 UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0), releases = releases + 1,
     run_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint,
-    last_error = substring(@reason::text from 1 for 2000), lease_expires_at = NULL, leased_by = NULL,
+    last_error_sealed = @last_error_sealed, lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running';
 
@@ -264,7 +264,7 @@ FOR KEY SHARE;
 
 -- name: RetryJob :execrows
 -- A person puts a failed or parked job back: pending, with its attempts again.
-UPDATE kernel.jobs SET state = 'pending', attempts = 0, last_error = NULL, park_reason = NULL,
+UPDATE kernel.jobs SET state = 'pending', attempts = 0, last_error_sealed = NULL, park_reason = NULL,
     run_at = coalesce(sqlc.narg('now')::timestamptz, now()), updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
 WHERE org_id = @org_id AND id = @id AND state IN ('failed', 'parked');
 
@@ -278,7 +278,7 @@ DELETE FROM kernel.jobs WHERE org_id = @org_id AND topic = @topic AND dedup_key 
 
 -- name: ListStuck :many
 -- The failed and parked jobs of the Organization, after the given id, in id order.
-SELECT id, topic, state, attempts, last_error, park_reason, updated_at FROM kernel.jobs
+SELECT id, topic, state, attempts, last_error_sealed, park_reason, updated_at FROM kernel.jobs
 WHERE org_id = @org_id AND state IN ('failed', 'parked') AND id > @after_id::uuid
 ORDER BY id
 LIMIT @page_size::int;

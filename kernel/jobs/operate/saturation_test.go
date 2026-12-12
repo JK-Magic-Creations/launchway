@@ -215,6 +215,9 @@ func seedReady(t *testing.T, w *world, n int) {
 					return err
 				}
 				scope := admin.OrgScope(org)
+				if err = w.ensureKeys(ctx, scope); err != nil {
+					return err
+				}
 				err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 					_, eerr := w.q.Enqueue(ctx, tx, scope, "work", i)
 					return eerr

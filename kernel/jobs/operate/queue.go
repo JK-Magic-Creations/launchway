@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -53,6 +54,9 @@ type Config struct {
 	Cell *admin.Cell
 	// Registry says what the server can run. Required, and sealed by NewQueue.
 	Registry *Registry
+	// Crypt seals the arguments of a job and the text of its errors under the Organization's key, which the Organization must have
+	// (crypt.Service.Provision). Required.
+	Crypt *crypt.Service
 	// Clock is the machine's clock, for measuring how long a handler ran and how long an idle server waits. Required; the real
 	// clock is chosen where the program is wired.
 	Clock clock.Clock
@@ -141,11 +145,15 @@ func orDuration(v, def time.Duration) time.Duration {
 
 // Queue is the jobs part of one cell: what producers enqueue into and what a server runs.
 type Queue struct {
-	cfg  Config
-	reg  *Registry
-	cell *admin.Cell
-	obs  Observer
-	name string
+	cfg Config
+	// crypt seals what jobs carry, in the columns payloadCol and errorCol.
+	crypt      *crypt.Service
+	payloadCol crypt.Column
+	errorCol   crypt.Column
+	reg        *Registry
+	cell       *admin.Cell
+	obs        Observer
+	name       string
 	// cursor is the Organization this server stopped at in the round; the next read starts after it. Guarded by cursorMu.
 	cursor   uuid.UUID
 	cursorMu sync.Mutex
@@ -192,6 +200,8 @@ func NewQueue(cfg Config) (*Queue, error) {
 		return nil, ErrNoRegistry
 	case cfg.Clock == nil:
 		return nil, ErrNoClock
+	case cfg.Crypt == nil:
+		return nil, ErrNoCrypt
 	}
 	cfg = cfg.withDefaults()
 	if err := cfg.fits(); err != nil {
@@ -216,7 +226,15 @@ func NewQueue(cfg Config) (*Queue, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Queue{cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name, beat: make(chan struct{}, 1), cursor: start, stealCursor: steal, scopes: map[uuid.UUID]tenancy.Scope{}, applying: orgSet{m: map[uuid.UUID]bool{}}, folding: orgSet{m: map[uuid.UUID]bool{}}}, nil
+	payloadCol, err := crypt.SealedColumn("kernel.jobs", "payload_sealed")
+	if err != nil {
+		return nil, err
+	}
+	errorCol, err := crypt.SealedColumn("kernel.jobs", "last_error_sealed")
+	if err != nil {
+		return nil, err
+	}
+	return &Queue{crypt: cfg.Crypt, payloadCol: payloadCol, errorCol: errorCol, cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name, beat: make(chan struct{}, 1), cursor: start, stealCursor: steal, scopes: map[uuid.UUID]tenancy.Scope{}, applying: orgSet{m: map[uuid.UUID]bool{}}, folding: orgSet{m: map[uuid.UUID]bool{}}}, nil
 }
 
 // fits refuses a configuration whose use of the pool could starve the program's own requests, or a kind that works in a transaction
@@ -372,8 +390,12 @@ func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 		if err != nil {
 			return uuid.Nil, err
 		}
+		sealed, err := q.sealPayload(ctx, tx, scope, id, body)
+		if err != nil {
+			return uuid.Nil, err
+		}
 		row, err := jq.InsertJob(ctx, jobsdb.InsertJobParams{
-			OrgID: org, ID: id, Topic: kind, PayloadVersion: o.version, Payload: body, Priority: o.priority, DedupKey: o.dedup,
+			OrgID: org, ID: id, Topic: kind, PayloadVersion: o.version, PayloadSealed: sealed, Priority: o.priority, DedupKey: o.dedup,
 			MaxAttempts: o.maxAttempts, TimeoutMs: o.timeout.Milliseconds(), RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
 		})
 		if err == nil {
@@ -418,17 +440,21 @@ func (q *Queue) EnqueueMany(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	for start := 0; start < len(payloads); start += bulkChunk {
 		chunk := payloads[start:min(start+bulkChunk, len(payloads))]
 		chunkIDs := make([]uuid.UUID, len(chunk))
-		bodies := make([][]byte, len(chunk))
+		bodies := make([]crypt.Sealed, len(chunk))
 		for i, p := range chunk {
 			if chunkIDs[i], err = uuid.NewV7(); err != nil {
 				return nil, err
 			}
-			if bodies[i], err = encode(p); err != nil {
+			body, eerr := encode(p)
+			if eerr != nil {
+				return nil, eerr
+			}
+			if bodies[i], err = q.sealPayload(ctx, tx, scope, chunkIDs[i], body); err != nil {
 				return nil, err
 			}
 		}
 		if _, err = jq.InsertJobs(ctx, jobsdb.InsertJobsParams{
-			OrgID: org, Ids: chunkIDs, Topic: kind, PayloadVersion: o.version, Payloads: bodies, Priority: o.priority,
+			OrgID: org, Ids: chunkIDs, Topic: kind, PayloadVersion: o.version, PayloadsSealed: crypt.SealedBytes(bodies), Priority: o.priority,
 			MaxAttempts: o.maxAttempts, TimeoutMs: o.timeout.Milliseconds(), RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
 		}); err != nil {
 			return nil, wrongOrganization(err)
@@ -535,7 +561,7 @@ type Stuck struct {
 }
 
 // Stuck lists the failed and parked jobs of the Organization after the given id, in id order, at most n.
-func (*Queue) Stuck(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after JobID, n int) ([]Stuck, error) {
+func (q *Queue) Stuck(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after JobID, n int) ([]Stuck, error) {
 	if err := boundTo(ctx, tx, scope); err != nil {
 		return nil, err
 	}
@@ -549,8 +575,12 @@ func (*Queue) Stuck(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, aft
 		switch {
 		case r.ParkReason != nil:
 			s.Reason = *r.ParkReason
-		case r.LastError != nil:
-			s.Reason = *r.LastError
+		case !r.LastErrorSealed.IsZero():
+			text, oerr := q.crypt.Open(ctx, tx, scope, q.errorCol, r.ID, r.LastErrorSealed)
+			if oerr != nil {
+				return nil, fmt.Errorf("jobs: open the last error of a job: %w", oerr)
+			}
+			s.Reason = string(text)
 		}
 		out = append(out, s)
 	}

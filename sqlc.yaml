@@ -49,6 +49,7 @@ sql:
           - { db_type: timestamptz, go_type: time.Time }
           - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
           - { db_type: text, nullable: true, go_type: { type: string, pointer: true } }
+          - { column: "*.*.*_sealed", go_type: "github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed" }
   # ...and the claim path, bound to none: the round of Organizations, the schedules and the singletons.
   - engine: postgresql
     schema: [sqlc/schemas.sql, kernel/data/migrations]
@@ -65,6 +66,7 @@ sql:
           - { db_type: timestamptz, go_type: time.Time }
           - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
           - { db_type: text, nullable: true, go_type: { type: string, pointer: true } }
+          - { column: "*.*.*_sealed", go_type: "github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed" }
   # What the migration check reads from the catalogue of a migrated database.
   - engine: postgresql
     schema: [sqlc/schemas.sql, kernel/data/migrations]
@@ -93,6 +95,20 @@ sql:
           - { column: "*.*.*_wrapped", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Wrapped }
           - { column: "*.*.*_sealed", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed }
           - { column: "kernel.org_keys.version", go_type: uint32 }
+  # The profile: what an Organization says about itself, sealed under its own key.
+  - engine: postgresql
+    schema: [sqlc/schemas.sql, kernel/data/migrations]
+    queries: kernel/profile/queries
+    gen:
+      go:
+        package: profiledb
+        out: kernel/profile/internal/profiledb
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { column: "*.*.*_sealed", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed }
   # The tenancy part's own queries: the Organizations, the binding of a transaction, the sweep.
   - engine: postgresql
     schema: [sqlc/schemas.sql, kernel/data/migrations]

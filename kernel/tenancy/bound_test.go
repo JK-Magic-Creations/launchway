@@ -13,7 +13,7 @@ import (
 // Organization's is ErrWrongOrganization and no scope is ErrNoScope.
 func TestBoundToAcceptsTheTransactionsOwnOrganizationAndRefusesAnyOtherScope(t *testing.T) {
 	cell, org := world(t)
-	other, err := cell.Create(t.Context(), admin.CreateParams{Slug: "other", Name: "Other"})
+	other, err := cell.Create(t.Context(), admin.CreateParams{Slug: "other"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,7 @@ func world(t *testing.T) (*admin.Cell, tenancy.Organization) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	org, err := cell.Create(t.Context(), admin.CreateParams{Slug: "facade", Name: "Facade"})
+	org, err := cell.Create(t.Context(), admin.CreateParams{Slug: "facade"})
 	if err != nil {
 		t.Fatal(err)
 	}

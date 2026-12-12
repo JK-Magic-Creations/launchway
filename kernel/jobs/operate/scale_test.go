@@ -88,6 +88,9 @@ func seedOrganization(ctx context.Context, w *world, id uuid.UUID, payloads []an
 		return err
 	}
 	scope := admin.OrgScope(org)
+	if err = w.ensureKeys(ctx, scope); err != nil {
+		return err
+	}
 	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		if _, eerr := w.q.EnqueueMany(ctx, tx, scope, "work", payloads); eerr != nil {
 			return eerr

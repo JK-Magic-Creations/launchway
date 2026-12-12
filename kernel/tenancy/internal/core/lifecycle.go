@@ -16,7 +16,6 @@ import (
 const (
 	reasonCreate        = "organization.create"
 	reasonList          = "organization.list"
-	reasonRename        = "organization.rename"
 	reasonSuspend       = "organization.suspend"
 	reasonResume        = "organization.resume"
 	reasonBeginDeletion = "organization.begin_deletion"
@@ -43,34 +42,30 @@ type Principal interface {
 type CreateParams struct {
 	// Slug is the URL-safe name (ValidateSlug). It cannot be changed afterwards.
 	Slug string
-	// Name is the display name (ValidateName).
-	Name string
-	// Key, when not empty, is the idempotency key: a retry of the same create by the same principal, with the same slug and
-	// name, within CreateKeyTTL returns the Organization the first one made. The same key with a different slug or name is
+	// Key, when not empty, is the idempotency key: a retry of the same create by the same principal, with the same slug,
+	// within CreateKeyTTL returns the Organization the first one made. The same key with a different slug is
 	// a conflict. A key belongs to the principal that made it: another principal's request with the same key is a request
 	// of its own and never returns the first principal's Organization.
 	Key string
-	// By is the verified principal that asks, as an opaque string of the identity part. It is required with a Key.
-	By string
+	// By is the verified principal that asks, as the identifier the identity part gives it: a reference, never a name or an
+	// address. It is required with a Key.
+	By uuid.UUID
 }
 
 // Create makes an Organization in this cell, in the active state, and writes an event to the outbox in the same
-// transaction. The slug and name are checked here and again by the table. With a Key a retry is safe: it returns the first
+// transaction. The slug is checked here and again by the table. The display name is not the tenancy part's: it is the customer's content, and is set sealed under the Organization's own key (package profile). With a Key a retry is safe: it returns the first
 // Organization instead of making a second.
-// Errors: ErrInvalidSlug, ErrReservedSlug, ErrInvalidName, ErrInvalidKey, ErrConflict.
+// Errors: ErrInvalidSlug, ErrReservedSlug, ErrInvalidKey, ErrConflict.
 func (c *Cell) Create(ctx context.Context, p CreateParams) (Organization, error) {
 	if err := ValidateSlug(p.Slug); err != nil {
-		return Organization{}, err
-	}
-	if err := ValidateName(p.Name); err != nil {
 		return Organization{}, err
 	}
 	if p.Key != "" {
 		if err := validateKey(p.Key); err != nil {
 			return Organization{}, err
 		}
-		if p.By == "" || len(p.By) > 200 {
-			return Organization{}, fmt.Errorf("%w: a key needs the principal that made the request (1 to 200 characters)", ErrInvalidKey)
+		if p.By == uuid.Nil {
+			return Organization{}, fmt.Errorf("%w: a key needs the principal that made the request", ErrInvalidKey)
 		}
 	}
 	if err := c.ensureReserved(ctx); err != nil {
@@ -106,7 +101,7 @@ func (c *Cell) createOnce(ctx context.Context, p CreateParams) (org Organization
 				return ferr
 			}
 		}
-		row, ierr := q.InsertOrganization(ctx, tenancydb.InsertOrganizationParams{ID: id, Slug: p.Slug, Name: p.Name, HomeCell: c.name})
+		row, ierr := q.InsertOrganization(ctx, tenancydb.InsertOrganizationParams{ID: id, Slug: p.Slug, HomeCell: c.name})
 		if ierr != nil {
 			return insertFailure(ierr, p.Slug)
 		}
@@ -115,7 +110,7 @@ func (c *Cell) createOnce(ctx context.Context, p CreateParams) (org Organization
 			if kerr != nil {
 				return kerr
 			}
-			kerr = q.InsertCreateKey(ctx, tenancydb.InsertCreateKeyParams{ID: keyID, Principal: p.By, IdemKey: p.Key, OrganizationID: id, Slug: p.Slug, Name: p.Name, ExpiresAt: now.Add(CreateKeyTTL)})
+			kerr = q.InsertCreateKey(ctx, tenancydb.InsertCreateKeyParams{ID: keyID, PrincipalRef: &p.By, IdemKey: p.Key, OrganizationID: id, Slug: p.Slug, ExpiresAt: now.Add(CreateKeyTTL)})
 			if kind, _, ok := data.Violation(kerr); ok && kind == data.UniqueViolation {
 				raced = true
 				return kerr
@@ -148,14 +143,14 @@ func insertFailure(err error, slug string) error {
 // replayOf looks for the unexpired key of this principal: when there is one, it returns the Organization it made (replay is
 // true) or ErrConflict when the parameters differ. An expired key of the same name is removed so the request can use it again.
 func (c *Cell) replayOf(ctx context.Context, q *tenancydb.Queries, p CreateParams, now time.Time) (org Organization, replay bool, err error) {
-	keys, err := q.FindCreateKey(ctx, tenancydb.FindCreateKeyParams{Principal: p.By, IdemKey: p.Key, Now: now})
+	keys, err := q.FindCreateKey(ctx, tenancydb.FindCreateKeyParams{PrincipalRef: &p.By, IdemKey: p.Key, Now: now})
 	if err != nil {
 		return Organization{}, false, err
 	}
 	if len(keys) == 0 {
-		return Organization{}, false, q.DeleteExpiredCreateKey(ctx, tenancydb.DeleteExpiredCreateKeyParams{Principal: p.By, IdemKey: p.Key, Now: now})
+		return Organization{}, false, q.DeleteExpiredCreateKey(ctx, tenancydb.DeleteExpiredCreateKeyParams{PrincipalRef: &p.By, IdemKey: p.Key, Now: now})
 	}
-	if keys[0].Slug != p.Slug || keys[0].Name != p.Name {
+	if keys[0].Slug != p.Slug {
 		return Organization{}, true, fmt.Errorf("%w: the idempotency key was used for another Organization", ErrConflict)
 	}
 	row, err := q.GetOrganizationByID(ctx, keys[0].OrganizationID)
@@ -331,17 +326,6 @@ func listInState(ctx context.Context, q *tenancydb.Queries, state State, after u
 		return q.ListDeletedOrganizations(ctx, tenancydb.ListDeletedOrganizationsParams{AfterID: after, HomeCell: cell, PageSize: n})
 	}
 	return nil, fmt.Errorf("%w: there is no state %q", ErrInvalidState, state)
-}
-
-// Rename changes the display name (the slug never changes). Errors: ErrInvalidName, ErrNotFound, ErrInvalidState (the
-// Organization is being deleted or is deleted).
-func (c *Cell) Rename(ctx context.Context, id uuid.UUID, name string) (Organization, error) {
-	if err := ValidateName(name); err != nil {
-		return Organization{}, err
-	}
-	return c.change(ctx, reasonRename, id, func(ctx context.Context, q *tenancydb.Queries) (tenancydb.KernelOrganization, error) {
-		return q.RenameOrganization(ctx, tenancydb.RenameOrganizationParams{ID: id, HomeCell: c.name, Name: name})
-	}, func(Organization) bool { return false })
 }
 
 // Suspend stops writes to an Organization: it can still be read. Suspending a suspended Organization is not an error.

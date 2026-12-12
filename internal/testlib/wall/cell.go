@@ -262,11 +262,20 @@ func isUUID(s string) bool {
 // NewOrganization makes an Organization in the cell and returns its scope, for a test of what a module does for one Organization.
 func NewOrganization(t testing.TB, cell *admin.Cell, slug string) tenancy.Scope {
 	t.Helper()
-	o, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug, Name: slug})
+	o, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug})
 	if err != nil {
 		t.Fatalf("wall: make an Organization: %v", err)
 	}
 	return admin.OrgScope(o)
+}
+
+// Cell is the cell the helpers of this package make, for a test that holds one and may not import the admin part.
+type Cell = admin.Cell
+
+// SweepBatches runs at most maxBatches transactions of the sweep of an Organization that is being deleted, and says whether it is done.
+func SweepBatches(ctx context.Context, cell *Cell, id uuid.UUID, maxBatches int) (bool, error) {
+	res, err := cell.Sweep(ctx, id, admin.SweepOptions{MaxBatches: maxBatches})
+	return res.Done, err
 }
 
 // ScopeOf is the scope of an Organization that already exists in the cell (made by a seed, say), found by its id.

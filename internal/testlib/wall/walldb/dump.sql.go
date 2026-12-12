@@ -20,6 +20,33 @@ func (q *Queries) BindOrganization(ctx context.Context, org string) error {
 	return err
 }
 
+const dumpPage = `-- name: DumpPage :one
+SELECT query_to_xml(
+    format('SELECT coalesce(jsonb_agg(to_jsonb(p)), ''[]''::jsonb)::text AS dump FROM (SELECT * FROM %I.%I AS t ORDER BY t.ctid LIMIT %s OFFSET %s) AS p', $1::text, $2::text, $3::int8, $4::int8),
+    false, true, '')::text AS document
+`
+
+type DumpPageParams struct {
+	SchemaName string
+	TableName  string
+	PageSize   int64
+	Skip       int64
+}
+
+// One page of the rows of a table, as one JSON text in the order the rows are stored: the scan of what the tests left in a database
+// reads a table with a million rows a page at a time, since one JSON text of them all would be larger than the database allows.
+func (q *Queries) DumpPage(ctx context.Context, arg DumpPageParams) (string, error) {
+	row := q.db.QueryRow(ctx, dumpPage,
+		arg.SchemaName,
+		arg.TableName,
+		arg.PageSize,
+		arg.Skip,
+	)
+	var document string
+	err := row.Scan(&document)
+	return document, err
+}
+
 const dumpTable = `-- name: DumpTable :one
 SELECT query_to_xml(
     format('SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t::text), ''[]''::jsonb)::text AS dump FROM %I.%I AS t', $1::text, $2::text),

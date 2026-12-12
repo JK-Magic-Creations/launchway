@@ -247,7 +247,7 @@ func TestAJobOfAnUnknownKindOrVersionIsHandedBackForAnotherServerAndParkedWithAR
 	if err := reg.Register("ghost", noteHandler(&runs), KindOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	newer, err := NewQueue(Config{Cell: w.cell, Registry: reg, Clock: w.clock, StateClock: w.clock, Server: "newer", Poll: time.Millisecond})
+	newer, err := NewQueue(Config{Cell: w.cell, Registry: reg, Crypt: w.keys, Clock: w.clock, StateClock: w.clock, Server: "newer", Poll: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

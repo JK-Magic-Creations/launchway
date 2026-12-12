@@ -19,7 +19,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // marker is a plaintext no key, error or log line may ever contain.
@@ -51,7 +50,7 @@ type world struct {
 	clock *clock.Fake
 	logs  *logBuffer
 	a, b  tenancy.Scope
-	cell  *admin.Cell
+	cell  *wall.Cell
 	cfg   crypt.Config
 }
 
@@ -802,9 +801,9 @@ func TestAnotherServerStopsSealingForAnOrganizationThatIsBeingDeletedAtOnce(t *t
 	if _, err = w.open(other, w.a, col, row, sealed); err == nil {
 		t.Fatal("the other server opened a value of an Organization that is being deleted, from its warm copy of the keys")
 	}
-	res, err := w.cell.Sweep(t.Context(), id, admin.SweepOptions{MaxBatches: 1})
-	if err != nil || res.Done {
-		t.Fatalf("one batch of the sweep: %+v, %v", res, err)
+	done, err := wall.SweepBatches(t.Context(), w.cell, id, 1)
+	if err != nil || done {
+		t.Fatalf("one batch of the sweep: done %v, %v", done, err)
 	}
 }
 
@@ -845,7 +844,7 @@ func TestTheKeysAreDestroyedBeforeAnythingElseOfADeletedOrganizationIsErased(t *
 	if _, err = cell.BeginDeletion(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = cell.Sweep(t.Context(), id, admin.SweepOptions{MaxBatches: 1}); err != nil {
+	if _, err = wall.SweepBatches(t.Context(), cell, id, 1); err != nil {
 		t.Fatal(err)
 	}
 	if len(watcher.seen) != 2 {

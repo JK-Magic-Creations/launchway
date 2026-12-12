@@ -12,7 +12,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -37,7 +39,7 @@ func TestTheWallSuitePassesTheJobTable(t *testing.T) {
 				p.Topic, p.PayloadVersion, p.MaxAttempts, p.TimeoutMs = "probe", 1, 1, 1000
 			case *jobsdb.InsertJobsParams:
 				p.Topic, p.PayloadVersion, p.MaxAttempts, p.TimeoutMs = "probe", 1, 1, 1000
-				p.Ids, p.Payloads = []uuid.UUID{uuid.New()}, [][]byte{[]byte(`{}`)}
+				p.Ids, p.PayloadsSealed = []uuid.UUID{uuid.New()}, crypt.SealedBytes([]crypt.Sealed{crypttest.Envelope()})
 			}
 		},
 	})
@@ -45,7 +47,7 @@ func TestTheWallSuitePassesTheJobTable(t *testing.T) {
 
 // insertParams is a valid job for the wall suite to write.
 func insertParams(org, id uuid.UUID, topic string) jobsdb.InsertJobParams {
-	return jobsdb.InsertJobParams{OrgID: org, ID: id, Topic: topic, PayloadVersion: 1, Payload: []byte(`{}`), MaxAttempts: 1, TimeoutMs: 1000}
+	return jobsdb.InsertJobParams{OrgID: org, ID: id, Topic: topic, PayloadVersion: 1, PayloadSealed: crypttest.Envelope(), MaxAttempts: 1, TimeoutMs: 1000}
 }
 
 // The call table is written by a tool in the places that have a package to put it in; here it is kept by hand, so a query

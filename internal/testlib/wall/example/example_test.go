@@ -28,7 +28,7 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	cell := wall.NewCell(t, wall.SourceOf(example.Name, example.Migrations()))
 	newScope := func(slug string) tenancy.Scope {
-		o, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug, Name: slug})
+		o, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug})
 		if err != nil {
 			t.Fatal(err)
 		}

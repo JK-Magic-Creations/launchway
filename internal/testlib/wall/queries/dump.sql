@@ -6,6 +6,13 @@ SELECT query_to_xml(
     format('SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t::text), ''[]''::jsonb)::text AS dump FROM %I.%I AS t', @schema_name::text, @table_name::text),
     false, true, '')::text AS document;
 
+-- name: DumpPage :one
+-- One page of the rows of a table, as one JSON text in the order the rows are stored: the scan of what the tests left in a database
+-- reads a table with a million rows a page at a time, since one JSON text of them all would be larger than the database allows.
+SELECT query_to_xml(
+    format('SELECT coalesce(jsonb_agg(to_jsonb(p)), ''[]''::jsonb)::text AS dump FROM (SELECT * FROM %I.%I AS t ORDER BY t.ctid LIMIT %s OFFSET %s) AS p', @schema_name::text, @table_name::text, @page_size::int8, @skip::int8),
+    false, true, '')::text AS document;
+
 -- name: LockWaiters :one
 -- The sessions of this database waiting for a lock right now, as the XML of one row with one count: what a test looks at to know
 -- that a statement is held up by another transaction, instead of guessing from a pause. Read like the dump, through the XML.

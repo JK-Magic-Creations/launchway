@@ -97,41 +97,40 @@ func (q *Queries) ClearExpiredCreateKeys(ctx context.Context, arg ClearExpiredCr
 }
 
 const deleteExpiredCreateKey = `-- name: DeleteExpiredCreateKey :exec
-DELETE FROM kernel.organization_create_keys WHERE principal = $1 AND idem_key = $2 AND expires_at <= $3::timestamptz
+DELETE FROM kernel.organization_create_keys WHERE principal_ref = $1 AND idem_key = $2 AND expires_at <= $3::timestamptz
 `
 
 type DeleteExpiredCreateKeyParams struct {
-	Principal string
-	IdemKey   string
-	Now       time.Time
+	PrincipalRef *uuid.UUID
+	IdemKey      string
+	Now          time.Time
 }
 
 // A key that expired is replaced by a new request that uses it: the old row is removed first, in the same transaction.
 func (q *Queries) DeleteExpiredCreateKey(ctx context.Context, arg DeleteExpiredCreateKeyParams) error {
-	_, err := q.db.Exec(ctx, deleteExpiredCreateKey, arg.Principal, arg.IdemKey, arg.Now)
+	_, err := q.db.Exec(ctx, deleteExpiredCreateKey, arg.PrincipalRef, arg.IdemKey, arg.Now)
 	return err
 }
 
 const findCreateKey = `-- name: FindCreateKey :many
-SELECT organization_id, slug, name FROM kernel.organization_create_keys
-WHERE principal = $1 AND idem_key = $2 AND expires_at > $3::timestamptz
+SELECT organization_id, slug FROM kernel.organization_create_keys
+WHERE principal_ref = $1 AND idem_key = $2 AND expires_at > $3::timestamptz
 `
 
 type FindCreateKeyParams struct {
-	Principal string
-	IdemKey   string
-	Now       time.Time
+	PrincipalRef *uuid.UUID
+	IdemKey      string
+	Now          time.Time
 }
 
 type FindCreateKeyRow struct {
 	OrganizationID uuid.UUID
 	Slug           string
-	Name           string
 }
 
 // The unexpired key of this principal, if there is one.
 func (q *Queries) FindCreateKey(ctx context.Context, arg FindCreateKeyParams) ([]FindCreateKeyRow, error) {
-	rows, err := q.db.Query(ctx, findCreateKey, arg.Principal, arg.IdemKey, arg.Now)
+	rows, err := q.db.Query(ctx, findCreateKey, arg.PrincipalRef, arg.IdemKey, arg.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +138,7 @@ func (q *Queries) FindCreateKey(ctx context.Context, arg FindCreateKeyParams) ([
 	items := []FindCreateKeyRow{}
 	for rows.Next() {
 		var i FindCreateKeyRow
-		if err := rows.Scan(&i.OrganizationID, &i.Slug, &i.Name); err != nil {
+		if err := rows.Scan(&i.OrganizationID, &i.Slug); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -151,7 +150,7 @@ func (q *Queries) FindCreateKey(ctx context.Context, arg FindCreateKeyParams) ([
 }
 
 const getOrganizationByID = `-- name: GetOrganizationByID :one
-SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at FROM kernel.organizations WHERE id = $1
+SELECT id, slug, state, previous_state, home_cell, created_at, updated_at FROM kernel.organizations WHERE id = $1
 `
 
 func (q *Queries) GetOrganizationByID(ctx context.Context, id uuid.UUID) (KernelOrganization, error) {
@@ -160,7 +159,6 @@ func (q *Queries) GetOrganizationByID(ctx context.Context, id uuid.UUID) (Kernel
 	err := row.Scan(
 		&i.ID,
 		&i.Slug,
-		&i.Name,
 		&i.State,
 		&i.PreviousState,
 		&i.HomeCell,
@@ -171,7 +169,7 @@ func (q *Queries) GetOrganizationByID(ctx context.Context, id uuid.UUID) (Kernel
 }
 
 const getOrganizationBySlug = `-- name: GetOrganizationBySlug :one
-SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at FROM kernel.organizations WHERE slug = $1
+SELECT id, slug, state, previous_state, home_cell, created_at, updated_at FROM kernel.organizations WHERE slug = $1
 `
 
 func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (KernelOrganization, error) {
@@ -180,7 +178,6 @@ func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Kerne
 	err := row.Scan(
 		&i.ID,
 		&i.Slug,
-		&i.Name,
 		&i.State,
 		&i.PreviousState,
 		&i.HomeCell,
@@ -191,58 +188,49 @@ func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Kerne
 }
 
 const insertCreateKey = `-- name: InsertCreateKey :exec
-INSERT INTO kernel.organization_create_keys (id, principal, idem_key, organization_id, slug, name, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO kernel.organization_create_keys (id, principal_ref, idem_key, organization_id, slug, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertCreateKeyParams struct {
 	ID             uuid.UUID
-	Principal      string
+	PrincipalRef   *uuid.UUID
 	IdemKey        string
 	OrganizationID uuid.UUID
 	Slug           string
-	Name           string
 	ExpiresAt      time.Time
 }
 
 func (q *Queries) InsertCreateKey(ctx context.Context, arg InsertCreateKeyParams) error {
 	_, err := q.db.Exec(ctx, insertCreateKey,
 		arg.ID,
-		arg.Principal,
+		arg.PrincipalRef,
 		arg.IdemKey,
 		arg.OrganizationID,
 		arg.Slug,
-		arg.Name,
 		arg.ExpiresAt,
 	)
 	return err
 }
 
 const insertOrganization = `-- name: InsertOrganization :one
-INSERT INTO kernel.organizations (id, slug, name, home_cell)
-VALUES ($1, $2, $3, $4)
-RETURNING id, slug, name, state, previous_state, home_cell, created_at, updated_at
+INSERT INTO kernel.organizations (id, slug, home_cell)
+VALUES ($1, $2, $3)
+RETURNING id, slug, state, previous_state, home_cell, created_at, updated_at
 `
 
 type InsertOrganizationParams struct {
 	ID       uuid.UUID
 	Slug     string
-	Name     string
 	HomeCell string
 }
 
 func (q *Queries) InsertOrganization(ctx context.Context, arg InsertOrganizationParams) (KernelOrganization, error) {
-	row := q.db.QueryRow(ctx, insertOrganization,
-		arg.ID,
-		arg.Slug,
-		arg.Name,
-		arg.HomeCell,
-	)
+	row := q.db.QueryRow(ctx, insertOrganization, arg.ID, arg.Slug, arg.HomeCell)
 	var i KernelOrganization
 	err := row.Scan(
 		&i.ID,
 		&i.Slug,
-		&i.Name,
 		&i.State,
 		&i.PreviousState,
 		&i.HomeCell,
@@ -276,7 +264,7 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 }
 
 const listActiveOrganizations = `-- name: ListActiveOrganizations :many
-SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at
+SELECT id, slug, state, previous_state, home_cell, created_at, updated_at
 FROM kernel.organizations
 WHERE home_cell = $1 AND state = 'active' AND id > $2::uuid
 ORDER BY id
@@ -303,7 +291,6 @@ func (q *Queries) ListActiveOrganizations(ctx context.Context, arg ListActiveOrg
 		if err := rows.Scan(
 			&i.ID,
 			&i.Slug,
-			&i.Name,
 			&i.State,
 			&i.PreviousState,
 			&i.HomeCell,
@@ -321,7 +308,7 @@ func (q *Queries) ListActiveOrganizations(ctx context.Context, arg ListActiveOrg
 }
 
 const listDeletedOrganizations = `-- name: ListDeletedOrganizations :many
-SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at
+SELECT id, slug, state, previous_state, home_cell, created_at, updated_at
 FROM kernel.organizations
 WHERE home_cell = $1 AND state = 'deleted' AND id > $2::uuid
 ORDER BY id
@@ -348,7 +335,6 @@ func (q *Queries) ListDeletedOrganizations(ctx context.Context, arg ListDeletedO
 		if err := rows.Scan(
 			&i.ID,
 			&i.Slug,
-			&i.Name,
 			&i.State,
 			&i.PreviousState,
 			&i.HomeCell,
@@ -366,7 +352,7 @@ func (q *Queries) ListDeletedOrganizations(ctx context.Context, arg ListDeletedO
 }
 
 const listDeletingOrganizations = `-- name: ListDeletingOrganizations :many
-SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at
+SELECT id, slug, state, previous_state, home_cell, created_at, updated_at
 FROM kernel.organizations
 WHERE home_cell = $1 AND state = 'deleting' AND id > $2::uuid
 ORDER BY id
@@ -393,7 +379,6 @@ func (q *Queries) ListDeletingOrganizations(ctx context.Context, arg ListDeletin
 		if err := rows.Scan(
 			&i.ID,
 			&i.Slug,
-			&i.Name,
 			&i.State,
 			&i.PreviousState,
 			&i.HomeCell,
@@ -411,7 +396,7 @@ func (q *Queries) ListDeletingOrganizations(ctx context.Context, arg ListDeletin
 }
 
 const listOrganizations = `-- name: ListOrganizations :many
-SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at
+SELECT id, slug, state, previous_state, home_cell, created_at, updated_at
 FROM kernel.organizations
 WHERE home_cell = $1 AND id > $2::uuid
 ORDER BY id
@@ -439,7 +424,6 @@ func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsPa
 		if err := rows.Scan(
 			&i.ID,
 			&i.Slug,
-			&i.Name,
 			&i.State,
 			&i.PreviousState,
 			&i.HomeCell,
@@ -457,7 +441,7 @@ func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsPa
 }
 
 const listSuspendedOrganizations = `-- name: ListSuspendedOrganizations :many
-SELECT id, slug, name, state, previous_state, home_cell, created_at, updated_at
+SELECT id, slug, state, previous_state, home_cell, created_at, updated_at
 FROM kernel.organizations
 WHERE home_cell = $1 AND state = 'suspended' AND id > $2::uuid
 ORDER BY id
@@ -484,7 +468,6 @@ func (q *Queries) ListSuspendedOrganizations(ctx context.Context, arg ListSuspen
 		if err := rows.Scan(
 			&i.ID,
 			&i.Slug,
-			&i.Name,
 			&i.State,
 			&i.PreviousState,
 			&i.HomeCell,
@@ -547,35 +530,6 @@ func (q *Queries) PendingOutboxEvents(ctx context.Context, arg PendingOutboxEven
 	return items, nil
 }
 
-const renameOrganization = `-- name: RenameOrganization :one
-UPDATE kernel.organizations
-SET name = $1, updated_at = now()
-WHERE id = $2 AND home_cell = $3 AND state IN ('active', 'suspended')
-RETURNING id, slug, name, state, previous_state, home_cell, created_at, updated_at
-`
-
-type RenameOrganizationParams struct {
-	Name     string
-	ID       uuid.UUID
-	HomeCell string
-}
-
-func (q *Queries) RenameOrganization(ctx context.Context, arg RenameOrganizationParams) (KernelOrganization, error) {
-	row := q.db.QueryRow(ctx, renameOrganization, arg.Name, arg.ID, arg.HomeCell)
-	var i KernelOrganization
-	err := row.Scan(
-		&i.ID,
-		&i.Slug,
-		&i.Name,
-		&i.State,
-		&i.PreviousState,
-		&i.HomeCell,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const reserveSlug = `-- name: ReserveSlug :exec
 INSERT INTO kernel.reserved_slugs (id, word, reason) VALUES ($1, $2, $3) ON CONFLICT (word) DO NOTHING
 `
@@ -620,7 +574,7 @@ const transitionOrganization = `-- name: TransitionOrganization :one
 UPDATE kernel.organizations
 SET state = $1::text, updated_at = now()
 WHERE id = $2 AND home_cell = $3 AND state = ANY($4::text[])
-RETURNING id, slug, name, state, previous_state, home_cell, created_at, updated_at
+RETURNING id, slug, state, previous_state, home_cell, created_at, updated_at
 `
 
 type TransitionOrganizationParams struct {
@@ -643,7 +597,6 @@ func (q *Queries) TransitionOrganization(ctx context.Context, arg TransitionOrga
 	err := row.Scan(
 		&i.ID,
 		&i.Slug,
-		&i.Name,
 		&i.State,
 		&i.PreviousState,
 		&i.HomeCell,

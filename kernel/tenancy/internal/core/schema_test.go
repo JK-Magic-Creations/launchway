@@ -31,11 +31,11 @@ func raw(t testing.TB, pool *data.Pool, fn func(ctx context.Context, q *tenancyd
 	})
 }
 
-func insertRaw(t testing.TB, pool *data.Pool, slug, name, cell string) (tenancydb.KernelOrganization, error) {
+func insertRaw(t testing.TB, pool *data.Pool, slug, cell string) (tenancydb.KernelOrganization, error) {
 	t.Helper()
 	var out tenancydb.KernelOrganization
 	err := raw(t, pool, func(ctx context.Context, q *tenancydb.Queries) (err error) {
-		out, err = q.InsertOrganization(ctx, tenancydb.InsertOrganizationParams{ID: newID(t), Slug: slug, Name: name, HomeCell: cell})
+		out, err = q.InsertOrganization(ctx, tenancydb.InsertOrganizationParams{ID: newID(t), Slug: slug, HomeCell: cell})
 		return err
 	})
 	return out, err
@@ -45,34 +45,31 @@ func TestTheTableRefusesWhatTheSlugGrammarForbids(t *testing.T) {
 	pool := testlib.DataPool(t)
 	good := []string{"abc", "acme", "acme-corp", "a1b2", "team-42-x", strings.Repeat("a", 40)}
 	for i, slug := range good {
-		if _, err := insertRaw(t, pool, slug, "Name", "c1"); err != nil {
+		if _, err := insertRaw(t, pool, slug, "c1"); err != nil {
 			t.Errorf("good slug %d %q refused: %v", i, slug, err)
 		}
 	}
 	bad := []string{"ab", "Acme", "acme_corp", "-acme", "acme-", "ac--me", "1acme", "acme corp", "acme.corp", "", strings.Repeat("a", 41),
 		"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"}
 	for _, slug := range bad {
-		_, err := insertRaw(t, pool, slug, "Name", "c1")
+		_, err := insertRaw(t, pool, slug, "c1")
 		if kind, name, ok := data.Violation(err); !ok || kind != data.CheckViolation || name != "organizations_slug_check" {
 			t.Errorf("bad slug %q: got kind %d, constraint %q, ok %v, err %v", slug, kind, name, ok, err)
 		}
 	}
 }
 
-func TestTheTableRefusesBadNamesAndCells(t *testing.T) {
+func TestTheTableRefusesBadCells(t *testing.T) {
 	pool := testlib.DataPool(t)
 	cases := []struct {
 		name, constraint string
-		slug, org, cell  string
+		slug, cell       string
 	}{
-		{"empty name", "organizations_name_check", "one", "", "c1"},
-		{"padded name", "organizations_name_check", "two", " Two", "c1"},
-		{"long name", "organizations_name_check", "three", strings.Repeat("n", 101), "c1"},
-		{"capital cell", "organizations_home_cell_check", "four", "Four", "C1"},
-		{"empty cell", "organizations_home_cell_check", "five", "Five", ""},
+		{"capital cell", "organizations_home_cell_check", "four", "C1"},
+		{"empty cell", "organizations_home_cell_check", "five", ""},
 	}
 	for _, c := range cases {
-		_, err := insertRaw(t, pool, c.slug, c.org, c.cell)
+		_, err := insertRaw(t, pool, c.slug, c.cell)
 		if kind, name, ok := data.Violation(err); !ok || kind != data.CheckViolation || name != c.constraint {
 			t.Errorf("%s: got kind %d, constraint %q, ok %v", c.name, kind, name, ok)
 		}
@@ -81,10 +78,10 @@ func TestTheTableRefusesBadNamesAndCells(t *testing.T) {
 
 func TestTheTableRefusesAnOrganizationTwice(t *testing.T) {
 	pool := testlib.DataPool(t)
-	if _, err := insertRaw(t, pool, "first", "First", "c1"); err != nil {
+	if _, err := insertRaw(t, pool, "first", "c1"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := insertRaw(t, pool, "first", "Other", "c1")
+	_, err := insertRaw(t, pool, "first", "c1")
 	if kind, name, ok := data.Violation(err); !ok || kind != data.UniqueViolation || name != "organizations_slug_key" {
 		t.Errorf("same slug: got kind %d, constraint %q, ok %v", kind, name, ok)
 	}
@@ -116,7 +113,7 @@ func TestTheTableAllowsOnlyTheStepsOnTheLineOfStates(t *testing.T) {
 	for _, from := range all {
 		for _, to := range all {
 			n++
-			o, err := insertRaw(t, pool, fmt.Sprintf("walk-%d", n), "Walk", "c1")
+			o, err := insertRaw(t, pool, fmt.Sprintf("walk-%d", n), "c1")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -136,7 +133,7 @@ func TestTheTableAllowsOnlyTheStepsOnTheLineOfStates(t *testing.T) {
 
 func TestAStepRemembersTheStateItLeft(t *testing.T) {
 	pool := testlib.DataPool(t)
-	o, err := insertRaw(t, pool, "remember", "Remember", "c1")
+	o, err := insertRaw(t, pool, "remember", "c1")
 	if err != nil {
 		t.Fatal(err)
 	}

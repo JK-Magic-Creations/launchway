@@ -345,7 +345,7 @@ func moduleTables(ctx context.Context, t testing.TB, cell *admin.Cell, tg target
 
 func newSide(t testing.TB, cell *admin.Cell, label, tag, slug string) *side {
 	t.Helper()
-	o, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug, Name: "Wall suite " + label})
+	o, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug})
 	if err != nil {
 		t.Fatalf("wall: make Organization %s: %v", label, err)
 	}

@@ -36,7 +36,7 @@ func TestAKindInATransactionIsRefusedATimeoutThePoolCouldNotHold(t *testing.T) {
 		t.Errorf("a long run of the long form was refused: %v", err)
 	}
 	// The queue refuses a pool whose idle limit the kind would reach.
-	cfg := Config{Cell: w.cell, Registry: reg, Clock: w.clock, TxLimit: 20 * time.Second}
+	cfg := Config{Cell: w.cell, Registry: reg, Crypt: w.keys, Clock: w.clock, TxLimit: 20 * time.Second}
 	if _, err := NewQueue(cfg); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a kind that may hold its transaction as long as the pool's idle limit: %v", err)
 	}

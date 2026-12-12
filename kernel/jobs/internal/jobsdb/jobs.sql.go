@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 const applyCounts = `-- name: ApplyCounts :exec
@@ -162,7 +164,7 @@ WHERE kernel.jobs.org_id = $4 AND kernel.jobs.id = ANY (ARRAY(
     LIMIT $5::int
     FOR UPDATE SKIP LOCKED
 ))
-RETURNING id, topic, payload_version, payload, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority,
+RETURNING id, topic, payload_version, payload_sealed, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority,
           (extract(epoch FROM (coalesce($1::timestamptz, now()) - run_at)) * 1000)::bigint AS waited_ms
 `
 
@@ -178,7 +180,7 @@ type ClaimJobsRow struct {
 	ID             uuid.UUID
 	Topic          string
 	PayloadVersion int32
-	Payload        []byte
+	PayloadSealed  crypt.Sealed
 	Attempts       int32
 	Releases       int32
 	MaxAttempts    int32
@@ -212,7 +214,7 @@ func (q *Queries) ClaimJobs(ctx context.Context, arg ClaimJobsParams) ([]ClaimJo
 			&i.ID,
 			&i.Topic,
 			&i.PayloadVersion,
-			&i.Payload,
+			&i.PayloadSealed,
 			&i.Attempts,
 			&i.Releases,
 			&i.MaxAttempts,
@@ -290,18 +292,18 @@ func (q *Queries) DatabaseNow(ctx context.Context) (time.Time, error) {
 const deferJob = `-- name: DeferJob :execrows
 UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0), releases = releases + 1,
     run_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint,
-    last_error = substring($3::text from 1 for 2000), lease_expires_at = NULL, leased_by = NULL,
+    last_error_sealed = $3, lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce($1::timestamptz, now())
 WHERE org_id = $4 AND id = $5 AND fence = $6 AND state = 'running'
 `
 
 type DeferJobParams struct {
-	Now     *time.Time
-	DelayMs int64
-	Reason  string
-	OrgID   uuid.UUID
-	ID      uuid.UUID
-	Fence   int64
+	Now             *time.Time
+	DelayMs         int64
+	LastErrorSealed crypt.Sealed
+	OrgID           uuid.UUID
+	ID              uuid.UUID
+	Fence           int64
 }
 
 // A server that does not know the kind or the version of the payload hands the job back for another server to take, after the
@@ -311,7 +313,7 @@ func (q *Queries) DeferJob(ctx context.Context, arg DeferJobParams) (int64, erro
 	result, err := q.db.Exec(ctx, deferJob,
 		arg.Now,
 		arg.DelayMs,
-		arg.Reason,
+		arg.LastErrorSealed,
 		arg.OrgID,
 		arg.ID,
 		arg.Fence,
@@ -386,7 +388,7 @@ const expireJob = `-- name: ExpireJob :one
 UPDATE kernel.jobs SET
     state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'scheduled' END,
     run_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint,
-    last_error = 'the lease ended before the job finished',
+    last_error_sealed = NULL,
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce($1::timestamptz, now())
 WHERE org_id = $3 AND id = $4 AND fence = $5 AND state = 'running'
@@ -454,7 +456,7 @@ const failJob = `-- name: FailJob :one
 UPDATE kernel.jobs SET
     state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'scheduled' END,
     run_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint,
-    last_error = substring($3::text from 1 for 2000),
+    last_error_sealed = $3,
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce($1::timestamptz, now())
 WHERE org_id = $4 AND id = $5 AND fence = $6 AND state = 'running'
@@ -462,12 +464,12 @@ RETURNING state, run_at
 `
 
 type FailJobParams struct {
-	Now       *time.Time
-	DelayMs   int64
-	LastError string
-	OrgID     uuid.UUID
-	ID        uuid.UUID
-	Fence     int64
+	Now             *time.Time
+	DelayMs         int64
+	LastErrorSealed crypt.Sealed
+	OrgID           uuid.UUID
+	ID              uuid.UUID
+	Fence           int64
 }
 
 type FailJobRow struct {
@@ -475,12 +477,13 @@ type FailJobRow struct {
 	RunAt time.Time
 }
 
-// A failed attempt: another try after the delay, or failed for good when none is left. The error text is cut to what the table keeps.
+// A failed attempt: another try after the delay, or failed for good when none is left. The error text is cut to what the table keeps
+// (2000 characters) and sealed by the caller.
 func (q *Queries) FailJob(ctx context.Context, arg FailJobParams) (FailJobRow, error) {
 	row := q.db.QueryRow(ctx, failJob,
 		arg.Now,
 		arg.DelayMs,
-		arg.LastError,
+		arg.LastErrorSealed,
 		arg.OrgID,
 		arg.ID,
 		arg.Fence,
@@ -514,11 +517,10 @@ WITH r AS (
     SELECT coalesce($10::timestamptz, $11::timestamptz, now()) + interval '1 millisecond' * $12::bigint AS run_at,
            coalesce($11::timestamptz, now()) AS now
 )
-INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload, state, priority, run_at, dedup_key, max_attempts, timeout_ms, created_at, updated_at)
-SELECT $1::uuid, $2::uuid, $3::text, $4::int4, $5::bytea,
-       CASE WHEN r.run_at <= r.now THEN 'pending' ELSE 'scheduled' END,
-       $6::int4, r.run_at, $7::text, $8::int4, $9::bigint, r.now, r.now
-FROM r
+INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload_sealed, state, priority, run_at, dedup_key, max_attempts, timeout_ms, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5,
+        (SELECT CASE WHEN r.run_at <= r.now THEN 'pending' ELSE 'scheduled' END FROM r),
+        $6, (SELECT r.run_at FROM r), $7, $8, $9, (SELECT r.now FROM r), (SELECT r.now FROM r))
 ON CONFLICT (org_id, topic, dedup_key) WHERE dedup_key IS NOT NULL AND state IN ('scheduled', 'pending') DO NOTHING
 RETURNING id, state, run_at
 `
@@ -528,7 +530,7 @@ type InsertJobParams struct {
 	ID             uuid.UUID
 	Topic          string
 	PayloadVersion int32
-	Payload        []byte
+	PayloadSealed  crypt.Sealed
 	Priority       int32
 	DedupKey       *string
 	MaxAttempts    int32
@@ -552,7 +554,7 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) (InsertJob
 		arg.ID,
 		arg.Topic,
 		arg.PayloadVersion,
-		arg.Payload,
+		arg.PayloadSealed,
 		arg.Priority,
 		arg.DedupKey,
 		arg.MaxAttempts,
@@ -571,7 +573,7 @@ WITH r AS (
     SELECT coalesce($9::timestamptz, $10::timestamptz, now()) + interval '1 millisecond' * $11::bigint AS run_at,
            coalesce($10::timestamptz, now()) AS now
 )
-INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload, state, priority, run_at, max_attempts, timeout_ms, created_at, updated_at)
+INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload_sealed, state, priority, run_at, max_attempts, timeout_ms, created_at, updated_at)
 SELECT $1::uuid, unnest($2::uuid[]), $3::text, $4::int4, unnest($5::bytea[]),
        CASE WHEN r.run_at <= r.now THEN 'pending' ELSE 'scheduled' END,
        $6::int4, r.run_at, $7::int4, $8::bigint, r.now, r.now
@@ -583,7 +585,7 @@ type InsertJobsParams struct {
 	Ids            []uuid.UUID
 	Topic          string
 	PayloadVersion int32
-	Payloads       [][]byte
+	PayloadsSealed [][]byte
 	Priority       int32
 	MaxAttempts    int32
 	TimeoutMs      int64
@@ -599,7 +601,7 @@ func (q *Queries) InsertJobs(ctx context.Context, arg InsertJobsParams) (int64, 
 		arg.Ids,
 		arg.Topic,
 		arg.PayloadVersion,
-		arg.Payloads,
+		arg.PayloadsSealed,
 		arg.Priority,
 		arg.MaxAttempts,
 		arg.TimeoutMs,
@@ -743,7 +745,7 @@ func (q *Queries) ListExpiredLeasesAt(ctx context.Context, arg ListExpiredLeases
 }
 
 const listStuck = `-- name: ListStuck :many
-SELECT id, topic, state, attempts, last_error, park_reason, updated_at FROM kernel.jobs
+SELECT id, topic, state, attempts, last_error_sealed, park_reason, updated_at FROM kernel.jobs
 WHERE org_id = $1 AND state IN ('failed', 'parked') AND id > $2::uuid
 ORDER BY id
 LIMIT $3::int
@@ -756,13 +758,13 @@ type ListStuckParams struct {
 }
 
 type ListStuckRow struct {
-	ID         uuid.UUID
-	Topic      string
-	State      string
-	Attempts   int32
-	LastError  *string
-	ParkReason *string
-	UpdatedAt  time.Time
+	ID              uuid.UUID
+	Topic           string
+	State           string
+	Attempts        int32
+	LastErrorSealed crypt.Sealed
+	ParkReason      *string
+	UpdatedAt       time.Time
 }
 
 // The failed and parked jobs of the Organization, after the given id, in id order.
@@ -780,7 +782,7 @@ func (q *Queries) ListStuck(ctx context.Context, arg ListStuckParams) ([]ListStu
 			&i.Topic,
 			&i.State,
 			&i.Attempts,
-			&i.LastError,
+			&i.LastErrorSealed,
 			&i.ParkReason,
 			&i.UpdatedAt,
 		); err != nil {
@@ -1046,7 +1048,7 @@ func (q *Queries) ReleaseJob(ctx context.Context, arg ReleaseJobParams) (int64, 
 }
 
 const retryJob = `-- name: RetryJob :execrows
-UPDATE kernel.jobs SET state = 'pending', attempts = 0, last_error = NULL, park_reason = NULL,
+UPDATE kernel.jobs SET state = 'pending', attempts = 0, last_error_sealed = NULL, park_reason = NULL,
     run_at = coalesce($1::timestamptz, now()), updated_at = coalesce($1::timestamptz, now())
 WHERE org_id = $2 AND id = $3 AND state IN ('failed', 'parked')
 `

@@ -11,10 +11,12 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
@@ -123,6 +125,7 @@ type world struct {
 	obs   *counter
 	size  wall.Pool
 	q     *Queue
+	keys  *crypt.Service
 }
 
 // newWorld makes a world. register adds what the server can run, tune changes the configuration; the queue is made after both.
@@ -134,12 +137,13 @@ func newWorld(t *testing.T, register func(w *world), tune func(c *Config)) *worl
 // newWorldIn is newWorld on a pool of the size given; Config.Pool says the same size to the queue.
 func newWorldIn(t *testing.T, size wall.Pool, register func(w *world), tune func(c *Config)) *world {
 	t.Helper()
-	w := &world{t: t, clock: clock.NewFake(start), reg: NewRegistry(), obs: newCounter(), size: size}
+	w := &world{t: t, clock: clock.NewFake(start), reg: NewRegistry(), obs: newCounter(), size: size, keys: crypttest.New(t)}
+	size.Participants = []tenancy.Participant{w.keys.Participant()}
 	w.cell, w.url = wall.NewCellWith(t, size, wall.SourceOf(example.Name, example.Migrations()))
 	if register != nil {
 		register(w)
 	}
-	cfg := Config{Cell: w.cell, Registry: w.reg, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: "test-server", Pool: int(size.MaxConns),
+	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: "test-server", Pool: int(size.MaxConns),
 		Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
 	if tune != nil {
 		tune(&cfg)
@@ -155,7 +159,7 @@ func newWorldIn(t *testing.T, size wall.Pool, register func(w *world), tune func
 // another makes a second queue on the same cell and registry, as a second server.
 func (w *world) another(name string, tune func(c *Config)) *Queue {
 	w.t.Helper()
-	cfg := Config{Cell: w.cell, Registry: w.reg, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: name, Pool: int(w.size.MaxConns), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
+	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: name, Pool: int(w.size.MaxConns), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
 	if tune != nil {
 		tune(&cfg)
 	}
@@ -166,14 +170,25 @@ func (w *world) another(name string, tune func(c *Config)) *Queue {
 	return q
 }
 
+// ensureKeys gives an Organization made by a bulk fixture its keys, once: a job's payload is sealed, so every Organization that
+// enqueues needs them. It must be called outside a transaction.
+func (w *world) ensureKeys(ctx context.Context, scope tenancy.Scope) error {
+	if w.keys.IsWarm(scope.Organization().ID()) {
+		return nil
+	}
+	return w.keys.Provision(ctx, scope)
+}
+
 // org makes an Organization and returns its scope.
 func (w *world) org(slug string) tenancy.Scope {
 	w.t.Helper()
-	o, err := w.cell.Create(w.t.Context(), admin.CreateParams{Slug: slug, Name: slug})
+	o, err := w.cell.Create(w.t.Context(), admin.CreateParams{Slug: slug})
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return admin.OrgScope(o)
+	scope := admin.OrgScope(o)
+	crypttest.Provision(w.t, w.keys, scope)
+	return scope
 }
 
 // enqueue adds a job in a transaction of its own and returns its id.

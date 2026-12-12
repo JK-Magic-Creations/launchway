@@ -75,9 +75,6 @@ func ReadGlobal(ctx context.Context, cell *Cell, fn func(ctx context.Context, tx
 // ValidateSlug says why a slug is refused.
 func ValidateSlug(slug string) error { return core.ValidateSlug(slug) }
 
-// ValidateName says why a display name is refused.
-func ValidateName(name string) error { return core.ValidateName(name) }
-
 // CanStep says whether the line of states allows going from one to the other.
 func CanStep(from, to tenancy.State) bool { return core.CanStep(from, to) }
 
@@ -95,7 +92,6 @@ const (
 	ErrNoIDColumn     = core.ErrNoIDColumn
 	ErrInvalidSlug    = core.ErrInvalidSlug
 	ErrReservedSlug   = core.ErrReservedSlug
-	ErrInvalidName    = core.ErrInvalidName
 	ErrInvalidKey     = core.ErrInvalidKey
 	ErrNoReason       = core.ErrNoReason
 	ErrBadParticipant = core.ErrBadParticipant

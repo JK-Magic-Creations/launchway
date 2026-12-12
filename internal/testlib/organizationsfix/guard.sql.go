@@ -55,7 +55,7 @@ func (q *Queries) ForceState(ctx context.Context, arg ForceStateParams) (string,
 }
 
 const insertWithSlug = `-- name: InsertWithSlug :exec
-INSERT INTO kernel.organizations (id, slug, name, home_cell) VALUES ($1, $2, 'Name', 'c1')
+INSERT INTO kernel.organizations (id, slug, home_cell) VALUES ($1, $2, 'c1')
 `
 
 type InsertWithSlugParams struct {
@@ -69,8 +69,8 @@ func (q *Queries) InsertWithSlug(ctx context.Context, arg InsertWithSlugParams) 
 }
 
 const insertWithState = `-- name: InsertWithState :exec
-INSERT INTO kernel.organizations (id, slug, name, state, previous_state, home_cell)
-VALUES ($1, $2, 'Name', $3::text, $4::text, 'c1')
+INSERT INTO kernel.organizations (id, slug, state, previous_state, home_cell)
+VALUES ($1, $2, $3::text, $4::text, 'c1')
 `
 
 type InsertWithStateParams struct {
@@ -143,8 +143,8 @@ func (q *Queries) RewriteSlug(ctx context.Context, arg RewriteSlugParams) error 
 }
 
 const seedOrganizations = `-- name: SeedOrganizations :exec
-INSERT INTO kernel.organizations (id, slug, name, home_cell)
-SELECT ('00000000-0000-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid, 'org' || n::text, 'Organization ' || n::text, $1::text
+INSERT INTO kernel.organizations (id, slug, home_cell)
+SELECT ('00000000-0000-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid, 'org' || n::text, $1::text
 FROM generate_series(1, $2::int) AS n
 `
 

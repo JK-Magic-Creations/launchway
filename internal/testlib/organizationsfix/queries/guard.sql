@@ -15,12 +15,12 @@ UPDATE kernel.organizations SET id = @new_id WHERE id = @id;
 DELETE FROM kernel.organizations WHERE id = @id;
 
 -- name: InsertWithSlug :exec
-INSERT INTO kernel.organizations (id, slug, name, home_cell) VALUES (@id, @slug, 'Name', 'c1');
+INSERT INTO kernel.organizations (id, slug, home_cell) VALUES (@id, @slug, 'c1');
 
 -- name: InsertWithState :exec
 -- Writes a new row with the state and the previous state by hand, as a statement that is not the tenancy part's would.
-INSERT INTO kernel.organizations (id, slug, name, state, previous_state, home_cell)
-VALUES (@id, @slug, 'Name', @state::text, sqlc.narg('previous_state')::text, 'c1');
+INSERT INTO kernel.organizations (id, slug, state, previous_state, home_cell)
+VALUES (@id, @slug, @state::text, sqlc.narg('previous_state')::text, 'c1');
 
 -- name: TouchLedger :exec
 -- A write the application login has no right to: the ledger belongs to the owner.
@@ -28,8 +28,8 @@ UPDATE kernel.schema_migrations SET name = name WHERE version < 0;
 
 -- name: SeedOrganizations :exec
 -- Makes many Organizations in one statement, with ids that grow with the number (the order UUIDv7 gives), for the plan tests.
-INSERT INTO kernel.organizations (id, slug, name, home_cell)
-SELECT ('00000000-0000-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid, 'org' || n::text, 'Organization ' || n::text, @home_cell::text
+INSERT INTO kernel.organizations (id, slug, home_cell)
+SELECT ('00000000-0000-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid, 'org' || n::text, @home_cell::text
 FROM generate_series(1, @count::int) AS n;
 
 -- name: SuspendEveryNth :exec

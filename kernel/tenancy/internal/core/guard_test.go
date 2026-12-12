@@ -120,7 +120,7 @@ func TestADeletedOrganizationKeepsItsSlugAndCannotBeRevived(t *testing.T) {
 		_, err := organizationsfix.New(db).ForceState(t.Context(), organizationsfix.ForceStateParams{ID: o.ID(), State: "active"})
 		refusedBy(t, login+": revival", err, "organizations_step")
 	}
-	if _, err := c.Create(t.Context(), CreateParams{Slug: "gone-for-good", Name: "Again"}); !errors.Is(err, ErrConflict) {
+	if _, err := c.Create(t.Context(), CreateParams{Slug: "gone-for-good"}); !errors.Is(err, ErrConflict) {
 		t.Errorf("the slug of a deleted Organization was given out again: %v", err)
 	}
 }

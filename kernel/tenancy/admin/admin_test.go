@@ -22,12 +22,12 @@ func TestACellNeedsAPool(t *testing.T) {
 	}
 }
 
-func TestTheRulesOfNamesAndStatesAreOfferedByTheAdminPackage(t *testing.T) {
+func TestTheRulesOfSlugsAndStatesAreOfferedByTheAdminPackage(t *testing.T) {
 	if !admin.CanStep(tenancy.Active, tenancy.Suspended) || len(admin.States()) != 4 {
 		t.Error("the line of states")
 	}
-	if admin.ValidateSlug("Bad Slug") == nil || admin.ValidateName(" ") == nil {
-		t.Error("an invalid slug or name was accepted")
+	if admin.ValidateSlug("Bad Slug") == nil {
+		t.Error("an invalid slug was accepted")
 	}
 }
 
@@ -41,7 +41,7 @@ func TestTheOperatorsWorkRunsThroughTheAdminPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	org, err := cell.Create(t.Context(), admin.CreateParams{Slug: "operator-one", Name: "One"})
+	org, err := cell.Create(t.Context(), admin.CreateParams{Slug: "operator-one"})
 	if err != nil {
 		t.Fatal(err)
 	}
