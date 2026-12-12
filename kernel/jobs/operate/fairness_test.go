@@ -235,7 +235,11 @@ func TestAClaimHeldBackByAServerThatStoppedDuringTheSuspensionIsExpiredAfterTheR
 		t.Run(c.name, func(t *testing.T) {
 			var mu sync.Mutex
 			var seen []int
-			tune := func(c *Config) { c.Hold = time.Second; c.Lease = 30 * time.Second; c.Retry = Retry{Base: time.Second, Limit: time.Second} }
+			tune := func(c *Config) {
+				c.Hold = time.Second
+				c.Lease = 30 * time.Second
+				c.Retry = Retry{Base: time.Second, Limit: time.Second}
+			}
 			w := newWorld(t, func(w *world) { register(t, w, "note", attemptsSeen(&mu, &seen), KindOptions{}) }, tune)
 			a := w.org("gone-" + string(rune('a'+c.attempts)))
 			w.enqueue(a, "note", `"a"`, MaxAttempts(c.attempts))
