@@ -121,6 +121,7 @@ Each takes the caller's transaction `tx` and the `scope` of its Organization, an
 |---|---|---|
 | `Cell` | required | The cell whose database the queue works in |
 | `Registry` | required | What the server can run |
+| `Crypt` | required (`ErrNoCrypt`) | The key service that seals the payload and the error text of a job |
 | `Clock` | required | Measures how long a handler ran and how long an idle worker waits |
 | `StateClock` | nil | The time written into the tables; nil means the database's clock |
 | `Observer` | silent | Told what happens |
@@ -159,7 +160,7 @@ Each takes the caller's transaction `tx` and the `scope` of its Organization, an
 
 ### Errors
 
-The operator package defines the errors of `kernel/jobs` and six more. `ErrHung` (a singleton showed no progress for `Hang`), `ErrIgnoredStop` (cell work did not end when told to), `ErrNoCell`, `ErrNoRegistry`, `ErrNoClock` (a queue made without one) and `ErrStarted` (`Start` called twice). `ErrHung` and `ErrIgnoredStop` are given to the `Observer`.
+The operator package defines the errors of `kernel/jobs` and eight more. `ErrHung` (a singleton showed no progress for `Hang`), `ErrIgnoredStop` (cell work did not end when told to), `ErrNoCell`, `ErrNoRegistry`, `ErrNoClock` (a queue made without one), `ErrNoCrypt` (a queue made without a key service) and `ErrNoPayload` (a claimed job that holds no sealed payload) and `ErrStarted` (`Start` called twice). `ErrHung` and `ErrIgnoredStop` are given to the `Observer`.
 
 ## Enqueue options
 

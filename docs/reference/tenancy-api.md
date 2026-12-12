@@ -66,7 +66,7 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `States()` | func | The four states |
 | `CreateKeyTTL` | const | 24 hours |
 | `DefaultPageSize`, `MaxPageSize` | const | 100 and 1000 |
-| `CreateParams` | type | `Slug`, `Name`, `Key`, `By` |
+| `CreateParams` | type | `Slug`, `Key`, `By` (a uuid, the principal that asks) |
 | `ListParams`, `Page` | type | `After`, `State`, `PageSize`; `Items`, `Next` |
 | `Principal` | type | Interface with `OrganizationID() uuid.UUID` |
 | `Table` | type | `Schema`, `Name`, `HasScope`, `HasID`, `Walled` |
@@ -78,10 +78,9 @@ The package that can name any Organization. Only the tenancy part and the test h
 | Method | Reason recorded | Errors |
 |---|---|---|
 | `Name()` | | |
-| `Create(ctx, CreateParams)` | `organization.create` | `ErrInvalidSlug`, `ErrReservedSlug`, `ErrInvalidName`, `ErrInvalidKey`, `ErrConflict` |
+| `Create(ctx, CreateParams)` | `organization.create` | `ErrInvalidSlug`, `ErrReservedSlug`, `ErrInvalidKey`, `ErrConflict` |
 | `GetByID`, `GetBySlug`, `ForPrincipal` | | `ErrNotFound`, `ErrNotHere` |
 | `List(ctx, ListParams)` | `organization.list` | |
-| `Rename(ctx, id, name)` | `organization.rename` | `ErrInvalidName`, `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
 | `Suspend`, `Resume` | `organization.suspend`, `organization.resume` | `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
 | `BeginDeletion` | `organization.begin_deletion` | `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
 | `Sweep(ctx, id, SweepOptions)` | `organization.end_deletion` at the end; `catalogue.list_tables` for the table list | `ErrInvalidState`, `ErrNoIDColumn`, `ErrNotFound`, `ErrNotHere` |
@@ -93,11 +92,11 @@ The package that can name any Organization. Only the tenancy part and the test h
 
 ### Global work reasons
 
-Every use of global work records one of these reasons in `kernel.audit_outbox`: `organization.create`, `organization.list`, `organization.rename`, `organization.suspend`, `organization.resume`, `organization.begin_deletion`, `organization.end_deletion`, `organization.reserve_slugs`, `organization.clear_create_keys`, `audit.trim_outbox` and `catalogue.list_tables`. `organization.set_limit` is also an event reason, but `SetLimit` writes it inside `InOrg`, not through global work. The wall suite adds `wall.unbound_look` in its own test database.
+Every use of global work records one of these reasons in `kernel.audit_outbox`: `organization.create`, `organization.list`, `organization.suspend`, `organization.resume`, `organization.begin_deletion`, `organization.end_deletion`, `organization.reserve_slugs`, `organization.clear_create_keys`, `audit.trim_outbox` and `catalogue.list_tables`. `organization.set_limit` is also an event reason, but `SetLimit` writes it inside `InOrg`, not through global work. The wall suite adds `wall.unbound_look` in its own test database.
 
 | Error | Returned when |
 |---|---|
 | `ErrNoPool`, `ErrNoCell`, `ErrNoClock` | `New` lacks a part |
 | `ErrNoIDColumn` | A table with `org_id` has no `id` |
-| `ErrInvalidSlug`, `ErrReservedSlug`, `ErrInvalidName`, `ErrInvalidKey` | Create input refused |
+| `ErrInvalidSlug`, `ErrReservedSlug`, `ErrInvalidKey` | Create input refused |
 | `ErrNoReason` | Global work with an empty reason |

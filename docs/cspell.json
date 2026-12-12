@@ -19,6 +19,7 @@
     "autovacuum",
     "backquote",
     "bubblewrap",
+    "hkdf",
     "BYPASSRLS",
     "bytea",
     "CEL",

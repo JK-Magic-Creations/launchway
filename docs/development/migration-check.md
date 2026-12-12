@@ -85,6 +85,8 @@ Details that table does not give:
 | `query-relation` | An application query does not read schema `kernel`, the catalog, `information_schema` or a `pg_*` relation |
 | `query-layout` | One root `sqlc.yaml`; output directories hold only `db.go`, `models.go` and `NAME.sql.go`; query and output directories are unique per entry |
 
+The classification adds its own rules to the same run: the declaration rules, the query rules `sealed-query`, `sealed-override` and `operational-flow`, and the catalog rule `class-catalogue`. They are in [The classification checks](../internals/classification/checks.md).
+
 Directory kinds, from `quality/rules.json` `query_dirs`: `system` (catalog reads and the migration lock), `tenancy` (the system's plus `pg_advisory_xact_lock`, `hashtextextended`, `set_config`, `kernel.sweep_batch`, `kernel.bind_for_write`) and `fixture` (the test fixture's own list). An application directory gets none of those.
 
 ## State machine

@@ -80,6 +80,7 @@ All fields are on `main`. A zero value means the default.
 |---|---|---|
 | `Cell` | none | The cell whose database the queue works in. |
 | `Registry` | none | What the server can run; sealed by `NewQueue`. |
+| `Crypt` | none | The key service that seals job payloads and error text; required (`ErrNoCrypt`). |
 | `Clock` | none | Measures how long handlers ran and how long an idle server waited. |
 | `StateClock` | nil | When nil, the database's clock decides every time comparison. For tests. |
 | `Observer` | silent | Told what happens. |

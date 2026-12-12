@@ -21,6 +21,8 @@ Each part of the platform has one Concepts page: what the part is for, its model
 | [Data layer](data-layer.md) | Exists | All database access goes through one layer with bounded time, three logins, each with one holder, and checked migrations. |
 | [Expression language](expressions.md) | Exists | One language for conditions and values, checked when saved and metered when run. |
 | [Job queue](job-queue.md) | Exists | Background work is kept in the database and shared fairly between Organizations. |
+| [Encryption at rest](encryption-at-rest.md) | Exists | Stored secrets and customer content are sealed under a key of each Organization. |
+| [Data classification](data-classification.md) | Exists | Every table and column declares what it holds, and the build refuses a protected value in the clear. |
 
 ### In development
 

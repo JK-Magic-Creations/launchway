@@ -195,8 +195,8 @@ The relationships in the figure are by value of the Organization id, not by fore
 
 | Failure | Error | What happens | Bound | Test |
 |---|---|---|---|---|
-| Handler returns an error or panics | The error text in `last_error`, at most 2,000 characters | The transaction rolls back. `FailJob` sets `scheduled` with a back-off, or `failed` after the last attempt. | `DefaultMaxAttempts` 5; delay from `Retry.Base` 2 s to `Retry.Limit` 10 min | `TestAHandlerThatPanicsFailsTheAttemptAndLeavesNoEffect` |
-| Worker dies or stalls | `last_error` is `the lease ended before the job finished` | The lease ends. The next visit expires the job. The next claim has a larger fence. | `Lease` 30 s, then the Organization's next visit | `TestAClaimedJobWhoseWorkerDiedIsRunAgainOnceAfterItsLeaseEnds` |
+| Handler returns an error or panics | The error text in `last_error_sealed`, at most 2,000 characters before sealing | The transaction rolls back. `FailJob` sets `scheduled` with a back-off, or `failed` after the last attempt. | `DefaultMaxAttempts` 5; delay from `Retry.Base` 2 s to `Retry.Limit` 10 min | `TestAHandlerThatPanicsFailsTheAttemptAndLeavesNoEffect` |
+| Worker dies or stalls | `last_error_sealed` is cleared; the job is `scheduled` or `failed` with no error text | The lease ends. The next visit expires the job. The next claim has a larger fence. | `Lease` 30 s, then the Organization's next visit | `TestAClaimedJobWhoseWorkerDiedIsRunAgainOnceAfterItsLeaseEnds` |
 | Handler ignores its context | `ErrStatementRunning` when a statement is busy | The run is abandoned at its timeout and counted as leaked. | `MaxLeaked` 3 runs of one kind, then the kind's jobs are parked | `TestAKindWhoseHandlersIgnoreCancellationIsParkedAfterAFewLeakedRunsWithAMessage` |
 | Kind or payload version unknown to the server | `park_reason` once parked | The job is deferred so another server can run it. | `Hold` 30 s per deferral, `MaxHandBacks` 20, then parked | `TestAJobOfAnUnknownKindOrVersionIsHandedBackForAnotherServerAndParkedWithAReasonWhenNoneCanRunIt` |
 | Organization suspended | `tenancy.ErrSuspended` | Its jobs are not claimed. The visit parks the Organization in the Round. | `Hold` 30 s | `TestASuspendedOrganizationsJobsWaitAndRunAfterItResumes` |
@@ -205,7 +205,7 @@ The relationships in the figure are by value of the Organization id, not by fore
 | A request holds a transaction open | None | The claim path is not affected (JOB-5, JOB-6). | `6 × free + 100` trips in the test | `TestRequestsHoldingTransactionsOpenDoNotSlowAnotherOrganizationsJobs` |
 | A server stops cleanly | Outcome `Released` | Claims stop. Running handlers finish until the context of `Stop` ends, then are canceled and released without counting the attempt. | The context given to `Stop` | `TestStopIsBoundedByItsDeadlineWhenAScheduleRunOrASingletonIgnoresItsContext` |
 | A server is killed | None | Its leases run out. Its part of the Round is taken by the others. | Left out of the parts at most `4 × PeerEvery` after its last refresh (derived, not asserted in seconds). Its row is removed after `forgetServersAfter` (10) periods | `TestTheRowsOfKilledServersAreRemovedByTheServersThatLive` |
-| A poison job | `failed` state with `last_error` | It fails its attempts and stops. Jobs beside it are claimed in their own order. | `max_attempts` | `TestAPoisonJobDoesNotBlockTheJobsBesideItAndItsErrorIsBounded` |
+| A poison job | `failed` state with `last_error_sealed` | It fails its attempts and stops. Jobs beside it are claimed in their own order. | `max_attempts` | `TestAPoisonJobDoesNotBlockTheJobsBesideItAndItsErrorIsBounded` |
 
 The retry schedule is in [failure, schedules and singletons](../../internals/jobs/failure-schedules-singletons.md).
 
@@ -215,7 +215,7 @@ The limit of each constant is stated once, in the Constants tables of the intern
 
 | Limit | Value | Constant |
 |---|---|---|
-| Payload | 65,536 bytes | `MaxPayloadBytes` |
+| Payload | 65,536 bytes before sealing (62 bytes more are stored) | `MaxPayloadBytes` |
 | Attempts | 5 | `DefaultMaxAttempts` |
 | Running jobs of an Organization | 20 | tenancy limit `running_jobs` |
 | Handler in a transaction | 15 s default, 20 s maximum | `DefaultTxTimeout`, `MaxTxTimeout` |

@@ -19,6 +19,8 @@ The status of a part is one of **Exists** (on the main branch, covered by the ch
 | [Data layer](concepts/data-layer.md) | Exists | Bounded connections and transactions, three logins, checked migrations, generated queries. |
 | [Expression language](concepts/expressions.md) | Exists | One expression language, checked on save and metered when run. |
 | [Job queue](concepts/job-queue.md) | Exists | Background work in the database, fair between Organizations. |
+| [Encryption at rest](concepts/encryption-at-rest.md) | Exists | Secrets and customer content sealed under a key of each Organization. |
+| [Data classification](concepts/data-classification.md) | Exists | Every column declares its class; the build refuses a protected value in the clear. |
 | [API](concepts/api.md) | In development | One contract, one error shape, idempotency and audit in the effect's transaction. |
 | [Web application](concepts/web-app.md) | In development | A dashboard of cards, Projects, repository pages and pull requests, on preview data. |
 

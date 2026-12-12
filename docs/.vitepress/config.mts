@@ -27,6 +27,7 @@ const referenceItems = [
   { text: "Schema", link: '/reference/schema' },
   { text: "Tenancy API", link: '/reference/tenancy-api' },
   { text: "Jobs API", link: '/reference/jobs-api' },
+  { text: "Data inventory", link: '/reference/data-inventory' },
   { text: "API contract", link: '/reference/api-contract' },
   { text: "Expressions reference", link: '/reference/expressions' },
 ]
@@ -185,6 +186,8 @@ export default defineConfig({
           { text: "Multi-tenancy", link: '/concepts/tenancy' },
           { text: "Expression language", link: '/concepts/expressions' },
           { text: "Job queue", link: '/concepts/job-queue' },
+          { text: "Encryption at rest", link: '/concepts/encryption-at-rest' },
+          { text: "Data classification", link: '/concepts/data-classification' },
           { text: "API framework", link: '/concepts/api' },
           { text: "Web application", link: '/concepts/web-app' },
           { text: "Your pipeline is yours", link: '/concepts/your-pipeline-is-yours' },
@@ -221,6 +224,12 @@ export default defineConfig({
             { text: "Leases and fencing", link: '/architecture/jobs/leases-and-fencing' },
             { text: "Fairness", link: '/architecture/jobs/fairness' },
           ] },
+          { text: "Encryption at rest", collapsed: true, items: [
+            { text: "Encryption at rest", link: '/architecture/crypt/' },
+          ] },
+          { text: "Data classification", collapsed: true, items: [
+            { text: "Data classification", link: '/architecture/classification/' },
+          ] },
           { text: "API framework", collapsed: true, items: [
             { text: "API framework", link: '/architecture/api/' },
             { text: "Streams", link: '/architecture/api/streams' },
@@ -250,6 +259,12 @@ export default defineConfig({
             { text: "Wakes and folds", link: '/internals/jobs/wakes-and-folds' },
             { text: "Servers and saturation", link: '/internals/jobs/servers-and-saturation' },
             { text: "Failure, schedules and singletons", link: '/internals/jobs/failure-schedules-singletons' },
+          ] },
+          { text: "Encryption at rest", collapsed: true, items: [
+            { text: "Envelope and keys", link: '/internals/crypt/envelope-and-keys' },
+          ] },
+          { text: "Data classification", collapsed: true, items: [
+            { text: "The classification checks", link: '/internals/classification/checks' },
           ] },
           { text: "Expression language", collapsed: true, items: [
             { text: "Expression check", link: '/internals/expressions/check' },

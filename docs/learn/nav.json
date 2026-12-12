@@ -53,6 +53,14 @@
           "title": "Job queue"
         },
         {
+          "slug": "concepts/encryption-at-rest",
+          "title": "Encryption at rest"
+        },
+        {
+          "slug": "concepts/data-classification",
+          "title": "Data classification"
+        },
+        {
           "slug": "concepts/api",
           "title": "API framework"
         },
@@ -144,6 +152,14 @@
           "title": "Fairness"
         },
         {
+          "slug": "architecture/crypt/index",
+          "title": "Encryption at rest"
+        },
+        {
+          "slug": "architecture/classification/index",
+          "title": "Data classification"
+        },
+        {
           "slug": "architecture/api/index",
           "title": "API framework"
         },
@@ -211,6 +227,14 @@
           "title": "Failure, schedules and singletons"
         },
         {
+          "slug": "internals/crypt/envelope-and-keys",
+          "title": "Envelope and keys"
+        },
+        {
+          "slug": "internals/classification/checks",
+          "title": "The classification checks"
+        },
+        {
           "slug": "internals/expressions/check",
           "title": "Expression check"
         },
@@ -272,6 +296,10 @@
         {
           "slug": "reference/jobs-api",
           "title": "Jobs API"
+        },
+        {
+          "slug": "reference/data-inventory",
+          "title": "Data inventory"
         },
         {
           "slug": "reference/api-contract",

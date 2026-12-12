@@ -40,7 +40,7 @@ question: "How do retries, schedules and singletons work, statement by statement
 | Any other error or panic | `retried` or `failed` | `FailJob` | yes |
 | Idle in transaction past the pool's limit | `retried` or `failed` | `FailJob` with delay `Retry.Limit` | yes |
 
-`FailJob` records `last_error` cut to 2,000 characters. It sets `failed` when `attempts >= max_attempts` and `scheduled` otherwise, with `run_at = now + delay`. The delay after attempt `n` is `Backoff(n, Base, Limit)`: `Base` doubled for each earlier attempt and never above `Limit`, then `Jitter`, a random value between half of it and all of it. With the defaults (`Base` 2 s, `Limit` 10 minutes, 5 attempts) the delays before jitter are as follows.
+`FailJob` records the error text cut to 2,000 characters, sealed under the Organization's key into `last_error_sealed` (the row is the job id). It sets `failed` when `attempts >= max_attempts` and `scheduled` otherwise, with `run_at = now + delay`. The delay after attempt `n` is `Backoff(n, Base, Limit)`: `Base` doubled for each earlier attempt and never above `Limit`, then `Jitter`, a random value between half of it and all of it. With the defaults (`Base` 2 s, `Limit` 10 minutes, 5 attempts) the delays before jitter are as follows.
 
 | After attempt | Delay before jitter | State after |
 |---|---|---|

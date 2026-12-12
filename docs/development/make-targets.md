@@ -25,9 +25,11 @@ Source: `Makefile`. `make` with no target prints the same help (`.DEFAULT_GOAL :
 | `tools` | Checks the toolchain, installs the eight pinned tools into `bin/tools`, and builds the five gate tools. | `Makefile` |
 | `toolchain` | Fails with the reason when the Go release of `go.mod` cannot run. | `scripts/ci/toolchain.sh` |
 | `warm` | Builds and vets every package and builds every test binary without running it, so the judge can seed the build cache of a run. | `Makefile` |
-| `generate` | Regenerates the committed query code with `sqlc` and the call tables with `walltable`. | `Makefile` |
+| `generate` | Regenerates the committed query code with `sqlc`, the call tables with `walltable` and the data inventory with `inventory`. | `Makefile` |
 | `kernel-ci-image` | Builds an image that meets the CI-runner prerequisites from `deploy/images/kernel-ci/Containerfile` with `podman`; the pipeline file does not name it. | `Makefile` |
 | `timing` | The periodic check of time of the expression package: every wall-clock bound in its tests, and the time of every function (`LAUNCHWAY_TIMING=1`). Not a gate; run it on a quiet machine. | `Makefile` |
+| `data-inventory` | Writes [the data inventory](../reference/data-inventory.md) from the classes declared in the migrations and the kinds of store in `quality/stores.json`. `generate` writes it too; the `generated` gate fails when the committed page differs. | `Makefile` |
+| `fuzz-crypt` | Fuzzes `FuzzParse`, the parser of the sealed envelope, for longer than `test` does (`FUZZ_LONG`, for example `10m`). Not a gate; `test` runs the seeds and a fixed set of mutations. | `Makefile` |
 | `fuzz` | Fuzzes `FuzzCheck` and `FuzzEval` of the expression package for longer than `check` does (`FUZZTIME`, 30 seconds each). Not a gate. | `Makefile` |
 
 ## Gates

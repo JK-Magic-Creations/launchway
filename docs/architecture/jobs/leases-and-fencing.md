@@ -79,7 +79,7 @@ sequenceDiagram
 
 *Figure: A stalled worker cannot write after takeover, because the claim raised the fence and every write presents the old one.*
 
-An expired lease counts as a failed attempt. `ExpireJob` sets the job `scheduled` after the back-off delay, or `failed` when `attempts >= max_attempts`, with `last_error` set to `the lease ended before the job finished`. Suppose the handler of A is inside its transaction and holds the key-share lock of `CheckFence`. The expiry statement skips the row (LEASE-2). The job is taken only after A's transaction ends, and A's completion either committed under fence 1 or was never made.
+An expired lease counts as a failed attempt. `ExpireJob` sets the job `scheduled` after the back-off delay, or `failed` when `attempts >= max_attempts`; it keeps no error text, because the system, not the handler, ended the attempt. Suppose the handler of A is inside its transaction and holds the key-share lock of `CheckFence`. The expiry statement skips the row (LEASE-2). The job is taken only after A's transaction ends, and A's completion either committed under fence 1 or was never made.
 
 `CheckFence` also requires `lease_expires_at > now()`. A worker whose lease ended fails its check, whether or not another server has claimed the job, and rolls back.
 

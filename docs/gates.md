@@ -18,7 +18,7 @@ These are this project's own gates. They bind no one who uses the platform. Refe
 | `fmt` | `scripts/quality/go-hygiene.sh` | Code that `gofmt` or `goimports -local` would change; a tree with no Go file. |
 | `vet` | `scripts/quality/go-hygiene.sh` | Anything `go vet` reports. |
 | `tidy` | `scripts/quality/go-hygiene.sh` | A `go.mod` or `go.sum` that `go mod tidy -diff` would change. |
-| `generated` | `scripts/quality/generated.sh`, `tools/walltable` | Committed query code that differs from `sqlc` output; a call table of the wall suite that differs from `walltable`; a missing `sqlc.yaml`; a `sqlc.yaml` with the keys `plugins`, `process`, `wasm` or `codegen`. |
+| `generated` | `scripts/quality/generated.sh`, `tools/walltable`, `tools/inventory` | Committed query code that differs from `sqlc` output; a call table of the wall suite that differs from `walltable`; the data inventory page that differs from what `inventory` writes; a missing `sqlc.yaml`; a `sqlc.yaml` with the keys `plugins`, `process`, `wasm` or `codegen`. |
 | `arch` | `tools/archtest`, `tools/migcheck` | See [Architecture checks](#architecture-checks). |
 | `lint` | `scripts/quality/lint-go.sh`, `.golangci.yml` | A finding of one of 19 linters; `dupl` does not judge a file on the generated-files list. |
 | `lint-shell` | `scripts/quality/lint-shell.sh` | A finding of `shellcheck` at style severity over `scripts/` and every `*.sh`, with no configuration file. |

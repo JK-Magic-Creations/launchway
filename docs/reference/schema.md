@@ -92,7 +92,6 @@ Unique: `schema_migrations_source_version_key (source, version)`. The applicatio
 |---|---|---|---|---|
 | `id` | uuid | no | | `organizations_pkey` |
 | `slug` | text | no | | `organizations_slug_key` unique; `organizations_slug_check`: grammar `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`, 3 to 40 characters, not shaped like a UUID |
-| `name` | text | no | | `organizations_name_check`: 1 to 100 characters, equal to its `btrim` |
 | `state` | text | no | `'active'` | `organizations_state_check`: `active`, `suspended`, `deleting`, `deleted` |
 | `previous_state` | text | yes | | `organizations_previous_state_check`: null or one of the first three states |
 | `home_cell` | text | no | | `organizations_home_cell_check`: slug grammar, at most 40 characters |
@@ -131,15 +130,14 @@ The trigger refuses, with a check violation that names one of these constraints:
 | Column | Type | Null | Constraint |
 |---|---|---|---|
 | `id` | uuid | no | `organization_create_keys_pkey` |
-| `principal` | text | no | `organization_create_keys_principal_check`: 1 to 200 characters |
+| `principal_ref` | uuid | yes | The identifier the identity part gives the caller; never a name or an address |
 | `idem_key` | text | no | `organization_create_keys_idem_key_check`: 8 to 128 characters |
 | `organization_id` | uuid | no | |
 | `slug` | text | no | |
-| `name` | text | no | |
 | `expires_at` | timestamptz | no | |
 | `created_at` | timestamptz | no | default `now()` |
 
-Unique: `organization_create_keys_principal_idem_key_key (principal, idem_key)`. Indexes: `organization_create_keys_expires_at_idx (expires_at)`, `organization_create_keys_organization_id_idx (organization_id)`.
+Unique: `organization_create_keys_principal_ref_idem_key_key (principal_ref, idem_key)`. Indexes: `organization_create_keys_expires_at_idx (expires_at)`, `organization_create_keys_organization_id_idx (organization_id)`.
 
 ### kernel.audit_outbox
 

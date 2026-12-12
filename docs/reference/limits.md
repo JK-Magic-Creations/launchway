@@ -38,7 +38,7 @@ Every row names the file and the identifier that define the value. The column "W
 | Limit | Value | Source | Where |
 |---|---|---|---|
 | Length of a slug | 3 to 40 characters | `kernel/tenancy/internal/core/state.go`, `minSlug`, `maxSlug`; constraint `organizations_slug_check` | `main` |
-| Length of a name | 1 to 100 characters | `state.go`, `maxName`; constraint `organizations_name_check` | `main` |
+| Length of a display name | 1 to 100 bytes | `kernel/profile/profile.go`, `maxName` | `main` |
 | Length of an idempotency key of Create | 8 to 128 characters | `state.go`, `minKey`, `maxKey` | `main` |
 | Lifetime of a Create key | 24 h | `kernel/tenancy/internal/core/lifecycle.go`, `CreateKeyTTL` | `main` |
 | Running jobs of an Organization | 20 | `kernel/tenancy/internal/core/limits.go`, `LimitRunningJobs` default | `main`; enforced |
@@ -50,7 +50,7 @@ Every row names the file and the identifier that define the value. The column "W
 
 | Limit | Value | Source | Where |
 |---|---|---|---|
-| Payload of a job | 64 KiB | `kernel/jobs/operate/registry.go`, `MaxPayloadBytes` | `main` |
+| Payload of a job, before sealing | 64 KiB | `kernel/jobs/operate/registry.go`, `MaxPayloadBytes` | `main` |
 | Attempts of a job | 5 | `kernel/jobs/operate/queue.go`, `DefaultMaxAttempts` | `main` |
 | Lease | 30 s | `queue.go`, `DefaultLease` | `main` |
 | Poll of an idle worker | 1 s | `queue.go`, `DefaultPoll` | `main` |
@@ -143,3 +143,15 @@ Each limit has a default (`DefaultLimits`) and a highest value (`MaxLimits`) in 
 |---|---|---|---|
 | Coverage floor of every package | 80 percent | `quality/rules.json`, `coverage_floor` | `main` |
 | Data of the test PostgreSQL server | a memory file system of 4 GiB, 500 connections | `scripts/ci/test-postgres.sh` | `main` |
+
+### Encryption at rest
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Plaintext of one sealed value | 4 MiB | `kernel/crypt/envelope.go`, `MaxPlaintext` | `main` |
+| Shortest envelope | 62 bytes | `envelope.go`, `MinSealedBytes` | `main` |
+| Keys of one Organization | 200 | `kernel/crypt/keys.go`, `MaxKeys` | `main` |
+| Organizations whose keys a process caches | 10,000 | `kernel/crypt/service.go`, `DefaultCacheOrgs` | `main` |
+| Lifetime of a cached key | 5 min | `service.go`, `DefaultCacheTTL` | `main` |
+| One call to the key service | 10 s | `service.go`, `DefaultProviderTimeout` | `main` |
+| Length of a declaration value in a migration comment | 300 bytes | `tools/migcheck/class.go` | `main` |

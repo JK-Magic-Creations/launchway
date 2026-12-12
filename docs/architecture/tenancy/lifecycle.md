@@ -30,7 +30,7 @@ Out of scope: who may ask for a step. The request path that will carry that deci
 | LIFE-6 | A sweep removes only the rows of the bound Organization and only while it is `deleting`, and its own row moves to `deleted` last | `kernel.sweep_batch`; code (`Sweep`) | `TestTheSweepStatementDeletesOnlyTheBoundOrganizationsRows`, `TestTheSweepStatementRefusesAnOrganizationThatIsNotBeingDeleted`, `TestTheSweepDeletesAnOrganizationInBatchesAndItsRowLast` |
 | LIFE-7 | `Tables` reads the catalog at each `Sweep` call; a table needs no registration | Code (`Tables`) | `TestTheSweepFindsTheTablesFromTheCatalogue`, `TestTablesListsEveryTableWithWhatTheSweepNeedsToKnow` |
 | LIFE-8 | A slug follows one grammar in code and in the table, and the words reserved for product addresses are refused for a new Organization only | Database: `organizations_slug_check`, trigger constraint `organizations_slug_reserved`; code `ValidateSlug` | `TestTheCodeAndTheTableAgreeOnTheGrammarOfASlug`, `TestEveryReservedWordIsRefusedByTheTableOnceTheCellHasSeededIt`, `TestAReservedWordCanBeAddedLaterAndBlocksOnlyNewOrganizations` |
-| LIFE-9 | A create repeated with the same key by the same principal returns the first Organization; another principal never gets it | Database: `UNIQUE (principal, idem_key)` | `TestACreateThatIsRetriedReturnsTheSameOrganization`, `TestAnotherPrincipalReplayingAKeyNeverGetsTheFirstOrganization` |
+| LIFE-9 | A create repeated with the same key by the same principal returns the first Organization; another principal never gets it | Database: `UNIQUE (principal_ref, idem_key)` | `TestACreateThatIsRetriedReturnsTheSameOrganization`, `TestAnotherPrincipalReplayingAKeyNeverGetsTheFirstOrganization` |
 | LIFE-10 | Global work and its audit event commit together or not at all | Code (`global`), one transaction | `TestTheEventOfGlobalWorkCommitsWithTheWorkAndOnlyWithIt` |
 | LIFE-11 | A participant that refuses stops the start of a deletion, and the Organization keeps its state, its rows and its writers | Code (`BeginDeletion`, `Participant.Refuse` under the exclusive lock, before the step commits) | `TestAParticipantRefusesTheDeletionAndNothingChanges`, `TestASuspendedOrganizationIsAskedTheSame` |
 | LIFE-12 | A sweep deletes no row while a participant has not erased what it keeps, and asks the participants in the order of the configuration | Code (`Sweep`, `Participant.Erase`) | `TestTheSweepDeletesNoRowUntilEveryParticipantHasErased`, `TestAParticipantThatFailsStopsTheSweepWithItsRowsInPlace` |
@@ -40,7 +40,7 @@ Out of scope: who may ask for a step. The request path that will carry that deci
 
 | Component | Path | Responsibility |
 |---|---|---|
-| `Cell` | `kernel/tenancy/internal/core/cell.go` | `Create`, `GetByID`, `GetBySlug`, `List`, `Rename`, `Suspend`, `Resume`, `BeginDeletion`, `Sweep`, `SetLimit`, `Pending`, `Trim` |
+| `Cell` | `kernel/tenancy/internal/core/cell.go` | `Create`, `GetByID`, `GetBySlug`, `List`, `Suspend`, `Resume`, `BeginDeletion`, `Sweep`, `SetLimit`, `Pending`, `Trim` |
 | `organizations_guard` | `0002_organizations.sql` | Row trigger that makes LIFE-1 to LIFE-4 and LIFE-8 hold whoever writes |
 | `kernel.bind_for_write`, `kernel.sweep_batch` | `0004_sweep_batch.sql` | The ordering lock, and the batch delete |
 | `Limit` | `internal/core/limits.go` | Reads one limit inside `InOrg` |
@@ -102,7 +102,7 @@ sequenceDiagram
 
 ### Create
 
-`Create` validates the slug, the name and the key, then seeds the reserved words once (`ensureReserved`). Inside one global transaction it looks up the key, inserts the Organization with `home_cell` set to this cell, and inserts the key with an expiry of `CreateKeyTTL`. Two creates with one key can race between the look and the insert: the loser's insert violates the unique key, and the look is repeated once. A key in use that still finds nothing gives `ErrConflict`.
+`Create` validates the slug and the key (the display name is not the tenancy part's: see [Encryption at rest](../crypt/index.md)), then seeds the reserved words once (`ensureReserved`). Inside one global transaction it looks up the key, inserts the Organization with `home_cell` set to this cell, and inserts the key with an expiry of `CreateKeyTTL`. Two creates with one key can race between the look and the insert: the loser's insert violates the unique key, and the look is repeated once. A key in use that still finds nothing gives `ErrConflict`.
 
 A taken slug gives `ErrConflict`; a reserved slug gives `ErrReservedSlug`. `ClearExpiredCreateKeys(batch)` deletes expired keys in batches.
 
@@ -147,7 +147,7 @@ erDiagram
   }
   ORGANIZATION_CREATE_KEYS {
     uuid id PK
-    text principal
+    uuid principal_ref
     text idem_key
     uuid organization_id
     timestamptz expires_at
@@ -175,7 +175,7 @@ The columns, constraints and indexes are in [Schema](../../reference/schema.md).
 | Situation | What happens | Error value | Test |
 |---|---|---|---|
 | A step not on the line | Refused by the code, and by the database if code is bypassed | `ErrInvalidState` | `TestTheLifecycleWalksTheLineAndRefusesTheRest`, `TestTheDatabaseRefusesEveryIllegalStepWhoeverWritesIt` |
-| Create with a bad slug, name or key | Refused before any write | `ErrInvalidSlug`, `ErrInvalidName`, `ErrInvalidKey` | `TestCreateRefusesBadInputWithTypedErrors` |
+| Create with a bad slug or key | Refused before any write | `ErrInvalidSlug`, `ErrInvalidKey` | `TestCreateRefusesBadInputWithTypedErrors` |
 | Slug taken | Refused | `ErrConflict` | `TestASlugTakenIsAConflict` |
 | Sweep of an Organization that is not deleting | Nothing deleted | `ErrInvalidState` | `TestTheSweepDeletesAnOrganizationInBatchesAndItsRowLast` (asserts it), `TestTheSweepStatementRefusesAnOrganizationThatIsNotBeingDeleted` (the SQL function) |
 | A step on an Organization of another cell | Refused with the home cell | `ErrNotHere` | `TestAnOrganizationOfAnotherCellIsNotServedHere` |
@@ -188,9 +188,7 @@ The columns, constraints and indexes are in [Schema](../../reference/schema.md).
 | Limit | Value | Source |
 |---|---|---|
 | Slug length | 3 to 40 characters | `organizations_slug_check`, `ValidateSlug` |
-| Display name length | 1 to 100 characters, no padding | `organizations_name_check` |
 | Idempotency key length | 8 to 128 characters | `organization_create_keys_idem_key_check` |
-| Principal length | 1 to 200 characters | `organization_create_keys_principal_check` |
 | Key lifetime | 24 h | `CreateKeyTTL` |
 | List page size | 100 default, 1000 at most | `DefaultPageSize`, `MaxPageSize` |
 | Rows per sweep batch | `data.BulkChunk` (1000) unless `SweepOptions.BatchSize` says otherwise | `Sweep` |
