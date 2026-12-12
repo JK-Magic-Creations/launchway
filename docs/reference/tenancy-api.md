@@ -83,8 +83,8 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `List(ctx, ListParams)` | `organization.list` | |
 | `Rename(ctx, id, name)` | `organization.rename` | `ErrInvalidName`, `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
 | `Suspend`, `Resume` | `organization.suspend`, `organization.resume` | `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
-| `BeginDeletion` | `organization.begin_deletion` | `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
-| `Sweep(ctx, id, SweepOptions)` | `organization.end_deletion` at the end; `catalogue.list_tables` for the table list | `ErrInvalidState`, `ErrNoIDColumn`, `ErrNotFound`, `ErrNotHere` |
+| `BeginDeletion` | `organization.begin_deletion` | `ErrDeletionRefused`, `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
+| `Sweep(ctx, id, SweepOptions)` | `organization.end_deletion` at the end; `catalogue.list_tables` for the table list | `ErrInvalidState`, `ErrNoIDColumn`, `ErrNotFound`, `ErrNotHere`, `ErrParticipantMissing` |
 | `SetLimit(ctx, org, key, amount)` | None: runs inside `InOrg` in operate mode and writes the event `organization.set_limit` itself | `ErrInvalidLimit`, `ErrGone`, `ErrNotFound` |
 | `ReserveSlug(ctx, word, reason)` | `organization.reserve_slugs` | `ErrInvalidSlug` |
 | `ClearExpiredCreateKeys(ctx, batch)` | `organization.clear_create_keys` | |
@@ -99,5 +99,6 @@ Every use of global work records one of these reasons in `kernel.audit_outbox`: 
 |---|---|
 | `ErrNoPool`, `ErrNoCell`, `ErrNoClock` | `New` lacks a part |
 | `ErrNoIDColumn` | A table with `org_id` has no `id` |
+| `ErrParticipantMissing` | `Sweep` of an Organization whose deletion recorded a participant this cell lacks |
 | `ErrInvalidSlug`, `ErrReservedSlug`, `ErrInvalidName`, `ErrInvalidKey` | Create input refused |
 | `ErrNoReason` | Global work with an empty reason |

@@ -98,6 +98,7 @@ Unique: `schema_migrations_source_version_key (source, version)`. The applicatio
 | `home_cell` | text | no | | `organizations_home_cell_check`: slug grammar, at most 40 characters |
 | `created_at` | timestamptz | no | `now()` | |
 | `updated_at` | timestamptz | no | `now()` | |
+| `erasers` | text[] | no | `'{}'` | `organizations_erasers_check`: each element in the slug grammar, at most 32 elements, the text of the list at most 1400 characters |
 
 `organizations_transition_check` ties `previous_state` to `state`: no previous state and `active`; `active` then `suspended` or `deleting`; `suspended` then `active` or `deleting`; `deleting` then `deleted`.
 
@@ -113,9 +114,10 @@ The trigger refuses, with a check violation that names one of these constraints:
 |---|---|
 | `organizations_never_removed` | A `DELETE` |
 | `organizations_slug_reserved` | An insert whose slug is in `kernel.reserved_slugs` |
-| `organizations_new_active` | An insert whose state is not `active` or whose `previous_state` is set |
+| `organizations_new_active` | An insert whose state is not `active`, whose `previous_state` is set, or whose `erasers` is not empty |
 | `organizations_immutable` | A change to `id`, `slug`, `home_cell` or `created_at` |
 | `organizations_step` | A state that is not the next step of the line; it also sets `previous_state` from the state the row had |
+| `organizations_erasers_fixed` | A change to `erasers` in any update but the step from `active` or `suspended` to `deleting` |
 
 ### kernel.reserved_slugs
 

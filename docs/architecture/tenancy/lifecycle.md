@@ -32,9 +32,16 @@ Out of scope: who may ask for a step. The request path that will carry that deci
 | LIFE-8 | A slug follows one grammar in code and in the table, and the words reserved for product addresses are refused for a new Organization only | Database: `organizations_slug_check`, trigger constraint `organizations_slug_reserved`; code `ValidateSlug` | `TestTheCodeAndTheTableAgreeOnTheGrammarOfASlug`, `TestEveryReservedWordIsRefusedByTheTableOnceTheCellHasSeededIt`, `TestAReservedWordCanBeAddedLaterAndBlocksOnlyNewOrganizations` |
 | LIFE-9 | A create repeated with the same key by the same principal returns the first Organization; another principal never gets it | Database: `UNIQUE (principal, idem_key)` | `TestACreateThatIsRetriedReturnsTheSameOrganization`, `TestAnotherPrincipalReplayingAKeyNeverGetsTheFirstOrganization` |
 | LIFE-10 | Global work and its audit event commit together or not at all | Code (`global`), one transaction | `TestTheEventOfGlobalWorkCommitsWithTheWorkAndOnlyWithIt` |
-| LIFE-11 | A participant that refuses stops the start of a deletion, and the Organization keeps its state, its rows and its writers | Code (`BeginDeletion`, `Participant.Refuse` under the exclusive lock, before the step commits) | `TestAParticipantRefusesTheDeletionAndNothingChanges`, `TestASuspendedOrganizationIsAskedTheSame` |
+| LIFE-11 | A participant that refuses stops the start of a deletion, and the Organization keeps its state, its rows and its writers | Code (`BeginDeletion`, `Participant.Refuse` under the exclusive lock, before the step commits) | `TestAParticipantRefusesTheDeletionAndNothingChanges`, `TestASuspendedOrganizationIsAskedTheSame`, `TestAParticipantThatPanicsLeavesTheOrganizationAsItWas` |
 | LIFE-12 | A sweep deletes no row while a participant has not erased what it keeps, and asks the participants in the order of the configuration | Code (`Sweep`, `Participant.Erase`) | `TestTheSweepDeletesNoRowUntilEveryParticipantHasErased`, `TestAParticipantThatFailsStopsTheSweepWithItsRowsInPlace` |
-| LIFE-13 | The door a participant erases through opens only on an Organization that is being deleted | Code (`Erasure.InOrg`, sweep mode) | `TestTheErasureDoorServesOnlyTheOrganizationBeingDeleted` |
+| LIFE-13 | The door a participant erases through opens only on an Organization that is being deleted, and a zero `Erasure` opens on nothing | Code (`Erasure.InOrg`, sweep mode) | `TestTheErasureDoorServesOnlyTheOrganizationBeingDeleted`, `TestAZeroErasureOpensNoDoor` |
+| LIFE-14 | Only an error made by `Refused` is a refusal; any other error from `Refuse` stops the start of the deletion as a failure that names the participant | Code (`refusal`) | `TestOnlyARealRefusalRefusesTheDeletion` |
+| LIFE-15 | What `Refuse` reads runs on the write login, read-only, even when the cell has a read login, and sees every write committed before the lock | Code (`poolFor`, the context marker of `refusal`); locks of LIFE-5 | `TestRefuseReadsOnTheWriteLoginEvenWhenTheCellHasAReadLogin`, `TestAConcurrentWriterCommitsBeforeRefuseLooks` |
+| LIFE-16 | Starts of deletions side by side in one process do not exhaust the pool: one at a time asks its participants | Code (`Cell.starting`, a semaphore of one) | `TestConcurrentStartsOfDeletionDoNotExhaustThePool` |
+| LIFE-17 | The participants are cut short at two thirds of the pool's idle-in-transaction timeout, before the database ends the transaction that holds the lock | Code (`refusal`, `data.Pool.IdleInTxTimeout`) | `TestAParticipantThatTakesTooLongIsCutShortBeforeTheDatabaseEndsTheStep` |
+| LIFE-18 | The names of the participants are written with the step to deleting and never change; a sweep by a server that lacks one deletes no row | Database: CHECK `organizations_erasers_check`, trigger constraint `organizations_erasers_fixed`; code (`Sweep`, `ErrParticipantMissing`) | `TestTheParticipantsOfADeletionAreWrittenOnlyWithTheStepToDeletingWhoeverWrites`, `TestAServerThatLacksARecordedParticipantDeletesNoRow`, `TestAnOrganizationThatBeganDeletingWithNoParticipantsSweepsAsBefore` |
+| LIFE-19 | A row a participant adds when it is asked to erase is removed by the same sweep call: the participants are asked once, before the passes, and the last pass removes nothing | Code (`Sweep`) | `TestAParticipantThatAddsARowOnEveryEraseLeavesNoneBehindTheSweep` |
+| LIFE-20 | Every `Finisher` is told, in order, once the Organization is deleted, and again by every later sweep of it; a failure comes back with `Done` true | Code (`Sweep`, `finished`) | `TestFinishersAreToldOnceTheOrganizationIsDeletedAndAgainUntilTheyAgree` |
 
 ## Components
 
@@ -95,8 +102,8 @@ sequenceDiagram
 
 1. `stepWith` runs as global work with the reason of the step.
 2. `LockOrganizationForChange` takes `pg_advisory_xact_lock` on the key `'launchway.organization:' || id`. The writers hold the shared form of the same lock, so the step waits for them.
-3. `TransitionOrganization` updates the state; the trigger sets `previous_state`.
-4. `BeginDeletion` then asks each participant of the cell, in order, whether the Organization may go (`Participant.Refuse`). The step is made and not committed, and the lock is held, so a participant reads, through the door and read-only, an Organization no writer can change. A refusal rolls the step back: the call returns `ErrDeletionRefused` with the participant's reason and the Organization is as it was. An Organization already `deleting` is not asked again.
+3. `TransitionOrganization` updates the state; the trigger sets `previous_state`. The step to `deleting` also writes `erasers`, the names of the cell's participants in order; the trigger refuses them with any other change and any change to them afterwards (`organizations_erasers_fixed`).
+4. `BeginDeletion` then asks each participant of the cell, in order, whether the Organization may go (`Participant.Refuse`). The step is made and not committed, and the lock is held, so a participant reads, through the door and read-only, an Organization no writer can change. Those reads run on the write pool even when the cell has a read pool, so a read login on a copy that lags cannot hide a row. A refusal (an error made by `Refused`) rolls the step back: the call returns `ErrDeletionRefused` with the participant's reason. Any other error rolls it back too and is returned named, not as a refusal. The participants share one deadline, two thirds of the pool's idle-in-transaction timeout; one that answers later gets an error that says it took too long, wrapping `context.DeadlineExceeded`. A panic in a participant rolls the step back and goes on. An Organization already `deleting` is not asked again. In one process one start of a deletion at a time asks its participants; another waits for it, or for its own context.
 5. `BeginDeletion` also deletes the Organization's create keys in that transaction.
 6. At `RepeatableRead` and `Serializable`, a writer's snapshot may predate the step. The writer takes `FOR SHARE` on the Organization row, so the step's update conflicts with it and the writer fails with a serialization failure (`ErrConflict`, or a rerun when `RerunUpTo` is set).
 
@@ -110,11 +117,13 @@ A taken slug gives `ErrConflict`; a reserved slug gives `ErrReservedSlug`. `Clea
 
 `Sweep(id, opts)` deletes an Organization's rows in batches, each in its own `InOrg` transaction in sweep mode.
 
-1. A `deleted` Organization returns `Done` at once; any state other than `deleting` returns `ErrInvalidState`.
-2. It asks each participant of the cell, in order, to erase what it keeps (`Participant.Erase`). While one has more to do, the call ends there with no row deleted and names it in `SweepResult.Waiting`. A participant that fails ends the call with its error.
-3. It reads the walled tables from the catalog. A table with `org_id` and no `id` returns `ErrNoIDColumn`.
-4. For each table it runs `kernel.sweep_batch` until a batch returns fewer than `BatchSize` rows.
-5. It passes over all tables again until a whole pass removes nothing, then moves the Organization to `deleted`.
+1. A `deleted` Organization returns `Done` at once, after telling each `Finisher` again; any state other than `deleting` returns `ErrInvalidState`.
+2. When `erasers` names a participant this cell does not have, the call deletes nothing, asks nobody and returns `ErrParticipantMissing` with the missing names. A participant the cell has and `erasers` does not name is asked like the others: a part added later can only erase more.
+3. It asks each participant of the cell, in order, to erase what it keeps (`Participant.Erase`). While one has more to do, the call ends there with no row deleted and names it in `SweepResult.Waiting`. A participant that fails ends the call with its error.
+4. It reads the walled tables from the catalog. A table with `org_id` and no `id` returns `ErrNoIDColumn`.
+5. For each table it runs `kernel.sweep_batch` until a batch returns fewer than `BatchSize` rows.
+6. It passes over all tables again until a whole pass removes nothing, then moves the Organization to `deleted`. The participants are not asked again in between, so a row one added in step 3 was removed by a pass.
+7. It calls `Finished` on each participant that is a `Finisher`, in order. A failure is returned with `Done` true.
 
 ### Participants
 
@@ -122,10 +131,17 @@ A participant (`tenancy.Participant`) is a part that keeps something of an Organ
 
 | Method | When | What it may do |
 |---|---|---|
-| `Refuse(ctx, scope)` | Inside `BeginDeletion`, under the Organization's lock | Read through the door. A non-nil error refuses the deletion. |
-| `Erase(ctx, erasure)` | At the start of every `Sweep` call | A bounded amount of work per call, through `erasure.InOrg`, the door that opens only on an Organization being deleted. It returns whether nothing is left, and is called again after it has said so. |
+| `Refuse(ctx, scope)` | Inside `BeginDeletion`, under the Organization's lock | Read through the door, read-only, on the write login. `Refused(reason)` refuses the deletion; any other error is a failure to answer. Its context ends at two thirds of the pool's idle-in-transaction timeout. |
+| `Erase(ctx, erasure)` | At the start of every `Sweep` call | A bounded amount of work per call, through `erasure.InOrg`, the door that opens only on an Organization being deleted. It returns whether nothing is left, and is called again after it has said so. It must add no row. |
+| `Finished(ctx, id)` | After the Organization's row moved to `deleted`, on every `Sweep` call of it, for a participant that is also a `Finisher` | Remove what can go only once the Organization is gone. It must be idempotent. |
 
-The rows are what a participant reads to know what it keeps, so they go last. Tenancy cannot know which participants a server should have: the list is made where the program is wired.
+The rows are what a participant reads to know what it keeps, so they go last. Tenancy cannot know which participants a server should have: the list is made where the program is wired, and the start of a deletion records it in `erasers`, so a server wired without one cannot sweep.
+
+A participant follows these rules:
+
+- `Erase` may run at the same time as itself on another server, and after it has said it is done. Erasing what is already erased, or what another call is erasing, is not an error.
+- The order of the list is the order of erasure, so a participant must not need what an earlier one destroys. Keys go first: a part that needs keys to find what to erase must not rely on them, and erases by what the rows and its store's prefix for the Organization say.
+- A part erases by its store's prefix for the Organization as well as by the rows that name what it keeps, so bytes written before their row committed, or whose row never did, do not survive.
 
 `MaxBatches` ends a call early so a job can give the worker back; calling `Sweep` again resumes. The details are on [Sweep](../../internals/tenancy/sweep.md).
 
@@ -220,7 +236,8 @@ The tests are in `kernel/tenancy/internal/core` and `kernel/tenancy/admin/admin_
 ## Known limits
 
 - `Sweep` removes rows by `(org_id, id)`; what a part keeps outside the database goes through its participant. No part on `main` is a participant, and a server wired without a participant its parts need leaves those things behind.
-- `Refuse` runs while `BeginDeletion` holds one connection and a participant reads on another, so the start of a deletion needs two connections of the pool.
+- `Refuse` runs while `BeginDeletion` holds one connection of `Pool` and a participant reads on a second connection of `Pool`: with or without a `ReadPool`, the start of a deletion with participants needs two connections of `Pool`, and one process runs one such start at a time. A cell with no participants needs one.
+- The participants are asked once per `Sweep` call, before its passes. `Erase` on another server at the same moment, after this call's last pass, could add a row that the step to `deleted` leaves behind; a participant must add no row.
 - The sweep cannot find a table that has `org_id` and no `id` column; it stops with `ErrNoIDColumn` and the migration check requires an `id` for a walled table (rule `walled-id`).
 - No request path calls the lifecycle on `main`; the callers are the tests.
 - `deleting` has no way back: `Resume` of a deleting Organization returns `ErrInvalidState`.

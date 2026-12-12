@@ -62,13 +62,14 @@ Go error values of each part. Match an error with `errors.Is` or `errors.As`: th
 | `ErrNoScope` | A transaction was asked for with a zero `Scope`. | Pass the `Scope` the kernel gave you. |
 | `ErrSuspended` | A write was asked for a suspended Organization. Reads are allowed. | Read only; write after it resumes. |
 | `ErrGone` | Any access was asked for an Organization being deleted or deleted. | Stop: the Organization is not served. |
-| `ErrDeletionRefused` | A participant of the cell refused the deletion of the Organization; the error wraps its reason. The Organization is as it was. | Remove what refuses (a hold, for one), then begin the deletion again. |
+| `ErrDeletionRefused` | A participant of the cell refused the deletion of the Organization by returning an error made by `Refused`; the error wraps its reason. The Organization is as it was. Any other error from a participant is not this one: it names the participant that could not answer, or that took too long (then it wraps `context.DeadlineExceeded`). | Remove what refuses (a hold, for one), then begin the deletion again. |
 | `ErrNotHere`, `NotHereError` | The Organization lives in another cell; `HomeCell` names it. | Send the caller to the home cell. |
 | `ErrWrongOrganization` | The transaction was bound to another Organization than its `Scope` before it committed, and it rolled back. | Fix the code that changed the binding. |
 | `ErrNested` | `InOrg` or global work was called inside a function `InOrg` is running. | Do the work in one function. |
 | `ErrNoPool`, `ErrNoCell`, `ErrNoClock` | A cell was configured without a pool, a valid name or a clock. | Complete the `Config`. |
 | `ErrNoReason` | Global work was asked for without a reason. | Give a reason. |
 | `ErrNoIDColumn` | A table of Organizations has no `id` column, so the sweep cannot delete it in batches. | Add the column. |
+| `ErrParticipantMissing` | The deletion of the Organization was begun by a server with a participant this server does not have; the error names the missing ones. The sweep deleted nothing. | Wire the server with the participant, or sweep from a server that has it. |
 
 The answers a module may ask, from the error's code and never its text: `IsNoRows`, `IsDuplicate`, `IsRefusedValue` and `IsWallViolation`. On `api`, `IsBusy`, `IsTimeout`, `IsConflicting` and `IsOutcomeUnknown` are added.
 
