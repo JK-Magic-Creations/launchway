@@ -87,7 +87,7 @@ Changing a merged migration is refused by the ledger of checksums, so a class ch
 | `class-table` | A table whose class is not that of its strictest column, or that has no `about` |
 | `class-attributes` | A personal column with no `purpose` or `retention`, or a key that belongs to another kind |
 | `encryption-required` | A secret, personal or customer-content column in the clear |
-| `sealed-type` | A sealed column that is not `bytea`, has no envelope CHECK (including one a later `ALTER` dropped), or whose name and declaration disagree |
+| `sealed-type` | A sealed column that is not `bytea`, has no envelope CHECK (including one a later `ALTER` dropped, by the name it was given or the one PostgreSQL chose), has one added `NOT VALID` and never validated, or whose name and declaration disagree |
 | `ref-type` | A reference column that is not a uuid, or whose name and declaration disagree |
 | `blind-shape` | A blind index that is not `bytea`, is not of a sealed column of its own table, or is not named for it |
 | `wrapped-table` | A wrapped key anywhere but a table pinned in `quality/rules.json` |
@@ -98,18 +98,23 @@ Changing a merged migration is refused by the ledger of checksums, so a class ch
 | `sealed-query` | See below |
 | `sealed-override` | A `sqlc.yaml` entry whose queries touch such a column and lacks the two overrides that type them |
 | `operational-flow` | A statement that copies a sensitive column into a clear one |
-| `class-catalogue` | A difference between the migrated database and the files |
+| `class-catalogue` | A difference between the migrated database and the files: a comment, or a sealed column with no validated CHECK whose printed definition is exactly the envelope |
 
 ### The query rules
 
 Every column named `*_sealed` is typed `crypt.Sealed` in generated code, and every column named `*_wrapped` is `crypt.Wrapped`, by the overrides of `sqlc.yaml`. `sealed-query` refuses a query that:
 
-- uses such a column in an expression: compares it, orders by it, casts it, passes it to a function;
+- uses such a column in an expression: compares it, orders or groups by it, casts it, passes it to a function;
+- reaches it any other way: through a row (`(t).col`), by the whole row of its table (`t`, or `t.*` anywhere but the statement's own select list), by its place in the select list (`ORDER BY 1`, `GROUP BY 1`, `DISTINCT ON (1)`), with `DISTINCT`, in `USING` or a `NATURAL` join, as the target of `ON CONFLICT`, or in a `UNION`, `INTERSECT` or `EXCEPT` that compares rows (all but `UNION ALL`);
 - writes it from anything but a plain parameter, or, for a bulk write, from `unnest` of a parameter whose name ends as the column does;
 - reads it through a derived table, a CTE, a function in `FROM`, a subquery or a set operation, or gives it an alias that does not end `_sealed` or `_wrapped`, or gives such a name to something else;
 - inserts without a column list into a table that has one.
 
-`sealedReader` resolves each column reference through aliases and nested queries before it decides. A reference it cannot resolve to a table column is refused, not passed.
+`sealedReader` resolves each column reference through aliases and nested queries before it decides. A reference it cannot resolve to a table column is refused, not passed. `TestEveryGeneratedFieldOfAProtectedColumnHasItsType` reads the generated Go and holds the other side: every field of such a column in a query is `crypt.Sealed` or `crypt.Wrapped`; the one bulk parameter, `[][]byte`, is filled only by `crypt.SealedBytes`; and a table struct whose column the package does not type is used by none of its queries.
+
+### Constraint names
+
+A later `ALTER TABLE` drops a constraint by name, so the model names one the migration left unnamed as PostgreSQL does: the table, then the one column a CHECK names (none for a CHECK of several columns or of none), all the columns of a key, then `check`, `key`, `pkey` or `fkey`; cut to 63 bytes; and a number from 1 on when the name is taken by any constraint of the schema (or, for a key, by any relation). `CREATE TABLE` makes its CHECKs, then its keys, then its foreign keys; one `ALTER TABLE` drops first, then changes types, adds columns, keys, then CHECKs and foreign keys. `TestTheModelNamesConstraintsAsPostgreSQLDoes` migrates each shape of `testdata/constraint-names` into a real database and compares every name.
 
 ## Concurrent cases
 
@@ -135,7 +140,7 @@ The model is built once for each source. The cost grows with the number of state
 
 ## The run-time scan
 
-`testlib.Guard(t, url, markers...)` reads the database as the superuser when the test ends. It fails when a column named `_sealed` or `_wrapped`, or declared so in its comment, holds bytes that are not an envelope (for `_wrapped`, nothing), or when a marker of at least 8 bytes is in any other column, as text or inside bytes. `wall.NewCellWith` installs it with no marker, so every database test is scanned for the shape of the protected columns. `testlib.ScanText` does the same for a captured log. It cannot find what a test never wrote or a value derived from a marker.
+`testlib.Guard(t, url, markers...)` reads the database as the superuser when the test ends. It fails when a column named `_sealed` or `_wrapped`, or declared so in its comment, holds bytes that are not an envelope (for `_wrapped`, nothing), or when a marker of at least 8 bytes is in any other column, as text or inside bytes. `wall.NewCellWith` installs it with no marker, so every database test is scanned for the shape of the protected columns. With no marker the scan sends one statement for each table, an aggregate the database computes over every row, so the time grows with the rows but the traffic does not; the scan has 15 minutes. `testlib.ScanText` does the same for a captured log. It cannot find what a test never wrote or a value derived from a marker.
 
 ## Tests
 
