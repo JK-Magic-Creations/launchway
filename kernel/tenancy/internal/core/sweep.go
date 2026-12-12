@@ -96,7 +96,7 @@ func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (Swee
 		return res, perr
 	}
 	// The ledger goes last, on the owner login: it says what the Organization did up to its deletion, so it outlives the rest.
-	if stop, lerr := c.sweepLedger(ctx, id, plan.ledger, batch, opts.MaxBatches, &res); lerr != nil || stop {
+	if stop, lerr := c.ledger.erase(ctx, c, id, plan.ledger, batch, opts.MaxBatches, &res); lerr != nil || stop {
 		return res, lerr
 	}
 	// The participants were asked once, at the start of this call, and are not asked again before the step: every row they
@@ -141,23 +141,6 @@ func (c *Cell) sweptTables(ctx context.Context) (sweepPlan, error) {
 		}
 	}
 	return plan, nil
-}
-
-// sweepLedger deletes the Organization's rows from the ledger on the owner login. A cell with no owner pool deletes nothing and
-// asks whether there is anything to delete: when there is, the sweep stops with ErrNoOwnerPool and the deletion is not finished.
-func (c *Cell) sweepLedger(ctx context.Context, id uuid.UUID, tables []Table, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
-	if c.ownerPool == nil {
-		var holds bool
-		err = c.inOrgOn(ctx, c.pool, id, Options{ReadOnly: true}, modeSweep, func(ctx context.Context, tx Tx) (err error) {
-			holds, err = tenancydb.New(tx).LedgerHoldsRows(ctx, id)
-			return err
-		})
-		if err == nil && holds {
-			err = ErrNoOwnerPool
-		}
-		return false, err
-	}
-	return c.sweepPasses(ctx, c.ownerPool, id, tables, batch, maxBatches, res)
 }
 
 // sweepPasses goes over the tables, on the pool given, until a whole pass removes nothing, so rows another sweeper was deleting at

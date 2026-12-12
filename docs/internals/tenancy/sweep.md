@@ -32,7 +32,7 @@ question: "How are the rows of a deleted Organization removed?"
 4. Pass: for each table, `sweepTable` runs batches. Each batch is `inOrg` in sweep mode, running `kernel.sweep_batch(schema, table, batch)`. A batch that removes fewer than `batch` rows ends the table.
 5. If `MaxBatches` is above zero and the call has run that many batches, return with `Done` false.
 6. Repeat the pass until a whole pass removes nothing. The door refuses writers to a deleting Organization, so the repeat does not wait for writers. It catches rows that a concurrent sweeper had not yet committed when this pass read the table.
-7. `sweepLedger` deletes the ledger the same way, on `Config.OwnerPool`, through the same door in sweep mode, until a pass removes nothing. With no owner pool it runs `LedgerHoldsRows` and returns `ErrNoOwnerPool` when the Organization still has ledger rows.
+7. `ledgerEraser.erase` (`ledgererase.go`, the one place that says which login erases the ledger) deletes the ledger the same way, on `Config.OwnerPool`, through the same door in sweep mode, until a pass removes nothing. With no owner pool it runs `LedgerHoldsRows` and returns `ErrNoOwnerPool` when the Organization still has ledger rows.
 8. `finishDeletion` moves the Organization to `deleted`; `Done` is true.
 
 `kernel.sweep_batch(target_schema, target_table, batch_size)`:

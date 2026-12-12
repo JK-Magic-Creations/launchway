@@ -50,9 +50,9 @@ type Cell struct {
 	name     string
 	pool     *data.Pool
 	readPool *data.Pool
-	// ownerPool is Config.OwnerPool: the sweep's deletes from the ledger run on it, and nothing else does.
-	ownerPool *data.Pool
-	clock     clock.Clock
+	// ledger erases the ledger of an Organization being deleted (ledgererase.go): the one place that knows which login does it.
+	ledger ledgerEraser
+	clock  clock.Clock
 	// participants are asked before a deletion begins and before its sweep deletes a row. The list never changes.
 	participants []Participant
 	// starting holds the one start of a deletion of this process that is asking its participants: the start holds a
@@ -77,8 +77,10 @@ func New(cfg Config) (*Cell, error) {
 		return nil, fmt.Errorf("%w: %q is not in the grammar of a name (lower-case words joined by hyphens, at most %d characters)", ErrNoCell, cfg.Name, maxSlug)
 	case cfg.Clock == nil:
 		return nil, ErrNoClock
-	case cfg.OwnerPool != nil && !cfg.OwnerPool.Owner():
-		return nil, fmt.Errorf("%w: the owner pool does not connect as the owner login", ErrNoOwnerPool)
+	}
+	ledger, err := newLedgerEraser(cfg)
+	if err != nil {
+		return nil, err
 	}
 	if err := checkParticipants(cfg.Participants); err != nil {
 		return nil, err
@@ -87,7 +89,7 @@ func New(cfg Config) (*Cell, error) {
 	if recorder == nil {
 		recorder = cellWriter{newID: uuid.NewV7}
 	}
-	return &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, ownerPool: cfg.OwnerPool, clock: cfg.Clock, participants: slices.Clone(cfg.Participants),
+	return &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, ledger: ledger, clock: cfg.Clock, participants: slices.Clone(cfg.Participants),
 		starting: make(chan struct{}, 1), recorder: recorder}, nil
 }
 

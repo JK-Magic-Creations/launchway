@@ -96,7 +96,7 @@ func (w cellWriter) RecordCell(ctx context.Context, tx data.DBTX, e CellEntry) e
 }
 
 // worded is a refusal of the database told in the words of this part: errors.Is matches the word, and the database's error is
-// kept for people to read but is not unwrapped, so a caller that asks whether its values were refused is told no.
+// kept and unwrapped, so IsNoPartition answers yes and IsRefusedValue, which leaves a missing partition out, answers no.
 type worded struct {
 	word  Err
 	cause error
@@ -106,6 +106,9 @@ func (w worded) Error() string { return w.word.Error() + ": " + w.cause.Error() 
 
 // Is matches the word.
 func (w worded) Is(target error) bool { return target == w.word }
+
+// Unwrap is the database's error.
+func (w worded) Unwrap() error { return w.cause }
 
 func optional(id uuid.UUID) *uuid.UUID {
 	if id == uuid.Nil {
