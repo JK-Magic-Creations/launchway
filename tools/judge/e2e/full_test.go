@@ -16,9 +16,9 @@ import (
 
 // TestJudgeFullGateList judges a one-line change of an unprotected file to a copy of this repository with every gate
 // of the real list, each in its own sandbox under the long deadline of a gate. It is the judge in this process (not
-// a child under the limit of a test's command), in the daily gate judge-go-e2e, beside the lite scenarios.
+// a child under the limit of a test's command), in the daily gate judge-go-e2e. It runs
+// alone, not beside the lite scenarios: a hundred judges at once would stretch the time of its gates.
 func TestJudgeFullGateList(t *testing.T) {
-	t.Parallel()
 	for _, tool := range []string{"git", "make", "bwrap", "podman"} {
 		testlib.NeedTool(t, tool)
 	}

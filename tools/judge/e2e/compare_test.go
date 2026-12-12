@@ -36,6 +36,18 @@ func executableCopy(t *testing.T) string {
 	return path
 }
 
+// writeName is the scenario of a gate whose work writes into the source.
+const writeName = "source-write-fails-the-gate"
+
+// sameAndDiffering are the scenarios of the lite fixture that the comparison runs, by name.
+func sameAndDiffering() map[string]scenario {
+	out := map[string]scenario{}
+	for _, s := range basics() {
+		out[s.name] = s
+	}
+	return out
+}
+
 // sameScenarios are the scenarios both judges must end with the same status.
 func sameScenarios() map[string]scenario {
 	same := map[string]scenario{}
@@ -44,7 +56,7 @@ func sameScenarios() map[string]scenario {
 			same[s.name] = s
 		}
 	}
-	for _, name := range []string{"state-out-of-reach", "commit-named", "go-line-higher", "sqlc-inline-plugin", "raw-bytes"} {
+	for _, name := range []string{"state-out-of-reach", "commit-named", "go-line-higher", "sqlc-inline-plugin", "raw-bytes", writeName} {
 		delete(same, name) // they print what differs between the two judges' sandboxes, or name paths only one has
 	}
 	return same
@@ -86,6 +98,15 @@ func TestBothJudgesAgree(t *testing.T) {
 			}
 		})
 	}
+	// A gate whose own work writes into the source passes the shell judge and fails here, on the write.
+	t.Run("differs/"+writeName, func(t *testing.T) {
+		t.Parallel()
+		s := sameAndDiffering()[writeName]
+		shell, judged := both(t, j, script, s)
+		if shell.code != 0 || judged.code != 1 {
+			t.Fatalf("the shell judge exits %d (want 0), this one %d (want 1)\n--- shell:\n%s\n--- this one:\n%s", shell.code, judged.code, shell.output, judged.output)
+		}
+	})
 	// Where the shell judge detects a protected file or tool rewritten during a run, this one's source and tools are
 	// read-only: the rewrite fails, the tree stays the base's, and the gates judge it as it is.
 	for _, s := range duringTheRun()[:2] {
