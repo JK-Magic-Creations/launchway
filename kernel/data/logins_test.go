@@ -53,6 +53,30 @@ func TestOpenRefusesToStartUnderTheOwnerLogin(t *testing.T) {
 	}
 }
 
+// OpenOwner opens a pool on the owner login only, and says so; the application login is refused with the error of the migrations.
+func TestOpenOwnerOpensOnlyTheOwnerLogin(t *testing.T) {
+	app := testlib.DatabaseURL(t, fixture.Source())
+	if _, err := data.OpenOwner(t.Context(), data.Config{URL: app}, testlib.OwnerLogin); !errors.Is(err, data.ErrNotOwner) {
+		t.Errorf("the application login as the owner: %v", err)
+	}
+	pool, err := data.OpenOwner(t.Context(), data.Config{URL: testlib.OwnerURL(t, app)}, testlib.OwnerLogin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if !pool.Owner() {
+		t.Error("a pool on the owner login does not say so")
+	}
+	appPool, err := data.Open(t.Context(), data.Config{URL: app})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer appPool.Close()
+	if appPool.Owner() {
+		t.Error("a pool on the application login says it is the owner's")
+	}
+}
+
 func TestCheckReportsADatabaseThatCannotBeAsked(t *testing.T) {
 	pool := pgPool(t, testlib.DatabaseURL(t, fixture.Source()))
 	pool.Close()
