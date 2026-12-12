@@ -24,7 +24,7 @@ type Keyring struct {
 func NewKeyring(keys map[KeyRef][]byte) (*Keyring, error) {
 	k := &Keyring{keys: map[KeyRef]*[keyLen]byte{}, revoked: map[KeyRef]bool{}}
 	for ref, v := range keys {
-		if ref == "" || len(v) != keyLen {
+		if ref == "" || len(v) != keyLen || allZero(v) {
 			return nil, ErrInvalid
 		}
 		var key [keyLen]byte
@@ -128,3 +128,13 @@ func (k *Keyring) Unwrap(ctx context.Context, ref KeyRef, wrapped, bound []byte)
 }
 
 var _ KeyProvider = (*Keyring)(nil)
+
+// allZero says whether every byte is zero: the value of a key that was never filled in.
+func allZero(b []byte) bool {
+	for _, c := range b {
+		if c != 0 {
+			return false
+		}
+	}
+	return true
+}

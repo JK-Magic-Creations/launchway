@@ -2,7 +2,6 @@ package crypt
 
 import (
 	"encoding/binary"
-	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -14,16 +13,29 @@ type Column struct {
 	table, name string
 }
 
-func identifier() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`) }
+// identifier says whether s is a lower case word of at most 63 characters: a letter, then letters, digits and underscores. It is a
+// scanner, not a regular expression, so a call costs nanoseconds and allocates nothing.
+func identifier(s string) bool {
+	if len(s) == 0 || len(s) > 63 || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' {
+			return false
+		}
+	}
+	return true
+}
 
 func qualified(table string) bool {
 	schema, name, ok := strings.Cut(table, ".")
-	return ok && identifier().MatchString(schema) && identifier().MatchString(name)
+	return ok && identifier(schema) && identifier(name)
 }
 
 // SealedColumn names a column that holds Sealed values: its name ends in _sealed.
 func SealedColumn(table, column string) (Column, error) {
-	if !qualified(table) || !identifier().MatchString(column) || !strings.HasSuffix(column, "_sealed") {
+	if !qualified(table) || !identifier(column) || !strings.HasSuffix(column, "_sealed") {
 		return Column{}, ErrInvalid
 	}
 	return Column{table: table, name: column}, nil
@@ -31,7 +43,7 @@ func SealedColumn(table, column string) (Column, error) {
 
 // BlindColumn names a column that holds blind-index values: its name ends in _bidx.
 func BlindColumn(table, column string) (Column, error) {
-	if !qualified(table) || !identifier().MatchString(column) || !strings.HasSuffix(column, "_bidx") {
+	if !qualified(table) || !identifier(column) || !strings.HasSuffix(column, "_bidx") {
 		return Column{}, ErrInvalid
 	}
 	return Column{table: table, name: column}, nil

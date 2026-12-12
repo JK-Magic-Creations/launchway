@@ -277,3 +277,54 @@ func TestTheShapeTheTestScanHoldsIsTheShapeOfAnEnvelope(t *testing.T) {
 		t.Fatalf("the envelope is %d bytes at least, version %d: update internal/testlib/backstop.go and the CHECK of every sealed column", MinSealedBytes, FormatVersion)
 	}
 }
+
+func BenchmarkSealedColumn(b *testing.B) {
+	b.ReportAllocs()
+	for range b.N {
+		if _, err := SealedColumn("kernel.org_example", "token_sealed"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkSealAndOpen64Bytes(b *testing.B) {
+	var key [keyLen]byte
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	plain, ad := make([]byte, 64), []byte("bound")
+	salt := make([]byte, saltLen)
+	b.ReportAllocs()
+	for range b.N {
+		env, err := sealBytes(&key, 1, salt, plain, ad)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err = openBytes(&key, env, ad); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestTheIdentifierScannerKeepsTheRulesOfTheExpressionItReplaced(t *testing.T) {
+	good := []string{"a", "token_sealed", "a1", "x_1_y", strings.Repeat("a", 63)}
+	bad := []string{"", "1a", "_a", "A", "a-b", "a b", "a.b", "é", strings.Repeat("a", 64), "a\n"}
+	for _, s := range good {
+		if !identifier(s) {
+			t.Errorf("%q was refused", s)
+		}
+	}
+	for _, s := range bad {
+		if identifier(s) {
+			t.Errorf("%q was accepted", s)
+		}
+	}
+	if _, err := SealedColumn("kernel.org_example", "x_sealed"); err != nil {
+		t.Error(err)
+	}
+	for _, table := range []string{"nodot", ".t", "s.", "s.t.u", "S.t"} {
+		if _, err := SealedColumn(table, "x_sealed"); err == nil {
+			t.Errorf("the table %q was accepted", table)
+		}
+	}
+}

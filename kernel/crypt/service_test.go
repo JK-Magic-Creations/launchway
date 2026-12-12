@@ -17,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -188,6 +189,37 @@ func TestAnOrganizationWithoutKeysSealsNothingAndDestroyedKeysStayDestroyed(t *t
 	w.provision(w.b) // another Organization is untouched
 	if got, err := w.open(w.svc, w.b, col, row, w.seal(w.svc, w.b, col, row, "kept")); err != nil || string(got) != "kept" {
 		t.Fatalf("the shred reached another Organization: %q, %v", got, err)
+	}
+}
+
+// A transaction whose snapshot predates a shred still sees the live keys. It must not put them back in memory for the next
+// transaction.
+func TestATransactionThatStartedBeforeAShredCannotRefillTheCache(t *testing.T) {
+	w := newWorld(t, nil)
+	w.provision(w.a)
+	col, row := w.column("token_sealed"), uuid.New()
+	sealed := w.seal(w.svc, w.a, col, row, marker)
+	w.svc.Forget(w.a.Organization().ID())
+	var inside error
+	err := tenancy.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true, Isolation: tenancy.RepeatableRead}, func(ctx context.Context, tx tenancy.Tx) error {
+		if serr := w.svc.Shred(t.Context(), w.a); serr != nil {
+			return serr
+		}
+		_, inside = w.svc.Open(ctx, tx, w.a, col, row, sealed)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(inside, crypt.ErrDestroyed) {
+		t.Errorf("a transaction that began before the shred opened a value after it: %v", inside)
+	}
+	if _, err = w.open(w.svc, w.a, col, row, sealed); !errors.Is(err, crypt.ErrDestroyed) {
+		t.Fatalf("the next transaction opened a value of a shredded Organization: %v", err)
+	}
+	w.clock.Advance(24 * time.Hour)
+	if _, err = w.open(w.svc, w.a, col, row, sealed); !errors.Is(err, crypt.ErrDestroyed) {
+		t.Fatalf("a shredded Organization came back after the cache expired: %v", err)
 	}
 }
 
@@ -530,5 +562,214 @@ func TestSealRefusesWhatItCannotBind(t *testing.T) {
 		if !errors.Is(err, crypt.ErrInvalid) && !errors.Is(err, crypt.ErrTooLarge) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// probeProvider is a provider that notes, for each call, whether the caller holds a transaction open: a call to the key service
+// from inside one holds a connection for as long as the service takes to answer.
+type probeProvider struct {
+	crypt.KeyProvider
+	scope  tenancy.Scope
+	calls  atomic.Int64
+	inside atomic.Int64
+	unwrap atomic.Int64
+}
+
+func (p *probeProvider) note(ctx context.Context) {
+	p.calls.Add(1)
+	if errors.Is(tenancy.InOrg(ctx, p.scope, tenancy.Options{ReadOnly: true}, func(context.Context, tenancy.Tx) error { return nil }), tenancy.ErrNested) {
+		p.inside.Add(1)
+	}
+}
+
+func (p *probeProvider) Wrap(ctx context.Context, ref crypt.KeyRef, key, bound []byte) ([]byte, error) {
+	p.note(ctx)
+	return p.KeyProvider.Wrap(ctx, ref, key, bound)
+}
+
+func (p *probeProvider) Unwrap(ctx context.Context, ref crypt.KeyRef, wrapped, bound []byte) ([]byte, error) {
+	p.note(ctx)
+	p.unwrap.Add(1)
+	return p.KeyProvider.Unwrap(ctx, ref, wrapped, bound)
+}
+
+func TestTheKeyServiceIsNotCalledFromInsideATransactionByTheLifeCycle(t *testing.T) {
+	var probe *probeProvider
+	w := newWorld(t, func(c *crypt.Config) {
+		probe = &probeProvider{KeyProvider: c.Provider}
+		c.Provider = probe
+	})
+	probe.scope = w.a
+	if err := w.svc.Provision(t.Context(), w.a); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.svc.Rotate(t.Context(), w.a, crypt.PurposeData); err != nil {
+		t.Fatal(err)
+	}
+	w.cfg.Refs = crypt.FixedRef("kek-2")
+	if n, err := w.build().Rewrap(t.Context(), w.a); err != nil || n != 3 {
+		t.Fatalf("rewrap: %d, %v", n, err)
+	}
+	if probe.calls.Load() < 6 {
+		t.Fatalf("the probe saw %d calls: it is not watching", probe.calls.Load())
+	}
+	if n := probe.inside.Load(); n != 0 {
+		t.Errorf("%d calls to the key service were made inside a transaction", n)
+	}
+}
+
+// slowProvider answers only when the caller gives up.
+type slowProvider struct{ crypt.KeyProvider }
+
+func (slowProvider) Wrap(ctx context.Context, _ crypt.KeyRef, _, _ []byte) ([]byte, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestAKeyServiceThatDoesNotAnswerIsGivenUpOn(t *testing.T) {
+	w := newWorld(t, func(c *crypt.Config) {
+		c.Provider = slowProvider{c.Provider}
+		c.ProviderTimeout = 50 * time.Millisecond
+	})
+	if err := w.svc.Provision(t.Context(), w.a); !errors.Is(err, crypt.ErrKeyUnavailable) {
+		t.Fatalf("a key service that never answers: %v", err)
+	}
+}
+
+func TestManyTransactionsThatNeedTheSameKeysMakeOneReadAndOneUnwrap(t *testing.T) {
+	var probe *probeProvider
+	w := newWorld(t, func(c *crypt.Config) {
+		probe = &probeProvider{KeyProvider: c.Provider}
+		c.Provider = probe
+	})
+	probe.scope = w.a
+	w.provision(w.a)
+	w.svc.Forget(w.a.Organization().ID())
+	col := w.column("token_sealed")
+	reads, unwraps := w.store.lists.Load(), probe.unwrap.Load()
+	const workers = 24
+	var tasks []*spawn.Task
+	for range workers {
+		tasks = append(tasks, spawn.Go(t.Context(), "seal", func(ctx context.Context) error {
+			return tenancy.InOrg(ctx, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+				_, err := w.svc.Seal(ctx, tx, w.a, col, uuid.New(), []byte("v"))
+				return err
+			})
+		}))
+	}
+	for _, task := range tasks {
+		if err := task.Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := w.store.lists.Load() - reads; n != 1 {
+		t.Errorf("%d transactions at once read the keys %d times, want 1", workers, n)
+	}
+	if n := probe.unwrap.Load() - unwraps; n != 1 {
+		t.Errorf("%d transactions at once asked the key service %d times, want 1", workers, n)
+	}
+}
+
+func TestARefreshReadsTheStoreAndAsksTheKeyServiceOnlyForWhatChanged(t *testing.T) {
+	var probe *probeProvider
+	w := newWorld(t, func(c *crypt.Config) {
+		probe = &probeProvider{KeyProvider: c.Provider}
+		c.Provider = probe
+		c.CacheTTL = time.Minute
+	})
+	probe.scope = w.a
+	w.provision(w.a)
+	col := w.column("token_sealed")
+	w.seal(w.svc, w.a, col, uuid.New(), "warm")
+	reads, unwraps := w.store.lists.Load(), probe.unwrap.Load()
+	for range 20 {
+		w.clock.Advance(2 * time.Minute) // past every entry's life, each time
+		w.seal(w.svc, w.a, col, uuid.New(), "again")
+	}
+	if n := w.store.lists.Load() - reads; n != 20 {
+		t.Fatalf("20 expiries read the store %d times", n)
+	}
+	if n := probe.unwrap.Load() - unwraps; n != 0 {
+		t.Fatalf("20 refreshes of keys that did not change asked the key service %d times", n)
+	}
+	if err := w.svc.Rotate(t.Context(), w.a, crypt.PurposeData); err != nil {
+		t.Fatal(err)
+	}
+	unwraps = probe.unwrap.Load()
+	w.seal(w.svc, w.a, col, uuid.New(), "after the rotation")
+	if n := probe.unwrap.Load() - unwraps; n != 1 {
+		t.Fatalf("a rotation cost %d calls to the key service, want 1 for the new key", n)
+	}
+}
+
+func TestEntriesExpireAtDifferentMomentsWithinTheLastTenthOfTheTTL(t *testing.T) {
+	w := newWorld(t, func(c *crypt.Config) { c.CacheTTL = 100 * time.Second })
+	w.provision(w.a)
+	col := w.column("token_sealed")
+	w.seal(w.svc, w.a, col, uuid.New(), "warm")
+	reads := w.store.lists.Load()
+	w.clock.Advance(89 * time.Second)
+	w.seal(w.svc, w.a, col, uuid.New(), "before the earliest expiry")
+	if n := w.store.lists.Load() - reads; n != 0 {
+		t.Fatalf("an entry expired at 89%% of its TTL (%d reads)", n)
+	}
+	w.clock.Advance(12 * time.Second)
+	w.seal(w.svc, w.a, col, uuid.New(), "after the latest expiry")
+	if n := w.store.lists.Load() - reads; n != 1 {
+		t.Fatalf("an entry outlived its TTL (%d reads)", n)
+	}
+}
+
+func TestAtMostOneOfManyRotationsAtOnceMakesEachVersion(t *testing.T) {
+	w := newWorld(t, nil)
+	w.provision(w.a)
+	const workers = 8
+	var tasks []*spawn.Task
+	var done, conflicts atomic.Int64
+	for range workers {
+		svc := w.build()
+		tasks = append(tasks, spawn.Go(t.Context(), "rotate", func(ctx context.Context) error {
+			switch err := svc.Rotate(ctx, w.a, crypt.PurposeData); {
+			case err == nil:
+				done.Add(1)
+			case errors.Is(err, crypt.ErrConflict):
+				conflicts.Add(1)
+			default:
+				return err
+			}
+			return nil
+		}))
+	}
+	for _, task := range tasks {
+		if err := task.Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if done.Load() < 1 || done.Load()+conflicts.Load() != workers {
+		t.Fatalf("%d rotated and %d were told of a conflict, of %d", done.Load(), conflicts.Load(), workers)
+	}
+	col, row := w.column("token_sealed"), uuid.New()
+	sealed := w.seal(w.build(), w.a, col, row, marker)
+	if want := uint32(1 + done.Load()); sealed.KeyVersion() != want {
+		t.Fatalf("the active version is %d after %d successful rotations, want %d", sealed.KeyVersion(), done.Load(), want)
+	}
+}
+
+// Another server learns of an explicit shred when its copy of the keys expires: at most the TTL.
+func TestAnotherServerRefusesAShreddedOrganizationAfterTheTTLAtMost(t *testing.T) {
+	w := newWorld(t, func(c *crypt.Config) { c.CacheTTL = time.Minute })
+	w.provision(w.a)
+	other := w.build() // a second server on the same database
+	col, row := w.column("token_sealed"), uuid.New()
+	sealed := w.seal(other, w.a, col, row, marker)
+	if err := w.svc.Shred(t.Context(), w.a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.open(other, w.a, col, row, sealed); err != nil {
+		t.Fatalf("the other server cannot know yet: %v", err)
+	}
+	w.clock.Advance(time.Minute + time.Second)
+	if _, err := w.open(other, w.a, col, row, sealed); !errors.Is(err, crypt.ErrDestroyed) {
+		t.Fatalf("after the TTL the other server still opened a value of a shredded Organization: %v", err)
 	}
 }

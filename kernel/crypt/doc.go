@@ -36,6 +36,9 @@ const (
 	ErrKeyRevoked Err = "crypt: the key-encryption key was revoked or destroyed"
 	// ErrUnknownRef means a key reference the provider does not hold.
 	ErrUnknownRef Err = "crypt: the key reference is not known to the key service"
+	// ErrConflict means another caller changed the Organization's keys while this call prepared its change (a rotation that
+	// another server made first): nothing was changed, and the call may be made again.
+	ErrConflict Err = "crypt: the Organization's keys changed meanwhile: try again"
 	// ErrNotConfigured means a service made without something it needs.
 	ErrNotConfigured Err = "crypt: the service is missing a provider, a clock or a reference policy"
 )

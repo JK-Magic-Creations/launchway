@@ -21,6 +21,8 @@ import (
 const (
 	DefaultCacheOrgs = 10_000
 	DefaultCacheTTL  = 5 * time.Minute
+	// DefaultProviderTimeout is the longest one call to the key service may take.
+	DefaultProviderTimeout = 10 * time.Second
 	// minRefresh is how soon an entry may be reloaded because a value names a version it does not hold: a value made up by an
 	// attacker must not cost a read each time.
 	minRefresh = time.Second
@@ -41,8 +43,12 @@ type Config struct {
 	Logger *slog.Logger
 	// CacheOrgs is how many Organizations' keys are held in memory (DefaultCacheOrgs when zero).
 	CacheOrgs int
-	// CacheTTL is how long an Organization's keys are trusted before the store is read again (DefaultCacheTTL when zero).
+	// CacheTTL is how long an Organization's keys are trusted before the store is read again (DefaultCacheTTL when zero). Each
+	// entry lives up to a tenth less, chosen at random, so that refreshes spread out.
 	CacheTTL time.Duration
+	// ProviderTimeout is how long one call to the provider may take (DefaultProviderTimeout when zero). A provider that does
+	// not answer in time is ErrKeyUnavailable.
+	ProviderTimeout time.Duration
 }
 
 // Service seals and opens values for Organizations, and keeps their keys.
@@ -52,6 +58,7 @@ type Service struct {
 	refs     RefPolicy
 	log      *slog.Logger
 	cache    *cache
+	timeout  time.Duration
 }
 
 // New makes a Service.
@@ -65,11 +72,14 @@ func New(cfg Config) (*Service, error) {
 	if cfg.CacheTTL <= 0 {
 		cfg.CacheTTL = DefaultCacheTTL
 	}
+	if cfg.ProviderTimeout <= 0 {
+		cfg.ProviderTimeout = DefaultProviderTimeout
+	}
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Service{provider: cfg.Provider, store: cfg.Store, refs: cfg.Refs, log: logger, cache: newCache(cfg.Clock, cfg.CacheOrgs, cfg.CacheTTL)}, nil
+	return &Service{provider: cfg.Provider, store: cfg.Store, refs: cfg.Refs, log: logger, cache: newCache(cfg.Clock, cfg.CacheOrgs, cfg.CacheTTL), timeout: cfg.ProviderTimeout}, nil
 }
 
 // Seal seals plaintext for one column of one row of the Organization of scope, under the Organization's active data key. tx is
@@ -161,6 +171,10 @@ func (s *Service) BlindCandidates(ctx context.Context, tx tenancy.Tx, scope tena
 	return out, nil
 }
 
+// A blind index holds the key version in one byte: a purpose has at most MaxKeys versions, so this stops compiling if MaxKeys grows
+// past what a byte holds.
+const _ = uint(255 - MaxKeys)
+
 func blindOf(key *[keyLen]byte, version uint32, col Column, value []byte) []byte {
 	mac := hmac.New(sha256.New, key[:])
 	mac.Write([]byte("launchway/crypt/v1/blind\x00"))
@@ -199,7 +213,7 @@ func (s *Service) keyOfVersion(ctx context.Context, tx tenancy.Tx, org uuid.UUID
 	}
 	id := keyID{p, version}
 	if _, known := e.records[id]; !known && s.cache.clock.Since(e.loaded) >= minRefresh {
-		s.cache.drop(org)
+		s.cache.expire(org)
 		if e, err = s.entry(ctx, tx, org); err != nil {
 			return k, err
 		}
@@ -207,14 +221,32 @@ func (s *Service) keyOfVersion(ctx context.Context, tx tenancy.Tx, org uuid.UUID
 	return s.unwrapped(ctx, e, id)
 }
 
-// entry returns the Organization's keys from memory, or reads them from the store with the caller's transaction.
+// entry returns the Organization's keys from memory, or reads them from the store with the caller's transaction. Many callers
+// that need the same keys at once make one read: the others wait for it. An Organization whose keys were destroyed is never
+// served again by this process, whatever a transaction with an older snapshot still sees.
 func (s *Service) entry(ctx context.Context, tx tenancy.Tx, org uuid.UUID) (*orgKeys, error) {
-	if e := s.cache.get(org); e != nil {
-		if e.shredded {
+	for {
+		if s.cache.isDead(org) {
 			return nil, ErrDestroyed
 		}
-		return e, nil
+		if e, fresh := s.cache.get(org); fresh {
+			return e, nil
+		}
+		f, leader := s.cache.join(org)
+		if leader {
+			defer s.cache.land(org, f)
+			return s.load(ctx, tx, org)
+		}
+		select {
+		case <-f.done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
+}
+
+// load reads the Organization's keys and puts them in memory.
+func (s *Service) load(ctx context.Context, tx tenancy.Tx, org uuid.UUID) (*orgKeys, error) {
 	recs, err := s.store.List(ctx, tx, org)
 	if err != nil {
 		return nil, err
@@ -222,7 +254,8 @@ func (s *Service) entry(ctx context.Context, tx tenancy.Tx, org uuid.UUID) (*org
 	if len(recs) == 0 {
 		return nil, ErrNoKey
 	}
-	e := &orgKeys{org: org, loaded: s.cache.clock.Now(), records: map[keyID]KeyRecord{}, active: map[Purpose]uint32{}, keys: map[keyID]*[keyLen]byte{}}
+	now := s.cache.clock.Now()
+	e := &orgKeys{org: org, loaded: now, expires: now.Add(s.cache.ttl - s.cache.jitter()), records: map[keyID]KeyRecord{}, active: map[Purpose]uint32{}, keys: map[keyID]*[keyLen]byte{}}
 	for _, r := range recs {
 		e.records[keyID{r.Purpose, r.Version}] = r
 		switch r.State {
@@ -233,11 +266,63 @@ func (s *Service) entry(ctx context.Context, tx tenancy.Tx, org uuid.UUID) (*org
 		case StateRetired:
 		}
 	}
-	s.cache.put(e)
 	if e.shredded {
+		s.cache.bury(org)
+		return nil, ErrDestroyed
+	}
+	if !s.cache.put(e) {
 		return nil, ErrDestroyed
 	}
 	return e, nil
+}
+
+// providerWrap and providerUnwrap call the provider with the longest time one call may take.
+func (s *Service) providerWrap(ctx context.Context, ref KeyRef, key, bound []byte) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	out, err := s.provider.Wrap(ctx, ref, key, bound)
+	if err != nil {
+		return nil, providerError(err)
+	}
+	return out, nil
+}
+
+func (s *Service) providerUnwrap(ctx context.Context, ref KeyRef, wrapped, bound []byte) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	out, err := s.provider.Unwrap(ctx, ref, wrapped, bound)
+	if err != nil {
+		return nil, providerError(err)
+	}
+	return out, nil
+}
+
+// Warm reads the Organization's keys and unwraps them, in a transaction of its own. A caller that is about to open a
+// transaction for work that seals or opens values calls it first, so that the call to the key service does not happen inside
+// that transaction: it is made once, here, and the keys are in memory when the transaction needs them.
+func (s *Service) Warm(ctx context.Context, scope tenancy.Scope) error {
+	org := scope.Organization().ID()
+	if org == uuid.Nil {
+		return ErrInvalid
+	}
+	var e *orgKeys
+	if err := tenancy.InOrg(ctx, scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		e, err = s.entry(ctx, tx, org)
+		return err
+	}); err != nil {
+		return err
+	}
+	for id, rec := range e.records {
+		if rec.State == StateDestroyed {
+			continue
+		}
+		key, err := s.unwrapped(ctx, e, id)
+		if err != nil {
+			return err
+		}
+		clear(key[:])
+	}
+	return nil
 }
 
 // unwrapped returns a copy of the key, asking the provider the first time.
@@ -245,13 +330,18 @@ func (s *Service) unwrapped(ctx context.Context, e *orgKeys, id keyID) (k [keyLe
 	if cached, ok := s.cache.keyOf(e, id); ok {
 		return cached, nil
 	}
+	e.unwrapping.Lock()
+	defer e.unwrapping.Unlock()
+	if cached, ok := s.cache.keyOf(e, id); ok {
+		return cached, nil
+	}
 	rec, ok := e.records[id]
 	if !ok {
 		return k, ErrNoKey
 	}
-	raw, err := s.provider.Unwrap(ctx, rec.Ref, rec.Wrapped.b, wrapContext(e.org, string(id.purpose), id.version))
+	raw, err := s.providerUnwrap(ctx, rec.Ref, rec.Wrapped.b, wrapContext(e.org, string(id.purpose), id.version))
 	if err != nil {
-		return k, providerError(err)
+		return k, err
 	}
 	defer clear(raw)
 	if len(raw) != keyLen {

@@ -1,7 +1,9 @@
 package crypt
 
 import (
+	"bytes"
 	"container/list"
+	"crypto/rand"
 	"sync"
 	"time"
 
@@ -14,11 +16,14 @@ import (
 type orgKeys struct {
 	org      uuid.UUID
 	loaded   time.Time
+	expires  time.Time
 	records  map[keyID]KeyRecord
 	active   map[Purpose]uint32
 	keys     map[keyID]*[keyLen]byte
 	shredded bool
-	elem     *list.Element
+	// unwrapping is held while one caller asks the provider for a key, so that others who need it wait for the answer.
+	unwrapping sync.Mutex
+	elem       *list.Element
 }
 
 type keyID struct {
@@ -42,44 +47,125 @@ type cache struct {
 	ttl   time.Duration
 	byOrg map[uuid.UUID]*orgKeys
 	order *list.List // front is the most recently used
+	// dead holds the Organizations whose keys were destroyed, for as long as the process runs: a transaction whose snapshot
+	// is older than the shred still reads live key records, and must never put them back. It costs a few dozen bytes for
+	// each Organization shredded.
+	dead map[uuid.UUID]struct{}
+	// loading holds the Organizations whose keys are being read now, so that many transactions that need the same keys
+	// make one read between them.
+	loading map[uuid.UUID]*flight
 }
+
+// flight is one read of an Organization's keys that others wait for.
+type flight struct{ done chan struct{} }
 
 func newCache(c clock.Clock, maxOrgs int, ttl time.Duration) *cache {
-	return &cache{clock: c, max: maxOrgs, ttl: ttl, byOrg: map[uuid.UUID]*orgKeys{}, order: list.New()}
+	return &cache{clock: c, max: maxOrgs, ttl: ttl, byOrg: map[uuid.UUID]*orgKeys{}, order: list.New(), dead: map[uuid.UUID]struct{}{}, loading: map[uuid.UUID]*flight{}}
 }
 
-// get returns the entry of the Organization when it is there and fresh.
-func (c *cache) get(org uuid.UUID) *orgKeys {
+// jitter is a random part of the TTL (up to a tenth) taken off an entry's life, so that the entries of a busy server do not all
+// expire in the same moment. Without a random source it is zero.
+func (c *cache) jitter() time.Duration {
+	var b [1]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return 0
+	}
+	return c.ttl / 10 * time.Duration(b[0]) / 255
+}
+
+// get returns the entry of the Organization and whether it is fresh. A stale entry is kept: its unwrapped keys are carried over
+// to the entry that replaces it when their wrapped bytes did not change, so that a refresh costs one read, not one call to the
+// key service for each key.
+func (c *cache) get(org uuid.UUID) (e *orgKeys, fresh bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	e := c.byOrg[org]
+	e = c.byOrg[org]
 	if e == nil {
-		return nil
+		return nil, false
 	}
-	if c.clock.Since(e.loaded) > c.ttl {
-		c.removeLocked(e)
-		return nil
+	if !c.clock.Now().Before(e.expires) {
+		return e, false
 	}
 	c.order.MoveToFront(e.elem)
-	return e
+	return e, true
 }
 
-// put stores a freshly loaded entry, replacing any older one and evicting the least recently used when full.
-func (c *cache) put(e *orgKeys) {
+// isDead says the Organization's keys were destroyed.
+func (c *cache) isDead(org uuid.UUID) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	_, dead := c.dead[org]
+	return dead
+}
+
+// bury records that the Organization's keys were destroyed, and drops what is held of them. It cannot be undone in this process.
+func (c *cache) bury(org uuid.UUID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.dead[org] = struct{}{}
+	if e := c.byOrg[org]; e != nil {
+		c.removeLocked(e)
+	}
+}
+
+// expire makes the entry stale without losing its keys.
+func (c *cache) expire(org uuid.UUID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e := c.byOrg[org]; e != nil {
+		e.expires = c.clock.Now()
+	}
+}
+
+// join says who reads the keys of the Organization: the caller, when nobody else does, or the flight to wait for.
+func (c *cache) join(org uuid.UUID) (f *flight, leader bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if f = c.loading[org]; f != nil {
+		return f, false
+	}
+	f = &flight{done: make(chan struct{})}
+	c.loading[org] = f
+	return f, true
+}
+
+// land ends the read the leader made, and wakes those who waited for it.
+func (c *cache) land(org uuid.UUID, f *flight) {
+	c.mu.Lock()
+	delete(c.loading, org)
+	c.mu.Unlock()
+	close(f.done)
+}
+
+// put stores a freshly loaded entry, replacing any older one and evicting the least recently used when full. It refuses an
+// Organization whose keys were destroyed. The unwrapped keys of the entry it replaces are carried over for every key whose
+// reference and wrapped bytes are the same.
+func (c *cache) put(e *orgKeys) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, dead := c.dead[e.org]; dead {
+		return false
+	}
 	if old := c.byOrg[e.org]; old != nil {
+		for id, k := range old.keys {
+			was, now := old.records[id], e.records[id]
+			if was.Ref == now.Ref && bytes.Equal(was.Wrapped.b, now.Wrapped.b) && len(now.Wrapped.b) > 0 {
+				kept := *k
+				e.keys[id] = &kept
+			}
+		}
 		c.removeLocked(old)
 	}
 	for len(c.byOrg) >= c.max {
 		oldest, ok := c.order.Back().Value.(*orgKeys)
 		if !ok {
-			return
+			return true
 		}
 		c.removeLocked(oldest)
 	}
 	e.elem = c.order.PushFront(e)
 	c.byOrg[e.org] = e
+	return true
 }
 
 // drop forgets the Organization.

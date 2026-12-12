@@ -160,7 +160,11 @@ func TestReadingKeysUsesTheIndexWithManyOrganizations(t *testing.T) {
 
 func mustRing(t *testing.T) *crypt.Keyring {
 	t.Helper()
-	ring, err := crypt.NewKeyring(map[crypt.KeyRef][]byte{"k": make([]byte, 32)})
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	ring, err := crypt.NewKeyring(map[crypt.KeyRef][]byte{"k": key})
 	if err != nil {
 		t.Fatal(err)
 	}

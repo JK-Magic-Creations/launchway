@@ -73,7 +73,7 @@ func TestARevokedKeyIsGoneForWrapAndUnwrap(t *testing.T) {
 }
 
 func TestAKeyringIsRefusedWhatItCannotHold(t *testing.T) {
-	for name, keys := range map[string]map[KeyRef][]byte{"short": {"k": []byte("short")}, "no name": {"": fixedKeyBytes(1)}} {
+	for name, keys := range map[string]map[KeyRef][]byte{"short": {"k": []byte("short")}, "no name": {"": fixedKeyBytes(1)}, "all zero": {"k": make([]byte, 32)}} {
 		if _, err := NewKeyring(keys); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
