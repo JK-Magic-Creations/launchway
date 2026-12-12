@@ -30,6 +30,7 @@ func TestDecide(t *testing.T) {
 		"despite, nothing protected":   {with(gatesFailed, func(o *verdict.Outcome) { o.Changed = nil }), verdict.Fail, "FAIL: the gates of the base failed"},
 		"comparison could not read":    {verdict.Outcome{Verdict: true, Changed: changed, Own: verdict.OwnPass, Compared: verdict.CompareFailed}, verdict.Fail, "the comparison of the protected files could not run"},
 		"bootstrap, own passes":        {verdict.Outcome{Bootstrap: true, Own: verdict.OwnPass}, verdict.Approve, "OWNER APPROVAL REQUIRED"},
+		"bootstrap, gates failed":      {verdict.Outcome{Bootstrap: true, FailKind: verdict.Gates, Own: verdict.OwnPass, Compared: verdict.NothingLoosened}, verdict.Approve, "the verdict is none"},
 		"bootstrap, own fails":         {verdict.Outcome{Bootstrap: true, Own: verdict.OwnFail}, verdict.Fail, "own gates failed"},
 		"bootstrap, comparison failed": {verdict.Outcome{Bootstrap: true, Own: verdict.OwnPass, Compared: verdict.CompareFailed}, verdict.Approve, "OWNER APPROVAL REQUIRED"},
 	}
@@ -173,6 +174,9 @@ func TestCompare(t *testing.T) {
 	unreadable := writeTree(t, map[string]string{"quality/rules.json/x": "a directory where a file should be\n"})
 	if got := verdict.Compare(base, unreadable); got.Status != verdict.CompareFailed {
 		t.Errorf("a tree that cannot be read: %+v", got)
+	}
+	if got := verdict.Compare(unreadable, head); got.Status != verdict.CompareFailed {
+		t.Errorf("a base that cannot be read: %+v", got)
 	}
 	if got := verdict.Compare(base, t.TempDir()); got.Status != verdict.CompareFailed {
 		t.Errorf("an empty tree: %+v", got)

@@ -74,12 +74,12 @@ func TestIntact(t *testing.T) {
 			return os.WriteFile(filepath.Join(d, "scripts/second.sh"), []byte("exit 1\n"), 0o600)
 		}, "scripts/second.sh"},
 		"a deleted file": {func(d string) error { return os.Remove(filepath.Join(d, "scripts/second.sh")) }, "scripts/second.sh"},
-		"a file made a link": {func(d string) error {
+		"a file made a link to the same content": {func(d string) error {
 			p := filepath.Join(d, "scripts/second.sh")
-			if err := os.Remove(p); err != nil {
+			if err := os.Rename(p, filepath.Join(d, "same.sh")); err != nil {
 				return err
 			}
-			return os.Symlink(filepath.Join(d, "app.txt"), p)
+			return os.Symlink("../same.sh", p)
 		}, "scripts/second.sh"},
 		"a file added in a protected directory": {func(d string) error { return os.WriteFile(filepath.Join(d, "scripts/extra.sh"), nil, 0o600) }, "scripts/extra.sh"},
 		"a protected file made executable":      {func(d string) error { return executable(filepath.Join(d, "scripts/second.sh")) }, "scripts/second.sh (mode)"},
@@ -250,11 +250,12 @@ func TestRunnerStopsAtTheFirstTouch(t *testing.T) {
 }
 
 func TestModulesAreVerifiedFromGitAfterEachGate(t *testing.T) {
-	var verifySource string
+	var seen []byte
 	f := &fake{act: func(spec sandbox.Spec, host func(string) string) (sandbox.Result, error) {
 		if spec.Program == "go" {
-			verifySource = host(gate.SourceDir)
-			return sandbox.Result{ExitCode: 1, Stderr: []byte("dep: dir has been modified")}, nil
+			var err error
+			seen, err = os.ReadFile(filepath.Join(host(gate.SourceDir), "go.mod"))
+			return sandbox.Result{ExitCode: 1, Stderr: []byte("dep: dir has been modified")}, err
 		}
 		// the gate rewrites go.mod in its own tree; the check must not read it
 		return sandbox.Result{}, os.WriteFile(filepath.Join(host(gate.SourceDir), "go.mod"), []byte("module evil\n"), 0o600)
@@ -266,8 +267,8 @@ func TestModulesAreVerifiedFromGitAfterEachGate(t *testing.T) {
 	if len(results) != 1 || !strings.Contains(results[0].Modules, "has been modified") {
 		t.Fatalf("results %+v", results)
 	}
-	if verifySource == "" || strings.Contains(verifySource, "src") && !strings.Contains(verifySource, "mod") {
-		t.Fatalf("the check read the gate's tree: %s", verifySource)
+	if string(seen) != "module m\n" {
+		t.Fatalf("the check read a go.mod that is not the one from Git: %q", seen)
 	}
 	spec := f.specs[1]
 	if slices.ContainsFunc(spec.Mounts, func(m sandbox.Mount) bool { return m.Target == gate.SourceDir && m.Access == sandbox.Writable }) || spec.Network {

@@ -27,6 +27,7 @@ func TestParseProtected(t *testing.T) {
 		"an empty list":          {"{\n  \"protected\": [\n  ]\n}\n", verdict.ErrNoProtected},
 		"two paths on a line":    {"{\n  \"protected\": [\n    \"Makefile\",\n    \"scripts/\", \"quality/\",\n    \".gitignore\"\n  ]\n}\n", verdict.ErrProtectedLine},
 		"a tab for the indent":   {"{\n  \"protected\": [\n    \"Makefile\",\n\t\"scripts/\",\n    \".gitignore\"\n  ]\n}\n", verdict.ErrProtectedLine},
+		"more after the bracket": {"{\n  \"protected\": [\n    \"Makefile\"\n  ]}\n", verdict.ErrProtectedEnd},
 		"a list that never ends": {"{\n  \"protected\": [\n    \"Makefile\",\n    \"scripts/\"\n", verdict.ErrProtectedEnd},
 		"a quote in a path":      {"{\n  \"protected\": [\n    \"a\\\"b\"\n  ]\n}\n", verdict.ErrProtectedLine},
 	}
