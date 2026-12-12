@@ -62,7 +62,7 @@ func TestAFunctionThatReturnsWithRowsOpenIsNotCommitted(t *testing.T) {
 			return err
 		}
 		var err error
-		held, err = tx.Query(ctx, "select 1") // not closed before the function returns
+		held, err = openRows(ctx, tx) // not closed before the function returns
 		return err
 	})
 	defer held.Close() // ends the statement, which closes the abandoned connection
@@ -122,3 +122,6 @@ func TestTheConnectionOfARowNeverScannedIsClosedAfterTheGrace(t *testing.T) {
 	}
 	t.Fatal("the abandoned connection was still open ten seconds after the grace")
 }
+
+// openRows starts a query and hands its rows to the caller, who ends them.
+func openRows(ctx context.Context, tx data.DBTX) (pgx.Rows, error) { return tx.Query(ctx, "select 1") }

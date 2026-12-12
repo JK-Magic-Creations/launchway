@@ -145,7 +145,7 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 		return err
 	}
 	done := false
-	h := &handle{tx: tx, graceFor: p.grace, life: p.life}
+	h := &handle{tx: tx, graceFor: p.grace}
 	// giveUp takes the connection out of the pool when a statement is still going, and says so; nothing is sent on a
 	// connection another goroutine is using, so the transaction is neither rolled back nor committed here: the statement's own
 	// end closes the connection (or the grace does, for a statement nobody ends), and the database rolls back what the closed
@@ -158,7 +158,7 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 			return false
 		}
 		abandoned = true
-		err = errors.Join(err, h.abandon(ctx, conn.Hijack()))
+		err = errors.Join(err, h.abandon(p.life, conn.Hijack()))
 		return true
 	}
 	defer func() {
@@ -251,9 +251,9 @@ type handle struct {
 	busy     int  // statements, and result sets not yet closed, that are going
 	sealed   bool // the transaction has ended: no statement may start
 	graceFor time.Duration
-	life     context.Context // the pool's: the wait for the grace ends when the pool closes
-	lateErr  error           // the error of a close the grace made, told to the next statement that ends
-	pending  func() error    // closes the abandoned connection; set when sealed with statements going
+	watch    *spawn.Task  // waits out the grace
+	lateErr  error        // the error of a close the grace made, told to the next statement that ends
+	pending  func() error // closes the abandoned connection; set when sealed with statements going
 }
 
 // begin marks a statement as going, or refuses it when the transaction has ended.
@@ -298,7 +298,8 @@ func (h *handle) seal() bool {
 	return h.busy > 0
 }
 
-// abandon takes over a connection that a statement is still using: the statement's end closes it.
+// abandon takes over a connection that a statement is still using: the statement's end closes it. ctx is the pool's: the wait for
+// the grace, and the close, end early when the pool closes.
 func (h *handle) abandon(ctx context.Context, conn *pgx.Conn) error {
 	closer := func() error {
 		closeCtx, cancel := context.WithTimeout(ctx, rollbackLimit)
@@ -313,7 +314,7 @@ func (h *handle) abandon(ctx context.Context, conn *pgx.Conn) error {
 	h.pending = closer
 	// A statement nobody ends (a row that was never scanned) would keep the connection open for ever: after the grace it is
 	// closed whatever is going.
-	spawn.Go(h.life, "data.abandoned-connection", func(c context.Context) error {
+	h.watch = spawn.Go(ctx, "data.abandoned-connection", func(c context.Context) error {
 		// The pool closing ends the wait early: the connection is closed then as well.
 		werr := wait.For(c, "the statements of an abandoned transaction to end", h.graceFor)
 		h.mu.Lock()
