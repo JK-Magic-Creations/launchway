@@ -2,7 +2,6 @@ package crypt
 
 import (
 	"bytes"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -275,7 +274,11 @@ func checkParse(t *testing.T, in []byte) {
 
 // nonzeroByte is the byte 1 + n for n in 0 to 254, made without a narrowing conversion.
 func nonzeroByte(n int) byte {
-	return binary.BigEndian.AppendUint64(nil, uint64(1+n))[7]
+	var b byte
+	for range 1 + n {
+		b++
+	}
+	return b
 }
 
 // The test gate runs the checks of the fuzz target on 20000 mutations of an envelope, from a fixed seed, so a run is the same

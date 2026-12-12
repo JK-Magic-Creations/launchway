@@ -22,25 +22,26 @@ func (q *Queries) BindOrganization(ctx context.Context, org string) error {
 
 const dumpPage = `-- name: DumpPage :one
 SELECT query_to_xml(
-    format('SELECT coalesce(jsonb_agg(to_jsonb(p)), ''[]''::jsonb)::text AS dump FROM (SELECT * FROM %I.%I AS t ORDER BY t.ctid LIMIT %s OFFSET %s) AS p', $1::text, $2::text, $3::int8, $4::int8),
+    format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb)::text AS dump FROM %I.%I AS t WHERE t.ctid >= ''(%s,0)''::tid AND t.ctid < ''(%s,0)''::tid', $1::text, $2::text, $3::int8, $4::int8),
     false, true, '')::text AS document
 `
 
 type DumpPageParams struct {
 	SchemaName string
 	TableName  string
-	PageSize   int64
-	Skip       int64
+	FromBlock  int64
+	ToBlock    int64
 }
 
-// One page of the rows of a table, as one JSON text in the order the rows are stored: the scan of what the tests left in a database
-// reads a table with a million rows a page at a time, since one JSON text of them all would be larger than the database allows.
+// The rows of a table that are stored in blocks from one number up to another, as one JSON text: the scan of what the tests left in a
+// database reads a table with a million rows a range of blocks at a time, since one JSON text of them all would be larger than the
+// database allows. A range of blocks is read by the identifier of the rows, with no sort.
 func (q *Queries) DumpPage(ctx context.Context, arg DumpPageParams) (string, error) {
 	row := q.db.QueryRow(ctx, dumpPage,
 		arg.SchemaName,
 		arg.TableName,
-		arg.PageSize,
-		arg.Skip,
+		arg.FromBlock,
+		arg.ToBlock,
 	)
 	var document string
 	err := row.Scan(&document)
@@ -109,6 +110,25 @@ SELECT query_to_xml(
 // must know which ones are sealed.
 func (q *Queries) ProtectedTables(ctx context.Context) (string, error) {
 	row := q.db.QueryRow(ctx, protectedTables)
+	var document string
+	err := row.Scan(&document)
+	return document, err
+}
+
+const relationBlocks = `-- name: RelationBlocks :one
+SELECT query_to_xml(
+    format('SELECT (pg_relation_size(''%I.%I''::regclass) / current_setting(''block_size'')::int8)::text AS blocks', $1::text, $2::text),
+    false, true, '')::text AS document
+`
+
+type RelationBlocksParams struct {
+	SchemaName string
+	TableName  string
+}
+
+// How many blocks a table has now, as the XML of one row with one count.
+func (q *Queries) RelationBlocks(ctx context.Context, arg RelationBlocksParams) (string, error) {
+	row := q.db.QueryRow(ctx, relationBlocks, arg.SchemaName, arg.TableName)
 	var document string
 	err := row.Scan(&document)
 	return document, err

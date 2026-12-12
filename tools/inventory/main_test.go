@@ -47,7 +47,7 @@ func TestThePageIsWrittenFromTheDeclarationsAndThenChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"| `probe.t` | `w_sealed` | personal | sealed | signing in | 30d | - |", "| `kernel.org_keys` | `key_wrapped` | secret | wrapped |", "| `logs` | customer-content | envelope-per-organization | customer-capable |", "## Summary"} {
+	for _, want := range []string{"| `probe.t` | `w_sealed` | personal | sealed | signing in | `30d` | - |", "| `kernel.org_keys` | `key_wrapped` | secret | wrapped |", "| `logs` | customer-content | envelope-per-organization | customer-capable |", "## Summary"} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("the page lacks %q", want)
 		}

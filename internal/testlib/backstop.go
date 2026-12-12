@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -132,13 +133,25 @@ func (b *Backstop) columns(ctx context.Context) ([]columnRow, error) {
 }
 
 func (b *Backstop) eachPage(ctx context.Context, schema, table string, each func([]map[string]any)) error {
-	for skip := int64(0); ; skip += scanPage {
-		doc, err := walldb.New(b.handle).DumpPage(ctx, walldb.DumpPageParams{SchemaName: schema, TableName: table, PageSize: scanPage, Skip: skip})
+	q := walldb.New(b.handle)
+	doc, err := q.RelationBlocks(ctx, walldb.RelationBlocksParams{SchemaName: schema, TableName: table})
+	if err != nil {
+		return err
+	}
+	text, err := xmlField(doc, "blocks")
+	if err != nil {
+		return err
+	}
+	blocks, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		return err
+	}
+	for from := int64(0); from <= blocks; from += scanBlocks {
+		doc, err = q.DumpPage(ctx, walldb.DumpPageParams{SchemaName: schema, TableName: table, FromBlock: from, ToBlock: from + scanBlocks})
 		if err != nil {
 			return err
 		}
-		text, err := xmlField(doc, "dump")
-		if err != nil {
+		if text, err = xmlField(doc, "dump"); err != nil {
 			return err
 		}
 		var page []map[string]any
@@ -146,14 +159,12 @@ func (b *Backstop) eachPage(ctx context.Context, schema, table string, each func
 			return err
 		}
 		each(page)
-		if int64(len(page)) < scanPage {
-			return nil
-		}
 	}
+	return nil
 }
 
-// scanPage is how many rows of a table the scan reads at once.
-const scanPage = 20000
+// scanBlocks is how many blocks of a table the scan reads at once.
+const scanBlocks = 2000
 
 func xmlField(doc, name string) (string, error) {
 	var row struct {
