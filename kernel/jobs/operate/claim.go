@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -382,26 +383,80 @@ func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 		return nil, false, err
 	}
 	if room := limit - int64(running); room > 0 {
-		rows, cerr := jq.ClaimJobs(ctx, jobsdb.ClaimJobsParams{OrgID: org, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds(), LeasedBy: q.name,
-			Batch: clamp32(int(min(int64(max(want, 1)), room, maxClaimBatch)))})
-		if cerr != nil {
-			return nil, false, cerr
+		if got, err = q.claimOpened(ctx, jq, tx, scope, int(min(int64(max(want, 1)), room, maxClaimBatch))); err != nil {
+			return nil, false, err
 		}
-		for _, row := range rows {
-			body, oerr := q.openPayload(ctx, tx, scope, row.ID, row.PayloadSealed)
-			if oerr != nil {
-				return nil, false, oerr
-			}
-			got = append(got, &claimed{scope: scope, id: row.ID, kind: row.Topic, version: int(row.PayloadVersion), payload: body, fence: row.Fence,
-				attempt: int(row.Attempts), releases: int(row.Releases), max: int(row.MaxAttempts), timeout: time.Duration(row.TimeoutMs) * time.Millisecond,
-				waited: time.Duration(row.WaitedMs) * time.Millisecond})
-		}
-		running = clamp32(int(running) + len(rows))
+		running = clamp32(int(running) + len(got))
 		for _, c := range got {
 			c.limit, c.atLimit = limit, int64(running) >= limit
 		}
 	}
 	return got, false, q.settle(ctx, jq, org, int(running), limit)
+}
+
+// claimRounds bounds how many times one visit claims again after it parked jobs whose payload did not open: the rest are left
+// for the next visit, so that a queue of such jobs does not hold the Organization's row for long.
+const claimRounds = 4
+
+// claimOpened claims up to want of the Organization's next jobs and opens their payloads. A job whose payload will never open (a
+// value that was changed, a key that was destroyed or revoked, no payload at all) is parked at once, in this transaction, with the
+// class of the failure and nothing else, and the claim goes on with the next jobs: one such job does not hold up the others. A
+// failure that may pass (the key service is unavailable, the database failed) is returned, and the visit is tried again.
+func (q *Queue) claimOpened(ctx context.Context, jq *jobsdb.Queries, tx tenancy.Tx, scope tenancy.Scope, want int) ([]*claimed, error) {
+	org := scope.Organization().ID()
+	var got []*claimed
+	for range claimRounds {
+		rows, err := jq.ClaimJobs(ctx, jobsdb.ClaimJobsParams{OrgID: org, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds(), LeasedBy: q.name,
+			Batch: clamp32(want - len(got))})
+		if err != nil {
+			return nil, err
+		}
+		parked := 0
+		for _, row := range rows {
+			body, oerr := q.openPayload(ctx, tx, scope, row.ID, row.PayloadSealed)
+			if class := unopenable(oerr); class != "" {
+				if _, err = jq.ParkJob(ctx, jobsdb.ParkJobParams{OrgID: org, ID: row.ID, Fence: row.Fence, Now: q.now(), ParkReason: "the payload cannot be opened: " + class}); err != nil {
+					return nil, err
+				}
+				q.obs.Finished(row.Topic, Parked, 0)
+				parked++
+				continue
+			}
+			if oerr != nil {
+				return nil, oerr
+			}
+			got = append(got, &claimed{scope: scope, id: row.ID, kind: row.Topic, version: int(row.PayloadVersion), payload: body, fence: row.Fence,
+				attempt: int(row.Attempts), releases: int(row.Releases), max: int(row.MaxAttempts), timeout: time.Duration(row.TimeoutMs) * time.Millisecond,
+				waited: time.Duration(row.WaitedMs) * time.Millisecond})
+		}
+		if parked == 0 || len(got) >= want {
+			break
+		}
+	}
+	return got, nil
+}
+
+// unopenable names the class of a failure to open a payload that no later attempt can mend, or is empty for none (no failure, or one
+// that may pass). The name is a fixed word: it holds nothing of the payload or of a key.
+func unopenable(err error) string {
+	for _, c := range []struct {
+		err   error
+		class string
+	}{
+		{ErrNoPayload, "no sealed payload"},
+		{crypt.ErrCannotOpen, "changed or misplaced"},
+		{crypt.ErrMalformed, "not a sealed value"},
+		{crypt.ErrDestroyed, "the keys were destroyed"},
+		{crypt.ErrKeyRevoked, "the key-encryption key was revoked"},
+		{crypt.ErrUnknownRef, "the key-encryption key is unknown"},
+		{crypt.ErrNoKey, "no such key"},
+		{crypt.ErrInvalid, "not a sealed value"},
+	} {
+		if errors.Is(err, c.err) {
+			return c.class
+		}
+	}
+	return ""
 }
 
 // expireLeases turns the running jobs whose lease has ended into failed attempts. A job a handler holds is skipped.
