@@ -2,10 +2,17 @@ package core
 
 import (
 	"context"
+	"embed"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/internal/tenancydb"
@@ -114,13 +121,59 @@ func TestTheSweepFindsTheTablesFromTheCatalogue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
-	for _, tb := range tables {
+	var names, ledger []string
+	for _, tb := range tables.app {
 		names = append(names, tb.Schema+"."+tb.Name)
+	}
+	for _, tb := range tables.ledger {
+		ledger = append(ledger, tb.Schema+"."+tb.Name)
 	}
 	want := []string{"fixture.widgets", "kernel.jobs", "kernel.org_keys", "kernel.organization_limits", "kernel.organization_profiles"}
 	if fmt.Sprint(names) != fmt.Sprint(want) {
 		t.Fatalf("the sweep would visit %v, want %v: the kernel's own walled tables (limits, jobs, keys and profiles) and the module's, nothing else", names, want)
+	}
+	if want = []string{"kernel.record_entries", "kernel.record_private"}; fmt.Sprint(ledger) != fmt.Sprint(want) {
+		t.Fatalf("the sweep would delete the ledger from %v on the owner login, want %v", ledger, want)
+	}
+}
+
+// The query that asks whether an Organization still has a ledger names the tables the pinned list marks erased, all of them.
+func TestTheQueryOfTheLedgerNamesEveryErasedTable(t *testing.T) {
+	text, err := os.ReadFile(filepath.Join(testlib.Root(t), "kernel", "tenancy", "queries", "sweep.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, query, _ := strings.Cut(string(text), "-- name: LedgerHoldsRows")
+	for _, tb := range data.AppendOnly() {
+		if strings.Contains(query, "FROM "+tb.Name+" ") != tb.Erased {
+			t.Errorf("the query and the pinned list disagree about %s (erased %v)", tb.Name, tb.Erased)
+		}
+	}
+}
+
+// noDelete is a source of migrations that takes the right to delete the module's widgets from the application login.
+//
+//go:embed testdata/nodelete/*.sql
+var noDelete embed.FS
+
+// A table of Organizations the application login may not delete from, that is not on the list of the tables that only grow, is
+// an error the sweep stops at before it deletes anything: it could never empty the table, and must not finish a deletion that
+// leaves rows there.
+func TestATableTheSweepCannotEmptyStopsTheSweep(t *testing.T) {
+	url := testlib.DatabaseURL(t, fixture.Source(), data.Source{Name: "nodelete", FS: noDelete, Dir: "testdata/nodelete"})
+	pool, err := data.Open(t.Context(), data.Config{URL: url, LockTimeout: 400 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	c := cellOn(t, pool, "c1")
+	o := mustCreate(t, c, "stuck")
+	if _, err = c.BeginDeletion(t.Context(), o.ID()); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Sweep(t.Context(), o.ID(), SweepOptions{})
+	if !errors.Is(err, ErrCannotSweep) || res.Done || res.Removed != 0 {
+		t.Errorf("a sweep with a table it cannot empty: %+v, %v", res, err)
 	}
 }
 

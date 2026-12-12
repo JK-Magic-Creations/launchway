@@ -111,6 +111,12 @@ func InOrg(ctx context.Context, scope Scope, opts Options, fn func(ctx context.C
 
 // inOrg is the door for the Organization with this id, in the given mode.
 func (c *Cell) inOrg(ctx context.Context, id uuid.UUID, opts Options, m mode, fn func(ctx context.Context, tx Tx) error) error {
+	return c.inOrgOn(ctx, c.poolFor(ctx, opts.ReadOnly), id, opts, m, fn)
+}
+
+// inOrgOn is inOrg on the pool given: the sweep's deletes from the ledger run on the owner pool, through the same binding and
+// the same check before the commit.
+func (c *Cell) inOrgOn(ctx context.Context, pool *data.Pool, id uuid.UUID, opts Options, m mode, fn func(ctx context.Context, tx Tx) error) error {
 	if inside(ctx) {
 		return ErrNested
 	}
@@ -130,7 +136,7 @@ func (c *Cell) inOrg(ctx context.Context, id uuid.UUID, opts Options, m mode, fn
 			return nil
 		},
 	}
-	return c.poolFor(ctx, opts.ReadOnly).InTx(ctx, txOpts, func(ctx context.Context, tx data.DBTX) error {
+	return pool.InTx(ctx, txOpts, func(ctx context.Context, tx data.DBTX) error {
 		q := tenancydb.New(tx)
 		// One round trip binds the transaction and, for a writer, holds the Organization's state still (see
 		// kernel.bind_for_write); the sweep and readers take no lock. The state is the one read under the lock.

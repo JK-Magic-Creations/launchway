@@ -33,6 +33,11 @@ type Config struct {
 	// Participant). A server whose parts keep such things and that leaves one out deletes Organizations and leaves those
 	// things behind, so the list is made where the program is wired, beside the parts themselves.
 	Participants []Participant
+	// OwnerPool, when set, connects as the owner login (data.OpenOwner), for one piece of work only: the sweep of an
+	// Organization that is being deleted removes its rows from the ledger, the tables that only grow and that no other login
+	// may delete from (data.AppendOnly, the ones marked erased). Without it a sweep that finds such rows stops with
+	// ErrNoOwnerPool before the deletion is finished, so a deleted Organization never keeps a row.
+	OwnerPool *data.Pool
 	// CellRecorder writes the installation's trail of global work. When it is nil the cell writes its own entries to
 	// kernel.cell_entries, in the transaction of the work.
 	CellRecorder CellRecorder
@@ -45,7 +50,9 @@ type Cell struct {
 	name     string
 	pool     *data.Pool
 	readPool *data.Pool
-	clock    clock.Clock
+	// ownerPool is Config.OwnerPool: the sweep's deletes from the ledger run on it, and nothing else does.
+	ownerPool *data.Pool
+	clock     clock.Clock
 	// participants are asked before a deletion begins and before its sweep deletes a row. The list never changes.
 	participants []Participant
 	// starting holds the one start of a deletion of this process that is asking its participants: the start holds a
@@ -70,6 +77,8 @@ func New(cfg Config) (*Cell, error) {
 		return nil, fmt.Errorf("%w: %q is not in the grammar of a name (lower-case words joined by hyphens, at most %d characters)", ErrNoCell, cfg.Name, maxSlug)
 	case cfg.Clock == nil:
 		return nil, ErrNoClock
+	case cfg.OwnerPool != nil && !cfg.OwnerPool.Owner():
+		return nil, fmt.Errorf("%w: the owner pool does not connect as the owner login", ErrNoOwnerPool)
 	}
 	if err := checkParticipants(cfg.Participants); err != nil {
 		return nil, err
@@ -78,7 +87,7 @@ func New(cfg Config) (*Cell, error) {
 	if recorder == nil {
 		recorder = cellWriter{newID: uuid.NewV7}
 	}
-	return &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, clock: cfg.Clock, participants: slices.Clone(cfg.Participants),
+	return &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, ownerPool: cfg.OwnerPool, clock: cfg.Clock, participants: slices.Clone(cfg.Participants),
 		starting: make(chan struct{}, 1), recorder: recorder}, nil
 }
 

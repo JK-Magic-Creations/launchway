@@ -7,7 +7,24 @@ package tenancydb
 
 import (
 	"context"
+
+	"github.com/google/uuid"
 )
+
+const ledgerHoldsRows = `-- name: LedgerHoldsRows :one
+SELECT (EXISTS (SELECT 1 FROM kernel.record_entries e WHERE e.org_id = $1::uuid)
+    OR EXISTS (SELECT 1 FROM kernel.record_private p WHERE p.org_id = $1::uuid))::boolean AS holds
+`
+
+// Whether the bound Organization still has rows in the ledger, the tables that only grow and are erased when it is deleted: the
+// sweep removes them on the owner login, and a cell that has no owner pool asks this before it would call a deletion finished.
+// The tables are the ones setup.AppendOnly marks erased; a test holds this query to that list.
+func (q *Queries) LedgerHoldsRows(ctx context.Context, org uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, ledgerHoldsRows, org)
+	var holds bool
+	err := row.Scan(&holds)
+	return holds, err
+}
 
 const sweepBatch = `-- name: SweepBatch :one
 SELECT kernel.sweep_batch($1::text, $2::text, $3::int)::bigint AS removed

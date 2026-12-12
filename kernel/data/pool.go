@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
 )
 
@@ -93,6 +94,7 @@ func (c Config) limits() limits {
 // Pool is a set of connections to the database. Run work through InTx; there is no way to take a connection out.
 type Pool struct {
 	pool    *pgxpool.Pool
+	owner   bool
 	limits  limits
 	idle    time.Duration
 	acquire time.Duration
@@ -134,6 +136,20 @@ func BoundOrganization(ctx context.Context, tx DBTX) (string, error) {
 // Open connects a Pool, checks that the database answers and that the login is one the application may run as
 // (CheckApplicationLogin): it refuses to start under a login that owns tables, is a superuser or can run DDL.
 func Open(ctx context.Context, cfg Config) (*Pool, error) {
+	return open(ctx, cfg, false, func(ctx context.Context, pool *pgxpool.Pool) error { return CheckApplicationLogin(ctx, pool) })
+}
+
+// OpenOwner connects a Pool as the owner login, named by owner, and refuses any other login (ErrNotOwner) and an owner that
+// can switch row-level security off (ErrOwnerTooPowerful), the checks Migrate makes. It is for the one piece of work besides
+// the migrations that the design gives the owner: the sweep of an Organization that is being deleted removes its rows from the
+// tables that only grow, which no other login may delete from (see setup.AppendOnly). Row-level security still holds the owner:
+// a transaction reaches only the rows of the Organization it is bound to. Owner tells such a pool apart.
+func OpenOwner(ctx context.Context, cfg Config, owner string) (*Pool, error) {
+	return open(ctx, cfg, true, func(ctx context.Context, pool *pgxpool.Pool) error { return requireOwner(ctx, dbq.New(pool), owner) })
+}
+
+// open connects a Pool, checks that the database answers and holds the login to check.
+func open(ctx context.Context, cfg Config, owner bool, check func(ctx context.Context, pool *pgxpool.Pool) error) (*Pool, error) {
 	pc, err := cfg.poolConfig()
 	if err != nil {
 		return nil, err
@@ -146,13 +162,16 @@ func Open(ctx context.Context, cfg Config) (*Pool, error) {
 		pool.Close()
 		return nil, classify(ctx, fmt.Errorf("data: database does not answer: %w", err))
 	}
-	if err := CheckApplicationLogin(ctx, pool); err != nil {
+	if err := check(ctx, pool); err != nil {
 		pool.Close()
 		return nil, classify(ctx, err)
 	}
 	life, stop := context.WithCancel(ctx)
-	return &Pool{pool: pool, limits: cfg.limits(), idle: orDefault(cfg.IdleInTxTimeout, DefaultIdleInTxTimeout), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace), life: life, stop: stop}, nil
+	return &Pool{pool: pool, owner: owner, limits: cfg.limits(), idle: orDefault(cfg.IdleInTxTimeout, DefaultIdleInTxTimeout), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace), life: life, stop: stop}, nil
 }
+
+// Owner reports whether the pool connects as the owner login (OpenOwner).
+func (p *Pool) Owner() bool { return p.owner }
 
 // Close closes every connection once the work using them is done.
 func (p *Pool) Close() {

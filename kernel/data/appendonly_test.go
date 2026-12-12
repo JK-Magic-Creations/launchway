@@ -29,6 +29,17 @@ func growOnly() []string {
 	return out
 }
 
+// erased says whether the owner may delete from a table that only grows (or a partition of it, by its name): the list marks the
+// ones whose rows of a deleted Organization the sweep removes on the owner login.
+func erased(relation string) bool {
+	for _, t := range pgxdata.AppendOnly() {
+		if strings.HasPrefix(relation, strings.TrimPrefix(t.Name, "kernel.")) {
+			return t.Erased
+		}
+	}
+	return false
+}
+
 // rightsOf reads, for one login, what it may do to a table and to every partition of it.
 func rightsOf(t *testing.T, url, login, table string) []dbq.TableRightsRow {
 	t.Helper()
@@ -45,8 +56,8 @@ func rightsOf(t *testing.T, url, login, table string) []dbq.TableRightsRow {
 }
 
 // rightsProblems reads what a login may do to a table of the growing kind and to each partition of it, and says what is wrong: the
-// application and the owner may select and insert and nothing else, the application naming every column but txn_at, and the read
-// login may select only.
+// application and the owner may select and insert and nothing else, the application naming every column but txn_at, the read
+// login may select only, and the owner may also delete from the tables the list marks erased (and only from those).
 func rightsProblems(t *testing.T, url, table string) []string {
 	t.Helper()
 	var out []string
@@ -59,7 +70,8 @@ func rightsProblems(t *testing.T, url, table string) []string {
 			case testlib.AppLogin:
 				may = may && !r.CanInsertTxnAt
 			}
-			if !r.CanSelect || !may || r.CanUpdate || r.CanDelete || r.CanTruncate {
+			mayDelete := login == testlib.OwnerLogin && erased(r.TableName)
+			if !r.CanSelect || !may || r.CanUpdate || r.CanDelete != mayDelete || r.CanTruncate {
 				out = append(out, login+" on "+r.TableName+": "+fmt.Sprintf("%+v", r))
 			}
 		}
@@ -79,9 +91,10 @@ func wallProblems(t *testing.T, url, table string) []string {
 	return out
 }
 
-// A table that only grows is held so by the database: neither login can change or remove a row, or empty the table, on the table or on
-// any of its partitions; the owner's attempts are made for real, the rights of the others are read from the catalog (they have no
-// way to run a statement of their own in a test of the data layer).
+// A table that only grows is held so by the database: no login can change a row or empty the table, on the table or on any of its
+// partitions, and only the owner can remove rows, from the tables the list marks erased; the owner's attempts are made for real,
+// the rights of the others are read from the catalog (they have no way to run a statement of their own in a test of the data
+// layer). Unbound, the owner's delete reaches no row: the wall holds it to the Organization it is bound to.
 func TestTheTablesThatOnlyGrowRefuseUpdateDeleteAndTruncateToEveryLoginOnEveryPartition(t *testing.T) {
 	appURL := testlib.DatabaseURL(t)
 	owner := testlib.OwnerAccessTo(t.Context(), t, appURL)
@@ -95,7 +108,14 @@ func TestTheTablesThatOnlyGrowRefuseUpdateDeleteAndTruncateToEveryLoginOnEveryPa
 		}
 		for _, r := range rows {
 			for _, write := range []string{testlib.OwnerUpdateID, testlib.OwnerDeleteAll, testlib.OwnerTruncate} {
-				if err := owner.Write(t.Context(), write, "", "kernel", r.TableName, ""); !testlib.RefusedByPolicy(err) {
+				err := owner.Write(t.Context(), write, "", "kernel", r.TableName, "")
+				if write == testlib.OwnerDeleteAll && erased(r.TableName) {
+					if err != nil {
+						t.Errorf("the owner's unbound delete on %s, which may delete and sees no row: %s", r.TableName, testlib.Describe(err))
+					}
+					continue
+				}
+				if !testlib.RefusedByPolicy(err) {
 					t.Errorf("the owner's %s on %s ended with: %s", write, r.TableName, testlib.Describe(err))
 				}
 			}
@@ -160,8 +180,8 @@ func relationsOf(ctx context.Context, tx pgxdata.DBTX, login string) (map[string
 	return out, nil
 }
 
-// checkNewPartitions holds each relation that was not there before to the rules: no update, delete or truncate, select and insert for
-// the application, and the wall for the tables of Organizations. Each of the three tables must have got one.
+// checkNewPartitions holds each relation that was not there before to the rules: no update or truncate, no delete but the owner's on
+// the tables the list marks erased, select and insert for the application, and the wall for the tables of Organizations. Each of the three tables must have got one.
 func checkNewPartitions(t *testing.T, login string, before, after map[string]dbq.TableRightsRow) {
 	t.Helper()
 	found := 0
@@ -171,7 +191,8 @@ func checkNewPartitions(t *testing.T, login string, before, after map[string]dbq
 		}
 		found++
 		wantSelectInsert := login != testlib.AppLogin || (r.CanSelect && r.CanInsertRows && !r.CanInsertTxnAt)
-		if r.CanUpdate || r.CanDelete || r.CanTruncate || !wantSelectInsert {
+		mayDelete := login == testlib.OwnerLogin && erased(name)
+		if r.CanUpdate || r.CanDelete != mayDelete || r.CanTruncate || !wantSelectInsert {
 			t.Errorf("%s on the new partition %s: %+v", login, name, r)
 		}
 		if !strings.HasPrefix(name, "cell_entries") && (!r.IsWalled || r.Policies != 1) {
@@ -202,5 +223,25 @@ func TestTheApplicationCannotSupplyTheTimeOfTheWritingTransaction(t *testing.T) 
 	}
 	if _, err := app.Exec(t.Context(), left); err != nil {
 		t.Errorf("an insert that leaves txn_at to the database: %v", err)
+	}
+}
+
+// The application login cannot delete an entry of an Organization's ledger, bound to that Organization, with its rows there: only the
+// sweep of an Organization that is being deleted removes them, on the owner login.
+func TestTheApplicationCannotDeleteTheLedgerOfAnOrganization(t *testing.T) {
+	appURL := testlib.DatabaseURL(t)
+	app := testlib.AppHandle(t, appURL)
+	// One text, so the three run in one transaction on one connection: bound, an entry written, then the delete.
+	const (
+		bind   = "SELECT set_config('launchway.org', '0193b6a0-0000-7000-8000-000000000001', true);"
+		insert = "INSERT INTO kernel.record_entries (org_id, id, happened_at, topic, outcome, actor_kind, via, target_topic, target_id, entry_sum) VALUES ('0193b6a0-0000-7000-8000-000000000001', gen_random_uuid(), now(), 'a.b', 'succeeded', 'system', 'job', 'x', gen_random_uuid(), sha256('x'));"
+		remove = "DELETE FROM kernel.record_entries WHERE org_id = '0193b6a0-0000-7000-8000-000000000001';"
+	)
+	if _, err := app.Exec(t.Context(), bind+insert, pgx.QueryExecModeSimpleProtocol); err != nil {
+		t.Fatalf("the entry to delete was not written: %s", testlib.Describe(err))
+	}
+	_, err := app.Exec(t.Context(), bind+insert+remove, pgx.QueryExecModeSimpleProtocol)
+	if kind, _, ok := pgxdata.Violation(err); !ok || kind != pgxdata.PermissionDenied {
+		t.Errorf("the application's delete of a ledger entry ended with: %s", testlib.Describe(err))
 	}
 }

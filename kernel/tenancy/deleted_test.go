@@ -2,8 +2,8 @@ package tenancy_test
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 
@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/walldb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
@@ -22,47 +23,34 @@ import (
 
 const farewell entry.Kind = "tenancy.test.farewell"
 
-// untouchedBySweep lists the tables with an Organization column that the sweep does not visit: the ones the application login
-// cannot delete from.
-func untouchedBySweep(t *testing.T, cell *admin.Cell) []string {
+// ownerRows is every row of the Organization in a table, read as the owner login bound to it (row-level security holds the
+// owner too, so the read sees that Organization's rows only), as one JSON array.
+func ownerRows(t *testing.T, owner *testlib.OwnerAccess, org uuid.UUID, schema, table string) string {
 	t.Helper()
-	tables, err := cell.Tables(t.Context())
+	var doc string
+	err := owner.Try(t.Context(), func(ctx context.Context, tx data.DBTX) (err error) {
+		if err = walldb.New(tx).BindOrganization(ctx, org.String()); err != nil {
+			return err
+		}
+		doc, err = walldb.New(tx).DumpTable(ctx, walldb.DumpTableParams{SchemaName: schema, TableName: table})
+		return err
+	})
 	if err != nil {
+		t.Fatalf("read %s.%s as the owner: %v", schema, table, err)
+	}
+	var row struct {
+		Dump string `xml:"dump"`
+	}
+	if err = xml.Unmarshal([]byte(doc), &row); err != nil {
 		t.Fatal(err)
 	}
-	var out []string
-	for _, tb := range tables {
-		if tb.HasScope && !tb.CanDelete {
-			out = append(out, tb.Schema+"."+tb.Name)
-		}
-	}
-	slices.Sort(out)
-	return out
+	return row.Dump
 }
 
-// A deleted Organization holds no row except in the tables that only ever grow, which the application cannot delete from and
-// the sweep therefore leaves alone. Those are the tables of the ledger; nobody reads them through the door once it is deleted.
-func TestADeletedOrganizationHoldsNoRowExceptInTheTablesThatOnlyGrow(t *testing.T) {
-	appURL := testlib.DatabaseURL(t, fixture.Source())
-	pool, err := data.Open(t.Context(), data.Config{URL: appURL, LockTimeout: time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	clk := clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))
-	cell, err := admin.New(admin.Config{Name: "c1", Pool: pool, Clock: clk})
-	if err != nil {
-		t.Fatal(err)
-	}
-	org, err := cell.Create(t.Context(), admin.CreateParams{Slug: "leaving", Name: "Leaving"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg := entry.NewRegistry()
-	if err = reg.Declare("tenancy", entry.Spec{Kind: farewell, Explain: "An Organization said goodbye."}); err != nil {
-		t.Fatal(err)
-	}
-	rec, err := records.New(reg, entry.WithClock(clk))
+// leave makes an Organization with a widget and an entry in its ledger, recorded in the transaction that made the widget.
+func leave(t *testing.T, cell *admin.Cell, rec *records.Recorder, slug string) tenancy.Scope {
+	t.Helper()
+	org, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug, Name: slug})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,27 +66,112 @@ func TestADeletedOrganizationHoldsNoRowExceptInTheTablesThatOnlyGrow(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = cell.BeginDeletion(t.Context(), org.ID()); err != nil {
+	return scope
+}
+
+// deletionWorld is a cell with an owner pool, a recorder and the owner's access to the same database.
+func deletionWorld(t *testing.T, withOwner bool) (*admin.Cell, *records.Recorder, *testlib.OwnerAccess) {
+	t.Helper()
+	appURL := testlib.DatabaseURL(t, fixture.Source())
+	pool, err := data.Open(t.Context(), data.Config{URL: appURL, LockTimeout: time.Second})
+	if err != nil {
 		t.Fatal(err)
 	}
-	for done := false; !done; {
-		res, serr := cell.Sweep(t.Context(), org.ID(), admin.SweepOptions{})
-		if serr != nil {
-			t.Fatal(serr)
+	t.Cleanup(pool.Close)
+	cfg := admin.Config{Name: "c1", Pool: pool, Clock: clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))}
+	if withOwner {
+		owner, oerr := data.OpenOwner(t.Context(), data.Config{URL: testlib.OwnerURL(t, appURL), LockTimeout: time.Second}, testlib.OwnerLogin)
+		if oerr != nil {
+			t.Fatal(oerr)
 		}
-		done = res.Done
+		t.Cleanup(owner.Close)
+		cfg.OwnerPool = owner
 	}
-	// The sweep deletes as the application login, so what it leaves is exactly the tables that login cannot delete from.
-	want := []string{"kernel.record_entries", "kernel.record_private"}
-	if got := untouchedBySweep(t, cell); !slices.Equal(got, want) {
-		t.Errorf("the sweep leaves the rows of %v, want only %v", got, want)
+	cell, err := admin.New(cfg)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// Nobody reads what stays through the door: it refuses an Organization that is deleted.
-	err = tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		_, lerr := records.List(ctx, tx, scope, records.Query{})
-		return lerr
-	})
-	if !errors.Is(err, tenancy.ErrGone) && !errors.Is(err, tenancy.ErrInvalidState) {
-		t.Errorf("a read of the deleted Organization's ledger: %v", err)
+	reg := entry.NewRegistry()
+	if err = reg.Declare("tenancy", entry.Spec{Kind: farewell, Explain: "An Organization said goodbye."}); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := records.New(reg, entry.WithClock(cfg.Clock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cell, rec, testlib.OwnerAccessTo(t.Context(), t, appURL)
+}
+
+// sweepAll sweeps the Organization until its deletion is finished.
+func sweepAll(t *testing.T, cell *admin.Cell, id uuid.UUID) error {
+	t.Helper()
+	for {
+		res, err := cell.Sweep(t.Context(), id, admin.SweepOptions{})
+		if err != nil || res.Done {
+			return err
+		}
+	}
+}
+
+// A deleted Organization holds no row in any table, its ledger included: the sweep deletes the ledger on the owner login,
+// last. Another Organization's ledger is untouched, and the installation's trail keeps the record that the deletion ended.
+func TestADeletedOrganizationHoldsNoRow(t *testing.T) {
+	cell, rec, owner := deletionWorld(t, true)
+	gone := leave(t, cell, rec, "leaving")
+	stays := leave(t, cell, rec, "staying")
+	id := gone.Organization().ID()
+	if _, err := cell.BeginDeletion(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := sweepAll(t, cell, id); err != nil {
+		t.Fatal(err)
+	}
+	tables, err := cell.Tables(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	scoped := 0
+	for _, tb := range tables {
+		if !tb.HasScope {
+			continue
+		}
+		scoped++
+		if got := ownerRows(t, owner, id, tb.Schema, tb.Name); got != "[]" {
+			t.Errorf("the deleted Organization still holds rows in %s.%s: %s", tb.Schema, tb.Name, got)
+		}
+	}
+	if scoped < 3 {
+		t.Fatalf("only %d tables of Organizations were looked at", scoped)
+	}
+	if got := ownerRows(t, owner, stays.Organization().ID(), "kernel", "record_entries"); got == "[]" {
+		t.Error("the sweep of one Organization took another's ledger")
+	}
+	trail, err := cell.Trail(t.Context(), uuid.Nil, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := trail[len(trail)-1]; last.Kind != "organization.end_deletion" || last.SubjectOrg != id {
+		t.Errorf("the trail does not end with the deletion of the Organization: %+v", last)
+	}
+}
+
+// A cell with no owner pool cannot delete the ledger, so it never calls the deletion of an Organization with a ledger
+// finished: the sweep stops with an error of its own and the Organization stays being deleted.
+func TestASweepWithNoOwnerLoginLeavesTheDeletionUnfinished(t *testing.T) {
+	cell, rec, owner := deletionWorld(t, false)
+	gone := leave(t, cell, rec, "leaving")
+	id := gone.Organization().ID()
+	if _, err := cell.BeginDeletion(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := sweepAll(t, cell, id); !errors.Is(err, admin.ErrNoOwnerPool) {
+		t.Fatalf("the sweep with no owner pool: %v", err)
+	}
+	o, err := cell.GetByID(t.Context(), id)
+	if err != nil || o.State() != tenancy.Deleting {
+		t.Errorf("the Organization is %v (%v), want still being deleted", o.State(), err)
+	}
+	if got := ownerRows(t, owner, id, "kernel", "record_entries"); got == "[]" {
+		t.Error("the ledger went without the owner login")
 	}
 }

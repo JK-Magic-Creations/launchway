@@ -29,7 +29,7 @@ type SweepResult struct {
 	Removed int64
 	// Batches is how many transactions it ran to delete them.
 	Batches int
-	// Done is true when no table the application may delete from holds a row of the Organization and its own row has moved to deleted.
+	// Done is true when no table holds a row of the Organization and its own row has moved to deleted.
 	Done bool
 	// Waiting names the participant that has not finished erasing what it keeps: while there is one, the call deleted no
 	// row. Empty when every participant is done.
@@ -53,11 +53,14 @@ type SweepResult struct {
 // migration runs, with nothing to register. For each table it deletes batches of rows by (org_id, id), each in its own
 // transaction bound to the Organization (the one case where the door serves an Organization that is being deleted), until a
 // batch comes back short. It then goes over every table once more and goes on until a whole pass removes nothing, so rows
-// another sweeper was deleting at the same moment cannot be missed. Only then does the Organization's own row move to deleted:
-// it is the last thing to change.
+// another sweeper was deleting at the same moment cannot be missed. The ledger of the Organization (the tables that only grow
+// and are erased with it, data.AppendOnly) goes last, the same way, on the owner login (Config.OwnerPool), the only login that
+// may delete from it. Only then does the Organization's own row move to deleted: it is the last thing to change, and the
+// installation's trail records it, which is what is left to show the Organization was erased.
 //
-// Errors: ErrNotFound, ErrNotHere, ErrInvalidState (the Organization is not being deleted), ErrNoIDColumn,
-// ErrParticipantMissing, and what a participant failed with.
+// Errors: ErrNotFound, ErrNotHere, ErrInvalidState (the Organization is not being deleted), ErrNoIDColumn, ErrCannotSweep (a
+// table of Organizations the application may not delete from that is not on the list), ErrNoOwnerPool (ledger rows to delete
+// and no owner pool), ErrParticipantMissing, and what a participant failed with.
 func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (SweepResult, error) {
 	batch := opts.BatchSize
 	if batch <= 0 {
@@ -84,15 +87,15 @@ func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (Swee
 	if err != nil || waiting != "" {
 		return SweepResult{Waiting: waiting}, err
 	}
-	tables, err := c.sweptTables(ctx)
+	plan, err := c.sweptTables(ctx)
 	if err != nil {
 		return SweepResult{}, err
 	}
 	var res SweepResult
 	for {
 		before := res.Removed
-		for _, tb := range tables {
-			stop, serr := c.sweepTable(ctx, id, tb, batch, opts.MaxBatches, &res)
+		for _, tb := range plan.app {
+			stop, serr := c.sweepTable(ctx, c.pool, id, tb, batch, opts.MaxBatches, &res)
 			if serr != nil || stop {
 				return res, serr
 			}
@@ -100,6 +103,10 @@ func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (Swee
 		if res.Removed == before {
 			break
 		}
+	}
+	// The ledger goes last, on the owner login: it says what the Organization did up to its deletion, so it outlives the rest.
+	if stop, lerr := c.sweepLedger(ctx, id, plan.ledger, batch, opts.MaxBatches, &res); lerr != nil || stop {
+		return res, lerr
 	}
 	// The participants were asked once, at the start of this call, and are not asked again before the step: every row they
 	// added was there before the passes began, and the last pass removed nothing.
@@ -110,35 +117,77 @@ func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (Swee
 	return res, c.finished(ctx, id)
 }
 
-// sweptTables are the tables with rows of Organizations, from the catalogue.
-func (c *Cell) sweptTables(ctx context.Context) ([]Table, error) {
+// sweepPlan is what the sweep deletes from: app, the tables the application login deletes from; ledger, the tables that only
+// grow and are erased with the Organization, which only the owner login may delete from.
+type sweepPlan struct{ app, ledger []Table }
+
+// sweptTables are the tables with rows of Organizations, from the catalogue, split by the login that deletes from them. A table
+// with rows of Organizations that the application login may not delete from and that is not on the pinned list of the tables
+// that only grow is ErrCannotSweep, and so is one on that list that is kept for good: the sweep could never empty either.
+func (c *Cell) sweptTables(ctx context.Context) (sweepPlan, error) {
 	all, err := c.Tables(ctx)
 	if err != nil {
-		return nil, err
+		return sweepPlan{}, err
 	}
-	var out []Table
+	growing := map[string]bool{}
+	for _, t := range data.AppendOnly() {
+		growing[t.Name] = t.Erased
+	}
+	var plan sweepPlan
 	for _, tb := range all {
+		name := tb.Schema + "." + tb.Name
+		erased, pinned := growing[name]
 		switch {
 		case !tb.HasScope:
-		case !tb.CanDelete: // append-only: the application may not delete from it, so the sweep has nothing to do there
 		case !tb.HasID:
-			return nil, fmt.Errorf("%w: %s.%s", ErrNoIDColumn, tb.Schema, tb.Name)
+			return sweepPlan{}, fmt.Errorf("%w: %s", ErrNoIDColumn, name)
+		case pinned && erased:
+			plan.ledger = append(plan.ledger, tb)
+		case pinned || !tb.CanDelete:
+			return sweepPlan{}, fmt.Errorf("%w: %s", ErrCannotSweep, name)
 		default:
-			out = append(out, tb)
+			plan.app = append(plan.app, tb)
 		}
 	}
-	return out, nil
+	return plan, nil
 }
 
-// sweepTable deletes batches from one table until one comes back short or the call has used its batches. stop is true when
+// sweepLedger deletes the Organization's rows from the ledger on the owner login. A cell with no owner pool deletes nothing and
+// asks whether there is anything to delete: when there is, the sweep stops with ErrNoOwnerPool and the deletion is not finished.
+func (c *Cell) sweepLedger(ctx context.Context, id uuid.UUID, tables []Table, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
+	if c.ownerPool == nil {
+		var holds bool
+		err = c.inOrgOn(ctx, c.pool, id, Options{ReadOnly: true}, modeSweep, func(ctx context.Context, tx Tx) (err error) {
+			holds, err = tenancydb.New(tx).LedgerHoldsRows(ctx, id)
+			return err
+		})
+		if err == nil && holds {
+			err = ErrNoOwnerPool
+		}
+		return false, err
+	}
+	for {
+		before := res.Removed
+		for _, tb := range tables {
+			if stop, err = c.sweepTable(ctx, c.ownerPool, id, tb, batch, maxBatches, res); err != nil || stop {
+				return stop, err
+			}
+		}
+		if res.Removed == before {
+			return false, nil
+		}
+	}
+}
+
+// sweepTable deletes batches from one table, on the pool given, until one comes back short or the call has used its batches. stop is true when
 // the call has used them.
-func (c *Cell) sweepTable(ctx context.Context, id uuid.UUID, tb Table, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
+func (c *Cell) sweepTable(ctx context.Context, pool *data.Pool, id uuid.UUID, tb Table, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
 	for {
 		if maxBatches > 0 && res.Batches >= maxBatches {
 			return true, nil
 		}
 		var removed int64
-		err = c.inOrg(ctx, id, Options{}, modeSweep, func(ctx context.Context, tx Tx) (err error) {
+		err = c.inOrgOn(ctx, pool, id, Options{}, modeSweep, func(ctx context.Context, tx Tx) (err error) {
 			removed, err = tenancydb.New(tx).SweepBatch(ctx, tenancydb.SweepBatchParams{SchemaName: tb.Schema, TableName: tb.Name, BatchSize: batch})
 			return err
 		})

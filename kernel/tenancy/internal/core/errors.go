@@ -53,6 +53,12 @@ const (
 	// ErrTrailHasNoMonth means no partition of the installation's trail takes an entry of this month: the months ahead ran out
 	// and global work that records cannot run until months are added. It is the server's fault, never the caller's input.
 	ErrTrailHasNoMonth Err = "tenancy: no partition of the installation's trail takes an entry of this month"
+	// ErrNoOwnerPool means the sweep found rows of the Organization in the ledger and the cell has no pool on the owner login,
+	// the only login that may delete them (Config.OwnerPool); or the pool given as one does not connect as the owner.
+	ErrNoOwnerPool Err = "tenancy: the sweep needs the owner login to remove the ledger of the Organization"
+	// ErrCannotSweep means a table holds rows of Organizations that the application login may not delete and that is not one
+	// of the tables that only grow: the sweep could never empty it, so it refuses to start rather than leave rows behind.
+	ErrCannotSweep Err = "tenancy: a table of Organizations cannot be swept"
 )
 
 // NotHereError is ErrNotHere with the name of the cell the Organization lives in, for a router that wants to send the

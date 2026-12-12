@@ -101,4 +101,9 @@ const (
 	ErrParticipantMissing = core.ErrParticipantMissing
 	// ErrTrailHasNoMonth is global work that records, refused because the installation's trail has no partition for this month.
 	ErrTrailHasNoMonth = core.ErrTrailHasNoMonth
+	// ErrNoOwnerPool is a sweep that found ledger rows of the Organization on a cell with no pool on the owner login.
+	ErrNoOwnerPool = core.ErrNoOwnerPool
+	// ErrCannotSweep is a sweep refused because a table of Organizations is one the application login may not delete from
+	// and is not a table that only grows.
+	ErrCannotSweep = core.ErrCannotSweep
 )
