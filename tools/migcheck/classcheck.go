@@ -17,13 +17,13 @@ func CheckClassification(files []data.Migration, rules Rules) []Finding {
 	m := BuildModel(files)
 	out := slices.Clone(m.findings)
 	for _, t := range m.Tables {
-		out = append(out, m.checkTable(t, rules)...)
+		out = append(out, checkTable(t, rules)...)
 	}
 	out = append(out, m.checkReferences()...)
 	return out
 }
 
-func (m *Model) checkTable(t *TableInfo, rules Rules) []Finding {
+func checkTable(t *TableInfo, rules Rules) []Finding {
 	var out []Finding
 	add := func(rule, format string, args ...any) {
 		out = append(out, Finding{Rule: rule, Where: t.where, Message: fmt.Sprintf(format, args...)})
