@@ -61,17 +61,18 @@ const fixtureMakefile = "tools: bin/tools/stamp\n" +
 func judgeFixtureFiles(t *testing.T) map[string]string {
 	t.Helper()
 	return map[string]string{
-		"Makefile":           fixtureMakefile,
-		"scripts/gate.sh":    "if [ -n \"${GATE_SKIP-}\" ]; then exit 0; fi\nset -e\n[ ! -e app-check.sh ] || sh app-check.sh\nsh bin/tools/bin/checker\necho '== second'\nsh scripts/second.sh || { echo 'make check: FAILED: second' >&2; exit 1; }\n",
-		"scripts/first.sh":   "[ ! -e app-check.sh ] || sh app-check.sh\nsh bin/tools/bin/checker\n",
-		"scripts/second.sh":  "if [ -e forbidden.txt ]; then echo 'gate: forbidden.txt exists' >&2; exit 1; fi\n",
-		judgeScript:          repoFile(t, judgeScript),
-		"quality/rules.json": fixtureRules,
-		".launchway/p.yaml":  "image: a\n",
-		".gitignore":         "bin/\n",
-		"go.mod":             "module example.invalid/f\n\ngo " + repoGoVersion(t) + "\n",
-		"go.sum":             "example.invalid/x v1.0.0 h1:aaaa=\n",
-		"app.txt":            "one\n",
+		"Makefile":             fixtureMakefile,
+		"scripts/gate.sh":      "if [ -n \"${GATE_SKIP-}\" ]; then exit 0; fi\nset -e\n[ ! -e app-check.sh ] || sh app-check.sh\nsh bin/tools/bin/checker\necho '== second'\nsh scripts/second.sh || { echo 'make check: FAILED: second' >&2; exit 1; }\n",
+		"scripts/first.sh":     "[ ! -e app-check.sh ] || sh app-check.sh\nsh bin/tools/bin/checker\n",
+		"scripts/second.sh":    "if [ -e forbidden.txt ]; then echo 'gate: forbidden.txt exists' >&2; exit 1; fi\n",
+		judgeScript:            repoFile(t, judgeScript),
+		"tools/toolchain.pins": repoFile(t, "tools/toolchain.pins"),
+		"quality/rules.json":   fixtureRules,
+		".launchway/p.yaml":    "image: a\n",
+		".gitignore":           "bin/\n",
+		"go.mod":               "module example.invalid/f\n\ngo " + repoGoVersion(t) + "\n",
+		"go.sum":               "example.invalid/x v1.0.0 h1:aaaa=\n",
+		"app.txt":              "one\n",
 	}
 }
 
@@ -558,8 +559,8 @@ func TestJudgeRefusesABinDirectory(t *testing.T) {
 	refuses(t, judgeMain(t, repo), "a directory the gates skip by name")
 }
 
-// The module cache is verified against go.sum after the gates ran: code that edits a downloaded module fails the verdict.
-func TestJudgeRefusesAChangeThatEditsTheModuleCache(t *testing.T) {
+// A module cache is a run's own: what a run edits in a downloaded module is gone with it, and never reaches the user's cache.
+func TestJudgeKeepsWhatARunDoesToItsModuleCacheToThatRun(t *testing.T) {
 	proxy := t.TempDir()
 	modDir := filepath.Join(proxy, "example.invalid", "dep", "@v")
 	if err := os.MkdirAll(modDir, 0o750); err != nil {
@@ -605,7 +606,9 @@ func TestJudgeRefusesAChangeThatEditsTheModuleCache(t *testing.T) {
 	runIn(t, repo, "git", "checkout", "-q", "change")
 	accepts(t, judgeMain(t, repo, env...))
 	change(t, repo, map[string]string{"app-check.sh": "chmod -R u+w \"$GOMODCACHE\"\necho 'package dep // edited' > \"$GOMODCACHE/example.invalid/dep@v1.0.0/dep.go\"\n"})
-	refuses(t, judgeMain(t, repo, env...), "no longer verifies")
+	// The run edits a module in its own module cache. That cache is thrown away with the run and nothing outside the sandbox reads it
+	// afterwards, so there is nothing to refuse and nothing to keep: the judge accepts, and the user's cache is as it was.
+	accepts(t, judgeMain(t, repo, env...))
 	// What a run wrote to its module cache does not survive it: the same tree without the damaging step is accepted, and the
 	// user's cache still verifies.
 	runIn(t, repo, "git", "reset", "-q", "--hard", "HEAD~1")

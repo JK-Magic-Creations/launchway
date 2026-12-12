@@ -101,9 +101,15 @@ func unprotectedDotPaths(root string, seen map[string]bool) []string {
 	return out
 }
 
-// trackedFiles is what Git tracks in root, staged files included (the index): a .gitignore anywhere cannot hide a path from it.
+// trackedFiles is what Git tracks in root. Where the judge runs the gates it names the commit under test (JUDGE_COMMIT): the
+// checkout it made has no index of its own, so its files are read from that commit. Everywhere else the index is read, staged files
+// included. A .gitignore anywhere cannot hide a path from either.
 func trackedFiles(root string) ([]string, error) {
+	// In the judge's checkout HEAD is the commit under test; JUDGE_COMMIT only says that this is the judge's checkout.
 	cmd := exec.CommandContext(context.Background(), "git", "ls-files", "-z", "--cached")
+	if os.Getenv("JUDGE_COMMIT") != "" {
+		cmd = exec.CommandContext(context.Background(), "git", "ls-tree", "-r", "-z", "--name-only", "HEAD")
+	}
 	cmd.Dir = root
 	raw, err := cmd.Output()
 	if err != nil {
@@ -265,4 +271,31 @@ func readRules(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// Inside the judge the checkout has no index of its own: the files of the change are the tree of the commit the judge names. The test
+// must see them there, or it passes on nothing: a new dot-path is refused with the index empty exactly as with it full.
+func TestProtectedSetSeesTheCommitTheJudgeNames(t *testing.T) {
+	complete := append([]string{}, requiredProtected...)
+	root := writeTree(t, withFiles(map[string]string{"kernel/.hidden": "x\n", "kernel/ok.txt": "y\n"}))
+	gitTrack(t, root)
+	commit := exec.CommandContext(t.Context(), "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "c")
+	commit.Dir = root
+	if out, err := commit.CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v\n%s", err, out)
+	}
+	unstage := exec.CommandContext(t.Context(), "git", "rm", "-q", "--cached", "-r", ".")
+	unstage.Dir = root
+	if out, err := unstage.CombinedOutput(); err != nil {
+		t.Fatalf("git rm: %v\n%s", err, out)
+	}
+	// With the index empty and no commit named, there is nothing to see: this is what a judge checkout looked like.
+	t.Setenv("JUDGE_COMMIT", "")
+	if got := strings.Join(protectedProblems(root, protectedBody(complete...), complete), "\n"); strings.Contains(got, "no protected path names") {
+		t.Fatalf("an empty index showed a file, so the fixture is not the judge's checkout: %s", got)
+	}
+	t.Setenv("JUDGE_COMMIT", "HEAD")
+	if got := strings.Join(protectedProblems(root, protectedBody(complete...), complete), "\n"); !strings.Contains(got, "kernel/.hidden is a dot-path that no protected path names") {
+		t.Fatalf("the commit the judge names was not read: %q", got)
+	}
 }

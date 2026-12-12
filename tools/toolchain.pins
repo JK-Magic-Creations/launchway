@@ -1,0 +1,6 @@
+# The official Go releases the judge may run gates with: release, os/arch, the SHA-256 of the release archive as go.dev publishes it,
+# and the SHA-256 over the content of every file of the extracted release (scripts/ci/judge.sh, function tc_print: the hash of the sorted
+# list of "file hash  path" and "path -> link target" lines). The judge reads this file from main, never from a change. It runs a
+# toolchain whose tree has the pinned hash, and nothing else: the host's Go if its tree matches (the pipeline's image does), otherwise
+# the archive, which must have the pinned archive hash. A new release is a new line, in a change the owner approves.
+go1.27.5 linux/amd64 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 7bd7d9837101709b73706d6ccff6e31cd0cb089b6c3f17d07552fa4168fe1ea3

@@ -212,20 +212,21 @@ const (
 // never the change's. They are in the pipeline file, which the platform takes from the target branch, and not in a script
 // of the change.
 var judgeSetupLines = map[string]bool{
-	`git rev-parse --git-dir >/dev/null 2>&1 || { echo 'judge: the step has no git checkout (no .git in the workspace); the platform must give the step a checkout with an origin remote that can read main' >&2; exit 1; }`:                                                                    true,
-	`git remote get-url origin >/dev/null 2>&1 || { echo 'judge: the checkout has no remote named origin; the platform must give it one that can read main' >&2; exit 1; }`:                                                                                                                     true,
-	`[ -n "${LAUNCHWAY_COMMIT:-}" ] && [ "$(git rev-parse HEAD)" = "$LAUNCHWAY_COMMIT" ] || { echo 'judge: the checkout is not the commit the platform started this run for (LAUNCHWAY_COMMIT is missing or differs from HEAD)' >&2; exit 1; }`:                                                 true,
-	`if [ "${LAUNCHWAY_EVENT:-}" = pull_request ] && [ "${LAUNCHWAY_PULL_REQUEST_INTO:-}" != main ]; then echo 'judge: this pull request does not target main (or the platform did not say where it goes); the judge compares with main only' >&2; exit 1; fi`:                                  true,
-	`if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin || { echo 'judge: cannot fetch the full history from origin' >&2; exit 1; }; fi`:                                                                                                       true,
-	`git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main' || { echo 'judge: cannot fetch main from origin (no credentials in the step, or no such remote); the judge needs the current main and never falls back to a ref the checkout already holds' >&2; exit 1; }`: true,
-	`git show refs/remotes/origin/main:scripts/ci/judge.sh > /tmp/judge-of-main.sh || { echo 'judge: main has no scripts/ci/judge.sh' >&2; exit 1; }`:                                                                                                                                           true,
+	`git rev-parse --git-dir >/dev/null 2>&1 || { echo 'judge: the step has no git checkout (no .git in the workspace); the platform must give the step a checkout with an origin remote that can read main' >&2; exit 1; }`:                                                                                                          true,
+	`[ "$(git remote get-url origin 2>/dev/null)" = "$JUDGE_ORIGIN" ] || { echo 'judge: the remote named origin is not the repository address recorded in this pipeline file (JUDGE_ORIGIN): a fork or another repository could supply the rules' >&2; exit 1; }`:                                                                     true,
+	`[ -n "${LAUNCHWAY_COMMIT:-}" ] && [ "$(git rev-parse HEAD)" = "$LAUNCHWAY_COMMIT" ] || { echo 'judge: the checkout is not the commit the platform started this run for (LAUNCHWAY_COMMIT is missing or differs from HEAD)' >&2; exit 1; }`:                                                                                       true,
+	`if [ "${LAUNCHWAY_EVENT:-}" = pull_request ] && [ "${LAUNCHWAY_PULL_REQUEST_INTO:-}" != main ]; then echo 'judge: this pull request does not target main (or the platform did not say where it goes); the judge compares with main only' >&2; exit 1; fi`:                                                                        true,
+	`if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow "$JUDGE_ORIGIN" || { echo 'judge: cannot fetch the full history from the recorded repository address' >&2; exit 1; }; fi`:                                                                                                           true,
+	`git fetch --quiet --no-tags "$JUDGE_ORIGIN" '+refs/heads/main:refs/remotes/origin/main' || { echo 'judge: cannot fetch main from the recorded repository address (no credentials in the step, or no such repository); the judge needs the current main and never falls back to a ref the checkout already holds' >&2; exit 1; }`: true,
+	`git show refs/remotes/origin/main:scripts/ci/judge.sh > /tmp/judge-of-main.sh || { echo 'judge: main has no scripts/ci/judge.sh' >&2; exit 1; }`:                                                                                                                                                                                 true,
 }
 
 // judgeStepFindings requires the judge step to exist, to be the first step of the file and to run only the judge
 // line; no other step may run the judge.
 func judgeStepFindings(raw []byte) []string {
 	var doc struct {
-		Steps yaml.Node `yaml:"steps"`
+		Steps      yaml.Node      `yaml:"steps"`
+		Containers map[string]any `yaml:"containers"`
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil || len(doc.Steps.Content) == 0 {
 		return nil
@@ -247,6 +248,30 @@ func judgeStepFindings(raw []byte) []string {
 		}
 		if name == judgeStep && !strings.Contains(step.Run, judgeLine) {
 			out = append(out, "step judge does not run "+judgeLine)
+		}
+		if name == judgeStep {
+			out = append(out, judgeOriginFindings(step, doc.Containers)...)
+		}
+	}
+	return out
+}
+
+// judgeOriginFindings: the judge step's container records the one address it fetches main from, and nothing else steers it
+// through its environment.
+func judgeOriginFindings(step pipelineStep, containers map[string]any) []string {
+	env := map[string]any{}
+	if c, ok := containers[step.Container].(map[string]any); ok {
+		if e, ok := c["env"].(map[string]any); ok {
+			env = e
+		}
+	}
+	var out []string
+	if env["JUDGE_ORIGIN"] == nil || env["JUDGE_ORIGIN"] == "" {
+		out = append(out, "step judge records no repository address (env JUDGE_ORIGIN of its container): which repository supplies the rules would not be pinned")
+	}
+	for name := range env {
+		if name != "JUDGE_ORIGIN" {
+			out = append(out, "step judge's container sets the environment variable "+name+"; only JUDGE_ORIGIN is allowed")
 		}
 	}
 	return out
@@ -370,9 +395,13 @@ const goodPipeline = `pipeline: x
 containers:
   go:
     image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
+  go-judge:
+    image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
+    env:
+      JUDGE_ORIGIN: "ssh://git@git.example.invalid/launchway.git"
 steps:
   judge:
-    container: go
+    container: go-judge
     run: sh /tmp/judge-of-main.sh refs/remotes/origin/main
   format:
     container: go
@@ -408,7 +437,9 @@ var pipelineFixtures = []struct {
 	edit func(string, string) (string, string)
 	want string
 }{
-	{"a first step that is not the judge", replace("  judge:\n    container: go\n    run: sh /tmp/judge-of-main.sh refs/remotes/origin/main\n  format:", "  format:"), "the first step must be judge"},
+	{"a judge with no recorded repository address", replace("    env:\n      JUDGE_ORIGIN: \"ssh://git@git.example.invalid/launchway.git\"\n", "    env: {}\n"), "records no repository address"},
+	{"a judge steered by its environment", replace("    env:\n      JUDGE_ORIGIN", "    env:\n      GIT_CONFIG_GLOBAL: /tmp/x\n      JUDGE_ORIGIN"), "only JUDGE_ORIGIN is allowed"},
+	{"a first step that is not the judge", replace("  judge:\n    container: go-judge\n    run: sh /tmp/judge-of-main.sh refs/remotes/origin/main\n  format:", "  format:"), "the first step must be judge"},
 	{"a judge that runs a make target", replace("run: sh /tmp/judge-of-main.sh refs/remotes/origin/main", "run: make fmt"), "only sh /tmp/judge-of-main.sh"},
 	{"a judge that only fetches", replace("run: sh /tmp/judge-of-main.sh refs/remotes/origin/main", "run: git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main'"), "does not run sh /tmp/judge-of-main.sh"},
 	{"a judge with another fetch", replace("run: sh /tmp/judge-of-main.sh refs/remotes/origin/main", "run: |\n      git fetch origin evil\n      sh /tmp/judge-of-main.sh refs/remotes/origin/main"), "only sh /tmp/judge-of-main.sh"},

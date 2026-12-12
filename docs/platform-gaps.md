@@ -59,3 +59,7 @@ When the platform can run a step in a sandbox, the step can pass on status 3 and
 ## What the hosting side must be set to
 
 See "Hosting-side settings" in [the gates page](gates.md).
+
+## The judge step cannot tell which repository it is in
+
+The step compares the `origin` remote of its checkout with one address recorded in the pipeline (`JUDGE_ORIGIN`, in the judge step's container), fetches `main` from that address by URL and never by remote name, and fails when they differ. The platform gives the step `LAUNCHWAY_COMMIT` (the commit the run was started for), `LAUNCHWAY_EVENT`, `LAUNCHWAY_BRANCH` and, for a pull request, `LAUNCHWAY_PULL_REQUEST_INTO`, but neither the repository the run belongs to nor the target branch's commit at the time the run started, so the judge cannot check that the `main` it fetches is the target commit the platform means, nor that `origin` is the repository the platform means rather than a fork it made `origin`. What the platform should supply to the step: the target repository's canonical address and the target commit. Until it does, the recorded address is a constant of the pipeline file taken from the target branch, and the placeholder in the file makes the judge step fail until the owner sets the real address.

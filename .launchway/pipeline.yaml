@@ -33,6 +33,13 @@ containers:
   # Go 1.27.5, by digest: the image every step runs in.
   go:
     image: docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
+  # The judge's container: the same image, and the one address main's rules and judge are fetched from, compared with `origin`
+  # before anything else: a fork that the platform makes `origin` cannot supply them. Set it to the repository's canonical
+  # address (what `git remote get-url origin` prints in the step); until it is, the judge step fails closed.
+  go-judge:
+    image: docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
+    env:
+      JUDGE_ORIGIN: "ssh://git@git.example.invalid/launchway.git"
   test-postgres:
     image: docker.io/library/postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
     service: true
@@ -59,14 +66,14 @@ steps:
   # ---- the judge: main's gates over main's protected files and this change's others --------------------
   judge:
     description: The gates of the target branch judge this change; protected paths need the owner's approval
-    container: go
+    container: go-judge
     run: |
       git rev-parse --git-dir >/dev/null 2>&1 || { echo 'judge: the step has no git checkout (no .git in the workspace); the platform must give the step a checkout with an origin remote that can read main' >&2; exit 1; }
-      git remote get-url origin >/dev/null 2>&1 || { echo 'judge: the checkout has no remote named origin; the platform must give it one that can read main' >&2; exit 1; }
+      [ "$(git remote get-url origin 2>/dev/null)" = "$JUDGE_ORIGIN" ] || { echo 'judge: the remote named origin is not the repository address recorded in this pipeline file (JUDGE_ORIGIN): a fork or another repository could supply the rules' >&2; exit 1; }
       [ -n "${LAUNCHWAY_COMMIT:-}" ] && [ "$(git rev-parse HEAD)" = "$LAUNCHWAY_COMMIT" ] || { echo 'judge: the checkout is not the commit the platform started this run for (LAUNCHWAY_COMMIT is missing or differs from HEAD)' >&2; exit 1; }
       if [ "${LAUNCHWAY_EVENT:-}" = pull_request ] && [ "${LAUNCHWAY_PULL_REQUEST_INTO:-}" != main ]; then echo 'judge: this pull request does not target main (or the platform did not say where it goes); the judge compares with main only' >&2; exit 1; fi
-      if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin || { echo 'judge: cannot fetch the full history from origin' >&2; exit 1; }; fi
-      git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main' || { echo 'judge: cannot fetch main from origin (no credentials in the step, or no such remote); the judge needs the current main and never falls back to a ref the checkout already holds' >&2; exit 1; }
+      if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow "$JUDGE_ORIGIN" || { echo 'judge: cannot fetch the full history from the recorded repository address' >&2; exit 1; }; fi
+      git fetch --quiet --no-tags "$JUDGE_ORIGIN" '+refs/heads/main:refs/remotes/origin/main' || { echo 'judge: cannot fetch main from the recorded repository address (no credentials in the step, or no such repository); the judge needs the current main and never falls back to a ref the checkout already holds' >&2; exit 1; }
       git show refs/remotes/origin/main:scripts/ci/judge.sh > /tmp/judge-of-main.sh || { echo 'judge: main has no scripts/ci/judge.sh' >&2; exit 1; }
       sh /tmp/judge-of-main.sh refs/remotes/origin/main
     resources: { cpu: 2, cpu_limit: 3, memory: 4Gi, memory_limit: 8Gi }

@@ -33,11 +33,12 @@ set -eu
 unset SSH_ASKPASS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
 	GIT_COMMON_DIR GIT_NAMESPACE GIT_CEILING_DIRECTORIES GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
+export GIT_ALLOW_PROTOCOL=file GIT_PROTOCOL_FROM_USER=0
 export GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
 # The Go environment of the judge itself, before ANY go command: never another toolchain (the module cache a toolchain would be
 # fetched into is one a run can write), no go.env file, no flags or private-module settings from the caller. Every go command before
 # the toolchain copy is made runs from the judge's state directory, never inside the change's tree.
-export GOTOOLCHAIN=local GOENV=off GOFLAGS='' GONOSUMCHECK='' GONOSUMDB='' GOPRIVATE='' GOINSECURE='' GOWORK=off
+export GOTOOLCHAIN=local GOENV=off GOFLAGS='' GONOSUMCHECK='' GONOSUMDB='' GOPRIVATE='' GOINSECURE='' GOWORK=off GOVCS='*:off'
 unset GOROOT
 
 # safe TEXT: one line, control characters visible. Everything that comes from the change and is printed passes through
@@ -51,8 +52,22 @@ die() {
 	exit 1
 }
 
-# Every git command here ignores attributes, filters and conversions.
+# THE GIT RULE. Once judged code has run, nothing it could write is executed, used as a working directory, configuration, cache or
+# environment by a program that runs outside the sandbox, or parsed by anything but plain file reads here. So every git command of
+# the judge goes through one of two functions, and no other line of this file says `git`:
+#  - g: the judge's own repository (jgit, a bare repository the judge made in its state directory, with the history of the base and
+#    the head fetched into it before any run) with a neutral configuration; it never reads the repository the checkout came from
+#    and never a repository inside a run directory;
+#  - gn: the same neutral configuration with no repository chosen, for a repository the judge creates itself in a directory that
+#    no run has touched (a fresh checkout), and for creating jgit.
+# Both ignore attributes, filters, conversions, hooks and the file system monitor.
+jgit=""
 g() {
+	if [ -n "$jgit" ]; then set -- --git-dir="$jgit" "$@"; fi
+	git -c core.attributesFile=/dev/null -c core.autocrlf=false -c core.eol=lf -c core.safecrlf=false \
+		-c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+}
+gn() {
 	git -c core.attributesFile=/dev/null -c core.autocrlf=false -c core.eol=lf -c core.safecrlf=false \
 		-c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
 }
@@ -104,20 +119,20 @@ fi
 cache="${HOME:-/var/tmp}/.cache/launchway-judge"
 mkdir -p "$cache"
 state="$(mktemp -d "$cache/state.XXXXXX")"
-run="$(mktemp -d)"
-# rungocache: the Go build cache of this run alone. It starts as a copy of a warm cache that only the trusted step
-# writes and is thrown away with the run, so nothing a run writes to a cache is ever read by another run. (It sits
-# beside the warm cache so that the copy can share blocks.)
-rungocache="$(mktemp -d "$cache/gocache-run.XXXXXX")"
-# rungomod: the module cache of this run alone, a copy of the judge's private one (never the user's), made before the gates run.
-rungomod="$(mktemp -d "$cache/gomod-run.XXXXXX")"
+# run, rungocache, rungomod: the directories of the run now going (see fresh_run). Each run has new ones; nothing flows from a
+# run into another one except through Git objects.
+run=""
+rungocache=""
+rungomod=""
+warmcache=""
 cleanup() {
 	if type pg_down >/dev/null 2>&1; then pg_down; fi
-	if chmod -R u+w "$state" "$run" "$rungocache" "$rungomod" 2>/dev/null; then :; fi
-	rm -rf "$state" "$run" "$rungocache" "$rungomod"
+	for cl_dir in "$state" "$run" "$rungocache" "$rungomod"; do
+		[ -z "$cl_dir" ] || { if chmod -R u+w "$cl_dir" 2>/dev/null; then :; fi; rm -rf "$cl_dir"; }
+	done
 }
 trap cleanup EXIT HUP INT TERM
-mkdir -p "$run/tmp" "$run/home" "$state/home" "$state/tmp"
+mkdir -p "$state/home" "$state/tmp"
 : >"$state/survivors"
 # judgetoken marks every process a run starts (each run adds a suffix of its own); the judge looks for it after each run.
 # viewtoken delimits the owner view and is never given to a run.
@@ -126,6 +141,16 @@ viewtoken="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 if [ "$probe" = no ]; then echo "judge: output token $viewtoken (the owner view below is delimited by it; lines that start with '| ' come from the change)"; fi
 
 tab="$(printf '\t')"
+
+# jgit: the judge's own repository, made now, before any run, from the repository the checkout came from. From here on every git
+# command is run on it (see g). The attributes file resets every attribute: the change's .gitattributes is data, never honoured.
+if [ "$probe" = no ]; then
+	gn init -q --bare "$state/judge.git"
+	mkdir -p "$state/judge.git/info"
+	printf '* diff -filter -ident -text -eol -working-tree-encoding\n' >"$state/judge.git/info/attributes"
+	gn --git-dir="$state/judge.git" fetch -q --no-tags "$gitdir" "$head:refs/heads/change" "$base:refs/heads/main" || die "the history could not be copied into the judge's own repository"
+	jgit="$state/judge.git"
+fi
 
 # ---- the protected set: the base's list (the change's own only in the bootstrap) ------------------------------
 rulesrev="$base"
@@ -204,11 +229,6 @@ ownerview=""
 ownerlines=0
 rulesview=""
 owner_view() {
-	ov_repo="$state/view.git"
-	g init -q --bare "$ov_repo"
-	mkdir -p "$ov_repo/info"
-	printf '* diff -filter -ident -text\n' >"$ov_repo/info/attributes"
-	g --git-dir="$ov_repo" fetch -q --no-tags "$gitdir" "$head:refs/heads/change" "$base:refs/heads/main"
 	set --
 	while IFS= read -r ov_entry; do
 		[ -z "$ov_entry" ] || set -- "$@" ":(literal)$ov_entry"
@@ -217,7 +237,7 @@ $prot
 EOF_PROT
 	case "$changed" in *"go.mod ("*) set -- "$@" ":(literal)go.mod" ;; esac
 	case "$changed" in *"go.sum ("*) set -- "$@" ":(literal)go.sum" ;; esac
-	g --git-dir="$ov_repo" -c diff.noprefix=false -c diff.mnemonicPrefix=false -c core.quotePath=false \
+	g -c diff.noprefix=false -c diff.mnemonicPrefix=false -c core.quotePath=false \
 		diff -M --raw --patch --text --no-textconv --no-ext-diff --full-index --no-color --ignore-submodules=none \
 		"$base" "$head" -- "$@" >"$state/view.diff" || die "the diff of the protected paths could not be computed"
 	# A shell variable cannot hold a NUL byte, so each one is shown as a tilde rather than dropped.
@@ -240,8 +260,66 @@ EOF_PROT
 }
 if [ "$probe" = no ] && [ -n "$changed" ]; then owner_view; fi
 
+# ---- the Go toolchain of every run: the pinned official release, in a private copy no run can write ----------------
+# The release is the one the rules revision (main, never the change) names in go.mod, and tools/toolchain.pins of that revision
+# pins what it must be: the hash over the content of every one of its files. The judge copies a toolchain into its own state
+# directory (the host's if the copy has the pinned hash, as the pipeline's image does; otherwise the official archive, which must have
+# the pinned archive hash), hashes the COPY, and refuses anything else. No go command runs before that: the host's go is never
+# started. The copy is mounted read-only in the sandbox, every run has GOTOOLCHAIN=local, and the hash is checked again after each run.
+tc_print() {
+	(cd "$1" && { find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -P4 -n200 sha256sum; find . -type l -printf '%p -> %l\n' | LC_ALL=C sort; } | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
+}
+tcwant="$(g show "$rulesrev:go.mod" 2>/dev/null | awk '$1 == "go" { print $2; exit }')"
+[ -n "$tcwant" ] || die "go.mod of $rulesrev names no go release"
+case "$(uname -s)/$(uname -m)" in
+Linux/x86_64) tcplatform=linux/amd64 ;;
+Linux/aarch64 | Linux/arm64) tcplatform=linux/arm64 ;;
+Darwin/arm64) tcplatform=darwin/arm64 ;;
+Darwin/x86_64) tcplatform=darwin/amd64 ;;
+*) die "no pinned Go toolchain for this platform: $(uname -s)/$(uname -m)" ;;
+esac
+tcpin="$(g show "$rulesrev:tools/toolchain.pins" 2>/dev/null | awk -v v="go$tcwant" -v p="$tcplatform" '$1 == v && $2 == p { print $3 " " $4; exit }')"
+[ -n "$tcpin" ] || die "tools/toolchain.pins of $rulesrev has no line for go$tcwant on $tcplatform"
+tcarchivesha="${tcpin% *}"
+tcprint="${tcpin#* }"
+goroot="$state/goroot"
+tchost=""
+if tcbin="$(command -v go 2>/dev/null)" && tcbin="$(readlink -f "$tcbin")"; then tchost="$(dirname "$(dirname "$tcbin")")"; fi
+tcok=no
+if [ -n "$tchost" ] && [ -f "$tchost/VERSION" ]; then
+	if cp -a "$tchost" "$goroot" 2>/dev/null && [ "$(tc_print "$goroot")" = "$tcprint" ]; then tcok=yes; fi
+fi
+if [ "$tcok" = no ]; then
+	if [ -d "$goroot" ]; then
+		chmod -R u+w "$goroot"
+		rm -rf "$goroot"
+	fi
+	tcarchive="go$tcwant.$(printf '%s' "$tcplatform" | tr / -).tar.gz"
+	mkdir -p "$cache/toolchain-dl"
+	if [ ! -f "$cache/toolchain-dl/$tcarchive" ]; then
+		command -v curl >/dev/null 2>&1 || die "the host's Go is not the pinned go$tcwant, and curl is not here to fetch the archive"
+		echo "judge: the host's Go is not the pinned go$tcwant release: fetching the official archive (checked against tools/toolchain.pins)"
+		curl -fsSL -o "$state/tc.download" "https://go.dev/dl/$tcarchive" || die "the Go archive $tcarchive could not be fetched"
+		mv "$state/tc.download" "$cache/toolchain-dl/$tcarchive"
+	fi
+	cp "$cache/toolchain-dl/$tcarchive" "$state/tc.tgz"
+	[ "$(sha256sum "$state/tc.tgz" | cut -d' ' -f1)" = "$tcarchivesha" ] || die "the Go archive $tcarchive does not have the hash pinned in tools/toolchain.pins of $rulesrev"
+	mkdir "$state/tcx"
+	tar -xzf "$state/tc.tgz" -C "$state/tcx" || die "the Go archive could not be unpacked"
+	mv "$state/tcx/go" "$goroot"
+	[ "$(tc_print "$goroot")" = "$tcprint" ] || die "the unpacked Go release does not have the pinned tree hash"
+fi
+chmod -R a-w "$goroot"
+gopath="$goroot/bin"
+export PATH="$gopath:$PATH"
+tchave="$(cd "$state" && env -i PATH=/usr/bin:/bin GOROOT="$goroot" GOTOOLCHAIN=local GOFLAGS= HOME="$state/home" "$goroot/bin/go" env GOVERSION)" || die "the Go toolchain copy does not run"
+[ "$tchave" = "go$tcwant" ] || die "the Go toolchain is $tchave, but $rulesrev names go$tcwant: the judge runs main's release or nothing"
+# tc_check: after a run, the copy is what it was.
+tc_check() {
+	[ "$(tc_print "$goroot")" = "$tcprint" ] || die "a run changed the Go toolchain the judge runs with (a binary or a file of $goroot): no verdict can be trusted"
+}
+
 # ---- environment of every run ---------------------------------------------------------------------------------
-command -v go >/dev/null || die "go is not installed"
 # The user's own module cache is only ever read: it seeds a private one (a proxy of files), and no run can see it writable.
 usermodcache="$(cd "$state" && go env GOMODCACHE)"
 case "${GOPROXY:-}" in
@@ -252,47 +330,6 @@ export GOPROXY
 # gomodcache: the judge's private copy, filled by its trusted steps; a run gets a copy of it of its own (rungomod).
 gomodcache="$state/modcache"
 mkdir -p "$gomodcache"
-
-# ---- the Go toolchain of every run: main's release, in a private copy no run can write -----------------------------
-# The release is the one the rules revision (main, never the change) names. It is resolved and copied here, before any code of the
-# change runs: into the judge's own state directory, mounted read-only in the sandbox. Every run has GOTOOLCHAIN=local, so no run
-# ever starts a toolchain from a module cache. A hash of every file of the copy is taken now and checked after each run: a
-# difference fails the judge. The hash of a release is recorded on first use and compared on every later one.
-tcwant="$(g show "$rulesrev:go.mod" 2>/dev/null | awk '$1 == "go" { print $2; exit }')"
-tchost="$(cd "$state" && go env GOROOT)"
-tcsource="$tchost"
-if [ -n "$tcwant" ] && [ "$(cd "$state" && go env GOVERSION)" != "go$tcwant" ]; then
-	# A trusted step with its own private module cache: the toolchain is fetched and verified by Go's checksum database there.
-	mkdir -p "$state/tcache" "$state/tcwork"
-	if ! tcsource="$(cd "$state/tcwork" && env GOMODCACHE="$state/tcache" GOTOOLCHAIN="go$tcwant" GOWORK=off GOFLAGS=-modcacherw go env GOROOT 2>"$state/tc.log")"; then
-		die "the Go toolchain go$tcwant, which $rulesrev names, is not available: $(tr '\n' ' ' <"$state/tc.log")"
-	fi
-fi
-goroot="$state/goroot"
-cp -a "$tcsource" "$goroot" || die "the Go toolchain could not be copied"
-chmod -R a-w "$goroot"
-gopath="$goroot/bin"
-tchave="$(cd "$state" && env -i PATH=/usr/bin:/bin GOROOT="$goroot" GOTOOLCHAIN=local GOFLAGS= HOME="$state/home" "$goroot/bin/go" env GOVERSION)" || die "the Go toolchain copy does not run"
-if [ -n "$tcwant" ] && [ "$tchave" != "go$tcwant" ]; then
-	die "the Go toolchain is $tchave, but $rulesrev names go$tcwant: the judge runs main's release or nothing"
-fi
-# tc_print: the copy as one hash over the content of every file (and its path).
-tc_print() {
-	(cd "$goroot" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -P4 -n200 sha256sum | LC_ALL=C sort | sha256sum)
-}
-tcprint="$(tc_print)"
-# Trust on first use: the hash a release had the first time this machine judged with it. A host toolchain that has changed since
-# (a replaced file) is refused; the stronger anchor is the pinned image digest of the pipeline.
-mkdir -p "$cache/toolchain-hash"
-if [ -e "$cache/toolchain-hash/$tchave" ]; then
-	[ "$(cat "$cache/toolchain-hash/$tchave")" = "$tcprint" ] || die "the Go toolchain $tchave is not what this machine judged with before (its recorded hash differs): refusing to run it"
-else
-	printf '%s\n' "$tcprint" >"$cache/toolchain-hash/$tchave"
-fi
-# tc_check: after a run, the copy is what it was.
-tc_check() {
-	[ "$(tc_print)" = "$tcprint" ] || die "a run changed the Go toolchain the judge runs with (a binary or a file of $goroot): no verdict can be trusted"
-}
 
 # The probe is the real invocation (a new /proc and /dev included): a container that can create user namespaces but not mount a
 # procfs has no sandbox, and the judge says so instead of failing every gate.
@@ -381,9 +418,15 @@ clean_run() {
 	[ -z "${SSL_CERT_DIR+set}" ] || set -- "SSL_CERT_DIR=$SSL_CERT_DIR" "$@"
 	# The address of this run's own throwaway PostgreSQL (see pg_up), given to a run that is isolated and to nothing else.
 	if [ "$cr_isolated" = yes ] && [ -n "${pg_url:-}" ]; then set -- "LAUNCHWAY_TEST_POSTGRES=$pg_url" "$@"; fi
+	# The commit under test, for a gate that must read the files of the change from Git: the checkout of a run has no index of its own.
+	if [ "$cr_isolated" = yes ] && [ -n "${head:-}" ]; then set -- "JUDGE_COMMIT=$head" "$@"; fi
 	if [ "$cr_isolated" = yes ]; then set -- "JUDGE_RUN_TOKEN=$judgetoken.$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')" "$@"; fi
+	# Go never starts a version control tool (GOVCS), and a git it started could speak only https (outside the sandbox) or https and
+	# local files (inside it): never ext::, which runs a program.
+	cr_protocols=https
+	if [ "$cr_isolated" = yes ]; then cr_protocols=file:https; fi
 	set -- env -i "PATH=$gopath:/usr/local/bin:/usr/bin:/bin" "HOME=$cr_home" "TMPDIR=$cr_tmp" "GOTMPDIR=$cr_tmp" \
-		"GOCACHE=$cr_gocache" "GOMODCACHE=$cr_gomod" "GOROOT=$goroot" "GOTOOLCHAIN=local" "GOWORK=off" "LC_ALL=C.UTF-8" \
+		"GOCACHE=$cr_gocache" "GOMODCACHE=$cr_gomod" "GOROOT=$goroot" "GOTOOLCHAIN=local" "GOENV=off" "GOWORK=off" "GOVCS=*:off" "GIT_ALLOW_PROTOCOL=$cr_protocols" "LC_ALL=C.UTF-8" \
 		"GIT_CONFIG_NOSYSTEM=1" "GIT_CONFIG_GLOBAL=/dev/null" "LAUNCHWAY_JUDGE=1" "$@"
 	if [ "$cr_isolated" = yes ]; then isolate "$@"; else "$@"; fi
 }
@@ -391,14 +434,15 @@ clean_run() {
 # checkout INDEX DIR [git]: the files of an index into DIR, with no attribute, filter or conversion honoured. By
 # default DIR is a repository too (the secrets gate reads history): a fresh one, holding the base and the head.
 checkout() {
+	[ ! -e "$2" ] || die "the directory for a checkout exists already: $2"
 	mkdir -p "$2"
 	if [ "${3:-git}" = git ]; then
-		g init -q "$2"
+		gn init -q "$2"
 	fi
-	GIT_INDEX_FILE="$1" g --git-dir="$gitdir" --work-tree="$2" checkout-index -a -f -q
+	GIT_INDEX_FILE="$1" g --work-tree="$2" checkout-index -a -f -q
 	if [ "${3:-git}" = git ]; then
-		g -C "$2" fetch -q --no-tags "$gitdir" "$head:refs/heads/change" "$base:refs/heads/main"
-		g -C "$2" symbolic-ref HEAD refs/heads/change
+		gn -C "$2" fetch -q --no-tags "$jgit" "$head:refs/heads/change" "$base:refs/heads/main"
+		gn -C "$2" symbolic-ref HEAD refs/heads/change
 	fi
 }
 # index_of REV INDEXFILE
@@ -472,15 +516,15 @@ trusted_step() {
 		echo "judge: warming the build cache (a trusted step)"
 		(cd "$bt_tree" && clean_run no "$warmcache" "$bt_gomod" "$state/home" "$state/tmp" \
 			make SHELL=/bin/sh MAKEFLAGS= --no-print-directory warm) || die "the build cache could not be warmed from the base"
-		cp -a --reflink=auto "$warmcache/." "$rungocache/"
 	fi
 }
 
 # manifest DIR: the hash of every file and link of a directory.
 manifest() { (cd "$1" && find . \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0r sha256sum 2>&1); }
 
-# modules_ok DIR CACHE: the module cache CACHE holds exactly what the tree's go.sum says; run before the gates on the judge's
-# private cache and after them on the run's own.
+# modules_ok DIR CACHE: the module cache CACHE holds exactly what the tree's go.sum says. Only before the first run, on the judge's
+# private cache and a tree just made from Git objects: nothing a run could have written is ever the input of a go command run
+# outside the sandbox.
 modules_ok() {
 	(cd "$1" && clean_run no "$state/gocache" "$2" "$state/home" "$state/tmp" go mod download && \
 		clean_run no "$state/gocache" "$2" "$state/home" "$state/tmp" go mod verify) >"$state/modules.log" 2>&1
@@ -489,6 +533,25 @@ modules_ok() {
 # prepare DIR TOOLS: bin/tools of DIR is the tool store.
 prepare() {
 	(cd "$1" && mkdir -p bin && ln -s "$2" bin/tools)
+}
+
+# fresh_run: the directories of the next run: new, empty but for the warm build cache, never used by another run. The ones of
+# the run before are removed (the judge has read what it needs from them by now).
+fresh_run() {
+	for fr_old in "$run" "$rungocache" "$rungomod"; do
+		[ -z "$fr_old" ] || { if chmod -R u+w "$fr_old" 2>/dev/null; then :; fi; rm -rf "$fr_old"; }
+	done
+	run="$(mktemp -d)"
+	rungocache="$(mktemp -d "$cache/gocache-run.XXXXXX")"
+	rungomod="$(mktemp -d "$cache/gomod-run.XXXXXX")"
+	mkdir -p "$run/tmp" "$run/home"
+	if [ -n "$warmcache" ]; then
+		cp -a --reflink=auto "$warmcache/." "$rungocache/" || die "the build cache of the run could not be made"
+	fi
+}
+# seed_modcache: the run's module cache is a copy of the judge's private one, made just before the run.
+seed_modcache() {
+	cp -a --reflink=auto "$gomodcache/." "$rungomod/" || die "the module cache of the run could not be made"
 }
 
 # ---- the throwaway PostgreSQL of a run ------------------------------------------------------------------------------
@@ -513,7 +576,11 @@ pg_up() {
 	if command -v podman >/dev/null 2>&1; then pg_engine=podman; elif command -v docker >/dev/null 2>&1; then pg_engine=docker; else pg_engine=""; fi
 	if [ -z "$pg_engine" ]; then
 		# the pipeline's service for this step, as scripts/ci/go-env.sh gives it
-		pg_url="$(. "$root/scripts/ci/go-env.sh" >/dev/null 2>&1 && printf '%s' "$LAUNCHWAY_TEST_POSTGRES")" || pg_url=""
+		# Asked once, before the first run: the file is read from the checkout the judge itself came from, never again afterwards.
+		if [ -z "${pg_service_url+set}" ]; then
+			pg_service_url="$(. "$root/scripts/ci/go-env.sh" >/dev/null 2>&1 && printf '%s' "$LAUNCHWAY_TEST_POSTGRES")" || pg_service_url=""
+		fi
+		pg_url="$pg_service_url"
 		return 0
 	fi
 	pg_name="judge-postgres-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
@@ -566,11 +633,7 @@ make_gate() {
 failedgates=""
 gatereport=""
 run_gates() {
-	# A module cache of this run alone, a copy of the judge's private one: whatever a run writes there is gone with it.
-	chmod -R u+w "$rungomod"
-	rm -rf "$rungomod"
-	mkdir -p "$rungomod"
-	cp -a --reflink=auto "$gomodcache/." "$rungomod/" || die "the module cache of the run could not be made"
+	seed_modcache
 	pg_up "$1"
 	if run_gates_in "$1"; then rg_result=0; else rg_result=$?; fi
 	pg_down
@@ -649,6 +712,12 @@ reason=""
 # despite the base verdict, and only for a change that extends the protected set.
 failkind=""
 expected="$(entries "$base")"
+# Everything that must exist before any code of the change runs is made here, once (the tools, the warm build cache, the
+# gate list, the PostgreSQL service address): nothing below the marker calls it again.
+if [ "$bootstrap" = yes ]; then
+	trusted_step
+	toolsmanifest="$(manifest "$toolstore")"
+fi
 if [ "$bootstrap" = no ]; then
 	# ---- 2. the scratch tree ------------------------------------------------------------------------------------
 	lstree "$head" | select_paths other >"$state/head-other.txt"
@@ -684,9 +753,11 @@ if [ "$bootstrap" = no ]; then
 		{ lstree "$head" | select_paths other; lstree "$base" | select_paths protected; } |
 			awk -F '\t' '{ split($1, a, " "); print a[1] " " a[3] "\t" $2 }' |
 			GIT_INDEX_FILE="$state/idx" g update-index --add --index-info
+		fresh_run
 		checkout "$state/idx" "$run/verdict"
 		prepare "$run/verdict" "$toolstore"
 		modules_ok "$run/verdict" "$gomodcache" || die "the module cache does not verify against go.sum: $(tr '\n' ' ' <"$state/modules.log")"
+		# ==== FIRST JUDGED RUN: from here on everything a run wrote is hostile (docs/gates.md, "After a run") ====
 		echo "judge: verdict: the gates of $baseref run over its protected files and the change's others"
 		if run_gates "$run/verdict"; then
 			verdict=pass
@@ -704,11 +775,6 @@ if [ "$bootstrap" = no ]; then
 			verdict=fail
 			failkind=integrity
 			reason="a gate tool changed while the gates ran"
-		fi
-		if ! modules_ok "$run/verdict" "$rungomod"; then
-			verdict=fail
-			failkind=integrity
-			reason="the module cache no longer verifies against go.sum after the gates ran"
 		fi
 		if [ -s "$state/survivors" ]; then
 			verdict=fail
@@ -731,8 +797,9 @@ comparelog=""
 loosened=no
 if [ "$bootstrap" = yes ] || { [ -n "$changed" ] && [ "$failkind" != integrity ]; }; then
 	# (a) the change's own gates, in its own checkout, with a writable copy of the tools.
-	trusted_step
-	[ -n "$toolsmanifest" ] || toolsmanifest="$(manifest "$toolstore")"
+	# A run of its own: new directories and caches, nothing of the verdict run in them.
+	fresh_run
+	seed_modcache
 	cp -a "$toolstore" "$run/tools-own"
 	index_of "$head" "$state/ihead"
 	checkout "$state/ihead" "$run/own"
