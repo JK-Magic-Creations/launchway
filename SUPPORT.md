@@ -18,7 +18,7 @@ best-effort basis, with no response-time commitment except for security reports.
 ## Paid support
 
 Launchway's model is that every feature is free to everyone and the paid part is support. Paid
-support is not offered yet. A commercial licence is a separate matter; see [LICENSING.md](LICENSING.md).
+support is not offered yet. A commercial license is a separate matter; see [LICENSING.md](LICENSING.md).
 
 ## Versions
 

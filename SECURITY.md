@@ -2,7 +2,7 @@
 
 **This is an early rebuild. Nothing here is usable yet.** There is no server to run and nothing to
 harden. This policy is about the code in this repository and the way it is built. The same text,
-with the principles behind it, is on the documentation site ([Security policy](docs/security.md)).
+with the principles behind it, is on the documentation site ([Security policy](docs/contributing/security.md)).
 
 ## Reporting a problem
 
@@ -39,5 +39,5 @@ questions are in [SUPPORT.md](SUPPORT.md).
 ## How the code is checked
 
 Every change passes gates that include a scan for reachable known vulnerabilities, a check of
-dependency licences and a scan for secrets in the whole Git history; see
+dependency licenses and a scan for secrets in the whole Git history; see
 [docs/gates.md](docs/gates.md).

@@ -29,14 +29,14 @@ It must pass with no findings. It runs exactly what the pipeline runs.
 - Tests that need an outside tool call `testlib.NeedTool`, which fails when the tool is missing. Tests that need PostgreSQL call `testlib.NeedPostgres`, which fails with a clear message when the database is not there. Tests never skip, never check `testing.Short()`, and every test calls something that can fail.
 - Code is written without package-level variables, `init` functions and `panic`; pass values in, return errors. A new helper home is an exact package under `kernel/` with a small exported surface that a test pins (`testlib.PinSurface`).
 
-## Licence and contributor licence agreement
+## License and contributor license agreement
 
-The code is under the GNU Affero General Public License, version 3 (AGPL-3.0); see [LICENSE](LICENSE), and [LICENSING.md](LICENSING.md) for what that means in plain words. JK Magic Creations, which owns Launchway, also offers a commercial licence to organizations that cannot accept the AGPL's terms.
+The code is under the GNU Affero General Public License, version 3 (AGPL-3.0); see [LICENSE](LICENSE), and [LICENSING.md](LICENSING.md) for what that means in plain words. JK Magic Creations, which owns Launchway, also offers a commercial license to organizations that cannot accept the AGPL's terms.
 
-To make that possible, every contributor agrees to the [contributor licence agreement](CLA.md) (CLA):
+To make that possible, every contributor agrees to the [contributor license agreement](CLA.md) (CLA):
 
 - **You keep the copyright** to what you write.
-- **You grant JK Magic Creations a licence** to your contribution, including a patent licence and the right to sublicense it. Read [CLA.md](CLA.md) for the exact terms; it, not this summary, is the agreement.
+- **You grant JK Magic Creations a license** to your contribution, including a patent license and the right to sublicense it. Read [CLA.md](CLA.md) for the exact terms; it, not this summary, is the agreement.
 - **A pull request cannot be merged until its author has agreed to the CLA.** To agree, comment on your pull request with the statement given in [How to agree](CLA.md#how-to-agree). You only need to do this once.
 
 The CLA text is awaiting review by a lawyer. Until that is done, no agreement is accepted, so pull requests from anyone but the owner cannot be merged yet. If you want to contribute code, ask first.
