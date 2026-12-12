@@ -367,6 +367,9 @@ func TestAnOrganizationsScheduleGoesOnWhenLeaseExpiriesUseUpTheAttempts(t *testi
 	if len(st) != 1 || st[0].State != "failed" {
 		t.Fatalf("stuck: %+v", st)
 	}
+	if st[0].Reason == "" {
+		t.Error("a job failed by its leases says nothing of why")
+	}
 	if s := w.stats(a); s.Failed != 1 || s.Scheduled != 1 {
 		t.Errorf("the failure is visible and the next run is made: %+v", s)
 	}

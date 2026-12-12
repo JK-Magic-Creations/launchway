@@ -110,11 +110,12 @@ LIMIT @batch_size::int
 FOR UPDATE SKIP LOCKED;
 
 -- name: ExpireJob :one
--- A job whose lease ended counts as a failed attempt: another try after the delay, or failed when none is left.
+-- A job whose lease ended counts as a failed attempt: another try after the delay, or failed when none is left. The reason is
+-- sealed by the caller.
 UPDATE kernel.jobs SET
     state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'scheduled' END,
     run_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint,
-    last_error_sealed = NULL,
+    last_error_sealed = @last_error_sealed,
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running'

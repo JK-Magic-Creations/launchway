@@ -388,19 +388,20 @@ const expireJob = `-- name: ExpireJob :one
 UPDATE kernel.jobs SET
     state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'scheduled' END,
     run_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint,
-    last_error_sealed = NULL,
+    last_error_sealed = $3,
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce($1::timestamptz, now())
-WHERE org_id = $3 AND id = $4 AND fence = $5 AND state = 'running'
+WHERE org_id = $4 AND id = $5 AND fence = $6 AND state = 'running'
 RETURNING topic, state
 `
 
 type ExpireJobParams struct {
-	Now     *time.Time
-	DelayMs int64
-	OrgID   uuid.UUID
-	ID      uuid.UUID
-	Fence   int64
+	Now             *time.Time
+	DelayMs         int64
+	LastErrorSealed crypt.Sealed
+	OrgID           uuid.UUID
+	ID              uuid.UUID
+	Fence           int64
 }
 
 type ExpireJobRow struct {
@@ -408,11 +409,13 @@ type ExpireJobRow struct {
 	State string
 }
 
-// A job whose lease ended counts as a failed attempt: another try after the delay, or failed when none is left.
+// A job whose lease ended counts as a failed attempt: another try after the delay, or failed when none is left. The reason is
+// sealed by the caller.
 func (q *Queries) ExpireJob(ctx context.Context, arg ExpireJobParams) (ExpireJobRow, error) {
 	row := q.db.QueryRow(ctx, expireJob,
 		arg.Now,
 		arg.DelayMs,
+		arg.LastErrorSealed,
 		arg.OrgID,
 		arg.ID,
 		arg.Fence,

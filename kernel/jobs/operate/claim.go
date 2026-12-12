@@ -478,7 +478,8 @@ func (q *Queue) expireLeases(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 		return err
 	}
 	for _, e := range expired {
-		row, eerr := jq.ExpireJob(ctx, jobsdb.ExpireJobParams{OrgID: org, ID: e.ID, Fence: e.Fence, Now: q.now(), DelayMs: q.retryDelay(int(e.Attempts)).Milliseconds()})
+		row, eerr := jq.ExpireJob(ctx, jobsdb.ExpireJobParams{OrgID: org, ID: e.ID, Fence: e.Fence, Now: q.now(), DelayMs: q.retryDelay(int(e.Attempts)).Milliseconds(),
+			LastErrorSealed: q.sealError(ctx, tx, scope, e.ID, "the lease ended before the job finished")})
 		if eerr != nil {
 			return eerr
 		}
