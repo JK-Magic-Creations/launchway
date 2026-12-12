@@ -349,7 +349,7 @@ func (w *walker) comment(raw *pg.RawStmt, s *pg.CommentStmt) {
 	decl, err := ParseDeclaration(s.Comment)
 	if err != nil {
 		w.m.add(RuleClassGrammar, where, "the comment on %s is not a declaration: %v", key, err)
-		w.markBroken(t, names)
+		markBroken(t, names)
 		return
 	}
 	if w.seen[key] {
@@ -370,7 +370,7 @@ func (w *walker) comment(raw *pg.RawStmt, s *pg.CommentStmt) {
 }
 
 // markBroken notes that the declaration of the object is unreadable, so that it is not also reported as missing.
-func (w *walker) markBroken(t *TableInfo, names []string) {
+func markBroken(t *TableInfo, names []string) {
 	if len(names) == 2 {
 		t.broken = true
 	} else if c := t.Column(names[2]); c != nil {

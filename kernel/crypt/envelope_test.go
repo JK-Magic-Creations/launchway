@@ -38,9 +38,9 @@ func testBinding(t *testing.T) Binding {
 	}
 }
 
-// The vector was made by an independent implementation of the format (HKDF-SHA256, AES-256-GCM, a zero nonce) and is pinned
+// The vector was made by an independent implementation of the format (HKDF-SHA256, AES-256-GCM, a key, a commitment and a nonce from one derivation) and is pinned
 // here: a change of the format changes these bytes, and a stored value would stop opening.
-const vectorHex = "0101000000036465666768696a6b6c6d6e6f707172737475767778797a7b53d02a3846b6ceeb01d7d504b9d052b03c58d65b9f014b7d6ef16c9ea19d07e7dd3efc57a40674d48b"
+const vectorHex = "0101000000036465666768696a6b6c6d6e6f707172737475767778797a7b53d02a3846b6ceeb01d7d504b9d052b0f4ef828586a017bf5700d5a2a8422b00614f07430ea65494c6"
 
 func TestTheFormatMatchesTheIndependentVector(t *testing.T) {
 	key := fixedKey()
@@ -273,7 +273,7 @@ func FuzzParse(f *testing.F) {
 // the version byte and the shortest length. Seal a value and check that the copy accepts what is made and what the database CHECK
 // of migration 0006 and the migration check hold to.
 func TestTheShapeTheTestScanHoldsIsTheShapeOfAnEnvelope(t *testing.T) {
-	if MinSealedBytes != 62 || FormatVersion != 1 {
+	if shape := [2]int{MinSealedBytes, FormatVersion}; shape != [2]int{62, 1} {
 		t.Fatalf("the envelope is %d bytes at least, version %d: update internal/testlib/backstop.go and the CHECK of every sealed column", MinSealedBytes, FormatVersion)
 	}
 }

@@ -168,8 +168,9 @@ func blindOf(key *[keyLen]byte, version uint32, col Column, value []byte) []byte
 		mac.Write(binary.AppendUvarint(nil, uint64(len(f))))
 		mac.Write(f)
 	}
-	out := []byte{byte(version)}
-	return mac.Sum(out)
+	var number [4]byte
+	binary.BigEndian.PutUint32(number[:], version)
+	return mac.Sum([]byte{number[3]})
 }
 
 // EqualBlind compares two blind index values in constant time.
@@ -241,8 +242,8 @@ func (s *Service) entry(ctx context.Context, tx tenancy.Tx, org uuid.UUID) (*org
 
 // unwrapped returns a copy of the key, asking the provider the first time.
 func (s *Service) unwrapped(ctx context.Context, e *orgKeys, id keyID) (k [keyLen]byte, err error) {
-	if k, ok := s.cache.keyOf(e, id); ok {
-		return k, nil
+	if cached, ok := s.cache.keyOf(e, id); ok {
+		return cached, nil
 	}
 	rec, ok := e.records[id]
 	if !ok {

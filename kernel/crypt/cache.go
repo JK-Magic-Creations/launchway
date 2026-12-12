@@ -72,7 +72,11 @@ func (c *cache) put(e *orgKeys) {
 		c.removeLocked(old)
 	}
 	for len(c.byOrg) >= c.max {
-		c.removeLocked(c.order.Back().Value.(*orgKeys))
+		oldest, ok := c.order.Back().Value.(*orgKeys)
+		if !ok {
+			return
+		}
+		c.removeLocked(oldest)
 	}
 	e.elem = c.order.PushFront(e)
 	c.byOrg[e.org] = e

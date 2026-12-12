@@ -74,11 +74,15 @@ func qualityFindings(root string) []string {
 			hasRules = true
 			continue
 		}
+		if e.Name() == "stores.json" && !e.IsDir() {
+			// The kinds of object store a column may name (docs/classification.md): data the migration check reads, not a list of what is tolerated.
+			continue
+		}
 		if e.Name() == "gitleaks.toml" && !e.IsDir() {
 			out = append(out, scannerConfigFindings(filepath.Join(root, scannerConfig))...)
 			continue
 		}
-		out = append(out, "quality/"+e.Name()+": quality/ may hold quality/rules.json and gitleaks.toml and nothing else")
+		out = append(out, "quality/"+e.Name()+": quality/ may hold quality/rules.json, stores.json and gitleaks.toml and nothing else")
 	}
 	if !hasRules {
 		out = append(out, "quality/rules.json: the one rules file is missing")

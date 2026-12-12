@@ -128,41 +128,15 @@ func retentionText() *regexp.Regexp {
 // ParseDeclaration reads the text of a COMMENT. It is strict: an unknown key, a key twice, an empty value, a character outside
 // letters, digits, spaces and , . : / ( ) + _ - , or a missing class is refused, with the reason.
 func ParseDeclaration(text string) (Declaration, error) {
-	var d Declaration
-	seen := map[string]bool{}
-	for _, part := range strings.Split(text, "; ") {
-		key, value, ok := strings.Cut(part, "=")
-		switch {
-		case !ok || !slices.Contains(declarationKeys(), key):
-			return d, fmt.Errorf("%q is not key=value with one of the keys %s", part, strings.Join(declarationKeys(), ", "))
-		case seen[key]:
-			return d, fmt.Errorf("the key %s is given twice", key)
-		case !valueText().MatchString(value) || strings.HasSuffix(value, " "):
-			return d, fmt.Errorf("the value of %s is empty or has a character the grammar does not allow (letters, digits, spaces and , . : / ( ) + _ -)", key)
-		}
-		seen[key] = true
-		switch key {
-		case "class":
-			d.Class = Class(value)
-		case "enc":
-			d.Enc = Enc(value)
-		case "about":
-			d.About = value
-		case "purpose":
-			d.Purpose = value
-		case "retention":
-			d.Retention = value
-		case "note":
-			d.Note = value
-		case "blind_of":
-			d.BlindOf = value
-		case "store":
-			d.Store = value
-		case "reencrypt":
-			d.Reencrypt = value
-		}
+	pairs, err := declarationPairs(text)
+	if err != nil {
+		return Declaration{}, err
 	}
-	if !seen["class"] {
+	d := Declaration{
+		Class: Class(pairs["class"]), Enc: Enc(pairs["enc"]), About: pairs["about"], Purpose: pairs["purpose"], Retention: pairs["retention"],
+		Note: pairs["note"], BlindOf: pairs["blind_of"], Store: pairs["store"], Reencrypt: pairs["reencrypt"],
+	}
+	if _, ok := pairs["class"]; !ok {
 		return d, fmt.Errorf("there is no class=")
 	}
 	if !slices.Contains(Classes(), d.Class) {
@@ -172,4 +146,23 @@ func ParseDeclaration(text string) (Declaration, error) {
 		return d, fmt.Errorf("enc=%s is none of %v", d.Enc, Encs())
 	}
 	return d, nil
+}
+
+// declarationPairs splits the text into its key=value pairs, refusing what the grammar does not allow.
+func declarationPairs(text string) (map[string]string, error) {
+	pairs := map[string]string{}
+	for _, part := range strings.Split(text, "; ") {
+		key, value, ok := strings.Cut(part, "=")
+		_, twice := pairs[key]
+		switch {
+		case !ok || !slices.Contains(declarationKeys(), key):
+			return nil, fmt.Errorf("%q is not key=value with one of the keys %s", part, strings.Join(declarationKeys(), ", "))
+		case twice:
+			return nil, fmt.Errorf("the key %s is given twice", key)
+		case !valueText().MatchString(value) || strings.HasSuffix(value, " "):
+			return nil, fmt.Errorf("the value of %s is empty or has a character the grammar does not allow (letters, digits, spaces and , . : / ( ) + _ -)", key)
+		}
+		pairs[key] = value
+	}
+	return pairs, nil
 }

@@ -43,13 +43,10 @@ func CheckQueries(root string, rules Rules) ([]Finding, error) {
 			return nil, err
 		}
 		out = append(out, found...)
-		out = append(out, overrideProblems(path.Clean(e.Queries), e.Gen.Go.Overrides, use.sealed, use.wrapped)...)
+		out = append(out, overrideProblems(path.Clean(e.Queries), e.Gen.Go.Overrides, use)...)
 	}
 	return out, nil
 }
-
-// protection is which protected kinds of column the queries of a directory name.
-type protection struct{ sealed, wrapped bool }
 
 func checkQueryDir(root, dir string, rules Rules, model *Model) ([]Finding, protection, error) {
 	var use protection
@@ -68,7 +65,7 @@ func checkQueryDir(root, dir string, rules Rules, model *Model) ([]Finding, prot
 		}
 		found, fileUse := checkQueryFile(dir+"/"+f.Name(), dir, string(body), rules, model)
 		out = append(out, found...)
-		use.sealed, use.wrapped = use.sealed || fileUse.sealed, use.wrapped || fileUse.wrapped
+		use.merge(fileUse)
 	}
 	return out, use, nil
 }
@@ -108,8 +105,7 @@ func checkQueryFile(where, dir, body string, rules Rules, model *Model) ([]Findi
 		out = append(out, queryClauseProblems(where, dir, raw.Stmt, kind)...)
 		out = append(out, sealedQueryProblems(where, raw.Stmt, model)...)
 		out = append(out, flowProblems(where, raw.Stmt, model)...)
-		sealed, wrapped := protectedUse(raw.Stmt, model)
-		use.sealed, use.wrapped = use.sealed || sealed, use.wrapped || wrapped
+		use.merge(protectedUse(raw.Stmt, model))
 	}
 	return out, use
 }

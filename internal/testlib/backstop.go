@@ -36,7 +36,7 @@ func Guard(t testing.TB, appURL string, markers ...string) {
 	t.Helper()
 	b := NewBackstop(t, appURL, markers...)
 	t.Cleanup(func() {
-		for _, f := range b.Scan(context.WithoutCancel(t.Context())) {
+		for _, f := range b.Scan(context.Background()) {
 			t.Errorf("backstop: %s", f)
 		}
 	})

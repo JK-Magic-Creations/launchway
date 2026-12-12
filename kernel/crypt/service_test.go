@@ -342,15 +342,13 @@ func TestManySealsAtOnceShareOneRead(t *testing.T) {
 	}
 }
 
-func TestBlindIndexesAreEqualForEqualValuesInOneColumnOfOneOrganization(t *testing.T) {
+// blindWorld is a world with both Organizations provisioned, a blind column, and a function that makes the index of a value.
+func blindWorld(t *testing.T) (*world, crypt.Column, func(scope tenancy.Scope, c crypt.Column, v string) []byte) {
+	t.Helper()
 	w := newWorld(t, nil)
 	w.provision(w.a)
 	w.provision(w.b)
 	col, err := crypt.BlindColumn("kernel.org_example", "email_bidx")
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := crypt.BlindColumn("kernel.org_example", "name_bidx")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,6 +361,15 @@ func TestBlindIndexesAreEqualForEqualValuesInOneColumnOfOneOrganization(t *testi
 			t.Fatal(berr)
 		}
 		return out
+	}
+	return w, col, blind
+}
+
+func TestBlindIndexesAreEqualForEqualValuesInOneColumnOfOneOrganization(t *testing.T) {
+	w, col, blind := blindWorld(t)
+	other, err := crypt.BlindColumn("kernel.org_example", "name_bidx")
+	if err != nil {
+		t.Fatal(err)
 	}
 	x := blind(w.a, col, "a@example.test")
 	if len(x) != crypt.BlindLen || x[0] != 1 {
@@ -383,11 +390,16 @@ func TestBlindIndexesAreEqualForEqualValuesInOneColumnOfOneOrganization(t *testi
 	if bytes.Contains(x, []byte("example")) || crypt.EqualBlind(x, x[:10]) {
 		t.Error("an index shows the value, or a short one compared equal")
 	}
-	if err = w.svc.Rotate(t.Context(), w.a, crypt.PurposeIndex); err != nil {
+}
+
+func TestALookupAfterTheIndexKeyRotatesTriesBothVersions(t *testing.T) {
+	w, col, blind := blindWorld(t)
+	x := blind(w.a, col, "a@example.test")
+	if err := w.svc.Rotate(t.Context(), w.a, crypt.PurposeIndex); err != nil {
 		t.Fatal(err)
 	}
 	var candidates [][]byte
-	if err = w.in(w.a, func(ctx context.Context, tx tenancy.Tx) (e error) {
+	if err := w.in(w.a, func(ctx context.Context, tx tenancy.Tx) (e error) {
 		candidates, e = w.svc.BlindCandidates(ctx, tx, w.a, col, []byte("a@example.test"))
 		return e
 	}); err != nil {
@@ -396,7 +408,7 @@ func TestBlindIndexesAreEqualForEqualValuesInOneColumnOfOneOrganization(t *testi
 	if len(candidates) != 2 || candidates[0][0] != 2 || !crypt.EqualBlind(candidates[1], x) {
 		t.Fatalf("after the index key was rotated a lookup must try both versions: %d candidates", len(candidates))
 	}
-	if _, err = w.svc.Blind(t.Context(), nil, w.a, w.column("email_sealed"), []byte("x")); !errors.Is(err, crypt.ErrInvalid) {
+	if _, err := w.svc.Blind(t.Context(), nil, w.a, w.column("email_sealed"), []byte("x")); !errors.Is(err, crypt.ErrInvalid) {
 		t.Errorf("a sealed column was used for a blind index: %v", err)
 	}
 }
@@ -435,7 +447,7 @@ func TestNeitherAnErrorNorALogLineCarriesAKeyOrAPlaintext(t *testing.T) {
 	var texts []string
 	record := func(err error) {
 		if err != nil {
-			texts = append(texts, err.Error())
+			texts = append(texts, testlib.ErrorText(err))
 		}
 	}
 	_, err := w.open(w.svc, w.a, col, uuid.New(), sealed)

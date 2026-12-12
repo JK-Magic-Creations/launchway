@@ -71,10 +71,10 @@ func render(m *Model, stores []StoreKind) string {
 		for _, c := range t.Columns {
 			d := c.Decl
 			prot := clear0(d.Enc)
-			switch {
-			case d.Enc == EncBlind:
+			switch d.Enc {
+			case EncBlind:
 				prot += " of `" + d.BlindOf + "`"
-			case d.Enc == EncBlob:
+			case EncBlob:
 				prot += " in store `" + d.Store + "`"
 			}
 			fmt.Fprintf(&b, "| `%s` | `%s` | %s | %s | %s | %s | %s |\n", t.Key(), c.Name, d.Class, prot, dash(d.Purpose), dash(d.Retention), dash(d.Note))

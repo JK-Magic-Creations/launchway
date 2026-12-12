@@ -58,7 +58,7 @@ func (w Wrapped) Bytes() []byte { return append([]byte(nil), w.b...) }
 func (w Wrapped) IsZero() bool { return w.b == nil }
 
 // String never shows the bytes.
-func (w Wrapped) String() string { return "wrapped-key" }
+func (Wrapped) String() string { return "wrapped-key" }
 
 // GoString never shows the bytes either.
 func (w Wrapped) GoString() string { return w.String() }

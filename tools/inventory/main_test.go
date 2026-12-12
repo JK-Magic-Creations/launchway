@@ -3,42 +3,31 @@ package main
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 )
 
-// repository is a copy of the files the tool reads, in a directory the test works in: the rules, the stores and one module.
-func repository(t *testing.T, migration string) {
+// repository is a copy of a tree in testdata, with the repository's own rules file, in a directory the test works in.
+func repository(t *testing.T, name string) {
 	t.Helper()
-	root := testlib.Root(t)
-	rules, err := os.ReadFile(root + "/quality/rules.json")
-	if err != nil {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", name))); err != nil {
 		t.Fatal(err)
 	}
-	dir := testlib.WriteTree(t, map[string]string{
-		"quality/rules.json":                  string(rules),
-		"quality/stores.json":                 `{"kinds":[{"name":"logs","class":"customer-content","encryption":"envelope-per-organization","key_custody":"customer-capable","reason":"build logs"}]}`,
-		"modules/probe/migrations/0001_t.sql": migration,
-		"docs/reference/.keep":                "",
-	})
+	if err := os.CopyFS(filepath.Join(dir, "copied"), os.DirFS(filepath.Join(testlib.Root(t), "quality"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "copied", "rules.json"), filepath.Join(dir, "quality", "rules.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "docs", "reference"), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	t.Chdir(dir)
 }
-
-const good = `CREATE TABLE probe.t (
-    org_id uuid NOT NULL,
-    id uuid NOT NULL,
-    w_sealed bytea,
-    CONSTRAINT t_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT t_w_sealed_check CHECK (octet_length(w_sealed) >= 62 AND get_byte(w_sealed, 0) = 1)
-);
-SELECT kernel.wall('probe.t');
-COMMENT ON TABLE probe.t IS 'class=personal; about=a test table';
-COMMENT ON COLUMN probe.t.org_id IS 'class=operational';
-COMMENT ON COLUMN probe.t.id IS 'class=operational';
-COMMENT ON COLUMN probe.t.w_sealed IS 'class=personal; enc=sealed; purpose=signing in; retention=30d';
-`
 
 func runTool(args ...string) (int, string, string) {
 	var out, errOut bytes.Buffer
@@ -47,7 +36,7 @@ func runTool(args ...string) (int, string, string) {
 }
 
 func TestThePageIsWrittenFromTheDeclarationsAndThenChecked(t *testing.T) {
-	repository(t, good)
+	repository(t, "good")
 	if code, _, errOut := runTool("-check"); code != 1 || !strings.Contains(errOut, "missing") {
 		t.Fatalf("a page that was never written: %d %q", code, errOut)
 	}
@@ -75,7 +64,7 @@ func TestThePageIsWrittenFromTheDeclarationsAndThenChecked(t *testing.T) {
 }
 
 func TestNothingIsWrittenWhileADeclarationBreaksARule(t *testing.T) {
-	repository(t, strings.Replace(good, "enc=sealed; ", "", 1))
+	repository(t, "bad")
 	code, _, errOut := runTool()
 	if code != 1 || !strings.Contains(errOut, "encryption-required") {
 		t.Fatalf("a personal column in the clear: %d %q", code, errOut)

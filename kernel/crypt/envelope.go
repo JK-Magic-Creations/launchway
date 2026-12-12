@@ -21,8 +21,8 @@ import (
 //	bytes 30-45  the key commitment: 16 bytes derived with the message key
 //	bytes 46-    the AES-256-GCM ciphertext and its 16-byte tag
 //
-// Each value gets a key of its own, derived from the data key and the salt, so the nonce of GCM is a constant and is never
-// reused under a key: there is no limit on how many values one data key may seal (docs/crypt.md says why).
+// Each value gets a key and a nonce of its own, derived together from the data key and the salt, so a key is only ever used with
+// one nonce, for one message: there is no limit on how many values one data key may seal (docs/crypt.md says why).
 const (
 	// FormatVersion is the version byte of the envelope this build writes, and the only one it reads.
 	FormatVersion = 1
@@ -32,6 +32,7 @@ const (
 	headerLen   = 6
 	saltLen     = 24
 	commitLen   = 16
+	nonceLen    = 12
 	tagLen      = 16
 	minEnvelope = headerLen + saltLen + commitLen + tagLen
 	keyLen      = 32
@@ -110,16 +111,17 @@ func (s Sealed) String() string { return fmt.Sprintf("sealed(%d bytes)", len(s.b
 func (s Sealed) GoString() string { return s.String() }
 
 // messageKey derives the key of one value and its commitment from the data key, the salt and the header.
-func messageKey(dataKey *[keyLen]byte, header, salt []byte) (key [keyLen]byte, commit [commitLen]byte, err error) {
+func messageKey(dataKey *[keyLen]byte, header, salt []byte) (key [keyLen]byte, commit [commitLen]byte, nonce [nonceLen]byte, err error) {
 	info := append([]byte("launchway/crypt/v1/message-key\x00"), header...)
-	okm, err := hkdf.Key(sha256.New, dataKey[:], salt, string(info), keyLen+commitLen)
+	okm, err := hkdf.Key(sha256.New, dataKey[:], salt, string(info), keyLen+commitLen+nonceLen)
 	if err != nil {
-		return key, commit, ErrInvalid
+		return key, commit, nonce, ErrInvalid
 	}
 	copy(key[:], okm[:keyLen])
-	copy(commit[:], okm[keyLen:])
+	copy(commit[:], okm[keyLen:keyLen+commitLen])
+	copy(nonce[:], okm[keyLen+commitLen:])
 	clear(okm)
-	return key, commit, nil
+	return key, commit, nonce, nil
 }
 
 // sealBytes makes the envelope of plaintext under dataKey. The salt is a parameter so that a test can fix it; Seal gives it
@@ -134,7 +136,7 @@ func sealBytes(dataKey *[keyLen]byte, keyVersion uint32, salt, plaintext, bound 
 	out := make([]byte, headerLen, minEnvelope+len(plaintext))
 	out[0], out[1] = FormatVersion, AlgorithmHKDFAES256GCM
 	binary.BigEndian.PutUint32(out[2:6], keyVersion)
-	key, commit, err := messageKey(dataKey, out[:headerLen], salt)
+	key, commit, nonce, err := messageKey(dataKey, out[:headerLen], salt)
 	if err != nil {
 		return nil, err
 	}
@@ -145,8 +147,8 @@ func sealBytes(dataKey *[keyLen]byte, keyVersion uint32, salt, plaintext, bound 
 	}
 	out = append(out, salt...)
 	out = append(out, commit[:]...)
-	// The nonce is the same for every value: the key it is used with is new for every value.
-	out = aead.Seal(out, make([]byte, aead.NonceSize()), plaintext, associated(out[:headerLen], bound))
+	// The nonce comes from the same derivation as the key, which is new for every value, so no key is used with two nonces.
+	out = aead.Seal(out, nonce[:], plaintext, associated(out[:headerLen], bound))
 	return out, nil
 }
 
@@ -158,7 +160,7 @@ func openBytes(dataKey *[keyLen]byte, envelope, bound []byte) ([]byte, error) {
 	}
 	header, salt := envelope[:headerLen], envelope[headerLen:headerLen+saltLen]
 	commitGiven := envelope[headerLen+saltLen : headerLen+saltLen+commitLen]
-	key, commit, err := messageKey(dataKey, header, salt)
+	key, commit, nonce, err := messageKey(dataKey, header, salt)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +172,7 @@ func openBytes(dataKey *[keyLen]byte, envelope, bound []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	plain, err := aead.Open(nil, make([]byte, aead.NonceSize()), envelope[headerLen+saltLen+commitLen:], associated(header, bound))
+	plain, err := aead.Open(nil, nonce[:], envelope[headerLen+saltLen+commitLen:], associated(header, bound))
 	if err != nil {
 		return nil, ErrCannotOpen
 	}

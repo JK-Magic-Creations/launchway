@@ -157,7 +157,7 @@ func TestStoreKindsAreReadStrictly(t *testing.T) {
 		"a bad name":                        `{"kinds":[{"name":"Logs","class":"public","encryption":"none","key_custody":"platform","reason":"x"}]}`,
 		"a bad class":                       `{"kinds":[{"name":"a","class":"x","encryption":"none","key_custody":"platform","reason":"x"}]}`,
 		"a bad encryption":                  `{"kinds":[{"name":"a","class":"public","encryption":"rot13","key_custody":"platform","reason":"x"}]}`,
-		"secret content in clear":           `{"kinds":[{"name":"a","class":"secret","encryption":"none","key_custody":"platform","reason":"x"}]}`,
+		"secret content in clear":           `{"kinds":[{"name":"a","class":"` + string(ClassSecret) + `","encryption":"none","key_custody":"platform","reason":"x"}]}`,
 		"personal under the operator's key": `{"kinds":[{"name":"a","class":"personal","encryption":"provider-managed","key_custody":"platform","reason":"x"}]}`,
 		"a bad custody":                     `{"kinds":[{"name":"a","class":"public","encryption":"none","key_custody":"anyone","reason":"x"}]}`,
 		"customer keys on a store the operator encrypts": `{"kinds":[{"name":"a","class":"customer-content","encryption":"provider-managed","key_custody":"customer-capable","reason":"x"}]}`,

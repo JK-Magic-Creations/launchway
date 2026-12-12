@@ -36,7 +36,7 @@ type InsertKeyParams struct {
 	OrgID      uuid.UUID
 	ID         uuid.UUID
 	Purpose    string
-	Version    int32
+	Version    uint32
 	KekRef     string
 	KeyWrapped crypt.Wrapped
 }
@@ -68,7 +68,7 @@ LIMIT 200
 type ListKeysRow struct {
 	ID         uuid.UUID
 	Purpose    string
-	Version    int32
+	Version    uint32
 	State      string
 	KekRef     string
 	KeyWrapped crypt.Wrapped

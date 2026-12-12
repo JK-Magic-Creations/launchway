@@ -264,3 +264,12 @@ func NewOrganization(t testing.TB, cell *admin.Cell, slug string) tenancy.Scope 
 	}
 	return admin.OrgScope(o)
 }
+
+// ScopeOf is the scope of an Organization that already exists in the cell (made by a seed, say), found by its id.
+func ScopeOf(ctx context.Context, cell *admin.Cell, id uuid.UUID) (tenancy.Scope, error) {
+	o, err := cell.GetByID(ctx, id)
+	if err != nil {
+		return tenancy.Scope{}, err
+	}
+	return admin.OrgScope(o), nil
+}

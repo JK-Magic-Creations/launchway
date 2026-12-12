@@ -32,14 +32,14 @@ func (Store) List(ctx context.Context, tx tenancy.Tx, org uuid.UUID) ([]crypt.Ke
 		if r.Version < 1 {
 			return nil, crypt.ErrMalformed
 		}
-		out = append(out, crypt.KeyRecord{ID: r.ID, Purpose: crypt.Purpose(r.Purpose), Version: uint32(r.Version), State: crypt.KeyState(r.State), Ref: crypt.KeyRef(r.KekRef), Wrapped: r.KeyWrapped})
+		out = append(out, crypt.KeyRecord{ID: r.ID, Purpose: crypt.Purpose(r.Purpose), Version: r.Version, State: crypt.KeyState(r.State), Ref: crypt.KeyRef(r.KekRef), Wrapped: r.KeyWrapped})
 	}
 	return out, nil
 }
 
 // Insert adds an active key, and says whether it was added.
 func (Store) Insert(ctx context.Context, tx tenancy.Tx, org uuid.UUID, rec crypt.KeyRecord) (bool, error) {
-	n, err := keysdb.New(tx).InsertKey(ctx, keysdb.InsertKeyParams{OrgID: org, ID: rec.ID, Purpose: string(rec.Purpose), Version: int32(rec.Version), KekRef: string(rec.Ref), KeyWrapped: rec.Wrapped})
+	n, err := keysdb.New(tx).InsertKey(ctx, keysdb.InsertKeyParams{OrgID: org, ID: rec.ID, Purpose: string(rec.Purpose), Version: rec.Version, KekRef: string(rec.Ref), KeyWrapped: rec.Wrapped})
 	if err != nil {
 		return false, fmt.Errorf("crypt: store a key: %w", err)
 	}

@@ -203,7 +203,7 @@ type KernelOrgKey struct {
 	// class=operational
 	Purpose string
 	// class=operational
-	Version int32
+	Version uint32
 	// class=operational
 	State string
 	// class=operational; note=the name of a key-encryption key at the key service, which holds the key itself

@@ -1,6 +1,7 @@
 package testlib
 
 import (
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"testing"
@@ -10,35 +11,43 @@ import (
 
 const marker = "marker-ada-lovelace-1815"
 
-// scanner makes a database with one table that has a sealed column and a clear column, and hands out the scan of it.
-func scanner(t *testing.T) (*Backstop, func(stmt string, args ...any)) {
-	t.Helper()
-	url := DatabaseURL(t, fixture.Source())
-	owner := OwnerHandle(t, url)
-	exec := func(stmt string, args ...any) {
-		t.Helper()
-		if _, err := owner.Exec(t.Context(), stmt, args...); err != nil {
-			t.Fatalf("%s: %v", stmt, err)
+// rowOf is a row as the database writes it into JSON, with bytes in their text form.
+func rowOf(pairs ...any) map[string]any {
+	row := map[string]any{}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if raw, ok := pairs[i+1].([]byte); ok {
+			row[pairs[i].(string)] = `\x` + hex.EncodeToString(raw)
+			continue
 		}
+		row[pairs[i].(string)] = pairs[i+1]
 	}
-	exec(`CREATE TABLE public.scan_probe (id int PRIMARY KEY, w_sealed bytea, note text, k_wrapped bytea)`)
-	return NewBackstop(t, url, marker), exec
+	return row
 }
 
 // A sealed column that holds an envelope passes; bytes that are not an envelope, a marker in a clear column, in text or as bytes, fail.
 func TestTheBackstopFindsPlaintextWhereTheDeclarationSaysEnvelope(t *testing.T) {
-	b, exec := scanner(t)
+	b := &Backstop{t: t, markers: []string{marker}}
 	envelope := make([]byte, envelopeMin)
 	envelope[0], envelope[1] = envelopeVersion, 1
-	exec(`INSERT INTO public.scan_probe VALUES (1, $1, 'ordinary', $2)`, envelope, []byte{1, 2, 3})
-	if got := b.Scan(t.Context()); len(got) != 0 {
-		t.Fatalf("a clean database was refused: %v", got)
+	clean := []map[string]any{rowOf("w_sealed", envelope, "note", "ordinary", "k_wrapped", []byte{1, 2, 3}, "w2_sealed", nil)}
+	if got := b.judge("public.scan_probe", clean); len(got) != 0 {
+		t.Fatalf("a clean table was refused: %v", got)
 	}
-	exec(`INSERT INTO public.scan_probe VALUES (2, $1, NULL, NULL)`, []byte(marker))
-	exec(`INSERT INTO public.scan_probe VALUES (3, NULL, $1, NULL)`, "see "+marker+" here")
-	exec(`INSERT INTO public.scan_probe VALUES (4, NULL, NULL, $1)`, []byte{})
-	got := strings.Join(b.Scan(t.Context()), "\n")
-	for _, want := range []string{"scan_probe.w_sealed (row 2) is a sealed column that holds bytes which are not an envelope", "scan_probe.note (row 3) holds a test marker", "scan_probe.k_wrapped (row 4) is a wrapped column that holds no bytes"} {
+	dirty := []map[string]any{
+		rowOf("w_sealed", []byte(marker)),
+		rowOf("note", "see "+marker+" here"),
+		rowOf("k_wrapped", []byte{}),
+		rowOf("blob", []byte("xx "+marker)),
+		rowOf("w_sealed", "plain text"),
+	}
+	got := strings.Join(b.judge("public.scan_probe", dirty), "\n")
+	for _, want := range []string{
+		"scan_probe.w_sealed (row 1) is a sealed column that holds bytes which are not an envelope",
+		"scan_probe.note (row 2) holds a test marker",
+		"scan_probe.k_wrapped (row 3) is a wrapped column that holds no bytes",
+		"scan_probe.blob (row 4) holds a test marker",
+		"scan_probe.w_sealed (row 5) is not bytes",
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the scan does not say %q in:\n%s", want, got)
 		}
@@ -48,18 +57,29 @@ func TestTheBackstopFindsPlaintextWhereTheDeclarationSaysEnvelope(t *testing.T) 
 	}
 }
 
-// A marker as the bytes of a clear bytea column is found too, and a marker that is too short is refused.
-func TestTheBackstopLooksInsideClearBytesAndRefusesAShortMarker(t *testing.T) {
+// The scan reads the real catalogue and every table of a migrated database, finds the protected columns of the kernel, and finds nothing wrong
+// in a database that no test has written to; a marker that is too short is refused.
+func TestTheBackstopReadsARealDatabaseAndRefusesAShortMarker(t *testing.T) {
 	url := DatabaseURL(t, fixture.Source())
-	owner := OwnerHandle(t, url)
-	if _, err := owner.Exec(t.Context(), `CREATE TABLE public.scan_bytes (id int PRIMARY KEY, blob bytea)`); err != nil {
+	b := NewBackstop(t, url, marker)
+	columns, err := b.columns(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := owner.Exec(t.Context(), `INSERT INTO public.scan_bytes VALUES (1, $1)`, []byte("xx "+marker)); err != nil {
-		t.Fatal(err)
+	found := false
+	for _, c := range columns {
+		found = found || (c.Schema == "kernel" && c.Table == "org_keys" && c.Column == "key_wrapped")
 	}
-	if got := NewBackstop(t, url, marker).Scan(t.Context()); len(got) != 1 || !strings.Contains(got[0], "scan_bytes.blob") {
-		t.Fatalf("the marker in bytes was not found: %v", got)
+	if !found {
+		t.Fatalf("the catalogue read does not hold kernel.org_keys.key_wrapped: %d columns", len(columns))
+	}
+	if got := b.Scan(t.Context()); len(got) != 0 {
+		t.Fatalf("an untouched database was refused: %v", got)
+	}
+	short := &collector{TB: t}
+	NewBackstop(short, url, "short")
+	if !short.fatal {
+		t.Fatal("a marker that is too short was accepted")
 	}
 }
 
@@ -70,7 +90,7 @@ type collector struct {
 	fatal  bool
 }
 
-func (r *collector) Helper() {}
+func (*collector) Helper() {}
 func (r *collector) Errorf(format string, args ...any) {
 	r.errors = append(r.errors, fmt.Sprintf(format, args...))
 }

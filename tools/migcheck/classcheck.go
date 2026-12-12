@@ -64,7 +64,7 @@ func (m *Model) checkColumn(t *TableInfo, c *ColumnInfo, rules Rules) []Finding 
 		out = append(out, Finding{Rule: rule, Where: where, Message: fmt.Sprintf("%s.%s: %s", t.Key(), c.Name, fmt.Sprintf(format, args...))})
 	}
 	d := c.Decl
-	out = append(out, m.checkAttributes(t, c, where)...)
+	out = append(out, checkAttributes(t, c, where)...)
 	// The name says what a column is, in both directions: a column named *_sealed is sealed, and a sealed column is named so.
 	for _, e := range []Enc{EncSealed, EncBlind, EncWrapped} {
 		if strings.HasSuffix(c.Name, e.suffix()) && d.Enc != e {
@@ -107,7 +107,7 @@ func shapeRule(e Enc) string {
 }
 
 // checkAttributes holds the optional parts to the classes that need or forbid them.
-func (m *Model) checkAttributes(t *TableInfo, c *ColumnInfo, where string) []Finding {
+func checkAttributes(t *TableInfo, c *ColumnInfo, where string) []Finding {
 	var out []Finding
 	d := c.Decl
 	add := func(format string, args ...any) {
@@ -154,7 +154,7 @@ func (m *Model) checkShape(t *TableInfo, c *ColumnInfo, where string, rules Rule
 			add(RuleWrappedTable, "enc=wrapped is for the tables that keep wrapped keys, listed in quality/rules.json (wrapped_key_tables) with the reason")
 		}
 	case EncBlind:
-		out = append(out, m.checkBlind(t, c, where)...)
+		out = append(out, checkBlind(t, c, where)...)
 	case EncRef:
 		if (c.Type != "text" && c.Type != "uuid") || c.IsArray {
 			add(RuleRefType, "a reference is text or uuid (where the thing is kept, never the thing), and this is %s", c.Type)
@@ -165,7 +165,7 @@ func (m *Model) checkShape(t *TableInfo, c *ColumnInfo, where string, rules Rule
 	return out
 }
 
-func (m *Model) checkBlind(t *TableInfo, c *ColumnInfo, where string) []Finding {
+func checkBlind(t *TableInfo, c *ColumnInfo, where string) []Finding {
 	var out []Finding
 	add := func(format string, args ...any) {
 		out = append(out, Finding{Rule: RuleBlindShape, Where: where, Message: fmt.Sprintf("%s.%s: %s", t.Key(), c.Name, fmt.Sprintf(format, args...))})
@@ -211,40 +211,46 @@ func checkBlob(t *TableInfo, c *ColumnInfo, where string, rules Rules) []Finding
 func (m *Model) checkReferences() []Finding {
 	var out []Finding
 	for _, r := range m.refs {
-		t := m.byKey[r.table]
-		if t == nil {
-			continue
-		}
-		sensitiveSeen, clearSeen := false, false
-		for _, name := range r.cols {
-			col := t.Column(name)
-			if col == nil || !col.Declared {
-				continue
-			}
-			d := col.Decl
-			switch {
-			case r.kind == "check":
-				sensitiveSeen = sensitiveSeen || d.Class.sensitive()
-				clearSeen = clearSeen || (!d.Class.sensitive() && !isStructural(name))
-			case d.Enc == EncSealed || d.Enc == EncWrapped:
-				out = append(out, Finding{Rule: RuleSealedIndex, Where: r.where, Message: fmt.Sprintf("%s.%s is sealed: a %s on a value that is different every time it is sealed finds nothing, and one over the ciphertext shows its order; index a blind index (enc=blind) to look up by equality", t.Key(), name, r.kind)})
-			}
-			if (r.kind == "primary key" || r.kind == "foreign key") && d.Class.sensitive() {
-				out = append(out, Finding{Rule: RuleKeyClass, Where: r.where, Message: fmt.Sprintf("%s.%s is class %s and is in a %s: a key travels into every index, log and plan, so it is never personal, secret or customer data", t.Key(), name, d.Class, r.kind)})
-			}
-		}
-		if r.kind == "check" && sensitiveSeen && clearSeen {
-			out = append(out, Finding{Rule: RuleOperationalDerived, Where: r.where, Message: fmt.Sprintf("a CHECK of %s relates a column in the clear to a sensitive one (%s): a rule between them makes the clear one a function of the protected one", t.Key(), strings.Join(r.cols, ", "))})
+		if t := m.byKey[r.table]; t != nil {
+			out = append(out, referenceProblems(t, r)...)
 		}
 	}
 	for _, t := range m.Tables {
 		for _, c := range t.Columns {
-			if c.Declared && !c.Decl.Class.sensitive() {
-				if word := derivedWord(c.Name); word != "" {
-					out = append(out, Finding{Rule: RuleOperationalDerived, Where: c.where, Message: fmt.Sprintf("%s.%s is class %s but its name says %q: a value derived from protected data is as protected as the data (declare it with the class of its source, sealed)", t.Key(), c.Name, c.Decl.Class, word)})
-				}
+			if !c.Declared || c.Decl.Class.sensitive() {
+				continue
+			}
+			if word := derivedWord(c.Name); word != "" {
+				out = append(out, Finding{Rule: RuleOperationalDerived, Where: c.where, Message: fmt.Sprintf("%s.%s is class %s but its name says %q: a value derived from protected data is as protected as the data (declare it with the class of its source, sealed)", t.Key(), c.Name, c.Decl.Class, word)})
 			}
 		}
+	}
+	return out
+}
+
+// referenceProblems judges one key, index or CHECK of a table.
+func referenceProblems(t *TableInfo, r reference) []Finding {
+	var out []Finding
+	sensitiveSeen, clearSeen := false, false
+	for _, name := range r.cols {
+		col := t.Column(name)
+		if col == nil || !col.Declared {
+			continue
+		}
+		d := col.Decl
+		switch {
+		case r.kind == "check":
+			sensitiveSeen = sensitiveSeen || d.Class.sensitive()
+			clearSeen = clearSeen || (!d.Class.sensitive() && !isStructural(name))
+		case d.Enc == EncSealed || d.Enc == EncWrapped:
+			out = append(out, Finding{Rule: RuleSealedIndex, Where: r.where, Message: fmt.Sprintf("%s.%s is sealed: a %s on a value that is different every time it is sealed finds nothing, and one over the ciphertext shows its order; index a blind index (enc=blind) to look up by equality", t.Key(), name, r.kind)})
+		}
+		if (r.kind == "primary key" || r.kind == "foreign key") && d.Class.sensitive() {
+			out = append(out, Finding{Rule: RuleKeyClass, Where: r.where, Message: fmt.Sprintf("%s.%s is class %s and is in a %s: a key travels into every index, log and plan, so it is never personal, secret or customer data", t.Key(), name, d.Class, r.kind)})
+		}
+	}
+	if r.kind == "check" && sensitiveSeen && clearSeen {
+		out = append(out, Finding{Rule: RuleOperationalDerived, Where: r.where, Message: fmt.Sprintf("a CHECK of %s relates a column in the clear to a sensitive one (%s): a rule between them makes the clear one a function of the protected one", t.Key(), strings.Join(r.cols, ", "))})
 	}
 	return out
 }
