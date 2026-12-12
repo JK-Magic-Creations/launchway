@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-16 tables and 119 columns.
+16 tables and 120 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 1 |
 | personal | 1 |
 | customer-content | 3 |
-| operational | 114 |
+| operational | 115 |
 | public | 0 |
 
 ## Tables
@@ -157,6 +157,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.organizations` | `home_cell` | operational | clear | - | - | - |
 | `kernel.organizations` | `created_at` | operational | clear | - | - | - |
 | `kernel.organizations` | `updated_at` | operational | clear | - | - | - |
+| `kernel.organizations` | `erasers` | operational | clear | - | - | the names of the participants of a deletion, written with its start |
 | `kernel.reserved_slugs` | `id` | operational | clear | - | - | - |
 | `kernel.reserved_slugs` | `word` | operational | clear | - | - | - |
 | `kernel.reserved_slugs` | `reason` | operational | clear | - | - | why a word is reserved, written by the operator |

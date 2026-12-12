@@ -236,7 +236,7 @@ bench-jobs: tools
 
 # The long run of the fuzz target of the envelope parser. It is not a gate: a crash it finds is added to testdata/fuzz as a failing input.
 fuzz-crypt: tools
-	go test -count=1 -run '^$$' -fuzz '^FuzzParse$$' -fuzztime=$(FUZZ_LONG) ./kernel/crypt
+	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -fuzz '^FuzzParse$$' -fuzztime=$(FUZZ_LONG) ./kernel/crypt
 
 test: tools
 	@mkdir -p bin
