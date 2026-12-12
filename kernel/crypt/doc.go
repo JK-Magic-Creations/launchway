@@ -1,0 +1,41 @@
+// Package crypt is the kernel part for data at rest: envelope encryption of the values the platform stores, one data key
+// for each Organization, wrapped by a key service the operator (or, later, the customer) controls.
+//
+// A value is sealed with Service.Seal into a Sealed, the one type a column of class secret, personal or customer-content
+// may hold (docs/classification.md). A Sealed is bound to the Organization, the table, the column and the row it was made
+// for: copied anywhere else it does not open. Keys never leave this package unwrapped, and no key or plaintext is written to
+// an error or a log line. The formats, the guarantees a KeyProvider must give and the limits are in docs/crypt.md.
+package crypt
+
+// Err is an error of this part. Match it with errors.Is; the text is for people and carries no key and no plaintext.
+type Err string
+
+// Error is the text of the error.
+func (e Err) Error() string { return string(e) }
+
+// The errors a caller can meet.
+const (
+	// ErrMalformed means bytes that are not an envelope of a format this build reads.
+	ErrMalformed Err = "crypt: the bytes are not a sealed value"
+	// ErrCannotOpen means a sealed value that does not open: it was changed, or it belongs to another Organization, table,
+	// column or row, or its key is not the one it was made with. The cause is not told apart on purpose.
+	ErrCannotOpen Err = "crypt: the sealed value does not open for this Organization, table, column and row"
+	// ErrTooLarge means a value longer than MaxPlaintext: bytes of that size belong in a blob store.
+	ErrTooLarge Err = "crypt: the value is too large to seal in a column"
+	// ErrNoKey means the Organization has no key of the version asked for, or none at all: provision one first.
+	ErrNoKey Err = "crypt: the Organization has no such key"
+	// ErrDestroyed means the Organization's keys were destroyed (crypto-shred): what was sealed with them can never be read.
+	ErrDestroyed Err = "crypt: the Organization's keys were destroyed"
+	// ErrInvalid means an argument the part refuses: a malformed table or column name, a nil identifier, a value that is empty
+	// where one is needed.
+	ErrInvalid Err = "crypt: invalid argument"
+	// ErrKeyUnavailable means the key service could not be reached or refused for now; trying again later may work.
+	ErrKeyUnavailable Err = "crypt: the key service is unavailable"
+	// ErrKeyRevoked means the key service will never unwrap with this key reference again (the operator or the customer
+	// revoked or destroyed the key-encryption key): the data it protects is unreadable.
+	ErrKeyRevoked Err = "crypt: the key-encryption key was revoked or destroyed"
+	// ErrUnknownRef means a key reference the provider does not hold.
+	ErrUnknownRef Err = "crypt: the key reference is not known to the key service"
+	// ErrNotConfigured means a service made without something it needs.
+	ErrNotConfigured Err = "crypt: the service is missing a provider, a clock or a reference policy"
+)

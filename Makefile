@@ -56,7 +56,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check prepush judge tools toolchain warm gates generate kernel-ci-image fuzz timing bench-jobs $(GATES)
+.PHONY: help check prepush judge tools toolchain warm gates generate kernel-ci-image fuzz timing bench-jobs fuzz-crypt $(GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry and name it by digest in .launchway/pipeline.yaml.
@@ -204,6 +204,10 @@ secrets: $(STAMPS)/gitleaks-$(GITLEAKS_VERSION)-$(GOTOOLCHAIN)
 # This includes the self-tests that prove each gate refuses a violation. When the suite is large, the
 # packages are dealt into shards here, and a test checks that each package is in exactly one shard.
 COVERAGE_REPORT := $(CURDIR)/bin/coverage.txt
+# The fuzz targets run in the test gate for a fixed number of inputs, not for a time (a run must not depend on the machine's load);
+# `make fuzz-crypt` is the long run, outside the gates: FUZZ_LONG=10m make fuzz-crypt.
+FUZZ_SHORT := 20000x
+FUZZ_LONG ?= 5m
 TEST_PACKAGES = $(shell go list ./... | grep -v -e '/tools/archtest$$' -e '/tools/migcheck$$')
 # Longer fuzzing of the expression package than `make check` does (which only runs the seed inputs). Not a gate.
 FUZZTIME ?= 30s
@@ -221,6 +225,10 @@ timing:
 bench-jobs: tools
 	$(PG) go test -count=1 -run '^$$' -bench . -benchtime=1x ./kernel/jobs/operate
 
+# The long run of the fuzz target of the envelope parser. It is not a gate: a crash it finds is added to testdata/fuzz as a failing input.
+fuzz-crypt: tools
+	go test -count=1 -run '^$$' -fuzz '^FuzzParse$$' -fuzztime=$(FUZZ_LONG) ./kernel/crypt
+
 test: tools
 	@mkdir -p bin
 	$(PG) go test -count=1 -race -cover $(TEST_PACKAGES) > $(COVERAGE_REPORT) 2>&1 || { cat $(COVERAGE_REPORT); exit 1; }
@@ -229,3 +237,4 @@ test: tools
 	@# The tests of memory and allocation of the expression package do not run under the race detector (it allocates more), so
 	@# the package runs once more, plain. No time is judged in either run.
 	go test -count=1 ./kernel/expression
+	go test -count=1 -run '^$$' -fuzz '^FuzzParse$$' -fuzztime=$(FUZZ_SHORT) ./kernel/crypt

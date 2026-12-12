@@ -75,6 +75,23 @@ sql:
         out: tools/migcheck/internal/catq
         sql_package: pgx/v5
         emit_empty_slices: true
+  # The keys of Organizations (kernel/crypt): the wrapped data keys, behind the wall. A column named *_wrapped is a crypt.Wrapped and a
+  # column named *_sealed is a crypt.Sealed, whatever table it is in: the migration check holds every sqlc entry to both overrides.
+  - engine: postgresql
+    schema: [sqlc/schemas.sql, kernel/data/migrations]
+    queries: kernel/crypt/keystore/queries
+    gen:
+      go:
+        package: keysdb
+        out: kernel/crypt/keystore/internal/keysdb
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
+          - { column: "*.*.*_wrapped", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Wrapped }
+          - { column: "*.*.*_sealed", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed }
   # The tenancy part's own queries: the Organizations, the binding of a transaction, the sweep.
   - engine: postgresql
     schema: [sqlc/schemas.sql, kernel/data/migrations]

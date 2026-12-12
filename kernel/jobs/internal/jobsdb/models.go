@@ -110,6 +110,30 @@ type KernelJobWake struct {
 	DueAt          time.Time
 }
 
+// class=secret; about=the wrapped data keys and index keys of each Organization
+type KernelOrgKey struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Purpose string
+	// class=operational
+	Version int32
+	// class=operational
+	State string
+	// class=operational; note=the name of a key-encryption key at the key service, which holds the key itself
+	KekRef string
+	// class=secret; enc=wrapped
+	KeyWrapped []byte
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	RewrappedAt *time.Time
+	// class=operational
+	RetiredAt *time.Time
+}
+
 type KernelOrganization struct {
 	ID            uuid.UUID
 	Slug          string
