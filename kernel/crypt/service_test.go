@@ -19,7 +19,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // marker is a plaintext no key, error or log line may ever contain.
@@ -992,7 +991,6 @@ func TestACellWithTheKeyParticipantAnywhereButFirstIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool := testlib.DataPool(t)
 	for name, c := range map[string]struct {
 		parts []tenancy.Participant
 		ok    bool
@@ -1000,9 +998,8 @@ func TestACellWithTheKeyParticipantAnywhereButFirstIsRefused(t *testing.T) {
 		"first":  {[]tenancy.Participant{svc.Participant(), &after{}}, true},
 		"second": {[]tenancy.Participant{&after{}, svc.Participant()}, false},
 	} {
-		_, err = admin.New(admin.Config{Name: "keys-order", Pool: pool, Clock: clock.NewFake(time.Unix(0, 0)), Participants: c.parts})
-		if c.ok != (err == nil) || (!c.ok && !errors.Is(err, admin.ErrBadParticipant)) {
-			t.Errorf("%s: %v", name, err)
+		if refused := wall.RefusesParticipants(t, c.parts); refused == c.ok {
+			t.Errorf("%s: refused %v", name, refused)
 		}
 	}
 }

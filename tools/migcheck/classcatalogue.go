@@ -116,7 +116,7 @@ func envelopeDefinitions(column string) []string {
 	name := quoteIdent(column)
 	length := fmt.Sprintf("(octet_length(%s) >= %d)", name, crypt.MinSealedBytes)
 	version := fmt.Sprintf("(get_byte(%s, 0) = %d)", name, crypt.FormatVersion)
-	return []string{"CHECK ((" + length + " AND " + version + "))", "CHECK ((" + version + " AND " + length + "))"}
+	return []string{fmt.Sprintf("CHECK ((%s AND %s))", length, version), fmt.Sprintf("CHECK ((%s AND %s))", version, length)}
 }
 
 // quoteIdent is how the database prints a column name: as it is when it is lower-case letters, digits and underscores that do not
@@ -124,7 +124,8 @@ func envelopeDefinitions(column string) []string {
 func quoteIdent(name string) string {
 	plain := name != ""
 	for i, r := range name {
-		if !(r >= 'a' && r <= 'z' || r == '_' || (i > 0 && (r >= '0' && r <= '9' || r == '$'))) {
+		lower, digit := r >= 'a' && r <= 'z' || r == '_', r >= '0' && r <= '9' || r == '$'
+		if !lower && (i == 0 || !digit) {
 			plain = false
 		}
 	}

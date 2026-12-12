@@ -20,51 +20,81 @@ import (
 func TestEveryGeneratedFieldOfAProtectedColumnHasItsType(t *testing.T) {
 	root := testlib.Root(t)
 	files := parseGo(t, root)
-	bulk, typed := 0, 0
+	var seen fieldCounts
 	for path, f := range files {
 		if !strings.HasSuffix(path, ".sql.go") && !strings.HasSuffix(path, "/models.go") {
 			continue
 		}
-		for _, d := range f.Decls {
-			g, ok := d.(*ast.GenDecl)
-			if !ok {
-				continue
-			}
-			for _, spec := range g.Specs {
-				ts, ok := spec.(*ast.TypeSpec)
-				if !ok {
-					continue
-				}
-				st, ok := ts.Type.(*ast.StructType)
-				if !ok {
-					continue
-				}
-				for _, field := range st.Fields.List {
-					for _, name := range field.Names {
-						kind := protectedField(name.Name)
-						if kind == "" {
-							continue
-						}
-						got := exprText(field.Type)
-						switch {
-						case got == "crypt."+kind:
-							typed++
-						case strings.HasSuffix(path, ".sql.go") && kind == "Sealed" && got == "[][]byte" && strings.HasSuffix(name.Name, "sSealed"):
-							bulk++
-							fedOnlyBySealedBytes(t, files, name.Name)
-						case strings.HasSuffix(path, "/models.go"):
-							unusedByQueries(t, files, filepath.Dir(path), ts.Name.Name)
-						default:
-							t.Errorf("%s: %s.%s is %s, want crypt.%s", rel(root, path), ts.Name.Name, name.Name, got, kind)
-						}
-					}
+		for name, st := range structsOf(f) {
+			for _, field := range st.Fields.List {
+				for _, id := range field.Names {
+					seen.add(checkField(t, files, generatedField{root: root, path: path, typeName: name, name: id.Name, typ: field.Type}))
 				}
 			}
 		}
 	}
-	if typed == 0 || bulk == 0 {
-		t.Fatalf("%d typed fields and %d bulk parameters: the walk saw no generated code", typed, bulk)
+	if seen.typed == 0 || seen.bulk == 0 {
+		t.Fatalf("%d typed fields and %d bulk parameters: the walk saw no generated code", seen.typed, seen.bulk)
 	}
+}
+
+type fieldCounts struct{ typed, bulk int }
+
+func (c *fieldCounts) add(kind string) {
+	switch kind {
+	case "typed":
+		c.typed++
+	case "bulk":
+		c.bulk++
+	}
+}
+
+type generatedField struct {
+	root, path, typeName, name string
+	typ                        ast.Expr
+}
+
+// checkField holds one generated field to its rule, and says which it was: typed, bulk, or "" for one of no protected column or
+// a table struct no query uses.
+func checkField(t *testing.T, files map[string]*ast.File, f generatedField) string {
+	t.Helper()
+	kind := protectedField(f.name)
+	if kind == "" {
+		return ""
+	}
+	got := exprText(f.typ)
+	query := strings.HasSuffix(f.path, ".sql.go")
+	switch {
+	case got == "crypt."+kind:
+		return "typed"
+	case query && kind == "Sealed" && got == "[][]byte" && strings.HasSuffix(f.name, "sSealed"):
+		fedOnlyBySealedBytes(t, files, f.name)
+		return "bulk"
+	case !query:
+		unusedByQueries(t, files, filepath.Dir(f.path), f.typeName)
+	default:
+		t.Errorf("%s: %s.%s is %s, want crypt.%s", rel(f.root, f.path), f.typeName, f.name, got, kind)
+	}
+	return ""
+}
+
+// structsOf lists the struct types a file declares, by name.
+func structsOf(f *ast.File) map[string]*ast.StructType {
+	out := map[string]*ast.StructType{}
+	for _, d := range f.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range g.Specs {
+			if ts, ok := spec.(*ast.TypeSpec); ok {
+				if st, ok := ts.Type.(*ast.StructType); ok {
+					out[ts.Name.Name] = st
+				}
+			}
+		}
+	}
+	return out
 }
 
 // protectedField says the kind of a generated field named for a sealed or wrapped column, or "".
@@ -82,7 +112,7 @@ func protectedField(name string) string {
 func fedOnlyBySealedBytes(t *testing.T, files map[string]*ast.File, field string) {
 	t.Helper()
 	fed := 0
-	check := func(path string, at token.Pos, value ast.Expr) {
+	check := func(path string, value ast.Expr) {
 		fed++
 		call, ok := value.(*ast.CallExpr)
 		if !ok || exprText(call.Fun) != "crypt.SealedBytes" {
@@ -94,12 +124,12 @@ func fedOnlyBySealedBytes(t *testing.T, files map[string]*ast.File, field string
 			switch n := n.(type) {
 			case *ast.KeyValueExpr:
 				if id, ok := n.Key.(*ast.Ident); ok && id.Name == field {
-					check(path, n.Pos(), n.Value)
+					check(path, n.Value)
 				}
 			case *ast.AssignStmt:
 				for i, lhs := range n.Lhs {
 					if sel, ok := lhs.(*ast.SelectorExpr); ok && sel.Sel.Name == field && i < len(n.Rhs) && len(n.Lhs) == len(n.Rhs) {
-						check(path, n.Pos(), n.Rhs[i])
+						check(path, n.Rhs[i])
 					}
 				}
 			}

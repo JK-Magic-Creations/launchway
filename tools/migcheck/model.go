@@ -489,6 +489,13 @@ func valuesIn(expr *pg.Node) []string {
 	return out
 }
 
+// alterStep is one command of an ALTER TABLE, or one constraint it makes, with the pass PostgreSQL carries it out in.
+type alterStep struct {
+	pass int
+	cmd  *pg.AlterTableCmd
+	con  pendingConstraint
+}
+
 func (w *walker) alter(raw *pg.RawStmt, s *pg.AlterTableStmt) {
 	t := w.m.byKey[relKey(s.Relation)]
 	if t == nil {
@@ -496,62 +503,64 @@ func (w *walker) alter(raw *pg.RawStmt, s *pg.AlterTableStmt) {
 	}
 	// PostgreSQL carries out the commands of one ALTER TABLE by passes, not in the order written: what is dropped goes first, so a
 	// constraint added in the same statement may take the name of one dropped in it.
-	type step struct {
-		pass int
-		cmd  *pg.AlterTableCmd
-		con  pendingConstraint
-	}
-	var steps []step
+	var steps []alterStep
 	for _, c := range s.Cmds {
-		cmd := c.GetAlterTableCmd()
-		switch cmd.GetSubtype() {
-		case pg.AlterTableType_AT_DropColumn, pg.AlterTableType_AT_DropConstraint:
-			steps = append(steps, step{pass: passDrop, cmd: cmd})
-		case pg.AlterTableType_AT_AlterColumnType:
-			steps = append(steps, step{pass: passType, cmd: cmd})
-		case pg.AlterTableType_AT_AddColumn:
-			steps = append(steps, step{pass: passColumn, cmd: cmd})
-		case pg.AlterTableType_AT_AddConstraint:
-			if con := cmd.Def.GetConstraint(); con != nil {
-				steps = append(steps, step{pass: alterPass(con), con: pendingConstraint{con, nil}})
-			}
-		default:
-			steps = append(steps, step{pass: passOther, cmd: cmd})
-		}
+		steps = append(steps, alterStepOf(c.GetAlterTableCmd()))
 	}
 	for i := 0; i < len(steps); i++ { // an added column's constraints join the passes of the others
 		if st := steps[i]; st.cmd != nil && st.cmd.GetSubtype() == pg.AlterTableType_AT_AddColumn {
 			if def := st.cmd.Def.GetColumnDef(); def != nil {
 				for _, p := range w.addColumn(raw, t, def) {
-					steps = append(steps, step{pass: alterPass(p.c), con: p})
+					steps = append(steps, alterStep{pass: alterPass(p.c), con: p})
 				}
 			}
 		}
 	}
-	slices.SortStableFunc(steps, func(a, b step) int { return a.pass - b.pass })
+	slices.SortStableFunc(steps, func(a, b alterStep) int { return a.pass - b.pass })
 	for _, st := range steps {
 		if st.con.c != nil {
 			w.constraint(raw, t, st.con.c, st.con.implicit, false)
 			continue
 		}
-		cmd := st.cmd
-		switch cmd.GetSubtype() {
-		case pg.AlterTableType_AT_DropColumn:
-			w.dropColumn(t, cmd.Name)
-		case pg.AlterTableType_AT_DropConstraint:
-			w.dropConstraint(t, cmd.Name)
-		case pg.AlterTableType_AT_ValidateConstraint:
-			for _, k := range t.constraints {
-				if k.name == cmd.Name {
-					k.valid = true
-				}
+		w.alterCmd(t, st.cmd)
+	}
+}
+
+// alterStepOf places a command of an ALTER TABLE in its pass.
+func alterStepOf(cmd *pg.AlterTableCmd) alterStep {
+	switch cmd.GetSubtype() {
+	case pg.AlterTableType_AT_DropColumn, pg.AlterTableType_AT_DropConstraint:
+		return alterStep{pass: passDrop, cmd: cmd}
+	case pg.AlterTableType_AT_AlterColumnType:
+		return alterStep{pass: passType, cmd: cmd}
+	case pg.AlterTableType_AT_AddColumn:
+		return alterStep{pass: passColumn, cmd: cmd}
+	case pg.AlterTableType_AT_AddConstraint:
+		if con := cmd.Def.GetConstraint(); con != nil {
+			return alterStep{pass: alterPass(con), con: pendingConstraint{con, nil}}
+		}
+	}
+	return alterStep{pass: passOther, cmd: cmd}
+}
+
+// alterCmd carries out a command of an ALTER TABLE that makes no constraint.
+func (w *walker) alterCmd(t *TableInfo, cmd *pg.AlterTableCmd) {
+	switch cmd.GetSubtype() {
+	case pg.AlterTableType_AT_DropColumn:
+		w.dropColumn(t, cmd.Name)
+	case pg.AlterTableType_AT_DropConstraint:
+		w.dropConstraint(t, cmd.Name)
+	case pg.AlterTableType_AT_ValidateConstraint:
+		for _, k := range t.constraints {
+			if k.name == cmd.Name {
+				k.valid = true
 			}
-		case pg.AlterTableType_AT_AlterColumnType:
-			if col := t.Column(cmd.Name); col != nil {
-				if def := cmd.Def.GetColumnDef(); def != nil && def.TypeName != nil && len(def.TypeName.Names) > 0 {
-					col.Type = def.TypeName.Names[len(def.TypeName.Names)-1].GetString_().GetSval()
-					col.IsArray = len(def.TypeName.ArrayBounds) > 0
-				}
+		}
+	case pg.AlterTableType_AT_AlterColumnType:
+		if col := t.Column(cmd.Name); col != nil {
+			if def := cmd.Def.GetColumnDef(); def != nil && def.TypeName != nil && len(def.TypeName.Names) > 0 {
+				col.Type = def.TypeName.Names[len(def.TypeName.Names)-1].GetString_().GetSval()
+				col.IsArray = len(def.TypeName.ArrayBounds) > 0
 			}
 		}
 	}

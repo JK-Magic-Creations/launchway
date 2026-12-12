@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"sort"
 	"strings"
 	"testing"
@@ -68,6 +69,17 @@ func NewCellWith(t testing.TB, size Pool, sources ...data.Source) (cell *admin.C
 		t.Fatalf("wall: make the cell: %v", err)
 	}
 	return cell, url
+}
+
+// RefusesParticipants says whether a cell made with these participants, in this order, is refused as a wrong list of participants.
+// It fails the test on any other failure to make the cell.
+func RefusesParticipants(t testing.TB, parts []tenancy.Participant) bool {
+	t.Helper()
+	_, err := admin.New(admin.Config{Name: "wall-participants", Pool: testlib.DataPool(t), Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)), Participants: parts})
+	if err != nil && !errors.Is(err, admin.ErrBadParticipant) {
+		t.Fatalf("wall: make the cell: %v", err)
+	}
+	return err != nil
 }
 
 // dumpOf reads every row of a table the Organization can see, as the JSON text the database makes of it.

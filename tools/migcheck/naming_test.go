@@ -37,45 +37,49 @@ func TestTheModelNamesConstraintsAsPostgreSQLDoes(t *testing.T) {
 			}
 			tables := 0
 			for _, tb := range cat {
-				if tb.schema != "probe" {
-					continue
-				}
-				tables++
-				mt := model.Table(tb.key())
-				if mt == nil {
-					t.Fatalf("the model has no table %s", tb.key())
-				}
-				var server []string
-				for _, k := range tb.constraints {
-					server = append(server, k.name)
-				}
-				modelled := mt.ConstraintNames()
-				slices.Sort(server)
-				slices.Sort(modelled)
-				if !slices.Equal(server, modelled) {
-					t.Errorf("%s: the server named its constraints %v, the model %v", tb.key(), server, modelled)
-				}
-				var indexes []string
-				for _, ix := range tb.indexes {
-					if !ix.backs {
-						indexes = append(indexes, ix.name)
-					}
-				}
-				var modelIndexes []string
-				for name, table := range model.indexes["probe"] {
-					if table == tb.name {
-						modelIndexes = append(modelIndexes, name)
-					}
-				}
-				slices.Sort(indexes)
-				slices.Sort(modelIndexes)
-				if !slices.Equal(indexes, modelIndexes) {
-					t.Errorf("%s: the server named its indexes %v, the model %v", tb.key(), indexes, modelIndexes)
+				if tb.schema == "probe" {
+					tables++
+					sameNames(t, model, tb)
 				}
 			}
 			if tables == 0 {
 				t.Fatal("the shape made no table")
 			}
 		})
+	}
+}
+
+// sameNames compares the names of one table's constraints, and of the indexes that hold none, as the server and the model have them.
+func sameNames(t *testing.T, model *Model, tb *table) {
+	t.Helper()
+	mt := model.Table(tb.key())
+	if mt == nil {
+		t.Fatalf("the model has no table %s", tb.key())
+	}
+	var server []string
+	for _, k := range tb.constraints {
+		server = append(server, k.name)
+	}
+	modelled := mt.ConstraintNames()
+	slices.Sort(server)
+	slices.Sort(modelled)
+	if !slices.Equal(server, modelled) {
+		t.Errorf("%s: the server named its constraints %v, the model %v", tb.key(), server, modelled)
+	}
+	var indexes, modelIndexes []string
+	for _, ix := range tb.indexes {
+		if !ix.backs {
+			indexes = append(indexes, ix.name)
+		}
+	}
+	for name, table := range model.indexes["probe"] {
+		if table == tb.name {
+			modelIndexes = append(modelIndexes, name)
+		}
+	}
+	slices.Sort(indexes)
+	slices.Sort(modelIndexes)
+	if !slices.Equal(indexes, modelIndexes) {
+		t.Errorf("%s: the server named its indexes %v, the model %v", tb.key(), indexes, modelIndexes)
 	}
 }
