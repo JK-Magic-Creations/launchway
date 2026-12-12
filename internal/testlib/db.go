@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/cleanup"
@@ -607,9 +608,9 @@ type OwnerAccess struct {
 }
 
 // OwnerAccessTo connects as the owner login to the database of appURL.
-func OwnerAccessTo(t testing.TB, appURL string) *OwnerAccess {
+func OwnerAccessTo(ctx context.Context, t testing.TB, appURL string) *OwnerAccess {
 	t.Helper()
-	pool, err := pgxpool.New(t.Context(), OwnerURL(t, appURL))
+	pool, err := pgxpool.New(ctx, OwnerURL(t, appURL))
 	if err != nil {
 		t.Fatalf("connect as the owner: %v", err)
 	}
@@ -684,4 +685,22 @@ func AppHandle(t testing.TB, appURL string) data.DBTX {
 	}
 	t.Cleanup(pool.Close)
 	return pool
+}
+
+// RefusedByPolicy says whether the database refused a statement for lack of privilege or by a row policy (SQLSTATE 42501).
+func RefusedByPolicy(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "42501"
+}
+
+// Describe says how a statement ended, for a message: the database's code and text, or the error's own.
+func Describe(err error) string {
+	if err == nil {
+		return "it succeeded"
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code + " " + pgErr.Message
+	}
+	return err.Error()
 }

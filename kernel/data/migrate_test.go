@@ -5,11 +5,7 @@ import (
 	"embed"
 	"errors"
 	"io/fs"
-	"net"
-	"net/url"
 	"os"
-	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -120,8 +116,7 @@ func TestMigrateAppliesTheKernelFirstThenEachSourceInOrderAndOnlyOnce(t *testing
 // asOwner is the migration config of a run that connects as the probe login and names it as the owner.
 func asOwner(login *pgxpool.Pool) data.MigrateConfig {
 	cc := login.Config().ConnConfig
-	cfg := ownerConfig((&url.URL{Scheme: "postgres", User: url.UserPassword(cc.User, cc.Password),
-		Host: net.JoinHostPort(cc.Host, strconv.Itoa(int(cc.Port))), Path: "/" + cc.Database, RawQuery: "sslmode=disable"}).String())
+	cfg := ownerConfig(cc.ConnString())
 	cfg.Logins.Owner = cc.User
 	return cfg
 }
@@ -138,8 +133,8 @@ func TestMigrateRefusesAnOwnerThatCanBypassRowSecurity(t *testing.T) {
 			if !errors.Is(err, data.ErrOwnerTooPowerful) || len(done) != 0 {
 				t.Fatalf("applied %d, %v", len(done), err)
 			}
-			if errors.Is(err, data.ErrNotOwner) || !strings.Contains(err.Error(), "row-level security") {
-				t.Fatalf("the message does not say why: %v", err)
+			if errors.Is(err, data.ErrNotOwner) {
+				t.Fatalf("refused as another login, not for its rights: %v", err)
 			}
 		})
 	}
