@@ -51,3 +51,71 @@ func TestAStatementStillGoingWhenTheFunctionIsGivenUpOnIsNotRolledBackOnItsConne
 		t.Fatalf("the next transaction ran on a connection named %q", got)
 	}
 }
+
+// A function that returns nil while a statement is still going (rows left open) must not have its transaction committed: the commit
+// would be sent on a connection that is in use. The error names the cause, nothing is written, and the connection leaves the pool.
+func TestAFunctionThatReturnsWithRowsOpenIsNotCommitted(t *testing.T) {
+	w := newWidgets(t, data.Config{MaxConns: 1, AbandonGrace: 50 * time.Millisecond})
+	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
+		if err := w.rename(ctx, tx, "never"); err != nil {
+			return err
+		}
+		_, err := tx.Query(ctx, "select 1") // never closed
+		return err
+	})
+	if !errors.Is(err, data.ErrStatementRunning) {
+		t.Fatalf("got %v, want ErrStatementRunning", err)
+	}
+	// With one connection in the pool this runs only when the abandoned one is no longer counted against it.
+	if got := w.name(t); got != "start" {
+		t.Fatalf("the rename of a function with rows open was committed: %q", got)
+	}
+}
+
+// A function that ended every statement before it returned commits as it always did.
+func TestAFunctionThatEndedEveryStatementCommits(t *testing.T) {
+	w := newWidgets(t, data.Config{MaxConns: 1})
+	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
+		if err := w.rename(ctx, tx, "kept"); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "select 1")
+		if err != nil {
+			return err
+		}
+		rows.Close()
+		return rows.Err()
+	})
+	if err != nil || w.name(t) != "kept" {
+		t.Fatalf("commit: %v, name %q", err, w.name(t))
+	}
+}
+
+// A row that is never scanned never ends its statement: the abandoned connection is closed after the grace all the same.
+func TestTheConnectionOfARowNeverScannedIsClosedAfterTheGrace(t *testing.T) {
+	w := newWidgets(t, data.Config{MaxConns: 2, Name: "never-scanned", AbandonGrace: 50 * time.Millisecond})
+	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
+		tx.QueryRow(ctx, "select 1") // never scanned
+		return nil
+	})
+	if !errors.Is(err, data.ErrStatementRunning) {
+		t.Fatalf("got %v, want ErrStatementRunning", err)
+	}
+	for range 400 {
+		var open int
+		err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+			// the connection that is running this statement is not counted
+			return tx.QueryRow(ctx, "select count(*) from pg_stat_activity where application_name = 'never-scanned' and pid <> pg_backend_pid()").Scan(&open)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if open == 0 {
+			return
+		}
+		if err := wait.For(t.Context(), "the abandoned connection to be closed", 25*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Fatal("the abandoned connection was still open ten seconds after the grace")
+}

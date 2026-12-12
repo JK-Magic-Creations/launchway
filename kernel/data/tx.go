@@ -53,6 +53,8 @@ const (
 	retryBase     = 10 * time.Millisecond
 	retryLimit    = 500 * time.Millisecond
 	rollbackLimit = 5 * time.Second
+	// abandonGrace is how long a connection whose transaction was abandoned waits for its statements to end before it is closed.
+	abandonGrace = 30 * time.Second
 )
 
 // TxOptions says how InTx runs a function. The zero value is a read-write transaction at ReadCommitted that runs once.
@@ -142,18 +144,27 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 		return err
 	}
 	done := false
-	h := &handle{tx: tx}
+	h := &handle{tx: tx, graceFor: p.grace}
+	// giveUp takes the connection out of the pool when a statement is still going, and says so; nothing is sent on a
+	// connection another goroutine is using, so the transaction is neither rolled back nor committed here: the statement's own
+	// end closes the connection (or the grace does, for a statement nobody ends), and the database rolls back what the closed
+	// connection left open.
+	giveUp := func() bool {
+		if abandoned {
+			return true
+		}
+		if !h.seal() {
+			return false
+		}
+		abandoned = true
+		err = errors.Join(err, h.abandon(ctx, conn.Hijack()))
+		return true
+	}
 	defer func() {
 		if done { // fn failed or panicked: the panic goes on after the rollback
 			return
 		}
-		if h.seal() {
-			// A statement of fn is still going: fn returned (or its caller gave up on it) without waiting for the statement to
-			// end. Nothing may be sent on a connection another goroutine is using, so the transaction is not rolled back
-			// here: the connection leaves the pool and is closed by the statement's goroutine as soon as the statement ends,
-			// and the database rolls back what the closed connection left open.
-			abandoned = true
-			err = errors.Join(err, h.abandon(ctx, conn.Hijack()))
+		if giveUp() {
 			return
 		}
 		err = errors.Join(err, rollback(ctx, tx))
@@ -167,10 +178,17 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 	if err = fn(ctx, h); err != nil {
 		return err
 	}
+	if h.isBusy() {
+		giveUp()
+		return ErrStatementRunning
+	}
 	if opts.Check != nil {
 		if err = opts.Check(ctx, h); err != nil {
 			return fmt.Errorf("%w: %w", ErrCheckFailed, err)
 		}
+	}
+	if giveUp() { // sealed: nothing may start between this look and the commit
+		return ErrStatementRunning
 	}
 	done = true // a commit that fails has ended the transaction too
 	if cerr := tx.Commit(ctx); cerr != nil {
@@ -221,10 +239,13 @@ func commitFailure(err error) error {
 type handle struct {
 	tx pgx.Tx
 
-	mu      sync.Mutex
-	busy    int          // statements, and result sets not yet closed, that are going
-	sealed  bool         // the transaction has ended: no statement may start
-	pending func() error // closes the abandoned connection; set when sealed with statements going
+	mu       sync.Mutex
+	busy     int  // statements, and result sets not yet closed, that are going
+	sealed   bool // the transaction has ended: no statement may start
+	graceFor time.Duration
+	timer    *time.Timer
+	lateErr  error        // the error of a close the grace made, told to the next statement that ends
+	pending  func() error // closes the abandoned connection; set when sealed with statements going
 }
 
 // begin marks a statement as going, or refuses it when the transaction has ended.
@@ -245,11 +266,23 @@ func (h *handle) end() error {
 	closeIt := h.sealed && h.busy == 0 && h.pending != nil
 	pending := h.pending
 	h.pending = nil
+	late := h.lateErr
+	h.lateErr = nil
+	if closeIt {
+		h.timer.Stop()
+	}
 	h.mu.Unlock()
 	if closeIt {
-		return pending()
+		return errors.Join(late, pending())
 	}
-	return nil
+	return late
+}
+
+// isBusy says whether a statement is going.
+func (h *handle) isBusy() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.busy > 0
 }
 
 // seal ends the handle's use and says whether a statement is going.
@@ -273,6 +306,20 @@ func (h *handle) abandon(ctx context.Context, conn *pgx.Conn) error {
 		return closer()
 	}
 	h.pending = closer
+	// A statement nobody ends (a row that was never scanned) would keep the connection open for ever: after the grace it is
+	// closed whatever is going.
+	h.timer = time.AfterFunc(h.graceFor, func() {
+		h.mu.Lock()
+		p := h.pending
+		h.pending = nil
+		h.mu.Unlock()
+		if p != nil {
+			err := p()
+			h.mu.Lock()
+			h.lateErr = err
+			h.mu.Unlock()
+		}
+	})
 	h.mu.Unlock()
 	return nil
 }

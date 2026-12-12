@@ -40,6 +40,9 @@ type Config struct {
 	// AcquireTimeout is the longest a transaction waits for a free connection. When every connection is held (by callers that
 	// wait for one another, say) it fails with ErrPoolExhausted after this long instead of waiting for ever.
 	AcquireTimeout time.Duration
+	// AbandonGrace is how long the connection of a transaction that was given up on while a statement was going waits for the
+	// statement to end before it is closed whatever is going (a row that was never scanned never ends); zero is the default.
+	AbandonGrace time.Duration
 }
 
 // ErrNoURL means a Config has no address.
@@ -90,6 +93,7 @@ type Pool struct {
 	pool    *pgxpool.Pool
 	limits  limits
 	acquire time.Duration
+	grace   time.Duration
 }
 
 // limits are the three timeouts, in milliseconds, as set at the start of every transaction.
@@ -141,7 +145,7 @@ func Open(ctx context.Context, cfg Config) (*Pool, error) {
 		pool.Close()
 		return nil, classify(ctx, err)
 	}
-	return &Pool{pool: pool, limits: cfg.limits(), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout)}, nil
+	return &Pool{pool: pool, limits: cfg.limits(), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace)}, nil
 }
 
 // Close closes every connection once the work using them is done.

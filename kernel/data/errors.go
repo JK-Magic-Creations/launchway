@@ -22,6 +22,10 @@ var (
 	// ErrIdleInTransaction means the transaction sat idle longer than the idle-in-transaction timeout and the
 	// database ended it.
 	ErrIdleInTransaction = errors.New("data: idle in transaction too long")
+	// ErrStatementRunning means a statement (rows left open, or work in another goroutine) was still running when the function
+	// returned. Nothing is committed: the connection is abandoned and the database rolls the transaction back. It is a bug of
+	// the caller, which must end every statement before it returns.
+	ErrStatementRunning = errors.New("data: a statement was still running when the function returned")
 	// ErrCheckFailed means the check TxOptions.Check runs before the commit refused it; the transaction was rolled back.
 	ErrCheckFailed = errors.New("data: the check before commit refused the transaction")
 	// ErrNoClock means Migrate was given no Clock.
