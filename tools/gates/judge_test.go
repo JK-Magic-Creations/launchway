@@ -90,6 +90,9 @@ func judge(t *testing.T, repo string, env []string, base string, flags ...string
 	if err := os.WriteFile(copyPath, []byte(repoFile(t, judgeScript)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if os.Getenv("JUDGE_SANDBOX") == "none" {
+		env = append(env[:len(env):len(env)], "JUDGE_SANDBOX=none")
+	}
 	return command(t, repo, env, "sh", append(append([]string{copyPath}, flags...), base)...)
 }
 
@@ -100,12 +103,16 @@ const noSandboxRefusal = "approval outcomes (3 and 4) need the sandbox"
 // namespaces but not mount a procfs has no sandbox.
 func sandboxAvailable(t *testing.T) bool {
 	t.Helper()
+	if os.Getenv("JUDGE_SANDBOX") == "none" {
+		return false
+	}
 	return command(t, t.TempDir(), nil, "bwrap", "--ro-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--dev", "/dev", "true").ok
 }
 
 // approval checks an approval outcome (exit 3 or 4) and says whether the caller has more to check. Where the sandbox is
 // there, the exit must be want. Where it is not, the judge must refuse as it documents (exit 1 and its message, and no
-// approval banner), and there is nothing further to check: the outcome cannot be reached. Neither case passes by default.
+// approval banner); the owner view is still printed, so the caller goes on to check it. Neither case passes by default. Setting
+// JUDGE_SANDBOX=none for the whole test run makes every test take the second path.
 func approval(t *testing.T, r result, want int) bool {
 	t.Helper()
 	if sandboxAvailable(t) {
@@ -114,8 +121,19 @@ func approval(t *testing.T, r result, want int) bool {
 		}
 		return true
 	}
-	if r.code != 1 || !strings.Contains(r.output, noSandboxRefusal) || strings.Contains(r.output, "OWNER APPROVAL REQUIRED") {
+	if r.code != 1 || !strings.Contains(r.output, noSandboxRefusal) || hasLine(r.output, "judge: OWNER APPROVAL REQUIRED") {
 		t.Fatalf("no sandbox here: want exit 1 and %q, got exit %d:\n%s", noSandboxRefusal, r.code, r.output)
+	}
+	return true
+}
+
+// hasLine says whether a line of the output starts with the prefix (the owner view quotes the judge's own source, so a banner is only
+// a banner at the start of a line).
+func hasLine(output, prefix string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			return true
+		}
 	}
 	return false
 }
@@ -221,7 +239,7 @@ func TestJudgeRequiresTheOwnerForProtectedPaths(t *testing.T) {
 	if !approval(t, r, 3) {
 		return
 	}
-	if !strings.Contains(r.output, "OWNER APPROVAL REQUIRED") || !strings.Contains(r.output, "| .launchway/p.yaml") {
+	if (sandboxAvailable(t) && !strings.Contains(r.output, "OWNER APPROVAL REQUIRED")) || !strings.Contains(r.output, "| .launchway/p.yaml") {
 		t.Fatalf("a protected change did not ask for the owner (exit %d):\n%s", r.code, r.output)
 	}
 	summary := repoFileAt(t, repo, "bin/judge-summary.json")
@@ -685,13 +703,20 @@ func TestJudgeStatusFourForAChangeThatNeedsItsOwnExtension(t *testing.T) {
 	if !approval(t, r, 4) {
 		return
 	}
-	for _, want := range []string{despiteBanner, "never merge this automatically", "  gate second failed:", "gate: forbidden.txt exists",
-		"| scripts/second.sh", "| quality/rules.json", "comparison-ran", `"extra/home/"`} {
+	wants := []string{"| scripts/second.sh", "| quality/rules.json", `"extra/home/"`}
+	if sandboxAvailable(t) {
+		wants = append(wants, despiteBanner, "never merge this automatically", "  gate second failed:", "gate: forbidden.txt exists", "comparison-ran")
+	}
+	for _, want := range wants {
 		if !strings.Contains(r.output, want) {
 			t.Errorf("the report lacks %q:\n%s", want, r.output)
 		}
 	}
-	if sum := summaryOf(t, repo); !strings.Contains(sum, `"approve_despite_failing_base": "yes"`) || !strings.Contains(sum, `"verdict": "fail"`) {
+	wantApprove := `"approve_despite_failing_base": "yes"`
+	if !sandboxAvailable(t) {
+		wantApprove = `"approve_despite_failing_base": "no"`
+	}
+	if sum := summaryOf(t, repo); !strings.Contains(sum, wantApprove) || !strings.Contains(sum, `"verdict": "fail"`) {
 		t.Errorf("the summary does not say so:\n%s", sum)
 	}
 }
@@ -897,9 +922,7 @@ func TestJudgeOwnerViewShowsEverythingAHostileChangeDid(t *testing.T) {
 			if !approval(t, r, 4) {
 				return
 			}
-			for _, want := range []string{despiteBanner, "+\t@echo go test -skip TestName ./...", `+    "extra/home/",`, "+* -diff", "docs/a(b).md", "+text~more text",
-				"go.sum (a line of the base was edited or removed)", "+example.invalid/x v1.0.0 h1:bbbb=",
-				"  gate second failed:", "gate: forbidden.txt exists", "lines, not truncated"} {
+			for _, want := range hostileViewWants(t) {
 				if !strings.Contains(r.output, want) {
 					t.Errorf("the owner view lacks %q:\n%s", want, r.output)
 				}
@@ -994,4 +1017,68 @@ func TestJudgeOwnerViewNeverPrintsChangeBytesRaw(t *testing.T) {
 	if ends != 1 {
 		t.Errorf("%d end markers, want 1:\n%s", ends, r.output)
 	}
+}
+
+// A change whose own code tries to overwrite the Go toolchain the judge runs with. In the sandbox the write is refused (the copy is
+// mounted read-only); without one it can succeed, and then the judge must notice and fail. Either way the judge never passes a
+// run that changed the toolchain.
+func TestJudgeToolchainCannotBeOverwrittenByTheChange(t *testing.T) {
+	tamper := "chmod -R u+w \"$GOROOT/bin\" 2>/dev/null\necho tampered > \"$GOROOT/bin/go\" 2>/dev/null\necho \"toolchain write attempted\"\n"
+	for _, env := range [][]string{nil, {"JUDGE_SANDBOX=none"}} {
+		name := "sandbox"
+		if env != nil {
+			name = "no sandbox"
+		}
+		t.Run(name, func(t *testing.T) {
+			repo := judgeRepo(t)
+			change(t, repo, map[string]string{"app-check.sh": tamper})
+			r := judgeMain(t, repo, env...)
+			wrote := strings.Contains(r.output, "changed the Go toolchain")
+			if env == nil && sandboxAvailable(t) {
+				if r.code != 0 || wrote {
+					t.Fatalf("the sandbox let the change write the toolchain (exit %d):\n%s", r.code, r.output)
+				}
+				return
+			}
+			if r.code != 1 || !wrote {
+				t.Fatalf("exit %d, want 1 naming the changed toolchain:\n%s", r.code, r.output)
+			}
+		})
+	}
+}
+
+// A change with another go line is judged with main's toolchain, never its own: a lower line passes the gates and needs the owner; a
+// higher one cannot build with main's toolchain and fails, and nothing is fetched for it.
+func TestJudgeUsesMainsToolchainWhateverTheChangeNames(t *testing.T) {
+	t.Run("a lower go line needs the owner", func(t *testing.T) {
+		repo := judgeRepo(t)
+		change(t, repo, map[string]string{"go.mod": "module example.invalid/f\n\ngo 1.21.0\n"})
+		r := judgeMain(t, repo)
+		if !approval(t, r, 3) {
+			return
+		}
+		if !strings.Contains(r.output, "go.mod (go, toolchain or tool lines)") {
+			t.Fatalf("the owner is not told about the go line:\n%s", r.output)
+		}
+	})
+	t.Run("a higher go line fails", func(t *testing.T) {
+		repo := judgeRepo(t)
+		change(t, repo, map[string]string{"go.mod": "module example.invalid/f\n\ngo 1.99.0\n"})
+		r := judgeMain(t, repo)
+		if r.code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", r.code, r.output)
+		}
+	})
+}
+
+// hostileViewWants is what the owner view of the hostile change must show: the view itself everywhere, and the report of the
+// failing gates where the sandbox let the judge reach that outcome.
+func hostileViewWants(t *testing.T) []string {
+	t.Helper()
+	wants := []string{"+\t@echo go test -skip TestName ./...", `+    "extra/home/",`, "+* -diff", "docs/a(b).md", "+text~more text",
+		"go.sum (a line of the base was edited or removed)", "+example.invalid/x v1.0.0 h1:bbbb=", "lines, not truncated"}
+	if sandboxAvailable(t) {
+		wants = append(wants, despiteBanner, "  gate second failed:", "gate: forbidden.txt exists")
+	}
+	return wants
 }

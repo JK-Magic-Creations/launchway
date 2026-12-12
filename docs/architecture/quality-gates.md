@@ -169,7 +169,7 @@ Nothing here is enforced in the database. The data-layer-specific invariants (SQ
 - **Trust root.** The judge cannot protect the file that runs it. The build platform must take the pipeline file and `scripts/ci/judge.sh` from the target branch, fetch the full history including `origin/main`, read the exit status of the script directly, and treat 3 and 4 as requiring approval. These requirements are written out in [the gates reference](../gates.md).
 - **Isolation.** With `bubblewrap` the run is read-only except for its own directories and caches, `/tmp` is private, there is no home directory, and every process dies with the run. The test PostgreSQL of a run is a throwaway container with a random password on a random loopback port, because a superuser can start programs (`COPY ... TO PROGRAM`).
 - **Caches.** The run's build cache is a copy of a warm cache that only the trusted step writes, and is discarded with the run.
-- **Network.** The judge does not unshare the network: module and tool downloads need it, so egress limits belong to the platform.
+- **Network.** The judge does not close the network, with or without the sandbox: module and tool downloads need it, and the sandbox shares the host network. Code of a change can reach what the host can reach. This is an open point; egress limits belong to the platform until a sandbox with no network exists.
 - **What the maintainer sees.** The owner view is computed from the two Git trees before any code of the change runs, in a scratch bare repository whose attributes reset every filter and diff driver. Every line from the change is printed through a sanitizer that makes control characters visible and prefixes the line with `| `.
 
 ## Scale characteristics

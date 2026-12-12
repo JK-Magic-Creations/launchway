@@ -33,8 +33,12 @@ RUN set -eu; \
 	install_go_tool misspell github.com/golangci/misspell/cmd/misspell "$MISSPELL_VERSION"; \
 	install_go_tool sqlc github.com/sqlc-dev/sqlc/cmd/sqlc "$SQLC_VERSION"; \
 	sh /usr/local/bin/install-shellcheck.sh /out/bin; \
-	touch "/out/stamps/shellcheck-$SHELLCHECK_VERSION"
+	touch "/out/stamps/shellcheck-$SHELLCHECK_VERSION"; \
+	(cd /out && sha256sum bin/* > SHA256SUMS)
 
+# The packages are pinned to exact versions, not to a snapshot of the archive: a snapshot source is a third-party host the build would
+# trust on first use with nothing to check it against, and the archive keeps only current point releases. When a pinned version has been
+# replaced the build fails here (apt cannot find it) and the pin is raised in a reviewed change; nothing is ever silently another version.
 FROM ${GO_IMAGE}
 RUN apt-get update \
 	&& apt-get install --no-install-recommends --yes \

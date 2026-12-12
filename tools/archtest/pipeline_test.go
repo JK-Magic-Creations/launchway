@@ -212,11 +212,11 @@ const (
 // never the change's. They are in the pipeline file, which the platform takes from the target branch, and not in a script
 // of the change.
 var judgeSetupLines = map[string]bool{
-	`git rev-parse --git-dir >/dev/null 2>&1 || { echo 'judge: the step has no git checkout (no .git in the workspace); the platform must give the step a checkout with an origin remote that can read main' >&2; exit 1; }`: true,
-	`git remote get-url origin >/dev/null 2>&1 || { echo 'judge: the checkout has no remote named origin; the platform must give it one that can read main' >&2; exit 1; }`:                                                  true,
-	`if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin || { echo 'judge: cannot fetch the full history from origin' >&2; exit 1; }; fi`:                                    true,
-	`git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main' || { echo 'judge: cannot fetch main from origin; the judge needs main to compare the change against' >&2; exit 1; }`:                     true,
-	`git show refs/remotes/origin/main:scripts/ci/judge.sh > /tmp/judge-of-main.sh || { echo 'judge: main has no scripts/ci/judge.sh' >&2; exit 1; }`:                                                                        true,
+	`git rev-parse --git-dir >/dev/null 2>&1 || { echo 'judge: the step has no git checkout (no .git in the workspace); the platform must give the step a checkout with an origin remote that can read main' >&2; exit 1; }`:                                                                                                   true,
+	`git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || git remote get-url origin >/dev/null 2>&1 || { echo 'judge: the checkout has neither main (refs/remotes/origin/main) nor a remote named origin to fetch it from; the platform must give it one of the two' >&2; exit 1; }`:                          true,
+	`if ! git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null && [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin || { echo 'judge: cannot fetch the full history from origin' >&2; exit 1; }; fi`:                                                              true,
+	`git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main' || { echo 'judge: cannot fetch main from origin (no credentials in the step, or no such remote); the judge needs main to compare the change against' >&2; exit 1; }`: true,
+	`git show refs/remotes/origin/main:scripts/ci/judge.sh > /tmp/judge-of-main.sh || { echo 'judge: main has no scripts/ci/judge.sh' >&2; exit 1; }`:                                                                                                                                                                          true,
 }
 
 // judgeStepFindings requires the judge step to exist, to be the first step of the file and to run only the judge

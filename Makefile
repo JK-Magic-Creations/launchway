@@ -102,14 +102,15 @@ warm: tools
 	go test -race -vet=off -count=1 -run '^$$' ./tools/archtest
 
 # The step image carries the pinned tools (deploy/images/kernel-ci/Containerfile), each with a stamp that names its version and the
-# toolchain it was built with. A tool that is there with exactly this version and toolchain is copied; anything else is installed.
+# toolchain it was built with. A tool that is there with exactly this version and toolchain is copied after its checksum (recorded when
+# the image was built, in SHA256SUMS) is verified, and a mismatch fails the target; anything else is installed.
 PREBUILT := /opt/kernel-ci/tools
 
 # $(call go-tool,name,version,module path)
 define go-tool
 $(STAMPS)/$(1)-$(2)-$(GOTOOLCHAIN):
 	@mkdir -p $(STAMPS) $(TOOLBIN)
-	$(if $(wildcard $(PREBUILT)/stamps/$(1)-$(2)-$(GOTOOLCHAIN)),cp -p $(PREBUILT)/bin/$(1) $(TOOLBIN)/$(1),GOBIN=$(TOOLBIN) GOWORK=off GOFLAGS= go install $(3)@$(2))
+	$(if $(wildcard $(PREBUILT)/stamps/$(1)-$(2)-$(GOTOOLCHAIN)),(cd $(PREBUILT) && grep " bin/$(1)$$$$" SHA256SUMS | sha256sum -c -) && cp -p $(PREBUILT)/bin/$(1) $(TOOLBIN)/$(1),GOBIN=$(TOOLBIN) GOWORK=off GOFLAGS= go install $(3)@$(2))
 	@touch $$@
 endef
 $(eval $(call go-tool,golangci-lint,$(GOLANGCI_LINT_VERSION),github.com/golangci/golangci-lint/v2/cmd/golangci-lint))
@@ -122,7 +123,7 @@ $(eval $(call go-tool,misspell,$(MISSPELL_VERSION),github.com/golangci/misspell/
 
 $(STAMPS)/shellcheck-$(SHELLCHECK_VERSION):
 	@mkdir -p $(STAMPS) $(TOOLBIN)
-	$(if $(wildcard $(PREBUILT)/stamps/shellcheck-$(SHELLCHECK_VERSION)),cp -p $(PREBUILT)/bin/shellcheck $(TOOLBIN)/shellcheck,sh scripts/security/install-shellcheck.sh $(TOOLBIN))
+	$(if $(wildcard $(PREBUILT)/stamps/shellcheck-$(SHELLCHECK_VERSION)),(cd $(PREBUILT) && grep " bin/shellcheck$$$$" SHA256SUMS | sha256sum -c -) && cp -p $(PREBUILT)/bin/shellcheck $(TOOLBIN)/shellcheck,sh scripts/security/install-shellcheck.sh $(TOOLBIN))
 	@touch $@
 
 # ---- the gates ---------------------------------------------------------------------------------
@@ -169,7 +170,7 @@ generate: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 # These two packages run here and nowhere else (the test gate leaves them out), under the same coverage floor.
 ARCH_PACKAGES := ./tools/archtest ./tools/migcheck
 ARCH_REPORT := $(CURDIR)/bin/coverage-arch.txt
-arch:
+arch: $(GATE_STAMP)
 	@mkdir -p bin
 	$(PG) go test -count=1 -race -cover $(ARCH_PACKAGES) > $(ARCH_REPORT) 2>&1 || { cat $(ARCH_REPORT); exit 1; }
 	@cat $(ARCH_REPORT)

@@ -235,10 +235,44 @@ if [ "$probe" = no ] && [ -n "$changed" ]; then owner_view; fi
 
 # ---- environment of every run ---------------------------------------------------------------------------------
 gomodcache="$(go env GOMODCACHE)"
-goroot="$(go env GOROOT)"
-gobin="$(command -v go)" || die "go is not installed"
-gopath="$(dirname "$gobin")"
+command -v go >/dev/null || die "go is not installed"
 mkdir -p "$gomodcache"
+
+# ---- the Go toolchain of every run: main's release, in a private copy no run can write -----------------------------
+# The release is the one the rules revision (main, never the change) names. It is resolved and copied here, before any code of the
+# change runs: into the judge's own state directory, mounted read-only in the sandbox. Every run has GOTOOLCHAIN=local, so no run
+# ever starts a toolchain from the module cache (which a run can write). A hash of every executable of the copy and a manifest of the
+# rest are taken now and checked after each run: a difference fails the judge.
+tcwant="$(g show "$rulesrev:go.mod" 2>/dev/null | awk '$1 == "go" { print $2; exit }')"
+tchost="$(go env GOROOT)"
+tcsource="$tchost"
+if [ -n "$tcwant" ] && [ "$(go env GOVERSION)" != "go$tcwant" ]; then
+	# A trusted step with its own private module cache: the toolchain is fetched and verified by Go's checksum database there.
+	mkdir -p "$state/tcache" "$state/tcwork"
+	if ! tcsource="$(cd "$state/tcwork" && env GOMODCACHE="$state/tcache" GOTOOLCHAIN="go$tcwant" GOWORK=off GOFLAGS=-modcacherw go env GOROOT 2>"$state/tc.log")"; then
+		die "the Go toolchain go$tcwant, which $rulesrev names, is not available: $(tr '\n' ' ' <"$state/tc.log")"
+	fi
+fi
+goroot="$state/goroot"
+cp -a "$tcsource" "$goroot" || die "the Go toolchain could not be copied"
+chmod -R a-w "$goroot"
+gopath="$goroot/bin"
+tchave="$(env -i PATH=/usr/bin:/bin GOROOT="$goroot" GOTOOLCHAIN=local GOFLAGS= HOME="$state/home" "$goroot/bin/go" env GOVERSION)" || die "the Go toolchain copy does not run"
+if [ -n "$tcwant" ] && [ "$tchave" != "go$tcwant" ]; then
+	die "the Go toolchain is $tchave, but $rulesrev names go$tcwant: the judge runs main's release or nothing"
+fi
+# tc_print: the toolchain copy as a hash: every executable and every tool binary in full, every other file by name, size and mode.
+tc_print() {
+	(cd "$goroot" && {
+		find bin pkg/tool -type f -exec sha256sum {} +
+		find . -type f -printf '%p %s %m\n'
+	} | LC_ALL=C sort | sha256sum)
+}
+tcprint="$(tc_print)"
+# tc_check: after a run, the copy is what it was.
+tc_check() {
+	[ "$(tc_print)" = "$tcprint" ] || die "a run changed the Go toolchain the judge runs with (a binary or a file of $goroot): no verdict can be trusted"
+}
 
 # The probe is the real invocation (a new /proc and /dev included): a container that can create user namespaces but not mount a
 # procfs has no sandbox, and the judge says so instead of failing every gate.
@@ -260,6 +294,7 @@ isolate() {
 			--bind "$run" "$run" --bind "$rungocache" "$rungocache" --bind "$gomodcache" "$gomodcache" \
 			"$@" </dev/null || status=$?
 		reap
+		tc_check
 		return "$status"
 	fi
 	status=0
@@ -279,6 +314,7 @@ isolate() {
 		settle_try=$((settle_try + 1))
 	done
 	reap
+	tc_check
 	return "$status"
 }
 
@@ -312,11 +348,6 @@ reap() {
 	done
 }
 
-# toolchain_of DIR: the toolchain go.mod of DIR names, or local when DIR has none (then no go command needs one).
-toolchain_of() {
-	if [ -f "$1/go.mod" ]; then awk '$1 == "go" { print "go" $2; exit }' "$1/go.mod"; else echo local; fi
-}
-
 # clean_run ISOLATED GOCACHE GOMODCACHE HOME TMP COMMAND...: only the variables named here exist for the command.
 clean_run() {
 	cr_isolated="$1" cr_gocache="$2" cr_gomod="$3" cr_home="$4" cr_tmp="$5"
@@ -332,7 +363,7 @@ clean_run() {
 	if [ "$cr_isolated" = yes ] && [ -n "${pg_url:-}" ]; then set -- "LAUNCHWAY_TEST_POSTGRES=$pg_url" "$@"; fi
 	if [ "$cr_isolated" = yes ]; then set -- "JUDGE_RUN_TOKEN=$judgetoken.$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')" "$@"; fi
 	set -- env -i "PATH=$gopath:/usr/local/bin:/usr/bin:/bin" "HOME=$cr_home" "TMPDIR=$cr_tmp" "GOTMPDIR=$cr_tmp" \
-		"GOCACHE=$cr_gocache" "GOMODCACHE=$cr_gomod" "GOTOOLCHAIN=$(toolchain_of .)" "GOWORK=off" "LC_ALL=C.UTF-8" \
+		"GOCACHE=$cr_gocache" "GOMODCACHE=$cr_gomod" "GOROOT=$goroot" "GOTOOLCHAIN=local" "GOWORK=off" "LC_ALL=C.UTF-8" \
 		"GIT_CONFIG_NOSYSTEM=1" "GIT_CONFIG_GLOBAL=/dev/null" "LAUNCHWAY_JUDGE=1" "$@"
 	if [ "$cr_isolated" = yes ]; then isolate "$@"; else "$@"; fi
 }
@@ -382,7 +413,7 @@ trusted_step() {
 	fi
 	mkdir -p "$bt_gocache" "$bt_gomod" "$bt_tree/bin"
 	if (cd "$bt_tree" && make --no-print-directory -n tools >/dev/null 2>&1); then
-		bt_key="$(g rev-parse "$rulesrev:Makefile")-$(g rev-parse --quiet --verify "$rulesrev:scripts" || echo none)-$(g rev-parse --quiet --verify "$rulesrev:tools" || echo none)-$(g rev-parse "$rulesrev:go.mod")"
+		bt_key="$tcwant-$(g rev-parse "$rulesrev:Makefile")-$(g rev-parse --quiet --verify "$rulesrev:scripts" || echo none)-$(g rev-parse --quiet --verify "$rulesrev:tools" || echo none)-$(g rev-parse "$rulesrev:go.mod")"
 		if [ "$sandbox" = bwrap ]; then toolstore="$cache/tools/$bt_key"; else toolstore="$state/tools"; fi
 		if [ ! -e "$toolstore/.complete" ]; then
 			echo "judge: building the gate tools (a trusted step, before any code of the change runs)"
@@ -783,7 +814,9 @@ fail() {
 # process namespace guarantees that nothing the run started outlives it. Without one, a process that changed its own
 # environment could not be found afterwards.
 need_sandbox() {
-	[ "$sandbox" = bwrap ] || { despite=no; fail "approval outcomes (3 and 4) need the sandbox, and this run had none: a process the run left behind cannot be ruled out"; }
+	# The owner view is printed even when the outcome cannot be given, so a run with no sandbox still shows (and its tests still check)
+	# everything the owner would be asked to decide on.
+	[ "$sandbox" = bwrap ] || { despite=no; print_owner_view; fail "approval outcomes (3 and 4) need the sandbox, and this run had none: a process the run left behind cannot be ruled out"; }
 }
 
 # print_owner_view: everything the owner decides on, from the variables computed before any run, every line of it that

@@ -12,6 +12,8 @@
     ".github/",
     "docs/.gitignore",
     "docs/.vitepress/",
+    "docs/package.json",
+    "docs/package-lock.json",
     ".gitattributes",
     ".gitignore",
     "internal/testlib/",

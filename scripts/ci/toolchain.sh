@@ -5,6 +5,12 @@
 # The Makefile, scripts/ci/go-env.sh and the judge all take the name from here, so it is derived in one place.
 set -eu
 mode="${1:-print}"
+# Under the judge the toolchain is the judge's own copy of main's release, whatever go.mod of the change says: a run must never
+# start a toolchain from the module cache, which it can write. The judge sets LAUNCHWAY_JUDGE; setting it can only make runs local.
+if [ "$mode" = print ] && [ "${LAUNCHWAY_JUDGE:-}" = 1 ]; then
+	echo local
+	exit 0
+fi
 dir="${2:-.}"
 version="$(awk '$1 == "go" { print $2; exit }' "$dir/go.mod")"
 if [ -z "$version" ]; then
@@ -26,8 +32,7 @@ check)
 		cat >&2 <<MSG
 toolchain: cannot run $want, which go.mod requires (got: $got).
 The toolchain is fetched once, with network access, into the module cache (GOMODCACHE, as golang.org/toolchain@...):
-run 'GOTOOLCHAIN=$want go version' or 'go mod download' where the network is open. A run with no network, such as the judge's
-sandbox, uses that copy of the module cache, which the judge fills before it closes the network.
+run 'GOTOOLCHAIN=$want go version' or 'go mod download' where the network is open.
 MSG
 		exit 1
 	fi

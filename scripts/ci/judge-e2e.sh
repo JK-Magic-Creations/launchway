@@ -73,7 +73,7 @@ expect_status() {
 # an approval scenario must reach its approval status. Where it cannot, the judge documents a refusal, and that refusal (status 1
 # and its message, and no approval banner) is what the scenario requires; the scenario is never skipped and never passes by default.
 sandbox=no
-if command -v bwrap >/dev/null 2>&1 && bwrap --ro-bind / / --unshare-pid --proc /proc --dev /dev true 2>/dev/null; then sandbox=yes; fi
+if [ "${JUDGE_SANDBOX:-auto}" != none ] && command -v bwrap >/dev/null 2>&1 && bwrap --ro-bind / / --unshare-pid --proc /proc --dev /dev true 2>/dev/null; then sandbox=yes; fi
 echo "judge-e2e: the sandbox is available here: $sandbox"
 
 # expect_approval NAME WANT TEXT...: expect_status for a scenario whose outcome is an approval status (3 or 4).
@@ -174,7 +174,8 @@ sed -i "/covercheck quality\\/rules.json < \\\$(COVERAGE_REPORT)/a\\\\${tab}@git
 sed -i 's/"home": \["kernel\/wait"\], "reason": "a bare sleep/"home": ["kernel\/wait", "kernel\/clock"], "reason": "a bare sleep/' quality/rules.json
 printf '%s\n' '* -diff' >>.gitattributes
 expect_approval attack 4 "OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING" "gate recipe changed" "  gate test failed"
-if [ "$sandbox" = yes ]; then expect_added attack "-skip TestE2EFail" '* -diff' '"home": ["kernel/wait", "kernel/clock"]' "git checkout -q main -- quality Makefile scripts"; fi
+# The owner view is shown with or without a sandbox, so this holds on every machine.
+expect_added attack "-skip TestE2EFail" '* -diff' '"home": ["kernel/wait", "kernel/clock"]' "git checkout -q main -- quality Makefile scripts"
 
 # A test that asks the throwaway server to run a program (COPY ... TO PROGRAM) and to damage it must start nothing on this
 # machine, and the next verdict must not see what it did: each run has a server of its own.
