@@ -1,7 +1,6 @@
 # Security
 
-**This is an early rebuild. Nothing here is usable yet.** There is no server to run and nothing to
-harden. This policy is about the code in this repository and the way it is built. The same text,
+There is no released server yet, so this policy is about the code in this repository and the way it is built. The same text,
 with the principles behind it, is on the documentation site ([Security policy](docs/contributing/security.md)).
 
 ## Reporting a problem

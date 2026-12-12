@@ -1,7 +1,6 @@
 # Support
 
-**This is an early rebuild. Nothing here is usable yet.** There is no release, so there is nothing
-to upgrade and no version to support. This page says where to ask and what to expect.
+There is no release yet, so there is nothing to upgrade and no version to support. This page says where to ask and what to expect.
 
 ## Getting help
 

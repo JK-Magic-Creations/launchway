@@ -1,18 +1,19 @@
 # Launchway
 
-Launchway is a build and delivery platform. An earlier version of Launchway had many more features, and they are being rebuilt on this foundation.
+Launchway is a build and delivery platform built from a small kernel and modules on top of it.
 
-> **This is an early rebuild. Nothing here is usable yet.**
-> There is no Git hosting, no pipeline, no web interface and nothing to install. What exists is the foundation and the checks that protect it. The [status page](docs/start/status.md) says what is built, what is in review and what is only designed. The earlier version's features are being rebuilt on this foundation, and the [roadmap](docs/roadmap.md) grows as each part lands.
+## Areas
 
-## What is in the repository today
+| Area | Maturity | Summary |
+|---|---|---|
+| Quality gates and the judge | Available | One command runs every check, every check blocks, and the judge runs the main branch's checks over a change. See [docs/gates.md](docs/gates.md). |
+| Data layer | Available | PostgreSQL access with bounded statements and transactions, three database logins, a migration runner, generated queries and a migration checker. See [docs/data.md](docs/data.md). |
+| Multi-tenancy | In review | Organizations isolated by the database. |
+| Expression language | In review | CEL, validated when saved and metered when evaluated. |
+| Job queue | In review | Durable background work, fair between Organizations. |
+| Web application | In development | A dashboard of cards, Projects, repository pages and pull requests, on preview data. |
 
-- **Quality gates and a judge.** One command runs every check, every check blocks, and the judge runs the checks of the main branch over a change so that a change cannot weaken the checks that judge it. See [docs/gates.md](docs/gates.md).
-- **A data layer on PostgreSQL.** Connections, transactions, three database logins with different rights, a migration runner, queries written as SQL and generated into typed Go, and a migration and query checker. See [docs/data.md](docs/data.md).
-- **A placeholder server** (`cmd/server`) that prints one line. It does nothing else.
-- **Named, empty places** for the rest of the kernel (`kernel/`), for modules (`modules/`), for the web shell (`web/`) and for the chart (`deploy/chart/`).
-
-Some work is not on the main branch yet and is in review on branches: tenancy (the wall between Organizations, enforced in the database), the expression language (CEL), a background job queue, and the first piece of the web shell. Until it is merged, it is not counted as built.
+"In review" means written and on a branch, not yet on the main branch. The server in `cmd/server` is a placeholder that prints one line. The [roadmap](docs/roadmap.md) lists what is current and what comes next.
 
 ## Build and check
 
@@ -26,7 +27,7 @@ make help       # the gates one by one
 ## Links
 
 - Documentation: [docs/index.md](docs/index.md), published as a site under the path `/launchway/` (see [docs/development/this-site.md](docs/development/this-site.md) to build it).
-- [Status](docs/start/status.md) and [roadmap](docs/roadmap.md)
+- [Roadmap](docs/roadmap.md)
 - [Contributing](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md), [governance](GOVERNANCE.md) and [support](SUPPORT.md)
 - [Security policy](SECURITY.md)
 - License: AGPL-3.0-only, see [LICENSE](LICENSE); see [LICENSING.md](LICENSING.md) and [COPYRIGHT](COPYRIGHT)
