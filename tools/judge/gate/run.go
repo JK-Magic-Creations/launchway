@@ -37,11 +37,15 @@ func NeedsNetwork(gate string) bool { return networkGates()[gate] }
 
 // Env is the fixed environment of a gate: nothing of the judge's own environment, and the shell and make's flags never
 // from the environment (they are on the command line).
-func Env(network bool) []string {
-	proxy := "file://" + ProxyDir + ",off"
-	if network {
-		proxy = "file://" + ProxyDir + ",https://proxy.golang.org"
+func Env(network, proxyDir bool) []string {
+	var proxies []string
+	if proxyDir {
+		proxies = append(proxies, "file://"+ProxyDir)
 	}
+	if network {
+		proxies = append(proxies, "https://proxy.golang.org")
+	}
+	proxy := strings.Join(append(proxies, "off"), ",")
 	return []string{
 		"PATH=" + GoRoot + "/bin:/usr/local/bin:/usr/bin:/bin", "HOME=" + HomeDir, "TMPDIR=" + TempDir, "GOTMPDIR=" + TempDir,
 		"GOCACHE=" + BuildCache, "GOMODCACHE=" + ModCache, "GOROOT=" + GoRoot, "GOTOOLCHAIN=local", "GOENV=off", "GOWORK=off",
@@ -119,8 +123,10 @@ func (r *Runner) Gate(ctx context.Context, name string) (res Result, err error) 
 		return Result{}, err
 	}
 	res = Result{Gate: name, Status: out.ExitCode, Output: append(out.Stdout, out.Stderr...)}
-	if res.Touched = Intact(d.src, r.Reference, r.Expected, r.Protected); res.Touched != "" {
-		return res, nil
+	if r.Reference != "" {
+		if res.Touched = Intact(d.src, r.Reference, r.Expected, r.Protected); res.Touched != "" {
+			return res, nil
+		}
 	}
 	if res.Modules, err = r.verifyModules(ctx, d, mods); err != nil || res.Modules != "" {
 		return res, err
@@ -133,7 +139,7 @@ func (r *Runner) Gate(ctx context.Context, name string) (res Result, err error) 
 
 func (r *Runner) gateSpec(d dirs, name string) (sandbox.Spec, sandbox.Overlay, error) {
 	spec := sandbox.Spec{
-		Program: "make", Args: makeArgs(name), Dir: SourceDir, Env: append(Env(NeedsNetwork(name)), r.Env...),
+		Program: "make", Args: makeArgs(name), Dir: SourceDir, Env: append(Env(NeedsNetwork(name), r.Layout.Proxy != ""), r.Env...),
 		Network: NeedsNetwork(name), Timeout: Deadline,
 		Mounts: append([]sandbox.Mount{
 			{Source: d.src, Target: SourceDir, Access: sandbox.ReadOnly},
@@ -184,7 +190,7 @@ func (r *Runner) verifyModules(ctx context.Context, d dirs, mods sandbox.Overlay
 		return "", nil
 	}
 	src := filepath.Join(d.root, "mod")
-	for _, p := range []string{src, d.home + "-verify", d.tmp + "-verify"} {
+	for _, p := range []string{d.home + "-verify", d.tmp + "-verify"} {
 		if err := os.Mkdir(p, 0o700); err != nil {
 			return "", err
 		}
@@ -202,7 +208,7 @@ func (r *Runner) verifyModules(ctx context.Context, d dirs, mods sandbox.Overlay
 	}
 	mods.Work = work
 	spec := sandbox.Spec{
-		Program: "go", Args: []string{"mod", "verify"}, Dir: SourceDir, Env: Env(false), Timeout: Deadline,
+		Program: "go", Args: []string{"mod", "verify"}, Dir: SourceDir, Env: Env(false, r.Layout.Proxy != ""), Timeout: Deadline,
 		Mounts:   append([]sandbox.Mount{{Source: src, Target: SourceDir, Access: sandbox.ReadOnly}}, r.commonMounts(check)...),
 		Overlays: []sandbox.Overlay{mods},
 	}

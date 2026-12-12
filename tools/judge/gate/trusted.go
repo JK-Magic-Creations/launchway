@@ -41,13 +41,15 @@ type Trusted struct {
 	// GoRoot is the judge's copy of the toolchain; Proxy the user's module downloads, or "".
 	GoRoot string
 	Proxy  string
+	// Objects is the judge's object directory, which an export with history reads.
+	Objects string
 	// Env is added to the environment of every step.
 	Env []string
 }
 
 // step runs one command over a fresh export of the tree.
 func (t Trusted) step(ctx context.Context, program string, args []string, network bool, mounts []sandbox.Mount, overlays []sandbox.Overlay) (res sandbox.Result, err error) {
-	r := &Runner{Work: t.Work, Layout: Layout{GoRoot: t.GoRoot, Proxy: t.Proxy}}
+	r := &Runner{Work: t.Work, Layout: Layout{GoRoot: t.GoRoot, Proxy: t.Proxy, Objects: t.Objects}}
 	d, err := r.newDirs("trusted")
 	defer func() { err = errors.Join(err, sandbox.RemoveAll(d.root)) }()
 	if err != nil {
@@ -57,7 +59,7 @@ func (t Trusted) step(ctx context.Context, program string, args []string, networ
 		return sandbox.Result{}, err
 	}
 	spec := sandbox.Spec{
-		Program: program, Args: args, Dir: SourceDir, Env: append(Env(network), t.Env...), Network: network, Timeout: Deadline,
+		Program: program, Args: args, Dir: SourceDir, Env: append(Env(network, t.Proxy != ""), t.Env...), Network: network, Timeout: Deadline,
 		Mounts: append(append([]sandbox.Mount{
 			{Source: d.src, Target: SourceDir, Access: sandbox.ReadOnly},
 			{Source: d.bin, Target: SourceDir + "/bin", Access: sandbox.Writable},
@@ -131,7 +133,8 @@ func (t Trusted) Modules(ctx context.Context, tree Tree, modules string) (err er
 		return err
 	}
 	defer func() { err = errors.Join(err, sandbox.RemoveAll(gocache)) }()
-	mods := Trusted{Sandbox: t.Sandbox, Tree: tree, Work: t.Work, GoRoot: t.GoRoot, Proxy: t.Proxy, Env: t.Env}
+	mods := t
+	mods.Tree = tree
 	for _, args := range [][]string{{"mod", "download"}, {"mod", "verify"}} {
 		res, runErr := mods.step(ctx, "go", args, true, cacheMounts(gocache, modules), nil)
 		if stepErr := failed("go "+strings.Join(args, " "), res, runErr); stepErr != nil {

@@ -1,0 +1,210 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/export"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/gate"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/sandbox"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/toolchain"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/verdict"
+)
+
+// setup is what the trusted steps made, before any code of the change runs.
+type setup struct {
+	pin       toolchain.Pin
+	goroot    string
+	store     string // the gate tools, built by the rules revision's `make tools`
+	storeHash string
+	warm      string // the warm build cache, filled by its `make warm`; "" when it has no such target
+	modules   string // the module cache of the runs, filled from go.mod and go.sum of the change
+	gates     []string
+}
+
+// complete marks a directory of the cache that was made whole; one without it is made again.
+const complete = ".complete"
+
+func randomHex() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// tree exports entries of the judge's repository, with the history of the change, into a new directory.
+func (j *judgement) tree(entries []export.Entry) gate.Tree {
+	return func(ctx context.Context, dir string) error {
+		return j.repo.Export(ctx, dir, entries, &export.History{Base: j.base, Head: j.head, Objects: gate.ObjectsDir})
+	}
+}
+
+func (j *judgement) trusted(tree gate.Tree) gate.Trusted {
+	return gate.Trusted{Sandbox: j.sb, Tree: tree, Work: j.work, GoRoot: j.setup.goroot, Proxy: j.c.proxy, Objects: j.repo.Objects()}
+}
+
+// prepare makes the toolchain, the gate tools, the gate list, the warm build cache and the module cache: everything
+// the runs need, from the rules revision, before any code of the change runs. A change whose inputs are refused gets
+// none of it: its verdict is already a failure.
+func (j *judgement) prepare(ctx context.Context) error {
+	if !j.bootstrap {
+		_, other := verdict.Split(j.headAll, j.prot)
+		gomod, _, err := j.repo.Show(ctx, j.head, "go.mod")
+		if err != nil {
+			return err
+		}
+		if why := verdict.Refused(other, gomod); why != "" {
+			j.outcome.Verdict, j.outcome.FailKind, j.outcome.Reason = false, verdict.Integrity, why
+			j.o.err.Println("judge: refused: " + verdict.Safe(why))
+			return nil
+		}
+	}
+	if err := j.toolchain(ctx); err != nil {
+		return err
+	}
+	return j.trustedSteps(ctx)
+}
+
+// toolchain copies the pinned Go release into the state directory.
+func (j *judgement) toolchain(ctx context.Context) error {
+	gomod, _, err := j.repo.Show(ctx, j.rulesrev, "go.mod")
+	if err != nil {
+		return err
+	}
+	release, err := toolchain.Release(gomod)
+	if err != nil {
+		return err
+	}
+	platform, err := toolchain.Platform()
+	if err != nil {
+		return err
+	}
+	pins, _, err := j.repo.Show(ctx, j.rulesrev, "tools/toolchain.pins")
+	if err != nil {
+		return err
+	}
+	if j.setup.pin, err = toolchain.FindPin(pins, release, platform); err != nil {
+		return err
+	}
+	// The copy is kept in the cache, read-only, under its pinned tree hash, and hashed again before every judge uses it.
+	j.setup.goroot = filepath.Join(j.c.cache, "goroot", j.setup.pin.Tree)
+	err = cached(j.setup.goroot, func(tmp string) error {
+		return toolchain.Prepare(j.setup.pin, filepath.Join(tmp, "go"), j.c.goroot, filepath.Join(j.c.archives, j.setup.pin.ArchiveName()))
+	})
+	if err != nil {
+		return err
+	}
+	j.setup.goroot = filepath.Join(j.setup.goroot, "go")
+	return toolchain.Check(j.setup.goroot, j.setup.pin)
+}
+
+// cacheKey names a directory of the cache by the release and the objects the rules revision has at the paths.
+func (j *judgement) cacheKey(ctx context.Context, paths ...string) (string, error) {
+	parts := []string{j.setup.pin.Release, j.setup.pin.Tree}
+	for _, p := range paths {
+		id, ok, err := j.repo.Object(ctx, j.rulesrev, p)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			id = "none"
+		}
+		parts = append(parts, p+"="+id)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
+	return hex.EncodeToString(sum[:16]), nil
+}
+
+// cached makes dir with make, through a new directory moved into place whole, unless it was made before.
+func cached(dir string, build func(tmp string) error) error {
+	if _, err := os.Stat(filepath.Join(dir, complete)); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(dir), filepath.Base(dir)+".build.")
+	if err != nil {
+		return err
+	}
+	if err := build(tmp); err != nil {
+		return errors.Join(err, sandbox.RemoveAll(tmp))
+	}
+	if err := os.WriteFile(filepath.Join(tmp, complete), nil, 0o600); err != nil {
+		return errors.Join(err, sandbox.RemoveAll(tmp))
+	}
+	if err := sandbox.RemoveAll(dir); err != nil {
+		return errors.Join(err, sandbox.RemoveAll(tmp))
+	}
+	if err := os.Rename(tmp, dir); err != nil {
+		// another judge put it in place first
+		_, statErr := os.Stat(filepath.Join(dir, complete))
+		return errors.Join(sandbox.RemoveAll(tmp), statErr)
+	}
+	return nil
+}
+
+// trustedSteps builds the gate tools and the warm build cache from the rules revision (kept in the cache, keyed by
+// what they are built from), reads its gate list, and fills the module cache of the runs.
+func (j *judgement) trustedSteps(ctx context.Context) error {
+	t := j.trusted(j.tree(j.revAll(j.rulesrev)))
+	toolsMods := filepath.Join(j.c.cache, "tools-gomod")
+	if err := os.MkdirAll(toolsMods, 0o700); err != nil {
+		return err
+	}
+	key, err := j.cacheKey(ctx, "Makefile", "scripts", "tools", "go.mod", "go.sum")
+	if err != nil {
+		return err
+	}
+	j.setup.store = filepath.Join(j.c.cache, "tools", key)
+	j.o.say("the gate tools (a trusted step, before any code of the change runs)")
+	if err = cached(j.setup.store, func(tmp string) error { return t.Tools(ctx, tmp, toolsMods) }); err != nil {
+		return err
+	}
+	if j.setup.storeHash, err = toolchain.TreeHash(j.setup.store); err != nil {
+		return err
+	}
+	if j.setup.gates, err = t.Gates(ctx, j.setup.store, false); err != nil {
+		return err
+	}
+	warmKey, err := j.cacheKey(ctx, "Makefile", "go.mod", "go.sum")
+	if err != nil {
+		return err
+	}
+	j.setup.warm = filepath.Join(j.c.cache, "gocache-warm", warmKey)
+	j.o.say("warming the build cache (a trusted step)")
+	if err := cached(j.setup.warm, func(tmp string) error { return t.Warm(ctx, j.setup.store, tmp, toolsMods) }); err != nil {
+		return err
+	}
+	j.setup.modules = filepath.Join(j.state, "modcache")
+	if err := os.Mkdir(j.setup.modules, 0o700); err != nil {
+		return err
+	}
+	return t.Modules(ctx, j.tree(j.modFiles()), j.setup.modules)
+}
+
+// revAll is every file of a revision.
+func (j *judgement) revAll(rev string) []export.Entry {
+	if rev == j.head {
+		return j.headAll
+	}
+	return j.baseAll
+}
+
+// modFiles are go.mod and go.sum of the change, the files the module cache of the runs is verified against.
+func (j *judgement) modFiles() []export.Entry {
+	var out []export.Entry
+	for _, e := range j.headAll {
+		if e.Path == "go.mod" || e.Path == "go.sum" {
+			out = append(out, e)
+		}
+	}
+	return out
+}

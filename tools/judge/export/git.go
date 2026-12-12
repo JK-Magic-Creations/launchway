@@ -163,6 +163,18 @@ func (s Source) Tree(ctx context.Context, rev string) ([]Entry, error) {
 	return parseTree(out)
 }
 
+// Show returns the content of a file of a revision of the source repository, and whether the file is there.
+func (s Source) Show(ctx context.Context, rev, path string) ([]byte, bool, error) {
+	if _, exited, err := s.Git.run(ctx, s.Dir, nil, "cat-file", "-e", rev+":"+path); err != nil {
+		if exited {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	out, _, err := s.Git.run(ctx, s.Dir, nil, "cat-file", "blob", rev+":"+path)
+	return out, err == nil, err
+}
+
 // WorkingTree writes the working tree (HEAD and every change on disk, untracked files included) as a tree object, using
 // a temporary index of the judge's, and returns its name.
 func (s Source) WorkingTree(ctx context.Context, head, index string) (string, error) {

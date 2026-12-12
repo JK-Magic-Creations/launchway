@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Repo is the judge's own bare repository, made in its state directory before any run.
@@ -68,6 +69,15 @@ func (r *Repo) Show(ctx context.Context, rev, path string) ([]byte, bool, error)
 	}
 	out, _, err := r.do(ctx, nil, "cat-file", "blob", rev+":"+path)
 	return out, err == nil, err
+}
+
+// Object is the name of the object at path in a revision (a tree for a directory), and whether there is one.
+func (r *Repo) Object(ctx context.Context, rev, path string) (string, bool, error) {
+	out, exited, err := r.do(ctx, nil, "rev-parse", "--verify", "--quiet", rev+":"+path)
+	if exited {
+		return "", false, nil
+	}
+	return strings.TrimSpace(string(out)), err == nil, err
 }
 
 // Diff is the full diff of the paths between two revisions: renames found, every byte as text, no external program, no
