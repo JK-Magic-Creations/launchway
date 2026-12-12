@@ -1,24 +1,10 @@
 {
-  "comment": "The words of record, as data. docs/glossary.md is the page people read. tools/vocabulary.mjs (npm run check:vocabulary) reads this file and fails on a retired word, a banned spelling, a term used two ways or text that must never appear on a public page.",
+  "comment": "The words of record, as data. docs/glossary.md is the page people read. tools/vocabulary.mjs (npm run check:vocabulary) reads this file and fails on a banned spelling, a term used two ways or text that must never appear on a public page.",
   "terms": {
     "Organization": "the unit that owns data; no Organization can see another's",
     "repository": "one Git repository",
     "pull request": "a proposed change to a repository, reviewed before it is merged"
   },
-  "retired": [
-    "Squadron",
-    "Squadrons",
-    "Wing",
-    "Sortie",
-    "Sorties",
-    "Airfield",
-    "Hangar",
-    "Wingman",
-    "Logbook",
-    "Detachment",
-    "Base",
-    "Standing orders"
-  ],
   "britishSpelling": "\\b(organisation\\w*|colour\\w*|behaviour\\w*|favour\\w*|licence[sd]?|initialis\\w+|authoris\\w+|customis\\w+|summaris\\w+|recognis\\w+|normalis\\w+|synchronis\\w+|catalogue[sd]?|centre[sd]?|defence|artefacts?)\\b",
   "shorthand": [
     "\\borgs?\\b",

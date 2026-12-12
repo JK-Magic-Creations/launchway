@@ -17,9 +17,9 @@ Launchway is built the same way.
 flowchart LR
   A["A small piece<br/>of work"] --> B["A test that fails<br/>without the fix"]
   B --> C["The gates<br/>inspect it"]
-  C --> D["Another person<br/>tries to break it"]
+  C --> D["A second reviewer<br/>tries to break it"]
   D -->|"a fault found"| A
-  D -->|"nothing found"| E["Added to the<br/>main version"]
+  D -->|"nothing found"| E["Added to the official<br/>copy"]
 ```
 
 ## Small pieces
@@ -53,7 +53,7 @@ Because the work is done in small, reviewed pieces, the badges on this site can 
 - **Merge**: adding a finished change to the main version.
 - **Gate**: an automatic check that every change must pass.
 - **Review**: someone else reading a change to look for faults.
-- **Main version**: the official, accepted copy of the code.
+- **Main version**: the official, accepted copy of the code. Changes are added to it only when they are finished.
 :::
 
 Back to [the start](index.md), or see the [glossary](../glossary.md).

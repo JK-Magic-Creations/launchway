@@ -8,7 +8,7 @@
 
 An **Organization** is one customer: a company, a team or a person. Everything the customer makes belongs to them.
 
-Picture one office building with a single front desk. Every company rents its own office. Each office has its own lock. The front desk does not hold a master key, and a visitor who is cleared for office A cannot even see where office B is. Many companies share one building, but nobody can step into another's office.
+Picture one office building with a single front desk. Every company rents its own office. Each office has its own lock. The front desk does not hand out a master key. A small, separately guarded set of administrative code can work across Organizations, and ordinary code cannot reach it. A visitor who is cleared for office A cannot even see where office B is. Many companies share one building, but nobody can step into another's office.
 
 That separation is the **wall**. In Launchway, many Organizations share the same database, and the wall keeps their information apart.
 
@@ -34,7 +34,7 @@ Launchway puts the wall in the database as well. Even if a program asks the wron
 
 **Every row is labelled.** Every table that holds a customer's information has a column that says which Organization it belongs to. The database has a rule, called **row-level security**, that says: "this connection may see only rows labelled with *its* Organization." The ordinary key the program uses cannot switch the rule off.
 
-**The front desk.** A program part never opens the database on its own. It is handed a connection that is already bound to one Organization. The name of that Organization comes in a value only the kernel can make. A function that forgets to ask for it does not even compile.
+**The front desk.** A program part never opens the database on its own. It is handed a connection already tied to one Organization. If the code forgets to say which Organization, it is rejected before it can ever run.
 
 **More safeguards.**
 
@@ -43,7 +43,7 @@ Launchway puts the wall in the database as well. Even if a program asks the wron
 | Read another Organization's rows | The database rule |
 | Add a row labelled with another Organization | The database rule, on writes |
 | Move a row to another Organization | The same rule |
-| Forget which Organization it is working for | The code will not compile |
+| Forget which Organization it is working for | The code is rejected before it can run |
 | Write while the Organization is paused or being deleted | The front desk refuses first |
 
 **An Organization's life.** An Organization is *active*, may be *suspended* (reads allowed, writes refused), and may be *deleted*. Deleting is careful: it first stops all work, then removes the information a batch at a time, and only then marks the Organization as gone. It can stop halfway and carry on later.
@@ -64,7 +64,7 @@ stateDiagram-v2
 
 Any new part that stores customer information must pass the **wall suite**. It finds every table that should be walled, and then it tries to cheat. For each question the part can ask, it asks as customer A using customer B's identifiers. Every attempt must be refused. A single leak fails the test.
 
-Other tests try to switch off the database's own safeguards, using the owner's key, and are refused. One more measures that listing an Organization's rows stays fast with 200,000 rows.
+Other tests try to switch off the database's own safeguards, using the owner's key, and are refused. One more fills a test database with 200,000 Organizations and checks that each query uses an index, so lookups stay fast.
 
 ## For engineers
 
@@ -79,7 +79,6 @@ Other tests try to switch off the database's own safeguards, using the owner's k
 - **Table**: a collection of rows of the same kind.
 - **Row-level security**: a database feature that limits which rows a connection can see.
 - **Suspended**: paused. Information can be read, but not changed.
-- **Compile**: turn code into a runnable program. Code with certain mistakes cannot be compiled.
 :::
 
 Next: [6. The expression language](the-expression-language.md).

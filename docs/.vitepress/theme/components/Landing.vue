@@ -32,12 +32,10 @@ const label = (s: string) => ({ built: 'Built', review: 'In review', building: '
   <div class="lw-landing">
     <section class="lw-hero" aria-labelledby="lw-hero-title">
       <div class="lw-hero-text">
-        <p class="lw-eyebrow">Open source · AGPL-3.0 · early rebuild</p>
+        <p class="lw-eyebrow">Open source · AGPL-3.0-only · early rebuild</p>
         <h1 id="lw-hero-title">A build and delivery platform, rebuilt from the foundation.</h1>
         <p class="lw-lead">
-          Launchway is meant to be one build and delivery platform: Git hosting, pipelines, shared libraries and
-          templates, modules and extensions, and artifact and container storage. You will be able to self-host it on
-          Kubernetes or use it as a service. Every feature will be free to everyone, and the paid part is support.
+          Launchway is a build and delivery platform. An earlier version of Launchway had many more features, and they are being rebuilt on this foundation.
         </p>
         <p class="lw-honest"><strong>This is an early rebuild. Nothing here is usable yet.</strong>
           The foundation exists. The features do not. <a :href="page('/start/status')">See exactly what exists.</a></p>

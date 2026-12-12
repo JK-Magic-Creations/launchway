@@ -47,7 +47,7 @@ sequenceDiagram
 
 **Fair sharing.** Each Organization may have only a certain number of jobs running at once, 20 by default. A paused Organization's jobs wait and do not take a clerk's time. Several **servers** (programs that do work for others) share the work by splitting the Organizations between them. If a server dies, the others take over its share.
 
-**No waiting in line for a lock.** The request side only adds new entries. It does not hold anything the clerks need. So a customer who keeps a long request open cannot slow down anyone's jobs.
+**No waiting in line for a lock.** The request side only adds new entries. Adding a job never makes the clerks wait, so a slow request cannot hold up anyone's jobs.
 
 **Failure.** A job that fails waits, then tries again. The wait doubles each time, with a little random spread, so a hundred jobs that failed together do not all come back at once. After the last try, the job is marked failed and stays visible until a person decides. A job that nobody can handle is parked with the reason, never thrown away.
 

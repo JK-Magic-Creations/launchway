@@ -69,7 +69,7 @@ Features are added **one at a time**. Each is discussed first, and none can reac
 Every page on this site has a badge:
 
 - **Built**: it exists and is covered by the checks.
-- **In review**: it is written, and colleagues are trying to find faults in it.
+- **In review**: it is written, and a second reviewer is trying to find faults in it.
 - **Being built**: someone is writing it now.
 - **Next**: it is the next thing to be built. Nothing is written.
 
@@ -79,7 +79,7 @@ Every page on this site has a badge:
 - **Feature**: something a person can do with the product, such as hosting code.
 - **Module**: the way a feature is packaged. It uses the kernel and never another module's insides.
 - **Database**: an organized store of information that a program keeps.
-- **Review**: colleagues reading a change to look for faults.
+- **Review**: a second reviewer reading a change to look for faults.
 :::
 
 Next: [3. Gates and the judge](gates-and-the-judge.md).

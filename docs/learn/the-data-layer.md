@@ -34,17 +34,17 @@ A second danger is a key that opens too much. If the program holds a key that ca
 
 **Pre-printed forms.** Each question is written once, in its own file, in the database's own question language. A tool, called a generator, turns each one into safe code. The generated code is saved with the project. A gate checks that the saved code matches what the forms produce. Writing a question in the middle of other code is refused.
 
-**One door.** All access goes through one piece of code, the data layer. It gives every conversation with the database a time limit. A question that takes too long is stopped. Waiting for a locked item is limited. A forgotten, half-finished conversation is closed. If two requests collide, the data layer tries again a few times, and then reports a clear reason.
+**One door.** All access goes through one piece of code, the data layer. It gives every conversation with the database a time limit. A question that takes too long is stopped. Waiting for a locked item is limited. A forgotten, half-finished **transaction** (a group of changes that must all succeed together or not at all) is closed. If two requests clash, the data layer stops and reports it clearly; it retries only where the code says retrying is safe.
 
-**Three keys.** The data layer works with three database logins:
+**Three keys.** The data layer works with three database **logins** (a login is a key that lets a program into the database, with set powers):
 
 | Login | What it can do |
 |---|---|
-| Owner | Changes the shape of the database, in numbered steps called migrations. Used for nothing else. |
+| Owner | Changes the shape of the database, in numbered steps called **migrations** (files that change the shape of the database, applied in order). Used for nothing else. |
 | Application | Reads and writes information. It cannot change the shape of the database. |
 | Read | Only reads. Used for reports. |
 
-The data layer refuses to open the database with a key that can do more than it needs. It checks this every time.
+The data layer refuses to open the database with a key that can do more than it needs. It checks this when the server starts.
 
 **Migrations.** A change to the shape of the database is written as a numbered file. They are applied in order, and each is recorded with a fingerprint. A file that has been used is never edited. A mistake is fixed with a new file. A checker tries every new file on a throwaway database, and refuses a file that breaks the house rules.
 

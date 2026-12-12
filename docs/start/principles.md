@@ -28,6 +28,3 @@ An Organization owns its data, and no Organization can read or change another's 
 
 There is one expression language, CEL, checked when it is saved. No other template or scripting engine is allowed, and a check refuses one. See [the expression language](../learn/the-expression-language.md). This part is in review.
 
-## Every feature free to everyone
-
-Names in the code that stand for a plan or a paid edition are refused by a check. The paid part of the project is support.

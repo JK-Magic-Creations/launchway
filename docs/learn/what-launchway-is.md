@@ -9,7 +9,7 @@ Launchway is software for software teams. It helps a team get the programs it wr
 ```mermaid
 %% alt: A journey in six steps from a person writing code, to storing it, checking it, building it, releasing it and running for customers. Launchway is meant to cover every step so that nothing is passed by hand.
 flowchart LR
-  A["A person<br/>writes a change"] --> B["The change<br/>is stored and shared"] --> C["It is reviewed<br/>by colleagues"] --> D["It is checked<br/>and tested"] --> E["It is packaged<br/>and released"] --> F["Customers<br/>use it"]
+  A["A person<br/>writes a change"] --> B["The change<br/>is stored and shared"] --> C["It is reviewed<br/>by a second reviewer"] --> D["It is checked<br/>and tested"] --> E["It is packaged<br/>and released"] --> F["Customers<br/>use it"]
 ```
 
 ## The problem
@@ -34,14 +34,7 @@ A small mistake can cost a lot. A customer might see another customer's informat
 
 ## Where Launchway fits
 
-Launchway is meant to be the order-slip system for the whole journey. The plan is to cover these areas in one product:
-
-- **Hosting code.** Keeping the program's text safe, with its full history.
-- **Pipelines.** Automatic steps that test and package a change.
-- **Shared parts.** Reusable pieces so teams do not copy the same work.
-- **Storing results.** A place for the finished packages.
-
-One team can run it on its own computers. Others will be able to use it as a service. Every feature is free to everyone. The paid part is support.
+Launchway is meant to be the order-slip system for the whole journey. An earlier version of Launchway had many more features, and they are being rebuilt on this foundation.
 
 ## What exists today
 

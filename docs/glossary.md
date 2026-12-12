@@ -126,7 +126,7 @@ A list of instructions that a computer follows.
 A file or folder that cannot be changed without the owner's approval, such as the rulebook.
 
 ### Pull request
-A request to add a branch's changes to the main text. It asks colleagues to read the change first.
+A request to add a branch's changes to the main text. It asks a second reviewer to read the change first.
 
 ### Query
 A question or an instruction sent to the database.

@@ -112,7 +112,10 @@ export default defineConfig({
       { text: 'Development', link: '/development/' },
       { text: 'Roadmap', link: '/roadmap' },
       { text: 'Glossary', link: '/glossary' },
+      { text: 'Contributing', link: '/contributing/' },
+      { text: 'Security', link: '/contributing/security' },
     ],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/JK-Magic-Creations/launchway' }],
     sidebar: {
       '/start/': [{ text: 'About', items: [{ text: 'Status', link: '/start/status' }, { text: 'Principles', link: '/start/principles' }, { text: 'Roadmap', link: '/roadmap' }] }],
       '/learn/': [{
@@ -153,6 +156,6 @@ export default defineConfig({
       }],
       '/glossary': [{ text: 'Glossary', items: [{ text: 'Glossary', link: '/glossary' }, { text: 'Vocabulary', link: '/reference/vocabulary' }] }],
     },
-    footer: { message: 'Released under the GNU Affero General Public License, version 3.' },
+    footer: { message: 'Released under AGPL-3.0-only.' },
   },
 })

@@ -1,6 +1,6 @@
 # Launchway
 
-Launchway is meant to be one platform for Git hosting, pipelines, shared libraries and templates, modules and extensions, and artifact and container storage. The aim is that you can self-host it on Kubernetes or use it as a service. Every feature will be free to everyone, and the paid part is support.
+Launchway is a build and delivery platform. An earlier version of Launchway had many more features, and they are being rebuilt on this foundation.
 
 > **This is an early rebuild. Nothing here is usable yet.**
 > There is no Git hosting, no pipeline, no web interface and nothing to install. What exists is the foundation and the checks that protect it. The [status page](docs/start/status.md) says what is built, what is in review and what is only designed. The earlier version's features are being rebuilt on this foundation, and the [roadmap](docs/roadmap.md) grows as each part lands.
@@ -29,4 +29,4 @@ make help       # the gates one by one
 - [Status](docs/start/status.md) and [roadmap](docs/roadmap.md)
 - [Contributing](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md), [governance](GOVERNANCE.md) and [support](SUPPORT.md)
 - [Security policy](SECURITY.md)
-- License: [AGPL-3.0](LICENSE); see [LICENSING.md](LICENSING.md) and [COPYRIGHT](COPYRIGHT)
+- License: AGPL-3.0-only, see [LICENSE](LICENSE); see [LICENSING.md](LICENSING.md) and [COPYRIGHT](COPYRIGHT)
