@@ -61,22 +61,24 @@ The wrapped keys are in `kernel.org_keys`, one row for each Organization, purpos
 2. `Rotate` does the same for a new version: it retires the active key of a purpose and inserts the next version. Old values open with the version the envelope names.
 3. `Rewrap` unwraps every key and wraps it under a new reference with no transaction open, then replaces the wrapped bytes in a second transaction that checks they did not change.
 4. `Shred` calls `store.Destroy` (the wrapped bytes become null and the state `destroyed`) and then `cache.bury`.
-5. `Participant().Erase` does the same destruction through `Erasure.InOrg`, as the first step of the deletion of an Organization.
+5. `Participant().Erase` does the same destruction through `Erasure.InOrg`, as the first step of the deletion of an Organization. The participant is a `tenancy.First`, so a cell that lists it anywhere but first is refused when it is made.
 
 `Provision`, `Rotate`, `Rewrap` and `Shred` open their own transactions and refuse inside one with `tenancy.ErrNested`.
 
 ## The cache
 
-Each process caches an Organization's unwrapped keys in a least-recently-used set of `CacheOrgs`, for `CacheTTL` by the injected clock, and each entry ends up to a tenth earlier by a random amount (`cache.jitter`) so refreshes spread out. A read of the store for an Organization is shared by all callers at once (`flight`), and an unwrap of one key is shared by an entry's mutex. A refresh keeps the unwrapped keys whose wrapped bytes did not change (`put`). A value that names a version the cache does not hold reloads the Organization at most once for each `minRefresh`.
+Each process caches an Organization's unwrapped keys in a least-recently-used set of `CacheOrgs`, for `CacheTTL` by the injected clock, and each entry ends up to a tenth earlier by a random amount (`cache.jitter`) so refreshes spread out. The entry's time is taken before the read of the store (`load`), so the entry ends at most `CacheTTL` after anything the read could have missed. A read of the store for an Organization is shared by all callers at once (`flight`), and an unwrap of one key is shared by an entry's mutex. Each unwrapped key (`heldKey`) carries the time it may be used until: its unwrap plus `CacheTTL`. A refresh keeps the unwrapped keys whose wrapped bytes did not change and whose time is not up (`put`); after that time `keyOf` misses and the key service is asked again, which is how a revocation, which changes no row, reaches a process that keeps the Organization warm. A value that names a version the cache does not hold reloads the Organization at most once for each `minRefresh`.
 
-`cache.bury` records the Organization in a tombstone set; `put` and `isDead` consult it, so a transaction that read live key rows before the shred cannot refill the cache and every call fails with `ErrDestroyed`. `Forget` drops an Organization's keys from memory and does not undo a shred.
+`load` reads the store only when `tenancy.ReadsCommitted` says the caller's transaction is at READ COMMITTED, where the statement sees every change committed before it began. In a REPEATABLE READ or SERIALIZABLE transaction it returns `ErrSnapshot`, since that snapshot may be older than a shred.
+
+`cache.bury` records the Organization in a tombstone set; `put` and `isDead` consult it, so a transaction that read live key rows before the shred cannot refill the cache, and every call that begins after `bury` fails with `ErrDestroyed`. A call that already held the entry when `bury` ran may finish: `unwrapped` can still ask the key service for a key of that entry (it is not kept, because `remember` keeps keys only in the Organization's current entry). `Forget` drops an Organization's keys from memory and does not undo a shred.
 
 ## Transactions and locks
 
 | Step | Transaction | Lock | Behavior when held |
 |---|---|---|---|
 | `Seal`, `Open` with keys cached | The caller's | None | None |
-| `Seal`, `Open` with keys not cached | The caller's | Read of `kernel.org_keys` rows of the bound Organization | The unwrap runs in the caller's transaction, bounded by `ProviderTimeout`; `Warm` does it before one opens |
+| `Seal`, `Open` with keys not cached | The caller's, at READ COMMITTED only | Read of `kernel.org_keys` rows of the bound Organization | The unwrap runs in the caller's transaction, bounded by `ProviderTimeout`; `Warm` does it before one opens; another isolation level gets `ErrSnapshot` |
 | `Provision`, `Rotate`, `Rewrap` read | Own, read-only | None | |
 | `Provision`, `Rotate`, `Rewrap` write | Own | Rows of the Organization's keys | A concurrent change gives `ErrConflict` |
 | `Shred`, `Participant.Erase` | Own, bound to the Organization | Row writes of its keys | A trigger refuses a later write to a destroyed row |
@@ -122,6 +124,7 @@ A read of the keys of one Organization is one indexed range read of at most `Max
 | `ErrDestroyed` | The keys were shredded | Stop; the data is gone |
 | `ErrKeyUnavailable`, `ErrKeyRevoked`, `ErrUnknownRef` | The key service failed, revoked or does not know the reference | Retry later; revoked is final |
 | `ErrConflict` | Another server changed the keys during the call | Try again |
+| `ErrSnapshot` | The keys are not in memory and the transaction keeps one snapshot | `Warm` before the transaction, or work at READ COMMITTED |
 | `ErrTooLarge` | The value is over `MaxPlaintext` | Use a blob store |
 | `tenancy.ErrNested` | A lifecycle call inside a transaction | Call it outside |
 

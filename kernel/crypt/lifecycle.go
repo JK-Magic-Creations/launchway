@@ -252,9 +252,10 @@ func (s *Service) rewrapOne(ctx context.Context, org uuid.UUID, r KeyRecord, ref
 
 // Shred destroys the Organization's keys: the wrapped bytes are removed from the store and what the Organization sealed can never
 // be read again. This process refuses the Organization for good (ErrDestroyed), even to a transaction that began before the shred
-// and still sees the keys. Another server learns of it when its copy of the keys expires (at most CacheTTL), or at once when the
-// Organization is being deleted: the door serves no transaction for it, and the sweep removes the key rows before any other
-// (docs/crypt.md). A copy of the table kept in a backup can still be unwrapped for as long as the key-encryption key lives:
+// and still sees the keys. Another server begins no Seal or Open with the keys later than CacheTTL after the shred commits: its
+// copy of the keys ends by then, and it reads them again only at READ COMMITTED, where the destroyed rows are seen. A value it
+// seals in that time can never be opened. When the Organization is being deleted the door serves no transaction for it on any
+// server, and the key participant erases before every other. A copy of the table kept in a backup can still be unwrapped for as long as the key-encryption key lives:
 // shredding is complete when the backups of the keys have expired, or the reference is revoked.
 func (s *Service) Shred(ctx context.Context, scope tenancy.Scope) error {
 	org := scope.Organization().ID()

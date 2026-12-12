@@ -32,17 +32,19 @@ Each invariant is a property a test can fail. The Test column names a test in `k
 | CRYPT-6 | A revoked key-encryption key makes `Open` fail with `ErrKeyRevoked`; a key service that is down fails with `ErrKeyUnavailable`. Nothing is cached from a failure. | `KeyProvider` errors; `Keyring.Revoke`. | `TestARevokedKeyEncryptionKeyIsACryptoShredOfWhatItProtects`, `TestAKeyringWrapsAndUnwrapsOnlyForTheSameContext` |
 | CRYPT-7 | No error, log line or formatted output of a type of the part holds a plaintext, a key or wrapped bytes. | `String` and `GoString` print the length only; the tests seal a marker and search every output. | `TestNeitherAnErrorNorALogLineCarriesAKeyOrAPlaintext`, `TestNeitherTheBytesNorTheKeyIsPrinted` |
 | CRYPT-8 | A comparison of blind indexes does not return early on a differing byte. | `crypto/subtle`. Held by review; no test measures time. | None |
-| CRYPT-9 | Keys are held unwrapped for at most the cache lifetime, and the cache is bounded by the number of Organizations. | A least-recently-used set of `CacheOrgs`, entries that end at `CacheTTL`. | `TestTheCacheIsBoundedAndExpires`, `TestReadingKeysUsesTheIndexWithManyOrganizations` |
+| CRYPT-9 | A key is used unwrapped for at most `CacheTTL` after the key service unwrapped it, and the cache is bounded by the number of Organizations. | A least-recently-used set of `CacheOrgs`; each entry ends at `CacheTTL` from before its read, and each unwrapped key at `CacheTTL` from its unwrap. | `TestTheCacheIsBoundedAndExpires`, `TestReadingKeysUsesTheIndexWithManyOrganizations` |
 | CRYPT-10 | The parser of an envelope never panics, and nothing it accepts opens unless it was sealed under the key. | The shape check is first; `FuzzParse` and a fixed-seed mutation run in `make test`. | `FuzzParse`, `TestTheParserHoldsOnMutatedEnvelopes` |
 | CRYPT-11 | Many transactions that need one Organization's keys at once make one read of the store and one call to the key service. | One flight for each Organization and one unwrap for each key. | `TestManyTransactionsThatNeedTheSameKeysMakeOneReadAndOneUnwrap`, `TestManySealsAtOnceShareOneRead` |
-| CRYPT-12 | A refresh keeps the keys whose wrapped bytes did not change, so calls to the key service follow changes of keys, not time. | Carry-over by wrapped identity in the cache. | `TestARefreshReadsTheStoreAndAsksTheKeyServiceOnlyForWhatChanged` |
+| CRYPT-12 | A read of the store keeps the keys whose wrapped bytes did not change and that were unwrapped less than `CacheTTL` ago: the key service is asked once a `CacheTTL` for each key in use, and again for a key that changed. | Carry-over by wrapped identity and unwrap time in the cache. | `TestARefreshReadsTheStoreAndAsksTheKeyServiceOnlyForWhatChangedOrOnceATTL` |
 | CRYPT-13 | `Provision`, `Rotate` and `Rewrap` make no call to the key service inside a transaction. | A read-only transaction, then the calls with none open, then a write transaction that checks nothing changed. | `TestTheKeyServiceIsNotCalledFromInsideATransactionByTheLifeCycle` |
-| CRYPT-14 | Deleting an Organization destroys its keys first: the crypt participant is listed first, and the sweep deletes no row before every participant has erased. | `Service.Participant` and `Config.Participants` order; `Sweep`. | `TestTheKeysAreDestroyedBeforeAnythingElseOfADeletedOrganizationIsErased` |
-| CRYPT-15 | After an explicit shred of a live Organization another server refuses it at the latest when its cached keys expire. | `CacheTTL`. | `TestAnotherServerRefusesAShreddedOrganizationAfterTheTTLAtMost` |
+| CRYPT-14 | Deleting an Organization destroys its keys first: a cell whose list of participants does not put the key participant first cannot be made, and the sweep deletes no row before every participant has erased. | `Service.Participant` is a `tenancy.First`; the cell refuses it anywhere but first (`ErrBadParticipant`); `Sweep`. | `TestACellWithTheKeyParticipantAnywhereButFirstIsRefused`, `TestTheKeysAreDestroyedBeforeAnythingElseOfADeletedOrganizationIsErased` |
+| CRYPT-15 | After an explicit shred of a live Organization commits, no server begins a `Seal` or an `Open` with its keys later than `CacheTTL` after the commit, also in a transaction that began before the shred. | The destroyed key rows are the committed mark; keys are read only at READ COMMITTED, and an entry's life is counted from before its read. | `TestAnExplicitShredHoldsOnAnotherServerWithinOneTTLEvenForATransactionThatBeganBefore`, `TestAnotherServerRefusesAShreddedOrganizationAfterTheTTLAtMost` |
 | CRYPT-16 | An Organization that is being deleted is refused at once on every server. | The door serves no transaction for an Organization that is suspended (for writing) or being deleted. | `TestAnotherServerStopsSealingForAnOrganizationThatIsBeingDeletedAtOnce` |
 | CRYPT-17 | One Organization cannot read the key rows of another. | `kernel.org_keys` is registered with `kernel.wall`. | `TestOneOrganizationCannotReadAnothersKeyRows` |
 | CRYPT-18 | Of many rotations at once each version is made once; the others return `ErrConflict` and write nothing. | The write transaction re-reads and compares before it writes. | `TestAtMostOneOfManyRotationsAtOnceMakesEachVersion` |
 | CRYPT-19 | A call to the key service that does not answer ends at `ProviderTimeout` with `ErrKeyUnavailable`. | A context deadline on each call. | `TestAKeyServiceThatDoesNotAnswerIsGivenUpOn` |
+| CRYPT-21 | After a key-encryption key is revoked at the key service, no process begins a `Seal` or an `Open` with a key it wraps later than `CacheTTL` after the revocation, also one that kept the Organization warm all along; the call fails with `ErrKeyRevoked`. | The unwrap time of each key (CRYPT-9). | `TestARevokedKeyEncryptionKeyStopsAProcessThatKeepsTheOrganizationWarmWithinOneTTL` |
+| CRYPT-22 | Keys are never read from the snapshot of a REPEATABLE READ or SERIALIZABLE transaction: such a transaction is served from memory, and fails with `ErrSnapshot` when the keys are not there. | `tenancy.ReadsCommitted` before every read of the store. | `TestARepeatableReadTransactionUsesTheKeysWarmedBeforeIt`, `TestAnExplicitShredHoldsOnAnotherServerWithinOneTTLEvenForATransactionThatBeganBefore` |
 | CRYPT-20 | An Organization's display name is stored only sealed and is gone with the Organization. | `kernel.organization_profiles` is walled and its column is `name_sealed`; the sweep removes the row. | `TestAnOrganizationsNameIsKeptSealedAndReadBack`, `TestTheNameOfADeletedOrganizationIsGoneWithItsKey` |
 
 ## Components
@@ -90,10 +92,16 @@ sequenceDiagram
 *Figure: the first seal for an Organization in a process reads its key rows in the caller's transaction and unwraps them; later seals use memory.*
 
 1. `Seal` checks the plaintext length against `MaxPlaintext` and the column against `SealedColumn`.
-2. It takes the Organization's active data key from the cache. When the cache has none, it reads the key rows with `keystore.List` in the caller's transaction and unwraps each key with `KeyProvider.Unwrap`, bounded by `ProviderTimeout`.
+2. It takes the Organization's active data key from the cache. When the cache has none, or its entry or key is older than `CacheTTL`, it reads the key rows with `keystore.List` in the caller's transaction and unwraps the key with `KeyProvider.Unwrap`, bounded by `ProviderTimeout`. It reads only when the transaction is at READ COMMITTED (`tenancy.ReadsCommitted`), so the read sees every change committed before it began; the entry's life is counted from a moment taken before the read.
 3. It draws a 24-byte salt, derives the message key, commitment and nonce with HKDF-SHA256, and seals with AES-256-GCM. The associated data holds the header and the binding.
 4. `Open` reads the key version from the envelope, finds that key, checks the commitment in constant time and opens.
-5. `Shred` destroys the rows in its own transaction, then buries the Organization in the cache.
+5. `Shred` destroys the rows in its own transaction, then buries the Organization in the cache. The destroyed rows are the mark every other server meets at its next read of the store: the trigger `org_keys_destroyed_stay` keeps them destroyed.
+
+### Explicit shred and revocation across servers
+
+A shred of a live Organization reaches another server through the store, not through a message. That server serves the Organization from memory until its entry ends, and the entry ends at most `CacheTTL` after a moment taken before the read that filled it. That read was at READ COMMITTED, so it saw every shred committed before it began. An entry that still holds live keys was therefore read before the shred committed, and it ends less than `CacheTTL` after the commit. A REPEATABLE READ or SERIALIZABLE transaction is never read from: its snapshot may be older than the shred. It is served from memory or fails with `ErrSnapshot`. A transaction that began before the shred therefore gets nothing newer than the entry gives it.
+
+The worst case: on a server whose clock keeps time, no `Seal` and no `Open` with the shredded keys begins later than `CacheTTL` after the shred commits (5 minutes by default). A call already under way at that moment may finish; one that waits on the key service is bounded by `ProviderTimeout`. The process that shredded refuses at once. A revoked key-encryption key has the same bound, counted from the revocation, because an unwrapped key is used for at most `CacheTTL` after its unwrap whatever the store says.
 
 ## Data model
 
@@ -128,6 +136,7 @@ erDiagram
 | A key-encryption key is revoked | The data under it is unreadable for good. | `ErrKeyRevoked` | `TestARevokedKeyEncryptionKeyIsACryptoShredOfWhatItProtects` |
 | The Organization has no key | Refused; `Provision` first. | `ErrNoKey` | `TestAnOrganizationWithoutKeysSealsNothingAndDestroyedKeysStayDestroyed` |
 | The keys were shredded | Refused for good. | `ErrDestroyed` | `TestATransactionThatStartedBeforeAShredCannotRefillTheCache` |
+| The keys are not in memory and the transaction keeps one snapshot (REPEATABLE READ, SERIALIZABLE) | Refused; `Warm` before the transaction, or work at READ COMMITTED. | `ErrSnapshot` | `TestARepeatableReadTransactionUsesTheKeysWarmedBeforeIt` |
 | A value moved to another row, column, table or Organization, or changed | Does not open. | `ErrCannotOpen` | `TestAValueSealedForOneRowOpensThereAndNowhereElse` |
 | A value longer than 4 MiB | Refused. | `ErrTooLarge` | `TestOversizeValuesAreRefused` |
 | Another server changed the keys during a lifecycle call | Nothing written. | `ErrConflict` | `TestAtMostOneOfManyRotationsAtOnceMakesEachVersion` |
@@ -141,7 +150,9 @@ erDiagram
 | Shortest envelope | 62 bytes | `MinSealedBytes` |
 | Keys of one Organization | 200 | `MaxKeys`, and a compile-time assertion that it fits the key count |
 | Organizations in the cache | 10,000 | `DefaultCacheOrgs` |
-| Lifetime of a cached key | 5 minutes, up to a tenth shorter by a random amount | `DefaultCacheTTL` |
+| Lifetime of a cached entry | 5 minutes from before its read, up to a tenth shorter by a random amount | `DefaultCacheTTL` |
+| Use of an unwrapped key | 5 minutes from its unwrap, then the key service is asked again | `DefaultCacheTTL` |
+| Last `Seal` or `Open` with shredded keys, or under a revoked key-encryption key, on another server | `CacheTTL` after the commit or the revocation, plus a call already under way | CRYPT-15, CRYPT-21 |
 | Call to the key service | 10 seconds | `DefaultProviderTimeout` |
 | Reload for an unknown key version | once a second for each Organization | `minRefresh` |
 
@@ -152,8 +163,9 @@ erDiagram
 | The nonce is derived with the key, and the key is new for each value. | A random nonce under one key (a count of messages to bound); XChaCha20-Poly1305 (not in the standard library). | One construction of the standard library and no nonce that can repeat. | One HKDF for each value; see `BenchmarkSealAndOpen64Bytes`. |
 | A key commitment in the envelope. | A plain AEAD. | A plain AEAD does not commit to its key; two keys could open one ciphertext. | 16 bytes for each value. |
 | A tombstone for each shredded Organization. | Dropping the cache entry only. | A transaction whose snapshot predates the shred would refill the cache with live keys. | A few dozen bytes for each shredded Organization for the life of the process. |
-| Keys cached unwrapped in memory. | An unwrap for each value. | Seal and open cost no round trip to the key service. | A revoked key-encryption key still opens values in a process that holds the keys, until `CacheTTL`. |
-| The key participant is first in the deletion. | The key table swept first by name. | The order is the configuration, visible and tested, and the step has its own transaction. | A deletion needs a configured participant. |
+| Keys cached unwrapped in memory, each for `CacheTTL` from its unwrap. | An unwrap for each value; keeping a key while its wrapped bytes do not change. | Seal and open cost no round trip to the key service, and a revocation, which changes no row, is still noticed. | A revoked key-encryption key still opens and seals in a process that holds a key, for up to `CacheTTL`; one unwrap for each key in use each `CacheTTL`. |
+| Keys read only at READ COMMITTED; an explicit shred is learned from the store. | Reading in any transaction; a message to every server. | The destroyed rows are a mark every server reads, with no channel to lose; a snapshot older than the shred is never trusted. | Other servers seal and open for up to `CacheTTL` after a shred; a REPEATABLE READ transaction needs `Warm` first. |
+| The key participant is a `tenancy.First`. | Order kept by the configuration and a test of it. | A cell that lists it anywhere else cannot be made, so a deletion cannot run in the wrong order. | A small, general rule in the tenancy part. |
 
 ## Verification
 
@@ -166,7 +178,8 @@ Unit tests with a pinned vector, tests of every failure above with a fake provid
 - Metadata is visible: row counts, value sizes to within 62 bytes, write times, table and column names. A blind index shows equality.
 - A sealed value can be put back where it was in an older version: the binding holds the place, not the moment.
 - A backup made before a shred keeps the wrapped keys. The shred is complete when that backup expires or the key-encryption key is revoked at the key service.
-- **Explicit shred of a live Organization:** the process that did it refuses at once. Another server opens values for up to `CacheTTL`, because nothing tells it. When the Organization is being deleted, the door refuses it on every server at once, and a transaction that began before the state changed may finish.
+- **Explicit shred of a live Organization:** the process that did it refuses at once. Another server opens and seals with the keys for up to `CacheTTL` after the shred commits (CRYPT-15), because it learns of the shred at its next read of the store. A value it seals in that time is unreadable from the start: `Open` of it fails with `ErrDestroyed`, like every other value of the Organization. When the Organization is being deleted, the door refuses it on every server at once, and a transaction that began before the state changed may finish.
+- **A seal under way across a shred:** a `Seal` that took its key before the shred, in a transaction that commits after it, writes a value nobody can open. It is not refused: refusing it would need every sealing transaction to lock the key row of the Organization so that a shred waits for it, a statement and a row lock on the path of every `Seal`, and it would still not stop a server from sealing within its `CacheTTL`.
 - An outage of the key service is not bridged: a refresh that fails is an error and a stale entry is not served past its time. A grace period is not built.
 - The first unwrap of a key in a process happens in the caller's transaction for `Seal` and `Open`. `Warm` and `IsWarm` let a caller do it first, and `ProviderTimeout` bounds it; the queue warms an Organization before its claim transaction.
 - A replay of a create request with the same key returns the first Organization and does not re-seal anything; the display name is set by a separate call.

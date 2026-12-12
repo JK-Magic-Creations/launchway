@@ -174,6 +174,7 @@ Code that runs bound to no Organization takes one of three forms.
 
 The rule `global-work` limits who may call `admin.Global`, and the reasons in use are in [Tenancy API](../../reference/tenancy-api.md#global-work-reasons). The rule `unbound-transaction` limits who may pass `Unbound`. None of the three sees a row of a walled table.
 | TEN-14 | The owner login, which owns every table, is held by the wall too: bound to no Organization it reads no row, changes none and inserts none, and bound to Organization A it reads only A's rows and cannot insert a row of another Organization or move a row to one | Database: forced row-level security | `TestTheOwnerChecksEachFindTheirOwnLooseness`, `TestTheOwnerCannotSwitchRowSecurityOff` (the wall suite, `internal/testlib/wall`; `kernel/data/migrate_test.go`) |
+| TEN-15 | The context `InOrg` gives its function says whether the transaction is at `read committed` (`ReadsCommitted`), where each statement sees everything committed before it began; any other context says no | Code (`withIsolation`) | `TestTheDoorSaysWhetherItsTransactionReadsWhatIsCommitted` |
 
 ## Failure modes
 
