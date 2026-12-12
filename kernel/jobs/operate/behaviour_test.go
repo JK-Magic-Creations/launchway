@@ -19,8 +19,14 @@ var errBoom = errors.New("boom")
 // stats reads an Organization's numbers.
 func (w *world) stats(scope tenancy.Scope) Stats {
 	w.t.Helper()
+	return w.statsAt(w.t.Context(), scope)
+}
+
+// statsAt is stats for code that has a context of its own to pass.
+func (w *world) statsAt(ctx context.Context, scope tenancy.Scope) Stats {
+	w.t.Helper()
 	var s Stats
-	err := tenancy.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+	err := tenancy.InOrg(ctx, scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		s, err = w.q.Stats(ctx, tx, scope)
 		return err
 	})

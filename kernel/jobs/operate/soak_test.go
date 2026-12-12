@@ -335,7 +335,7 @@ func (s *soak) drain(ctx context.Context) {
 		ran, committed := s.ranAll()
 		// A run on a server that was killed counts as a run, but its job is waiting for its lease or its retry: it is done when no
 		// Organization has a job left.
-		if ran == committed && s.nothingLeft() {
+		if ran == committed && s.nothingLeft(ctx) {
 			return
 		}
 		if ran == last {
@@ -351,9 +351,9 @@ func (s *soak) drain(ctx context.Context) {
 }
 
 // nothingLeft says no tenant has a job in any state.
-func (s *soak) nothingLeft() bool {
+func (s *soak) nothingLeft(ctx context.Context) bool {
 	for _, sc := range s.scopes {
-		if s.w.stats(sc) != (Stats{}) {
+		if s.w.statsAt(ctx, sc) != (Stats{}) {
 			return false
 		}
 	}
