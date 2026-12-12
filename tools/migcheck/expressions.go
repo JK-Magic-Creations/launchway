@@ -15,10 +15,11 @@ import (
 // being unknown, not for being on a list of bad things. The lists are pinned by tests: a change shows in review.
 
 // migrationFunctions are the functions a migration's expressions (CHECK, DEFAULT, index expression and predicate,
-// partition bound) may call: pure functions of their arguments, and the time functions.
+// partition bound) may call: pure functions of their arguments, and the time functions. position and substring are there for an
+// index on a part of a key (the bucket of an Organization's id, which servers share work by).
 func migrationFunctions() []string {
 	return []string{"now", "transaction_timestamp", "lower", "upper", "length", "char_length", "octet_length", "btrim", "ltrim", "rtrim",
-		"abs", "jsonb_typeof", "jsonb_array_length", "starts_with"}
+		"abs", "jsonb_typeof", "jsonb_array_length", "starts_with", "position", "substring"}
 }
 
 // applicationFunctions are the functions a query of the application may call: row and text functions, aggregates and
@@ -27,7 +28,7 @@ func applicationFunctions() []string {
 	return append(slices.Clone(migrationFunctions()), "count", "sum", "min", "max", "avg", "bool_and", "bool_or", "array_agg", "string_agg",
 		"jsonb_agg", "jsonb_build_object", "jsonb_build_array", "row_number", "rank", "dense_rank", "lag", "lead", "unnest", "array_length",
 		"cardinality", "date_part", "date_trunc", "make_interval", "to_char", "split_part", "replace", "concat", "round", "floor", "ceil",
-		"position", "substring", "greatest", "least", "extract", "timezone", "sqlc.arg", "sqlc.narg", "sqlc.slice", "sqlc.embed")
+		"greatest", "least", "extract", "timezone", "sqlc.arg", "sqlc.narg", "sqlc.slice", "sqlc.embed")
 }
 
 // systemFunctions are what the queries of the data layer's own bookkeeping and of the migration check add: catalogue
