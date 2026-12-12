@@ -361,14 +361,23 @@ func (r *sealedReader) protectedTarget(item *pg.Node) bool {
 	return false
 }
 
-// positions refuses ORDER BY, GROUP BY and DISTINCT ON by the place of a protected column in the select list (ORDER BY 1): the
-// rows are sorted or compared by it all the same. The select list of a UNION, INTERSECT or EXCEPT is its first side's.
+// positions refuses ORDER BY, GROUP BY (inside GROUPING SETS, ROLLUP and CUBE too) and DISTINCT ON by the place of a protected
+// column in the select list (ORDER BY 1): the rows are sorted or compared by it all the same. A star in the list counts as the
+// columns it stands for. The select list of a UNION, INTERSECT or EXCEPT is its first side's.
 func (r *sealedReader) positions(n *pg.SelectStmt) {
 	targets := n
 	for targets.Op != pg.SetOperation_SETOP_NONE && targets.Larg != nil {
 		targets = targets.Larg
 	}
-	check := func(clause string, node *pg.Node) {
+	places, sure := r.places(targets)
+	var check func(clause string, node *pg.Node)
+	check = func(clause string, node *pg.Node) {
+		if set := node.GetGroupingSet(); set != nil {
+			for _, inner := range set.Content {
+				check(clause, inner)
+			}
+			return
+		}
 		if node.GetSortBy() != nil {
 			node = node.GetSortBy().Node
 		}
@@ -376,9 +385,11 @@ func (r *sealedReader) positions(n *pg.SelectStmt) {
 		if !ok {
 			return
 		}
-		at := int(v.Ival.GetIval())
-		if at >= 1 && at <= len(targets.TargetList) && r.protectedTarget(targets.TargetList[at-1]) {
+		switch at := int(v.Ival.GetIval()); {
+		case at >= 1 && at <= len(places) && places[at-1]:
 			r.add("the rows are %s by place %d of the select list, which is a protected column: they are sorted or compared by it", clause, at)
+		case !sure && len(r.rows) > 0:
+			r.add("the rows are %s by place %d of a select list with a star whose columns cannot be told, over a table with a protected column: name the column", clause, at)
 		}
 	}
 	for _, s := range n.SortClause {
@@ -394,6 +405,88 @@ func (r *sealedReader) positions(n *pg.SelectStmt) {
 	}
 }
 
+// places says, for each column of the select list as PostgreSQL numbers them (a star counted as the columns it stands for), whether
+// it is a protected column; sure is false when a star stands for columns the model cannot list (a derived table, a function, a
+// join that merges columns by name).
+func (r *sealedReader) places(n *pg.SelectStmt) (places []bool, sure bool) {
+	sure = true
+	for _, item := range n.TargetList {
+		ref := item.GetResTarget().GetVal().GetColumnRef()
+		if ref == nil || len(ref.Fields) == 0 || ref.Fields[len(ref.Fields)-1].GetAStar() == nil {
+			places = append(places, r.protectedTarget(item))
+			continue
+		}
+		var cols []*ColumnInfo
+		var ok bool
+		if len(ref.Fields) == 1 {
+			cols, ok = r.fromColumns(n.FromClause)
+		} else {
+			cols, ok = r.relationColumns(n.FromClause, ref.Fields[len(ref.Fields)-2].GetString_().GetSval())
+		}
+		if !ok {
+			return places, false
+		}
+		for _, c := range cols {
+			places = append(places, protectedName(c.Name))
+		}
+	}
+	return places, sure
+}
+
+// fromColumns lists the columns a star over the FROM list stands for, in order, when the model can tell.
+func (r *sealedReader) fromColumns(from []*pg.Node) ([]*ColumnInfo, bool) {
+	var out []*ColumnInfo
+	for _, item := range from {
+		switch {
+		case item.GetRangeVar() != nil:
+			t := r.tableOf(item.GetRangeVar())
+			if t == nil {
+				return nil, false
+			}
+			out = append(out, t.Columns...)
+		case item.GetJoinExpr() != nil:
+			j := item.GetJoinExpr()
+			if len(j.UsingClause) > 0 || j.IsNatural {
+				return nil, false // the joined columns are merged: the count cannot be told by adding
+			}
+			cols, ok := r.fromColumns([]*pg.Node{j.Larg, j.Rarg})
+			if !ok {
+				return nil, false
+			}
+			out = append(out, cols...)
+		default:
+			return nil, false
+		}
+	}
+	return out, true
+}
+
+// relationColumns lists the columns of the relation a qualified star names, by its alias or its name.
+func (r *sealedReader) relationColumns(from []*pg.Node, name string) ([]*ColumnInfo, bool) {
+	var found []*ColumnInfo
+	ok := false
+	for _, item := range from {
+		visit(item.ProtoReflect(), func(m protoreflect.ProtoMessage) {
+			v, is := m.(*pg.RangeVar)
+			if !is || (v.Relname != name && (v.Alias == nil || v.Alias.Aliasname != name)) {
+				return
+			}
+			if t := r.tableOf(v); t != nil {
+				found, ok = t.Columns, true
+			}
+		})
+	}
+	return found, ok
+}
+
+// tableOf is the model's table a range names, or nil.
+func (r *sealedReader) tableOf(v *pg.RangeVar) *TableInfo {
+	if r.model == nil {
+		return nil
+	}
+	return r.model.Table(relKey(v))
+}
+
 // wholeRow refuses a reference to the whole row of a table that has a protected column: the row by its name (t), anywhere, since
 // the row is one value of a record type with the protected column inside; and t.* anywhere but as an item of the statement's own
 // select list or RETURNING, where it stands for every column, each typed by its name.
@@ -404,7 +497,7 @@ func (r *sealedReader) wholeRow(ref *pg.ColumnRef) {
 	last := ref.Fields[len(ref.Fields)-1]
 	switch {
 	case len(ref.Fields) == 1 && last.GetString_() != nil && r.rows[lastName(ref)] && !r.isColumn(lastName(ref)):
-	case !r.allowed[ref] && last.GetAStar() != nil && len(ref.Fields) == 2 && r.rows[ref.Fields[0].GetString_().GetSval()]:
+	case !r.allowed[ref] && last.GetAStar() != nil && len(ref.Fields) >= 2 && r.rows[ref.Fields[len(ref.Fields)-2].GetString_().GetSval()]:
 	default:
 		return
 	}

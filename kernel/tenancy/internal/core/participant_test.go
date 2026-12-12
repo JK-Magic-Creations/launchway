@@ -137,9 +137,9 @@ func TestNewRefusesAParticipantThatMustBeFirstAnywhereElse(t *testing.T) {
 		"two that are first": {[]Participant{keys, first{namedOnly{name: "more-keys"}}}, false},
 		// A wrapper (a decorator that logs or counts) hides the marker; the name it must keep, since the names are recorded with
 		// every deletion, still says what it is.
-		"wrapped, second": {[]Participant{blobs, struct{ Participant }{first{namedOnly{name: FirstName}}}}, false},
+		"wrapped, second":  {[]Participant{blobs, struct{ Participant }{first{namedOnly{name: FirstName}}}}, false},
 		"named so, second": {[]Participant{blobs, namedOnly{name: FirstName}}, false},
-		"wrapped, first":  {[]Participant{struct{ Participant }{first{namedOnly{name: FirstName}}}, blobs}, true},
+		"wrapped, first":   {[]Participant{struct{ Participant }{first{namedOnly{name: FirstName}}}, blobs}, true},
 	} {
 		_, err := New(Config{Name: "c1", Pool: pool, Clock: clock.NewFake(time.Unix(0, 0)), Participants: c.parts})
 		if c.ok != (err == nil) || (!c.ok && !errors.Is(err, ErrBadParticipant)) {

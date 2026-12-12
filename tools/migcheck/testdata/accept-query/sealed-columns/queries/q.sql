@@ -42,3 +42,9 @@ SELECT a.id, b.w_sealed FROM probe.t a JOIN probe.t b USING (org_id, id) WHERE a
 
 -- name: UpsertOnTheKey :exec
 INSERT INTO probe.t (org_id, id, w_sealed) VALUES (@org_id, @id, @w_sealed) ON CONFLICT (org_id, id) DO NOTHING;
+
+-- name: EveryColumnOrderedByAnIdentifierPlace :many
+SELECT * FROM probe.t WHERE org_id = @org_id ORDER BY 2;
+
+-- name: GroupedByPlacesThatAreNotProtected :many
+SELECT n, count(*) AS c FROM probe.t WHERE org_id = @org_id GROUP BY ROLLUP (1);
