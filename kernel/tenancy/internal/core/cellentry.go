@@ -85,10 +85,15 @@ func (w cellWriter) RecordCell(ctx context.Context, tx data.DBTX, e CellEntry) e
 	if err != nil {
 		return err
 	}
-	return tenancydb.New(tx).InsertCellEntry(ctx, tenancydb.InsertCellEntryParams{
+	err = tenancydb.New(tx).InsertCellEntry(ctx, tenancydb.InsertCellEntryParams{
 		ID: id, HappenedAt: at, Cell: e.Cell, Topic: e.Kind, ActorKind: e.ActorKind,
 		OperatorRef: optional(e.OperatorRef), SubjectOrgID: optional(e.SubjectOrg), Facts: facts, EntrySum: sum,
 	})
+	if IsNoPartition(err) {
+		// The database's error is kept for people to read, not unwrapped: the values are fine, so it must not read as one.
+		return fmt.Errorf("%w: %v", ErrTrailHasNoMonth, err)
+	}
+	return err
 }
 
 func optional(id uuid.UUID) *uuid.UUID {

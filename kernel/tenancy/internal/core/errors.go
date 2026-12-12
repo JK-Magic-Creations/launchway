@@ -50,6 +50,9 @@ const (
 	ErrNoReason Err = "tenancy: global work needs a reason"
 	// ErrInvalidCellEntry means an entry of the installation's trail whose kind, actor or facts are not allowed.
 	ErrInvalidCellEntry Err = "tenancy: the entry of the installation's trail is not allowed"
+	// ErrTrailHasNoMonth means no partition of the installation's trail takes an entry of this month: the months ahead ran out
+	// and global work that records cannot run until months are added. It is the server's fault, never the caller's input.
+	ErrTrailHasNoMonth Err = "tenancy: no partition of the installation's trail takes an entry of this month"
 )
 
 // NotHereError is ErrNotHere with the name of the cell the Organization lives in, for a router that wants to send the

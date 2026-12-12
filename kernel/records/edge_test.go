@@ -8,7 +8,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -22,7 +22,7 @@ var noMonths embed.FS
 // An insert into a month that has no partition is a fault of the installation: Record says ErrNoPartition, and nothing about it
 // reads as a value the caller got wrong, so an API answers it as the server's fault and not as bad input.
 func TestAMonthWithNoPartitionIsTheServersFaultNotBadInput(t *testing.T) {
-	cell := wall.NewCell(t, data.Source{Name: "nomonths", FS: noMonths, Dir: "testdata/nomonths"})
+	cell := wall.NewCell(t, wall.SourceOf("nomonths", module.Migrations{FS: noMonths, Dir: "testdata/nomonths"}))
 	scope := wall.NewOrganization(t, cell, "no-months")
 	reg := entry.NewRegistry()
 	declare(t, reg)

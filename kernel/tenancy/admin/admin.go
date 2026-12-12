@@ -93,4 +93,6 @@ const (
 	ErrBadParticipant = core.ErrBadParticipant
 	// ErrParticipantMissing is the sweep of an Organization whose deletion recorded a participant this server lacks.
 	ErrParticipantMissing = core.ErrParticipantMissing
+	// ErrTrailHasNoMonth is global work that records, refused because the installation's trail has no partition for this month.
+	ErrTrailHasNoMonth = core.ErrTrailHasNoMonth
 )

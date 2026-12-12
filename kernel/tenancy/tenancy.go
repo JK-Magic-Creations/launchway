@@ -171,6 +171,14 @@ func IsRefusedValue(err error) bool { return core.IsRefusedValue(err) }
 // IsWallViolation reports whether the database refused a write by a row-level security policy.
 func IsWallViolation(err error) bool { return core.IsWallViolation(err) }
 
+// IsNoPartition reports whether the database refused a row because no partition of its table takes it (the months ahead ran
+// out): the server's fault, never a refused value.
+func IsNoPartition(err error) bool { return core.IsNoPartition(err) }
+
+// IsViolation reports whether the database refused a statement because it broke one of its rules, as against a lost connection,
+// a time-out or a cancelled context.
+func IsViolation(err error) bool { return core.IsViolation(err) }
+
 // The errors a module can meet. Match them with errors.Is; the text is for people and never read.
 const (
 	ErrNotFound          = core.ErrNotFound

@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -87,14 +86,12 @@ func insertError(err error) error {
 	if err == nil {
 		return nil
 	}
-	kind, constraint, ok := data.Violation(err)
 	switch {
-	case !ok:
+	case !tenancy.IsViolation(err):
 		return err
-	case kind == data.PolicyViolation:
+	case tenancy.IsWallViolation(err):
 		return refusal{word: entry.ErrWrongOrganization, cause: err}
-	case kind == data.CheckViolation && constraint == "":
-		// The one check with no name: no partition of the table takes a row of this month.
+	case tenancy.IsNoPartition(err):
 		return refusal{word: ErrNoPartition, cause: err}
 	}
 	return refusal{word: ErrNotRecorded, cause: err}

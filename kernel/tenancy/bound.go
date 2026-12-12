@@ -23,3 +23,13 @@ func BoundTo(ctx context.Context, tx Tx, scope Scope) error {
 	}
 	return nil
 }
+
+// AppendOnlyTables names, with their schema, the tables that only ever grow (the data layer's pinned list): the parts that check
+// them read the names from here, since only the tenancy part reaches the data layer.
+func AppendOnlyTables() []string {
+	var out []string
+	for _, t := range data.AppendOnly() {
+		out = append(out, t.Name)
+	}
+	return out
+}

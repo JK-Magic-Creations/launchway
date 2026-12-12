@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -38,14 +37,14 @@ type Horizon struct {
 	Warn bool
 }
 
-// CheckHorizon reads from the catalogue where the months of every table that only grows end (data.AppendOnly), in tx, and holds the
+// CheckHorizon reads from the catalogue where the months of every table that only grows end (tenancy.AppendOnlyTables), in tx, and holds the
 // earliest end to now: fewer than ReadyMonths months ahead is ErrHorizon (with the Horizon, so the caller can say which table),
 // fewer than WarnMonths is a Horizon with Warn set. It reads no row of any Organization, so any transaction will do; the server's
 // start-up runs it before it says it is ready, and again on its periodic check, with the time of its clock.
 func CheckHorizon(ctx context.Context, tx tenancy.Tx, now time.Time) (Horizon, error) {
 	var names []string
-	for _, t := range data.AppendOnly() {
-		names = append(names, strings.TrimPrefix(t.Name, "kernel."))
+	for _, t := range tenancy.AppendOnlyTables() {
+		names = append(names, strings.TrimPrefix(t, "kernel."))
 	}
 	rows, err := recordsdb.New(tx).MonthsEnd(ctx, names)
 	if err != nil {

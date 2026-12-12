@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -54,7 +54,7 @@ func TestTheServerIsNotReadyWhenTheMonthsAheadRunShort(t *testing.T) {
 
 // A table whose months are all gone (every partition detached) is not ready whatever the date.
 func TestATableWithNoMonthIsNotReady(t *testing.T) {
-	cell := wall.NewCell(t, data.Source{Name: "nomonths", FS: noMonths, Dir: "testdata/nomonths"})
+	cell := wall.NewCell(t, wall.SourceOf("nomonths", module.Migrations{FS: noMonths, Dir: "testdata/nomonths"}))
 	scope := wall.NewOrganization(t, cell, "no-months")
 	h, err := horizonAt(t, scope, time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC))
 	if !errors.Is(err, records.ErrHorizon) || h.Table != "kernel.record_entries" && h.Table != "kernel.record_private" {
