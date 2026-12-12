@@ -15,6 +15,8 @@ export GOTOOLCHAIN := $(or $(shell sh scripts/ci/toolchain.sh print),$(error no 
 .DEFAULT_GOAL := help
 
 # The gates, in the order `make check` runs them: the quick ones first, then the tests.
+# One explicit limit for every `go test` of a gate: a hang still fails, but not at a ten-minute default that a loaded machine can reach.
+GO_TEST_TIMEOUT := 30m
 GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets judge-e2e test
 
 # Pinned tools. A version is an exact release; go install checks the module download against
@@ -101,8 +103,8 @@ tools: toolchain $(TOOL_STAMPS) $(GATE_STAMP)
 warm: tools
 	go build ./...
 	go vet ./...
-	go test -race -cover -vet=off -count=1 -run '^$$' $(TEST_PACKAGES)
-	go test -race -vet=off -count=1 -run '^$$' ./tools/archtest
+	go test -timeout $(GO_TEST_TIMEOUT) -race -cover -vet=off -count=1 -run '^$$' $(TEST_PACKAGES)
+	go test -timeout $(GO_TEST_TIMEOUT) -race -vet=off -count=1 -run '^$$' ./tools/archtest
 
 # The step image carries the pinned tools (deploy/images/kernel-ci/Containerfile), each with a stamp that names its version and the
 # toolchain it was built with. A tool that is there with exactly this version and toolchain is copied after its checksum (recorded when
@@ -175,7 +177,7 @@ ARCH_PACKAGES := ./tools/archtest ./tools/migcheck
 ARCH_REPORT := $(CURDIR)/bin/coverage-arch.txt
 arch: $(GATE_STAMP)
 	@mkdir -p bin
-	$(PG) go test -count=1 -race -cover $(ARCH_PACKAGES) > $(ARCH_REPORT) 2>&1 || { cat $(ARCH_REPORT); exit 1; }
+	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(ARCH_PACKAGES) > $(ARCH_REPORT) 2>&1 || { cat $(ARCH_REPORT); exit 1; }
 	@cat $(ARCH_REPORT)
 	$(TOOLBIN)/covercheck quality/rules.json < $(ARCH_REPORT)
 
@@ -208,24 +210,24 @@ TEST_PACKAGES = $(shell go list ./... | grep -v -e '/tools/archtest$$' -e '/tool
 # Longer fuzzing of the expression package than `make check` does (which only runs the seed inputs). Not a gate.
 FUZZTIME ?= 30s
 fuzz:
-	go test ./kernel/expression -run '^$$' -fuzz '^FuzzCheck$$' -fuzztime $(FUZZTIME)
-	go test ./kernel/expression -run '^$$' -fuzz '^FuzzEval$$' -fuzztime $(FUZZTIME)
+	go test -timeout $(GO_TEST_TIMEOUT) ./kernel/expression -run '^$$' -fuzz '^FuzzCheck$$' -fuzztime $(FUZZTIME)
+	go test -timeout $(GO_TEST_TIMEOUT) ./kernel/expression -run '^$$' -fuzz '^FuzzEval$$' -fuzztime $(FUZZTIME)
 
 # The periodic check of time for the expression package (not a gate, not part of make check): every bound of wall-clock
 # time in its tests is judged, and every function of its table is held to the time its charge allows (median of nine runs).
 # The gate judges no time, because time on a loaded machine is not a number a gate can be built on. Run it on a quiet machine.
 timing:
-	LAUNCHWAY_TIMING=1 go test -p 1 -count=1 ./kernel/expression
+	LAUNCHWAY_TIMING=1 go test -timeout $(GO_TEST_TIMEOUT) -p 1 -count=1 ./kernel/expression
 # The absolute figures of the job queue, alone on the machine: it prints jobs a second for each case and fails one far below the
 # figure recorded in kernel/jobs/operate/testdata/bench-figures.txt. It is not a gate: the tests count trips to the database.
 bench-jobs: tools
-	$(PG) go test -count=1 -run '^$$' -bench . -benchtime=1x ./kernel/jobs/operate
+	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -bench . -benchtime=1x ./kernel/jobs/operate
 
 test: tools
 	@mkdir -p bin
-	$(PG) go test -count=1 -race -cover $(TEST_PACKAGES) > $(COVERAGE_REPORT) 2>&1 || { cat $(COVERAGE_REPORT); exit 1; }
+	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(TEST_PACKAGES) > $(COVERAGE_REPORT) 2>&1 || { cat $(COVERAGE_REPORT); exit 1; }
 	@cat $(COVERAGE_REPORT)
 	$(TOOLBIN)/covercheck quality/rules.json < $(COVERAGE_REPORT)
 	@# The tests of memory and allocation of the expression package do not run under the race detector (it allocates more), so
 	@# the package runs once more, plain. No time is judged in either run.
-	go test -count=1 ./kernel/expression
+	go test -timeout $(GO_TEST_TIMEOUT) -count=1 ./kernel/expression
