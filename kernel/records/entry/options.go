@@ -38,7 +38,7 @@ func Resolve(opts ...Option) Settings {
 }
 
 // Maker is the Maker these settings describe.
-func (s Settings) Maker() Maker { return Maker{Registry: s.Registry, Clock: s.Clock, NewID: s.NewID} }
+func (s Settings) Maker() Maker { return Maker(s) }
 
 // TargetOfCall is what EndCall's entry is about: the Organization the call was made in.
 func TargetOfCall(org uuid.UUID) Ref { return Ref{Kind: "organization", ID: org} }

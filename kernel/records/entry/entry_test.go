@@ -119,8 +119,11 @@ func TestEveryFieldOfAnEntryChangesItsSum(t *testing.T) {
 	a, b := base, base
 	a.Operation, a.Request = "ab", ""
 	b.Operation, b.Request = "a", "b"
-	sa, _ := a.ComputeSum()
-	sb, _ := b.ComputeSum()
+	sa, aerr := a.ComputeSum()
+	sb, berr := b.ComputeSum()
+	if aerr != nil || berr != nil {
+		t.Fatal(aerr, berr)
+	}
 	if string(sa) == string(sb) {
 		t.Error("two fields that share their letters have the same sum")
 	}
@@ -143,7 +146,7 @@ func maker(reg *entry.Registry) entry.Maker {
 	n := 0
 	return entry.Maker{Registry: reg, Clock: clock.NewFake(start), NewID: func() (uuid.UUID, error) {
 		n++
-		return uuid.UUID{15: byte(n)}, nil
+		return uuid.UUID{15: byte(n & 0xff)}, nil
 	}}
 }
 

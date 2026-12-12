@@ -115,8 +115,11 @@ func TestAFrameIsMagicThenLengthAndBytesOfEachField(t *testing.T) {
 		t.Errorf("got %v, %v; want %v", got, err, want)
 	}
 	// Two different splits of the same bytes are different frames.
-	a, _ := canon.Frame("X1", []byte("ab"), []byte("c"))
-	b, _ := canon.Frame("X1", []byte("a"), []byte("bc"))
+	a, aerr := canon.Frame("X1", []byte("ab"), []byte("c"))
+	b, berr := canon.Frame("X1", []byte("a"), []byte("bc"))
+	if aerr != nil || berr != nil {
+		t.Fatal(aerr, berr)
+	}
 	if string(a) == string(b) {
 		t.Error("the frame does not tell where a field ends")
 	}

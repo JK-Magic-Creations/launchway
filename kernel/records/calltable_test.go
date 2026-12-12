@@ -162,22 +162,9 @@ func collectrecordsdbListEntriesOfActorParams(dst *[]string, v recordsdb.ListEnt
 	call.ID(dst, v.BeforeID)
 }
 
+// The rows of the four reads have the same columns, so one function reads them all.
 func collectrecordsdbListEntriesOfActorRow(dst *[]string, v recordsdb.ListEntriesOfActorRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbListEntriesRow(dst, recordsdb.ListEntriesRow(v))
 }
 
 func makerecordsdbListEntriesOfKindParams(v call.Values) recordsdb.ListEntriesOfKindParams {
@@ -195,22 +182,9 @@ func collectrecordsdbListEntriesOfKindParams(dst *[]string, v recordsdb.ListEntr
 	call.ID(dst, v.BeforeID)
 }
 
+// The rows of the four reads have the same columns, so one function reads them all.
 func collectrecordsdbListEntriesOfKindRow(dst *[]string, v recordsdb.ListEntriesOfKindRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbListEntriesRow(dst, recordsdb.ListEntriesRow(v))
 }
 
 func makerecordsdbListEntriesOfTargetParams(v call.Values) recordsdb.ListEntriesOfTargetParams {
@@ -228,20 +202,7 @@ func collectrecordsdbListEntriesOfTargetParams(dst *[]string, v recordsdb.ListEn
 	call.ID(dst, v.BeforeID)
 }
 
+// The rows of the four reads have the same columns, so one function reads them all.
 func collectrecordsdbListEntriesOfTargetRow(dst *[]string, v recordsdb.ListEntriesOfTargetRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbListEntriesRow(dst, recordsdb.ListEntriesRow(v))
 }

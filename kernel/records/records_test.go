@@ -47,7 +47,7 @@ func ids() func() (uuid.UUID, error) {
 	n := 0
 	return func() (uuid.UUID, error) {
 		n++
-		return uuid.UUID{0: 0x01, 1: 0x92, 6: 0x70, 8: 0x80, 14: byte(n >> 8), 15: byte(n)}, nil
+		return uuid.UUID{0: 0x01, 1: 0x92, 6: 0x70, 8: 0x80, 14: byte(n >> 8 & 0xff), 15: byte(n & 0xff)}, nil
 	}
 }
 
@@ -80,7 +80,7 @@ func tombstone(facts map[string]any) entry.Entry {
 }
 
 // trail reads every entry of the scope's Organization, newest first.
-func (w *world) trail(t *testing.T, scope tenancy.Scope, q records.Query) []entry.Row {
+func (*world) trail(t *testing.T, scope tenancy.Scope, q records.Query) []entry.Row {
 	t.Helper()
 	var out []entry.Row
 	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
@@ -111,6 +111,19 @@ func TestAnEntryIsWrittenWithTheActorTheCallAndTheClockOfTheWriter(t *testing.T)
 		t.Fatalf("%d entries", len(got))
 	}
 	r := got[0]
+	checkFields(t, w, r)
+	checkTimes(t, w, r)
+	if sum, err := r.ComputeSum(); err != nil || string(sum) != string(r.Sum) {
+		t.Errorf("the stored sum is not the sum of the stored entry: %v", err)
+	}
+	if n := len(w.trail(t, w.b, records.Query{})); n != 0 {
+		t.Errorf("the other Organization sees %d entries", n)
+	}
+}
+
+// checkFields holds the entry to what the context, the call and the declaration gave it.
+func checkFields(t *testing.T, w *world, r entry.Row) {
+	t.Helper()
 	if r.OrgID != w.a.Organization().ID() || r.Kind != tombstoned || r.Outcome != entry.Succeeded || r.Actor.Ref != person || r.Actor.Kind != entry.ActorPerson ||
 		r.Actor.Via != entry.ViaSession || r.Operation != "blob.object.delete" || r.Request != "r-1" || r.Target != (entry.Ref{Kind: "blob.object", ID: thing}) {
 		t.Errorf("the entry is %+v", r)
@@ -118,11 +131,15 @@ func TestAnEntryIsWrittenWithTheActorTheCallAndTheClockOfTheWriter(t *testing.T)
 	if string(r.Facts) != `{"bytes":9,"held":false,"store":"main","until":"2027-01-02T03:04:05.000006Z"}` {
 		t.Errorf("facts %s", r.Facts)
 	}
+}
+
+// checkTimes holds the two clocks apart: the writer's says when it happened, the database's says which month it belongs to.
+func checkTimes(t *testing.T, w *world, r entry.Row) {
+	t.Helper()
 	if !r.At.Equal(fakeStart.Truncate(time.Microsecond)) {
 		t.Errorf("at %v is not the clock's %v", r.At, fakeStart)
 	}
-	// The database's clock, not the writer's, says which month the entry belongs to: the bounds around the writer's time (in
-	// 2020, where no partition exists) hold nothing, and the bounds around txn_at hold the entry.
+	// The bounds around the writer's time (in 2020, where no partition exists) hold nothing, and the bounds around txn_at hold the entry.
 	if r.TxnAt.Year() < 2026 || r.TxnAt.Equal(r.At) {
 		t.Errorf("txn_at %v is not the database's time", r.TxnAt)
 	}
@@ -131,12 +148,6 @@ func TestAnEntryIsWrittenWithTheActorTheCallAndTheClockOfTheWriter(t *testing.T)
 	}
 	if n := len(w.trail(t, w.a, records.Query{From: r.TxnAt, Until: r.TxnAt.Add(time.Microsecond)})); n != 1 {
 		t.Errorf("the database's time found %d entries", n)
-	}
-	if sum, err := r.ComputeSum(); err != nil || string(sum) != string(r.Sum) {
-		t.Errorf("the stored sum is not the sum of the stored entry: %v", err)
-	}
-	if n := len(w.trail(t, w.b, records.Query{})); n != 0 {
-		t.Errorf("the other Organization sees %d entries", n)
 	}
 }
 
@@ -288,18 +299,7 @@ func TestTheTrailIsReadByTargetActorKindAndTimeInPages(t *testing.T) {
 	if n := len(w.trail(t, w.a, records.Query{Kind: "blob.nothing"})); n != 0 {
 		t.Errorf("by another kind: %d", n)
 	}
-	// Newest first, in pages, no entry twice and none left out.
-	var seen []uuid.UUID
-	for before := uuid.Nil; ; {
-		page := w.trail(t, w.a, records.Query{Target: thing, Before: before, Limit: 2})
-		for _, r := range page {
-			seen = append(seen, r.ID)
-		}
-		if len(page) < 2 {
-			break
-		}
-		before = page[len(page)-1].ID
-	}
+	seen := pagesOfTarget(t, w)
 	if len(seen) != 5 || !slices.IsSortedFunc(seen, func(a, b uuid.UUID) int { return strings.Compare(b.String(), a.String()) }) {
 		t.Errorf("the pages hold %v", seen)
 	}
@@ -312,8 +312,30 @@ func TestTheTrailIsReadByTargetActorKindAndTimeInPages(t *testing.T) {
 	}
 }
 
+// pagesOfTarget reads the history of the target in pages of two, newest first.
+func pagesOfTarget(t *testing.T, w *world) []uuid.UUID {
+	t.Helper()
+	var seen []uuid.UUID
+	for before := uuid.Nil; ; {
+		page := w.trail(t, w.a, records.Query{Target: thing, Before: before, Limit: 2})
+		for _, r := range page {
+			seen = append(seen, r.ID)
+		}
+		if len(page) < 2 {
+			return seen
+		}
+		before = page[len(page)-1].ID
+	}
+}
+
+func TestNewRefusesNoClock(t *testing.T) {
+	if _, err := records.New(entry.NewRegistry()); !errors.Is(err, records.ErrNoClock) {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestNewRefusesNoRegistry(t *testing.T) {
-	if _, err := records.New(nil); !errors.Is(err, records.ErrNoRegistry) {
+	if _, err := records.New(nil, entry.WithClock(clock.NewFake(fakeStart))); !errors.Is(err, records.ErrNoRegistry) {
 		t.Errorf("got %v", err)
 	}
 }

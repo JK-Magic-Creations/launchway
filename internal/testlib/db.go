@@ -652,7 +652,7 @@ const (
 	OwnerMoveRow = "owner_move_row"
 	// OwnerTruncate empties the table; OwnerUpdateID sets the id column of every row to itself. Both are for the tables that only grow, where the
 	// database must refuse the statement whatever rows there are.
-	OwnerTruncate   = "owner_truncate"
+	OwnerTruncate = "owner_truncate"
 	OwnerUpdateID = "owner_update_id"
 )
 

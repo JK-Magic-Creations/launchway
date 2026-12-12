@@ -112,7 +112,7 @@ func cellFacts(facts map[string]any) ([]byte, error) {
 	}
 	text, err := canon.Marshal(facts)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidCellEntry, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidCellEntry, err)
 	}
 	if len(text) > maxCellFactsBytes {
 		return nil, fmt.Errorf("%w: the facts take %d bytes", ErrInvalidCellEntry, len(text))

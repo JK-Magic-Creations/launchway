@@ -194,7 +194,7 @@ func factsOf(spec Spec, facts map[string]any) ([]byte, error) {
 		}
 		j, err := jsonOf(f, v)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s.%s: %v", ErrNotAllowedField, spec.Kind, name, err)
+			return nil, fmt.Errorf("%w: %s.%s: %w", ErrNotAllowedField, spec.Kind, name, err)
 		}
 		out[name] = j
 	}
@@ -215,24 +215,9 @@ const TimeLayout = "2006-01-02T15:04:05.000000Z"
 func jsonOf(f Field, v any) (any, error) {
 	switch f.Type {
 	case FieldString:
-		s, ok := v.(string)
-		if !ok {
-			return nil, fmt.Errorf("a string is wanted, not %T", v)
-		}
-		limit := f.Max
-		if limit == 0 {
-			limit = DefaultStringMax
-		}
-		if len(s) > limit || !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
-			return nil, fmt.Errorf("text of at most %d bytes, valid UTF-8, without a zero byte", limit)
-		}
-		return s, nil
+		return stringFact(f, v)
 	case FieldInt:
-		n, ok := v.(int64)
-		if !ok || n > canon.MaxSafeInteger || n < -canon.MaxSafeInteger {
-			return nil, fmt.Errorf("an int64 within 2^53 is wanted, not %T %v", v, v)
-		}
-		return n, nil
+		return intFact(v)
 	case FieldBool:
 		b, ok := v.(bool)
 		if !ok {
@@ -253,4 +238,27 @@ func jsonOf(f Field, v any) (any, error) {
 		return t.UTC().Format(TimeLayout), nil
 	}
 	return nil, fmt.Errorf("the fact has the type %q", f.Type)
+}
+
+func stringFact(f Field, v any) (any, error) {
+	s, ok := v.(string)
+	if !ok {
+		return nil, fmt.Errorf("a string is wanted, not %T", v)
+	}
+	limit := f.Max
+	if limit == 0 {
+		limit = DefaultStringMax
+	}
+	if len(s) > limit || !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
+		return nil, fmt.Errorf("text of at most %d bytes, valid UTF-8, without a zero byte", limit)
+	}
+	return s, nil
+}
+
+func intFact(v any) (any, error) {
+	n, ok := v.(int64)
+	if !ok || n > canon.MaxSafeInteger || n < -canon.MaxSafeInteger {
+		return nil, fmt.Errorf("an int64 within 2^53 is wanted, not %T %v", v, v)
+	}
+	return n, nil
 }

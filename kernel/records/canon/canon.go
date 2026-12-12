@@ -5,7 +5,6 @@ package canon
 
 import (
 	"bytes"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -246,7 +245,8 @@ func Frame(magic string, fields ...[]byte) ([]byte, error) {
 	out := make([]byte, 0, size)
 	out = append(out, magic...)
 	for _, f := range fields {
-		out = binary.BigEndian.AppendUint32(out, uint32(len(f)))
+		n := len(f) // at most MaxUint32, checked above
+		out = append(out, byte(n>>24&0xff), byte(n>>16&0xff), byte(n>>8&0xff), byte(n&0xff))
 		out = append(out, f...)
 	}
 	return out, nil
