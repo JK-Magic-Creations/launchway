@@ -149,13 +149,14 @@ func (p Podman) run(ctx context.Context, name, data, pwDir, sock string) error {
 	return nil
 }
 
-// allowLogins lets the run's login in with its password over the socket and the published port, and nothing else.
+// allowLogins lets every role in with its password, over the socket and the published port: the tests make roles of
+// their own. No role gets in without a password.
 func allowLogins(data string) error {
 	root, err := os.OpenRoot(data)
 	if err != nil {
 		return err
 	}
-	return errors.Join(root.WriteFile("pg/pg_hba.conf", []byte("local all "+Login+" scram-sha-256\nhost all "+Login+" all scram-sha-256\n"), 0o600), root.Close())
+	return errors.Join(root.WriteFile("pg/pg_hba.conf", []byte("local all all scram-sha-256\nhost all all all scram-sha-256\n"), 0o600), root.Close())
 }
 
 // port is the loopback address the server's port is published on.
