@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"sort"
 	"strconv"
@@ -29,6 +30,8 @@ var (
 	ErrType = errors.New("canon: a value with no canonical JSON form")
 	// ErrTooLong means a field of a frame that is longer than four bytes can say.
 	ErrTooLong = errors.New("canon: a field longer than 4 GiB")
+	// ErrDuplicateKey means a JSON object that names a key twice.
+	ErrDuplicateKey = errors.New("canon: a key named twice in one object")
 )
 
 // Marshal returns the canonical JSON text of v. v is built of nil, bool, string, the integer types, float64,
@@ -42,18 +45,130 @@ func Marshal(v any) ([]byte, error) {
 }
 
 // FromJSON reads a JSON text and writes it canonically: what a database that stores jsonb gives back is brought to the
-// bytes the writer hashed.
+// bytes the writer hashed. It refuses what a lenient reader would change without a word, so that what it writes is what the
+// text says: a key named twice in one object (ErrDuplicateKey), bytes that are not UTF-8 or an escape that is half of a
+// surrogate pair (ErrString), and a whole number written beyond MaxSafeInteger (ErrNumber).
 func FromJSON(text []byte) ([]byte, error) {
-	dec := json.NewDecoder(bytes.NewReader(text))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
+	if !utf8.Valid(text) {
+		return nil, ErrString
+	}
+	if err := checkEscapes(text); err != nil {
 		return nil, err
 	}
-	if dec.More() {
+	dec := json.NewDecoder(bytes.NewReader(text))
+	dec.UseNumber()
+	v, err := readValue(dec)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w: text after the value", ErrType)
 	}
 	return Marshal(v)
+}
+
+// readValue reads one value token by token, so that an object that names a key twice is seen, and checks every number.
+func readValue(dec *json.Decoder) (any, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	switch x := tok.(type) {
+	case json.Delim:
+		switch x {
+		case '{':
+			return readObject(dec)
+		case '[':
+			return readArray(dec)
+		}
+		return nil, fmt.Errorf("%w: %q where a value belongs", ErrType, x)
+	case json.Number:
+		return x, checkNumber(x)
+	}
+	return tok, nil
+}
+
+func readObject(dec *json.Decoder) (any, error) {
+	out := map[string]any{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, ok := tok.(string)
+		if !ok {
+			return nil, fmt.Errorf("%w: a key that is not text", ErrType)
+		}
+		if _, dup := out[key]; dup {
+			return nil, fmt.Errorf("%w: %q", ErrDuplicateKey, key)
+		}
+		if out[key], err = readValue(dec); err != nil {
+			return nil, err
+		}
+	}
+	_, err := dec.Token() // the closing brace
+	return out, err
+}
+
+func readArray(dec *json.Decoder) (any, error) {
+	out := []any{}
+	for dec.More() {
+		v, err := readValue(dec)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	_, err := dec.Token() // the closing bracket
+	return out, err
+}
+
+// checkNumber refuses a whole number written as one (no fraction, no exponent) beyond MaxSafeInteger: it would be read as the
+// nearest number JSON carries, which is not the number written. A number with a fraction or an exponent is a float as written and
+// keeps its value.
+func checkNumber(n json.Number) error {
+	s := string(n)
+	if strings.ContainsAny(s, ".eE") {
+		return nil
+	}
+	if i, err := strconv.ParseInt(s, 10, 64); err != nil || i > MaxSafeInteger || i < -MaxSafeInteger {
+		return fmt.Errorf("%w: %s", ErrNumber, s)
+	}
+	return nil
+}
+
+// checkEscapes refuses a \u escape inside a string that is half of a surrogate pair: a high half not followed at once by a low
+// half, or a low half not preceded by a high one. The standard library would read either as U+FFFD.
+func checkEscapes(text []byte) error {
+	inString, highPending := false, false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case !inString:
+			inString = c == '"'
+			continue
+		case c == '"':
+			inString = false
+		case c == '\\' && i+1 < len(text) && text[i+1] == 'u' && i+5 < len(text):
+			u, err := strconv.ParseUint(string(text[i+2:i+6]), 16, 16)
+			if err != nil {
+				return fmt.Errorf("%w: a broken escape", ErrString)
+			}
+			low := u >= 0xdc00 && u <= 0xdfff
+			if highPending != low {
+				return fmt.Errorf("%w: half of a surrogate pair", ErrString)
+			}
+			highPending = u >= 0xd800 && u <= 0xdbff
+			i += 5
+			continue
+		case c == '\\':
+			i++ // the escaped character, which cannot end the string
+		}
+		if highPending {
+			return fmt.Errorf("%w: half of a surrogate pair", ErrString)
+		}
+	}
+	return nil
 }
 
 func write(b *bytes.Buffer, v any) error {

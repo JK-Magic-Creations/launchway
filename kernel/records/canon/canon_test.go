@@ -124,3 +124,38 @@ func TestAFrameIsMagicThenLengthAndBytesOfEachField(t *testing.T) {
 		t.Error("the frame does not tell where a field ends")
 	}
 }
+
+// What a verifier reads back must be exactly what was hashed, so FromJSON refuses a text that a lenient reader would quietly change:
+// a key named twice (one of the two values would be lost), a lone half of a surrogate pair or bytes that are not UTF-8 (both would
+// become U+FFFD) and a whole number written beyond MaxSafeInteger (it would be rounded). A float keeps its value and is accepted.
+func TestFromJSONRefusesWhatItWouldOtherwiseChange(t *testing.T) {
+	for name, c := range map[string]struct {
+		text string
+		want error
+	}{
+		"a key named twice":                {`{"a":1,"a":2}`, canon.ErrDuplicateKey},
+		"a key named twice, deeper":        {`{"x":[{"b":true,"b":true}]}`, canon.ErrDuplicateKey},
+		"a key named twice by its escapes": {`{"a":1,"a":2}`, canon.ErrDuplicateKey},
+		"a lone high surrogate":            {`{"a":"\ud800"}`, canon.ErrString},
+		"a lone low surrogate":             {`{"a":"x\udc00"}`, canon.ErrString},
+		"a high surrogate then text":       {`{"a":"\ud800A"}`, canon.ErrString},
+		"a lone surrogate in a key":        {`{"\udbff":1}`, canon.ErrString},
+		"bytes that are not UTF-8":         {"{\"a\":\"\xff\"}", canon.ErrString},
+		"one beyond the largest integer":   {`{"a":9007199254740993}`, canon.ErrNumber},
+		"far beyond the largest integer":   {`{"a":123456789012345678901234}`, canon.ErrNumber},
+		"far below the smallest integer":   {`[-9007199254740993]`, canon.ErrNumber},
+	} {
+		if got, err := canon.FromJSON([]byte(c.text)); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %q, %v", name, got, err)
+		}
+	}
+	for text, want := range map[string]string{
+		`{"b":"😀","a":-9007199254740992}`:          `{"a":-9007199254740992,"b":"😀"}`,
+		`{"a":{"a":1},"b":{"a":2}}`:                `{"a":{"a":1},"b":{"a":2}}`,
+		`[9007199254740992, 0.5, 1E30, "\\ud800"]`: `[9007199254740992,0.5,1e+30,"\\ud800"]`,
+	} {
+		if got, err := canon.FromJSON([]byte(text)); err != nil || string(got) != want {
+			t.Errorf("%s: got %q, %v; want %q", text, got, err, want)
+		}
+	}
+}
