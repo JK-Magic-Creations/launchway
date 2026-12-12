@@ -357,12 +357,27 @@ func (c *Cell) Resume(ctx context.Context, id uuid.UUID) (Organization, error) {
 }
 
 // BeginDeletion starts the deletion of an Organization: it stops being served at once (ErrGone), and the sweep then removes
-// its rows (see Sweep). It waits for the writes already running to finish, so the sweep starts on a quiet Organization.
-// Beginning the deletion of one that is already being deleted is not an error. Errors: ErrNotFound, ErrInvalidState.
+// what its participants keep and its rows (see Sweep). It waits for the writes already running to finish, then asks every
+// participant of the cell whether the Organization may go (see Participant): when one refuses, nothing has changed and the
+// error is ErrDeletionRefused with the participant's reason. Beginning the deletion of one that is already being deleted
+// is not an error and asks nobody. Errors: ErrNotFound, ErrInvalidState, ErrDeletionRefused.
 func (c *Cell) BeginDeletion(ctx context.Context, id uuid.UUID) (Organization, error) {
-	return c.stepWith(ctx, reasonBeginDeletion, id, Deleting, func(ctx context.Context, q *tenancydb.Queries) error {
+	return c.stepWith(ctx, reasonBeginDeletion, id, Deleting, func(inside context.Context, q *tenancydb.Queries, stepped tenancydb.KernelOrganization) error {
+		// The step is made and not committed, and the Organization's lock is held: the participants read, through the door
+		// and on the caller's context, an Organization no writer can change, and a refusal rolls the step back.
+		o, err := c.organizationFrom(stepped)
+		if err != nil {
+			return err
+		}
+		if stepped.PreviousState != nil {
+			// What the participants are handed is the Organization as every other transaction still sees it.
+			o.state = State(*stepped.PreviousState)
+		}
+		if err = c.refusal(ctx, o); err != nil {
+			return err
+		}
 		// The creation keys of an Organization that is going away are of no use to anyone.
-		return q.ClearCreateKeysOfOrganization(ctx, id)
+		return q.ClearCreateKeysOfOrganization(inside, id)
 	})
 }
 
@@ -379,14 +394,14 @@ func (c *Cell) step(ctx context.Context, reason string, id uuid.UUID, to State) 
 
 // stepWith is step with more work in the same transaction. The Organization's lock is taken exclusively first: the step
 // waits for the writers already running and every writer after it sees the new state.
-func (c *Cell) stepWith(ctx context.Context, reason string, id uuid.UUID, to State, more func(ctx context.Context, q *tenancydb.Queries) error) (Organization, error) {
+func (c *Cell) stepWith(ctx context.Context, reason string, id uuid.UUID, to State, more func(ctx context.Context, q *tenancydb.Queries, row tenancydb.KernelOrganization) error) (Organization, error) {
 	return c.change(ctx, reason, id, func(ctx context.Context, q *tenancydb.Queries) (tenancydb.KernelOrganization, error) {
 		if err := q.LockOrganizationForChange(ctx, id); err != nil {
 			return tenancydb.KernelOrganization{}, err
 		}
 		row, err := q.TransitionOrganization(ctx, tenancydb.TransitionOrganizationParams{ID: id, HomeCell: c.name, ToState: string(to), FromStates: to.before()})
 		if err == nil && more != nil {
-			err = more(ctx, q)
+			err = more(ctx, q, row)
 		}
 		return row, err
 	}, func(o Organization) bool { return o.state == to })

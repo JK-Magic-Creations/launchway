@@ -86,6 +86,14 @@ const (
 	Deleted   = core.Deleted
 )
 
+// Participant is a part that keeps something of an Organization outside its rows; see core.Participant. A cell is made with
+// its participants, asks each before the deletion of an Organization begins, and has each erase what it keeps before the
+// sweep deletes a row.
+type Participant = core.Participant
+
+// Erasure is what a participant is handed to erase what it keeps of one Organization being deleted; see core.Erasure.
+type Erasure = core.Erasure
+
 // NotHereError is ErrNotHere with the name of the cell the Organization lives in.
 type NotHereError = core.NotHereError
 
@@ -149,4 +157,5 @@ const (
 	ErrWrongOrganization = core.ErrWrongOrganization
 	ErrInvalidLimit      = core.ErrInvalidLimit
 	ErrNested            = core.ErrNested
+	ErrDeletionRefused   = core.ErrDeletionRefused
 )

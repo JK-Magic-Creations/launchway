@@ -62,6 +62,7 @@ Go error values of each part. Match an error with `errors.Is` or `errors.As`: th
 | `ErrNoScope` | A transaction was asked for with a zero `Scope`. | Pass the `Scope` the kernel gave you. |
 | `ErrSuspended` | A write was asked for a suspended Organization. Reads are allowed. | Read only; write after it resumes. |
 | `ErrGone` | Any access was asked for an Organization being deleted or deleted. | Stop: the Organization is not served. |
+| `ErrDeletionRefused` | A participant of the cell refused the deletion of the Organization; the error wraps its reason. The Organization is as it was. | Remove what refuses (a hold, for one), then begin the deletion again. |
 | `ErrNotHere`, `NotHereError` | The Organization lives in another cell; `HomeCell` names it. | Send the caller to the home cell. |
 | `ErrWrongOrganization` | The transaction was bound to another Organization than its `Scope` before it committed, and it rolled back. | Fix the code that changed the binding. |
 | `ErrNested` | `InOrg` or global work was called inside a function `InOrg` is running. | Do the work in one function. |
