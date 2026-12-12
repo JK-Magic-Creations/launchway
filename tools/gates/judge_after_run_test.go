@@ -3,6 +3,7 @@ package gates
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -138,6 +139,12 @@ func TestJudgeNamesTheCommitUnderTestToTheGates(t *testing.T) {
 // the way a pipeline step goes: no engine to start a database with, the address of the one the step has.
 func noEngineEnv(t *testing.T) []string {
 	t.Helper()
+	// Where there is no engine (the pipeline's step, or the gates running inside the judge's sandbox) the path is already the one.
+	_, podmanErr := exec.LookPath("podman")
+	_, dockerErr := exec.LookPath("docker")
+	if podmanErr != nil && dockerErr != nil {
+		return []string{"LAUNCHWAY_TEST_POSTGRES="}
+	}
 	// Not under /tmp or the home directory: the sandbox hides both, and its own lookups use this path too.
 	farm, err := os.MkdirTemp("/var/tmp", "judge-path-")
 	if err != nil {
