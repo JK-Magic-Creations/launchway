@@ -42,7 +42,7 @@ Out of scope: who may ask for a step. The request path that will carry that deci
 | LIFE-18 | The names of the participants are written with the step to deleting and never change; a sweep by a server that lacks one deletes no row | Database: CHECK `organizations_erasers_check`, trigger constraint `organizations_erasers_fixed`; code (`Sweep`, `ErrParticipantMissing`) | `TestTheParticipantsOfADeletionAreWrittenOnlyWithTheStepToDeletingWhoeverWrites`, `TestAServerThatLacksARecordedParticipantDeletesNoRow`, `TestAnOrganizationThatBeganDeletingWithNoParticipantsSweepsAsBefore` |
 | LIFE-19 | A row a participant adds when it is asked to erase is removed by the same sweep call: the participants are asked once, before the passes, and the last pass removes nothing | Code (`Sweep`) | `TestAParticipantThatAddsARowOnEveryEraseLeavesNoneBehindTheSweep` |
 | LIFE-20 | Every `Finisher` is told, in order, once the Organization is deleted, and again by every later sweep of it; a failure comes back with `Done` true | Code (`Sweep`, `finished`) | `TestFinishersAreToldOnceTheOrganizationIsDeletedAndAgainUntilTheyAgree` |
-| LIFE-21 | A participant that is a `First` (one that must erase before every other) is refused anywhere but first in the list, and two of them are refused: the cell is not made | Code (`New`, `checkParticipants`, `ErrBadParticipant`) | `TestNewRefusesAParticipantThatMustBeFirstAnywhereElse` |
+| LIFE-21 | A participant that is a `First` (one that must erase before every other), or is named `FirstName` (a wrapper hides the marker but keeps the name every server records), is refused anywhere but first in the list, and two of them are refused: the cell is not made | Code (`New`, `checkParticipants`, `ErrBadParticipant`) | `TestNewRefusesAParticipantThatMustBeFirstAnywhereElse` |
 
 ## Components
 
@@ -142,7 +142,7 @@ A participant follows these rules:
 
 - `Erase` may run at the same time as itself on another server, and after it has said it is done. Erasing what is already erased, or what another call is erasing, is not an error.
 - The order of the list is the order of erasure, so a participant must not need what an earlier one destroys. Keys go first: a part that needs keys to find what to erase must not rely on them, and erases by what the rows and its store's prefix for the Organization say.
-- A participant that must erase before every other implements `tenancy.First` (the key service's does). `New` refuses a list where it is not first, or where two are, with `ErrBadParticipant`, so a server wired in the wrong order does not start.
+- A participant that must erase before every other implements `tenancy.First` (the key service's does, under the name `tenancy.FirstName`, which is held to the first place too, so a wrapper keeps the place). `New` refuses a list where it is not first, or where two are, with `ErrBadParticipant`, so a server wired in the wrong order does not start.
 - A part erases by its store's prefix for the Organization as well as by the rows that name what it keeps, so bytes written before their row committed, or whose row never did, do not survive.
 
 `MaxBatches` ends a call early so a job can give the worker back; calling `Sweep` again resumes. The details are on [Sweep](../../internals/tenancy/sweep.md).
