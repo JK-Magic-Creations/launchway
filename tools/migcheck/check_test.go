@@ -536,24 +536,25 @@ func TestTheClosedListsArePinned(t *testing.T) {
 	}
 }
 
-// substring is allowed only as the form that cuts by position; the forms that take a pattern are refused.
+// substring is allowed only as the form that cuts by position; the forms that take a pattern are refused. The files in
+// testdata/substring-forms say by their names which are which.
 func TestSubstringIsAllowedOnlyWhereItCutsByPosition(t *testing.T) {
-	cases := map[string]bool{
-		"CREATE INDEX i ON t ((substring(k::text from 36 for 1)))":     true,
-		"CREATE INDEX i ON t ((substring(k::text from '[a-f]+')))":     false,
-		"CREATE INDEX i ON t ((substring(k::text from 'a%' for '#')))": false,
-		"CREATE INDEX i ON t ((substring(k::text from n for 1)))":      false,
-		"CREATE INDEX i ON t ((substring(k::text, 3)))":                false,
-		"CREATE INDEX i ON t ((position('a' in k::text)))":             true,
+	files, err := filepath.Glob(filepath.Join("testdata", "substring-forms", "*.sql"))
+	if err != nil || len(files) < 6 {
+		t.Fatalf("the fixtures: %v, %v", files, err)
 	}
-	for sql, allowed := range cases {
-		tree, err := pg.Parse(sql)
-		if err != nil {
-			t.Fatalf("%s: %v", sql, err)
+	for _, f := range files {
+		text, rerr := os.ReadFile(f)
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		tree, perr := pg.Parse(string(text))
+		if perr != nil {
+			t.Fatalf("%s: %v", f, perr)
 		}
 		got := len(expressionProblems(tree.Stmts[0].Stmt, migrationFunctions(), [3]string{RuleUnlistedFunction, RuleUnlistedOperator, RuleUnlistedExpression}, true)) == 0
-		if got != allowed {
-			t.Errorf("%s: allowed %v, want %v", sql, got, allowed)
+		if want := !strings.HasPrefix(filepath.Base(f), "refused"); got != want {
+			t.Errorf("%s: accepted %v, want %v", f, got, want)
 		}
 	}
 }
