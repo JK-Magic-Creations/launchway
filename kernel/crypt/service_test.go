@@ -485,10 +485,22 @@ func TestSealRefusesWhatItCannotBind(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := map[string]func(ctx context.Context, tx tenancy.Tx) error{
-		"no row":         func(ctx context.Context, tx tenancy.Tx) error { _, e := w.svc.Seal(ctx, tx, w.a, col, uuid.Nil, nil); return e },
-		"no column":      func(ctx context.Context, tx tenancy.Tx) error { _, e := w.svc.Seal(ctx, tx, w.a, crypt.Column{}, uuid.New(), nil); return e },
-		"a blind column": func(ctx context.Context, tx tenancy.Tx) error { _, e := w.svc.Seal(ctx, tx, w.a, blind, uuid.New(), nil); return e },
-		"no scope":       func(ctx context.Context, tx tenancy.Tx) error { _, e := w.svc.Seal(ctx, tx, tenancy.Scope{}, col, uuid.New(), nil); return e },
+		"no row": func(ctx context.Context, tx tenancy.Tx) error {
+			_, e := w.svc.Seal(ctx, tx, w.a, col, uuid.Nil, nil)
+			return e
+		},
+		"no column": func(ctx context.Context, tx tenancy.Tx) error {
+			_, e := w.svc.Seal(ctx, tx, w.a, crypt.Column{}, uuid.New(), nil)
+			return e
+		},
+		"a blind column": func(ctx context.Context, tx tenancy.Tx) error {
+			_, e := w.svc.Seal(ctx, tx, w.a, blind, uuid.New(), nil)
+			return e
+		},
+		"no scope": func(ctx context.Context, tx tenancy.Tx) error {
+			_, e := w.svc.Seal(ctx, tx, tenancy.Scope{}, col, uuid.New(), nil)
+			return e
+		},
 		"an empty value opened": func(ctx context.Context, tx tenancy.Tx) error {
 			_, e := w.svc.Open(ctx, tx, w.a, col, uuid.New(), crypt.Sealed{})
 			return e
