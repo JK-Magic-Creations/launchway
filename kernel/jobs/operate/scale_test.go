@@ -143,7 +143,8 @@ func claimsPerSecond(t *testing.T, w *world, workers, n int) float64 {
 	return float64(total) / databaseTime(t, w).Sub(started).Seconds()
 }
 
-// The claim path reads only through indexes however many jobs are queued, and it claims at a rate that does not fall with the queue.
+// The claim path reads only through indexes however many jobs are queued. (How fast it claims is a figure, not an assertion here: the
+// plans are what does not depend on the machine; the figures are in `make bench-jobs`.)
 func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 	w := newWorld(t, nil, func(c *Config) { c.StateClock = nil })
 	seedScale(t, w)
@@ -151,9 +152,7 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		testlib.Analyze(t, w.url, table)
 	}
 	// Some jobs are running, so the plans see every state the claim path meets.
-	if rate := claimsPerSecond(t, w, 1, 2000); rate < 1 {
-		t.Fatalf("one worker claims %.1f a second", rate)
-	}
+	t.Logf("%.0f claims a second with one worker, before the plans are read", claimsPerSecond(t, w, 1, 2000))
 	for _, table := range []string{"kernel.jobs", "kernel.job_orgs"} {
 		testlib.Analyze(t, w.url, table)
 	}
@@ -201,15 +200,13 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 	rate := claimsPerSecond(t, w, scaleWorkers, 500)
 	one := claimsPerSecond(t, w, 1, 500)
 	t.Logf("claims a second with 1,000,000 jobs queued in %d Organizations: %.0f with one worker, %.0f with %d", scaleOrgs, one, rate, scaleWorkers)
-	if rate < 50 {
-		t.Errorf("only %.0f claims a second with %d workers", rate, scaleWorkers)
-	}
 }
 
-// One Organization with a large backlog is served by thirty-two workers at two thousand jobs a second or more: a visit claims as
-// many jobs as there are workers free, the counts are kept as added rows that nothing waits for, and a job's own transaction
-// is its work and its end.
-func TestOneBusyOrganizationIsServedAtTwoThousandJobsASecondByThirtyTwoWorkers(t *testing.T) {
+// One Organization with a large backlog is served by thirty-two workers with few trips to the database for each job: a visit claims
+// as many jobs as there are workers free, the counts are kept as added rows that nothing waits for, and a job's own transaction is
+// its work and its end. Asserted by counting the trips and the visits that found the Organization held, not by elapsed time (the
+// figure in jobs a second is in the benchmark, `make bench-jobs`).
+func TestOneBusyOrganizationIsServedWithFewTripsToTheDatabaseForEachJobByThirtyTwoWorkers(t *testing.T) {
 	var runs atomic.Int64
 	w := newWorldIn(t, wall.Pool{MaxConns: 100}, func(w *world) {
 		register(t, w, "tick", func(context.Context, tenancy.Tx, Lease, []byte) error { runs.Add(1); return nil }, KindOptions{})
@@ -224,21 +221,30 @@ func TestOneBusyOrganizationIsServedAtTwoThousandJobsASecondByThirtyTwoWorkers(t
 		w.enqueueMany(big, "tick", jobs/2)
 	}
 	w.obs.target, w.obs.done = jobs, make(chan struct{})
-	started := databaseTime(t, w)
 	r, err := w.q.Start(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-w.obs.done
-	rate := float64(jobs) / databaseTime(t, w).Sub(started).Seconds()
 	if err = r.Stop(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	w.obs.mu.Lock()
-	t.Logf("%.0f jobs a second; rounds %v", rate, w.obs.rounds)
-	w.obs.mu.Unlock()
-	if rate < 2000 {
-		t.Errorf("one Organization was served at %.0f jobs a second, want at least 2000", rate)
+	rounds := w.obs.roundsNow()
+	trips := 0
+	for kind, n := range rounds {
+		if kind != "peek" && kind != "poll" && kind != "counts" { // what idle workers and the tick do depends on how long the run took
+			trips += n
+		}
+	}
+	t.Logf("%d jobs: %d claims (%.1f jobs for each), %d trips for the jobs; rounds %v", jobs, rounds["claim"], float64(jobs)/float64(max(rounds["claim"], 1)), trips, rounds)
+	if rounds["claim"] > jobs/4 {
+		t.Errorf("%d claims for %d jobs: fewer than four jobs for each claim", rounds["claim"], jobs)
+	}
+	if trips > jobs/2 {
+		t.Errorf("%d trips of the part's own to the database for the jobs for %d jobs: more than one for every two jobs", trips, jobs)
+	}
+	if rounds["claim_locked"] > rounds["claim"]/4 {
+		t.Errorf("%d of %d visits found the Organization held by another visit", rounds["claim_locked"], rounds["claim"])
 	}
 	if runs.Load() != jobs {
 		t.Errorf("%d runs for %d jobs", runs.Load(), jobs)

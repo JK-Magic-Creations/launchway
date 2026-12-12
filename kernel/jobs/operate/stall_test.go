@@ -27,7 +27,9 @@ func TestRequestsHoldingTransactionsOpenDoNotSlowAnotherOrganizationsJobs(t *tes
 	const holders, jobs = 8, 50
 	other := w.org("stall-other")
 	w.enqueueMany(other, "tick", jobs)
-	free := w.runUntil(w.q, jobs)
+	before := w.obs.roundsNow()
+	w.runUntil(w.q, jobs)
+	free := tripsSince(before, w.obs.roundsNow())
 
 	second := w.another("stall-second", func(c *Config) { c.StateClock = nil; c.Concurrency = 8 })
 	// Each of the eight Organizations has a ready job whose row of the round is committed, and a request that adds another and
@@ -55,10 +57,15 @@ func TestRequestsHoldingTransactionsOpenDoNotSlowAnotherOrganizationsJobs(t *tes
 		<-held
 	}
 	w.enqueueMany(other, "tick", jobs)
-	blocked := w.runUntil(second, 2*jobs)
-	t.Logf("%d jobs: %s with nothing held, %s with %d open requests", jobs, free, blocked, holders)
-	if blocked > 5*free+time.Second {
-		t.Errorf("the jobs took %s while %d requests held their transactions, and %s when none did", blocked, holders, free)
+	before = w.obs.roundsNow()
+	w.runUntil(second, 2*jobs)
+	blocked := tripsSince(before, w.obs.roundsNow())
+	t.Logf("%d jobs: %d trips to the database with nothing held, %d (for twice the jobs) with %d open requests", jobs, free, blocked, holders)
+	// Counted in trips, not time: a claim that waited for a request's lock would have failed on the lock timeout (no claim fails
+	// below), and one that found the row held would show as a visit that found nothing. The run finishing is checked by the test's
+	// own deadline.
+	if blocked > 6*free+100 {
+		t.Errorf("%d trips for the jobs while %d requests held their transactions, and %d when none did", blocked, holders, free)
 	}
 	if n := w.obs.errors("claim"); n != 0 {
 		t.Errorf("%d claims failed", n)
@@ -75,8 +82,8 @@ func TestRequestsHoldingTransactionsOpenDoNotSlowAnotherOrganizationsJobs(t *tes
 	}
 }
 
-// runUntil starts a server and stops it when target jobs have succeeded in all, and says how long that took by the database's clock.
-func (w *world) runUntil(q *Queue, target int) time.Duration {
+// runUntil starts a server and stops it when target jobs have succeeded in all.
+func (w *world) runUntil(q *Queue, target int) {
 	w.t.Helper()
 	w.obs.mu.Lock()
 	w.obs.target, w.obs.done = target, make(chan struct{})
@@ -86,11 +93,8 @@ func (w *world) runUntil(q *Queue, target int) time.Duration {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	started := databaseTime(w.t, w)
 	<-done
-	took := databaseTime(w.t, w).Sub(started)
 	if err = r.Stop(w.t.Context()); err != nil {
 		w.t.Fatal(err)
 	}
-	return took
 }

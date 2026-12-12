@@ -29,6 +29,11 @@ func (p *prng) IntN(n int) int {
 	return (p.state >> 20 & 0x3fffffff) % n
 }
 
+// maxClaimsAJobMayWait is how many claims the servers may make while a job of an ordinary tenant is ready and unclaimed: several
+// passes over the thirty Organizations. It does not scale with how many claims a slow machine allowed in the time of the run: it is
+// what one job is made to wait by the others.
+const maxClaimsAJobMayWait = 1500
+
 var errSoakRollback = errors.New("the request was rolled back")
 
 // underRace says the test binary was built with the race detector, which makes everything several times slower.
@@ -51,6 +56,9 @@ type soak struct {
 	committed  map[int]bool
 	rolledBack map[int]bool
 	ran        map[int]int
+	ranAt      map[int]int // the claims the servers had made when the job ran
+	commitAt   map[int]int // and when its request committed
+	tenantOf   map[int]int
 	next       atomic.Int64
 	progress   chan struct{}
 	seed       int
@@ -65,8 +73,10 @@ func (s *soak) handler(_ context.Context, _ tenancy.Tx, _ Lease, payload []byte)
 	if err := json.Unmarshal(payload, &n); err != nil {
 		return err
 	}
+	claims := s.w.obs.roundsNow()["claim"]
 	s.mu.Lock()
 	s.ran[n]++
+	s.ranAt[n] = claims
 	s.mu.Unlock()
 	select {
 	case s.progress <- struct{}{}:
@@ -97,7 +107,7 @@ func TestRandomRequestsServersKilledFoldsAndSuspensionsLoseNoJobAndLeaveTheCount
 	if underRace() {
 		phase = 3 * time.Second
 	}
-	s := &soak{committed: map[int]bool{}, rolledBack: map[int]bool{}, ran: map[int]int{}, progress: make(chan struct{}, 4096)}
+	s := &soak{committed: map[int]bool{}, rolledBack: map[int]bool{}, ran: map[int]int{}, ranAt: map[int]int{}, commitAt: map[int]int{}, tenantOf: map[int]int{}, progress: make(chan struct{}, 4096)}
 	w := newWorldIn(t, wall.Pool{MaxConns: 150}, func(w *world) { register(t, w, "work", s.handler, KindOptions{}) }, func(c *Config) { c.StateClock = nil })
 	ctx := t.Context()
 	s.seed = int(databaseTime(t, w).UnixNano())
@@ -229,16 +239,22 @@ func (s *soak) suspend(ctx context.Context) error {
 	return nil
 }
 
-// drain lets the servers finish what was committed, and fails the test if they do not within a minute.
+// drain lets the servers finish what was committed. It fails the test when a hundred looks in a row find no job has run since the
+// last (a stall or a deadlock): how long the work takes does not matter, only that it goes on.
 func (s *soak) drain(ctx context.Context) {
-	from := databaseTimeAt(ctx, s.w.t, s.w)
+	last, still := -1, 0
 	for {
 		ran, committed := s.ranAll()
 		if ran == committed {
 			return
 		}
-		if databaseTimeAt(ctx, s.w.t, s.w).Sub(from) > 60*time.Second {
-			s.w.t.Fatalf("after 60 seconds %d of %d committed jobs have run (seed %d)", ran, committed, s.seed)
+		if ran == last {
+			still++
+		} else {
+			last, still = ran, 0
+		}
+		if still >= 100 {
+			s.w.t.Fatalf("no progress: %d of %d committed jobs have run (seed %d)", ran, committed, s.seed)
 		}
 		s.waitProgress(ctx)
 	}
@@ -250,7 +266,18 @@ func (s *soak) verify(t *testing.T) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w := s.w
-	t.Logf("%d jobs committed, %d rolled back, longest wait %s", len(s.committed), len(s.rolledBack), w.obs.longestWait)
+	// How long a job waited, in claims the servers made meanwhile, not in seconds: a ready job is reached within about one pass over
+	// the Organizations that have work (thirty here), so the bound is a few hundred claims, and a job passed over for a stretch
+	// of the run would show as thousands.
+	// The busy tenant (its own backlog is a queue) and the three that are suspended (the first three, the busy one among them) are left out: a job waits behind the jobs before it
+	// in its own Organization, and while its Organization is suspended.
+	longest, total := 0, w.obs.roundsNow()["claim"]
+	for n := range s.committed {
+		if s.tenantOf[n] >= 3 {
+			longest = max(longest, s.ranAt[n]-s.commitAt[n])
+		}
+	}
+	t.Logf("%d jobs committed, %d rolled back, the longest wait %d claims of the %d the servers made", len(s.committed), len(s.rolledBack), longest, total)
 	for n := range s.committed {
 		if s.ran[n] != 1 {
 			t.Errorf("job %d ran %d times (seed %d)", n, s.ran[n], s.seed)
@@ -261,8 +288,8 @@ func (s *soak) verify(t *testing.T) {
 			t.Errorf("job %d of a request that was rolled back ran %d times (seed %d)", n, s.ran[n], s.seed)
 		}
 	}
-	if w.obs.longestWait > 20*time.Second {
-		t.Errorf("a job was ready for %s before it was claimed (seed %d)", w.obs.longestWait, s.seed)
+	if longest > maxClaimsAJobMayWait {
+		t.Errorf("a job waited through %d of the %d claims the servers made, more than %d (seed %d)", longest, total, maxClaimsAJobMayWait, s.seed)
 	}
 	for _, e := range []string{"claim", "wake", "record failure", "release job", "fold counts", "stop"} {
 		if n := w.obs.errors(e); n != 0 {
@@ -308,8 +335,11 @@ func (s *soak) request(ctx context.Context, rng *prng) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err == nil {
+		claims := w.obs.roundsNow()["claim"]
 		for _, n := range jobs {
 			s.committed[n] = true
+			s.commitAt[n] = claims
+			s.tenantOf[n] = tenant
 		}
 		return nil
 	}

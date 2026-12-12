@@ -220,8 +220,11 @@ func (r *Running) worker(ctx, base, work context.Context) error {
 		if err != nil && ctx.Err() == nil {
 			q.obs.Error("claim", err)
 		}
-		if (idle || err != nil) && !q.pause(ctx, "the next look at the queue for work", q.cfg.Poll) {
-			break
+		if idle || err != nil {
+			q.obs.Round("poll")
+			if !q.pause(ctx, "the next look at the queue for work", q.cfg.Poll) {
+				break
+			}
 		}
 	}
 	return nil

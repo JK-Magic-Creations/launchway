@@ -56,7 +56,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check prepush judge tools toolchain warm gates generate kernel-ci-image fuzz timing $(GATES)
+.PHONY: help check prepush judge tools toolchain warm gates generate kernel-ci-image fuzz timing bench-jobs $(GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry and name it by digest in .launchway/pipeline.yaml.
@@ -72,6 +72,7 @@ kernel-ci-image:
 help:
 	@echo "make check     every gate, with the time each took: $(GATES)"
 	@echo "make prepush   the same as make check"
+	@echo "make bench-jobs   the absolute figures of the job queue (jobs a second), against the recorded ones; not part of make check"
 	@echo "make judge     the judge against local main: the gates of main over main's protected files and this change's others"
 	@echo "make tools     install the pinned tools into bin/tools"
 	@echo "make GATE      one gate, for any GATE above"
@@ -215,6 +216,10 @@ fuzz:
 # The gate judges no time, because time on a loaded machine is not a number a gate can be built on. Run it on a quiet machine.
 timing:
 	LAUNCHWAY_TIMING=1 go test -p 1 -count=1 ./kernel/expression
+# The absolute figures of the job queue, alone on the machine: it prints jobs a second for each case and fails one far below the
+# figure recorded in kernel/jobs/operate/testdata/bench-figures.txt. It is not a gate: the tests count trips to the database.
+bench-jobs: tools
+	$(PG) go test -count=1 -run '^$$' -bench . -benchtime=1x ./kernel/jobs/operate
 
 test: tools
 	@mkdir -p bin

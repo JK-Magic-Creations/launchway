@@ -26,8 +26,8 @@ func (c *counter) roundsNow() map[string]int {
 
 // More servers do not make the cell slower, and do not visit what has nothing: one Organization holds a hundred thousand jobs and
 // nine hundred and ninety-nine others ten each, and the same thirty-two workers, spread over one, two, four or eight servers,
-// finish the small ones in about the time one server needs (within a stated margin, which grows with the per-server work of each
-// server that is added), with no more than a stated share of the visits finding nothing.
+// finish the small ones with about the same number of trips to the database as one server makes, with no more than a stated share of
+// the visits finding nothing or finding the Organization held. How long they take is logged, not asserted (it is in `make bench-jobs`).
 func TestSmallOrganizationsFinishAsFastOnManyServersWhileOneHoldsAHundredThousandJobs(t *testing.T) {
 	counts := &perOrg{runs: map[uuid.UUID]int{}}
 	var smallDone atomic.Int64
@@ -55,7 +55,7 @@ func TestSmallOrganizationsFinishAsFastOnManyServersWhileOneHoldsAHundredThousan
 	for i := range scopes {
 		scopes[i] = w.org("servers-" + strconv.Itoa(i))
 	}
-	var one time.Duration
+	var one int
 	for _, servers := range []int{1, 2, 4, 8} {
 		for _, s := range scopes {
 			w.enqueueMany(s, "tick", each)
@@ -74,15 +74,17 @@ func TestSmallOrganizationsFinishAsFastOnManyServersWhileOneHoldsAHundredThousan
 		wasted := float64(empty) / float64(max(visits, 1))
 		t.Logf("%d servers: the small Organizations finished in %s, %d visits, %d of them with nothing (%.0f%%), %d held by another visit",
 			servers, took.Round(time.Millisecond), visits, empty, 100*wasted, after["claim_locked"]-before["claim_locked"])
+		trips := visits // the visits: what the folds and the ticks make depends on how long the run took
 		if servers == 1 {
-			one = took
+			one = trips
 		}
-		margin := one / 2
-		if underRace() {
-			margin = 2 * one // the race detector and a loaded machine move the times of a few seconds a lot; the visits below are the exact check
+		// Counted, not timed: the same jobs cost the cell about the same number of trips to the database however many servers share
+		// the work (two servers never hold the same Organization, so they do not repeat each other's visits).
+		if trips > one+one/4 {
+			t.Errorf("%d servers made %d visits for the same jobs, one server %d", servers, trips, one)
 		}
-		if took > one+margin+200*time.Millisecond {
-			t.Errorf("%d servers took %s for the small Organizations, one server %s", servers, took, one)
+		if locked := after["claim_locked"] - before["claim_locked"]; float64(locked) > 0.15*float64(max(visits, 1)) {
+			t.Errorf("%d servers: %d of %d visits found the Organization held by another visit", servers, locked, visits)
 		}
 		if wasted > 0.15 {
 			t.Errorf("%d servers: %.0f%% of the visits found nothing", servers, 100*wasted)

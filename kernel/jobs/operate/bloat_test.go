@@ -2,6 +2,7 @@ package operate
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -70,17 +71,19 @@ func TestATurnOfTheRoundCostsTheSameAfterFiftyThousandTurnsWithATransactionHeldO
 	const segment, segments = 1000, 50
 	turnsTaken(t, w, segment) // warm up
 	watch := testlib.Watch(t, w.url)
-	first := turnsTaken(t, w, segment)
-	var last time.Duration
+	// Relative, in this run: the cheapest of the first five segments against the cheapest of the last five, so a burst of load on the
+	// machine in one segment moves neither.
+	var segs []time.Duration
 	written := 0
 	seen := watch.RowVersions(ctx, "kernel", "job_orgs")
 	for range segments - 2 {
-		last = turnsTaken(t, w, segment)
+		segs = append(segs, turnsTaken(t, w, segment))
 		if now := watch.RowVersions(ctx, "kernel", "job_orgs"); now != seen {
 			written++
 			seen = now
 		}
 	}
+	first, last := slices.Min(segs[:5]), slices.Min(segs[len(segs)-5:])
 	close(release)
 	if err := holder.Wait(t.Context()); err != nil {
 		t.Fatal(err)

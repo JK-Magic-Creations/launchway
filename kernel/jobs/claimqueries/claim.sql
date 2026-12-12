@@ -194,14 +194,19 @@ SELECT count(*) FROM kernel.job_orgs;
 -- name: OperatorView :one
 -- The whole cell's jobs by state: the counts each Organization has folded, and the changes not yet folded, added up; and how long the
 -- oldest ready job has been ready, as of the last fold (none: nothing). The jobs themselves are not read.
-SELECT
-    ((SELECT coalesce(sum(b.scheduled), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.scheduled), 0) FROM kernel.job_count_changes c))::bigint AS scheduled,
-    ((SELECT coalesce(sum(b.pending), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.pending), 0) FROM kernel.job_count_changes c))::bigint AS pending,
-    ((SELECT coalesce(sum(b.running), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.running), 0) FROM kernel.job_count_changes c))::bigint AS running,
-    ((SELECT coalesce(sum(b.failed), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.failed), 0) FROM kernel.job_count_changes c))::bigint AS failed,
-    ((SELECT coalesce(sum(b.parked), 0) FROM kernel.job_counts b) + (SELECT coalesce(sum(c.parked), 0) FROM kernel.job_count_changes c))::bigint AS parked,
-    (SELECT count(*) FROM kernel.job_counts b)::bigint AS organizations,
-    coalesce((SELECT (extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - min(b.oldest_ready_at))) * 1000)::bigint FROM kernel.job_counts b), 0)::bigint AS oldest_ready_ms;
+WITH folded AS (
+    SELECT coalesce(sum(scheduled), 0) AS scheduled, coalesce(sum(pending), 0) AS pending, coalesce(sum(running), 0) AS running,
+           coalesce(sum(failed), 0) AS failed, coalesce(sum(parked), 0) AS parked, count(*) AS organizations, min(oldest_ready_at) AS oldest
+    FROM kernel.job_counts
+), unfolded AS (
+    SELECT coalesce(sum(scheduled), 0) AS scheduled, coalesce(sum(pending), 0) AS pending, coalesce(sum(running), 0) AS running,
+           coalesce(sum(failed), 0) AS failed, coalesce(sum(parked), 0) AS parked
+    FROM kernel.job_count_changes
+)
+SELECT (f.scheduled + u.scheduled)::bigint AS scheduled, (f.pending + u.pending)::bigint AS pending, (f.running + u.running)::bigint AS running,
+       (f.failed + u.failed)::bigint AS failed, (f.parked + u.parked)::bigint AS parked, f.organizations::bigint AS organizations,
+       coalesce((extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - f.oldest)) * 1000)::bigint, 0)::bigint AS oldest_ready_ms
+FROM folded f, unfolded u;
 
 -- name: ChangedOrganizations :many
 -- The next Organizations of the server's share of the round after the given one that have changes of their counts to fold, in the order

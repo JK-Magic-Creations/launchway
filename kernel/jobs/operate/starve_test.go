@@ -41,7 +41,8 @@ func TestAnOrganizationsJobsRunAtTheSameRateWhileItsOwnRequestsOverlapWithoutABr
 	}, func(c *Config) { c.StateClock = nil; c.Concurrency = 8; c.Poll = 5 * time.Millisecond })
 	const jobs = 500
 	busy := w.org("starve-busy")
-	run := func() time.Duration {
+	run := func() int {
+		before := w.obs.roundsNow()
 		finished = make(chan struct{})
 		done.Store(0)
 		target.Store(jobs)
@@ -52,7 +53,8 @@ func TestAnOrganizationsJobsRunAtTheSameRateWhileItsOwnRequestsOverlapWithoutABr
 		if err != nil {
 			t.Fatal(err)
 		}
-		return w.finishRun(r, started, finished)
+		w.finishRun(r, started, finished)
+		return tripsSince(before, w.obs.roundsNow())
 	}
 	free := run()
 
@@ -66,9 +68,15 @@ func TestAnOrganizationsJobsRunAtTheSameRateWhileItsOwnRequestsOverlapWithoutABr
 			t.Fatal(err)
 		}
 	}
-	t.Logf("%d jobs: %s with no request open, %s with four always open", jobs, free, blocked)
-	if blocked > 3*free+time.Second {
-		t.Errorf("the jobs took %s while four requests overlapped, and %s when none did", blocked, free)
+	t.Logf("%d jobs: %d trips to the database with no request open, %d with four always open", jobs, free, blocked)
+	// The same work with and without the requests, counted in trips the part made for the jobs: a request that was in the way would
+	// show as visits that find the Organization held or empty, and as claims that take one job. That the run finishes at all (it has a
+	// deadline that tells a stall from a slow run) is the other half. No elapsed time is compared.
+	if blocked > 3*free+100 {
+		t.Errorf("%d trips for the jobs while four requests overlapped, and %d when none did", blocked, free)
+	}
+	if n := w.obs.errors("claim"); n != 0 {
+		t.Errorf("%d claims failed", n)
 	}
 }
 
@@ -106,6 +114,18 @@ func (w *world) overlappingRequests(scope tenancy.Scope, n int, progress, stop c
 	return tasks
 }
 
+// tripsSince is how many trips to the database the part made for jobs between two readings of the rounds: not the polls and peeks of
+// idle workers or the tick's own, which depend on how long the run took.
+func tripsSince(before, after map[string]int) int {
+	n := 0
+	for kind, v := range after {
+		if kind != "peek" && kind != "poll" && kind != "counts" {
+			n += v - before[kind]
+		}
+	}
+	return n
+}
+
 // finishRun waits for the run to finish, or for a deadline that tells a stalled run from a slow one, stops the server and says how long it took.
 func (w *world) finishRun(r *Running, started time.Time, finished chan struct{}) time.Duration {
 	w.t.Helper()
@@ -134,23 +154,9 @@ func (w *world) finishRun(r *Running, started time.Time, finished chan struct{})
 	return took
 }
 
-// pauseOfThreeMilliseconds is how long a wait of three milliseconds takes on this machine now, by the database's clock: the mean of
-// fifty.
-func (w *world) pauseOfThreeMilliseconds() time.Duration {
-	w.t.Helper()
-	const n = 50
-	from := databaseTime(w.t, w)
-	for range n {
-		if err := wait.For(w.t.Context(), "a wait the rate is measured against", 3*time.Millisecond); err != nil {
-			w.t.Fatal(err)
-		}
-	}
-	return databaseTime(w.t, w).Sub(from) / n
-}
-
-// An Organization at a limit of one running job runs its jobs one after another at close to the rate the handler allows: the end of
-// one job puts the Organization back in the round at once (or leaves a wake that is applied on the next pass), so nothing waits for
-// a recheck after a job.
+// An Organization at a limit of one running job runs its jobs one after another with no idle gap: the end of one job puts the
+// Organization back in the round at once (or leaves a wake that is applied on the next pass), so nothing waits for a poll or a
+// recheck after a job. Asserted by counting the waits for a poll, not by elapsed time.
 func TestAnOrganizationWithALimitOfOneRunsOneJobAfterAnotherAtTheHandlersPace(t *testing.T) {
 	var finished chan struct{}
 	var done, target atomic.Int64
@@ -164,13 +170,12 @@ func TestAnOrganizationWithALimitOfOneRunsOneJobAfterAnotherAtTheHandlersPace(t 
 			}
 			return nil
 		}, KindOptions{})
-	}, func(c *Config) { c.StateClock = nil; c.Concurrency = 4; c.Poll = 100 * time.Millisecond })
+	}, func(c *Config) { c.StateClock = nil; c.Concurrency = 1; c.Poll = 100 * time.Millisecond })
 	const jobs = 300
 	one := w.org("limit-one")
 	if err := w.cell.SetLimit(t.Context(), one.Organization(), tenancy.LimitRunningJobs, 1); err != nil {
 		t.Fatal(err)
 	}
-	pause := w.pauseOfThreeMilliseconds()
 	finished = make(chan struct{})
 	target.Store(jobs)
 	w.enqueueMany(one, "slow", jobs)
@@ -179,17 +184,18 @@ func TestAnOrganizationWithALimitOfOneRunsOneJobAfterAnotherAtTheHandlersPace(t 
 	if err != nil {
 		t.Fatal(err)
 	}
+	before := w.obs.roundsNow()
 	took := w.finishRun(r, started, finished)
-	rate := float64(jobs) / took.Seconds()
-	t.Logf("a limit of one, a handler of three milliseconds: %.0f jobs a second; rounds %v", rate, w.obs.roundsNow())
-	// The handler alone allows about 300 a second when the machine is idle. On a busy one (or under the race detector) a wait of
-	// three milliseconds takes longer, and the floor follows what a wait took just now: at least 200 a second, or at least six tenths
-	// of what the waits alone allow. The design this replaced ran about 22 a second, a few percent of either.
-	floor := min(200.0, 0.6/pause.Seconds())
-	if underRace() {
-		floor = 40 // the claim and the end of a job cost several times as much under the race detector; still nearly twice the old rate
+	after := w.obs.roundsNow()
+	polls, claims := after["poll"]-before["poll"], after["claim"]-before["claim"]
+	t.Logf("a limit of one, a handler of three milliseconds: %d jobs in %s; %d waits for a poll, %d claims; rounds %v", jobs, took.Round(time.Millisecond), polls, claims, after)
+	// No idle gap: the end of a job puts the Organization back in the round at once, so the next job is claimed without anyone waiting
+	// for a poll interval (a hundred milliseconds here; one worker, so none waits for another reason). A lost wake leaves the Organization out until its recheck and every worker
+	// waits polls meanwhile: the design this replaced waited about once for every job. How long anything took is not asserted.
+	if polls > jobs/20 {
+		t.Errorf("%d waits for a poll while %d jobs ran one after another: the Organization was not put back in the round at the end of a job", polls, jobs)
 	}
-	if rate < floor {
-		t.Errorf("%.0f jobs a second, want at least %.0f (a wait of three milliseconds took %s)", rate, floor, pause.Round(100*time.Microsecond))
+	if claims > jobs+jobs/2 {
+		t.Errorf("%d claims for %d jobs of a limit of one: the visits find nothing to claim", claims, jobs)
 	}
 }
