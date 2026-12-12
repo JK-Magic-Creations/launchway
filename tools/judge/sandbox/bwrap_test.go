@@ -94,6 +94,19 @@ func TestNoNetwork(t *testing.T) {
 	}
 }
 
+// A sandbox with the network resolves names as the host does: it reads the host's resolver configuration, wherever
+// /etc/resolv.conf leads.
+func TestTheNetworkHasTheHostsResolver(t *testing.T) {
+	host, err := os.ReadFile("/etc/resolv.conf")
+	if err != nil {
+		t.Fatalf("this machine has no resolver configuration: %v", err)
+	}
+	res := run(t, sandbox.Spec{Program: "cat", Args: []string{"/etc/resolv.conf"}, Network: true})
+	if res.ExitCode != 0 || string(res.Stdout) != string(host) {
+		t.Fatalf("the sandbox reads %q (exit %d), the host %q", res.Stdout, res.ExitCode, host)
+	}
+}
+
 func TestSourceIsReadOnly(t *testing.T) {
 	src := testlib.WriteTree(t, map[string]string{"a.txt": "base\n"})
 	out := t.TempDir()

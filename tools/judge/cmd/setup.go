@@ -122,7 +122,9 @@ func (j *judgement) cacheKey(ctx context.Context, paths ...string) (string, erro
 	return hex.EncodeToString(sum[:16]), nil
 }
 
-// cached makes dir with make, through a new directory moved into place whole, unless it was made before.
+// cached makes dir with build, in a new directory moved into place whole, unless it was made before. A directory in
+// place is always whole (it is marked before the move) and is never removed: another judge may be using it. Two judges
+// that build it at once both build, and the one that moves second throws its copy away.
 func cached(dir string, build func(tmp string) error) error {
 	if _, err := os.Stat(filepath.Join(dir, complete)); err == nil {
 		return nil
@@ -140,13 +142,12 @@ func cached(dir string, build func(tmp string) error) error {
 	if err := os.WriteFile(filepath.Join(tmp, complete), nil, 0o600); err != nil {
 		return errors.Join(err, sandbox.RemoveAll(tmp))
 	}
-	if err := sandbox.RemoveAll(dir); err != nil {
-		return errors.Join(err, sandbox.RemoveAll(tmp))
-	}
 	if err := os.Rename(tmp, dir); err != nil {
-		// another judge put it in place first
 		_, statErr := os.Stat(filepath.Join(dir, complete))
-		return errors.Join(sandbox.RemoveAll(tmp), statErr)
+		if statErr != nil {
+			return errors.Join(err, sandbox.RemoveAll(tmp))
+		}
+		return sandbox.RemoveAll(tmp)
 	}
 	return nil
 }

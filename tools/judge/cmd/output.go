@@ -1,11 +1,13 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"log"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/tools/internal/sink"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/gate"
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/verdict"
 )
 
@@ -41,6 +43,10 @@ func (o *output) die(message string, err error) int {
 	}
 	if err != nil {
 		log.New(safeWriter{o.err}, "", 0).Print(err)
+	}
+	// A trusted step runs code of the base: its output is shown, prefixed as anything a run printed is.
+	if step, ok := errors.AsType[*gate.StepError](err); ok {
+		o.err.Printf("%s", verdict.Prefixed(tail(step.Output, 40)))
 	}
 	return 1
 }

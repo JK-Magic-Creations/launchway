@@ -14,6 +14,7 @@
 //   - with Network false the command has a network namespace of its own with a loopback interface and nothing
 //     else;
 //   - the command can write only the mounts the Spec marks writable and the upper directory of each overlay.
+//     There is no shared temporary directory: a command has the one its Spec mounts and names in TMPDIR.
 package sandbox
 
 import (

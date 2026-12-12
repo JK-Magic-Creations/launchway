@@ -163,7 +163,10 @@ func Args(spec Spec) ([]string, error) {
 		args = append(args, "--unshare-net")
 	}
 	args = append(args, systemArgs()...)
-	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run")
+	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run")
+	if spec.Network {
+		args = append(args, resolverArgs()...)
+	}
 	for _, p := range points {
 		args = append(args, p.args...)
 	}
@@ -188,6 +191,17 @@ func systemArgs() []string {
 		}
 	}
 	return args
+}
+
+// resolverArgs bind the host's resolver configuration where /etc/resolv.conf leads, when that is outside the system
+// directories (a link into /run, as a local resolver makes it): without it a sandbox with the network cannot resolve
+// a name.
+func resolverArgs() []string {
+	target, err := filepath.EvalSymlinks("/etc/resolv.conf")
+	if err != nil || !strings.HasPrefix(target, "/run/") {
+		return nil
+	}
+	return []string{"--ro-bind", target, target}
 }
 
 // MakeMountPoints makes, on the host, the directory each mount needs inside the mount that holds it: bubblewrap
