@@ -67,6 +67,50 @@ func (q *Queries) ListColumns(ctx context.Context) ([]ListColumnsRow, error) {
 	return items, nil
 }
 
+const listComments = `-- name: ListComments :many
+SELECT n.nspname::text AS schema_name, c.relname::text AS table_name, COALESCE(a.attname, '')::text AS column_name, d.description::text AS comment
+FROM pg_catalog.pg_description d
+JOIN pg_catalog.pg_class c ON c.oid = d.objoid AND d.classoid = 'pg_catalog.pg_class'::regclass
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = d.objsubid AND d.objsubid > 0
+WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
+  AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+ORDER BY 1, 2, 3
+`
+
+type ListCommentsRow struct {
+	SchemaName string
+	TableName  string
+	ColumnName string
+	Comment    string
+}
+
+// Every comment on a table or a column of the tables the migrations made: what the database holds of the classification.
+func (q *Queries) ListComments(ctx context.Context) ([]ListCommentsRow, error) {
+	rows, err := q.db.Query(ctx, listComments)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCommentsRow{}
+	for rows.Next() {
+		var i ListCommentsRow
+		if err := rows.Scan(
+			&i.SchemaName,
+			&i.TableName,
+			&i.ColumnName,
+			&i.Comment,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConstraints = `-- name: ListConstraints :many
 SELECT k.conrelid::bigint AS table_oid, k.conname::text AS constraint_name, k.contype::text AS kind,
        k.convalidated AS is_validated, k.confrelid::bigint AS referenced_table_oid,

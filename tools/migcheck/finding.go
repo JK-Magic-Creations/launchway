@@ -93,6 +93,8 @@ const (
 	RuleSealedIndex        = "sealed-index"
 	RuleKeyClass           = "key-class"
 	RuleOperationalDerived = "operational-derived"
+	// RuleClassCatalogue is the rule of the migrated database: what it holds of the classification is what the files declare.
+	RuleClassCatalogue = "class-catalogue"
 )
 
 // The rules that read the query files sqlc turns into Go.

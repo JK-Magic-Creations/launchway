@@ -102,3 +102,14 @@ SELECT p.polrelid::bigint AS table_oid, p.polname::text AS policy_name, p.polcmd
        coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '')::text AS check_expression
 FROM pg_catalog.pg_policy p
 ORDER BY 1, 2;
+
+-- name: ListComments :many
+-- Every comment on a table or a column of the tables the migrations made: what the database holds of the classification.
+SELECT n.nspname::text AS schema_name, c.relname::text AS table_name, COALESCE(a.attname, '')::text AS column_name, d.description::text AS comment
+FROM pg_catalog.pg_description d
+JOIN pg_catalog.pg_class c ON c.oid = d.objoid AND d.classoid = 'pg_catalog.pg_class'::regclass
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = d.objsubid AND d.objsubid > 0
+WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
+  AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+ORDER BY 1, 2, 3;
