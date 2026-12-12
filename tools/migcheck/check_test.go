@@ -544,7 +544,7 @@ func TestSubstringIsAllowedOnlyWhereItCutsByPosition(t *testing.T) {
 		t.Fatalf("the fixtures: %v, %v", files, err)
 	}
 	for _, f := range files {
-		text, rerr := os.ReadFile(f)
+		text, rerr := os.ReadFile(filepath.Clean(f))
 		if rerr != nil {
 			t.Fatal(rerr)
 		}
