@@ -67,8 +67,8 @@ func ParseStores(name string, text []byte) ([]StoreKind, error) {
 			return nil, fmt.Errorf("%s: %s declares the encryption %q, which is none of %s, %s, %s", name, k.Name, k.Encryption, StoreEnvelopePerOrganization, StoreProviderManaged, StoreNotEncrypted)
 		case k.Encryption == StoreNotEncrypted && k.Class.sensitive():
 			return nil, fmt.Errorf("%s: %s is class %s and declares no encryption: a store without encryption holds public and operational objects only", name, k.Name, k.Class)
-		case k.Encryption == StoreProviderManaged && k.Class.rank() >= ClassPersonal.rank():
-			return nil, fmt.Errorf("%s: %s is class %s with encryption the operator manages: personal and secret objects are sealed per Organization (%s)", name, k.Name, k.Class, StoreEnvelopePerOrganization)
+		case k.Encryption == StoreProviderManaged && k.Class.sensitive():
+			return nil, fmt.Errorf("%s: %s is class %s with encryption the operator manages: secret, personal and customer-content objects are sealed per Organization, so that shredding an Organization's keys destroys them (%s)", name, k.Name, k.Class, StoreEnvelopePerOrganization)
 		case !slices.Contains([]string{"platform", "customer-capable"}, k.KeyCustody):
 			return nil, fmt.Errorf("%s: %s names the key custody %q, which is none of platform, customer-capable", name, k.Name, k.KeyCustody)
 		case k.KeyCustody == "customer-capable" && k.Encryption != StoreEnvelopePerOrganization:

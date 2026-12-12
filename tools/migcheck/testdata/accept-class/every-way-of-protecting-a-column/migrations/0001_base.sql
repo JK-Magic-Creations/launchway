@@ -4,7 +4,7 @@ CREATE TABLE probe.t (
     n int4 NOT NULL,
     a_sealed bytea,
     a_bidx bytea NOT NULL,
-    p_ref text,
+    p_ref uuid,
     c_object text,
     w_wrapped bytea,
     s_sealed bytea,

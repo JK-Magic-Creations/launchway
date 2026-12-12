@@ -67,11 +67,73 @@ type sealedReader struct {
 	model   *Model
 	allowed map[*pg.ColumnRef]bool
 	out     []Finding
+	// nested holds the SELECTs that are not the statement's own: a derived table, a CTE, a subquery. A protected column is not
+	// selected in one, because what comes out of it can be named and used as anything.
+	nested map[*pg.SelectStmt]bool
+	// derived holds the names of the sources of the statement that are not tables (a derived table's alias, a CTE, a function's
+	// alias); fromDerived says that one of them is read in a FROM clause.
+	derived     map[string]bool
+	fromDerived bool
 }
 
+// newSealedReader finds the nested SELECTs and the derived sources of a statement.
+func newSealedReader(where string, stmt *pg.Node, model *Model) *sealedReader {
+	r := &sealedReader{where: where, model: model, allowed: map[*pg.ColumnRef]bool{}, nested: map[*pg.SelectStmt]bool{}, derived: map[string]bool{}}
+	mark := func(n *pg.Node) {
+		if s := n.GetSelectStmt(); s != nil {
+			r.nested[s] = true
+		}
+	}
+	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
+		switch n := m.(type) {
+		case *pg.RangeSubselect:
+			mark(n.Subquery)
+			r.fromDerived = true
+			if n.Alias != nil {
+				r.derived[n.Alias.Aliasname] = true
+			}
+		case *pg.CommonTableExpr:
+			mark(n.Ctequery)
+			r.derived[n.Ctename] = true
+		case *pg.SubLink:
+			mark(n.Subselect)
+		case *pg.RangeFunction:
+			r.fromDerived = true
+			if n.Alias != nil {
+				r.derived[n.Alias.Aliasname] = true
+			}
+		}
+	})
+	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
+		if v, ok := m.(*pg.RangeVar); ok && v.Schemaname == "" && r.derived[v.Relname] {
+			r.fromDerived = true
+		}
+	})
+	return r
+}
+
+// resolves says whether a column reference names a column of a base table: the qualifier is not a derived source, and an unqualified
+// name is not read in a statement that has one (it could be the derived source's column).
+func (r *sealedReader) resolves(ref *pg.ColumnRef) bool {
+	switch len(ref.Fields) {
+	case 1:
+		return !r.fromDerived
+	case 0:
+		return false
+	}
+	return !r.derived[ref.Fields[len(ref.Fields)-2].GetString_().GetSval()]
+}
+
+// allow marks a use of a protected column as an allowed one, when it names a column of a base table: a derived table, a CTE or an
+// alias hides what is behind a name, so a protected column reached through one is refused.
 func (r *sealedReader) allow(n *pg.Node) {
-	if ref := n.GetColumnRef(); ref != nil {
-		r.allowed[ref] = true
+	ref := n.GetColumnRef()
+	if ref == nil {
+		return
+	}
+	r.allowed[ref] = true
+	if protectedName(lastName(ref)) && !r.resolves(ref) {
+		r.add("%s is read through a derived table, a CTE or a function: a protected column is used only where it names a column of a table, so that what happens to it can be told", lastName(ref))
 	}
 }
 
@@ -96,9 +158,20 @@ func (r *sealedReader) assigned(target string, val *pg.Node) {
 	}
 }
 
+// allowAll allows the protected columns that a select list or RETURNING list names as they are, and refuses a protected name given to
+// something else, and a protected column given another name: either way the name would no longer say what the value is.
 func (r *sealedReader) allowAll(items []*pg.Node) {
 	for _, item := range items {
-		r.allow(item.GetResTarget().GetVal())
+		target := item.GetResTarget()
+		ref := target.GetVal().GetColumnRef()
+		isProtected := ref != nil && protectedName(lastName(ref))
+		switch {
+		case target.GetName() != "" && protectedName(target.GetName()) && !isProtected:
+			r.add("%s names something that is not a protected column: a name ending _sealed or _wrapped is only for the column itself, so that the generated code types it as one", target.GetName())
+		case isProtected && target.GetName() != "" && !protectedName(target.GetName()):
+			r.add("%s is selected under the name %s: a protected column keeps a protected name, so that what is done with it can be told", lastName(ref), target.GetName())
+		}
+		r.allow(target.GetVal())
 	}
 }
 
@@ -112,7 +185,11 @@ func (r *sealedReader) assignAll(items []*pg.Node) {
 func (r *sealedReader) node(m protoreflect.ProtoMessage) {
 	switch n := m.(type) {
 	case *pg.SelectStmt:
-		r.allowAll(n.TargetList)
+		if r.nested[n] {
+			r.refuseNested(n)
+		} else {
+			r.allowAll(n.TargetList)
+		}
 	case *pg.NullTest:
 		r.allow(n.Arg)
 	case *pg.InsertStmt:
@@ -129,9 +206,19 @@ func (r *sealedReader) node(m protoreflect.ProtoMessage) {
 	}
 }
 
+// refuseNested says a protected column is selected inside a derived table, a CTE or a subquery.
+func (r *sealedReader) refuseNested(n *pg.SelectStmt) {
+	for _, item := range n.TargetList {
+		if ref := item.GetResTarget().GetVal().GetColumnRef(); ref != nil && protectedName(lastName(ref)) {
+			r.allowed[ref] = true
+			r.add("%s is selected inside a derived table, a CTE or a subquery: what comes out of it can be named and used as anything, so select a protected column only in the statement itself", lastName(ref))
+		}
+	}
+}
+
 // sealedQueryProblems reads one statement for the rule above.
 func sealedQueryProblems(where string, stmt *pg.Node, model *Model) []Finding {
-	r := &sealedReader{where: where, model: model, allowed: map[*pg.ColumnRef]bool{}}
+	r := newSealedReader(where, stmt, model)
 	visit(stmt.ProtoReflect(), r.node)
 	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
 		if ref, ok := m.(*pg.ColumnRef); ok && protectedName(lastName(ref)) && !r.allowed[ref] {
@@ -150,6 +237,9 @@ func insertProblems(n *pg.InsertStmt, assigned func(string, *pg.Node), add func(
 	names := make([]string, 0, len(n.Cols))
 	for _, c := range n.Cols {
 		names = append(names, c.GetResTarget().GetName())
+	}
+	if sel.Op != pg.SetOperation_SETOP_NONE && slices.ContainsFunc(names, protectedName) {
+		add("an INSERT of a protected column from a UNION, INTERSECT or EXCEPT: the values come from more than one SELECT and none is checked; write it from one SELECT or from VALUES")
 	}
 	switch {
 	case len(sel.ValuesLists) > 0:

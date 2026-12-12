@@ -161,6 +161,7 @@ func TestStoreKindsAreReadStrictly(t *testing.T) {
 		"personal under the operator's key": `{"kinds":[{"name":"a","class":"personal","encryption":"provider-managed","key_custody":"platform","reason":"x"}]}`,
 		"a bad custody":                     `{"kinds":[{"name":"a","class":"public","encryption":"none","key_custody":"anyone","reason":"x"}]}`,
 		"customer keys on a store the operator encrypts": `{"kinds":[{"name":"a","class":"customer-content","encryption":"provider-managed","key_custody":"customer-capable","reason":"x"}]}`,
+		"customer content under the operator's key":      `{"kinds":[{"name":"a","class":"customer-content","encryption":"provider-managed","key_custody":"platform","reason":"x"}]}`,
 		"no reason": `{"kinds":[{"name":"a","class":"public","encryption":"none","key_custody":"platform","reason":""}]}`,
 	}
 	for name, text := range cases {

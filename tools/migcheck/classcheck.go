@@ -156,8 +156,8 @@ func checkShape(t *TableInfo, c *ColumnInfo, where string, rules Rules) []Findin
 	case EncBlind:
 		out = append(out, checkBlind(t, c, where)...)
 	case EncRef:
-		if (c.Type != "text" && c.Type != "uuid") || c.IsArray {
-			add(RuleRefType, "a reference is text or uuid (where the thing is kept, never the thing), and this is %s", c.Type)
+		if c.Type != "uuid" || c.IsArray {
+			add(RuleRefType, "a reference is a uuid (the id of what is kept elsewhere, never the thing, and never a name a person gave it), and this is %s", c.Type)
 		}
 	case EncBlob:
 		out = append(out, checkBlob(t, c, where, rules)...)

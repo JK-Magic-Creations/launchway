@@ -24,7 +24,9 @@ type ColumnInfo struct {
 	broken bool
 	// Envelope says a CHECK on the column holds the shape of a sealed value (the version byte and the minimum length).
 	Envelope bool
-	where    string
+	// envelopeBy is the name of the constraint that holds the envelope shape: dropping or renaming it is followed.
+	envelopeBy string
+	where      string
 }
 
 // TableInfo is one table as the migrations leave it. A partition has no columns of its own and is not listed: it is the parent's.
@@ -57,6 +59,7 @@ type reference struct {
 	table string
 	kind  string // "primary key", "foreign key", "unique constraint", "index", "check"
 	cols  []string
+	name  string // the name of a constraint, as the database names it when the migration does not
 }
 
 // Model is what the migrations of the sources, read in order, leave behind: the tables and columns, what each declares, and which
@@ -167,24 +170,38 @@ func (w *walker) constraint(raw *pg.RawStmt, t *TableInfo, c *pg.Constraint, imp
 	}
 	switch c.Contype {
 	case pg.ConstrType_CONSTR_PRIMARY:
-		w.m.refs = append(w.m.refs, reference{w.where(raw), t.Key(), "primary key", cols})
+		w.m.refs = append(w.m.refs, reference{w.where(raw), t.Key(), "primary key", cols, w.constraintName(t, c, cols)})
 	case pg.ConstrType_CONSTR_UNIQUE:
-		w.m.refs = append(w.m.refs, reference{w.where(raw), t.Key(), "unique constraint", cols})
+		w.m.refs = append(w.m.refs, reference{w.where(raw), t.Key(), "unique constraint", cols, w.constraintName(t, c, cols)})
 	case pg.ConstrType_CONSTR_FOREIGN:
 		fk := stringsOf(c.FkAttrs)
 		if len(fk) == 0 {
 			fk = implicit
 		}
-		w.m.refs = append(w.m.refs, reference{w.where(raw), t.Key(), "foreign key", fk})
+		w.m.refs = append(w.m.refs, reference{w.where(raw), t.Key(), "foreign key", fk, w.constraintName(t, c, fk)})
 	case pg.ConstrType_CONSTR_CHECK:
 		refs := columnsIn(c.RawExpr)
-		w.m.refs = append(w.m.refs, reference{w.where(raw), t.Key(), "check", valuesIn(c.RawExpr)})
+		constraintName := w.constraintName(t, c, refs)
+		w.m.refs = append(w.m.refs, reference{w.where(raw), t.Key(), "check", valuesIn(c.RawExpr), constraintName})
 		for _, name := range refs {
 			if col := t.Column(name); col != nil && envelopeCheck(c.RawExpr, name) {
-				col.Envelope = true
+				col.Envelope, col.envelopeBy = true, constraintName
 			}
 		}
 	}
+}
+
+// constraintName is the name of a constraint: the one the migration gave it, or the one PostgreSQL gives (the table, the first column and
+// a suffix), which is what a later ALTER TABLE names.
+func (w *walker) constraintName(t *TableInfo, c *pg.Constraint, cols []string) string {
+	if c.Conname != "" {
+		return c.Conname
+	}
+	suffix := map[pg.ConstrType]string{pg.ConstrType_CONSTR_PRIMARY: "pkey", pg.ConstrType_CONSTR_UNIQUE: "key", pg.ConstrType_CONSTR_FOREIGN: "fkey", pg.ConstrType_CONSTR_CHECK: "check"}[c.Contype]
+	if len(cols) == 0 {
+		return t.Name + "_" + suffix
+	}
+	return t.Name + "_" + cols[0] + "_" + suffix
 }
 
 func stringsOf(nodes []*pg.Node) []string {
@@ -268,6 +285,15 @@ func (w *walker) alter(raw *pg.RawStmt, s *pg.AlterTableStmt) {
 			if con := cmd.Def.GetConstraint(); con != nil {
 				w.constraint(raw, t, con, nil)
 			}
+		case pg.AlterTableType_AT_DropConstraint:
+			w.dropConstraint(t, cmd.Name)
+		case pg.AlterTableType_AT_AlterColumnType:
+			if col := t.Column(cmd.Name); col != nil {
+				if def := cmd.Def.GetColumnDef(); def != nil && def.TypeName != nil && len(def.TypeName.Names) > 0 {
+					col.Type = def.TypeName.Names[len(def.TypeName.Names)-1].GetString_().GetSval()
+					col.IsArray = len(def.TypeName.ArrayBounds) > 0
+				}
+			}
 		}
 	}
 }
@@ -291,7 +317,18 @@ func (w *walker) index(raw *pg.RawStmt, s *pg.IndexStmt) {
 	for _, name := range columnsIn(s.WhereClause) {
 		add(name)
 	}
-	w.m.refs = append(w.m.refs, reference{w.where(raw), relKey(s.Relation), "index", cols})
+	w.m.refs = append(w.m.refs, reference{w.where(raw), relKey(s.Relation), "index", cols, ""})
+}
+
+// dropConstraint forgets a constraint: a key or CHECK that is gone no longer holds anything, and a column whose envelope CHECK it was no
+// longer has one.
+func (w *walker) dropConstraint(t *TableInfo, name string) {
+	w.m.refs = slices.DeleteFunc(w.m.refs, func(r reference) bool { return r.table == t.Key() && r.name == name && name != "" })
+	for _, c := range t.Columns {
+		if c.envelopeBy == name {
+			c.Envelope, c.envelopeBy = false, ""
+		}
+	}
 }
 
 func (w *walker) rename(s *pg.RenameStmt) {
@@ -310,6 +347,17 @@ func (w *walker) rename(s *pg.RenameStmt) {
 						w.m.refs[i].cols[j] = s.Newname
 					}
 				}
+			}
+		}
+	case s.RenameType == pg.ObjectType_OBJECT_TABCONSTRAINT:
+		for i, r := range w.m.refs {
+			if r.table == t.Key() && r.name == s.Subname {
+				w.m.refs[i].name = s.Newname
+			}
+		}
+		for _, c := range t.Columns {
+			if c.envelopeBy == s.Subname {
+				c.envelopeBy = s.Newname
 			}
 		}
 	case s.RenameType == pg.ObjectType_OBJECT_TABLE:

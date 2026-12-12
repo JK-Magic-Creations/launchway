@@ -1,7 +1,7 @@
 CREATE TABLE probe.t (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
-    v_ref text NOT NULL,
+    v_ref uuid NOT NULL,
     CONSTRAINT t_pkey PRIMARY KEY (org_id, id)
 );
 
