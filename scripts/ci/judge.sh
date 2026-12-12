@@ -109,10 +109,12 @@ run="$(mktemp -d)"
 # writes and is thrown away with the run, so nothing a run writes to a cache is ever read by another run. (It sits
 # beside the warm cache so that the copy can share blocks.)
 rungocache="$(mktemp -d "$cache/gocache-run.XXXXXX")"
+# rungomod: the module cache of this run alone, a copy of the judge's private one (never the user's), made before the gates run.
+rungomod="$(mktemp -d "$cache/gomod-run.XXXXXX")"
 cleanup() {
 	if type pg_down >/dev/null 2>&1; then pg_down; fi
-	if chmod -R u+w "$state" "$run" "$rungocache" 2>/dev/null; then :; fi
-	rm -rf "$state" "$run" "$rungocache"
+	if chmod -R u+w "$state" "$run" "$rungocache" "$rungomod" 2>/dev/null; then :; fi
+	rm -rf "$state" "$run" "$rungocache" "$rungomod"
 }
 trap cleanup EXIT HUP INT TERM
 mkdir -p "$run/tmp" "$run/home" "$state/home" "$state/tmp"
@@ -309,7 +311,7 @@ isolate() {
 		bwrap --die-with-parent --new-session --unshare-pid --unshare-ipc --unshare-uts \
 			--ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "${HOME:-/tmp}" \
 			--ro-bind "$goroot" "$goroot" --ro-bind "$gopath" "$gopath" --ro-bind "$cache" "$cache" \
-			--bind "$run" "$run" --bind "$rungocache" "$rungocache"\
+			--bind "$run" "$run" --bind "$rungocache" "$rungocache" --bind "$rungomod" "$rungomod" \
 			"$@" </dev/null || status=$?
 		reap
 		tc_check
@@ -477,10 +479,11 @@ trusted_step() {
 # manifest DIR: the hash of every file and link of a directory.
 manifest() { (cd "$1" && find . \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0r sha256sum 2>&1); }
 
-# modules_ok DIR: the module cache holds exactly what the tree's go.sum says; run before and after the gates.
+# modules_ok DIR CACHE: the module cache CACHE holds exactly what the tree's go.sum says; run before the gates on the judge's
+# private cache and after them on the run's own.
 modules_ok() {
-	(cd "$1" && clean_run no "$state/gocache" "$gomodcache" "$state/home" "$state/tmp" go mod download && \
-		clean_run no "$state/gocache" "$gomodcache" "$state/home" "$state/tmp" go mod verify) >"$state/modules.log" 2>&1
+	(cd "$1" && clean_run no "$state/gocache" "$2" "$state/home" "$state/tmp" go mod download && \
+		clean_run no "$state/gocache" "$2" "$state/home" "$state/tmp" go mod verify) >"$state/modules.log" 2>&1
 }
 
 # prepare DIR TOOLS: bin/tools of DIR is the tool store.
@@ -564,8 +567,8 @@ failedgates=""
 gatereport=""
 run_gates() {
 	# A module cache of this run alone, a copy of the judge's private one: whatever a run writes there is gone with it.
-	rungomod="$run/gomod"
-	if [ -d "$rungomod" ]; then chmod -R u+w "$rungomod"; rm -rf "$rungomod"; fi
+	chmod -R u+w "$rungomod"
+	rm -rf "$rungomod"
 	mkdir -p "$rungomod"
 	cp -a --reflink=auto "$gomodcache/." "$rungomod/" || die "the module cache of the run could not be made"
 	pg_up "$1"
@@ -683,7 +686,7 @@ if [ "$bootstrap" = no ]; then
 			GIT_INDEX_FILE="$state/idx" g update-index --add --index-info
 		checkout "$state/idx" "$run/verdict"
 		prepare "$run/verdict" "$toolstore"
-		modules_ok "$run/verdict" || die "the module cache does not verify against go.sum: $(tr '\n' ' ' <"$state/modules.log")"
+		modules_ok "$run/verdict" "$gomodcache" || die "the module cache does not verify against go.sum: $(tr '\n' ' ' <"$state/modules.log")"
 		echo "judge: verdict: the gates of $baseref run over its protected files and the change's others"
 		if run_gates "$run/verdict"; then
 			verdict=pass
@@ -702,7 +705,7 @@ if [ "$bootstrap" = no ]; then
 			failkind=integrity
 			reason="a gate tool changed while the gates ran"
 		fi
-		if ! modules_ok "$run/verdict"; then
+		if ! modules_ok "$run/verdict" "$rungomod"; then
 			verdict=fail
 			failkind=integrity
 			reason="the module cache no longer verifies against go.sum after the gates ran"

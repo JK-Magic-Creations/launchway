@@ -606,10 +606,13 @@ func TestJudgeRefusesAChangeThatEditsTheModuleCache(t *testing.T) {
 	accepts(t, judgeMain(t, repo, env...))
 	change(t, repo, map[string]string{"app-check.sh": "chmod -R u+w \"$GOMODCACHE\"\necho 'package dep // edited' > \"$GOMODCACHE/example.invalid/dep@v1.0.0/dep.go\"\n"})
 	refuses(t, judgeMain(t, repo, env...), "no longer verifies")
-	// A cache that was already damaged before the run is refused before it.
+	// What a run wrote to its module cache does not survive it: the same tree without the damaging step is accepted, and the
+	// user's cache still verifies.
 	runIn(t, repo, "git", "reset", "-q", "--hard", "HEAD~1")
-	r := judgeMain(t, repo, env...)
-	refuses(t, r, "does not verify")
+	accepts(t, judgeMain(t, repo, env...))
+	if r := command(t, repo, env, "go", "mod", "verify"); !r.ok {
+		t.Fatalf("the user's module cache was damaged by a judged run:\n%s", r.output)
+	}
 }
 
 // A protected file that is executable in the base must still be.
