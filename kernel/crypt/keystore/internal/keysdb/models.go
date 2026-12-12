@@ -32,7 +32,7 @@ type KernelCellEntries202612 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -45,7 +45,7 @@ type KernelCellEntries202701 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -58,7 +58,7 @@ type KernelCellEntries202702 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -71,7 +71,7 @@ type KernelCellEntries202703 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -84,7 +84,7 @@ type KernelCellEntries202704 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -97,7 +97,7 @@ type KernelCellEntries202705 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -110,7 +110,7 @@ type KernelCellEntries202706 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -123,7 +123,7 @@ type KernelCellEntries202707 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -136,7 +136,7 @@ type KernelCellEntries202708 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -149,7 +149,7 @@ type KernelCellEntries202709 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -162,7 +162,7 @@ type KernelCellEntries202710 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -175,7 +175,7 @@ type KernelCellEntries202711 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -188,7 +188,7 @@ type KernelCellEntries202712 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -201,7 +201,7 @@ type KernelCellEntries202801 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -214,7 +214,7 @@ type KernelCellEntries202802 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -227,7 +227,7 @@ type KernelCellEntries202803 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -240,7 +240,7 @@ type KernelCellEntries202804 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -253,7 +253,7 @@ type KernelCellEntries202805 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -266,7 +266,7 @@ type KernelCellEntries202806 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -279,7 +279,7 @@ type KernelCellEntries202807 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -292,7 +292,7 @@ type KernelCellEntries202808 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -305,7 +305,7 @@ type KernelCellEntries202809 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -318,7 +318,7 @@ type KernelCellEntries202810 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -331,7 +331,7 @@ type KernelCellEntries202811 struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -344,7 +344,7 @@ type KernelCellEntry struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  pgtype.UUID
 	SubjectOrgID pgtype.UUID
@@ -621,7 +621,7 @@ type KernelRecordEntries202612 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -630,7 +630,7 @@ type KernelRecordEntries202612 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -645,7 +645,7 @@ type KernelRecordEntries202701 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -654,7 +654,7 @@ type KernelRecordEntries202701 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -669,7 +669,7 @@ type KernelRecordEntries202702 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -678,7 +678,7 @@ type KernelRecordEntries202702 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -693,7 +693,7 @@ type KernelRecordEntries202703 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -702,7 +702,7 @@ type KernelRecordEntries202703 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -717,7 +717,7 @@ type KernelRecordEntries202704 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -726,7 +726,7 @@ type KernelRecordEntries202704 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -741,7 +741,7 @@ type KernelRecordEntries202705 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -750,7 +750,7 @@ type KernelRecordEntries202705 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -765,7 +765,7 @@ type KernelRecordEntries202706 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -774,7 +774,7 @@ type KernelRecordEntries202706 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -789,7 +789,7 @@ type KernelRecordEntries202707 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -798,7 +798,7 @@ type KernelRecordEntries202707 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -813,7 +813,7 @@ type KernelRecordEntries202708 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -822,7 +822,7 @@ type KernelRecordEntries202708 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -837,7 +837,7 @@ type KernelRecordEntries202709 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -846,7 +846,7 @@ type KernelRecordEntries202709 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -861,7 +861,7 @@ type KernelRecordEntries202710 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -870,7 +870,7 @@ type KernelRecordEntries202710 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -885,7 +885,7 @@ type KernelRecordEntries202711 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -894,7 +894,7 @@ type KernelRecordEntries202711 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -909,7 +909,7 @@ type KernelRecordEntries202712 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -918,7 +918,7 @@ type KernelRecordEntries202712 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -933,7 +933,7 @@ type KernelRecordEntries202801 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -942,7 +942,7 @@ type KernelRecordEntries202801 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -957,7 +957,7 @@ type KernelRecordEntries202802 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -966,7 +966,7 @@ type KernelRecordEntries202802 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -981,7 +981,7 @@ type KernelRecordEntries202803 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -990,7 +990,7 @@ type KernelRecordEntries202803 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -1005,7 +1005,7 @@ type KernelRecordEntries202804 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -1014,7 +1014,7 @@ type KernelRecordEntries202804 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -1029,7 +1029,7 @@ type KernelRecordEntries202805 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -1038,7 +1038,7 @@ type KernelRecordEntries202805 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -1053,7 +1053,7 @@ type KernelRecordEntries202806 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -1062,7 +1062,7 @@ type KernelRecordEntries202806 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -1077,7 +1077,7 @@ type KernelRecordEntries202807 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -1086,7 +1086,7 @@ type KernelRecordEntries202807 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -1101,7 +1101,7 @@ type KernelRecordEntries202808 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -1110,7 +1110,7 @@ type KernelRecordEntries202808 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -1125,7 +1125,7 @@ type KernelRecordEntries202809 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -1134,7 +1134,7 @@ type KernelRecordEntries202809 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -1149,7 +1149,7 @@ type KernelRecordEntries202810 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -1158,7 +1158,7 @@ type KernelRecordEntries202810 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -1173,7 +1173,7 @@ type KernelRecordEntries202811 struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -1182,7 +1182,7 @@ type KernelRecordEntries202811 struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID
@@ -1197,7 +1197,7 @@ type KernelRecordEntry struct {
 	ID            uuid.UUID
 	TxnAt         time.Time
 	HappenedAt    time.Time
-	Kind          string
+	Topic         string
 	Outcome       string
 	ActorKind     string
 	ActorRef      pgtype.UUID
@@ -1206,7 +1206,7 @@ type KernelRecordEntry struct {
 	TokenRef      pgtype.UUID
 	Operation     pgtype.Text
 	Request       pgtype.Text
-	TargetKind    string
+	TargetTopic   string
 	TargetID      uuid.UUID
 	ScopeItemID   pgtype.UUID
 	ChangeID      pgtype.UUID

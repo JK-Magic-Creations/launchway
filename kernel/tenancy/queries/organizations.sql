@@ -121,10 +121,10 @@ DELETE FROM kernel.organization_create_keys WHERE organization_id = @organizatio
 -- name: InsertCellEntry :exec
 -- One record of the installation's own work, written by the transaction of the work. The sum is the one the writer computed
 -- over the canonical form of the entry.
-INSERT INTO kernel.cell_entries (id, happened_at, cell, kind, actor_kind, operator_ref, subject_org_id, facts, entry_sum)
-VALUES (@id, @happened_at, @cell, @kind, @actor_kind, sqlc.narg('operator_ref'), sqlc.narg('subject_org_id'), @facts::jsonb, @entry_sum);
+INSERT INTO kernel.cell_entries (id, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts, entry_sum)
+VALUES (@id, @happened_at, @cell, @topic, @actor_kind, sqlc.narg('operator_ref'), sqlc.narg('subject_org_id'), @facts::jsonb, @entry_sum);
 
 -- name: ListCellEntries :many
 -- The installation's trail after one id, oldest first by id (ids are time-ordered): for the operator's own tools and the tests.
-SELECT id, txn_at, happened_at, cell, kind, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
+SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
 FROM kernel.cell_entries WHERE id > @after_id::uuid ORDER BY id LIMIT @page_size::int;

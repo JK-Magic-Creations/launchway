@@ -36,7 +36,7 @@ A part that changes an Organization's data must leave an entry in the same trans
 
 | Component | Home | Responsibility |
 |---|---|---|
-| Recorder | `kernel/records` | `Record`, `EndCall`, `List`. |
+| Recorder | `kernel/records` | `Record`, `EndCall`, `List`. `New` requires a clock (`ErrNoClock`): only the program's wiring chooses the real one. |
 | Entry types and registry | `kernel/records/entry` | `Entry`, `Actor`, `Call`, `Registry`, `Maker`, `MemoryRecorder`. Imports `kernel/tenancy` and `canon` only. |
 | Canonical form | `kernel/records/canon` | RFC 8785 JSON, `Frame` for the sum. Standard library only. |
 | Queries | `kernel/records/queries`, `kernel/records/internal/recordsdb` | One insert and four reads of `kernel.record_entries`. |
@@ -59,7 +59,7 @@ The dependency edges are: `kernel/records` imports `entry`, `canon`, `recordsdb`
 
 | Table | Scope | Key | Notes |
 |---|---|---|---|
-| `kernel.record_entries` | Walled by `org_id` | `(org_id, id, txn_at)` | Range partitioned by `txn_at`, 24 months from December 2026. Indexes `record_entries_target_id_idx (org_id, target_id, id)`, `record_entries_actor_ref_idx (org_id, actor_ref, id)`, `record_entries_kind_idx (org_id, kind, id)` on the parent. |
+| `kernel.record_entries` | Walled by `org_id` | `(org_id, id, txn_at)` | Range partitioned by `txn_at`, 24 months from December 2026. Indexes `record_entries_target_id_idx (org_id, target_id, id)`, `record_entries_actor_ref_idx (org_id, actor_ref, id)`, `record_entries_topic_idx (org_id, topic, id)` on the parent. |
 | `kernel.record_private` | Walled by `org_id` | `(org_id, id, txn_at)` | Partitioned the same way. Holds `subject_ref` and sealed `fields_sealed`. It has no writer. |
 | `kernel.cell_entries` | Global | `(id, txn_at)` | Partitioned the same way. No `org_id`; `subject_org_id` names the Organization an entry is about. |
 
@@ -84,7 +84,7 @@ The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) 
 
 | Limit | Value | Source |
 |---|---|---|
-| Kind length | at most 80 characters | `entry.MaxKindLength`, `record_entries_kind_check` |
+| Kind length | at most 80 characters | `entry.MaxKindLength`, `record_entries_topic_check` (the column is `topic`, because the migration check reads a column named `kind` as a closed list of values) |
 | Facts | 2 KiB in canonical form; 4 KiB as the database stores them | `entry.MaxFactsBytes`, `record_entries_facts_check` |
 | Operation and request | 1 to 200 characters | `entry.MaxTextBytes`, `record_entries_operation_check` |
 | Integer fact | at most 2^53 in size | `canon.MaxSafeInteger` |

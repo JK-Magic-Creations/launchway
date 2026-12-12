@@ -190,7 +190,7 @@ func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Kerne
 }
 
 const insertCellEntry = `-- name: InsertCellEntry :exec
-INSERT INTO kernel.cell_entries (id, happened_at, cell, kind, actor_kind, operator_ref, subject_org_id, facts, entry_sum)
+INSERT INTO kernel.cell_entries (id, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts, entry_sum)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
 `
 
@@ -198,7 +198,7 @@ type InsertCellEntryParams struct {
 	ID           uuid.UUID
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  *uuid.UUID
 	SubjectOrgID *uuid.UUID
@@ -213,7 +213,7 @@ func (q *Queries) InsertCellEntry(ctx context.Context, arg InsertCellEntryParams
 		arg.ID,
 		arg.HappenedAt,
 		arg.Cell,
-		arg.Kind,
+		arg.Topic,
 		arg.ActorKind,
 		arg.OperatorRef,
 		arg.SubjectOrgID,
@@ -323,7 +323,7 @@ func (q *Queries) ListActiveOrganizations(ctx context.Context, arg ListActiveOrg
 }
 
 const listCellEntries = `-- name: ListCellEntries :many
-SELECT id, txn_at, happened_at, cell, kind, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
+SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
 FROM kernel.cell_entries WHERE id > $1::uuid ORDER BY id LIMIT $2::int
 `
 
@@ -337,7 +337,7 @@ type ListCellEntriesRow struct {
 	TxnAt        time.Time
 	HappenedAt   time.Time
 	Cell         string
-	Kind         string
+	Topic        string
 	ActorKind    string
 	OperatorRef  *uuid.UUID
 	SubjectOrgID *uuid.UUID
@@ -360,7 +360,7 @@ func (q *Queries) ListCellEntries(ctx context.Context, arg ListCellEntriesParams
 			&i.TxnAt,
 			&i.HappenedAt,
 			&i.Cell,
-			&i.Kind,
+			&i.Topic,
 			&i.ActorKind,
 			&i.OperatorRef,
 			&i.SubjectOrgID,

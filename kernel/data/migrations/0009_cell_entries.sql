@@ -11,7 +11,7 @@ CREATE TABLE kernel.cell_entries (
     txn_at timestamptz NOT NULL DEFAULT now(),
     happened_at timestamptz NOT NULL,
     cell text NOT NULL,
-    kind text NOT NULL,
+    topic text NOT NULL,
     actor_kind text NOT NULL,
     operator_ref uuid,
     subject_org_id uuid,
@@ -19,7 +19,7 @@ CREATE TABLE kernel.cell_entries (
     entry_sum bytea NOT NULL,
     CONSTRAINT cell_entries_pkey PRIMARY KEY (id, txn_at),
     CONSTRAINT cell_entries_cell_check CHECK (cell ~ '^[a-z][a-z0-9]*(-[a-z0-9]+)*$' AND length(cell) <= 40),
-    CONSTRAINT cell_entries_kind_check CHECK (length(kind) BETWEEN 3 AND 100 AND kind ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,4}$'),
+    CONSTRAINT cell_entries_topic_check CHECK (length(topic) BETWEEN 3 AND 100 AND topic ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,4}$'),
     CONSTRAINT cell_entries_actor_kind_check CHECK (actor_kind IN ('system', 'operator')),
     CONSTRAINT cell_entries_facts_check CHECK (jsonb_typeof(facts) = 'object' AND octet_length(facts::text) <= 4096),
     CONSTRAINT cell_entries_entry_sum_check CHECK (octet_length(entry_sum) = 32)

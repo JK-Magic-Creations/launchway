@@ -13,7 +13,7 @@ import (
 )
 
 const insertEntry = `-- name: InsertEntry :exec
-INSERT INTO kernel.record_entries (org_id, id, happened_at, kind, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_kind, target_id, facts, entry_sum)
+INSERT INTO kernel.record_entries (org_id, id, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts, entry_sum)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16)
 `
 
@@ -21,7 +21,7 @@ type InsertEntryParams struct {
 	OrgID       uuid.UUID
 	ID          uuid.UUID
 	HappenedAt  time.Time
-	Kind        string
+	Topic       string
 	Outcome     string
 	ActorKind   string
 	ActorRef    *uuid.UUID
@@ -30,7 +30,7 @@ type InsertEntryParams struct {
 	TokenRef    *uuid.UUID
 	Operation   *string
 	Request     *string
-	TargetKind  string
+	TargetTopic string
 	TargetID    uuid.UUID
 	Facts       []byte
 	EntrySum    []byte
@@ -43,7 +43,7 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) error 
 		arg.OrgID,
 		arg.ID,
 		arg.HappenedAt,
-		arg.Kind,
+		arg.Topic,
 		arg.Outcome,
 		arg.ActorKind,
 		arg.ActorRef,
@@ -52,7 +52,7 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) error 
 		arg.TokenRef,
 		arg.Operation,
 		arg.Request,
-		arg.TargetKind,
+		arg.TargetTopic,
 		arg.TargetID,
 		arg.Facts,
 		arg.EntrySum,
@@ -61,7 +61,7 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) error 
 }
 
 const listEntries = `-- name: ListEntries :many
-SELECT org_id, id, txn_at, happened_at, kind, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_kind, target_id, facts::text AS facts, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1 AND id < $2::uuid AND txn_at >= $3::timestamptz AND txn_at < $4::timestamptz
 ORDER BY id DESC
@@ -81,7 +81,7 @@ type ListEntriesRow struct {
 	ID          uuid.UUID
 	TxnAt       time.Time
 	HappenedAt  time.Time
-	Kind        string
+	Topic       string
 	Outcome     string
 	ActorKind   string
 	ActorRef    *uuid.UUID
@@ -90,7 +90,7 @@ type ListEntriesRow struct {
 	TokenRef    *uuid.UUID
 	Operation   *string
 	Request     *string
-	TargetKind  string
+	TargetTopic string
 	TargetID    uuid.UUID
 	Facts       string
 	EntrySum    []byte
@@ -118,7 +118,7 @@ func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]Lis
 			&i.ID,
 			&i.TxnAt,
 			&i.HappenedAt,
-			&i.Kind,
+			&i.Topic,
 			&i.Outcome,
 			&i.ActorKind,
 			&i.ActorRef,
@@ -127,7 +127,7 @@ func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]Lis
 			&i.TokenRef,
 			&i.Operation,
 			&i.Request,
-			&i.TargetKind,
+			&i.TargetTopic,
 			&i.TargetID,
 			&i.Facts,
 			&i.EntrySum,
@@ -143,7 +143,7 @@ func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]Lis
 }
 
 const listEntriesOfActor = `-- name: ListEntriesOfActor :many
-SELECT org_id, id, txn_at, happened_at, kind, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_kind, target_id, facts::text AS facts, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1 AND actor_ref = $2 AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
 ORDER BY id DESC
@@ -164,7 +164,7 @@ type ListEntriesOfActorRow struct {
 	ID          uuid.UUID
 	TxnAt       time.Time
 	HappenedAt  time.Time
-	Kind        string
+	Topic       string
 	Outcome     string
 	ActorKind   string
 	ActorRef    *uuid.UUID
@@ -173,7 +173,7 @@ type ListEntriesOfActorRow struct {
 	TokenRef    *uuid.UUID
 	Operation   *string
 	Request     *string
-	TargetKind  string
+	TargetTopic string
 	TargetID    uuid.UUID
 	Facts       string
 	EntrySum    []byte
@@ -201,7 +201,7 @@ func (q *Queries) ListEntriesOfActor(ctx context.Context, arg ListEntriesOfActor
 			&i.ID,
 			&i.TxnAt,
 			&i.HappenedAt,
-			&i.Kind,
+			&i.Topic,
 			&i.Outcome,
 			&i.ActorKind,
 			&i.ActorRef,
@@ -210,7 +210,7 @@ func (q *Queries) ListEntriesOfActor(ctx context.Context, arg ListEntriesOfActor
 			&i.TokenRef,
 			&i.Operation,
 			&i.Request,
-			&i.TargetKind,
+			&i.TargetTopic,
 			&i.TargetID,
 			&i.Facts,
 			&i.EntrySum,
@@ -226,16 +226,16 @@ func (q *Queries) ListEntriesOfActor(ctx context.Context, arg ListEntriesOfActor
 }
 
 const listEntriesOfKind = `-- name: ListEntriesOfKind :many
-SELECT org_id, id, txn_at, happened_at, kind, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_kind, target_id, facts::text AS facts, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, entry_sum
 FROM kernel.record_entries
-WHERE org_id = $1 AND kind = $2 AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
+WHERE org_id = $1 AND topic = $2 AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
 ORDER BY id DESC
 LIMIT $6::int
 `
 
 type ListEntriesOfKindParams struct {
 	OrgID    uuid.UUID
-	Kind     string
+	Topic    string
 	BeforeID uuid.UUID
 	FromAt   time.Time
 	UntilAt  time.Time
@@ -247,7 +247,7 @@ type ListEntriesOfKindRow struct {
 	ID          uuid.UUID
 	TxnAt       time.Time
 	HappenedAt  time.Time
-	Kind        string
+	Topic       string
 	Outcome     string
 	ActorKind   string
 	ActorRef    *uuid.UUID
@@ -256,17 +256,17 @@ type ListEntriesOfKindRow struct {
 	TokenRef    *uuid.UUID
 	Operation   *string
 	Request     *string
-	TargetKind  string
+	TargetTopic string
 	TargetID    uuid.UUID
 	Facts       string
 	EntrySum    []byte
 }
 
-// Every entry of one kind, newest first, a page after the last seen.
+// Every entry of one topic, newest first, a page after the last seen.
 func (q *Queries) ListEntriesOfKind(ctx context.Context, arg ListEntriesOfKindParams) ([]ListEntriesOfKindRow, error) {
 	rows, err := q.db.Query(ctx, listEntriesOfKind,
 		arg.OrgID,
-		arg.Kind,
+		arg.Topic,
 		arg.BeforeID,
 		arg.FromAt,
 		arg.UntilAt,
@@ -284,7 +284,7 @@ func (q *Queries) ListEntriesOfKind(ctx context.Context, arg ListEntriesOfKindPa
 			&i.ID,
 			&i.TxnAt,
 			&i.HappenedAt,
-			&i.Kind,
+			&i.Topic,
 			&i.Outcome,
 			&i.ActorKind,
 			&i.ActorRef,
@@ -293,7 +293,7 @@ func (q *Queries) ListEntriesOfKind(ctx context.Context, arg ListEntriesOfKindPa
 			&i.TokenRef,
 			&i.Operation,
 			&i.Request,
-			&i.TargetKind,
+			&i.TargetTopic,
 			&i.TargetID,
 			&i.Facts,
 			&i.EntrySum,
@@ -309,7 +309,7 @@ func (q *Queries) ListEntriesOfKind(ctx context.Context, arg ListEntriesOfKindPa
 }
 
 const listEntriesOfTarget = `-- name: ListEntriesOfTarget :many
-SELECT org_id, id, txn_at, happened_at, kind, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_kind, target_id, facts::text AS facts, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1 AND target_id = $2 AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
 ORDER BY id DESC
@@ -330,7 +330,7 @@ type ListEntriesOfTargetRow struct {
 	ID          uuid.UUID
 	TxnAt       time.Time
 	HappenedAt  time.Time
-	Kind        string
+	Topic       string
 	Outcome     string
 	ActorKind   string
 	ActorRef    *uuid.UUID
@@ -339,7 +339,7 @@ type ListEntriesOfTargetRow struct {
 	TokenRef    *uuid.UUID
 	Operation   *string
 	Request     *string
-	TargetKind  string
+	TargetTopic string
 	TargetID    uuid.UUID
 	Facts       string
 	EntrySum    []byte
@@ -367,7 +367,7 @@ func (q *Queries) ListEntriesOfTarget(ctx context.Context, arg ListEntriesOfTarg
 			&i.ID,
 			&i.TxnAt,
 			&i.HappenedAt,
-			&i.Kind,
+			&i.Topic,
 			&i.Outcome,
 			&i.ActorKind,
 			&i.ActorRef,
@@ -376,7 +376,7 @@ func (q *Queries) ListEntriesOfTarget(ctx context.Context, arg ListEntriesOfTarg
 			&i.TokenRef,
 			&i.Operation,
 			&i.Request,
-			&i.TargetKind,
+			&i.TargetTopic,
 			&i.TargetID,
 			&i.Facts,
 			&i.EntrySum,

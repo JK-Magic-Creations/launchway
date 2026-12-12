@@ -5,7 +5,9 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -26,9 +28,13 @@ type MemoryRecorder struct {
 }
 
 // Memory makes a MemoryRecorder. With no WithRegistry it has a registry of its own (see Registry), which the test declares the
-// kinds of the part under test in.
+// kinds of the part under test in, and with no WithClock a fake clock that stands still.
 func Memory(opts ...Option) *MemoryRecorder {
-	return &MemoryRecorder{maker: Resolve(opts...).Maker(), pending: map[tenancy.Tx][]Row{}}
+	s := Resolve(opts...)
+	if s.Clock == nil {
+		s.Clock = clock.NewFake(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC))
+	}
+	return &MemoryRecorder{maker: s.Maker(), pending: map[tenancy.Tx][]Row{}}
 }
 
 // Registry is the catalogue the Recorder checks against.

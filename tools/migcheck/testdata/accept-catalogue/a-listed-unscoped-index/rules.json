@@ -18,6 +18,10 @@
       "reason": "the audit trail"
     },
     {
+      "table": "kernel.cell_entries",
+      "reason": "the entries about the cell"
+    },
+    {
       "table": "kernel.schema_migrations",
       "reason": "the ledger"
     },

@@ -19,7 +19,7 @@ The column "Where" names the branch that holds the control. `main` is the main b
 | Asset | Where it lives | What protects it |
 |---|---|---|
 | The rows of each Organization | PostgreSQL, tables with an `org_id` column | The `org_wall` policy and the door; see [Wall](tenancy/wall.md). |
-| The audit record of changes | `kernel.audit_outbox` | Written in the transaction of the change it records. the trail of the cell goes to `kernel.cell_entries` and the entries of an Organization to `kernel.record_entries`, both insert only by grant (see [Entry ledger](ledger/index.md)); neither is tamper-evident yet. |
+| The audit record of changes | `kernel.record_entries`, `kernel.cell_entries` | Written in the transaction of the change it records; the trail of the cell goes to `kernel.cell_entries` and the entries of an Organization to `kernel.record_entries`, both insert only by grant (see [Entry ledger](ledger/index.md)); neither is tamper-evident yet. |
 | Credentials of the program | The database address and the cursor-signing keys, read from files by `cmd/server` (on `api`) | Not logged; the API logger receives no header and no body. |
 | Capacity of a cell | Connections, workers, request slots | Pool and queue limits; see [Scale](scale.md). |
 
@@ -106,6 +106,6 @@ sequenceDiagram
 | Rate limits are in the memory of one server. | The limiter is a token bucket per server (`api`). | A client that spreads requests over servers gets each server's budget. |
 | Organization limits other than `running_jobs` are stored and not enforced (`running_jobs` is read by the job queue). | `storage_bytes` and `requests_per_minute` have a default and a table row; no code reads them. | The API limiter uses its own buckets, not the Organization's `requests_per_minute`. |
 | No Authenticator or Authorizer is implemented. | `kernel/access` holds no code; the seams exist in `api`, and the server of `cmd/server` wires none. | Every request that needs a credential is refused; see [Identity and access](../concepts/next/identity-and-access.md). |
-| No encryption at rest is built. | Rows and the outbox are stored as PostgreSQL holds them; `kernel/keys` holds no code. | Protection at rest depends on the disk and the database of the deployment. |
+| No encryption at rest is built. | Rows and the ledger are stored as PostgreSQL holds them; `kernel/keys` holds no code. | Protection at rest depends on the disk and the database of the deployment. |
 | No classification of data is built. | No column or row carries a sensitivity class. | Every walled row is protected the same way. |
 | No key custody. | `kernel/keys` holds no code. | The database address and cursor keys are read from files named on the command line. |

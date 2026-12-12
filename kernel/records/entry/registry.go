@@ -73,11 +73,14 @@ var (
 	targetGrammar = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,4}$`)
 )
 
-// reserved are the names of what every entry has already: a fact of that name would read as the thing it is not.
-var reserved = map[string]bool{
-	"org_id": true, "id": true, "at": true, "kind": true, "outcome": true, "actor": true, "actor_kind": true, "actor_ref": true,
-	"on_behalf_ref": true, "via": true, "token_ref": true, "operation": true, "request": true, "target": true, "target_kind": true,
-	"target_id": true, "change_id": true, "decision_id": true, "private": true, "subject": true,
+// isReserved says whether a fact name is one of what every entry has already: a fact of that name would read as the thing it is not.
+func isReserved(name string) bool {
+	switch name {
+	case "org_id", "id", "at", "kind", "outcome", "actor", "actor_kind", "actor_ref", "on_behalf_ref", "via", "token_ref", "operation",
+		"request", "target", "target_kind", "target_id", "change_id", "decision_id", "private", "subject":
+		return true
+	}
+	return false
 }
 
 // MaxKindLength is the longest kind and target kind, in bytes.
@@ -140,7 +143,7 @@ func check(part string, s Spec) error {
 	}
 	seen := map[string]bool{}
 	for _, f := range s.Fields {
-		if !nameGrammar.MatchString(f.Name) || len(f.Name) > 40 || seen[f.Name] || reserved[f.Name] {
+		if !nameGrammar.MatchString(f.Name) || len(f.Name) > 40 || seen[f.Name] || isReserved(f.Name) {
 			return bad("the fact %q is not a name, is named twice, or is the name of something every entry has", f.Name)
 		}
 		seen[f.Name] = true

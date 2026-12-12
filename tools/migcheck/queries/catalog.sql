@@ -4,7 +4,8 @@
 SELECT c.oid::bigint AS oid, n.nspname::text AS schema_name, c.relname::text AS table_name,
        c.relrowsecurity AS row_security, c.relforcerowsecurity AS row_security_forced,
        c.relispartition AS is_partition, (c.relkind = 'p')::boolean AS is_partitioned,
-       c.relpersistence::text AS persistence
+       c.relpersistence::text AS persistence,
+       coalesce((SELECT h.inhparent FROM pg_catalog.pg_inherits h WHERE h.inhrelid = c.oid), 0)::bigint AS parent_oid
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r', 'p')
@@ -70,7 +71,7 @@ ORDER BY 1, 2;
 -- name: ListConstraints :many
 SELECT k.conrelid::bigint AS table_oid, k.conname::text AS constraint_name, k.contype::text AS kind,
        k.convalidated AS is_validated, k.confrelid::bigint AS referenced_table_oid,
-       (k.conparentid <> 0)::boolean AS is_inherited,
+       (k.conparentid <> 0 OR NOT k.conislocal)::boolean AS is_inherited,
        k.conkey::int2[] AS columns, k.confkey::int2[] AS referenced_columns,
        pg_get_constraintdef(k.oid)::text AS definition
 FROM pg_catalog.pg_constraint k

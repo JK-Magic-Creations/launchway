@@ -56,11 +56,13 @@ type table struct {
 	rls, forced   bool
 	isPartition   bool
 	isPartitioned bool
-	persistence   string
-	cols          []column
-	constraints   []constraint
-	indexes       []index
-	policies      []policy
+	// parent is the object number of the partitioned table this one is a partition of, or 0.
+	parent      int64
+	persistence string
+	cols        []column
+	constraints []constraint
+	indexes     []index
+	policies    []policy
 }
 
 func (t *table) key() string { return t.schema + "." + t.name }
@@ -96,7 +98,7 @@ func loadCatalogue(ctx context.Context, db catq.DBTX) (catalogue, error) {
 	}
 	cat := catalogue{}
 	for _, r := range tables {
-		cat[r.Oid] = &table{oid: r.Oid, schema: r.SchemaName, name: r.TableName, rls: r.RowSecurity, forced: r.RowSecurityForced, isPartition: r.IsPartition, isPartitioned: r.IsPartitioned, persistence: r.Persistence}
+		cat[r.Oid] = &table{oid: r.Oid, schema: r.SchemaName, name: r.TableName, rls: r.RowSecurity, forced: r.RowSecurityForced, isPartition: r.IsPartition, isPartitioned: r.IsPartitioned, parent: r.ParentOid, persistence: r.Persistence}
 	}
 	if err := cat.loadColumns(ctx, q); err != nil {
 		return nil, err
@@ -303,6 +305,17 @@ type tableCheck struct {
 	out   []Finding
 }
 
+// isGlobal says whether a table is listed as global, or is a partition of one that is: a partition is the table it belongs to.
+func (tc *tableCheck) isGlobal(t *table) bool {
+	for hops := 0; t != nil && hops < 8; hops++ {
+		if tc.rules.isGlobal(t.key()) {
+			return true
+		}
+		t = tc.cat[t.parent]
+	}
+	return false
+}
+
 func (tc *tableCheck) add(rule, what, format string, args ...any) {
 	where := tc.t.key()
 	if what != "" {
@@ -414,7 +427,7 @@ func (tc *tableCheck) hasValueCheck(name string) bool {
 func (tc *tableCheck) scope() {
 	col := tc.rules.ScopeColumn
 	c, has := tc.t.col(col)
-	if tc.rules.isGlobal(tc.t.key()) {
+	if tc.isGlobal(tc.t) {
 		if has {
 			tc.add(RuleGlobalTableNoReason, col, "the table is listed as global in quality/rules.json but has an Organization column: it is one or the other")
 		}
@@ -487,7 +500,7 @@ func (tc *tableCheck) constraintName(k constraint, suffix string) {
 // foreignKey reads a reference: it carries the Organization when both tables have one, and it is indexed.
 func (tc *tableCheck) foreignKey(k constraint) {
 	ref := tc.cat[k.refTable]
-	scoped := func(t *table) bool { return t != nil && !tc.rules.isGlobal(t.key()) }
+	scoped := func(t *table) bool { return t != nil && !tc.isGlobal(t) }
 	switch {
 	case ref == nil:
 	case scoped(ref) && !scoped(tc.t):
@@ -528,7 +541,7 @@ func (tc *tableCheck) indexed(columns []int16) bool {
 }
 
 func (tc *tableCheck) indexRules() {
-	scoped := !tc.rules.isGlobal(tc.t.key())
+	scoped := !tc.isGlobal(tc.t)
 	for _, ix := range tc.t.indexes {
 		if !ix.valid {
 			tc.add(RuleUnvalidated, ix.name, "the index is invalid: a concurrent build failed; drop it and build it again")

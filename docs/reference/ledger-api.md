@@ -19,10 +19,10 @@ Three packages export the ledger: `kernel/records` (the recorder), `kernel/recor
 | Identifier | Kind | Notes |
 |---|---|---|
 | `Recorder` | type | `Record(ctx, tx, scope, entry.Entry)`, `EndCall(ctx, tx, scope, changed)` |
-| `New(reg, opts...)` | function | `ErrNoRegistry` when `reg` is nil |
+| `New(reg, opts...)` | function | `ErrNoRegistry` when `reg` is nil, `ErrNoClock` when no `entry.WithClock` is given |
 | `Query`, `List` | type, function | `Target`, `Actor`, `Kind` (at most one), `From`, `Until`, `Before`, `Limit` |
 | `DefaultPageSize`, `MaxPageSize` | constants | 50, 200 |
-| `ErrBadQuery`, `ErrNoRegistry` | errors | |
+| `ErrBadQuery`, `ErrNoRegistry`, `ErrNoClock` | errors | |
 
 ## kernel/records/entry
 

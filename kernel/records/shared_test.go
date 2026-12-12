@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -13,7 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/canon"
@@ -101,18 +99,33 @@ func runSteps(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, r entry.R
 	for _, s := range steps {
 		err := s(ctx, tx, scope, r)
 		name := "ok"
-		for _, known := range []error{entry.ErrUndeclared, entry.ErrNotAllowedField, entry.ErrNotInTx, entry.ErrWrongOrganization, entry.ErrNoActor, entry.ErrNoCall,
-			entry.ErrBadEntry, entry.ErrTooLarge, entry.ErrPrivateNotAvailable, entry.ErrControlledNotAvailable} {
-			if errors.Is(err, known) {
-				name = known.Error()
+		for _, known := range knownErrors() {
+			if errors.Is(err, known.err) {
+				name = known.name
 			}
 		}
 		if err != nil && name == "ok" {
-			name = "unexpected: " + err.Error()
+			name = "unexpected"
 		}
 		out = append(out, name)
 	}
 	return out
+}
+
+// knownErrors are the refusals a script can meet, by a name that both recorders are held to agree on.
+func knownErrors() []struct {
+	name string
+	err  error
+} {
+	return []struct {
+		name string
+		err  error
+	}{
+		{"undeclared", entry.ErrUndeclared}, {"not allowed field", entry.ErrNotAllowedField}, {"not in transaction", entry.ErrNotInTx},
+		{"wrong organization", entry.ErrWrongOrganization}, {"no actor", entry.ErrNoActor}, {"no call", entry.ErrNoCall},
+		{"bad entry", entry.ErrBadEntry}, {"too large", entry.ErrTooLarge}, {"private", entry.ErrPrivateNotAvailable},
+		{"controlled", entry.ErrControlledNotAvailable},
+	}
 }
 
 func rec(e entry.Entry) step {
@@ -168,7 +181,7 @@ func TestTheMemoryRecorderBehavesLikeTheRealOneForTheSameScript(t *testing.T) {
 			var results [2][]string
 			var kept [2][]entry.Row
 			for j := range 2 {
-				scope := wall.NewOrganization(t, w.cell, fmt.Sprintf("shared-%d-%d", i, j))
+				scope := w.newOrg(t, fmt.Sprintf("shared-%d-%d", i, j))
 				var d recorderUnderTest
 				if j == 0 {
 					r, err := records.New(w.reg, entry.WithClock(clock.NewFake(fakeStart)), entry.WithIDs(ids()))
@@ -227,7 +240,7 @@ func TestFactsReadBackFromJSONBCanonicalizeToTheBytesThatWereHashed(t *testing.T
 		t.Fatal(err)
 	}
 	maker := entry.Maker{Registry: reg, Clock: clock.NewFake(fakeStart), NewID: ids()}
-	rng := rand.New(rand.NewPCG(8, 15))
+	rng := &sequence{state: 0x9e3779b97f4a7c15}
 	const n = 150
 	var want []entry.Row
 	err = tenancy.InOrg(actorCtx(t.Context()), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
@@ -274,9 +287,26 @@ func TestFactsReadBackFromJSONBCanonicalizeToTheBytesThatWereHashed(t *testing.T
 	}
 }
 
+// sequence is a small deterministic source of numbers (xorshift64*), so the property test makes the same facts on every run and
+// needs no random package.
+type sequence struct{ state uint64 }
+
+func (q *sequence) next() uint64 {
+	q.state ^= q.state >> 12
+	q.state ^= q.state << 25
+	q.state ^= q.state >> 27
+	return q.state * 0x2545f4914f6cdd1d
+}
+
+// Int64N is a number from 0 to n-1, n above zero.
+func (q *sequence) Int64N(n int64) int64 { return int64(q.next()>>1) % n }
+
+// IntN is a number from 0 to n-1, n above zero.
+func (q *sequence) IntN(n int) int { return int(q.Int64N(int64(n))) }
+
 // randomFacts makes facts out of the things that are hard for a JSON round trip: quotes, backslashes, control characters, text
 // outside the first plane, whole numbers at the edge of what a double carries, and times to the microsecond.
-func randomFacts(rng *rand.Rand) map[string]any {
+func randomFacts(rng *sequence) map[string]any {
 	pool := []rune("aZ09 \t\n\r\"\\/\u0001\u001f\u007f\u0080é €\U0001F600דּ{}[],:")
 	text := func(max int) string {
 		var b strings.Builder

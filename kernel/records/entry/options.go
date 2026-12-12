@@ -19,7 +19,7 @@ type Settings struct {
 // WithRegistry names the catalogue of kinds the Recorder checks against.
 func WithRegistry(r *Registry) Option { return func(s *Settings) { s.Registry = r } }
 
-// WithClock sets the clock that says when an entry happened (the real one unless a test says otherwise).
+// WithClock sets the clock that says when an entry happened (the caller wires it; a recorder with no clock is refused).
 func WithClock(c clock.Clock) Option { return func(s *Settings) { s.Clock = c } }
 
 // WithIDs sets the source of entry ids (UUIDv7 unless a test says otherwise).
@@ -27,7 +27,7 @@ func WithIDs(next func() (uuid.UUID, error)) Option { return func(s *Settings) {
 
 // Resolve applies the options to the defaults.
 func Resolve(opts ...Option) Settings {
-	s := Settings{Clock: clock.Real(), NewID: uuid.NewV7}
+	s := Settings{NewID: uuid.NewV7}
 	for _, o := range opts {
 		o(&s)
 	}

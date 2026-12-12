@@ -8,7 +8,7 @@
 -- Twenty-four months are made here, from the month this file was written; a job that makes the next months ahead of time and
 -- retires old ones is to come, so an insert into a month with no partition is refused until then.
 --
--- The facts column holds only what the entry's kind declares, as canonical JSON text read back as jsonb (the sum covers it).
+-- The facts column holds only what the entry's topic declares, as canonical JSON text read back as jsonb (the sum covers it).
 -- actor_ref, on_behalf_ref and token_ref are pseudonymous: ids of principals and credentials, never a name or a secret.
 -- The columns scope_item_id, change_id, decision_id and private_commit are part of the entry's form and stay empty until the
 -- parts that fill them exist.
@@ -17,7 +17,7 @@ CREATE TABLE kernel.record_entries (
     id uuid NOT NULL,
     txn_at timestamptz NOT NULL DEFAULT now(),
     happened_at timestamptz NOT NULL,
-    kind text NOT NULL,
+    topic text NOT NULL,
     outcome text NOT NULL,
     actor_kind text NOT NULL,
     actor_ref uuid,
@@ -26,7 +26,7 @@ CREATE TABLE kernel.record_entries (
     token_ref uuid,
     operation text,
     request text,
-    target_kind text NOT NULL,
+    target_topic text NOT NULL,
     target_id uuid NOT NULL,
     scope_item_id uuid,
     change_id uuid,
@@ -35,24 +35,24 @@ CREATE TABLE kernel.record_entries (
     private_commit bytea,
     entry_sum bytea NOT NULL,
     CONSTRAINT record_entries_pkey PRIMARY KEY (org_id, id, txn_at),
-    CONSTRAINT record_entries_kind_check CHECK (length(kind) BETWEEN 3 AND 80 AND kind ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,4}$'),
+    CONSTRAINT record_entries_topic_check CHECK (length(topic) BETWEEN 3 AND 80 AND topic ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,4}$'),
     CONSTRAINT record_entries_outcome_check CHECK (outcome IN ('succeeded', 'denied', 'failed')),
     CONSTRAINT record_entries_actor_kind_check CHECK (actor_kind IN ('person', 'service', 'station', 'agent', 'system', 'operator', 'vendor')),
     CONSTRAINT record_entries_via_check CHECK (via IN ('session', 'token', 'oauth', 'mcp', 'station', 'console', 'job', 'cell')),
     CONSTRAINT record_entries_actor_ref_check CHECK (actor_ref IS NOT NULL OR actor_kind = 'system'),
     CONSTRAINT record_entries_operation_check CHECK (operation IS NULL OR length(operation) BETWEEN 1 AND 200),
     CONSTRAINT record_entries_request_check CHECK (request IS NULL OR length(request) BETWEEN 1 AND 200),
-    CONSTRAINT record_entries_target_kind_check CHECK (length(target_kind) BETWEEN 1 AND 80 AND target_kind ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,4}$'),
+    CONSTRAINT record_entries_target_topic_check CHECK (length(target_topic) BETWEEN 1 AND 80 AND target_topic ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,4}$'),
     CONSTRAINT record_entries_facts_check CHECK (jsonb_typeof(facts) = 'object' AND octet_length(facts::text) <= 4096),
     CONSTRAINT record_entries_private_commit_check CHECK (private_commit IS NULL OR octet_length(private_commit) = 32),
     CONSTRAINT record_entries_entry_sum_check CHECK (octet_length(entry_sum) = 32)
 ) PARTITION BY RANGE (txn_at);
 
--- Every read of the trail leads with the Organization: one thing's history, one actor's actions, one kind. (The whole trail
+-- Every read of the trail leads with the Organization: one thing's history, one actor's actions, one topic. (The whole trail
 -- by time is read through the key.)
 CREATE INDEX record_entries_target_id_idx ON kernel.record_entries (org_id, target_id, id);
 CREATE INDEX record_entries_actor_ref_idx ON kernel.record_entries (org_id, actor_ref, id);
-CREATE INDEX record_entries_kind_idx ON kernel.record_entries (org_id, kind, id);
+CREATE INDEX record_entries_topic_idx ON kernel.record_entries (org_id, topic, id);
 
 -- The personal and customer-content fields of an entry, sealed, in a row of their own that can be erased without touching the
 -- entry. The table is made now and has no writer yet: the sealing part is not built, and an entry that carries private fields is

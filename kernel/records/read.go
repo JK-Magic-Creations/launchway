@@ -22,12 +22,10 @@ const (
 // ErrBadQuery means a query that names more than one of target, actor and kind.
 var ErrBadQuery = errors.New("records: a query names at most one of target, actor and kind")
 
-// The bounds a query has when it names none: wide enough to hold any entry.
-var (
-	earliest = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-	latest   = time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC)
-	lastID   = uuid.MustParse("ffffffff-ffff-ffff-ffff-ffffffffffff")
-)
+// earliest, latest and lastID are the bounds a query has when it names none: wide enough to hold any entry.
+func earliest() time.Time { return time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC) }
+func latest() time.Time   { return time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC) }
+func lastID() uuid.UUID   { return uuid.MustParse("ffffffff-ffff-ffff-ffff-ffffffffffff") }
 
 // Query asks for one page of the trail of an Organization, newest first. With none of Target, Actor and Kind it is the whole
 // trail; with one it is that thing's history, that principal's actions or that kind.
@@ -83,7 +81,7 @@ type window struct {
 }
 
 func bounds(q Query) window {
-	w := window{before: lastID, from: earliest, until: latest, limit: DefaultPageSize}
+	w := window{before: lastID(), from: earliest(), until: latest(), limit: DefaultPageSize}
 	if !q.From.IsZero() {
 		w.from = q.From
 	}
@@ -110,7 +108,7 @@ func ofActor(ctx context.Context, db *recordsdb.Queries, w window, actor uuid.UU
 }
 
 func ofKind(ctx context.Context, db *recordsdb.Queries, w window, kind entry.Kind) ([]recordsdb.ListEntriesRow, error) {
-	rows, err := db.ListEntriesOfKind(ctx, recordsdb.ListEntriesOfKindParams{OrgID: w.org, Kind: string(kind), BeforeID: w.before, FromAt: w.from, UntilAt: w.until, PageSize: w.limit})
+	rows, err := db.ListEntriesOfKind(ctx, recordsdb.ListEntriesOfKindParams{OrgID: w.org, Topic: string(kind), BeforeID: w.before, FromAt: w.from, UntilAt: w.until, PageSize: w.limit})
 	return converted(rows, err, func(r recordsdb.ListEntriesOfKindRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) })
 }
 
@@ -142,9 +140,9 @@ func rowsOf(rows []recordsdb.ListEntriesRow) ([]entry.Row, error) {
 			return nil, err
 		}
 		row := entry.Row{
-			OrgID: r.OrgID, ID: r.ID, TxnAt: r.TxnAt.UTC(), At: r.HappenedAt.UTC(), Kind: entry.Kind(r.Kind), Outcome: entry.Outcome(r.Outcome),
+			OrgID: r.OrgID, ID: r.ID, TxnAt: r.TxnAt.UTC(), At: r.HappenedAt.UTC(), Kind: entry.Kind(r.Topic), Outcome: entry.Outcome(r.Outcome),
 			Actor:  entry.Actor{Kind: entry.ActorKind(r.ActorKind), Via: r.Via},
-			Target: entry.Ref{Kind: r.TargetKind, ID: r.TargetID}, Facts: facts, Sum: r.EntrySum,
+			Target: entry.Ref{Kind: r.TargetTopic, ID: r.TargetID}, Facts: facts, Sum: r.EntrySum,
 		}
 		if r.ActorRef != nil {
 			row.Actor.Ref = *r.ActorRef

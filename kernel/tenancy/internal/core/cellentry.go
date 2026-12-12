@@ -86,7 +86,7 @@ func (w cellWriter) RecordCell(ctx context.Context, tx data.DBTX, e CellEntry) e
 		return err
 	}
 	return tenancydb.New(tx).InsertCellEntry(ctx, tenancydb.InsertCellEntryParams{
-		ID: id, HappenedAt: at, Cell: e.Cell, Kind: e.Kind, ActorKind: e.ActorKind,
+		ID: id, HappenedAt: at, Cell: e.Cell, Topic: e.Kind, ActorKind: e.ActorKind,
 		OperatorRef: optional(e.OperatorRef), SubjectOrgID: optional(e.SubjectOrg), Facts: facts, EntrySum: sum,
 	})
 }

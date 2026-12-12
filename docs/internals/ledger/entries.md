@@ -88,7 +88,7 @@ An insert writes one row and updates the indexes of one partition. A read with a
 | `entry.ErrNoActor`, `entry.ErrNoCall` | The context lacks them | Set them at the door |
 | `entry.ErrPrivateNotAvailable`, `entry.ErrControlledNotAvailable` | A field or kind that is not built | Do not use it yet |
 | `entry.ErrBadEntry`, `entry.ErrTooLarge` | A malformed target, or facts over the limit | Fix the call |
-| `records.ErrBadQuery`, `records.ErrNoRegistry` | A query with two filters; `New` with no registry | Fix the call |
+| `records.ErrBadQuery`, `records.ErrNoRegistry`, `records.ErrNoClock` | A query with two filters; `New` with no registry or no clock | Fix the call |
 | `canon.ErrNumber`, `ErrString`, `ErrType`, `ErrTooLong` | A value with no canonical form | Fix the value |
 
 ## Tests

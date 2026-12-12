@@ -102,7 +102,7 @@ func (c *Cell) Trail(ctx context.Context, after uuid.UUID, n int32) ([]TrailEntr
 	}
 	out := make([]TrailEntry, 0, len(rows))
 	for _, r := range rows {
-		e := TrailEntry{ID: r.ID, TxnAt: r.TxnAt, At: r.HappenedAt, Cell: r.Cell, Kind: r.Kind, ActorKind: r.ActorKind, Sum: r.EntrySum}
+		e := TrailEntry{ID: r.ID, TxnAt: r.TxnAt, At: r.HappenedAt, Cell: r.Cell, Kind: r.Topic, ActorKind: r.ActorKind, Sum: r.EntrySum}
 		facts, ferr := canon.FromJSON([]byte(r.Facts))
 		if ferr != nil {
 			return nil, ferr

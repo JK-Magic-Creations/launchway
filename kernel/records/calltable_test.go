@@ -82,7 +82,7 @@ func makerecordsdbInsertEntryParams(v call.Values) recordsdb.InsertEntryParams {
 	var out recordsdb.InsertEntryParams
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
-	out.Kind = v.Text()
+	out.Topic = v.Text()
 	out.Outcome = v.Text()
 	out.ActorKind = v.Text()
 	out.ActorRef = call.Ptr(v.ID())
@@ -91,7 +91,7 @@ func makerecordsdbInsertEntryParams(v call.Values) recordsdb.InsertEntryParams {
 	out.TokenRef = call.Ptr(v.ID())
 	out.Operation = call.Ptr(v.Text())
 	out.Request = call.Ptr(v.Text())
-	out.TargetKind = v.Text()
+	out.TargetTopic = v.Text()
 	out.TargetID = v.ID()
 	out.Facts = []byte(nil)
 	out.EntrySum = []byte(nil)
@@ -101,7 +101,7 @@ func makerecordsdbInsertEntryParams(v call.Values) recordsdb.InsertEntryParams {
 func collectrecordsdbInsertEntryParams(dst *[]string, v recordsdb.InsertEntryParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
-	call.Text(dst, v.Kind)
+	call.Text(dst, v.Topic)
 	call.Text(dst, v.Outcome)
 	call.Text(dst, v.ActorKind)
 	call.IDPtr(dst, v.ActorRef)
@@ -110,7 +110,7 @@ func collectrecordsdbInsertEntryParams(dst *[]string, v recordsdb.InsertEntryPar
 	call.IDPtr(dst, v.TokenRef)
 	call.TextPtr(dst, v.Operation)
 	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetKind)
+	call.Text(dst, v.TargetTopic)
 	call.ID(dst, v.TargetID)
 	call.Bytes(dst, v.Facts)
 	call.Bytes(dst, v.EntrySum)
@@ -132,7 +132,7 @@ func collectrecordsdbListEntriesParams(dst *[]string, v recordsdb.ListEntriesPar
 func collectrecordsdbListEntriesRow(dst *[]string, v recordsdb.ListEntriesRow) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
-	call.Text(dst, v.Kind)
+	call.Text(dst, v.Topic)
 	call.Text(dst, v.Outcome)
 	call.Text(dst, v.ActorKind)
 	call.IDPtr(dst, v.ActorRef)
@@ -141,7 +141,7 @@ func collectrecordsdbListEntriesRow(dst *[]string, v recordsdb.ListEntriesRow) {
 	call.IDPtr(dst, v.TokenRef)
 	call.TextPtr(dst, v.Operation)
 	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetKind)
+	call.Text(dst, v.TargetTopic)
 	call.ID(dst, v.TargetID)
 	call.Text(dst, v.Facts)
 	call.Bytes(dst, v.EntrySum)
@@ -165,7 +165,7 @@ func collectrecordsdbListEntriesOfActorParams(dst *[]string, v recordsdb.ListEnt
 func collectrecordsdbListEntriesOfActorRow(dst *[]string, v recordsdb.ListEntriesOfActorRow) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
-	call.Text(dst, v.Kind)
+	call.Text(dst, v.Topic)
 	call.Text(dst, v.Outcome)
 	call.Text(dst, v.ActorKind)
 	call.IDPtr(dst, v.ActorRef)
@@ -174,7 +174,7 @@ func collectrecordsdbListEntriesOfActorRow(dst *[]string, v recordsdb.ListEntrie
 	call.IDPtr(dst, v.TokenRef)
 	call.TextPtr(dst, v.Operation)
 	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetKind)
+	call.Text(dst, v.TargetTopic)
 	call.ID(dst, v.TargetID)
 	call.Text(dst, v.Facts)
 	call.Bytes(dst, v.EntrySum)
@@ -183,7 +183,7 @@ func collectrecordsdbListEntriesOfActorRow(dst *[]string, v recordsdb.ListEntrie
 func makerecordsdbListEntriesOfKindParams(v call.Values) recordsdb.ListEntriesOfKindParams {
 	var out recordsdb.ListEntriesOfKindParams
 	out.OrgID = v.OrgID()
-	out.Kind = v.Text()
+	out.Topic = v.Text()
 	out.BeforeID = v.ID()
 	out.PageSize = int32(100)
 	return out
@@ -191,14 +191,14 @@ func makerecordsdbListEntriesOfKindParams(v call.Values) recordsdb.ListEntriesOf
 
 func collectrecordsdbListEntriesOfKindParams(dst *[]string, v recordsdb.ListEntriesOfKindParams) {
 	call.ID(dst, v.OrgID)
-	call.Text(dst, v.Kind)
+	call.Text(dst, v.Topic)
 	call.ID(dst, v.BeforeID)
 }
 
 func collectrecordsdbListEntriesOfKindRow(dst *[]string, v recordsdb.ListEntriesOfKindRow) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
-	call.Text(dst, v.Kind)
+	call.Text(dst, v.Topic)
 	call.Text(dst, v.Outcome)
 	call.Text(dst, v.ActorKind)
 	call.IDPtr(dst, v.ActorRef)
@@ -207,7 +207,7 @@ func collectrecordsdbListEntriesOfKindRow(dst *[]string, v recordsdb.ListEntries
 	call.IDPtr(dst, v.TokenRef)
 	call.TextPtr(dst, v.Operation)
 	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetKind)
+	call.Text(dst, v.TargetTopic)
 	call.ID(dst, v.TargetID)
 	call.Text(dst, v.Facts)
 	call.Bytes(dst, v.EntrySum)
@@ -231,7 +231,7 @@ func collectrecordsdbListEntriesOfTargetParams(dst *[]string, v recordsdb.ListEn
 func collectrecordsdbListEntriesOfTargetRow(dst *[]string, v recordsdb.ListEntriesOfTargetRow) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
-	call.Text(dst, v.Kind)
+	call.Text(dst, v.Topic)
 	call.Text(dst, v.Outcome)
 	call.Text(dst, v.ActorKind)
 	call.IDPtr(dst, v.ActorRef)
@@ -240,7 +240,7 @@ func collectrecordsdbListEntriesOfTargetRow(dst *[]string, v recordsdb.ListEntri
 	call.IDPtr(dst, v.TokenRef)
 	call.TextPtr(dst, v.Operation)
 	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetKind)
+	call.Text(dst, v.TargetTopic)
 	call.ID(dst, v.TargetID)
 	call.Text(dst, v.Facts)
 	call.Bytes(dst, v.EntrySum)
