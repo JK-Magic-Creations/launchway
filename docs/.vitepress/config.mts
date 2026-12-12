@@ -28,6 +28,7 @@ const referenceItems = [
   { text: "Tenancy API", link: '/reference/tenancy-api' },
   { text: "Jobs API", link: '/reference/jobs-api' },
   { text: "Data inventory", link: '/reference/data-inventory' },
+  { text: "Ledger API", link: '/reference/ledger-api' },
   { text: "API contract", link: '/reference/api-contract' },
   { text: "Expressions reference", link: '/reference/expressions' },
 ]
@@ -189,6 +190,7 @@ export default defineConfig({
           { text: "Encryption at rest", link: '/concepts/encryption-at-rest' },
           { text: "Data classification", link: '/concepts/data-classification' },
           { text: "API framework", link: '/concepts/api' },
+          { text: "Entry ledger", link: '/concepts/ledger' },
           { text: "Web application", link: '/concepts/web-app' },
           { text: "Your pipeline is yours", link: '/concepts/your-pipeline-is-yours' },
           { text: "Protected pipeline definitions", link: '/concepts/protected-pipeline-definitions' },
@@ -230,6 +232,9 @@ export default defineConfig({
           { text: "Data classification", collapsed: true, items: [
             { text: "Data classification", link: '/architecture/classification/' },
           ] },
+          { text: "Entry ledger", collapsed: true, items: [
+            { text: "Entry ledger", link: '/architecture/ledger/' },
+          ] },
           { text: "API framework", collapsed: true, items: [
             { text: "API framework", link: '/architecture/api/' },
             { text: "Streams", link: '/architecture/api/streams' },
@@ -265,6 +270,9 @@ export default defineConfig({
           ] },
           { text: "Data classification", collapsed: true, items: [
             { text: "The classification checks", link: '/internals/classification/checks' },
+          ] },
+          { text: "Entry ledger", collapsed: true, items: [
+            { text: "Entries", link: '/internals/ledger/entries' },
           ] },
           { text: "Expression language", collapsed: true, items: [
             { text: "Expression check", link: '/internals/expressions/check' },

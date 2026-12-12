@@ -65,7 +65,7 @@ CREATE POLICY org_wall ON T AS PERMISSIVE FOR ALL TO PUBLIC
 | Session | Reads walled tables | Writes walled tables | Reads global tables | Basis |
 |---|---|---|---|---|
 | Application login, bound to X | Rows of X | Rows of X | Only through `kernel/tenancy`; application queries may not name schema `kernel` | TEN-1, rule `query-relation` |
-| Application login, bound to none (global work) | None | None: `WITH CHECK` compares to NULL and refuses | `kernel.organizations`, the outbox, reserved slugs and create keys, through the admin package | TEN-2 |
+| Application login, bound to none (global work) | None | None: `WITH CHECK` compares to NULL and refuses | `kernel.organizations`, the cell entries, reserved slugs and create keys, through the admin package | TEN-2 |
 | Read login, bound to X | Rows of X | None: `SELECT` only, read-only by default | As above | `TestReadLoginReadsAndCannotWrite`, `TestReadOnlyWorkRunsOnTheReadLoginWhenTheCellHasOne` |
 | Owner login | Not asserted by any test; the policy is forced for it, and a superuser or `BYPASSRLS` role would bypass it | Same | All | `FORCE`, rule `row-security`, `requireOwner` |
 
@@ -156,11 +156,11 @@ erDiagram
 
 *Figure: `organization_limits` is walled (its column is `org_id`); `organizations` and `organization_create_keys` are global.*
 
-The global tables, a closed list in `quality/rules.json` (`migrations.global_tables`), are `kernel.organizations`, `kernel.reserved_slugs`, `kernel.organization_create_keys`, `kernel.audit_outbox` and `kernel.schema_migrations`. Every other table has an `org_id` column and the wall, or the migration check refuses it (`global-table-listed`, `global-table-has-scope`, `scope-column`). A table that spans Organizations is added to the list by changing that file; `quality/` is a protected path.
+The global tables, a closed list in `quality/rules.json` (`migrations.global_tables`), are `kernel.organizations`, `kernel.reserved_slugs`, `kernel.organization_create_keys`, `kernel.audit_outbox` (no longer written), `kernel.cell_entries` and `kernel.schema_migrations`. Every other table has an `org_id` column and the wall, or the migration check refuses it (`global-table-listed`, `global-table-has-scope`, `scope-column`). A table that spans Organizations is added to the list by changing that file; `quality/` is a protected path.
 
 ### Global tables carry no policy
 
-The five global tables have no row-level policy. At database level, a transaction bound to an Organization can read and write `kernel.organizations`, `kernel.audit_outbox` and the others: the application login holds `SELECT`, `INSERT`, `UPDATE` and `DELETE` on them (`grants.sql`), and `SetLimit` itself inserts an outbox row from inside a bound transaction. The build-time rule `query-relation` is what prevents a module's query from naming schema `kernel`; the trigger `organizations_guard` limits what a write to `kernel.organizations` may do. No test attempts such a query from a bound transaction.
+The global tables have no row-level policy. At database level, a transaction bound to an Organization can read and write `kernel.organizations`, `kernel.audit_outbox` and the others: the application login holds `SELECT`, `INSERT`, `UPDATE` and `DELETE` on them (`grants.sql`), except the tables that only grow (`kernel.cell_entries`), where the grant is `SELECT` and `INSERT` alone; `SetLimit` itself inserts a cell entry from inside a bound transaction. The build-time rule `query-relation` is what prevents a module's query from naming schema `kernel`; the trigger `organizations_guard` limits what a write to `kernel.organizations` may do. No test attempts such a query from a bound transaction.
 
 ### Work across Organizations
 
@@ -168,7 +168,7 @@ Code that runs bound to no Organization takes one of three forms.
 
 | Form | What runs | Event recorded |
 |---|---|---|
-| `admin.Global(ctx, cell, reason, fn)` | A write or listing of the global tables, and the table list of the catalog | One `audit_outbox` row with the reason, in the same transaction, before `fn`; `ErrNoReason` for an empty reason |
+| `admin.Global(ctx, cell, reason, fn)` | A write or listing of the global tables, and the table list of the catalog | One `kernel.cell_entries` row with the reason, in the same transaction, before `fn`; `ErrNoReason` for an empty reason |
 | `Cell.unbound` (internal) | `GetByID`, `GetBySlug`, `ForPrincipal` and `Pending`, read-only | None: the lookup is on the path of every request |
 | `data.TxOptions{Unbound: true}` | `VerifySchema` and the migration check, read-only; the migration runner uses its own connection | None |
 

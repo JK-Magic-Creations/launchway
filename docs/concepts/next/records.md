@@ -32,13 +32,13 @@ A delivery system has to answer those three questions after the fact. Records wr
 
 | Existing part | What it does now |
 |---|---|
-| An outbox of event rows | An event row is written in the same transaction as the work it records. Global work writes one, and setting an Organization's limit writes one. |
-| The audit row of every API change | [The API](../api.md) writes one outbox row in the transaction of the effect. In development. |
+| The entry ledger | [Entries](../ledger.md) are written in the same transaction as the change and are insert only by grant. In development. |
+| The audit row of every API change | [The API](../api.md) writes one row in the transaction of the effect. In development. |
 
-The outbox is a precursor and not the ledger: the part that reads it may remove rows it has taken over, so the rows are not append-only.
+The ledger is the first slice of the audit view. It has no seal, so it is append-only and not yet tamper-evident.
 
 ## What is decided and what is not
 
-Decided: the fixed points above, and that the same-transaction write already used for the outbox is the pattern.
+Decided: the fixed points above, and that the same-transaction write of the ledger is the pattern.
 
 Undecided: the shape of each record, where the store lives, how the three views are read, how tampering is detected, and how long records are kept. Nothing exists for the dependency graph or the inventory.

@@ -19,7 +19,7 @@ The column "Where" names the branch that holds the control. `main` is the main b
 | Asset | Where it lives | What protects it |
 |---|---|---|
 | The rows of each Organization | PostgreSQL, tables with an `org_id` column | The `org_wall` policy and the door; see [Wall](tenancy/wall.md). |
-| The audit record of changes | `kernel.audit_outbox` | Written in the transaction of the change it records. `Outbox.Trim` removes rows once the events part takes them; the outbox is neither append-only nor tamper-evident. |
+| The audit record of changes | `kernel.audit_outbox` | Written in the transaction of the change it records. the trail of the cell goes to `kernel.cell_entries` and the entries of an Organization to `kernel.record_entries`, both insert only by grant (see [Entry ledger](ledger/index.md)); neither is tamper-evident yet. |
 | Credentials of the program | The database address and the cursor-signing keys, read from files by `cmd/server` (on `api`) | Not logged; the API logger receives no header and no body. |
 | Capacity of a cell | Connections, workers, request slots | Pool and queue limits; see [Scale](scale.md). |
 

@@ -210,16 +210,15 @@ The columns, constraints and indexes are in [Schema](../../reference/schema.md).
 | Key lifetime | 24 h | `CreateKeyTTL` |
 | List page size | 100 default, 1000 at most | `DefaultPageSize`, `MaxPageSize` |
 | Rows per sweep batch | `data.BulkChunk` (1000) unless `SweepOptions.BatchSize` says otherwise | `Sweep` |
-| Outbox batch | at most `MaxPageSize` | `Trim` |
 | Default limits | `running_jobs` 20, `storage_bytes` 10 GiB (`10<<30`), `requests_per_minute` 600 | `LimitKey.Default` |
 
 ### Stored limits
 
 An Organization's limits are rows of the walled table `kernel.organization_limits`, unique per `(org_id, limit_key)`, with `limit_key` one of `running_jobs`, `storage_bytes` and `requests_per_minute` and `amount` at least 0. `SetLimit` writes one in operate mode, which serves a suspended Organization, and records an audit event in the same transaction. `Limit(ctx, tx, scope, key)` reads one and returns the default when no row exists. Nothing in the tenancy part enforces a limit; the component that spends the resource decides.
 
-### Audit outbox
+### Cell entries
 
-`SetLimit` is not global work: it writes its event inside its own `InOrg` transaction. Each use of global work inserts one row into `kernel.audit_outbox` with the cell, the reason and, when there is one, the Organization as `subject_id`. The ids are UUIDv7, so `Pending(after, n)` returns the events oldest first. `Trim(upTo, batch)` deletes events the reader has taken over. No consumer reads the outbox on `main`.
+`SetLimit` is not global work: it writes its entry inside its own `InOrg` transaction. Each use of global work inserts one row into `kernel.cell_entries` with the cell, the reason as the kind, the actor kind `system`, and, when there is one, the Organization as `subject_org_id`. The ids are UUIDv7, so `Trail(after, n)` returns the entries oldest first. The table is insert only for every login and is partitioned by month on `txn_at`, so there is nothing to trim; the sweep of a deleted Organization leaves its entries. Entries are written through a `CellRecorder`, which the [entry ledger](../ledger/index.md) shares with the entries of Organizations. The first migration's `kernel.audit_outbox` is no longer written.
 
 ## Trade-offs
 

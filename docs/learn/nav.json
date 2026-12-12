@@ -61,6 +61,10 @@
           "title": "Data classification"
         },
         {
+          "slug": "concepts/ledger",
+          "title": "Entry ledger"
+        },
+        {
           "slug": "concepts/api",
           "title": "API framework"
         },
@@ -160,6 +164,10 @@
           "title": "Data classification"
         },
         {
+          "slug": "architecture/ledger/index",
+          "title": "Entry ledger"
+        },
+        {
           "slug": "architecture/api/index",
           "title": "API framework"
         },
@@ -235,6 +243,10 @@
           "title": "The classification checks"
         },
         {
+          "slug": "internals/ledger/entries",
+          "title": "Entries"
+        },
+        {
           "slug": "internals/expressions/check",
           "title": "Expression check"
         },
@@ -302,6 +314,10 @@
           "title": "Data inventory"
         },
         {
+          "slug": "reference/ledger-api",
+          "title": "Ledger API"
+        },
+        {
           "slug": "reference/api-contract",
           "title": "API contract"
         },
@@ -356,6 +372,10 @@
       "who": "Engineers building features that run work or evaluate rules.",
       "steps": [
         "concepts/job-queue",
+        "concepts/ledger",
+        "architecture/ledger/index",
+        "internals/ledger/entries",
+        "reference/ledger-api",
         "architecture/jobs/index",
         "architecture/jobs/leases-and-fencing",
         "internals/jobs/claim-path",

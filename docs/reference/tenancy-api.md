@@ -61,7 +61,7 @@ The package that can name any Organization. Only the tenancy part and the test h
 |---|---|---|
 | `New(Config)` | func | Makes a `Cell`; errors `ErrNoPool`, `ErrNoCell`, `ErrNoClock` |
 | `Config` | type | `Name`, `Pool`, `ReadPool`, `Clock` |
-| `Cell` | type | One cell: its name, pools and outbox |
+| `Cell` | type | One cell: its name, pools and trail |
 | `OrgScope(o)` | func | The `Scope` of an Organization |
 | `Global(ctx, cell, reason, fn)` | func | Runs `fn` bound to no Organization and records the reason |
 | `ValidateSlug` | func | Says why a slug is refused |
@@ -74,7 +74,8 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `Principal` | type | Interface with `OrganizationID() uuid.UUID` |
 | `Table` | type | `Schema`, `Name`, `HasScope`, `HasID`, `Walled` |
 | `SweepOptions`, `SweepResult` | type | `BatchSize`, `MaxBatches`; `Removed`, `Batches`, `Done` |
-| `Event`, `Outbox` | type | `ID`, `At`, `Cell`, `Reason`, `Subject`; `Pending`, `Trim` |
+| `TrailEntry` | type | `ID`, `At`, `Cell`, `Kind`, `ActorKind`, `OperatorRef`, `SubjectOrg`, `Facts`, `Sum`; read by `Cell.Trail` |
+| `CellEntry`, `CellRecorder` | type | One entry of the trail and the interface that writes it: `RecordCell(ctx, tx, CellEntry)` |
 
 ### Cell methods
 
@@ -91,11 +92,11 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `ReserveSlug(ctx, word, reason)` | `organization.reserve_slugs` | `ErrInvalidSlug` |
 | `ClearExpiredCreateKeys(ctx, batch)` | `organization.clear_create_keys` | |
 | `Tables(ctx)` | `catalogue.list_tables` | |
-| `Pending(ctx, after, n)`, `Trim(ctx, upTo, batch)` | `audit.trim_outbox` for `Trim` | |
+| `Trail(ctx, after, n)` | None: a read of `kernel.cell_entries` | |
 
 ### Global work reasons
 
-Every use of global work records one of these reasons in `kernel.audit_outbox`: `organization.create`, `organization.list`, `organization.suspend`, `organization.resume`, `organization.begin_deletion`, `organization.end_deletion`, `organization.reserve_slugs`, `organization.clear_create_keys`, `audit.trim_outbox` and `catalogue.list_tables`. `organization.set_limit` is also an event reason, but `SetLimit` writes it inside `InOrg`, not through global work. The wall suite adds `wall.unbound_look` in its own test database.
+Every use of global work records one of these reasons as the kind of an entry of `kernel.cell_entries`: `organization.create`, `organization.list`, `organization.suspend`, `organization.resume`, `organization.begin_deletion`, `organization.end_deletion`, `organization.reserve_slugs`, `organization.clear_create_keys` and `catalogue.list_tables`. `organization.set_limit` is also an event reason, but `SetLimit` writes it inside `InOrg`, not through global work. The wall suite adds `wall.unbound_look` in its own test database.
 
 | Error | Returned when |
 |---|---|

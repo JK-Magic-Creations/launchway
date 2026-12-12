@@ -31,12 +31,6 @@ The database login the server connects as: row rights on its schemas, no DDL, no
 
 See [Data layer](architecture/data/index.md)
 
-### Audit outbox
-
-`kernel.audit_outbox`, a table of event rows written in the same transaction as the change they record.
-
-See [Organization lifecycle](architecture/tenancy/lifecycle.md)
-
 ### Binding
 
 The transaction-local setting `launchway.org` that names the Organization a transaction is bound to.
@@ -48,6 +42,12 @@ See [The wall](architecture/tenancy/wall.md)
 One deployment unit of the service with its own PostgreSQL database; every Organization has one home cell, and a cell serves only its own Organizations.
 
 See [Scale](architecture/scale.md)
+
+### Cell entry
+
+`kernel.cell_entries`, an insert-only table of entries about what the cell did, written in the same transaction as the change they record. It replaces the audit outbox of the first migration.
+
+See [Organization lifecycle](architecture/tenancy/lifecycle.md)
 
 ### Check before commit
 

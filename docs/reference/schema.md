@@ -57,7 +57,10 @@ erDiagram
 | `kernel.organizations` | Global | `0002_organizations.sql` | One row per Organization |
 | `kernel.reserved_slugs` | Global | `0002_organizations.sql` | Words no new Organization may take as a slug |
 | `kernel.organization_create_keys` | Global | `0002_organizations.sql` | Idempotency keys of Organization creation |
-| `kernel.audit_outbox` | Global | `0002_organizations.sql` | Events of global work |
+| `kernel.audit_outbox` | Global | `0002_organizations.sql` | Events of global work; no longer written |
+| `kernel.cell_entries` | Global, insert only | `0007_cell_entries.sql` | Entries about what the cell did |
+| `kernel.record_entries` | Walled, insert only | `0006_records.sql` | The entries of each Organization |
+| `kernel.record_private` | Walled, insert only | `0006_records.sql` | Sealed private fields of entries; no writer yet |
 | `kernel.organization_limits` | Walled | `0003_organization_limits.sql` | Per-Organization limits |
 
 | Function | Migration | Purpose |
