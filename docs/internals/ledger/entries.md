@@ -25,7 +25,7 @@ question: "How is an entry built, summed, stored and held insert only?"
 | `kernel/records/canon/canon.go` | `Marshal`, `FromJSON`, `Frame` |
 | `kernel/tenancy/internal/core/cellentry.go` | `CellEntry`, `CellRecorder`, `CellSum` |
 | `kernel/data/setup/ledger.sql` | The revokes of the insert-only tables |
-| `kernel/data/migrations/0006_records.sql`, `0007_cell_entries.sql` | The tables and the 24 partitions of each |
+| `kernel/data/migrations/0008_records.sql`, `0009_cell_entries.sql` | The tables and the 24 partitions of each |
 
 ## Algorithm
 

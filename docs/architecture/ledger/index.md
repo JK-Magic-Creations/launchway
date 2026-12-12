@@ -63,7 +63,7 @@ The dependency edges are: `kernel/records` imports `entry`, `canon`, `recordsdb`
 | `kernel.record_private` | Walled by `org_id` | `(org_id, id, txn_at)` | Partitioned the same way. Holds `subject_ref` and sealed `fields_sealed`. It has no writer. |
 | `kernel.cell_entries` | Global | `(id, txn_at)` | Partitioned the same way. No `org_id`; `subject_org_id` names the Organization an entry is about. |
 
-The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) and the partitions are in the migrations `0006_records.sql` and `0007_cell_entries.sql` and in [Schema](../../reference/schema.md).
+The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) and the partitions are in the migrations `0008_records.sql` and `0009_cell_entries.sql` and in [Schema](../../reference/schema.md).
 
 ## Failure modes
 
@@ -89,7 +89,7 @@ The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) 
 | Operation and request | 1 to 200 characters | `entry.MaxTextBytes`, `record_entries_operation_check` |
 | Integer fact | at most 2^53 in size | `canon.MaxSafeInteger` |
 | Page of a read | 50 by default, 200 at most | `records.DefaultPageSize`, `records.MaxPageSize` |
-| Partitions | 24 monthly partitions from December 2026 | `0006_records.sql`, `0007_cell_entries.sql` |
+| Partitions | 24 monthly partitions from December 2026 | `0008_records.sql`, `0009_cell_entries.sql` |
 
 ## Trade-offs
 
