@@ -15,15 +15,31 @@ import (
 // New makes a key service on a keyring of one key and the database store, with a clock that does not move.
 func New(t testing.TB) *crypt.Service {
 	t.Helper()
+	return NewWith(t, Ring(t), clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+}
+
+// Ring is the keyring every service of these helpers uses: services made from it, on the same database, are servers of one cell.
+func Ring(t testing.TB) *crypt.Keyring {
+	t.Helper()
 	key := make([]byte, 32)
 	for i := range key {
 		key[i] = byte(i*7 + 3)
 	}
-	ring, err := crypt.NewKeyring(map[crypt.KeyRef][]byte{"test-kek": key})
+	ring, err := crypt.NewKeyring(map[crypt.KeyRef][]byte{Ref: key})
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc, err := crypt.New(crypt.Config{Provider: ring, Store: keystore.New(), Refs: crypt.FixedRef("test-kek"), Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))})
+	return ring
+}
+
+// Ref is the reference of the one key-encryption key of Ring.
+const Ref crypt.KeyRef = "test-kek"
+
+// NewWith makes a key service on the database store with the provider and the clock given: a second server, a key service that
+// fails, a clock the test moves.
+func NewWith(t testing.TB, provider crypt.KeyProvider, c clock.Clock) *crypt.Service {
+	t.Helper()
+	svc, err := crypt.New(crypt.Config{Provider: provider, Store: keystore.New(), Refs: crypt.FixedRef(Ref), Clock: c})
 	if err != nil {
 		t.Fatal(err)
 	}

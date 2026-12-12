@@ -578,7 +578,12 @@ func (q *Queue) Stuck(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, a
 		case !r.LastErrorSealed.IsZero():
 			text, oerr := q.crypt.Open(ctx, tx, scope, q.errorCol, r.ID, r.LastErrorSealed)
 			if oerr != nil {
-				return nil, fmt.Errorf("jobs: open the last error of a job: %w", oerr)
+				class, _ := openFailure(oerr)
+				if class == "" {
+					return nil, fmt.Errorf("jobs: open the last error of a job: %w", oerr)
+				}
+				s.Reason = "the last error cannot be opened: " + class
+				break
 			}
 			s.Reason = string(text)
 		}

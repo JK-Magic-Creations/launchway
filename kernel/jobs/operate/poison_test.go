@@ -1,14 +1,19 @@
 package operate
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -87,5 +92,166 @@ func TestTheQueuedJobsOfAShreddedOrganizationFailClosedOnce(t *testing.T) {
 		if s.State != "parked" || s.Attempts != 1 {
 			t.Errorf("a job of the shredded Organization: %+v", s)
 		}
+	}
+}
+
+// faultyKeys is a key service that can be made to fail: down (it does not answer), or misconfigured (it does not know the
+// reference, or holds other key material under it, as a deploy that has not finished may).
+type faultyKeys struct {
+	ring  crypt.KeyProvider
+	other crypt.KeyProvider
+	mu    sync.Mutex
+	fault error
+}
+
+func (f *faultyKeys) set(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fault = err
+}
+
+func (f *faultyKeys) failure() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fault
+}
+
+func (f *faultyKeys) Wrap(ctx context.Context, ref crypt.KeyRef, key, bound []byte) ([]byte, error) {
+	return f.ring.Wrap(ctx, ref, key, bound)
+}
+
+func (f *faultyKeys) Unwrap(ctx context.Context, ref crypt.KeyRef, wrapped, bound []byte) ([]byte, error) {
+	switch err := f.failure(); {
+	case err == nil:
+		return f.ring.Unwrap(ctx, ref, wrapped, bound)
+	case errors.Is(err, errOtherMaterial):
+		return f.other.Unwrap(ctx, ref, wrapped, bound)
+	default:
+		return nil, err
+	}
+}
+
+const errOtherMaterial crypt.Err = "test: the key service holds other material under the reference"
+
+// keysOn is a key service of this cell, on the world's clock, as another server would have.
+func keysOn(t *testing.T, w *world, p crypt.KeyProvider) *crypt.Service {
+	t.Helper()
+	return crypttest.NewWith(t, p, w.clock)
+}
+
+// A key rotated on another server a moment ago is not known here yet: the job sealed with it is valid, so it is not parked; it is
+// held back, without using an attempt, and runs once this server has read the keys again.
+func TestAJobSealedWithAKeyRotatedOnAnotherServerRunsHere(t *testing.T) {
+	var runs atomic.Int64
+	w := newWorld(t, func(w *world) { register(t, w, "note", noteHandler(&runs), KindOptions{}) }, nil)
+	a := w.org("rotated")
+	hereKeys, thereKeys := keysOn(t, w, crypttest.Ring(t)), keysOn(t, w, crypttest.Ring(t))
+	here := w.another("here", func(c *Config) { c.Crypt = hereKeys })
+	there := w.another("there", func(c *Config) { c.Crypt = thereKeys })
+	if err := hereKeys.Warm(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	if err := thereKeys.Rotate(t.Context(), a, crypt.PurposeData); err != nil {
+		t.Fatal(err)
+	}
+	err := tenancy.InOrg(t.Context(), a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := there.Enqueue(ctx, tx, a, "note", payloadMarker)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.wakeUp(a)
+	w.drain(here)
+	if st := w.stuck(a); len(st) != 0 {
+		t.Fatalf("a valid job was set aside: %+v", st)
+	}
+	w.clock.Advance(w.q.cfg.Hold + time.Second)
+	w.wakeUp(a)
+	if n := w.drain(here); n != 1 || runs.Load() != 1 {
+		t.Fatalf("ran %d jobs (%d handler calls) after the hold, want the rotated one", n, runs.Load())
+	}
+	if st := w.stuck(a); len(st) != 0 {
+		t.Fatalf("set aside: %+v", st)
+	}
+}
+
+// A key service that is down, does not know the reference, or holds other material under it says nothing about the job: nothing is
+// parked, no attempt is used, the failure is reported, and the jobs run when the key service is right again.
+func TestAKeyServiceThatFailsParksNothingAndTheJobsRunWhenItIsBack(t *testing.T) {
+	for name, fault := range map[string]error{
+		"down":                 crypt.ErrKeyUnavailable,
+		"an unknown reference": crypt.ErrUnknownRef,
+		"other key material":   errOtherMaterial,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var runs atomic.Int64
+			w := newWorld(t, func(w *world) { register(t, w, "note", noteHandler(&runs), KindOptions{}) }, nil)
+			a := w.org("keys-fail")
+			for range 3 {
+				w.enqueue(a, "note", payloadMarker)
+			}
+			other, err := crypt.NewKeyring(map[crypt.KeyRef][]byte{crypttest.Ref: bytes.Repeat([]byte{9}, 32)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys := &faultyKeys{ring: crypttest.Ring(t), other: other}
+			keys.set(fault)
+			here := w.another("here", func(c *Config) { c.Crypt = keysOn(t, w, keys) })
+			errorsBefore := w.obs.errorCount()
+			for range 3 {
+				w.drain(here)
+				w.clock.Advance(w.q.cfg.Hold + time.Second)
+				w.wakeUp(a)
+			}
+			if st := w.stuck(a); len(st) != 0 || runs.Load() != 0 {
+				t.Fatalf("with the key service failing: %d runs, set aside %+v", runs.Load(), st)
+			}
+			if w.obs.errorCount() == errorsBefore {
+				t.Error("the failure of the key service was not reported")
+			}
+			keys.set(nil)
+			w.clock.Advance(w.q.cfg.Hold + time.Second)
+			w.wakeUp(a)
+			if n := w.drain(here); n != 3 || runs.Load() != 3 {
+				t.Fatalf("ran %d jobs (%d handler calls) once the key service was back, want 3", n, runs.Load())
+			}
+			for _, s := range w.stuck(a) {
+				t.Errorf("set aside: %+v", s)
+			}
+		})
+	}
+}
+
+// The list of stuck jobs shows every one of them even when the error of one cannot be opened any more (its Organization's keys
+// were destroyed since): that job shows the class of the failure in place of its error, and the listing does not fail.
+func TestStuckListsEveryJobWhenAnErrorCannotBeOpened(t *testing.T) {
+	w := newWorld(t, func(w *world) {
+		register(t, w, "fails", func(context.Context, tenancy.Tx, Lease, []byte) error { return errors.New(payloadMarker) }, KindOptions{})
+	}, nil)
+	a := w.org("errors-unread")
+	for range 2 {
+		w.enqueue(a, "fails", "x", MaxAttempts(1))
+	}
+	w.drain(w.q)
+	if st := w.stuck(a); len(st) != 2 || st[0].Reason == "" {
+		t.Fatalf("before: %+v", st)
+	}
+	if err := w.keys.Shred(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	var st []Stuck
+	err := tenancy.InOrg(t.Context(), a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		st, err = w.q.Stuck(ctx, tx, a, uuid.Nil, 100)
+		return err
+	})
+	if err != nil || len(st) != 2 {
+		t.Fatalf("after the shred the listing gave %d jobs, %v", len(st), err)
+	}
+	for _, s := range st {
+		if s.State != "failed" || s.Reason == "" {
+			t.Errorf("a job whose error cannot be opened: %+v", s)
+		}
+		testlib.ScanText(t, "the reason shown for it", s.Reason, payloadMarker)
 	}
 }

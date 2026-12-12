@@ -515,6 +515,39 @@ func (q *Queries) FindPending(ctx context.Context, arg FindPendingParams) (uuid.
 	return id, err
 }
 
+const holdJob = `-- name: HoldJob :execrows
+UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0),
+    run_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint,
+    lease_expires_at = NULL, leased_by = NULL,
+    updated_at = coalesce($1::timestamptz, now())
+WHERE org_id = $3 AND id = $4 AND fence = $5 AND state = 'running'
+`
+
+type HoldJobParams struct {
+	Now     *time.Time
+	DelayMs int64
+	OrgID   uuid.UUID
+	ID      uuid.UUID
+	Fence   int64
+}
+
+// A claimed job whose payload this server cannot open now, for a cause that is not the job's (the key service is down or refuses,
+// or a key was rotated a moment ago on another server), waits the delay and is claimed again: the attempt it began does not count,
+// nor does it count as handed back, and nothing else of the job changes.
+func (q *Queries) HoldJob(ctx context.Context, arg HoldJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, holdJob,
+		arg.Now,
+		arg.DelayMs,
+		arg.OrgID,
+		arg.ID,
+		arg.Fence,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertJob = `-- name: InsertJob :one
 WITH r AS (
     SELECT coalesce($10::timestamptz, $11::timestamptz, now()) + interval '1 millisecond' * $12::bigint AS run_at,

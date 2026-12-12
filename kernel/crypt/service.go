@@ -205,14 +205,19 @@ func (s *Service) activeKey(ctx context.Context, tx tenancy.Tx, org uuid.UUID, p
 }
 
 // keyOfVersion returns a copy of the key of a version: from memory, or after one read when the Organization has rotated in
-// another process since the entry was loaded.
+// another process since the entry was loaded. A version unknown to an entry read less than minRefresh ago is ErrStale, not
+// ErrNoKey: that read may predate the rotation. A version unknown after a read made now is ErrNoKey: versions are never removed,
+// so the Organization never had it.
 func (s *Service) keyOfVersion(ctx context.Context, tx tenancy.Tx, org uuid.UUID, p Purpose, version uint32) (k [keyLen]byte, err error) {
 	e, err := s.entry(ctx, tx, org)
 	if err != nil {
 		return k, err
 	}
 	id := keyID{p, version}
-	if _, known := e.records[id]; !known && s.cache.clock.Since(e.loaded) >= minRefresh {
+	if _, known := e.records[id]; !known {
+		if s.cache.clock.Since(e.loaded) < minRefresh {
+			return k, ErrStale
+		}
 		s.cache.expire(org)
 		if e, err = s.entry(ctx, tx, org); err != nil {
 			return k, err
@@ -356,7 +361,7 @@ func (s *Service) unwrapped(ctx context.Context, e *orgKeys, id keyID) (k [keyLe
 	}
 	defer clear(raw)
 	if len(raw) != keyLen {
-		return k, ErrCannotOpen
+		return k, ErrKeyRefused
 	}
 	copy(k[:], raw)
 	s.cache.remember(e, id, &k)
@@ -365,9 +370,13 @@ func (s *Service) unwrapped(ctx context.Context, e *orgKeys, id keyID) (k [keyLe
 }
 
 // providerError keeps only the class of what a provider said: it names no key, and the provider's own text is not relied on to be
-// free of one.
+// free of one. A wrapped key the provider will not open is ErrKeyRefused, so that it is not taken for a sealed value that does not
+// open.
 func providerError(err error) error {
-	for _, known := range []error{ErrKeyRevoked, ErrUnknownRef, ErrKeyUnavailable, ErrCannotOpen} {
+	if errors.Is(err, ErrCannotOpen) {
+		return ErrKeyRefused
+	}
+	for _, known := range []error{ErrKeyRevoked, ErrUnknownRef, ErrKeyUnavailable} {
 		if errors.Is(err, known) {
 			return known
 		}

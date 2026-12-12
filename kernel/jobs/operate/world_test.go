@@ -57,6 +57,13 @@ type counter struct {
 	done   chan struct{}
 }
 
+// errorCount is how many failures were told.
+func (c *counter) errorCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.errs)
+}
+
 func newCounter() *counter {
 	return &counter{rounds: map[string]int{}, finished: map[Outcome]int{}, leakedNow: map[string]int{}}
 }

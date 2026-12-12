@@ -255,6 +255,16 @@ UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0)
     updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running';
 
+-- name: HoldJob :execrows
+-- A claimed job whose payload this server cannot open now, for a cause that is not the job's (the key service is down or refuses,
+-- or a key was rotated a moment ago on another server), waits the delay and is claimed again: the attempt it began does not count,
+-- nor does it count as handed back, and nothing else of the job changes.
+UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0),
+    run_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint,
+    lease_expires_at = NULL, leased_by = NULL,
+    updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
+WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running';
+
 -- name: CheckFence :one
 -- Is the lease still this worker's? The same fence, still running, not ended. The row is locked against a claim (a claim takes
 -- it FOR UPDATE, which this lock refuses) until the transaction ends, while the heartbeat (which changes no key) goes on.

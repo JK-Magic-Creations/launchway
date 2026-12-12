@@ -43,6 +43,12 @@ const (
 	// snapshot from its start (REPEATABLE READ, SERIALIZABLE), which may be older than a shred, or its context is not the one the
 	// door gave it. Call Warm before such a transaction, or run the work at READ COMMITTED.
 	ErrSnapshot Err = "crypt: the keys are not in memory and this transaction cannot read them as they are now"
+	// ErrStale means a value names a key version this process has not read yet, and it read the keys less than a second ago: the
+	// Organization rotated on another server since. Nothing is wrong with the value; the call may be made again a moment later.
+	ErrStale Err = "crypt: the value names a key newer than the keys in memory: try again in a moment"
+	// ErrKeyRefused means the key service would not unwrap a key the store holds: it keeps other material under the reference (a
+	// deploy not finished, a misconfiguration), or the wrapped bytes were changed. It says nothing about the sealed value.
+	ErrKeyRefused Err = "crypt: the key service would not unwrap the key"
 	// ErrNotConfigured means a service made without something it needs.
 	ErrNotConfigured Err = "crypt: the service is missing a provider, a clock or a reference policy"
 )
