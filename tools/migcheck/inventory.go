@@ -46,10 +46,18 @@ func dash(s string) string {
 	return s
 }
 
+// codeOrDash writes a value of a fixed vocabulary (a retention such as `org-lifetime`) as code, or a dash when there is none.
+func codeOrDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return "`" + s + "`"
+}
+
 func render(m *Model, stores []StoreKind) string {
 	var b strings.Builder
-	b.WriteString("# The data inventory\n\n<Status s=\"built\" />\n\n")
-	b.WriteString("This page is generated from the declarations in the migrations (`make data-inventory`), and the `generated` gate fails when it differs from what they say. Do not edit it: change the `COMMENT` in the migration, as [the classification](../classification.md) describes. Every table and column of the kernel and of every module is here, with what it holds and how it is protected.\n\n")
+	b.WriteString("---\ntitle: \"Data inventory\"\nlevel: reference\nstatus: exists\nquestion: \"Which table and column holds what class of data, and how is it protected?\"\n---\n\n# Data inventory\n\n**Question.** Which table and column holds what class of data, and how is it protected?\n\n**Up:** [Data classification](../architecture/classification/index.md)\n\n")
+	b.WriteString("This page is generated from the declarations in the migrations (`make data-inventory`), and the `generated` gate fails when it differs from what they say. Do not edit it: change the `COMMENT` in the migration, as [the classification](../internals/classification/checks.md) describes. Every table and column of the kernel and of every module is here, with what it holds and how it is protected.\n\n")
 	counts := map[Class]int{}
 	cols := 0
 	for _, t := range m.Tables {
@@ -77,7 +85,7 @@ func render(m *Model, stores []StoreKind) string {
 			case EncBlob:
 				prot += " in store `" + d.Store + "`"
 			}
-			fmt.Fprintf(&b, "| `%s` | `%s` | %s | %s | %s | %s | %s |\n", t.Key(), c.Name, d.Class, prot, dash(d.Purpose), dash(d.Retention), dash(d.Note))
+			fmt.Fprintf(&b, "| `%s` | `%s` | %s | %s | %s | %s | %s |\n", t.Key(), c.Name, d.Class, prot, dash(d.Purpose), codeOrDash(d.Retention), dash(d.Note))
 		}
 	}
 	b.WriteString("\n## Stores of objects\n\n")

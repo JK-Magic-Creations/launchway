@@ -21,3 +21,6 @@ UPDATE probe.t SET n = n + 1 WHERE org_id = @org_id AND id = @id;
 
 -- name: Clear :exec
 UPDATE probe.t SET w_sealed = NULL, k_wrapped = NULL WHERE org_id = @org_id AND id = @id;
+
+-- name: PutMany :exec
+INSERT INTO probe.t (org_id, id, w_sealed) SELECT @org_id::uuid, unnest(@ids::uuid[]), unnest(@w_sealeds_sealed::bytea[]);

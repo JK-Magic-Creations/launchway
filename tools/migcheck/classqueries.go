@@ -47,6 +47,39 @@ func bareParameter(n *pg.Node) bool {
 	return n.GetParamRef() != nil
 }
 
+// unnestOfParameter allows the one way to write many values of a protected column in one statement: `unnest(@name::bytea[])` with a
+// parameter whose name ends as the column's does. sqlc cannot give such a parameter the type of the column, so it is a list of
+// byte slices, made from the typed values by crypt.SealedBytes or crypt.WrappedBytes; the CHECK of the column still holds the shape.
+func (r *sealedReader) unnestOfParameter(target string, val *pg.Node) bool {
+	call := val.GetFuncCall()
+	if call == nil {
+		return false
+	}
+	if name, _ := callName(call); name != "unnest" || len(call.Args) != 1 {
+		return false
+	}
+	var refs []*pg.ColumnRef
+	extra := false
+	visit(call.Args[0].ProtoReflect(), func(m protoreflect.ProtoMessage) {
+		switch n := m.(type) {
+		case *pg.ColumnRef:
+			refs = append(refs, n)
+		case *pg.Node, *pg.TypeCast, *pg.TypeName, *pg.String, *pg.A_Expr, *pg.Integer, *pg.A_Const:
+		default:
+			extra = true
+		}
+	})
+	suffix := "_sealed"
+	if strings.HasSuffix(target, "_wrapped") {
+		suffix = "_wrapped"
+	}
+	if extra || len(refs) != 1 || !strings.HasSuffix(lastName(refs[0]), suffix) {
+		return false
+	}
+	r.allowed[refs[0]] = true
+	return true
+}
+
 // allowParameterName marks the name inside a placeholder (@w_sealed) as no use of the column: it is the name of a parameter.
 func allowParameterName(allowed map[*pg.ColumnRef]bool, n *pg.Node) {
 	if a := n.GetAExpr(); a != nil {
@@ -153,6 +186,7 @@ func (r *sealedReader) assigned(target string, val *pg.Node) {
 		allowParameterName(r.allowed, val)
 	case val.GetColumnRef() != nil && protectedName(lastName(val.GetColumnRef())):
 		r.allow(val)
+	case r.unnestOfParameter(target, val):
 	default:
 		r.add("%s is written from an expression: write a protected column from a plain parameter (@name, no cast), which the generated code types as crypt.Sealed or crypt.Wrapped", target)
 	}
