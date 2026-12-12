@@ -24,3 +24,21 @@ UPDATE probe.t SET w_sealed = NULL, k_wrapped = NULL WHERE org_id = @org_id AND 
 
 -- name: PutMany :exec
 INSERT INTO probe.t (org_id, id, w_sealed) SELECT @org_id::uuid, unnest(@ids::uuid[]), unnest(@w_sealeds_sealed::bytea[]);
+
+-- name: OrderedByAPlaceThatIsNotProtected :many
+SELECT w_sealed, id FROM probe.t WHERE org_id = @org_id ORDER BY 2;
+
+-- name: EveryColumnOfTheRow :many
+SELECT t.* FROM probe.t t WHERE org_id = @org_id ORDER BY t.id;
+
+-- name: DistinctIdentifiers :many
+SELECT DISTINCT id FROM probe.t WHERE org_id = @org_id;
+
+-- name: BothSides :many
+SELECT w_sealed, id FROM probe.t WHERE org_id = @org_id AND n = 1 UNION ALL SELECT w_sealed, id FROM probe.t WHERE org_id = @org_id AND n = 2 ORDER BY 2;
+
+-- name: JoinedOnIdentifiers :many
+SELECT a.id, b.w_sealed FROM probe.t a JOIN probe.t b USING (org_id, id) WHERE a.org_id = @org_id;
+
+-- name: UpsertOnTheKey :exec
+INSERT INTO probe.t (org_id, id, w_sealed) VALUES (@org_id, @id, @w_sealed) ON CONFLICT (org_id, id) DO NOTHING;

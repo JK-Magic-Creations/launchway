@@ -107,11 +107,18 @@ type sealedReader struct {
 	// alias); fromDerived says that one of them is read in a FROM clause.
 	derived     map[string]bool
 	fromDerived bool
+	// compared holds the SELECTs whose rows a UNION, INTERSECT or EXCEPT compares with each other's: a protected column selected in
+	// one is compared.
+	compared map[*pg.SelectStmt]bool
+	// rows holds the names by which the statement reads a table that has a protected column (the table's name, or its alias): a
+	// reference to one of them alone is the whole row, protected column and all.
+	rows map[string]bool
 }
 
 // newSealedReader finds the nested SELECTs and the derived sources of a statement.
 func newSealedReader(where string, stmt *pg.Node, model *Model) *sealedReader {
-	r := &sealedReader{where: where, model: model, allowed: map[*pg.ColumnRef]bool{}, nested: map[*pg.SelectStmt]bool{}, derived: map[string]bool{}}
+	r := &sealedReader{where: where, model: model, allowed: map[*pg.ColumnRef]bool{}, nested: map[*pg.SelectStmt]bool{}, derived: map[string]bool{},
+		compared: map[*pg.SelectStmt]bool{}, rows: map[string]bool{}}
 	mark := func(n *pg.Node) {
 		if s := n.GetSelectStmt(); s != nil {
 			r.nested[s] = true
@@ -138,11 +145,43 @@ func newSealedReader(where string, stmt *pg.Node, model *Model) *sealedReader {
 		}
 	})
 	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
-		if v, ok := m.(*pg.RangeVar); ok && v.Schemaname == "" && r.derived[v.Relname] {
-			r.fromDerived = true
+		switch n := m.(type) {
+		case *pg.RangeVar:
+			if n.Schemaname == "" && r.derived[n.Relname] {
+				r.fromDerived = true
+			}
+			if r.hasProtected(relKey(n)) {
+				r.rows[n.Relname] = true
+				if n.Alias != nil {
+					r.rows[n.Alias.Aliasname] = true
+				}
+			}
+		case *pg.SelectStmt:
+			if n.Op != pg.SetOperation_SETOP_NONE && !(n.Op == pg.SetOperation_SETOP_UNION && n.All) {
+				r.markCompared(n)
+			}
 		}
 	})
 	return r
+}
+
+// markCompared marks the SELECTs whose rows a set operation compares: its two sides, down through the set operations they are.
+func (r *sealedReader) markCompared(n *pg.SelectStmt) {
+	for _, side := range []*pg.SelectStmt{n.Larg, n.Rarg} {
+		if side == nil {
+			continue
+		}
+		if side.Op == pg.SetOperation_SETOP_NONE {
+			r.compared[side] = true
+		} else {
+			r.markCompared(side)
+		}
+	}
+}
+
+// hasProtected says the model has a table of this name with a protected column.
+func (r *sealedReader) hasProtected(key string) bool {
+	return r.model != nil && slices.ContainsFunc(tableColumns(r.model, key), func(c *ColumnInfo) bool { return protectedName(c.Name) })
 }
 
 // resolves says whether a column reference names a column of a base table: the qualifier is not a derived source, and an unqualified
@@ -215,14 +254,45 @@ func (r *sealedReader) assignAll(items []*pg.Node) {
 	}
 }
 
-// node reads the statement forms that carry the allowed uses.
+// node reads the statement forms that carry the allowed uses, and those that use a protected column without naming it as a column:
+// through the whole row, by its place in the select list, or by its name alone in a join.
 func (r *sealedReader) node(m protoreflect.ProtoMessage) {
 	switch n := m.(type) {
 	case *pg.SelectStmt:
-		if r.nested[n] {
+		switch {
+		case r.nested[n]:
 			r.refuseNested(n)
-		} else {
+		case r.compared[n]:
+			r.refuseCompared(n)
+		default:
 			r.allowAll(n.TargetList)
+		}
+		r.positions(n)
+		if len(n.DistinctClause) > 0 && slices.ContainsFunc(n.TargetList, r.protectedTarget) {
+			r.add("a protected column is selected with DISTINCT: the rows are compared by it; select it without DISTINCT, or look rows up by a blind index (_bidx)")
+		}
+	case *pg.A_Indirection:
+		for _, field := range n.Indirection {
+			if name := field.GetString_().GetSval(); protectedName(name) {
+				r.add("%s is reached through a row, (row).%s: a protected column is only named as a column of its table, so that what is done with it can be told", name, name)
+			}
+		}
+	case *pg.ColumnRef:
+		r.wholeRow(n)
+	case *pg.JoinExpr:
+		for _, name := range n.UsingClause {
+			if protectedName(name.GetString_().GetSval()) {
+				r.add("%s is in a USING clause: the join compares it; join on an identifier, or look rows up by a blind index (_bidx)", name.GetString_().GetSval())
+			}
+		}
+		if n.IsNatural && (r.joinsProtected(n.Larg) || r.joinsProtected(n.Rarg)) {
+			r.add("a NATURAL JOIN of a table with a protected column compares every column of the same name, a protected one too: name the columns of the join")
+		}
+	case *pg.InferClause:
+		for _, el := range n.IndexElems {
+			if name := el.GetIndexElem().GetName(); protectedName(name) {
+				r.add("%s is the target of ON CONFLICT: it is compared with the row written; a protected column has no unique index", name)
+			}
 		}
 	case *pg.NullTest:
 		r.allow(n.Arg)
@@ -238,6 +308,109 @@ func (r *sealedReader) node(m protoreflect.ProtoMessage) {
 	case *pg.DeleteStmt:
 		r.allowAll(n.ReturningList)
 	}
+}
+
+// refuseCompared says a protected column is selected in a side of a UNION, INTERSECT or EXCEPT that compares rows.
+func (r *sealedReader) refuseCompared(n *pg.SelectStmt) {
+	for _, item := range n.TargetList {
+		if ref := item.GetResTarget().GetVal().GetColumnRef(); ref != nil && protectedName(lastName(ref)) {
+			r.allowed[ref] = true
+			r.add("%s is selected in a UNION, INTERSECT or EXCEPT that compares the rows: select it in one SELECT, or with UNION ALL", lastName(ref))
+		}
+	}
+}
+
+// protectedTarget says an item of a select list is a protected column, or every column of a table that has one.
+func (r *sealedReader) protectedTarget(item *pg.Node) bool {
+	val := item.GetResTarget().GetVal()
+	if ref := val.GetColumnRef(); ref != nil {
+		if protectedName(lastName(ref)) {
+			return true
+		}
+		if len(ref.Fields) > 0 && ref.Fields[len(ref.Fields)-1].GetAStar() != nil {
+			return len(ref.Fields) == 1 && len(r.rows) > 0 || len(ref.Fields) > 1 && r.rows[ref.Fields[len(ref.Fields)-2].GetString_().GetSval()]
+		}
+		return len(ref.Fields) == 1 && r.rows[lastName(ref)] && !r.isColumn(lastName(ref))
+	}
+	if ind := val.GetAIndirection(); ind != nil {
+		return slices.ContainsFunc(ind.Indirection, func(f *pg.Node) bool { return protectedName(f.GetString_().GetSval()) || f.GetAStar() != nil })
+	}
+	return false
+}
+
+// positions refuses ORDER BY, GROUP BY and DISTINCT ON by the place of a protected column in the select list (ORDER BY 1): the
+// rows are sorted or compared by it all the same. The select list of a UNION, INTERSECT or EXCEPT is its first side's.
+func (r *sealedReader) positions(n *pg.SelectStmt) {
+	targets := n
+	for targets.Op != pg.SetOperation_SETOP_NONE && targets.Larg != nil {
+		targets = targets.Larg
+	}
+	check := func(clause string, node *pg.Node) {
+		if node.GetSortBy() != nil {
+			node = node.GetSortBy().Node
+		}
+		v, ok := node.GetAConst().GetVal().(*pg.A_Const_Ival)
+		if !ok {
+			return
+		}
+		at := int(v.Ival.GetIval())
+		if at >= 1 && at <= len(targets.TargetList) && r.protectedTarget(targets.TargetList[at-1]) {
+			r.add("%s %d is a protected column, by its place in the select list: the rows are sorted or compared by it", clause, at)
+		}
+	}
+	for _, s := range n.SortClause {
+		check("ORDER BY", s)
+	}
+	for _, g := range n.GroupClause {
+		check("GROUP BY", g)
+	}
+	for _, d := range n.DistinctClause {
+		if d != nil && d.Node != nil {
+			check("DISTINCT ON", d)
+		}
+	}
+}
+
+// wholeRow refuses a reference to the whole row of a table that has a protected column: the row by its name (t), anywhere, since
+// the row is one value of a record type with the protected column inside; and t.* anywhere but as an item of the statement's own
+// select list or RETURNING, where it stands for every column, each typed by its name.
+func (r *sealedReader) wholeRow(ref *pg.ColumnRef) {
+	if len(ref.Fields) == 0 {
+		return
+	}
+	last := ref.Fields[len(ref.Fields)-1]
+	switch {
+	case len(ref.Fields) == 1 && last.GetString_() != nil && r.rows[lastName(ref)] && !r.isColumn(lastName(ref)):
+	case !r.allowed[ref] && last.GetAStar() != nil && len(ref.Fields) == 2 && r.rows[ref.Fields[0].GetString_().GetSval()]:
+	default:
+		return
+	}
+	r.allowed[ref] = true
+	r.add("the whole row of a table with a protected column is used as a value: name the columns, so that a protected one is only selected, returned, tested IS NULL or written from a parameter")
+}
+
+// isColumn says a table the statement reads has a column of this name: then a name alone is the column, not the row.
+func (r *sealedReader) isColumn(name string) bool {
+	if r.model == nil {
+		return false
+	}
+	for _, t := range r.model.Tables {
+		if r.rows[t.Name] && t.Column(name) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// joinsProtected says one side of a join reads a table with a protected column.
+func (r *sealedReader) joinsProtected(side *pg.Node) bool {
+	found := false
+	visit(side.ProtoReflect(), func(m protoreflect.ProtoMessage) {
+		if v, ok := m.(*pg.RangeVar); ok && r.hasProtected(relKey(v)) {
+			found = true
+		}
+	})
+	return found
 }
 
 // refuseNested says a protected column is selected inside a derived table, a CTE or a subquery.

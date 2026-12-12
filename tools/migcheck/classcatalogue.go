@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/tools/migcheck/internal/catq"
 )
 
@@ -76,7 +77,9 @@ func checkComment(key string, want Declaration, declared bool, comments map[stri
 	}
 }
 
-// checkEnvelope finds the CHECK that holds the shape of a sealed value on a column of the migrated database.
+// checkEnvelope finds the CHECK that holds the shape of a sealed value on a column of the migrated database: a validated CHECK whose
+// definition, as the database prints it, is exactly the envelope shape, in either order of its two parts. A CHECK that holds more
+// (an OR, another column) or less is not it, and neither is one that is NOT VALID.
 func checkEnvelope(cat catalogue, t *TableInfo, c *ColumnInfo, add func(string, string, ...any)) {
 	for _, tb := range cat {
 		if tb.key() != t.Key() {
@@ -87,13 +90,46 @@ func checkEnvelope(cat catalogue, t *TableInfo, c *ColumnInfo, add func(string, 
 			add(t.Key()+"."+c.Name, "a sealed column is bytea in the database, and this one is %q", col.dataType)
 			return
 		}
+		notValid := false
 		for _, k := range tb.constraints {
-			if k.kind == "c" && strings.Contains(k.definition, "octet_length("+c.Name+") >= 62") && strings.Contains(k.definition, "get_byte("+c.Name+", 0) = 1") {
+			if k.kind != "c" || !slices.Contains(envelopeDefinitions(c.Name), strings.TrimSuffix(k.definition, " NOT VALID")) {
+				continue
+			}
+			if k.validated {
 				return
 			}
+			notValid = true
+		}
+		if notValid {
+			add(t.Key()+"."+c.Name, "the CHECK for the shape of a sealed value on this column is NOT VALID in the database")
+			return
 		}
 		add(t.Key()+"."+c.Name, "the database holds no CHECK for the shape of a sealed value on this column")
 		return
 	}
 	add(t.Key()+"."+c.Name, "the table is not in the database")
+}
+
+// envelopeDefinitions are the two ways the database prints the envelope CHECK of a column (pg_get_constraintdef): the length first,
+// or the version first.
+func envelopeDefinitions(column string) []string {
+	name := quoteIdent(column)
+	length := fmt.Sprintf("(octet_length(%s) >= %d)", name, crypt.MinSealedBytes)
+	version := fmt.Sprintf("(get_byte(%s, 0) = %d)", name, crypt.FormatVersion)
+	return []string{"CHECK ((" + length + " AND " + version + "))", "CHECK ((" + version + " AND " + length + "))"}
+}
+
+// quoteIdent is how the database prints a column name: as it is when it is lower-case letters, digits and underscores that do not
+// start with a digit, and in double quotes otherwise. A keyword is quoted too; a sealed column's name ends _sealed and is never one.
+func quoteIdent(name string) string {
+	plain := name != ""
+	for i, r := range name {
+		if !(r >= 'a' && r <= 'z' || r == '_' || (i > 0 && (r >= '0' && r <= '9' || r == '$'))) {
+			plain = false
+		}
+	}
+	if plain {
+		return name
+	}
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }

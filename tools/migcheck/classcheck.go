@@ -143,7 +143,10 @@ func checkShape(t *TableInfo, c *ColumnInfo, where string, rules Rules) []Findin
 		if c.Type != "bytea" || c.IsArray {
 			add(RuleSealedType, "a sealed column is bytea, and this is %s", c.Type)
 		}
-		if !c.Envelope {
+		switch {
+		case c.envelopeNotValid:
+			add(RuleSealedType, "the CHECK on the shape of a sealed value is NOT VALID and never validated: the database does not hold the rows written before it to the shape; VALIDATE CONSTRAINT it in a later file")
+		case !c.Envelope:
 			add(RuleSealedType, "a sealed column carries CHECK (octet_length(%s) >= %d AND get_byte(%s, 0) = %d), so that the database refuses bytes that are not an envelope", c.Name, crypt.MinSealedBytes, c.Name, crypt.FormatVersion)
 		}
 	case EncWrapped:

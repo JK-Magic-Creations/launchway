@@ -49,14 +49,17 @@ func TestTheComparisonOfTheClassificationRefusesEveryDifference(t *testing.T) {
 			"probe.t.w_sealed": "class=secret; enc=sealed",
 		}
 	}
-	cat := func(definition, dataType string) catalogue {
+	catOf := func(definition, dataType string, validated bool) catalogue {
 		return catalogue{1: &table{oid: 1, schema: "probe", name: "t",
 			cols:        []column{{name: "w_sealed", dataType: dataType}},
-			constraints: []constraint{{name: "t_w_check", kind: "c", definition: definition}}}}
+			constraints: []constraint{{name: "t_w_check", kind: "c", definition: definition, validated: validated}}}}
 	}
+	cat := func(definition, dataType string) catalogue { return catOf(definition, dataType, true) }
 	const good = "CHECK (((octet_length(w_sealed) >= 62) AND (get_byte(w_sealed, 0) = 1)))"
-	if got := compareClassification(model, same(), cat(good, "bytea")); len(got) != 0 {
-		t.Fatalf("the database that holds what the files declare was refused: %v", got)
+	for _, def := range []string{good, "CHECK (((get_byte(w_sealed, 0) = 1) AND (octet_length(w_sealed) >= 62)))"} {
+		if got := compareClassification(model, same(), cat(def, "bytea")); len(got) != 0 {
+			t.Fatalf("the database that holds what the files declare was refused: %v", got)
+		}
 	}
 	cases := map[string]struct {
 		edit func(map[string]string)
@@ -68,6 +71,10 @@ func TestTheComparisonOfTheClassificationRefusesEveryDifference(t *testing.T) {
 		"a comment unwritten": {func(m map[string]string) { m["probe.t.ghost"] = "class=operational" }, cat(good, "bytea"), "make nothing"},
 		"no envelope check":   {func(map[string]string) {}, cat("CHECK ((octet_length(w_sealed) >= 10))", "bytea"), "no CHECK"},
 		"another type":        {func(map[string]string) {}, cat(good, "text"), "is bytea"},
+		"a weaker check":      {func(map[string]string) {}, cat("CHECK ((((octet_length(w_sealed) >= 62) AND (get_byte(w_sealed, 0) = 1)) OR true))", "bytea"), "no CHECK"},
+		"a check of more":     {func(map[string]string) {}, cat("CHECK (((octet_length(w_sealed) >= 62) AND (get_byte(w_sealed, 0) = 1) AND (octet_length(w_sealed) < 9)))", "bytea"), "no CHECK"},
+		"a longer minimum":    {func(map[string]string) {}, cat("CHECK (((octet_length(w_sealed) >= 620) AND (get_byte(w_sealed, 0) = 1)))", "bytea"), "no CHECK"},
+		"not valid":           {func(map[string]string) {}, catOf(good+" NOT VALID", "bytea", false), "NOT VALID"},
 	}
 	for name, c := range cases {
 		m := same()
