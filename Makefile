@@ -56,7 +56,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check prepush judge tools toolchain warm gates generate kernel-ci-image $(GATES)
+.PHONY: help check prepush judge tools toolchain warm gates generate kernel-ci-image fuzz timing $(GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry and name it by digest in .launchway/pipeline.yaml.
@@ -75,6 +75,8 @@ help:
 	@echo "make judge     the judge against local main: the gates of main over main's protected files and this change's others"
 	@echo "make tools     install the pinned tools into bin/tools"
 	@echo "make GATE      one gate, for any GATE above"
+	@echo "make timing    the periodic check of time of the expression package (every wall-clock bound, and the time of every function); not a gate"
+	@echo "make fuzz      the fuzz tests of the expression package, FUZZTIME each (default 30s); not a gate"
 
 # In a local check the judge-e2e gate runs only when a protected path changed (it takes minutes); the pipeline runs it
 # always, as its own step, and `make judge-e2e` always runs it.
@@ -202,8 +204,23 @@ secrets: $(STAMPS)/gitleaks-$(GITLEAKS_VERSION)-$(GOTOOLCHAIN)
 # packages are dealt into shards here, and a test checks that each package is in exactly one shard.
 COVERAGE_REPORT := $(CURDIR)/bin/coverage.txt
 TEST_PACKAGES = $(shell go list ./... | grep -v -e '/tools/archtest$$' -e '/tools/migcheck$$')
+# Longer fuzzing of the expression package than `make check` does (which only runs the seed inputs). Not a gate.
+FUZZTIME ?= 30s
+fuzz:
+	go test ./kernel/expression -run '^$$' -fuzz '^FuzzCheck$$' -fuzztime $(FUZZTIME)
+	go test ./kernel/expression -run '^$$' -fuzz '^FuzzEval$$' -fuzztime $(FUZZTIME)
+
+# The periodic check of time for the expression package (not a gate, not part of make check): every bound of wall-clock
+# time in its tests is judged, and every function of its table is held to the time its charge allows (median of nine runs).
+# The gate judges no time, because time on a loaded machine is not a number a gate can be built on. Run it on a quiet machine.
+timing:
+	LAUNCHWAY_TIMING=1 go test -p 1 -count=1 ./kernel/expression
+
 test: tools
 	@mkdir -p bin
 	$(PG) go test -count=1 -race -cover $(TEST_PACKAGES) > $(COVERAGE_REPORT) 2>&1 || { cat $(COVERAGE_REPORT); exit 1; }
 	@cat $(COVERAGE_REPORT)
 	$(TOOLBIN)/covercheck quality/rules.json < $(COVERAGE_REPORT)
+	@# The tests of memory and allocation of the expression package do not run under the race detector (it allocates more), so
+	@# the package runs once more, plain. No time is judged in either run.
+	go test -count=1 ./kernel/expression
