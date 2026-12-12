@@ -17,7 +17,9 @@ export GOTOOLCHAIN := $(or $(shell sh scripts/ci/toolchain.sh print),$(error no 
 # The gates, in the order `make check` runs them: the quick ones first, then the tests.
 # One explicit limit for every `go test` of a gate: a hang still fails, but not at a ten-minute default that a loaded machine can reach.
 GO_TEST_TIMEOUT := 30m
-GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets judge-e2e test
+GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets test
+# The gates that run once a day on main, not on every change (they take minutes, and the judge already runs on every change).
+DAILY_GATES := judge-e2e
 
 # Pinned tools. A version is an exact release; go install checks the module download against
 # the Go checksum database. shellcheck is a pinned download with a pinned SHA-256
@@ -58,7 +60,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check prepush judge tools toolchain warm gates generate kernel-ci-image fuzz timing bench-jobs $(GATES)
+.PHONY: help check prepush daily judge tools toolchain warm gates generate kernel-ci-image fuzz timing bench-jobs $(GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -74,6 +76,7 @@ kernel-ci-image:
 help:
 	@echo "make check     every gate, with the time each took: $(GATES)"
 	@echo "make prepush   the same as make check"
+	@echo "make daily     the daily gates, run once a day on main: $(DAILY_GATES)"
 	@echo "make bench-jobs   the absolute figures of the job queue (jobs a second), against the recorded ones; not part of make check"
 	@echo "make judge     the judge against local main: the gates of main over main's protected files and this change's others"
 	@echo "make tools     install the pinned tools into bin/tools"
@@ -81,10 +84,12 @@ help:
 	@echo "make timing    the periodic check of time of the expression package (every wall-clock bound, and the time of every function); not a gate"
 	@echo "make fuzz      the fuzz tests of the expression package, FUZZTIME each (default 30s); not a gate"
 
-# In a local check the judge-e2e gate runs only when a protected path changed (it takes minutes); the pipeline runs it
-# always, as its own step, and `make judge-e2e` always runs it.
 check: tools
-	@JUDGE_E2E_WHEN=changed sh scripts/check.sh $(GATES)
+	@sh scripts/check.sh $(GATES)
+
+# The daily gates, run by the daily job on main: `make daily`.
+daily: tools
+	@sh scripts/check.sh $(DAILY_GATES)
 
 prepush: check
 
@@ -153,8 +158,7 @@ judge:
 	@sh scripts/ci/judge.sh refs/heads/main; status=$$?; echo "judge: the script's exit status is $$status"; exit $$status
 
 # The judge itself, end to end, on a fresh clone: a README change passes (exit 0), a protected change needs the
-# owner (exit 3). Run by hand or by the pipeline it always runs; in `make check` it runs only when a protected path
-# differs from the merge base with main. The judge's own run of the gates skips it, so it does not test itself in a loop.
+# owner (exit 3). It is a daily gate (DAILY_GATES): not in `make check`, not in the pipeline of a change.
 judge-e2e: tools
 	sh scripts/ci/judge-e2e.sh
 

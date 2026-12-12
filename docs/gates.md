@@ -26,7 +26,7 @@ These are this project's own gates. They bind no one who uses the platform. Refe
 | `vulncheck` | `scripts/security/vulncheck.sh` | A known vulnerability reachable from `./...`. |
 | `licenses` | `scripts/security/licenses.sh` | A dependency whose license is not in `licenses` of `quality/rules.json`. |
 | `secrets` | `scripts/security/secrets.sh`, `quality/gitleaks.toml` | A secret in any branch of the history; a shallow checkout; any `.gitleaks*` file; `--ignore-gitleaks-allow` is always set. |
-| `judge-e2e` | `scripts/ci/judge-e2e.sh` | A wrong exit status of the judge on one of six changes. |
+| `judge-e2e` (daily) | `scripts/ci/judge-e2e.sh` | A wrong exit status of the judge on one of six changes. Runs once a day on `main`, not on a change. |
 | `test` | `go test -race -cover`, `tools/covercheck` | A failing test; a package below the coverage floor (80); a package whose tests print no coverage line. |
 
 ## Architecture checks

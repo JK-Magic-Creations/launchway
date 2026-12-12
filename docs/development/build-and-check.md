@@ -72,10 +72,9 @@ The list is `GATES` in the `Makefile`. The quick gates come first and the tests 
 | `vulncheck` | `govulncheck` finds a reachable known vulnerability. | |
 | `licenses` | A module compiled into the code has a license that `quality/rules.json` does not list. | |
 | `secrets` | `gitleaks` finds a secret anywhere in the Git history. No ignore file or baseline is read. | |
-| `judge-e2e` | The judge does not behave as specified on a fresh clone: a README change exits 0, a protected change exits 3. | |
 | `test` | A test fails, or a package is below the coverage floor of 80 percent. | |
 
-`judge-e2e` takes minutes. `make check` sets `JUDGE_E2E_WHEN=changed`, so the gate runs only when a protected path differs from the merge base with `main`; the pipeline always runs it. A gate may write `skipped` to the file named in `GATE_RESULT_FILE`, and the table then shows `skipped`; a failing gate is never shown as skipped.
+`judge-e2e` takes minutes and is not in this list: it is a daily gate. It runs once a day on `main`, through `make daily`, and fails when the judge does not behave as specified on a fresh clone (a README change exits 0, a protected change exits 3). The judge itself runs on every change. A gate may write `skipped` to the file named in `GATE_RESULT_FILE`, and the table then shows `skipped`; a failing gate is never shown as skipped.
 
 On the `web-gates` branch the list adds the web gates and `web-e2e-1` to `web-e2e-3` and `web-accessibility-1` and `web-accessibility-2`.
 
