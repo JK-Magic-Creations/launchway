@@ -576,7 +576,7 @@ func TestNoQueryNamesTheRetiredAuditOutbox(t *testing.T) {
 			if !strings.HasSuffix(f.Name(), ".sql") {
 				continue
 			}
-			body, rerr := os.ReadFile(filepath.Join(root, d.Dir, f.Name()))
+			body, rerr := os.ReadFile(filepath.Clean(filepath.Join(root, d.Dir, f.Name())))
 			if rerr != nil {
 				t.Fatal(rerr)
 			}

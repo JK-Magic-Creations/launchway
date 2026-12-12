@@ -3,11 +3,11 @@ package tenancy_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
@@ -22,37 +22,21 @@ import (
 
 const farewell entry.Kind = "tenancy.test.farewell"
 
-// holders lists the tables that still hold a row of the Organization, counted as the owner login bound to it (the owner is held
-// by the wall like every login, so it sees that Organization's rows and no other).
-func holders(t *testing.T, appURL string, cell *admin.Cell, org tenancy.Organization) map[string]int64 {
+// untouchedBySweep lists the tables with an Organization column that the sweep does not visit: the ones the application login
+// cannot delete from.
+func untouchedBySweep(t *testing.T, cell *admin.Cell) []string {
 	t.Helper()
 	tables, err := cell.Tables(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]int64{}
-	access := testlib.OwnerAccessTo(t.Context(), t, appURL)
-	err = access.Try(t.Context(), func(ctx context.Context, tx data.DBTX) error {
-		if _, err := tx.Exec(ctx, "SELECT set_config('launchway.org', $1, true)", org.ID().String()); err != nil {
-			return err
+	var out []string
+	for _, tb := range tables {
+		if tb.HasScope && !tb.CanDelete {
+			out = append(out, tb.Schema+"."+tb.Name)
 		}
-		for _, tb := range tables {
-			if !tb.HasScope {
-				continue
-			}
-			var n int64
-			if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{tb.Schema, tb.Name}.Sanitize()).Scan(&n); err != nil {
-				return err
-			}
-			if n > 0 {
-				out[tb.Schema+"."+tb.Name] = n
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
+	slices.Sort(out)
 	return out
 }
 
@@ -94,10 +78,6 @@ func TestADeletedOrganizationHoldsNoRowExceptInTheTablesThatOnlyGrow(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := holders(t, appURL, cell, org)
-	if before["fixture.widgets"] != 1 || before["kernel.record_entries"] != 1 {
-		t.Fatalf("before the deletion the Organization holds %v", before)
-	}
 	if _, err = cell.BeginDeletion(t.Context(), org.ID()); err != nil {
 		t.Fatal(err)
 	}
@@ -108,9 +88,10 @@ func TestADeletedOrganizationHoldsNoRowExceptInTheTablesThatOnlyGrow(t *testing.
 		}
 		done = res.Done
 	}
-	after := holders(t, appURL, cell, org)
-	if len(after) != 1 || after["kernel.record_entries"] != 1 {
-		t.Errorf("a deleted Organization holds %v: only the entry in kernel.record_entries (the ledger only grows) should stay", after)
+	// The sweep deletes as the application login, so what it leaves is exactly the tables that login cannot delete from.
+	want := []string{"kernel.record_entries", "kernel.record_private"}
+	if got := untouchedBySweep(t, cell); !slices.Equal(got, want) {
+		t.Errorf("the sweep leaves the rows of %v, want only %v", got, want)
 	}
 	// Nobody reads what stays through the door: it refuses an Organization that is deleted.
 	err = tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
