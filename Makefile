@@ -44,11 +44,11 @@ TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(GOTOOLCHAIN) $
 	$(STAMPS)/goimports-$(GOIMPORTS_VERSION)-$(GOTOOLCHAIN) $(STAMPS)/misspell-$(MISSPELL_VERSION)-$(GOTOOLCHAIN) \
 	$(STAMPS)/shellcheck-$(SHELLCHECK_VERSION) $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN)
 
-# The gate tools of this repository (tools/doccheck, tools/covercheck, tools/lintfilter, tools/protect, tools/walltable) are built once, with the pinned
+# The gate tools of this repository (tools/doccheck, tools/covercheck, tools/lintfilter, tools/protect, tools/walltable, tools/inventory) are built once, with the pinned
 # tools, into bin/tools/bin, and a gate runs that binary: no gate tool is compiled from a build cache that the tests
 # of the same run could have written. The stamp is keyed by the content of tools/ and by the toolchain, so it is rebuilt when either changes
 # (a tool built by another Go finds that Go's library, which go-licenses needs, in a place that is not this toolchain's).
-GATE_TOOLS := doccheck covercheck lintfilter protect walltable
+GATE_TOOLS := doccheck covercheck lintfilter protect walltable inventory
 GATE_KEY := $(shell find tools -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
 GATE_STAMP := $(STAMPS)/gate-tools-$(GATE_KEY)-$(GOTOOLCHAIN)
 $(GATE_STAMP):
@@ -56,7 +56,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check prepush judge tools toolchain warm gates generate kernel-ci-image fuzz timing bench-jobs fuzz-crypt $(GATES)
+.PHONY: help check prepush judge tools toolchain warm gates generate data-inventory kernel-ci-image fuzz timing bench-jobs fuzz-crypt $(GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry and name it by digest in .launchway/pipeline.yaml.
@@ -163,10 +163,17 @@ judge-e2e: tools
 generated: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	sh scripts/quality/generated.sh
 	$(TOOLBIN)/walltable -check
+	$(TOOLBIN)/inventory -check
 
 generate: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	sqlc generate
 	$(TOOLBIN)/walltable
+	$(TOOLBIN)/inventory
+
+# The data inventory (docs/reference/data-inventory.md) is written from the classes declared in the migrations and the kinds of store in
+# quality/stores.json, never by hand; the generated gate fails when the committed page differs from what this writes.
+data-inventory: $(GATE_STAMP)
+	$(TOOLBIN)/inventory
 
 # Import rules, banned calls, forbidden comments, tolerated-list files, the pipeline against this file, and the
 # migration check (which migrates into a throwaway PostgreSQL).

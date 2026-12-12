@@ -294,13 +294,18 @@ func scopeOf(own *pg.RangeVar, from []*pg.Node) map[string]bool {
 
 // loadModel reads the migrations of the kernel and of every module of the repository at root, as the runner orders them.
 func loadModel(root string) (*Model, error) {
+	model, _, err := loadModelFiles(root)
+	return model, err
+}
+
+func loadModelFiles(root string) (*Model, []data.Migration, error) {
 	sources, err := Discover(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return BuildModel(files), nil
+	return BuildModel(files), files, nil
 }
