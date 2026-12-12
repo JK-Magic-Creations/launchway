@@ -644,7 +644,11 @@ const (
 // schema.name, with rowOrg as the Organization column of an inserted row, rolls it back and returns the database's error
 // (nil when it was allowed).
 func (o *OwnerAccess) Write(ctx context.Context, write, bindTo, schema, table, rowOrg string) error {
-	text, err := fill(write, ddlText(write+".sql"), map[string]string{
+	script := ddlText(write + ".sql")
+	if script == "" {
+		return fmt.Errorf("%q is not one of the owner's writes", write)
+	}
+	text, err := fill(write, script, map[string]string{
 		"Bind": literal(bindTo), "RowOrg": literal(rowOrg), "Table": quote(schema) + "." + quote(table)})
 	if err != nil {
 		return err

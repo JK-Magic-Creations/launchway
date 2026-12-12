@@ -397,3 +397,36 @@ func TestTheOwnerAndTheApplicationHandlesAreTwoLoginsOnOneDatabase(t *testing.T)
 		}
 	}
 }
+
+// The owner's attempts on a walled table: the policy refuses a row, a delete finds none, and nothing is kept.
+func TestOwnerAccessAttemptsAreHeldByTheWallAndRolledBack(t *testing.T) {
+	appURL := DatabaseURL(t, fixture.Source())
+	owner := OwnerAccessTo(t.Context(), t, appURL)
+	org := newID(t).String()
+	for _, bindTo := range []string{"", org} {
+		if err := owner.Write(t.Context(), OwnerInsertRow, bindTo, "fixture", "widgets", newID(t).String()); !RefusedByPolicy(err) {
+			t.Errorf("bound to %q, a row of another Organization: %s", bindTo, Describe(err))
+		}
+	}
+	if err := owner.Write(t.Context(), OwnerDeleteAll, "", "fixture", "widgets", ""); err != nil {
+		t.Errorf("a delete of no rows: %s", Describe(err))
+	}
+	if err := owner.Write(t.Context(), "no_such_write", "", "fixture", "widgets", ""); err == nil {
+		t.Error("a write that is not one of the scripts ran")
+	}
+	if err := owner.Try(t.Context(), func(context.Context, data.DBTX) error { return pgx.ErrNoRows }); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("Try lost the error of the function: %v", err)
+	}
+}
+
+func TestDescribeAndRefusedByPolicyReadTheDatabaseError(t *testing.T) {
+	policy := &pgconn.PgError{Code: "42501", Message: "new row violates row-level security policy"}
+	if !RefusedByPolicy(fmt.Errorf("wrapped: %w", policy)) || RefusedByPolicy(errors.New("other")) || RefusedByPolicy(nil) {
+		t.Error("RefusedByPolicy")
+	}
+	for err, want := range map[error]string{nil: "succeeded", policy: "42501", errors.New("plain"): "plain"} {
+		if got := Describe(err); !strings.Contains(got, want) {
+			t.Errorf("Describe(%v) = %q, want %q in it", err, got, want)
+		}
+	}
+}
