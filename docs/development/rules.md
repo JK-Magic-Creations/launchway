@@ -112,4 +112,4 @@ The reason text of `tenancy-admin` names importers that its home list does not a
 | `paths` | The import paths that an `importonly` rule permits in its home and in generated files. | `driver-paths` |
 | `home` | The packages where a rule does not apply. A home is one package. | every rule that lists one |
 
-The six packages `kernel/clock`, `kernel/httpclient`, `kernel/invariant`, `kernel/proc`, `kernel/spawn` and `kernel/wait` are homes whose exported surface a test pins; each pinning test is a protected path. A rule whose home is `kernel/config` has no package to apply to, because that package does not exist.
+The six packages `kernel/clock`, `kernel/httpclient`, `kernel/invariant`, `kernel/proc`, `kernel/spawn` and `kernel/wait` are homes whose exported surface a test pins; each pinning test is a protected path. A test refuses a home that is not a package of the repository.
