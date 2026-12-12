@@ -2,7 +2,7 @@
 
 <Status s="review" />
 
-This describes the job queue as written on its branch. It is not on the main branch yet. How it behaves is explained in [the job queue](../learn/jobs.md).
+This describes the job queue as written on its branch. It is not on the main branch yet. How it behaves is explained in [the job queue](../learn/the-job-queue.md).
 
 ## Two packages
 

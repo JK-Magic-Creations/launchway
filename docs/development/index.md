@@ -30,7 +30,7 @@ Every gate blocks. There is no baseline, no allow-list, no suppression comment a
 
 ## The judge
 
-A change cannot weaken the checks that judge it. See [the judge](../learn/the-judge.md). `make judge` runs it locally.
+A change cannot weaken the checks that judge it. See [the judge](../learn/gates-and-the-judge.md). `make judge` runs it locally.
 
 ## More
 

@@ -36,3 +36,7 @@ html:not(.dark) .diagram .dia-dark { display: none; }
 .diagram figcaption { font-size: 13px; color: var(--vp-c-text-2); margin-top: 6px; }
 .vp-doc h4 { margin-top: 28px; }
 .status-note a { white-space: nowrap; }
+.chip.building { color: #1f5fb0; border-style: dotted; }
+.dark .chip.building { color: #8ab8ff; }
+.reading-time { color: var(--vp-c-text-2); font-size: 14px; margin: -8px 0 16px; }
+.custom-block.tip .custom-block-title { font-weight: 700; }

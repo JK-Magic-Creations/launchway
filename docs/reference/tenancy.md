@@ -2,7 +2,7 @@
 
 <Status s="review" />
 
-This describes the tenancy part as written on its branch. It is not on the main branch yet, and names can change before it is. How the wall works is explained in [the wall](../learn/the-wall.md).
+This describes the tenancy part as written on its branch. It is not on the main branch yet, and names can change before it is. How the wall works is explained in [the wall](../learn/organizations-and-the-wall.md).
 
 ## For a module
 

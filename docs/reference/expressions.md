@@ -2,7 +2,7 @@
 
 <Status s="review" />
 
-This is the reference for the expression language (CEL) as written in the expression package. The package is in review and is not on the main branch yet. Read [the expression language](../learn/expression-language.md) first for the ideas.
+This is the reference for the expression language (CEL) as written in the expression package. The package is in review and is not on the main branch yet. Read [the expression language](../learn/the-expression-language.md) first for the ideas.
 
 **This page is generated.** The function table below is copied from the package's own documentation, which a test of the package keeps equal to the code, so it cannot drift. Do not edit it here: change the package, then run `npm run reference`.
 

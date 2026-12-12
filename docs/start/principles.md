@@ -10,7 +10,7 @@ There is no baseline, no allow-list, no suppression comment and no switch that t
 
 ## A change cannot weaken the checks that judge it
 
-The judge runs the gates of the main branch over the protected files of the main branch, so a change cannot loosen them to pass. A change to a protected file needs the owner's approval. See [the judge](../learn/the-judge.md).
+The judge runs the gates of the main branch over the protected files of the main branch, so a change cannot loosen them to pass. A change to a protected file needs the owner's approval. See [the judge](../learn/gates-and-the-judge.md).
 
 ## One way to do each thing
 
@@ -22,11 +22,11 @@ Every statement the code runs is written in a `.sql` file and turned into typed 
 
 ## The wall between Organizations is held by the database
 
-An Organization owns its data, and no Organization can read or change another's rows. The database enforces this, so a mistake in the code above it cannot open the wall. See [the wall](../learn/the-wall.md). This part is in review.
+An Organization owns its data, and no Organization can read or change another's rows. The database enforces this, so a mistake in the code above it cannot open the wall. See [the wall](../learn/organizations-and-the-wall.md). This part is in review.
 
 ## One expression language
 
-There is one expression language, CEL, checked when it is saved. No other template or scripting engine is allowed, and a check refuses one. See [the expression language](../learn/expression-language.md). This part is in review.
+There is one expression language, CEL, checked when it is saved. No other template or scripting engine is allowed, and a check refuses one. See [the expression language](../learn/the-expression-language.md). This part is in review.
 
 ## Every feature free to everyone
 

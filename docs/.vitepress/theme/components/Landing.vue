@@ -6,26 +6,26 @@ const page = (path: string) => (path.endsWith('/') ? withBase(path) : withBase(p
 
 // The parts that exist or are being built, in the order they were made. The status of each is honest.
 const flow = [
-  { id: 'gates', label: 'Gates', note: 'Every check blocks, and a judge protects the checks. Built, on main.', status: 'built' },
-  { id: 'data', label: 'Data', note: 'The PostgreSQL data layer. Built, on main.', status: 'built' },
-  { id: 'tenancy', label: 'Wall', note: 'The wall between Organizations, enforced in the database. In review.', status: 'partial' },
-  { id: 'expression', label: 'CEL', note: 'The expression language. In review.', status: 'partial' },
-  { id: 'jobs', label: 'Jobs', note: 'The background job queue. In review.', status: 'partial' },
-  { id: 'web', label: 'Web', note: 'The web shell and its first Git hosting screens, against preview data. In progress.', status: 'partial' },
+  { id: 'gates', label: 'Gates', note: 'Inspections every change must pass, and a judge that protects them. Built.', status: 'built' },
+  { id: 'data', label: 'Data', note: 'How information is stored safely. Built.', status: 'built' },
+  { id: 'wall', label: 'Wall', note: 'Keeps each customer\'s information apart. In review.', status: 'partial' },
+  { id: 'cel', label: 'Rules', note: 'A safe way to write conditions. In review.', status: 'partial' },
+  { id: 'jobs', label: 'Jobs', note: 'A fair queue for background work. In review.', status: 'partial' },
+  { id: 'web', label: 'Screens', note: 'The first code-hosting screens, on made-up data. Being built.', status: 'partial' },
 ]
 const active = ref(-1)
 
-type Tile = { title: string; text: string; link: string; status: 'built' | 'review' | 'designed' }
+type Tile = { title: string; text: string; link: string; status: 'built' | 'review' | 'building' | 'next' }
 const tiles: Tile[] = [
-  { title: 'Quality gates and a judge', text: 'Every check blocks, and a change cannot weaken the checks that judge it.', link: '/gates', status: 'built' },
-  { title: 'A data layer', text: 'PostgreSQL only, three database logins, checked migrations and generated queries.', link: '/data', status: 'built' },
-  { title: 'The wall between Organizations', text: 'One Organization cannot read or change another\'s rows, because the database refuses.', link: '/learn/the-wall', status: 'review' },
-  { title: 'One expression language', text: 'CEL, checked when you save it and run within strict limits.', link: '/learn/expression-language', status: 'review' },
-  { title: 'A job queue', text: 'Work kept in the database that survives a restart and treats Organizations fairly.', link: '/learn/jobs', status: 'review' },
-  { title: 'A web shell', text: 'The contract with the server and a preview back end, with Git hosting screens being ported on top.', link: '/learn/web-shell', status: 'review' },
+  { title: 'Quality gates and a judge', text: 'The inspections every change must pass, and a rulebook the builder cannot edit.', link: '/learn/gates-and-the-judge', status: 'built' },
+  { title: 'The data layer', text: 'Pre-printed forms for every question asked of the database, and three keys with different powers.', link: '/learn/the-data-layer', status: 'built' },
+  { title: 'The wall between Organizations', text: 'Separate locked offices in one building: one customer can never see another\'s data.', link: '/learn/organizations-and-the-wall', status: 'review' },
+  { title: 'The expression language', text: 'A calculator that can only do safe sums, with a meter on how much work one sum costs.', link: '/learn/the-expression-language', status: 'review' },
+  { title: 'The job queue', text: 'A fair counter where one customer with a hundred errands cannot hold up everyone.', link: '/learn/the-job-queue', status: 'review' },
+  { title: 'Code-hosting screens', text: 'Repositories, branches, commits and pull requests, and a home page of cards you can rearrange.', link: '/learn/code-hosting-screens', status: 'building' },
 ]
-const chip = (s: string) => (s === 'built' ? 'available' : s === 'review' ? 'progress' : 'planned')
-const label = (s: string) => (s === 'built' ? 'Built (on main)' : s === 'review' ? 'In review' : 'Designed, not built')
+const chip = (s: string) => (s === 'built' ? 'available' : s === 'next' ? 'planned' : 'progress')
+const label = (s: string) => ({ built: 'Built', review: 'In review', building: 'Being built', next: 'Next' } as Record<string, string>)[s]
 </script>
 
 <template>
@@ -42,17 +42,17 @@ const label = (s: string) => (s === 'built' ? 'Built (on main)' : s === 'review'
         <p class="lw-honest"><strong>This is an early rebuild. Nothing here is usable yet.</strong>
           The foundation exists. The features do not. <a :href="page('/start/status')">See exactly what exists.</a></p>
         <div class="lw-actions">
-          <a class="lw-btn lw-btn-primary" :href="page('/start/overview')">What Launchway is</a>
+          <a class="lw-btn lw-btn-primary" :href="page('/learn/')">Start here</a>
           <a class="lw-btn" :href="page('/start/status')">Status</a>
           <a class="lw-btn" :href="page('/roadmap')">Roadmap</a>
-          <a class="lw-btn" :href="page('/learn/')">Learn how it works</a>
+          <a class="lw-btn" :href="page('/glossary')">Glossary</a>
         </div>
       </div>
 
       <figure class="lw-flow" aria-labelledby="lw-flow-caption">
         <svg viewBox="0 64 640 112" role="img" aria-labelledby="lw-flow-title lw-flow-desc">
           <title id="lw-flow-title">The parts that exist or are being built</title>
-          <desc id="lw-flow-desc">The gates, the data layer, the wall between Organizations, the expression language, the job queue and the web shell. Two are built and four are in review.</desc>
+          <desc id="lw-flow-desc">Gates, data, the wall, rules, jobs and screens. Two are built, three are in review and one is being built.</desc>
           <path class="lw-track" d="M 40 105 H 600" />
           <path class="lw-pulse" d="M 40 105 H 600" />
           <g v-for="(s, i) in flow" :key="s.id" :transform="`translate(${40 + i * 112}, 105)`"
@@ -71,11 +71,12 @@ const label = (s: string) => (s === 'built' ? 'Built (on main)' : s === 'review'
     </section>
 
     <section class="lw-section" aria-labelledby="lw-features">
-      <h2 id="lw-features">What exists today</h2>
+      <h2 id="lw-features">What exists, and what is being built</h2>
       <p class="lw-legend">
-        <span class="lw-chip available">Built (on main)</span> exists on the main branch ·
+        <span class="lw-chip available">Built</span> on the main branch ·
         <span class="lw-chip progress">In review</span> written, on a branch ·
-        <span class="lw-chip planned">Designed, not built</span> a design only, nothing written
+        <span class="lw-chip progress">Being built</span> being written now ·
+        <span class="lw-chip planned">Next</span> nothing written yet
       </p>
       <div class="lw-tiles">
         <a v-for="t in tiles" :key="t.title" class="lw-tile" :href="page(t.link)">
