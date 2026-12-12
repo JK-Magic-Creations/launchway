@@ -270,8 +270,8 @@ func TestFactsReadBackFromJSONBCanonicalizeToTheBytesThatWereHashed(t *testing.T
 		t.Fatalf("%d entries came back, want %d", len(got), n)
 	}
 	for i := range got {
-		if problem := readBackProblem(got[i], want[i]); problem != "" {
-			t.Errorf("entry %d: %s", i, problem)
+		if err := readBackProblem(got[i], want[i]); err != nil {
+			t.Errorf("entry %d: %v", i, err)
 		}
 	}
 }
@@ -292,20 +292,29 @@ func everyEntry(t *testing.T, w *world) []entry.Row {
 	return got
 }
 
-// readBackProblem says how an entry read from the database differs from the one that was written, or "".
-func readBackProblem(got, want entry.Row) string {
+// errReadBack is what readBackProblem wraps: an entry that did not come back as it went in.
+var errReadBack = errors.New("the entry did not come back as it went in")
+
+// readBackProblem says how an entry read from the database differs from the one that was written, or nil.
+func readBackProblem(got, want entry.Row) error {
 	again, err := canon.FromJSON(got.Facts)
-	if err != nil || string(again) != string(got.Facts) {
-		return fmt.Sprintf("the facts %s read as %s again (%v)", got.Facts, again, err)
+	if err != nil {
+		return fmt.Errorf("%w: the facts %s do not read again: %w", errReadBack, got.Facts, err)
+	}
+	if string(again) != string(got.Facts) {
+		return fmt.Errorf("%w: the facts %s read as %s again", errReadBack, got.Facts, again)
 	}
 	if string(got.Facts) != string(want.Facts) {
-		return fmt.Sprintf("the facts came back as %s, were written as %s", got.Facts, want.Facts)
+		return fmt.Errorf("%w: the facts came back as %s, were written as %s", errReadBack, got.Facts, want.Facts)
 	}
 	sum, err := got.ComputeSum()
-	if err != nil || string(sum) != string(want.Sum) || string(got.Sum) != string(want.Sum) {
-		return fmt.Sprintf("the sum read back is not the sum written (%v)", err)
+	if err != nil {
+		return fmt.Errorf("%w: the sum of the entry read back: %w", errReadBack, err)
 	}
-	return ""
+	if string(sum) != string(want.Sum) || string(got.Sum) != string(want.Sum) {
+		return fmt.Errorf("%w: the sum read back is not the sum written", errReadBack)
+	}
+	return nil
 }
 
 // sequence is a small deterministic source of numbers (xorshift64*), so the property test makes the same facts on every run and
