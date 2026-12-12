@@ -4,10 +4,10 @@
 
 **This is an early rebuild. Nothing here is usable yet.** This page lists what the repository holds, and it is updated as parts land.
 
-The three badges used across this site mean this:
+The four badges used across this site mean this:
 
 - <span class="chip merged">Built</span> the work is on the main branch of the repository and is covered by the checks.
-- <span class="chip review">In review</span> the work is written and on a branch, and colleagues are reviewing it. It is not on the main branch, and it can change before it is.
+- <span class="chip review">In review</span> the work is written and on a branch, and a second reviewer is reading it. It is not on the main branch, and it can change before it is.
 - <span class="chip building">Being built</span> the work is being written now, on a branch. Parts of it will change.
 - <span class="chip planned">Next</span> it is the next part to be built. Nothing is written yet.
 
@@ -21,8 +21,9 @@ The three badges used across this site mean this:
 | Tenancy | <span class="chip review">In review</span> | The wall between Organizations, enforced in the database. See [the wall](../learn/organizations-and-the-wall.md). |
 | Expression language | <span class="chip review">In review</span> | The one expression language (CEL), checked on save and run within limits. See [the expression language](../learn/the-expression-language.md). |
 | Job queue | <span class="chip review">In review</span> | Background work kept in the database, fair between Organizations. See [the job queue](../learn/the-job-queue.md). |
-| Code-hosting screens | <span class="chip building">Being built</span> | The first screens of the web interface, being brought across from the earlier version. They run against a preview back end that serves made-up data. A written contract between the screens and the server, and the preview back end, are on a branch. The web folder on the main branch is empty. See [the code-hosting screens](../learn/code-hosting-screens.md). |
-| Other kernel parts | <span class="chip planned">Next</span> | Blob storage, the API framework, keys and secrets, events and audit, and the module interface have a named, empty place in the repository and no working code. |
+| Code-hosting screens | <span class="chip building">Being built</span> | The first screens of the web interface, a port of the earlier version's web application. The app is on a branch and not on the main branch. It has a home page of cards, Projects, repository pages (overview, code, commits, branches, tags, search, compare, settings) and pull requests (list, new, view), running on preview data. Areas for parts not yet built are marked Coming later. See [the code-hosting screens](../learn/code-hosting-screens.md). |
+| Blob storage and the API framework | <span class="chip planned">Next</span> | They come after the parts above and have a named, empty place in the repository and no working code. |
+| Code hosting with pull requests on a real server | <span class="chip planned">Next</span> | The first usable part. Nothing is written yet. |
 
 ## What you cannot do yet
 

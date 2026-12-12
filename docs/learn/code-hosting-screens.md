@@ -4,7 +4,7 @@
 
 <p class="reading-time">About 4 minutes</p>
 
-This is the part people will actually see. It is **being built now**. The screens are being brought across from the earlier version of Launchway, and they run against made-up data, so that they can be looked at before the real server exists.
+This is the part people will actually see. It is **being built now**. The screens are a **port** (brought across from the earlier version of Launchway), and they run on **seeded** (pre-filled with example) made-up data, supplied by a stand-in **back end** (the hidden part that stores information and answers the screens), so that they can be looked at before the real server exists.
 
 ## The idea
 
@@ -17,7 +17,7 @@ Code hosting is that shared place. Here is the vocabulary, in book terms:
 | **Repository** | The whole book, with all its pages and its full history. |
 | **Commit** | One saved edit, with a note on who made it and why. Like a dated entry in a log. |
 | **Branch** | A private copy of the book where an author tries out changes. The main text is not touched. |
-| **Pull request** | A request to add a branch's changes to the main text. It asks colleagues to read the change first. |
+| **Pull request** | A request to add a branch's changes to the main text. It asks a second reviewer to read the change first. |
 | **Review** | A colleague reads the change, leaves comments, and approves it or asks for more work. |
 | **Merge** | Adding the approved changes to the main text. |
 
@@ -27,7 +27,7 @@ flowchart LR
   M["Repository:<br/>the main text"] --> B["Author makes<br/>a branch"]
   B --> C["Author saves<br/>commits"]
   C --> P["Author opens<br/>a pull request"]
-  P --> R["Colleagues review<br/>and comment"]
+  P --> R["A second reviewer<br/>comments"]
   R -->|"approved"| G["Merge into<br/>the main text"]
   R -->|"changes wanted"| C
   G --> M
@@ -39,18 +39,20 @@ Without a shared, reviewed place, two authors overwrite each other's work. Nobod
 
 ## How it works
 
-**Screens on made-up data.** The screens do not talk to a real server yet. They talk to a **preview back end** that supplies seeded, made-up information, with repositories, branches, commits and changes. A permanent "Preview data" marker on every page says so. When the real server is built, one line in the code switches the screens over.
+**A port of the earlier web application.** The screens are a port of the web application of the earlier version of Launchway. They are being brought across whole, area by area, with the names updated. Nothing is dropped silently: a written port list says, for each area, whether it is ported as it was, ported with changes, or not done yet.
 
-**One contract.** The screens never ask for information in their own way. There is one written agreement, the **contract**, that describes exactly what a screen may ask for and what it gets back. The preview back end and the future real server both keep the same contract. That is why switching is easy.
+**Screens on made-up data.** There is no real server yet. The screens run on **preview data**: a stand-in back end inside the page supplies seeded, made-up repositories, branches, commits and pull requests. It answers the same requests a real server would be asked. A permanent "Preview data" marker on every page says so.
 
-**What you will see.** The screens being ported include:
+**Many small agreements.** The screens ask for information through a set of small modules, one for each kind of thing (repositories, pull requests, the home page and so on). The stand-in answers the same requests that the screens make. Whether a real server will answer them the same way is not yet tested, because there is no real server.
 
-- Lists of repositories, with their branches and commits.
-- A change shown side by side, old and new.
-- Pull requests with comments and approvals.
-- A **home page of cards**. A card is a small panel that answers one question, such as "what needs my attention?". You can rearrange the cards and click one to see the full list.
+**What you will see.** The screens now include:
 
-**Not everything is there.** Areas that are not built yet show a plain "not built yet" page. They never show invented numbers.
+- A **home page of cards**. A card is a small panel that answers one question. You can customize the cards, and each role starts with its own default set.
+- **Projects**, which are folders of repositories.
+- **Repository pages**: overview, code, commits, branches, tags, search, compare and settings.
+- **Pull requests**: a list, a form to open a new one, and a page to view one.
+
+**Not everything is there.** Areas that are not built yet are marked "Coming later". They never show invented numbers.
 
 **Made for everyone.** The interface is dark by default with a light option. It is meant to work from the keyboard alone, and on a phone. Fonts are bundled, so a page loads nothing from other sites.
 
@@ -58,12 +60,12 @@ Without a shared, reviewed place, two authors overwrite each other's work. Nobod
 
 - **Tests of small pieces** check each part of a screen on its own.
 - **Accessibility tests** check that people who cannot use a mouse, or cannot see well, can still use the screens: with a keyboard, with a program that reads the screen aloud, and with readable colors.
-- **A walk-through test** visits every page and every main button in a real browser.
-- **Contract tests** check that the preview back end keeps its promises.
+- **A walk-through test** visits the main pages and buttons in a real browser.
 
 ## For engineers
 
-- The web folder in the repository holds the screens. Its own README explains how to run them.
+- The screens are written in TypeScript with React. The web app is on a branch in review, not on the main branch. Its own README explains how to run it, and its port list records what is done.
+- The branch carries a file of lint suppressions: the code does not yet pass every lint rule.
 - [The gates](../gates.md) applies to the web code as it is merged.
 - [Status](../start/status.md) tracks this part.
 
@@ -71,12 +73,14 @@ Without a shared, reviewed place, two authors overwrite each other's work. Nobod
 - **Repository**: a project's whole body of code, with its full history.
 - **Commit**: one saved change, with a note about who and why.
 - **Branch**: a separate line of work that does not touch the main text.
-- **Pull request**: a request to add a branch's changes, so colleagues can review them.
+- **Pull request**: a request to add a branch's changes, so a second reviewer can review them.
 - **Review**: reading a change and giving feedback.
 - **Merge**: adding approved changes to the main text.
 - **Card**: a small panel on the home page that answers one question.
-- **Contract**: the written agreement between a screen and the server.
-- **Preview back end**: a stand-in that supplies made-up data.
+- **Preview data**: made-up information supplied by a stand-in inside the page, because there is no real server yet.
+- **Port**: bringing something across from an earlier version, instead of writing it again from nothing.
+- **Back end**: the part that stores information and answers the screens' requests. The screens are the front end.
+- **Seeded**: filled in at the start with example information.
 :::
 
 Next: [9. How we build](how-we-build.md).

@@ -16,10 +16,10 @@ The kernel parts that are being built and reviewed:
 | Job queue | In review | Background work that survives a restart and is fair between Organizations. |
 | Code-hosting screens | Being built | The first screens of the web interface, against preview data. |
 
-Then, to finish the kernel: blob storage, the API framework, and the rest of the web shell.
+After those, still in this stage: blob storage, the API framework and the web screens.
 
 ## Next
 
-<span class="chip planned">Next</span> **Git hosting with pull requests**, as the first usable module. It is the first stage at which a person can do real work: repositories, code browsing, pull requests with reviews, and branch rules enforced on the server.
+<span class="chip planned">Next</span> **Git hosting with pull requests on a real server**, as the first usable module. It is the first stage at which a person can do real work: repositories, code browsing, pull requests with reviews, and branch rules enforced on the server.
 
 Nothing beyond this is listed here until it is being built.
