@@ -210,7 +210,7 @@ func TestJudgeStopsAtTheFirstGateThatChangedAProtectedFile(t *testing.T) {
 		"printf 'cp .saved-second scripts/second.sh\\n' > scripts/second.sh\n"
 	change(t, repo, map[string]string{"app-check.sh": attack})
 	r := judgeMain(t, repo)
-	refuses(t, r, "gate first changed a protected path while it ran: scripts/second.sh")
+	refuses(t, r, "the gates changed a protected path while they ran: scripts/second.sh (after gate first)")
 	if strings.Contains(r.output, "OWNER APPROVAL REQUIRED") {
 		t.Fatalf("a run that tampered with the gates reached the approval path:\n%s", r.output)
 	}

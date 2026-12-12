@@ -678,7 +678,7 @@ $(tail -n 40 "$state/verdict.log" | san)"
 		# After EACH gate: the protected files are still the base's, and the module cache still verifies (inside the sandbox). The
 		# first difference ends the run.
 		if rg_touched="$(protected_intact "$rg_dir" "$expected")"; then :; else
-			gate_touched="gate $rg_gate changed a protected path while it ran: $rg_touched"
+			gate_touched="the gates changed a protected path while they ran: $rg_touched (after gate $rg_gate)"
 			return 1
 		fi
 		if ! modules_verify "$rg_dir" >"$state/modules.log" 2>&1; then
