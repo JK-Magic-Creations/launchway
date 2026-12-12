@@ -12,9 +12,12 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky/leakydb.
 func Calls() call.Table[leakydb.Queries] {
 	return call.Table[leakydb.Queries]{
-		Names: []string{"AddHelperRow", "AddName", "AddScrap", "CountScraps", "ListHelperRows", "ListScraps", "ListScrapsFor", "RewriteScrap"},
+		Names: []string{"AddHelperRow", "AddLooseInsert", "AddLooseRead", "AddLooseUpdate", "AddName", "AddScrap", "CountScraps", "ListHelperRows", "ListScraps", "ListScrapsFor", "RewriteScrap"},
 		Calls: []call.Call[leakydb.Queries]{
 			{Name: "AddHelperRow", Run: runAddHelperRow},
+			{Name: "AddLooseInsert", Run: runAddLooseInsert},
+			{Name: "AddLooseRead", Run: runAddLooseRead},
+			{Name: "AddLooseUpdate", Run: runAddLooseUpdate},
 			{Name: "AddName", Run: runAddName},
 			{Name: "AddScrap", Run: runAddScrap},
 			{Name: "CountScraps", Run: runCountScraps},
@@ -34,6 +37,39 @@ func runAddHelperRow(ctx context.Context, qr *leakydb.Queries, v call.Values, tu
 	r0, err := qr.AddHelperRow(ctx, a1)
 	out.Err = err
 	collectleakydbLeakyHelperRow(&out.Returned, r0)
+	return out
+}
+
+func runAddLooseInsert(ctx context.Context, qr *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeleakydbAddLooseInsertParams(v)
+	call.Tune(tune, "AddLooseInsert", &a1)
+	collectleakydbAddLooseInsertParams(&out.Given, a1)
+	r0, err := qr.AddLooseInsert(ctx, a1)
+	out.Err = err
+	collectleakydbLeakyLooseInsert(&out.Returned, r0)
+	return out
+}
+
+func runAddLooseRead(ctx context.Context, qr *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeleakydbAddLooseReadParams(v)
+	call.Tune(tune, "AddLooseRead", &a1)
+	collectleakydbAddLooseReadParams(&out.Given, a1)
+	r0, err := qr.AddLooseRead(ctx, a1)
+	out.Err = err
+	collectleakydbLeakyLooseRead(&out.Returned, r0)
+	return out
+}
+
+func runAddLooseUpdate(ctx context.Context, qr *leakydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeleakydbAddLooseUpdateParams(v)
+	call.Tune(tune, "AddLooseUpdate", &a1)
+	collectleakydbAddLooseUpdateParams(&out.Given, a1)
+	r0, err := qr.AddLooseUpdate(ctx, a1)
+	out.Err = err
+	collectleakydbLeakyLooseUpdate(&out.Returned, r0)
 	return out
 }
 
@@ -122,6 +158,66 @@ func collectleakydbAddHelperRowParams(dst *[]string, v leakydb.AddHelperRowParam
 func collectleakydbLeakyHelperRow(dst *[]string, v leakydb.LeakyHelperRow) {
 	call.ID(dst, v.ID)
 	call.Text(dst, v.OwnerTag)
+	call.Text(dst, v.Body)
+}
+
+func makeleakydbAddLooseInsertParams(v call.Values) leakydb.AddLooseInsertParams {
+	var out leakydb.AddLooseInsertParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Body = v.Text()
+	return out
+}
+
+func collectleakydbAddLooseInsertParams(dst *[]string, v leakydb.AddLooseInsertParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Body)
+}
+
+func collectleakydbLeakyLooseInsert(dst *[]string, v leakydb.LeakyLooseInsert) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Body)
+}
+
+func makeleakydbAddLooseReadParams(v call.Values) leakydb.AddLooseReadParams {
+	var out leakydb.AddLooseReadParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Body = v.Text()
+	return out
+}
+
+func collectleakydbAddLooseReadParams(dst *[]string, v leakydb.AddLooseReadParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Body)
+}
+
+func collectleakydbLeakyLooseRead(dst *[]string, v leakydb.LeakyLooseRead) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Body)
+}
+
+func makeleakydbAddLooseUpdateParams(v call.Values) leakydb.AddLooseUpdateParams {
+	var out leakydb.AddLooseUpdateParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Body = v.Text()
+	return out
+}
+
+func collectleakydbAddLooseUpdateParams(dst *[]string, v leakydb.AddLooseUpdateParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Body)
+}
+
+func collectleakydbLeakyLooseUpdate(dst *[]string, v leakydb.LeakyLooseUpdate) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
 	call.Text(dst, v.Body)
 }
 

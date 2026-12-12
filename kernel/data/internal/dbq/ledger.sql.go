@@ -121,7 +121,7 @@ func (q *Queries) ListApplied(ctx context.Context) ([]ListAppliedRow, error) {
 
 const sessionLogin = `-- name: SessionLogin :one
 WITH RECURSIVE session AS (
-    SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls FROM pg_catalog.pg_roles r WHERE r.rolname = session_user
+    SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls, r.rolreplication FROM pg_catalog.pg_roles r WHERE r.rolname = session_user
 ), reached(roleid) AS (
     SELECT m.roleid FROM pg_catalog.pg_auth_members m JOIN session s ON m.member = s.oid
     UNION
@@ -131,9 +131,11 @@ SELECT
     s.rolname::text AS login,
     coalesce(s.rolsuper, false)::boolean AS is_superuser,
     coalesce(s.rolbypassrls, false)::boolean AS bypasses_row_security,
+    coalesce(s.rolreplication, false)::boolean AS can_replicate,
     EXISTS (
         SELECT 1 FROM reached JOIN pg_catalog.pg_roles g ON g.oid = reached.roleid
-        WHERE g.rolsuper OR g.rolbypassrls
+        WHERE g.rolsuper OR g.rolbypassrls OR g.rolreplication
+           OR (g.rolname LIKE 'pg\_%' AND g.rolname <> ALL ($1::text[]))
     )::boolean AS reaches_privileged_role
 FROM session s
 `
@@ -142,20 +144,25 @@ type SessionLoginRow struct {
 	Login                 string
 	IsSuperuser           bool
 	BypassesRowSecurity   bool
+	CanReplicate          bool
 	ReachesPrivilegedRole bool
 }
 
-// The login the session was opened with and the facts that decide whether it may run migrations: whether it is a
-// superuser or has BYPASSRLS itself, and whether it reaches such a role through membership. Every membership counts, direct
-// or through other roles, whether or not the role inherits it: a member can take the rights of a group by SET ROLE, and
-// that is enough to run a migration with row security off.
-func (q *Queries) SessionLogin(ctx context.Context) (SessionLoginRow, error) {
-	row := q.db.QueryRow(ctx, sessionLogin)
+// The login the session was opened with and the facts that decide whether it may run migrations. The login itself must not be
+// a superuser, have BYPASSRLS or replicate (logical decoding reads every row whatever the policy says). It must not reach, by
+// any chain of memberships, a role that does any of those or that is a predefined role other than the ones listed: the
+// predefined roles that run programs or read and write files on the server (pg_execute_server_program, pg_read_server_files,
+// pg_write_server_files) read the tables around row security, and a new predefined role is refused until someone lists it. The
+// listed ones (pg_read_all_data, pg_write_all_data, pg_maintain) stay allowed: they are still subject to row security.
+// Every membership counts, direct or through other roles, whether or not the role inherits it: SET ROLE reaches it.
+func (q *Queries) SessionLogin(ctx context.Context, allowedPredefined []string) (SessionLoginRow, error) {
+	row := q.db.QueryRow(ctx, sessionLogin, allowedPredefined)
 	var i SessionLoginRow
 	err := row.Scan(
 		&i.Login,
 		&i.IsSuperuser,
 		&i.BypassesRowSecurity,
+		&i.CanReplicate,
 		&i.ReachesPrivilegedRole,
 	)
 	return i, err

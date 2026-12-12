@@ -27,20 +27,23 @@ The server refuses to start if its login:
   timeouts the setup stores;
 - owns anything in the current database (ownership in another database of the same server does not count).
 
-The migration runner checks the owner before it changes anything, in the same way (`ErrOwnerTooPowerful`). It refuses an
-owner that:
+The migration runner checks the owner at the start of a run, before it takes the lock or changes anything
+(`ErrOwnerTooPowerful`). It refuses an owner that:
 
-- is a superuser, or has BYPASSRLS itself;
-- is a member, directly or through any chain of roles, of a role that is a superuser or has BYPASSRLS. Membership counts
-  whether or not the role inherits it, because `SET ROLE` reaches it. A superuser or BYPASSRLS role ignores FORCE ROW LEVEL
-  SECURITY, so migrations would run with the wall open.
+- is a superuser, has BYPASSRLS, or can replicate (logical decoding reads every row whatever the policy says);
+- is a member, directly or through any chain of roles, of a role that is a superuser, has BYPASSRLS or can replicate;
+- is a member, the same way, of a predefined role other than the ones listed below. That includes
+  `pg_execute_server_program`, `pg_read_server_files` and `pg_write_server_files`, which read tables around row security
+  (`COPY ... PROGRAM`, raw files), and any predefined role PostgreSQL adds later, until it is listed.
 
-Unlike the application login, the owner may be a member of roles that carry neither right. A login that is not the
-configured owner is refused with `ErrNotOwner`. Tests make real roles for each refusal (the right held directly, through
-a group the role inherits, through a group it does not inherit, through two groups) and for the owner that passes.
+Membership counts whether or not the role inherits it, because `SET ROLE` reaches it. The owner may be a member of roles
+that carry none of this, and of `pg_read_all_data`, `pg_write_all_data` and `pg_maintain`, which stay allowed because row
+security still applies to them. The application login check refuses any membership at all, so everything the owner check
+refuses is refused for the application login too; a test runs each refused owner through both checks. A login that is not
+the configured owner is refused with `ErrNotOwner`. Tests make real roles for each refusal and for owners that pass.
 
 The wall suite reads and writes every walled table as the owner login, to show that FORCE ROW LEVEL SECURITY holds the
-owner too (see [tenancy](tenancy.md)).
+owner too (see [tenancy](tenancy.md), which also says what the owner check does not limit).
 
 The read login is the application login's equal in what it sees: the same row-level policy applies to everyone, so
 without a binding it sees no rows of any table of an Organization, and it has SELECT only, so switching off its read-only

@@ -112,9 +112,19 @@ query it cannot call is a finding unless the module supplies values through `Tun
 It also reads and writes every table as the owner login, which owns the tables (every attempt is rolled back). Row-level
 security is forced, so the policy applies to the owner as to everyone. The suite checks that, per table found in the
 catalogue, so a table added later is covered without a line of test code: with the owner bound to no Organization, a
-SELECT returns no row, a DELETE removes none (or is refused) and an INSERT is refused; bound to Organization A, a SELECT
-returns exactly A's rows, and an INSERT of a row of Organization B is refused. A table where the owner gets more is a
-finding of kind `owner-reaches-wall`. The owner stays held only while it cannot bypass row-level security, which is why the
-migration runner refuses such an owner (see [the data layer](data.md)).
+SELECT returns no row, a DELETE and an UPDATE change none (or are refused) and an INSERT is refused; bound to Organization
+A, a SELECT returns exactly A's rows, an INSERT of a row of Organization B is refused, and so is an UPDATE that moves a
+row of A to B. A table where the owner gets more is a finding of kind `owner-reaches-wall`, and its detail says which of
+those checks it failed.
+
+What this does and does not limit: the migration runner refuses an owner login that can switch row-level security off
+(superuser, BYPASSRLS, replication, or membership of such a role or of a predefined role that reaches the server; see
+[the data layer](data.md)), and it does so at the start of a run, before anything is changed. That stops a migration from
+reading or writing across Organizations by accident. It is not a limit on what the owner can do with DDL: the owner owns
+the tables and could write `ALTER TABLE ... NO FORCE ROW LEVEL SECURITY` or `DROP POLICY`. What refuses that is the
+migration check, which allows no policy statement and no change to row-level security in a migration (the wall function
+is the only way a table gets its policy) and compares every table's policy with the wall's, to the letter. Setting
+`row_security = off` does not help the owner either: the database raises an error for a table with a policy instead of
+returning rows, and a test shows it.
 
 The migrations 0002 to 0004 were edited in place because the branch was never merged.

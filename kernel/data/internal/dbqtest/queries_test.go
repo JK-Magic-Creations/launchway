@@ -48,7 +48,7 @@ func TestLedgerQueriesRunAgainstTheLedger(t *testing.T) {
 func TestSessionQueriesRunAgainstTheCatalogue(t *testing.T) {
 	q := dbq.New(testlib.OwnerPool(t))
 	ctx := t.Context()
-	who, err := q.SessionLogin(ctx)
+	who, err := q.SessionLogin(ctx, []string{})
 	if err != nil || who.Login != testlib.OwnerLogin || who.IsSuperuser {
 		t.Fatalf("session login: %+v, %v", who, err)
 	}

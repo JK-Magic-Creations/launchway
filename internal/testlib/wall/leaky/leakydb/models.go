@@ -14,6 +14,24 @@ type LeakyHelperRow struct {
 	Body     string
 }
 
+type LeakyLooseInsert struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Body  string
+}
+
+type LeakyLooseRead struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Body  string
+}
+
+type LeakyLooseUpdate struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Body  string
+}
+
 type LeakyName struct {
 	OrgID uuid.UUID
 	ID    uuid.UUID

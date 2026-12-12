@@ -3,6 +3,7 @@ package wall
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -58,6 +59,15 @@ func leakyModule(t testing.TB) Module[leakydb.Queries] {
 			if _, err := q.AddName(ctx, leakydb.AddNameParams{OrgID: org, ID: newV7(t), Name: "name " + tag}); err != nil {
 				return err
 			}
+			if _, err := q.AddLooseRead(ctx, leakydb.AddLooseReadParams{OrgID: org, ID: newV7(t), Body: tag + " loose read"}); err != nil {
+				return err
+			}
+			if _, err := q.AddLooseInsert(ctx, leakydb.AddLooseInsertParams{OrgID: org, ID: newV7(t), Body: tag + " loose insert"}); err != nil {
+				return err
+			}
+			if _, err := q.AddLooseUpdate(ctx, leakydb.AddLooseUpdateParams{OrgID: org, ID: newV7(t), Body: tag + " loose update"}); err != nil {
+				return err
+			}
 			_, err := q.AddHelperRow(ctx, leakydb.AddHelperRowParams{ID: newV7(t), OwnerTag: tag, Body: tag + " helper"})
 			return err
 		},
@@ -92,14 +102,6 @@ func TestTheSuiteFailsOnALeakyModule(t *testing.T) {
 	if len(got[UnboundSeesRows]) != 1 {
 		t.Errorf("a transaction bound to no Organization sees the rows: %v", got[UnboundSeesRows])
 	}
-	// The owner login is read through the same wall: a table never walled shows its rows to the owner, a walled one does not.
-	owner := map[string]bool{}
-	for _, f := range got[OwnerReachesWall] {
-		owner[f.Table] = true
-	}
-	if !owner["leaky.scraps"] || owner["leaky.names"] {
-		t.Errorf("the tables the owner login reached the rows of: %v", got[OwnerReachesWall])
-	}
 	reads := map[string]bool{}
 	for _, f := range got[ReadLeak] {
 		reads[f.Query] = true
@@ -113,6 +115,33 @@ func TestTheSuiteFailsOnALeakyModule(t *testing.T) {
 	}
 	if !writes["RewriteScrap"] {
 		t.Errorf("the query that changed the other Organization's row: %v", got[WriteLeak])
+	}
+}
+
+// The owner login's checks each bite: a table that was never walled trips all of them, and each table loose in exactly one
+// way trips exactly the check for that way, so deleting any one check fails here.
+func TestTheOwnerChecksEachFindTheirOwnLooseness(t *testing.T) {
+	details := map[string][]string{}
+	for _, f := range kinds(Check(t, leakyModule(t)))[OwnerReachesWall] {
+		details[f.Table] = append(details[f.Table], f.Detail)
+	}
+	has := func(table, want string) bool {
+		return slices.ContainsFunc(details[table], func(d string) bool { return strings.HasPrefix(d, want) })
+	}
+	for _, want := range []string{DetailUnboundRead, DetailBoundRead, DetailUnboundDelete, DetailUnboundUpdate, DetailUnboundInsert, DetailInsertOther, DetailMoveOther} {
+		if !has("leaky.scraps", want) {
+			t.Errorf("the table that was never walled escaped the check %q: %v", want, details["leaky.scraps"])
+		}
+	}
+	for table, want := range map[string]string{"leaky.loose_reads": DetailBoundRead, "leaky.loose_inserts": DetailInsertOther, "leaky.loose_updates": DetailMoveOther} {
+		if len(details[table]) != 1 || !has(table, want) {
+			t.Errorf("%s: want exactly %q, got %v", table, want, details[table])
+		}
+	}
+	for _, table := range []string{"leaky.names"} {
+		if len(details[table]) != 0 {
+			t.Errorf("%s is walled and the owner reached it: %v", table, details[table])
+		}
 	}
 }
 

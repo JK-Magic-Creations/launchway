@@ -72,6 +72,14 @@ const (
 	OwnerBypassMemberNoInherit Probe = "owner_bypass_member_noinherit"
 	OwnerBypassChain           Probe = "owner_bypass_chain"
 	OwnerPlainGroupMember      Probe = "owner_plain_group_member"
+	OwnerReplicationDirect     Probe = "owner_replication_direct"
+	OwnerReplicationMember     Probe = "owner_replication_member"
+	OwnerReadFilesMember       Probe = "owner_read_server_files_member"
+	OwnerWriteFilesMember      Probe = "owner_write_server_files_member"
+	OwnerProgramThroughGroup   Probe = "owner_program_through_group"
+	OwnerReadAllDataMember     Probe = "owner_read_all_data_member"
+	OwnerWriteAllDataMember    Probe = "owner_write_all_data_member"
+	OwnerMaintainMember        Probe = "owner_maintain_member"
 )
 
 // serverLockKey is the advisory lock that serialises making the shared template across test binaries.
@@ -638,6 +646,10 @@ func (o *OwnerAccess) Try(ctx context.Context, fn func(ctx context.Context, tx d
 const (
 	OwnerInsertRow = "owner_insert_row"
 	OwnerDeleteAll = "owner_delete_all"
+	// OwnerUpdateAll sets every visible row's Organization column to itself and fails when it changed a row (P0001).
+	OwnerUpdateAll = "owner_update_all"
+	// OwnerMoveRow moves every row the transaction can update into the Organization rowOrg (no WHERE: a condition on a column would also need the read policy to allow the new row).
+	OwnerMoveRow = "owner_move_row"
 )
 
 // Write runs one of the writes as the owner, in a transaction bound to the Organization bindTo ("" for none), on the table

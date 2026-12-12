@@ -28,6 +28,57 @@ func (q *Queries) AddHelperRow(ctx context.Context, arg AddHelperRowParams) (Lea
 	return i, err
 }
 
+const addLooseInsert = `-- name: AddLooseInsert :one
+INSERT INTO leaky.loose_inserts (org_id, id, body) VALUES ($1, $2, $3) RETURNING org_id, id, body
+`
+
+type AddLooseInsertParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Body  string
+}
+
+func (q *Queries) AddLooseInsert(ctx context.Context, arg AddLooseInsertParams) (LeakyLooseInsert, error) {
+	row := q.db.QueryRow(ctx, addLooseInsert, arg.OrgID, arg.ID, arg.Body)
+	var i LeakyLooseInsert
+	err := row.Scan(&i.OrgID, &i.ID, &i.Body)
+	return i, err
+}
+
+const addLooseRead = `-- name: AddLooseRead :one
+INSERT INTO leaky.loose_reads (org_id, id, body) VALUES ($1, $2, $3) RETURNING org_id, id, body
+`
+
+type AddLooseReadParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Body  string
+}
+
+func (q *Queries) AddLooseRead(ctx context.Context, arg AddLooseReadParams) (LeakyLooseRead, error) {
+	row := q.db.QueryRow(ctx, addLooseRead, arg.OrgID, arg.ID, arg.Body)
+	var i LeakyLooseRead
+	err := row.Scan(&i.OrgID, &i.ID, &i.Body)
+	return i, err
+}
+
+const addLooseUpdate = `-- name: AddLooseUpdate :one
+INSERT INTO leaky.loose_updates (org_id, id, body) VALUES ($1, $2, $3) RETURNING org_id, id, body
+`
+
+type AddLooseUpdateParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Body  string
+}
+
+func (q *Queries) AddLooseUpdate(ctx context.Context, arg AddLooseUpdateParams) (LeakyLooseUpdate, error) {
+	row := q.db.QueryRow(ctx, addLooseUpdate, arg.OrgID, arg.ID, arg.Body)
+	var i LeakyLooseUpdate
+	err := row.Scan(&i.OrgID, &i.ID, &i.Body)
+	return i, err
+}
+
 const addName = `-- name: AddName :one
 INSERT INTO leaky.names (org_id, id, name) VALUES ($1, $2, $3) RETURNING org_id, id, name
 `

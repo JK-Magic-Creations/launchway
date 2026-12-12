@@ -29,3 +29,39 @@ CREATE TABLE leaky.helper_rows (
     body text NOT NULL,
     CONSTRAINT helper_rows_pkey PRIMARY KEY (id)
 );
+
+-- Three walled tables that are loose in exactly one way each, for the checks of the owner login: each has the wall's policy
+-- and one more permissive policy of its own that opens one command (the migration check refuses a policy of its own).
+-- loose_reads: a session bound to any Organization reads every row.
+CREATE TABLE leaky.loose_reads (
+    org_id uuid NOT NULL,
+    id uuid NOT NULL,
+    body text NOT NULL,
+    CONSTRAINT loose_reads_pkey PRIMARY KEY (org_id, id)
+);
+SELECT kernel.wall('leaky.loose_reads');
+CREATE POLICY loose_read ON leaky.loose_reads AS PERMISSIVE FOR SELECT TO PUBLIC
+    USING (nullif(current_setting('launchway.org', true), '') IS NOT NULL);
+
+-- loose_inserts: a session bound to any Organization inserts a row of any Organization.
+CREATE TABLE leaky.loose_inserts (
+    org_id uuid NOT NULL,
+    id uuid NOT NULL,
+    body text NOT NULL,
+    CONSTRAINT loose_inserts_pkey PRIMARY KEY (org_id, id)
+);
+SELECT kernel.wall('leaky.loose_inserts');
+CREATE POLICY loose_insert ON leaky.loose_inserts AS PERMISSIVE FOR INSERT TO PUBLIC
+    WITH CHECK (nullif(current_setting('launchway.org', true), '') IS NOT NULL);
+
+-- loose_updates: a session bound to an Organization moves its own rows to any Organization.
+CREATE TABLE leaky.loose_updates (
+    org_id uuid NOT NULL,
+    id uuid NOT NULL,
+    body text NOT NULL,
+    CONSTRAINT loose_updates_pkey PRIMARY KEY (org_id, id)
+);
+SELECT kernel.wall('leaky.loose_updates');
+CREATE POLICY loose_update ON leaky.loose_updates AS PERMISSIVE FOR UPDATE TO PUBLIC
+    USING (org_id = nullif(current_setting('launchway.org', true), '')::uuid)
+    WITH CHECK (nullif(current_setting('launchway.org', true), '') IS NOT NULL);

@@ -125,12 +125,23 @@ func unboundFindings(ctx context.Context, t testing.TB, cell *admin.Cell, tables
 	return out
 }
 
+// What each check of the owner login finds, as the Detail of a Finding of kind OwnerReachesWall.
+const (
+	DetailUnboundRead   = "the owner login, bound to no Organization, read rows"
+	DetailBoundRead     = "the owner login, bound to Organization A, read rows other than A's"
+	DetailUnboundDelete = "the owner login, bound to no Organization, removed rows or the delete failed otherwise"
+	DetailUnboundUpdate = "the owner login, bound to no Organization, changed rows or the update failed otherwise"
+	DetailUnboundInsert = "the owner login, bound to no Organization, inserted a row"
+	DetailInsertOther   = "the owner login, bound to Organization A, inserted a row of Organization B"
+	DetailMoveOther     = "the owner login, bound to Organization A, moved a row of A to Organization B"
+)
+
 // ownerFindings proves the owner login, which owns every table, is held by the wall as well: FORCE ROW LEVEL SECURITY makes
 // the policy apply to the owner of a table, and this reads and writes every table as that login to see that it does. Every
 // attempt is in a transaction that is rolled back. For each table:
-//   - unbound, a read sees no row, a delete removes none (or is refused) and an insert is refused;
+//   - unbound, a read sees no row, a delete and an update change none (or are refused) and an insert is refused;
 //   - bound to Organization A, a read sees exactly A's rows (the dump the application login sees), and an insert of a row of
-//     Organization B is refused.
+//     Organization B, or an UPDATE that moves a row of A to B, is refused.
 func ownerFindings(ctx context.Context, t testing.TB, appURL string, tables []string, a, b *side) []Finding {
 	t.Helper()
 	owner := testlib.OwnerAccessTo(ctx, t, appURL)
@@ -161,21 +172,27 @@ func ownerFindings(ctx context.Context, t testing.TB, appURL string, tables []st
 			return got
 		}
 		if got := read(""); got != "[]" {
-			report(table, "the owner login, bound to no Organization, read rows")
+			report(table, DetailUnboundRead)
 		}
 		if got := read(a.org.ID().String()); got != a.before[table] {
-			report(table, "the owner login, bound to Organization A, read rows other than A's")
+			report(table, DetailBoundRead)
 		}
 		unbound := ""
-		if err := owner.Write(ctx, testlib.OwnerDeleteAll, unbound, schema, name, ""); err != nil && !testlib.RefusedByPolicy(err) {
-			report(table, "the owner login, bound to no Organization, removed rows or the delete failed otherwise (the statement ended with: "+testlib.Describe(err)+")")
-		}
-		for _, c := range []struct{ bindTo, rowOf, what string }{
-			{unbound, a.org.ID().String(), "the owner login, bound to no Organization, inserted a row"},
-			{a.org.ID().String(), b.org.ID().String(), "the owner login, bound to Organization A, inserted a row of Organization B"},
+		for _, c := range []struct{ write, detail string }{
+			{testlib.OwnerDeleteAll, DetailUnboundDelete},
+			{testlib.OwnerUpdateAll, DetailUnboundUpdate},
 		} {
-			if err := owner.Write(ctx, testlib.OwnerInsertRow, c.bindTo, schema, name, c.rowOf); !testlib.RefusedByPolicy(err) {
-				report(table, c.what+" (the statement ended with: "+testlib.Describe(err)+")")
+			if err := owner.Write(ctx, c.write, unbound, schema, name, ""); err != nil && !testlib.RefusedByPolicy(err) {
+				report(table, c.detail+" (the statement ended with: "+testlib.Describe(err)+")")
+			}
+		}
+		for _, c := range []struct{ write, bindTo, rowOf, detail string }{
+			{testlib.OwnerInsertRow, unbound, a.org.ID().String(), DetailUnboundInsert},
+			{testlib.OwnerInsertRow, a.org.ID().String(), b.org.ID().String(), DetailInsertOther},
+			{testlib.OwnerMoveRow, a.org.ID().String(), b.org.ID().String(), DetailMoveOther},
+		} {
+			if err := owner.Write(ctx, c.write, c.bindTo, schema, name, c.rowOf); !testlib.RefusedByPolicy(err) {
+				report(table, c.detail+" (the statement ended with: "+testlib.Describe(err)+")")
 			}
 		}
 	}

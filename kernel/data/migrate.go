@@ -153,12 +153,13 @@ func finish(err *error, step func() error) {
 	}
 }
 
-// requireOwner refuses a session that is not the owner login, and an owner login that is a superuser, has BYPASSRLS, or is a
-// member (directly or through other roles, inheriting or not) of a role that is either. Membership counts even when the
-// role does not inherit it, because SET ROLE reaches it. The application login check refuses any membership at all; the
-// owner may be a member of roles that carry no such power.
+// requireOwner refuses a session that is not the owner login, and an owner login that is a superuser, has BYPASSRLS or the
+// right to replicate, or is a member (directly or through other roles, inheriting or not) of a role that is one of those or
+// a predefined role that runs programs or reads and writes files on the server. Membership counts even when the role does not
+// inherit it, because SET ROLE reaches it. The application login check (CheckApplicationLogin) refuses any membership at all,
+// so everything this refuses, it refuses too; the owner may be a member of roles that carry none of this power.
 func requireOwner(ctx context.Context, q *dbq.Queries, owner string) error {
-	who, err := q.SessionLogin(ctx)
+	who, err := q.SessionLogin(ctx, allowedOwnerRoles())
 	if err != nil {
 		return classify(ctx, err)
 	}
@@ -172,7 +173,8 @@ func requireOwner(ctx context.Context, q *dbq.Queries, owner string) error {
 	}{
 		{who.IsSuperuser, "is a superuser"},
 		{who.BypassesRowSecurity, "bypasses row-level security"},
-		{who.ReachesPrivilegedRole, "is a member of a role that is a superuser or bypasses row-level security"},
+		{who.CanReplicate, "can replicate"},
+		{who.ReachesPrivilegedRole, "is a member of a role that is a superuser, bypasses row-level security, replicates, or is a predefined role that reaches the server"},
 	} {
 		if c.bad {
 			problems = append(problems, c.what)
@@ -357,4 +359,10 @@ func (p *Pool) VerifySchema(ctx context.Context, sources ...Source) error {
 		return fmt.Errorf("%w: %s %s has not been applied (run the migrations before the server)", ErrBehind, pending[0].Source, pending[0].File())
 	}
 	return nil
+}
+
+// allowedOwnerRoles are the predefined roles an owner may be a member of: they read and write rows, and row security still
+// applies to them. Any other predefined role, including the ones PostgreSQL adds later, is refused until it is listed here.
+func allowedOwnerRoles() []string {
+	return []string{"pg_read_all_data", "pg_write_all_data", "pg_maintain"}
 }

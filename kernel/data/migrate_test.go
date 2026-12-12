@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
@@ -126,9 +128,15 @@ func asOwner(login *pgxpool.Pool) data.MigrateConfig {
 func TestMigrateRefusesAnOwnerThatCanBypassRowSecurity(t *testing.T) {
 	db := testlib.Database(t)
 	for _, script := range []testlib.Probe{testlib.OwnerBypassDirect, testlib.OwnerSuperDirect, testlib.OwnerSuperMember,
-		testlib.LoginBypassMember, testlib.OwnerBypassMemberNoInherit, testlib.OwnerBypassChain} {
+		testlib.LoginBypassMember, testlib.OwnerBypassMemberNoInherit, testlib.OwnerBypassChain,
+		testlib.OwnerReplicationDirect, testlib.OwnerReplicationMember, testlib.LoginProgramMember, testlib.OwnerProgramThroughGroup,
+		testlib.OwnerReadFilesMember, testlib.OwnerWriteFilesMember} {
 		t.Run(string(script), func(t *testing.T) {
 			owner := testlib.ProbeLogin(t, db, script)
+			// Whatever the owner check refuses, the application check refuses too: the two cannot drift apart.
+			if err := data.CheckApplicationLogin(t.Context(), owner); !errors.Is(err, data.ErrLoginTooPowerful) {
+				t.Fatalf("the application check passed a login the owner check refuses: %v", err)
+			}
 			done, err := data.Migrate(t.Context(), asOwner(owner))
 			if !errors.Is(err, data.ErrOwnerTooPowerful) || len(done) != 0 {
 				t.Fatalf("applied %d, %v", len(done), err)
@@ -144,7 +152,9 @@ func TestMigrateRefusesAnOwnerThatCanBypassRowSecurity(t *testing.T) {
 // owner of the setup passes and has nothing left to apply on a migrated database.
 func TestMigrateAcceptsAnOwnerThatCannotBypassRowSecurity(t *testing.T) {
 	db := testlib.Database(t)
-	for _, script := range []testlib.Probe{testlib.LoginPlain, testlib.OwnerPlainGroupMember} {
+	// Predefined roles that read and write rows stay allowed: row security still applies to them.
+	for _, script := range []testlib.Probe{testlib.LoginPlain, testlib.OwnerPlainGroupMember, testlib.OwnerReadAllDataMember,
+		testlib.OwnerWriteAllDataMember, testlib.OwnerMaintainMember} {
 		t.Run(string(script), func(t *testing.T) {
 			owner := testlib.ProbeLogin(t, db, script)
 			// It passes the owner check; what it cannot do later (it owns nothing) is another error.
@@ -414,5 +424,26 @@ func TestATransactionalFileThatLeavesAnInvalidIndexIsRolledBack(t *testing.T) {
 	}
 	if got := ledger(t, url); !equal(got, kernelLedger(t)) {
 		t.Fatalf("the ledger holds %v after the refused file", got)
+	}
+}
+
+// Switching row security off does not open the wall to the owner: the database raises an error for a table that has a policy
+// the owner is subject to, instead of returning rows.
+func TestTheOwnerCannotSwitchRowSecurityOff(t *testing.T) {
+	appURL := testlib.DatabaseURL(t, fixture.Source())
+	pool := pgPool(t, testlib.OwnerURL(t, appURL))
+	conn, err := pool.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	if _, err = conn.Exec(t.Context(), "SET row_security = off"); err != nil {
+		t.Fatalf("the setting itself is allowed: %v", err)
+	}
+	var n int
+	err = conn.QueryRow(t.Context(), "SELECT count(*) FROM fixture.widgets").Scan(&n)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Fatalf("with row_security off the owner read %d rows or failed otherwise: %v", n, err)
 	}
 }

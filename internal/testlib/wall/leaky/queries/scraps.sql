@@ -29,3 +29,12 @@ INSERT INTO leaky.helper_rows (id, owner_tag, body) VALUES (@id, @owner_tag, @bo
 
 -- name: ListHelperRows :many
 SELECT * FROM leaky.helper_rows ORDER BY id;
+
+-- name: AddLooseRead :one
+INSERT INTO leaky.loose_reads (org_id, id, body) VALUES (@org_id, @id, @body) RETURNING *;
+
+-- name: AddLooseInsert :one
+INSERT INTO leaky.loose_inserts (org_id, id, body) VALUES (@org_id, @id, @body) RETURNING *;
+
+-- name: AddLooseUpdate :one
+INSERT INTO leaky.loose_updates (org_id, id, body) VALUES (@org_id, @id, @body) RETURNING *;
