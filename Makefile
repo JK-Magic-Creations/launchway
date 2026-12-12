@@ -167,6 +167,7 @@ generated: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 
 generate: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	sqlc generate
+	sh scripts/quality/format-generated.sh
 	$(TOOLBIN)/walltable
 	$(TOOLBIN)/inventory
 

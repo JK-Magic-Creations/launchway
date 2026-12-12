@@ -15,11 +15,12 @@ const marker = "marker-ada-lovelace-1815"
 func rowOf(pairs ...any) map[string]any {
 	row := map[string]any{}
 	for i := 0; i+1 < len(pairs); i += 2 {
+		name := fmt.Sprint(pairs[i])
 		if raw, ok := pairs[i+1].([]byte); ok {
-			row[pairs[i].(string)] = `\x` + hex.EncodeToString(raw)
+			row[name] = `\x` + hex.EncodeToString(raw)
 			continue
 		}
-		row[pairs[i].(string)] = pairs[i+1]
+		row[name] = pairs[i+1]
 	}
 	return row
 }

@@ -83,7 +83,7 @@ func (m *Model) checkColumn(t *TableInfo, c *ColumnInfo, rules Rules) []Finding 
 	if d.Enc != "" && !strings.HasSuffix(c.Name, d.Enc.suffix()) {
 		add(shapeRule(d.Enc), "enc=%s needs a column whose name ends in %s", d.Enc, d.Enc.suffix())
 	}
-	out = append(out, m.checkShape(t, c, where, rules)...)
+	out = append(out, checkShape(t, c, where, rules)...)
 	return out
 }
 
@@ -132,7 +132,7 @@ func checkAttributes(t *TableInfo, c *ColumnInfo, where string) []Finding {
 }
 
 // checkShape holds a protected column to the type and the supporting pieces its way of protection needs.
-func (m *Model) checkShape(t *TableInfo, c *ColumnInfo, where string, rules Rules) []Finding {
+func checkShape(t *TableInfo, c *ColumnInfo, where string, rules Rules) []Finding {
 	var out []Finding
 	d := c.Decl
 	add := func(rule, format string, args ...any) {
@@ -237,20 +237,27 @@ func referenceProblems(t *TableInfo, r reference) []Finding {
 		if col == nil || !col.Declared {
 			continue
 		}
-		d := col.Decl
-		switch {
-		case r.kind == "check":
-			sensitiveSeen = sensitiveSeen || d.Class.sensitive()
-			clearSeen = clearSeen || (!d.Class.sensitive() && !isStructural(name))
-		case d.Enc == EncSealed || d.Enc == EncWrapped:
-			out = append(out, Finding{Rule: RuleSealedIndex, Where: r.where, Message: fmt.Sprintf("%s.%s is sealed: a %s on a value that is different every time it is sealed finds nothing, and one over the ciphertext shows its order; index a blind index (enc=blind) to look up by equality", t.Key(), name, r.kind)})
+		if r.kind == "check" {
+			sensitiveSeen = sensitiveSeen || col.Decl.Class.sensitive()
+			clearSeen = clearSeen || (!col.Decl.Class.sensitive() && !isStructural(name))
+			continue
 		}
-		if (r.kind == "primary key" || r.kind == "foreign key") && d.Class.sensitive() {
-			out = append(out, Finding{Rule: RuleKeyClass, Where: r.where, Message: fmt.Sprintf("%s.%s is class %s and is in a %s: a key travels into every index, log and plan, so it is never personal, secret or customer data", t.Key(), name, d.Class, r.kind)})
-		}
+		out = append(out, indexedColumnProblems(t, name, col.Decl, r)...)
 	}
 	if r.kind == "check" && sensitiveSeen && clearSeen {
 		out = append(out, Finding{Rule: RuleOperationalDerived, Where: r.where, Message: fmt.Sprintf("a CHECK of %s relates a column in the clear to a sensitive one (%s): a rule between them makes the clear one a function of the protected one", t.Key(), strings.Join(r.cols, ", "))})
+	}
+	return out
+}
+
+// indexedColumnProblems judges a column that is part of a key or an index.
+func indexedColumnProblems(t *TableInfo, name string, d Declaration, r reference) []Finding {
+	var out []Finding
+	if d.Enc == EncSealed || d.Enc == EncWrapped {
+		out = append(out, Finding{Rule: RuleSealedIndex, Where: r.where, Message: fmt.Sprintf("%s.%s is sealed: a %s on a value that is different every time it is sealed finds nothing, and one over the ciphertext shows its order; index a blind index (enc=blind) to look up by equality", t.Key(), name, r.kind)})
+	}
+	if (r.kind == "primary key" || r.kind == "foreign key") && d.Class.sensitive() {
+		out = append(out, Finding{Rule: RuleKeyClass, Where: r.where, Message: fmt.Sprintf("%s.%s is class %s and is in a %s: a key travels into every index, log and plan, so it is never personal, secret or customer data", t.Key(), name, d.Class, r.kind)})
 	}
 	return out
 }

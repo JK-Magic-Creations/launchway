@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/cleanup"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/walldb"
 )
 
@@ -36,7 +37,9 @@ func Guard(t testing.TB, appURL string, markers ...string) {
 	t.Helper()
 	b := NewBackstop(t, appURL, markers...)
 	t.Cleanup(func() {
-		for _, f := range b.Scan(context.Background()) {
+		ctx, cancel := cleanup.Context()
+		defer cancel()
+		for _, f := range b.Scan(ctx) {
 			t.Errorf("backstop: %s", f)
 		}
 	})

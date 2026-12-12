@@ -55,7 +55,16 @@ func TestThePageIsWrittenFromTheDeclarationsAndThenChecked(t *testing.T) {
 	if code, out, errOut := runTool("-check"); code != 0 || !strings.Contains(out, "current") {
 		t.Fatalf("a fresh page: %d %q %q", code, out, errOut)
 	}
-	if err = os.WriteFile("docs/reference/data-inventory.md", append(page, []byte("edited by hand\n")...), 0o600); err != nil {
+	root, err := os.OpenRoot(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := root.Close(); cerr != nil {
+			t.Fatal(cerr)
+		}
+	}()
+	if err = root.WriteFile("docs/reference/data-inventory.md", append(page, []byte("edited by hand\n")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if code, _, errOut := runTool("-check"); code != 1 || !strings.Contains(errOut, "stale") {
