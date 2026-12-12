@@ -7,17 +7,17 @@
 import { withBase } from 'vitepress'
 const props = defineProps<{ s: 'built' | 'review' | 'building' | 'next' }>()
 const words = {
-  built: { label: 'Built', note: 'This exists on the main branch and is covered by the checks.', chip: 'merged' },
-  review: { label: 'In review', note: 'This is written and on a branch. It is not on the main branch yet.', chip: 'review' },
-  building: { label: 'Being built', note: 'This is being written now, on a branch. Parts of it will change.', chip: 'building' },
-  next: { label: 'Next', note: 'This is the next part to be built. Nothing is written yet.', chip: 'planned' },
+  built: { label: 'Available', note: 'On the main branch and covered by the checks.', chip: 'merged' },
+  review: { label: 'In review', note: 'Written and on a branch; not yet on the main branch.', chip: 'review' },
+  building: { label: 'In development', note: 'Being written now. Details will change.', chip: 'building' },
+  next: { label: 'Next', note: 'The next area to be built. Nothing is written yet.', chip: 'planned' },
 }
 </script>
 
 <template>
   <p class="status-line" :class="props.s">
     <span class="chip" :class="words[props.s].chip">{{ words[props.s].label }}</span>
-    <span class="status-note">{{ words[props.s].note }} <a :href="withBase('/start/status.html')">See the status page.</a></span>
+    <span class="status-note">{{ words[props.s].note }} <a :href="withBase('/roadmap.html')">Roadmap</a></span>
   </p>
 </template>
 

@@ -19,4 +19,4 @@
 | `.launchway/pipeline.yaml` | The pipeline. It calls the same make targets. Protected. |
 | `sqlc.yaml`, `sqlc/` | The query generator's configuration. |
 
-Protected paths cannot be changed without the owner's approval. See [the judge](../learn/gates-and-the-judge.md).
+Protected paths cannot be changed without the owner's approval. See [the judge](../concepts/quality-gates.md).

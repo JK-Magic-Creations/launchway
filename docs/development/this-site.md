@@ -27,7 +27,7 @@ A diagram is a `mermaid` block whose first line is `%% alt: what it shows`. `npm
 
 ## Status badges
 
-A page about a part starts with a badge: `<Status s="built" />`, `review`, `building` or `next`. Built means on the main branch. In review means written and on a branch, with a second reviewer reading it. Building means being written now. Next means nothing is written yet.
+A page about a part starts with a badge: `<Status s="built" />` (shown as Available), `review`, `building` (shown as In development) or `next`. Available means on the main branch. In review means written and on a branch, with a second reviewer reading it. In development means being written now. Next means nothing is written yet.
 
 ## Pages the repository also checks
 

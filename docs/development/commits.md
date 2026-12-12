@@ -19,4 +19,4 @@ The first line says what changed, in plain words, in about 70 characters. A shor
 
 ## Before it is merged
 
-The gates run on every change, and the judge runs them with the main version's rulebook. See [the judge](../learn/gates-and-the-judge.md) and [the review standard](review-standard.md).
+The gates run on every change, and the judge runs them with the main version's rulebook. See [the judge](../concepts/quality-gates.md) and [the review standard](review-standard.md).

@@ -1,6 +1,6 @@
 # Security policy
 
-**This is an early rebuild. Nothing here is usable yet.** There is no server to run and nothing to harden. This policy is about the code in the repository and the way it is built.
+There is no released server yet. This policy is about the code in the repository and the way it is built.
 
 ## Reporting a problem
 
@@ -26,4 +26,4 @@ Every change passes gates that include a scan for reachable known vulnerabilitie
 
 ## Rules that matter for security
 
-The [principles](../start/principles.md) list the rules the existing code follows: every check blocks, a change cannot weaken the checks that judge it, queries are generated, and the database holds the wall between Organizations (in review). No security check is weakened to make a change pass. The [status page](../start/status.md) says what exists.
+The [principles](../concepts/principles.md) list the rules the existing code follows: every check blocks, a change cannot weaken the checks that judge it, queries are generated, and the database holds the wall between Organizations (in review). No security check is weakened to make a change pass. The [status page](../roadmap.md) says what exists.

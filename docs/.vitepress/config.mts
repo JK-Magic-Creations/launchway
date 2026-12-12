@@ -21,6 +21,7 @@ const base = process.env.DOCS_BASE || '/launchway/'
 
 const referenceItems = [
   { text: 'Overview', link: '/reference/' },
+  { text: 'Internals', link: '/internals/' },
   { text: 'The gates and the judge', link: '/gates' },
   { text: 'Data conventions', link: '/data' },
   { text: 'The tenancy API', link: '/reference/tenancy' },
@@ -39,7 +40,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 
 export default defineConfig({
   title: 'Launchway',
-  description: 'Launchway is an early rebuild of a build and delivery platform. The foundation exists and nothing is usable yet.',
+  description: 'Launchway is a build and delivery platform: quality gates, a data layer, multi-tenancy, an expression language, a job queue and a web application.',
   lang: 'en-US',
   base,
   cleanUrls: false,
@@ -106,8 +107,9 @@ export default defineConfig({
     search: { provider: 'local' },
     outline: { level: [2, 3] },
     nav: [
-      { text: 'Learn', link: '/learn/' },
-      { text: 'Status', link: '/start/status' },
+      { text: 'Concepts', link: '/concepts/' },
+      { text: 'Architecture', link: '/architecture/' },
+      { text: 'Internals', link: '/internals/' },
       { text: 'Reference', link: '/reference/' },
       { text: 'Development', link: '/development/' },
       { text: 'Roadmap', link: '/roadmap' },
@@ -117,20 +119,41 @@ export default defineConfig({
     ],
     socialLinks: [{ icon: 'github', link: 'https://github.com/JK-Magic-Creations/launchway' }],
     sidebar: {
-      '/start/': [{ text: 'About', items: [{ text: 'Status', link: '/start/status' }, { text: 'Principles', link: '/start/principles' }, { text: 'Roadmap', link: '/roadmap' }] }],
-      '/learn/': [{
-        text: 'Learn, in reading order',
+      '/concepts/': [{
+        text: 'Concepts',
         items: [
-          { text: 'Start here', link: '/learn/' },
-          { text: '1. What Launchway is', link: '/learn/what-launchway-is' },
-          { text: '2. The big picture', link: '/learn/big-picture' },
-          { text: '3. Gates and the judge', link: '/learn/gates-and-the-judge' },
-          { text: '4. The data layer', link: '/learn/the-data-layer' },
-          { text: '5. Organizations and the wall', link: '/learn/organizations-and-the-wall' },
-          { text: '6. The expression language', link: '/learn/the-expression-language' },
-          { text: '7. The job queue', link: '/learn/the-job-queue' },
-          { text: '8. The code-hosting screens', link: '/learn/code-hosting-screens' },
-          { text: '9. How we build', link: '/learn/how-we-build' },
+          { text: 'Overview', link: '/concepts/' },
+          { text: 'Design principles', link: '/concepts/principles' },
+          { text: 'Quality gates and the judge', link: '/concepts/quality-gates' },
+          { text: 'Data layer', link: '/concepts/data-layer' },
+          { text: 'Multi-tenancy', link: '/concepts/tenancy' },
+          { text: 'Expression language', link: '/concepts/expressions' },
+          { text: 'Job queue', link: '/concepts/job-queue' },
+          { text: 'Web application', link: '/concepts/web-app' },
+        ],
+      }],
+      '/architecture/': [{
+        text: 'Architecture',
+        items: [
+          { text: 'Overview', link: '/architecture/' },
+          { text: 'Quality gates and the judge', link: '/architecture/quality-gates' },
+          { text: 'Data layer', link: '/architecture/data-layer' },
+          { text: 'Multi-tenancy', link: '/architecture/tenancy' },
+          { text: 'Expression language', link: '/architecture/expressions' },
+          { text: 'Job queue', link: '/architecture/job-queue' },
+          { text: 'Web application', link: '/architecture/web-app' },
+        ],
+      }],
+      '/internals/': [{
+        text: 'Internals',
+        items: [
+          { text: 'Overview', link: '/internals/' },
+          { text: 'Quality gates and the judge', link: '/internals/quality-gates' },
+          { text: 'Data layer', link: '/internals/data-layer' },
+          { text: 'Multi-tenancy', link: '/internals/tenancy' },
+          { text: 'Expression language', link: '/internals/expressions' },
+          { text: 'Job queue', link: '/internals/job-queue' },
+          { text: 'Web application', link: '/internals/web-app' },
         ],
       }],
       '/reference/': [{ text: 'Reference', items: referenceItems }],

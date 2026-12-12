@@ -2,7 +2,7 @@
 
 <Status s="built" />
 
-**This is an early rebuild. Nothing here is usable yet.** This page is for people who want to read, build or change the code.
+This page is for people who want to read, build or change the code.
 
 ## What you need
 
@@ -30,7 +30,7 @@ Every gate blocks. There is no baseline, no allow-list, no suppression comment a
 
 ## The judge
 
-A change cannot weaken the checks that judge it. See [the judge](../learn/gates-and-the-judge.md). `make judge` runs it locally.
+A change cannot weaken the checks that judge it. See [the judge](../concepts/quality-gates.md). `make judge` runs it locally.
 
 ## More
 

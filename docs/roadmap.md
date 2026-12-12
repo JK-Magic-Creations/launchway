@@ -1,25 +1,27 @@
 # Roadmap
 
-<Status s="built" />
+This page lists what is in development now and what comes next. It has no dates and it is updated as work lands.
 
-This roadmap is short on purpose. It lists what is being built now and what comes next, and it grows as each part lands. It has no dates. The earlier version of Launchway had many more features; they are being rebuilt on this foundation, and none is meant to be lost.
+Maturity labels: **Available** (on the main branch and covered by the checks), **In review** (written, on a branch), **In development** (being written now), **Next** (nothing written yet).
 
 ## Now
 
-The kernel parts that are being built and reviewed:
-
-| Part | Badge | What it will give you |
+| Area | Maturity | What it provides |
 |---|---|---|
-| Data layer | Built | A database layer that refuses unsafe logins and unchecked migrations. |
-| Tenancy | In review | The wall between Organizations, enforced in the database. |
-| Expression language | In review | One language for conditions and values, checked when saved. |
-| Job queue | In review | Background work that survives a restart and is fair between Organizations. |
-| Code-hosting screens | Being built | The first screens of the web interface, against preview data. |
-
-After those, still in this stage: blob storage, the API framework and the web screens.
+| [Quality gates and the judge](concepts/quality-gates.md) | Available | The checks every change must pass, and a judge that runs them with the main branch's rules. |
+| [Data layer](concepts/data-layer.md) | Available | Bounded connections and transactions, three logins, checked migrations, generated queries. |
+| [Multi-tenancy](concepts/tenancy.md) | In review | Organizations isolated by the database. |
+| [Expression language](concepts/expressions.md) | In review | One expression language, checked on save and metered when run. |
+| [Job queue](concepts/job-queue.md) | In review | Background work in the database, fair between Organizations. |
+| [Web application](concepts/web-app.md) | In development | A dashboard of cards, Projects, repository pages and pull requests, running on preview data. |
+| Blob storage and the API framework | Next | Named parts in `kernel/storage` and `kernel/api` with no working code yet. |
 
 ## Next
 
-<span class="chip planned">Next</span> **Git hosting with pull requests on a real server**, as the first usable module. It is the first stage at which a person can do real work: repositories, code browsing, pull requests with reviews, and branch rules enforced on the server.
+**Code hosting with pull requests on a real server.** Repositories, code browsing and pull requests with reviews, served by the application instead of preview data. It is the first area that lets a person do real work.
 
-Nothing beyond this is listed here until it is being built.
+Nothing beyond this is listed until it is in development.
+
+## What you can do today
+
+The server is a placeholder that prints a line and exits. You can read the code, build it and run its checks; [Development](development/index.md) describes how.

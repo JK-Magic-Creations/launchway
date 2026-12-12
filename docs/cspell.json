@@ -1,7 +1,12 @@
 {
   "version": "0.2",
   "language": "en-US",
-  "ignorePaths": ["node_modules/**", ".vitepress/**", "public/**", "package*.json"],
+  "ignorePaths": [
+    "node_modules/**",
+    ".vitepress/**",
+    "public/**",
+    "package*.json"
+  ],
   "ignoreRegExpList": [
     "/`[^`\\n]*`/g",
     "/```[\\s\\S]*?```/g",
@@ -10,7 +15,47 @@
     "/<[^>]+>/g"
   ],
   "words": [
-    "Launchway", "PostgreSQL", "Kubernetes", "VitePress", "OCI", "CEL", "sqlc", "migcheck", "Podman",
-    "Terraform", "cgo", "license", "License", "licenses", "BYPASSRLS", "pgconn", "pgxpool", "pgtype", "timestamptz", "bytea", "tablespace", "unlogged", "Starlark", "subtest", "analysed", "bubblewrap", "sanitiser", "licence", "backquote", "rulebook", "Rulebook", "sqlc", "fuzzer", "Fuzzer"
+    "analysed",
+    "autovacuum",
+    "backquote",
+    "bubblewrap",
+    "BYPASSRLS",
+    "bytea",
+    "CEL",
+    "cgo",
+    "fuzzer",
+    "Fuzzer",
+    "goroutines",
+    "Kubernetes",
+    "Launchway",
+    "licence",
+    "License",
+    "license",
+    "licenses",
+    "migcheck",
+    "OCI",
+    "pgconn",
+    "pgtype",
+    "pgxpool",
+    "Podman",
+    "PostgreSQL",
+    "Rulebook",
+    "rulebook",
+    "sanitiser",
+    "screenful",
+    "sqlc",
+    "SQLSTATE",
+    "Starlark",
+    "subtest",
+    "tablespace",
+    "Terraform",
+    "timestamptz",
+    "tmpfs",
+    "unbuilt",
+    "unlogged",
+    "unsets",
+    "unwalled",
+    "upserts",
+    "VitePress"
   ]
 }

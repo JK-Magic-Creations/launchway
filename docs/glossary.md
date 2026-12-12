@@ -1,21 +1,24 @@
 # Glossary
 
-The words this site uses, in alphabetical order, in plain language. Each page of the [Learn path](learn/index.md) also has a short box of its own words. One name is used for each idea.
+The terms used on this site, in alphabetical order. One name is used for each concept.
 
 ### Application login
 The database login the running program uses. It can read and write information, but it cannot change the shape of the database. See [Login](#login).
 
 ### Badge
-The label at the top of a page that says how far along a part is: Built, In review, Being built or Next.
+The label on a page that gives the maturity of an area: Available (on the main branch and covered by the checks), In review (written, on a branch), In development (being written now) or Next (nothing written yet).
 
 ### Branch
-A separate line of work in a project, where changes can be tried without touching the main text. See [the code-hosting screens](learn/code-hosting-screens.md).
+A separate line of work in a project, where changes can be tried without touching the main text. See [the code-hosting screens](concepts/web-app.md).
 
 ### Card
 A small panel on the home page that answers one question, such as what needs your attention. You can rearrange cards and click one to see more.
 
 ### CEL
-The Common Expression Language, the single language Launchway uses for small rules and conditions. See [the expression language](learn/the-expression-language.md).
+The Common Expression Language, the single language Launchway uses for small rules and conditions. See [the expression language](concepts/expressions.md).
+
+### Cell
+The deployment unit of the tenancy part: a name and the database pools of one installation. An Organization has a home cell. See [multi-tenancy](architecture/tenancy.md).
 
 ### Change
 An edit to a program.
@@ -23,29 +26,14 @@ An edit to a program.
 ### Commit
 One saved change in a project's history, with a note about who made it and why.
 
-### Compile
-To turn code written by people into a form a computer can run. Code with certain mistakes cannot be compiled, so the mistake is found early.
-
-### Contract
-A written agreement that says exactly what a screen may ask the server for and what it will get back.
-
-### Customer
-A person or a company that uses a program.
-
-### Database
-An organized store of information that a program keeps, a bit like a very large, very strict set of spreadsheets.
-
 ### Expression
 A short rule that works out one value from other values, such as whether a change is on a release branch.
 
-### Feature
-Something a person can do with a product, such as hosting code.
-
 ### Fence
-A number that grows each time a job is taken. A worker with an out-of-date number cannot save its work. See [the job queue](learn/the-job-queue.md).
+A number that grows each time a job is taken. A worker with an out-of-date number cannot save its work. See [the job queue](concepts/job-queue.md).
 
-### Foundation
-The base that every later part stands on. In Launchway it is the kernel and the checks that protect it.
+### Fencing token
+A number that grows each time a job is claimed. A worker holding an out-of-date number cannot record a result. See [the job queue](architecture/job-queue.md).
 
 ### Function
 A named tool inside the expression language, such as one that checks whether text starts with some other text.
@@ -54,7 +42,7 @@ A named tool inside the expression language, such as one that checks whether tex
 A tool that makes a great many odd inputs, to find the ones that make a program crash.
 
 ### Gate
-One automatic check that every change must pass. If a gate fails, the change is stopped. See [gates and the judge](learn/gates-and-the-judge.md).
+One automatic check that every change must pass. If a gate fails, the change is stopped. See [gates and the judge](concepts/quality-gates.md).
 
 ### Generated code
 Code written by a tool from a description, instead of by hand.
@@ -65,17 +53,11 @@ The single carefully written place that is allowed to do a risky thing, such as 
 ### Job
 A piece of work that runs in the background, later, so that nobody has to wait for it.
 
-### Journey
-The road a change travels, from a person's keyboard to customers.
-
 ### Judge
 The program that runs the gates using the rulebook of the main version, so a change cannot loosen the rules it is judged by.
 
 ### Kernel
-The small foundation of shared jobs that every feature uses. See [the big picture](learn/big-picture.md).
-
-### Layer
-One level of a building. Each layer rests on the one below it.
+The small, stable core that every module builds on: the packages under `kernel/`. It holds no product features. See [the architecture overview](architecture/index.md).
 
 ### Lease
 The right to run a job for a limited time. If the worker stalls, the lease runs out and another worker takes over.
@@ -105,7 +87,7 @@ A numbered file that changes the shape of the database. It is applied in order a
 The way a feature is packaged. It uses the kernel and never another module's insides.
 
 ### Organization
-One customer: a company, a team or a person. It owns its information, and no other Organization can see it. See [the wall](learn/organizations-and-the-wall.md).
+One customer: a company, a team or a person. It owns its information, and no other Organization can see it. See [the wall](concepts/tenancy.md).
 
 ### Owner login
 The database login that can change the shape of the database. It is used for migrations and nothing else.
@@ -116,11 +98,8 @@ Automatic steps that test and package a change. In this repository the pipeline 
 ### PostgreSQL
 The database Launchway uses. It is free and widely trusted.
 
-### Preview back end
-A stand-in that supplies made-up data, so screens can be built and looked at before the real server exists.
-
-### Program
-A list of instructions that a computer follows.
+### Preview data
+Seeded, in-memory data that the web application answers its own requests with, because no real server is connected. A permanent marker says so. See [the web application](architecture/web-app.md).
 
 ### Protected path
 A file or folder that cannot be changed without the owner's approval, such as the rulebook.
@@ -141,10 +120,7 @@ The database login that can only read information, used for reports.
 A project's whole body of code, with its full history.
 
 ### Review
-A colleague reading a change, leaving comments, and approving it or asking for more work.
-
-### Round
-The way job servers look over the Organizations for waiting work and share the workers fairly.
+A second reviewer reading a change, leaving comments, and approving it or asking for more work.
 
 ### Row
 One entry in a table of information, like one line in a spreadsheet.
@@ -161,20 +137,11 @@ A value that names one Organization. Only the kernel can make one, and a functio
 ### Secret
 A password or key that must stay private.
 
-### Server
-A computer program that does work for others, usually for many at once.
-
 ### sqlc
 The tool that turns database questions written as forms into safe, typed code.
 
-### Surface
-A named place where expressions are used, with the values it offers and the kind of answer it needs.
-
 ### Suspended
 Paused. Information can still be read, but not changed.
-
-### Table
-A collection of rows of the same kind.
 
 ### Test
 A small experiment that checks that a piece of code does what it should.
@@ -188,5 +155,6 @@ A group of changes to the database that all succeed together or not at all.
 ### Wall
 The separation that keeps each Organization's information apart, enforced by the database itself.
 
-### Web shell
-The frame of the web interface, which the screens sit in.
+### Web application
+The web interface: TypeScript, React and Vite, with a dashboard of cards, Projects, repository pages and pull requests. See [the web application](concepts/web-app.md).
+

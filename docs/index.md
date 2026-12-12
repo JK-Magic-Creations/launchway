@@ -3,7 +3,7 @@ layout: page
 sidebar: false
 aside: false
 title: Launchway
-titleTemplate: An early rebuild of a build and delivery platform
+titleTemplate: A build and delivery platform
 ---
 
 <Landing />
@@ -14,8 +14,8 @@ titleTemplate: An early rebuild of a build and delivery platform
 
 # Launchway documentation
 
-**This is an early rebuild. Nothing here is usable yet.** Start with [what Launchway is](learn/what-launchway-is.md), the
-[status](start/status.md) or the [roadmap](roadmap.md).
+Launchway is a build and delivery platform. Start with the [concepts](concepts/index.md), the
+[architecture](architecture/index.md) or the [roadmap](roadmap.md).
 
 </div>
 
