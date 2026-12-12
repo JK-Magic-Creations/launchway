@@ -27,6 +27,24 @@ CREATE TABLE kernel.org_keys (
 -- Exactly one active key for each purpose.
 CREATE UNIQUE INDEX org_keys_org_id_purpose_active_key ON kernel.org_keys (org_id, purpose) WHERE state = 'active';
 
+-- A destroyed key stays destroyed: no statement, whoever writes it, changes a row that is destroyed. The rows are removed only
+-- when the Organization's deletion is swept.
+CREATE FUNCTION kernel.org_keys_destroyed_stay() RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog
+AS $stay$
+BEGIN
+    IF OLD.state = 'destroyed' THEN
+        RAISE EXCEPTION 'a destroyed key stays destroyed' USING ERRCODE = 'check_violation', CONSTRAINT = 'org_keys_destroyed_stay';
+    END IF;
+    RETURN NEW;
+END
+$stay$;
+
+CREATE TRIGGER org_keys_destroyed_stay BEFORE UPDATE ON kernel.org_keys
+    FOR EACH ROW EXECUTE FUNCTION kernel.org_keys_destroyed_stay();
+
 SELECT kernel.wall('kernel.org_keys');
 
 COMMENT ON TABLE kernel.org_keys IS 'class=secret; about=the wrapped data keys and index keys of each Organization';

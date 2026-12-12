@@ -19,6 +19,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // marker is a plaintext no key, error or log line may ever contain.
@@ -50,6 +51,7 @@ type world struct {
 	clock *clock.Fake
 	logs  *logBuffer
 	a, b  tenancy.Scope
+	cell  *admin.Cell
 	cfg   crypt.Config
 }
 
@@ -69,7 +71,7 @@ func newWorld(t *testing.T, tune func(*crypt.Config)) *world {
 	}
 	cell, url := wall.NewCellAt(t)
 	testlib.Guard(t, url, marker)
-	w := &world{t: t, ring: ring, store: &countingStore{KeyStore: keystore.New()}, clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), logs: &logBuffer{}}
+	w := &world{t: t, cell: cell, ring: ring, store: &countingStore{KeyStore: keystore.New()}, clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), logs: &logBuffer{}}
 	w.a, w.b = wall.NewOrganization(t, cell, "org-a"), wall.NewOrganization(t, cell, "org-b")
 	w.cfg = crypt.Config{Provider: ring, Store: w.store, Refs: crypt.FixedRef("kek-1"), Clock: w.clock, Logger: w.logs.logger()}
 	if tune != nil {
@@ -771,5 +773,36 @@ func TestAnotherServerRefusesAShreddedOrganizationAfterTheTTLAtMost(t *testing.T
 	w.clock.Advance(time.Minute + time.Second)
 	if _, err := w.open(other, w.a, col, row, sealed); !errors.Is(err, crypt.ErrDestroyed) {
 		t.Fatalf("after the TTL the other server still opened a value of a shredded Organization: %v", err)
+	}
+}
+
+// When an Organization is deleted, every server stops serving it with the state each transaction checks anyway: a warm copy of its
+// keys on another server is of no use, and the sweep removes the key rows first.
+func TestAnotherServerStopsSealingForAnOrganizationThatIsBeingDeletedAtOnce(t *testing.T) {
+	w := newWorld(t, nil)
+	w.provision(w.a)
+	other := w.build()
+	col, row := w.column("token_sealed"), uuid.New()
+	sealed := w.seal(other, w.a, col, row, marker) // the other server holds the keys in memory now
+	id := w.a.Organization().ID()
+	if _, err := w.cell.Suspend(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	err := w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error {
+		_, serr := other.Seal(ctx, tx, w.a, col, uuid.New(), []byte("x"))
+		return serr
+	})
+	if err == nil {
+		t.Error("a value was sealed for a suspended Organization")
+	}
+	if _, err = w.cell.BeginDeletion(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = w.open(other, w.a, col, row, sealed); err == nil {
+		t.Fatal("the other server opened a value of an Organization that is being deleted, from its warm copy of the keys")
+	}
+	res, err := w.cell.Sweep(t.Context(), id, admin.SweepOptions{MaxBatches: 1})
+	if err != nil || res.Done {
+		t.Fatalf("one batch of the sweep: %+v, %v", res, err)
 	}
 }

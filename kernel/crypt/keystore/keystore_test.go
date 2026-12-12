@@ -200,3 +200,32 @@ func TestEveryMethodReportsAFailingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestADestroyedKeyStaysDestroyedWhoeverWrites(t *testing.T) {
+	cell := wall.NewCell(t)
+	scope := wall.NewOrganization(t, cell, "keys-stay")
+	svc, err := crypt.New(crypt.Config{Provider: mustRing(t), Store: keystore.New(), Refs: crypt.FixedRef("k"), Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = svc.Provision(t.Context(), scope); err != nil {
+		t.Fatal(err)
+	}
+	org := scope.Organization().ID()
+	touch := func(state string) (n int64, err error) {
+		err = tenancy.InOrg(t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (e error) {
+			n, e = organizationsfix.New(tx).TouchKeys(ctx, organizationsfix.TouchKeysParams{OrgID: org, State: state})
+			return e
+		})
+		return n, err
+	}
+	if n, werr := touch("active"); werr != nil || n != 2 {
+		t.Fatalf("a write to live keys: %d rows, %v", n, werr)
+	}
+	if err = svc.Shred(t.Context(), scope); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = touch("destroyed"); err == nil {
+		t.Fatal("a statement wrote to a destroyed key")
+	}
+}

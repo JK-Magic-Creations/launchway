@@ -57,9 +57,10 @@ func TestTheSweepDeletesAnOrganizationInBatchesAndItsRowLast(t *testing.T) {
 	if _, err := w.cell.BeginDeletion(t.Context(), w.a.ID()); err != nil {
 		t.Fatal(err)
 	}
-	// Two batches of a thousand, then the call gives the worker back: the Organization is not done and still there.
-	res, err := w.cell.Sweep(t.Context(), w.a.ID(), SweepOptions{BatchSize: 1000, MaxBatches: 2})
-	if err != nil || res.Done || res.Removed != 2000 || res.Batches != 2 {
+	// The keys are swept first (an empty batch here), then two batches of a thousand; then the call gives the worker back: the
+	// Organization is not done and still there.
+	res, err := w.cell.Sweep(t.Context(), w.a.ID(), SweepOptions{BatchSize: 1000, MaxBatches: 3})
+	if err != nil || res.Done || res.Removed != 2000 || res.Batches != 3 {
 		t.Fatalf("first call: %+v, %v", res, err)
 	}
 	if got := rowsLeft(t, w, w.a); got != 500 {
@@ -118,9 +119,9 @@ func TestTheSweepFindsTheTablesFromTheCatalogue(t *testing.T) {
 	for _, tb := range tables {
 		names = append(names, tb.Schema+"."+tb.Name)
 	}
-	want := []string{"fixture.widgets", "kernel.jobs", "kernel.org_keys", "kernel.organization_limits"}
+	want := []string{"kernel.org_keys", "fixture.widgets", "kernel.jobs", "kernel.organization_limits"}
 	if fmt.Sprint(names) != fmt.Sprint(want) {
-		t.Fatalf("the sweep would visit %v, want %v: the kernel's own walled tables (limits and jobs) and the module's, nothing else", names, want)
+		t.Fatalf("the sweep would visit %v, want %v: the keys first, then the kernel's own walled tables (limits and jobs) and the module's, nothing else", names, want)
 	}
 }
 
@@ -205,5 +206,16 @@ func TestTheSweepStatementRefusesWhatItShould(t *testing.T) {
 	})
 	if unbound == nil {
 		t.Error("the sweep ran bound to no Organization")
+	}
+}
+
+func TestTheSweepEmptiesTheWrappedKeysBeforeAnyOtherTable(t *testing.T) {
+	w := newWorld(t)
+	tables, err := w.cell.sweptTables(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tables) < 2 || tables[0].Schema+"."+tables[0].Name != "kernel.org_keys" {
+		t.Fatalf("the first table swept is %v of %d: the keys must go first", tables[0], len(tables))
 	}
 }

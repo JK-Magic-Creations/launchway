@@ -173,6 +173,24 @@ func (q *Queries) SuspendEveryNth(ctx context.Context, arg SuspendEveryNthParams
 	return err
 }
 
+const touchKeys = `-- name: TouchKeys :execrows
+UPDATE kernel.org_keys SET retired_at = retired_at WHERE org_id = $1 AND state = $2::text
+`
+
+type TouchKeysParams struct {
+	OrgID uuid.UUID
+	State string
+}
+
+// Writes the keys of one state by hand, as a statement that is not the key store's would, and changes nothing about them.
+func (q *Queries) TouchKeys(ctx context.Context, arg TouchKeysParams) (int64, error) {
+	result, err := q.db.Exec(ctx, touchKeys, arg.OrgID, arg.State)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const touchLedger = `-- name: TouchLedger :exec
 UPDATE kernel.schema_migrations SET name = name WHERE version < 0
 `

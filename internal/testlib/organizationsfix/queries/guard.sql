@@ -42,3 +42,7 @@ UPDATE kernel.organizations SET state = 'deleting' WHERE home_cell = @home_cell:
 -- name: FinishDeletingAll :exec
 -- The second step: everything being deleted is deleted (the rows stay for ever, as the table keeps its history).
 UPDATE kernel.organizations SET state = 'deleted' WHERE home_cell = @home_cell::text AND state = 'deleting';
+
+-- name: TouchKeys :execrows
+-- Writes the keys of one state by hand, as a statement that is not the key store's would, and changes nothing about them.
+UPDATE kernel.org_keys SET retired_at = retired_at WHERE org_id = @org_id AND state = @state::text;
