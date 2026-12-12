@@ -1,8 +1,15 @@
 import { defineConfig } from 'vitepress'
 import GithubSlugger from 'github-slugger'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const docsDir = join(here, '..')
 
 // Heading anchors in the common Markdown style, so a link like page.md#some-heading works
-// both on the repository host and on the site.
+// both in the repository and on the site.
 const slugger = new GithubSlugger()
 const slugify = (s: string) => {
   slugger.reset()
@@ -12,9 +19,27 @@ const slugify = (s: string) => {
 // The path the site is served under: /launchway/.
 const base = process.env.DOCS_BASE || '/launchway/'
 
+const referenceItems = [
+  { text: 'Overview', link: '/reference/' },
+  { text: 'The gates and the judge', link: '/gates' },
+  { text: 'Data conventions', link: '/data' },
+  { text: 'The tenancy API', link: '/reference/tenancy' },
+  { text: 'The expression language', link: '/reference/expressions' },
+  { text: 'The jobs API', link: '/reference/jobs' },
+  { text: 'Repository layout', link: '/reference/repository-layout' },
+  { text: 'Make targets', link: '/reference/make-targets' },
+  { text: 'Vocabulary', link: '/reference/vocabulary' },
+]
+
+// A diagram is drawn once in light and once in dark by tools/render-diagrams.mjs, named by a hash of its source, and
+// the page shows the drawing that fits the reader's theme. Nothing is drawn in the browser. A diagram without a drawing
+// stops the build.
+const diagramKey = (src: string) => createHash('sha256').update(src.trim()).digest('hex').slice(0, 16)
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+
 export default defineConfig({
   title: 'Launchway',
-  description: 'Launchway is a platform for Git hosting, pipelines, shared libraries, modules and artifact storage. This is an early rebuild: nothing here is usable yet.',
+  description: 'Launchway is an early rebuild of a build and delivery platform. The foundation exists and nothing is usable yet.',
   lang: 'en-US',
   base,
   cleanUrls: false,
@@ -28,6 +53,37 @@ export default defineConfig({
     anchor: { slugify },
     headers: { level: [2, 3], slugify } as any,
     theme: { light: 'github-light', dark: 'github-dark' },
+    // CEL has no bundled grammar: a small one colors its strings, numbers and operators.
+    languages: [
+      {
+        name: 'cel',
+        scopeName: 'source.cel',
+        patterns: [
+          { name: 'string.quoted.cel', match: `'[^'\\n]*'|"[^"\\n]*"` },
+          { name: 'constant.numeric.cel', match: '\\b\\d+(\\.\\d+)?u?\\b' },
+          { name: 'keyword.operator.cel', match: '=>|&&|\\|\\||[!=<>]=?|\\?|:' },
+          { name: 'constant.language.cel', match: '\\b(true|false|null)\\b' },
+        ],
+        repository: {},
+      } as any,
+    ],
+    config(md) {
+      const fence = md.renderer.rules.fence!
+      md.renderer.rules.fence = (tokens, idx, options, env, self) => {
+        const token = tokens[idx]
+        if (token.info.trim() !== 'mermaid') return fence(tokens, idx, options, env, self)
+        const key = diagramKey(token.content)
+        const alt = /^\s*%% alt: (.+)$/m.exec(token.content)?.[1]
+        if (!alt) throw new Error(`${env.relativePath}: a diagram needs a first line "%% alt: what it shows" for readers who cannot see it`)
+        for (const t of ['light', 'dark']) {
+          if (!existsSync(join(docsDir, 'public/diagrams', `${key}.${t}.svg`))) {
+            throw new Error(`${env.relativePath}: a diagram has no drawing (${key}); run: npm run diagrams`)
+          }
+        }
+        const src = (t: string) => `${base}diagrams/${key}.${t}.svg`
+        return `<figure class="diagram"><img class="dia-light" :src="'${src('light')}'" alt="${esc(alt)}" loading="lazy"><img class="dia-dark" :src="'${src('dark')}'" alt="${esc(alt)}" loading="lazy"></figure>\n`
+      }
+    },
   },
   vite: {
     // The site must build without network access once dependencies are installed.
@@ -48,48 +104,61 @@ export default defineConfig({
     logo: '/logo.svg',
     siteTitle: 'Launchway',
     search: { provider: 'local' },
+    outline: { level: [2, 3] },
     nav: [
-      { text: 'Status', link: '/status' },
-      { text: 'Principles', link: '/principles' },
-      { text: 'Architecture', link: '/architecture' },
-      { text: 'Roadmap', link: '/roadmap/' },
-      { text: 'Development', link: '/development' },
+      { text: 'Start', link: '/start/overview' },
+      { text: 'Learn', link: '/learn/' },
+      { text: 'Reference', link: '/reference/' },
+      { text: 'Development', link: '/development/' },
+      { text: 'Roadmap', link: '/roadmap' },
+      { text: 'Glossary', link: '/glossary' },
     ],
-    sidebar: [
-      {
-        text: 'About',
+    sidebar: {
+      '/start/': [{
+        text: 'Start here',
         items: [
-          { text: 'Home', link: '/' },
-          { text: 'Status', link: '/status' },
-          { text: 'Principles', link: '/principles' },
-          { text: 'Architecture', link: '/architecture' },
+          { text: 'What Launchway is', link: '/start/overview' },
+          { text: 'Status', link: '/start/status' },
+          { text: 'Principles', link: '/start/principles' },
+          { text: 'Roadmap', link: '/roadmap' },
         ],
-      },
-      {
-        text: 'Roadmap',
+      }],
+      '/learn/': [{
+        text: 'Learn',
         items: [
-          { text: 'Overview', link: '/roadmap/' },
-          { text: '1. Kernel', link: '/roadmap/stage-1-kernel' },
-          { text: '2. Git hosting and pull requests', link: '/roadmap/stage-2-git-hosting' },
-          { text: '3. Pipelines', link: '/roadmap/stage-3-pipelines' },
-          { text: '4. Shared libraries and templates', link: '/roadmap/stage-4-libraries' },
-          { text: '5. Modules and extensions', link: '/roadmap/stage-5-modules' },
-          { text: '6. Storage, delivery and the rest', link: '/roadmap/stage-6-storage-and-delivery' },
+          { text: 'Overview', link: '/learn/' },
+          { text: 'How the kernel fits together', link: '/learn/architecture' },
+          { text: 'How a query reaches the database', link: '/learn/queries' },
+          { text: 'The wall between Organizations', link: '/learn/the-wall' },
+          { text: 'The job queue', link: '/learn/jobs' },
+          { text: 'The expression language', link: '/learn/expression-language' },
+          { text: 'The judge', link: '/learn/the-judge' },
+          { text: 'The web shell', link: '/learn/web-shell' },
         ],
-      },
-      {
-        text: 'Working on it',
+      }],
+      '/reference/': [{ text: 'Reference', items: referenceItems }],
+      '/gates': [{ text: 'Reference', items: referenceItems }],
+      '/data': [{ text: 'Reference', items: referenceItems }],
+      '/development/': [{
+        text: 'Development',
         items: [
-          { text: 'Development', link: '/development' },
-          { text: 'The gates', link: '/gates' },
-          { text: 'The data layer', link: '/data' },
-          { text: 'Contributing', link: '/contributing' },
-          { text: 'Security policy', link: '/security' },
+          { text: 'Build and check', link: '/development/' },
+          { text: 'Add a migration, a query or a rule', link: '/development/adding-things' },
+          { text: 'The review standard', link: '/development/review-standard' },
+          { text: 'Commit conventions', link: '/development/commits' },
+          { text: 'This documentation site', link: '/development/this-site' },
         ],
-      },
-    ],
-    footer: {
-      message: 'Released under the GNU Affero General Public License, version 3.',
+      }],
+      '/contributing/': [{
+        text: 'Contributing',
+        items: [
+          { text: 'How to contribute', link: '/contributing/' },
+          { text: 'License and the contributor agreement', link: '/contributing/licensing' },
+          { text: 'Security policy', link: '/contributing/security' },
+        ],
+      }],
+      '/glossary': [{ text: 'Glossary', items: [{ text: 'Glossary', link: '/glossary' }, { text: 'Vocabulary', link: '/reference/vocabulary' }] }],
     },
+    footer: { message: 'Released under the GNU Affero General Public License, version 3.' },
   },
 })

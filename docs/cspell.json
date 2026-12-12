@@ -11,6 +11,6 @@
   ],
   "words": [
     "Launchway", "PostgreSQL", "Kubernetes", "VitePress", "OCI", "CEL", "sqlc", "migcheck", "Podman",
-    "Terraform", "cgo", "licence", "Licence", "licences", "BYPASSRLS", "pgconn", "pgxpool", "pgtype", "timestamptz", "bytea", "tablespace", "unlogged", "Starlark", "subtest", "analysed", "bubblewrap", "sanitiser"
+    "Terraform", "cgo", "license", "License", "licenses", "BYPASSRLS", "pgconn", "pgxpool", "pgtype", "timestamptz", "bytea", "tablespace", "unlogged", "Starlark", "subtest", "analysed", "bubblewrap", "sanitiser", "licence", "backquote"
   ]
 }

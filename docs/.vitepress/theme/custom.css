@@ -27,3 +27,12 @@
 .dark .chip.review { color: #f2a65a; }
 .dark .chip.planned { color: #b4b8c2; }
 .early-box { border: 2px solid var(--vp-c-brand-1); border-radius: 8px; padding: 12px 18px; margin: 16px 0; }
+
+/* Diagrams: drawn once in light and once in dark (docs/tools/render-diagrams.mjs); the page shows the one that fits. */
+.diagram { margin: 20px 0; text-align: center; }
+.diagram img { max-width: 100%; height: auto; border-radius: 0; }
+.dark .diagram .dia-light { display: none; }
+html:not(.dark) .diagram .dia-dark { display: none; }
+.diagram figcaption { font-size: 13px; color: var(--vp-c-text-2); margin-top: 6px; }
+.vp-doc h4 { margin-top: 28px; }
+.status-note a { white-space: nowrap; }
