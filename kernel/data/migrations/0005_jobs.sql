@@ -129,6 +129,10 @@ CREATE TABLE kernel.job_wakes (
 ) WITH (fillfactor = 100, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 200, autovacuum_analyze_scale_factor = 0, autovacuum_analyze_threshold = 500);
 
 CREATE INDEX job_wakes_organization_id_id_idx ON kernel.job_wakes (organization_id, id);
+-- A server reads the wakes of its own buckets (the last hex digit of the Organization's id) from this index, never those of the others,
+-- and takes the oldest unapplied wakes of any bucket from the next.
+CREATE INDEX job_wakes_bucket_idx ON kernel.job_wakes ((position(substring(organization_id::text from 36 for 1) in '0123456789abcdef') - 1), organization_id);
+CREATE INDEX job_wakes_due_at_idx ON kernel.job_wakes (due_at);
 
 CREATE TRIGGER job_wakes_bound BEFORE INSERT OR UPDATE OR DELETE ON kernel.job_wakes
     FOR EACH ROW EXECUTE FUNCTION kernel.job_orgs_bound();
@@ -144,6 +148,9 @@ CREATE TABLE kernel.job_servers (
     CONSTRAINT job_servers_name_key UNIQUE (name),
     CONSTRAINT job_servers_name_check CHECK (length(name) BETWEEN 1 AND 200)
 ) WITH (fillfactor = 50, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 20);
+
+-- The rows of servers that were killed are removed by the servers that live, by the time they were seen.
+CREATE INDEX job_servers_seen_at_idx ON kernel.job_servers (seen_at);
 
 -- How many jobs each Organization has in each state, and when its oldest ready job was due: what the operator reads to see the
 -- whole cell without counting the jobs. The changes are written by triggers on the jobs table, in the statement that changes the
@@ -183,6 +190,7 @@ CREATE TABLE kernel.job_count_changes (
 ) WITH (fillfactor = 70, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 200, autovacuum_analyze_scale_factor = 0, autovacuum_analyze_threshold = 500);
 
 CREATE INDEX job_count_changes_organization_id_idx ON kernel.job_count_changes (organization_id);
+CREATE INDEX job_count_changes_bucket_idx ON kernel.job_count_changes ((position(substring(organization_id::text from 36 for 1) in '0123456789abcdef') - 1), organization_id);
 -- The age of the oldest change nobody has folded: the first entry of this index.
 CREATE INDEX job_count_changes_changed_at_idx ON kernel.job_count_changes (changed_at);
 

@@ -45,11 +45,19 @@ ORDER BY r.organization_id
 LIMIT 8;
 
 -- name: ListWoken :many
--- The next Organizations of the server's share of the round after the given one that have wakes to apply, in the order of their ids.
--- Nothing is locked.
-SELECT DISTINCT w.organization_id FROM kernel.job_wakes w
-WHERE w.organization_id > @after::uuid AND (position(substring(w.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % @parts::int = @part::int
-ORDER BY w.organization_id LIMIT 64;
+-- The next wakes of one bucket (the last hex digit of the Organization's id) after the given Organization, in the order of the ids,
+-- read from the index of the bucket: at most 256 rows are read, whatever the number of wakes waiting, and no row of another bucket.
+-- An Organization with many wakes may be named more than once. Nothing is locked.
+SELECT w.organization_id FROM kernel.job_wakes w
+WHERE (position(substring(w.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) = @bucket::int AND w.organization_id > @after::uuid
+ORDER BY w.organization_id LIMIT 256;
+
+-- name: StaleWoken :many
+-- The Organizations of the oldest wakes whose time came longer ago than the given time and that nobody has applied, of any bucket, oldest first:
+-- what a server takes on when the server whose buckets they are is busy, gone or not yet known to be. At most 64 rows are read.
+SELECT w.organization_id FROM kernel.job_wakes w
+WHERE w.due_at < coalesce(sqlc.narg('now')::timestamptz, now()) - interval '1 millisecond' * @older_ms::bigint
+ORDER BY w.due_at LIMIT 256;
 
 -- name: WakeBacklog :one
 -- How many wakes wait, counted no higher than the cap.
@@ -209,11 +217,12 @@ SELECT (f.scheduled + u.scheduled)::bigint AS scheduled, (f.pending + u.pending)
 FROM folded f, unfolded u;
 
 -- name: ChangedOrganizations :many
--- The next Organizations of the server's share of the round after the given one that have changes of their counts to fold, in the order
--- of their ids.
-SELECT DISTINCT c.organization_id FROM kernel.job_count_changes c
-WHERE c.organization_id > @after::uuid AND (position(substring(c.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % @parts::int = @part::int
-ORDER BY c.organization_id LIMIT 64;
+-- The next changes of the counts of one bucket (the last hex digit of the Organization's id) after the given Organization, in the order
+-- of the ids, read from the index of the bucket: at most 512 rows are read and no row of another bucket. An Organization with many
+-- changes may be named more than once.
+SELECT c.organization_id FROM kernel.job_count_changes c
+WHERE (position(substring(c.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) = @bucket::int AND c.organization_id > @after::uuid
+ORDER BY c.organization_id LIMIT 512;
 
 -- name: ForgetCounts :exec
 -- The Organization is gone with its jobs: its counts and changes go too.
@@ -233,3 +242,22 @@ SELECT
     ((SELECT coalesce(sum(b.parked), 0) FROM kernel.job_counts b WHERE b.organization_id = @org_id) + (SELECT coalesce(sum(c.parked), 0) FROM kernel.job_count_changes c WHERE c.organization_id = @org_id))::bigint AS parked,
     coalesce((SELECT (extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - b.oldest_ready_at)) * 1000)::bigint FROM kernel.job_counts b WHERE b.organization_id = @org_id), 0)::bigint AS oldest_ready_ms,
     (SELECT count(*) FROM kernel.job_counts b WHERE b.organization_id = @org_id)::bigint AS rows;
+
+-- name: ForgetStaleServers :exec
+-- The rows of servers not seen for longer than the given time are removed: a server that was killed leaves its row behind.
+DELETE FROM kernel.job_servers WHERE seen_at < coalesce(sqlc.narg('now')::timestamptz, now()) - interval '1 millisecond' * @older_ms::bigint;
+
+-- name: ParkOrganization :exec
+-- The Organization is suspended: it leaves the round and is looked at again after the given delay, whether or not it had a row; its
+-- wakes are removed, since the look after the delay finds what they said.
+WITH parked AS (
+    INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
+    VALUES (@organization_id::uuid, false, false, coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint)
+    ON CONFLICT (organization_id) DO UPDATE SET is_ready = false, is_full = false, due_at = excluded.due_at
+    RETURNING 1
+)
+DELETE FROM kernel.job_wakes WHERE organization_id = @organization_id::uuid AND EXISTS (SELECT 1 FROM parked);
+
+-- name: CountServers :one
+-- How many rows of servers the table holds, alive or not.
+SELECT count(*) FROM kernel.job_servers;

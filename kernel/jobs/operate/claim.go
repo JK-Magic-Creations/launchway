@@ -37,11 +37,11 @@ const (
 // takeTurns is the next batch of Organizations to visit: the ones after the place this server stopped at, in the order of their
 // ids, wrapping round at the end; an Organization with a larger weight is in the batch more than once. It writes nothing unless an
 // Organization's wait is over, in which case it joins the round first.
-func (q *Queue) takeTurns(ctx context.Context) (orgs, woken []uuid.UUID, err error) {
+func (q *Queue) takeTurns(ctx context.Context) (orgs []uuid.UUID, err error) {
 	q.obs.Round("peek")
-	orgs, woken, due, err := q.nextBatch(ctx)
+	orgs, due, err := q.nextBatch(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if due {
 		q.obs.Round("take_turns")
@@ -50,27 +50,32 @@ func (q *Queue) takeTurns(ctx context.Context) (orgs, woken []uuid.UUID, err err
 			return perr
 		})
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if len(orgs) == 0 {
-			orgs, _, _, err = q.nextBatch(ctx)
+			orgs, _, err = q.nextBatch(ctx)
 		}
 	}
-	return orgs, woken, err
+	return orgs, err
 }
 
 // nextBatch reads, in one read-only transaction, the Organizations of this server's share of the round after the cursor (all of the
-// round when its share has none), the next Organizations that have wakes to apply, and whether any Organization is due.
-func (q *Queue) nextBatch(ctx context.Context) (orgs, woken []uuid.UUID, due bool, err error) {
+// round when its share has none), and whether any Organization is due.
+func (q *Queue) nextBatch(ctx context.Context) (orgs []uuid.UUID, due bool, err error) {
 	q.cursorMu.Lock()
 	defer q.cursorMu.Unlock()
+	stole := false
 	err = admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) error {
 		cq := claimdb.New(tx)
 		var derr error
 		if due, derr = cq.HasDue(ctx, q.now()); derr != nil {
 			return derr
 		}
-		if woken, derr = cq.ListWoken(ctx, claimdb.ListWokenParams{After: q.wakeAfter, Parts: max(q.share.parts, 1), Part: q.share.part}); derr != nil {
+		// One batch in stealEvery is from the whole round, wherever the Organizations are: the server whose part they are in may have
+		// every worker in a long job, or be gone and not yet known to be.
+		q.batches++
+		if stole = q.share.parts > 1 && q.batches%stealEvery == 0; stole {
+			orgs, derr = q.share.read(ctx, cq, q.stealCursor, 1, 0)
 			return derr
 		}
 		if orgs, derr = q.share.read(ctx, cq, q.cursor, q.share.parts, q.share.part); derr != nil || len(orgs) > 0 || q.share.parts <= 1 {
@@ -80,22 +85,44 @@ func (q *Queue) nextBatch(ctx context.Context) (orgs, woken []uuid.UUID, due boo
 		orgs, derr = q.share.read(ctx, cq, q.cursor, 1, 0)
 		return derr
 	})
+	cursor := &q.cursor
+	if stole {
+		cursor = &q.stealCursor
+	}
 	if len(orgs) > 0 {
-		q.cursor = orgs[len(orgs)-1]
+		*cursor = orgs[len(orgs)-1]
 	}
-	if len(woken) < wakeBatch {
-		q.wakeAfter = uuid.Nil
-	} else {
-		q.wakeAfter = woken[len(woken)-1]
-	}
-	return orgs, woken, due, err
+	return orgs, due, err
 }
 
-// wakeBatch is how many Organizations with wakes one read returns (the statement's own limit).
-const wakeBatch = 64
+// stealEvery is how often a server reads a batch of the whole round instead of its own part: one in this many. An Organization that is
+// ready in any part of the round is therefore visited by every server that lives within a bounded number of its batches, whether or
+// not the server whose part it is can visit it.
+const stealEvery = 4
+
+// wakeBatch is how many Organizations with wakes one sweep applies; wakeRows is how many rows of wakes one read returns (the
+// statement's own limit).
+const (
+	wakeBatch = 64
+	wakeRows  = 256
+)
 
 // share is the part of the round a server takes: its place among the servers that are alive and how many there are.
 type share struct{ part, parts int32 }
+
+// bucketCount is how many buckets Organizations are divided into for the work shared between servers: the last hex digit of the id.
+const bucketCount = 16
+
+// buckets are the buckets of this share: those whose number modulo the number of servers is its place.
+func (s share) buckets() []int32 {
+	var out []int32
+	for b := range int32(bucketCount) {
+		if b%max(s.parts, 1) == s.part {
+			out = append(out, b)
+		}
+	}
+	return out
+}
 
 // read is the next batch of the round for the given share, after the place the server stopped at, wrapping round at the end.
 func (share) read(ctx context.Context, cq *claimdb.Queries, after uuid.UUID, parts, part int32) (orgs []uuid.UUID, err error) {
@@ -129,8 +156,8 @@ func (q *Queue) useShare(part, parts int) {
 }
 
 // applyWakes writes what the wakes of the Organizations say into their rows of the round, each in a transaction of its own
-// Organization. A wake whose row is held by a visit is kept for the next pass; an Organization that is suspended keeps its wakes
-// until it is served again; one that is gone has its wakes removed.
+// Organization. A wake whose row is held by a visit is kept for the next pass; an Organization that is suspended is parked (its
+// wakes removed, a look after the wait); one that is gone has its wakes removed.
 func (q *Queue) applyWakes(ctx context.Context, orgs []uuid.UUID) error {
 	var failed error
 	for _, org := range orgs {
@@ -154,10 +181,22 @@ func (q *Queue) applyWakesOf(ctx context.Context, org uuid.UUID) error {
 		return err
 	}
 	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return applyOrgWakes(ctx, jobsdb.New(tx), org) })
-	if errors.Is(err, tenancy.ErrSuspended) || errors.Is(err, tenancy.ErrGone) {
+	switch {
+	case errors.Is(err, tenancy.ErrSuspended):
+		return q.parkOrganization(ctx, org)
+	case errors.Is(err, tenancy.ErrGone):
 		return nil
 	}
 	return err
+}
+
+// parkOrganization takes a suspended Organization out of the round for a while and drops its wakes (the look after the wait finds what they said),
+// so the cost of the wakes of suspended Organizations is paid once for each wait, not at every pass.
+func (q *Queue) parkOrganization(ctx context.Context, org uuid.UUID) error {
+	q.obs.Round("hold")
+	return admin.Global(ctx, q.cell, reasonHold, func(ctx context.Context, tx tenancy.Tx) error {
+		return claimdb.New(tx).ParkOrganization(ctx, claimdb.ParkOrganizationParams{OrganizationID: org, Now: q.now(), DelayMs: q.cfg.Hold.Milliseconds()})
+	})
 }
 
 // wakeTake is how many wakes of one Organization one application takes.

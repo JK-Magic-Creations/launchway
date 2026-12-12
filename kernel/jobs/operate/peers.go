@@ -11,6 +11,10 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
+// forgetServersAfter is how many times PeerEvery a server's row may be old before the servers that live remove it: a killed server
+// leaves its row behind, and the table holds no more than the servers of the last forgetServersAfter periods.
+const forgetServersAfter = 10
+
 // refreshPeers says this server is alive and learns which servers are, and takes the part of the round its place among them names:
 // with n servers alive and this one the k-th by name, it visits the Organizations whose id names k modulo n, so two servers do not
 // visit the same Organization at once. A server that is not in the list (its row is old) takes all of the round.
@@ -23,6 +27,9 @@ func (q *Queue) refreshPeers(ctx context.Context) error {
 	err = admin.Global(ctx, q.cell, reasonServer, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		cq := claimdb.New(tx)
 		if err = cq.RegisterServer(ctx, claimdb.RegisterServerParams{ID: id, Name: q.name, Now: q.now()}); err != nil {
+			return err
+		}
+		if err = cq.ForgetStaleServers(ctx, claimdb.ForgetStaleServersParams{Now: q.now(), OlderMs: (forgetServersAfter * q.cfg.PeerEvery).Milliseconds()}); err != nil {
 			return err
 		}
 		names, err = cq.LiveServers(ctx, claimdb.LiveServersParams{Now: q.now(), WithinMs: (3 * q.cfg.PeerEvery).Milliseconds()})

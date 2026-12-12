@@ -66,9 +66,21 @@ type soak struct {
 	w          *world
 	scopes     []tenancy.Scope
 	stop       chan struct{}
+	// longCommitted and longRan are the long jobs (a handler that holds no transaction, and so may run again when its server is killed):
+	// each that committed must have run at least once.
+	longCommitted map[int]bool
+	longRan       map[int]int
+	// pins counts the runs of the one job that holds a server's only worker until the server is killed; pinStarted closes when it
+	// first runs.
+	pins       atomic.Int64
+	pinStarted chan struct{}
+	// cancels end the life of the servers, which is how they are killed.
+	cancels map[*Running]context.CancelFunc
+	// killedAt is how many claims the servers had made when two of them were killed.
+	killedAt int
 }
 
-func (s *soak) handler(_ context.Context, _ tenancy.Tx, _ Lease, payload []byte) error {
+func (s *soak) handler(ctx context.Context, tx tenancy.Tx, lease Lease, payload []byte) error {
 	var n int
 	if err := json.Unmarshal(payload, &n); err != nil {
 		return err
@@ -82,7 +94,36 @@ func (s *soak) handler(_ context.Context, _ tenancy.Tx, _ Lease, payload []byte)
 	case s.progress <- struct{}{}:
 	default:
 	}
-	return nil
+	// The run's effect is a note in its own transaction: a run on a server that is killed is rolled back with it, so the notes, not the
+	// runs, are what says a job was done exactly once.
+	return addNote(ctx, tx, lease.Scope, string(payload))
+}
+
+// longHandler is a job that takes a little while and holds no transaction.
+func (s *soak) longHandler(ctx context.Context, _ Lease, payload []byte) (Record, error) {
+	var n int
+	if err := json.Unmarshal(payload, &n); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.longRan[n]++
+	s.mu.Unlock()
+	select {
+	case s.progress <- struct{}{}:
+	default:
+	}
+	return nil, wait.For(ctx, "a long job", 150*time.Millisecond)
+}
+
+// pinHandler holds the worker that runs it, for as long as the server lives, the first time it runs: the server it is on is
+// saturated until it is killed. The runs after it (by the server that takes the job when the lease of the killed one ends) end at once.
+func (s *soak) pinHandler(ctx context.Context, _ Lease, _ []byte) (Record, error) {
+	if s.pins.Add(1) > 1 {
+		return nil, nil
+	}
+	close(s.pinStarted)
+	<-ctx.Done()
+	return nil, ctx.Err()
 }
 
 // ranAll says how many of the committed jobs have run.
@@ -94,12 +135,28 @@ func (s *soak) ranAll() (ran, committed int) {
 			ran++
 		}
 	}
-	return ran, len(s.committed)
+	for n := range s.longCommitted {
+		if s.longRan[n] > 0 {
+			ran++
+		}
+	}
+	return ran, len(s.committed) + len(s.longCommitted)
+}
+
+// kill ends a server's life at once, as a crash does: nothing is handed back, its row stays, and its leases run out.
+func (s *soak) kill(ctx context.Context, r *Running) {
+	s.cancels[r]()
+	for _, task := range r.tasks {
+		if err := task.Wait(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			s.w.t.Logf("a killed server's task ended with %v", err)
+		}
+	}
 }
 
 // For a bounded time, random tenants make random requests (some add jobs and commit at once, some stay open for a while, some are
-// rolled back) while one, then two, then four servers run, a fold of the counts is killed at random moments and an
-// Organization is suspended and resumed again and again. At the end: every committed job ran exactly once, no job of a request that was
+// rolled back) while one, then two, then four servers run (and one more whose only worker is held by a job that does not end), a fold of
+// the counts is killed at random moments and an Organization is suspended and resumed again and again; then the saturated server
+// and one that holds leases are killed outright, the rest go on, and the rows of the killed are removed. At the end: every committed job ran exactly once, no job of a request that was
 // rolled back ran, nothing waited longer than a stated bound, the counts are exact, and no lock timed out or deadlocked. The seed is
 // in the log of a failing run.
 func TestRandomRequestsServersKilledFoldsAndSuspensionsLoseNoJobAndLeaveTheCountsExact(t *testing.T) {
@@ -107,8 +164,16 @@ func TestRandomRequestsServersKilledFoldsAndSuspensionsLoseNoJobAndLeaveTheCount
 	if underRace() {
 		phase = 3 * time.Second
 	}
-	s := &soak{committed: map[int]bool{}, rolledBack: map[int]bool{}, ran: map[int]int{}, ranAt: map[int]int{}, commitAt: map[int]int{}, tenantOf: map[int]int{}, progress: make(chan struct{}, 4096)}
-	w := newWorldIn(t, wall.Pool{MaxConns: 150}, func(w *world) { register(t, w, "work", s.handler, KindOptions{}) }, func(c *Config) { c.StateClock = nil })
+	s := &soak{committed: map[int]bool{}, rolledBack: map[int]bool{}, ran: map[int]int{}, ranAt: map[int]int{}, commitAt: map[int]int{}, tenantOf: map[int]int{}, progress: make(chan struct{}, 4096),
+		longCommitted: map[int]bool{}, longRan: map[int]int{}, pinStarted: make(chan struct{}), cancels: map[*Running]context.CancelFunc{}}
+	w := newWorldIn(t, wall.Pool{MaxConns: 150}, func(w *world) {
+		register(t, w, "work", s.handler, KindOptions{})
+		for kind, handler := range map[string]LongHandler{"long": s.longHandler, "pin": s.pinHandler} {
+			if err := w.reg.RegisterLong(kind, handler, KindOptions{Timeout: time.Minute}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}, func(c *Config) { c.StateClock = nil })
 	ctx := t.Context()
 	s.seed = int(databaseTime(t, w).UnixNano())
 	t.Logf("seed %d", s.seed)
@@ -120,14 +185,32 @@ func TestRandomRequestsServersKilledFoldsAndSuspensionsLoseNoJobAndLeaveTheCount
 	started := databaseTime(t, w)
 	// One server, then two, then four. The folds that are killed are the first server's: a fold of the same part of the round by a
 	// second queue of its own is not a state the servers are ever in.
-	runs := s.startServers(ctx, 0, 1)
+	pinned := s.startServers(ctx, 100, 1, 1)[0]
+	w.enqueue(w.org("soak-pin"), "pin", 0)
+	select {
+	case <-s.pinStarted:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	runs := s.startServers(ctx, 0, 1, 6)
 	s.folder = runs[0].q
 	tasks := s.startDisturbances(ctx)
 	s.waitUntil(w, started, phase)
 	for i, servers := range []int{1, 2} {
-		runs = append(runs, s.startServers(ctx, len(runs), servers)...)
+		runs = append(runs, s.startServers(ctx, len(runs), servers, 6)...)
 		s.waitUntil(w, started, phase*time.Duration(i+2))
 	}
+	// The saturated server and the last of the others are killed, the second while its workers hold leases.
+	t.Logf("killing the saturated server and one holding %d leases", runs[len(runs)-1].slots.Load())
+	s.mu.Lock()
+	s.killedAt = w.obs.roundsNow()["claim"]
+	s.mu.Unlock()
+	s.kill(ctx, pinned)
+	s.kill(ctx, runs[len(runs)-1])
+	runs = runs[:len(runs)-1]
+	s.waitUntil(w, started, phase*4)
+	await(ctx, t, "the servers that live to remove the rows of the killed ones", func(context.Context) bool { return serverRows(t, w) == len(runs) })
+	await(ctx, t, "the job that held the killed server's worker to run again on another", func(context.Context) bool { return s.pins.Load() >= 2 })
 	close(s.stop)
 	for _, task := range tasks {
 		if err := task.Wait(ctx); err != nil {
@@ -143,23 +226,27 @@ func TestRandomRequestsServersKilledFoldsAndSuspensionsLoseNoJobAndLeaveTheCount
 	s.verify(t)
 }
 
-// startServers starts n more servers, the first named by how many there are.
-func (s *soak) startServers(ctx context.Context, have, n int) []*Running {
+// startServers starts n more servers of the given number of workers, the first named by how many there are; the life of each can be
+// ended at once (kill).
+func (s *soak) startServers(ctx context.Context, have, n, workers int) []*Running {
 	var runs []*Running
 	for i := range n {
 		q := s.w.another("soak-"+strconv.Itoa(have+i), func(c *Config) {
 			c.StateClock = nil
-			c.Concurrency = 6
+			c.Concurrency = workers
+			c.Lease = 3 * time.Second
 			c.Tick = 50 * time.Millisecond
 			c.PeerEvery = 200 * time.Millisecond
 			c.FoldEvery = 200 * time.Millisecond
 			c.Hold = 200 * time.Millisecond
 			c.Poll = 20 * time.Millisecond
 		})
-		r, err := q.Start(ctx)
+		life, die := context.WithCancel(ctx)
+		r, err := q.Start(life)
 		if err != nil {
 			s.w.t.Fatal(err)
 		}
+		s.cancels[r] = die
 		runs = append(runs, r)
 	}
 	return runs
@@ -273,18 +360,30 @@ func (s *soak) verify(t *testing.T) {
 	// in its own Organization, and while its Organization is suspended.
 	longest, total := 0, w.obs.roundsNow()["claim"]
 	for n := range s.committed {
-		if s.tenantOf[n] >= 3 {
+		// A job that was running on the server that was killed waits for its lease to run out: that is not a wait the round made.
+		if s.tenantOf[n] >= 3 && (s.commitAt[n] > s.killedAt || s.ranAt[n] < s.killedAt) {
 			longest = max(longest, s.ranAt[n]-s.commitAt[n])
 		}
 	}
 	t.Logf("%d jobs committed, %d rolled back, the longest wait %d claims of the %d the servers made", len(s.committed), len(s.rolledBack), longest, total)
+	written := map[string]int{}
+	for _, sc := range s.scopes {
+		for _, note := range notes(t, sc) {
+			written[note.Body]++
+		}
+	}
 	for n := range s.committed {
-		if s.ran[n] != 1 {
-			t.Errorf("job %d ran %d times (seed %d)", n, s.ran[n], s.seed)
+		if got := written[strconv.Itoa(n)]; got != 1 || s.ran[n] == 0 {
+			t.Errorf("job %d wrote %d notes in %d runs, want exactly one note (seed %d)", n, got, s.ran[n], s.seed)
+		}
+	}
+	for n := range s.longCommitted {
+		if s.longRan[n] == 0 {
+			t.Errorf("long job %d never ran (seed %d)", n, s.seed)
 		}
 	}
 	for n := range s.rolledBack {
-		if s.ran[n] != 0 {
+		if s.ran[n] != 0 || s.longRan[n] != 0 {
 			t.Errorf("job %d of a request that was rolled back ran %d times (seed %d)", n, s.ran[n], s.seed)
 		}
 	}
@@ -318,9 +417,18 @@ func (s *soak) request(ctx context.Context, rng *prng) error {
 		jobs[i] = int(s.next.Add(1))
 	}
 	hold, rollback := rng.IntN(5), rng.IntN(5) == 0
+	long := 0
+	if rng.IntN(6) == 0 {
+		long = int(s.next.Add(1))
+	}
 	err := tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		for _, n := range jobs {
 			if _, err := w.q.Enqueue(ctx, tx, scope, "work", n); err != nil {
+				return err
+			}
+		}
+		if long > 0 {
+			if _, err := w.q.Enqueue(ctx, tx, scope, "long", long); err != nil {
 				return err
 			}
 		}
@@ -341,10 +449,16 @@ func (s *soak) request(ctx context.Context, rng *prng) error {
 			s.commitAt[n] = claims
 			s.tenantOf[n] = tenant
 		}
+		if long > 0 {
+			s.longCommitted[long] = true
+		}
 		return nil
 	}
 	for _, n := range jobs {
 		s.rolledBack[n] = true
+	}
+	if long > 0 {
+		s.rolledBack[long] = true
 	}
 	if errors.Is(err, errSoakRollback) || errors.Is(err, tenancy.ErrSuspended) || ctx.Err() != nil {
 		return nil

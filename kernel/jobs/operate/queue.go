@@ -149,11 +149,14 @@ type Queue struct {
 	// cursor is the Organization this server stopped at in the round; the next read starts after it. Guarded by cursorMu.
 	cursor   uuid.UUID
 	cursorMu sync.Mutex
-	// wakeAfter is the Organization the last read of the wakes stopped at, and share this server's part of the round. Guarded by cursorMu.
-	wakeAfter uuid.UUID
+	// wakeAfter is the Organization the last read of the wakes of each bucket stopped at, and share this server's part of the round. Guarded by cursorMu.
+	wakeAfter bucketCursors
+	// stealCursor is where the batches of the whole round stopped, and batches how many batches have been read; guarded by cursorMu.
+	stealCursor uuid.UUID
+	batches     int
 	share     share
-	// foldAfter is the Organization the last fold of counts stopped at. Guarded by foldMu.
-	foldAfter uuid.UUID
+	// foldAfter is the Organization the last fold of counts stopped at, in each bucket. Guarded by foldMu.
+	foldAfter bucketCursors
 	foldMu    sync.Mutex
 	// scopes remembers the Scope of the Organizations the server has served: the door reads the Organization's state again for every
 	// transaction, so the state in a remembered scope is never relied on. Guarded by scopeMu.

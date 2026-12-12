@@ -104,6 +104,42 @@ func seedOrganization(ctx context.Context, w *world, id uuid.UUID, payloads []an
 	return w.q.applyWakes(ctx, []uuid.UUID{id})
 }
 
+// seedWakes leaves wakes nobody has applied: three each, for the first n Organizations (the ones a request that has not been seen yet
+// would leave).
+func seedWakes(t *testing.T, w *world, n int) {
+	t.Helper()
+	ctx := t.Context()
+	var tasks []*spawn.Task
+	for worker := range scaleWorkers {
+		tasks = append(tasks, spawn.Go(ctx, "wakes", func(ctx context.Context) error {
+			for i := worker + 1; i <= n; i += scaleWorkers {
+				org, err := w.cell.GetByID(ctx, scaleOrgID(i))
+				if err != nil {
+					return err
+				}
+				scope := admin.OrgScope(org)
+				err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+					for range 3 {
+						if werr := w.q.touch(ctx, jobsdb.New(tx), org.ID(), options{}); werr != nil {
+							return werr
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		}))
+	}
+	for _, task := range tasks {
+		if err := task.Wait(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // claimsPerSecond runs workers that each take n claims, one visit at a time, and returns how many a second all of them made.
 func claimsPerSecond(t *testing.T, w *world, workers, n int) float64 {
 	t.Helper()
@@ -153,7 +189,8 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 	}
 	// Some jobs are running, so the plans see every state the claim path meets.
 	t.Logf("%.0f claims a second with one worker, before the plans are read", claimsPerSecond(t, w, 1, 2000))
-	for _, table := range []string{"kernel.jobs", "kernel.job_orgs"} {
+	seedWakes(t, w, 3000)
+	for _, table := range []string{"kernel.jobs", "kernel.job_orgs", "kernel.job_wakes", "kernel.job_count_changes"} {
 		testlib.Analyze(t, w.url, table)
 	}
 	const sample = 5000
@@ -181,6 +218,9 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		{"take the next Organizations", claim, "nextOrganizations", false, []string{"'80000000-0000-0000-0000-000000000000'::uuid", "2", "1"}},
 		{"take the first Organizations", claim, "firstOrganizations", false, []string{"2", "1"}},
 		{"promote Organizations that are due", claim, "promoteDueOrganizations", false, []string{none, "100"}},
+		{"read the wakes of one bucket", claim, "listWoken", false, []string{"3", "'00000000-0000-0000-0000-000000000000'::uuid"}},
+		{"read the oldest wakes of any bucket", claim, "staleWoken", false, []string{none, "100"}},
+		{"read the changes of one bucket", claim, "changedOrganizations", false, []string{"3", "'00000000-0000-0000-0000-000000000000'::uuid"}},
 	}
 	for _, c := range cases {
 		var plan testlib.Plan

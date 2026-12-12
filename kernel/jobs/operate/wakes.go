@@ -1,0 +1,79 @@
+package operate
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+)
+
+// staleWakes is how many polls a wake may wait unapplied before any server takes it, whichever part of the round its Organization is
+// in. The server whose part it is applies it within one poll; when that server is busy with its own wakes, gone, or not yet known to
+// be gone (a change in the number of servers moves the parts until the servers have seen it), every other server applies it once it
+// is this old: the oldest wake waiting anywhere is always one any server may take.
+const staleWakes = 4
+
+// wakeWorkers is how many tasks of one server apply wakes: one cannot keep up with the wakes of ten thousand Organizations changing at
+// once. They read from the same places, and an Organization one is applying is skipped by the others.
+const wakeWorkers = 4
+
+// wakeBackoff is how long the task that applies wakes waits after a pass that found some, when it is shorter than a poll.
+const wakeBackoff = 10 * time.Millisecond
+
+// wakes applies the wakes of the Organizations of this server's part, and the oldest of all, for as long as the server lives. It is a
+// task of its own that never runs a handler, so a server whose workers are all in long jobs still applies them.
+func (r *Running) wakes(ctx context.Context) error {
+	q := r.q
+	for ctx.Err() == nil {
+		n, err := q.sweepWakes(ctx)
+		if err != nil && ctx.Err() == nil {
+			q.obs.Error("wake", err)
+		}
+		d := q.cfg.Poll
+		if n > 0 {
+			d = min(d, wakeBackoff)
+		}
+		if !q.pause(ctx, "the next look at the wakes", d) {
+			break
+		}
+	}
+	return nil
+}
+
+// sweepWakes reads the next wakes of this server's buckets and the oldest unapplied ones of any, and applies them. It says how many
+// Organizations it looked at.
+func (q *Queue) sweepWakes(ctx context.Context) (int, error) {
+	q.cursorMu.Lock()
+	buckets, cursors := q.share.buckets(), q.wakeAfter
+	q.cursorMu.Unlock()
+	var own, stale []uuid.UUID
+	err := admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		cq := claimdb.New(tx)
+		own, _, err = cursors.take(ctx, buckets, wakeRows, wakeBatch, func(ctx context.Context, bucket int32, after uuid.UUID) ([]uuid.UUID, error) {
+			return cq.ListWoken(ctx, claimdb.ListWokenParams{Bucket: bucket, After: after})
+		})
+		if err != nil {
+			return err
+		}
+		stale, err = cq.StaleWoken(ctx, claimdb.StaleWokenParams{Now: q.now(), OlderMs: (staleWakes * q.cfg.Poll).Milliseconds()})
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	q.cursorMu.Lock()
+	q.wakeAfter = cursors
+	q.cursorMu.Unlock()
+	orgs := own
+	for _, o := range slices.Compact(stale) {
+		if !slices.Contains(orgs, o) {
+			orgs = append(orgs, o)
+		}
+	}
+	return len(orgs), q.applyWakes(ctx, orgs)
+}

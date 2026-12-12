@@ -115,6 +115,9 @@ func (q *Queue) Start(ctx context.Context) (*Running, error) {
 	for i := range foldWorkers {
 		r.tasks = append(r.tasks, spawn.Go(claims, "jobs.fold", func(c context.Context) error { return r.fold(c, i >= baseFoldWorkers) }))
 	}
+	for range wakeWorkers {
+		r.tasks = append(r.tasks, spawn.Go(claims, "jobs.wake", func(c context.Context) error { return r.wakes(c) }))
+	}
 	r.tasks = append(r.tasks, spawn.Go(claims, "jobs.watch", func(c context.Context) error { return r.watch(c, ctx, work) }))
 	return r, nil
 }
@@ -241,15 +244,10 @@ func (r *Running) runHanded(ctx, base, work context.Context) {
 // gives the slot back when there is nothing to run. It says whether the round had no Organization to visit (the worker waits a poll),
 // and the error of a visit that failed or of a round that could not be read.
 func (r *Running) turn(ctx, base, work context.Context) (idle bool, err error) {
-	org, alone, woken, ok, err := r.nextOrg(ctx)
-	if len(woken) > 0 {
-		if werr := r.q.applyWakes(ctx, woken); werr != nil && ctx.Err() == nil {
-			r.q.obs.Error("wake", werr)
-		}
-	}
+	org, alone, ok, err := r.nextOrg(ctx)
 	if err != nil || !ok {
 		r.slots.Add(-1)
-		return err == nil && len(woken) == 0, err
+		return err == nil, err
 	}
 	if !r.begin(org) {
 		r.slots.Add(-1)
@@ -431,19 +429,19 @@ func (*Queue) pause(ctx context.Context, reason string, d time.Duration) bool {
 
 // nextOrg is the next Organization this server is to serve: one of the turns it has taken, or a visit to the round for more. It
 // says whether the Organization is alone in the pass (no other is waiting for its turn among the ones taken).
-func (r *Running) nextOrg(ctx context.Context) (org uuid.UUID, alone bool, woken []uuid.UUID, ok bool, err error) {
+func (r *Running) nextOrg(ctx context.Context) (org uuid.UUID, alone, ok bool, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.picks) == 0 {
-		orgs, wk, terr := r.q.takeTurns(ctx)
+		orgs, terr := r.q.takeTurns(ctx)
 		if terr != nil || len(orgs) == 0 {
-			return uuid.Nil, false, wk, false, terr
+			return uuid.Nil, false, false, terr
 		}
-		r.picks, woken = orgs, wk
+		r.picks = orgs
 	}
 	next := r.picks[0]
 	r.picks = r.picks[1:]
-	return next, !slices.ContainsFunc(r.picks, func(o uuid.UUID) bool { return o != next }), woken, true, nil
+	return next, !slices.ContainsFunc(r.picks, func(o uuid.UUID) bool { return o != next }), true, nil
 }
 
 // registerSchedules writes the schedules of the registry into the table, in one piece of cell-wide work, when a server starts.

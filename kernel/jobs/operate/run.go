@@ -193,18 +193,25 @@ func (q *Queue) complete(ctx context.Context, tx tenancy.Tx, c *claimed, entry k
 			return err
 		}
 	}
-	return q.ended(ctx, jq, c)
+	return q.ended(ctx, tx, c)
 }
 
 // ended tells the round a job of an Organization that was at its limit when the job was claimed has ended, so its next job can be
 // claimed: it adds a wake, which takes no lock.
-func (q *Queue) ended(ctx context.Context, jq *jobsdb.Queries, c *claimed) error {
+func (q *Queue) ended(ctx context.Context, tx tenancy.Tx, c *claimed) error {
 	org := c.scope.Organization().ID()
+	jq := jobsdb.New(tx)
+	// The limit is the one now, not the one the job was claimed under: one that was lowered since may put the Organization at its limit
+	// with fewer jobs than the one the job saw.
+	limit, err := tenancy.Limit(ctx, tx, c.scope, tenancy.LimitRunningJobs)
+	if err != nil {
+		return err
+	}
 	// The job is already gone from this transaction's view: the Organization was at its limit when the others still running are one
 	// short of it. Two jobs that end at once may both see it and both add a wake, which costs a row.
-	if c.limit > 1 {
-		running, err := jq.CountRunning(ctx, jobsdb.CountRunningParams{OrgID: org, Cap: clamp32(int(min(c.limit, 1<<30)))})
-		if err != nil || int64(running)+1 < c.limit {
+	if limit > 1 {
+		running, err := jq.CountRunning(ctx, jobsdb.CountRunningParams{OrgID: org, Cap: clamp32(int(min(limit, 1<<30)))})
+		if err != nil || int64(running)+1 < limit {
 			return err
 		}
 	}
@@ -286,7 +293,7 @@ func (q *Queue) fail(base context.Context, c *claimed, entry kindEntry, cause er
 		} else if err = q.wake(ctx, jq, c.scope.Organization().ID(), false, false, nil, delay); err != nil {
 			return err
 		}
-		return q.ended(ctx, jq, c)
+		return q.ended(ctx, tx, c)
 	})
 	if err != nil {
 		q.obs.Error("record failure", err)
@@ -314,7 +321,7 @@ func (q *Queue) unrunnable(base context.Context, c *claimed, reason string) Outc
 		if err = q.wake(ctx, jq, c.scope.Organization().ID(), false, false, nil, q.cfg.Hold); err != nil {
 			return err
 		}
-		return q.ended(ctx, jq, c)
+		return q.ended(ctx, tx, c)
 	})
 	if err != nil {
 		q.obs.Error("hand back job", err)
@@ -330,7 +337,7 @@ func (q *Queue) park(base context.Context, c *claimed, reason string) Outcome {
 		if _, err := jq.ParkJob(ctx, jobsdb.ParkJobParams{OrgID: c.scope.Organization().ID(), ID: c.id, Fence: c.fence, Now: q.now(), ParkReason: reason}); err != nil {
 			return err
 		}
-		return q.ended(ctx, jq, c)
+		return q.ended(ctx, tx, c)
 	})
 	if err != nil {
 		q.obs.Error("park job", err)

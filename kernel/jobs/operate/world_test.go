@@ -334,15 +334,10 @@ func await(ctx context.Context, t *testing.T, what string, holds func(context.Co
 
 // takeTurnsApplied is the next batch of the round once the wakes that wait have been applied, as a worker would have them.
 func takeTurnsApplied(ctx context.Context, q *Queue) ([]uuid.UUID, error) {
-	orgs, woken, err := q.takeTurns(ctx)
-	if err != nil || len(woken) == 0 {
-		return orgs, err
-	}
-	if err = q.applyWakes(ctx, woken); err != nil {
+	if _, err := q.sweepWakes(ctx); err != nil {
 		return nil, err
 	}
-	orgs, _, err = q.takeTurns(ctx)
-	return orgs, err
+	return q.takeTurns(ctx)
 }
 
 // texts are the messages of the errors told for the operation.

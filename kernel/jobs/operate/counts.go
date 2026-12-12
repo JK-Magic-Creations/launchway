@@ -24,28 +24,30 @@ func (q *Queue) FoldCounts(ctx context.Context) (int, error) {
 
 // foldBatchOf is one batch of FoldCounts.
 // It says whether the batch was full: when it was not, every Organization that had changes has been looked at.
+// changeRows is how many rows of changes one read of the Organizations that changed returns (the statement's own limit).
+const changeRows = 512
+
 func (q *Queue) foldBatchOf(ctx context.Context) (folded int, full bool, err error) {
 	q.obs.Round("fold_counts")
 	q.foldMu.Lock()
-	after := q.foldAfter
+	cursors := q.foldAfter
 	q.foldMu.Unlock()
 	q.cursorMu.Lock()
-	parts, part := max(q.share.parts, 1), q.share.part
+	buckets := q.share.buckets()
 	q.cursorMu.Unlock()
 	var orgs []uuid.UUID
 	err = admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		orgs, err = claimdb.New(tx).ChangedOrganizations(ctx, claimdb.ChangedOrganizationsParams{After: after, Parts: parts, Part: part})
+		cq := claimdb.New(tx)
+		orgs, full, err = cursors.take(ctx, buckets, changeRows, foldBatch, func(ctx context.Context, bucket int32, after uuid.UUID) ([]uuid.UUID, error) {
+			return cq.ChangedOrganizations(ctx, claimdb.ChangedOrganizationsParams{Bucket: bucket, After: after})
+		})
 		return err
 	})
 	if err != nil {
 		return 0, false, err
 	}
 	q.foldMu.Lock()
-	if len(orgs) < foldBatch {
-		q.foldAfter = uuid.Nil
-	} else {
-		q.foldAfter = orgs[len(orgs)-1]
-	}
+	q.foldAfter = cursors
 	q.foldMu.Unlock()
 	var failed error
 	for _, org := range orgs {
@@ -58,7 +60,7 @@ func (q *Queue) foldBatchOf(ctx context.Context) (folded int, full bool, err err
 			failed = errors.Join(failed, ferr)
 		}
 	}
-	return folded, len(orgs) >= foldBatch, failed
+	return folded, full, failed
 }
 
 // foldBudget is the longest one call of a fold task goes on at once while changes wait, before it looks again at whether to wait.
@@ -73,7 +75,7 @@ const backlogCap = 100000
 func (q *Queue) FoldUntil(ctx context.Context, budget time.Duration) (folded int, drained bool, err error) {
 	started := q.cfg.Clock.Now()
 	q.foldMu.Lock()
-	wrapped := q.foldAfter == uuid.Nil
+	wrapped := q.foldAfter.atStart()
 	q.foldMu.Unlock()
 	for ctx.Err() == nil {
 		n, full, ferr := q.foldBatchOf(ctx)

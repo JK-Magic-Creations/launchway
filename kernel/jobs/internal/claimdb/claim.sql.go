@@ -49,21 +49,21 @@ func (q *Queries) AcquireSingleton(ctx context.Context, arg AcquireSingletonPara
 }
 
 const changedOrganizations = `-- name: ChangedOrganizations :many
-SELECT DISTINCT c.organization_id FROM kernel.job_count_changes c
-WHERE c.organization_id > $1::uuid AND (position(substring(c.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % $2::int = $3::int
-ORDER BY c.organization_id LIMIT 64
+SELECT c.organization_id FROM kernel.job_count_changes c
+WHERE (position(substring(c.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) = $1::int AND c.organization_id > $2::uuid
+ORDER BY c.organization_id LIMIT 512
 `
 
 type ChangedOrganizationsParams struct {
-	After uuid.UUID
-	Parts int32
-	Part  int32
+	Bucket int32
+	After  uuid.UUID
 }
 
-// The next Organizations of the server's share of the round after the given one that have changes of their counts to fold, in the order
-// of their ids.
+// The next changes of the counts of one bucket (the last hex digit of the Organization's id) after the given Organization, in the order
+// of the ids, read from the index of the bucket: at most 512 rows are read and no row of another bucket. An Organization with many
+// changes may be named more than once.
 func (q *Queries) ChangedOrganizations(ctx context.Context, arg ChangedOrganizationsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, changedOrganizations, arg.After, arg.Parts, arg.Part)
+	rows, err := q.db.Query(ctx, changedOrganizations, arg.Bucket, arg.After)
 	if err != nil {
 		return nil, err
 	}
@@ -145,6 +145,18 @@ SELECT count(*) FROM kernel.job_orgs
 // How many Organizations are in the round. A reading for the tests and for an operator: it counts, so it is not for a hot path.
 func (q *Queries) CountRound(ctx context.Context) (int64, error) {
 	row := q.db.QueryRow(ctx, countRound)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countServers = `-- name: CountServers :one
+SELECT count(*) FROM kernel.job_servers
+`
+
+// How many rows of servers the table holds, alive or not.
+func (q *Queries) CountServers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countServers)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -320,6 +332,21 @@ func (q *Queries) ForgetServer(ctx context.Context, name string) error {
 	return err
 }
 
+const forgetStaleServers = `-- name: ForgetStaleServers :exec
+DELETE FROM kernel.job_servers WHERE seen_at < coalesce($1::timestamptz, now()) - interval '1 millisecond' * $2::bigint
+`
+
+type ForgetStaleServersParams struct {
+	Now     *time.Time
+	OlderMs int64
+}
+
+// The rows of servers not seen for longer than the given time are removed: a server that was killed leaves its row behind.
+func (q *Queries) ForgetStaleServers(ctx context.Context, arg ForgetStaleServersParams) error {
+	_, err := q.db.Exec(ctx, forgetStaleServers, arg.Now, arg.OlderMs)
+	return err
+}
+
 const forgetWakes = `-- name: ForgetWakes :exec
 DELETE FROM kernel.job_wakes WHERE organization_id = $1
 `
@@ -409,21 +436,21 @@ func (q *Queries) HoldOrganization(ctx context.Context, arg HoldOrganizationPara
 }
 
 const listWoken = `-- name: ListWoken :many
-SELECT DISTINCT w.organization_id FROM kernel.job_wakes w
-WHERE w.organization_id > $1::uuid AND (position(substring(w.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % $2::int = $3::int
-ORDER BY w.organization_id LIMIT 64
+SELECT w.organization_id FROM kernel.job_wakes w
+WHERE (position(substring(w.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) = $1::int AND w.organization_id > $2::uuid
+ORDER BY w.organization_id LIMIT 256
 `
 
 type ListWokenParams struct {
-	After uuid.UUID
-	Parts int32
-	Part  int32
+	Bucket int32
+	After  uuid.UUID
 }
 
-// The next Organizations of the server's share of the round after the given one that have wakes to apply, in the order of their ids.
-// Nothing is locked.
+// The next wakes of one bucket (the last hex digit of the Organization's id) after the given Organization, in the order of the ids,
+// read from the index of the bucket: at most 256 rows are read, whatever the number of wakes waiting, and no row of another bucket.
+// An Organization with many wakes may be named more than once. Nothing is locked.
 func (q *Queries) ListWoken(ctx context.Context, arg ListWokenParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listWoken, arg.After, arg.Parts, arg.Part)
+	rows, err := q.db.Query(ctx, listWoken, arg.Bucket, arg.After)
 	if err != nil {
 		return nil, err
 	}
@@ -614,6 +641,29 @@ func (q *Queries) OrganizationCounts(ctx context.Context, arg OrganizationCounts
 	return i, err
 }
 
+const parkOrganization = `-- name: ParkOrganization :exec
+WITH parked AS (
+    INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
+    VALUES ($1::uuid, false, false, coalesce($2::timestamptz, now()) + interval '1 millisecond' * $3::bigint)
+    ON CONFLICT (organization_id) DO UPDATE SET is_ready = false, is_full = false, due_at = excluded.due_at
+    RETURNING 1
+)
+DELETE FROM kernel.job_wakes WHERE organization_id = $1::uuid AND EXISTS (SELECT 1 FROM parked)
+`
+
+type ParkOrganizationParams struct {
+	OrganizationID uuid.UUID
+	Now            *time.Time
+	DelayMs        int64
+}
+
+// The Organization is suspended: it leaves the round and is looked at again after the given delay, whether or not it had a row; its
+// wakes are removed, since the look after the delay finds what they said.
+func (q *Queries) ParkOrganization(ctx context.Context, arg ParkOrganizationParams) error {
+	_, err := q.db.Exec(ctx, parkOrganization, arg.OrganizationID, arg.Now, arg.DelayMs)
+	return err
+}
+
 const promoteDueOrganizations = `-- name: PromoteDueOrganizations :execrows
 UPDATE kernel.job_orgs SET is_ready = true, is_full = false
 WHERE organization_id = ANY (ARRAY(
@@ -766,6 +816,39 @@ func (q *Queries) SingletonHeld(ctx context.Context, arg SingletonHeldParams) (b
 	var held bool
 	err := row.Scan(&held)
 	return held, err
+}
+
+const staleWoken = `-- name: StaleWoken :many
+SELECT w.organization_id FROM kernel.job_wakes w
+WHERE w.due_at < coalesce($1::timestamptz, now()) - interval '1 millisecond' * $2::bigint
+ORDER BY w.due_at LIMIT 256
+`
+
+type StaleWokenParams struct {
+	Now     *time.Time
+	OlderMs int64
+}
+
+// The Organizations of the oldest wakes whose time came longer ago than the given time and that nobody has applied, of any bucket, oldest first:
+// what a server takes on when the server whose buckets they are is busy, gone or not yet known to be. At most 64 rows are read.
+func (q *Queries) StaleWoken(ctx context.Context, arg StaleWokenParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, staleWoken, arg.Now, arg.OlderMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var organization_id uuid.UUID
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const wakeBacklog = `-- name: WakeBacklog :one

@@ -11,9 +11,21 @@ be lost: every wake is also found by a periodic scan with an index. Every statem
 The bounds of the revisit, in one place:
 
 - a wake row that could not be applied because the Organization's row of the round was held stays, and is taken again at the next
-  pass over the wakes of its Organization: within one `Tick` or `Poll` of the server that owns that part of the round;
-- the wakes of a server that has stopped or died wait at most three times `Config.PeerEvery` (the others take its part once its
-  row is old), and at once when it stops cleanly;
+  pass over the wakes: within one `Poll` (and a few milliseconds) of the server whose bucket it is in;
+- wakes are applied by tasks of each server that never run a handler (`jobs.wake`, four of them), so a server with every worker in a long job
+  still applies them; and any server applies the oldest unapplied wakes of every bucket once they are older than four times
+  `Config.Poll` (`staleWakes`): a wake waits at most four polls plus one pass of any live server, whoever's bucket it is in, whether that
+  server is busy, dead, or not yet known to be dead;
+- the parts move when the number of servers changes, and a server that is killed leaves its part uncovered until the others have
+  seen its row grow old: at most three times `Config.PeerEvery`, plus one `PeerEvery` for them to look. In that time the wakes of its
+  part are applied by the rule above, and the Organizations that are ready in it are visited by the others, one batch in four
+  (`stealEvery`) being of the whole round, wherever the Organizations are; so no part of the round depends on its own server being free;
+- a row of a server that was killed is removed by the servers that live once it is ten periods old (`forgetServersAfter`), found by an
+  index on the time it was last seen;
+- the wakes of a suspended Organization are paid once: the Organization is parked (its row of the round held for `Config.Hold`, its wake
+  rows removed), and the look after the wait finds its jobs, so the cost does not grow with the number of suspended Organizations;
+- the end of a job wakes its Organization by the limit as it is when the job ends (not the one it was claimed under), so a limit that was
+  lowered cannot leave the Organization out of the round;
 - an Organization is also looked at again by its own `due_at` (the next scheduled job, the end of a lease, or the recheck delay),
   which needs no wake at all: a lost signal delays an Organization, it never loses it;
 - changes of the counts that were not folded stay in `kernel.job_count_changes` and are folded by the next pass of the fold tasks,
@@ -306,7 +318,7 @@ paths take:
 | --- | --- | --- | --- |
 | request enqueue | none beyond the new rows: the job and one wake row, both inserted | nobody can hold a row that does not exist yet | nothing to wait for; the claim cannot be in the way of a request, and a request cannot be in the way of the claim |
 | request cancel, retry | the job's own row | the claim and expiry (which skip it), a handler | the claim skips a held job; a wake row is inserted, not an Organization row updated |
-| wake discovery | none: a read of the wake index, by the server's own part of the round | - | a read |
+| wake discovery | none: a read of the wake indexes, by the server's own buckets and by age, in the server's wake task | - | a read |
 | wake apply | the wake rows of one Organization (`FOR UPDATE SKIP LOCKED`) and its row of the round (a skip-locked upsert) | another server's apply, another visit | a held row is skipped and the wake rows stay for the next pass |
 | claim visit | the Organization's row of the round, `FOR UPDATE SKIP LOCKED` | another visit | a held row comes back as none: the Organization is left for the next pass; the visit waits for nothing |
 | claim visit | jobs: lease expiry and promotion pick their rows `SKIP LOCKED`, the claim `SKIP LOCKED`, all inside the visit's row of the round | a request that cancels or retries a job, a handler | a job held by another is skipped |
@@ -333,8 +345,12 @@ Each server says it is alive about every `Config.PeerEvery` (one row, the only w
 server's place among the live servers, by name, names its part of the round: the Organizations whose id (one hex digit of it)
 gives that place modulo the number of servers. A server visits, folds and applies the wakes of its own part, so two servers do not
 hold the same Organization and none visits what the other has just emptied; a server whose part is empty reads the whole round, so
-no work waits for an idle server. A server that dies is dropped from the list after three times `PeerEvery` and the others take
-its part. `TestSmallOrganizationsFinishAsFastOnManyServersWhileOneHoldsAHundredThousandJobs` runs one Organization of a hundred
+no work waits for an idle server, and every fourth batch of every server is of the whole round, so none waits for a busy one. Wakes and
+changes of the counts carry their bucket (the last hex digit of the Organization's id) in an index, so a server reads only its own
+buckets, at most 256 rows of wakes and 512 of changes at a time, and the oldest wakes of any bucket from an index on their time; the wake
+rows of one Organization are not coalesced when they are written (a request only inserts), but each read is bounded and a pass applies
+all of an Organization's wakes (256 at a time) in one transaction. A server that dies is dropped from the list after three times
+`PeerEvery` and the others take its part; its row is removed after ten periods. `TestSmallOrganizationsFinishAsFastOnManyServersWhileOneHoldsAHundredThousandJobs` runs one Organization of a hundred
 thousand jobs and nine hundred and ninety-nine of ten, with the same thirty-two workers over one, two, four and eight servers, and
 asserts that the servers make about the same number of visits for the same jobs whatever the number of servers, with under
 15% of the visits finding nothing and under 15% finding the Organization held. The time is logged. Measured with the benchmark (no
@@ -367,6 +383,17 @@ error and fails the test), changes waiting to be folded, and comparisons within 
 eight, the first and the last thousand turns of the round by their cheapest segment). The soak test measures how long a job waited in
 claims the servers made meanwhile, not in seconds. The only clocks left in the tests are the deadline that tells a stall from a slow run
 and the count of looks without progress in the soak test, which find a hang and say nothing of speed.
+
+The bounds of the principle are asserted logically, by what a server does after a stated number of its own steps, with a fake clock where
+it is the age of a wake: `TestTheWakeOfAnOrganizationInThePartOfABusyServerIsAppliedByAnotherServerOnceItIsOld` (not before four polls,
+by the next pass after), `TestAnOrganizationReadyInThePartOfABusyServerIsVisitedByAnotherWithinAFewBatches` (within `stealEvery` batches),
+`TestAServerWhoseOnlyWorkerIsInALongJobStillAppliesTheWakesOfItsPart`, `TestTheRowsOfKilledServersAreRemovedByTheServersThatLive`,
+`TestTheWakesOfASuspendedOrganizationArePaidOnceAndResumingFindsItsJobs`,
+`TestAJobThatEndsOnAnotherServerThanTheOneHoldingTheOrganizationPutsItBackInTheRoundAtOnce` and
+`TestLoweringAnOrganizationsLimitDoesNotLoseTheWakeWhenTheJobsThatKeptItFullEnd`. The soak test kills a server whose only worker is held
+by a job that never ends and one that holds leases, outright (its row stays, its leases run out), while the others go on, and asserts the
+exactly-once effect by notes written in the jobs' own transactions, the bound on waits in claims, and the removal of the killed servers'
+rows. The reads of the wakes and the changes are held to their indexes at ten thousand Organizations by the plan test.
 
 The absolute figures are `make bench-jobs`, which runs alone, prints jobs a second for the busy Organization, a limit of one with a 3 ms
 handler, and small Organizations over one and eight servers, and fails a figure below 30% of the one in
