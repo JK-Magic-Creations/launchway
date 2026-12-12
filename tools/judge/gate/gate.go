@@ -54,13 +54,15 @@ type Result struct {
 	Touched string
 	// Modules is the output of a `go mod verify` that failed after the gate, or is empty.
 	Modules string
+	// Other is any other integrity finding of the checks after the gate (Runner.After), or is empty.
+	Other string
 }
 
 // Failed says whether the gate's own exit status was a failure.
 func (r Result) Failed() bool { return r.Status != 0 }
 
 // Integrity says whether the gate changed something the judge trusts.
-func (r Result) Integrity() bool { return r.Touched != "" || r.Modules != "" }
+func (r Result) Integrity() bool { return r.Touched != "" || r.Modules != "" || r.Other != "" }
 
 // Runner runs the gates of one run. Its fields are filled by the judge's command.
 type Runner struct {
@@ -74,13 +76,16 @@ type Runner struct {
 	Layout Layout
 	// Env is added to the fixed environment of every gate (the commit under test, the database address).
 	Env []string
-	// Network gives the gates the network. The judge sets it only when the caller asks for it.
-	Network bool
-	// Expected is the protected files of the base, as the judge holds them; Protected is the protected list.
+	// Expected is the protected files of the base, as the judge holds them, Reference the judge's export of their
+	// content, and Protected the protected list.
 	Expected  []Expected
+	Reference string
 	Protected []string
 	// OwnTools gives the gates a writable copy of the tools (an overlay), for the change's own run.
 	OwnTools bool
+	// After runs after every gate and its checks, and names anything else that changed which the judge trusts (the
+	// toolchain, the tool store), or returns "".
+	After func(ctx context.Context) string
 }
 
 // Layout is where the trusted inputs of a gate are on the host.
@@ -94,9 +99,9 @@ type Layout struct {
 	Database  string
 }
 
-// Expected is one protected file as the base has it: path, mode and the Git object name of its content.
+// Expected is one protected file as the base has it: its path and mode. Its content is in the judge's reference
+// export.
 type Expected struct {
-	Path   string
-	Mode   string
-	Object string
+	Path string
+	Mode string
 }

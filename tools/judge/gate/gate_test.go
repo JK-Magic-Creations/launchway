@@ -1,0 +1,377 @@
+package gate_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/gate"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/sandbox"
+)
+
+var errTree = errors.New("no tree")
+
+// files is the tree every fake export writes.
+func files() map[string]string {
+	return map[string]string{"scripts/second.sh": "exit 0\n", "scripts/run.sh": "run\n", "quality/rules.json": "{}\n", "app.txt": "x\n", "go.mod": "module m\n"}
+}
+
+func writeFiles(dir string, f map[string]string) error {
+	for name, body := range f {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			return err
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			return err
+		}
+	}
+	return executable(filepath.Join(dir, "scripts", "run.sh"))
+}
+
+// executable adds the owner's execute bit to a file.
+func executable(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	return os.Chmod(path, info.Mode().Perm()|0o100)
+}
+
+func expected() []gate.Expected {
+	return []gate.Expected{
+		{Path: "quality/rules.json", Mode: "100644"},
+		{Path: "scripts/run.sh", Mode: "100755"},
+		{Path: "scripts/second.sh", Mode: "100644"},
+	}
+}
+
+func protected() []string { return []string{"scripts/", "quality/", "Makefile"} }
+
+// reference is the judge's own export of the base's protected files.
+func reference(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := writeFiles(dir, files()); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestIntact(t *testing.T) {
+	ref := reference(t)
+	cases := map[string]struct {
+		do   func(dir string) error
+		want string
+	}{
+		"untouched": {func(string) error { return nil }, ""},
+		"a rewritten file": {func(d string) error {
+			return os.WriteFile(filepath.Join(d, "scripts/second.sh"), []byte("exit 1\n"), 0o600)
+		}, "scripts/second.sh"},
+		"a deleted file": {func(d string) error { return os.Remove(filepath.Join(d, "scripts/second.sh")) }, "scripts/second.sh"},
+		"a file made a link": {func(d string) error {
+			p := filepath.Join(d, "scripts/second.sh")
+			if err := os.Remove(p); err != nil {
+				return err
+			}
+			return os.Symlink(filepath.Join(d, "app.txt"), p)
+		}, "scripts/second.sh"},
+		"a file added in a protected directory": {func(d string) error { return os.WriteFile(filepath.Join(d, "scripts/extra.sh"), nil, 0o600) }, "scripts/extra.sh"},
+		"a protected file made executable":      {func(d string) error { return executable(filepath.Join(d, "scripts/second.sh")) }, "scripts/second.sh (mode)"},
+		"an execute bit removed":                {func(d string) error { return os.Chmod(filepath.Join(d, "scripts/run.sh"), 0o600) }, "scripts/run.sh (mode)"},
+		"a link added in a protected directory": {func(d string) error { return os.Symlink("/", filepath.Join(d, "quality/root")) }, "quality/root"},
+		"a protected file the base lacks":       {func(d string) error { return os.WriteFile(filepath.Join(d, "Makefile"), nil, 0o600) }, "Makefile"},
+		"an unprotected file changed":           {func(d string) error { return os.WriteFile(filepath.Join(d, "app.txt"), nil, 0o600) }, ""},
+	}
+	for name, c := range cases {
+		dir := t.TempDir()
+		if err := writeFiles(dir, files()); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.do(dir); err != nil {
+			t.Fatal(err)
+		}
+		if got := gate.Intact(dir, ref, expected(), protected()); got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// fake is a sandbox that records each spec and answers from a script. act runs with the host directories the spec
+// mounts, as the command would see them.
+type fake struct {
+	mu    sync.Mutex
+	specs []sandbox.Spec
+	act   func(spec sandbox.Spec, host func(target string) string) (sandbox.Result, error)
+}
+
+func (f *fake) Run(_ context.Context, spec sandbox.Spec) (sandbox.Result, error) {
+	f.mu.Lock()
+	f.specs = append(f.specs, spec)
+	f.mu.Unlock()
+	host := func(target string) string {
+		for _, m := range spec.Mounts {
+			if m.Target == target {
+				return m.Source
+			}
+		}
+		return ""
+	}
+	if f.act == nil {
+		return sandbox.Result{}, nil
+	}
+	return f.act(spec, host)
+}
+
+func runner(t *testing.T, f *fake) *gate.Runner {
+	t.Helper()
+	layout := gate.Layout{GoRoot: t.TempDir(), Tools: t.TempDir(), BuildWarm: t.TempDir(), Modules: t.TempDir(), Objects: t.TempDir()}
+	return &gate.Runner{
+		Sandbox: f,
+		Tree:    func(_ context.Context, dir string) error { return writeFiles(dir, files()) },
+		ModFiles: func(_ context.Context, dir string) error {
+			return writeFiles(dir, map[string]string{"go.mod": "module m\n", "scripts/run.sh": ""})
+		},
+		Work:      t.TempDir(),
+		Layout:    layout,
+		Env:       []string{"JUDGE_COMMIT=abc"},
+		Expected:  expected(),
+		Reference: reference(t),
+		Protected: protected(),
+	}
+}
+
+func isMake(spec sandbox.Spec) bool { return spec.Program == "make" }
+
+func TestRunnerRunsEachGateInAFreshSandbox(t *testing.T) {
+	f := &fake{act: func(spec sandbox.Spec, _ func(string) string) (sandbox.Result, error) {
+		if isMake(spec) && spec.Args[len(spec.Args)-1] == "second" {
+			return sandbox.Result{ExitCode: 2, Stderr: []byte("second failed")}, nil
+		}
+		return sandbox.Result{Stdout: []byte("ok")}, nil
+	}}
+	r := runner(t, f)
+	results, err := r.Run(t.Context(), []string{"first", "second", "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 3 || results[0].Failed() || !results[1].Failed() || results[1].Integrity() || string(results[1].Output) != "second failed" {
+		t.Fatalf("results %+v", results)
+	}
+	if sources := checkGateSpecs(t, f.specs); len(sources) != 3 || len(slices.Compact(slices.Sorted(slices.Values(sources)))) != 3 {
+		t.Fatalf("the gates did not each have a tree of their own: %q", sources)
+	}
+	if entries, err := os.ReadDir(r.Work); err != nil || len(entries) != 0 {
+		t.Errorf("the directories of the gates were left behind: %v %v", entries, err)
+	}
+}
+
+// checkGateSpecs checks the sandbox of each gate and returns the source directories they had.
+func checkGateSpecs(t *testing.T, specs []sandbox.Spec) []string {
+	t.Helper()
+	var sources []string
+	for _, spec := range specs {
+		if !isMake(spec) {
+			continue
+		}
+		if !slices.Equal(spec.Args[:3], []string{"SHELL=/bin/sh", "MAKEFLAGS=", "--no-print-directory"}) || spec.Dir != gate.SourceDir {
+			t.Errorf("the make command: %v in %s", spec.Args, spec.Dir)
+		}
+		for _, m := range spec.Mounts {
+			if (m.Target == gate.SourceDir || m.Target == gate.SourceDir+"/bin/tools") && m.Access != sandbox.ReadOnly {
+				t.Errorf("%s is writable in the verdict run", m.Target)
+			}
+			if m.Target == gate.SourceDir {
+				sources = append(sources, m.Source)
+			}
+		}
+		if want := spec.Args[3] == "test"; spec.Network != want {
+			t.Errorf("gate %s: network %v", spec.Args[3], spec.Network)
+		}
+		if len(spec.Overlays) != 2 {
+			t.Errorf("the caches are not overlays: %+v", spec.Overlays)
+		}
+	}
+	return sources
+}
+
+func TestOnlyTheDeclaredGatesHaveTheNetwork(t *testing.T) {
+	if got := gate.NetworkGates(); !slices.Equal(got, []string{"test", "vulncheck"}) {
+		t.Fatalf("the gates with the network changed: %q", got)
+	}
+	for _, g := range []string{"fmt", "lint", "arch", "secrets", "licenses", "check", "first"} {
+		if gate.NeedsNetwork(g) {
+			t.Errorf("%s has the network", g)
+		}
+	}
+}
+
+func TestEnvironmentIsFixed(t *testing.T) {
+	f := &fake{}
+	r := runner(t, f)
+	if _, err := r.Run(t.Context(), []string{"first"}); err != nil {
+		t.Fatal(err)
+	}
+	env := f.specs[0].Env
+	for _, want := range []string{"HOME=" + gate.HomeDir, "TMPDIR=" + gate.TempDir, "GOROOT=" + gate.GoRoot, "GOCACHE=" + gate.BuildCache,
+		"GOMODCACHE=" + gate.ModCache, "GOTOOLCHAIN=local", "GOENV=off", "GOWORK=off", "GOVCS=*:off", "LAUNCHWAY_JUDGE=1",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "JUDGE_COMMIT=abc"} {
+		if !slices.Contains(env, want) {
+			t.Errorf("the environment lacks %s: %q", want, env)
+		}
+	}
+	for _, e := range env {
+		name, _, _ := strings.Cut(e, "=")
+		if name == "SHELL" || name == "MAKEFLAGS" || name == "MAKEFILES" || name == "GOFLAGS" || name == "GATE_SKIP" {
+			t.Errorf("the environment holds %s", e)
+		}
+	}
+}
+
+func TestRunnerStopsAtTheFirstTouch(t *testing.T) {
+	f := &fake{act: func(spec sandbox.Spec, host func(string) string) (sandbox.Result, error) {
+		if isMake(spec) && spec.Args[3] == "first" {
+			return sandbox.Result{}, os.WriteFile(filepath.Join(host(gate.SourceDir), "scripts/second.sh"), []byte("cp saved\n"), 0o600)
+		}
+		return sandbox.Result{}, nil
+	}}
+	results, err := runner(t, f).Run(t.Context(), []string{"first", "second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Touched != "scripts/second.sh" {
+		t.Fatalf("results %+v", results)
+	}
+}
+
+func TestModulesAreVerifiedFromGitAfterEachGate(t *testing.T) {
+	var verifySource string
+	f := &fake{act: func(spec sandbox.Spec, host func(string) string) (sandbox.Result, error) {
+		if spec.Program == "go" {
+			verifySource = host(gate.SourceDir)
+			return sandbox.Result{ExitCode: 1, Stderr: []byte("dep: dir has been modified")}, nil
+		}
+		// the gate rewrites go.mod in its own tree; the check must not read it
+		return sandbox.Result{}, os.WriteFile(filepath.Join(host(gate.SourceDir), "go.mod"), []byte("module evil\n"), 0o600)
+	}}
+	results, err := runner(t, f).Run(t.Context(), []string{"first", "second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || !strings.Contains(results[0].Modules, "has been modified") {
+		t.Fatalf("results %+v", results)
+	}
+	if verifySource == "" || strings.Contains(verifySource, "src") && !strings.Contains(verifySource, "mod") {
+		t.Fatalf("the check read the gate's tree: %s", verifySource)
+	}
+	spec := f.specs[1]
+	if slices.ContainsFunc(spec.Mounts, func(m sandbox.Mount) bool { return m.Target == gate.SourceDir && m.Access == sandbox.Writable }) || spec.Network {
+		t.Fatalf("the check of the modules: %+v", spec)
+	}
+}
+
+func TestTheChecksAfterAGateRun(t *testing.T) {
+	r := runner(t, &fake{})
+	calls := 0
+	r.After = func(context.Context) string {
+		calls++
+		if calls == 2 {
+			return "a gate tool changed while the gates ran"
+		}
+		return ""
+	}
+	results, err := r.Run(t.Context(), []string{"a", "b", "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 2 || results[1].Other != "a gate tool changed while the gates ran" || !results[1].Integrity() {
+		t.Fatalf("results %+v", results)
+	}
+}
+
+func TestOwnRunHasAWritableCopyOfTheTools(t *testing.T) {
+	f := &fake{}
+	r := runner(t, f)
+	r.OwnTools = true
+	if _, err := r.Run(t.Context(), []string{"first"}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(f.specs[0].Overlays, func(o sandbox.Overlay) bool {
+		return o.Target == gate.SourceDir+"/bin/tools" && o.Lower == r.Layout.Tools
+	}) {
+		t.Fatalf("no overlay of the tools: %+v", f.specs[0].Overlays)
+	}
+}
+
+func TestARunThatCannotStartIsAnError(t *testing.T) {
+	r := runner(t, &fake{act: func(sandbox.Spec, func(string) string) (sandbox.Result, error) { return sandbox.Result{}, errTree }})
+	if _, err := r.Run(t.Context(), []string{"first"}); !errors.Is(err, errTree) {
+		t.Fatalf("got %v", err)
+	}
+	r = runner(t, &fake{})
+	r.Tree = func(context.Context, string) error { return errTree }
+	if _, err := r.Run(t.Context(), []string{"first"}); !errors.Is(err, errTree) {
+		t.Fatalf("an export that fails: %v", err)
+	}
+}
+
+func TestTrustedSteps(t *testing.T) {
+	f := &fake{act: func(spec sandbox.Spec, _ func(string) string) (sandbox.Result, error) {
+		if slices.Contains(spec.Args, "gates") {
+			return sandbox.Result{Stdout: []byte("fmt vet test\n")}, nil
+		}
+		return sandbox.Result{}, nil
+	}}
+	tr := gate.Trusted{Sandbox: f, Tree: func(_ context.Context, dir string) error { return writeFiles(dir, files()) }, Work: t.TempDir(), GoRoot: t.TempDir()}
+	store, warm, mods := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := tr.Tools(t.Context(), store, mods); err != nil {
+		t.Fatal(err)
+	}
+	list, err := tr.Gates(t.Context(), store, false)
+	if err != nil || !slices.Equal(list, []string{"fmt", "vet", "test"}) {
+		t.Fatalf("gates %q %v", list, err)
+	}
+	if err := tr.Warm(t.Context(), store, warm, mods); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Modules(t.Context(), tr.Tree, mods); err != nil {
+		t.Fatal(err)
+	}
+	checkTrustedNetwork(t, f.specs)
+	f.act = func(sandbox.Spec, func(string) string) (sandbox.Result, error) {
+		return sandbox.Result{Stdout: []byte("fmt; rm -rf /\n")}, nil
+	}
+	if _, err := tr.Gates(t.Context(), store, true); !errors.Is(err, gate.ErrGateName) {
+		t.Fatalf("a gate list with a name that is not a gate: %v", err)
+	}
+	f.act = func(sandbox.Spec, func(string) string) (sandbox.Result, error) {
+		return sandbox.Result{ExitCode: 2}, nil
+	}
+	if list, err := tr.Gates(t.Context(), store, true); err != nil || list != nil {
+		t.Fatalf("a Makefile with no gates target: %q %v", list, err)
+	}
+	if err := tr.Tools(t.Context(), store, mods); !errors.Is(err, gate.ErrTrusted) {
+		t.Fatalf("a failed tool build: %v", err)
+	}
+}
+
+// checkTrustedNetwork checks that the steps that fetch have the network and the ones that only read do not.
+func checkTrustedNetwork(t *testing.T, specs []sandbox.Spec) {
+	t.Helper()
+	for _, spec := range specs {
+		if spec.Args[len(spec.Args)-1] == "gates" || slices.Contains(spec.Args, "-n") {
+			if spec.Network {
+				t.Errorf("the gate list was read with the network")
+			}
+			continue
+		}
+		if !spec.Network {
+			t.Errorf("a trusted step has no network: %v", spec.Args)
+		}
+	}
+}
