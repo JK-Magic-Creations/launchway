@@ -61,14 +61,14 @@ flowchart LR
   MOD["Module code"] -->|"enqueues and registers through"| JOB["kernel/jobs"]
   JOB -->|"re-exports types of"| OP["kernel/jobs/operate"]
   OP -->|"runs Organization statements through"| TN["kernel/tenancy"]
-  OP -->|"runs global statements through"| AD["admin.Global and admin.ReadGlobal"]
+  OP -->|"runs global statements through"| AD["admin.Global, admin.ReadGlobal and admin.Housekeep"]
   TN -->|"borrows connections from"| DT["kernel/data"]
   AD -->|"borrows connections from"| DT
 ```
 
-*Figure: Module code reaches the queue only through `kernel/jobs`, and every statement of the operator reaches the database through tenancy or the two global entry points.*
+*Figure: Module code reaches the queue only through `kernel/jobs`, and every statement of the operator reaches the database through tenancy or the three global entry points.*
 
-The import rule `jobs-operate` limits `kernel/jobs/operate` to `kernel/jobs` and itself. The rules `tenancy-admin` and `global-work` limit the global transactions (`admin.Global`, `admin.ReadGlobal`) to a few kernel parts, including `kernel/jobs/operate`.
+The import rule `jobs-operate` limits `kernel/jobs/operate` to `kernel/jobs` and itself. The rules `tenancy-admin` and `global-work` limit the global transactions (`admin.Global`, `admin.ReadGlobal`, `admin.Housekeep`) to a few kernel parts, including `kernel/jobs/operate`. Only registering the schedules and singletons is recorded in the installation's trail; the heartbeats, the turns of the round, firing and finishing a schedule, holding and releasing a singleton and the sweep's listing of the Organizations being deleted run through `admin.Housekeep` and record nothing (`TestTheServersBookkeepingLeavesNoEntryInTheTrail`). A job's handler runs with the system as the actor, by way of the job: its kind is the operation and its id the request (`TestAJobsEntryIsTheSystemsByWayOfTheJob`).
 
 ## Mechanism
 

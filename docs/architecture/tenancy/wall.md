@@ -160,19 +160,21 @@ The global tables, a closed list in `quality/rules.json` (`migrations.global_tab
 
 ### Global tables carry no policy
 
-The global tables have no row-level policy. At database level, a transaction bound to an Organization can read and write `kernel.organizations`, `kernel.audit_outbox` and the others: the application login holds `SELECT`, `INSERT`, `UPDATE` and `DELETE` on them (`grants.sql`), except the tables that only grow (`kernel.cell_entries`), where the grant is `SELECT` and `INSERT` alone; `SetLimit` itself inserts a cell entry from inside a bound transaction. The build-time rule `query-relation` is what prevents a module's query from naming schema `kernel`; the trigger `organizations_guard` limits what a write to `kernel.organizations` may do. No test attempts such a query from a bound transaction.
+The global tables have no row-level policy. At database level, a transaction bound to an Organization can read and write `kernel.organizations`, `kernel.audit_outbox` and the others: the application login holds `SELECT`, `INSERT`, `UPDATE` and `DELETE` on them (`grants.sql`), except the tables that only grow (`kernel.cell_entries`), where the grant is `SELECT` and an `INSERT` that leaves `txn_at` to the database; `SetLimit` itself inserts a cell entry from inside a bound transaction. The build-time rule `query-relation` is what prevents a module's query from naming schema `kernel`; the trigger `organizations_guard` limits what a write to `kernel.organizations` may do. No test attempts such a query from a bound transaction.
 
 ### Work across Organizations
 
-Code that runs bound to no Organization takes one of three forms.
+Code that runs bound to no Organization takes one of five forms.
 
 | Form | What runs | Event recorded |
 |---|---|---|
-| `admin.Global(ctx, cell, reason, fn)` | A write or listing of the global tables, and the table list of the catalog | One `kernel.cell_entries` row with the reason, in the same transaction, before `fn`; `ErrNoReason` for an empty reason |
+| `admin.Global(ctx, cell, reason, fn)` | A change or listing of the global tables | One `kernel.cell_entries` row with the reason, in the same transaction, before `fn`; `ErrNoReason` for an empty reason |
+| `admin.Housekeep(ctx, cell, fn)` | Repeated bookkeeping: heartbeats, turns of the round, schedules and singletons, the sweep's listing of the Organizations being deleted, expired keys, the table list of the catalog | None: it changes nothing an auditor asks about, and would fill the trail |
+| `admin.ReadGlobal(ctx, cell, fn)` | A read-only look across Organizations by the jobs part | None |
 | `Cell.unbound` (internal) | `GetByID`, `GetBySlug`, `ForPrincipal` and `Pending`, read-only | None: the lookup is on the path of every request |
 | `data.TxOptions{Unbound: true}` | `VerifySchema` and the migration check, read-only; the migration runner uses its own connection | None |
 
-The rule `global-work` limits who may call `admin.Global`, and the reasons in use are in [Tenancy API](../../reference/tenancy-api.md#global-work-reasons). The rule `unbound-transaction` limits who may pass `Unbound`. None of the three sees a row of a walled table.
+The rule `global-work` limits who may call `admin.Global`, `admin.ReadGlobal` and `admin.Housekeep`, and the reasons in use are in [Tenancy API](../../reference/tenancy-api.md#global-work-reasons). The rule `unbound-transaction` limits who may pass `Unbound`. None of them sees a row of a walled table.
 | TEN-14 | The owner login, which owns every table, is held by the wall too: bound to no Organization it reads no row, changes none and inserts none, and bound to Organization A it reads only A's rows and cannot insert a row of another Organization or move a row to one | Database: forced row-level security | `TestTheOwnerChecksEachFindTheirOwnLooseness`, `TestTheOwnerCannotSwitchRowSecurityOff` (the wall suite, `internal/testlib/wall`; `kernel/data/migrate_test.go`) |
 | TEN-15 | The context `InOrg` gives its function says whether the transaction is at `read committed` (`ReadsCommitted`), where each statement sees everything committed before it began; any other context says no | Code (`withIsolation`) | `TestTheDoorSaysWhetherItsTransactionReadsWhatIsCommitted` |
 

@@ -28,11 +28,12 @@ question: "How are the rows of a deleted Organization removed?"
 
 1. `batch` is `opts.BatchSize`, or `data.BulkChunk` (1000) when that is not above zero.
 2. `GetByID`. State `deleted` returns `Done` with nothing removed. A state other than `deleting` returns `ErrInvalidState`.
-3. `sweptTables` calls `Tables`, which is global work with the reason `catalogue.list_tables`. It keeps every table with `org_id` that the application login can delete from; one with `org_id` and no `id` returns `ErrNoIDColumn`. A table the application cannot delete from (the insert-only tables of the ledger) is skipped, so a deleted Organization still holds its entries there; no sweep removes them, and no retention job exists yet.
+3. `sweptTables` calls `Tables`, which reads the catalog on the write login and records nothing. It keeps every table with `org_id`; one with no `id` returns `ErrNoIDColumn`. The tables the pinned list `data.AppendOnly` marks erased (the ledger) go to a second list for step 7. Any other table the application login cannot delete from, and a table on the list that is kept, returns `ErrCannotSweep` before a row is deleted.
 4. Pass: for each table, `sweepTable` runs batches. Each batch is `inOrg` in sweep mode, running `kernel.sweep_batch(schema, table, batch)`. A batch that removes fewer than `batch` rows ends the table.
 5. If `MaxBatches` is above zero and the call has run that many batches, return with `Done` false.
 6. Repeat the pass until a whole pass removes nothing. The door refuses writers to a deleting Organization, so the repeat does not wait for writers. It catches rows that a concurrent sweeper had not yet committed when this pass read the table.
-7. `finishDeletion` moves the Organization to `deleted`; `Done` is true.
+7. `sweepLedger` deletes the ledger the same way, on `Config.OwnerPool`, through the same door in sweep mode, until a pass removes nothing. With no owner pool it runs `LedgerHoldsRows` and returns `ErrNoOwnerPool` when the Organization still has ledger rows.
+8. `finishDeletion` moves the Organization to `deleted`; `Done` is true.
 
 `kernel.sweep_batch(target_schema, target_table, batch_size)`:
 
@@ -90,7 +91,6 @@ A table with `n` rows of the Organization takes `floor(n / batch) + 1` batches i
 | `data.BulkChunk` | 1000 | `kernel/data/bulk.go` |
 | `SweepOptions.BatchSize` | 0 means `BulkChunk` | `sweep.go` |
 | `SweepOptions.MaxBatches` | 0 means no limit | `sweep.go` |
-| Reason of the table listing | `catalogue.list_tables` | `tables.go` |
 
 ## Errors
 
@@ -98,6 +98,8 @@ A table with `n` rows of the Organization takes `floor(n / batch) + 1` batches i
 |---|---|
 | `ErrNotFound`, `ErrNotHere` | No such Organization, or it lives in another cell |
 | `ErrInvalidState` | The Organization is not `deleting` |
+| `ErrCannotSweep` | A table of Organizations the application cannot delete from is not one the list says the sweep erases |
+| `ErrNoOwnerPool` | The Organization has ledger rows and the cell has no pool on the owner login |
 | `ErrNoIDColumn` | A table with `org_id` has no `id` |
 | `data.ErrLockTimeout` | A batch waited longer than 5 s for the exclusive lock |
 

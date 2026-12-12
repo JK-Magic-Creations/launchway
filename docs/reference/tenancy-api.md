@@ -34,7 +34,10 @@ The package a module imports. Match every error with `errors.Is`.
 | `OrganizationIDFromContext(ctx)` | func | The id a context carries, and whether it carries one |
 | `IsDuplicate(err)` | func | A unique index or constraint refused the row |
 | `IsNoRows(err)` | func | A query that must return one row returned none |
-| `IsRefusedValue(err)` | func | A CHECK or NOT NULL refused the row |
+| `IsRefusedValue(err)` | func | A CHECK or NOT NULL refused the row; not a row no partition takes |
+| `IsNoPartition(err)` | func | No partition of the table takes the row: the months ahead ran out, the server's fault |
+| `IsViolation(err)` | func | The database refused the statement by one of its rules, as against a lost connection or a time-out |
+| `AppendOnlyTables()` | func | The names of the tables that only grow, from the data layer's pinned list |
 | `IsWallViolation(err)` | func | A row-level policy refused the write |
 | `NotHereError` | type | `ErrNotHere` with the `HomeCell` name |
 
@@ -59,11 +62,13 @@ The package that can name any Organization. Only the tenancy part and the test h
 
 | Identifier | Kind | Meaning |
 |---|---|---|
-| `New(Config)` | func | Makes a `Cell`; errors `ErrNoPool`, `ErrNoCell`, `ErrNoClock` |
-| `Config` | type | `Name`, `Pool`, `ReadPool`, `Clock` |
+| `New(Config)` | func | Makes a `Cell`; errors `ErrNoPool`, `ErrNoCell`, `ErrNoClock`, `ErrNoOwnerPool` (an owner pool that is not on the owner login) |
+| `Config` | type | `Name`, `Pool`, `ReadPool`, `OwnerPool`, `Clock`, `Participants`, `CellRecorder` |
 | `Cell` | type | One cell: its name, pools and trail |
 | `OrgScope(o)` | func | The `Scope` of an Organization |
 | `Global(ctx, cell, reason, fn)` | func | Runs `fn` bound to no Organization and records the reason |
+| `ReadGlobal(ctx, cell, fn)` | func | Runs `fn` read-only, bound to no Organization, and records nothing |
+| `Housekeep(ctx, cell, fn)` | func | Runs `fn` bound to no Organization and records nothing: repeated bookkeeping only |
 | `ValidateSlug` | func | Says why a slug is refused |
 | `CanStep(from, to)` | func | Whether the line of states allows the step |
 | `States()` | func | The four states |
@@ -72,7 +77,7 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `CreateParams` | type | `Slug`, `Key`, `By` (a uuid, the principal that asks) |
 | `ListParams`, `Page` | type | `After`, `State`, `PageSize`; `Items`, `Next` |
 | `Principal` | type | Interface with `OrganizationID() uuid.UUID` |
-| `Table` | type | `Schema`, `Name`, `HasScope`, `HasID`, `Walled` |
+| `Table` | type | `Schema`, `Name`, `HasScope`, `HasID`, `Walled`, `CanDelete` |
 | `SweepOptions`, `SweepResult` | type | `BatchSize`, `MaxBatches`; `Removed`, `Batches`, `Done` |
 | `TrailEntry` | type | `ID`, `At`, `Cell`, `Kind`, `ActorKind`, `OperatorRef`, `SubjectOrg`, `Facts`, `Sum`; read by `Cell.Trail` |
 | `CellEntry`, `CellRecorder` | type | One entry of the trail and the interface that writes it: `RecordCell(ctx, tx, CellEntry)` |
@@ -85,23 +90,27 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `Create(ctx, CreateParams)` | `organization.create` | `ErrInvalidSlug`, `ErrReservedSlug`, `ErrInvalidKey`, `ErrConflict` |
 | `GetByID`, `GetBySlug`, `ForPrincipal` | | `ErrNotFound`, `ErrNotHere` |
 | `List(ctx, ListParams)` | `organization.list` | |
+| `Deleting(ctx, after)` | None: the sweep's listing of the Organizations being deleted | |
 | `Suspend`, `Resume` | `organization.suspend`, `organization.resume` | `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
 | `BeginDeletion` | `organization.begin_deletion` | `ErrDeletionRefused`, `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
-| `Sweep(ctx, id, SweepOptions)` | `organization.end_deletion` at the end; `catalogue.list_tables` for the table list | `ErrInvalidState`, `ErrNoIDColumn`, `ErrNotFound`, `ErrNotHere`, `ErrParticipantMissing` |
+| `Sweep(ctx, id, SweepOptions)` | `organization.end_deletion` at the end | `ErrInvalidState`, `ErrNoIDColumn`, `ErrCannotSweep`, `ErrNoOwnerPool`, `ErrNotFound`, `ErrNotHere`, `ErrParticipantMissing` |
 | `SetLimit(ctx, org, key, amount)` | None: runs inside `InOrg` in operate mode and writes the event `organization.set_limit` itself | `ErrInvalidLimit`, `ErrGone`, `ErrNotFound` |
 | `ReserveSlug(ctx, word, reason)` | `organization.reserve_slugs` | `ErrInvalidSlug` |
-| `ClearExpiredCreateKeys(ctx, batch)` | `organization.clear_create_keys` | |
-| `Tables(ctx)` | `catalogue.list_tables` | |
+| `ClearExpiredCreateKeys(ctx, batch)` | None: bookkeeping (`Housekeep`) | |
+| `Tables(ctx)` | None: a read of the catalog on the write login | |
 | `Trail(ctx, after, n)` | None: a read of `kernel.cell_entries` | |
 
 ### Global work reasons
 
-Every use of global work records one of these reasons as the kind of an entry of `kernel.cell_entries`: `organization.create`, `organization.list`, `organization.suspend`, `organization.resume`, `organization.begin_deletion`, `organization.end_deletion`, `organization.reserve_slugs`, `organization.clear_create_keys` and `catalogue.list_tables`. `organization.set_limit` is also an event reason, but `SetLimit` writes it inside `InOrg`, not through global work. The wall suite adds `wall.unbound_look` in its own test database.
+Every use of global work records one of these reasons as the kind of an entry of `kernel.cell_entries`: `organization.create`, `organization.list`, `organization.suspend`, `organization.resume`, `organization.begin_deletion`, `organization.end_deletion` and `organization.reserve_slugs`; the jobs part adds `jobs.register_schedules`. `organization.set_limit` is also an event reason, but `SetLimit` writes it inside `InOrg`, not through global work. The wall suite adds `wall.unbound_look` in its own test database.
 
 | Error | Returned when |
 |---|---|
 | `ErrNoPool`, `ErrNoCell`, `ErrNoClock` | `New` lacks a part |
 | `ErrNoIDColumn` | A table with `org_id` has no `id` |
 | `ErrParticipantMissing` | `Sweep` of an Organization whose deletion recorded a participant this cell lacks |
+| `ErrCannotSweep` | `Sweep` found a table of Organizations the application cannot delete from that the pinned list does not say the sweep erases |
+| `ErrNoOwnerPool` | `Sweep` found ledger rows of the Organization and the cell has no pool on the owner login |
+| `ErrTrailHasNoMonth` | Global work in a month no partition of the installation's trail takes |
 | `ErrInvalidSlug`, `ErrReservedSlug`, `ErrInvalidKey` | Create input refused |
 | `ErrNoReason` | Global work with an empty reason |

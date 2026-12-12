@@ -58,7 +58,9 @@ A **closed list** names every package that may use a capability. A test or a rul
 |---|---|---|---|
 | Import `kernel/data` | `kernel/data`, `kernel/tenancy`, `cmd/server`, `tools/migcheck`, `internal/testlib` | `TestTheDataLayerHasExactlyTheseImporters` | `main` |
 | Import `kernel/tenancy/admin` (rule `tenancy-admin`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`, `internal/testlib/wall/example`; `kernel/jobs/operate`; `kernel/api` and `cmd/server` on `api` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main`, `api` |
-| Call `admin.Global` (rule `global-work`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`; `kernel/jobs/operate` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main` |
+| Call `admin.Global`, `admin.ReadGlobal` or `admin.Housekeep` (rule `global-work`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`; `kernel/jobs/operate` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main` |
+| Put the actor and the call in the context (rule `actor-context`) | `kernel/jobs/operate`; in tests, `kernel/records`, `kernel/records/entry`, `kernel/tenancy` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `records` |
+| Make an `entry.Kind` from text that is not a constant (rule `records-kinds`) | `kernel/records` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `records` |
 | Call `tenancy.InOrg` in product code (rule `org-door`) | `kernel/tenancy`, `kernel/tenancy/internal/core`, `kernel/api/internal/door`, and the wall suite packages | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `api` |
 | Import `kernel/jobs/operate` (rule `jobs-operate`) | `kernel/jobs`, `kernel/jobs/operate` | `TestEveryRuleHasAFixtureThatIsRefused` | `main` |
 | Call `admin.PlatformWork` (rule `platform-work`) | `kernel/tenancy`, `kernel/tenancy/admin`, `kernel/api` | `TestEveryRuleHasAFixtureThatIsRefused` | `api` |

@@ -14,7 +14,7 @@ question: "How does an Organization change state and get deleted?"
 
 ## Problem and scope
 
-An Organization has a state, and the state decides what the [door](wall.md#what-admit-decides) serves. This page covers the four states and who may step between them, how a step is ordered against running writers, creation with idempotency keys, the deletion sweep, stored limits and the audit outbox.
+An Organization has a state, and the state decides what the [door](wall.md#what-admit-decides) serves. This page covers the four states and who may step between them, how a step is ordered against running writers, creation with idempotency keys, the deletion sweep, stored limits and the installation's trail of global work (`kernel.cell_entries`).
 
 Out of scope: who may ask for a step. The request path that will carry that decision is not built; on `main` the caller is the code that holds `admin.Cell`.
 
@@ -31,7 +31,7 @@ Out of scope: who may ask for a step. The request path that will carry that deci
 | LIFE-7 | `Tables` reads the catalog at each `Sweep` call; a table needs no registration | Code (`Tables`) | `TestTheSweepFindsTheTablesFromTheCatalogue`, `TestTablesListsEveryTableWithWhatTheSweepNeedsToKnow` |
 | LIFE-8 | A slug follows one grammar in code and in the table, and the words reserved for product addresses are refused for a new Organization only | Database: `organizations_slug_check`, trigger constraint `organizations_slug_reserved`; code `ValidateSlug` | `TestTheCodeAndTheTableAgreeOnTheGrammarOfASlug`, `TestEveryReservedWordIsRefusedByTheTableOnceTheCellHasSeededIt`, `TestAReservedWordCanBeAddedLaterAndBlocksOnlyNewOrganizations` |
 | LIFE-9 | A create repeated with the same key by the same principal returns the first Organization; another principal never gets it | Database: `UNIQUE (principal_ref, idem_key)` | `TestACreateThatIsRetriedReturnsTheSameOrganization`, `TestAnotherPrincipalReplayingAKeyNeverGetsTheFirstOrganization` |
-| LIFE-10 | Global work and its audit event commit together or not at all | Code (`global`), one transaction | `TestTheEventOfGlobalWorkCommitsWithTheWorkAndOnlyWithIt` |
+| LIFE-10 | Global work and its entry in the installation's trail commit together or not at all | Code (`global`), one transaction | `TestTheEventOfGlobalWorkCommitsWithTheWorkAndOnlyWithIt` |
 | LIFE-11 | A participant that refuses stops the start of a deletion, and the Organization keeps its state, its rows and its writers | Code (`BeginDeletion`, `Participant.Refuse` under the exclusive lock, before the step commits) | `TestAParticipantRefusesTheDeletionAndNothingChanges`, `TestASuspendedOrganizationIsAskedTheSame`, `TestAParticipantThatPanicsLeavesTheOrganizationAsItWas` |
 | LIFE-12 | A sweep deletes no row while a participant has not erased what it keeps, and asks the participants in the order of the configuration | Code (`Sweep`, `Participant.Erase`) | `TestTheSweepDeletesNoRowUntilEveryParticipantHasErased`, `TestAParticipantThatFailsStopsTheSweepWithItsRowsInPlace` |
 | LIFE-13 | The door a participant erases through opens only on an Organization that is being deleted, and a zero `Erasure` opens on nothing | Code (`Erasure.InOrg`, sweep mode) | `TestTheErasureDoorServesOnlyTheOrganizationBeingDeleted`, `TestAZeroErasureOpensNoDoor` |
@@ -43,7 +43,9 @@ Out of scope: who may ask for a step. The request path that will carry that deci
 | LIFE-19 | A row a participant adds when it is asked to erase is removed by the same sweep call: the participants are asked once, before the passes, and the last pass removes nothing | Code (`Sweep`) | `TestAParticipantThatAddsARowOnEveryEraseLeavesNoneBehindTheSweep` |
 | LIFE-20 | Every `Finisher` is told, in order, once the Organization is deleted, and again by every later sweep of it; a failure comes back with `Done` true | Code (`Sweep`, `finished`) | `TestFinishersAreToldOnceTheOrganizationIsDeletedAndAgainUntilTheyAgree` |
 | LIFE-21 | A participant that is a `First` (one that must erase before every other), or is named `FirstName` (a wrapper hides the marker but keeps the name every server records), is refused anywhere but first in the list, and two of them are refused: the cell is not made | Code (`New`, `checkParticipants`, `ErrBadParticipant`) | `TestNewRefusesAParticipantThatMustBeFirstAnywhereElse` |
-| LIFE-21 | A deleted Organization holds no row except in the tables that only ever grow (`kernel.record_entries`, `kernel.record_private`): the application login cannot delete from them, so the sweep skips them and the entries of the Organization stay, readable by nobody through the door, which refuses a deleted Organization | Database: the revokes of the ledger; code (`sweptTables` skips a table the application cannot delete from) | `TestADeletedOrganizationHoldsNoRowExceptInTheTablesThatOnlyGrow` |
+| LIFE-21 | A deleted Organization holds no row in any table, its ledger included; the installation's trail keeps the entry that ends the deletion | Code (`Sweep` deletes the ledger last on the owner login, `Config.OwnerPool`); database: only the owner may delete from the ledger, and only the rows of the Organization it is bound to | `TestADeletedOrganizationHoldsNoRow` |
+| LIFE-22 | A deletion is never finished with rows left behind: a cell with no owner pool stops at ledger rows, and a table of Organizations the application cannot delete from that is not on the pinned list of the tables that only grow stops the sweep | Code (`sweptTables`, `sweepLedger`; `ErrNoOwnerPool`, `ErrCannotSweep`) | `TestASweepWithNoOwnerLoginLeavesTheDeletionUnfinished`, `TestATableTheSweepCannotEmptyStopsTheSweep` |
+| LIFE-23 | Repeated bookkeeping leaves no entry in the trail: heartbeats, turns of the round, schedule firing, singleton holds, the listing of the Organizations being deleted, the read of the catalog and the clearing of expired keys | Code (`Housekeep`, `Deleting`, `Tables`); rule `global-work` keeps `Housekeep` to the same packages as `Global` | `TestTheServersBookkeepingLeavesNoEntryInTheTrail`, `TestTablesListsEveryTableWithWhatTheSweepNeedsToKnow` |
 
 ## Components
 
@@ -113,7 +115,7 @@ sequenceDiagram
 
 `Create` validates the slug and the key (the display name is not the tenancy part's: see [Encryption at rest](../crypt/index.md)), then seeds the reserved words once (`ensureReserved`). Inside one global transaction it looks up the key, inserts the Organization with `home_cell` set to this cell, and inserts the key with an expiry of `CreateKeyTTL`. Two creates with one key can race between the look and the insert: the loser's insert violates the unique key, and the look is repeated once. A key in use that still finds nothing gives `ErrConflict`.
 
-A taken slug gives `ErrConflict`; a reserved slug gives `ErrReservedSlug`. `ClearExpiredCreateKeys(batch)` deletes expired keys in batches.
+A taken slug gives `ErrConflict`; a reserved slug gives `ErrReservedSlug`. `ClearExpiredCreateKeys(batch)` deletes expired keys in batches, through `Housekeep`, so it records nothing.
 
 ### Sweep
 
@@ -122,10 +124,11 @@ A taken slug gives `ErrConflict`; a reserved slug gives `ErrReservedSlug`. `Clea
 1. A `deleted` Organization returns `Done` at once, after telling each `Finisher` again; any state other than `deleting` returns `ErrInvalidState`.
 2. When `erasers` names a participant this cell does not have, the call deletes nothing, asks nobody and returns `ErrParticipantMissing` with the missing names. A participant the cell has and `erasers` does not name is asked like the others: a part added later can only erase more.
 3. It asks each participant of the cell, in order, to erase what it keeps (`Participant.Erase`). While one has more to do, the call ends there with no row deleted and names it in `SweepResult.Waiting`. A participant that fails ends the call with its error.
-4. It reads the walled tables from the catalog. A table with `org_id` and no `id` returns `ErrNoIDColumn`.
-5. For each table it runs `kernel.sweep_batch` until a batch returns fewer than `BatchSize` rows.
-6. It passes over all tables again until a whole pass removes nothing, then moves the Organization to `deleted`. The participants are not asked again in between, so a row one added in step 3 was removed by a pass.
-7. It calls `Finished` on each participant that is a `Finisher`, in order. A failure is returned with `Done` true.
+4. It reads the walled tables from the catalog. A table with `org_id` and no `id` returns `ErrNoIDColumn`. The tables the pinned list `data.AppendOnly` marks erased (the ledger) are set aside for step 7; any other table the application login cannot delete from returns `ErrCannotSweep` before a row is deleted.
+5. For each other table it runs `kernel.sweep_batch` until a batch returns fewer than `BatchSize` rows.
+6. It passes over those tables again until a whole pass removes nothing. The participants are not asked again in between, so a row one added in step 3 was removed by a pass.
+7. It deletes the ledger the same way, last, on the owner pool (`Config.OwnerPool`), bound to the Organization. A cell with no owner pool asks whether the ledger holds rows of the Organization and, when it does, returns `ErrNoOwnerPool`. Then it moves the Organization to `deleted`, which writes the entry that ends the deletion in the installation's trail.
+8. It calls `Finished` on each participant that is a `Finisher`, in order. A failure is returned with `Done` true.
 
 ### Participants
 
@@ -171,11 +174,12 @@ erDiagram
     uuid organization_id
     timestamptz expires_at
   }
-  AUDIT_OUTBOX {
+  CELL_ENTRIES {
     uuid id PK
+    timestamptz txn_at PK
     text cell
-    text reason
-    uuid subject_id
+    text topic
+    uuid subject_org_id
   }
   ORGANIZATION_LIMITS {
     uuid org_id PK
@@ -201,6 +205,9 @@ The columns, constraints and indexes are in [Schema](../../reference/schema.md).
 | Limit set for a deleting Organization | Refused | `ErrGone` | `TestSettingALimitWorksOnASuspendedOrganizationAndNotOnOneBeingDeleted` |
 | A limit key outside the three, or a negative amount | Refused | `ErrInvalidLimit` | `TestALimitThatIsNotOneOrIsNegativeIsRefused` |
 | Global work with no reason or no cell | Refused | `ErrNoReason`, `ErrNoCell` | `TestGlobalWorkNeedsAReasonAndACell` |
+| Global work in a month the trail has no partition for | Refused, nothing changes | `ErrTrailHasNoMonth` | `TestATrailWithNoMonthIsTheServersFaultNotBadInput` |
+| Sweep with ledger rows and no owner pool | No deletion is finished | `ErrNoOwnerPool` | `TestASweepWithNoOwnerLoginLeavesTheDeletionUnfinished` |
+| Sweep with a table of Organizations the application cannot delete from | Nothing deleted | `ErrCannotSweep` | `TestATableTheSweepCannotEmptyStopsTheSweep` |
 
 ## Limits
 
@@ -219,7 +226,7 @@ An Organization's limits are rows of the walled table `kernel.organization_limit
 
 ### Cell entries
 
-`SetLimit` is not global work: it writes its entry inside its own `InOrg` transaction. Each use of global work inserts one row into `kernel.cell_entries` with the cell, the reason as the kind, the actor kind `system`, and, when there is one, the Organization as `subject_org_id`. The ids are UUIDv7, so `Trail(after, n)` returns the entries oldest first. The table is insert only for every login and is partitioned by month on `txn_at`, so there is nothing to trim; the sweep of a deleted Organization leaves its entries. Entries are written through a `CellRecorder`, which the [entry ledger](../ledger/index.md) shares with the entries of Organizations. The first migration's `kernel.audit_outbox` is no longer written.
+`SetLimit` is not global work: it writes its entry inside its own `InOrg` transaction. Each use of global work inserts one row into `kernel.cell_entries` with the cell, the reason as the kind, the actor kind `system`, and, when there is one, the Organization as `subject_org_id`. The ids are UUIDv7, so `Trail(after, n)` returns the entries oldest first. The table is insert only for every login, the owner included, and is partitioned by month on `txn_at`, so there is nothing to trim; the sweep of a deleted Organization leaves its entries, which are the record that it was erased. Bookkeeping that runs over and over goes through `Housekeep`, which records nothing (LIFE-23). Entries are written through a `CellRecorder`, which the [entry ledger](../ledger/index.md) shares with the entries of Organizations. The first migration's `kernel.audit_outbox` is no longer written.
 
 ## Trade-offs
 
@@ -235,7 +242,8 @@ The tests are in `kernel/tenancy/internal/core` and `kernel/tenancy/admin/admin_
 
 ## Known limits
 
-- A deleted Organization is not wholly gone: the entries of its ledger stay (LIFE-21). The sweep deletes as the application login, which holds no right to delete from the tables that only grow, so it leaves them; they are not read by anyone once the Organization is deleted, and nothing yet removes them. Removing them is a task of the owner login that is not built (no retention exists), and until it is, they stay. `kernel.cell_entries` is about the installation and keeps its rows about the Organization too.
+- The server's wiring does not exist yet, so nothing on `main` opens the owner pool the sweep needs for the ledger; until it does, a sweep of an Organization with ledger entries stops with `ErrNoOwnerPool` (LIFE-22).
+- `kernel.cell_entries` is about the installation and keeps its rows about a deleted Organization: ids, times and kinds.
 - `Sweep` removes rows by `(org_id, id)`; what a part keeps outside the database goes through its participant. No part on `main` is a participant, and a server wired without a participant its parts need leaves those things behind.
 - `Refuse` runs while `BeginDeletion` holds one connection of `Pool` and a participant reads on a second connection of `Pool`: with or without a `ReadPool`, the start of a deletion with participants needs two connections of `Pool`, and one process runs one such start at a time. A cell with no participants needs one.
 - The participants are asked once per `Sweep` call, before its passes. `Erase` on another server at the same moment, after this call's last pass, could add a row that the step to `deleted` leaves behind; a participant must add no row.

@@ -70,8 +70,11 @@ Go error values of each part. Match an error with `errors.Is` or `errors.As`: th
 | `ErrNoReason` | Global work was asked for without a reason. | Give a reason. |
 | `ErrNoIDColumn` | A table of Organizations has no `id` column, so the sweep cannot delete it in batches. | Add the column. |
 | `ErrParticipantMissing` | The deletion of the Organization was begun by a server with a participant this server does not have; the error names the missing ones. The sweep deleted nothing. | Wire the server with the participant, or sweep from a server that has it. |
+| `ErrCannotSweep` | A table of Organizations is one the application login may not delete from and is not on the pinned list of the tables that only grow. The sweep deleted nothing. | Give the application the right to delete, or add the table to the list. |
+| `ErrNoOwnerPool` | The Organization still has rows in its ledger and the cell has no pool on the owner login, the only login that may delete them. The deletion is not finished. | Configure `Config.OwnerPool` with `data.OpenOwner`. |
+| `ErrTrailHasNoMonth` | No partition of the installation's trail takes an entry of this month; the global work was not done. | Add the next months. |
 
-The answers a module may ask, from the error's code and never its text: `IsNoRows`, `IsDuplicate`, `IsRefusedValue` and `IsWallViolation`. On `api`, `IsBusy`, `IsTimeout`, `IsConflicting` and `IsOutcomeUnknown` are added.
+The answers a module may ask, from the error's code and never its text: `IsNoRows`, `IsDuplicate`, `IsRefusedValue`, `IsWallViolation`, `IsNoPartition` and `IsViolation`. On `api`, `IsBusy`, `IsTimeout`, `IsConflicting` and `IsOutcomeUnknown` are added.
 
 ### `kernel/jobs`
 

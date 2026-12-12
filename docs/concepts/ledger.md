@@ -17,16 +17,16 @@ An **entry** is one row that says who changed what, through which call, with whi
 
 ## The problem it solves
 
-A record written by separate code after a change drifts from it: the change succeeds and the record is missing, or the record exists for a change that rolled back. A record that a login can update or delete proves nothing. The ledger writes the entry in the transaction of the change, takes the actor and the call from the request and never from the caller, and refuses UPDATE, DELETE and TRUNCATE to every login.
+A record written by separate code after a change drifts from it: the change succeeds and the record is missing, or the record exists for a change that rolled back. A record that a login can update or delete proves nothing. The ledger writes the entry in the transaction of the change, takes the actor and the call from the request and never from the caller, and refuses UPDATE and TRUNCATE to every login and DELETE to every login but the owner, which removes an Organization's ledger only when the Organization itself is deleted.
 
 ## Guarantees
 
 | Guarantee | Meaning | Held by |
 |---|---|---|
 | An entry exists if and only if the change committed. | The entry is written in the caller's transaction. | [REC-1](../architecture/ledger/index.md#invariants) |
-| The caller cannot choose the actor or the call. | They come from the context set at the door. | [REC-2](../architecture/ledger/index.md#invariants) |
+| The caller cannot choose the actor or the call. | They come from the context set by the part that authenticated the caller; for a job, the jobs server. | [REC-2](../architecture/ledger/index.md#invariants), [REC-13](../architecture/ledger/index.md#invariants) |
 | An entry is written only for the transaction's own Organization. | A scope of another Organization is refused. | [REC-3](../architecture/ledger/index.md#invariants) |
-| No login can change or remove an entry. | The grants are SELECT and INSERT, on every partition, now and later. | [REC-4](../architecture/ledger/index.md#invariants) |
+| No login can change an entry, and only a deletion of its Organization removes it. | The grants are SELECT and INSERT, on every partition, now and later; the owner alone may delete, and the sweep of a deleted Organization is the one thing that does. | [REC-4](../architecture/ledger/index.md#invariants), [LIFE-21](../architecture/tenancy/lifecycle.md#invariants) |
 | One Organization cannot read another's entries. | The table is under [the wall](tenancy.md). | [REC-5](../architecture/ledger/index.md#invariants) |
 
 ## How it fits

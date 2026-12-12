@@ -22,15 +22,18 @@ Three packages export the ledger: `kernel/records` (the recorder), `kernel/recor
 | `New(reg, opts...)` | function | `ErrNoRegistry` when `reg` is nil, `ErrNoClock` when no `entry.WithClock` is given |
 | `Query`, `List` | type, function | `Target`, `Actor`, `Kind` (at most one), `From`, `Until`, `Before`, `Limit` |
 | `DefaultPageSize`, `MaxPageSize` | constants | 50, 200 |
+| `CheckHorizon(ctx, tx, now)`, `Horizon` | function, type | How far ahead the months of the tables that only grow run: `End`, `Table`, `Warn` |
+| `WarnMonths`, `ReadyMonths` | constants | 6, 3 |
 | `ErrBadQuery`, `ErrNoRegistry`, `ErrNoClock` | errors | |
+| `ErrNoPartition`, `ErrNotRecorded`, `ErrHorizon` | errors | No partition takes the entry's month (the server's fault); the database refused the insert for another reason; fewer than three months ahead |
 
 ## kernel/records/entry
 
 | Identifier | Kind | Notes |
 |---|---|---|
 | `Entry`, `Ref`, `Row` | types | An entry has a kind, a target, an outcome and facts; `Private`, `Subject` and `Change` are refused |
-| `Actor`, `Call`, `WithActor`, `ActorFrom`, `WithCall`, `CallFrom` | types, functions | The actor and the call of the context |
-| `Kind`, `Outcome`, `ActorKind` | types | `Succeeded`, `Denied`, `Failed`; `ActorPerson`, `ActorService`, `ActorAgent`, `ActorSystem` |
+| `Actor`, `Call`, `WithActor`, `ActorFrom`, `WithCall`, `CallFrom` | types, functions | The actor and the call of the context; rule `actor-context` keeps `WithActor` and `WithCall` to the part that authenticated the caller |
+| `Kind`, `Outcome`, `ActorKind` | types | `Succeeded`, `Denied`, `Failed`; `ActorPerson`, `ActorService`, `ActorStation`, `ActorAgent`, `ActorSystem`, `ActorOperator`, `ActorVendor` |
 | `Actors`, `Vias` | functions | The closed vocabularies |
 | `Recorder`, `CellEntry`, `CellRecorder` | interface, aliases | The interface of `records.Recorder` and `MemoryRecorder` |
 | `Registry`, `NewRegistry`, `Spec`, `Field`, `FieldType` | types | `Declare`, `Freeze`, `Frozen`, `Lookup`, `Kinds`; `FieldString`, `FieldInt`, `FieldBool`, `FieldUUID`, `FieldTime` |
@@ -47,8 +50,8 @@ Three packages export the ledger: `kernel/records` (the recorder), `kernel/recor
 | `Marshal(v)`, `FromJSON(text)` | functions | RFC 8785 form of a Go value, and of JSON text |
 | `Frame(magic, fields...)` | function | Length-prefixed framing for the sum |
 | `MaxSafeInteger` | constant | 2^53 |
-| `ErrNumber`, `ErrString`, `ErrType`, `ErrTooLong` | errors | |
+| `ErrNumber`, `ErrString`, `ErrType`, `ErrTooLong`, `ErrDuplicateKey` | errors | `FromJSON` also refuses a lone surrogate or invalid UTF-8 (`ErrString`) and an integer beyond 2^53 (`ErrNumber`) |
 
 ## Trail of the cell
 
-`tenancy.CellEntry`, `tenancy.CellRecorder` and `tenancy.TrailEntry` are in the [tenancy API](tenancy-api.md); `Cell.Trail` reads them.
+`tenancy.CellEntry`, `tenancy.CellRecorder` and `tenancy.TrailEntry` are in the [tenancy API](tenancy-api.md); `Cell.Trail` reads them. `admin.Housekeep` runs bookkeeping that leaves no entry, and `admin.ErrTrailHasNoMonth` is an entry no partition takes.

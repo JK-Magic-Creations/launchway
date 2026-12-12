@@ -23,14 +23,22 @@ A part that changes an Organization's data must leave an entry in the same trans
 |---|---|---|---|
 | REC-1 | A change that rolls back leaves no entry, and an entry that cannot be written stops the change. | `Record` takes the caller's transaction and opens none. | `TestAFailedRecordRollsTheCallersChangeBack`, `TestARolledBackChangeLeavesNoEntry` |
 | REC-2 | The actor and the call of an entry are those of the context. | `Entry` has no field for either; `Maker.Row` reads them from the context. | `TestACallerCannotNameTheActorTheCallTheTimeOrTheOrganization` |
-| REC-3 | An entry is written only in a transaction bound to the scope's Organization. | `InTransaction` calls `tenancy.BoundTo`. | `TestRecordOutsideATransactionOrForAnotherOrganizationIsRefused` |
-| REC-4 | No login can update, delete or truncate an entry, on any partition. | The ledger script of the kernel's setup revokes the three rights from the application and the owner after every kernel migration. | `TestTheTablesThatOnlyGrowRefuseUpdateDeleteAndTruncateToEveryLoginOnEveryPartition`, `TestAPartitionMadeLaterIsHeldTheSameWay` |
+| REC-3 | An entry is written only in a transaction bound to the scope's Organization. | The insert itself: the wall's policy refuses a row of another Organization, and the refusal is `entry.ErrWrongOrganization`. | `TestRecordOutsideATransactionOrForAnotherOrganizationIsRefused`, `TestTheOrganizationIsCheckedByTheInsertItself` |
+| REC-4 | No login can update or truncate an entry, on any partition, and none but the owner can delete one: the owner only from the ledger of the Organizations, never from the cell's trail. | The ledger script of the kernel's setup, filled in from the pinned list `data.AppendOnly`, after every kernel migration. | `TestTheTablesThatOnlyGrowRefuseUpdateDeleteAndTruncateToEveryLoginOnEveryPartition`, `TestAPartitionMadeLaterIsHeldTheSameWay`, `TestTheApplicationCannotDeleteTheLedgerOfAnOrganization` |
 | REC-5 | One Organization cannot read or change another's entries. | `kernel.record_entries` and `kernel.record_private` and each partition are registered with `kernel.wall`. | `TestTheWallSuitePassesTheLedger`, `TestTheTablesThatOnlyGrowRefuseUpdateDeleteAndTruncateToEveryLoginOnEveryPartition` |
 | REC-6 | The sum is the form of [the internals page](../../internals/ledger/entries.md#the-sum), and the facts survive the database's round trip byte for byte. | `Row.ComputeSum`, `canon.FromJSON`. | `TestTheSumOfAnEntryMatchesTheGoldenVectors`, `TestFactsReadBackFromJSONBCanonicalizeToTheBytesThatWereHashed` |
 | REC-7 | The writer's clock sets `happened_at` and the database sets `txn_at`, which files the entry into its month. | `Maker.Clock`; the column default `now()`. | `TestAnEntryIsWrittenWithTheActorTheCallAndTheClockOfTheWriter` |
 | REC-8 | The four reads use an index that starts with `org_id` and read one month's partition for a window of a month. | `listEntries*` filters on `org_id` and `txn_at`. | `TestTheFourReadsUseAnIndexLedByTheOrganizationAndPrunePartitions` |
 | REC-9 | The memory recorder answers and keeps what the real one does for the same script. | Both use `entry.Maker`. | `TestTheMemoryRecorderBehavesLikeTheRealOneForTheSameScript` |
 | REC-10 | An undeclared kind or fact, a private field and a controlled kind are refused with distinct errors. | `Registry.Lookup`, `Maker.spec`. | `TestWhatIsRefusedLeavesNothingBehind`, `TestWhatTheKindDoesNotDeclareIsRefused` |
+| REC-11 | Only the database sets `txn_at`: the application login cannot name it in an insert. | Column-level insert grant in the ledger script. | `TestTheApplicationCannotSupplyTheTimeOfTheWritingTransaction` |
+| REC-12 | Writing an entry takes one statement and no lock of its own. | `Record` runs one insert; a frozen registry is read without its lock. | `BenchmarkRecord`, `TestAFrozenRegistryIsReadWithoutItsLock` |
+| REC-13 | Only the part that authenticated the caller puts the actor and the call in the context; a job's handler runs as the system, by way of its job. | Rule `actor-context`; the jobs server stamps the context before a handler runs. | `TestAJobsEntryIsTheSystemsByWayOfTheJob`, `TestTheRecordOfALongJobIsTheSystemsByWayOfTheJob` |
+| REC-14 | A kind is a constant, never text made at run time, outside the records part. | Rule `records-kinds`. | `TestDataBansRefuseViolationsAndPassCompliantCode` |
+| REC-15 | A row whose month has no partition is the server's fault: it never reads as a refused value. | `records.ErrNoPartition`, `admin.ErrTrailHasNoMonth`, `tenancy.IsNoPartition`. | `TestAMonthWithNoPartitionIsTheServersFaultNotBadInput`, `TestATrailWithNoMonthIsTheServersFaultNotBadInput` |
+| REC-16 | The server is not ready with fewer than three months of partitions ahead, and warns with fewer than six. | `records.CheckHorizon`. | `TestTheServerIsNotReadyWhenTheMonthsAheadRunShort`, `TestATableWithNoMonthIsNotReady` |
+| REC-17 | Canonical JSON refuses what it would otherwise change: a repeated key, a lone surrogate, invalid UTF-8 and an integer beyond 2^53. | `canon.FromJSON`. | `TestFromJSONRefusesWhatItWouldOtherwiseChange` |
+| REC-18 | A deleted Organization holds no row, its ledger included. | The sweep deletes the ledger last, on the owner login. | `TestADeletedOrganizationHoldsNoRow` |
 
 ## Components
 
@@ -39,21 +47,24 @@ A part that changes an Organization's data must leave an entry in the same trans
 | Recorder | `kernel/records` | `Record`, `EndCall`, `List`. `New` requires a clock (`ErrNoClock`): only the program's wiring chooses the real one. |
 | Entry types and registry | `kernel/records/entry` | `Entry`, `Actor`, `Call`, `Registry`, `Maker`, `MemoryRecorder`. Imports `kernel/tenancy` and `canon` only. |
 | Canonical form | `kernel/records/canon` | RFC 8785 JSON, `Frame` for the sum. Standard library only. |
-| Queries | `kernel/records/queries`, `kernel/records/internal/recordsdb` | One insert and four reads of `kernel.record_entries`. |
+| Queries | `kernel/records/queries`, `kernel/records/internal/recordsdb` | One insert and four reads of `kernel.record_entries`, and one read of the catalog for the end of the months. |
+| Horizon check | `kernel/records` (`horizon.go`) | `CheckHorizon`: how far ahead the months of the tables that only grow run. |
 | Trail writer | `kernel/tenancy/internal/core` (`cellentry.go`) | `CellRecorder`, the default writer of `kernel.cell_entries`; `entry` re-exports the types. |
-| Setup | `kernel/data/setup/ledger.sql` | The revokes that make the tables insert only. |
+| Setup | `kernel/data/setup/ledger.sql`, `kernel/data/setup/appendonly.go` | The pinned list of the tables that only grow (`AppendOnly`) and the revokes that make them insert only. |
 
 The dependency edges are: `kernel/records` imports `entry`, `canon`, `recordsdb` and `tenancy`; `entry` imports `tenancy` and `canon`; `tenancy` imports `canon`. The cell's writer lives in the tenancy core because `entry` imports `tenancy`, so `tenancy` cannot import `entry`.
 
 ## Mechanism
 
-1. The door puts `entry.WithActor` and `entry.WithCall` on the context.
+1. The part that authenticated the caller puts `entry.WithActor` and `entry.WithCall` on the context. For a job it is the jobs server: the actor is the system by way of a job, the operation is the job's kind and the request its id.
 2. A handler calls `Recorder.Record(ctx, tx, scope, entry)` in its transaction.
-3. `entry.InTransaction` refuses a nil transaction (`ErrNotInTx`) and a transaction not bound to the scope's Organization (`ErrWrongOrganization`).
+3. `Record` refuses a nil transaction (`ErrNotInTx`) and a zero scope (`ErrWrongOrganization`). It does not read the binding: the wall's policy on the insert refuses a row of another Organization, and the refusal comes back as `ErrWrongOrganization`.
 4. `Maker.Row` looks up the kind (`ErrUndeclared`), refuses private fields, a subject, a change or a controlled kind, checks each fact against the declared field (`ErrNotAllowedField`), builds the actor and call from the context, takes the time from the clock and the id from `uuid.NewV7`, and computes the sum.
-5. `recordsdb.InsertEntry` inserts the row. The database sets `txn_at` and chooses the partition.
+5. `recordsdb.InsertEntry` inserts the row in one statement. The database sets `txn_at` and chooses the partition; when no partition takes the month, the error is `ErrNoPartition`.
 6. `EndCall(changed)` does nothing when `changed` is false, and otherwise records one `api.call` entry whose target is the Organization.
-7. Work for no Organization calls `CellRecorder.RecordCell` in its transaction; `Cell.Trail` reads the entries in id order.
+7. Global work for no Organization calls `CellRecorder.RecordCell` in its transaction; `Cell.Trail` reads the entries in id order. Repeated bookkeeping (heartbeats, turns, schedule firing, singleton holds, the catalog read) goes through `admin.Housekeep` and records nothing.
+8. At start-up, and on its periodic check, the server calls `CheckHorizon` with its clock: fewer than six months of partitions ahead sets `Horizon.Warn`; fewer than three is `ErrHorizon` and the server is not ready.
+9. The sweep of an Organization that is being deleted deletes its rows from the ledger last, on the owner login (`Config.OwnerPool`); the cell's trail keeps the entry that ends the deletion.
 
 ## Data model
 
@@ -77,7 +88,10 @@ The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) 
 | `EndCall` with a change and no call | Refused | `entry.ErrNoCall` | `TestEndCallWritesOneCallEntryWhenTheCallChangedAndNothingWhenItDidNot` |
 | Private field or subject | Refused | `entry.ErrPrivateNotAvailable` | `TestWhatIsRefusedLeavesNothingBehind` |
 | Change, or a kind declared controlled | Refused | `entry.ErrControlledNotAvailable` | `TestWhatIsRefusedLeavesNothingBehind` |
-| `txn_at` outside every partition | The database refuses the insert and the change rolls back | a database error | None: the migration covers 24 months and the job that adds more is not built |
+| `txn_at` outside every partition | The database refuses the insert and the change rolls back | `records.ErrNoPartition`, `admin.ErrTrailHasNoMonth` | `TestAMonthWithNoPartitionIsTheServersFaultNotBadInput`, `TestATrailWithNoMonthIsTheServersFaultNotBadInput` |
+| Fewer than three months of partitions ahead | The server is not ready | `records.ErrHorizon` | `TestTheServerIsNotReadyWhenTheMonthsAheadRunShort` |
+| The database refuses the insert for another reason | The change rolls back | `records.ErrNotRecorded` | None: the recorder checks every value the table's constraints check |
+| A sweep with ledger rows and no owner pool | The deletion is not finished | `admin.ErrNoOwnerPool` | `TestASweepWithNoOwnerLoginLeavesTheDeletionUnfinished` |
 | The recorder fails | The change rolls back | the recorder's error | `TestTheMemoryRecorderFailsOnRequestAndSettlesByHand` |
 
 ## Limits
@@ -90,12 +104,14 @@ The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) 
 | Integer fact | at most 2^53 in size | `canon.MaxSafeInteger` |
 | Page of a read | 50 by default, 200 at most | `records.DefaultPageSize`, `records.MaxPageSize` |
 | Partitions | 24 monthly partitions from December 2026 | `0008_records.sql`, `0009_cell_entries.sql` |
+| Months ahead | warn under 6, not ready under 3; a test fails with under 12 from the day it runs | `records.WarnMonths`, `records.ReadyMonths`, `TestTheMigrationsMakeMonthsAtLeastAYearAhead` |
 
 ## Trade-offs
 
 | Decision | Chosen | Not chosen | Reason | Cost accepted |
 |---|---|---|---|---|
-| Append only | A revoke of three rights, repeated after every kernel migration | A trigger that refuses | A grant is checked before any statement runs, for the owner too, and a new partition gets it from the same step | The sweep of a deleted Organization cannot remove its entries; they stay until the owner's maintenance job exists |
+| Append only | A revoke of the rights to change, repeated after every kernel migration, from one pinned list | A trigger that refuses | A grant is checked before any statement runs, for the owner too, and a new partition gets it from the same step | The owner keeps the right to delete from the ledger of the Organizations, for the sweep of a deleted one, held to that Organization by the wall |
+| Bookkeeping | Unrecorded (`admin.Housekeep`) | Recorded like other global work | A heartbeat every few seconds per server would fill the trail, which keeps every row, with entries nobody audits | The trail does not show when a server was alive |
 | Two clocks | `happened_at` from the writer, `txn_at` from the database | One of them | The database's time cannot be forged and files the entry; the writer's time is testable with a fake clock | Two columns |
 | Memory recorder | Shares `entry.Maker` with the real one | A separate fake | One set of refusals | `entry` carries the logic of the registry |
 | Canonical JSON | Own RFC 8785 code | A library | No dependency in the part the sum depends on | The code is ours to test |
@@ -103,14 +119,15 @@ The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) 
 
 ## Verification
 
-The tests are Go tests; those with a database run against PostgreSQL in the test gate. The wall suite runs on `kernel.record_entries` with a hand-kept call table (`calltable_test.go`), and `TestTheCallTableNamesEveryQuery` fails when a query is missing from it. `kernel.record_private` has no writer, so the suite cannot seed it; the catalog test reads its row security and policy count on every partition instead. The golden vectors in `kernel/records/entry/testdata/sum_vectors.json` were computed by an independent implementation. The tests depend on the database's date lying in the 24 months of partitions.
+The tests are Go tests; those with a database run against PostgreSQL in the test gate. The wall suite runs on `kernel.record_entries` with a hand-kept call table (`calltable_test.go`), and `TestTheCallTableNamesEveryQuery` fails when a query is missing from it. `kernel.record_private` has no writer, so the suite cannot seed it; the catalog test reads its row security and policy count on every partition instead. The golden vectors in `kernel/records/entry/testdata/sum_vectors.json` were computed by an independent implementation. The tests depend on the database's date lying in the 24 months of partitions. `TestTheMigrationsMakeMonthsAtLeastAYearAhead` reads the real date on purpose and fails a year before the last month ends.
 
 ## Known limits
 
 - No seal: a removed row is not detected by the platform, and the ledger is not tamper-evident.
 - No check that declared kinds match the code that records them.
 - `kernel.record_private` has no writer, and a person's data cannot yet be kept apart from the entry.
-- No anchors, export, retention or job that adds partitions.
-- The sweep of a deleted Organization skips insert-only tables. Its entries in `kernel.record_entries` (and `kernel.record_private`) stay after the deletion: nobody reads them through the door, which refuses a deleted Organization, and nothing removes them until a retention job of the owner login exists. The entry of a deletion is therefore kept; `kernel.cell_entries` about the Organization stays too.
+- No anchors, export or retention.
+- No job adds partitions yet: the months the migrations make end in December 2028, and `CheckHorizon` is the warning. The partition maintainer is a later piece of work; each partition it makes must be registered with the wall and must get the same revokes and column grants as the ledger script gives (the script runs after migrations only, so the maintainer must apply them itself).
+- The cell's trail keeps its entries about a deleted Organization (ids, times and kinds), including the end of its deletion.
 - No items, links or change control.
 - The reads by actor and by kind may use the primary key and discard rows when the filter is rare in a month; the plan test requires an index that starts with `org_id` and one partition, not the best index.

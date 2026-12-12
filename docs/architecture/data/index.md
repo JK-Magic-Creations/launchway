@@ -36,12 +36,14 @@ The packages allowed to import `kernel/data` are `kernel/tenancy`, `cmd/server`,
 | DATA-10 | A database address cannot set a setting of the `launchway.` namespace for every connection | Code (`refuseOrgSetting`) | `TestOpenRefusesAnOrganizationSettingInTheAddress` |
 | DATA-11 | A session of the application or read login runs no DDL, and the owner login cannot remove the guard | Database (event trigger `lw_refuse_ddl` in schema `lw_guard`, owned by the administrator) | `TestApplicationLoginRunsNoDDL`, `TestTheOwnerLoginCannotRemoveTheGuard` |
 | DATA-12 | SQL text exists only in `.sql` files and generated code | Gates `sql-text`, `embedded-sql` | `TestDataBansRefuseViolationsAndPassCompliantCode` |
+| DATA-13 | `data.OpenOwner` opens a pool only on the owner login, with the checks `Migrate` makes, and the pool says it is the owner's | Code (`requireOwner` in `OpenOwner`, `Pool.Owner`) | `TestOpenOwnerOpensOnlyTheOwnerLogin` |
 
 ## Components
 
 | Component | Path | Responsibility |
 |---|---|---|
-| `Pool`, `Open`, `Config` | `kernel/data/pool.go` | Owns the connections, applies the timeouts, runs the login check at open |
+| `Pool`, `Open`, `OpenOwner`, `Config` | `kernel/data/pool.go` | Owns the connections, applies the timeouts, runs the login check at open |
+| `AppendOnly` | `kernel/data/setup/appendonly.go` | The pinned list of the tables that only grow, and which of them a deletion erases |
 | `Pool.InTx`, `TxOptions` | `kernel/data/tx.go` | Runs a function in one transaction, classifies the end, optionally reruns |
 | handle | `kernel/data/tx.go` | The three methods and the rows type that gives no connection |
 | `CheckApplicationLogin` | `kernel/data/logins.go`, `queries/logins.sql` | Reads the catalog facts of the session login and refuses excess rights |
@@ -51,23 +53,25 @@ The packages allowed to import `kernel/data` are `kernel/tenancy`, `cmd/server`,
 | `Violation`, `IsNoRows` | `kernel/data/violation.go` | Classifies a database refusal from its code and fields, never its text |
 
 ```mermaid
-%% alt: Code reaches PostgreSQL through one handle on the application login; the read login only reads; the owner login is held by the migration runner alone.
+%% alt: Code reaches PostgreSQL through one handle on the application login; the read login only reads; the owner login is held by the migration runner and by the sweep's deletes from the ledger.
 flowchart LR
   T["kernel/tenancy"] -- "InTx with Check" --> P["Pool"]
   P -- "application login: rows, no DDL" --> PG[("PostgreSQL")]
   T -- "InTx, read-only work" --> R["Pool on the read login"]
   R -- "read login: SELECT only" --> PG
   M["Migrate"] -- "owner login: DDL, grants, ledger" --> PG
+  T -- "sweep of the ledger of a deleted Organization" --> O["Pool on the owner login"]
+  O -- "owner login: delete, bound to one Organization" --> PG
   X["any other package"] -. "refused by import rule: only four packages import kernel/data" .-> P
 ```
 
-*Figure: the owner login has one holder, `Migrate`; modules reach `Pool` only through `kernel/tenancy`.*
+*Figure: the owner login has two holders, `Migrate` and the tenancy part's sweep of the ledger; modules reach `Pool` only through `kernel/tenancy`.*
 
 ### The three logins
 
 | Login | Rights | Who connects | Held by |
 |---|---|---|---|
-| Owner | Owns every schema and table, creates objects, writes the ledger | `Migrate` only; it refuses a different login with `ErrNotOwner` and an owner that can bypass row-level security with `ErrOwnerTooPowerful` | `setup/access.sql` (CREATE on the database), `requireOwner` |
+| Owner | Owns every schema and table, creates objects, writes the ledger of migrations, deletes the ledger of a deleted Organization | `Migrate`, and the sweep through `OpenOwner`; both refuse a different login with `ErrNotOwner` and an owner that can bypass row-level security with `ErrOwnerTooPowerful` | `setup/access.sql` (CREATE on the database), `requireOwner` |
 | Application | CONNECT, USAGE on schemas, `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tables, `USAGE`, `SELECT`, `UPDATE` on sequences, `EXECUTE` on `kernel.bind_for_write` and `kernel.sweep_batch`; `SELECT` only on `kernel.schema_migrations` | The server | `setup/grants.sql`, `setup/ledger.sql`, `lw_refuse_ddl`, `CheckApplicationLogin` |
 | Read | CONNECT, USAGE, `SELECT` on tables and sequences, `default_transaction_read_only = on` | Read-only work through `Config.ReadPool` of the tenancy part | `setup/grants.sql`, `setup/access.sql`, `CheckApplicationLogin` |
 

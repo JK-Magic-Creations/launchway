@@ -24,7 +24,7 @@ question: "How is an entry built, summed, stored and held insert only?"
 | `kernel/records/entry/memory.go` | `MemoryRecorder`, `InTransaction` |
 | `kernel/records/canon/canon.go` | `Marshal`, `FromJSON`, `Frame` |
 | `kernel/tenancy/internal/core/cellentry.go` | `CellEntry`, `CellRecorder`, `CellSum` |
-| `kernel/data/setup/ledger.sql` | The revokes of the insert-only tables |
+| `kernel/data/setup/ledger.sql`, `kernel/data/setup/appendonly.go` | The pinned list of the insert-only tables and their revokes and grants |
 | `kernel/data/migrations/0008_records.sql`, `0009_cell_entries.sql` | The tables and the 24 partitions of each |
 
 ## Algorithm
@@ -53,7 +53,7 @@ question: "How is an entry built, summed, stored and held insert only?"
 
 ### Insert only
 
-`ledger.sql` runs after every kernel migration. For each of the three tables it walks `pg_partition_tree` and revokes UPDATE, DELETE and TRUNCATE from the application and the owner login on the table and each partition, and every right but SELECT from the read login. A partition made by a later migration is therefore covered as soon as that migration is applied. The sweep of tenancy reads `has_table_privilege(current_user, oid, 'DELETE')` for each table (`Table.CanDelete`) and skips a table the application cannot delete from.
+`ledger.sql` runs after every kernel migration. It is filled in from the pinned list `setup.AppendOnly` (two placeholders: every table on the list, and the ones it marks erased). For each table on the list it walks `pg_partition_tree` and, on the table and each partition, revokes UPDATE, DELETE and TRUNCATE from the application and the owner login and every right but SELECT from the read login, grants the application INSERT on every column but `txn_at`, and gives the owner DELETE back on the tables the list marks erased (`record_entries`, `record_private`). A partition made by a later migration is therefore covered as soon as that migration is applied; a partition made any other way is not, which is why the partition maintainer must apply the same grants itself. The sweep of tenancy reads the same list: it deletes the erased tables on the owner login, last, and refuses (`ErrCannotSweep`) any other table of Organizations the application cannot delete from.
 
 ## Transactions and locks
 
