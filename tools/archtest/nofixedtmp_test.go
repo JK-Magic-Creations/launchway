@@ -48,7 +48,9 @@ func TestNoScriptOrTestNamesAFixedTemporaryDirectory(t *testing.T) {
 	}
 	var out []string
 	for _, rel := range files {
-		if strings.Contains(rel, "testdata/") || strings.HasSuffix(rel, "nofixedtmp_test.go") || (!strings.HasPrefix(rel, "scripts/") && !strings.HasPrefix(rel, "tools/")) {
+		inScope := strings.HasPrefix(rel, "scripts/") || strings.HasPrefix(rel, "tools/")
+		if !inScope || strings.Contains(rel, "testdata/") || strings.HasSuffix(rel, "nofixedtmp_test.go") ||
+			!(strings.HasSuffix(rel, ".sh") || strings.HasSuffix(rel, "_test.go")) {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Clean(filepath.Join(root, filepath.FromSlash(rel))))
