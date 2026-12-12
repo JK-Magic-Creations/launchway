@@ -113,8 +113,8 @@ func TestAServerWhoseOnlyWorkerIsInALongJobStillAppliesTheWakesOfItsPart(t *test
 	w.enqueue(w.org("long-a"), "slow", "x")
 	<-started
 	w.enqueueQuietly(w.org("long-b"), "quick", "y")
-	await(t.Context(), t, "the wake of the second Organization to be applied while the only worker is in a long job", func(context.Context) bool {
-		return jobOrgRows(t, w) == 2
+	await(t.Context(), t, "the wake of the second Organization to be applied while the only worker is in a long job", func(ctx context.Context) bool {
+		return jobOrgRowsAt(ctx, t, w) == 2
 	})
 }
 
@@ -261,8 +261,14 @@ func TestLoweringAnOrganizationsLimitDoesNotLoseTheWakeWhenTheJobsThatKeptItFull
 // serverRows is how many rows of servers the cell holds, alive or not.
 func serverRows(t *testing.T, w *world) int {
 	t.Helper()
+	return serverRowsAt(t.Context(), t, w)
+}
+
+// serverRowsAt is serverRows for code that has a context of its own to pass.
+func serverRowsAt(ctx context.Context, t *testing.T, w *world) int {
+	t.Helper()
 	var n int64
-	if err := admin.ReadGlobal(t.Context(), w.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+	if err := admin.ReadGlobal(ctx, w.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		n, err = claimdb.New(tx).CountServers(ctx)
 		return err
 	}); err != nil {

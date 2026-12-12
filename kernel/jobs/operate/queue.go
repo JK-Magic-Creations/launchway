@@ -154,7 +154,7 @@ type Queue struct {
 	// stealCursor is where the batches of the whole round stopped, and batches how many batches have been read; guarded by cursorMu.
 	stealCursor uuid.UUID
 	batches     int
-	share     share
+	share       share
 	// foldAfter is the Organization the last fold of counts stopped at, in each bucket. Guarded by foldMu.
 	foldAfter bucketCursors
 	foldMu    sync.Mutex

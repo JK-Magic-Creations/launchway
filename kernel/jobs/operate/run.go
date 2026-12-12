@@ -210,9 +210,9 @@ func (q *Queue) ended(ctx context.Context, tx tenancy.Tx, c *claimed) error {
 	// The job is already gone from this transaction's view: the Organization was at its limit when the others still running are one
 	// short of it. Two jobs that end at once may both see it and both add a wake, which costs a row.
 	if limit > 1 {
-		running, err := jq.CountRunning(ctx, jobsdb.CountRunningParams{OrgID: org, Cap: clamp32(int(min(limit, 1<<30)))})
-		if err != nil || int64(running)+1 < limit {
-			return err
+		running, cerr := jq.CountRunning(ctx, jobsdb.CountRunningParams{OrgID: org, Cap: clamp32(int(min(limit, 1<<30)))})
+		if cerr != nil || int64(running)+1 < limit {
+			return cerr
 		}
 	}
 	// The Organization's row is written at once when no one holds it (this is the server's own path, which skips a held row and never

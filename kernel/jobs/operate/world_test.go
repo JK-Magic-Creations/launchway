@@ -279,8 +279,14 @@ func testGlobal(t *testing.T, w *world, fn func(ctx context.Context, tx tenancy.
 // jobOrgRows counts the Organizations in the round.
 func jobOrgRows(t *testing.T, w *world) int {
 	t.Helper()
+	return jobOrgRowsAt(t.Context(), t, w)
+}
+
+// jobOrgRowsAt is jobOrgRows for code that has a context of its own to pass.
+func jobOrgRowsAt(ctx context.Context, t *testing.T, w *world) int {
+	t.Helper()
 	var n int64
-	err := admin.ReadGlobal(t.Context(), w.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+	err := admin.ReadGlobal(ctx, w.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		n, err = claimdb.New(tx).CountRound(ctx)
 		return err
 	})

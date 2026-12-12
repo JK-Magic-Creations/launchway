@@ -209,7 +209,7 @@ func TestRandomRequestsServersKilledFoldsAndSuspensionsLoseNoJobAndLeaveTheCount
 	s.kill(ctx, runs[len(runs)-1])
 	runs = runs[:len(runs)-1]
 	s.waitUntil(w, started, phase*4)
-	await(ctx, t, "the servers that live to remove the rows of the killed ones", func(context.Context) bool { return serverRows(t, w) == len(runs) })
+	await(ctx, t, "the servers that live to remove the rows of the killed ones", func(ctx context.Context) bool { return serverRowsAt(ctx, t, w) == len(runs) })
 	await(ctx, t, "the job that held the killed server's worker to run again on another", func(context.Context) bool { return s.pins.Load() >= 2 })
 	close(s.stop)
 	for _, task := range tasks {
@@ -366,6 +366,27 @@ func (s *soak) verify(t *testing.T) {
 		}
 	}
 	t.Logf("%d jobs committed, %d rolled back, the longest wait %d claims of the %d the servers made", len(s.committed), len(s.rolledBack), longest, total)
+	s.verifyEffects(t)
+	if longest > maxClaimsAJobMayWait {
+		t.Errorf("a job waited through %d of the %d claims the servers made, more than %d (seed %d)", longest, total, maxClaimsAJobMayWait, s.seed)
+	}
+	for _, e := range []string{"claim", "wake", "record failure", "release job", "fold counts", "stop"} {
+		if n := w.obs.errors(e); n != 0 {
+			t.Errorf("%d errors of %q (seed %d): %v", n, e, s.seed, w.obs.texts(e))
+		}
+	}
+	for _, sc := range s.scopes {
+		if st := w.stats(sc); st != (Stats{}) {
+			t.Errorf("%s has %+v left (seed %d)", sc.Organization().Slug(), st, s.seed)
+		}
+	}
+	checkCounts(t, w, s.scopes...)
+}
+
+// verifyEffects checks what the jobs did: each committed job wrote exactly one note, each long one ran, and no job of a request that was
+// rolled back ran. The caller holds mu.
+func (s *soak) verifyEffects(t *testing.T) {
+	t.Helper()
 	written := map[string]int{}
 	for _, sc := range s.scopes {
 		for _, note := range notes(t, sc) {
@@ -387,26 +408,50 @@ func (s *soak) verify(t *testing.T) {
 			t.Errorf("job %d of a request that was rolled back ran %d times (seed %d)", n, s.ran[n], s.seed)
 		}
 	}
-	if longest > maxClaimsAJobMayWait {
-		t.Errorf("a job waited through %d of the %d claims the servers made, more than %d (seed %d)", longest, total, maxClaimsAJobMayWait, s.seed)
-	}
-	for _, e := range []string{"claim", "wake", "record failure", "release job", "fold counts", "stop"} {
-		if n := w.obs.errors(e); n != 0 {
-			t.Errorf("%d errors of %q (seed %d): %v", n, e, s.seed, w.obs.texts(e))
+}
+
+// enqueueAll adds the jobs of a request: the ordinary ones and, when there is one, a long one.
+func (s *soak) enqueueAll(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, jobs []int, long int) error {
+	for _, n := range jobs {
+		if _, err := s.w.q.Enqueue(ctx, tx, scope, "work", n); err != nil {
+			return err
 		}
 	}
-	for _, sc := range s.scopes {
-		if st := w.stats(sc); st != (Stats{}) {
-			t.Errorf("%s has %+v left (seed %d)", sc.Organization().Slug(), st, s.seed)
-		}
+	if long > 0 {
+		_, err := s.w.q.Enqueue(ctx, tx, scope, "long", long)
+		return err
 	}
-	checkCounts(t, w, s.scopes...)
+	return nil
+}
+
+// record notes what became of a request's jobs: committed, or rolled back.
+func (s *soak) record(tenant int, jobs []int, long int, committed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if committed {
+		claims := s.w.obs.roundsNow()["claim"]
+		for _, n := range jobs {
+			s.committed[n] = true
+			s.commitAt[n] = claims
+			s.tenantOf[n] = tenant
+		}
+		if long > 0 {
+			s.longCommitted[long] = true
+		}
+		return
+	}
+	for _, n := range jobs {
+		s.rolledBack[n] = true
+	}
+	if long > 0 {
+		s.rolledBack[long] = true
+	}
 }
 
 // request is one request of a random tenant: it adds one to three jobs and then commits at once, stays open for a while, or is rolled
 // back.
 func (s *soak) request(ctx context.Context, rng *prng) error {
-	scopes, w := s.scopes, s.w
+	scopes := s.scopes
 	tenant := 0
 	if rng.IntN(2) == 0 {
 		tenant = rng.IntN(len(scopes))
@@ -422,15 +467,8 @@ func (s *soak) request(ctx context.Context, rng *prng) error {
 		long = int(s.next.Add(1))
 	}
 	err := tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		for _, n := range jobs {
-			if _, err := w.q.Enqueue(ctx, tx, scope, "work", n); err != nil {
-				return err
-			}
-		}
-		if long > 0 {
-			if _, err := w.q.Enqueue(ctx, tx, scope, "long", long); err != nil {
-				return err
-			}
+		if err := s.enqueueAll(ctx, tx, scope, jobs, long); err != nil {
+			return err
 		}
 		if err := wait.For(ctx, "a request that stays open", time.Duration(hold*8)*time.Millisecond); err != nil {
 			return err
@@ -440,30 +478,11 @@ func (s *soak) request(ctx context.Context, rng *prng) error {
 		}
 		return nil
 	})
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err == nil {
-		claims := w.obs.roundsNow()["claim"]
-		for _, n := range jobs {
-			s.committed[n] = true
-			s.commitAt[n] = claims
-			s.tenantOf[n] = tenant
-		}
-		if long > 0 {
-			s.longCommitted[long] = true
-		}
-		return nil
+	s.record(tenant, jobs, long, err == nil)
+	if err != nil && !errors.Is(err, errSoakRollback) && !errors.Is(err, tenancy.ErrSuspended) && ctx.Err() == nil {
+		return err
 	}
-	for _, n := range jobs {
-		s.rolledBack[n] = true
-	}
-	if long > 0 {
-		s.rolledBack[long] = true
-	}
-	if errors.Is(err, errSoakRollback) || errors.Is(err, tenancy.ErrSuspended) || ctx.Err() != nil {
-		return nil
-	}
-	return err
+	return nil
 }
 
 // waitProgress waits for one job to run, or a moment.
