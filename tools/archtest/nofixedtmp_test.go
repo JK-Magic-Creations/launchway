@@ -1,6 +1,7 @@
 package archtest
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,11 +29,10 @@ func fixedTempFindings(rel, text string) []string {
 			continue
 		}
 		bad := false
-		switch {
-		case strings.HasSuffix(rel, "_test.go"):
+		if strings.HasSuffix(rel, ".go") {
 			bad = fixedTempInTest.MatchString(line)
-		case strings.HasSuffix(rel, ".sh"):
-			// the sandbox's own mount points are the one place the name is needed
+		} else {
+			// a script of any kind (shell, .mjs, one with no extension); the sandbox's own mount points are the one place the name is needed
 			bad = fixedTempInScript.MatchString(line) && !strings.Contains(line, "--tmpfs")
 		}
 		if bad {
@@ -62,6 +62,9 @@ func TestNoScriptOrTestNamesAFixedTemporaryDirectory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if isBinaryText(data) {
+			continue
+		}
 		out = append(out, fixedTempFindings(rel, string(data))...)
 	}
 	if len(out) > 0 {
@@ -90,13 +93,16 @@ func TestFixedTemporaryDirectoryRuleRefusesEachForm(t *testing.T) {
 	}
 }
 
-// judgedForFixedTemp says whether a tracked path is a script or a test of the gates: the only files this check reads.
+// judgedForFixedTemp says whether a tracked path is read: everything under scripts/ and tools/ but the check's own file and test data.
+// What is binary is passed over by its content (see isBinaryText), never by its name.
 func judgedForFixedTemp(rel string) bool {
 	if !strings.HasPrefix(rel, "scripts/") && !strings.HasPrefix(rel, "tools/") {
 		return false
 	}
-	if strings.Contains(rel, "testdata/") || strings.HasSuffix(rel, "nofixedtmp_test.go") {
-		return false
-	}
-	return strings.HasSuffix(rel, ".sh") || strings.HasSuffix(rel, "_test.go")
+	return !strings.Contains(rel, "testdata/") && !strings.HasSuffix(rel, "nofixedtmp_test.go")
+}
+
+// isBinaryText says whether a file's content is not text: a NUL byte in its first 8 KiB.
+func isBinaryText(data []byte) bool {
+	return bytes.IndexByte(data[:min(len(data), 8192)], 0) >= 0
 }
