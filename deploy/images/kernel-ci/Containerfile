@@ -1,0 +1,46 @@
+# The image every step of .launchway/pipeline.yaml runs in. Build it with `make kernel-ci-image` (the tool versions come from
+# the Makefile, the Go release from go.mod), scan it, push it to the installation's own registry and name it by digest in the
+# pipeline file. Nothing is installed or downloaded when a step runs: the pinned gate tools are in the image, built here and
+# checked against the Go checksum database (go install) or a pinned SHA-256 (shellcheck).
+ARG GO_IMAGE=docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
+
+FROM ${GO_IMAGE} AS tools
+ARG GO_TOOLCHAIN
+ARG GOLANGCI_LINT_VERSION
+ARG GOVULNCHECK_VERSION
+ARG GO_LICENSES_VERSION
+ARG GITLEAKS_VERSION
+ARG GOIMPORTS_VERSION
+ARG MISSPELL_VERSION
+ARG SQLC_VERSION
+ARG SHELLCHECK_VERSION
+RUN apt-get update \
+	&& apt-get install --no-install-recommends --yes xz-utils=5.8.1-1+deb13u2 \
+	&& apt-get clean
+COPY scripts/security/install-shellcheck.sh /usr/local/bin/install-shellcheck.sh
+RUN set -eu; \
+	mkdir -p /out/bin /out/stamps; \
+	install_go_tool() { \
+		GOBIN=/out/bin GOWORK=off GOFLAGS= GOTOOLCHAIN=local go install "$2@$3"; \
+		touch "/out/stamps/$1-$3-$GO_TOOLCHAIN"; \
+	}; \
+	[ "$(go env GOVERSION)" = "$GO_TOOLCHAIN" ] || { echo "the image's Go is $(go env GOVERSION), go.mod names $GO_TOOLCHAIN" >&2; exit 1; }; \
+	install_go_tool golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint "$GOLANGCI_LINT_VERSION"; \
+	install_go_tool govulncheck golang.org/x/vuln/cmd/govulncheck "$GOVULNCHECK_VERSION"; \
+	install_go_tool go-licenses github.com/google/go-licenses/v2 "$GO_LICENSES_VERSION"; \
+	install_go_tool gitleaks github.com/zricethezav/gitleaks/v8 "$GITLEAKS_VERSION"; \
+	install_go_tool goimports golang.org/x/tools/cmd/goimports "$GOIMPORTS_VERSION"; \
+	install_go_tool misspell github.com/golangci/misspell/cmd/misspell "$MISSPELL_VERSION"; \
+	install_go_tool sqlc github.com/sqlc-dev/sqlc/cmd/sqlc "$SQLC_VERSION"; \
+	sh /usr/local/bin/install-shellcheck.sh /out/bin; \
+	touch "/out/stamps/shellcheck-$SHELLCHECK_VERSION"
+
+FROM ${GO_IMAGE}
+RUN apt-get update \
+	&& apt-get install --no-install-recommends --yes \
+		xz-utils=5.8.1-1+deb13u2 bubblewrap=0.12.0-1~deb13u1 git=1:2.47.3-0+deb13u1 make=4.4.1-2 \
+	&& apt-get clean
+COPY --from=tools /out /opt/kernel-ci/tools
+RUN useradd --create-home --uid 10001 --shell /bin/sh ci
+USER 10001:10001
+WORKDIR /workspace

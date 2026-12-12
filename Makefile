@@ -9,6 +9,9 @@ export GIT_TERMINAL_PROMPT := 0
 export SSH_ASKPASS_REQUIRE := never
 
 SHELL := /bin/sh
+
+# Every go command, tool builds and go-licenses included, runs with the exact toolchain go.mod names (scripts/ci/toolchain.sh).
+export GOTOOLCHAIN := $(or $(shell sh scripts/ci/toolchain.sh print),$(error no exact Go toolchain: see the message above))
 .DEFAULT_GOAL := help
 
 # The gates, in the order `make check` runs them: the quick ones first, then the tests.
@@ -36,23 +39,35 @@ TOOLBIN := $(TOOLS)/bin
 STAMPS := $(TOOLS)/stamps
 export PATH := $(TOOLBIN):$(PATH)
 
-TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION) $(STAMPS)/govulncheck-$(GOVULNCHECK_VERSION) \
-	$(STAMPS)/go-licenses-$(GO_LICENSES_VERSION) $(STAMPS)/gitleaks-$(GITLEAKS_VERSION) \
-	$(STAMPS)/goimports-$(GOIMPORTS_VERSION) $(STAMPS)/misspell-$(MISSPELL_VERSION) \
-	$(STAMPS)/shellcheck-$(SHELLCHECK_VERSION) $(STAMPS)/sqlc-$(SQLC_VERSION)
+TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(GOTOOLCHAIN) $(STAMPS)/govulncheck-$(GOVULNCHECK_VERSION)-$(GOTOOLCHAIN) \
+	$(STAMPS)/go-licenses-$(GO_LICENSES_VERSION)-$(GOTOOLCHAIN) $(STAMPS)/gitleaks-$(GITLEAKS_VERSION)-$(GOTOOLCHAIN) \
+	$(STAMPS)/goimports-$(GOIMPORTS_VERSION)-$(GOTOOLCHAIN) $(STAMPS)/misspell-$(MISSPELL_VERSION)-$(GOTOOLCHAIN) \
+	$(STAMPS)/shellcheck-$(SHELLCHECK_VERSION) $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN)
 
 # The gate tools of this repository (tools/doccheck, tools/covercheck, tools/lintfilter, tools/protect, tools/walltable) are built once, with the pinned
 # tools, into bin/tools/bin, and a gate runs that binary: no gate tool is compiled from a build cache that the tests
-# of the same run could have written. The stamp is keyed by the content of tools/, so it is rebuilt when they change.
+# of the same run could have written. The stamp is keyed by the content of tools/ and by the toolchain, so it is rebuilt when either changes
+# (a tool built by another Go finds that Go's library, which go-licenses needs, in a place that is not this toolchain's).
 GATE_TOOLS := doccheck covercheck lintfilter protect walltable
 GATE_KEY := $(shell find tools -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
-GATE_STAMP := $(STAMPS)/gate-tools-$(GATE_KEY)
+GATE_STAMP := $(STAMPS)/gate-tools-$(GATE_KEY)-$(GOTOOLCHAIN)
 $(GATE_STAMP):
 	@mkdir -p $(STAMPS) $(TOOLBIN)
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check prepush judge tools warm gates generate $(GATES)
+.PHONY: help check prepush judge tools toolchain warm gates generate kernel-ci-image $(GATES)
+
+# The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
+# installation's own registry and name it by digest in .launchway/pipeline.yaml.
+IMAGE ?= localhost/kernel-ci:$(GOTOOLCHAIN)
+kernel-ci-image:
+	podman build -f deploy/images/kernel-ci/Containerfile -t $(IMAGE) \
+		--build-arg GO_TOOLCHAIN=$(GOTOOLCHAIN) --build-arg GOLANGCI_LINT_VERSION=$(GOLANGCI_LINT_VERSION) \
+		--build-arg GOVULNCHECK_VERSION=$(GOVULNCHECK_VERSION) --build-arg GO_LICENSES_VERSION=$(GO_LICENSES_VERSION) \
+		--build-arg GITLEAKS_VERSION=$(GITLEAKS_VERSION) --build-arg GOIMPORTS_VERSION=$(GOIMPORTS_VERSION) \
+		--build-arg MISSPELL_VERSION=$(MISSPELL_VERSION) --build-arg SQLC_VERSION=$(SQLC_VERSION) \
+		--build-arg SHELLCHECK_VERSION=$(SHELLCHECK_VERSION) .
 
 help:
 	@echo "make check     every gate, with the time each took: $(GATES)"
@@ -72,7 +87,11 @@ prepush: check
 gates:
 	@echo $(GATES)
 
-tools: $(TOOL_STAMPS) $(GATE_STAMP)
+# Fails at once, with the reason, when the toolchain go.mod names cannot be run.
+toolchain:
+	@sh scripts/ci/toolchain.sh check
+
+tools: toolchain $(TOOL_STAMPS) $(GATE_STAMP)
 
 # Compile everything the gates compile, so the judge can seed the build cache of a run from this cache (which only
 # the judge's trusted step writes). Nothing is run: the test binaries are built and not started.
@@ -82,11 +101,15 @@ warm: tools
 	go test -race -cover -vet=off -count=1 -run '^$$' $(TEST_PACKAGES)
 	go test -race -vet=off -count=1 -run '^$$' ./tools/archtest
 
+# The step image carries the pinned tools (deploy/images/kernel-ci/Containerfile), each with a stamp that names its version and the
+# toolchain it was built with. A tool that is there with exactly this version and toolchain is copied; anything else is installed.
+PREBUILT := /opt/kernel-ci/tools
+
 # $(call go-tool,name,version,module path)
 define go-tool
-$(STAMPS)/$(1)-$(2):
-	@mkdir -p $(STAMPS)
-	GOBIN=$(TOOLBIN) GOWORK=off GOFLAGS= go install $(3)@$(2)
+$(STAMPS)/$(1)-$(2)-$(GOTOOLCHAIN):
+	@mkdir -p $(STAMPS) $(TOOLBIN)
+	$(if $(wildcard $(PREBUILT)/stamps/$(1)-$(2)-$(GOTOOLCHAIN)),cp -p $(PREBUILT)/bin/$(1) $(TOOLBIN)/$(1),GOBIN=$(TOOLBIN) GOWORK=off GOFLAGS= go install $(3)@$(2))
 	@touch $$@
 endef
 $(eval $(call go-tool,golangci-lint,$(GOLANGCI_LINT_VERSION),github.com/golangci/golangci-lint/v2/cmd/golangci-lint))
@@ -98,14 +121,14 @@ $(eval $(call go-tool,sqlc,$(SQLC_VERSION),github.com/sqlc-dev/sqlc/cmd/sqlc))
 $(eval $(call go-tool,misspell,$(MISSPELL_VERSION),github.com/golangci/misspell/cmd/misspell))
 
 $(STAMPS)/shellcheck-$(SHELLCHECK_VERSION):
-	@mkdir -p $(STAMPS)
-	sh scripts/security/install-shellcheck.sh $(TOOLBIN)
+	@mkdir -p $(STAMPS) $(TOOLBIN)
+	$(if $(wildcard $(PREBUILT)/stamps/shellcheck-$(SHELLCHECK_VERSION)),cp -p $(PREBUILT)/bin/shellcheck $(TOOLBIN)/shellcheck,sh scripts/security/install-shellcheck.sh $(TOOLBIN))
 	@touch $@
 
 # ---- the gates ---------------------------------------------------------------------------------
 
 # gofmt and goimports would change nothing.
-fmt: $(STAMPS)/goimports-$(GOIMPORTS_VERSION)
+fmt: $(STAMPS)/goimports-$(GOIMPORTS_VERSION)-$(GOTOOLCHAIN)
 	sh scripts/quality/go-hygiene.sh fmt
 
 vet:
@@ -133,11 +156,11 @@ judge-e2e: tools
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.
 # The call tables of the wall suite (tools/walltable) are generated from the same sqlc output, one for each module's queries
 # package (found from sqlc.yaml, not listed here), and checked by the same gate.
-generated: $(STAMPS)/sqlc-$(SQLC_VERSION) $(GATE_STAMP)
+generated: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	sh scripts/quality/generated.sh
 	$(TOOLBIN)/walltable -check
 
-generate: $(STAMPS)/sqlc-$(SQLC_VERSION) $(GATE_STAMP)
+generate: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	sqlc generate
 	$(TOOLBIN)/walltable
 
@@ -152,24 +175,24 @@ arch:
 	@cat $(ARCH_REPORT)
 	$(TOOLBIN)/covercheck quality/rules.json < $(ARCH_REPORT)
 
-lint: $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION) $(GATE_STAMP)
+lint: $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	sh scripts/quality/lint-go.sh
 
 lint-shell: $(STAMPS)/shellcheck-$(SHELLCHECK_VERSION)
 	sh scripts/quality/lint-shell.sh
 
 # Relative links and anchors in the Markdown, and spelling.
-docs: $(STAMPS)/misspell-$(MISSPELL_VERSION) $(GATE_STAMP)
+docs: $(STAMPS)/misspell-$(MISSPELL_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	$(TOOLBIN)/doccheck .
 	sh scripts/quality/spell.sh
 
-vulncheck: $(STAMPS)/govulncheck-$(GOVULNCHECK_VERSION)
+vulncheck: $(STAMPS)/govulncheck-$(GOVULNCHECK_VERSION)-$(GOTOOLCHAIN)
 	sh scripts/security/vulncheck.sh
 
-licenses: $(STAMPS)/go-licenses-$(GO_LICENSES_VERSION)
+licenses: $(STAMPS)/go-licenses-$(GO_LICENSES_VERSION)-$(GOTOOLCHAIN)
 	sh scripts/security/licenses.sh
 
-secrets: $(STAMPS)/gitleaks-$(GITLEAKS_VERSION)
+secrets: $(STAMPS)/gitleaks-$(GITLEAKS_VERSION)-$(GOTOOLCHAIN)
 	sh scripts/security/secrets.sh
 
 # Every test (except tools/archtest and tools/migcheck, which the arch gate runs) under the race detector, then the

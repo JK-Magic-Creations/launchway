@@ -10,4 +10,9 @@ if [ -z "$allowed" ]; then
 	exit 1
 fi
 cd "$dir"
+# go-licenses finds the standard library by the GOROOT it was built with and `go list` by the one the go command reports; when
+# they are spelled differently (a symlinked install, or a toolchain fetched into the module cache) every standard-library
+# package looks like it has no module. Naming one GOROOT for both makes them agree.
+GOROOT="$(go env GOROOT)"
+export GOROOT
 exec go-licenses check ./... --allowed_licenses="$allowed" --ignore "$(go list -m)"

@@ -17,7 +17,7 @@
 | `secrets` | a secret anywhere in the Git history, on any branch |
 | `test` | a failing test under the race detector, or a package below the coverage floor of `quality/rules.json` (80%). The one package exempt from the floor is a package whose every `.go` file is on the generated-files list of `quality/rules.json` (the list `make generated` verifies): one hand-written file, a test file too, and the floor applies again |
 
-`tools/archtest` and `tools/migcheck` run once, in `arch`; `test` runs everything else. The migration check parses with PostgreSQL's own parser through cgo, so building it needs a C compiler (the pinned pipeline image, `golang:1.27.4`, has one) and a throwaway PostgreSQL (`scripts/ci/test-postgres.sh`, a service of the pipeline step).
+`tools/archtest` and `tools/migcheck` run once, in `arch`; `test` runs everything else. The migration check parses with PostgreSQL's own parser through cgo, so building it needs a C compiler (the pinned pipeline image, `golang:1.27.5`, has one) and a throwaway PostgreSQL (`scripts/ci/test-postgres.sh`, a service of the pipeline step).
 
 ## What `arch` refuses, and what to do instead
 
@@ -116,6 +116,10 @@ The judge cannot protect the file that runs it, so the trust root sits outside t
 - run the judge, and so the change's check, in a sandbox: a separate user or read-only mounts of everything but the run's own directories, a private `/tmp`, read-only caches (a cache the tests can write is a cache they can poison), a control group that is killed afterwards (a process that leaves its session survives the judge's own cleanup), no credentials, and egress limited to the module proxy. The tests of a change are code that runs there; the judge can check what they left behind but not what they read or sent. `scripts/ci/judge.sh` uses bubblewrap when it finds it and says so on its first line.
 
 Everything that remains possible from inside a change is a change to a protected path, and each of those needs the owner.
+
+### The Go toolchain
+
+Every gate runs with the exact Go release `go.mod` names, never the Go the host happens to have: `scripts/ci/toolchain.sh` reads the `go` line (which must be an exact release, `go X.Y.Z`) and the Makefile, `scripts/ci/go-env.sh` and the judge export it as `GOTOOLCHAIN` for every go command, tool builds, `go-licenses` and the judge's runs included. `make tools` fails first, with the reason, when that toolchain cannot be run. The toolchain is fetched once, with network access, into the module cache (`golang.org/toolchain@...`); the judge does that in its trusted step, before it closes the network of a run, so the sandbox uses that copy. The pinned tools are installed under a name that includes the toolchain, so a tool built by another Go is never reused (go-licenses finds the standard library through the Go it was built with). `TestToolchainIsTheOneGoModNames` (in `tools/archtest`, gate `arch`) fails when the running toolchain is not the one `go.mod` names, and `TestStepImageIsBuiltOnTheToolchainGoModNames` when the step image's base is another release or not pinned by digest. Raising the release is a protected change: a release that `govulncheck` reports as vulnerable in its standard library fails the `dependencies` step until `go.mod` names the fixed one.
 
 ### Running on the platform
 

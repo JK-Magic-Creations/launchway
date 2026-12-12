@@ -212,9 +212,11 @@ const (
 // never the change's. They are in the pipeline file, which the platform takes from the target branch, and not in a script
 // of the change.
 var judgeSetupLines = map[string]bool{
-	`if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow; fi`: true,
-	`git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main'`:                   true,
-	`git show refs/remotes/origin/main:scripts/ci/judge.sh > /tmp/judge-of-main.sh`:                    true,
+	`git rev-parse --git-dir >/dev/null 2>&1 || { echo 'judge: the step has no git checkout (no .git in the workspace); the platform must give the step a checkout with an origin remote that can read main' >&2; exit 1; }`: true,
+	`git remote get-url origin >/dev/null 2>&1 || { echo 'judge: the checkout has no remote named origin; the platform must give it one that can read main' >&2; exit 1; }`:                                                  true,
+	`if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin || { echo 'judge: cannot fetch the full history from origin' >&2; exit 1; }; fi`:                                    true,
+	`git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main' || { echo 'judge: cannot fetch main from origin; the judge needs main to compare the change against' >&2; exit 1; }`:                     true,
+	`git show refs/remotes/origin/main:scripts/ci/judge.sh > /tmp/judge-of-main.sh || { echo 'judge: main has no scripts/ci/judge.sh' >&2; exit 1; }`:                                                                        true,
 }
 
 // judgeStepFindings requires the judge step to exist, to be the first step of the file and to run only the judge
@@ -255,7 +257,7 @@ func judgeLineFinding(step, line string) string {
 	case line == "" || strings.HasPrefix(line, "#"):
 		return ""
 	case step == judgeStep && line != judgeLine && !judgeSetupLines[line]:
-		return "step judge runs " + line + ", and only " + judgeLine + " (after the three setup lines) is allowed"
+		return "step judge runs " + line + ", and only " + judgeLine + " (after the setup lines) is allowed"
 	case step != judgeStep && (strings.Contains(line, "scripts/ci/judge.sh") || strings.Contains(line, "judge-of-main.sh") || line == "make judge"):
 		return "step " + step + " runs the judge, which only step judge may"
 	}

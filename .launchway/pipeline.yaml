@@ -30,9 +30,9 @@ supersede: true
 # The server's login is a superuser that the test helper uses only to make the three database logins and the databases; the tests
 # connect as the application login. Not credentials of anything.
 containers:
-  # Go 1.27.4, by digest: the image every step runs in.
+  # Go 1.27.5, by digest: the image every step runs in.
   go:
-    image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
+    image: docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
   test-postgres:
     image: docker.io/library/postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
     service: true
@@ -61,9 +61,11 @@ steps:
     description: The gates of the target branch judge this change; protected paths need the owner's approval
     container: go
     run: |
-      if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow; fi
-      git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
-      git show refs/remotes/origin/main:scripts/ci/judge.sh > /tmp/judge-of-main.sh
+      git rev-parse --git-dir >/dev/null 2>&1 || { echo 'judge: the step has no git checkout (no .git in the workspace); the platform must give the step a checkout with an origin remote that can read main' >&2; exit 1; }
+      git remote get-url origin >/dev/null 2>&1 || { echo 'judge: the checkout has no remote named origin; the platform must give it one that can read main' >&2; exit 1; }
+      if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin || { echo 'judge: cannot fetch the full history from origin' >&2; exit 1; }; fi
+      git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main' || { echo 'judge: cannot fetch main from origin; the judge needs main to compare the change against' >&2; exit 1; }
+      git show refs/remotes/origin/main:scripts/ci/judge.sh > /tmp/judge-of-main.sh || { echo 'judge: main has no scripts/ci/judge.sh' >&2; exit 1; }
       sh /tmp/judge-of-main.sh refs/remotes/origin/main
     resources: { cpu: 2, cpu_limit: 3, memory: 4Gi, memory_limit: 8Gi }
     timeout: 40m
@@ -79,7 +81,7 @@ steps:
         fallback: none
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile], text: tools }
+        key: { files: [Makefile, go.mod], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -98,7 +100,7 @@ steps:
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile], text: tools }
+        key: { files: [Makefile, go.mod], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -132,7 +134,7 @@ steps:
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile], text: tools }
+        key: { files: [Makefile, go.mod], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -146,7 +148,7 @@ steps:
     cache:
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile], text: tools }
+        key: { files: [Makefile, go.mod], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -165,7 +167,7 @@ steps:
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile], text: tools }
+        key: { files: [Makefile, go.mod], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -184,7 +186,7 @@ steps:
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile], text: tools }
+        key: { files: [Makefile, go.mod], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -198,7 +200,7 @@ steps:
     cache:
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile], text: tools }
+        key: { files: [Makefile, go.mod], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -212,7 +214,7 @@ steps:
     cache:
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile], text: tools }
+        key: { files: [Makefile, go.mod], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -235,7 +237,7 @@ steps:
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile], text: tools }
+        key: { files: [Makefile, go.mod], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh

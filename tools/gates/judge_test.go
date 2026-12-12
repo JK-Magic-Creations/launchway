@@ -13,6 +13,19 @@ import (
 
 const judgeScript = "scripts/ci/judge.sh"
 
+// repoGoVersion is the release this repository's go.mod names: the judge runs a fixture with the toolchain its go.mod names, so
+// a fixture names the one that is already there (no download in a run with no network).
+func repoGoVersion(t *testing.T) string {
+	t.Helper()
+	for _, line := range strings.Split(repoFile(t, "go.mod"), "\n") {
+		if version, ok := strings.CutPrefix(line, "go "); ok {
+			return strings.TrimSpace(version)
+		}
+	}
+	t.Fatal("go.mod has no go line")
+	return ""
+}
+
 // A fixture repository whose gate fails when forbidden.txt exists. Main holds the judge.
 const fixtureRules = `{
   "coverage_floor": 80,
@@ -55,7 +68,7 @@ func judgeFixtureFiles(t *testing.T) map[string]string {
 		"quality/rules.json": fixtureRules,
 		".launchway/p.yaml":  "image: a\n",
 		".gitignore":         "bin/\n",
-		"go.mod":             "module example.invalid/f\n\ngo 1.27.4\n",
+		"go.mod":             "module example.invalid/f\n\ngo " + repoGoVersion(t) + "\n",
 		"go.sum":             "example.invalid/x v1.0.0 h1:aaaa=\n",
 		"app.txt":            "one\n",
 	}
@@ -478,7 +491,7 @@ func TestJudgeRefusesAChangeThatEditsTheModuleCache(t *testing.T) {
 	if err := os.MkdirAll(modDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	gomod := "module example.invalid/dep\n\ngo 1.27.4\n"
+	gomod := "module example.invalid/dep\n\ngo " + repoGoVersion(t) + "\n"
 	archive := new(bytes.Buffer)
 	zw := zip.NewWriter(archive)
 	for name, body := range map[string]string{"go.mod": gomod, "dep.go": "package dep\n"} {
@@ -500,7 +513,7 @@ func TestJudgeRefusesAChangeThatEditsTheModuleCache(t *testing.T) {
 	}
 	env := []string{"GOPROXY=file://" + proxy, "GOSUMDB=off", "GOMODCACHE=" + t.TempDir(), "GOFLAGS=-modcacherw"}
 	files := judgeFixtureFiles(t)
-	files["go.mod"] = "module example.invalid/f\n\ngo 1.27.4\n\nrequire example.invalid/dep v1.0.0\n"
+	files["go.mod"] = "module example.invalid/f\n\ngo " + repoGoVersion(t) + "\n\nrequire example.invalid/dep v1.0.0\n"
 	files["go.sum"] = ""
 	files["app.go"] = "package app\n\nimport _ \"example.invalid/dep\"\n"
 	repo := gitRepo(t, files)

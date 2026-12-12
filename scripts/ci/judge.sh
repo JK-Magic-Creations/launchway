@@ -240,8 +240,10 @@ gobin="$(command -v go)" || die "go is not installed"
 gopath="$(dirname "$gobin")"
 mkdir -p "$gomodcache"
 
+# The probe is the real invocation (a new /proc and /dev included): a container that can create user namespaces but not mount a
+# procfs has no sandbox, and the judge says so instead of failing every gate.
 sandbox=none
-if [ "${JUDGE_SANDBOX:-auto}" != none ] && command -v bwrap >/dev/null 2>&1 && bwrap --ro-bind / / --unshare-pid true 2>/dev/null; then
+if [ "${JUDGE_SANDBOX:-auto}" != none ] && command -v bwrap >/dev/null 2>&1 && bwrap --ro-bind / / --unshare-pid --proc /proc --dev /dev true 2>/dev/null; then
 	sandbox=bwrap
 fi
 echo "judge: the run is isolated with: $sandbox"
@@ -294,6 +296,11 @@ reap() {
 	done
 }
 
+# toolchain_of DIR: the toolchain go.mod of DIR names, or local when DIR has none (then no go command needs one).
+toolchain_of() {
+	if [ -f "$1/go.mod" ]; then awk '$1 == "go" { print "go" $2; exit }' "$1/go.mod"; else echo local; fi
+}
+
 # clean_run ISOLATED GOCACHE GOMODCACHE HOME TMP COMMAND...: only the variables named here exist for the command.
 clean_run() {
 	cr_isolated="$1" cr_gocache="$2" cr_gomod="$3" cr_home="$4" cr_tmp="$5"
@@ -309,7 +316,7 @@ clean_run() {
 	if [ "$cr_isolated" = yes ] && [ -n "${pg_url:-}" ]; then set -- "LAUNCHWAY_TEST_POSTGRES=$pg_url" "$@"; fi
 	if [ "$cr_isolated" = yes ]; then set -- "JUDGE_RUN_TOKEN=$judgetoken.$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')" "$@"; fi
 	set -- env -i "PATH=$gopath:/usr/local/bin:/usr/bin:/bin" "HOME=$cr_home" "TMPDIR=$cr_tmp" "GOTMPDIR=$cr_tmp" \
-		"GOCACHE=$cr_gocache" "GOMODCACHE=$cr_gomod" "GOTOOLCHAIN=${GOTOOLCHAIN:-local}" "GOWORK=off" "LC_ALL=C.UTF-8" \
+		"GOCACHE=$cr_gocache" "GOMODCACHE=$cr_gomod" "GOTOOLCHAIN=$(toolchain_of .)" "GOWORK=off" "LC_ALL=C.UTF-8" \
 		"GIT_CONFIG_NOSYSTEM=1" "GIT_CONFIG_GLOBAL=/dev/null" "LAUNCHWAY_JUDGE=1" "$@"
 	if [ "$cr_isolated" = yes ]; then isolate "$@"; else "$@"; fi
 }
@@ -359,7 +366,7 @@ trusted_step() {
 	fi
 	mkdir -p "$bt_gocache" "$bt_gomod" "$bt_tree/bin"
 	if (cd "$bt_tree" && make --no-print-directory -n tools >/dev/null 2>&1); then
-		bt_key="$(g rev-parse "$rulesrev:Makefile")-$(g rev-parse --quiet --verify "$rulesrev:scripts" || echo none)-$(g rev-parse --quiet --verify "$rulesrev:tools" || echo none)"
+		bt_key="$(g rev-parse "$rulesrev:Makefile")-$(g rev-parse --quiet --verify "$rulesrev:scripts" || echo none)-$(g rev-parse --quiet --verify "$rulesrev:tools" || echo none)-$(g rev-parse "$rulesrev:go.mod")"
 		if [ "$sandbox" = bwrap ]; then toolstore="$cache/tools/$bt_key"; else toolstore="$state/tools"; fi
 		if [ ! -e "$toolstore/.complete" ]; then
 			echo "judge: building the gate tools (a trusted step, before any code of the change runs)"
