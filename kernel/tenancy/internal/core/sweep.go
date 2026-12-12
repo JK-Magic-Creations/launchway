@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/google/uuid"
 
@@ -98,11 +97,7 @@ func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (Swee
 	return res, nil
 }
 
-// firstSwept names the tables the sweep empties before any other: the wrapped keys of the Organization. Once they are gone nothing
-// the Organization sealed can be read by anyone, so a sweep that stops half way leaves nothing readable behind.
-const firstSwept = "kernel.org_keys"
-
-// sweptTables are the tables with rows of Organizations, from the catalogue, the wrapped keys first.
+// sweptTables are the tables with rows of Organizations, from the catalogue.
 func (c *Cell) sweptTables(ctx context.Context) ([]Table, error) {
 	all, err := c.Tables(ctx)
 	if err != nil {
@@ -118,17 +113,7 @@ func (c *Cell) sweptTables(ctx context.Context) ([]Table, error) {
 			out = append(out, tb)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b Table) int {
-		return keyFirst(a) - keyFirst(b)
-	})
 	return out, nil
-}
-
-func keyFirst(t Table) int {
-	if t.Schema+"."+t.Name == firstSwept {
-		return 0
-	}
-	return 1
 }
 
 // sweepTable deletes batches from one table until one comes back short or the call has used its batches. stop is true when

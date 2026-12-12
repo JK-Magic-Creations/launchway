@@ -69,15 +69,16 @@ func newWorld(t *testing.T, tune func(*crypt.Config)) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cell, url := wall.NewCellAt(t)
-	testlib.Guard(t, url, marker)
-	w := &world{t: t, cell: cell, ring: ring, store: &countingStore{KeyStore: keystore.New()}, clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), logs: &logBuffer{}}
-	w.a, w.b = wall.NewOrganization(t, cell, "org-a"), wall.NewOrganization(t, cell, "org-b")
+	w := &world{t: t, ring: ring, store: &countingStore{KeyStore: keystore.New()}, clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), logs: &logBuffer{}}
 	w.cfg = crypt.Config{Provider: ring, Store: w.store, Refs: crypt.FixedRef("kek-1"), Clock: w.clock, Logger: w.logs.logger()}
 	if tune != nil {
 		tune(&w.cfg)
 	}
 	w.svc = w.build()
+	cell, url := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{w.svc.Participant()}})
+	testlib.Guard(t, url, marker)
+	w.cell = cell
+	w.a, w.b = wall.NewOrganization(t, cell, "org-a"), wall.NewOrganization(t, cell, "org-b")
 	t.Cleanup(func() { testlib.ScanText(t, "the log of the service", w.logs.String(), marker) })
 	return w
 }
@@ -804,5 +805,55 @@ func TestAnotherServerStopsSealingForAnOrganizationThatIsBeingDeletedAtOnce(t *t
 	res, err := w.cell.Sweep(t.Context(), id, admin.SweepOptions{MaxBatches: 1})
 	if err != nil || res.Done {
 		t.Fatalf("one batch of the sweep: %+v, %v", res, err)
+	}
+}
+
+// after is a participant that looks at the keys when its turn comes.
+type after struct {
+	store crypt.KeyStore
+	seen  []crypt.KeyRecord
+}
+
+func (*after) Name() string                                { return "after" }
+func (*after) Refuse(context.Context, tenancy.Scope) error { return nil }
+func (a *after) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error) {
+	err := e.InOrg(ctx, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		a.seen, err = a.store.List(ctx, tx, e.Organization())
+		return err
+	})
+	return true, err
+}
+
+// The keys are a participant of the deletion, listed first: they are destroyed before the next participant, and before the sweep
+// deletes a row.
+func TestTheKeysAreDestroyedBeforeAnythingElseOfADeletedOrganizationIsErased(t *testing.T) {
+	ring, err := crypt.NewKeyring(map[crypt.KeyRef][]byte{"kek-1": keyBytes(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := crypt.New(crypt.Config{Provider: ring, Store: keystore.New(), Refs: crypt.FixedRef("kek-1"), Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	watcher := &after{store: keystore.New()}
+	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{svc.Participant(), watcher}})
+	scope := wall.NewOrganization(t, cell, "org-gone")
+	if err = svc.Provision(t.Context(), scope); err != nil {
+		t.Fatal(err)
+	}
+	id := scope.Organization().ID()
+	if _, err = cell.BeginDeletion(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cell.Sweep(t.Context(), id, admin.SweepOptions{MaxBatches: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if len(watcher.seen) != 2 {
+		t.Fatalf("the next participant saw %d key records, want the 2 that were made", len(watcher.seen))
+	}
+	for _, r := range watcher.seen {
+		if r.State != crypt.StateDestroyed || !r.Wrapped.IsZero() {
+			t.Fatalf("a key was still there when the next participant looked: %v", r.State)
+		}
 	}
 }

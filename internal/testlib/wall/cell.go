@@ -35,7 +35,8 @@ func NewCellAt(t testing.TB, sources ...data.Source) (cell *admin.Cell, appURL s
 	return NewCellWith(t, Pool{}, sources...)
 }
 
-// Pool is how a test sizes the write pool of a cell; a zero field is the pool's default.
+// Pool is how a test sizes the write pool of a cell and says who takes part in the deletion of an Organization; a zero field is
+// the default.
 type Pool struct {
 	// MaxConns is the most connections the pool opens.
 	MaxConns int32
@@ -43,6 +44,8 @@ type Pool struct {
 	IdleInTx time.Duration
 	// AcquireTimeout is how long a transaction waits for a free connection.
 	AcquireTimeout time.Duration
+	// Participants are the parts that take part in the deletion of an Organization, in the order they erase.
+	Participants []tenancy.Participant
 }
 
 // NewCellWith is NewCellAt with the write pool sized as the test says.
@@ -60,7 +63,7 @@ func NewCellWith(t testing.TB, size Pool, sources ...data.Source) (cell *admin.C
 		t.Fatalf("wall: open the read pool: %v", err)
 	}
 	t.Cleanup(read.Close)
-	cell, err = admin.New(admin.Config{Name: "wall", Pool: write, ReadPool: read, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))})
+	cell, err = admin.New(admin.Config{Name: "wall", Pool: write, ReadPool: read, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)), Participants: size.Participants})
 	if err != nil {
 		t.Fatalf("wall: make the cell: %v", err)
 	}
