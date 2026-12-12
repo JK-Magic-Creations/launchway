@@ -2,6 +2,7 @@ package operate
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -241,7 +242,7 @@ func TestAClaimHeldBackByAServerThatStoppedDuringTheSuspensionIsExpiredAfterTheR
 				c.Retry = Retry{Base: time.Second, Limit: time.Second}
 			}
 			w := newWorld(t, func(w *world) { register(t, w, "note", attemptsSeen(&mu, &seen), KindOptions{}) }, tune)
-			a := w.org("gone-" + string(rune('a'+c.attempts)))
+			a := w.org("gone-" + strconv.Itoa(c.attempts))
 			w.enqueue(a, "note", `"a"`, MaxAttempts(c.attempts))
 			claim := claimFrom(t, w.q)
 			if _, err := w.cell.Suspend(t.Context(), a.Organization().ID()); err != nil {
