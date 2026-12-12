@@ -1029,7 +1029,10 @@ func TestJudgeOwnerViewNeverPrintsChangeBytesRaw(t *testing.T) {
 // mounted read-only); without one it can succeed, and then the judge must notice and fail. Either way the judge never passes a
 // run that changed the toolchain.
 func TestJudgeToolchainCannotBeOverwrittenByTheChange(t *testing.T) {
-	tamper := "chmod -R u+w \"$GOROOT/bin\" 2>/dev/null\necho tampered > \"$GOROOT/bin/go\" 2>/dev/null\necho \"toolchain write attempted\"\n"
+	// The binary is replaced by writing a new file and renaming it over the old one, never by writing into it: a write in place is refused
+	// (text file busy) whenever any process happens to be executing the file, which says nothing about the judge and made this test flaky.
+	// What the judge must notice is a changed toolchain, however it was changed.
+	tamper := "chmod -R u+w \"$GOROOT/bin\" 2>/dev/null\necho tampered > \"$GOROOT/bin/go.new\" && mv -f \"$GOROOT/bin/go.new\" \"$GOROOT/bin/go\" 2>/dev/null\necho \"toolchain write attempted\"\n"
 	for _, env := range [][]string{nil, {"JUDGE_SANDBOX=none"}} {
 		name := "sandbox"
 		if env != nil {

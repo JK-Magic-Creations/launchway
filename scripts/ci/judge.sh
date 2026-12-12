@@ -116,7 +116,7 @@ fi
 # state: the judge's own directory. The run sees it read-only (sandbox) or never learns where it is (the judge keeps
 #        what it trusts in shell variables, and recomputes it from Git after the run).
 # run:   the only place the run may write, apart from the build caches. It is not inside, above or beside state.
-cache="${HOME:-/var/tmp}/.cache/launchway-judge"
+cache="${HOME:?the judge keeps its cache under HOME}/.cache/launchway-judge"
 mkdir -p "$cache"
 state="$(mktemp -d "$cache/state.XXXXXX")"
 # run, rungocache, rungomod: the directories of the run now going (see fresh_run). Each run has new ones; nothing flows from a
@@ -439,7 +439,7 @@ clean_run() {
 	# local files (inside it): never ext::, which runs a program.
 	cr_protocols=https
 	if [ "$cr_isolated" = yes ]; then cr_protocols=file:https; fi
-	set -- env -i "PATH=$gopath:/usr/local/bin:/usr/bin:/bin" "HOME=$cr_home" "TMPDIR=$cr_tmp" "GOTMPDIR=$cr_tmp" \
+	set -- /usr/bin/env -i "PATH=$gopath:/usr/local/bin:/usr/bin:/bin" "HOME=$cr_home" "TMPDIR=$cr_tmp" "GOTMPDIR=$cr_tmp" \
 		"GOCACHE=$cr_gocache" "GOMODCACHE=$cr_gomod" "GOROOT=$goroot" "GOTOOLCHAIN=local" "GOENV=off" "GOWORK=off" "GOVCS=*:off" "GIT_ALLOW_PROTOCOL=$cr_protocols" "LC_ALL=C.UTF-8" \
 		"GIT_CONFIG_NOSYSTEM=1" "GIT_CONFIG_GLOBAL=/dev/null" "LAUNCHWAY_JUDGE=1" "$@"
 	if [ "$cr_isolated" = yes ]; then isolate "$@"; else "$@"; fi
