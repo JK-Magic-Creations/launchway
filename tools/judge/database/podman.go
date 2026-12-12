@@ -107,12 +107,17 @@ func (p Podman) Start(ctx context.Context, dir, socketInside string) (Server, fu
 	}
 	name = "judge-db-" + name[:16]
 	stop := p.stopper(name, pwDir)
-	if err := p.run(ctx, name, data, pwDir, sock); err != nil {
+	if err = p.run(ctx, name, data, pwDir, sock); err != nil {
+		return Server{}, nil, errors.Join(err, stop(ctx))
+	}
+	port, err := p.port(ctx, name)
+	if err != nil {
 		return Server{}, nil, errors.Join(err, stop(ctx))
 	}
 	u := url.URL{Scheme: "postgres", User: url.UserPassword(Login, pw), Path: "/postgres",
 		RawQuery: url.Values{"host": {socketInside}, "sslmode": {"disable"}}.Encode()}
-	return Server{Socket: sock, URL: u.String()}, stop, nil
+	tcp := url.URL{Scheme: "postgres", User: url.UserPassword(Login, pw), Host: port, Path: "/postgres", RawQuery: "sslmode=disable"}
+	return Server{Socket: sock, URL: u.String(), TCP: tcp.String()}, stop, nil
 }
 
 // user is the judge's own user and group, which the server runs as, so that every file it writes is the judge's.
@@ -126,10 +131,15 @@ func (p Podman) run(ctx context.Context, name, data, pwDir, sock string) error {
 	if res, err := p.podman(ctx, initdb...); err != nil {
 		return fmt.Errorf("%w: initdb: %s: %w", ErrStart, strings.TrimSpace(string(res.Stderr)), err)
 	}
-	server := append(append([]string{"run", "-d", "--name", name}, common...), "-v", sock+":"+socketIn+":Z",
-		"--health-cmd", "pg_isready -h "+socketIn+" -U "+Login, "--health-interval", "1s", "--health-retries", "600",
+	if err := allowLogins(data); err != nil {
+		return err
+	}
+	// The server has a port on the judge's loopback interface only (podman's own network, published to 127.0.0.1).
+	server := []string{"run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::5432", "--pull=never", "--userns=keep-id", "--user", user(),
+		"-v", data + ":" + dataIn + ":Z", "-v", sock + ":" + socketIn + ":Z",
+		"--health-cmd", "pg_isready -h " + socketIn + " -U " + Login, "--health-interval", "1s", "--health-retries", "600",
 		"--entrypoint", "postgres", Image,
-		"-D", dataIn+"/pg", "-k", socketIn, "-c", "listen_addresses=", "-c", "fsync=off", "-c", "max_connections=500")
+		"-D", dataIn + "/pg", "-k", socketIn, "-c", "listen_addresses=*", "-c", "fsync=off", "-c", "max_connections=500"}
 	if res, err := p.podman(ctx, server...); err != nil {
 		return fmt.Errorf("%w: %s: %w", ErrStart, strings.TrimSpace(string(res.Stderr)), err)
 	}
@@ -137,6 +147,28 @@ func (p Podman) run(ctx context.Context, name, data, pwDir, sock string) error {
 		return fmt.Errorf("%w: it never became ready: %s: %w", ErrStart, strings.TrimSpace(string(res.Stderr)), err)
 	}
 	return nil
+}
+
+// allowLogins lets the run's login in with its password over the socket and the published port, and nothing else.
+func allowLogins(data string) error {
+	root, err := os.OpenRoot(data)
+	if err != nil {
+		return err
+	}
+	return errors.Join(root.WriteFile("pg/pg_hba.conf", []byte("local all "+Login+" scram-sha-256\nhost all "+Login+" all scram-sha-256\n"), 0o600), root.Close())
+}
+
+// port is the loopback address the server's port is published on.
+func (p Podman) port(ctx context.Context, name string) (string, error) {
+	res, err := p.podman(ctx, "port", name, "5432/tcp")
+	if err != nil {
+		return "", fmt.Errorf("%w: no published port: %w", ErrStart, err)
+	}
+	addr := strings.TrimSpace(strings.SplitN(string(res.Stdout), "\n", 2)[0])
+	if !strings.HasPrefix(addr, "127.0.0.1:") {
+		return "", fmt.Errorf("%w: the port is published on %q, not the loopback interface", ErrStart, addr)
+	}
+	return addr, nil
 }
 
 // stopper removes the container and the password file; the second and later calls do nothing.

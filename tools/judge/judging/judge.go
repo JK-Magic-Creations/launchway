@@ -1,4 +1,4 @@
-package main
+package judging
 
 import (
 	"context"
@@ -27,7 +27,7 @@ func judgeMarks() []string { return []string{"scripts/ci/judge.sh", "tools/judge
 
 // judgement is one run of the judge: what it read from Git before any code of the change ran, and what it found.
 type judgement struct {
-	c    config
+	c    Config
 	d    deps
 	o    *output
 	sb   sandbox.Sandbox
@@ -48,12 +48,12 @@ type judgement struct {
 }
 
 // judge runs the judge and returns the exit status of the contract.
-func judge(ctx context.Context, c config, d deps, o *output) (status int) {
+func judge(ctx context.Context, c Config, d deps, o *output) (status int) {
 	git := export.Git{}
-	if err := os.MkdirAll(c.cache, 0o700); err != nil {
+	if err := os.MkdirAll(c.Cache, 0o700); err != nil {
 		return o.die("the judge's cache cannot be made", err)
 	}
-	state, err := os.MkdirTemp(c.cache, "state.")
+	state, err := os.MkdirTemp(c.Cache, "state.")
 	if err != nil {
 		return o.die("the judge's state directory cannot be made", err)
 	}
@@ -69,12 +69,12 @@ func judge(ctx context.Context, c config, d deps, o *output) (status int) {
 	if err = os.Mkdir(git.Home, 0o700); err != nil {
 		return o.die("", err)
 	}
-	src := export.Source{Git: git, Dir: c.dir}
-	base, head, err := src.Check(ctx, c.baseRef, c.probe)
+	src := export.Source{Git: git, Dir: c.Dir}
+	base, head, err := src.Check(ctx, c.BaseRef, c.Probe)
 	if err != nil {
 		return o.die("", err)
 	}
-	if c.probe {
+	if c.Probe {
 		return probe(ctx, src, state, base, head, o)
 	}
 	j := &judgement{c: c, d: d, o: o, state: state, work: filepath.Join(state, "work"), base: base, head: head}
@@ -159,7 +159,7 @@ func (j *judgement) read(ctx context.Context) (int, bool) {
 		}
 	}
 	if j.bootstrap {
-		j.o.say("BOOTSTRAP: " + verdict.Safe(j.c.baseRef) + " has no judge, so this change introduces it and only the owner can approve it")
+		j.o.say("BOOTSTRAP: " + verdict.Safe(j.c.BaseRef) + " has no judge, so this change introduces it and only the owner can approve it")
 	}
 	token, err := randomHex()
 	if err != nil {

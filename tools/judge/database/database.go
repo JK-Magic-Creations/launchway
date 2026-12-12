@@ -19,6 +19,10 @@ type Server struct {
 	// URL is the address a gate uses, with the run's login and password, naming the socket directory as the
 	// gate sees it.
 	URL string
+	// TCP is the same server's address on a port of the judge's loopback interface, for a gate that shares the
+	// host's network: a client sees a connection the server ends the same way the pipeline's server shows it, which
+	// over a socket it does not (a write fails before the server's message is read).
+	TCP string
 }
 
 // Starter starts a server for one run. Stop ends it and removes everything it held; it is safe to call more than once.

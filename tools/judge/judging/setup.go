@@ -1,4 +1,4 @@
-package main
+package judging
 
 import (
 	"context"
@@ -47,7 +47,7 @@ func (j *judgement) tree(entries []export.Entry) gate.Tree {
 }
 
 func (j *judgement) trusted(tree gate.Tree) gate.Trusted {
-	return gate.Trusted{Sandbox: j.sb, Tree: tree, Work: j.work, GoRoot: j.setup.goroot, Proxy: j.c.proxy, Objects: j.repo.Objects()}
+	return gate.Trusted{Sandbox: j.sb, Tree: tree, Work: j.work, GoRoot: j.setup.goroot, Proxy: j.c.Proxy, Objects: j.repo.Objects()}
 }
 
 // prepare makes the toolchain, the gate tools, the gate list, the warm build cache and the module cache: everything
@@ -94,9 +94,9 @@ func (j *judgement) toolchain(ctx context.Context) error {
 		return err
 	}
 	// The copy is kept in the cache, read-only, under its pinned tree hash, and hashed again before every judge uses it.
-	j.setup.goroot = filepath.Join(j.c.cache, "goroot", j.setup.pin.Tree)
+	j.setup.goroot = filepath.Join(j.c.Cache, "goroot", j.setup.pin.Tree)
 	err = cached(j.setup.goroot, func(tmp string) error {
-		return toolchain.Prepare(j.setup.pin, filepath.Join(tmp, "go"), j.c.goroot, filepath.Join(j.c.archives, j.setup.pin.ArchiveName()))
+		return toolchain.Prepare(j.setup.pin, filepath.Join(tmp, "go"), j.c.GoRoot, filepath.Join(j.c.Archives, j.setup.pin.ArchiveName()))
 	})
 	if err != nil {
 		return err
@@ -156,7 +156,7 @@ func cached(dir string, build func(tmp string) error) error {
 // what they are built from), reads its gate list, and fills the module cache of the runs.
 func (j *judgement) trustedSteps(ctx context.Context) error {
 	t := j.trusted(j.tree(j.revAll(j.rulesrev)))
-	toolsMods := filepath.Join(j.c.cache, "tools-gomod")
+	toolsMods := filepath.Join(j.c.Cache, "tools-gomod")
 	if err := os.MkdirAll(toolsMods, 0o700); err != nil {
 		return err
 	}
@@ -164,7 +164,7 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	j.setup.store = filepath.Join(j.c.cache, "tools", key)
+	j.setup.store = filepath.Join(j.c.Cache, "tools", key)
 	j.o.say("the gate tools (a trusted step, before any code of the change runs)")
 	if err = cached(j.setup.store, func(tmp string) error { return t.Tools(ctx, tmp, toolsMods) }); err != nil {
 		return err
@@ -179,7 +179,7 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	j.setup.warm = filepath.Join(j.c.cache, "gocache-warm", warmKey)
+	j.setup.warm = filepath.Join(j.c.Cache, "gocache-warm", warmKey)
 	j.o.say("warming the build cache (a trusted step)")
 	if err := cached(j.setup.warm, func(tmp string) error { return t.Warm(ctx, j.setup.store, tmp, toolsMods) }); err != nil {
 		return err

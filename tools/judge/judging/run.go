@@ -1,0 +1,66 @@
+// Package judging is the judge: it decides whether a change may merge: the gates of the branch it targets, run over the base's
+// protected files and the change's other files, never the change's own gates.
+//
+// The command tools/judge/cmd runs it:
+//
+//	judge [flags] BASE_REF                       BASE_REF is refs/heads/main or refs/remotes/<remote>/main
+//	judge [flags] --protected-changed BASE_REF   prints changed or unchanged, and exits 0
+//
+// It has the contract of scripts/ci/judge.sh (exit statuses 0, 1, 3 and 4, the same verdict rules, the same
+// protected set), and three trusted operations only: export trees from Git (package export), run one gate in a
+// fresh sandbox (packages sandbox and gate), and compare the protected files (package verdict, through
+// tools/protect/check). Nothing of a judged tree is read outside a sandbox except by plain file reads of the files
+// the judge expects there.
+//
+// It differs from judge.sh in two ways, each on purpose. A gate's source is read-only, so a run that writes into it
+// fails on the write (by the command's own exit status) instead of being caught afterwards as an integrity failure.
+// The comparison of the protected files always runs, so a change that fails the base's gates only because it
+// extends the protected set reaches the owner (status 4) where judge.sh, unable to build tools/protect, says 1; a
+// failed base is never status 0 or 3 (verdict TestAFailedBaseIsNeverAPassOrAPlainApproval).
+//
+// It writes, as its last action, bin/judge-summary.json and, when a protected path changed, bin/judge-owner-view.diff:
+// the diff of the protected files only, computed from Git objects before any code of the change ran.
+package judging
+
+import (
+	"context"
+	"io"
+
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/database"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/sandbox"
+)
+
+// Config is what the judge is told, and what it finds on the machine.
+type Config struct {
+	// Probe asks only whether a protected path differs from the merge base.
+	Probe bool
+	// BaseRef is the branch the change targets: refs/heads/main or refs/remotes/<remote>/main.
+	BaseRef string
+	// Dir is the checkout; Cache the judge's own directory, which keeps the toolchain, the tools and the warm build
+	// cache between runs.
+	Dir, Cache string
+	// GoRoot is the host's Go, copied when it is the pinned release; Archives the directory of official Go archives.
+	GoRoot, Archives string
+	// Proxy is the user's module download cache, which the gates read as a module proxy; "" for none.
+	Proxy string
+	// Bwrap and Podman are the programs of the sandbox and of the database servers.
+	Bwrap, Podman string
+}
+
+// Judge runs the judge and returns the exit status of the contract. A database server it started is stopped with
+// stop, a context that the end of ctx does not end, so that a judge being stopped still stops its servers.
+func Judge(ctx, stop context.Context, c Config, stdout, stderr io.Writer) int {
+	o := newOutput(stdout, stderr)
+	env, err := database.HostEnv()
+	if err != nil {
+		return o.die("", err)
+	}
+	d := deps{
+		sandbox: func(ctx context.Context, scratch string) (sandbox.Sandbox, error) {
+			return sandbox.Probe(ctx, c.Bwrap, scratch)
+		},
+		database: database.Podman{Program: c.Podman, Env: env},
+		stopCtx:  stop,
+	}
+	return judge(ctx, c, d, o)
+}

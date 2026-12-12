@@ -1,4 +1,4 @@
-package main
+package judging
 
 import (
 	"bytes"
@@ -66,7 +66,7 @@ func (j *judgement) finish() int {
 
 // write writes bin/judge-summary.json and, when a protected path changed, bin/judge-owner-view.diff in the checkout.
 func (j *judgement) write(d verdict.Decision) error {
-	bin := filepath.Join(j.c.dir, "bin")
+	bin := filepath.Join(j.c.Dir, "bin")
 	if err := os.MkdirAll(bin, 0o750); err != nil {
 		return err
 	}

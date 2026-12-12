@@ -37,6 +37,25 @@ func query(t *testing.T, p database.Podman, srv database.Server, u string) bool 
 	return err == nil
 }
 
+// reachedOnItsPort checks that each run reaches its own server on a port of its own on the loopback interface.
+func reachedOnItsPort(t *testing.T, p database.Podman, a, b database.Server) {
+	t.Helper()
+	if !queryTCP(t, p, a.TCP) || !queryTCP(t, p, b.TCP) || a.TCP == b.TCP {
+		t.Fatalf("a run cannot reach its own server on its port: %q %q", a.TCP, b.TCP)
+	}
+	if tcp, err := url.Parse(a.TCP); err != nil || tcp.Hostname() != "127.0.0.1" {
+		t.Fatalf("the port is not on the loopback interface: %q", a.TCP)
+	}
+}
+
+// queryTCP runs one statement with psql in a container that shares the host's network, through the server's port.
+func queryTCP(t *testing.T, p database.Podman, u string) bool {
+	t.Helper()
+	_, err := proc.Run(t.Context(), proc.Command{Program: p.Program, Env: p.Env, Timeout: proc.MaxTimeout, Args: []string{
+		"run", "--rm", "--pull=never", "--network=host", "--entrypoint", "psql", database.Image, u, "-c", "select 1"}})
+	return err == nil
+}
+
 func start(t *testing.T, p database.Podman) (database.Server, func() error) {
 	t.Helper()
 	srv, stop, err := p.Start(t.Context(), t.TempDir(), "/judge/db")
@@ -76,6 +95,7 @@ func TestEachRunHasItsOwnServer(t *testing.T) {
 	if !query(t, p, a, a.URL) || !query(t, p, b, b.URL) {
 		t.Fatal("a run cannot reach its own server")
 	}
+	reachedOnItsPort(t, p, a, b)
 	ua.User = url.UserPassword(database.Login, pb)
 	if query(t, p, a, ua.String()) {
 		t.Fatal("one run's password opens the other run's server")
@@ -83,7 +103,7 @@ func TestEachRunHasItsOwnServer(t *testing.T) {
 	if err := stopA(); err != nil {
 		t.Fatal(err)
 	}
-	if query(t, p, a, a.URL) {
+	if query(t, p, a, a.URL) || queryTCP(t, p, a.TCP) {
 		t.Fatal("the server answers after it was stopped")
 	}
 	if err := stopA(); err != nil {

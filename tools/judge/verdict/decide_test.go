@@ -182,3 +182,25 @@ func TestCompare(t *testing.T) {
 		t.Errorf("an empty tree: %+v", got)
 	}
 }
+
+// Where the shell judge cannot compare the protected files it says 1, and this judge, which always compares, may say
+// 4: the difference must never become a pass or a plain approval. For every outcome in which the base's gates failed
+// (or a run's integrity did), whatever else is true, the status is 1 or 4, and 4 only for a failure of the gates.
+func TestAFailedBaseIsNeverAPassOrAPlainApproval(t *testing.T) {
+	for _, kind := range []verdict.FailKind{verdict.Gates, verdict.Integrity} {
+		for _, own := range []verdict.Own{verdict.OwnSkipped, verdict.OwnPass, verdict.OwnFail} {
+			for _, cmp := range []verdict.Comparison{verdict.NotCompared, verdict.NothingLoosened, verdict.Loosened, verdict.CompareFailed} {
+				for _, changed := range [][]string{nil, {"scripts/a.sh"}} {
+					o := verdict.Outcome{Changed: changed, FailKind: kind, Reason: "r", Own: own, Compared: cmp}
+					d := verdict.Decide(o)
+					switch {
+					case d.Status != verdict.Fail && d.Status != verdict.ApproveDespite:
+						t.Errorf("%+v: status %d, want 1 or 4", o, d.Status)
+					case d.Status == verdict.ApproveDespite && (kind != verdict.Gates || own != verdict.OwnPass || len(changed) == 0):
+						t.Errorf("%+v: status 4 without a failure of the gates, a passing own run and a protected change", o)
+					}
+				}
+			}
+		}
+	}
+}

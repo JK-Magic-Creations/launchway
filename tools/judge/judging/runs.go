@@ -1,4 +1,4 @@
-package main
+package judging
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/database"
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/export"
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/gate"
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/toolchain"
@@ -45,24 +46,25 @@ func (j *judgement) runGates(ctx context.Context, s runSpec) (results []gate.Res
 	r := &gate.Runner{
 		Sandbox: j.sb, Tree: j.tree(s.entries), ModFiles: j.tree(j.modFiles()), Work: j.work,
 		Layout: gate.Layout{GoRoot: j.setup.goroot, Tools: j.setup.store, BuildWarm: j.setup.warm, Modules: j.setup.modules,
-			Objects: j.repo.Objects(), Proxy: j.c.proxy},
+			Objects: j.repo.Objects(), Proxy: j.c.Proxy},
 		Env: []string{"JUDGE_COMMIT=" + j.head}, Expected: s.expected, Reference: s.reference, OwnTools: s.own, After: j.after,
 	}
 	if s.reference != "" {
 		r.Protected = j.prot
 	}
+	base := r.Env
+	var srv database.Server
 	if needsDatabase(s.entries) {
 		dir, err := os.MkdirTemp(j.state, "db.")
 		if err != nil {
 			return nil, err
 		}
-		srv, stop, err := j.d.database.Start(ctx, dir, gate.DatabaseIn)
-		if err != nil {
+		var stop func(context.Context) error
+		if srv, stop, err = j.d.database.Start(ctx, dir, gate.DatabaseIn); err != nil {
 			return nil, err
 		}
 		defer func() { err = errors.Join(err, stop(j.d.stopCtx)) }()
 		r.Layout.Database = srv.Socket
-		r.Env = append(r.Env, "LAUNCHWAY_TEST_POSTGRES="+srv.URL)
 	}
 	gates := s.gates
 	if len(gates) == 0 {
@@ -70,6 +72,7 @@ func (j *judgement) runGates(ctx context.Context, s runSpec) (results []gate.Res
 	}
 	for _, g := range gates {
 		j.o.out.Println("== " + verdict.Safe(g))
+		r.Env = append(slices.Clone(base), databaseEnv(srv, g)...)
 		res, err := r.Gate(ctx, g)
 		if err != nil {
 			return results, err
@@ -109,7 +112,7 @@ func (j *judgement) verdictRun(ctx context.Context) error {
 	for _, e := range baseProt {
 		expected = append(expected, gate.Expected{Path: e.Path, Mode: e.Mode})
 	}
-	j.o.say("verdict: the gates of " + verdict.Safe(j.c.baseRef) + " run over its protected files and the change's others")
+	j.o.say("verdict: the gates of " + verdict.Safe(j.c.BaseRef) + " run over its protected files and the change's others")
 	results, err := j.runGates(ctx, runSpec{entries: slices.Concat(headOther, baseProt), gates: j.setup.gates, expected: expected, reference: reference})
 	if err != nil {
 		return err
@@ -190,4 +193,16 @@ func joinLines(lines []string) string {
 		out += l + "\n"
 	}
 	return out
+}
+
+// databaseEnv names the run's server to a gate: on its port to a gate that shares the host's network (test, whose
+// client then sees a connection the server ends as it does in the pipeline), and on its socket to any other.
+func databaseEnv(srv database.Server, g string) []string {
+	switch {
+	case srv.URL == "":
+		return nil
+	case gate.NeedsNetwork(g) && srv.TCP != "":
+		return []string{"LAUNCHWAY_TEST_POSTGRES=" + srv.TCP}
+	}
+	return []string{"LAUNCHWAY_TEST_POSTGRES=" + srv.URL}
 }

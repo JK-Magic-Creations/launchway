@@ -1,0 +1,41 @@
+package main
+
+import (
+	"bytes"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestArgumentsAreRefusedWithTheUsage(t *testing.T) {
+	for _, args := range [][]string{nil, {"a", "b"}, {"-no-such-flag", "refs/heads/main"}} {
+		var out bytes.Buffer
+		if status := run(t.Context(), t.Context(), args, &out, &out); status != 1 || !strings.Contains(out.String(), "judge: ") {
+			t.Errorf("%q: status %d, output %q", args, status, out.String())
+		}
+	}
+}
+
+func TestTheFlagsReachTheJudge(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "none")
+	c, err := parse([]string{"-protected-changed", "-cache", "/c", "-proxy", missing, "-bwrap", "/b", "-podman", "/p", "refs/heads/main"}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Probe || c.Cache != "/c" || c.Proxy != "" || c.Bwrap != "/b" || c.Podman != "/p" || c.BaseRef != "refs/heads/main" || c.Dir == "" {
+		t.Fatalf("%+v", c)
+	}
+	proxy := t.TempDir()
+	if c, err = parse([]string{"-proxy", proxy, "refs/heads/main"}, &bytes.Buffer{}); err != nil || c.Proxy != proxy {
+		t.Fatalf("an existing proxy directory is kept: %+v %v", c, err)
+	}
+}
+
+// A judge started outside a repository fails closed, with the judge's own line.
+func TestAJudgeOutsideARepositoryFails(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var out bytes.Buffer
+	if status := run(t.Context(), t.Context(), []string{"-cache", t.TempDir(), "refs/heads/main"}, &out, &out); status != 1 || !strings.Contains(out.String(), "judge: ") {
+		t.Fatalf("status %d:\n%s", status, out.String())
+	}
+}

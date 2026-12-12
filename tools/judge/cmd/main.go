@@ -1,17 +1,9 @@
 // Command judge decides whether a change may merge: the gates of the branch it targets, run over the base's
-// protected files and the change's other files, never the change's own gates.
+// protected files and the change's other files, never the change's own gates. The judge is package judging; its
+// exit statuses are those of scripts/ci/judge.sh (0, 1, 3 and 4).
 //
 //	judge [flags] BASE_REF                       BASE_REF is refs/heads/main or refs/remotes/<remote>/main
 //	judge [flags] --protected-changed BASE_REF   prints changed or unchanged, and exits 0
-//
-// It has the contract of scripts/ci/judge.sh (exit statuses 0, 1, 3 and 4, the same verdict rules, the same
-// protected set), and three trusted operations only: export trees from Git (package export), run one gate in a
-// fresh sandbox (packages sandbox and gate), and compare the protected files (package verdict, through
-// tools/protect/check). Nothing of a judged tree is read outside a sandbox except by plain file reads of the files
-// the judge expects there.
-//
-// It writes, as its last action, bin/judge-summary.json and, when a protected path changed, bin/judge-owner-view.diff:
-// the diff of the protected files only, computed from Git objects before any code of the change ran.
 package main
 
 import (
@@ -19,86 +11,63 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 
-	"github.com/jk-magic-creations/launchway-kernel/tools/judge/database"
-	"github.com/jk-magic-creations/launchway-kernel/tools/judge/sandbox"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/judging"
 )
 
 func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
-}
-
-// config is what the judge is told, and what it finds on the machine.
-type config struct {
-	probe   bool
-	baseRef string
-	// dir is the checkout; cache the judge's own directory, which keeps the tools and the warm build cache between runs.
-	dir, cache string
-	// goroot is the host's Go, copied when it is the pinned release; archives the directory of official Go archives.
-	goroot, archives string
-	// proxy is the user's module download cache, which the gates read as a module proxy; "" for none.
-	proxy string
-	// bwrap and podman are the programs of the sandbox and of the database servers.
-	bwrap, podman string
-}
-
-func parse(args []string, errOut io.Writer) (config, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return config{}, err
-	}
-	caches, err := os.UserCacheDir()
-	if err != nil {
-		return config{}, err
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		return config{}, err
-	}
-	c := config{dir: dir}
-	fs := flag.NewFlagSet("judge", flag.ContinueOnError)
-	fs.SetOutput(errOut)
-	fs.BoolVar(&c.probe, "protected-changed", false, "only say whether a protected path differs from the merge base")
-	fs.StringVar(&c.cache, "cache", filepath.Join(caches, "launchway-judge", "go"), "the judge's cache directory")
-	fs.StringVar(&c.goroot, "goroot", "/usr/local/go", "the host's Go, used when it is the pinned release")
-	fs.StringVar(&c.archives, "archives", filepath.Join(caches, "launchway-judge", "toolchain-dl"), "the directory of official Go archives")
-	fs.StringVar(&c.proxy, "proxy", filepath.Join(home, "go", "pkg", "mod", "cache", "download"), "the module download cache the gates read")
-	fs.StringVar(&c.bwrap, "bwrap", "bwrap", "the bubblewrap program")
-	fs.StringVar(&c.podman, "podman", "podman", "the podman program")
-	if err := fs.Parse(args); err != nil {
-		return config{}, err
-	}
-	if fs.NArg() != 1 {
-		return config{}, errUsage
-	}
-	c.baseRef = fs.Arg(0)
-	if info, err := os.Stat(c.proxy); err != nil || !info.IsDir() {
-		c.proxy = ""
-	}
-	return c, nil
+	os.Exit(run(context.Background(), context.Background(), os.Args[1:], os.Stdout, os.Stderr))
 }
 
 var errUsage = errors.New("usage: judge [flags] [--protected-changed] refs/remotes/<remote>/main | refs/heads/main")
 
-// run returns the exit status of the contract.
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	o := newOutput(stdout, stderr)
+// run parses the arguments and runs the judge in the working directory; an error in the arguments is status 1. A
+// database server is stopped with stop, which the end of ctx does not end.
+func run(ctx, stop context.Context, args []string, stdout, stderr io.Writer) int {
 	c, err := parse(args, stderr)
 	if err != nil {
-		return o.die("", err)
+		log.New(stderr, "judge: ", 0).Print(err)
+		return 1
 	}
-	env, err := database.HostEnv()
+	return judging.Judge(ctx, stop, c, stdout, stderr)
+}
+
+// parse reads the flags, with the defaults of a developer's machine and of the pipeline image.
+func parse(args []string, errOut io.Writer) (judging.Config, error) {
+	home, err := os.UserHomeDir()
 	if err != nil {
-		return o.die("", err)
+		return judging.Config{}, err
 	}
-	d := deps{
-		sandbox: func(ctx context.Context, scratch string) (sandbox.Sandbox, error) {
-			return sandbox.Probe(ctx, c.bwrap, scratch)
-		},
-		database: database.Podman{Program: c.podman, Env: env},
-		stopCtx:  context.Background(),
+	caches, err := os.UserCacheDir()
+	if err != nil {
+		return judging.Config{}, err
 	}
-	return judge(ctx, c, d, o)
+	dir, err := os.Getwd()
+	if err != nil {
+		return judging.Config{}, err
+	}
+	c := judging.Config{Dir: dir}
+	fs := flag.NewFlagSet("judge", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	fs.BoolVar(&c.Probe, "protected-changed", false, "only say whether a protected path differs from the merge base")
+	fs.StringVar(&c.Cache, "cache", filepath.Join(caches, "launchway-judge", "go"), "the judge's cache directory")
+	fs.StringVar(&c.GoRoot, "goroot", "/usr/local/go", "the host's Go, used when it is the pinned release")
+	fs.StringVar(&c.Archives, "archives", filepath.Join(caches, "launchway-judge", "toolchain-dl"), "the directory of official Go archives")
+	fs.StringVar(&c.Proxy, "proxy", filepath.Join(home, "go", "pkg", "mod", "cache", "download"), "the module download cache the gates read")
+	fs.StringVar(&c.Bwrap, "bwrap", "bwrap", "the bubblewrap program")
+	fs.StringVar(&c.Podman, "podman", "podman", "the podman program")
+	if err := fs.Parse(args); err != nil {
+		return judging.Config{}, err
+	}
+	if fs.NArg() != 1 {
+		return judging.Config{}, errUsage
+	}
+	c.BaseRef = fs.Arg(0)
+	if info, err := os.Stat(c.Proxy); err != nil || !info.IsDir() {
+		c.Proxy = ""
+	}
+	return c, nil
 }

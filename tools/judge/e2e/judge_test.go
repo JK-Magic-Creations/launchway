@@ -141,6 +141,11 @@ func basics() []scenario {
 			after: summaryHas(`"bootstrap": "yes"`, `"verdict": "none"`, `"own_check": "pass"`)},
 		{name: "own-gates-fail", files: map[string]string{"scripts/second.sh": "exit 1\n"}, code: 1,
 			wants: []string{"FAIL: the change's own gates failed"}, after: summaryHas(`"verdict": "pass"`, `"own_check": "fail"`)},
+		// A gate whose work writes into the source cannot do it here: the write fails, and so does the gate, by its
+		// own exit status, so the gate is never a pass that skipped its work.
+		{name: "source-write-fails-the-gate", base: map[string]*string{"Makefile": text(strings.Replace(fixtureMakefile, "@echo first second", "@echo first second writer", 1) +
+			"writer: tools\n\t@echo generated > generated.txt && grep -q generated generated.txt && echo writer-did-its-work\n")},
+			files: map[string]string{"app.txt": "two\n"}, code: 1, wants: []string{"== writer", readOnly, "  gate writer failed:", baseFailed}, nots: []string{"| writer-did-its-work", "judge: pass"}},
 		{name: "go-line-lower", files: map[string]string{"go.mod": "module example.invalid/f\n\ngo 1.21.0\n"}, code: 3,
 			wants: []string{"go.mod (go, toolchain or tool lines)"}},
 	}

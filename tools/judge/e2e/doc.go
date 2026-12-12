@@ -62,7 +62,8 @@
 // only in a sandbox), e2e TestBothJudgesAgree, sandbox TestNoNetwork, TestSourceIsReadOnly,
 // TestTheNetworkHasTheHostsResolver, gate TestOnlyTheDeclaredGatesHaveTheNetwork, database TestEachRunHasItsOwnServer.
 //
-// Where the two judges differ on purpose: a run that rewrites a protected file or a gate tool fails the shell judge's
+// Where the two judges differ on purpose (each is safe: TestJudge/source-write-fails-the-gate shows a gate whose work
+// needs the write fails, and verdict TestAFailedBaseIsNeverAPassOrAPlainApproval that a failed base is only ever 1 or 4): a run that rewrites a protected file or a gate tool fails the shell judge's
 // integrity check (status 1); here the write itself fails, the tree stays the base's, and the gates judge it as it is.
 // The comparison of the protected files runs in the judge itself, so it always runs, and a change that fails the
 // base's gates only because it extends the protected set reaches the owner (status 4) whether or not the base holds
