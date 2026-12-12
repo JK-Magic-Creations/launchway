@@ -86,9 +86,10 @@ type KernelJobSchedule struct {
 }
 
 type KernelJobServer struct {
-	ID     pgtype.UUID
-	Name   string
-	SeenAt pgtype.Timestamptz
+	ID          pgtype.UUID
+	Name        string
+	SeenAt      pgtype.Timestamptz
+	IsSaturated bool
 }
 
 type KernelJobSingleton struct {

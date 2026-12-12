@@ -154,10 +154,10 @@ type Queue struct {
 	// stealCursor is where the batches of the whole round stopped, and batches how many batches have been read; guarded by cursorMu.
 	stealCursor uuid.UUID
 	batches     int
-	// staleDue and staleID are the place the reads of old wakes stopped at (nil at the start); guarded by cursorMu.
-	staleDue *time.Time
-	staleID  uuid.UUID
-	share    share
+	// staleAfter is the Organization the last walk of the old wakes stopped at, and sweeps how many sweeps there have been; guarded by cursorMu.
+	staleAfter uuid.UUID
+	sweeps     int
+	share      share
 	// foldAfter is the Organization the last fold of counts stopped at, in each bucket. Guarded by foldMu.
 	foldAfter bucketCursors
 	foldMu    sync.Mutex

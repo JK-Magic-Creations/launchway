@@ -130,9 +130,9 @@ CREATE TABLE kernel.job_wakes (
 
 CREATE INDEX job_wakes_organization_id_id_idx ON kernel.job_wakes (organization_id, id);
 -- A server reads the wakes of its own buckets (the last hex digit of the Organization's id) from this index, never those of the others,
--- and takes the oldest unapplied wakes of any bucket from the next.
+-- and finds the Organizations with old unapplied wakes, of any bucket, one probe for each Organization, from the next.
 CREATE INDEX job_wakes_bucket_idx ON kernel.job_wakes ((position(substring(organization_id::text from 36 for 1) in '0123456789abcdef') - 1), organization_id);
-CREATE INDEX job_wakes_due_at_id_idx ON kernel.job_wakes (due_at, id);
+CREATE INDEX job_wakes_organization_id_due_at_idx ON kernel.job_wakes (organization_id, due_at);
 
 CREATE TRIGGER job_wakes_bound BEFORE INSERT OR UPDATE OR DELETE ON kernel.job_wakes
     FOR EACH ROW EXECUTE FUNCTION kernel.job_orgs_bound();
@@ -144,6 +144,7 @@ CREATE TABLE kernel.job_servers (
     id uuid NOT NULL,
     name text NOT NULL,
     seen_at timestamptz NOT NULL,
+    is_saturated bool NOT NULL DEFAULT false,
     CONSTRAINT job_servers_pkey PRIMARY KEY (id),
     CONSTRAINT job_servers_name_key UNIQUE (name),
     CONSTRAINT job_servers_name_check CHECK (length(name) BETWEEN 1 AND 200)

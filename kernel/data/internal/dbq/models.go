@@ -89,9 +89,10 @@ type KernelJobSchedule struct {
 }
 
 type KernelJobServer struct {
-	ID     uuid.UUID
-	Name   string
-	SeenAt time.Time
+	ID          uuid.UUID
+	Name        string
+	SeenAt      time.Time
+	IsSaturated bool
 }
 
 type KernelJobSingleton struct {

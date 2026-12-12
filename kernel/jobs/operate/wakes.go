@@ -22,8 +22,13 @@ const staleWakes = 4
 // once. They read from the same places, and an Organization one is applying is skipped by the others.
 const wakeWorkers = 4
 
-// staleRows is how many rows of old wakes one read returns (the statement's own limit).
-const staleRows = 256
+// staleRows is how many Organizations one walk of the old wakes looks at (the statement's own limit); every staleRestart-th sweep walks
+// from the start instead of from where the last stopped, so an old wake behind the place the walk has reached waits for at most that
+// many sweeps, whatever flow of wakes there is ahead of it.
+const (
+	staleRows    = 256
+	staleRestart = 4
+)
 
 // wakeBackoff is how long the task that applies wakes waits after a pass that found some, when it is shorter than a poll.
 const wakeBackoff = 10 * time.Millisecond
@@ -52,7 +57,12 @@ func (r *Running) wakes(ctx context.Context) error {
 // Organizations it looked at.
 func (q *Queue) sweepWakes(ctx context.Context) (int, error) {
 	q.cursorMu.Lock()
-	buckets, cursors, staleDue, staleID := q.share.buckets(), q.wakeAfter, q.staleDue, q.staleID
+	buckets, cursors, staleAfter := q.share.buckets(), q.wakeAfter, q.staleAfter
+	q.sweeps++
+	restart := q.sweeps%staleRestart == 0
+	if restart {
+		staleAfter = uuid.Nil
+	}
 	q.cursorMu.Unlock()
 	var own []uuid.UUID
 	var stale []claimdb.StaleWokenRow
@@ -64,7 +74,7 @@ func (q *Queue) sweepWakes(ctx context.Context) (int, error) {
 		if err != nil {
 			return err
 		}
-		stale, err = cq.StaleWoken(ctx, claimdb.StaleWokenParams{Now: q.now(), OlderMs: (staleWakes * q.cfg.Poll).Milliseconds(), AfterDue: staleDue, AfterID: staleID})
+		stale, err = cq.StaleWoken(ctx, claimdb.StaleWokenParams{Now: q.now(), OlderMs: (staleWakes * q.cfg.Poll).Milliseconds(), After: staleAfter})
 		return err
 	})
 	if err != nil {
@@ -72,16 +82,17 @@ func (q *Queue) sweepWakes(ctx context.Context) (int, error) {
 	}
 	q.cursorMu.Lock()
 	q.wakeAfter = cursors
-	if len(stale) < staleRows {
-		q.staleDue, q.staleID = nil, uuid.Nil
-	} else {
-		last := stale[len(stale)-1]
-		q.staleDue, q.staleID = &last.DueAt, last.ID
+	if !restart {
+		if len(stale) < staleRows {
+			q.staleAfter = uuid.Nil
+		} else {
+			q.staleAfter = stale[len(stale)-1].OrganizationID
+		}
 	}
 	q.cursorMu.Unlock()
 	orgs := own
 	for _, row := range stale {
-		if !slices.Contains(orgs, row.OrganizationID) {
+		if row.IsStale && !slices.Contains(orgs, row.OrganizationID) {
 			orgs = append(orgs, row.OrganizationID)
 		}
 	}

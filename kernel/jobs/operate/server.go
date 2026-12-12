@@ -63,6 +63,30 @@ type Running struct {
 	visiting map[uuid.UUID]bool
 	// known holds the scope of an Organization served at its limit, for the visit that follows at once; guarded by mu.
 	known map[uuid.UUID]again
+	// full and free count the samples (one each PeerEvery) in a row at which every worker was busy, and at which one was not; sat is whether
+	// the server says it is saturated. Used by the watch task alone.
+	full, free int
+	sat        bool
+}
+
+// saturationSamples is how many samples in a row say the server is saturated, or that it no longer is: a server is saturated once every
+// worker has been busy at two samples (PeerEvery apart) and is not saturated once one has been free at two, so it does not flap.
+const saturationSamples = 2
+
+// saturated takes a sample and says whether the server is saturated.
+func (r *Running) saturated() bool {
+	if r.slots.Load() >= clamp32(r.q.cfg.Concurrency) {
+		r.full, r.free = r.full+1, 0
+	} else {
+		r.full, r.free = 0, r.free+1
+	}
+	switch {
+	case r.full >= saturationSamples:
+		r.sat = true
+	case r.free >= saturationSamples:
+		r.sat = false
+	}
+	return r.sat
 }
 
 // again is what a visit that follows at once needs to know of the Organization.
@@ -106,7 +130,7 @@ func (q *Queue) Start(ctx context.Context) (*Running, error) {
 	for range q.cfg.Concurrency {
 		r.tasks = append(r.tasks, spawn.Go(claims, "jobs.worker", func(c context.Context) error { return r.worker(c, ctx, work) }))
 	}
-	if err := q.refreshPeers(ctx); err != nil {
+	if err := q.refreshPeers(ctx, false); err != nil {
 		return nil, err
 	}
 	for i := range foldWorkers {
@@ -472,7 +496,7 @@ func (r *Running) watch(ctx, base, work context.Context) error {
 	for tick := 0; ctx.Err() == nil; tick++ {
 		q.payOwed(ctx)
 		if tick%peerEvery == 0 && tick > 0 {
-			if err := q.refreshPeers(ctx); err != nil && ctx.Err() == nil {
+			if err := q.refreshPeers(ctx, r.saturated()); err != nil && ctx.Err() == nil {
 				q.obs.Error("servers", err)
 			}
 		}

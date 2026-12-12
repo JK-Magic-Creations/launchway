@@ -53,15 +53,20 @@ WHERE (position(substring(w.organization_id::text from 36 for 1) in '0123456789a
 ORDER BY w.organization_id LIMIT 256;
 
 -- name: StaleWoken :many
--- The oldest wakes, of any bucket, whose time came longer ago than the given time and that nobody has applied, after the place the
--- server stopped at (a time and an id), oldest first: what a server takes on when the server whose buckets they are is busy, gone or
--- not yet known to be. At most 256 rows are read, from an index of the time; the server moves its place on by what it read, so an
--- Organization whose wakes cannot be applied (its row is held) takes no more than its own rows of any pass and never keeps the
--- Organizations after it from being reached.
-SELECT w.organization_id, w.due_at, w.id FROM kernel.job_wakes w
-WHERE w.due_at < coalesce(sqlc.narg('now')::timestamptz, now()) - interval '1 millisecond' * @older_ms::bigint
-  AND (w.due_at, w.id) > (coalesce(sqlc.narg('after_due')::timestamptz, '-infinity'::timestamptz), @after_id::uuid)
-ORDER BY w.due_at, w.id LIMIT 256;
+-- The Organizations that have wakes, of any bucket, in the order of their ids after the given one, 256 at a time, each with whether its
+-- oldest wake came due longer ago than the given time (is_stale): what a server takes on when the server whose buckets they are is
+-- busy, gone or not yet known to be. It is a walk with one probe of an index for each Organization (the next Organization after the
+-- last, with its oldest wake), so an Organization with a million wakes costs one probe, and one whose row is held is passed at once.
+WITH RECURSIVE walk (organization_id, due_at, n) AS (
+    (SELECT w.organization_id, w.due_at, 1 FROM kernel.job_wakes w WHERE w.organization_id > @after::uuid
+     ORDER BY w.organization_id, w.due_at LIMIT 1)
+    UNION ALL
+    SELECT nx.organization_id, nx.due_at, walk.n + 1 FROM walk,
+    LATERAL (SELECT w.organization_id, w.due_at FROM kernel.job_wakes w WHERE w.organization_id > walk.organization_id
+             ORDER BY w.organization_id, w.due_at LIMIT 1) nx
+    WHERE walk.n < 256
+)
+SELECT walk.organization_id, (walk.due_at < coalesce(sqlc.narg('now')::timestamptz, now()) - interval '1 millisecond' * @older_ms::bigint)::bool AS is_stale FROM walk;
 
 -- name: WakeBacklog :one
 -- How many wakes wait, counted no higher than the cap.
@@ -71,13 +76,13 @@ SELECT (SELECT count(*) FROM (SELECT 1 FROM kernel.job_wakes LIMIT @cap::int) c)
 DELETE FROM kernel.job_wakes WHERE organization_id = @organization_id;
 
 -- name: RegisterServer :exec
--- The server is alive: its row says so, with the time.
-INSERT INTO kernel.job_servers (id, name, seen_at) VALUES (@id::uuid, @name::text, coalesce(sqlc.narg('now')::timestamptz, now()))
-ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at;
+-- The server is alive: its row says so, with the time and whether every one of its workers has been busy for a while (is_saturated).
+INSERT INTO kernel.job_servers (id, name, seen_at, is_saturated) VALUES (@id::uuid, @name::text, coalesce(sqlc.narg('now')::timestamptz, now()), @is_saturated::bool)
+ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at, is_saturated = excluded.is_saturated;
 
 -- name: LiveServers :many
--- The servers seen within the given time, by name.
-SELECT name FROM kernel.job_servers WHERE seen_at > coalesce(sqlc.narg('now')::timestamptz, now()) - interval '1 millisecond' * @within_ms::bigint ORDER BY name;
+-- The servers seen within the given time, by name, and whether each is saturated.
+SELECT name, is_saturated FROM kernel.job_servers WHERE seen_at > coalesce(sqlc.narg('now')::timestamptz, now()) - interval '1 millisecond' * @within_ms::bigint ORDER BY name;
 
 -- name: ForgetServer :exec
 -- A server that stops takes its row away.

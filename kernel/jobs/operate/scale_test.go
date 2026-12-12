@@ -108,18 +108,27 @@ func seedOrganization(ctx context.Context, w *world, id uuid.UUID, payloads []an
 // would leave).
 func seedWakes(t *testing.T, w *world, n int) {
 	t.Helper()
+	ids := make([]int, n)
+	for i := range ids {
+		ids[i] = i + 1
+	}
+	seedWakesOf(t, w, ids, 3)
+}
+
+// seedWakesOf leaves the given number of wakes nobody has applied for each of the Organizations scaleOrgID names.
+func seedWakesOf(t *testing.T, w *world, ids []int, per int) {
+	t.Helper()
 	ctx := t.Context()
 	var tasks []*spawn.Task
 	for worker := range scaleWorkers {
 		tasks = append(tasks, spawn.Go(ctx, "wakes", func(ctx context.Context) error {
-			for i := worker + 1; i <= n; i += scaleWorkers {
-				org, err := w.cell.GetByID(ctx, scaleOrgID(i))
+			for i := worker; i < len(ids); i += scaleWorkers {
+				org, err := w.cell.GetByID(ctx, scaleOrgID(ids[i]))
 				if err != nil {
 					return err
 				}
-				scope := admin.OrgScope(org)
-				err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-					for range 3 {
+				err = tenancy.InOrg(ctx, admin.OrgScope(org), tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+					for range per {
 						if werr := w.q.touch(ctx, jobsdb.New(tx), org.ID(), options{}); werr != nil {
 							return werr
 						}
@@ -219,7 +228,7 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		{"take the first Organizations", claim, "firstOrganizations", false, []string{"2", "1"}},
 		{"promote Organizations that are due", claim, "promoteDueOrganizations", false, []string{none, "100"}},
 		{"read the wakes of one bucket", claim, "listWoken", false, []string{"3", "'00000000-0000-0000-0000-000000000000'::uuid"}},
-		{"read the oldest wakes of any bucket", claim, "staleWoken", false, []string{none, "100", none, "'00000000-0000-0000-0000-000000000000'::uuid"}},
+		{"read the Organizations with old wakes", claim, "staleWoken", false, []string{none, "100", "'00000000-0000-0000-0000-000000000000'::uuid"}},
 		{"read the changes of one bucket", claim, "changedOrganizations", false, []string{"3", "'00000000-0000-0000-0000-000000000000'::uuid"}},
 	}
 	for _, c := range cases {

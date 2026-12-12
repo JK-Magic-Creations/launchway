@@ -126,7 +126,7 @@ func TestTheRowsOfKilledServersAreRemovedByTheServersThatLive(t *testing.T) {
 	ctx := t.Context()
 	servers := []*Queue{w.q, w.another("b", nil), w.another("c", nil), w.another("d", nil)}
 	for _, q := range servers {
-		if err := q.refreshPeers(ctx); err != nil {
+		if err := q.refreshPeers(ctx, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -136,14 +136,14 @@ func TestTheRowsOfKilledServersAreRemovedByTheServersThatLive(t *testing.T) {
 	}
 	// Three of the four are killed: they do not say they are alive again. One period short of the bound their rows are still there.
 	w.clock.Advance((forgetServersAfter - 1) * w.q.cfg.PeerEvery)
-	if err := w.q.refreshPeers(ctx); err != nil {
+	if err := w.q.refreshPeers(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(); n != 4 {
 		t.Errorf("%d rows of servers before the bound, want 4", n)
 	}
 	w.clock.Advance(2 * w.q.cfg.PeerEvery)
-	if err := w.q.refreshPeers(ctx); err != nil {
+	if err := w.q.refreshPeers(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(); n != 1 {

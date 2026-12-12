@@ -470,7 +470,7 @@ func (q *Queries) ListWoken(ctx context.Context, arg ListWokenParams) ([]uuid.UU
 }
 
 const liveServers = `-- name: LiveServers :many
-SELECT name FROM kernel.job_servers WHERE seen_at > coalesce($1::timestamptz, now()) - interval '1 millisecond' * $2::bigint ORDER BY name
+SELECT name, is_saturated FROM kernel.job_servers WHERE seen_at > coalesce($1::timestamptz, now()) - interval '1 millisecond' * $2::bigint ORDER BY name
 `
 
 type LiveServersParams struct {
@@ -478,20 +478,25 @@ type LiveServersParams struct {
 	WithinMs int64
 }
 
-// The servers seen within the given time, by name.
-func (q *Queries) LiveServers(ctx context.Context, arg LiveServersParams) ([]string, error) {
+type LiveServersRow struct {
+	Name        string
+	IsSaturated bool
+}
+
+// The servers seen within the given time, by name, and whether each is saturated.
+func (q *Queries) LiveServers(ctx context.Context, arg LiveServersParams) ([]LiveServersRow, error) {
 	rows, err := q.db.Query(ctx, liveServers, arg.Now, arg.WithinMs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []LiveServersRow{}
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var i LiveServersRow
+		if err := rows.Scan(&i.Name, &i.IsSaturated); err != nil {
 			return nil, err
 		}
-		items = append(items, name)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -721,19 +726,25 @@ func (q *Queries) RegisterSchedule(ctx context.Context, arg RegisterSchedulePara
 }
 
 const registerServer = `-- name: RegisterServer :exec
-INSERT INTO kernel.job_servers (id, name, seen_at) VALUES ($1::uuid, $2::text, coalesce($3::timestamptz, now()))
-ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at
+INSERT INTO kernel.job_servers (id, name, seen_at, is_saturated) VALUES ($1::uuid, $2::text, coalesce($3::timestamptz, now()), $4::bool)
+ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at, is_saturated = excluded.is_saturated
 `
 
 type RegisterServerParams struct {
-	ID   uuid.UUID
-	Name string
-	Now  *time.Time
+	ID          uuid.UUID
+	Name        string
+	Now         *time.Time
+	IsSaturated bool
 }
 
-// The server is alive: its row says so, with the time.
+// The server is alive: its row says so, with the time and whether every one of its workers has been busy for a while (is_saturated).
 func (q *Queries) RegisterServer(ctx context.Context, arg RegisterServerParams) error {
-	_, err := q.db.Exec(ctx, registerServer, arg.ID, arg.Name, arg.Now)
+	_, err := q.db.Exec(ctx, registerServer,
+		arg.ID,
+		arg.Name,
+		arg.Now,
+		arg.IsSaturated,
+	)
 	return err
 }
 
@@ -823,37 +834,35 @@ func (q *Queries) SingletonHeld(ctx context.Context, arg SingletonHeldParams) (b
 }
 
 const staleWoken = `-- name: StaleWoken :many
-SELECT w.organization_id, w.due_at, w.id FROM kernel.job_wakes w
-WHERE w.due_at < coalesce($1::timestamptz, now()) - interval '1 millisecond' * $2::bigint
-  AND (w.due_at, w.id) > (coalesce($3::timestamptz, '-infinity'::timestamptz), $4::uuid)
-ORDER BY w.due_at, w.id LIMIT 256
+WITH RECURSIVE walk (organization_id, due_at, n) AS (
+    (SELECT w.organization_id, w.due_at, 1 FROM kernel.job_wakes w WHERE w.organization_id > $3::uuid
+     ORDER BY w.organization_id, w.due_at LIMIT 1)
+    UNION ALL
+    SELECT nx.organization_id, nx.due_at, walk.n + 1 FROM walk,
+    LATERAL (SELECT w.organization_id, w.due_at FROM kernel.job_wakes w WHERE w.organization_id > walk.organization_id
+             ORDER BY w.organization_id, w.due_at LIMIT 1) nx
+    WHERE walk.n < 256
+)
+SELECT walk.organization_id, (walk.due_at < coalesce($1::timestamptz, now()) - interval '1 millisecond' * $2::bigint)::bool AS is_stale FROM walk
 `
 
 type StaleWokenParams struct {
-	Now      *time.Time
-	OlderMs  int64
-	AfterDue *time.Time
-	AfterID  uuid.UUID
+	Now     *time.Time
+	OlderMs int64
+	After   uuid.UUID
 }
 
 type StaleWokenRow struct {
 	OrganizationID uuid.UUID
-	DueAt          time.Time
-	ID             uuid.UUID
+	IsStale        bool
 }
 
-// The oldest wakes, of any bucket, whose time came longer ago than the given time and that nobody has applied, after the place the
-// server stopped at (a time and an id), oldest first: what a server takes on when the server whose buckets they are is busy, gone or
-// not yet known to be. At most 256 rows are read, from an index of the time; the server moves its place on by what it read, so an
-// Organization whose wakes cannot be applied (its row is held) takes no more than its own rows of any pass and never keeps the
-// Organizations after it from being reached.
+// The Organizations that have wakes, of any bucket, in the order of their ids after the given one, 256 at a time, each with whether its
+// oldest wake came due longer ago than the given time (is_stale): what a server takes on when the server whose buckets they are is
+// busy, gone or not yet known to be. It is a walk with one probe of an index for each Organization (the next Organization after the
+// last, with its oldest wake), so an Organization with a million wakes costs one probe, and one whose row is held is passed at once.
 func (q *Queries) StaleWoken(ctx context.Context, arg StaleWokenParams) ([]StaleWokenRow, error) {
-	rows, err := q.db.Query(ctx, staleWoken,
-		arg.Now,
-		arg.OlderMs,
-		arg.AfterDue,
-		arg.AfterID,
-	)
+	rows, err := q.db.Query(ctx, staleWoken, arg.Now, arg.OlderMs, arg.After)
 	if err != nil {
 		return nil, err
 	}
@@ -861,7 +870,7 @@ func (q *Queries) StaleWoken(ctx context.Context, arg StaleWokenParams) ([]Stale
 	items := []StaleWokenRow{}
 	for rows.Next() {
 		var i StaleWokenRow
-		if err := rows.Scan(&i.OrganizationID, &i.DueAt, &i.ID); err != nil {
+		if err := rows.Scan(&i.OrganizationID, &i.IsStale); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
