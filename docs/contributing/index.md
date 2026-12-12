@@ -1,26 +1,28 @@
-# Contributing
+# How to contribute
 
-This repository is early, small and strict. Read this page and the `CONTRIBUTING.md` file in the repository before you change anything.
+<Status s="built" />
+
+This repository is early, small and strict. Read this page and `CONTRIBUTING.md` in the repository before you change anything.
 
 ## The rules
 
-1. **One way to do each thing.** If the repository already has a way to wait, tell the time, run a process, read configuration, make an HTTP request, start background work or evaluate an expression, use it. Do not add a second way.
-2. **Every check blocks.** There is no "report only" step.
-3. **No suppressions.** No `nolint` comment, no skipped test, no rule switched off for one file. If a check is wrong, fix it for everyone.
+1. **One way to do each thing.** Use the package that already does it. Do not add a second way.
+2. **Every check blocks.** There is no report-only step.
+3. **No suppressions.** No `nolint` comment, no skipped test. If a check is wrong, fix it for everyone.
 4. **No tolerated lists.** Findings are fixed, not recorded.
 5. **A gate proves it bites.** A new gate comes with a test that makes it refuse.
 6. **Layers.** The kernel never imports a module. A module never imports another module. Nothing imports a command.
-7. **Small changes.** One idea per commit, with a plain message that says what changed and why.
+7. **Small changes.** One idea per commit.
 
-Run `make check` before you commit. See [Development](development.md) and [the gates](gates.md).
+Run `make check` before you commit. See [Development](../development/index.md) and [the review standard](../development/review-standard.md).
 
-## Agreeing to the contributor licence
+## The contributor agreement
 
-By contributing you agree your change is under the same licence as the code, the GNU Affero General Public License, version 3. You also agree to the contributor licence agreement in the file `CLA.md` in the repository, and you keep the copyright to your own contributions. The agreement is awaiting review by a lawyer, and until that review is complete no agreement can be recorded and no change that needs one can be merged. If you want to contribute code, ask first.
+Every contributor agrees to the contributor license agreement, `CLA.md` in the repository. It is awaiting review by a lawyer, so no agreement is accepted yet and a pull request from anyone but the owner cannot be merged yet. If you want to contribute code, ask first. [License and the contributor agreement](licensing.md) explains it.
 
 ## Conduct
 
-Everyone taking part is expected to follow the code of conduct in the file `CODE_OF_CONDUCT.md`.
+Everyone taking part follows the code of conduct, `CODE_OF_CONDUCT.md` in the repository.
 
 ## How decisions are made
 
@@ -28,4 +30,4 @@ One person maintains the project today. Small changes are decided in the pull re
 
 ## Getting help
 
-`SUPPORT.md` says where to ask a question and where to report a problem. Report a security problem privately, as the [security policy](security.md) describes, never in a public issue.
+`SUPPORT.md` says where to ask a question and where to report a problem. Report a security problem privately, as the [security policy](security.md) describes.

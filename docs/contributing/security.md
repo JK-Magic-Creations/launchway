@@ -22,8 +22,8 @@ There is no release yet. Only the main branch is supported, and a fix goes into 
 
 ## How the code is checked
 
-Every change passes gates that include a scan for reachable known vulnerabilities in the code and its dependencies, a check of dependency licences, and a scan for secrets across the whole Git history. See [the gates](gates.md). The gates and the judge that protects them are described in [Development](development.md).
+Every change passes gates that include a scan for reachable known vulnerabilities in the code and its dependencies, a check of dependency licenses, and a scan for secrets across the whole Git history. See [the gates](../gates.md). The gates and the judge that protects them are described in [Development](../development/index.md).
 
-## Design rules that matter for security
+## Rules that matter for security
 
-The [principles](principles.md) describe the rules the design follows: everything offered is pulled in, scanned, approved and stored before use; no hidden network flows; and no security check weakened to make a change pass. Where a rule needs a part that is not built, the [status page](status.md) says so.
+The [principles](../start/principles.md) list the rules the existing code follows: every check blocks, a change cannot weaken the checks that judge it, queries are generated, and the database holds the wall between Organizations (in review). No security check is weakened to make a change pass. The [status page](../start/status.md) says what exists.
