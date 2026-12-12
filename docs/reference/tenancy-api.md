@@ -19,7 +19,7 @@ The package a module imports. Match every error with `errors.Is`.
 |---|---|---|
 | `InOrg(ctx, scope, opts, fn)` | func | Runs `fn(ctx, tx)` in a transaction bound to the Scope's Organization |
 | `Scope` | type | What a piece of work acts on; has `Organization()` and `IsZero()` |
-| `Organization` | type | A verified Organization of one cell; has `ID()`, `Slug()`, `Name()`, `State()`, `CreatedAt()`, `IsZero()` |
+| `Organization` | type | A verified Organization of one cell; has `ID()`, `Slug()`, `State()`, `CreatedAt()`, `IsZero()`; its display name is kept sealed by the profile part |
 | `Tx` | type | The handle `fn` receives: `Exec`, `Query`, `QueryRow` |
 | `Options` | type | `ReadOnly bool`, `Isolation Isolation`, `RerunUpTo int`; the zero value is a read-write transaction at `ReadCommitted` that runs once |
 | `Isolation` | type | `ReadCommitted`, `RepeatableRead`, `Serializable` |
@@ -27,6 +27,9 @@ The package a module imports. Match every error with `errors.Is`.
 | `LimitKey` | type | `LimitRunningJobs`, `LimitStorageBytes`, `LimitRequestsPerMinute`; has `Default()` and `Valid()` |
 | `LimitKeys()` | func | The three keys |
 | `Limit(ctx, tx, scope, key)` | func | The Organization's amount, or the default; errors `ErrInvalidLimit`, `ErrNoScope` |
+| `ReadsCommitted(ctx)` | func | Whether the context is the one `InOrg` gave a function whose transaction is at `ReadCommitted`, where each statement sees what was committed before it began |
+| `First` | type | A `Participant` that must erase before every other; a cell refuses a list where it is not first |
+| `FirstName` | const | `crypt`: the name of the participant that destroys an Organization's keys, held to the first place however it is wrapped |
 | `WithScope(ctx, scope)` | func | A context that carries the Organization id, for logs and audit only |
 | `OrganizationIDFromContext(ctx)` | func | The id a context carries, and whether it carries one |
 | `IsDuplicate(err)` | func | A unique index or constraint refused the row |
@@ -61,7 +64,7 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `Cell` | type | One cell: its name, pools and outbox |
 | `OrgScope(o)` | func | The `Scope` of an Organization |
 | `Global(ctx, cell, reason, fn)` | func | Runs `fn` bound to no Organization and records the reason |
-| `ValidateSlug`, `ValidateName` | func | Say why a slug or name is refused |
+| `ValidateSlug` | func | Says why a slug is refused |
 | `CanStep(from, to)` | func | Whether the line of states allows the step |
 | `States()` | func | The four states |
 | `CreateKeyTTL` | const | 24 hours |

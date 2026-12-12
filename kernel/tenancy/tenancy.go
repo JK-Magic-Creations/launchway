@@ -95,6 +95,10 @@ type Participant = core.Participant
 // list where it is not the first. See core.First.
 type First = core.First
 
+// FirstName is the name of the participant that destroys an Organization's keys: one so named is held to the first place, however
+// it is wrapped.
+const FirstName = core.FirstName
+
 // Erasure is what a participant is handed to erase what it keeps of one Organization being deleted; see core.Erasure.
 type Erasure = core.Erasure
 

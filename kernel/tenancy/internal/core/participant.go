@@ -86,6 +86,11 @@ type First interface {
 	ErasesFirst()
 }
 
+// FirstName is the name of the participant that destroys an Organization's keys. A participant of that name is held to the
+// first place as one that is First is, so that a wrapper around it (a decorator that logs or counts, which hides the marker method)
+// cannot move it: the name is what every server records with a deletion, so a wrapper keeps it.
+const FirstName = "crypt"
+
 // Erasure is what a participant is handed to erase what it keeps of one Organization that is being deleted. Its door is the
 // only way to that Organization's rows now (the door of a Scope refuses an Organization being deleted), and it opens on
 // nothing else: on an Organization that is not being deleted it fails with ErrInvalidState, and a zero Erasure opens on
@@ -114,7 +119,8 @@ func (e *Erasure) InOrg(ctx context.Context, opts Options, fn func(ctx context.C
 	return e.cell.inOrg(ctx, e.id, opts, modeSweep, fn)
 }
 
-// checkParticipants refuses a list the cell could not tell apart, and one where a participant that is First is not the first.
+// checkParticipants refuses a list the cell could not tell apart, and one where a participant that is First, or is named FirstName
+// (a wrapper hides the marker but keeps the name), is not the first.
 func checkParticipants(parts []Participant) error {
 	seen := make(map[string]bool, len(parts))
 	for i, p := range parts {
@@ -128,7 +134,7 @@ func checkParticipants(parts []Participant) error {
 		case seen[name]:
 			return fmt.Errorf("%w: two are named %q", ErrBadParticipant, name)
 		}
-		if _, first := p.(First); first && i != 0 {
+		if _, marked := p.(First); (marked || name == FirstName) && i != 0 {
 			return fmt.Errorf("%w: %q erases before every other and is listed at %d", ErrBadParticipant, name, i)
 		}
 		seen[name] = true
