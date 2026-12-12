@@ -160,12 +160,12 @@ judge-e2e: tools
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.
 # The call tables of the wall suite (tools/walltable) are generated from the same sqlc output, one for each module's queries
 # package (found from sqlc.yaml, not listed here), and checked by the same gate.
-generated: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
+generated: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(STAMPS)/goimports-$(GOIMPORTS_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	sh scripts/quality/generated.sh
 	$(TOOLBIN)/walltable -check
 	$(TOOLBIN)/inventory -check
 
-generate: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
+generate: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(STAMPS)/goimports-$(GOIMPORTS_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	sqlc generate
 	sh scripts/quality/format-generated.sh
 	$(TOOLBIN)/walltable
@@ -212,9 +212,8 @@ secrets: $(STAMPS)/gitleaks-$(GITLEAKS_VERSION)-$(GOTOOLCHAIN)
 # This includes the self-tests that prove each gate refuses a violation. When the suite is large, the
 # packages are dealt into shards here, and a test checks that each package is in exactly one shard.
 COVERAGE_REPORT := $(CURDIR)/bin/coverage.txt
-# The fuzz targets run in the test gate for a fixed number of inputs, not for a time (a run must not depend on the machine's load);
-# `make fuzz-crypt` is the long run, outside the gates: FUZZ_LONG=10m make fuzz-crypt.
-FUZZ_SHORT := 20000x
+# The fuzz target of the envelope parser runs in the test gate on its seed inputs and on a fixed set of mutations (a plain test,
+# which writes nothing to the fuzz cache); `make fuzz-crypt` is the open-ended run, outside the gates: FUZZ_LONG=10m make fuzz-crypt.
 FUZZ_LONG ?= 5m
 TEST_PACKAGES = $(shell go list ./... | grep -v -e '/tools/archtest$$' -e '/tools/migcheck$$')
 # Longer fuzzing of the expression package than `make check` does (which only runs the seed inputs). Not a gate.
@@ -245,4 +244,3 @@ test: tools
 	@# The tests of memory and allocation of the expression package do not run under the race detector (it allocates more), so
 	@# the package runs once more, plain. No time is judged in either run.
 	go test -count=1 ./kernel/expression
-	go test -count=1 -run '^$$' -fuzz '^FuzzParse$$' -fuzztime=$(FUZZ_SHORT) ./kernel/crypt

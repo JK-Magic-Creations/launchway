@@ -49,6 +49,7 @@ type Pool struct {
 func NewCellWith(t testing.TB, size Pool, sources ...data.Source) (cell *admin.Cell, appURL string) {
 	t.Helper()
 	url := testlib.DatabaseURL(t, sources...)
+	testlib.Guard(t, url) // every database test is scanned: a sealed column holds an envelope in every row
 	write, err := data.Open(t.Context(), data.Config{URL: url, Name: "launchway-wall", MaxConns: size.MaxConns, IdleInTxTimeout: size.IdleInTx, AcquireTimeout: size.AcquireTimeout})
 	if err != nil {
 		t.Fatalf("wall: open the pool: %v", err)

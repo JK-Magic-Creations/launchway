@@ -61,6 +61,18 @@ type columnRow struct {
 	Table  string `json:"table"`
 	Column string `json:"column"`
 	Type   string `json:"type"`
+	// Comment is the classification the migrations declared for the column.
+	Comment string `json:"comment"`
+}
+
+// declaredKind says how the declaration protects the column: "sealed" or "wrapped", or "" when it says neither.
+func (c columnRow) declaredKind() string {
+	for _, kind := range []string{"sealed", "wrapped"} {
+		if strings.Contains(c.Comment, "enc="+kind) {
+			return kind
+		}
+	}
+	return ""
 }
 
 // Scan reads every table and returns what is wrong: one line for each cell that breaks the rules, naming the table, the column and the
@@ -71,19 +83,36 @@ func (b *Backstop) Scan(ctx context.Context) []string {
 	if err != nil {
 		b.t.Fatalf("backstop: read the catalogue: %v", err)
 	}
-	var out []string
-	seen := map[string]bool{}
+	byTable := map[string][]columnRow{}
+	var order []string
 	for _, c := range columns {
 		table := c.Schema + "." + c.Table
-		if seen[table] {
+		if byTable[table] == nil {
+			order = append(order, table)
+		}
+		byTable[table] = append(byTable[table], c)
+	}
+	var out []string
+	for _, table := range order {
+		declared := map[string]string{}
+		for _, c := range byTable[table] {
+			if kind := c.declaredKind(); kind != "" {
+				declared[c.Column] = kind
+			}
+			if sealed, wrapped := isProtected(c.Column); sealed || wrapped {
+				declared[c.Column] = map[bool]string{true: "sealed", false: "wrapped"}[sealed]
+			}
+		}
+		// With no marker there is only the shape of the protected columns to read: the tables without one are not dumped.
+		if len(b.markers) == 0 && len(declared) == 0 {
 			continue
 		}
-		seen[table] = true
-		rows, err := b.rows(ctx, c.Schema, c.Table)
+		first := byTable[table][0]
+		rows, err := b.rows(ctx, first.Schema, first.Table)
 		if err != nil {
 			b.t.Fatalf("backstop: read %s: %v", table, err)
 		}
-		out = append(out, b.judge(table, rows)...)
+		out = append(out, b.judge(table, rows, declared)...)
 	}
 	return out
 }
@@ -138,12 +167,12 @@ func isProtected(column string) (sealed, wrapped bool) {
 
 // judge reads the rows of one table. A value of a protected column must be NULL or an envelope; any other value must not hold a marker,
 // as text or as the hex of its bytes.
-func (b *Backstop) judge(table string, rows []map[string]any) []string {
+func (b *Backstop) judge(table string, rows []map[string]any, declared map[string]string) []string {
 	var out []string
 	for i, row := range rows {
 		for column, value := range row {
 			where := fmt.Sprintf("%s.%s (row %d)", table, column, i+1)
-			sealed, wrapped := isProtected(column)
+			sealed, wrapped := declared[column] == "sealed", declared[column] == "wrapped"
 			switch {
 			case sealed || wrapped:
 				if value == nil {

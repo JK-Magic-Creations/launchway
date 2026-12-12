@@ -28,10 +28,11 @@ func rowOf(pairs ...any) map[string]any {
 // A sealed column that holds an envelope passes; bytes that are not an envelope, a marker in a clear column, in text or as bytes, fail.
 func TestTheBackstopFindsPlaintextWhereTheDeclarationSaysEnvelope(t *testing.T) {
 	b := &Backstop{t: t, markers: []string{marker}}
+	declared := map[string]string{"w_sealed": "sealed", "w2_sealed": "sealed", "k_wrapped": "wrapped", "payload": "sealed"}
 	envelope := make([]byte, envelopeMin)
 	envelope[0], envelope[1] = envelopeVersion, 1
 	clean := []map[string]any{rowOf("w_sealed", envelope, "note", "ordinary", "k_wrapped", []byte{1, 2, 3}, "w2_sealed", nil)}
-	if got := b.judge("public.scan_probe", clean); len(got) != 0 {
+	if got := b.judge("public.scan_probe", clean, declared); len(got) != 0 {
 		t.Fatalf("a clean table was refused: %v", got)
 	}
 	dirty := []map[string]any{
@@ -40,14 +41,16 @@ func TestTheBackstopFindsPlaintextWhereTheDeclarationSaysEnvelope(t *testing.T) 
 		rowOf("k_wrapped", []byte{}),
 		rowOf("blob", []byte("xx "+marker)),
 		rowOf("w_sealed", "plain text"),
+		rowOf("payload", []byte("not an envelope")), // protected by its declaration, not by its name
 	}
-	got := strings.Join(b.judge("public.scan_probe", dirty), "\n")
+	got := strings.Join(b.judge("public.scan_probe", dirty, declared), "\n")
 	for _, want := range []string{
 		"scan_probe.w_sealed (row 1) is a sealed column that holds bytes which are not an envelope",
 		"scan_probe.note (row 2) holds a test marker",
 		"scan_probe.k_wrapped (row 3) is a wrapped column that holds no bytes",
 		"scan_probe.blob (row 4) holds a test marker",
 		"scan_probe.w_sealed (row 5) is not bytes",
+		"scan_probe.payload (row 6) is a sealed column that holds bytes which are not an envelope",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the scan does not say %q in:\n%s", want, got)

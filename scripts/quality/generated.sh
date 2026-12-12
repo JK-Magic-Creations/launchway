@@ -17,7 +17,7 @@ fi
 # format it the same way, and compare the output directories; a file that is stale, hand-edited, missing or without a query behind it differs.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-tar --exclude=./.git --exclude=./bin --exclude=./.cache -cf - . | tar -xf - -C "$work"
+tar --exclude=./.git --exclude=./.worktrees --exclude=./bin --exclude=./.cache -cf - . | tar -xf - -C "$work"
 outs=$(sed -n 's/^[[:space:]]*out:[[:space:]]*//p' sqlc.yaml | tr -d "\"'")
 for out in $outs; do find "$work/$out" -type f -name "*.go" -delete; done
 (cd "$work" && sqlc generate)

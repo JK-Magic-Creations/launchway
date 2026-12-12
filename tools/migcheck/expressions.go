@@ -19,7 +19,7 @@ import (
 // index on a part of a key (the bucket of an Organization's id, which servers share work by).
 func migrationFunctions() []string {
 	return []string{"now", "transaction_timestamp", "lower", "upper", "length", "char_length", "octet_length", "btrim", "ltrim", "rtrim",
-		"abs", "get_byte", "jsonb_typeof", "jsonb_array_length", "starts_with", "position", "substring"}
+		"abs", "jsonb_typeof", "jsonb_array_length", "starts_with", "position", "substring"}
 }
 
 // applicationFunctions are the functions a query of the application may call: row and text functions, aggregates and
@@ -123,10 +123,14 @@ type problem struct{ rule, text string }
 // functions is the list of function names that may be called; casts says whether casts to catalogue-lookup types are refused.
 func expressionProblems(stmt *pg.Node, functions []string, rules [3]string, casts bool) []problem {
 	var out []problem
+	envelope := envelopeCalls(stmt)
 	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
 		switch n := m.(type) {
 		case *pg.FuncCall:
 			name, ok := callName(n)
+			if ok && name == "get_byte" && envelope[n] {
+				return
+			}
 			if !ok || !slices.Contains(functions, name) || (name == "substring" && !fixedSubstring(n)) {
 				out = append(out, problem{rules[0], "the function " + name + " is not on the list of functions this may call (substring only as substring(text from n for m), with whole numbers: its other forms take a pattern)"})
 			}
@@ -145,6 +149,29 @@ func expressionProblems(stmt *pg.Node, functions []string, rules [3]string, cast
 			out = append(out, problem{rules[2], "XML functions run text as documents and are not allowed"})
 		case *pg.CollateClause:
 			out = append(out, problem{rules[2], "a collation in an expression is not allowed: the database's collation is the one"})
+		}
+	})
+	return out
+}
+
+// envelopeCalls finds the calls of get_byte that are part of the CHECK every sealed column carries: nothing else may call it, since it
+// reads one byte of a value and so is a way to look inside a column.
+func envelopeCalls(stmt *pg.Node) map[*pg.FuncCall]bool {
+	out := map[*pg.FuncCall]bool{}
+	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
+		c, ok := m.(*pg.Constraint)
+		if !ok || c.Contype != pg.ConstrType_CONSTR_CHECK || c.RawExpr == nil {
+			return
+		}
+		for _, name := range columnsIn(c.RawExpr) {
+			if !envelopeCheck(c.RawExpr, name) {
+				continue
+			}
+			visit(c.RawExpr.ProtoReflect(), func(inner protoreflect.ProtoMessage) {
+				if call, isCall := inner.(*pg.FuncCall); isCall {
+					out[call] = true
+				}
+			})
 		}
 	})
 	return out

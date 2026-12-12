@@ -73,11 +73,11 @@ func (q *Queries) LockWaiters(ctx context.Context) (string, error) {
 
 const protectedTables = `-- name: ProtectedTables :one
 SELECT query_to_xml(
-    'SELECT coalesce(jsonb_agg(jsonb_build_object(''schema'', n.nspname, ''table'', c.relname, ''column'', a.attname, ''type'', format_type(a.atttypid, a.atttypmod)) ORDER BY n.nspname, c.relname, a.attnum), ''[]''::jsonb)::text AS columns FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid WHERE c.relkind IN (''r'', ''p'') AND a.attnum > 0 AND NOT a.attisdropped AND n.nspname NOT IN (''pg_catalog'', ''information_schema'') AND n.nspname NOT LIKE ''pg_toast%''',
+    'SELECT coalesce(jsonb_agg(jsonb_build_object(''schema'', n.nspname, ''table'', c.relname, ''column'', a.attname, ''type'', format_type(a.atttypid, a.atttypmod), ''comment'', coalesce(col_description(c.oid, a.attnum), '''')) ORDER BY n.nspname, c.relname, a.attnum), ''[]''::jsonb)::text AS columns FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid WHERE c.relkind IN (''r'', ''p'') AND a.attnum > 0 AND NOT a.attisdropped AND n.nspname NOT IN (''pg_catalog'', ''information_schema'') AND n.nspname NOT LIKE ''pg_toast%''',
     false, true, '')::text AS document
 `
 
-// Every ordinary table of the database outside the system schemas, with each of its columns and the type of the column, as one JSON
+// Every ordinary table of the database outside the system schemas, with each of its columns, the type of the column and the comment on it (the classification), as one JSON
 // text in a fixed order, read through the XML like the dump. A scan of what the tests left in the database looks at every column, and
 // must know which ones are sealed.
 func (q *Queries) ProtectedTables(ctx context.Context) (string, error) {

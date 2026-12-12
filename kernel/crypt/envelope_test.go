@@ -251,22 +251,49 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte{1, 1})
 	f.Add(make([]byte, minEnvelope))
 	f.Add(append([]byte{1, 1}, make([]byte, 200)...))
-	f.Fuzz(func(t *testing.T, in []byte) {
-		s, perr := ParseSealed(in)
-		if perr != nil {
-			if !errors.Is(perr, ErrMalformed) {
-				t.Fatalf("an unexpected error: %v", perr)
-			}
-			return
+	f.Fuzz(checkParse)
+}
+
+func checkParse(t *testing.T, in []byte) {
+	t.Helper()
+	s, perr := ParseSealed(in)
+	if perr != nil {
+		if !errors.Is(perr, ErrMalformed) {
+			t.Fatalf("an unexpected error: %v", perr)
 		}
-		if !bytes.Equal(s.Bytes(), in) {
-			t.Fatal("the parsed value is not the input")
+		return
+	}
+	if !bytes.Equal(s.Bytes(), in) {
+		t.Fatal("the parsed value is not the input")
+	}
+	key := fixedKey()
+	if plain, oerr := openBytes(&key, in, []byte("some binding")); oerr == nil {
+		t.Fatalf("bytes nobody sealed opened: %q", plain)
+	}
+}
+
+// The test gate runs the checks of the fuzz target on 20000 mutations of an envelope, from a fixed seed, so a run is the same
+// everywhere and writes nothing to the fuzz cache. `make fuzz-crypt` is the open-ended run.
+func TestTheParserHoldsOnMutatedEnvelopes(t *testing.T) {
+	good, err := hex.DecodeString(vectorHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := 12345
+	next := func(n int) int {
+		state = (state*1103515245 + 12345) & 0x7fffffff
+		return (state >> 8) % n
+	}
+	for range 20000 {
+		in := bytes.Clone(good)
+		for range 1 + next(3) {
+			in[next(len(in))] ^= byte(1 + next(255))
 		}
-		key := fixedKey()
-		if plain, oerr := openBytes(&key, in, []byte("some binding")); oerr == nil {
-			t.Fatalf("bytes nobody sealed opened: %q", plain)
+		if next(4) == 0 {
+			in = in[:next(len(in)+1)]
 		}
-	})
+		checkParse(t, in)
+	}
 }
 
 // The scan of the test database (internal/testlib) cannot import this package, so it holds its own copy of the shape of an envelope:
