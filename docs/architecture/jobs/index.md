@@ -252,6 +252,7 @@ The tests are Go integration tests against PostgreSQL in the repository's test g
 ## Known limits
 
 - Resuming a suspended Organization is noticed within `Config.Hold` (30 s by default), because the tenancy part does not write the jobs' tables and so cannot put the Organization back in the Round.
+- A job claimed in the moment before a suspension, whose handler had not yet begun, stays `running` with no handler until the Organization is resumed, and is handed back one `Tick` after that. The hand-back is a write, which a suspended Organization refuses. Details are in [failure, schedules and singletons](../../internals/jobs/failure-schedules-singletons.md#failure-of-an-attempt).
 - Effects outside the database repeat when a job is run again. The job id is the idempotency key (see [Leases and fencing](leases-and-fencing.md#at-least-once-effect-exactly-once)).
 - `EnqueueMany` does not accept `DedupKey`.
 - The time from enqueue to claim has no bound in seconds. It is the sum of a wake sweep (`Poll`, 1 s), the turns of the Round before the Organization's turn, and the visit. The bounds are in batches, claims and sweeps, in the [revisit table](fairness.md#revisit-bounds).

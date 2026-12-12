@@ -50,6 +50,8 @@ question: "How do retries, schedules and singletons work, statement by statement
 | 4 | 16 s | `scheduled` |
 | 5 | none | `failed` |
 
+A claim whose handler is refused because the Organization was suspended after the claim committed stays `running`, with no handler, for as long as the suspension lasts: its hand-back is a write, and the door refuses every write to a suspended Organization. `Stats` counts it as running. The server that owes it hands it back with `ReleaseJob` at its first `payOwed` after the resume, one `Tick` (1 s) later. A server that stops while it owes a claim forgets it; the claim's lease has ended by then, and the first visit after the resume expires it, which counts the attempt. `TestAJobClaimedJustBeforeSuspensionIsHandedBackWithItsAttemptAndRunsOnce` checks the claim is still running while the Organization is suspended and pending after one payment. A claim refused because the Organization is being deleted stays `running` until the sweep deletes its row.
+
 `ParkJob` sets `parked` with `park_reason` cut to 500 characters. `DeferJob` sets `scheduled` after `Hold` (30 s), decrements `attempts`, and increments `releases`. When `releases` reaches `MaxHandBacks` (20) the job is parked with a reason that states the number of servers that refused it. `ReleaseJob` sets `pending` and decrements `attempts`. `Retry` sets `pending` with `attempts = 0`.
 
 A kind whose handlers ignore their cancellation leaks goroutines. `runHandler` counts each run that was given up on and has not ended. When `MaxLeaked` (3) runs of one kind are leaked, `runOnce` parks the job with a reason that says the handlers ignored their cancellation (`TestAKindWhoseHandlersIgnoreCancellationIsParkedAfterAFewLeakedRunsWithAMessage`).

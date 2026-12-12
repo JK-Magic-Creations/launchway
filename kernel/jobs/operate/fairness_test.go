@@ -162,10 +162,18 @@ func TestAJobClaimedJustBeforeSuspensionIsHandedBackWithItsAttemptAndRunsOnce(t 
 		t.Fatalf("runs %d, held %d, failed %d", runs.Load(), w.obs.count(Held), w.obs.count(Failed))
 	}
 	w.q.payOwed(t.Context())
+	// The hand-back is a write, which the suspended Organization refuses: the claim stays running, with no handler, for as long as
+	// the suspension lasts.
+	if s := w.stats(a); s.Running != 1 || s.Pending != 0 {
+		t.Fatalf("while suspended: %d running, %d pending; want the claim still running", s.Running, s.Pending)
+	}
 	if _, err := w.cell.Resume(t.Context(), a.Organization().ID()); err != nil {
 		t.Fatal(err)
 	}
 	w.q.payOwed(t.Context())
+	if s := w.stats(a); s.Running != 0 || s.Pending != 1 {
+		t.Fatalf("after resuming and one payment of what is owed: %d running, %d pending; want the claim handed back", s.Running, s.Pending)
+	}
 	w.clock.Advance(time.Minute)
 	if n := w.drain(w.q); n != 1 || runs.Load() != 1 || len(notes(t, a)) != 1 {
 		t.Errorf("after resuming ran %d jobs, %d runs, %d notes", n, runs.Load(), len(notes(t, a)))

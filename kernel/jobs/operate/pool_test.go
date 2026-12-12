@@ -59,6 +59,10 @@ func TestARequestFindsAConnectionWhileEveryWorkerHoldsATransaction(t *testing.T)
 	}
 }
 
+// runningEndBound is the longest the test waits for the jobs that were running at a suspension to end: each runs for a moment, so
+// minutes is a bound only a job left running reaches.
+const runningEndBound = 3 * time.Minute
+
 // A state change does not wait for a stream of jobs to end: the change waits for the handlers running now (each holds the
 // Organization's lock only for the few seconds its transaction may last), and the jobs that were to begin after it queue behind it
 // and find the new state.
@@ -93,10 +97,14 @@ func TestSuspendingAnOrganizationWinsAgainstAContinuousStreamOfJobs(t *testing.T
 	if atSuspend >= 400 {
 		t.Errorf("the suspension waited for the whole stream: %d of 400 jobs had begun", atSuspend)
 	}
-	// The handlers that were running finish; none that would begin later may find the old state.
-	for w.stats(a).Running > 0 {
-		if err = wait.For(t.Context(), "the running handlers to end", 5*time.Millisecond); err != nil {
-			t.Fatal(err)
+	// The handlers that were running finish; none that would begin later may find the old state. The wait is bounded so that a job
+	// left running fails the test in minutes, with what is left, instead of at the timeout of the whole run.
+	bounded, stop := context.WithTimeout(t.Context(), runningEndBound)
+	defer stop()
+	for running := w.stats(a).Running; running > 0; running = w.stats(a).Running {
+		if err = wait.For(bounded, "the running handlers to end", 5*time.Millisecond); err != nil {
+			t.Fatalf("%d jobs of the suspended Organization are still running %s after the suspension (%d claims were held back): %v",
+				running, runningEndBound, w.obs.count(Held), err)
 		}
 	}
 	if now := started.Load(); now > atSuspend+int64(w.q.cfg.Concurrency) {
