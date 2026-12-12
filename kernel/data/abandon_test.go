@@ -54,18 +54,15 @@ func TestAStatementStillGoingWhenTheFunctionIsGivenUpOnIsNotRolledBackOnItsConne
 
 // A function that returns nil while a statement is still going (rows left open) must not have its transaction committed: the commit
 // would be sent on a connection that is in use. The error names the cause, nothing is written, and the connection leaves the pool.
-func TestAFunctionThatReturnsWithRowsOpenIsNotCommitted(t *testing.T) {
+func TestAFunctionThatReturnsWithAStatementGoingIsNotCommitted(t *testing.T) {
 	w := newWidgets(t, data.Config{MaxConns: 1, AbandonGrace: 50 * time.Millisecond})
-	var held pgx.Rows
 	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		if err := w.rename(ctx, tx, "never"); err != nil {
 			return err
 		}
-		var err error
-		held, err = openRows(ctx, tx) // not closed before the function returns
-		return err
+		tx.QueryRow(ctx, "select 1") // a result nobody reads: the statement is still going
+		return nil
 	})
-	defer held.Close() // ends the statement, which closes the abandoned connection
 	if !errors.Is(err, data.ErrStatementRunning) {
 		t.Fatalf("got %v, want ErrStatementRunning", err)
 	}
@@ -122,6 +119,3 @@ func TestTheConnectionOfARowNeverScannedIsClosedAfterTheGrace(t *testing.T) {
 	}
 	t.Fatal("the abandoned connection was still open ten seconds after the grace")
 }
-
-// openRows starts a query and hands its rows to the caller, who ends them.
-func openRows(ctx context.Context, tx data.DBTX) (pgx.Rows, error) { return tx.Query(ctx, "select 1") }
