@@ -22,6 +22,9 @@ const staleWakes = 4
 // once. They read from the same places, and an Organization one is applying is skipped by the others.
 const wakeWorkers = 4
 
+// staleRows is how many rows of old wakes one read returns (the statement's own limit).
+const staleRows = 256
+
 // wakeBackoff is how long the task that applies wakes waits after a pass that found some, when it is shorter than a poll.
 const wakeBackoff = 10 * time.Millisecond
 
@@ -49,9 +52,10 @@ func (r *Running) wakes(ctx context.Context) error {
 // Organizations it looked at.
 func (q *Queue) sweepWakes(ctx context.Context) (int, error) {
 	q.cursorMu.Lock()
-	buckets, cursors := q.share.buckets(), q.wakeAfter
+	buckets, cursors, staleDue, staleID := q.share.buckets(), q.wakeAfter, q.staleDue, q.staleID
 	q.cursorMu.Unlock()
-	var own, stale []uuid.UUID
+	var own []uuid.UUID
+	var stale []claimdb.StaleWokenRow
 	err := admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		cq := claimdb.New(tx)
 		own, _, err = cursors.take(ctx, buckets, wakeRows, wakeBatch, func(ctx context.Context, bucket int32, after uuid.UUID) ([]uuid.UUID, error) {
@@ -60,7 +64,7 @@ func (q *Queue) sweepWakes(ctx context.Context) (int, error) {
 		if err != nil {
 			return err
 		}
-		stale, err = cq.StaleWoken(ctx, claimdb.StaleWokenParams{Now: q.now(), OlderMs: (staleWakes * q.cfg.Poll).Milliseconds()})
+		stale, err = cq.StaleWoken(ctx, claimdb.StaleWokenParams{Now: q.now(), OlderMs: (staleWakes * q.cfg.Poll).Milliseconds(), AfterDue: staleDue, AfterID: staleID})
 		return err
 	})
 	if err != nil {
@@ -68,11 +72,17 @@ func (q *Queue) sweepWakes(ctx context.Context) (int, error) {
 	}
 	q.cursorMu.Lock()
 	q.wakeAfter = cursors
+	if len(stale) < staleRows {
+		q.staleDue, q.staleID = nil, uuid.Nil
+	} else {
+		last := stale[len(stale)-1]
+		q.staleDue, q.staleID = &last.DueAt, last.ID
+	}
 	q.cursorMu.Unlock()
 	orgs := own
-	for _, o := range slices.Compact(stale) {
-		if !slices.Contains(orgs, o) {
-			orgs = append(orgs, o)
+	for _, row := range stale {
+		if !slices.Contains(orgs, row.OrganizationID) {
+			orgs = append(orgs, row.OrganizationID)
 		}
 	}
 	return len(orgs), q.applyWakes(ctx, orgs)

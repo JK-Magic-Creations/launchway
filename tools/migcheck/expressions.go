@@ -102,6 +102,20 @@ func visit(m protoreflect.Message, fn func(protoreflect.ProtoMessage)) {
 	})
 }
 
+// fixedSubstring says a call of substring is the form that cuts by position (text, from, for, the last two whole numbers). The forms
+// that take a pattern (a regular expression, or SIMILAR TO with an escape) run a pattern matcher on a value and are not allowed.
+func fixedSubstring(n *pg.FuncCall) bool {
+	if len(n.Args) != 3 {
+		return false
+	}
+	for _, a := range n.Args[1:] {
+		if _, whole := a.GetAConst().GetVal().(*pg.A_Const_Ival); !whole {
+			return false
+		}
+	}
+	return true
+}
+
 // problem is one thing an expression walk found: which list it broke and the words for it.
 type problem struct{ rule, text string }
 
@@ -113,8 +127,8 @@ func expressionProblems(stmt *pg.Node, functions []string, rules [3]string, cast
 		switch n := m.(type) {
 		case *pg.FuncCall:
 			name, ok := callName(n)
-			if !ok || !slices.Contains(functions, name) {
-				out = append(out, problem{rules[0], "the function " + name + " is not on the list of functions this may call"})
+			if !ok || !slices.Contains(functions, name) || (name == "substring" && !fixedSubstring(n)) {
+				out = append(out, problem{rules[0], "the function " + name + " is not on the list of functions this may call (substring only as substring(text from n for m), with whole numbers: its other forms take a pattern)"})
 			}
 		case *pg.A_Expr:
 			if len(n.Name) != 1 || !slices.Contains(operators(), n.Name[0].GetString_().GetSval()) {

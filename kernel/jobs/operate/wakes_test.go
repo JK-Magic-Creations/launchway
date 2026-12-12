@@ -13,6 +13,8 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
@@ -219,9 +221,13 @@ func TestAJobThatEndsOnAnotherServerThanTheOneHoldingTheOrganizationPutsItBackIn
 	if err = w.cell.SetLimit(ctx, one.Organization(), tenancy.LimitRunningJobs, 5); err != nil {
 		t.Fatal(err)
 	}
+	// A job whose time has come, but that nobody has promoted: the visit that follows at once leaves it, since the visit before it has
+	// just promoted what was due; and it takes the limit as it is now, not as it was.
+	w.enqueue(one, "one", "later", Delay(time.Second))
+	w.clock.Advance(2 * time.Second)
 	next, err := holder.visit(ctx, org, 3)
-	if err != nil || len(next) != 1 {
-		t.Errorf("the visit that follows at once claimed %d jobs, want the one the remembered limit leaves room for: it read the limit again (%v)", len(next), err)
+	if err != nil || len(next) != 2 {
+		t.Errorf("the visit that follows at once claimed %d jobs, want the two that were ready: it promoted again, or used the old limit (%v)", len(next), err)
 	}
 }
 
@@ -278,7 +284,9 @@ func serverRowsAt(ctx context.Context, t *testing.T, w *world) int {
 }
 
 // An Organization that is ready in the part of a server that never visits (every worker in a long job) is visited by the other
-// servers, within stealEvery of their batches, though their own parts always have somebody ready.
+// servers though their own parts always have somebody ready: every stealEvery-th batch is of the whole round, from a place of its own
+// that starts anywhere, and a batch is batchSize Organizations, so the bound is stealEvery batches for each batchSize Organizations
+// ready in the round (here two, so one steal batch).
 func TestAnOrganizationReadyInThePartOfABusyServerIsVisitedByAnotherWithinAFewBatches(t *testing.T) {
 	w := newWorld(t, func(w *world) { register(t, w, "quick", noteless(new(atomic.Int64)), KindOptions{}) }, nil)
 	busy, other := w.q, w.another("other", nil)
@@ -289,17 +297,81 @@ func TestAnOrganizationReadyInThePartOfABusyServerIsVisitedByAnotherWithinAFewBa
 	w.enqueue(victim, "quick", "x")
 	w.enqueue(own, "quick", "y")
 	ctx := t.Context()
-	for batch := 1; batch <= stealEvery; batch++ {
+	const bound = stealEvery // two Organizations are ready: one steal batch holds both
+	for batch := 1; batch <= bound; batch++ {
 		orgs, err := other.takeTurns(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if slices.Contains(orgs, victim.Organization().ID()) {
-			if batch != stealEvery {
+			if batch != bound {
 				t.Errorf("the other server read the busy server's part in batch %d, before its turn to", batch)
 			}
 			return
 		}
 	}
 	t.Errorf("the Organization in the busy server's part was not in any of the other server's first %d batches", stealEvery)
+}
+
+// One Organization with more old wakes than a read returns, and whose row is held so they cannot be applied, does not keep the other
+// Organizations' old wakes from being applied: the reads move on past what they have read.
+func TestAnOrganizationWhoseOldWakesCannotBeAppliedDoesNotHideTheOthers(t *testing.T) {
+	var ran atomic.Int64
+	w := newWorld(t, func(w *world) { register(t, w, "quick", noteless(&ran), KindOptions{}) }, nil)
+	other := w.another("other", nil)
+	other.useShare(1, 2)
+	hog := w.orgInPart(0, 2, "hog")
+	victim := w.orgInPart(0, 2, "victim")
+	w.enqueue(hog, "quick", "first")
+	ctx := t.Context()
+	locked, release := make(chan struct{}), make(chan struct{})
+	holder := spawn.Go(ctx, "holds the row", func(ctx context.Context) error {
+		return tenancy.InOrg(ctx, hog, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+			if _, err := jobsdb.New(tx).LockOrganization(ctx, hog.Organization().ID()); err != nil {
+				return err
+			}
+			close(locked)
+			<-release
+			return nil
+		})
+	})
+	<-locked
+	for i := range staleRows + 44 {
+		w.enqueueQuietly(hog, "quick", i)
+	}
+	w.clock.Advance(time.Millisecond)
+	w.enqueueQuietly(victim, "quick", "v")
+	w.clock.Advance(time.Hour)
+	// Two sweeps read the hog's rows and then the victim's, whatever the hog's row does.
+	for range 2 {
+		if _, err := other.sweepWakes(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := other.visit(ctx, victim.Organization().ID())
+	close(release)
+	if werr := holder.Wait(ctx); werr != nil {
+		t.Fatal(werr)
+	}
+	if err != nil || got == nil {
+		t.Errorf("the other Organization's old wake was not applied behind the held one's: %v, %v", got, err)
+	}
+}
+
+// A park that finds the Organization no longer suspended (it resumed while the park waited) leaves it and its wakes as they are.
+func TestAParkOfAnOrganizationThatHasResumedKeepsItsWakes(t *testing.T) {
+	var ran atomic.Int64
+	w := newWorld(t, func(w *world) { register(t, w, "quick", noteless(&ran), KindOptions{}) }, func(c *Config) { c.Hold = time.Hour })
+	ctx := t.Context()
+	a := w.org("resumed")
+	w.enqueueQuietly(a, "quick", "x")
+	if err := w.q.parkOrganization(ctx, a.Organization().ID()); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.q.sweepWakes(ctx); err != nil || n != 1 {
+		t.Fatalf("the wake of the Organization that was not suspended was removed by the park: %d, %v", n, err)
+	}
+	if got := w.drain(w.q); got != 1 {
+		t.Errorf("ran %d jobs, want the one of the Organization that was never suspended", got)
+	}
 }

@@ -262,7 +262,7 @@ throwaway database (so it sees the real result, even for a partitioned table). E
 
 Expressions: every expression of every statement (CHECK, DEFAULT, index expression and predicate, partition bound) is
 walked, and may call only the functions on a pinned list (`now`, `transaction_timestamp`, `lower`, `upper`, `length`,
-`char_length`, `octet_length`, `btrim`, `ltrim`, `rtrim`, `abs`, `jsonb_typeof`, `jsonb_array_length`, `starts_with`, `position`, `substring`) and use
+`char_length`, `octet_length`, `btrim`, `ltrim`, `rtrim`, `abs`, `jsonb_typeof`, `jsonb_array_length`, `starts_with`, `position`, and `substring` only as `substring(text from n for m)` with whole numbers) and use
 only the pinned operators; a cast to a catalogue-lookup type (`regclass` and the like), an XML function and a collation are
 refused. An index has no `WITH`, tablespace, collation or operator class.
 

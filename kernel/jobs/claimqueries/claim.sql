@@ -53,11 +53,15 @@ WHERE (position(substring(w.organization_id::text from 36 for 1) in '0123456789a
 ORDER BY w.organization_id LIMIT 256;
 
 -- name: StaleWoken :many
--- The Organizations of the oldest wakes whose time came longer ago than the given time and that nobody has applied, of any bucket, oldest first:
--- what a server takes on when the server whose buckets they are is busy, gone or not yet known to be. At most 64 rows are read.
-SELECT w.organization_id FROM kernel.job_wakes w
+-- The oldest wakes, of any bucket, whose time came longer ago than the given time and that nobody has applied, after the place the
+-- server stopped at (a time and an id), oldest first: what a server takes on when the server whose buckets they are is busy, gone or
+-- not yet known to be. At most 256 rows are read, from an index of the time; the server moves its place on by what it read, so an
+-- Organization whose wakes cannot be applied (its row is held) takes no more than its own rows of any pass and never keeps the
+-- Organizations after it from being reached.
+SELECT w.organization_id, w.due_at, w.id FROM kernel.job_wakes w
 WHERE w.due_at < coalesce(sqlc.narg('now')::timestamptz, now()) - interval '1 millisecond' * @older_ms::bigint
-ORDER BY w.due_at LIMIT 256;
+  AND (w.due_at, w.id) > (coalesce(sqlc.narg('after_due')::timestamptz, '-infinity'::timestamptz), @after_id::uuid)
+ORDER BY w.due_at, w.id LIMIT 256;
 
 -- name: WakeBacklog :one
 -- How many wakes wait, counted no higher than the cap.
@@ -248,11 +252,15 @@ SELECT
 DELETE FROM kernel.job_servers WHERE seen_at < coalesce(sqlc.narg('now')::timestamptz, now()) - interval '1 millisecond' * @older_ms::bigint;
 
 -- name: ParkOrganization :exec
--- The Organization is suspended: it leaves the round and is looked at again after the given delay, whether or not it had a row; its
--- wakes are removed, since the look after the delay finds what they said.
-WITH parked AS (
+-- The Organization is suspended (as this statement sees it: one that has resumed is left as it is, with its wakes): it leaves the round
+-- and is looked at again after the given delay, whether or not it had a row; its wakes seen by this statement are removed, since the
+-- look after the delay finds what they said. A wake added after the statement began is not seen and stays.
+WITH suspended AS (
+    SELECT 1 FROM kernel.organizations o WHERE o.id = @organization_id::uuid AND o.state = 'suspended'
+), parked AS (
     INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
-    VALUES (@organization_id::uuid, false, false, coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint)
+    SELECT @organization_id::uuid, false, false, coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint
+    WHERE EXISTS (SELECT 1 FROM suspended)
     ON CONFLICT (organization_id) DO UPDATE SET is_ready = false, is_full = false, due_at = excluded.due_at
     RETURNING 1
 )

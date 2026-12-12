@@ -284,7 +284,7 @@ func (q *Queue) visitOrg(ctx context.Context, org uuid.UUID, want int) (got []*c
 		}
 		return nil, false, err
 	}
-	return q.visitScope(ctx, scope, want, 0)
+	return q.visitScope(ctx, scope, want, false)
 }
 
 // maxScopes is how many scopes the server remembers.
@@ -324,7 +324,7 @@ func (q *Queue) forgetScope(org uuid.UUID) {
 // limit as the visit before saw it, and says this visit follows a job's end at the limit: it does not read the limit again or look for
 // leases that ended and jobs whose time came (the Organization is due for those at the time they happen, and a visit of the round
 // does them).
-func (q *Queue) visitScope(ctx context.Context, scope tenancy.Scope, want int, again int64) (got []*claimed, locked bool, err error) {
+func (q *Queue) visitScope(ctx context.Context, scope tenancy.Scope, want int, again bool) (got []*claimed, locked bool, err error) {
 	org := scope.Organization().ID()
 	q.obs.Round("claim")
 	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
@@ -349,7 +349,7 @@ func (q *Queue) visitScope(ctx context.Context, scope tenancy.Scope, want int, a
 // at a time works on an Organization, and a job being enqueued (whose transaction holds the row shared) is either seen or makes
 // the visit leave the Organization alone; the lock is never waited for. Every lock this visit takes after it is on a row it has
 // already locked or skips (docs/jobs.md lists them).
-func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, want int, again int64) (got []*claimed, locked bool, err error) {
+func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, want int, again bool) (got []*claimed, locked bool, err error) {
 	org := scope.Organization().ID()
 	jq := jobsdb.New(tx)
 	if _, err = jq.LockOrganization(ctx, org); err != nil {
@@ -362,11 +362,13 @@ func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 		}
 		return nil, exists, eerr
 	}
-	limit := again
-	if again == 0 {
-		if limit, err = tenancy.Limit(ctx, tx, scope, tenancy.LimitRunningJobs); err != nil {
-			return nil, false, err
-		}
+	// The limit is read every visit, since it may have been changed; what a visit that follows at once skips is the expiry of leases and
+	// the promotion of jobs, which the visit before it has just done.
+	limit, err := tenancy.Limit(ctx, tx, scope, tenancy.LimitRunningJobs)
+	if err != nil {
+		return nil, false, err
+	}
+	if !again {
 		if err = q.expireLeases(ctx, tx, scope); err != nil {
 			return nil, false, err
 		}

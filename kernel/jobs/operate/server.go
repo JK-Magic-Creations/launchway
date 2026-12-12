@@ -66,10 +66,7 @@ type Running struct {
 }
 
 // again is what a visit that follows at once needs to know of the Organization.
-type again struct {
-	scope tenancy.Scope
-	limit int64
-}
+type again struct{ scope tenancy.Scope }
 
 // handWait is the longest a worker waits for a job another worker claimed for it, when the visit it made found nothing: another visit
 // has the Organization, and a moment is all it takes to hand its jobs over or to be done.
@@ -285,7 +282,7 @@ func (r *Running) visit(ctx context.Context, org uuid.UUID, n int) ([]*claimed, 
 	var cs []*claimed
 	var err error
 	if known, ok := r.takeKnown(org); ok {
-		cs, _, err = r.q.visitScope(ctx, known.scope, n, known.limit)
+		cs, _, err = r.q.visitScope(ctx, known.scope, n, true)
 	} else {
 		cs, _, err = r.q.visitOrg(ctx, org, n)
 	}
@@ -303,7 +300,7 @@ func (r *Running) remember(org uuid.UUID, cs []*claimed) {
 	if cs[0].atLimit {
 		r.putBack(org)
 		r.mu.Lock()
-		r.known[org] = again{scope: cs[0].scope, limit: cs[0].limit}
+		r.known[org] = again{scope: cs[0].scope}
 		r.mu.Unlock()
 	}
 }

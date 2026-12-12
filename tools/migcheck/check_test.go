@@ -12,6 +12,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	pg "github.com/pganalyze/pg_query_go/v6"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
@@ -530,6 +532,28 @@ func TestTheClosedListsArePinned(t *testing.T) {
 	} {
 		if c.got != c.want {
 			t.Errorf("%s changed: a change here is a design decision\n got %s\nwant %s", name, c.got, c.want)
+		}
+	}
+}
+
+// substring is allowed only as the form that cuts by position; the forms that take a pattern are refused.
+func TestSubstringIsAllowedOnlyWhereItCutsByPosition(t *testing.T) {
+	cases := map[string]bool{
+		"CREATE INDEX i ON t ((substring(k::text from 36 for 1)))":     true,
+		"CREATE INDEX i ON t ((substring(k::text from '[a-f]+')))":     false,
+		"CREATE INDEX i ON t ((substring(k::text from 'a%' for '#')))": false,
+		"CREATE INDEX i ON t ((substring(k::text from n for 1)))":      false,
+		"CREATE INDEX i ON t ((substring(k::text, 3)))":                false,
+		"CREATE INDEX i ON t ((position('a' in k::text)))":             true,
+	}
+	for sql, allowed := range cases {
+		tree, err := pg.Parse(sql)
+		if err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		got := len(expressionProblems(tree.Stmts[0].Stmt, migrationFunctions(), [3]string{RuleUnlistedFunction, RuleUnlistedOperator, RuleUnlistedExpression}, true)) == 0
+		if got != allowed {
+			t.Errorf("%s: allowed %v, want %v", sql, got, allowed)
 		}
 	}
 }

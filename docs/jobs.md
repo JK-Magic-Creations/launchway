@@ -18,12 +18,20 @@ The bounds of the revisit, in one place:
   server is busy, dead, or not yet known to be dead;
 - the parts move when the number of servers changes, and a server that is killed leaves its part uncovered until the others have
   seen its row grow old: at most three times `Config.PeerEvery`, plus one `PeerEvery` for them to look. In that time the wakes of its
-  part are applied by the rule above, and the Organizations that are ready in it are visited by the others, one batch in four
-  (`stealEvery`) being of the whole round, wherever the Organizations are; so no part of the round depends on its own server being free;
+  part are applied by the rule above; the old wakes are read from an index of their time, 256 rows at a time, from a place that moves
+  on, so an Organization whose row is held (its wakes cannot be applied) is passed after at most its own rows and never keeps the
+  wakes of others from being reached;
+- an Organization that is ready in the part of a saturated or dead server is visited by every other server through the batches of
+  the whole round, one batch in four (`stealEvery`), each from a place that starts at random on each server and a batch being eight
+  Organizations. The true bound is therefore in the size of the round, not in time: every ready Organization is reached within
+  `stealEvery` times the ready Organizations of the round divided by eight batches of one other server, and sooner with more servers
+  (their places differ). It is not oldest-first because a ready Organization's row is not written again while it stays ready (that is
+  what keeps a turn from making a row version), so its age says nothing of when it was last visited;
 - a row of a server that was killed is removed by the servers that live once it is ten periods old (`forgetServersAfter`), found by an
   index on the time it was last seen;
 - the wakes of a suspended Organization are paid once: the Organization is parked (its row of the round held for `Config.Hold`, its wake
-  rows removed), and the look after the wait finds its jobs, so the cost does not grow with the number of suspended Organizations;
+  rows removed, in one statement that checks the Organization is still suspended, so one that resumed keeps its wakes), and the look
+  after the wait finds its jobs, so the cost does not grow with the number of suspended Organizations;
 - the end of a job wakes its Organization by the limit as it is when the job ends (not the one it was claimed under), so a limit that was
   lowered cannot leave the Organization out of the round;
 - an Organization is also looked at again by its own `due_at` (the next scheduled job, the end of a lease, or the recheck delay),
@@ -386,7 +394,7 @@ and the count of looks without progress in the soak test, which find a hang and 
 
 The bounds of the principle are asserted logically, by what a server does after a stated number of its own steps, with a fake clock where
 it is the age of a wake: `TestTheWakeOfAnOrganizationInThePartOfABusyServerIsAppliedByAnotherServerOnceItIsOld` (not before four polls,
-by the next pass after), `TestAnOrganizationReadyInThePartOfABusyServerIsVisitedByAnotherWithinAFewBatches` (within `stealEvery` batches),
+by the next pass after), `TestAnOrganizationReadyInThePartOfABusyServerIsVisitedByAnotherWithinAFewBatches` (`stealEvery` batches for the ready Organizations of the round, eight to a batch), `TestAnOrganizationWhoseOldWakesCannotBeAppliedDoesNotHideTheOthers`, `TestAParkOfAnOrganizationThatHasResumedKeepsItsWakes`,
 `TestAServerWhoseOnlyWorkerIsInALongJobStillAppliesTheWakesOfItsPart`, `TestTheRowsOfKilledServersAreRemovedByTheServersThatLive`,
 `TestTheWakesOfASuspendedOrganizationArePaidOnceAndResumingFindsItsJobs`,
 `TestAJobThatEndsOnAnotherServerThanTheOneHoldingTheOrganizationPutsItBackInTheRoundAtOnce` and

@@ -154,7 +154,10 @@ type Queue struct {
 	// stealCursor is where the batches of the whole round stopped, and batches how many batches have been read; guarded by cursorMu.
 	stealCursor uuid.UUID
 	batches     int
-	share       share
+	// staleDue and staleID are the place the reads of old wakes stopped at (nil at the start); guarded by cursorMu.
+	staleDue *time.Time
+	staleID  uuid.UUID
+	share    share
 	// foldAfter is the Organization the last fold of counts stopped at, in each bucket. Guarded by foldMu.
 	foldAfter bucketCursors
 	foldMu    sync.Mutex
@@ -207,7 +210,13 @@ func NewQueue(cfg Config) (*Queue, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Queue{cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name, beat: make(chan struct{}, 1), cursor: start, scopes: map[uuid.UUID]tenancy.Scope{}, applying: orgSet{m: map[uuid.UUID]bool{}}, folding: orgSet{m: map[uuid.UUID]bool{}}}, nil
+	// The batches of the whole round start somewhere else than the server's own, and somewhere different on each server, so that
+	// servers do not walk the same Organizations together.
+	steal, err := uuid.NewRandom()
+	if err != nil {
+		return nil, err
+	}
+	return &Queue{cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name, beat: make(chan struct{}, 1), cursor: start, stealCursor: steal, scopes: map[uuid.UUID]tenancy.Scope{}, applying: orgSet{m: map[uuid.UUID]bool{}}, folding: orgSet{m: map[uuid.UUID]bool{}}}, nil
 }
 
 // fits refuses a configuration whose use of the pool could starve the program's own requests, or a kind that works in a transaction

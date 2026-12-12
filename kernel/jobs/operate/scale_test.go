@@ -219,7 +219,7 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		{"take the first Organizations", claim, "firstOrganizations", false, []string{"2", "1"}},
 		{"promote Organizations that are due", claim, "promoteDueOrganizations", false, []string{none, "100"}},
 		{"read the wakes of one bucket", claim, "listWoken", false, []string{"3", "'00000000-0000-0000-0000-000000000000'::uuid"}},
-		{"read the oldest wakes of any bucket", claim, "staleWoken", false, []string{none, "100"}},
+		{"read the oldest wakes of any bucket", claim, "staleWoken", false, []string{none, "100", none, "'00000000-0000-0000-0000-000000000000'::uuid"}},
 		{"read the changes of one bucket", claim, "changedOrganizations", false, []string{"3", "'00000000-0000-0000-0000-000000000000'::uuid"}},
 	}
 	for _, c := range cases {

@@ -642,9 +642,12 @@ func (q *Queries) OrganizationCounts(ctx context.Context, arg OrganizationCounts
 }
 
 const parkOrganization = `-- name: ParkOrganization :exec
-WITH parked AS (
+WITH suspended AS (
+    SELECT 1 FROM kernel.organizations o WHERE o.id = $1::uuid AND o.state = 'suspended'
+), parked AS (
     INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
-    VALUES ($1::uuid, false, false, coalesce($2::timestamptz, now()) + interval '1 millisecond' * $3::bigint)
+    SELECT $1::uuid, false, false, coalesce($2::timestamptz, now()) + interval '1 millisecond' * $3::bigint
+    WHERE EXISTS (SELECT 1 FROM suspended)
     ON CONFLICT (organization_id) DO UPDATE SET is_ready = false, is_full = false, due_at = excluded.due_at
     RETURNING 1
 )
@@ -657,8 +660,9 @@ type ParkOrganizationParams struct {
 	DelayMs        int64
 }
 
-// The Organization is suspended: it leaves the round and is looked at again after the given delay, whether or not it had a row; its
-// wakes are removed, since the look after the delay finds what they said.
+// The Organization is suspended (as this statement sees it: one that has resumed is left as it is, with its wakes): it leaves the round
+// and is looked at again after the given delay, whether or not it had a row; its wakes seen by this statement are removed, since the
+// look after the delay finds what they said. A wake added after the statement began is not seen and stays.
 func (q *Queries) ParkOrganization(ctx context.Context, arg ParkOrganizationParams) error {
 	_, err := q.db.Exec(ctx, parkOrganization, arg.OrganizationID, arg.Now, arg.DelayMs)
 	return err
@@ -819,31 +823,48 @@ func (q *Queries) SingletonHeld(ctx context.Context, arg SingletonHeldParams) (b
 }
 
 const staleWoken = `-- name: StaleWoken :many
-SELECT w.organization_id FROM kernel.job_wakes w
+SELECT w.organization_id, w.due_at, w.id FROM kernel.job_wakes w
 WHERE w.due_at < coalesce($1::timestamptz, now()) - interval '1 millisecond' * $2::bigint
-ORDER BY w.due_at LIMIT 256
+  AND (w.due_at, w.id) > (coalesce($3::timestamptz, '-infinity'::timestamptz), $4::uuid)
+ORDER BY w.due_at, w.id LIMIT 256
 `
 
 type StaleWokenParams struct {
-	Now     *time.Time
-	OlderMs int64
+	Now      *time.Time
+	OlderMs  int64
+	AfterDue *time.Time
+	AfterID  uuid.UUID
 }
 
-// The Organizations of the oldest wakes whose time came longer ago than the given time and that nobody has applied, of any bucket, oldest first:
-// what a server takes on when the server whose buckets they are is busy, gone or not yet known to be. At most 64 rows are read.
-func (q *Queries) StaleWoken(ctx context.Context, arg StaleWokenParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, staleWoken, arg.Now, arg.OlderMs)
+type StaleWokenRow struct {
+	OrganizationID uuid.UUID
+	DueAt          time.Time
+	ID             uuid.UUID
+}
+
+// The oldest wakes, of any bucket, whose time came longer ago than the given time and that nobody has applied, after the place the
+// server stopped at (a time and an id), oldest first: what a server takes on when the server whose buckets they are is busy, gone or
+// not yet known to be. At most 256 rows are read, from an index of the time; the server moves its place on by what it read, so an
+// Organization whose wakes cannot be applied (its row is held) takes no more than its own rows of any pass and never keeps the
+// Organizations after it from being reached.
+func (q *Queries) StaleWoken(ctx context.Context, arg StaleWokenParams) ([]StaleWokenRow, error) {
+	rows, err := q.db.Query(ctx, staleWoken,
+		arg.Now,
+		arg.OlderMs,
+		arg.AfterDue,
+		arg.AfterID,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []StaleWokenRow{}
 	for rows.Next() {
-		var organization_id uuid.UUID
-		if err := rows.Scan(&organization_id); err != nil {
+		var i StaleWokenRow
+		if err := rows.Scan(&i.OrganizationID, &i.DueAt, &i.ID); err != nil {
 			return nil, err
 		}
-		items = append(items, organization_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
