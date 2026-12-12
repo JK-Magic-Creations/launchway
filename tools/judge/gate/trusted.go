@@ -49,7 +49,7 @@ type Trusted struct {
 func (t Trusted) step(ctx context.Context, program string, args []string, network bool, mounts []sandbox.Mount, overlays []sandbox.Overlay) (res sandbox.Result, err error) {
 	r := &Runner{Work: t.Work, Layout: Layout{GoRoot: t.GoRoot, Proxy: t.Proxy}}
 	d, err := r.newDirs("trusted")
-	defer func() { err = errors.Join(err, removeAll(d.root)) }()
+	defer func() { err = errors.Join(err, sandbox.RemoveAll(d.root)) }()
 	if err != nil {
 		return sandbox.Result{}, err
 	}
@@ -87,7 +87,7 @@ func (t Trusted) Tools(ctx context.Context, store, modules string) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, removeAll(gocache)) }()
+	defer func() { err = errors.Join(err, sandbox.RemoveAll(gocache)) }()
 	mounts := append(cacheMounts(gocache, modules), sandbox.Mount{Source: store, Target: SourceDir + "/bin/tools", Access: sandbox.Writable})
 	res, runErr := t.step(ctx, "make", makeArgs("tools"), true, mounts, nil)
 	return failed("make tools", res, runErr)
@@ -130,7 +130,7 @@ func (t Trusted) Modules(ctx context.Context, tree Tree, modules string) (err er
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, removeAll(gocache)) }()
+	defer func() { err = errors.Join(err, sandbox.RemoveAll(gocache)) }()
 	mods := Trusted{Sandbox: t.Sandbox, Tree: tree, Work: t.Work, GoRoot: t.GoRoot, Proxy: t.Proxy, Env: t.Env}
 	for _, args := range [][]string{{"mod", "download"}, {"mod", "verify"}} {
 		res, runErr := mods.step(ctx, "go", args, true, cacheMounts(gocache, modules), nil)

@@ -10,7 +10,7 @@
 //   - the command and everything it starts live in a process namespace whose first process is bubblewrap's; when
 //     the command exits, or the judge kills bubblewrap, or the judge itself dies, the kernel ends every process of
 //     that namespace (Bwrap passes --unshare-pid and --die-with-parent);
-//   - the command sees only the environment the Spec names;
+//   - the command sees only the environment the Spec names, and PWD, its working directory;
 //   - with Network false the command has a network namespace of its own with a loopback interface and nothing
 //     else;
 //   - the command can write only the mounts the Spec marks writable and the upper directory of each overlay.
@@ -60,11 +60,11 @@ type Spec struct {
 	Env []string
 	// Dir is the working directory inside the sandbox.
 	Dir string
-	// Mounts are applied in order, after the system directories.
-	Mounts []Mount
-	// Overlays are applied after the mounts.
+	// Mounts and Overlays are applied after the system directories, a parent before what is mounted inside it. A
+	// mount inside another one gets its mount point made in the parent's host directory first.
+	Mounts   []Mount
 	Overlays []Overlay
-	// Network gives the command the host's network. It is false for every gate.
+	// Network gives the command the host's network. Only the gates of the judge's network table have it.
 	Network bool
 	// Timeout is how long the command may run before every process of the sandbox is killed.
 	Timeout time.Duration

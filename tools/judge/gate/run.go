@@ -103,7 +103,7 @@ func overlay(root, name, lower, target string) (sandbox.Overlay, error) {
 // Gate runs one gate and the checks after it.
 func (r *Runner) Gate(ctx context.Context, name string) (res Result, err error) {
 	d, err := r.newDirs(name)
-	defer func() { err = errors.Join(err, removeAll(d.root)) }()
+	defer func() { err = errors.Join(err, sandbox.RemoveAll(d.root)) }()
 	if err != nil {
 		return Result{}, err
 	}
@@ -214,32 +214,4 @@ func (r *Runner) verifyModules(ctx context.Context, d dirs, mods sandbox.Overlay
 		return strings.TrimSpace(string(append(out.Stdout, out.Stderr...))), nil
 	}
 	return "", nil
-}
-
-// ownerAll is the owner's read, write and search bits, which removing a directory needs.
-const ownerAll fs.FileMode = 0o700
-
-// removeAll removes a directory a gate used, whatever modes the gate left on what it wrote.
-func removeAll(dir string) error {
-	if dir == "" {
-		return nil
-	}
-	root, err := os.OpenRoot(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	walkErr := fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() {
-			return err
-		}
-		info, infoErr := d.Info()
-		if infoErr != nil {
-			return infoErr
-		}
-		return root.Chmod(p, info.Mode().Perm()|ownerAll)
-	})
-	return errors.Join(walkErr, root.Close(), os.RemoveAll(dir))
 }

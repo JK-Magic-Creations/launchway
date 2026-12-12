@@ -1,0 +1,242 @@
+package sandbox
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
+)
+
+// ErrMissing is a machine where the sandbox cannot run. The judge stops; it never runs a gate without the sandbox.
+var ErrMissing = errors.New("the judge needs bubblewrap (bwrap) 0.8 or newer, able to make unprivileged user " +
+	"namespaces and overlay mounts: the pipeline image must contain the bubblewrap package, and the runner must allow " +
+	"unprivileged user namespaces")
+
+// ErrSandbox is a command that bubblewrap could not set up or start.
+var ErrSandbox = errors.New("the sandbox could not start the command")
+
+// ErrEscaped is a command that left a process the sandbox could not end: it still held the output after the
+// sandbox was torn down.
+var ErrEscaped = errors.New("a process of the sandbox outlived it")
+
+// ErrMount is a Spec whose mounts the sandbox cannot make.
+var ErrMount = errors.New("a mount of the sandbox is not valid")
+
+// probeTimeout is the deadline of the probe's commands, which return at once.
+const probeTimeout = time.Minute
+
+func versionLine() *regexp.Regexp { return regexp.MustCompile(`^bubblewrap (\d+)\.(\d+)`) }
+
+// systemDirs are the host directories every sandbox sees, read-only: the programs and libraries, and the system's
+// configuration (name resolution, certificates, users).
+func systemDirs() []string {
+	return []string{"/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64", "/lib32", "/libx32", "/opt"}
+}
+
+// Bwrap runs a Spec with bubblewrap.
+type Bwrap struct {
+	// Program is the bwrap program: a path, or a name looked up on the judge's search path.
+	Program string
+}
+
+// Probe checks that bubblewrap is there, new enough, and can make the namespaces and an overlay, by running a command
+// in a sandbox. Any failure is ErrMissing.
+func Probe(ctx context.Context, program, scratch string) (Bwrap, error) {
+	res, err := proc.Run(ctx, proc.Command{Program: program, Args: []string{"--version"}, Env: []string{}, Timeout: probeTimeout})
+	if err != nil {
+		return Bwrap{}, errors.Join(ErrMissing, err)
+	}
+	m := versionLine().FindStringSubmatch(strings.TrimSpace(string(res.Stdout)))
+	if m == nil {
+		return Bwrap{}, fmt.Errorf("%w: it printed no version", ErrMissing)
+	}
+	major, majorErr := strconv.Atoi(m[1])
+	minor, minorErr := strconv.Atoi(m[2])
+	if majorErr != nil || minorErr != nil || major == 0 && minor < 8 {
+		return Bwrap{}, fmt.Errorf("%w: version %s.%s is too old for overlay mounts", ErrMissing, m[1], m[2])
+	}
+	b := Bwrap{Program: program}
+	if err = b.trial(ctx, scratch); err != nil {
+		return Bwrap{}, errors.Join(ErrMissing, err)
+	}
+	return b, nil
+}
+
+// trial runs `true` in a sandbox with an overlay and no network.
+func (b Bwrap) trial(ctx context.Context, scratch string) error {
+	dir, err := os.MkdirTemp(scratch, "probe.")
+	if err != nil {
+		return err
+	}
+	o := Overlay{Lower: filepath.Join(dir, "lower"), Upper: filepath.Join(dir, "upper"), Work: filepath.Join(dir, "work"), Target: "/probe"}
+	for _, p := range []string{o.Lower, o.Upper, o.Work} {
+		if err = os.Mkdir(p, 0o700); err != nil {
+			return errors.Join(err, RemoveAll(dir))
+		}
+	}
+	res, err := b.Run(ctx, Spec{Program: "true", Env: []string{"PATH=/usr/bin:/bin"}, Dir: "/", Overlays: []Overlay{o}, Timeout: probeTimeout})
+	if err == nil && res.ExitCode != 0 {
+		err = fmt.Errorf("%w: %s", ErrSandbox, bytes.TrimSpace(res.Stderr))
+	}
+	return errors.Join(err, RemoveAll(dir))
+}
+
+// Run runs the Spec in a new sandbox and returns when every process of it has ended.
+func (b Bwrap) Run(ctx context.Context, spec Spec) (Result, error) {
+	args, err := Args(spec)
+	if err != nil {
+		return Result{}, err
+	}
+	if err = MakeMountPoints(spec); err != nil {
+		return Result{}, err
+	}
+	res, err := proc.RunLong(ctx, proc.Command{Program: b.Program, Args: args, Env: spec.Env, Timeout: spec.Timeout})
+	out := Result{Stdout: res.Stdout, Stderr: res.Stderr, ExitCode: res.ExitCode}
+	switch {
+	case err == nil:
+		return out, nil
+	case errors.Is(err, proc.ErrOutputHeld):
+		return out, errors.Join(ErrEscaped, err)
+	case res.ExitCode > 0 && bytes.HasPrefix(res.Stderr, []byte("bwrap: ")):
+		return out, fmt.Errorf("%w: %s", ErrSandbox, bytes.TrimSpace(res.Stderr))
+	case res.ExitCode > 0 && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled):
+		// The command ran and exited with a non-zero status: a result, not an error.
+		return out, nil
+	}
+	return out, err
+}
+
+// point is one mount of a Spec, a bind or an overlay, in the order the sandbox makes them.
+type point struct {
+	target  string
+	host    string // the host directory that holds what is seen at target: Source, or an overlay's Upper
+	args    []string
+	overlay bool
+}
+
+func (s Spec) points() ([]point, error) {
+	var out []point
+	for _, m := range s.Mounts {
+		if !filepath.IsAbs(m.Target) || !filepath.IsAbs(m.Source) {
+			return nil, fmt.Errorf("%w: %s at %s", ErrMount, m.Source, m.Target)
+		}
+		op := "--ro-bind"
+		if m.Access == Writable {
+			op = "--bind"
+		}
+		out = append(out, point{target: filepath.Clean(m.Target), host: m.Source, args: []string{op, m.Source, m.Target}})
+	}
+	for _, o := range s.Overlays {
+		if !filepath.IsAbs(o.Target) || !filepath.IsAbs(o.Lower) || !filepath.IsAbs(o.Upper) || !filepath.IsAbs(o.Work) {
+			return nil, fmt.Errorf("%w: overlay at %s", ErrMount, o.Target)
+		}
+		out = append(out, point{target: filepath.Clean(o.Target), host: o.Upper, overlay: true,
+			args: []string{"--overlay-src", o.Lower, "--overlay", o.Upper, o.Work, o.Target}})
+	}
+	// A parent before what is mounted inside it; the order of the Spec otherwise.
+	slices.SortStableFunc(out, func(a, b point) int { return strings.Count(a.target, "/") - strings.Count(b.target, "/") })
+	return out, nil
+}
+
+// Args are the arguments of bubblewrap for a Spec.
+func Args(spec Spec) ([]string, error) {
+	if spec.Program == "" || !filepath.IsAbs(spec.Dir) {
+		return nil, fmt.Errorf("%w: a program and an absolute directory are needed", ErrMount)
+	}
+	points, err := spec.points()
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-ipc",
+		"--unshare-uts", "--unshare-cgroup-try", "--hostname", "judge"}
+	if !spec.Network {
+		args = append(args, "--unshare-net")
+	}
+	args = append(args, systemArgs()...)
+	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run")
+	for _, p := range points {
+		args = append(args, p.args...)
+	}
+	return append(append(args, "--chdir", spec.Dir, "--"), append([]string{spec.Program}, spec.Args...)...), nil
+}
+
+// systemArgs bind the host's system directories read-only, and make the ones that are links on the host (/bin to
+// usr/bin) the same links.
+func systemArgs() []string {
+	var args []string
+	for _, d := range systemDirs() {
+		info, err := os.Lstat(d)
+		switch {
+		case err != nil:
+			continue
+		case info.Mode()&os.ModeSymlink != 0:
+			if target, err := os.Readlink(d); err == nil {
+				args = append(args, "--symlink", target, d)
+			}
+		case info.IsDir():
+			args = append(args, "--ro-bind", d, d)
+		}
+	}
+	return args
+}
+
+// MakeMountPoints makes, on the host, the directory each mount needs inside the mount that holds it: bubblewrap
+// cannot make it once the parent is read-only. A mount whose parent is a system directory or the sandbox's own
+// root needs none.
+func MakeMountPoints(spec Spec) error {
+	points, err := spec.points()
+	if err != nil {
+		return err
+	}
+	for i, p := range points {
+		for j := i - 1; j >= 0; j-- {
+			parent := points[j]
+			rel, err := filepath.Rel(parent.target, p.target)
+			if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+				continue
+			}
+			if err := os.MkdirAll(filepath.Join(parent.host, rel), 0o700); err != nil {
+				return fmt.Errorf("%w: the mount point %s: %w", ErrMount, p.target, err)
+			}
+			break
+		}
+	}
+	return nil
+}
+
+// ownerAll is the owner's read, write and search bits, which removing a directory needs.
+const ownerAll os.FileMode = 0o700
+
+// RemoveAll removes a directory a sandbox used, whatever modes were left on what is in it: a command may leave a
+// directory it cannot list (the Go module cache is read-only), and overlayfs leaves its work directory with no
+// permissions at all.
+func RemoveAll(dir string) error {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	walkErr := fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		info, infoErr := d.Info()
+		if infoErr != nil {
+			return infoErr
+		}
+		return root.Chmod(p, info.Mode().Perm()|ownerAll)
+	})
+	return errors.Join(walkErr, root.Close(), os.RemoveAll(dir))
+}
