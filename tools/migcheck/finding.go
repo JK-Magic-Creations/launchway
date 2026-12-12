@@ -75,6 +75,26 @@ const (
 	RuleSchemaOwner         = "schema-owner"
 )
 
+// The rules that read the declarations of what each table and column holds (docs/classification.md).
+const (
+	RuleClassGrammar       = "class-grammar"
+	RuleClassTarget        = "class-target"
+	RuleClassDuplicate     = "class-duplicate"
+	RuleClassChange        = "class-change"
+	RuleClassMissing       = "class-missing"
+	RuleClassTable         = "class-table"
+	RuleClassAttributes    = "class-attributes"
+	RuleEncryptionRequired = "encryption-required"
+	RuleSealedType         = "sealed-type"
+	RuleRefType            = "ref-type"
+	RuleBlindShape         = "blind-shape"
+	RuleWrappedTable       = "wrapped-table"
+	RuleBlobStore          = "blob-store"
+	RuleSealedIndex        = "sealed-index"
+	RuleKeyClass           = "key-class"
+	RuleOperationalDerived = "operational-derived"
+)
+
 // The rules that read the query files sqlc turns into Go.
 const (
 	RuleQueryShape    = "query-shape"
@@ -83,6 +103,10 @@ const (
 	RuleQueryRelation = "query-relation"
 	RuleQueryKind     = "query-kind"
 	RuleQueryCall     = "query-call"
+	// The rules of what a query may do with a classified column.
+	RuleSealedQuery     = "sealed-query"
+	RuleSealedOverride  = "sealed-override"
+	RuleOperationalFlow = "operational-flow"
 )
 
 // StatementRules lists every rule that reads statements, so a test can demand a fixture for each.
@@ -103,5 +127,11 @@ func CatalogueRules() []string {
 
 // QueryRules lists every rule that reads query files.
 func QueryRules() []string {
-	return []string{RuleQueryShape, RuleQueryKind, RuleQueryCall, RuleQueryOperator, RuleQueryRelation, RuleQueryLayout}
+	return []string{RuleQueryShape, RuleQueryKind, RuleQueryCall, RuleQueryOperator, RuleQueryRelation, RuleQueryLayout, RuleSealedQuery, RuleSealedOverride, RuleOperationalFlow}
+}
+
+// ClassRules lists every rule that reads declarations.
+func ClassRules() []string {
+	return []string{RuleClassGrammar, RuleClassTarget, RuleClassDuplicate, RuleClassChange, RuleClassMissing, RuleClassTable, RuleClassAttributes,
+		RuleEncryptionRequired, RuleSealedType, RuleRefType, RuleBlindShape, RuleWrappedTable, RuleBlobStore, RuleSealedIndex, RuleKeyClass, RuleOperationalDerived}
 }

@@ -1,0 +1,11 @@
+{
+  "kinds": [
+    {
+      "name": "logs",
+      "class": "customer-content",
+      "encryption": "envelope-per-organization",
+      "key_custody": "platform",
+      "reason": "a store for tests"
+    }
+  ]
+}

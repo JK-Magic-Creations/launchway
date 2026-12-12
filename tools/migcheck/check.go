@@ -21,6 +21,7 @@ func Check(ctx context.Context, db catq.DBTX, rules Rules, sources ...data.Sourc
 		return nil, err
 	}
 	out := CheckStatements(files, rules)
+	out = append(out, CheckClassification(files, rules)...)
 	schemas := []string{data.KernelName}
 	for _, src := range sources {
 		schemas = append(schemas, src.Name)

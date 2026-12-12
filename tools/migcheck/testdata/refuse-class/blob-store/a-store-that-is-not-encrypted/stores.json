@@ -1,0 +1,11 @@
+{
+  "kinds": [
+    {
+      "name": "plain",
+      "class": "operational",
+      "encryption": "none",
+      "key_custody": "platform",
+      "reason": "a store for tests"
+    }
+  ]
+}

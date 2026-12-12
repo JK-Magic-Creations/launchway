@@ -1,0 +1,10 @@
+{
+  "scope_column": "org_id",
+  "global_tables": [],
+  "wrapped_key_tables": [
+    {
+      "table": "probe.t",
+      "reason": "a table of the test that keeps wrapped keys"
+    }
+  ]
+}

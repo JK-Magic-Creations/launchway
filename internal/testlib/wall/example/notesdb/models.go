@@ -10,9 +10,14 @@ import (
 	"github.com/google/uuid"
 )
 
+// class=operational; about=the notes of the example module of the wall suite
 type ExampleNote struct {
-	OrgID     uuid.UUID
-	ID        uuid.UUID
-	Body      string
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=a made up sentence that a test writes, the note of no one
+	Body string
+	// class=operational
 	CreatedAt time.Time
 }

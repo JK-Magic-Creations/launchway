@@ -33,20 +33,29 @@ func CheckQueries(root string, rules Rules) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
+	model, err := loadModel(root)
+	if err != nil {
+		return nil, err
+	}
 	for _, e := range cfg.SQL {
-		found, err := checkQueryDir(root, path.Clean(e.Queries), rules)
+		found, use, err := checkQueryDir(root, path.Clean(e.Queries), rules, model)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, found...)
+		out = append(out, overrideProblems(path.Clean(e.Queries), e.Gen.Go.Overrides, use.sealed, use.wrapped)...)
 	}
 	return out, nil
 }
 
-func checkQueryDir(root, dir string, rules Rules) ([]Finding, error) {
+// protection is which protected kinds of column the queries of a directory name.
+type protection struct{ sealed, wrapped bool }
+
+func checkQueryDir(root, dir string, rules Rules, model *Model) ([]Finding, protection, error) {
+	var use protection
 	files, err := fs.ReadDir(os.DirFS(root), dir)
 	if err != nil {
-		return nil, err
+		return nil, use, err
 	}
 	var out []Finding
 	for _, f := range files {
@@ -55,17 +64,20 @@ func checkQueryDir(root, dir string, rules Rules) ([]Finding, error) {
 		}
 		body, err := fs.ReadFile(os.DirFS(root), dir+"/"+f.Name())
 		if err != nil {
-			return nil, err
+			return nil, use, err
 		}
-		out = append(out, checkQueryFile(dir+"/"+f.Name(), dir, string(body), rules)...)
+		found, fileUse := checkQueryFile(dir+"/"+f.Name(), dir, string(body), rules, model)
+		out = append(out, found...)
+		use.sealed, use.wrapped = use.sealed || fileUse.sealed, use.wrapped || fileUse.wrapped
 	}
-	return out, nil
+	return out, use, nil
 }
 
-func checkQueryFile(where, dir, body string, rules Rules) []Finding {
+func checkQueryFile(where, dir, body string, rules Rules, model *Model) ([]Finding, protection) {
+	var use protection
 	tree, err := pg.Parse(body)
 	if err != nil {
-		return []Finding{{Rule: RuleQueryShape, Where: where, Message: fmt.Sprintf("this is not PostgreSQL (%v)", err)}}
+		return []Finding{{Rule: RuleQueryShape, Where: where, Message: fmt.Sprintf("this is not PostgreSQL (%v)", err)}}, use
 	}
 	var out []Finding
 	named := len(regexp.MustCompile(`(?m)^-- name: `).FindAllString(body, -1))
@@ -94,8 +106,12 @@ func checkQueryFile(where, dir, body string, rules Rules) []Finding {
 			out = append(out, Finding{Rule: p.rule, Where: where, Message: p.text})
 		}
 		out = append(out, queryClauseProblems(where, dir, raw.Stmt, kind)...)
+		out = append(out, sealedQueryProblems(where, raw.Stmt, model)...)
+		out = append(out, flowProblems(where, raw.Stmt, model)...)
+		sealed, wrapped := protectedUse(raw.Stmt, model)
+		use.sealed, use.wrapped = use.sealed || sealed, use.wrapped || wrapped
 	}
-	return out
+	return out, use
 }
 
 // queryClauseProblems reads what a query reaches besides functions: a SELECT INTO makes a table, a relation of the

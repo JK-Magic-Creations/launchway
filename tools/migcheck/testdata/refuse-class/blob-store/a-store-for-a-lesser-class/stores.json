@@ -1,0 +1,11 @@
+{
+  "kinds": [
+    {
+      "name": "lesser",
+      "class": "operational",
+      "encryption": "provider-managed",
+      "key_custody": "platform",
+      "reason": "a store for tests"
+    }
+  ]
+}

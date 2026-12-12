@@ -33,6 +33,11 @@ type Rules struct {
 	// QueryDirs lists the directories of query files that may call more than the application's list of functions, each with
 	// its kind ("system": catalogue reads and the migration lock; "tenancy": the system's and the binding of an Organization; "fixture": the test fixture) and the reason.
 	QueryDirs []QueryDir `json:"query_dirs"`
+	// WrappedKeyTables lists the tables that may hold a column of wrapped keys (enc=wrapped), each with the reason. The list is
+	// pinned by a test.
+	WrappedKeyTables []WrappedKeyTable `json:"wrapped_key_tables"`
+	// Stores are the kinds of stored object registered in the file quality/stores.json beside the rules (LoadRules reads it).
+	Stores []StoreKind `json:"-"`
 }
 
 // UnscopedIndex is an index, as schema.name, that may start with another column, with the reason.
@@ -64,7 +69,12 @@ func LoadRules(path string) (Rules, error) {
 	if err != nil {
 		return Rules{}, fmt.Errorf("read rules: %w", err)
 	}
-	return ParseRules(path, data)
+	rules, err := ParseRules(path, data)
+	if err != nil {
+		return rules, err
+	}
+	rules.Stores, err = LoadStores(filepath.Join(filepath.Dir(path), "stores.json"))
+	return rules, err
 }
 
 // ParseRules reads the "migrations" object out of the text of a rules file; name is used in messages.
@@ -124,6 +134,11 @@ func (r Rules) validateLists() error {
 			return err
 		}
 	}
+	for _, w := range r.WrappedKeyTables {
+		if !qualifiedName().MatchString(w.Table) || w.Reason == "" {
+			return fmt.Errorf("a table of wrapped keys needs its schema.table and a reason")
+		}
+	}
 	return nil
 }
 
@@ -175,7 +190,7 @@ func (d QueryDir) validate() error {
 	case "fixture":
 		homes = []string{"internal/testlib/"}
 	case "system":
-		homes = []string{"kernel/data/", "kernel/jobs/", "tools/migcheck/"}
+		homes = []string{"kernel/crypt/", "kernel/data/", "kernel/jobs/", "tools/migcheck/"}
 	case "tenancy":
 		homes = []string{"kernel/tenancy/"}
 	default:

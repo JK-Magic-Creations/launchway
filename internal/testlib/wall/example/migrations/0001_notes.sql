@@ -11,3 +11,9 @@ CREATE TABLE example.notes (
 );
 
 SELECT kernel.wall('example.notes');
+
+COMMENT ON TABLE example.notes IS 'class=operational; about=the notes of the example module of the wall suite';
+COMMENT ON COLUMN example.notes.org_id IS 'class=operational';
+COMMENT ON COLUMN example.notes.id IS 'class=operational';
+COMMENT ON COLUMN example.notes.body IS 'class=operational; note=a made up sentence that a test writes, the note of no one';
+COMMENT ON COLUMN example.notes.created_at IS 'class=operational';

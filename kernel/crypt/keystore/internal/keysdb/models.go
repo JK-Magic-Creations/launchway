@@ -12,104 +12,186 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+// class=operational; about=the audit events of the kernel global work, waiting to be read and cleared
 type KernelAuditOutbox struct {
-	ID         uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
 	RecordedAt time.Time
-	Cell       string
-	Reason     string
-	SubjectID  pgtype.UUID
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Reason string
+	// class=operational; note=the id of what the event is about, a random identifier and no attribute of anyone
+	SubjectID pgtype.UUID
 }
 
+// class=operational; about=the queue of background jobs of each Organization
 type KernelJob struct {
-	OrgID          uuid.UUID
-	ID             uuid.UUID
-	Topic          string
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Topic string
+	// class=operational
 	PayloadVersion int32
-	Payload        []byte
-	State          string
-	Priority       int32
-	RunAt          time.Time
-	DedupKey       pgtype.Text
-	Attempts       int32
-	Releases       int32
-	MaxAttempts    int32
-	TimeoutMs      int64
-	Fence          int64
+	// class=operational; note=the parameters of a job: identifiers and settings, JSON of at most 64 KiB, a job never carries a secret, personal data or customer content in its payload but a reference to where that is kept
+	Payload []byte
+	// class=operational
+	State string
+	// class=operational
+	Priority int32
+	// class=operational
+	RunAt time.Time
+	// class=operational; note=made from identifiers by the module that enqueues the job, never from personal data
+	DedupKey pgtype.Text
+	// class=operational
+	Attempts int32
+	// class=operational
+	Releases int32
+	// class=operational
+	MaxAttempts int32
+	// class=operational
+	TimeoutMs int64
+	// class=operational
+	Fence int64
+	// class=operational
 	LeaseExpiresAt *time.Time
-	LeasedBy       pgtype.Text
-	LastError      pgtype.Text
-	ParkReason     pgtype.Text
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// class=operational; note=the name of the server that holds the lease
+	LeasedBy pgtype.Text
+	// class=operational; note=the text of the error of the last failed run, cut to 2000 characters, and errors carry no values of protected data
+	LastError pgtype.Text
+	// class=operational; note=why a job was parked, in the kernel words
+	ParkReason pgtype.Text
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	UpdatedAt time.Time
 }
 
+// class=operational; about=how many jobs each Organization has in each state, folded from the changes
 type KernelJobCount struct {
+	// class=operational
 	OrganizationID uuid.UUID
-	Scheduled      int64
-	Pending        int64
-	Running        int64
-	Failed         int64
-	Parked         int64
-	OldestReadyAt  *time.Time
+	// class=operational
+	Scheduled int64
+	// class=operational
+	Pending int64
+	// class=operational
+	Running int64
+	// class=operational
+	Failed int64
+	// class=operational
+	Parked int64
+	// class=operational
+	OldestReadyAt *time.Time
 }
 
+// class=operational; about=what each statement that changed jobs added to or took from the counts
 type KernelJobCountChange struct {
-	ID             uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
 	OrganizationID uuid.UUID
-	Scheduled      int64
-	Pending        int64
-	Running        int64
-	Failed         int64
-	Parked         int64
+	// class=operational
+	Scheduled int64
+	// class=operational
+	Pending int64
+	// class=operational
+	Running int64
+	// class=operational
+	Failed int64
+	// class=operational
+	Parked int64
+	// class=operational
 	JoinedOldestAt *time.Time
-	LeftOldestAt   *time.Time
-	ChangedAt      time.Time
+	// class=operational
+	LeftOldestAt *time.Time
+	// class=operational
+	ChangedAt time.Time
 }
 
+// class=operational; about=the Organizations that have work, and whose turn it is
 type KernelJobOrg struct {
+	// class=operational
 	OrganizationID uuid.UUID
-	IsReady        bool
-	IsFull         bool
-	DueAt          time.Time
-	Weight         int32
+	// class=operational
+	IsReady bool
+	// class=operational
+	IsFull bool
+	// class=operational
+	DueAt time.Time
+	// class=operational
+	Weight int32
 }
 
+// class=operational; about=the schedules of the whole cell and when each last fired
 type KernelJobSchedule struct {
-	ID             uuid.UUID
-	Name           string
-	PeriodMs       int64
-	NextAt         time.Time
-	Fence          int64
-	LastFiredAt    *time.Time
-	FiredBy        pgtype.Text
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Name string
+	// class=operational
+	PeriodMs int64
+	// class=operational
+	NextAt time.Time
+	// class=operational
+	Fence int64
+	// class=operational
+	LastFiredAt *time.Time
+	// class=operational; note=the name of a server
+	FiredBy pgtype.Text
+	// class=operational
 	RunningUntilAt *time.Time
+	// class=operational
 	LastFinishedAt *time.Time
-	LateMs         int64
-	MissedPeriods  int32
-	LateReason     pgtype.Text
+	// class=operational
+	LateMs int64
+	// class=operational
+	MissedPeriods int32
+	// class=operational; note=why a run was late, in the kernel words
+	LateReason pgtype.Text
 }
 
+// class=operational; about=the servers of the cell that are alive
 type KernelJobServer struct {
-	ID          uuid.UUID
-	Name        string
-	SeenAt      time.Time
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the name of a server
+	Name string
+	// class=operational
+	SeenAt time.Time
+	// class=operational
 	IsSaturated bool
 }
 
+// class=operational; about=the work that exactly one server of the cell does, and who holds it
 type KernelJobSingleton struct {
-	ID             uuid.UUID
-	Name           string
-	Holder         string
-	Fence          int64
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Name string
+	// class=operational; note=the name of a server
+	Holder string
+	// class=operational
+	Fence int64
+	// class=operational
 	LeaseExpiresAt time.Time
 }
 
+// class=operational; about=a note that an Organization has work or that a job at its limit ended
 type KernelJobWake struct {
-	ID             uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
 	OrganizationID uuid.UUID
-	IsReady        bool
-	IsFullClear    bool
-	DueAt          time.Time
+	// class=operational
+	IsReady bool
+	// class=operational
+	IsFullClear bool
+	// class=operational
+	DueAt time.Time
 }
 
 // class=secret; about=the wrapped data keys and index keys of each Organization
@@ -136,51 +218,90 @@ type KernelOrgKey struct {
 	RetiredAt *time.Time
 }
 
+// class=operational; about=the Organizations of the installation: the address, the display name, the state and the cell of each
 type KernelOrganization struct {
-	ID            uuid.UUID
-	Slug          string
-	Name          string
-	State         string
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the Organization address, which appears in URLs
+	Slug string
+	// class=operational; note=the display name the customer chose, shown to its members: a business name, never a place for personal or secret data
+	Name string
+	// class=operational
+	State string
+	// class=operational
 	PreviousState pgtype.Text
-	HomeCell      string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-}
-
-type KernelOrganizationCreateKey struct {
-	ID             uuid.UUID
-	Principal      string
-	IdemKey        string
-	OrganizationID uuid.UUID
-	Slug           string
-	Name           string
-	ExpiresAt      time.Time
-	CreatedAt      time.Time
-}
-
-type KernelOrganizationLimit struct {
-	OrgID     uuid.UUID
-	ID        uuid.UUID
-	LimitKey  string
-	Amount    int64
+	// class=operational
+	HomeCell string
+	// class=operational
 	CreatedAt time.Time
+	// class=operational
 	UpdatedAt time.Time
 }
 
+// class=operational; about=idempotency keys of requests that create an Organization, kept for a day
+type KernelOrganizationCreateKey struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=an opaque identifier that the identity part gives the caller, never a name or an address (the key is a reference to the caller, not data about them)
+	Principal string
+	// class=operational; note=a random key the caller made up for the request
+	IdemKey string
+	// class=operational
+	OrganizationID uuid.UUID
+	// class=operational; note=the Organization address, as in kernel.organizations
+	Slug string
+	// class=operational; note=the display name the customer chose, as in kernel.organizations
+	Name string
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=a number for each named limit of an Organization
+type KernelOrganizationLimit struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	LimitKey string
+	// class=operational
+	Amount int64
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	UpdatedAt time.Time
+}
+
+// class=operational; about=the words no Organization may take as its address
 type KernelReservedSlug struct {
-	ID      uuid.UUID
-	Word    string
-	Reason  string
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Word string
+	// class=operational; note=why a word is reserved, written by the operator
+	Reason string
+	// class=operational
 	AddedAt time.Time
 }
 
+// class=operational; about=the ledger of the migrations that have been applied, with a checksum of each file
 type KernelSchemaMigration struct {
-	ID              uuid.UUID
-	Source          string
-	Version         int32
-	Name            string
-	Checksum        string
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Source string
+	// class=operational
+	Version int32
+	// class=operational
+	Name string
+	// class=operational; note=a SHA-256 of the text of a migration file, which is public code
+	Checksum string
+	// class=operational
 	IsTransactional bool
-	AppliedAt       time.Time
-	DurationMs      int64
+	// class=operational
+	AppliedAt time.Time
+	// class=operational
+	DurationMs int64
 }

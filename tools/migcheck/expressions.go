@@ -19,7 +19,7 @@ import (
 // index on a part of a key (the bucket of an Organization's id, which servers share work by).
 func migrationFunctions() []string {
 	return []string{"now", "transaction_timestamp", "lower", "upper", "length", "char_length", "octet_length", "btrim", "ltrim", "rtrim",
-		"abs", "jsonb_typeof", "jsonb_array_length", "starts_with", "position", "substring"}
+		"abs", "get_byte", "jsonb_typeof", "jsonb_array_length", "starts_with", "position", "substring"}
 }
 
 // applicationFunctions are the functions a query of the application may call: row and text functions, aggregates and

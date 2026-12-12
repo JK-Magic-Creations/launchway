@@ -1,0 +1,11 @@
+{
+  "kinds": [
+    {
+      "name": "artifacts",
+      "class": "customer-content",
+      "encryption": "envelope-per-organization",
+      "key_custody": "customer-capable",
+      "reason": "a store for tests"
+    }
+  ]
+}

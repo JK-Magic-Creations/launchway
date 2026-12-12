@@ -10,10 +10,16 @@ import (
 	"github.com/google/uuid"
 )
 
+// class=operational; about=the widgets of the data layer test fixture
 type FixtureWidget struct {
-	OrgID     uuid.UUID
-	ID        uuid.UUID
-	Name      string
-	State     string
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=a made up word that a test chooses, the name of no one and nothing
+	Name string
+	// class=operational
+	State string
+	// class=operational
 	CreatedAt time.Time
 }

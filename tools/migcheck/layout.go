@@ -16,7 +16,8 @@ type sqlcEntry struct {
 	Queries string `yaml:"queries"`
 	Gen     struct {
 		Go struct {
-			Out string `yaml:"out"`
+			Out       string         `yaml:"out"`
+			Overrides []sqlcOverride `yaml:"overrides"`
 		} `yaml:"go"`
 	} `yaml:"gen"`
 }

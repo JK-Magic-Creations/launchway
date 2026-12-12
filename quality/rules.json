@@ -134,6 +134,12 @@
         "reason": "the work of the jobs part that is bound to no Organization: it reads and writes the global tables of the jobs part (the round of Organizations with work, the schedules, the singletons, the servers that are alive, kernel.job_servers, and the wakes not yet applied, kernel.job_wakes, which it reads by bucket and by age and drops when an Organization is parked or gone), reads the counts of the cell (the folded rows and the changes not yet folded), and deletes an Organization's counts when it is gone; its row locks are taken with SKIP LOCKED so servers asking at once take different rows and none waits; it never reads a job"
       },
       {
+        "dir": "kernel/crypt/keystore/queries",
+        "out": "kernel/crypt/keystore/internal/keysdb",
+        "kind": "system",
+        "reason": "the key store of kernel/crypt reads and writes the wrapped keys of one Organization in kernel.org_keys, a table of the kernel's own schema (the queries of a module may not name one); every statement names the Organization, and the table is behind the wall"
+      },
+      {
         "dir": "kernel/tenancy/queries",
         "out": "kernel/tenancy/internal/tenancydb",
         "kind": "tenancy",
@@ -156,6 +162,12 @@
         "out": "internal/testlib/fixture/fixturedb",
         "kind": "fixture",
         "reason": "the test fixture binds an Organization the way the tenancy part will, takes locks and reads settings, to prove the data layer; production code never does"
+      }
+    ],
+    "wrapped_key_tables": [
+      {
+        "table": "kernel.org_keys",
+        "reason": "the wrapped data keys and index keys of each Organization: the one place a key is stored, wrapped by a key-encryption key that the key service holds, so that what is stored here cannot be unwrapped by the database"
       }
     ],
     "global_tables": [

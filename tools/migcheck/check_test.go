@@ -193,14 +193,14 @@ func TestEachStatementRuleRefusesItsFixtures(t *testing.T) {
 // A fixture directory for a rule that does not exist, or a rule with a misspelt name, is refused: a test that looks for
 // nothing proves nothing.
 func TestNoFixtureIsForAnUnknownRule(t *testing.T) {
-	for kind, known := range map[string][]string{"refuse": StatementRules(), "refuse-catalogue": CatalogueRules(), "refuse-query": QueryRules()} {
+	for kind, known := range map[string][]string{"refuse": StatementRules(), "refuse-catalogue": CatalogueRules(), "refuse-query": QueryRules(), "refuse-class": ClassRules()} {
 		for _, dir := range fixtureDirs(t, kind, "") {
 			if !slices.Contains(known, filepath.Base(dir)) {
 				t.Errorf("%s is a fixture for no rule", dir)
 			}
 		}
 	}
-	if n := len(StatementRules()) + len(CatalogueRules()) + len(QueryRules()); n < 45 {
+	if n := len(StatementRules()) + len(CatalogueRules()) + len(QueryRules()) + len(ClassRules()); n < 45 {
 		t.Fatalf("only %d rules are known", n)
 	}
 }
@@ -479,7 +479,7 @@ func TestTheExemptionListsAreExactlyThese(t *testing.T) {
 		"indexes that do not lead with the scope column": {unscoped, nil},
 		"global tables":                         {global, {"kernel.organizations", "kernel.reserved_slugs", "kernel.organization_create_keys", "kernel.job_orgs", "kernel.job_counts", "kernel.job_count_changes", "kernel.job_wakes", "kernel.job_servers", "kernel.job_schedules", "kernel.job_singletons", "kernel.audit_outbox", "kernel.schema_migrations"}},
 		"kernel statements":                     {kernel, {"table-storage", "create-function", "create-trig"}},
-		"query directories with more functions": {dirs, {"kernel/data/queries -> kernel/data/internal/dbq system", "tools/migcheck/queries -> tools/migcheck/internal/catq system", "kernel/jobs/queries -> kernel/jobs/internal/jobsdb system", "kernel/jobs/claimqueries -> kernel/jobs/internal/claimdb system", "kernel/tenancy/queries -> kernel/tenancy/internal/tenancydb tenancy", "internal/testlib/organizationsfix/queries -> internal/testlib/organizationsfix fixture", "internal/testlib/wall/queries -> internal/testlib/wall/walldb fixture", "internal/testlib/fixture/queries -> internal/testlib/fixture/fixturedb fixture"}},
+		"query directories with more functions": {dirs, {"kernel/data/queries -> kernel/data/internal/dbq system", "tools/migcheck/queries -> tools/migcheck/internal/catq system", "kernel/jobs/queries -> kernel/jobs/internal/jobsdb system", "kernel/jobs/claimqueries -> kernel/jobs/internal/claimdb system", "kernel/crypt/keystore/queries -> kernel/crypt/keystore/internal/keysdb system", "kernel/tenancy/queries -> kernel/tenancy/internal/tenancydb tenancy", "internal/testlib/organizationsfix/queries -> internal/testlib/organizationsfix fixture", "internal/testlib/wall/queries -> internal/testlib/wall/walldb fixture", "internal/testlib/fixture/queries -> internal/testlib/fixture/fixturedb fixture"}},
 	} {
 		if !slices.Equal(c[0], c[1]) {
 			t.Errorf("%s changed: %v, was %v: a change here is a design decision", name, c[0], c[1])
@@ -523,8 +523,8 @@ func TestCheckReportsADatabaseThatCannotBeRead(t *testing.T) {
 // and of the list together.
 func TestTheClosedListsArePinned(t *testing.T) {
 	for name, c := range map[string]struct{ got, want string }{
-		"migration functions":   {strings.Join(migrationFunctions(), " "), "now transaction_timestamp lower upper length char_length octet_length btrim ltrim rtrim abs jsonb_typeof jsonb_array_length starts_with position substring"},
-		"application functions": {strings.Join(applicationFunctions(), " "), "now transaction_timestamp lower upper length char_length octet_length btrim ltrim rtrim abs jsonb_typeof jsonb_array_length starts_with position substring count sum min max avg bool_and bool_or array_agg string_agg jsonb_agg jsonb_build_object jsonb_build_array row_number rank dense_rank lag lead unnest array_length cardinality date_part date_trunc make_interval to_char split_part replace concat round floor ceil greatest least extract timezone sqlc.arg sqlc.narg sqlc.slice sqlc.embed"},
+		"migration functions":   {strings.Join(migrationFunctions(), " "), "now transaction_timestamp lower upper length char_length octet_length btrim ltrim rtrim abs get_byte jsonb_typeof jsonb_array_length starts_with position substring"},
+		"application functions": {strings.Join(applicationFunctions(), " "), "now transaction_timestamp lower upper length char_length octet_length btrim ltrim rtrim abs get_byte jsonb_typeof jsonb_array_length starts_with position substring count sum min max avg bool_and bool_or array_agg string_agg jsonb_agg jsonb_build_object jsonb_build_array row_number rank dense_rank lag lead unnest array_length cardinality date_part date_trunc make_interval to_char split_part replace concat round floor ceil greatest least extract timezone sqlc.arg sqlc.narg sqlc.slice sqlc.embed"},
 		"system functions":      {strings.Join(systemFunctions(), " "), "current_database has_table_privilege has_schema_privilege has_function_privilege has_database_privilege pg_get_expr pg_get_constraintdef format_type aclexplode to_regclass shobj_description pg_try_advisory_lock pg_advisory_unlock"},
 		"tenancy functions":     {strings.Join(tenancyFunctions(), " "), "pg_advisory_xact_lock hashtextextended set_config kernel.sweep_batch kernel.bind_for_write"},
 		"fixture functions":     {strings.Join(fixtureFunctions(), " "), "set_config current_setting pg_advisory_lock pg_advisory_unlock pg_try_advisory_lock pg_sleep pg_backend_pid current_database shobj_description query_to_xml format generate_series lpad to_hex right"},

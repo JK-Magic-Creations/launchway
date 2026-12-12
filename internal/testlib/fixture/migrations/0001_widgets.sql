@@ -15,3 +15,10 @@ CREATE TABLE fixture.widgets (
 CREATE UNIQUE INDEX widgets_org_id_name_key ON fixture.widgets (org_id, name);
 
 SELECT kernel.wall('fixture.widgets');
+
+COMMENT ON TABLE fixture.widgets IS 'class=operational; about=the widgets of the data layer test fixture';
+COMMENT ON COLUMN fixture.widgets.org_id IS 'class=operational';
+COMMENT ON COLUMN fixture.widgets.id IS 'class=operational';
+COMMENT ON COLUMN fixture.widgets.name IS 'class=operational; note=a made up word that a test chooses, the name of no one and nothing';
+COMMENT ON COLUMN fixture.widgets.state IS 'class=operational';
+COMMENT ON COLUMN fixture.widgets.created_at IS 'class=operational';
