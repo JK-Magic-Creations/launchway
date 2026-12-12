@@ -93,6 +93,43 @@ func judge(t *testing.T, repo string, env []string, base string, flags ...string
 	return command(t, repo, env, "sh", append(append([]string{copyPath}, flags...), base)...)
 }
 
+// noSandboxRefusal is what the judge says when a run has no sandbox and the outcome needs one.
+const noSandboxRefusal = "approval outcomes (3 and 4) need the sandbox"
+
+// sandboxAvailable is the judge's own probe: a user namespace with a new /proc and /dev. A container that can create user
+// namespaces but not mount a procfs has no sandbox.
+func sandboxAvailable(t *testing.T) bool {
+	t.Helper()
+	return command(t, t.TempDir(), nil, "bwrap", "--ro-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--dev", "/dev", "true").ok
+}
+
+// approval checks an approval outcome (exit 3 or 4) and says whether the caller has more to check. Where the sandbox is
+// there, the exit must be want. Where it is not, the judge must refuse as it documents (exit 1 and its message, and no
+// approval banner), and there is nothing further to check: the outcome cannot be reached. Neither case passes by default.
+func approval(t *testing.T, r result, want int) bool {
+	t.Helper()
+	if sandboxAvailable(t) {
+		if r.code != want {
+			t.Fatalf("exit %d, want %d:\n%s", r.code, want, r.output)
+		}
+		return true
+	}
+	if r.code != 1 || !strings.Contains(r.output, noSandboxRefusal) || strings.Contains(r.output, "OWNER APPROVAL REQUIRED") {
+		t.Fatalf("no sandbox here: want exit 1 and %q, got exit %d:\n%s", noSandboxRefusal, r.code, r.output)
+	}
+	return false
+}
+
+// protectedScenarioLine is what the e2e gate prints for its protected-page scenario: the approval status where the sandbox is
+// there, the judge's documented refusal (status 1) where it is not.
+func protectedScenarioLine(t *testing.T) string {
+	t.Helper()
+	if sandboxAvailable(t) {
+		return "protected: exit 3, as expected"
+	}
+	return "protected: exit 1, as expected"
+}
+
 func judgeMain(t *testing.T, repo string, env ...string) result {
 	t.Helper()
 	return judge(t, repo, env, "refs/heads/main")
@@ -181,7 +218,10 @@ func TestJudgeRequiresTheOwnerForProtectedPaths(t *testing.T) {
 	repo := judgeRepo(t)
 	change(t, repo, map[string]string{".launchway/p.yaml": "image: b\n", "app.txt": "two\n"})
 	r := judgeMain(t, repo)
-	if r.code != 3 || !strings.Contains(r.output, "OWNER APPROVAL REQUIRED") || !strings.Contains(r.output, "| .launchway/p.yaml") {
+	if !approval(t, r, 3) {
+		return
+	}
+	if !strings.Contains(r.output, "OWNER APPROVAL REQUIRED") || !strings.Contains(r.output, "| .launchway/p.yaml") {
 		t.Fatalf("a protected change did not ask for the owner (exit %d):\n%s", r.code, r.output)
 	}
 	summary := repoFileAt(t, repo, "bin/judge-summary.json")
@@ -202,7 +242,10 @@ func TestJudgeAsksForTheOwnerWhenGoModLinesChange(t *testing.T) {
 	repo := judgeRepo(t)
 	change(t, repo, map[string]string{"go.mod": "module example.invalid/f\n\ngo 1.26.0\n"})
 	r := judgeMain(t, repo)
-	if r.code != 3 || !strings.Contains(r.output, "go.mod (go, toolchain or tool lines)") {
+	if !approval(t, r, 3) {
+		return
+	}
+	if !strings.Contains(r.output, "go.mod (go, toolchain or tool lines)") {
 		t.Fatalf("a go directive change did not ask for the owner (exit %d):\n%s", r.code, r.output)
 	}
 }
@@ -220,7 +263,10 @@ func TestJudgeTreatsTheIntroductionOfTheJudgeAsABootstrap(t *testing.T) {
 	runIn(t, repo, "git", "checkout", "-q", "-b", "change")
 	change(t, repo, map[string]string{judgeScript: files[judgeScript]})
 	r := judgeMain(t, repo)
-	if r.code != 3 || !strings.Contains(r.output, "BOOTSTRAP") {
+	if !approval(t, r, 3) {
+		return
+	}
+	if !strings.Contains(r.output, "BOOTSTRAP") {
 		t.Fatalf("the bootstrap was not announced (exit %d):\n%s", r.code, r.output)
 	}
 }
@@ -361,7 +407,7 @@ func TestJudgeLeavesNothingRunningAfterwards(t *testing.T) {
 	cases := []struct {
 		name, env, start string
 	}{{"no sandbox, same group", "JUDGE_SANDBOX=none", "sleep %s >/dev/null 2>&1 &\n"}}
-	if command(t, t.TempDir(), nil, "sh", "-c", "command -v bwrap").ok {
+	if sandboxAvailable(t) {
 		cases = append(cases, struct{ name, env, start string }{"default, in a new session", "JUDGE_SANDBOX=auto", "setsid sleep %s >/dev/null 2>&1 &\n"})
 	}
 	for i, c := range cases {
@@ -437,7 +483,10 @@ func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
 		runIn(t, repo, "git", "add", "scripts/second.sh")
 		runIn(t, repo, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "mode")
 		r := judgeMain(t, repo)
-		if r.code != 3 || !strings.Contains(r.output, "| scripts/second.sh") {
+		if !approval(t, r, 3) {
+			return
+		}
+		if !strings.Contains(r.output, "| scripts/second.sh") {
 			t.Fatalf("a mode-only change did not need the owner (exit %d):\n%s", r.code, r.output)
 		}
 	})
@@ -456,7 +505,10 @@ func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
 		runIn(t, repo, "git", "mv", "app.txt", "scripts/app.txt")
 		commitAll(t, repo, "move-in")
 		r := judgeMain(t, repo)
-		if r.code != 3 || !strings.Contains(r.output, "| scripts/app.txt") {
+		if !approval(t, r, 3) {
+			return
+		}
+		if !strings.Contains(r.output, "| scripts/app.txt") {
 			t.Fatalf("a rename into the set did not need the owner (exit %d):\n%s", r.code, r.output)
 		}
 	})
@@ -464,7 +516,10 @@ func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
 		repo := judgeRepo(t)
 		change(t, repo, map[string]string{"go.sum": "example.invalid/x v1.0.0 h1:bbbb=\n"})
 		r := judgeMain(t, repo)
-		if r.code != 3 || !strings.Contains(r.output, "go.sum (a line of the base was edited or removed)") {
+		if !approval(t, r, 3) {
+			return
+		}
+		if !strings.Contains(r.output, "go.sum (a line of the base was edited or removed)") {
 			t.Fatalf("an edited go.sum line did not need the owner (exit %d):\n%s", r.code, r.output)
 		}
 	})
@@ -627,8 +682,8 @@ func TestJudgeStatusFourForAChangeThatNeedsItsOwnExtension(t *testing.T) {
     "extra/home/"`, 1)
 	change(t, repo, map[string]string{"forbidden.txt": "x", "scripts/second.sh": "exit 0\n", "quality/rules.json": rules})
 	r := judgeMain(t, repo)
-	if r.code != 4 {
-		t.Fatalf("exit %d, want 4:\n%s", r.code, r.output)
+	if !approval(t, r, 4) {
+		return
 	}
 	for _, want := range []string{despiteBanner, "never merge this automatically", "  gate second failed:", "gate: forbidden.txt exists",
 		"| scripts/second.sh", "| quality/rules.json", "comparison-ran", `"extra/home/"`} {
@@ -781,7 +836,7 @@ func TestJudgeE2EGateSkipsOnlyWhenItIsSureNothingProtectedChanged(t *testing.T) 
 		change(t, repo, map[string]string{"scripts/second.sh": "exit 0\n"})
 		r, marker := gate(t, repo, "JUDGE_E2E_WHEN=changed")
 		accepts(t, r)
-		if strings.Contains(r.output, "skipped") || strings.TrimSpace(marker) != "" || !strings.Contains(r.output, "protected: exit 3, as expected") {
+		if strings.Contains(r.output, "skipped") || strings.TrimSpace(marker) != "" || !strings.Contains(r.output, protectedScenarioLine(t)) {
 			t.Fatalf("it did not run (marker %q):\n%s", marker, r.output)
 		}
 	})
@@ -839,8 +894,8 @@ func TestJudgeOwnerViewShowsEverythingAHostileChangeDid(t *testing.T) {
 				}
 				return
 			}
-			if r.code != 4 {
-				t.Fatalf("exit %d, want 4:\n%s", r.code, r.output)
+			if !approval(t, r, 4) {
+				return
 			}
 			for _, want := range []string{despiteBanner, "+\t@echo go test -skip TestName ./...", `+    "extra/home/",`, "+* -diff", "docs/a(b).md", "+text~more text",
 				"go.sum (a line of the base was edited or removed)", "+example.invalid/x v1.0.0 h1:bbbb=",
@@ -913,8 +968,8 @@ func TestJudgeOwnerViewNeverPrintsChangeBytesRaw(t *testing.T) {
 		"docs/x\x1by.md": "a path with an escape\n",
 	})
 	r := judgeMain(t, repo)
-	if r.code != 3 {
-		t.Fatalf("exit %d, want 3:\n%s", r.code, r.output)
+	if !approval(t, r, 3) {
+		return
 	}
 	if strings.ContainsAny(r.output, "\x1b\r") {
 		t.Errorf("a raw control character was printed:\n%q", r.output)

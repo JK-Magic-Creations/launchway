@@ -268,9 +268,25 @@ isolate() {
 	wait "$pid" || status=$?
 	# Anything the command left running in its group is killed here; a process that started a session of its own is
 	# found by reap, through the token in its environment.
-	if kill -KILL -- "-$pid" 2>/dev/null; then :; fi
+	if kill -KILL "-$pid" 2>/dev/null; then :; fi
+	# A process started in the last instant of the run may not have its token on show yet: look after a short pause.
+	sleep 0.3
+	# A killed process is gone a moment later (where nothing reaps orphans, as in a container, its zombie stays but holds no
+	# environment): give the group that moment, so only a process that is still running is a survivor.
+	settle_try=0
+	while [ "$settle_try" -lt 10 ] && [ -n "$(holders)" ]; do
+		sleep 0.1
+		settle_try=$((settle_try + 1))
+	done
 	reap
 	return "$status"
+}
+
+# holders: the processes that carry a token of this judge.
+holders() {
+	for hd_env in /proc/[0-9]*/environ; do
+		if tr '\0' '\n' 2>/dev/null <"$hd_env" | grep -q "^JUDGE_RUN_TOKEN=$judgetoken\\."; then echo "${hd_env#/proc/}"; fi
+	done
 }
 
 # reap: finds every process that carries a token of this judge (whatever session or group it is in), kills it, and notes

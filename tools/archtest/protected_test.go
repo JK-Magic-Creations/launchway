@@ -17,7 +17,7 @@ import (
 // documentation of the gates. The judge (scripts/ci/judge.sh) reads the list from quality/rules.json.
 var requiredProtected = []string{
 	"Makefile", "scripts/", "tools/", "quality/", ".golangci.yml", ".launchway/", ".gitattributes", ".gitignore",
-	"internal/testlib/", "docs/gates.md",
+	"internal/testlib/", "docs/gates.md", ".github/",
 }
 
 var (
@@ -67,7 +67,45 @@ func protectedProblems(root, raw string, list []string) []string {
 			out = append(out, "the protected set lacks "+p)
 		}
 	}
-	return append(out, unprotectedPins(root, seen)...)
+	out = append(out, unprotectedPins(root, seen)...)
+	return append(out, unprotectedDotPaths(root, seen)...)
+}
+
+// unprotectedDotPaths lists every dot-file and dot-directory that no protected path names. The judge refuses such a path in a
+// change (a tool or a workflow could discover it), and main's own copy of the judge refuses every change once main holds one, so
+// the change that adds the path fails here, in its own check, and not afterwards on main.
+func unprotectedDotPaths(root string, seen map[string]bool) []string {
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return []string{"opening the repository: " + report.Text(err)}
+	}
+	var out []string
+	err = fs.WalkDir(r.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && skippedDir(rel) {
+			return fs.SkipDir
+		}
+		if d.Name() == ".git" || !strings.HasPrefix(d.Name(), ".") || d.Name() == "." {
+			return nil
+		}
+		covered := seen[rel] || seen[rel+"/"] || underProtectedDir(rel, seen)
+		if !covered {
+			out = append(out, rel+" is a dot-path that no protected path names: add it to the protected list in quality/rules.json (or remove it)")
+		}
+		if d.IsDir() {
+			return fs.SkipDir
+		}
+		return nil
+	})
+	if err != nil {
+		out = append(out, "walking the repository: "+report.Text(err))
+	}
+	if err := r.Close(); err != nil {
+		out = append(out, "closing the repository: "+report.Text(err))
+	}
+	return out
 }
 
 // unprotectedPins lists the test files that pin an exported surface and are not protected.
@@ -156,6 +194,9 @@ func TestProtectedSetRefusesWeakeningForms(t *testing.T) {
 		{"a list the judge cannot read", complete, func([]string) string {
 			return strings.Replace(protectedBody(complete...), "    \"Makefile\",", "    \"Makefile\" ,", 1)
 		}, nil, "different protected list"},
+		{"a dot-directory no protected path names", complete, nil, map[string]string{".workflows/run.yml": "x: 1\n"}, "no protected path names"},
+		{"a dot-file no protected path names", complete, nil, map[string]string{"kernel/.hidden": "x\n"}, "no protected path names"},
+		{"a dot-directory a protected path names", append([]string{".extra/"}, complete...), nil, map[string]string{".extra/run.yml": "x: 1\n"}, ""},
 		{"a pin test left out", complete, nil, pinned, "pins an exported surface"},
 		{"a pin test inside a protected directory", append([]string{"kernel/x/"}, complete...), nil, pinned, ""},
 	}

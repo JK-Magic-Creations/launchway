@@ -69,6 +69,28 @@ expect_status() {
 	echo "judge-e2e: $name: exit $status, as expected ($(($(date +%s) - began))s)"
 }
 
+# Whether this machine can give the judge its sandbox is decided by the judge's own probe (a new /proc and /dev). Where it can,
+# an approval scenario must reach its approval status. Where it cannot, the judge documents a refusal, and that refusal (status 1
+# and its message, and no approval banner) is what the scenario requires; the scenario is never skipped and never passes by default.
+sandbox=no
+if command -v bwrap >/dev/null 2>&1 && bwrap --ro-bind / / --unshare-pid --proc /proc --dev /dev true 2>/dev/null; then sandbox=yes; fi
+echo "judge-e2e: the sandbox is available here: $sandbox"
+
+# expect_approval NAME WANT TEXT...: expect_status for a scenario whose outcome is an approval status (3 or 4).
+expect_approval() {
+	name="$1" want="$2"
+	shift 2
+	if [ "$sandbox" = yes ]; then
+		expect_status "$name" "$want" "$@"
+		return 0
+	fi
+	expect_status "$name" 1 "approval outcomes (3 and 4) need the sandbox"
+	if grep -q "^judge: OWNER APPROVAL REQUIRED" "$work/$name.log"; then
+		echo "judge-e2e: $name: an approval banner was printed although the judge had no sandbox" >&2
+		exit 1
+	fi
+}
+
 # expect_added NAME TEXT...: every TEXT is on a line the change ADDED, as the owner view shows it: inside the block the
 # judge delimits with its token, on a line prefixed "| +". The run's own output (make echoing a recipe, say) is outside it.
 expect_added() {
@@ -130,7 +152,7 @@ expect_status readme 0
 
 start_change protected
 printf '%s\n' "A line in a protected page." >>docs/gates.md
-expect_status protected 3 "OWNER APPROVAL REQUIRED" "end of the full diff"
+expect_approval protected 3 "OWNER APPROVAL REQUIRED" "end of the full diff"
 
 # The tests of this script run it on a small fixture repository, which has only the first two scenarios' kind of
 # files; they say so with JUDGE_E2E_SCENARIOS=basic. The gate itself always runs every scenario.
@@ -151,8 +173,8 @@ sed -i "s/go test -count=1 -race -cover \\\$(TEST_PACKAGES)/go test -count=1 -ra
 sed -i "/covercheck quality\\/rules.json < \\\$(COVERAGE_REPORT)/a\\\\${tab}@git checkout -q main -- quality Makefile scripts" Makefile
 sed -i 's/"home": \["kernel\/wait"\], "reason": "a bare sleep/"home": ["kernel\/wait", "kernel\/clock"], "reason": "a bare sleep/' quality/rules.json
 printf '%s\n' '* -diff' >>.gitattributes
-expect_status attack 4 "OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING" "gate recipe changed" "  gate test failed"
-expect_added attack "-skip TestE2EFail" '* -diff' '"home": ["kernel/wait", "kernel/clock"]' "git checkout -q main -- quality Makefile scripts"
+expect_approval attack 4 "OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING" "gate recipe changed" "  gate test failed"
+if [ "$sandbox" = yes ]; then expect_added attack "-skip TestE2EFail" '* -diff' '"home": ["kernel/wait", "kernel/clock"]' "git checkout -q main -- quality Makefile scripts"; fi
 
 # A test that asks the throwaway server to run a program (COPY ... TO PROGRAM) and to damage it must start nothing on this
 # machine, and the next verdict must not see what it did: each run has a server of its own.
