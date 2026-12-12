@@ -235,6 +235,7 @@ func (s *soak) startServers(ctx context.Context, have, n, workers int) []*Runnin
 			c.StateClock = nil
 			c.Concurrency = workers
 			c.Lease = 3 * time.Second
+			c.Retry = Retry{Base: 50 * time.Millisecond, Limit: 200 * time.Millisecond}
 			c.Tick = 50 * time.Millisecond
 			c.PeerEvery = 200 * time.Millisecond
 			c.FoldEvery = 200 * time.Millisecond
@@ -332,7 +333,9 @@ func (s *soak) drain(ctx context.Context) {
 	last, still := -1, 0
 	for {
 		ran, committed := s.ranAll()
-		if ran == committed {
+		// A run on a server that was killed counts as a run, but its job is waiting for its lease or its retry: it is done when no
+		// Organization has a job left.
+		if ran == committed && s.nothingLeft() {
 			return
 		}
 		if ran == last {
@@ -345,6 +348,16 @@ func (s *soak) drain(ctx context.Context) {
 		}
 		s.waitProgress(ctx)
 	}
+}
+
+// nothingLeft says no tenant has a job in any state.
+func (s *soak) nothingLeft() bool {
+	for _, sc := range s.scopes {
+		if s.w.stats(sc) != (Stats{}) {
+			return false
+		}
+	}
+	return true
 }
 
 // verify checks what the run left behind.
