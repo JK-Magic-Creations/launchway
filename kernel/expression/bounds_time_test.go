@@ -5,12 +5,11 @@ import (
 	"errors"
 	"runtime"
 	"runtime/debug"
+	"runtime/metrics"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // These tests time calls against fixed bounds. They do not run under the race detector (or coverage), which slows
@@ -177,15 +176,15 @@ func peakHeapBy(percent int, f func()) uint64 {
 	var peak uint64
 	stopped, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	// The sampler looks at the heap's live objects without stopping the world (runtime/metrics), and yields between looks: it waits for
+	// nothing, so it is not a retry loop that needs a job.
 	go func() {
 		defer close(done)
-		var now runtime.MemStats
-		for {
-			runtime.ReadMemStats(&now)
-			peak = max(peak, now.HeapAlloc)
-			if wait.For(stopped, "the next look at the heap", time.Millisecond) != nil {
-				return
-			}
+		sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+		for stopped.Err() == nil {
+			metrics.Read(sample)
+			peak = max(peak, sample[0].Value.Uint64())
+			runtime.Gosched()
 		}
 	}()
 	f()
