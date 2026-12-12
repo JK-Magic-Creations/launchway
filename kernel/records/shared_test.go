@@ -265,6 +265,20 @@ func TestFactsReadBackFromJSONBCanonicalizeToTheBytesThatWereHashed(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := everyEntry(t, w)
+	if len(got) != n {
+		t.Fatalf("%d entries came back, want %d", len(got), n)
+	}
+	for i := range got {
+		if problem := readBackProblem(got[i], want[i]); problem != "" {
+			t.Errorf("entry %d: %s", i, problem)
+		}
+	}
+}
+
+// everyEntry reads the whole trail of the first Organization, oldest first.
+func everyEntry(t *testing.T, w *world) []entry.Row {
+	t.Helper()
 	var got []entry.Row
 	for before := uuid.Nil; ; {
 		page := w.trail(t, w.a, records.Query{Before: before, Limit: records.MaxPageSize})
@@ -275,21 +289,23 @@ func TestFactsReadBackFromJSONBCanonicalizeToTheBytesThatWereHashed(t *testing.T
 		before = page[len(page)-1].ID
 	}
 	slices.Reverse(got)
-	if len(got) != n {
-		t.Fatalf("%d entries came back, want %d", len(got), n)
+	return got
+}
+
+// readBackProblem says how an entry read from the database differs from the one that was written, or "".
+func readBackProblem(got, want entry.Row) string {
+	again, err := canon.FromJSON(got.Facts)
+	if err != nil || string(again) != string(got.Facts) {
+		return fmt.Sprintf("the facts %s read as %s again (%v)", got.Facts, again, err)
 	}
-	for i := range got {
-		again, cerr := canon.FromJSON(got[i].Facts)
-		sum, serr := got[i].ComputeSum()
-		switch {
-		case cerr != nil || string(again) != string(got[i].Facts):
-			t.Errorf("entry %d: the facts %s read as %s again (%v)", i, got[i].Facts, again, cerr)
-		case string(got[i].Facts) != string(want[i].Facts):
-			t.Errorf("entry %d: the facts came back as %s, were written as %s", i, got[i].Facts, want[i].Facts)
-		case serr != nil || string(sum) != string(want[i].Sum) || string(got[i].Sum) != string(want[i].Sum):
-			t.Errorf("entry %d: the sum read back is not the sum written (%v)", i, serr)
-		}
+	if string(got.Facts) != string(want.Facts) {
+		return fmt.Sprintf("the facts came back as %s, were written as %s", got.Facts, want.Facts)
 	}
+	sum, err := got.ComputeSum()
+	if err != nil || string(sum) != string(want.Sum) || string(got.Sum) != string(want.Sum) {
+		return fmt.Sprintf("the sum read back is not the sum written (%v)", err)
+	}
+	return ""
 }
 
 // sequence is a small deterministic source of numbers (xorshift64*), so the property test makes the same facts on every run and
