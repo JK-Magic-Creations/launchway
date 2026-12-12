@@ -36,6 +36,24 @@ func (q *Queries) FinishDeletingAll(ctx context.Context, homeCell string) error 
 	return err
 }
 
+const forceErasers = `-- name: ForceErasers :one
+UPDATE kernel.organizations SET state = $1::text, erasers = $2::text[] WHERE id = $3 RETURNING state
+`
+
+type ForceErasersParams struct {
+	State   string
+	Erasers []string
+	ID      uuid.UUID
+}
+
+// Writes the state and the participants of a deletion by hand, as a statement that is not the tenancy part's would.
+func (q *Queries) ForceErasers(ctx context.Context, arg ForceErasersParams) (string, error) {
+	row := q.db.QueryRow(ctx, forceErasers, arg.State, arg.Erasers, arg.ID)
+	var state string
+	err := row.Scan(&state)
+	return state, err
+}
+
 const forceState = `-- name: ForceState :one
 UPDATE kernel.organizations SET state = $1::text, previous_state = $2::text WHERE id = $3 RETURNING state
 `
@@ -52,6 +70,22 @@ func (q *Queries) ForceState(ctx context.Context, arg ForceStateParams) (string,
 	var state string
 	err := row.Scan(&state)
 	return state, err
+}
+
+const insertWithErasers = `-- name: InsertWithErasers :exec
+INSERT INTO kernel.organizations (id, slug, name, home_cell, erasers) VALUES ($1, $2, 'Name', 'c1', $3::text[])
+`
+
+type InsertWithErasersParams struct {
+	ID      uuid.UUID
+	Slug    string
+	Erasers []string
+}
+
+// Writes a new row with participants of a deletion by hand.
+func (q *Queries) InsertWithErasers(ctx context.Context, arg InsertWithErasersParams) error {
+	_, err := q.db.Exec(ctx, insertWithErasers, arg.ID, arg.Slug, arg.Erasers)
+	return err
 }
 
 const insertWithSlug = `-- name: InsertWithSlug :exec

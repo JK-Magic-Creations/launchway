@@ -42,3 +42,11 @@ UPDATE kernel.organizations SET state = 'deleting' WHERE home_cell = @home_cell:
 -- name: FinishDeletingAll :exec
 -- The second step: everything being deleted is deleted (the rows stay for ever, as the table keeps its history).
 UPDATE kernel.organizations SET state = 'deleted' WHERE home_cell = @home_cell::text AND state = 'deleting';
+
+-- name: ForceErasers :one
+-- Writes the state and the participants of a deletion by hand, as a statement that is not the tenancy part's would.
+UPDATE kernel.organizations SET state = @state::text, erasers = @erasers::text[] WHERE id = @id RETURNING state;
+
+-- name: InsertWithErasers :exec
+-- Writes a new row with participants of a deletion by hand.
+INSERT INTO kernel.organizations (id, slug, name, home_cell, erasers) VALUES (@id, @slug, 'Name', 'c1', @erasers::text[]);

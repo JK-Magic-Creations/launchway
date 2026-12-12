@@ -119,6 +119,7 @@ type KernelOrganization struct {
 	HomeCell      string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	Erasers       []string
 }
 
 type KernelOrganizationCreateKey struct {

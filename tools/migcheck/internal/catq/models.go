@@ -117,6 +117,7 @@ type KernelOrganization struct {
 	HomeCell      string
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
+	Erasers       []string
 }
 
 type KernelOrganizationCreateKey struct {

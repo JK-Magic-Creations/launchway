@@ -63,9 +63,11 @@ RETURNING *;
 
 -- name: TransitionOrganization :one
 -- One step along the line of states. The table's guard trigger sets previous_state and refuses any step that is not on the
--- line, even if this query were wrong; the transition CHECK refuses it a second time.
+-- line, even if this query were wrong; the transition CHECK refuses it a second time. The step to deleting writes the names of
+-- the cell's participants of the deletion (erasers); every other step passes none and leaves them as they are, and the trigger
+-- refuses them anywhere else.
 UPDATE kernel.organizations
-SET state = @to_state::text, updated_at = now()
+SET state = @to_state::text, erasers = coalesce(sqlc.narg('erasers')::text[], erasers), updated_at = now()
 WHERE id = @id AND home_cell = @home_cell AND state = ANY(@from_states::text[])
 RETURNING *;
 
