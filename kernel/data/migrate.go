@@ -20,6 +20,11 @@ import (
 // ErrNotOwner means migrations were started under a login that is not the owner login.
 var ErrNotOwner = errors.New("data: migrations run only as the owner login")
 
+// ErrOwnerTooPowerful means the owner login can switch row-level security off: it is a superuser or has BYPASSRLS, itself or
+// through a role it is a member of. Migrations then run with the wall open, and FORCE ROW LEVEL SECURITY, which holds the
+// owner of a table, does not hold such a role.
+var ErrOwnerTooPowerful = errors.New("data: the owner login can bypass row-level security")
+
 // ErrInvalidIndex means a concurrent index build failed and left an invalid index behind. Drop the index and run the
 // migrations again.
 var ErrInvalidIndex = errors.New("data: a concurrent index build left an invalid index")
@@ -148,13 +153,33 @@ func finish(err *error, step func() error) {
 	}
 }
 
+// requireOwner refuses a session that is not the owner login, and an owner login that is a superuser, has BYPASSRLS, or is a
+// member (directly or through other roles, inheriting or not) of a role that is either. Membership counts even when the
+// role does not inherit it, because SET ROLE reaches it. The application login check refuses any membership at all; the
+// owner may be a member of roles that carry no such power.
 func requireOwner(ctx context.Context, q *dbq.Queries, owner string) error {
 	who, err := q.SessionLogin(ctx)
 	if err != nil {
 		return classify(ctx, err)
 	}
-	if who.Login != owner || who.IsSuperuser {
-		return fmt.Errorf("%w: connected as %s (superuser: %t), want %s", ErrNotOwner, who.Login, who.IsSuperuser, owner)
+	if who.Login != owner {
+		return fmt.Errorf("%w: connected as %s, want %s", ErrNotOwner, who.Login, owner)
+	}
+	var problems []string
+	for _, c := range []struct {
+		bad  bool
+		what string
+	}{
+		{who.IsSuperuser, "is a superuser"},
+		{who.BypassesRowSecurity, "bypasses row-level security"},
+		{who.ReachesPrivilegedRole, "is a member of a role that is a superuser or bypasses row-level security"},
+	} {
+		if c.bad {
+			problems = append(problems, c.what)
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("%w: %s %s", ErrOwnerTooPowerful, who.Login, strings.Join(problems, ", "))
 	}
 	return nil
 }

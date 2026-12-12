@@ -21,10 +21,26 @@ SELECT pg_try_advisory_lock(@key::bigint)::boolean AS locked;
 SELECT pg_advisory_unlock(@key::bigint);
 
 -- name: SessionLogin :one
--- The login the session was opened with, and whether it is a superuser.
-SELECT r.rolname::text AS login, coalesce(r.rolsuper, false)::boolean AS is_superuser
-FROM pg_catalog.pg_roles r
-WHERE r.rolname = session_user;
+-- The login the session was opened with and the facts that decide whether it may run migrations: whether it is a
+-- superuser or has BYPASSRLS itself, and whether it reaches such a role through membership. Every membership counts, direct
+-- or through other roles, whether or not the role inherits it: a member can take the rights of a group by SET ROLE, and
+-- that is enough to run a migration with row security off.
+WITH RECURSIVE session AS (
+    SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls FROM pg_catalog.pg_roles r WHERE r.rolname = session_user
+), reached(roleid) AS (
+    SELECT m.roleid FROM pg_catalog.pg_auth_members m JOIN session s ON m.member = s.oid
+    UNION
+    SELECT m.roleid FROM pg_catalog.pg_auth_members m JOIN reached ON m.member = reached.roleid
+)
+SELECT
+    s.rolname::text AS login,
+    coalesce(s.rolsuper, false)::boolean AS is_superuser,
+    coalesce(s.rolbypassrls, false)::boolean AS bypasses_row_security,
+    EXISTS (
+        SELECT 1 FROM reached JOIN pg_catalog.pg_roles g ON g.oid = reached.roleid
+        WHERE g.rolsuper OR g.rolbypassrls
+    )::boolean AS reaches_privileged_role
+FROM session s;
 
 -- name: InvalidIndexes :many
 -- The invalid indexes of one schema: what a failed concurrent build leaves behind. They cost writes and serve no query.

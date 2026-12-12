@@ -5,7 +5,11 @@ import (
 	"embed"
 	"errors"
 	"io/fs"
+	"net"
+	"net/url"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -110,6 +114,53 @@ func TestMigrateAppliesTheKernelFirstThenEachSourceInOrderAndOnlyOnce(t *testing
 	again, err := data.Migrate(t.Context(), ownerConfig(url), probe("ok"))
 	if err != nil || len(again) != 0 {
 		t.Fatalf("a second run applied %d, %v", len(again), err)
+	}
+}
+
+// asOwner is the migration config of a run that connects as the probe login and names it as the owner.
+func asOwner(login *pgxpool.Pool) data.MigrateConfig {
+	cc := login.Config().ConnConfig
+	cfg := ownerConfig((&url.URL{Scheme: "postgres", User: url.UserPassword(cc.User, cc.Password),
+		Host: net.JoinHostPort(cc.Host, strconv.Itoa(int(cc.Port))), Path: "/" + cc.Database, RawQuery: "sslmode=disable"}).String())
+	cfg.Logins.Owner = cc.User
+	return cfg
+}
+
+// An owner that can switch row-level security off is refused before anything is changed, whether the right is its own or
+// reached through a role it is a member of (inheriting it or not, directly or through another role).
+func TestMigrateRefusesAnOwnerThatCanBypassRowSecurity(t *testing.T) {
+	db := testlib.Database(t)
+	for _, script := range []testlib.Probe{testlib.OwnerBypassDirect, testlib.OwnerSuperDirect, testlib.OwnerSuperMember,
+		testlib.LoginBypassMember, testlib.OwnerBypassMemberNoInherit, testlib.OwnerBypassChain} {
+		t.Run(string(script), func(t *testing.T) {
+			owner := testlib.ProbeLogin(t, db, script)
+			done, err := data.Migrate(t.Context(), asOwner(owner))
+			if !errors.Is(err, data.ErrOwnerTooPowerful) || len(done) != 0 {
+				t.Fatalf("applied %d, %v", len(done), err)
+			}
+			if errors.Is(err, data.ErrNotOwner) || !strings.Contains(err.Error(), "row-level security") {
+				t.Fatalf("the message does not say why: %v", err)
+			}
+		})
+	}
+}
+
+// A login that is none of those is accepted: one that is a member of a role with no such right passes the check, and the
+// owner of the setup passes and has nothing left to apply on a migrated database.
+func TestMigrateAcceptsAnOwnerThatCannotBypassRowSecurity(t *testing.T) {
+	db := testlib.Database(t)
+	for _, script := range []testlib.Probe{testlib.LoginPlain, testlib.OwnerPlainGroupMember} {
+		t.Run(string(script), func(t *testing.T) {
+			owner := testlib.ProbeLogin(t, db, script)
+			// It passes the owner check; what it cannot do later (it owns nothing) is another error.
+			if _, err := data.Migrate(t.Context(), asOwner(owner)); errors.Is(err, data.ErrOwnerTooPowerful) || errors.Is(err, data.ErrNotOwner) {
+				t.Fatalf("refused as an owner: %v", err)
+			}
+		})
+	}
+	done, err := data.Migrate(t.Context(), ownerConfig(testlib.OwnerURL(t, testlib.DatabaseURL(t))))
+	if err != nil || len(done) != 0 {
+		t.Fatalf("the owner login: applied %d, %v", len(done), err)
 	}
 }
 

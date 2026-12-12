@@ -120,21 +120,44 @@ func (q *Queries) ListApplied(ctx context.Context) ([]ListAppliedRow, error) {
 }
 
 const sessionLogin = `-- name: SessionLogin :one
-SELECT r.rolname::text AS login, coalesce(r.rolsuper, false)::boolean AS is_superuser
-FROM pg_catalog.pg_roles r
-WHERE r.rolname = session_user
+WITH RECURSIVE session AS (
+    SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls FROM pg_catalog.pg_roles r WHERE r.rolname = session_user
+), reached(roleid) AS (
+    SELECT m.roleid FROM pg_catalog.pg_auth_members m JOIN session s ON m.member = s.oid
+    UNION
+    SELECT m.roleid FROM pg_catalog.pg_auth_members m JOIN reached ON m.member = reached.roleid
+)
+SELECT
+    s.rolname::text AS login,
+    coalesce(s.rolsuper, false)::boolean AS is_superuser,
+    coalesce(s.rolbypassrls, false)::boolean AS bypasses_row_security,
+    EXISTS (
+        SELECT 1 FROM reached JOIN pg_catalog.pg_roles g ON g.oid = reached.roleid
+        WHERE g.rolsuper OR g.rolbypassrls
+    )::boolean AS reaches_privileged_role
+FROM session s
 `
 
 type SessionLoginRow struct {
-	Login       string
-	IsSuperuser bool
+	Login                 string
+	IsSuperuser           bool
+	BypassesRowSecurity   bool
+	ReachesPrivilegedRole bool
 }
 
-// The login the session was opened with, and whether it is a superuser.
+// The login the session was opened with and the facts that decide whether it may run migrations: whether it is a
+// superuser or has BYPASSRLS itself, and whether it reaches such a role through membership. Every membership counts, direct
+// or through other roles, whether or not the role inherits it: a member can take the rights of a group by SET ROLE, and
+// that is enough to run a migration with row security off.
 func (q *Queries) SessionLogin(ctx context.Context) (SessionLoginRow, error) {
 	row := q.db.QueryRow(ctx, sessionLogin)
 	var i SessionLoginRow
-	err := row.Scan(&i.Login, &i.IsSuperuser)
+	err := row.Scan(
+		&i.Login,
+		&i.IsSuperuser,
+		&i.BypassesRowSecurity,
+		&i.ReachesPrivilegedRole,
+	)
 	return i, err
 }
 

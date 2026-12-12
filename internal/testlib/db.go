@@ -62,6 +62,15 @@ const (
 	LoginDefaultPrivileges Probe = "default_privileges"
 	LoginStoredBinding     Probe = "stored_binding"
 	LoginStoredSearchPath  Probe = "stored_search_path"
+
+	// Logins for the owner check: each is a plain login except for the one thing its name says.
+
+	OwnerBypassDirect          Probe = "owner_bypass_direct"
+	OwnerSuperDirect           Probe = "owner_super_direct"
+	OwnerSuperMember           Probe = "owner_super_member"
+	OwnerBypassMemberNoInherit Probe = "owner_bypass_member_noinherit"
+	OwnerBypassChain           Probe = "owner_bypass_chain"
+	OwnerPlainGroupMember      Probe = "owner_plain_group_member"
 )
 
 // serverLockKey is the advisory lock that serialises making the shared template across test binaries.
@@ -590,6 +599,63 @@ func OwnerHandle(t testing.TB, appURL string) data.DBTX {
 	t.Cleanup(pool.Close)
 	return pool
 }
+
+// OwnerAccess is the owner login on one database, for the tests of what the database refuses the owner. Nothing it does is
+// kept: every attempt runs in a transaction that is rolled back.
+type OwnerAccess struct {
+	pool *pgxpool.Pool
+}
+
+// OwnerAccessTo connects as the owner login to the database of appURL.
+func OwnerAccessTo(t testing.TB, appURL string) *OwnerAccess {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), OwnerURL(t, appURL))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return &OwnerAccess{pool: pool}
+}
+
+// Try runs fn in a transaction as the owner, not bound to an Organization unless fn binds it, rolls the transaction back and
+// returns fn's error.
+func (o *OwnerAccess) Try(ctx context.Context, fn func(ctx context.Context, tx data.DBTX) error) (err error) {
+	tx, err := o.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if rerr := tx.Rollback(ctx); rerr != nil && err == nil {
+			err = rerr
+		}
+	}()
+	return fn(ctx, tx)
+}
+
+// The writes of OwnerAccess.Write: an insert of one row that has only its Organization column set (the row policy is checked
+// before any other column), and a delete of every row. A delete that removes a row fails with an error of its own (P0001).
+const (
+	OwnerInsertRow = "owner_insert_row"
+	OwnerDeleteAll = "owner_delete_all"
+)
+
+// Write runs one of the writes as the owner, in a transaction bound to the Organization bindTo ("" for none), on the table
+// schema.name, with rowOrg as the Organization column of an inserted row, rolls it back and returns the database's error
+// (nil when it was allowed).
+func (o *OwnerAccess) Write(ctx context.Context, write, bindTo, schema, table, rowOrg string) error {
+	text, err := fill(write, ddlText(write+".sql"), map[string]string{
+		"Bind": literal(bindTo), "RowOrg": literal(rowOrg), "Table": quote(schema) + "." + quote(table)})
+	if err != nil {
+		return err
+	}
+	return o.Try(ctx, func(ctx context.Context, tx data.DBTX) error {
+		_, err := tx.Exec(ctx, text, pgx.QueryExecModeSimpleProtocol)
+		return err
+	})
+}
+
+// literal is s as a quoted SQL text value.
+func literal(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
 // administratorHandle is a handle on the database of appURL as the test server's superuser, outside the data layer. It is the only
 // login that sees what the other sessions are doing (their state and what they wait for), and it sees every row: it is handed to no

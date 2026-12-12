@@ -109,4 +109,12 @@ A package that registers module migrations must have a test calling `wall.Run` (
 tables, unbound visibility, reads and writes with the other Organization's values, aggregates, and unique constraints. A
 query it cannot call is a finding unless the module supplies values through `Tune`.
 
+It also reads and writes every table as the owner login, which owns the tables (every attempt is rolled back). Row-level
+security is forced, so the policy applies to the owner as to everyone. The suite checks that, per table found in the
+catalogue, so a table added later is covered without a line of test code: with the owner bound to no Organization, a
+SELECT returns no row, a DELETE removes none (or is refused) and an INSERT is refused; bound to Organization A, a SELECT
+returns exactly A's rows, and an INSERT of a row of Organization B is refused. A table where the owner gets more is a
+finding of kind `owner-reaches-wall`. The owner stays held only while it cannot bypass row-level security, which is why the
+migration runner refuses such an owner (see [the data layer](data.md)).
+
 The migrations 0002 to 0004 were edited in place because the branch was never merged.

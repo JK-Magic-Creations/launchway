@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/walldb"
@@ -123,6 +125,81 @@ func unboundFindings(ctx context.Context, t testing.TB, cell *admin.Cell, tables
 		}
 	}
 	return out
+}
+
+// ownerFindings proves the owner login, which owns every table, is held by the wall as well: FORCE ROW LEVEL SECURITY makes
+// the policy apply to the owner of a table, and this reads and writes every table as that login to see that it does. Every
+// attempt is in a transaction that is rolled back. For each table:
+//   - unbound, a read sees no row, a delete removes none (or is refused) and an insert is refused;
+//   - bound to Organization A, a read sees exactly A's rows (the dump the application login sees), and an insert of a row of
+//     Organization B is refused.
+func ownerFindings(ctx context.Context, t testing.TB, appURL string, tables []string, a, b *side) []Finding {
+	t.Helper()
+	owner := testlib.OwnerAccessTo(t, appURL)
+	var out []Finding
+	report := func(table, detail string) {
+		out = append(out, Finding{Kind: OwnerReachesWall, Table: table, Detail: detail})
+	}
+	for _, table := range tables {
+		schema, name, _ := strings.Cut(table, ".")
+		bind := func(org string) func(ctx context.Context, tx data.DBTX) error {
+			return func(ctx context.Context, tx data.DBTX) error {
+				if org == "" {
+					return nil
+				}
+				return walldb.New(tx).BindOrganization(ctx, org)
+			}
+		}
+		read := func(org string) (got string) {
+			err := owner.Try(ctx, func(ctx context.Context, tx data.DBTX) (err error) {
+				if err = bind(org)(ctx, tx); err == nil {
+					got, err = dump(ctx, tx, table)
+				}
+				return err
+			})
+			if err != nil {
+				t.Fatalf("wall: read %s as the owner: %v", table, err)
+			}
+			return got
+		}
+		if got := read(""); got != "[]" {
+			report(table, "the owner login, bound to no Organization, read rows")
+		}
+		if got := read(a.org.ID().String()); got != a.before[table] {
+			report(table, "the owner login, bound to Organization A, read rows other than A's")
+		}
+		unbound := ""
+		if err := owner.Write(ctx, testlib.OwnerDeleteAll, unbound, schema, name, ""); err != nil && !refusedByPolicy(err) {
+			report(table, "the owner login, bound to no Organization, removed rows or the delete failed otherwise (the statement ended with: "+describe(err)+")")
+		}
+		for _, c := range []struct{ bindTo, rowOf, what string }{
+			{unbound, a.org.ID().String(), "the owner login, bound to no Organization, inserted a row"},
+			{a.org.ID().String(), b.org.ID().String(), "the owner login, bound to Organization A, inserted a row of Organization B"},
+		} {
+			if err := owner.Write(ctx, testlib.OwnerInsertRow, c.bindTo, schema, name, c.rowOf); !refusedByPolicy(err) {
+				report(table, c.what+" (the statement ended with: "+describe(err)+")")
+			}
+		}
+	}
+	return out
+}
+
+// refusedByPolicy says whether the database refused a statement for lack of privilege or by a row policy (42501).
+func refusedByPolicy(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "42501"
+}
+
+// describe says how a statement ended, for a finding.
+func describe(err error) string {
+	if err == nil {
+		return "it succeeded"
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code + " " + pgErr.Message
+	}
+	return err.Error()
 }
 
 // tokenSet is the values of an Organization's rows.

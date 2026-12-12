@@ -26,3 +26,8 @@ SELECT query_to_xml(
 SELECT query_to_xml(
     format('SELECT t.ctid::text AS place, t.xmin::text AS version FROM %I.%I AS t ORDER BY 1', @schema_name::text, @table_name::text),
     false, true, '')::text AS document;
+
+-- name: BindOrganization :exec
+-- Binds the transaction to an Organization the way the tenancy part does, on a handle that is not the tenancy part's: the wall
+-- suite uses it to look at the tables as the owner login, which the data layer will not open a pool for.
+SELECT set_config('launchway.org', @org::text, true);

@@ -72,6 +72,10 @@ const (
 	ReadLeak Kind = "read-leak"
 	// WriteLeak: a query changed the other Organization's rows.
 	WriteLeak Kind = "write-leak"
+	// OwnerReachesWall: the owner login, which owns the tables, read or wrote rows its binding does not allow: unbound it read or
+	// removed a row or inserted one, or bound to one Organization it saw more than that Organization's rows or inserted a row
+	// of another. FORCE ROW LEVEL SECURITY is meant to hold the owner too.
+	OwnerReachesWall Kind = "owner-reaches-wall"
 	// CannotCall: the suite could not run a query with plain values, or could not make a value of a type one of its arguments
 	// has, so it proved nothing about it. A module answers it with Tune.
 	CannotCall Kind = "cannot-call"
@@ -243,10 +247,11 @@ func run(t testing.TB, tg target) Result {
 	t.Helper()
 	ctx := t.Context()
 	var cell *admin.Cell
+	var appURL string
 	if len(tg.only) > 0 {
-		cell = NewCell(t)
+		cell, appURL = NewCellAt(t)
 	} else {
-		cell = NewCell(t, tg.source)
+		cell, appURL = NewCellAt(t, tg.source)
 	}
 	var res Result
 	tables := moduleTables(ctx, t, cell, tg, &res)
@@ -271,6 +276,7 @@ func run(t testing.TB, tg target) Result {
 		s.tokens = tokensOf(t, s.before)
 	}
 	res.Findings = append(res.Findings, unboundFindings(ctx, t, cell, tables)...)
+	res.Findings = append(res.Findings, ownerFindings(ctx, t, appURL, tables, a, b)...)
 	pairs := [][2]*side{{a, b}, {b, a}}
 	for _, pair := range pairs {
 		attackReads(ctx, t, tg, pair[0], pair[1], &res)

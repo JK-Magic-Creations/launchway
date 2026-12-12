@@ -27,6 +27,21 @@ The server refuses to start if its login:
   timeouts the setup stores;
 - owns anything in the current database (ownership in another database of the same server does not count).
 
+The migration runner checks the owner before it changes anything, in the same way (`ErrOwnerTooPowerful`). It refuses an
+owner that:
+
+- is a superuser, or has BYPASSRLS itself;
+- is a member, directly or through any chain of roles, of a role that is a superuser or has BYPASSRLS. Membership counts
+  whether or not the role inherits it, because `SET ROLE` reaches it. A superuser or BYPASSRLS role ignores FORCE ROW LEVEL
+  SECURITY, so migrations would run with the wall open.
+
+Unlike the application login, the owner may be a member of roles that carry neither right. A login that is not the
+configured owner is refused with `ErrNotOwner`. Tests make real roles for each refusal (the right held directly, through
+a group the role inherits, through a group it does not inherit, through two groups) and for the owner that passes.
+
+The wall suite reads and writes every walled table as the owner login, to show that FORCE ROW LEVEL SECURITY holds the
+owner too (see [tenancy](tenancy.md)).
+
 The read login is the application login's equal in what it sees: the same row-level policy applies to everyone, so
 without a binding it sees no rows of any table of an Organization, and it has SELECT only, so switching off its read-only
 default (a setting it may change for itself) gains it nothing. The large-object functions, which sit outside the tables

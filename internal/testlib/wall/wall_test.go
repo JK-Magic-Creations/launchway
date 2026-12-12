@@ -92,6 +92,14 @@ func TestTheSuiteFailsOnALeakyModule(t *testing.T) {
 	if len(got[UnboundSeesRows]) != 1 {
 		t.Errorf("a transaction bound to no Organization sees the rows: %v", got[UnboundSeesRows])
 	}
+	// The owner login is read through the same wall: a table never walled shows its rows to the owner, a walled one does not.
+	owner := map[string]bool{}
+	for _, f := range got[OwnerReachesWall] {
+		owner[f.Table] = true
+	}
+	if !owner["leaky.scraps"] || owner["leaky.names"] {
+		t.Errorf("the tables the owner login reached the rows of: %v", got[OwnerReachesWall])
+	}
 	reads := map[string]bool{}
 	for _, f := range got[ReadLeak] {
 		reads[f.Query] = true
