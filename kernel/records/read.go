@@ -142,7 +142,7 @@ func rowsOf(rows []recordsdb.ListEntriesRow) ([]entry.Row, error) {
 			return nil, err
 		}
 		row := entry.Row{
-			OrgID: r.OrgID, ID: r.ID, At: r.HappenedAt.UTC(), Kind: entry.Kind(r.Kind), Outcome: entry.Outcome(r.Outcome),
+			OrgID: r.OrgID, ID: r.ID, TxnAt: r.TxnAt.UTC(), At: r.HappenedAt.UTC(), Kind: entry.Kind(r.Kind), Outcome: entry.Outcome(r.Outcome),
 			Actor:  entry.Actor{Kind: entry.ActorKind(r.ActorKind), Via: r.Via},
 			Target: entry.Ref{Kind: r.TargetKind, ID: r.TargetID}, Facts: facts, Sum: r.EntrySum,
 		}

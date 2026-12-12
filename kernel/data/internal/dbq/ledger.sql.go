@@ -168,6 +168,76 @@ func (q *Queries) SessionLogin(ctx context.Context, allowedPredefined []string) 
 	return i, err
 }
 
+const tableRights = `-- name: TableRights :many
+WITH RECURSIVE tree AS (
+    SELECT c.oid FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $2::text AND c.relname = $3::text
+    UNION ALL
+    SELECT i.inhrelid FROM tree t JOIN pg_catalog.pg_inherits i ON i.inhparent = t.oid
+)
+SELECT
+    c.relname::text AS table_name,
+    has_table_privilege($1::text, c.oid, 'SELECT')::boolean AS can_select,
+    has_table_privilege($1::text, c.oid, 'INSERT')::boolean AS can_insert,
+    has_table_privilege($1::text, c.oid, 'UPDATE')::boolean AS can_update,
+    has_table_privilege($1::text, c.oid, 'DELETE')::boolean AS can_delete,
+    has_table_privilege($1::text, c.oid, 'TRUNCATE')::boolean AS can_truncate,
+    (c.relrowsecurity AND c.relforcerowsecurity)::boolean AS is_walled,
+    (SELECT count(*) FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid)::int AS policies
+FROM tree t
+JOIN pg_catalog.pg_class c ON c.oid = t.oid
+ORDER BY c.relname
+`
+
+type TableRightsParams struct {
+	Login      string
+	SchemaName string
+	TableName  string
+}
+
+type TableRightsRow struct {
+	TableName   string
+	CanSelect   bool
+	CanInsert   bool
+	CanUpdate   bool
+	CanDelete   bool
+	CanTruncate bool
+	IsWalled    bool
+	Policies    int32
+}
+
+// A table and, below it, every partition of it (the tree is walked through pg_inherits, so a partition made later is in it), with
+// what one login may do to each and whether the wall holds it: row-level security enabled and forced, and exactly one policy.
+func (q *Queries) TableRights(ctx context.Context, arg TableRightsParams) ([]TableRightsRow, error) {
+	rows, err := q.db.Query(ctx, tableRights, arg.Login, arg.SchemaName, arg.TableName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TableRightsRow{}
+	for rows.Next() {
+		var i TableRightsRow
+		if err := rows.Scan(
+			&i.TableName,
+			&i.CanSelect,
+			&i.CanInsert,
+			&i.CanUpdate,
+			&i.CanDelete,
+			&i.CanTruncate,
+			&i.IsWalled,
+			&i.Policies,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const tryLockMigrations = `-- name: TryLockMigrations :one
 SELECT pg_try_advisory_lock($1::bigint)::boolean AS locked
 `

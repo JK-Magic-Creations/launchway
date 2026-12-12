@@ -55,3 +55,26 @@ JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE NOT i.indisvalid AND n.nspname = @schema_name::text
 ORDER BY c.relname;
+
+-- name: TableRights :many
+-- A table and, below it, every partition of it (the tree is walked through pg_inherits, so a partition made later is in it), with
+-- what one login may do to each and whether the wall holds it: row-level security enabled and forced, and exactly one policy.
+WITH RECURSIVE tree AS (
+    SELECT c.oid FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = @schema_name::text AND c.relname = @table_name::text
+    UNION ALL
+    SELECT i.inhrelid FROM tree t JOIN pg_catalog.pg_inherits i ON i.inhparent = t.oid
+)
+SELECT
+    c.relname::text AS table_name,
+    has_table_privilege(@login::text, c.oid, 'SELECT')::boolean AS can_select,
+    has_table_privilege(@login::text, c.oid, 'INSERT')::boolean AS can_insert,
+    has_table_privilege(@login::text, c.oid, 'UPDATE')::boolean AS can_update,
+    has_table_privilege(@login::text, c.oid, 'DELETE')::boolean AS can_delete,
+    has_table_privilege(@login::text, c.oid, 'TRUNCATE')::boolean AS can_truncate,
+    (c.relrowsecurity AND c.relforcerowsecurity)::boolean AS is_walled,
+    (SELECT count(*) FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid)::int AS policies
+FROM tree t
+JOIN pg_catalog.pg_class c ON c.oid = t.oid
+ORDER BY c.relname;

@@ -650,6 +650,10 @@ const (
 	OwnerUpdateAll = "owner_update_all"
 	// OwnerMoveRow moves every row the transaction can update into the Organization rowOrg (no WHERE: a condition on a column would also need the read policy to allow the new row).
 	OwnerMoveRow = "owner_move_row"
+	// OwnerTruncate empties the table; OwnerUpdateID sets the id column of every row to itself. Both are for the tables that only grow, where the
+	// database must refuse the statement whatever rows there are.
+	OwnerTruncate   = "owner_truncate"
+	OwnerUpdateID = "owner_update_id"
 )
 
 // Write runs one of the writes as the owner, in a transaction bound to the Organization bindTo ("" for none), on the table

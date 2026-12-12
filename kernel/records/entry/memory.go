@@ -2,6 +2,7 @@ package entry
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 
@@ -124,7 +125,10 @@ func InTransaction(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) erro
 		return ErrNotInTx
 	}
 	if err := tenancy.BoundTo(ctx, tx, scope); err != nil {
-		return ErrWrongOrganization
+		if errors.Is(err, tenancy.ErrWrongOrganization) || errors.Is(err, tenancy.ErrNoScope) {
+			return ErrWrongOrganization
+		}
+		return err
 	}
 	return nil
 }

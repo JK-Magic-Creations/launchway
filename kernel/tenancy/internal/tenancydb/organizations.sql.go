@@ -189,6 +189,40 @@ func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Kerne
 	return i, err
 }
 
+const insertCellEntry = `-- name: InsertCellEntry :exec
+INSERT INTO kernel.cell_entries (id, happened_at, cell, kind, actor_kind, operator_ref, subject_org_id, facts, entry_sum)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+`
+
+type InsertCellEntryParams struct {
+	ID           uuid.UUID
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  *uuid.UUID
+	SubjectOrgID *uuid.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+// One record of the installation's own work, written by the transaction of the work. The sum is the one the writer computed
+// over the canonical form of the entry.
+func (q *Queries) InsertCellEntry(ctx context.Context, arg InsertCellEntryParams) error {
+	_, err := q.db.Exec(ctx, insertCellEntry,
+		arg.ID,
+		arg.HappenedAt,
+		arg.Cell,
+		arg.Kind,
+		arg.ActorKind,
+		arg.OperatorRef,
+		arg.SubjectOrgID,
+		arg.Facts,
+		arg.EntrySum,
+	)
+	return err
+}
+
 const insertCreateKey = `-- name: InsertCreateKey :exec
 INSERT INTO kernel.organization_create_keys (id, principal_ref, idem_key, organization_id, slug, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -243,29 +277,6 @@ func (q *Queries) InsertOrganization(ctx context.Context, arg InsertOrganization
 	return i, err
 }
 
-const insertOutboxEvent = `-- name: InsertOutboxEvent :exec
-INSERT INTO kernel.audit_outbox (id, recorded_at, cell, reason, subject_id) VALUES ($1, $2, $3, $4, $5)
-`
-
-type InsertOutboxEventParams struct {
-	ID         uuid.UUID
-	RecordedAt time.Time
-	Cell       string
-	Reason     string
-	SubjectID  *uuid.UUID
-}
-
-func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventParams) error {
-	_, err := q.db.Exec(ctx, insertOutboxEvent,
-		arg.ID,
-		arg.RecordedAt,
-		arg.Cell,
-		arg.Reason,
-		arg.SubjectID,
-	)
-	return err
-}
-
 const listActiveOrganizations = `-- name: ListActiveOrganizations :many
 SELECT id, slug, state, previous_state, home_cell, created_at, updated_at, erasers
 FROM kernel.organizations
@@ -300,6 +311,61 @@ func (q *Queries) ListActiveOrganizations(ctx context.Context, arg ListActiveOrg
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Erasers,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCellEntries = `-- name: ListCellEntries :many
+SELECT id, txn_at, happened_at, cell, kind, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
+FROM kernel.cell_entries WHERE id > $1::uuid ORDER BY id LIMIT $2::int
+`
+
+type ListCellEntriesParams struct {
+	AfterID  uuid.UUID
+	PageSize int32
+}
+
+type ListCellEntriesRow struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  *uuid.UUID
+	SubjectOrgID *uuid.UUID
+	Facts        string
+	EntrySum     []byte
+}
+
+// The installation's trail after one id, oldest first by id (ids are time-ordered): for the operator's own tools and the tests.
+func (q *Queries) ListCellEntries(ctx context.Context, arg ListCellEntriesParams) ([]ListCellEntriesRow, error) {
+	rows, err := q.db.Query(ctx, listCellEntries, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCellEntriesRow{}
+	for rows.Next() {
+		var i ListCellEntriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TxnAt,
+			&i.HappenedAt,
+			&i.Cell,
+			&i.Kind,
+			&i.ActorKind,
+			&i.OperatorRef,
+			&i.SubjectOrgID,
+			&i.Facts,
+			&i.EntrySum,
 		); err != nil {
 			return nil, err
 		}
@@ -503,41 +569,6 @@ func (q *Queries) LockOrganizationForChange(ctx context.Context, id uuid.UUID) e
 	return err
 }
 
-const pendingOutboxEvents = `-- name: PendingOutboxEvents :many
-SELECT id, recorded_at, cell, reason, subject_id FROM kernel.audit_outbox WHERE id > $1::uuid ORDER BY id LIMIT $2::int
-`
-
-type PendingOutboxEventsParams struct {
-	AfterID  uuid.UUID
-	PageSize int32
-}
-
-func (q *Queries) PendingOutboxEvents(ctx context.Context, arg PendingOutboxEventsParams) ([]KernelAuditOutbox, error) {
-	rows, err := q.db.Query(ctx, pendingOutboxEvents, arg.AfterID, arg.PageSize)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []KernelAuditOutbox{}
-	for rows.Next() {
-		var i KernelAuditOutbox
-		if err := rows.Scan(
-			&i.ID,
-			&i.RecordedAt,
-			&i.Cell,
-			&i.Reason,
-			&i.SubjectID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const reserveSlug = `-- name: ReserveSlug :exec
 INSERT INTO kernel.reserved_slugs (id, word, reason) VALUES ($1, $2, $3) ON CONFLICT (word) DO NOTHING
 `
@@ -617,26 +648,4 @@ func (q *Queries) TransitionOrganization(ctx context.Context, arg TransitionOrga
 		&i.Erasers,
 	)
 	return i, err
-}
-
-const trimOutbox = `-- name: TrimOutbox :one
-WITH gone AS (
-    DELETE FROM kernel.audit_outbox
-    WHERE id IN (SELECT o.id FROM kernel.audit_outbox o WHERE o.id <= $1::uuid ORDER BY o.id LIMIT $2::int)
-    RETURNING 1
-)
-SELECT count(*)::bigint AS removed FROM gone
-`
-
-type TrimOutboxParams struct {
-	UpTo      uuid.UUID
-	BatchSize int32
-}
-
-// Removes one batch of the events the events part has taken over, up to and including an id, and says how many.
-func (q *Queries) TrimOutbox(ctx context.Context, arg TrimOutboxParams) (int64, error) {
-	row := q.db.QueryRow(ctx, trimOutbox, arg.UpTo, arg.BatchSize)
-	var removed int64
-	err := row.Scan(&removed)
-	return removed, err
 }

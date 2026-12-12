@@ -27,6 +27,331 @@ type KernelAuditOutbox struct {
 	SubjectID pgtype.UUID
 }
 
+type KernelCellEntries202612 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202701 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202702 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202703 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202704 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202705 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202706 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202707 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202708 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202709 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202710 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202711 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202712 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202801 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202802 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202803 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202804 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202805 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202806 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202807 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202808 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202809 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202810 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntries202811 struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
+type KernelCellEntry struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Kind         string
+	ActorKind    string
+	OperatorRef  pgtype.UUID
+	SubjectOrgID pgtype.UUID
+	Facts        []byte
+	EntrySum     []byte
+}
+
 // class=customer-content; about=background work: what is to run, for which Organization, and how it is going
 type KernelJob struct {
 	// class=operational
@@ -289,6 +614,806 @@ type KernelOrganizationProfile struct {
 	NameSealed crypt.Sealed
 	// class=operational
 	UpdatedAt time.Time
+}
+
+type KernelRecordEntries202612 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202701 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202702 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202703 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202704 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202705 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202706 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202707 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202708 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202709 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202710 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202711 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202712 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202801 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202802 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202803 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202804 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202805 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202806 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202807 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202808 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202809 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202810 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntries202811 struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordEntry struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Kind          string
+	Outcome       string
+	ActorKind     string
+	ActorRef      pgtype.UUID
+	OnBehalfRef   pgtype.UUID
+	Via           string
+	TokenRef      pgtype.UUID
+	Operation     pgtype.Text
+	Request       pgtype.Text
+	TargetKind    string
+	TargetID      uuid.UUID
+	ScopeItemID   pgtype.UUID
+	ChangeID      pgtype.UUID
+	DecisionID    pgtype.UUID
+	Facts         []byte
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+type KernelRecordPrivate struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202612 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202701 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202702 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202703 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202704 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202705 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202706 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202707 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202708 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202709 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202710 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202711 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202712 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202801 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202802 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202803 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202804 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202805 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202806 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202807 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202808 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202809 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202810 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
+}
+
+type KernelRecordPrivate202811 struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   pgtype.UUID
+	FieldsSealed crypt.Sealed
 }
 
 // class=operational; about=the words no Organization may take as its address
