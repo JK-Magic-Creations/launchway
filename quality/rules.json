@@ -149,7 +149,7 @@
         "dir": "kernel/records/queries",
         "out": "kernel/records/internal/recordsdb",
         "kind": "system",
-        "reason": "the records part writes and reads the ledger of one Organization, which is a table of the kernel's own schema behind the wall: every statement names the Organization, inserts one row in the transaction of the change it records, and reads page by page newest first; the table is never updated or deleted from (the migration runner grants it SELECT and INSERT only)"
+        "reason": "the records part writes and reads the ledger of one Organization, which is a table of the kernel's own schema behind the wall: every statement on the ledger names the Organization, inserts one row in the transaction of the change it records, and reads page by page newest first; the table is never updated by anyone, and the application may not delete from it (the migration runner grants it SELECT and INSERT only). One more statement reads only the catalogue, for the start-up check of how far ahead the ledger's monthly partitions run (the system kind is what lets it read the catalogue)"
       },
       {
         "dir": "kernel/tenancy/queries",

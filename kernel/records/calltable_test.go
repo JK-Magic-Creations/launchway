@@ -6,6 +6,7 @@ package records_test
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -16,13 +17,14 @@ import (
 // recordsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb.
 func recordsCalls() call.Table[recordsdb.Queries] {
 	return call.Table[recordsdb.Queries]{
-		Names: []string{"InsertEntry", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfTarget"},
+		Names: []string{"InsertEntry", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfTarget", "MonthsEnd"},
 		Calls: []call.Call[recordsdb.Queries]{
 			{Name: "InsertEntry", Run: runInsertEntry},
 			{Name: "ListEntries", Run: runListEntries},
 			{Name: "ListEntriesOfActor", Run: runListEntriesOfActor},
 			{Name: "ListEntriesOfKind", Run: runListEntriesOfKind},
 			{Name: "ListEntriesOfTarget", Run: runListEntriesOfTarget},
+			{Name: "MonthsEnd", Run: runMonthsEnd},
 		},
 	}
 }
@@ -206,4 +208,19 @@ func collectrecordsdbListEntriesOfTargetParams(dst *[]string, v recordsdb.ListEn
 // The rows of the four reads have the same columns, so one function reads them all.
 func collectrecordsdbListEntriesOfTargetRow(dst *[]string, v recordsdb.ListEntriesOfTargetRow) {
 	collectrecordsdbListEntriesRow(dst, recordsdb.ListEntriesRow(v))
+}
+
+// runMonthsEnd reads the catalogue, the same whatever the Organization: the suite holds it to returning nothing of one.
+func runMonthsEnd(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := []string{v.Text(), "record_entries"}
+	call.Tune(tune, "MonthsEnd", &a1)
+	call.Texts(&out.Given, a1)
+	r0, err := qr.MonthsEnd(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r recordsdb.MonthsEndRow) {
+		call.Text(dst, r.TableName)
+		call.Text(dst, r.MonthsEnd.UTC().Format(time.RFC3339))
+	})
+	return out
 }
