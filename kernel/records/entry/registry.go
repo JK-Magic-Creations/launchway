@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -60,10 +61,13 @@ type Spec struct {
 	Controlled bool
 }
 
-// Registry is the catalogue of declared kinds. A part declares its kinds when the program starts; the first Record freezes it.
+// Registry is the catalogue of declared kinds. A part declares its kinds when the program starts; the Recorder freezes it when it
+// is made (a MemoryRecorder at its first entry). Once frozen it never changes again, and is read without a lock.
 type Registry struct {
-	mu     sync.RWMutex
-	frozen bool
+	// mu guards kinds while declarations are open. Freeze takes it once, after which kinds is never written and the readers
+	// read it without the lock: frozen is set under mu, so every declaration made before is seen by a reader that sees it set.
+	mu     sync.Mutex
+	frozen atomic.Bool
 	kinds  map[Kind]Spec
 }
 
@@ -105,7 +109,7 @@ func (r *Registry) Declare(part string, specs ...Spec) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.frozen {
+	if r.frozen.Load() {
 		return ErrFrozen
 	}
 	added := map[Kind]Spec{}
@@ -119,6 +123,7 @@ func (r *Registry) Declare(part string, specs ...Spec) error {
 		if _, dup := added[s.Kind]; dup {
 			return fmt.Errorf("%w: %s", ErrDuplicateKind, s.Kind)
 		}
+		s.Fields = slices.Clone(s.Fields)
 		added[s.Kind] = s
 	}
 	for k, s := range added {
@@ -170,33 +175,36 @@ func checkField(f Field) error {
 	return nil
 }
 
-// Freeze ends the declarations. Record freezes the registry the first time it is used, so what is declared is what is
-// recorded from the start.
+// Freeze ends the declarations. The Recorder freezes the registry when it is made, and a MemoryRecorder at its first entry, so
+// what is declared is what is recorded from the start.
 func (r *Registry) Freeze() {
+	if r.frozen.Load() {
+		return
+	}
 	r.mu.Lock()
-	r.frozen = true
+	r.frozen.Store(true)
 	r.mu.Unlock()
 }
 
 // Frozen says whether the declarations have ended.
-func (r *Registry) Frozen() bool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.frozen
-}
+func (r *Registry) Frozen() bool { return r.frozen.Load() }
 
-// Lookup returns the declaration of a kind.
+// Lookup returns the declaration of a kind. On a frozen registry it takes no lock.
 func (r *Registry) Lookup(k Kind) (Spec, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	if !r.frozen.Load() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+	}
 	s, ok := r.kinds[k]
 	return s, ok
 }
 
 // Kinds lists every declared kind in order, for the catalogue the product shows.
 func (r *Registry) Kinds() []Spec {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	if !r.frozen.Load() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+	}
 	out := make([]Spec, 0, len(r.kinds))
 	for _, s := range r.kinds {
 		out = append(out, s)
