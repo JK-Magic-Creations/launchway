@@ -99,7 +99,8 @@ func admit(state State, readOnly bool, m mode) error {
 //     Organization of the scope, so code that rebound it (by a statement it should not be able to run) has its work
 //     rolled back (ErrWrongOrganization, data.ErrCheckFailed).
 //
-// Read-only work runs on the cell's read login when the cell has one. The context fn is given carries the Organization's id
+// Read-only work runs on the cell's read login when the cell has one, except what a participant reads while a deletion starts
+// (see Participant.Refuse), which runs on the write login, read-only. The context fn is given carries the Organization's id
 // for logs and audit only; fn must take the Scope it works for as a parameter, never read it from the context.
 func InOrg(ctx context.Context, scope Scope, opts Options, fn func(ctx context.Context, tx Tx) error) error {
 	if scope.IsZero() {
@@ -129,7 +130,7 @@ func (c *Cell) inOrg(ctx context.Context, id uuid.UUID, opts Options, m mode, fn
 			return nil
 		},
 	}
-	return c.poolFor(opts.ReadOnly).InTx(ctx, txOpts, func(ctx context.Context, tx data.DBTX) error {
+	return c.poolFor(ctx, opts.ReadOnly).InTx(ctx, txOpts, func(ctx context.Context, tx data.DBTX) error {
 		q := tenancydb.New(tx)
 		// One round trip binds the transaction and, for a writer, holds the Organization's state still (see
 		// kernel.bind_for_write); the sweep and readers take no lock. The state is the one read under the lock.

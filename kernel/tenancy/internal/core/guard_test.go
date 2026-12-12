@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -154,6 +155,52 @@ func TestANewOrganizationIsActiveWithNoPreviousStateWhoeverWritesIt(t *testing.T
 		}
 		if err := q.InsertWithState(t.Context(), organizationsfix.InsertWithStateParams{ID: newID(t), Slug: "fresh-" + login, State: "active"}); err != nil {
 			t.Errorf("%s: an active Organization with no previous state was refused: %v", login, err)
+		}
+	}
+}
+
+// The participants of a deletion are written with the step to deleting and with nothing else, and never change afterwards:
+// whoever writes the table, the guard refuses them on a new row, on any other change, and once written; the CHECK refuses a
+// list that is not of slugs or is too long.
+func TestTheParticipantsOfADeletionAreWrittenOnlyWithTheStepToDeletingWhoeverWrites(t *testing.T) {
+	c, byLogin := logins(t)
+	mustCreate(t, c, "seeds-the-list")
+	two := []string{"keys", "blob"}
+	n := 0
+	for login, db := range byLogin {
+		q := organizationsfix.New(db)
+		force := func(o Organization, state string, erasers []string) error {
+			_, err := q.ForceErasers(t.Context(), organizationsfix.ForceErasersParams{ID: o.ID(), State: state, Erasers: erasers})
+			return err
+		}
+		next := func() Organization {
+			n++
+			return mustCreate(t, c, fmt.Sprintf("erasers-%d", n))
+		}
+		err := q.InsertWithErasers(t.Context(), organizationsfix.InsertWithErasersParams{ID: newID(t), Slug: "new-with-erasers-" + login, Erasers: two})
+		refusedBy(t, login+": a new Organization with participants", err, "organizations_new_active")
+
+		o := next()
+		refusedBy(t, login+": participants on an active Organization", force(o, "active", two), "organizations_erasers_fixed")
+		refusedBy(t, login+": participants with a suspension", force(o, "suspended", two), "organizations_erasers_fixed")
+		for name, bad := range map[string][]string{
+			"not a slug": {"Blob Store"}, "empty name": {""}, "a null": {"keys", "NULL"},
+			"thirty-three": slices.Repeat([]string{"k"}, 33),
+		} {
+			refusedBy(t, login+": participants that are "+name, force(o, "deleting", bad), "organizations_erasers_check")
+		}
+		if err = force(o, "deleting", slices.Repeat([]string{"k"}, 32)); err != nil {
+			t.Errorf("%s: thirty-two participants with the step to deleting were refused: %v", login, err)
+		}
+		refusedBy(t, login+": participants changed while deleting", force(o, "deleting", two), "organizations_erasers_fixed")
+		refusedBy(t, login+": participants changed with the step to deleted", force(o, "deleted", two), "organizations_erasers_fixed")
+
+		o = next()
+		if err = force(o, "deleting", two); err != nil {
+			t.Errorf("%s: participants with the step to deleting were refused: %v", login, err)
+		}
+		if err = force(o, "deleted", two); err != nil {
+			t.Errorf("%s: the step to deleted that kept the participants was refused: %v", login, err)
 		}
 	}
 }

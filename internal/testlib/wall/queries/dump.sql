@@ -14,9 +14,10 @@ SELECT query_to_xml(
 -- envelope, or a first byte other than 1) or hold an empty wrapped one are read: the rest cannot be judged wrong.
 SELECT query_to_xml(
     format('SELECT coalesce(jsonb_agg(to_jsonb(p)), ''[]''::jsonb)::text AS dump FROM (SELECT %s FROM %I.%I AS t WHERE t.ctid >= ''(%s,0)''::tid AND t.ctid < ''(%s,0)''::tid AND (%s)) AS p', coalesce((SELECT string_agg(format('%I', c), ', ') FROM unnest(@columns::text[]) AS c), '*'), @schema_name::text, @table_name::text, @from_block::int8, @to_block::int8,
-        CASE WHEN @suspect::bool THEN coalesce(nullif(concat_ws(' OR ',
-            (SELECT string_agg(format('(to_jsonb(t) ->> %L IS NOT NULL AND (length(to_jsonb(t) ->> %L) < 126 OR substr(to_jsonb(t) ->> %L, 3, 2) <> ''01''))', c, c, c), ' OR ') FROM unnest(@sealed_columns::text[]) AS c),
-            (SELECT string_agg(format('(to_jsonb(t) ->> %L = ''\x'')', c), ' OR ') FROM unnest(@wrapped_columns::text[]) AS c)), ''), 'false') ELSE 'true' END),
+        CASE WHEN @suspect::bool THEN coalesce((SELECT string_agg(cond, ' OR ') FROM (
+            SELECT format('(to_jsonb(t) ->> %L IS NOT NULL AND (length(to_jsonb(t) ->> %L) < 126 OR substr(to_jsonb(t) ->> %L, 3, 2) <> ''01''))', c, c, c) AS cond FROM unnest(@sealed_columns::text[]) AS c
+            UNION ALL
+            SELECT format('(to_jsonb(t) ->> %L = ''\x'')', c) AS cond FROM unnest(@wrapped_columns::text[]) AS c) AS conds), 'false') ELSE 'true' END),
     false, true, '')::text AS document;
 
 -- name: RelationBlocks :one

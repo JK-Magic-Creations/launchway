@@ -1,5 +1,5 @@
 -- The columns that held a customer's content or a person's data in the clear, in their sealed or referencing form. The old columns stay
--- until the contract file (0010), so that a build that still reads them keeps working during a rollout.
+-- until the contract file (0012), so that a build that still reads them keeps working during a rollout.
 --
 -- The name of an Organization is the customer's own content. It moves out of the table of Organizations, which is global and shows
 -- across Organizations, into a walled table of its own where it is sealed under the Organization's key with the Organization's id as

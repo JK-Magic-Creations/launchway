@@ -63,7 +63,7 @@ func ReadGlobal(ctx context.Context, cell *Cell, fn func(ctx context.Context, tx
 	if inside(ctx) {
 		return ErrNested
 	}
-	return cell.poolFor(true).InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+	return cell.poolFor(ctx, true).InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
 		return fn(markInside(ctx), tx)
 	})
 }

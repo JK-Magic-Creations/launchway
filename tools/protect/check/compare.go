@@ -23,8 +23,6 @@ const (
 	pipelinePath = ".launchway/pipeline.yaml"
 	scriptPrefix = "scripts/"
 	judgePrefix  = "tools/protect/"
-	// launcherPath starts the judge from the base revision; its lines may be added to, never removed.
-	launcherPath = "scripts/quality/protect.sh"
 )
 
 // IsProtected says whether a path is one of the files the judge compares.
@@ -62,7 +60,7 @@ func comparePath(path, base, head string) []string {
 	case path == pipelinePath:
 		found = comparePipeline(base, head)
 	case strings.HasPrefix(path, scriptPrefix):
-		found = compareScript(path, base, head)
+		found = compareScript(base, head)
 	}
 	if !strings.HasPrefix(path, judgePrefix) {
 		found = append(found, comparePatterns(base, head)...)

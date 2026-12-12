@@ -3,13 +3,12 @@ package testlib
 import (
 	"encoding/hex"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
-
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/organizationsfix"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
 const marker = "marker-ada-lovelace-1815"
@@ -90,21 +89,19 @@ func TestTheBackstopReadsARealDatabaseAndRefusesAShortMarker(t *testing.T) {
 	}
 }
 
-// With no marker the scan reads only the rows whose shape is wrong: it must still find a wrapped column that holds no bytes, in a
-// database a test really wrote, and must find nothing once the database holds only what the store writes.
-func TestTheBackstopFindsAnEmptyKeyInARealDatabaseWithNoMarker(t *testing.T) {
-	url := DatabaseURL(t, fixture.Source())
+// With no marker the scan reads only the rows whose shape is wrong, in the database: of four rows it finds the one whose sealed bytes
+// are too short, the one whose first byte is not the version and the one whose wrapped bytes are empty, and not the right one.
+func TestTheBackstopFindsTheMalformedRowsOfARealTableWithNoMarker(t *testing.T) {
+	url := DatabaseURL(t, data.Source{Name: "probe", FS: os.DirFS("testdata/sealedprobe")})
 	b := NewBackstop(t, url)
-	if got := b.Scan(t.Context()); len(got) != 0 {
-		t.Fatalf("an untouched database was refused: %v", got)
-	}
-	err := organizationsfix.New(OwnerHandle(t, url)).PlantEmptyKey(t.Context(), organizationsfix.PlantEmptyKeyParams{OrgID: uuid.NewString(), ID: uuid.New()})
-	if err != nil {
-		t.Fatal(err)
-	}
 	got := strings.Join(b.Scan(t.Context()), "\n")
-	if !strings.Contains(got, "kernel.org_keys.key_wrapped") || !strings.Contains(got, "holds no bytes") {
-		t.Errorf("the scan did not find the empty key: %q", got)
+	for _, want := range []string{"things.body_sealed", "things.key_wrapped"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the scan did not find %q in:\n%s", want, got)
+		}
+	}
+	if n := strings.Count(got, "\n") + 1; n != 3 {
+		t.Errorf("the scan found %d things, want 3 (short, wrong version, empty wrapped):\n%s", n, got)
 	}
 }
 

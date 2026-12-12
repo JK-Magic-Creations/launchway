@@ -3,8 +3,8 @@
 --
 -- Everything in these tables is operational: ids, states, counters, times, names of servers. Four columns held text that a person or a
 -- module writes (the arguments and the last error of a job, the display name of an Organization, the principal of a create request);
--- they are declared here as what the migrations of the time made them, and 0008 gives each a sealed or referencing column in its
--- place and 0010 drops them.
+-- they are declared here as what the migrations of the time made them, and 0010 gives each a sealed or referencing column in its
+-- place and 0012 drops them.
 
 COMMENT ON TABLE kernel.audit_outbox IS 'class=operational; about=the audit events of the kernel global work, waiting to be read and cleared';
 COMMENT ON COLUMN kernel.audit_outbox.id IS 'class=operational';
@@ -80,7 +80,7 @@ COMMENT ON COLUMN kernel.jobs.org_id IS 'class=operational';
 COMMENT ON COLUMN kernel.jobs.id IS 'class=operational';
 COMMENT ON COLUMN kernel.jobs.topic IS 'class=operational';
 COMMENT ON COLUMN kernel.jobs.payload_version IS 'class=operational';
-COMMENT ON COLUMN kernel.jobs.payload IS 'class=operational; note=plain text that 0008 replaces by payload_sealed and 0010 drops';
+COMMENT ON COLUMN kernel.jobs.payload IS 'class=operational; note=plain text that 0010 replaces by payload_sealed and 0012 drops';
 COMMENT ON COLUMN kernel.jobs.state IS 'class=operational';
 COMMENT ON COLUMN kernel.jobs.priority IS 'class=operational';
 COMMENT ON COLUMN kernel.jobs.run_at IS 'class=operational';
@@ -92,18 +92,18 @@ COMMENT ON COLUMN kernel.jobs.timeout_ms IS 'class=operational';
 COMMENT ON COLUMN kernel.jobs.fence IS 'class=operational';
 COMMENT ON COLUMN kernel.jobs.lease_expires_at IS 'class=operational';
 COMMENT ON COLUMN kernel.jobs.leased_by IS 'class=operational; note=the name of the server that holds the lease';
-COMMENT ON COLUMN kernel.jobs.last_error IS 'class=operational; note=plain text that 0008 replaces by last_error_sealed and 0010 drops';
+COMMENT ON COLUMN kernel.jobs.last_error IS 'class=operational; note=plain text that 0010 replaces by last_error_sealed and 0012 drops';
 COMMENT ON COLUMN kernel.jobs.park_reason IS 'class=operational; note=why a job was parked, in the kernel words';
 COMMENT ON COLUMN kernel.jobs.created_at IS 'class=operational';
 COMMENT ON COLUMN kernel.jobs.updated_at IS 'class=operational';
 
 COMMENT ON TABLE kernel.organization_create_keys IS 'class=operational; about=idempotency keys of requests that create an Organization, kept for a day';
 COMMENT ON COLUMN kernel.organization_create_keys.id IS 'class=operational';
-COMMENT ON COLUMN kernel.organization_create_keys.principal IS 'class=operational; note=plain text that 0008 replaces by principal_ref and 0010 drops';
+COMMENT ON COLUMN kernel.organization_create_keys.principal IS 'class=operational; note=plain text that 0010 replaces by principal_ref and 0012 drops';
 COMMENT ON COLUMN kernel.organization_create_keys.idem_key IS 'class=operational; note=a random key the caller made up for the request';
 COMMENT ON COLUMN kernel.organization_create_keys.organization_id IS 'class=operational';
 COMMENT ON COLUMN kernel.organization_create_keys.slug IS 'class=operational; note=the Organization address, as in kernel.organizations';
-COMMENT ON COLUMN kernel.organization_create_keys.name IS 'class=operational; note=plain text that 0010 drops';
+COMMENT ON COLUMN kernel.organization_create_keys.name IS 'class=operational; note=plain text that 0012 drops';
 COMMENT ON COLUMN kernel.organization_create_keys.expires_at IS 'class=operational';
 COMMENT ON COLUMN kernel.organization_create_keys.created_at IS 'class=operational';
 
@@ -118,8 +118,9 @@ COMMENT ON COLUMN kernel.organization_limits.updated_at IS 'class=operational';
 COMMENT ON TABLE kernel.organizations IS 'class=operational; about=the Organizations of the installation: the address, the state and the cell of each';
 COMMENT ON COLUMN kernel.organizations.id IS 'class=operational';
 COMMENT ON COLUMN kernel.organizations.slug IS 'class=operational; note=the Organization address, which appears in URLs';
-COMMENT ON COLUMN kernel.organizations.name IS 'class=operational; note=plain text that 0008 moves to organization_profiles and 0010 drops';
+COMMENT ON COLUMN kernel.organizations.name IS 'class=operational; note=plain text that 0010 moves to organization_profiles and 0012 drops';
 COMMENT ON COLUMN kernel.organizations.state IS 'class=operational';
+COMMENT ON COLUMN kernel.organizations.erasers IS 'class=operational; note=the names of the participants of a deletion, written with its start';
 COMMENT ON COLUMN kernel.organizations.previous_state IS 'class=operational';
 COMMENT ON COLUMN kernel.organizations.home_cell IS 'class=operational';
 COMMENT ON COLUMN kernel.organizations.created_at IS 'class=operational';

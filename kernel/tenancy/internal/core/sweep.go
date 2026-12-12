@@ -42,7 +42,12 @@ type SweepResult struct {
 //
 // Before it deletes a row it asks every participant of the cell, in order, to erase what it keeps of the Organization (see
 // Participant), on every call: while one has more to do the call ends there, having deleted nothing, and says who it waits
-// for (SweepResult.Waiting). The rows are what a participant reads to know what it keeps, so they are the last to go.
+// for (SweepResult.Waiting). The rows are what a participant reads to know what it keeps, so they are the last to go. When
+// the start of the deletion recorded a participant this cell does not have, the call asks nobody and deletes nothing
+// (ErrParticipantMissing); a participant this cell has and the start did not record is asked like the others.
+//
+// Once the Organization's row is deleted, every participant that is a Finisher is told, in order, on this call and on every
+// later call of a deleted Organization; a failure is returned with Done true.
 //
 // It finds the tables from the catalogue: every table with the org_id column, so a module's table is swept the day its
 // migration runs, with nothing to register. For each table it deletes batches of rows by (org_id, id), each in its own
@@ -51,25 +56,31 @@ type SweepResult struct {
 // another sweeper was deleting at the same moment cannot be missed. Only then does the Organization's own row move to deleted:
 // it is the last thing to change.
 //
-// Errors: ErrNotFound, ErrNotHere, ErrInvalidState (the Organization is not being deleted), ErrNoIDColumn, and what a
-// participant failed with.
+// Errors: ErrNotFound, ErrNotHere, ErrInvalidState (the Organization is not being deleted), ErrNoIDColumn,
+// ErrParticipantMissing, and what a participant failed with.
 func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (SweepResult, error) {
 	batch := opts.BatchSize
 	if batch <= 0 {
 		batch = int32(data.BulkChunk)
 	}
-	org, err := c.GetByID(ctx, id)
+	row, err := c.getRow(ctx, func(ctx context.Context, q *tenancydb.Queries) (tenancydb.KernelOrganization, error) {
+		return q.GetOrganizationByID(ctx, id)
+	})
+	if err != nil {
+		return SweepResult{}, err
+	}
+	org, err := c.organizationFrom(row)
 	if err != nil {
 		return SweepResult{}, err
 	}
 	switch org.state {
 	case Deleted:
-		return SweepResult{Done: true}, nil
+		return SweepResult{Done: true}, c.finished(ctx, id)
 	case Deleting:
 	default:
 		return SweepResult{}, fmt.Errorf("%w: the Organization is %s: begin its deletion first", ErrInvalidState, org.state)
 	}
-	waiting, err := c.erased(ctx, id)
+	waiting, err := c.erased(ctx, id, row.Erasers)
 	if err != nil || waiting != "" {
 		return SweepResult{Waiting: waiting}, err
 	}
@@ -90,11 +101,13 @@ func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (Swee
 			break
 		}
 	}
+	// The participants were asked once, at the start of this call, and are not asked again before the step: every row they
+	// added was there before the passes began, and the last pass removed nothing.
 	if _, err = c.finishDeletion(ctx, id); err != nil {
 		return res, err
 	}
 	res.Done = true
-	return res, nil
+	return res, c.finished(ctx, id)
 }
 
 // sweptTables are the tables with rows of Organizations, from the catalogue.

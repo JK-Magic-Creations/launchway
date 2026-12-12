@@ -172,7 +172,7 @@ Not tested: the pipeline file on a real runner. The tests compare the file with 
 ## Known limits
 
 - A defect that no rule names passes every gate. A rule is added by [adding a rule or a gate](../../development/add-a-rule-or-gate.md).
-- The `environment` rule names `kernel/config` as its home. That package does not exist, so no product code may read the environment.
+- The `environment` rule's only home is `internal/testlib`. There is no configuration package yet, so no product code may read the environment.
 - `lint` does not apply the duplicate-code linter to a file on the generated-files list of `quality/rules.json`, matched by exact path. Every other linter still judges those files.
 - A package whose every `.go` file is on the generated-files list is exempt from the coverage floor. One hand-written file, a test file included, brings the floor back.
 - The gates do not restrict the network of a run. See [Judge threat model](judge-threat-model.md).

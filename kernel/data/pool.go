@@ -92,6 +92,7 @@ func (c Config) limits() limits {
 type Pool struct {
 	pool    *pgxpool.Pool
 	limits  limits
+	idle    time.Duration
 	acquire time.Duration
 	grace   time.Duration
 	life    context.Context
@@ -148,7 +149,7 @@ func Open(ctx context.Context, cfg Config) (*Pool, error) {
 		return nil, classify(ctx, err)
 	}
 	life, stop := context.WithCancel(ctx)
-	return &Pool{pool: pool, limits: cfg.limits(), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace), life: life, stop: stop}, nil
+	return &Pool{pool: pool, limits: cfg.limits(), idle: orDefault(cfg.IdleInTxTimeout, DefaultIdleInTxTimeout), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace), life: life, stop: stop}, nil
 }
 
 // Close closes every connection once the work using them is done.
@@ -156,6 +157,10 @@ func (p *Pool) Close() {
 	p.stop()
 	p.pool.Close()
 }
+
+// IdleInTxTimeout is how long a transaction of the pool may sit idle before the database ends it and closes its connection:
+// work that holds a transaction open while it waits on something else must end its wait well before.
+func (p *Pool) IdleInTxTimeout() time.Duration { return p.idle }
 
 // Ping reports whether the database answers.
 func (p *Pool) Ping(ctx context.Context) error {

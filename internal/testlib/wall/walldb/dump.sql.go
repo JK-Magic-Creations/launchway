@@ -23,9 +23,10 @@ func (q *Queries) BindOrganization(ctx context.Context, org string) error {
 const dumpPage = `-- name: DumpPage :one
 SELECT query_to_xml(
     format('SELECT coalesce(jsonb_agg(to_jsonb(p)), ''[]''::jsonb)::text AS dump FROM (SELECT %s FROM %I.%I AS t WHERE t.ctid >= ''(%s,0)''::tid AND t.ctid < ''(%s,0)''::tid AND (%s)) AS p', coalesce((SELECT string_agg(format('%I', c), ', ') FROM unnest($1::text[]) AS c), '*'), $2::text, $3::text, $4::int8, $5::int8,
-        CASE WHEN $6::bool THEN coalesce(nullif(concat_ws(' OR ',
-            (SELECT string_agg(format('(to_jsonb(t) ->> %L IS NOT NULL AND (length(to_jsonb(t) ->> %L) < 126 OR substr(to_jsonb(t) ->> %L, 3, 2) <> ''01''))', c, c, c), ' OR ') FROM unnest($7::text[]) AS c),
-            (SELECT string_agg(format('(to_jsonb(t) ->> %L = ''\x'')', c), ' OR ') FROM unnest($8::text[]) AS c)), ''), 'false') ELSE 'true' END),
+        CASE WHEN $6::bool THEN coalesce((SELECT string_agg(cond, ' OR ') FROM (
+            SELECT format('(to_jsonb(t) ->> %L IS NOT NULL AND (length(to_jsonb(t) ->> %L) < 126 OR substr(to_jsonb(t) ->> %L, 3, 2) <> ''01''))', c, c, c) AS cond FROM unnest($7::text[]) AS c
+            UNION ALL
+            SELECT format('(to_jsonb(t) ->> %L = ''\x'')', c) AS cond FROM unnest($8::text[]) AS c) AS conds), 'false') ELSE 'true' END),
     false, true, '')::text AS document
 `
 

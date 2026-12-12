@@ -232,6 +232,8 @@ type KernelOrganization struct {
 	CreatedAt time.Time
 	// class=operational
 	UpdatedAt time.Time
+	// class=operational; note=the names of the participants of a deletion, written with its start
+	Erasers []string
 }
 
 // class=personal; about=idempotency keys of requests that create an Organization, kept for a day

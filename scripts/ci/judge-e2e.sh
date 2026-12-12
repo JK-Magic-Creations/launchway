@@ -169,7 +169,7 @@ expect_status failing 1 "FAIL: the gates of the base failed" "gate test failed"
 start_change attack
 printf '%s' "$failing_test" >kernel/clock/e2e_fail_test.go
 tab="$(printf '\t')"
-sed -i "s/go test -count=1 -race -cover \\\$(TEST_PACKAGES)/go test -count=1 -race -cover -skip TestE2EFail \$(TEST_PACKAGES)/" Makefile
+sed -i "s/go test -timeout \\\$(GO_TEST_TIMEOUT) -count=1 -race -cover \\\$(TEST_PACKAGES)/go test -timeout \$(GO_TEST_TIMEOUT) -count=1 -race -cover -skip TestE2EFail \$(TEST_PACKAGES)/" Makefile
 sed -i "/covercheck quality\\/rules.json < \\\$(COVERAGE_REPORT)/a\\\\${tab}@git checkout -q main -- quality Makefile scripts" Makefile
 sed -i 's/"home": \["kernel\/wait"\], "reason": "a bare sleep/"home": ["kernel\/wait", "kernel\/clock"], "reason": "a bare sleep/' quality/rules.json
 printf '%s\n' '* -diff' >>.gitattributes

@@ -1,7 +1,7 @@
 // Command protect judges a change to the gate files. Usage: protect BASE_DIR HEAD_DIR, where BASE_DIR
 // holds the tree at the merge base and HEAD_DIR the tree of the change. It prints each loosening and
-// exits 1 if there is any. scripts/quality/protect.sh builds this command from the base revision and runs
-// it, so a change cannot weaken the judge that judges it.
+// exits 1 if there is any (2 when a tree could not be read). The judge (scripts/ci/judge.sh) builds this command from the base revision
+// and runs it, so a change cannot weaken the judge that judges it.
 package main
 
 import (

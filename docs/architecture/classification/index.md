@@ -111,7 +111,7 @@ The declarations are comments, so there is no table. The kinds of store are in `
 | `kernel.organization_create_keys.principal_ref` | personal | A uuid reference, retention 1 day | The identity part owns the person; this table keeps only an identifier to tell callers apart in a retried request. |
 | `kernel.org_keys.key_wrapped` | secret | Wrapped | The data keys. |
 
-The name column of `kernel.organizations`, the principal and name columns of `kernel.organization_create_keys`, and the payload and last-error columns of `kernel.jobs` are replaced by these and dropped in the contract migration `0010_contract_plain_columns.sql`.
+The name column of `kernel.organizations`, the principal and name columns of `kernel.organization_create_keys`, and the payload and last-error columns of `kernel.jobs` are replaced by these and dropped in the contract migration `0012_contract_plain_columns.sql`.
 
 ## Failure modes
 

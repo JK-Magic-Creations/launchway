@@ -47,8 +47,10 @@ UPDATE kernel.organizations SET state = 'deleted' WHERE home_cell = @home_cell::
 -- Writes the keys of one state by hand, as a statement that is not the key store's would, and changes nothing about them.
 UPDATE kernel.org_keys SET retired_at = retired_at WHERE org_id = @org_id AND state = @state::text;
 
--- name: PlantEmptyKey :exec
--- Writes an active key whose wrapped bytes are empty, as no key store would: what the scan of the tests must find in a wrapped column.
-WITH bound AS (SELECT set_config('launchway.org', @org_id::text, true) AS org)
-INSERT INTO kernel.org_keys (org_id, id, purpose, version, state, kek_ref, key_wrapped)
-SELECT bound.org::uuid, @id, 'data', 1, 'active', 'planted', '\x'::bytea FROM bound;
+-- name: ForceErasers :one
+-- Writes the state and the participants of a deletion by hand, as a statement that is not the tenancy part's would.
+UPDATE kernel.organizations SET state = @state::text, erasers = @erasers::text[] WHERE id = @id RETURNING state;
+
+-- name: InsertWithErasers :exec
+-- Writes a new row with participants of a deletion by hand.
+INSERT INTO kernel.organizations (id, slug, home_cell, erasers) VALUES (@id, @slug, 'c1', @erasers::text[]);

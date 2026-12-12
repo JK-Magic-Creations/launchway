@@ -230,6 +230,8 @@ type KernelOrganization struct {
 	CreatedAt pgtype.Timestamptz
 	// class=operational
 	UpdatedAt pgtype.Timestamptz
+	// class=operational; note=the names of the participants of a deletion, written with its start
+	Erasers []string
 }
 
 // class=personal; about=idempotency keys of requests that create an Organization, kept for a day

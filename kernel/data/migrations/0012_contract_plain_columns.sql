@@ -1,4 +1,4 @@
--- The columns that held the same things in the clear are gone; the sealed and referencing columns of 0008 replace them.
+-- The columns that held the same things in the clear are gone; the sealed and referencing columns of 0010 replace them.
 ALTER TABLE kernel.organizations DROP COLUMN name;
 ALTER TABLE kernel.organization_create_keys DROP COLUMN principal;
 ALTER TABLE kernel.organization_create_keys DROP COLUMN name;
