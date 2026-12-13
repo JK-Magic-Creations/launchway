@@ -21,6 +21,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
@@ -151,6 +152,12 @@ func permissions(t testing.TB) []contract.Permission {
 // server starts a server of the installation.
 func (w *world) server() *server {
 	w.t.Helper()
+	return w.serverRecording(w.rec)
+}
+
+// serverRecording starts a server of the installation whose identity part writes its entries through rec.
+func (w *world) serverRecording(rec access.Recorder) *server {
+	w.t.Helper()
 	provider := &switchable{KeyProvider: crypttest.Ring(w.t)}
 	keys := crypttest.NewWith(w.t, provider, w.clk, func(c *crypt.Config) { c.Directory = keystore.NewDirectory() })
 	log := slog.New(slog.NewTextHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -158,7 +165,7 @@ func (w *world) server() *server {
 	polls, backlogs := make(chan error, 1), make(chan access.NoticeBacklog, 1)
 	svc, err := access.New(access.Config{
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
-		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: w.rec, Organizations: w.orgs, Permissions: permissions(w.t),
+		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, Permissions: permissions(w.t),
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -167,7 +174,7 @@ func (w *world) server() *server {
 		w.t.Fatal(err)
 	}
 	srv, err := api.NewServer(w.t.Context(), api.Config{
-		Identity: svc, Authenticator: svc, Authorizer: svc, Organizations: w.orgs, Platform: w.platform,
+		Identity: svc, Units: worktest.Checker(w.t, w.cell), Authenticator: svc, Authorizer: svc, Organizations: w.orgs, Platform: w.platform,
 		Recorder: w.rec, Crypt: keys, Clock: w.clk, Logger: log, DenialPacer: wait.NewFakePacer(), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 	})
 	if err != nil {

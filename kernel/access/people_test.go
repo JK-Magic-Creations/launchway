@@ -411,6 +411,36 @@ func TestTheAuthorizerHoldsAPersonToTheirOrganizationAndRole(t *testing.T) {
 	}
 }
 
+// recordsNothing is a ledger that writes no entry, for a test of a change of the identity part that records nothing.
+type recordsNothing struct{}
+
+func (recordsNothing) Record(context.Context, tenancy.Tx, tenancy.Scope, entry.Entry) error {
+	return nil
+}
+
+// A change of a member's role that records nothing is not committed: the identity part's call is checked at its end and by the
+// database at its commit, exactly like a module's.
+func TestARoleChangeThatRecordsNothingIsNotCommitted(t *testing.T) {
+	w := newWorld(t)
+	one, silent := w.server(), w.serverRecording(recordsNothing{})
+	one.run()
+	silent.run()
+	w.tick(one, silent)
+	a := webauthntest.New(origin, "launchway.test")
+	scope, owner, p := one.owner("acme", a)
+	one.memberStepUp(owner, a, p)
+	second := newBrowser("192.0.2.82")
+	second.cookies[access.PersonCookie] = w.addMember(one, scope, access.RoleOwner)
+	_, theirs := one.memberMe(second)
+	if r := silent.do(owner, "PUT", "/v1/organizations/acme/members/"+theirs.Member.String()+"/role", map[string]string{"role": "viewer"}); r.status != 500 {
+		t.Fatalf("a role change that records nothing: %d %s", r.status, r.body)
+	}
+	w.tick(one, silent)
+	if _, after := one.memberMe(second); after.Role != access.RoleOwner {
+		t.Errorf("the role after a change that recorded nothing: %s", after.Role)
+	}
+}
+
 // A change of a member's role reaches every server: one that read the old role answers with the new one once it has read the
 // feed, and the last Owner keeps the role.
 func TestARoleChangeReachesEveryServerAndTheLastOwnerStays(t *testing.T) {
