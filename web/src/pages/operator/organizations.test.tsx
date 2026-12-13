@@ -433,11 +433,11 @@ describe("the page of an Organization", () => {
     fireEvent.click(confirm);
     const refused = await screen.findByRole("alert");
     expect(refused.textContent).toContain("The slug did not match");
-    expect(refused.closest(".focus-here")).toBe(document.activeElement);
+    await waitFor(() => expect(refused.closest(".focus-here")).toBe(document.activeElement));
     fireEvent.change(screen.getByLabelText("Type acme to confirm"), { target: { value: " acme " } });
     fireEvent.click(confirm);
     const notice = await screen.findByText("The deletion has begun. Nobody can sign in to it any more.");
-    expect(notice.closest(".notice")).toBe(document.activeElement);
+    await waitFor(() => expect(notice.closest(".notice")).toBe(document.activeElement));
     expect(sent.filter((s) => s.route === begin).map((s) => s.body)).toEqual([{ slug: "acm" }, { slug: "acme" }]);
     expect(await screen.findByText(/^Under way/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
@@ -460,7 +460,7 @@ describe("the page of an Organization", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Suspend the Organization" }));
     const notice = await screen.findByText("The Organization is suspended.");
-    expect(notice.closest(".notice")).toBe(document.activeElement);
+    await waitFor(() => expect(notice.closest(".notice")).toBe(document.activeElement));
   });
 
   it("offers to read it again when it changed since the page read it", async () => {
@@ -475,7 +475,7 @@ describe("the page of an Organization", () => {
     await screen.findByRole("heading", { level: 1, name: "acme" });
     fireEvent.click(screen.getByRole("button", { name: "Suspend the Organization" }));
     const alert = await screen.findByRole("alert");
-    expect(alert.closest(".focus-here")).toBe(document.activeElement);
+    await waitFor(() => expect(alert.closest(".focus-here")).toBe(document.activeElement));
     fireEvent.click(within(alert).getByRole("button", { name: "Read it again" }));
     expect(await screen.findByRole("button", { name: "Resume the Organization" })).toBeTruthy();
     expect(sent.filter((s) => s.route === read)).toHaveLength(2);

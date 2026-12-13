@@ -344,7 +344,8 @@ describe("the members of an Organization", () => {
     expect((within(question).getByRole("button", { name: "Give this role" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(within(question).getByLabelText("Role"), { target: { value: "owner" } });
     fireEvent.click(within(question).getByRole("button", { name: "Give this role" }));
-    expect(await screen.findByText("The member is Owner now.")).toBeTruthy();
+    const notice = await screen.findByText("The member is Owner now.");
+    await waitFor(() => expect(notice.closest(".notice")).toBe(document.activeElement));
     const put = sent.find((s) => s.route === route);
     expect(put?.body).toEqual({ role: "owner" });
     expect(put?.headers.get("X-Launchway-CSRF")).toBe("1");
@@ -363,7 +364,9 @@ describe("the members of an Organization", () => {
     fireEvent.click(opener);
     fireEvent.change(screen.getByLabelText("Role"), { target: { value: "viewer" } });
     fireEvent.click(screen.getByRole("button", { name: "Give this role" }));
-    expect((await screen.findByRole("alert")).textContent).toContain(words);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(words);
+    await waitFor(() => expect(alert.closest(".focus-here")).toBe(document.activeElement));
     fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
     expect(screen.queryByLabelText("Role")).toBeNull();
     expect(document.activeElement?.textContent).toBe("Change role");
