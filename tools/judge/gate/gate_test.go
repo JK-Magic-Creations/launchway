@@ -573,3 +573,45 @@ func checkTrustedNetwork(t *testing.T, specs []sandbox.Spec) {
 		}
 	}
 }
+
+// Nothing a gate may write is shared with another gate or outlives it: each writable mount and each overlay's upper
+// and work directory of a gate, its checks included, is a directory of that gate alone, gone when the gate ends. The
+// database's socket directory, which every gate of a run sees, is read-only to them.
+func TestNothingWritableIsSharedBetweenGatesOrOutlivesOne(t *testing.T) {
+	f := &fake{}
+	r := runner(t, f)
+	r.Layout.Database = t.TempDir()
+	if _, err := r.Run(t.Context(), []string{"first", "second"}); err != nil {
+		t.Fatal(err)
+	}
+	owner := map[string]string{} // a writable directory, and the gate that wrote it
+	for _, s := range f.specs {
+		gateName := s.Args[len(s.Args)-1]
+		var writable []string
+		for _, m := range s.Mounts {
+			if m.Access == sandbox.Writable {
+				writable = append(writable, m.Source)
+			}
+		}
+		for _, o := range s.Overlays {
+			writable = append(writable, o.Upper, o.Work)
+		}
+		for _, w := range writable {
+			if rel, err := filepath.Rel(r.Work, w); err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+				t.Errorf("%s %v writes %s, which is not a directory of its own run", s.Program, s.Args, w)
+			}
+			if _, err := os.Stat(w); err == nil {
+				t.Errorf("%s, written by %s %v, outlives it", w, s.Program, s.Args)
+			}
+			if s.Program == "make" {
+				if other, ok := owner[w]; ok && other != gateName {
+					t.Errorf("%s is writable to both %s and %s", w, other, gateName)
+				}
+				owner[w] = gateName
+			}
+		}
+	}
+	if len(owner) == 0 {
+		t.Fatal("no gate ran")
+	}
+}

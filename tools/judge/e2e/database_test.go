@@ -70,7 +70,7 @@ func psql(t *testing.T, root, socket, password string, args ...string) sandbox.R
 	res, err := realBwrap(t).Run(t.Context(), sandbox.Spec{Program: "/usr/local/bin/psql", System: root, Dir: "/", Timeout: proc.MaxTimeout, Limits: roomy,
 		Args: append([]string{"-w", "-X", "-h", "/judge/db", "-U", database.Login, "-d", "postgres"}, args...),
 		Env:  []string{"PATH=/usr/local/bin:/usr/bin:/bin", "PGPASSWORD=" + password, "HOME=/"},
-		Mounts: []sandbox.Mount{{Source: socket, Target: "/judge/db", Access: sandbox.Writable},
+		Mounts: []sandbox.Mount{{Source: socket, Target: "/judge/db", Access: sandbox.ReadOnly},
 			{Source: filepath.Join(testlib.Root(t), "tools", "judge", "e2e", "testdata"), Target: "/sql", Access: sandbox.ReadOnly}}})
 	if err != nil {
 		t.Fatal(err)

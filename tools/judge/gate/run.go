@@ -309,7 +309,7 @@ func (r *Runner) commonMounts(d dirs) []sandbox.Mount {
 	for _, opt := range []struct {
 		src, target string
 		access      sandbox.Access
-	}{{r.Layout.Objects, ObjectsDir, sandbox.ReadOnly}, {r.Layout.Proxy, ProxyDir, sandbox.ReadOnly}, {r.Layout.Database, DatabaseIn, sandbox.Writable}} {
+	}{{r.Layout.Objects, ObjectsDir, sandbox.ReadOnly}, {r.Layout.Proxy, ProxyDir, sandbox.ReadOnly}, {r.Layout.Database, DatabaseIn, sandbox.ReadOnly}} {
 		if opt.src != "" {
 			m = append(m, sandbox.Mount{Source: opt.src, Target: opt.target, Access: opt.access})
 		}

@@ -118,7 +118,9 @@ type Layout struct {
 	Modules   string
 	Objects   string
 	Proxy     string
-	Database  string
+	// Database is the run's server socket directory, read-only to every gate (a socket is reached over a read-only
+	// mount): a gate can leave nothing there for a later one.
+	Database string
 	// NetworkEnv is added to the environment of the gates that have the network: the proxy and certificate variables
 	// the judge was given (NetworkVars). A gate with no network has no use for them.
 	NetworkEnv []string
