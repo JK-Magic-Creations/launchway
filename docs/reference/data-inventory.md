@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-16 tables and 123 columns.
+19 tables and 159 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 1 |
-| personal | 1 |
+| personal | 7 |
 | customer-content | 3 |
-| operational | 118 |
+| operational | 148 |
 | public | 0 |
 
 ## Tables
@@ -30,6 +30,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | Table | Class | What it is for |
 |---|---|---|
 | `kernel.audit_outbox` | operational | the audit events of the kernel global work, waiting to be read and cleared |
+| `kernel.cell_entries` | personal | the installation trail, one entry for each use of global work |
 | `kernel.job_count_changes` | operational | what each statement that changed jobs added to or took from the counts |
 | `kernel.job_counts` | operational | how many jobs each Organization has in each state, folded from the changes |
 | `kernel.job_orgs` | operational | the Organizations that have work, and whose turn it is |
@@ -43,6 +44,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.organization_limits` | operational | a number for each named limit of an Organization |
 | `kernel.organization_profiles` | customer-content | what an Organization says about itself, sealed under its own key |
 | `kernel.organizations` | operational | the Organizations of the installation: the address, the state and the cell of each |
+| `kernel.record_entries` | personal | the ledger of each Organization, one entry for each fact recorded in the transaction of the change |
+| `kernel.record_private` | personal | the private fields of an entry, sealed, in a row that can be erased without the entry |
 | `kernel.reserved_slugs` | operational | the words no Organization may take as its address |
 | `kernel.schema_migrations` | operational | the ledger of the migrations that have been applied, with a checksum of each file |
 
@@ -55,6 +58,16 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.audit_outbox` | `cell` | operational | clear | - | - | - |
 | `kernel.audit_outbox` | `reason` | operational | clear | - | - | a reason from the kernel own list of reasons |
 | `kernel.audit_outbox` | `subject_id` | operational | clear | - | - | the id of what the event is about, a random identifier and no attribute of anyone |
+| `kernel.cell_entries` | `id` | operational | clear | - | - | - |
+| `kernel.cell_entries` | `txn_at` | operational | clear | - | - | - |
+| `kernel.cell_entries` | `happened_at` | operational | clear | - | - | - |
+| `kernel.cell_entries` | `cell` | operational | clear | - | - | - |
+| `kernel.cell_entries` | `topic` | operational | clear | - | - | a reason from the kernel own list of reasons |
+| `kernel.cell_entries` | `actor_kind` | operational | clear | - | - | - |
+| `kernel.cell_entries` | `operator_ref` | personal | ref | saying which operator did the work | `row-lifetime` | the uuid the identity part gives the operator, never a name or an address |
+| `kernel.cell_entries` | `subject_org_id` | operational | clear | - | - | - |
+| `kernel.cell_entries` | `facts` | operational | clear | - | - | ids, counts and states only, never an Organization content |
+| `kernel.cell_entries` | `entry_sum` | operational | clear | - | - | - |
 | `kernel.job_count_changes` | `id` | operational | clear | - | - | - |
 | `kernel.job_count_changes` | `organization_id` | operational | clear | - | - | - |
 | `kernel.job_count_changes` | `scheduled` | operational | clear | - | - | - |
@@ -161,6 +174,32 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.organizations` | `created_at` | operational | clear | - | - | - |
 | `kernel.organizations` | `updated_at` | operational | clear | - | - | - |
 | `kernel.organizations` | `erasers` | operational | clear | - | - | the names of the participants of a deletion, written with its start |
+| `kernel.record_entries` | `org_id` | operational | clear | - | - | - |
+| `kernel.record_entries` | `id` | operational | clear | - | - | - |
+| `kernel.record_entries` | `txn_at` | operational | clear | - | - | - |
+| `kernel.record_entries` | `happened_at` | operational | clear | - | - | - |
+| `kernel.record_entries` | `topic` | operational | clear | - | - | a kind from the catalog the parts declare |
+| `kernel.record_entries` | `outcome` | operational | clear | - | - | - |
+| `kernel.record_entries` | `actor_kind` | operational | clear | - | - | - |
+| `kernel.record_entries` | `actor_ref` | personal | ref | saying who acted | `org-lifetime` | the uuid the identity part gives the actor, never a name or an address |
+| `kernel.record_entries` | `on_behalf_ref` | personal | ref | saying for whom the actor acted | `org-lifetime` | the uuid the identity part gives the person, never a name or an address |
+| `kernel.record_entries` | `via` | operational | clear | - | - | - |
+| `kernel.record_entries` | `token_ref` | personal | ref | saying which credential of the actor was used | `org-lifetime` | the id of a credential, never the credential |
+| `kernel.record_entries` | `operation` | operational | clear | - | - | the name of an operation of the API, from the code |
+| `kernel.record_entries` | `request` | operational | clear | - | - | the id of the request, made by the server |
+| `kernel.record_entries` | `target_topic` | operational | clear | - | - | - |
+| `kernel.record_entries` | `target_id` | operational | clear | - | - | - |
+| `kernel.record_entries` | `scope_item_id` | operational | clear | - | - | - |
+| `kernel.record_entries` | `change_id` | operational | clear | - | - | - |
+| `kernel.record_entries` | `decision_id` | operational | clear | - | - | - |
+| `kernel.record_entries` | `facts` | operational | clear | - | - | only the facts the kind declares, a personal or customer value is a private field, sealed in record_private |
+| `kernel.record_entries` | `private_commit` | operational | clear | - | - | a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists |
+| `kernel.record_entries` | `entry_sum` | operational | clear | - | - | - |
+| `kernel.record_private` | `org_id` | operational | clear | - | - | - |
+| `kernel.record_private` | `id` | operational | clear | - | - | - |
+| `kernel.record_private` | `txn_at` | operational | clear | - | - | - |
+| `kernel.record_private` | `subject_ref` | personal | ref | finding the private fields about one person to erase them | `org-lifetime` | - |
+| `kernel.record_private` | `fields_sealed` | personal | sealed | the personal and customer fields of an entry | `org-lifetime` | sealed under the key of the Organization |
 | `kernel.reserved_slugs` | `id` | operational | clear | - | - | - |
 | `kernel.reserved_slugs` | `word` | operational | clear | - | - | - |
 | `kernel.reserved_slugs` | `reason` | operational | clear | - | - | why a word is reserved, written by the operator |

@@ -67,10 +67,43 @@ CREATE TABLE kernel.record_private (
     subject_ref uuid,
     fields_sealed bytea NOT NULL,
     CONSTRAINT record_private_pkey PRIMARY KEY (org_id, id, txn_at),
-    CONSTRAINT record_private_fields_sealed_check CHECK (octet_length(fields_sealed) BETWEEN 17 AND 65536)
+    CONSTRAINT record_private_fields_sealed_check CHECK (octet_length(fields_sealed) >= 62 AND get_byte(fields_sealed, 0) = 1)
 ) PARTITION BY RANGE (txn_at);
 
 CREATE INDEX record_private_subject_ref_idx ON kernel.record_private (org_id, subject_ref, id);
+
+-- What the two tables hold (docs/classification.md). An entry holds ids, times, closed vocabularies and the facts its kind declares,
+-- never free text: a value that is personal or a customer's content is a private field of the entry, sealed in record_private. The
+-- references to who acted are pseudonymous ids, personal because they point at a person, and they go with the Organization.
+COMMENT ON TABLE kernel.record_entries IS 'class=personal; about=the ledger of each Organization, one entry for each fact recorded in the transaction of the change';
+COMMENT ON COLUMN kernel.record_entries.org_id IS 'class=operational';
+COMMENT ON COLUMN kernel.record_entries.id IS 'class=operational';
+COMMENT ON COLUMN kernel.record_entries.txn_at IS 'class=operational';
+COMMENT ON COLUMN kernel.record_entries.happened_at IS 'class=operational';
+COMMENT ON COLUMN kernel.record_entries.topic IS 'class=operational; note=a kind from the catalog the parts declare';
+COMMENT ON COLUMN kernel.record_entries.outcome IS 'class=operational';
+COMMENT ON COLUMN kernel.record_entries.actor_kind IS 'class=operational';
+COMMENT ON COLUMN kernel.record_entries.actor_ref IS 'class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address';
+COMMENT ON COLUMN kernel.record_entries.on_behalf_ref IS 'class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address';
+COMMENT ON COLUMN kernel.record_entries.via IS 'class=operational';
+COMMENT ON COLUMN kernel.record_entries.token_ref IS 'class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential';
+COMMENT ON COLUMN kernel.record_entries.operation IS 'class=operational; note=the name of an operation of the API, from the code';
+COMMENT ON COLUMN kernel.record_entries.request IS 'class=operational; note=the id of the request, made by the server';
+COMMENT ON COLUMN kernel.record_entries.target_topic IS 'class=operational';
+COMMENT ON COLUMN kernel.record_entries.target_id IS 'class=operational';
+COMMENT ON COLUMN kernel.record_entries.scope_item_id IS 'class=operational';
+COMMENT ON COLUMN kernel.record_entries.change_id IS 'class=operational';
+COMMENT ON COLUMN kernel.record_entries.decision_id IS 'class=operational';
+COMMENT ON COLUMN kernel.record_entries.facts IS 'class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private';
+COMMENT ON COLUMN kernel.record_entries.private_commit IS 'class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists';
+COMMENT ON COLUMN kernel.record_entries.entry_sum IS 'class=operational';
+
+COMMENT ON TABLE kernel.record_private IS 'class=personal; about=the private fields of an entry, sealed, in a row that can be erased without the entry';
+COMMENT ON COLUMN kernel.record_private.org_id IS 'class=operational';
+COMMENT ON COLUMN kernel.record_private.id IS 'class=operational';
+COMMENT ON COLUMN kernel.record_private.txn_at IS 'class=operational';
+COMMENT ON COLUMN kernel.record_private.subject_ref IS 'class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime';
+COMMENT ON COLUMN kernel.record_private.fields_sealed IS 'class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization';
 
 CREATE TABLE kernel.record_entries_2026_12 PARTITION OF kernel.record_entries FOR VALUES FROM ('2026-12-01 00:00:00+00') TO ('2027-01-01 00:00:00+00');
 CREATE TABLE kernel.record_entries_2027_01 PARTITION OF kernel.record_entries FOR VALUES FROM ('2027-01-01 00:00:00+00') TO ('2027-02-01 00:00:00+00');

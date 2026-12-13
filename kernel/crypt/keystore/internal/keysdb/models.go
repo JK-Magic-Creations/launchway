@@ -28,328 +28,579 @@ type KernelAuditOutbox struct {
 }
 
 type KernelCellEntries202612 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202701 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202702 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202703 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202704 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202705 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202706 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202707 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202708 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202709 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202710 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202711 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202712 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202801 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202802 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202803 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202804 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202805 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202806 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202807 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202808 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202809 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202810 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelCellEntries202811 struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
+// class=personal; about=the installation trail, one entry for each use of global work
 type KernelCellEntry struct {
-	ID           uuid.UUID
-	TxnAt        time.Time
-	HappenedAt   time.Time
-	Cell         string
-	Topic        string
-	ActorKind    string
-	OperatorRef  pgtype.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational
+	Cell string
+	// class=operational; note=a reason from the kernel own list of reasons
+	Topic string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address
+	OperatorRef pgtype.UUID
+	// class=operational
 	SubjectOrgID pgtype.UUID
-	Facts        []byte
-	EntrySum     []byte
+	// class=operational; note=ids, counts and states only, never an Organization content
+	Facts []byte
+	// class=operational
+	EntrySum []byte
 }
 
 // class=customer-content; about=background work: what is to run, for which Organization, and how it is going
@@ -617,802 +868,1454 @@ type KernelOrganizationProfile struct {
 }
 
 type KernelRecordEntries202612 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202701 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202702 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202703 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202704 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202705 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202706 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202707 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202708 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202709 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202710 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202711 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202712 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202801 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202802 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202803 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202804 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202805 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202806 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202807 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202808 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202809 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202810 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
 type KernelRecordEntries202811 struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
+// class=personal; about=the ledger of each Organization, one entry for each fact recorded in the transaction of the change
 type KernelRecordEntry struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	TxnAt         time.Time
-	HappenedAt    time.Time
-	Topic         string
-	Outcome       string
-	ActorKind     string
-	ActorRef      pgtype.UUID
-	OnBehalfRef   pgtype.UUID
-	Via           string
-	TokenRef      pgtype.UUID
-	Operation     pgtype.Text
-	Request       pgtype.Text
-	TargetTopic   string
-	TargetID      uuid.UUID
-	ScopeItemID   pgtype.UUID
-	ChangeID      pgtype.UUID
-	DecisionID    pgtype.UUID
-	Facts         []byte
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	HappenedAt time.Time
+	// class=operational; note=a kind from the catalog the parts declare
+	Topic string
+	// class=operational
+	Outcome string
+	// class=operational
+	ActorKind string
+	// class=personal; enc=ref; purpose=saying who acted; retention=org-lifetime; note=the uuid the identity part gives the actor, never a name or an address
+	ActorRef pgtype.UUID
+	// class=personal; enc=ref; purpose=saying for whom the actor acted; retention=org-lifetime; note=the uuid the identity part gives the person, never a name or an address
+	OnBehalfRef pgtype.UUID
+	// class=operational
+	Via string
+	// class=personal; enc=ref; purpose=saying which credential of the actor was used; retention=org-lifetime; note=the id of a credential, never the credential
+	TokenRef pgtype.UUID
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation pgtype.Text
+	// class=operational; note=the id of the request, made by the server
+	Request pgtype.Text
+	// class=operational
+	TargetTopic string
+	// class=operational
+	TargetID uuid.UUID
+	// class=operational
+	ScopeItemID pgtype.UUID
+	// class=operational
+	ChangeID pgtype.UUID
+	// class=operational
+	DecisionID pgtype.UUID
+	// class=operational; note=only the facts the kind declares, a personal or customer value is a private field, sealed in record_private
+	Facts []byte
+	// class=operational; note=a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists
 	PrivateCommit []byte
-	EntrySum      []byte
+	// class=operational
+	EntrySum []byte
 }
 
+// class=personal; about=the private fields of an entry, sealed, in a row that can be erased without the entry
 type KernelRecordPrivate struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202612 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202701 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202702 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202703 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202704 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202705 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202706 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202707 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202708 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202709 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202710 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202711 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202712 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202801 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202802 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202803 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202804 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202805 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202806 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202807 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202808 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202809 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202810 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 
 type KernelRecordPrivate202811 struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	TxnAt        time.Time
-	SubjectRef   pgtype.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=personal; enc=ref; purpose=finding the private fields about one person to erase them; retention=org-lifetime
+	SubjectRef pgtype.UUID
+	// class=personal; enc=sealed; purpose=the personal and customer fields of an entry; retention=org-lifetime; note=sealed under the key of the Organization
 	FieldsSealed crypt.Sealed
 }
 

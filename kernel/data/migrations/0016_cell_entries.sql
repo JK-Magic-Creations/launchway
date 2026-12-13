@@ -25,6 +25,20 @@ CREATE TABLE kernel.cell_entries (
     CONSTRAINT cell_entries_entry_sum_check CHECK (octet_length(entry_sum) = 32)
 ) PARTITION BY RANGE (txn_at);
 
+-- What the trail holds (docs/classification.md): ids, times, kinds and operational facts, never an Organization's content. The
+-- operator is named by a pseudonymous id; the trail keeps every row, so the reference lives as long as its row.
+COMMENT ON TABLE kernel.cell_entries IS 'class=personal; about=the installation trail, one entry for each use of global work';
+COMMENT ON COLUMN kernel.cell_entries.id IS 'class=operational';
+COMMENT ON COLUMN kernel.cell_entries.txn_at IS 'class=operational';
+COMMENT ON COLUMN kernel.cell_entries.happened_at IS 'class=operational';
+COMMENT ON COLUMN kernel.cell_entries.cell IS 'class=operational';
+COMMENT ON COLUMN kernel.cell_entries.topic IS 'class=operational; note=a reason from the kernel own list of reasons';
+COMMENT ON COLUMN kernel.cell_entries.actor_kind IS 'class=operational';
+COMMENT ON COLUMN kernel.cell_entries.operator_ref IS 'class=personal; enc=ref; purpose=saying which operator did the work; retention=row-lifetime; note=the uuid the identity part gives the operator, never a name or an address';
+COMMENT ON COLUMN kernel.cell_entries.subject_org_id IS 'class=operational';
+COMMENT ON COLUMN kernel.cell_entries.facts IS 'class=operational; note=ids, counts and states only, never an Organization content';
+COMMENT ON COLUMN kernel.cell_entries.entry_sum IS 'class=operational';
+
 CREATE TABLE kernel.cell_entries_2026_12 PARTITION OF kernel.cell_entries FOR VALUES FROM ('2026-12-01 00:00:00+00') TO ('2027-01-01 00:00:00+00');
 CREATE TABLE kernel.cell_entries_2027_01 PARTITION OF kernel.cell_entries FOR VALUES FROM ('2027-01-01 00:00:00+00') TO ('2027-02-01 00:00:00+00');
 CREATE TABLE kernel.cell_entries_2027_02 PARTITION OF kernel.cell_entries FOR VALUES FROM ('2027-02-01 00:00:00+00') TO ('2027-03-01 00:00:00+00');
