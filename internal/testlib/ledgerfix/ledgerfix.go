@@ -35,13 +35,15 @@ func IDAt(at time.Time, n uint32) uuid.UUID {
 
 // Entry is one entry of an Organization's ledger to write. The id is made at TxnAt (IDAt), unless ID is given.
 type Entry struct {
-	ID      uuid.UUID
-	N       uint32
-	TxnAt   time.Time
-	Kind    string
-	Actor   uuid.UUID
-	Target  uuid.UUID
-	Request string
+	ID    uuid.UUID
+	N     uint32
+	TxnAt time.Time
+	// HappenedAt is the writer's time of the entry; zero means TxnAt.
+	HappenedAt time.Time
+	Kind       string
+	Actor      uuid.UUID
+	Target     uuid.UUID
+	Request    string
 	// Facts is the canonical JSON object of the facts; empty means none.
 	Facts []byte
 	// PrivateCommit is the commitment to the entry's private fields; empty when it has none.
@@ -111,13 +113,55 @@ func insertParams(org, id uuid.UUID, e Entry) ledgerfixdb.InsertEntryAtParams {
 		target = org
 	}
 	p := ledgerfixdb.InsertEntryAtParams{
-		OrgID: org, ID: id, TxnAt: e.TxnAt, HappenedAt: e.TxnAt, Topic: kind, ActorKind: "person", ActorRef: &actor, Via: "session",
+		OrgID: org, ID: id, TxnAt: e.TxnAt, HappenedAt: e.HappenedAt, Topic: kind, ActorKind: "person", ActorRef: &actor, Via: "session",
 		TargetTopic: "organization", TargetID: target, Facts: facts, PrivateCommit: e.PrivateCommit, EntrySum: sum(id),
 	}
 	if e.Request != "" {
 		p.Request = &e.Request
 	}
+	if p.HappenedAt.IsZero() {
+		p.HappenedAt = e.TxnAt
+	}
 	return p
+}
+
+// Bulk is many entries of one Organization written by one statement: the n-th (from 0) recorded at Start plus n Steps, of the
+// kinds in turn, each with a new actor, thing and request (random ids, as the server makes request ids) unless one is given.
+type Bulk struct {
+	Count   int32
+	Start   time.Time
+	Step    time.Duration
+	Kinds   []string
+	Actor   uuid.UUID
+	Target  uuid.UUID
+	Request string
+}
+
+// WriteBulk writes the entries of b for the Organization org in one transaction of the owner bound to it: for measurements of the
+// cost of writing the ledger and for tests that need a large one.
+func WriteBulk(t testing.TB, appURL string, org uuid.UUID, b Bulk) {
+	t.Helper()
+	kinds := b.Kinds
+	if len(kinds) == 0 {
+		kinds = []string{"api.call"}
+	}
+	p := ledgerfixdb.InsertEntriesInBulkParams{OrgID: org, StartAt: b.Start, StepUs: b.Step.Microseconds(), Kinds: kinds, Count: b.Count}
+	if b.Actor != uuid.Nil {
+		p.ActorRef = &b.Actor
+	}
+	if b.Target != uuid.Nil {
+		p.TargetID = &b.Target
+	}
+	if b.Request != "" {
+		p.Request = &b.Request
+	}
+	testlib.AsOwner(t, appURL, func(ctx context.Context, tx data.DBTX) error {
+		q := ledgerfixdb.New(tx)
+		if err := q.BindOrganization(ctx, org.String()); err != nil {
+			return err
+		}
+		return q.InsertEntriesInBulk(ctx, p)
+	})
 }
 
 // CellEntry is one entry of the installation's trail to write.

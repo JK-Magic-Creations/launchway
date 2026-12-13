@@ -59,6 +59,44 @@ func (q *Queries) InsertCellEntryAt(ctx context.Context, arg InsertCellEntryAtPa
 	return err
 }
 
+const insertEntriesInBulk = `-- name: InsertEntriesInBulk :exec
+INSERT INTO kernel.record_entries (org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, via, request, target_topic, target_id, facts, entry_sum)
+SELECT p.org_id, gen_random_uuid(), p.start_at + g.n * p.step_us * interval '1 microsecond', p.start_at + g.n * p.step_us * interval '1 microsecond', p.kinds[1 + g.n % cardinality(p.kinds)],
+       'succeeded', 'person', coalesce(p.actor_ref, gen_random_uuid()), 'session', coalesce(p.request, gen_random_uuid()::text),
+       'organization', coalesce(p.target_id, gen_random_uuid()), '{}', sha256(int8send(g.n))
+FROM (SELECT $1::uuid AS org_id, $2::timestamptz AS start_at, $3::bigint AS step_us,
+             $4::text[] AS kinds, $5::uuid AS actor_ref, $6::text AS request,
+             $7::uuid AS target_id, $8::int AS count) AS p
+CROSS JOIN LATERAL generate_series(0, p.count - 1) AS g (n)
+`
+
+type InsertEntriesInBulkParams struct {
+	OrgID    uuid.UUID
+	StartAt  time.Time
+	StepUs   int64
+	Kinds    []string
+	ActorRef *uuid.UUID
+	Request  *string
+	TargetID *uuid.UUID
+	Count    int32
+}
+
+// Writes count entries of one Organization in one statement: the n-th (from 0) recorded at start_at plus n steps of step_us
+// microseconds, of the kinds in turn, with a new random actor, thing and request for each unless one is given.
+func (q *Queries) InsertEntriesInBulk(ctx context.Context, arg InsertEntriesInBulkParams) error {
+	_, err := q.db.Exec(ctx, insertEntriesInBulk,
+		arg.OrgID,
+		arg.StartAt,
+		arg.StepUs,
+		arg.Kinds,
+		arg.ActorRef,
+		arg.Request,
+		arg.TargetID,
+		arg.Count,
+	)
+	return err
+}
+
 const insertEntryAt = `-- name: InsertEntryAt :exec
 INSERT INTO kernel.record_entries (org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, via, operation, request, target_topic, target_id, facts, private_commit, entry_sum)
 VALUES ($1, $2, $3, $4, $5, 'succeeded', $6, $7::uuid, $8, $9::text, $10::text,

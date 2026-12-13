@@ -97,6 +97,13 @@ type Plan struct {
 	Read int64
 	// Sorted is the most rows any one Sort node of the plan was given to sort; zero when nothing is sorted.
 	Sorted int64
+	// Buffers is the number of shared buffers the statement hit or read, as the plan's top node counts them (its children's
+	// included).
+	Buffers int64
+	// Touched names the tables (partitions) the scans that ran at least once read, each once.
+	Touched []string
+	// JIT says whether the statement was compiled to machine code before it ran, which costs more than a short read itself.
+	JIT bool
 }
 
 // PlanMode is how the probe plans a statement: once for any value (generic), as a prepared statement may, or for the values given
@@ -124,6 +131,24 @@ func Analyze(t testing.TB, appURL, table string) {
 	defer pool.Close()
 	if _, err = pool.Exec(t.Context(), explainStatement(t, "analyze", pgx.Identifier(parts).Sanitize())); err != nil {
 		t.Fatalf("analyze %s: %v", table, err)
+	}
+}
+
+// DropIndex drops an index of the test's database, as its owner: for a test of what the program does while an index the step
+// after rollout builds is not there yet.
+func DropIndex(t testing.TB, appURL, index string) {
+	t.Helper()
+	parts := strings.Split(index, ".")
+	if len(parts) != 2 || slices.Contains(parts, "") {
+		t.Fatalf("drop index: %q is not a schema and an index", index)
+	}
+	pool, err := pgxpool.New(t.Context(), OwnerURL(t, appURL))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	defer pool.Close()
+	if _, err = pool.Exec(t.Context(), explainStatement(t, "dropindex", pgx.Identifier(parts).Sanitize())); err != nil {
+		t.Fatalf("drop the index %s: %v", index, err)
 	}
 }
 
@@ -212,6 +237,8 @@ type planNode struct {
 	Loops        float64    `json:"Actual Loops"`
 	RemovedByFlt float64    `json:"Rows Removed by Filter"`
 	RemovedByRe  float64    `json:"Rows Removed by Index Recheck"`
+	SharedHit    int64      `json:"Shared Hit Blocks"`
+	SharedRead   int64      `json:"Shared Read Blocks"`
 	Plans        []planNode `json:"Plans"`
 }
 
@@ -255,12 +282,13 @@ func HoldAnalyze(t testing.TB, appURL, table string) {
 func readPlan(t testing.TB, doc []byte) Plan {
 	t.Helper()
 	var top []struct {
-		Plan planNode `json:"Plan"`
+		Plan planNode       `json:"Plan"`
+		JIT  map[string]any `json:"JIT"`
 	}
 	if err := json.Unmarshal(doc, &top); err != nil || len(top) != 1 {
 		t.Fatalf("read the plan: %v", err)
 	}
-	p := Plan{Returned: int64(top[0].Plan.ActualRows * max(top[0].Plan.Loops, 1))}
+	p := Plan{Returned: int64(top[0].Plan.ActualRows * max(top[0].Plan.Loops, 1)), Buffers: top[0].Plan.SharedHit + top[0].Plan.SharedRead, JIT: top[0].JIT != nil}
 	var walk func(n planNode)
 	walk = func(n planNode) {
 		if n.Index != "" && !slices.Contains(p.Indexes, n.Index) {
@@ -273,6 +301,9 @@ func readPlan(t testing.TB, doc []byte) Plan {
 			p.SeqScans = append(p.SeqScans, n.Relation)
 		}
 		p.Discarded += int64((n.RemovedByFlt + n.RemovedByRe) * max(n.Loops, 1))
+		if isScan(n.NodeType) && n.Loops > 0 && n.Relation != "" && !slices.Contains(p.Touched, n.Relation) {
+			p.Touched = append(p.Touched, n.Relation)
+		}
 		if isScan(n.NodeType) {
 			p.Read += int64((n.ActualRows + n.RemovedByFlt + n.RemovedByRe) * max(n.Loops, 1))
 		}
