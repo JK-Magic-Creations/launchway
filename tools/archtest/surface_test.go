@@ -108,29 +108,44 @@ func exposes(s *source, t types.Type, targets []string, seen map[types.Type]bool
 	if n, ok := t.(*types.Named); ok && slices.Contains(targets, s.keyOf(n.Obj())) {
 		return true
 	}
-	switch u := t.Underlying().(type) {
-	case *types.Pointer:
-		return exposes(s, u.Elem(), targets, seen)
-	case *types.Slice:
-		return exposes(s, u.Elem(), targets, seen)
-	case *types.Array:
-		return exposes(s, u.Elem(), targets, seen)
-	case *types.Map:
-		return exposes(s, u.Key(), targets, seen) || exposes(s, u.Elem(), targets, seen)
-	case *types.Chan:
-		return exposes(s, u.Elem(), targets, seen)
-	case *types.Signature:
-		for i := range u.Results().Len() {
-			if exposes(s, u.Results().At(i).Type(), targets, seen) {
-				return true
-			}
-		}
-	case *types.Struct:
-		for i := range u.NumFields() {
-			if f := u.Field(i); f.Exported() && exposes(s, f.Type(), targets, seen) {
-				return true
-			}
+	for _, in := range inner(t, (*types.Var).Exported, true) {
+		if exposes(s, in, targets, seen) {
+			return true
 		}
 	}
 	return false
+}
+
+// inner is the types a value of type t holds directly: the element of a pointer, slice, array or channel, the key and the element
+// of a map, the fields of a struct that field accepts, and, when results, the results of a function.
+func inner(t types.Type, field func(*types.Var) bool, results bool) []types.Type {
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		return []types.Type{u.Elem()}
+	case *types.Slice:
+		return []types.Type{u.Elem()}
+	case *types.Array:
+		return []types.Type{u.Elem()}
+	case *types.Chan:
+		return []types.Type{u.Elem()}
+	case *types.Map:
+		return []types.Type{u.Key(), u.Elem()}
+	case *types.Signature:
+		var out []types.Type
+		for i := range u.Results().Len() {
+			if results {
+				out = append(out, u.Results().At(i).Type())
+			}
+		}
+		return out
+	case *types.Struct:
+		var out []types.Type
+		for i := range u.NumFields() {
+			if field(u.Field(i)) {
+				out = append(out, u.Field(i).Type())
+			}
+		}
+		return out
+	}
+	return nil
 }
