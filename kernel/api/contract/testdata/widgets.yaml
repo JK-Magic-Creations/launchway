@@ -271,7 +271,7 @@ paths:
       x-launchway-auth: required
       x-launchway-idempotency: none
       x-launchway-concurrency: none
-      x-launchway-error-codes: [rate_limited, unavailable]
+      x-launchway-error-codes: [forbidden, rate_limited, unavailable]
       requestBody:
         required: false
         content:
@@ -282,6 +282,8 @@ paths:
       responses:
         "204":
           description: The ping was noted.
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":

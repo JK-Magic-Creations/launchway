@@ -35,7 +35,7 @@ A **stream** is an API operation that holds a server-sent-events session open. A
 | STREAM-7 | `Shutdown` sends every open stream `event: reconnect` and closes it with `shutdown`, and refuses a stream opened during the shutdown with `503` | `Server.drain` | `TestShutdownTellsEveryStreamToReconnectAndRefusesNewOnes`, `TestTheRealServerEndsAnOpenStreamWithAReconnectWhenItIsToldToStop` |
 | STREAM-8 | `Send` refuses an event name the contract does not declare and event data larger than `max-event-bytes`, and the stream goes on | `Stream.send` | `TestAnEventTheContractDoesNotDeclareOrOfTheWrongSizeIsRefusedAndTheStreamGoesOn` |
 | STREAM-9 | A stream request takes no body, chunked or not | `pipe.noBody` | `TestAStreamRouteTakesNoBodyAndTheUsualGatesStillHold`, `TestAStreamRequestWithAChunkedBodyIsRefused` |
-| STREAM-10 | A change made through `StreamCall.Work` leaves one `api.call` entry, in the caller's name, in the same transaction; work that changes nothing leaves none | `door.Org` | `TestAStreamsWriteAndAGlobalWriteEachLeaveExactlyOneEntry` |
+| STREAM-10 | A change made through `StreamCall.Work` leaves one `api.call` entry, in the caller's name, in the same transaction; work that changes nothing leaves none | `door.Org` | `TestAStreamsWriteLeavesExactlyOneEntry` |
 | STREAM-11 | A handler that panics closes its own stream and nothing else | `spawn.Go` in `Server.stream` | `TestAHandlerThatPanicsClosesItsStreamAndNothingElse` |
 
 ## Components

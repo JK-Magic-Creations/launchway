@@ -142,8 +142,8 @@ The limits of this record:
 
 - The windows are kept in the memory of each server: with several servers, each records its own first 20.
 - A full queue (1,024 denials) or a full table of windows (100,000) drops a denial, and the `Metrics` hook says so (`dropped`).
-- A server that ends without stopping loses the counts it holds.
-- Denials of callers who are not authenticated, of Organizations that do not exist, on global routes, and a stream ended because its caller lost access, are not recorded.
+- A crash, or any end without stopping, loses the counts the server holds.
+- Four kinds of denial are not recorded: of callers who are not authenticated, of Organizations that do not exist, on global routes, and the revocation of a stream whose caller lost access.
 
 ## State machine
 

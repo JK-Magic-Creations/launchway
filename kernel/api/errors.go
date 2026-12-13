@@ -6,6 +6,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // Error is a problem a handler or the framework answers with: a code of the contract's catalogue, a sentence that holds no
@@ -96,7 +97,8 @@ func asProblem(err error, inOrg bool) *Error {
 	switch {
 	case errors.Is(err, ErrDenied) && inOrg:
 		return notFound().WithCause(err)
-	case errors.Is(err, ErrDenied):
+	case errors.Is(err, ErrDenied), errors.Is(err, admin.ErrNotOperator):
+		// A change to the whole installation is an operator's: the installation's trail names the system or an operator, no one else.
 		return NewError("forbidden", "You may not do this.").WithCause(err)
 	case errors.Is(err, ErrUnauthenticated):
 		return NewError("unauthenticated", "A valid credential is required.").WithCause(err)

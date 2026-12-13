@@ -280,7 +280,7 @@ func callEntryIs(r entry.Row, operation string, org tenancy.Organization) bool {
 // a global route that changes something leaves one entry of the installation's trail, written by the tenancy part's recorded
 // door in the transaction of the work. A handler has no other way to the database: the stream's Work and the call's Platform are
 // the doors.
-func TestAStreamsWriteAndAGlobalWriteEachLeaveExactlyOneEntry(t *testing.T) {
+func TestAStreamsWriteLeavesExactlyOneEntry(t *testing.T) {
 	w := newWalledWorld(t, nil)
 	org, err := w.orgs.Organization(t.Context(), "acme")
 	if err != nil {
@@ -308,12 +308,47 @@ func TestAStreamsWriteAndAGlobalWriteEachLeaveExactlyOneEntry(t *testing.T) {
 	if rows = w.entriesOf(watch.res.Header.Get("X-Request-Id")); len(rows) != 0 {
 		t.Errorf("a stream that only reads left %d entries", len(rows))
 	}
+}
+
+// A global write is an operator's, and the installation's trail names the operator and the request; anyone else is refused, and
+// the refusal leaves no entry.
+func TestAGlobalWriteIsRecordedInTheNameOfTheOperatorWhoAskedForIt(t *testing.T) {
+	var mu sync.Mutex
+	set := map[string]api.Principal{"ops": {ID: pid("ops"), Kind: entry.ActorOperator, Via: entry.ViaToken, Operator: true}}
+	w := newWalledWorld(t, func(_ *world, cfg *api.Config) {
+		cfg.Authenticator = principals{inner: cfg.Authenticator, mu: &mu, set: set}
+	})
+	w.creds.Store("ops", true)
 	before := w.trailKinds()
-	pinged := w.do("POST", "/v1/widget-pings", "alice", "")
-	after := w.trailKinds()
-	if pinged.status != 204 || len(after) != len(before)+1 || after[len(after)-1] != "api.ping_widgets" || len(w.entriesOf(pinged.header.Get("X-Request-Id"))) != 0 {
-		t.Errorf("a global write: %d, the trail went from %v to %v", pinged.status, before, after)
+	pinged := w.do("POST", "/v1/widget-pings", "ops", "")
+	if pinged.status != 204 || len(w.entriesOf(pinged.header.Get("X-Request-Id"))) != 0 {
+		t.Fatalf("an operator's global write: %d %s", pinged.status, pinged.body)
 	}
+	last, facts := w.lastTrailEntry()
+	if after := w.trailKinds(); len(after) != len(before)+1 || last.Kind != "api.ping_widgets" || last.ActorKind != "operator" ||
+		last.OperatorRef != pid("ops") || facts["operation"] != "pingWidgets" || facts["request"] != pinged.header.Get("X-Request-Id") {
+		t.Errorf("the trail went from %v to %v, ending with %+v %v", before, after, last, facts)
+	}
+	before = w.trailKinds()
+	refused := w.do("POST", "/v1/widget-pings", "alice", "")
+	if after := w.trailKinds(); refused.status != 403 || refused.code(t) != "forbidden" || len(after) != len(before) {
+		t.Errorf("a person's global write: %d, the trail went from %v to %v", refused.status, before, after)
+	}
+}
+
+// lastTrailEntry is the newest entry of the installation's trail and its facts.
+func (w *walledWorld) lastTrailEntry() (admin.TrailEntry, map[string]any) {
+	w.t.Helper()
+	entries, err := w.cell.Trail(w.t.Context(), uuid.Nil, admin.MaxPageSize)
+	if err != nil || len(entries) == 0 {
+		w.t.Fatalf("the trail: %d entries, %v", len(entries), err)
+	}
+	last := entries[len(entries)-1]
+	facts := map[string]any{}
+	if err = json.Unmarshal(last.Facts, &facts); err != nil {
+		w.t.Fatal(err)
+	}
+	return last, facts
 }
 
 // trailKinds are the kinds of the entries of the installation's trail, oldest first.
