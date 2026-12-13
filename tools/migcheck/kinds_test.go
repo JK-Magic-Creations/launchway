@@ -61,19 +61,26 @@ func TestATriggerOnAnOlderTableAndAReplacedFunctionAreTightenings(t *testing.T) 
 	}
 }
 
-// Changes that would break an older build of the kernel, each as file 0020 on the kernel's own files: each is refused.
+// Changes that would break an older build of the kernel, each as the file after the kernel's last one, and each as the first file
+// above the baseline on the files the baseline names: each is refused. The baseline only says which files predate the rules; a
+// file numbered above it is held to them, however many kernel files there are.
 func TestKernelChangesThatBreakAnOlderBuildAreRefused(t *testing.T) {
 	files, err := data.Load(data.KernelSource())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if last := files[len(files)-1].Version; last != appliedThrough(data.KernelName) {
-		t.Fatalf("the kernel's last file is %d, and the rules hold above %d", last, appliedThrough(data.KernelName))
+	var applied []data.Migration
+	for _, f := range files {
+		if f.Version <= appliedThrough(data.KernelName) {
+			applied = append(applied, f)
+		}
 	}
 	for _, name := range []string{"kernel-a-table-made-again-then-a-trigger", "kernel-a-trigger-on-a-new-table-a-cascade-reaches", "kernel-a-listed-trigger-on-a-new-table-a-cascade-reaches"} {
-		next := data.Migration{Source: data.KernelName, Version: appliedThrough(data.KernelName) + 1, Name: "change", Transactional: true, SQL: kindsFile(t, name)}
-		if got := rulesOf(CheckStatements(append(slices.Clone(files), next), repoRules(t))); len(got) == 0 {
-			t.Errorf("%s was not refused", name)
+		for _, on := range [][]data.Migration{files, applied} {
+			next := data.Migration{Source: data.KernelName, Version: on[len(on)-1].Version + 1, Name: "change", Transactional: true, SQL: kindsFile(t, name)}
+			if got := rulesOf(CheckStatements(append(slices.Clone(on), next), repoRules(t))); len(got) == 0 {
+				t.Errorf("%s as kernel file %d was not refused", name, next.Version)
+			}
 		}
 	}
 }
