@@ -94,7 +94,7 @@ func TestTheDatabaseRefusesTheCommitOfAnUnrecordedWrite(t *testing.T) {
 		{"a write of the unit's bookkeeping", binding{unit: unitOn, kept: "probe.events,probe.notes"}, func(tx pgx.Tx, note uuid.UUID) { must(t, tx, addNote, org, note) }, true},
 		{"a write of another table than the bookkeeping", binding{unit: unitOn, kept: "probe.events"}, func(tx pgx.Tx, note uuid.UUID) { must(t, tx, addNote, org, note) }, false},
 		{"a write of the kernel's own unrecorded work", binding{unit: unitOff}, func(tx pgx.Tx, note uuid.UUID) { must(t, tx, addNote, org, note) }, true},
-		{"a write rolled back to a save point", checked, func(tx pgx.Tx, note uuid.UUID) {
+		{"a write rolled back to a save point", checked, func(tx pgx.Tx, _ uuid.UUID) {
 			must(t, tx, "SAVEPOINT a")
 			must(t, tx, addNote, org, uuid.New())
 			must(t, tx, "ROLLBACK TO SAVEPOINT a")

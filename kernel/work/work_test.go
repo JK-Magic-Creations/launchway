@@ -231,7 +231,7 @@ func TestBeginRefusesAStartWithoutWhatAUnitNeeds(t *testing.T) {
 			t.Errorf("a unit begun on a transaction bound as %s: %v", name, err)
 		}
 	}
-	err := w.rec.InOrg(t.Context(), w.a, w.checker.Unit(tenancy.Options{}), func(ctx context.Context, other tenancy.Tx) error {
+	err := w.rec.InOrg(t.Context(), w.a, w.checker.Unit(tenancy.Options{}), func(_ context.Context, other tenancy.Tx) error {
 		_, _, _, berr := work.Begin(t.Context(), work.Start{Scope: w.a, Tx: other, Module: example.Name, Recorder: w.rec, Checker: w.checker, Clock: clock.NewFake(time.Now())})
 		if !errors.Is(berr, work.ErrBadStart) {
 			t.Errorf("a unit begun with a context that is not its transaction's: %v", berr)
