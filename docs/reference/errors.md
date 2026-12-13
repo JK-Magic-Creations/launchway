@@ -38,6 +38,7 @@ Go error values of each part. Match an error with `errors.Is` or `errors.As`: th
 | `ErrNoURL` | A `Config` has no address. | Set `URL`. |
 | `ErrNoClock` | `Migrate` was given no `Clock`. | Set `Clock`. |
 | `ErrNotOwner` | Migrations were started under a login that is not the owner. | Use the owner login. |
+| `ErrNotErase` | `data.OpenErase` was given a login that is not the erase login. | Use the erase login. |
 | `ErrOwnerTooPowerful` | The owner login is a superuser, bypasses row-level security or can replicate, or reaches such a role or a predefined role that reaches the server, through any chain of memberships. | Use an owner login without those rights; `pg_read_all_data`, `pg_write_all_data` and `pg_maintain` are allowed. |
 | `ErrInvalidMigration` | A source breaks the rules of the files: a bad name, a gap or repeat in the numbers, an empty file. | Fix the files. |
 | `ErrChanged` | An applied migration has a different checksum. | Write a new migration; never edit one that has run. |
@@ -71,7 +72,7 @@ Go error values of each part. Match an error with `errors.Is` or `errors.As`: th
 | `ErrNoIDColumn` | A table of Organizations has no `id` column, so the sweep cannot delete it in batches. | Add the column. |
 | `ErrParticipantMissing` | The deletion of the Organization was begun by a server with a participant this server does not have; the error names the missing ones. The sweep deleted nothing. | Wire the server with the participant, or sweep from a server that has it. |
 | `ErrCannotSweep` | A table of Organizations is one the application login may not delete from and is not on the pinned list of the tables that only grow. The sweep deleted nothing. | Give the application the right to delete, or add the table to the list. |
-| `ErrNoOwnerPool` | The Organization still has rows in its ledger and the cell has no pool on the owner login, the only login that may delete them. The deletion is not finished. | Configure `Config.OwnerPool` with `data.OpenOwner`. |
+| `ErrNoErasePool` | The Organization still has rows in its ledger and the cell has no pool on the erase login, the only login that may delete them; or the pool given for it is not on the erase login. The deletion is not finished. | Configure `Config.ErasePool` with `data.OpenErase`. |
 | `ErrTrailHasNoMonth` | No partition of the installation's trail takes an entry of this month; the global work was not done. | Add the next months. |
 
 The answers a module may ask, from the error's code and never its text: `IsNoRows`, `IsDuplicate`, `IsRefusedValue`, `IsWallViolation`, `IsNoPartition` and `IsViolation`. On `api`, `IsBusy`, `IsTimeout`, `IsConflicting` and `IsOutcomeUnknown` are added.

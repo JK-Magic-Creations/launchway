@@ -20,21 +20,22 @@ A feature that opens its own connection, writes its own SQL text or picks its ow
 
 ## The model
 
-- Three database logins, each with one holder. The **owner login** owns the schemas and runs migrations; the runner refuses an owner that can bypass row-level security. The **application login** is what the server uses: it reads and writes rows and cannot change the schema. The **read login** can only read.
+- Four database logins, each with one holder. The **owner login** owns the schemas and runs migrations; the runner refuses an owner that can bypass row-level security, and the server never holds it. The **application login** is what the server uses: it reads and writes rows and cannot change the schema. The **read login** can only read. The **erase login** removes the ledger of an Organization that is being deleted and can do nothing else; the database refuses its delete for any Organization that is not being deleted.
 - Code runs a statement through one handle with three operations: execute, query and query one row. It cannot reach the connection, a batch or a bulk copy.
 - Every transaction is bounded in time, and the outcome of every transaction is one of a closed set of errors a caller can tell apart.
 - A migration is a numbered SQL file, applied once and recorded with its checksum.
 
 ```mermaid
-%% alt: Feature code reaches PostgreSQL through one handle on the application login; the read login can only read, and only the migration runner holds the owner login.
+%% alt: Feature code reaches PostgreSQL through one handle on the application login; the read login can only read; only the migration runner holds the owner login; only the deletion sweep holds the erase login.
 flowchart LR
   C["feature code"] -- "handle: execute, query, query one row" --> P["transaction"]
   P -- "application login: rows, no schema changes" --> PG[("PostgreSQL")]
   R["read transaction"] -- "read login: select only" --> PG
   M["migration runner"] -- "owner login: schema changes and grants" --> PG
+  S["deletion sweep"] -- "erase login: the ledger of an Organization being deleted" --> PG
 ```
 
-*Figure: three logins, one holder each; feature code has no path to the database except a handle.*
+*Figure: four logins, one holder each; feature code has no path to the database except a handle.*
 
 ## Guarantees
 

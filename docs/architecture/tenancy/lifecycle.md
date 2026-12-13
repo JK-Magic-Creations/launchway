@@ -43,8 +43,8 @@ Out of scope: who may ask for a step. The request path that will carry that deci
 | LIFE-19 | A row a participant adds when it is asked to erase is removed by the same sweep call: the participants are asked once, before the passes, and the last pass removes nothing | Code (`Sweep`) | `TestAParticipantThatAddsARowOnEveryEraseLeavesNoneBehindTheSweep` |
 | LIFE-20 | Every `Finisher` is told, in order, once the Organization is deleted, and again by every later sweep of it; a failure comes back with `Done` true | Code (`Sweep`, `finished`) | `TestFinishersAreToldOnceTheOrganizationIsDeletedAndAgainUntilTheyAgree` |
 | LIFE-21 | A participant that is a `First` (one that must erase before every other), or is named `FirstName` (a wrapper hides the marker but keeps the name every server records), is refused anywhere but first in the list, and two of them are refused: the cell is not made | Code (`New`, `checkParticipants`, `ErrBadParticipant`) | `TestNewRefusesAParticipantThatMustBeFirstAnywhereElse` |
-| LIFE-21 | A deleted Organization holds no row in any table, its ledger included; the installation's trail keeps the entry that ends the deletion | Code (`Sweep` deletes the ledger last on the owner login, `Config.OwnerPool`); database: only the owner may delete from the ledger, and only the rows of the Organization it is bound to | `TestADeletedOrganizationHoldsNoRow` |
-| LIFE-22 | A deletion is never finished with rows left behind: a cell with no owner pool stops at ledger rows, and a table of Organizations the application cannot delete from that is not on the pinned list of the tables that only grow stops the sweep | Code (`sweptTables`, `ledgerEraser`; `ErrNoOwnerPool`, `ErrCannotSweep`) | `TestASweepWithNoOwnerLoginLeavesTheDeletionUnfinished`, `TestATableTheSweepCannotEmptyStopsTheSweep` |
+| LIFE-21 | A deleted Organization holds no row in any table, its ledger included; the installation's trail keeps the entry that ends the deletion | Code (`Sweep` deletes the ledger last on the erase login, `Config.ErasePool`); database: only the erase login may delete from the ledger, only the rows of the Organization it is bound to, and only while that Organization is being deleted | `TestADeletedOrganizationHoldsNoRow` |
+| LIFE-22 | A deletion is never finished with rows left behind: a cell with no erase pool stops at ledger rows, and a table of Organizations the application cannot delete from that is not on the pinned list of the tables that only grow stops the sweep | Code (`sweptTables`, `ledgerEraser`; `ErrNoErasePool`, `ErrCannotSweep`) | `TestASweepWithNoEraseLoginLeavesTheDeletionUnfinished`, `TestATableTheSweepCannotEmptyStopsTheSweep` |
 | LIFE-23 | Repeated bookkeeping leaves no entry in the trail: heartbeats, turns of the round, schedule firing, singleton holds, the listing of the Organizations being deleted, the read of the catalog and the clearing of expired keys | Code (`Housekeep`, `Deleting`, `Tables`); rule `global-work` keeps `Housekeep` to the same packages as `Global` | `TestTheServersBookkeepingLeavesNoEntryInTheTrail`, `TestTablesListsEveryTableWithWhatTheSweepNeedsToKnow` |
 
 ## Components
@@ -127,7 +127,7 @@ A taken slug gives `ErrConflict`; a reserved slug gives `ErrReservedSlug`. `Clea
 4. It reads the walled tables from the catalog. A table with `org_id` and no `id` returns `ErrNoIDColumn`. The tables the pinned list `data.AppendOnly` marks erased (the ledger) are set aside for step 7; any other table the application login cannot delete from returns `ErrCannotSweep` before a row is deleted.
 5. For each other table it runs `kernel.sweep_batch` until a batch returns fewer than `BatchSize` rows.
 6. It passes over those tables again until a whole pass removes nothing. The participants are not asked again in between, so a row one added in step 3 was removed by a pass.
-7. It deletes the ledger the same way, last, on the owner pool (`Config.OwnerPool`), bound to the Organization. A cell with no owner pool asks whether the ledger holds rows of the Organization and, when it does, returns `ErrNoOwnerPool`. Then it moves the Organization to `deleted`, which writes the entry that ends the deletion in the installation's trail.
+7. It deletes the ledger the same way, last, on the erase pool (`Config.ErasePool`), bound to the Organization. A cell with no erase pool asks whether the ledger holds rows of the Organization and, when it does, returns `ErrNoErasePool`. Then it moves the Organization to `deleted`, which writes the entry that ends the deletion in the installation's trail.
 8. It calls `Finished` on each participant that is a `Finisher`, in order. A failure is returned with `Done` true.
 
 ### Participants
@@ -206,7 +206,7 @@ The columns, constraints and indexes are in [Schema](../../reference/schema.md).
 | A limit key outside the three, or a negative amount | Refused | `ErrInvalidLimit` | `TestALimitThatIsNotOneOrIsNegativeIsRefused` |
 | Global work with no reason or no cell | Refused | `ErrNoReason`, `ErrNoCell` | `TestGlobalWorkNeedsAReasonAndACell` |
 | Global work in a month the trail has no partition for | Refused, nothing changes | `ErrTrailHasNoMonth` | `TestATrailWithNoMonthIsTheServersFaultNotBadInput` |
-| Sweep with ledger rows and no owner pool | No deletion is finished | `ErrNoOwnerPool` | `TestASweepWithNoOwnerLoginLeavesTheDeletionUnfinished` |
+| Sweep with ledger rows and no erase pool | No deletion is finished | `ErrNoErasePool` | `TestASweepWithNoEraseLoginLeavesTheDeletionUnfinished` |
 | Sweep with a table of Organizations the application cannot delete from | Nothing deleted | `ErrCannotSweep` | `TestATableTheSweepCannotEmptyStopsTheSweep` |
 
 ## Limits
@@ -242,7 +242,7 @@ The tests are in `kernel/tenancy/internal/core` and `kernel/tenancy/admin/admin_
 
 ## Known limits
 
-- The server's wiring does not exist yet, so nothing on `main` opens the owner pool the sweep needs for the ledger; until it does, a sweep of an Organization with ledger entries stops with `ErrNoOwnerPool` (LIFE-22).
+- The server's wiring does not exist yet, so nothing on `main` opens the erase pool the sweep needs for the ledger; until it does, a sweep of an Organization with ledger entries stops with `ErrNoErasePool` (LIFE-22).
 - `kernel.cell_entries` is about the installation and keeps its rows about a deleted Organization: ids, times and kinds.
 - `Sweep` removes rows by `(org_id, id)`; what a part keeps outside the database goes through its participant. No part on `main` is a participant, and a server wired without a participant its parts need leaves those things behind.
 - `Refuse` runs while `BeginDeletion` holds one connection of `Pool` and a participant reads on a second connection of `Pool`: with or without a `ReadPool`, the start of a deletion with participants needs two connections of `Pool`, and one process runs one such start at a time. A cell with no participants needs one.

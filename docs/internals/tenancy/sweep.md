@@ -32,7 +32,7 @@ question: "How are the rows of a deleted Organization removed?"
 4. Pass: for each table, `sweepTable` runs batches. Each batch is `inOrg` in sweep mode, running `kernel.sweep_batch(schema, table, batch)`. A batch that removes fewer than `batch` rows ends the table.
 5. If `MaxBatches` is above zero and the call has run that many batches, return with `Done` false.
 6. Repeat the pass until a whole pass removes nothing. The door refuses writers to a deleting Organization, so the repeat does not wait for writers. It catches rows that a concurrent sweeper had not yet committed when this pass read the table.
-7. `ledgerEraser.erase` (`ledgererase.go`, the one place that says which login erases the ledger) deletes the ledger the same way, on `Config.OwnerPool`, through the same door in sweep mode, until a pass removes nothing. With no owner pool it runs `LedgerHoldsRows` and returns `ErrNoOwnerPool` when the Organization still has ledger rows.
+7. `ledgerEraser.erase` (`ledgererase.go`, the one place that says which login erases the ledger) deletes the ledger the same way, on `Config.ErasePool` (the erase login), through the same door in sweep mode, until a pass removes nothing. With no erase pool it runs `LedgerHoldsRows` and returns `ErrNoErasePool` when the Organization still has ledger rows. `newLedgerEraser` refuses, when the cell is made, a pool that was not opened by `data.OpenErase`. Changing the login that erases the ledger is a change to this file and the field of `Config` it reads.
 8. `finishDeletion` moves the Organization to `deleted`; `Done` is true.
 
 `kernel.sweep_batch(target_schema, target_table, batch_size)`:
@@ -99,7 +99,7 @@ A table with `n` rows of the Organization takes `floor(n / batch) + 1` batches i
 | `ErrNotFound`, `ErrNotHere` | No such Organization, or it lives in another cell |
 | `ErrInvalidState` | The Organization is not `deleting` |
 | `ErrCannotSweep` | A table of Organizations the application cannot delete from is not one the list says the sweep erases |
-| `ErrNoOwnerPool` | The Organization has ledger rows and the cell has no pool on the owner login |
+| `ErrNoErasePool` | The Organization has ledger rows and the cell has no pool on the erase login; or, from `New`, the pool given is not on the erase login |
 | `ErrNoIDColumn` | A table with `org_id` has no `id` |
 | `data.ErrLockTimeout` | A batch waited longer than 5 s for the exclusive lock |
 

@@ -6,7 +6,7 @@ Launchway is a build and delivery platform.
 
 | Area | Maturity | Summary |
 |---|---|---|
-| Data layer | Exists | PostgreSQL access with bounded statements and transactions, three database logins, a migration runner and generated queries. See [docs/architecture/data/index.md](docs/architecture/data/index.md). |
+| Data layer | Exists | PostgreSQL access with bounded statements and transactions, four database logins, a migration runner and generated queries. See [docs/architecture/data/index.md](docs/architecture/data/index.md). |
 | Multi-tenancy | Exists | Organizations isolated by the database. |
 | Expression language | Exists | CEL, validated when saved and metered when evaluated. |
 | Job queue | Exists | Durable background work, fair between Organizations. |

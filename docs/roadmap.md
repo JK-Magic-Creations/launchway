@@ -16,7 +16,7 @@ The status of a part is one of **Exists** (on the main branch, covered by the ch
 | Area | Status | What it provides |
 |---|---|---|
 | [Organizations and isolation](concepts/tenancy.md) | Exists | Organizations isolated by a row-level policy, with a lifecycle and deletion. |
-| [Data layer](concepts/data-layer.md) | Exists | Bounded connections and transactions, three logins, checked migrations, generated queries. |
+| [Data layer](concepts/data-layer.md) | Exists | Bounded connections and transactions, four logins, checked migrations, generated queries. |
 | [Expression language](concepts/expressions.md) | Exists | One expression language, checked on save and metered when run. |
 | [Job queue](concepts/job-queue.md) | Exists | Background work in the database, fair between Organizations. |
 | [Encryption at rest](concepts/encryption-at-rest.md) | Exists | Secrets and customer content sealed under a key of each Organization. |

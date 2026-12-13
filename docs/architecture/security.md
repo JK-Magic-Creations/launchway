@@ -67,6 +67,7 @@ flowchart LR
   S -- "InOrg(scope), rule org-door" --> D
   D -- "application login or read login" --> P
   MG -- "owner login" --> P
+  D -- "erase login: the ledger of an Organization being deleted" --> P
   ST -- "outbound session (next)" --> S
 ```
 
@@ -77,6 +78,7 @@ flowchart LR
 | Browser to server | HTTP request with a credential | Authentication, authorization, limits; the page's `connect-src 'self'`. | `api`, `web-gates` |
 | Page to terminal frame | A `MessageChannel` transferred once | The frame has `sandbox="allow-scripts"` only, so no cookies, storage or page access. | `web-gates` |
 | Server to database | The application login, or the read login for read-only work | `CheckApplicationLogin` at start; `org_wall` on every row. | `main` |
+| Deletion sweep to database | The erase login, for the ledger of an Organization being deleted | `OpenErase` refuses any other login with `ErrNotErase` and holds it to `CheckApplicationLogin`; its grants allow reading and deleting the ledger only; `org_wall` and the trigger `kernel.ledger_erasable` hold its deletes to the bound Organization while it is being deleted. | `main` |
 | Migration runner to database | The owner login | `Migrate` refuses any other login with `ErrNotOwner` and an owner that can switch row-level security off with `ErrOwnerTooPowerful`; nothing else uses the owner login. | `main` |
 | Station to server | An outbound session | Not built; see [Stations](../concepts/next/stations.md). | Next |
 

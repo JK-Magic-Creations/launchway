@@ -20,7 +20,7 @@ A cell is made from `core.Config` in `kernel/tenancy/internal/core/cell.go`, whi
 
 | Per cell | Where it is defined |
 |---|---|
-| One PostgreSQL database, with the three logins | `data.Open`, `CheckApplicationLogin` |
+| One PostgreSQL database, with the four logins | `data.Open`, `CheckApplicationLogin` |
 | A write pool (application login) and an optional read pool (read login) | `core.Config.Pool`, `core.Config.ReadPool` |
 | The rows of `kernel.organizations` whose `home_cell` is the cell's name | `0002_organizations.sql`, index `organizations_home_cell_id_idx` |
 | The tables of the job queue and the servers that claim from them | `kernel.jobs` (walled), `kernel.job_orgs`, `kernel.job_servers` (global) |

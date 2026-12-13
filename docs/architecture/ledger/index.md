@@ -24,7 +24,7 @@ A part that changes an Organization's data must leave an entry in the same trans
 | REC-1 | A change that rolls back leaves no entry, and an entry that cannot be written stops the change. | `Record` takes the caller's transaction and opens none. | `TestAFailedRecordRollsTheCallersChangeBack`, `TestARolledBackChangeLeavesNoEntry` |
 | REC-2 | The actor and the call of an entry are those of the context. | `Entry` has no field for either; `Maker.Row` reads them from the context. | `TestACallerCannotNameTheActorTheCallTheTimeOrTheOrganization` |
 | REC-3 | An entry is written only in a transaction bound to the scope's Organization. | The insert itself: the wall's policy refuses a row of another Organization, and the refusal is `entry.ErrWrongOrganization`. | `TestRecordOutsideATransactionOrForAnotherOrganizationIsRefused`, `TestTheOrganizationIsCheckedByTheInsertItself` |
-| REC-4 | No login can update or truncate an entry, on any partition, and none but the owner can delete one: the owner only from the ledger of the Organizations, never from the cell's trail. | The ledger script of the kernel's setup, filled in from the pinned list `data.AppendOnly`, after every kernel migration. | `TestTheTablesThatOnlyGrowRefuseUpdateDeleteAndTruncateToEveryLoginOnEveryPartition`, `TestAPartitionMadeLaterIsHeldTheSameWay`, `TestTheApplicationCannotDeleteTheLedgerOfAnOrganization` |
+| REC-4 | No login can update or truncate an entry, on any partition, and none but the erase login can delete one: only from the ledger of the Organizations, never from the cell's trail, and only the rows of an Organization that is being deleted. | The ledger script of the kernel's setup, filled in from the pinned list `data.AppendOnly`, after every kernel migration; the trigger `kernel.ledger_erasable`. | `TestTheTablesThatOnlyGrowRefuseUpdateDeleteAndTruncateToEveryLoginOnEveryPartition`, `TestAPartitionMadeLaterIsHeldTheSameWay`, `TestTheApplicationCannotDeleteTheLedgerOfAnOrganization`, `TestTheEraseLoginCannotEraseTheLedgerOfAnOrganizationThatIsNotBeingDeleted` |
 | REC-5 | One Organization cannot read or change another's entries. | `kernel.record_entries` and `kernel.record_private` and each partition are registered with `kernel.wall`. | `TestTheWallSuitePassesTheLedger`, `TestTheTablesThatOnlyGrowRefuseUpdateDeleteAndTruncateToEveryLoginOnEveryPartition` |
 | REC-6 | The sum is the form of [the internals page](../../internals/ledger/entries.md#the-sum), and the facts survive the database's round trip byte for byte. | `Row.ComputeSum`, `canon.FromJSON`. | `TestTheSumOfAnEntryMatchesTheGoldenVectors`, `TestFactsReadBackFromJSONBCanonicalizeToTheBytesThatWereHashed` |
 | REC-7 | The writer's clock sets `happened_at` and the database sets `txn_at`, which files the entry into its month. | `Maker.Clock`; the column default `now()`. | `TestAnEntryIsWrittenWithTheActorTheCallAndTheClockOfTheWriter` |
@@ -38,7 +38,7 @@ A part that changes an Organization's data must leave an entry in the same trans
 | REC-15 | A row whose month has no partition is the server's fault: it never reads as a refused value. | `records.ErrNoPartition`, `admin.ErrTrailHasNoMonth`, `tenancy.IsNoPartition`. | `TestAMonthWithNoPartitionIsTheServersFaultNotBadInput`, `TestATrailWithNoMonthIsTheServersFaultNotBadInput` |
 | REC-16 | The server is not ready with fewer than three months of partitions ahead, and warns with fewer than six. | `records.CheckHorizon`. | `TestTheServerIsNotReadyWhenTheMonthsAheadRunShort`, `TestATableWithNoMonthIsNotReady` |
 | REC-17 | Canonical JSON refuses what it would otherwise change: a repeated key, a lone surrogate, invalid UTF-8 and an integer beyond 2^53. | `canon.FromJSON`. | `TestFromJSONRefusesWhatItWouldOtherwiseChange` |
-| REC-18 | A deleted Organization holds no row, its ledger included. | The sweep deletes the ledger last, on the owner login. | `TestADeletedOrganizationHoldsNoRow` |
+| REC-18 | A deleted Organization holds no row, its ledger included. | The sweep deletes the ledger last, on the erase login. | `TestADeletedOrganizationHoldsNoRow` |
 
 ## Components
 
@@ -64,7 +64,7 @@ The dependency edges are: `kernel/records` imports `entry`, `canon`, `recordsdb`
 6. `EndCall(changed)` does nothing when `changed` is false, and otherwise records one `api.call` entry whose target is the Organization.
 7. Global work for no Organization calls `CellRecorder.RecordCell` in its transaction; `Cell.Trail` reads the entries in id order. Repeated bookkeeping (heartbeats, turns, schedule firing, singleton holds, the catalog read) goes through `admin.Housekeep` and records nothing.
 8. At start-up, and on its periodic check, the server calls `CheckHorizon` with its clock: fewer than six months of partitions ahead sets `Horizon.Warn`; fewer than three is `ErrHorizon` and the server is not ready.
-9. The sweep of an Organization that is being deleted deletes its rows from the ledger last, on the owner login (`Config.OwnerPool`); the cell's trail keeps the entry that ends the deletion.
+9. The sweep of an Organization that is being deleted deletes its rows from the ledger last, on the erase login (`Config.ErasePool`); the cell's trail keeps the entry that ends the deletion.
 
 ## Data model
 
@@ -91,7 +91,7 @@ The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) 
 | `txn_at` outside every partition | The database refuses the insert and the change rolls back | `records.ErrNoPartition`, `admin.ErrTrailHasNoMonth` | `TestAMonthWithNoPartitionIsTheServersFaultNotBadInput`, `TestATrailWithNoMonthIsTheServersFaultNotBadInput` |
 | Fewer than three months of partitions ahead | The server is not ready | `records.ErrHorizon` | `TestTheServerIsNotReadyWhenTheMonthsAheadRunShort` |
 | The database refuses the insert for another reason | The change rolls back | `records.ErrNotRecorded` | None: the recorder checks every value the table's constraints check |
-| A sweep with ledger rows and no owner pool | The deletion is not finished | `admin.ErrNoOwnerPool` | `TestASweepWithNoOwnerLoginLeavesTheDeletionUnfinished` |
+| A sweep with ledger rows and no erase pool | The deletion is not finished | `admin.ErrNoErasePool` | `TestASweepWithNoEraseLoginLeavesTheDeletionUnfinished` |
 | The recorder fails | The change rolls back | the recorder's error | `TestTheMemoryRecorderFailsOnRequestAndSettlesByHand` |
 
 ## Limits
@@ -110,7 +110,7 @@ The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) 
 
 | Decision | Chosen | Not chosen | Reason | Cost accepted |
 |---|---|---|---|---|
-| Append only | A revoke of the rights to change, repeated after every kernel migration, from one pinned list | A trigger that refuses | A grant is checked before any statement runs, for the owner too, and a new partition gets it from the same step | The owner keeps the right to delete from the ledger of the Organizations, for the sweep of a deleted one, held to that Organization by the wall |
+| Append only | A revoke of the rights to change, repeated after every kernel migration, from one pinned list | A trigger that refuses | A grant is checked before any statement runs, for the owner too, and a new partition gets it from the same step | A fourth login, the erase login, holds the right to delete from the ledger of the Organizations, for the sweep of a deleted one, held to that Organization by the wall and to an Organization being deleted by a trigger |
 | Bookkeeping | Unrecorded (`admin.Housekeep`) | Recorded like other global work | A heartbeat every few seconds per server would fill the trail, which keeps every row, with entries nobody audits | The trail does not show when a server was alive |
 | Two clocks | `happened_at` from the writer, `txn_at` from the database | One of them | The database's time cannot be forged and files the entry; the writer's time is testable with a fake clock | Two columns |
 | Memory recorder | Shares `entry.Maker` with the real one | A separate fake | One set of refusals | `entry` carries the logic of the registry |

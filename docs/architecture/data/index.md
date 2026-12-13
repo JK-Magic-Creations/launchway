@@ -34,48 +34,55 @@ The packages allowed to import `kernel/data` are `kernel/tenancy`, `cmd/server`,
 | DATA-8 | `data.Open` fails with `ErrLoginTooPowerful` (no server calls it on `main`) under a login that owns objects, can run DDL, is a superuser, bypasses row-level security or holds any other right the check lists | Code (`CheckApplicationLogin` in `Open`); database grants | `TestOpenRefusesToStartUnderTheOwnerLogin`, `TestTheCheckRefusesEveryWayToHoldMorePower` |
 | DATA-9 | A transaction waits at most `AcquireTimeout` for a connection | Code (`acquireConn`) | `TestACallerWaitingForAConnectionNobodyWillReleaseIsRefusedAfterTheBound` |
 | DATA-10 | A database address cannot set a setting of the `launchway.` namespace for every connection | Code (`refuseOrgSetting`) | `TestOpenRefusesAnOrganizationSettingInTheAddress` |
-| DATA-11 | A session of the application or read login runs no DDL, and the owner login cannot remove the guard | Database (event trigger `lw_refuse_ddl` in schema `lw_guard`, owned by the administrator) | `TestApplicationLoginRunsNoDDL`, `TestTheOwnerLoginCannotRemoveTheGuard` |
+| DATA-11 | A session of the application, read or erase login runs no DDL, and the owner login cannot remove the guard | Database (event trigger `lw_refuse_ddl` in schema `lw_guard`, owned by the administrator) | `TestApplicationLoginRunsNoDDL`, `TestTheOwnerLoginCannotRemoveTheGuard` |
 | DATA-12 | SQL text exists only in `.sql` files and generated code | Gates `sql-text`, `embedded-sql` | `TestDataBansRefuseViolationsAndPassCompliantCode` |
-| DATA-13 | `data.OpenOwner` opens a pool only on the owner login, with the checks `Migrate` makes, and the pool says it is the owner's | Code (`requireOwner` in `OpenOwner`, `Pool.Owner`) | `TestOpenOwnerOpensOnlyTheOwnerLogin` |
+| DATA-13 | `data.OpenErase` opens a pool only on the erase login, refusing the owner, application and read logins and a superuser with `ErrNotErase`, holds it to the application login's check, and the pool says it is the erase login's | Code (`requireErase` in `OpenErase`, `Pool.Erase`) | `TestOpenEraseOpensOnlyTheEraseLogin`, `TestOpenEraseHoldsTheEraseLoginToTheCheck` |
+| DATA-14 | The erase login may read and delete the rows of the erased tables of the ledger and their partitions, read the columns `id`, `state` and `home_cell` of `kernel.organizations`, and run `kernel.sweep_batch`, and nothing else: no insert, update or truncate anywhere, no other table | Database (`setup/ledger.sql`, `setup/access.sql`) | `TestTheEraseLoginHoldsOnlyTheRightsOnTheLedger`, `TestTheEraseLoginTouchesNothingButTheLedger` |
+| DATA-15 | A row of the ledger is deleted only while its Organization is being deleted, and only by a session bound to that Organization | Database (trigger `kernel.ledger_erasable` on each erased table; row-level policy `org_wall`) | `TestTheEraseLoginCannotEraseTheLedgerOfAnOrganizationThatIsNotBeingDeleted`, `TestTheEraseLoginErasesOnlyTheBoundOrganizationBeingDeleted` |
 
 ## Components
 
 | Component | Path | Responsibility |
 |---|---|---|
-| `Pool`, `Open`, `OpenOwner`, `Config` | `kernel/data/pool.go` | Owns the connections, applies the timeouts, runs the login check at open |
+| `Pool`, `Open`, `OpenErase`, `Config` | `kernel/data/pool.go` | Owns the connections, applies the timeouts, runs the login check at open |
 | `AppendOnly` | `kernel/data/setup/appendonly.go` | The pinned list of the tables that only grow, and which of them a deletion erases |
 | `Pool.InTx`, `TxOptions` | `kernel/data/tx.go` | Runs a function in one transaction, classifies the end, optionally reruns |
 | handle | `kernel/data/tx.go` | The three methods and the rows type that gives no connection |
 | `CheckApplicationLogin` | `kernel/data/logins.go`, `queries/logins.sql` | Reads the catalog facts of the session login and refuses excess rights |
 | `Migrate`, `VerifySchema`, `Load` | `kernel/data/migrate.go`, `plan.go`, `source.go` | Described on [Migrations](migrations.md) |
-| `setup` | `kernel/data/setup/*.sql` | SQL templates that prepare a database for the three logins |
+| `setup` | `kernel/data/setup/*.sql` | SQL templates that prepare a database for the four logins |
 | `InChunks`, `BulkChunk` | `kernel/data/bulk.go` | Splits a bulk write into chunks of at most 1000 rows |
 | `Violation`, `IsNoRows` | `kernel/data/violation.go` | Classifies a database refusal from its code and fields, never its text |
 
 ```mermaid
-%% alt: Code reaches PostgreSQL through one handle on the application login; the read login only reads; the owner login is held by the migration runner and by the sweep's deletes from the ledger.
+%% alt: Code reaches PostgreSQL through one handle on the application login; the read login only reads; the owner login is held by the migration runner alone; the erase login is held by the sweep's deletes from the ledger.
 flowchart LR
   T["kernel/tenancy"] -- "InTx with Check" --> P["Pool"]
   P -- "application login: rows, no DDL" --> PG[("PostgreSQL")]
   T -- "InTx, read-only work" --> R["Pool on the read login"]
   R -- "read login: SELECT only" --> PG
   M["Migrate"] -- "owner login: DDL, grants, ledger" --> PG
-  T -- "sweep of the ledger of a deleted Organization" --> O["Pool on the owner login"]
-  O -- "owner login: delete, bound to one Organization" --> PG
+  T -- "sweep of the ledger of a deleted Organization" --> E["Pool on the erase login"]
+  E -- "erase login: delete from the ledger, bound to one Organization being deleted" --> PG
   X["any other package"] -. "refused by import rule: only four packages import kernel/data" .-> P
 ```
 
-*Figure: the owner login has two holders, `Migrate` and the tenancy part's sweep of the ledger; modules reach `Pool` only through `kernel/tenancy`.*
+*Figure: each login has one holder; only `Migrate` connects as the owner, and only the tenancy part's sweep of the ledger connects as the erase login; modules reach `Pool` only through `kernel/tenancy`.*
 
-### The three logins
+### The four logins
+
+There are four logins so that no holder has a right its work does not need. The server's own login may not delete the ledger, which only grows; the owner, which may change the schema, is never held by the server; so the one piece of work that deletes from the ledger, the erasure of an Organization that is being deleted, has a login of its own that can do that and nothing more.
 
 | Login | Rights | Who connects | Held by |
 |---|---|---|---|
-| Owner | Owns every schema and table, creates objects, writes the ledger of migrations, deletes the ledger of a deleted Organization | `Migrate`, and the sweep through `OpenOwner`; both refuse a different login with `ErrNotOwner` and an owner that can bypass row-level security with `ErrOwnerTooPowerful` | `setup/access.sql` (CREATE on the database), `requireOwner` |
+| Owner | Owns every schema and table, creates objects, writes the ledger of migrations; may not update, delete from or empty the tables that only grow | `Migrate` only; it refuses a different login with `ErrNotOwner` and an owner that can bypass row-level security with `ErrOwnerTooPowerful` | `setup/access.sql` (CREATE on the database), `setup/ledger.sql`, `requireOwner` |
 | Application | CONNECT, USAGE on schemas, `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tables, `USAGE`, `SELECT`, `UPDATE` on sequences, `EXECUTE` on `kernel.bind_for_write` and `kernel.sweep_batch`; `SELECT` only on `kernel.schema_migrations` | The server | `setup/grants.sql`, `setup/ledger.sql`, `lw_refuse_ddl`, `CheckApplicationLogin` |
 | Read | CONNECT, USAGE, `SELECT` on tables and sequences, `default_transaction_read_only = on` | Read-only work through `Config.ReadPool` of the tenancy part | `setup/grants.sql`, `setup/access.sql`, `CheckApplicationLogin` |
+| Erase | CONNECT, the application login's three timeouts, USAGE on the kernel's schema, `SELECT` and `DELETE` on the erased tables of the ledger (`setup.AppendOnly`) and each of their partitions, `SELECT` on the columns `id`, `state` and `home_cell` of `kernel.organizations` (binding reads them), `EXECUTE` on `kernel.sweep_batch` | The tenancy part's sweep, through `Config.ErasePool` (`data.OpenErase`) | `setup/access.sql`, `setup/ledger.sql`, `lw_refuse_ddl`, `kernel.ledger_erasable`, `CheckApplicationLogin`, `requireErase` |
 
-All three are subject to the row-level policy `org_wall`. The names of the logins are configuration (`setup.Logins`), not part of any script.
+All four are subject to the row-level policy `org_wall`. The names of the logins are configuration (`setup.Logins`), not part of any script. The administrator creates the four logins, with no special attribute (the test helper makes the erase login `NOINHERIT` as well), and runs `access.sql` and `database.sql`. The migration runner keeps the rights on the tables after every migration (`grants.sql` and, for the kernel's schema, `ledger.sql`), so a table or a partition made later gets the erase login's rights, or none, the day it is made.
+
+The erase login reads `kernel.organizations`, a table of the installation that is not walled, so it can read the id, state and cell of every Organization (not its name or slug). Its deletes are held twice: `org_wall` shows it the rows of the bound Organization only, and the trigger `kernel.ledger_erasable` refuses a delete of a row whose Organization is not in the state `deleting`, whoever runs it.
 
 ## Mechanism
 

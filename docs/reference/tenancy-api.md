@@ -62,8 +62,8 @@ The package that can name any Organization. Only the tenancy part and the test h
 
 | Identifier | Kind | Meaning |
 |---|---|---|
-| `New(Config)` | func | Makes a `Cell`; errors `ErrNoPool`, `ErrNoCell`, `ErrNoClock`, `ErrNoOwnerPool` (an owner pool that is not on the owner login) |
-| `Config` | type | `Name`, `Pool`, `ReadPool`, `OwnerPool`, `Clock`, `Participants`, `CellRecorder` |
+| `New(Config)` | func | Makes a `Cell`; errors `ErrNoPool`, `ErrNoCell`, `ErrNoClock`, `ErrNoErasePool` (an erase pool that is not on the erase login) |
+| `Config` | type | `Name`, `Pool`, `ReadPool`, `ErasePool`, `Clock`, `Participants`, `CellRecorder` |
 | `Cell` | type | One cell: its name, pools and trail |
 | `OrgScope(o)` | func | The `Scope` of an Organization |
 | `Global(ctx, cell, reason, fn)` | func | Runs `fn` bound to no Organization and records the reason |
@@ -93,7 +93,7 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `Deleting(ctx, after)` | None: the sweep's listing of the Organizations being deleted | |
 | `Suspend`, `Resume` | `organization.suspend`, `organization.resume` | `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
 | `BeginDeletion` | `organization.begin_deletion` | `ErrDeletionRefused`, `ErrInvalidState`, `ErrNotFound`, `ErrNotHere` |
-| `Sweep(ctx, id, SweepOptions)` | `organization.end_deletion` at the end | `ErrInvalidState`, `ErrNoIDColumn`, `ErrCannotSweep`, `ErrNoOwnerPool`, `ErrNotFound`, `ErrNotHere`, `ErrParticipantMissing` |
+| `Sweep(ctx, id, SweepOptions)` | `organization.end_deletion` at the end | `ErrInvalidState`, `ErrNoIDColumn`, `ErrCannotSweep`, `ErrNoErasePool`, `ErrNotFound`, `ErrNotHere`, `ErrParticipantMissing` |
 | `SetLimit(ctx, org, key, amount)` | None: runs inside `InOrg` in operate mode and writes the event `organization.set_limit` itself | `ErrInvalidLimit`, `ErrGone`, `ErrNotFound` |
 | `ReserveSlug(ctx, word, reason)` | `organization.reserve_slugs` | `ErrInvalidSlug` |
 | `ClearExpiredCreateKeys(ctx, batch)` | None: bookkeeping (`Housekeep`) | |
@@ -110,7 +110,7 @@ Every use of global work records one of these reasons as the kind of an entry of
 | `ErrNoIDColumn` | A table with `org_id` has no `id` |
 | `ErrParticipantMissing` | `Sweep` of an Organization whose deletion recorded a participant this cell lacks |
 | `ErrCannotSweep` | `Sweep` found a table of Organizations the application cannot delete from that the pinned list does not say the sweep erases |
-| `ErrNoOwnerPool` | `Sweep` found ledger rows of the Organization and the cell has no pool on the owner login |
+| `ErrNoErasePool` | `Sweep` found ledger rows of the Organization and the cell has no pool on the erase login, or `New` was given a pool for it that is not on the erase login |
 | `ErrTrailHasNoMonth` | Global work in a month no partition of the installation's trail takes |
 | `ErrInvalidSlug`, `ErrReservedSlug`, `ErrInvalidKey` | Create input refused |
 | `ErrNoReason` | Global work with an empty reason |

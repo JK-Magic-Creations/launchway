@@ -18,7 +18,7 @@ Each part of the platform has one Concepts page: what the part is for, its model
 | Area | Status | In one sentence |
 |---|---|---|
 | [Organizations and isolation](tenancy.md) | Exists | A row-level policy in the database isolates Organizations from each other. |
-| [Data layer](data-layer.md) | Exists | All database access goes through one layer with bounded time, three logins, each with one holder, and checked migrations. |
+| [Data layer](data-layer.md) | Exists | All database access goes through one layer with bounded time, four logins, each with one holder, and checked migrations. |
 | [Expression language](expressions.md) | Exists | One language for conditions and values, checked when saved and metered when run. |
 | [Job queue](job-queue.md) | Exists | Background work is kept in the database and shared fairly between Organizations. |
 | [Encryption at rest](encryption-at-rest.md) | Exists | Stored secrets and customer content are sealed under a key of each Organization. |
