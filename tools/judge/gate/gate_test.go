@@ -328,7 +328,13 @@ func TestTrustedSteps(t *testing.T) {
 		}
 		return sandbox.Result{}, nil
 	}}
-	tr := gate.Trusted{Sandbox: f, Tree: func(_ context.Context, dir string) error { return writeFiles(dir, files()) }, Work: t.TempDir(), GoRoot: t.TempDir()}
+	// An export makes its directory and refuses one that is there, as the judge's does.
+	tr := gate.Trusted{Sandbox: f, Tree: func(_ context.Context, dir string) error {
+		if _, err := os.Stat(dir); err == nil {
+			return errors.New("the directory for an export exists already")
+		}
+		return writeFiles(dir, files())
+	}, Work: t.TempDir(), GoRoot: t.TempDir()}
 	store, warm, mods := t.TempDir(), t.TempDir(), t.TempDir()
 	if err := tr.Tools(t.Context(), store, mods); err != nil {
 		t.Fatal(err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -136,11 +137,12 @@ func (t Trusted) Modules(ctx context.Context, tree Tree, modules string) (err er
 		return err
 	}
 	defer func() { err = errors.Join(err, sandbox.RemoveAll(gocache)) }()
-	copyDir, err := os.MkdirTemp(t.Work, "modules-modfile.")
+	copyParent, err := os.MkdirTemp(t.Work, "modules-modfile.")
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, sandbox.RemoveAll(copyDir)) }()
+	defer func() { err = errors.Join(err, sandbox.RemoveAll(copyParent)) }()
+	copyDir := filepath.Join(copyParent, "mod") // an export makes its own directory
 	if err = tree(ctx, copyDir); err != nil {
 		return err
 	}
