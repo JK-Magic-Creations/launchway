@@ -99,7 +99,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rq *reqState, p 
 	}
 	run.lastSent, run.lastTest, run.verified = run.opened, run.opened, run.opened
 	run.open(rq)
-	call := &StreamCall{Call: p.newCall(), Scope: p.scope, caller: p.caller(), rec: p.s.cfg.Recorder, inOrg: p.rt.op.Scope == "organization"}
+	call := &StreamCall{Call: p.newCall(), scope: p.scope, caller: p.caller(), rec: p.s.cfg.Recorder, unit: p.unit(), inOrg: p.rt.op.Scope == "organization"}
 	// The slots stay counted until the handler has returned, not until the connection ends: a handler that ignores the end of
 	// the stream still occupies what it was counted for.
 	rq.hold.retain()

@@ -176,7 +176,7 @@ func (s *schemaWatch) check(ctx context.Context) (data.SchemaState, error) {
 // readyChecks are the checks of readiness, the database first: the server is ready when both logins answer, the schema fits the
 // build, the key service wraps and unwraps, and every blob store passed its self-check at the start.
 func readyChecks(pool, erase *data.Pool, schema *schemaWatch, p *parts) []api.ReadyCheck {
-	return []api.ReadyCheck{
+	return append([]api.ReadyCheck{
 		{Name: "database", Check: pool.Ping},
 		{Name: "erase-database", Check: erase.Ping},
 		{Name: "schema", Check: func(ctx context.Context) error {
@@ -185,7 +185,7 @@ func readyChecks(pool, erase *data.Pool, schema *schemaWatch, p *parts) []api.Re
 		}},
 		{Name: "key-service", Check: func(ctx context.Context) error { return checkKeys(ctx, p.ring, p.keyRef) }},
 		{Name: "blob-stores", Check: storesPassed(p.blob)},
-	}
+	}, p.started.Ready()...)
 }
 
 // report is the answer of -check: the schema, then each check of readiness, one line each. It fails when one fails.

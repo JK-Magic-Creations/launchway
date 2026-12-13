@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/apidb"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // keyRow reads the row of alice's key as it would be seen at the time asked, whether or not the key has expired by now.
@@ -62,9 +62,8 @@ func TestExpiredKeysAreRemovedByTheJobAndNeverByARequest(t *testing.T) {
 	}
 	scope := w.orgs.Scope(org)
 	run := api.PurgeExpiredKeys(w.clk)
-	err = tenancy.InOrg(t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		return run(ctx, tx, jobs.Lease{Scope: scope}, nil)
-	})
+	units := worktest.Units{Module: "api", Recorder: w.rec, Checker: worktest.Checker(t, w.cell)}
+	err = units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) error { return run(ctx, u, nil) })
 	if err != nil {
 		t.Fatal(err)
 	}

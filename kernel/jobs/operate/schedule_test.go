@@ -73,7 +73,7 @@ func TestADailyScheduleIsCheckedWhenItIsRegistered(t *testing.T) {
 		t.Errorf("an unknown kind: %v", err)
 	}
 	h := func(context.Context, tenancy.Tx, Lease, []byte) error { return nil }
-	if err := reg.Register("digest", h, KindOptions{}); err != nil {
+	if err := reg.register("digest", h, KindOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := reg.EveryOrganizationAt("digest", "09:00", "Mars/Olympus"); !errors.Is(err, ErrInvalid) {

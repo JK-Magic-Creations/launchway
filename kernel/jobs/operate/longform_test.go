@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
@@ -22,21 +23,21 @@ func TestAKindInATransactionIsRefusedATimeoutThePoolCouldNotHold(t *testing.T) {
 	if MaxTxTimeout >= DefaultTxLimit {
 		t.Errorf("a handler may hold its transaction %s, not less than the %s the pool lets one sit idle", MaxTxTimeout, DefaultTxLimit)
 	}
-	if err := reg.Register("slow", h, KindOptions{Timeout: MaxTxTimeout + time.Second}); !errors.Is(err, ErrInvalid) {
+	if err := reg.register("slow", h, KindOptions{Timeout: MaxTxTimeout + time.Second}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a timeout over the limit was accepted: %v", err)
 	}
-	if err := reg.Register("ok", h, KindOptions{Timeout: MaxTxTimeout}); err != nil {
+	if err := reg.register("ok", h, KindOptions{Timeout: MaxTxTimeout}); err != nil {
 		t.Errorf("the limit itself was refused: %v", err)
 	}
-	long := func(context.Context, Lease, []byte) (Record, error) { return nil, nil }
-	if err := reg.RegisterLong("long", long, KindOptions{Timeout: MaxLongTimeout + time.Second}); !errors.Is(err, ErrInvalid) {
+	long := func(context.Context, Lease, []byte) (txRecord, error) { return nil, nil }
+	if err := reg.registerLong("long", long, KindOptions{Timeout: MaxLongTimeout + time.Second}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a long timeout over the limit was accepted: %v", err)
 	}
-	if err := reg.RegisterLong("long", long, KindOptions{Timeout: 30 * time.Minute}); err != nil {
+	if err := reg.registerLong("long", long, KindOptions{Timeout: 30 * time.Minute}); err != nil {
 		t.Errorf("a long run of the long form was refused: %v", err)
 	}
 	// The queue refuses a pool whose idle limit the kind would reach.
-	cfg := Config{Cell: w.cell, Registry: reg, Crypt: w.keys, Clock: w.clock, TxLimit: 20 * time.Second}
+	cfg := Config{Cell: w.cell, Registry: reg, Crypt: w.keys, Recorder: entry.Memory(), Units: w.units, Clock: w.clock, TxLimit: 20 * time.Second}
 	if _, err := NewQueue(cfg); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a kind that may hold its transaction as long as the pool's idle limit: %v", err)
 	}
@@ -87,7 +88,7 @@ func TestALongHandlerWorksWithNoTransactionAndItsResultIsWrittenInAShortOne(t *t
 	var held atomic.Int64
 	w := newWorldIn(t, wall.Pool{IdleInTx: 300 * time.Millisecond}, func(w *world) {
 		watch := testlib.Watch(t, w.url)
-		if err := w.reg.RegisterLong("slow", func(ctx context.Context, lease Lease, _ []byte) (Record, error) {
+		if err := w.reg.registerLong("slow", func(ctx context.Context, lease Lease, _ []byte) (txRecord, error) {
 			// No transaction is held while the work goes on: none sits idle, and the pool's idle limit has nothing to end.
 			await(ctx, t, "the idle transactions to end", func(ctx context.Context) bool { return !watch.IdleInTransaction(ctx) })
 			held.Add(1)

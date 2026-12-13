@@ -13,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // leaseKind says what a Lease is the lease of.
@@ -82,15 +83,15 @@ func (l Lease) Fenced(ctx context.Context, tx tenancy.Tx) error {
 func Fenced(ctx context.Context, tx tenancy.Tx, lease Lease) error { return lease.Fenced(ctx, tx) }
 
 // execute runs one claimed job to its end: the handler and the deletion of the job in one transaction, or the record of its
-// failure in another. base outlives the stop of the server (so a job handed back is written down); work ends when the server
+// failure in another. base outlives the stop of the server (so a job handed back is written down); handlers ends when the server
 // gives up waiting for the handlers.
-func (q *Queue) execute(base, work context.Context, c *claimed) {
+func (q *Queue) execute(base, handlers context.Context, c *claimed) {
 	started := q.cfg.Clock.Now()
-	outcome := q.runOnce(base, work, c)
+	outcome := q.runOnce(base, handlers, c)
 	q.obs.Finished(c.kind, outcome, q.cfg.Clock.Since(started))
 }
 
-func (q *Queue) runOnce(base, work context.Context, c *claimed) Outcome {
+func (q *Queue) runOnce(base, handlers context.Context, c *claimed) Outcome {
 	q.obs.Claimed(c.kind, c.waited)
 	entry, ok := q.reg.kinds[c.kind]
 	switch {
@@ -106,7 +107,7 @@ func (q *Queue) runOnce(base, work context.Context, c *claimed) Outcome {
 	lease := Lease{Scope: c.scope, Job: c.id, Fence: c.fence, Attempt: c.attempt, kind: leaseJob, queue: q}
 
 	// The run ends when the timeout passes, when the lease is lost (the heartbeat cancels it) or when the server stops waiting.
-	runCtx, cancel := context.WithCancelCause(asJob(work, c.kind, c.id))
+	runCtx, cancel := context.WithCancelCause(asJob(handlers, c.kind, c.id))
 	defer cancel(nil)
 	runCtx, stop := context.WithTimeout(runCtx, c.timeout)
 	defer stop()
@@ -121,21 +122,30 @@ func (q *Queue) runOnce(base, work context.Context, c *claimed) Outcome {
 	}()
 
 	var err error
-	if entry.long != nil {
-		err = q.runLong(runCtx, work, c, entry, lease)
+	if entry.isLong() {
+		err = q.runLong(runCtx, handlers, c, entry, lease)
 	} else {
 		err = q.runInTransaction(runCtx, c, entry, lease)
 	}
-	return q.finish(base, work, runCtx, c, entry, err)
+	return q.finish(base, handlers, runCtx, c, entry, err)
 }
 
-// runInTransaction runs a handler that works inside the transaction that deletes its job.
+// runInTransaction runs a handler that works inside the transaction that deletes its job, with the unit of work of the kind's
+// module. The unit ends when the handler returns, and the transaction is checked before the job is deleted: one that wrote a row
+// behind the wall and recorded nothing rolls back (work.ErrUnrecorded) and counts as a failed attempt.
 func (q *Queue) runInTransaction(runCtx context.Context, c *claimed, entry kindEntry, lease Lease) error {
 	return tenancy.InOrg(runCtx, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		if err := lease.Fenced(ctx, tx); err != nil {
 			return err
 		}
-		herr := q.callHandler(ctx, entry.handler, tx, lease, c)
+		herr := q.inUnit(ctx, tx, c, entry.module, func(ctx context.Context, u *work.Unit) error {
+			return q.runHandler(ctx, c.kind, func(ctx context.Context) error {
+				if entry.unit != nil {
+					return entry.unit(ctx, u, c.payload)
+				}
+				return entry.handler(ctx, tx, lease, c.payload)
+			})
+		})
 		stopSchedule := errors.Is(herr, ErrStopSchedule)
 		if herr != nil && !stopSchedule {
 			return herr
@@ -144,17 +154,36 @@ func (q *Queue) runInTransaction(runCtx context.Context, c *claimed, entry kindE
 	})
 }
 
+// inUnit begins the unit of work of a job in its transaction, runs fn with it, ends it, and checks the transaction (work.End). An
+// error of fn (ErrStopSchedule too) is returned after the check, so a run that stops its schedule still recorded what it changed.
+func (q *Queue) inUnit(ctx context.Context, tx tenancy.Tx, c *claimed, module string, fn func(ctx context.Context, u *work.Unit) error) error {
+	uctx, u, end, err := work.Begin(ctx, work.Start{
+		Scope: c.scope, Tx: tx, Module: module, Recorder: q.cfg.Recorder, Checker: q.cfg.Units, Clock: q.cfg.Clock,
+	})
+	if err != nil {
+		return err
+	}
+	herr := fn(uctx, u)
+	end.Close()
+	if herr != nil && !errors.Is(herr, ErrStopSchedule) {
+		return herr
+	}
+	if _, err = end.Check(ctx); err != nil {
+		return err
+	}
+	return herr
+}
+
 // runLong runs a handler of the long form with no transaction held, then the short transaction that records its result and
-// deletes the job. The record has its own time (RecordTimeout), whatever is left of the run's.
-func (q *Queue) runLong(runCtx, work context.Context, c *claimed, entry kindEntry, lease Lease) error {
-	var rec Record
-	herr := q.runHandler(runCtx, c.kind, func(ctx context.Context) (err error) {
-		rec, err = entry.long(ctx, lease, c.payload)
+// deletes the job. The record has its own time (RecordTimeout), whatever is left of the run's, and its own unit of work.
+func (q *Queue) runLong(runCtx, jobCtx context.Context, c *claimed, entry kindEntry, lease Lease) error {
+	herr := q.runHandler(runCtx, c.kind, func(ctx context.Context) error {
+		rec, err := callLong(ctx, entry, lease, c)
+		if err == nil || errors.Is(err, ErrStopSchedule) {
+			c.record = rec
+		}
 		return err
 	})
-	if herr == nil || errors.Is(herr, ErrStopSchedule) {
-		c.record = rec
-	}
 	stopSchedule := errors.Is(herr, ErrStopSchedule)
 	if herr != nil && !stopSchedule {
 		return herr
@@ -162,19 +191,36 @@ func (q *Queue) runLong(runCtx, work context.Context, c *claimed, entry kindEntr
 	if err := context.Cause(runCtx); err != nil {
 		return err
 	}
-	recCtx, stop := context.WithTimeout(asJob(work, c.kind, c.id), RecordTimeout)
+	recCtx, stop := context.WithTimeout(asJob(jobCtx, c.kind, c.id), RecordTimeout)
 	defer stop()
 	return tenancy.InOrg(recCtx, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		if err := lease.Fenced(ctx, tx); err != nil {
 			return err
 		}
 		if c.record != nil {
-			if err := c.record(ctx, tx); err != nil {
-				return err
+			rerr := q.inUnit(ctx, tx, c, entry.module, func(ctx context.Context, u *work.Unit) error { return c.record(ctx, tx, u) })
+			if rerr != nil {
+				return rerr
 			}
 		}
 		return q.complete(ctx, tx, c, entry, stopSchedule)
 	})
+}
+
+// callLong runs the slow part of a job of the long form, in whichever form it was registered, and returns its record.
+func callLong(ctx context.Context, entry kindEntry, lease Lease, c *claimed) (func(ctx context.Context, tx tenancy.Tx, u *work.Unit) error, error) {
+	if entry.unitLng != nil {
+		rec, err := entry.unitLng(ctx, work.NewRef(c.scope, c.id, c.kind, c.attempt), c.payload)
+		if rec == nil {
+			return nil, err
+		}
+		return func(ctx context.Context, _ tenancy.Tx, u *work.Unit) error { return rec(ctx, u) }, err
+	}
+	rec, err := entry.long(ctx, lease, c.payload)
+	if rec == nil {
+		return nil, err
+	}
+	return func(ctx context.Context, tx tenancy.Tx, _ *work.Unit) error { return rec(ctx, tx) }, err
 }
 
 // complete deletes the job in the transaction that holds what it wrote, makes the next run of a schedule and wakes the
@@ -224,12 +270,6 @@ func (q *Queue) ended(ctx context.Context, tx tenancy.Tx, c *claimed) error {
 	return q.wake(ctx, jq, org, true, true, nil, 0)
 }
 
-// callHandler runs the handler on a task of its own, so that a panic comes back as an error of the run, which rolls the
-// transaction back and counts as a failed attempt.
-func (q *Queue) callHandler(ctx context.Context, h Handler, tx tenancy.Tx, lease Lease, c *claimed) error {
-	return q.runHandler(ctx, c.kind, func(ctx context.Context) error { return h(ctx, tx, lease, c.payload) })
-}
-
 // enqueueNext makes the next run of a per-Organization schedule, at the next whole period, in the transaction that ends this one.
 func (q *Queue) enqueueNext(ctx context.Context, tx tenancy.Tx, c *claimed, entry kindEntry) error {
 	now, err := q.databaseNow(ctx, jobsdb.New(tx))
@@ -241,7 +281,7 @@ func (q *Queue) enqueueNext(ctx context.Context, tx tenancy.Tx, c *claimed, entr
 }
 
 // finish says how a run ended and writes down what the end needs.
-func (q *Queue) finish(base, work, run context.Context, c *claimed, entry kindEntry, err error) Outcome {
+func (q *Queue) finish(base, handlers, run context.Context, c *claimed, entry kindEntry, err error) Outcome {
 	switch {
 	case err == nil || errors.Is(err, ErrStopSchedule):
 		return Succeeded
@@ -255,7 +295,7 @@ func (q *Queue) finish(base, work, run context.Context, c *claimed, entry kindEn
 		// it as soon as it can (a lease that ends first still hands the job back, but counts the attempt).
 		q.owe(c)
 		return Held
-	case work.Err() != nil && base.Err() == nil:
+	case handlers.Err() != nil && base.Err() == nil:
 		q.release(base, c)
 		return Released
 	case base.Err() != nil:

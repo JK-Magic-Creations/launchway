@@ -21,9 +21,9 @@ Two packages export the job queue. `kernel/jobs` is what a module imports. `kern
 |---|---|---|
 | `Lease` | `operate.Lease` | The claim handed to a handler: `Scope`, `Job`, `Name`, `Fence`, `Attempt`; methods `Fenced`, `Progress` |
 | `JobID` | `operate.JobID` (`uuid.UUID`) | The id of a job, version 7 |
-| `Handler` | `operate.Handler` | A handler that runs in a transaction |
-| `LongHandler` | `operate.LongHandler` | A handler that runs with no transaction |
-| `Record` | `operate.Record` | The short transaction that ends a long job |
+| `Handler` | `operate.Handler` | `func(ctx, *work.Unit, payload []byte) error`: a handler that runs in a unit of work |
+| `LongHandler` | `operate.LongHandler` | `func(ctx, work.Ref, payload []byte) (Record, error)`: a handler that runs with no transaction |
+| `Record` | `operate.Record` | `func(ctx, *work.Unit) error`: the short unit of work that ends a long job |
 | `KindOptions` | `operate.KindOptions` | `Version`, `MinVersion`, `Timeout` of a kind |
 | `Option` | `operate.Option` | An option of `Enqueue` |
 | `Stats` | `operate.Stats` | Counts of the jobs of one Organization |
@@ -78,14 +78,14 @@ Two packages export the job queue. `kernel/jobs` is what a module imports. `kern
 
 | Method | Meaning |
 |---|---|
-| `Register(kind string, h Handler, opts KindOptions) error` | A handler that runs in the Organization's transaction |
-| `RegisterLong(kind string, h LongHandler, opts KindOptions) error` | A handler that runs with no transaction and returns a `Record` |
+| `Register(module, kind string, h Handler, opts KindOptions) error` | A handler that runs in a unit of work of the module (`work.Unit`) in the Organization's transaction; the kind starts with the module's name and a dot |
+| `RegisterLong(module, kind string, h LongHandler, opts KindOptions) error` | A handler that runs with no transaction, given the job's `work.Ref`, and returns a `Record` that runs in a unit of work of the module |
 | `EveryOrganization(kind string, period time.Duration) error` | A schedule of each subscribed Organization, by period |
 | `EveryOrganizationAt(kind, at, zone string) error` | A daily schedule of each subscribed Organization at `HH:MM` in a time zone |
 
 ### Methods of `Queue`
 
-Each takes the caller's transaction `tx` and the `scope` of its Organization, and returns `ErrWrongOrganization` when they differ.
+Each but `EnqueueFor` takes the caller's transaction `tx` and the `scope` of its Organization, and returns `ErrWrongOrganization` when they differ; `EnqueueFor` takes a unit of work.
 
 | Method | Returns | Meaning |
 |---|---|---|
@@ -97,6 +97,7 @@ Each takes the caller's transaction `tx` and the `scope` of its Organization, an
 | `Stuck(ctx, tx, scope, after, n)` | `[]Stuck, error` | Failed and parked jobs, and those held back for a fault of the key service (with `HeldBy`, `Holds`, `FirstHeldAt`), after an id, in id order, at most `n` and at most 500 |
 | `Subscribe(ctx, tx, scope, kind)` | `error` | Starts the Organization's schedule for the kind, with `DedupKey("every")` |
 | `Unsubscribe(ctx, tx, scope, kind)` | `error` | Ends it |
+| `EnqueueFor(ctx, u, kind, payload, opts...)` | `JobID, error` | Adds a job of the unit's own module in the unit's transaction; a kind of another module is `ErrInvalid` |
 
 ## kernel/jobs/operate
 
@@ -188,7 +189,7 @@ type CellFunc func(ctx context.Context, lease Lease) error
 
 | Type | Runs | Ends |
 |---|---|---|
-| `Handler` | In a transaction bound to the job's Organization, after the fence was checked. | Returning nil deletes the job in the same transaction. |
+| `Handler` | In a unit of work of the kind's module, in a transaction bound to the job's Organization, after the fence was checked. | Returning nil deletes the job in the same transaction, once the end of the unit passed. |
 | `LongHandler` | With no transaction. | A nil `Record` deletes the job. |
 | `CellFunc` | Bound to no Organization. It opens its own transactions through the scope of each Organization it serves and calls `Fenced` inside them. | Its `ctx` ends when the lease is lost or the server stops. |
 

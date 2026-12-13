@@ -71,6 +71,13 @@ func DefaultKinds() []KindDecl {
 
 var kindName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
+// CheckKinds checks declarations of kinds as the service does when it is made: names, classes, sealing and the lifetime and undo
+// policy. The kernel checks a module's kinds with it when the module is loaded, before any service is made.
+func CheckKinds(list []KindDecl) error {
+	_, err := newKinds(list)
+	return err
+}
+
 // kinds is the set of declared kinds.
 type kinds map[string]KindDecl
 

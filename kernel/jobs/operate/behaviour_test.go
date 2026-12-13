@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -50,9 +51,9 @@ func (w *world) stuck(scope tenancy.Scope) []Stuck {
 	return s
 }
 
-func register(t *testing.T, w *world, kind string, h Handler, opts KindOptions) {
+func register(t *testing.T, w *world, kind string, h txHandler, opts KindOptions) {
 	t.Helper()
-	if err := w.reg.Register(kind, h, opts); err != nil {
+	if err := w.reg.register(kind, h, opts); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -244,10 +245,10 @@ func TestAJobOfAnUnknownKindOrVersionIsHandedBackForAnotherServerAndParkedWithAR
 		t.Fatalf("parked at once: %+v, %+v", st, w.stats(a))
 	}
 	reg := NewRegistry()
-	if err := reg.Register("ghost", noteHandler(&runs), KindOptions{}); err != nil {
+	if err := reg.register("ghost", noteHandler(&runs), KindOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	newer, err := NewQueue(Config{Cell: w.cell, Registry: reg, Crypt: w.keys, Clock: w.clock, StateClock: w.clock, Server: "newer", Poll: time.Millisecond})
+	newer, err := NewQueue(Config{Cell: w.cell, Registry: reg, Crypt: w.keys, Recorder: entry.Memory(), Units: w.units, Clock: w.clock, StateClock: w.clock, Server: "newer", Poll: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,10 +2,13 @@ package jobs
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // What a handler is given, and what it returns.
@@ -106,14 +109,15 @@ type Registry struct{ r *operate.Registry }
 // RegistryOf is the registry the operator made, seen through what a module may use.
 func RegistryOf(r *operate.Registry) *Registry { return &Registry{r: r} }
 
-// Register adds a kind of job whose handler works inside a transaction.
-func (r *Registry) Register(kind string, h Handler, opts KindOptions) error {
-	return r.r.Register(kind, h, opts)
+// Register adds a kind of job owned by module, whose handler works inside a transaction with the module's unit of work. The kind
+// starts with the module's name and a dot.
+func (r *Registry) Register(module, kind string, h Handler, opts KindOptions) error {
+	return r.r.Register(module, kind, h, opts)
 }
 
-// RegisterLong adds a kind of job whose handler works with no transaction and returns the short write of its result.
-func (r *Registry) RegisterLong(kind string, h LongHandler, opts KindOptions) error {
-	return r.r.RegisterLong(kind, h, opts)
+// RegisterLong adds a kind of job of the long form owned by module: slow work outside any transaction, then a short unit of work.
+func (r *Registry) RegisterLong(module, kind string, h LongHandler, opts KindOptions) error {
+	return r.r.RegisterLong(module, kind, h, opts)
 }
 
 // EveryOrganization makes a kind a schedule of its own for each Organization that subscribes (Queue.Subscribe).
@@ -170,4 +174,18 @@ func (q *Queue) Subscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 // Unsubscribe ends the Organization's schedule of a kind.
 func (q *Queue) Unsubscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string) error {
 	return q.q.Unsubscribe(ctx, tx, scope, kind)
+}
+
+// EnqueueFor adds a job of kind to the queue of the unit's Organization, in the unit's transaction: it is claimed only when the
+// unit's work commits. A unit enqueues only its own module's kinds (ErrInvalid otherwise), so a module cannot start another's
+// work.
+func (q *Queue) EnqueueFor(ctx context.Context, u *work.Unit, kind string, payload any, opts ...Option) (JobID, error) {
+	if !strings.HasPrefix(kind, u.Module()+".") {
+		return JobID{}, fmt.Errorf("%w: kind %q is not of module %q", ErrInvalid, kind, u.Module())
+	}
+	ctx, k, err := u.Kernel(ctx)
+	if err != nil {
+		return JobID{}, err
+	}
+	return q.q.Enqueue(ctx, k.Tx, k.Scope, kind, payload, opts...)
 }

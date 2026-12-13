@@ -101,7 +101,7 @@ func Kinds() []entry.Spec {
 }
 
 // DeclareKinds declares the part's kinds of entry in the registry the program's Recorder is made with.
-func DeclareKinds(r *entry.Registry) error { return r.Declare("blob", Kinds()...) }
+func DeclareKinds(r *entry.Registry) error { return r.Declare(part, Kinds()...) }
 
 // event is one change to record. The zero values of the facts are left out.
 type event struct {

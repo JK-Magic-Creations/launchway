@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -17,16 +18,16 @@ func TestARegistryRefusesWhatItCannotRun(t *testing.T) {
 	h := func(context.Context, tenancy.Tx, Lease, []byte) error { return nil }
 	run := func(context.Context, Lease) error { return nil }
 	for name, err := range map[string]error{
-		"empty kind":           r.Register("", h, KindOptions{}),
-		"no handler":           r.Register("a", nil, KindOptions{}),
-		"bad versions":         r.Register("b", h, KindOptions{Version: 1, MinVersion: 2}),
-		"a name with a space":  r.Register("a b", h, KindOptions{}),
+		"empty kind":           r.register("", h, KindOptions{}),
+		"no handler":           r.register("a", nil, KindOptions{}),
+		"bad versions":         r.register("b", h, KindOptions{Version: 1, MinVersion: 2}),
+		"a name with a space":  r.register("a b", h, KindOptions{}),
 		"short period":         r.Every("fast", time.Millisecond, run),
 		"no function":          r.Every("nofunc", time.Minute, nil),
 		"singleton no func":    r.Singleton("single", nil),
 		"unknown kind":         r.EveryOrganization("nothing", time.Minute),
-		"overlong name":        r.Register(strings.Repeat("x", 200), h, KindOptions{}),
-		"uppercase kind":       r.Register("Kind", h, KindOptions{}),
+		"overlong name":        r.register(strings.Repeat("x", 200), h, KindOptions{}),
+		"uppercase kind":       r.register("Kind", h, KindOptions{}),
 		"another bad":          r.Every("", time.Minute, run),
 		"singleton empty name": r.Singleton("", run),
 	} {
@@ -34,10 +35,10 @@ func TestARegistryRefusesWhatItCannotRun(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := r.Register("ok", h, KindOptions{}); err != nil {
+	if err := r.register("ok", h, KindOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Register("ok", h, KindOptions{}); !errors.Is(err, ErrDuplicateName) {
+	if err := r.register("ok", h, KindOptions{}); !errors.Is(err, ErrDuplicateName) {
 		t.Errorf("a kind twice: %v", err)
 	}
 	if err := r.EveryOrganization("ok", time.Millisecond); !errors.Is(err, ErrInvalid) {
@@ -59,17 +60,20 @@ func TestARegistryRefusesWhatItCannotRun(t *testing.T) {
 
 func TestAQueueNeedsItsPartsAndSealsTheRegistry(t *testing.T) {
 	w := newWorld(t, nil, nil)
+	rec := entry.Memory()
 	for name, cfg := range map[string]Config{
-		"no cell":     {Registry: w.reg, Crypt: w.keys, Clock: w.clock},
-		"no registry": {Cell: w.cell, Crypt: w.keys, Clock: w.clock},
-		"no keys":     {Cell: w.cell, Registry: w.reg, Clock: w.clock},
-		"no clock":    {Cell: w.cell, Registry: w.reg},
+		"no cell":        {Registry: w.reg, Crypt: w.keys, Clock: w.clock, Recorder: rec, Units: w.units},
+		"no registry":    {Cell: w.cell, Crypt: w.keys, Clock: w.clock, Recorder: rec, Units: w.units},
+		"no keys":        {Cell: w.cell, Registry: w.reg, Clock: w.clock, Recorder: rec, Units: w.units},
+		"no clock":       {Cell: w.cell, Registry: w.reg, Crypt: w.keys, Recorder: rec, Units: w.units},
+		"no recorder":    {Cell: w.cell, Registry: w.reg, Crypt: w.keys, Clock: w.clock, Units: w.units},
+		"no end checker": {Cell: w.cell, Registry: w.reg, Crypt: w.keys, Clock: w.clock, Recorder: rec},
 	} {
 		if _, err := NewQueue(cfg); err == nil {
 			t.Errorf("%s: a queue was made", name)
 		}
 	}
-	if err := w.reg.Register("late", func(context.Context, tenancy.Tx, Lease, []byte) error { return nil }, KindOptions{}); !errors.Is(err, ErrSealed) {
+	if err := w.reg.register("late", func(context.Context, tenancy.Tx, Lease, []byte) error { return nil }, KindOptions{}); !errors.Is(err, ErrSealed) {
 		t.Errorf("registering after the queue was made: %v", err)
 	}
 	if err := w.reg.EveryOrganization("late", time.Minute); !errors.Is(err, ErrSealed) {

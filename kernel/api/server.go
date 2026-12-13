@@ -20,6 +20,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 //go:embed core.yaml
@@ -87,6 +88,9 @@ type Config struct {
 	// and denials are recorded through it. Required; the kinds it writes for the API part must be declared in its registry
 	// (DeclareKinds) before it is made. Tests use entry.Memory.
 	Recorder entry.Recorder
+	// Units is the end check of the units of work handlers are given (work.NewChecker): a transaction that wrote a row behind
+	// the wall and recorded nothing does not commit. Required when an operation inside an Organization can change something.
+	Units *work.Checker
 	// Crypt seals the answers kept under idempotency keys with the Organization's key. Required when an operation inside an
 	// Organization takes an idempotency key.
 	Crypt *crypt.Service
@@ -169,7 +173,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
 	cfg = withDefaults(cfg)
-	doc, err := buildContract(cfg)
+	doc, owners, err := buildContract(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +181,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	if err = registerAll(reg, cfg, doc); err != nil {
 		return nil, err
 	}
-	if err = reg.verify(doc); err != nil {
+	if err = reg.verify(doc, owners); err != nil {
 		return nil, err
 	}
 	answerCol, err := crypt.SealedColumn("kernel.idempotency_keys", "answer_sealed")
@@ -241,34 +245,67 @@ func withDefaults(cfg Config) Config {
 	return cfg
 }
 
-func buildContract(cfg Config) (*contract.Document, error) {
+// buildContract merges the core and the modules' fragments into the one contract and lints it. It also says which module owns
+// each operation: the one whose fragment declares it (the core's belong to the API part).
+func buildContract(cfg Config) (*contract.Document, map[string]string, error) {
 	core := CoreContract()
 	if cfg.Core != nil {
 		core = *cfg.Core
 	}
 	frags := make([]contract.Fragment, 0, len(cfg.Modules)+1)
+	names := make([]string, 0, len(cfg.Modules)+1)
 	for _, m := range cfg.Modules {
 		f := m.Contract()
 		f.Identity = false
-		frags = append(frags, f)
+		frags, names = append(frags, f), append(names, m.Name())
 	}
 	if cfg.Identity != nil {
 		f := cfg.Identity.Contract()
 		f.Identity = true
-		frags = append(frags, f)
+		frags, names = append(frags, f), append(names, cfg.Identity.Name())
 	}
 	doc, err := contract.Merge(core, frags...)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
 	if findings := doc.Lint(); len(findings) > 0 {
 		parts := make([]string, 0, len(findings))
 		for _, f := range findings {
 			parts = append(parts, f.String())
 		}
-		return nil, fmt.Errorf("%w: the contract is not good enough: %s", ErrConfig, strings.Join(parts, "; "))
+		return nil, nil, fmt.Errorf("%w: the contract is not good enough: %s", ErrConfig, strings.Join(parts, "; "))
 	}
-	return doc, nil
+	owners, err := ownersOf(core, frags, names)
+	if err != nil {
+		return nil, nil, err
+	}
+	return doc, owners, nil
+}
+
+// ownersOf names the owner of every operation: the core's operations are the API part's, a module's are those its fragment adds
+// to the core's (each fragment merged alone with the core, which the merge of all of them has already proved disjoint). names[i]
+// is the module of frags[i].
+func ownersOf(core contract.Fragment, frags []contract.Fragment, names []string) (map[string]string, error) {
+	base, err := contract.Merge(core)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+	owners := map[string]string{}
+	for _, op := range base.Operations() {
+		owners[op.ID] = corePart
+	}
+	for i, f := range frags {
+		alone, merr := contract.Merge(core, f)
+		if merr != nil {
+			return nil, fmt.Errorf("%w: module %s: %w", ErrConfig, names[i], merr)
+		}
+		for _, op := range alone.Operations() {
+			if _, core := owners[op.ID]; !core {
+				owners[op.ID] = names[i]
+			}
+		}
+	}
+	return owners, nil
 }
 
 // ConnectionLimits are the times the server allows a connection, whatever the route: to send the headers, to send the whole
@@ -286,6 +323,23 @@ func (s *Server) ConnectionLimits() ConnectionLimits {
 // Contract returns the merged document the server serves and enforces.
 func (s *Server) Contract() *contract.Document { return s.doc }
 
+// serves refuses an operation the config lacks a part for.
+func (c Config) serves(op contract.Operation) error {
+	switch {
+	case op.Scope == "global" && !op.Safe() && c.Platform == nil:
+		return fmt.Errorf("%w: operation %s changes something outside an Organization and the config has no Platform", ErrConfig, op.ID)
+	case op.Scope != "organization":
+		return nil
+	case c.Organizations == nil:
+		return fmt.Errorf("%w: operation %s is inside an Organization and the config has no Organizations", ErrConfig, op.ID)
+	case op.Idempotency != "none" && c.Crypt == nil:
+		return fmt.Errorf("%w: operation %s takes an idempotency key and the config has no Crypt to seal its answer", ErrConfig, op.ID)
+	case (!op.Safe() || op.Stream != nil) && c.Units == nil:
+		return fmt.Errorf("%w: operation %s can change an Organization's data and the config has no Units to check its unit of work", ErrConfig, op.ID)
+	}
+	return nil
+}
+
 func (s *Server) buildRoutes(reg *Registry) error {
 	s.routes = map[int][]*route{}
 	for _, op := range s.doc.Operations() {
@@ -293,14 +347,8 @@ func (s *Server) buildRoutes(reg *Registry) error {
 		if !ok {
 			return fmt.Errorf("%w: operation %s names the class %q, which is not declared", ErrConfig, op.ID, op.Class)
 		}
-		if op.Scope == "global" && !op.Safe() && s.cfg.Platform == nil {
-			return fmt.Errorf("%w: operation %s changes something outside an Organization and the config has no Platform", ErrConfig, op.ID)
-		}
-		if op.Scope == "organization" && s.cfg.Organizations == nil {
-			return fmt.Errorf("%w: operation %s is inside an Organization and the config has no Organizations", ErrConfig, op.ID)
-		}
-		if op.Scope == "organization" && op.Idempotency != "none" && s.cfg.Crypt == nil {
-			return fmt.Errorf("%w: operation %s takes an idempotency key and the config has no Crypt to seal its answer", ErrConfig, op.ID)
+		if err := s.cfg.serves(op); err != nil {
+			return err
 		}
 		rt := &route{op: op, class: class, bind: reg.bindings[op.ID], segs: op.Segments(), timeout: time.Duration(class.TimeoutMS) * time.Millisecond, stream: op.Stream}
 		if op.Scope == "global" && !op.Safe() {

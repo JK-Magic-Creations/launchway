@@ -25,6 +25,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
@@ -294,7 +295,10 @@ func after(page api.PageRequest, row []string) bool {
 	return row[0] > page.After[0]
 }
 
-func (m *things) create(_ context.Context, call *api.OrgCall, in newThing) (thing, error) {
+// thingCreated is the entry a new thing leaves: the things are kept in memory, so the entry is the change the transaction makes.
+const thingCreated entry.Kind = "things.created"
+
+func (m *things) create(ctx context.Context, call *api.OrgCall, in newThing) (thing, error) {
 	m.created.Add(1)
 	switch in.Name {
 	case "fail":
@@ -320,8 +324,11 @@ func (m *things) create(_ context.Context, call *api.OrgCall, in newThing) (thin
 	case "revoked":
 		return thing{}, fmt.Errorf("the credential was revoked meanwhile: %w", api.ErrUnauthenticated)
 	}
+	if err := call.Unit.Record(ctx, entry.Entry{Kind: thingCreated, Target: entry.Ref{Kind: "things.thing", ID: uuid.NewSHA1(uuid.NameSpaceURL, []byte(in.Name))}}); err != nil {
+		return thing{}, err
+	}
 	call.SetStatus(http.StatusCreated)
-	call.SetLocation("/v1/organizations/" + call.Scope.Organization().Slug() + "/things/" + thingNamed(in.Name, 0).ID)
+	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/things/" + thingNamed(in.Name, 0).ID)
 	return thingNamed(in.Name, 0), nil
 }
 
@@ -435,7 +442,8 @@ func newWorld(t *testing.T, opts options) *world {
 		crypttest.Provision(t, keys, admin.OrgScope(org))
 	}
 	rec := entry.Memory()
-	if err := api.DeclareKinds(rec.Registry()); err != nil {
+	if err := errors.Join(api.DeclareKinds(rec.Registry()), rec.Registry().Declare("things", entry.Spec{Kind: thingCreated, Explain: "A thing was made."}),
+		rec.Registry().Declare("widgets", widgetKinds()...)); err != nil {
 		t.Fatal(err)
 	}
 	w := &world{t: t, cell: cell, rec: rec, keys: keys, denialPace: wait.NewFakePacer(), clk: clock.NewFake(time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)), audit: &recorder{phases: make(chan api.AuditRecord, 64)}, creds: &sync.Map{}}
@@ -451,7 +459,7 @@ func newWorld(t *testing.T, opts options) *world {
 	cfg := api.Config{
 		Modules:       append([]api.Module{relay{}, w.things}, opts.modules...),
 		Organizations: w.orgs, Authenticator: bearer{known: w.creds}, Authorizer: w.authz,
-		Auditor: w.audit, Limiter: opts.limiter, Ready: opts.ready, Clock: w.clk, Pause: w.pause, Platform: api.CellPlatform(cell), Recorder: rec, Crypt: keys, DenialPacer: w.denialPace, StreamGrace: streamGrace, Jobs: w.subs, Metrics: w.metrics,
+		Auditor: w.audit, Limiter: opts.limiter, Ready: opts.ready, Clock: w.clk, Pause: w.pause, Platform: api.CellPlatform(cell), Recorder: rec, Units: worktest.Checker(t, cell), Crypt: keys, DenialPacer: w.denialPace, StreamGrace: streamGrace, Jobs: w.subs, Metrics: w.metrics,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 	}
 	if opts.shortTimeout {
@@ -595,16 +603,16 @@ func (relay) Register(r *api.Registry) error {
 		return err
 	}
 	if err := api.HandleOrg(r, "whoami", func(_ context.Context, call *api.OrgCall, _ api.None) (who, error) {
-		org := call.Scope.Organization()
-		call.SetETag(api.ETagOf(nameOf(call.Principal.ID), org.ID().String(), org.Slug()))
+		id, slug := call.Unit.Organization().String(), call.Unit.Slug()
+		call.SetETag(api.ETagOf(nameOf(call.Principal.ID), id, slug))
 		out := who{Principal: nameOf(call.Principal.ID)}
-		out.Organization.ID, out.Organization.Slug = org.ID().String(), org.Slug()
+		out.Organization.ID, out.Organization.Slug = id, slug
 		return out, nil
 	}); err != nil {
 		return err
 	}
 	if err := api.HandleOrg(r, "echo", func(_ context.Context, call *api.OrgCall, in echoIn) (echoOut, error) {
-		return echoOut{Message: in.Message, Organization: call.Scope.Organization().Slug(), Principal: nameOf(call.Principal.ID)}, nil
+		return echoOut{Message: in.Message, Organization: call.Unit.Slug(), Principal: nameOf(call.Principal.ID)}, nil
 	}); err != nil {
 		return err
 	}

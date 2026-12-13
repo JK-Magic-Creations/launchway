@@ -207,12 +207,13 @@ func (p principals) Authenticate(ctx context.Context, r *http.Request) (api.Prin
 	return who, nil
 }
 
-// entriesOf are the ledger entries of one request that committed, in every Organization.
+// entriesOf are the entries the door ended the calls of one request with (entry.CallKind), committed, in every Organization: a
+// module's own entries of the same request are not among them.
 func (w *world) entriesOf(requestID string) []entry.Row {
 	w.t.Helper()
 	var out []entry.Row
 	for _, r := range w.rec.Entries() {
-		if r.Request == requestID {
+		if r.Request == requestID && r.Kind == entry.CallKind {
 			out = append(out, r)
 		}
 	}

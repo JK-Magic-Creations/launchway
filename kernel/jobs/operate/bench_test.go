@@ -12,11 +12,14 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // The absolute figures of the queue, in jobs a second. They are not asserted by `make check` (the tests there count trips to the
@@ -49,21 +52,23 @@ func baselineOf(b *testing.B, name string) float64 {
 
 // benchWorld is a cell, a queue and a counting handler for a benchmark.
 type benchWorld struct {
-	b    *testing.B
-	cell *admin.Cell
-	keys *crypt.Service
-	reg  *Registry
-	done atomic.Int64
-	all  chan struct{}
-	goal atomic.Int64
-	pace time.Duration
+	b     *testing.B
+	cell  *admin.Cell
+	keys  *crypt.Service
+	reg   *Registry
+	units *work.Checker
+	done  atomic.Int64
+	all   chan struct{}
+	goal  atomic.Int64
+	pace  time.Duration
 }
 
 func newBenchWorld(b *testing.B, pace time.Duration) *benchWorld {
 	b.Helper()
 	w := &benchWorld{b: b, reg: NewRegistry(), pace: pace, keys: crypttest.New(b)}
 	w.cell, _ = wall.NewCellWith(b, wall.Pool{MaxConns: 160, Participants: []tenancy.Participant{w.keys.Participant()}}, wall.SourceOf(example.Name, example.Migrations()))
-	err := w.reg.Register("tick", func(ctx context.Context, _ tenancy.Tx, _ Lease, _ []byte) error {
+	w.units = worktest.Checker(b, w.cell)
+	err := w.reg.register("tick", func(ctx context.Context, _ tenancy.Tx, _ Lease, _ []byte) error {
 		if w.pace > 0 {
 			if werr := wait.For(ctx, "a handler that takes a few milliseconds", w.pace); werr != nil {
 				return werr
@@ -82,7 +87,7 @@ func newBenchWorld(b *testing.B, pace time.Duration) *benchWorld {
 
 func (w *benchWorld) queue(name string, tune func(c *Config)) *Queue {
 	w.b.Helper()
-	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Clock: clock.NewFake(start), Server: name, Pool: 160, Poll: 5 * time.Millisecond, Tick: 50 * time.Millisecond}
+	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Recorder: entry.Memory(), Units: w.units, Clock: clock.NewFake(start), Server: name, Pool: 160, Poll: 5 * time.Millisecond, Tick: 50 * time.Millisecond}
 	tune(&cfg)
 	q, err := NewQueue(cfg)
 	if err != nil {

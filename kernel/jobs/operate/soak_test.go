@@ -103,7 +103,7 @@ func (s *soak) handler(ctx context.Context, tx tenancy.Tx, lease Lease, payload 
 }
 
 // longHandler is a job that takes a little while and holds no transaction.
-func (s *soak) longHandler(ctx context.Context, _ Lease, payload []byte) (Record, error) {
+func (s *soak) longHandler(ctx context.Context, _ Lease, payload []byte) (txRecord, error) {
 	var n int
 	if err := json.Unmarshal(payload, &n); err != nil {
 		return nil, err
@@ -120,7 +120,7 @@ func (s *soak) longHandler(ctx context.Context, _ Lease, payload []byte) (Record
 
 // pinHandler holds the worker that runs it, for as long as the server lives, the first time it runs: the server it is on is
 // saturated until it is killed. The runs after it (by the server that takes the job when the lease of the killed one ends) end at once.
-func (s *soak) pinHandler(ctx context.Context, _ Lease, _ []byte) (Record, error) {
+func (s *soak) pinHandler(ctx context.Context, _ Lease, _ []byte) (txRecord, error) {
 	if s.pins.Add(1) > 1 {
 		return nil, nil
 	}
@@ -171,8 +171,8 @@ func TestRandomRequestsServersKilledFoldsAndSuspensionsLoseNoJobAndLeaveTheCount
 		longCommitted: map[int]bool{}, longRan: map[int]int{}, pinStarted: make(chan struct{}), cancels: map[*Running]context.CancelFunc{}}
 	w := newWorldIn(t, wall.Pool{MaxConns: 150}, func(w *world) {
 		register(t, w, "work", s.handler, KindOptions{})
-		for kind, handler := range map[string]LongHandler{"long": s.longHandler, "pin": s.pinHandler} {
-			if err := w.reg.RegisterLong(kind, handler, KindOptions{Timeout: time.Minute}); err != nil {
+		for kind, handler := range map[string]longTx{"long": s.longHandler, "pin": s.pinHandler} {
+			if err := w.reg.registerLong(kind, handler, KindOptions{Timeout: time.Minute}); err != nil {
 				t.Fatal(err)
 			}
 		}

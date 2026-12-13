@@ -35,7 +35,7 @@ func TestAJobsEntryIsTheSystemsByWayOfTheJob(t *testing.T) {
 			recordErr = rec.Record(ctx, tx, lease.Scope, entry.Entry{Kind: jobDone, Target: entry.Ref{Kind: "jobs.job", ID: lease.Job}})
 			return recordErr
 		}
-		if err = w.reg.Register("record", handler, KindOptions{}); err != nil {
+		if err = w.reg.register("record", handler, KindOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}, nil)
@@ -72,13 +72,13 @@ func TestTheRecordOfALongJobIsTheSystemsByWayOfTheJob(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		long := func(_ context.Context, lease Lease, _ []byte) (Record, error) {
+		long := func(_ context.Context, lease Lease, _ []byte) (txRecord, error) {
 			return func(ctx context.Context, tx tenancy.Tx) error {
 				recordErr = rec.Record(ctx, tx, lease.Scope, entry.Entry{Kind: jobDone, Target: entry.Ref{Kind: "jobs.job", ID: lease.Job}})
 				return recordErr
 			}, nil
 		}
-		if err = w.reg.RegisterLong("long-record", long, KindOptions{}); err != nil {
+		if err = w.reg.registerLong("long-record", long, KindOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}, nil)
@@ -102,11 +102,11 @@ func TestTheRecordOfALongJobIsTheSystemsByWayOfTheJob(t *testing.T) {
 func TestTheGlobalWorkOfAJobIsRecordedInTheJobsName(t *testing.T) {
 	var globalErr error
 	w := newWorld(t, func(w *world) {
-		long := func(ctx context.Context, _ Lease, _ []byte) (Record, error) {
+		long := func(ctx context.Context, _ Lease, _ []byte) (txRecord, error) {
 			globalErr = admin.Global(ctx, w.cell, "jobs.test_global", func(context.Context, tenancy.Tx) error { return nil })
 			return func(context.Context, tenancy.Tx) error { return nil }, globalErr
 		}
-		if err := w.reg.RegisterLong("global-work", long, KindOptions{}); err != nil {
+		if err := w.reg.registerLong("global-work", long, KindOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}, nil)

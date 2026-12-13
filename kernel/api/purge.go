@@ -9,6 +9,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 const (
@@ -38,7 +39,7 @@ func RegisterJobs(reg *jobs.Registry, clk clock.Clock, every time.Duration) erro
 	if every <= 0 {
 		every = DefaultPurgeEvery
 	}
-	if err := reg.Register(PurgeKind, PurgeExpiredKeys(clk), jobs.KindOptions{}); err != nil {
+	if err := reg.Register(corePart, PurgeKind, PurgeExpiredKeys(clk), jobs.KindOptions{}); err != nil {
 		return fmt.Errorf("api: register the purge of idempotency keys: %w", err)
 	}
 	if err := reg.EveryOrganization(PurgeKind, every); err != nil {
@@ -51,9 +52,8 @@ func RegisterJobs(reg *jobs.Registry, clk clock.Clock, every time.Duration) erro
 // the clock given), skipping a row another transaction holds, so it never queues behind a request. The rest is removed by the
 // runs after it.
 func PurgeExpiredKeys(clk clock.Clock) jobs.Handler {
-	return func(ctx context.Context, tx tenancy.Tx, lease jobs.Lease, _ []byte) error {
-		org := lease.Scope.Organization()
-		_, err := apidb.New(tx).PurgeExpiredKeys(ctx, apidb.PurgeExpiredKeysParams{OrgID: org.ID(), Now: clk.Now(), Batch: purgeBatch})
+	return func(ctx context.Context, u *work.Unit, _ []byte) error {
+		_, err := apidb.New(u.Tx()).PurgeExpiredKeys(ctx, apidb.PurgeExpiredKeysParams{OrgID: u.Organization(), Now: clk.Now(), Batch: purgeBatch})
 		if err != nil {
 			return fmt.Errorf("remove the expired idempotency keys: %w", err)
 		}

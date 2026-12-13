@@ -14,6 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // The reasons a stream ends. The reason is the last thing the client is told (the close event), and it is written in the
@@ -60,31 +61,40 @@ type endCause string
 
 func (c endCause) Error() string { return "stream ended: " + string(c) }
 
-// StreamCall is what the handler of a streaming operation is given: the call (who, the parameters the contract declared) and,
-// for a route inside an Organization, its Scope. There is no transaction: a stream is long, and a transaction is not; the handler
-// opens one for each piece of work with call.Work and closes it before it waits for the next.
+// StreamCall is what the handler of a streaming operation is given: the call (who, the parameters the contract declared). There
+// is no transaction and no unit of work: a stream is long, and a transaction is not; the handler is given a unit for each piece of
+// work with call.Work, which ends when the piece does.
 type StreamCall struct {
 	*Call
-	// Scope is the Organization the route is for; the zero value on a route that is not inside one.
-	Scope tenancy.Scope
 
+	scope  tenancy.Scope
 	caller *door.Caller
 	rec    entry.Recorder
+	unit   door.Unit
 	inOrg  bool
+}
+
+// OrganizationSlug is the slug of the Organization of the route; empty on a route that is not inside one.
+func (c *StreamCall) OrganizationSlug() string {
+	if !c.inOrg {
+		return ""
+	}
+	return c.scope.Organization().Slug()
 }
 
 // ErrNoOrganization is what Work returns on a stream that is not inside an Organization: it has no transaction to open.
 var ErrNoOrganization = errors.New("api: the route is not inside an Organization")
 
-// Work runs fn in a transaction bound to the Organization of the route (read-only when asked) and closes it when fn returns. It
-// is the only way a stream handler reaches the database. A transaction that is not read-only ends with one entry of the ledger,
-// written in the same transaction by the door, as a change made by an ordinary request does; the handler cannot leave it out.
-func (c *StreamCall) Work(ctx context.Context, readOnly bool, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+// Work runs fn with a unit of work in a transaction bound to the Organization of the route (read-only when asked), and ends the
+// unit and the transaction when fn returns. It is the only way a stream handler reaches the database. A piece of work that is not
+// read-only and changed something ends with one entry of the ledger, written in the same transaction by the door, as a change made
+// by an ordinary request does; one that wrote a row and recorded nothing is refused (work.ErrUnrecorded) and rolls back.
+func (c *StreamCall) Work(ctx context.Context, readOnly bool, fn func(ctx context.Context, u *work.Unit) error) error {
 	if !c.inOrg {
 		return ErrNoOrganization
 	}
-	return door.Org(ctx, c.Scope, readOnly, c.rec, c.caller, func(ctx context.Context, tx tenancy.Tx) (bool, error) {
-		return true, fn(ctx, tx)
+	return door.Org(ctx, c.scope, readOnly, c.rec, c.unit, c.caller, func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
+		return false, fn(ctx, u)
 	})
 }
 
@@ -191,6 +201,6 @@ func bindStream(r *Registry, operationID, scope string, fn func(context.Context,
 	if _, taken := r.bindings[operationID]; taken {
 		return fmt.Errorf("%w: operation %s already has a handler", ErrRegistry, operationID)
 	}
-	r.bindings[operationID] = &binding{scope: scope, stream: true, serve: fn}
+	r.bindings[operationID] = &binding{module: r.module, scope: scope, stream: true, serve: fn}
 	return nil
 }

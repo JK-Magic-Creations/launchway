@@ -4,13 +4,20 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 func caller(request string) door.Caller {
@@ -20,29 +27,75 @@ func caller(request string) door.Caller {
 	}
 }
 
-// The door ends a call that can change something with one entry when it changed something and none when it did not, in its
-// transaction: not for a read, not for work no request asked for, and not when the work fails (the whole transaction is gone). The
-// entry names the caller and the call the door put in the context.
+// madeKind is the kind of entry the work of these tests records when it changes something.
+const madeKind entry.Kind = "example.thing_made"
+
+func newRecorder(t *testing.T) *entry.MemoryRecorder {
+	t.Helper()
+	rec := entry.Memory()
+	if err := rec.Registry().Declare("example", entry.Spec{Kind: madeKind, Explain: "A thing was made."}); err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+func calls(rows []entry.Row) []entry.Row {
+	var out []entry.Row
+	for _, r := range rows {
+		if r.Kind == entry.CallKind {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// The door hands the work the unit of work of its module, and ends a call that can change something with one entry when the end
+// of the unit found a change (an entry of the work, or a row of bookkeeping), in its transaction: not for a read, not for work that changed nothing, not for work no request
+// asked for, not for a replay, and not when the work fails (the whole transaction is gone). No handler says whether it changed
+// anything. The entry names the caller and the call the door put in the context.
+// orgCase is one piece of work given to door.Org, and the number of call entries it must leave.
+type orgCase struct {
+	name       string
+	readOnly   bool
+	withCaller bool
+	change     bool
+	keep       bool
+	replayed   bool
+	err        error
+	want       int
+}
+
+// work does what the case says: a write of bookkeeping, an entry, and the answer.
+func (c orgCase) work(ctx context.Context, u *work.Unit) (bool, error) {
+	if c.keep {
+		if err := notesdb.New(u.Tx()).CountRead(ctx, notesdb.CountReadParams{OrgID: u.Organization(), ID: uuid.New()}); err != nil {
+			return false, err
+		}
+	}
+	if c.change {
+		if err := u.Record(ctx, entry.Entry{Kind: madeKind, Target: entry.Ref{Kind: "example.thing", ID: uuid.New()}}); err != nil {
+			return false, err
+		}
+	}
+	return c.replayed, c.err
+}
+
 func TestOrgEndsTheCallInItsTransactionAndOnlyThen(t *testing.T) {
-	cell := wall.NewCell(t)
+	cell := wall.NewCell(t, wall.SourceOf(example.Name, example.Migrations()))
 	scope := wall.NewOrganization(t, cell, "acme")
+	unit := door.Unit{Module: "example", Checker: worktest.Checker(t, cell, work.Bookkeeping{Table: "example.reads", Reason: "a count"}), Clock: clock.NewFake(time.Now())}
 	boom := errors.New("the work failed")
-	cases := []struct {
-		name       string
-		readOnly   bool
-		withCaller bool
-		changed    bool
-		err        error
-		want       int
-	}{
-		{"a change", false, true, true, nil, 1},
-		{"a read", true, true, true, nil, 0},
-		{"work that changed nothing", false, true, false, nil, 0},
-		{"work of the server's own", false, false, true, nil, 0},
-		{"work that failed", false, true, true, boom, 0},
+	cases := []orgCase{
+		{"a change", false, true, true, false, false, nil, 1},
+		{"a change of bookkeeping alone", false, true, false, true, false, nil, 1},
+		{"a read", true, true, false, false, false, nil, 0},
+		{"work that changed nothing", false, true, false, false, false, nil, 0},
+		{"work of the server's own", false, false, true, false, false, nil, 0},
+		{"a replay", false, true, false, false, true, nil, 0},
+		{"work that failed", false, true, true, false, false, boom, 0},
 	}
 	for i, c := range cases {
-		rec := entry.Memory()
+		rec := newRecorder(t)
 		request := uuid.NewSHA1(uuid.NameSpaceURL, []byte{byte(i)}).String()
 		var who *door.Caller
 		if c.withCaller {
@@ -50,22 +103,28 @@ func TestOrgEndsTheCallInItsTransactionAndOnlyThen(t *testing.T) {
 			who = &cl
 		}
 		var seen entry.Actor
-		err := door.Org(t.Context(), scope, c.readOnly, rec, who, func(ctx context.Context, _ tenancy.Tx) (bool, error) {
+		var module string
+		ctx := t.Context()
+		if !c.withCaller {
+			ctx = actortest.Job(ctx, "example.tidy", uuid.New()) // the server's own work runs as the system
+		}
+		err := door.Org(ctx, scope, c.readOnly, rec, unit, who, func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
 			seen, _ = entry.ActorFrom(ctx)
-			return c.changed, c.err
+			module = u.Module()
+			return c.work(ctx, u)
 		})
 		if !errors.Is(err, c.err) {
 			t.Errorf("%s: %v", c.name, err)
 		}
-		got := rec.Entries()
-		if len(got) != c.want {
-			t.Errorf("%s left %d entries, want %d", c.name, len(got), c.want)
+		got := calls(rec.Entries())
+		if len(got) != c.want || module != "example" {
+			t.Errorf("%s left %d call entries, want %d; the unit was of %q", c.name, len(got), c.want, module)
 			continue
 		}
 		if c.withCaller && seen != caller(request).Actor {
 			t.Errorf("%s: the work ran as %+v", c.name, seen)
 		}
-		if c.want == 1 && (got[0].Kind != entry.CallKind || got[0].Request != request || got[0].Operation != "makeThing" || got[0].Actor != caller(request).Actor || got[0].OrgID != scope.Organization().ID()) {
+		if c.want == 1 && (got[0].Request != request || got[0].Operation != "makeThing" || got[0].Actor != caller(request).Actor || got[0].OrgID != scope.Organization().ID()) {
 			t.Errorf("%s: the entry is %+v", c.name, got[0])
 		}
 	}
@@ -75,15 +134,19 @@ func TestOrgEndsTheCallInItsTransactionAndOnlyThen(t *testing.T) {
 func TestOrgFailsTheWorkWhenTheEntryIsRefused(t *testing.T) {
 	cell := wall.NewCell(t)
 	scope := wall.NewOrganization(t, cell, "acme")
-	rec := entry.Memory()
+	unit := door.Unit{Module: "example", Checker: worktest.Checker(t, cell), Clock: clock.NewFake(time.Now())}
+	rec := newRecorder(t)
 	full := errors.New("the ledger refuses")
 	rec.FailWith(full)
 	cl := caller("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61")
-	err := door.Org(t.Context(), scope, false, rec, &cl, func(context.Context, tenancy.Tx) (bool, error) { return true, nil })
+	change := func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
+		return false, u.Record(ctx, entry.Entry{Kind: madeKind, Target: entry.Ref{Kind: "example.thing", ID: uuid.New()}})
+	}
+	err := door.Org(t.Context(), scope, false, rec, unit, &cl, change)
 	if !errors.Is(err, full) {
 		t.Errorf("the work went on without its entry: %v", err)
 	}
-	if err = door.Org(t.Context(), scope, false, nil, &cl, func(context.Context, tenancy.Tx) (bool, error) { return true, nil }); !errors.Is(err, door.ErrNoRecorder) {
+	if err = door.Org(t.Context(), scope, false, nil, unit, &cl, change); !errors.Is(err, door.ErrNoRecorder) {
 		t.Errorf("a change with no recorder: %v", err)
 	}
 }

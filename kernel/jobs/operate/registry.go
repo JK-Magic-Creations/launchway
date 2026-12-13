@@ -3,11 +3,13 @@ package operate
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // MaxPayloadBytes is the largest payload of a job. The database holds the same limit.
@@ -33,22 +35,32 @@ const maxName = 100
 // JobID names a job.
 type JobID = uuid.UUID
 
-// Handler runs one job. It is called inside a transaction bound to the Organization of the job (tx), after the lease was
-// checked in the database. Whatever it writes through tx commits together with the deletion of the job, or not at all: return
-// an error (or panic) and every write is rolled back and the job is tried again later. The payload is the JSON the job was
-// enqueued with, as its version was recorded. ctx ends when the job's timeout passes, the lease is lost or the server stops.
-type Handler func(ctx context.Context, tx tenancy.Tx, lease Lease, payload []byte) error
+// Handler runs one job. It is given the unit of work of the job's kind's module (kernel/work), made inside a transaction bound to
+// the Organization of the job after the lease was checked in the database. Whatever it writes through the unit commits together
+// with the deletion of the job, or not at all: return an error (or panic) and every write is rolled back and the job is tried
+// again later. A unit that wrote a row behind the wall and recorded nothing does not commit either (work.ErrUnrecorded). The
+// payload is the JSON the job was enqueued with, as its version was recorded. ctx ends when the job's timeout passes, the lease
+// is lost or the server stops, and the unit with it.
+type Handler func(ctx context.Context, u *work.Unit, payload []byte) error
 
-// Record is the short transaction that ends a job of the long form: it writes the result, in the transaction that deletes the
-// job, after the lease was checked again. It is called with a transaction bound to the Organization, which is held for
-// RecordTimeout at most, so it does database work and nothing slow.
-type Record func(ctx context.Context, tx tenancy.Tx) error
+// Record is the short unit of work that ends a job of the long form: it writes the result, in the transaction that deletes the
+// job, after the lease was checked again. Its transaction is held for RecordTimeout at most, so it does database work and nothing
+// slow.
+type Record func(ctx context.Context, u *work.Unit) error
 
 // LongHandler is the handler of a job of the long form: slow work with no transaction held (a request to another service, a
-// file, a computation), which returns the Record that writes what it found. It is called with no transaction, so the pool's
-// limit on a transaction left idle cannot end it; the lease is kept by the server while it runs. A nil Record means there is
-// nothing to write, and the job is deleted. An error, or a panic, is a failed attempt: nothing was written.
-type LongHandler func(ctx context.Context, lease Lease, payload []byte) (Record, error)
+// file, a computation), which returns the Record that writes what it found. It is given the job's name (work.Ref) and no
+// transaction, so the pool's limit on a transaction left idle cannot end it; the lease is kept by the server while it runs. A nil
+// Record means there is nothing to write, and the job is deleted. An error, or a panic, is a failed attempt: nothing was written.
+type LongHandler func(ctx context.Context, ref work.Ref, payload []byte) (Record, error)
+
+// txHandler and longTx are the forms the jobs server's own tests register to see the transaction and the lease of a run. The
+// transaction is still checked at its end as a unit's is.
+type (
+	txHandler func(ctx context.Context, tx tenancy.Tx, lease Lease, payload []byte) error
+	txRecord  func(ctx context.Context, tx tenancy.Tx) error
+	longTx    func(ctx context.Context, lease Lease, payload []byte) (txRecord, error)
+)
 
 // CellFunc is the work of a schedule of the cell or of a singleton. It is not bound to an Organization and holds no
 // transaction: it opens its own through the Scope of each Organization it works for, and calls Fenced inside them to make sure
@@ -68,9 +80,13 @@ type KindOptions struct {
 }
 
 type kindEntry struct {
-	handler Handler
+	// module owns the kind: the units of work of its jobs are the module's.
+	module  string
+	unit    Handler
+	unitLng LongHandler
+	handler txHandler
 	// long is the handler of the long form; exactly one of handler and long is set.
-	long LongHandler
+	long longTx
 	opts KindOptions
 	// period is the period of the schedule of each subscribed Organization, zero when the kind has none.
 	period time.Duration
@@ -129,33 +145,49 @@ func (r *Registry) open(what, name string) error {
 
 // Register adds a kind of job whose handler works inside a transaction: short database work, held for at most MaxTxTimeout. A
 // handler that must wait for something slow does that outside any transaction and is registered with RegisterLong.
-func (r *Registry) Register(kind string, h Handler, opts KindOptions) error {
+func (r *Registry) Register(module, kind string, h Handler, opts KindOptions) error {
 	if h == nil {
 		return fmt.Errorf("%w: a kind needs a handler", ErrInvalid)
+	}
+	if err := ownKind(module, kind); err != nil {
+		return err
 	}
 	opts, err := r.kindOptions(kind, opts, DefaultTxTimeout, MaxTxTimeout)
 	if err != nil {
 		return err
 	}
-	r.kinds[kind] = kindEntry{handler: h, opts: opts}
+	r.kinds[kind] = kindEntry{module: module, unit: h, opts: opts}
 	return nil
 }
 
-// RegisterLong adds a kind of job of the long form: the handler runs with no transaction and returns the short Record that
-// writes its result.
-func (r *Registry) RegisterLong(kind string, h LongHandler, opts KindOptions) error {
+// RegisterLong registers the handler of a kind of the long form, owned by module (see Register). opts.Timeout bounds the slow work
+// (DefaultLongTimeout when zero, at most MaxLongTimeout); its Record has RecordTimeout.
+func (r *Registry) RegisterLong(module, kind string, h LongHandler, opts KindOptions) error {
 	if h == nil {
 		return fmt.Errorf("%w: a kind needs a handler", ErrInvalid)
+	}
+	if err := ownKind(module, kind); err != nil {
+		return err
 	}
 	opts, err := r.kindOptions(kind, opts, DefaultLongTimeout, MaxLongTimeout)
 	if err != nil {
 		return err
 	}
-	r.kinds[kind] = kindEntry{long: h, opts: opts}
+	r.kinds[kind] = kindEntry{module: module, unitLng: h, opts: opts}
 	return nil
 }
 
-// kindOptions checks the name and the options of a new kind and fills in what is left out.
+// isLong says whether the kind is of the long form.
+func (e kindEntry) isLong() bool { return e.long != nil || e.unitLng != nil }
+
+// ownKind refuses a kind that does not start with the name of the module that registers it and a dot.
+func ownKind(module, kind string) error {
+	if module == "" || !strings.HasPrefix(kind, module+".") {
+		return fmt.Errorf("%w: kind %q is not of module %q: a module's kinds start with its name and a dot", ErrInvalid, kind, module)
+	}
+	return nil
+}
+
 func (r *Registry) kindOptions(kind string, opts KindOptions, def, most time.Duration) (KindOptions, error) {
 	if err := r.open("kind", kind); err != nil {
 		return opts, err

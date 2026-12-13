@@ -10,9 +10,12 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 var errBoom = errors.New("a handler that always fails")
@@ -24,44 +27,56 @@ type module struct {
 	reg    *Registry
 	queue  *Queue
 	op     *operate.Queue
-	ran    chan Lease
+	ran    chan ran
 	failed chan struct{}
+	units  worktest.Units
 }
 
-func noWork(context.Context, tenancy.Tx, Lease, []byte) error { return nil }
+// ran is what a handler saw of its unit of work.
+type ran struct {
+	org    uuid.UUID
+	module string
+	call   entry.Call
+}
+
+// mod is the name of the module these tests register for.
+const mod = "mod"
+
+func noWork(context.Context, *work.Unit, []byte) error { return nil }
 
 // newModule registers a module's kinds through this part and makes the queue the operator would, in a cell with one Organization.
 func newModule(t *testing.T) *module {
 	t.Helper()
 	keys := crypttest.New(t)
 	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{keys.Participant()}})
-	m := &module{t: t, scope: wall.NewOrganization(t, cell, "module-a"), ran: make(chan Lease, 16), failed: make(chan struct{}, 4)}
+	m := &module{t: t, scope: wall.NewOrganization(t, cell, "module-a"), ran: make(chan ran, 16), failed: make(chan struct{}, 4)}
 	reg := operate.NewRegistry()
 	crypttest.Provision(t, keys, m.scope)
 	m.reg = RegistryOf(reg)
-	m.must(m.reg.Register("note", func(ctx context.Context, tx tenancy.Tx, lease Lease, _ []byte) error {
-		if err := Fenced(ctx, tx, lease); err != nil {
-			return err
-		}
-		m.ran <- lease
+	m.must(m.reg.Register(mod, "mod.note", func(_ context.Context, u *work.Unit, _ []byte) error {
+		m.ran <- ran{org: u.Organization(), module: u.Module(), call: u.Call()}
 		return nil
 	}, KindOptions{Timeout: MaxTxTimeout}))
-	m.must(m.reg.Register("bad", func(context.Context, tenancy.Tx, Lease, []byte) error {
+	m.must(m.reg.Register(mod, "mod.bad", func(context.Context, *work.Unit, []byte) error {
 		m.failed <- struct{}{}
 		return errBoom
 	}, KindOptions{}))
-	m.must(m.reg.RegisterLong("slow", func(context.Context, Lease, []byte) (Record, error) { return nil, nil }, KindOptions{Timeout: DefaultLongTimeout}))
-	m.must(m.reg.Register("tick", noWork, KindOptions{}))
-	m.must(m.reg.EveryOrganization("tick", time.Hour))
-	m.must(m.reg.Register("daily", noWork, KindOptions{}))
-	m.must(m.reg.EveryOrganizationAt("daily", "03:30", "UTC"))
-	if err := m.reg.Register("note", noWork, KindOptions{}); !errors.Is(err, ErrDuplicateName) {
+	m.must(m.reg.RegisterLong(mod, "mod.slow", func(context.Context, work.Ref, []byte) (Record, error) { return nil, nil }, KindOptions{Timeout: DefaultLongTimeout}))
+	m.must(m.reg.Register(mod, "mod.tick", noWork, KindOptions{}))
+	m.must(m.reg.EveryOrganization("mod.tick", time.Hour))
+	m.must(m.reg.Register(mod, "mod.daily", noWork, KindOptions{}))
+	m.must(m.reg.EveryOrganizationAt("mod.daily", "03:30", "UTC"))
+	if err := m.reg.Register(mod, "mod.note", noWork, KindOptions{}); !errors.Is(err, ErrDuplicateName) {
 		t.Errorf("a kind registered twice: %v", err)
 	}
-	op, err := operate.NewQueue(operate.Config{Cell: cell, Registry: reg, Crypt: keys, Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond})
+	if err := m.reg.Register(mod, "other.note", noWork, KindOptions{}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a kind of another module: %v", err)
+	}
+	op, err := operate.NewQueue(operate.Config{Cell: cell, Registry: reg, Crypt: keys, Recorder: entry.Memory(), Units: worktest.Checker(t, cell), Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond})
 	m.must(err)
 	m.op, m.queue = op, QueueOf(op)
-	if err = m.reg.Register("late", noWork, KindOptions{}); !errors.Is(err, ErrSealed) {
+	m.units = worktest.Units{Module: mod, Recorder: entry.Memory(), Checker: worktest.Checker(t, cell)}
+	if err = m.reg.Register(mod, "mod.late", noWork, KindOptions{}); !errors.Is(err, ErrSealed) {
 		t.Errorf("a registration after the queue was made: %v", err)
 	}
 	return m
@@ -86,19 +101,19 @@ func (m *module) enqueue() (first, later JobID) {
 	far := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
 	m.in(func(ctx context.Context, tx tenancy.Tx) (err error) {
 		q, scope := m.queue, m.scope
-		if first, err = q.Enqueue(ctx, tx, scope, "note", "one", Priority(5), MaxAttempts(3), Timeout(time.Second), PayloadVersion(1)); err != nil {
+		if first, err = q.Enqueue(ctx, tx, scope, "mod.note", "one", Priority(5), MaxAttempts(3), Timeout(time.Second), PayloadVersion(1)); err != nil {
 			return err
 		}
-		if later, err = q.Enqueue(ctx, tx, scope, "note", "later", Delay(time.Hour), DedupKey("same")); err != nil {
+		if later, err = q.Enqueue(ctx, tx, scope, "mod.note", "later", Delay(time.Hour), DedupKey("same")); err != nil {
 			return err
 		}
-		if _, err = q.Enqueue(ctx, tx, scope, "note", "at", RunAt(far)); err != nil {
+		if _, err = q.Enqueue(ctx, tx, scope, "mod.note", "at", RunAt(far)); err != nil {
 			return err
 		}
-		if _, err = q.EnqueueMany(ctx, tx, scope, "bad", []any{1, 2}, MaxAttempts(1)); err != nil {
+		if _, err = q.EnqueueMany(ctx, tx, scope, "mod.bad", []any{1, 2}, MaxAttempts(1)); err != nil {
 			return err
 		}
-		if _, err = q.Enqueue(ctx, tx, scope, "note", make([]byte, MaxPayloadBytes)); !errors.Is(err, ErrPayloadTooLarge) {
+		if _, err = q.Enqueue(ctx, tx, scope, "mod.note", make([]byte, MaxPayloadBytes)); !errors.Is(err, ErrPayloadTooLarge) {
 			m.t.Errorf("a payload over the limit: %v", err)
 		}
 		if _, err = q.Enqueue(ctx, tx, scope, "", "x"); !errors.Is(err, ErrInvalid) {
@@ -149,8 +164,8 @@ func (m *module) run(first JobID) {
 	runner, err := m.op.Start(m.t.Context())
 	m.must(err)
 	got := <-m.ran
-	if got.Job != first || got.Attempt != 1 || got.Scope.Organization().ID() != m.scope.Organization().ID() {
-		m.t.Errorf("the handler's lease: %+v, want job %s", got, first)
+	if got.call.Request != first.String() || got.module != mod || got.org != m.scope.Organization().ID() {
+		m.t.Errorf("the handler's unit: %+v, want job %s", got, first)
 	}
 	<-m.failed
 	<-m.failed
@@ -187,11 +202,13 @@ func (m *module) retry(stuck, finished JobID) (retried, missing bool) {
 // An Organization subscribes to the schedule of a kind and leaves it.
 func TestAnOrganizationSubscribesToItsScheduleAndLeavesIt(t *testing.T) {
 	m := newModule(t)
-	m.in(func(ctx context.Context, tx tenancy.Tx) error { return m.queue.Subscribe(ctx, tx, m.scope, "tick") })
+	m.in(func(ctx context.Context, tx tenancy.Tx) error { return m.queue.Subscribe(ctx, tx, m.scope, "mod.tick") })
 	if s := m.stats(); s.Scheduled != 1 {
 		t.Errorf("subscribed: %+v", s)
 	}
-	m.in(func(ctx context.Context, tx tenancy.Tx) error { return m.queue.Unsubscribe(ctx, tx, m.scope, "tick") })
+	m.in(func(ctx context.Context, tx tenancy.Tx) error {
+		return m.queue.Unsubscribe(ctx, tx, m.scope, "mod.tick")
+	})
 	if s := m.stats(); s.Scheduled != 0 {
 		t.Errorf("unsubscribed: %+v", s)
 	}
@@ -212,4 +229,30 @@ func TestTheOptionsAndLimitsAreThoseOfTheQueue(t *testing.T) {
 			t.Errorf("%s is not an error of its own: %v", name, err)
 		}
 	}
+}
+
+// A module enqueues with its unit, in the unit's transaction and for the unit's Organization, and only its own kinds; a lease
+// that is not the caller's is refused.
+func TestAModuleEnqueuesItsOwnKindsWithItsUnit(t *testing.T) {
+	m := newModule(t)
+	var id JobID
+	err := m.units.Do(t.Context(), m.scope, false, func(ctx context.Context, u *work.Unit) (err error) {
+		if _, err = m.queue.EnqueueFor(ctx, u, "other.note", "x"); !errors.Is(err, ErrInvalid) {
+			t.Errorf("a kind of another module: %v", err)
+		}
+		id, err = m.queue.EnqueueFor(ctx, u, "mod.note", "mine")
+		return err
+	})
+	if err != nil || id == (JobID{}) {
+		t.Fatalf("a job enqueued with a unit: %v", err)
+	}
+	if s := m.stats(); s.Pending != 1 {
+		t.Errorf("after the enqueue: %+v", s)
+	}
+	m.in(func(ctx context.Context, tx tenancy.Tx) error {
+		if ferr := Fenced(ctx, tx, Lease{}); !errors.Is(ferr, ErrLeaseLost) {
+			t.Errorf("a lease no server gave: %v", ferr)
+		}
+		return nil
+	})
 }

@@ -34,6 +34,8 @@ const (
 	ErrNoRegistry Err = "jobs: a queue needs a registry"
 	// ErrNoCrypt means a queue made without the key service that seals the arguments and the errors of jobs.
 	ErrNoCrypt Err = "jobs: a queue needs a key service to seal what jobs carry"
+	// ErrNoUnits means a queue made without the recorder and the end check of the units of work its handlers are given.
+	ErrNoUnits Err = "jobs: a queue needs a recorder and an end check for the units of work of jobs"
 	// ErrNoClock means a queue made without the clock that measures how long things took.
 	ErrNoClock Err = "jobs: a queue needs a clock"
 	// ErrNotPeriodic means Subscribe for a kind that has no per-Organization schedule.

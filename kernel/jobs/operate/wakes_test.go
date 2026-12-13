@@ -81,7 +81,7 @@ func TestTheWakeOfAnOrganizationInThePartOfABusyServerIsAppliedByAnotherServerOn
 }
 
 // noteless is a handler that only counts its runs.
-func noteless(n *atomic.Int64) Handler {
+func noteless(n *atomic.Int64) txHandler {
 	return func(context.Context, tenancy.Tx, Lease, []byte) error { n.Add(1); return nil }
 }
 
@@ -90,7 +90,7 @@ func noteless(n *atomic.Int64) Handler {
 func TestAServerWhoseOnlyWorkerIsInALongJobStillAppliesTheWakesOfItsPart(t *testing.T) {
 	release, started := make(chan struct{}), make(chan struct{})
 	w := newWorldIn(t, wall.Pool{MaxConns: 40}, func(w *world) {
-		if err := w.reg.RegisterLong("slow", func(ctx context.Context, _ Lease, _ []byte) (Record, error) {
+		if err := w.reg.registerLong("slow", func(ctx context.Context, _ Lease, _ []byte) (txRecord, error) {
 			close(started)
 			select {
 			case <-release:

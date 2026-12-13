@@ -11,7 +11,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // widgetsModule keeps its objects in the database (the widgets table of the test fixture), so that the tests of the wall use real
@@ -67,6 +69,19 @@ func asWidget(w fixturedb.FixtureWidget) widget {
 	return widget{ID: w.ID.String(), Name: w.Name, State: "open"}
 }
 
+// widgetChanged is the entry a change of a widget leaves.
+const widgetChanged entry.Kind = "widgets.changed"
+
+// widgetKinds are the kinds of entry the widgets module records.
+func widgetKinds() []entry.Spec {
+	return []entry.Spec{{Kind: widgetChanged, Explain: "A widget was made, renamed or deleted."}}
+}
+
+// recordWidget records the change of a widget in the unit's transaction.
+func recordWidget(ctx context.Context, u *work.Unit, id uuid.UUID) error {
+	return u.Record(ctx, entry.Entry{Kind: widgetChanged, Target: entry.Ref{Kind: "widgets.widget", ID: id}})
+}
+
 func widgetID(call *api.OrgCall) (uuid.UUID, error) {
 	id, err := uuid.Parse(call.Path("widget"))
 	if err != nil {
@@ -80,7 +95,7 @@ func listWidgets(ctx context.Context, call *api.OrgCall, _ api.None) (widgetPage
 	if err != nil {
 		return widgetPage{}, err
 	}
-	rows, err := fixturedb.New(call.Tx).ListWidgets(ctx, call.Scope.Organization().ID())
+	rows, err := fixturedb.New(call.Unit.Tx()).ListWidgets(ctx, call.Unit.Organization())
 	if err != nil {
 		return widgetPage{}, err
 	}
@@ -100,7 +115,10 @@ func listWidgets(ctx context.Context, call *api.OrgCall, _ api.None) (widgetPage
 }
 
 func createWidget(ctx context.Context, call *api.OrgCall, in newWidget) (widget, error) {
-	row, err := fixturedb.New(call.Tx).CreateWidget(ctx, fixturedb.CreateWidgetParams{OrgID: call.Scope.Organization().ID(), ID: uuid.New(), Name: in.Name})
+	row, err := fixturedb.New(call.Unit.Tx()).CreateWidget(ctx, fixturedb.CreateWidgetParams{OrgID: call.Unit.Organization(), ID: uuid.New(), Name: in.Name})
+	if err == nil {
+		err = recordWidget(ctx, call.Unit, row.ID)
+	}
 	if err != nil {
 		return widget{}, err
 	}
@@ -113,7 +131,7 @@ func getWidget(ctx context.Context, call *api.OrgCall, _ api.None) (widget, erro
 	if err != nil {
 		return widget{}, err
 	}
-	row, err := fixturedb.New(call.Tx).GetWidget(ctx, fixturedb.GetWidgetParams{OrgID: call.Scope.Organization().ID(), ID: id})
+	row, err := fixturedb.New(call.Unit.Tx()).GetWidget(ctx, fixturedb.GetWidgetParams{OrgID: call.Unit.Organization(), ID: id})
 	return asWidget(row), err
 }
 
@@ -122,7 +140,10 @@ func renameWidget(ctx context.Context, call *api.OrgCall, in newWidget) (widget,
 	if err != nil {
 		return widget{}, err
 	}
-	row, err := fixturedb.New(call.Tx).RenameWidget(ctx, fixturedb.RenameWidgetParams{OrgID: call.Scope.Organization().ID(), ID: id, Name: in.Name})
+	row, err := fixturedb.New(call.Unit.Tx()).RenameWidget(ctx, fixturedb.RenameWidgetParams{OrgID: call.Unit.Organization(), ID: id, Name: in.Name})
+	if err == nil {
+		err = recordWidget(ctx, call.Unit, id)
+	}
 	out := asWidget(row)
 	if in.Name == "leak" {
 		out.Secret = "s3cret-value"
@@ -135,9 +156,12 @@ func deleteWidget(ctx context.Context, call *api.OrgCall, _ api.None) (api.None,
 	if err != nil {
 		return api.None{}, err
 	}
-	gone, err := fixturedb.New(call.Tx).DeleteWidget(ctx, fixturedb.DeleteWidgetParams{OrgID: call.Scope.Organization().ID(), ID: id})
+	gone, err := fixturedb.New(call.Unit.Tx()).DeleteWidget(ctx, fixturedb.DeleteWidgetParams{OrgID: call.Unit.Organization(), ID: id})
 	if err == nil && gone == 0 {
 		err = api.NewError("not_found", "There is no such widget.")
+	}
+	if err == nil {
+		err = recordWidget(ctx, call.Unit, id)
 	}
 	call.SetStatus(http.StatusNoContent)
 	return api.None{}, err
@@ -149,8 +173,8 @@ func watchWidgets(ctx context.Context, call *api.StreamCall, st *api.Stream) err
 		return err
 	}
 	var rows []fixturedb.FixtureWidget
-	err := call.Work(ctx, true, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		rows, err = fixturedb.New(tx).ListWidgets(ctx, call.Scope.Organization().ID())
+	err := call.Work(ctx, true, func(ctx context.Context, u *work.Unit) (err error) {
+		rows, err = fixturedb.New(u.Tx()).ListWidgets(ctx, u.Organization())
 		return err
 	})
 	if err != nil {
@@ -171,9 +195,11 @@ func stampWidgets(ctx context.Context, call *api.StreamCall, st *api.Stream) err
 	if err != nil {
 		return err
 	}
-	err = call.Work(ctx, false, func(ctx context.Context, tx tenancy.Tx) error {
-		_, cerr := fixturedb.New(tx).CreateWidget(ctx, fixturedb.CreateWidgetParams{OrgID: call.Scope.Organization().ID(), ID: id, Name: "stamped"})
-		return cerr
+	err = call.Work(ctx, false, func(ctx context.Context, u *work.Unit) error {
+		if _, cerr := fixturedb.New(u.Tx()).CreateWidget(ctx, fixturedb.CreateWidgetParams{OrgID: u.Organization(), ID: id, Name: "stamped"}); cerr != nil {
+			return cerr
+		}
+		return recordWidget(ctx, u, id)
 	})
 	if err != nil {
 		return err

@@ -34,7 +34,7 @@ The framework turns an HTTP request into one of three outcomes: a refusal that n
 | API-6 | A credential bound to one Organization (`Principal.Organization`) is refused in every other with `not_found`, unless the principal is an `Operator` | `Principal.boundElsewhere` | `TestACredentialBoundToAnOrganizationActsOnlyInIt` |
 | API-7 | The handler of an Organization route runs in the transaction `door.Org` opens for the route's Organization, read-only for a safe method; in the API part only `kernel/api/internal/door` calls `tenancy.InOrg` and puts the actor and the call in the context; a row of another Organization is not visible | `door.Org`, rule `actor-context`, the wall | `TestAnOrganizationRouteIsServedToAMemberInsideTheBoundTransaction`, `TestTheWallHoldsForStoredObjectsOfTwoOrganizations` |
 | API-8 | An idempotency key holds an answer if and only if the effect committed | claim and answer in the transaction of the effect | `TestRequestsWithTheSameKeyAtTheSameTimeDoTheWorkOnce`, `TestAFailedRequestLeavesTheKeyFree` |
-| API-9 | A change and its one `api.call` entry in the ledger commit together, in the caller's name; a read, a replay and a refused change write none; a refused entry fails the change; a global change leaves one entry of the installation's trail | `door.Org` (`EndCall`), `door.Global` (`admin.Global`), rules `actor-context` and `global-work` | `TestEveryChangeHasItsEntryInTheSameTransactionAndNothingElseDoes`, `TestAChangeWhoseEntryIsRefusedIsNotCommitted`, `TestOrgEndsTheCallInItsTransactionAndOnlyThen`, `TestAStreamsWriteLeavesExactlyOneEntry`, `TestAGlobalWriteIsRecordedInTheNameOfTheOperatorWhoAskedForIt` |
+| API-9 | A change and its one `api.call` entry in the ledger commit together, in the caller's name; whether the call changed something is decided by the end of its unit of work (an entry of the work, or a row of a bookkeeping table such as the stored answer of a key), never by the handler; a read, work that changed nothing, a replay and a refused change write none; a change with no entry of the work's own is refused unless it touched only bookkeeping ([MOD-5](../modules/index.md#invariants)); a refused entry fails the change; a global change leaves one entry of the installation's trail | `door.Org` (`work.End.Check`, `EndCall`), `door.Global` (`admin.Global`), rules `actor-context` and `global-work` | `TestEveryChangeHasItsEntryInTheSameTransactionAndNothingElseDoes`, `TestAChangeWhoseEntryIsRefusedIsNotCommitted`, `TestOrgEndsTheCallInItsTransactionAndOnlyThen`, `TestAStreamsWriteLeavesExactlyOneEntry`, `TestAGlobalWriteIsRecordedInTheNameOfTheOperatorWhoAskedForIt` |
 | API-18 | A principal the ledger cannot name (no known kind, the system, or no known way in) is not served | `pipe.authenticate`, `Principal.valid` | `TestAPrincipalTheLedgerCannotNameIsNotServed` |
 | API-19 | The stored answer of an idempotency key and the fingerprint of its request are sealed under the Organization's key; no column holds them in the clear | `pipe.runAndStore`, `crypt.Service.Seal` | `TestTheStoredAnswerOfAKeyIsSealed` |
 | API-20 | A denial inside an Organization is recorded: the first 20 of a caller, operation and Organization in a minute one by one, the rest as one count | `denials` | `TestTheFirstDenialsOfAMinuteAreRecordedAndTheRestCounted`, `TestStoppingTheServerWritesTheCountsItHolds` |
@@ -292,7 +292,7 @@ erDiagram
 
 **One transaction door.**
 - *Rejected:* letting a handler open its own transaction.
-- *Why:* a handler that opened its own transaction would change data without the entry that says who did it; the door writes both together. No rule stops a module from calling `tenancy.InOrg` itself: such work is not a request's, and leaves no `api.call` entry.
+- *Why:* a handler that opened its own transaction would change data without the entry that says who did it; the door writes both together. The rule `org-door` refuses `tenancy.InOrg` in a module, and the handler's unit of work refuses a change with no entry ([Modules](../modules/index.md)).
 - *Cost accepted:* a handler cannot choose its own isolation or retry policy.
 
 **Response validation at run time.**
@@ -311,7 +311,7 @@ erDiagram
 | `kernel/api/limiter_test.go`, `limiter_bench_test.go` | API-15; the benchmark runs the limiter at a million keys (`make bench-api`) |
 | `cmd/server/contract_test.go`, `serve_test.go` | API-1, API-2, API-3; what `cmd/server` builds and refuses |
 | `kernel/api/contract/*_test.go` | Lint, merge and breaking-change rules |
-| Rules `actor-context`, `global-work`, `tenancy-admin` in `quality/rules.json` | API-7, API-9 at build time (`arch` gate) |
+| Rules `actor-context`, `global-work`, `tenancy-admin`, `org-door`, `work-mint` in `quality/rules.json` | API-7, API-9 at build time (`arch` gate) |
 
 Not tested: throughput of the server, the latency of a request, and the behavior of several servers behind one address.
 
@@ -323,7 +323,6 @@ Not tested: throughput of the server, the latency of a request, and the behavior
 - **The limiter is per server.** Its counts are in the memory of one server, and they are lost at a restart.
 - **The `Auditor` hook logs.** The default `Auditor` writes a line for each request to the log; the durable record is the entry in the ledger.
 - **Only an operator may make a global change.** The installation's trail names the system or an operator; a global write by a person, a service or any other actor is refused.
-- **No rule stops a module from opening its own transaction.** A module that holds a `Scope` may call `tenancy.InOrg` itself and change its rows there with no `api.call` entry, and with no entry of the ledger unless it records one.
 - **The record of denials is per server and in memory.** The windows that count denials are in the memory of each server, so each server records its own first 20 a minute. When the queue or the table of windows is full, a denial is dropped. A crash loses the counts the server holds. The denials dropped or refused are counted (`Metrics`) and reported in one log line a minute. A denial in a suspended Organization is recorded. Five kinds of denial are not recorded: of unauthenticated callers, of Organizations that do not exist, of Organizations being deleted or deleted (whose ledger takes no entry), on global routes, and the revocation of a stream whose caller lost access.
 - **A stream's opening and closing are not in the ledger.** Only the changes it makes through `StreamCall.Work` are.
 - **A stream holds a place of `MaxInFlight`.** A stream is counted against the server-wide cap on requests in flight until it ends, and against no per-Organization in-flight cap; its own caps are the stream caps.

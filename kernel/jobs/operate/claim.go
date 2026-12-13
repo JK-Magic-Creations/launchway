@@ -14,6 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // batchSize is how many Organizations one read of the round returns; defaultWeight is the weight of an Organization with the
@@ -244,7 +245,7 @@ type claimed struct {
 	max      int
 	timeout  time.Duration
 	// record is what a handler of the long form returned, for the short transaction that ends the job.
-	record Record
+	record func(ctx context.Context, tx tenancy.Tx, u *work.Unit) error
 	waited time.Duration
 	// limit is the Organization's limit of running jobs when the job was claimed: when the job ends, and the Organization is at that
 	// limit, a wake tells the round that it has room again.

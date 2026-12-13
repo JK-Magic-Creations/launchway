@@ -8,7 +8,10 @@ import (
 )
 
 // ParticipantName is the name the cell knows this part's participant by.
-const ParticipantName = "blob"
+const ParticipantName = part
+
+// part is the name of the blob storage part: the prefix of its kinds of entry and of job, and the module its jobs belong to.
+const part = "blob"
 
 // DeletionParticipant is what the program lists in the cell's participants (tenancy Config.Participants), after the key service's
 // participant (crypt.Service.Participant, which the cell holds to the first place),

@@ -12,7 +12,7 @@ import (
 func TestAJobRunsOnceAndLeavesItsEffectAndNothingElse(t *testing.T) {
 	var runs atomic.Int64
 	w := newWorld(t, func(w *world) {
-		if err := w.reg.Register("note", noteHandler(&runs), KindOptions{}); err != nil {
+		if err := w.reg.register("note", noteHandler(&runs), KindOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}, nil)

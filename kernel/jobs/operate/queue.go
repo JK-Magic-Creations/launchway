@@ -16,8 +16,10 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // The defaults of a job and of a server.
@@ -57,6 +59,10 @@ type Config struct {
 	Cell *admin.Cell
 	// Registry says what the server can run. Required, and sealed by NewQueue.
 	Registry *Registry
+	// Recorder writes the entries the units of work of jobs record, and Units is the end check of their transactions: one that
+	// wrote a row behind the wall and recorded nothing does not commit. Both are required.
+	Recorder entry.Recorder
+	Units    *work.Checker
 	// Crypt seals the arguments of a job and the text of its errors under the Organization's key, which the Organization must have
 	// (crypt.Service.Provision). Required.
 	Crypt *crypt.Service
@@ -210,6 +216,8 @@ func NewQueue(cfg Config) (*Queue, error) {
 		return nil, ErrNoClock
 	case cfg.Crypt == nil:
 		return nil, ErrNoCrypt
+	case cfg.Recorder == nil || cfg.Units == nil:
+		return nil, ErrNoUnits
 	}
 	cfg = cfg.withDefaults()
 	if err := cfg.fits(); err != nil {
@@ -251,9 +259,9 @@ func (c Config) fits() error {
 	if c.Concurrency+1 > c.Pool/2 {
 		return fmt.Errorf("%w: %d workers and a heartbeat would hold more than half of a pool of %d connections: raise Pool or lower Concurrency", ErrInvalid, c.Concurrency, c.Pool)
 	}
-	for kind, entry := range c.Registry.kinds {
-		if entry.handler != nil && entry.opts.Timeout >= c.TxLimit {
-			return fmt.Errorf("%w: kind %q may run %s inside a transaction, which is not shorter than the %s the pool lets one sit idle: lower its Timeout, or use RegisterLong", ErrInvalid, kind, entry.opts.Timeout, c.TxLimit)
+	for kind, k := range c.Registry.kinds {
+		if !k.isLong() && k.opts.Timeout >= c.TxLimit {
+			return fmt.Errorf("%w: kind %q may run %s inside a transaction, which is not shorter than the %s the pool lets one sit idle: lower its Timeout, or use RegisterLong", ErrInvalid, kind, k.opts.Timeout, c.TxLimit)
 		}
 	}
 	return nil
@@ -262,11 +270,11 @@ func (c Config) fits() error {
 // timeoutOf is the time a run of a job of the kind may take: the one asked for, held to what the kind allows; when none was
 // asked for, the kind's own (a kind this server does not know gets the in-transaction default).
 func (q *Queue) timeoutOf(kind string, asked time.Duration) time.Duration {
-	entry, known := q.reg.kinds[kind]
+	k, known := q.reg.kinds[kind]
 	most, def := MaxTxTimeout, DefaultTxTimeout
 	if known {
-		def = entry.opts.Timeout
-		if entry.long != nil {
+		def = k.opts.Timeout
+		if k.isLong() {
 			most = MaxLongTimeout
 		}
 	}
@@ -506,9 +514,9 @@ func wrongOrganization(err error) error {
 
 // holdTimeout fills in the timeout of a job and refuses one longer than its kind allows, when this server knows the kind.
 func (q *Queue) holdTimeout(kind string, o *options) error {
-	if entry, known := q.reg.kinds[kind]; known && o.timeout > 0 {
+	if k, known := q.reg.kinds[kind]; known && o.timeout > 0 {
 		most := MaxTxTimeout
-		if entry.long != nil {
+		if k.isLong() {
 			most = MaxLongTimeout
 		}
 		if o.timeout > most {

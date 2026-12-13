@@ -185,7 +185,7 @@ func TestAJobClaimedJustBeforeSuspensionIsHandedBackWithItsAttemptAndRunsOnce(t 
 }
 
 // attemptsSeen is a handler that writes a note and keeps the attempt of each run it was given.
-func attemptsSeen(mu *sync.Mutex, seen *[]int) Handler {
+func attemptsSeen(mu *sync.Mutex, seen *[]int) txHandler {
 	return func(ctx context.Context, tx tenancy.Tx, lease Lease, payload []byte) error {
 		mu.Lock()
 		*seen = append(*seen, lease.Attempt)

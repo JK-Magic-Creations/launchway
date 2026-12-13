@@ -15,12 +15,15 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // start is the time the tests begin at: the fake clock reads it, and every time the tables hold is counted from it.
@@ -140,6 +143,7 @@ type world struct {
 	size  wall.Pool
 	q     *Queue
 	keys  *crypt.Service
+	units *work.Checker
 }
 
 // newWorld makes a world. register adds what the server can run, tune changes the configuration; the queue is made after both.
@@ -154,10 +158,12 @@ func newWorldIn(t *testing.T, size wall.Pool, register func(w *world), tune func
 	w := &world{t: t, clock: clock.NewFake(start), reg: NewRegistry(), obs: newCounter(), size: size, keys: crypttest.New(t)}
 	size.Participants = []tenancy.Participant{w.keys.Participant()}
 	w.cell, w.url = wall.NewCellWith(t, size, wall.SourceOf(example.Name, example.Migrations()))
+	// The jobs server's own tests write notes and record nothing: the notes are bookkeeping here, and every run is still checked.
+	w.units = worktest.Checker(t, w.cell, work.Bookkeeping{Table: "example.notes", Reason: "the notes the jobs server's tests write"})
 	if register != nil {
 		register(w)
 	}
-	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: "test-server", Pool: int(size.MaxConns),
+	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Recorder: entry.Memory(), Units: w.units, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: "test-server", Pool: int(size.MaxConns),
 		Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
 	if tune != nil {
 		tune(&cfg)
@@ -173,7 +179,7 @@ func newWorldIn(t *testing.T, size wall.Pool, register func(w *world), tune func
 // another makes a second queue on the same cell and registry, as a second server.
 func (w *world) another(name string, tune func(c *Config)) *Queue {
 	w.t.Helper()
-	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: name, Pool: int(w.size.MaxConns), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
+	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Recorder: entry.Memory(), Units: w.units, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: name, Pool: int(w.size.MaxConns), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
 	if tune != nil {
 		tune(&cfg)
 	}
@@ -268,11 +274,17 @@ func notes(t *testing.T, scope tenancy.Scope) []example.Note {
 	t.Helper()
 	var out []example.Note
 	for after := uuid.Nil; ; {
-		page, err := example.List(t.Context(), scope, after, 1000)
+		var page []notesdb.ExampleNote
+		err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+			page, err = notesdb.New(tx).ListNotes(ctx, notesdb.ListNotesParams{OrgID: scope.Organization().ID(), AfterID: after, PageSize: 1000})
+			return err
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, page...)
+		for _, r := range page {
+			out = append(out, example.Note{ID: r.ID, Body: r.Body, CreatedAt: r.CreatedAt})
+		}
 		if len(page) < 1000 {
 			return out
 		}
@@ -287,7 +299,7 @@ func addNote(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, body strin
 }
 
 // noteHandler writes one note with the payload's text and counts the runs.
-func noteHandler(runs *atomic.Int64) Handler {
+func noteHandler(runs *atomic.Int64) txHandler {
 	return func(ctx context.Context, tx tenancy.Tx, lease Lease, payload []byte) error {
 		runs.Add(1)
 		return addNote(ctx, tx, lease.Scope, string(payload))

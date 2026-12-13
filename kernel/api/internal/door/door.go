@@ -2,7 +2,8 @@
 // acting. Before a transaction opens, the door puts the caller (entry.WithActor) and the request (entry.WithCall) in the context,
 // so every entry a handler records is written in that name and no handler can write in another's. A change made through it
 // leaves its ledger entry in the same transaction (entry.Recorder.EndCall), so a change exists if and only if its entry does, and
-// no handler (of a request, a stream or a global route) can make one without it. Only this package of the API part sets the actor
+// no handler (of a request, a stream or a global route) can make one without it. A handler inside an Organization is given the
+// unit of work of its module (kernel/work), which the door begins and ends; it never holds the Organization's scope. Only this package of the API part sets the actor
 // (quality/rules.json, rule actor-context); global work goes through the recorded door of the tenancy part (admin.Global), which
 // writes the entry of the installation's trail in its own transaction.
 package door
@@ -11,9 +12,11 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // ErrNoRecorder means a door was asked for a change with no Recorder to write its entry.
@@ -30,11 +33,22 @@ func As(ctx context.Context, c Caller) context.Context {
 	return entry.WithCall(entry.WithActor(ctx, c.Actor), c.Call)
 }
 
-// Org runs fn in a transaction bound to the Organization of the scope (read-only when asked), in the caller's name. When the work
-// is not read-only, the door ends the call with exactly one rec.EndCall, after fn and before the commit, with fn's own word on
-// whether it changed something: the entry and the change commit together or not at all. Work that fails ends no call. A nil c is
-// work of the server's own that no request asked for, and ends none.
-func Org(ctx context.Context, scope tenancy.Scope, readOnly bool, rec entry.Recorder, c *Caller, fn func(ctx context.Context, tx tenancy.Tx) (changed bool, err error)) error {
+// Unit is what the door needs to begin the unit of work a handler is given: the module that owns the operation, the end check
+// of the transaction and the kernel's clock.
+type Unit struct {
+	Module  string
+	Checker *work.Checker
+	Clock   clock.Clock
+}
+
+// Org runs fn in a transaction bound to the Organization of the scope (read-only when asked), in the caller's name, and hands it
+// the unit of work of the module (work.Begin): fn gives the module the unit, never the scope. When fn returns, the unit ends. When
+// the work is not read-only, the door then checks the transaction (work.End.Check): one that wrote a row behind the wall that is
+// not bookkeeping and recorded nothing is refused and rolls back (work.ErrUnrecorded); one that changed something is ended with
+// exactly one rec.EndCall before the commit, unless fn says it only replayed a stored answer. Whether something changed is the
+// kernel's finding, never the handler's word: the entry and the change commit together or not at all. Work that fails ends no
+// call. A nil c is work of the server's own that no request asked for, and ends none.
+func Org(ctx context.Context, scope tenancy.Scope, readOnly bool, rec entry.Recorder, unit Unit, c *Caller, fn func(ctx context.Context, tx tenancy.Tx, u *work.Unit) (replayed bool, err error)) error {
 	ending := c != nil && !readOnly
 	if ending && rec == nil {
 		return ErrNoRecorder
@@ -43,11 +57,22 @@ func Org(ctx context.Context, scope tenancy.Scope, readOnly bool, rec entry.Reco
 		ctx = As(ctx, *c)
 	}
 	return inOrg(rec)(ctx, scope, tenancy.Options{ReadOnly: readOnly}, func(ctx context.Context, tx tenancy.Tx) error {
-		changed, err := fn(ctx, tx)
-		if err != nil || !ending {
+		uctx, u, end, err := work.Begin(ctx, work.Start{
+			Scope: scope, Tx: tx, Module: unit.Module, ReadOnly: readOnly, Recorder: rec, Checker: unit.Checker, Clock: unit.Clock,
+		})
+		if err != nil {
 			return err
 		}
-		return rec.EndCall(ctx, tx, scope, changed)
+		replayed, err := fn(uctx, tx, u)
+		end.Close()
+		if err != nil || readOnly {
+			return err
+		}
+		changed, err := end.Check(ctx)
+		if err != nil || !changed || replayed || !ending {
+			return err
+		}
+		return rec.EndCall(ctx, tx, scope)
 	})
 }
 

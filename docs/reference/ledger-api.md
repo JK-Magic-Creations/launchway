@@ -18,7 +18,7 @@ Three packages export the ledger: `kernel/records` (the recorder), `kernel/recor
 
 | Identifier | Kind | Notes |
 |---|---|---|
-| `Recorder` | type | `Record(ctx, tx, scope, entry.Entry)`, `EndCall(ctx, tx, scope, changed)` |
+| `Recorder` | type | `Record(ctx, tx, scope, entry.Entry)`, `EndCall(ctx, tx, scope)` |
 | `New(ctx, reg, catalog, opts...)` | function | Checks the months ahead through `catalog` at the clock's time before it hands out a Recorder: `ErrHorizon` with fewer than three months left, and no Recorder. `ErrNoRegistry` when `reg` is nil, `ErrNoCatalog` when `catalog` is nil, `ErrNoClock` when no `entry.WithClock` is given |
 | `Catalog` | type | `func(ctx, fn func(ctx, tenancy.Tx) error) error`: a transaction to read the catalog in; the wiring passes `admin.Housekeep` bound to the cell |
 | `Recorder.Horizon()`, `Recorder.CheckHorizon(ctx)` | methods | The months ahead at the last check, and a new check that replaces it. The records part has no log or metrics: the wiring reports `Horizon().Warn` after `New` and calls `CheckHorizon` once a day while the server runs |

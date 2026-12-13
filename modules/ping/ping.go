@@ -6,21 +6,22 @@ import (
 	"errors"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
 //go:embed contract.yaml
 var contractYAML []byte
 
-// Module is the ping module: hand it to the server's Config.
+// Module is the ping module: hand it to the server's set of modules (module.Load).
 type Module struct{}
 
-// Name is the module's name.
-func (Module) Name() string { return "ping" }
-
-// Contract is the part of the contract the module owns.
-func (Module) Contract() contract.Fragment {
-	return contract.Fragment{Name: "ping", Data: contractYAML}
+// Manifest says what the module brings: its part of the contract, and nothing else.
+func (Module) Manifest() module.Manifest {
+	return module.Manifest{
+		Name:     "ping",
+		Explain:  "Answers the simplest calls, so a client can check it reaches the server, who it is and which Organization it is in.",
+		Contract: contractYAML,
+	}
 }
 
 // Pong is the answer of ping.
@@ -52,8 +53,9 @@ type Echo struct {
 	Principal    string `json:"principal"`
 }
 
-// Register binds the handlers to the operations of the contract.
-func (Module) Register(r *api.Registry) error {
+// Start binds the handlers to the operations of the contract.
+func (Module) Start(_ context.Context, kit *module.Kit) error {
+	r := kit.API()
 	return errors.Join(
 		api.Handle(r, "ping", func(context.Context, *api.Call, api.None) (Pong, error) { return Pong{Message: "pong"}, nil }),
 		api.HandleOrg(r, "whoami", whoami),
@@ -73,7 +75,7 @@ func watch(ctx context.Context, call *api.StreamCall, st *api.Stream) error {
 		name string
 		data any
 	}
-	events := []event{{"hello", Hello{Principal: call.Principal.ID.String(), Organization: call.Scope.Organization().Slug()}}}
+	events := []event{{"hello", Hello{Principal: call.Principal.ID.String(), Organization: call.OrganizationSlug()}}}
 	for n := 1; n <= count; n++ {
 		events = append(events, event{"tick", Tick{N: n}})
 	}
@@ -98,11 +100,11 @@ type Tick struct {
 }
 
 func whoami(_ context.Context, call *api.OrgCall, _ api.None) (Whoami, error) {
-	org := call.Scope.Organization()
-	call.SetETag(api.ETagOf(call.Principal.ID.String(), org.ID().String(), org.Slug()))
-	return Whoami{Principal: call.Principal.ID.String(), Organization: Organization{ID: org.ID().String(), Slug: org.Slug()}}, nil
+	id, slug := call.Unit.Organization().String(), call.Unit.Slug()
+	call.SetETag(api.ETagOf(call.Principal.ID.String(), id, slug))
+	return Whoami{Principal: call.Principal.ID.String(), Organization: Organization{ID: id, Slug: slug}}, nil
 }
 
 func echo(_ context.Context, call *api.OrgCall, in EchoRequest) (Echo, error) {
-	return Echo{Message: in.Message, Organization: call.Scope.Organization().Slug(), Principal: call.Principal.ID.String()}, nil
+	return Echo{Message: in.Message, Organization: call.Unit.Slug(), Principal: call.Principal.ID.String()}, nil
 }

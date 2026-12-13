@@ -10,42 +10,81 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // None is the type of a request or a response that has no body.
 type None struct{}
 
-// Module is what a module hands the API: the part of the contract it owns and the handlers of its operations. The contract
-// part is merged with the core and the other modules' (a name that is taken is refused), and every operation in it must get a
-// handler, and every handler an operation, or the server does not start.
+// Module is what a module hands the API: its name, the part of the contract it owns and the handlers of its operations. The
+// contract part is merged with the core and the other modules' (a name that is taken is refused); every operation in it must get a
+// handler, every handler an operation, and every operation of a module's part a handler of that module, or the server does not
+// start. The kernel's module part (kernel/module) makes one from each module's manifest and the handlers it binds when it starts.
 type Module interface {
-	// Name is the module's name, used in messages.
+	// Name is the module's name: the owner of the unit of work its handlers are given.
 	Name() string
 	// Contract is the OpenAPI fragment the module owns: its paths, schemas and parameters, and error codes.
 	Contract() contract.Fragment
-	// Register binds the module's handlers to its operation ids with Handle and HandleOrg.
+	// Register binds the module's handlers to its operation ids with Handle and HandleOrg, on a Registry that binds them to the
+	// module.
 	Register(r *Registry) error
 }
 
 // ErrRegistry means a handler cannot be bound: the operation id is taken, or the Registry is closed.
 var ErrRegistry = errors.New("api: the handler cannot be registered")
 
-// Registry collects the handlers of the modules, each under the id of the operation of the contract it serves.
+// Registry collects the handlers of the modules, each under the id of the operation of the contract it serves and the name of the
+// module that bound it.
 type Registry struct {
 	bindings map[string]*binding
+	module   string
 }
 
-// NewRegistry makes an empty Registry.
-func NewRegistry() *Registry { return &Registry{bindings: map[string]*binding{}} }
+// NewRegistry makes an empty Registry, whose handlers belong to the kernel's API part.
+func NewRegistry() *Registry { return &Registry{bindings: map[string]*binding{}, module: corePart} }
+
+// corePart is the name the API part's own handlers are bound under.
+const corePart = "api"
+
+// For returns a view of the Registry that binds handlers to the named module: the unit of work each of them is given is the
+// module's, and records only the module's kinds of entry.
+func (r *Registry) For(module string) *Registry {
+	return &Registry{bindings: r.bindings, module: module}
+}
+
+// Adopt binds every handler bound on another Registry (a module's own, made with NewRegistry().For) into this one, under the
+// module that Registry is for. A handler the other Registry holds under another module's name (bound through a view For made of
+// it), or an operation id bound in both, is refused.
+func (r *Registry) Adopt(from *Registry) error {
+	for id, b := range from.bindings {
+		if b.module != from.module {
+			return fmt.Errorf("%w: operation %s was bound as module %s on the registry of module %s", ErrRegistry, id, b.module, from.module)
+		}
+		if _, taken := r.bindings[id]; taken {
+			return fmt.Errorf("%w: operation %s already has a handler", ErrRegistry, id)
+		}
+		r.bindings[id] = b
+	}
+	return nil
+}
+
+// Owners maps each bound operation id to the module that bound it.
+func (r *Registry) Owners() map[string]string {
+	out := make(map[string]string, len(r.bindings))
+	for id, b := range r.bindings {
+		out[id] = b.module
+	}
+	return out
+}
 
 // invoker runs a handler: it reads the body into the handler's input type and calls it, and returns the value to send.
 type invoker func(ctx context.Context, call *OrgCall, body []byte, hasBody bool) (any, error)
 
 // binding is a handler as the server keeps it, with what is needed to prove it agrees with the contract.
 type binding struct {
-	scope string
-	run   invoker
+	module string
+	scope  string
+	run    invoker
 	// stream is set for the handler of a streaming operation; serve is then the handler and run, checkIn and checkOut are nil.
 	stream bool
 	serve  func(ctx context.Context, call *StreamCall, st *Stream) error
@@ -56,16 +95,14 @@ type binding struct {
 	checkOut func(example any) error
 }
 
-// OrgCall is what a handler of an Organization route is given. The Scope and the Tx are the Organization's, bound before the
-// handler runs: the handler cannot run unbound, and it has no way to name another Organization (the admin package, which
-// can, is closed to modules by an architecture rule). The Tx is the transaction the framework opened with tenancy.InOrg; the
-// handler uses it for its queries and does not open another (InOrg does not nest).
+// OrgCall is what a handler of an Organization route is given: the call, and the unit of work of the handler's module, made
+// for the Organization of the route before the handler runs and ended when it returns. The unit's transaction is the one the door
+// opened (read-only for a safe method); the handler uses it for its queries, records what it changes with the unit, and has no
+// way to name another Organization or open another transaction.
 type OrgCall struct {
 	*Call
-	// Scope is the Organization the route is for.
-	Scope tenancy.Scope
-	// Tx is the bound transaction: read-only for a safe method.
-	Tx tenancy.Tx
+	// Unit is the unit of work of the call.
+	Unit *work.Unit
 }
 
 // Handle binds the handler of an operation that is not inside an Organization (x-launchway-scope: global), such as a route
@@ -116,7 +153,7 @@ func bind[In, Out any](r *Registry, operationID, scope string, run invoker) erro
 		return fmt.Errorf("%w: operation %s already has a handler", ErrRegistry, operationID)
 	}
 	r.bindings[operationID] = &binding{
-		scope: scope, run: run,
+		module: r.module, scope: scope, run: run,
 		checkIn:  func(example any) error { var in In; return readExample(example, &in, false) },
 		checkOut: func(example any) error { var out Out; return readExample(example, &out, true) },
 	}
@@ -183,6 +220,8 @@ const (
 	MismatchNoOperation MismatchKind = "no-operation"
 	// MismatchScope: the handler is bound as global and the operation is in an Organization, or the other way round.
 	MismatchScope MismatchKind = "scope"
+	// MismatchOwner: the handler is bound by a module other than the one whose part of the contract declares the operation.
+	MismatchOwner MismatchKind = "owner"
 	// MismatchStream: the operation is a stream in the contract and its handler is not, or the other way round.
 	MismatchStream MismatchKind = "stream"
 	// MismatchRequestExample: a request example of the contract cannot be read by the handler's input type.
@@ -231,8 +270,9 @@ func (*MismatchError) Is(target error) bool { return target == ErrRegistry }
 
 // verify proves that the handlers and the contract agree, route by route: no operation without a handler, no handler without
 // an operation, the handler's class matching the operation's scope, and every example of the contract readable by the
-// handler's Go types (a request example must be read, a response example must be written back unchanged).
-func (r *Registry) verify(doc *contract.Document) error {
+// handler's Go types (a request example must be read, a response example must be written back unchanged). The handler of an
+// operation must be bound by the module that owns it (owners), so a module cannot serve another's operation under its own unit.
+func (r *Registry) verify(doc *contract.Document, owners map[string]string) error {
 	var found []*Mismatch
 	seen := map[string]bool{}
 	for _, op := range doc.Operations() {
@@ -241,6 +281,9 @@ func (r *Registry) verify(doc *contract.Document) error {
 		if !ok {
 			found = append(found, &Mismatch{Kind: MismatchNoHandler, Operation: op.ID})
 			continue
+		}
+		if b.module != owners[op.ID] {
+			found = append(found, &Mismatch{Kind: MismatchOwner, Operation: op.ID})
 		}
 		found = append(found, checkBinding(op, b)...)
 	}

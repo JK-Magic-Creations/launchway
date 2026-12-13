@@ -18,6 +18,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // IdempotencyTTL is how long the answer to a key is remembered.
@@ -42,7 +43,7 @@ func (p *pipe) newCall() *Call {
 // execute runs the handler. A route inside an Organization runs in the transaction the door opens for the Organization of the
 // route (read-only for a safe method), so the handler is handed a bound transaction and has no other way to the database; the
 // idempotency key, when there is one, is claimed and the answer stored in that same transaction, and for a method that can change
-// something the door ends the call in it with one entry of the ledger when the handler changed something.
+// something the door ends the call in it with one entry of the ledger when the end of the handler's unit of work found a change.
 func (p *pipe) execute(ctx context.Context) *response {
 	call := p.newCall()
 	if p.rt.op.Scope != "organization" {
@@ -60,18 +61,17 @@ func (p *pipe) execute(ctx context.Context) *response {
 		return p.recordedRead(ctx, call)
 	}
 	var out *response
-	err := door.Org(ctx, p.scope, p.rt.op.Safe(), p.s.cfg.Recorder, p.caller(), func(ctx context.Context, tx tenancy.Tx) (bool, error) {
-		oc := &OrgCall{Call: call, Scope: p.scope, Tx: tx}
+	err := door.Org(ctx, p.scope, p.rt.op.Safe(), p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, tx tenancy.Tx, u *work.Unit) (bool, error) {
+		oc := &OrgCall{Call: call, Unit: u}
 		var rerr error
 		if key, has := p.values["header:idempotency-key"]; has && p.rt.op.Idempotency != "none" {
-			out, rerr = p.withKey(ctx, oc, key)
+			out, rerr = p.withKey(ctx, tx, oc, key)
 		} else {
 			out, rerr = p.invoke(ctx, oc, call)
 		}
-		// A call that succeeded changed something, unless it was a replay, which repeats an answer and changes nothing: the door
-		// ends the call with one entry when this is true and with none when it is false, in the transaction of the change, so no
-		// handler can commit a change without its entry.
-		return rerr == nil && !out.replayed, rerr
+		// A replay repeats an answer and changes nothing: the door ends no call for it. Whether anything else changed is the
+		// door's own finding (the end of the unit), never the handler's.
+		return rerr == nil && out.replayed, rerr
 	})
 	if err != nil {
 		// A claim that waited for a concurrent request with the same key and ran out of lock time is a busy server like any other
@@ -204,8 +204,8 @@ type storedAnswer struct {
 // does that, see purge.go); a claim takes over the row of an expired key. The key is claimed first: a second request with the
 // same key that arrives while the first is running waits on the claim (the unique index), and when the first commits, finds the
 // key held and replays the stored answer; when it fails, the claim goes with the rollback and the second runs.
-func (p *pipe) withKey(ctx context.Context, oc *OrgCall, key string) (*response, error) {
-	q := apidb.New(oc.Tx)
+func (p *pipe) withKey(ctx context.Context, tx tenancy.Tx, oc *OrgCall, key string) (*response, error) {
+	q := apidb.New(tx)
 	org := p.org.ID()
 	now := p.s.cfg.Clock.Now()
 	hash := p.fingerprint()
@@ -220,18 +220,18 @@ func (p *pipe) withKey(ctx context.Context, oc *OrgCall, key string) (*response,
 	case err == nil:
 		// The Organization's purge schedule starts with its first key: one insert in this transaction, deduplicated after that.
 		if p.s.cfg.Jobs != nil {
-			if serr := p.s.cfg.Jobs.Subscribe(ctx, oc.Tx, p.scope, PurgeKind); serr != nil {
+			if serr := p.s.cfg.Jobs.Subscribe(ctx, tx, p.scope, PurgeKind); serr != nil {
 				return nil, fmt.Errorf("start the purge of idempotency keys: %w", serr)
 			}
 		}
-		return p.runAndStore(ctx, oc, q, id, hash)
+		return p.runAndStore(ctx, tx, oc, q, id, hash)
 	case tenancy.IsNoRows(err):
-		return p.replay(ctx, oc.Tx, q, key, hash, now)
+		return p.replay(ctx, tx, q, key, hash, now)
 	}
 	return nil, err
 }
 
-func (p *pipe) runAndStore(ctx context.Context, oc *OrgCall, q *apidb.Queries, id uuid.UUID, hash string) (*response, error) {
+func (p *pipe) runAndStore(ctx context.Context, tx tenancy.Tx, oc *OrgCall, q *apidb.Queries, id uuid.UUID, hash string) (*response, error) {
 	resp, err := p.invoke(ctx, oc, oc.Call)
 	if err != nil {
 		return nil, err
@@ -240,7 +240,7 @@ func (p *pipe) runAndStore(ctx context.Context, oc *OrgCall, q *apidb.Queries, i
 	if err != nil {
 		return nil, internal().WithCause(err)
 	}
-	sealed, err := p.s.cfg.Crypt.Seal(ctx, oc.Tx, p.scope, p.s.answerCol, id, plain)
+	sealed, err := p.s.cfg.Crypt.Seal(ctx, tx, p.scope, p.s.answerCol, id, plain)
 	clear(plain)
 	if err != nil {
 		return nil, fmt.Errorf("seal the answer of an idempotency key: %w", err)
@@ -284,6 +284,11 @@ func reused() *Error {
 }
 
 // caller says who asked and through what, in the words of the ledger.
+// unit says which module the route's unit of work is for, and how the door ends it.
+func (p *pipe) unit() door.Unit {
+	return door.Unit{Module: p.rt.bind.module, Checker: p.s.cfg.Units, Clock: p.s.cfg.Clock}
+}
+
 func (p *pipe) caller() *door.Caller {
 	return &door.Caller{Actor: p.principal.actor(), Call: entry.Call{Operation: p.rt.op.ID, Method: p.rt.op.Method, Request: p.rq.id}}
 }

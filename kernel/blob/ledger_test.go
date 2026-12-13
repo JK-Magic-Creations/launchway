@@ -74,11 +74,11 @@ func (l *ledger) Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 }
 
 // EndCall implements entry.Recorder.
-func (l *ledger) EndCall(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, changed bool) error {
+func (l *ledger) EndCall(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
 	if err := l.failure(); err != nil {
 		return err
 	}
-	return l.rec.EndCall(ctx, tx, scope, changed)
+	return l.rec.EndCall(ctx, tx, scope)
 }
 
 // Entries are the committed entries of an Organization, oldest first.

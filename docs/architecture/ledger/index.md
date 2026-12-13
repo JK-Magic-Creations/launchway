@@ -78,7 +78,7 @@ The dependency edges are: `kernel/records` imports `entry`, `canon`, `recordsdb`
 3. `Record` refuses a nil transaction (`ErrNotInTx`) and a zero scope (`ErrWrongOrganization`). It does not read the binding: the wall's policy on the insert refuses a row of another Organization, and the refusal comes back as `ErrWrongOrganization`.
 4. `Maker.Row` looks up the kind (`ErrUndeclared`), refuses private fields, a subject, a change or a controlled kind, checks each fact against the declared field (`ErrNotAllowedField`), builds the actor and call from the context, takes the time from the clock and the id from `uuid.NewV7`, and computes the sum.
 5. `recordsdb.InsertEntry` inserts the row in one statement. The database sets `txn_at` and chooses the partition; when no partition takes the month, the error is `ErrNoPartition`.
-6. `EndCall(changed)` does nothing when `changed` is false, and otherwise records one `api.call` entry whose target is the Organization.
+6. `EndCall` records one `api.call` entry whose target is the Organization. The door calls it only when the end of the call's unit of work found a change ([Modules](../modules/index.md)).
 7. Global work for no Organization calls `CellRecorder.RecordCell` in its transaction, in the name of the caller that `entry.WithActor` and `entry.WithCall` put in the context (an operator, or the system for a job and for work no one asked for); `Cell.Trail` reads the entries in id order. Repeated bookkeeping (heartbeats, turns, schedule firing, singleton holds, the catalog read) goes through `admin.Housekeep` and records nothing.
 8. `records.New`, which every server calls to get its Recorder, checks the months ahead with its clock: fewer than three is `ErrHorizon` and no Recorder, so the server cannot start; fewer than six sets `Horizon.Warn` on the Recorder it returns. The records part has no log or metrics surface, and the kernel has no place for a cell-wide daily check yet, so the server's wiring (`cmd/server`, a placeholder today) must report the warning it reads from `Recorder.Horizon` and call `Recorder.CheckHorizon` once a day.
 9. The sweep of an Organization that is being deleted deletes its rows from the ledger last, on the erase login (`Config.ErasePool`); the cell's trail keeps the entry that ends the deletion.
@@ -106,7 +106,7 @@ The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) 
 | No transaction | Refused | `entry.ErrNotInTx` | `TestRecordOutsideATransactionOrForAnotherOrganizationIsRefused` |
 | Scope of another Organization, or a transaction bound to none | Refused | `entry.ErrWrongOrganization` | `TestRecordOutsideATransactionOrForAnotherOrganizationIsRefused` |
 | No actor in the context | Refused | `entry.ErrNoActor` | `TestWhatIsRefusedLeavesNothingBehind` |
-| `EndCall` with a change and no call | Refused | `entry.ErrNoCall` | `TestEndCallWritesOneCallEntryWhenTheCallChangedAndNothingWhenItDidNot` |
+| `EndCall` with a change and no call | Refused | `entry.ErrNoCall` | `TestEndCallWritesOneCallEntryAndRefusesACallWithNoOperation` |
 | Private field or subject | Refused | `entry.ErrPrivateNotAvailable` | `TestWhatIsRefusedLeavesNothingBehind` |
 | Change, or a kind declared controlled | Refused | `entry.ErrControlledNotAvailable` | `TestWhatIsRefusedLeavesNothingBehind` |
 | `txn_at` outside every partition | The database refuses the insert and the change rolls back | `records.ErrNoPartition`, `admin.ErrTrailHasNoMonth` | `TestAMonthWithNoPartitionIsTheServersFaultNotBadInput`, `TestATrailWithNoMonthIsTheServersFaultNotBadInput` |

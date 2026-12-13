@@ -24,6 +24,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/orgs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/profile"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
@@ -33,6 +34,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
 )
 
@@ -165,9 +167,9 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 	return authn, authz
 }
 
-// modules are the modules the server serves, the trail made from the parts given; with none (to print the contract) the trail
-// is its zero value, which carries its contract and serves nothing.
-func modules(trailModule trail.Module) []api.Module { return []api.Module{ping.Module{}, trailModule} }
+// modules are the modules the server serves. The kernel's own parts served through the API (the trail, the operators'
+// Organizations) are not modules: they are added to the server's Config beside them.
+func modules() []module.Module { return []module.Module{ping.Module{}} }
 
 // run is the whole program; it returns the exit code. ctx ends when the server is told to stop; base outlives it, and the
 // shutdown (which must run after ctx has ended) is bounded from base.
@@ -250,21 +252,21 @@ func fail(errOut io.Writer, msg string, err error) int {
 }
 
 // fragments are the contract's fragments besides the core: the modules', the identity part's and the operators' Organizations.
-func fragments() []contract.Fragment {
-	frags := []contract.Fragment{}
-	for _, m := range modules(trail.Module{}) {
-		frags = append(frags, m.Contract())
-	}
-	return append(frags, access.Fragment(), orgs.Fragment())
+func fragments(set *module.Set) []contract.Fragment {
+	return append(set.Fragments(), trail.Module{}.Contract(), access.Fragment(), orgs.Fragment())
 }
 
 // servedContract is the contract the server serves: the core and the fragments.
-func servedContract() (*contract.Document, error) {
-	return contract.Merge(api.CoreContract(), fragments()...)
+func servedContract(set *module.Set) (*contract.Document, error) {
+	return contract.Merge(api.CoreContract(), fragments(set)...)
 }
 
 func printContract(out, errOut io.Writer) int {
-	doc, err := servedContract()
+	set, err := module.Load(modules()...)
+	if err != nil {
+		return fail(errOut, "server: modules", err)
+	}
+	doc, err := servedContract(set)
 	if err != nil {
 		return fail(errOut, "server: contract", err)
 	}
@@ -319,16 +321,19 @@ func participants(keys *crypt.Service, store tenancy.Participant) []tenancy.Part
 
 // parts are the pieces of the server that serve builds from the configuration, before it listens.
 type parts struct {
-	cell   *admin.Cell
-	keys   *crypt.Service
-	ring   crypt.KeyProvider
-	keyRef crypt.KeyRef
-	rec    *records.Recorder
-	reg    *entry.Registry
-	queue  *operate.Queue
-	blob   *blob.Service
-	access *access.Service
-	orgs   *orgs.Service
+	cell    *admin.Cell
+	keys    *crypt.Service
+	ring    crypt.KeyProvider
+	keyRef  crypt.KeyRef
+	rec     *records.Recorder
+	reg     *entry.Registry
+	queue   *operate.Queue
+	blob    *blob.Service
+	units   *work.Checker
+	set     *module.Set
+	started *module.Started
+	access  *access.Service
+	orgs    *orgs.Service
 }
 
 // participantsFunc lists the participants of deletion from the key service and the blob store's participant.
@@ -347,17 +352,22 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err = checkKeys(ctx, ring, crypt.KeyRef(a.keyRef)); err != nil {
 		return nil, err
 	}
+	set, err := module.Load(modules()...)
+	if err != nil {
+		return nil, err
+	}
 	late := &lateBlob{}
 	list := participantsOf(keys, late)
 	if len(list) == 0 || list[0].Name() != tenancy.FirstName {
 		return nil, errNoKeyParticipant
 	}
+	list = append(list, set.Participants(clk)...)
 	cell, err := admin.New(admin.Config{Name: a.cell, Pool: pool, Clock: clk, Participants: list, ErasePool: erase})
 	if err != nil {
 		return nil, fmt.Errorf("the cell: %w", err)
 	}
 	reg := entry.NewRegistry()
-	if err = errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg)); err != nil {
+	if err = errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg), set.DeclareKinds(reg)); err != nil {
 		return nil, fmt.Errorf("the kinds of the ledger: %w", err)
 	}
 	rec, err := records.New(ctx, reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
@@ -368,6 +378,13 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	}
 	if h := rec.Horizon(); h.Warn {
 		log.LogAttrs(ctx, slog.LevelWarn, "the ledger has few months left ahead", slog.Any("horizon", h))
+	}
+	var units *work.Checker
+	if err = admin.Housekeep(ctx, cell, func(ctx context.Context, tx tenancy.Tx) error {
+		units, err = work.NewChecker(ctx, tx, set.Bookkeeping())
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("the end check of units of work: %w", err)
 	}
 	fwd := &forward{}
 	svc, err := blob.New(&blob.Config{Stores: stores, Cell: cell, Keys: keys, Recorder: rec, Logger: log, Queue: fwd, Clock: clk})
@@ -381,7 +398,11 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err = w.moreJobs(jobReg); err != nil {
 		return nil, err
 	}
-	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: jobReg, Crypt: keys, Clock: clk, Observer: jobsLog{log: log, round: w.round}})
+	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Clock: clk, Logger: log})
+	if err != nil {
+		return nil, err
+	}
+	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: jobReg, Crypt: keys, Clock: clk, Observer: jobsLog{log: log, round: w.round}, Recorder: rec, Units: units})
 	if err != nil {
 		return nil, fmt.Errorf("the job queue: %w", err)
 	}
@@ -390,17 +411,18 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err = checkStores(ctx, log, svc); err != nil {
 		return nil, err
 	}
-	ids, ops, err := people(ctx, log, clk, a, cell, keys, rec)
+	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec)
 	if err != nil {
 		return nil, err
 	}
-	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, reg: reg, queue: queue, blob: svc, access: ids, orgs: ops}, nil
+	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, reg: reg, queue: queue, blob: svc, units: units, set: set,
+		started: started, access: ids, orgs: ops}, nil
 }
 
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
 // of permissions, and the operators' part on Organizations on it.
-func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder) (*access.Service, *orgs.Service, error) {
-	doc, err := servedContract()
+func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder) (*access.Service, *orgs.Service, error) {
+	doc, err := servedContract(set)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
@@ -506,7 +528,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
 	authn, authz := w.hooks(p.access)
 	srv, err := api.NewServer(base, api.Config{
-		Modules: append(modules(trailModule), p.orgs), Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
+		Modules: append(p.started.API(), trailModule, p.orgs), Units: p.units, Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web,
 		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted,
 	})
@@ -592,7 +614,7 @@ func trailOf(ctx context.Context, log *slog.Logger, p *parts) (trail.Module, *re
 		return trail.Module{}, nil, fmt.Errorf("the indexes of the trail's searches: %w", err)
 	}
 	searchesSeen(ctx, log, records.AllSearches(), watch.Searches(), nil)
-	doc, err := servedContract()
+	doc, err := servedContract(p.set)
 	if err != nil {
 		return trail.Module{}, nil, fmt.Errorf("the contract: %w", err)
 	}
