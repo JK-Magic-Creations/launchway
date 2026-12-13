@@ -328,3 +328,31 @@ func TestACommandStartsInItsCgroupOrNotAtAll(t *testing.T) {
 		t.Fatalf("a command started in a directory that is not a cgroup: %q %v", res.Stdout, err)
 	}
 }
+
+// RunLong gives the command the files of Files as its descriptors 3, 4 and on, in order; Run refuses them.
+func TestRunLongPassesItsFilesFromDescriptorThree(t *testing.T) {
+	c, _ := makeCommand(t, "cat /dev/fd/3 /dev/fd/4", time.Hour)
+	var files []*os.File
+	for _, text := range []string{"three\n", "four\n"} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = w.WriteString(text); err != nil {
+			t.Fatal(err)
+		}
+		if err = w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Close() })
+		files = append(files, r)
+	}
+	c.Files = files
+	if _, err := Run(t.Context(), c); !errors.Is(err, ErrFiles) {
+		t.Fatalf("Run with files: %v", err)
+	}
+	res, err := runBounded(t, c, false)
+	if err != nil || string(res.Stdout) != "three\nfour\n" {
+		t.Fatalf("got %q %v", res.Stdout, err)
+	}
+}

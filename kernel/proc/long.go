@@ -118,7 +118,7 @@ func startGroup(parent context.Context, c Command, path string, attr *groupAttrs
 		return Result{}, errors.Join(err, stdout.r.Close(), stdout.w.Close())
 	}
 	cmd := &exec.Cmd{Path: path, Args: append([]string{c.Program}, c.Args...), Env: c.Env, Dir: c.Dir,
-		Stdout: stdout.w, Stderr: stderr.w, SysProcAttr: attr.sys}
+		Stdout: stdout.w, Stderr: stderr.w, SysProcAttr: attr.sys, ExtraFiles: c.Files}
 	cgroup, err := attr.inCgroup(c.Cgroup)
 	if err != nil {
 		return Result{}, errors.Join(err, stdout.r.Close(), stdout.w.Close(), stderr.r.Close(), stderr.w.Close())

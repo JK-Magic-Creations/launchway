@@ -125,7 +125,13 @@ func (b Bwrap) Run(ctx context.Context, spec Spec) (res Result, err error) {
 		return Result{}, err
 	}
 	defer func() { err = errors.Join(err, held.Release(ctx)) }()
-	got, runErr := proc.RunLong(ctx, proc.Command{Program: b.Program, Args: args, Env: spec.Env, Timeout: spec.Timeout, Cgroup: held.Cgroup()})
+	filter, err := filterFile()
+	if err != nil {
+		return Result{}, err
+	}
+	got, runErr := proc.RunLong(ctx, proc.Command{Program: b.Program, Args: args, Env: spec.Env, Timeout: spec.Timeout,
+		Cgroup: held.Cgroup(), Files: []*os.File{filter}})
+	runErr = errors.Join(runErr, filter.Close())
 	out := Result{Stdout: got.Stdout, Stderr: got.Stderr, ExitCode: got.ExitCode}
 	breach, err := held.Breach()
 	if err != nil {
@@ -213,8 +219,10 @@ func Args(spec Spec) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-ipc",
-		"--unshare-uts", "--unshare-cgroup-try", "--hostname", "judge"}
+	// --disable-userns: no command in the sandbox can make a user namespace of its own, which would give it the
+	// capabilities to mount over what the sandbox holds read-only or hides.
+	args := []string{"--die-with-parent", "--new-session", "--unshare-user", "--disable-userns", "--unshare-pid",
+		"--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try", "--hostname", "judge"}
 	if spec.User > 0 {
 		id := strconv.Itoa(spec.User)
 		args = append(args, "--uid", id, "--gid", id)
@@ -223,7 +231,8 @@ func Args(spec Spec) ([]string, error) {
 		args = append(args, "--unshare-net")
 	}
 	args = append(args, systemArgs(spec.System)...)
-	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run")
+	// The filter of system calls (Filter) is the command's descriptor 3, which Run opens.
+	args = append(args, "--seccomp", "3", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run")
 	if spec.Network {
 		args = append(args, resolverArgs()...)
 	}

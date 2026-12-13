@@ -188,3 +188,24 @@ func TestSandboxAFailingCommandIsAResult(t *testing.T) {
 		t.Fatalf("a sandbox that cannot start: %v", err)
 	}
 }
+
+// A command cannot make a namespace of its own inside the sandbox, nor mount anything: a nested user namespace
+// would give it the capabilities to remount what the sandbox holds read-only or hides.
+func TestSandboxNoNestedNamespaceOrMount(t *testing.T) {
+	for name, script := range map[string]string{
+		"a user namespace":        "unshare --user --map-root-user true",
+		"a mount namespace":       "unshare --mount true",
+		"a mount":                 "mount -t tmpfs none /tmp",
+		"a mount in a new userns": "unshare --user --map-root-user --mount mount -t tmpfs none /tmp",
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := inSandbox(t, sandbox.Spec{Program: "sh", Args: []string{"-c", script}})
+			if res.ExitCode == 0 {
+				t.Fatalf("%s succeeded in the sandbox", script)
+			}
+		})
+	}
+	if res := inSandbox(t, sandbox.Spec{Program: "unshare", Args: []string{"--help"}}); res.ExitCode != 0 {
+		t.Fatalf("unshare is not in the sandbox, so the test proves nothing: %s", res.Stderr)
+	}
+}

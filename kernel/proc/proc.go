@@ -41,6 +41,8 @@ var (
 	ErrShellFile = errors.New("proc: a script file must be a relative path inside the directory")
 	// ErrCgroup is a Command with a Cgroup given to Run, which cannot start a process in one; RunLong can.
 	ErrCgroup = errors.New("proc: only RunLong starts a command in a cgroup")
+	// ErrFiles is a Command with Files given to Run, which passes no descriptor beyond the three standard ones.
+	ErrFiles = errors.New("proc: only RunLong passes files to a command")
 )
 
 // MaxTimeout is the longest any command may run; a longer timeout is cut to it, by Run and by Shell.
@@ -79,6 +81,9 @@ type Command struct {
 	// Cgroup, for RunLong only, is a cgroup v2 directory the process starts in (and everything it starts stays in): the
 	// caller's limits of memory and processes hold from its first instruction. Run refuses it.
 	Cgroup string
+	// Files, for RunLong only, are open files the process gets as its descriptors 3, 4 and on, in order (a program
+	// that reads its input from a descriptor it is told, such as a sandbox's filter). Run refuses them.
+	Files []*os.File
 }
 
 // Result is what a finished process printed.
@@ -141,6 +146,9 @@ func Run(ctx context.Context, c Command) (Result, error) {
 	}
 	if c.Cgroup != "" {
 		return Result{}, ErrCgroup
+	}
+	if len(c.Files) > 0 {
+		return Result{}, ErrFiles
 	}
 	path, err := exec.LookPath(c.Program)
 	if err != nil {
