@@ -1,7 +1,6 @@
 package records_test
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,239 +10,305 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
-// skewed is a trail of thirteen months in which one kind, one actor and one thing make up most entries, a few others share the
-// rest, and one rare kind, actor and thing appear once, in the oldest month: the worst case for a read that walks the key.
+// skewed is a trail, among sixty small Organizations' trails, of thirteen searchable months in which one kind, one actor, one thing and one request make up most entries, a
+// few others share the rest, and one rare kind, actor, thing and request appear once, in the oldest month; two older months hold
+// entries too, which no read may touch (they are archived). A second Organization holds three entries.
 type skewed struct {
 	w                        *world
-	org                      uuid.UUID
-	ids                      []uuid.UUID
-	entries                  []ledgerfix.Entry
+	big, tiny                uuid.UUID
 	rareActor, commonActor   uuid.UUID
 	rareTarget, commonTarget uuid.UUID
-	from, until              time.Time
+	now                      time.Time
 }
 
 const (
 	skewMonths   = 13
 	skewPerMonth = 1500
-	rareKind     = "api.rare"
-	commonKind   = "api.call"
+	// smallOrganizations write three entries a month each.
+	smallOrganizations = 60
+	rareKind           = "api.rare"
+	commonKind         = "api.call"
+	rareRequest        = "11111111-1111-4111-8111-111111111111"
+	commonRequest      = "22222222-2222-4222-8222-222222222222"
 )
 
 // newSkewed writes the trail and leaves it without statistics: autovacuum is held off, and a test analyzes when it wants them.
 func newSkewed(t *testing.T) skewed {
 	t.Helper()
 	w := newWorld(t)
-	s := skewed{w: w, org: w.a.Organization().ID(), rareActor: uuid.New(), commonActor: uuid.New(), rareTarget: uuid.New(), commonTarget: uuid.New()}
+	s := skewed{w: w, big: w.a.Organization().ID(), tiny: w.b.Organization().ID(), rareActor: uuid.New(), commonActor: uuid.New(),
+		rareTarget: uuid.New(), commonTarget: uuid.New(), now: time.Date(2028, 2, 10, 12, 0, 0, 0, time.UTC)}
 	others := make([]uuid.UUID, 7)
 	for i := range others {
 		others[i] = uuid.New()
 	}
 	first := month(2027, 2)
 	var all []ledgerfix.Entry
-	for m := range skewMonths {
+	for m := -2; m < skewMonths; m++ { // two archived months, then the thirteen searchable ones
 		for i := range uint32(skewPerMonth) {
-			e := ledgerfix.Entry{N: i, TxnAt: first.AddDate(0, m, 0).Add(time.Duration(i) * time.Minute), Kind: commonKind, Actor: s.commonActor, Target: s.commonTarget}
-			if i%10 != 0 { // nine in ten are the common ones; the tenth is one of seven others
-				all = append(all, e)
-				continue
+			e := ledgerfix.Entry{N: i, TxnAt: first.AddDate(0, m, 0).Add(time.Duration(i) * time.Minute), Kind: commonKind, Actor: s.commonActor, Target: s.commonTarget, Request: commonRequest}
+			if i%10 == 0 { // nine in ten are the common ones; the tenth is one of seven others
+				o := int(i/10) % len(others)
+				e.Kind, e.Actor, e.Target, e.Request = fmt.Sprintf("api.other_%d", o), others[o], others[o], others[o].String()
 			}
-			o := int(i/10) % len(others)
-			e.Kind, e.Actor, e.Target = fmt.Sprintf("api.other_%d", o), others[o], others[o]
 			if m == 0 && i == 10 {
-				e.Kind, e.Actor, e.Target = rareKind, s.rareActor, s.rareTarget
+				e.Kind, e.Actor, e.Target, e.Request = rareKind, s.rareActor, s.rareTarget, rareRequest
 			}
 			all = append(all, e)
 		}
 	}
 	testlib.HoldAnalyze(t, w.url, "kernel.record_entries")
-	s.entries = all
-	s.ids = ledgerfix.Write(t, w.url, s.org, all)
-	var err error
-	if s.from, s.until, err = records.Window(time.Date(2028, 2, 10, 12, 0, 0, 0, time.UTC), time.Time{}, time.Time{}); err != nil {
-		t.Fatal(err)
+	ledgerfix.Write(t, w.url, s.big, all)
+	ledgerfix.Write(t, w.url, s.tiny, []ledgerfix.Entry{{N: 1, TxnAt: month(2027, 3)}, {N: 2, TxnAt: month(2027, 9)}, {N: 3, TxnAt: month(2028, 1)}})
+	// Many small Organizations beside the large one, so a plan for any Organization takes each for a small one.
+	for range smallOrganizations {
+		var few []ledgerfix.Entry
+		for m := range skewMonths {
+			for i := range uint32(3) {
+				few = append(few, ledgerfix.Entry{N: i, TxnAt: first.AddDate(0, m, 0).Add(time.Duration(i) * time.Hour)})
+			}
+		}
+		ledgerfix.Write(t, w.url, uuid.New(), few)
 	}
 	return s
 }
 
-func lit(s string) string       { return "'" + s + "'" }
-func ts(at time.Time) string    { return lit(at.Format(time.RFC3339Nano)) + "::timestamptz" }
-func uid(id uuid.UUID) string   { return lit(id.String()) + "::uuid" }
-func (s skewed) orgLit() string { return uid(s.org) }
-func recordsDir() string        { return "kernel/records/internal/recordsdb" }
+// hold is the statement every read of the trails runs first (data.HoldToIndexes), so the probes plan as the reads do.
+func hold(t *testing.T) string { return testlib.GeneratedQuery(t, "kernel/data", "holdToIndexes") }
 
-// planByIndex is the statement a read runs before its stretch and its page (tenancy.PlanByIndex), so the probes plan as the read does.
-func planByIndex(t *testing.T) string {
-	return testlib.GeneratedQuery(t, "kernel/tenancy/internal/tenancydb", "planByIndex")
+// intended is the index each statement is written for.
+var intended = map[string]string{
+	"listEntries": records.TimeIndex, "listEntriesOfKind": records.KindIndex, "listEntriesOfActor": records.ActorIndex,
+	"listEntriesOfTarget": records.TargetIndex, "listEntriesOfRequest": records.RequestIndex,
 }
-func pageArg() string { return fmt.Sprint(records.DefaultPageSize + 1) }
 
-// maxRead is the most rows one statement of a page may read: a stretch of ScanSize entries of the index, and one more row of each
-// month the statement looks in, which a scan of a month reads before it knows the stretch has ended.
-func maxRead(months int) int64 { return int64(records.ScanSize + months) }
+func lit(s string) string     { return "'" + s + "'" }
+func ts(at time.Time) string  { return lit(at.Format(time.RFC3339Nano)) + "::timestamptz" }
+func uid(id uuid.UUID) string { return lit(id.String()) + "::uuid" }
+func recordsDir() string      { return "kernel/records/internal/recordsdb" }
 
-// filter is one way to search: the column its index starts with, the queries of its stretch and its page, and its value as a literal.
+// filter is one way to search: the query the read runs for it, its value as a literal (none for the whole trail), and whether the
+// value is common (a page fills in the first month).
 type filter struct {
-	name, edge, page string
-	value            string
-	has              func(e ledgerfix.Entry) bool
+	name, query, value string
+	common             bool
 }
 
-// filters are the searches, each with a rare value, one no entry has, and the common one.
 func (s skewed) filters() []filter {
-	var out []filter
+	out := []filter{{name: "the whole trail", query: "listEntries", common: true}}
 	for _, v := range []struct {
 		name          string
-		kind          string
+		kind, request string
 		actor, target uuid.UUID
-	}{{"rare", rareKind, s.rareActor, s.rareTarget}, {"absent", "api.absent", uuid.New(), uuid.New()}, {"common", commonKind, s.commonActor, s.commonTarget}} {
+		common        bool
+	}{
+		{"rare", rareKind, rareRequest, s.rareActor, s.rareTarget, false},
+		{"absent", "api.absent", uuid.NewString(), uuid.New(), uuid.New(), false},
+		{"common", commonKind, commonRequest, s.commonActor, s.commonTarget, true},
+	} {
 		out = append(out,
-			filter{"kind " + v.name, "scanEdgeOfKind", "listEntriesOfKind", lit(v.kind), func(e ledgerfix.Entry) bool { return e.Kind == v.kind }},
-			filter{"actor " + v.name, "scanEdgeOfActor", "listEntriesOfActor", uid(v.actor), func(e ledgerfix.Entry) bool { return e.Actor == v.actor }},
-			filter{"target " + v.name, "scanEdgeOfTarget", "listEntriesOfTarget", uid(v.target), func(e ledgerfix.Entry) bool { return e.Target == v.target }})
+			filter{"kind " + v.name, "listEntriesOfKind", lit(v.kind), v.common},
+			filter{"actor " + v.name, "listEntriesOfActor", uid(v.actor), v.common},
+			filter{"target " + v.name, "listEntriesOfTarget", uid(v.target), v.common},
+			filter{"request " + v.name, "listEntriesOfRequest", lit(v.request), v.common})
 	}
-	return append(out,
-		filter{name: "the whole trail", edge: "scanEdge", page: "listEntries", has: func(ledgerfix.Entry) bool { return true }},
-		filter{name: "a request", edge: "scanEdge", page: "listEntriesOfRequest", value: lit("req-none"), has: func(ledgerfix.Entry) bool { return true }})
+	return out
 }
 
-// edge is where the stretch of a filter below top and from low ends: the lowest of the newest ScanSize entries it holds.
-func (s skewed) edge(f filter, low, top uuid.UUID) uuid.UUID {
-	var in []uuid.UUID
-	for i, e := range s.entries {
-		if id := s.ids[i]; f.has(e) && compareIDs(id, low) >= 0 && compareIDs(id, top) < 0 {
-			in = append(in, id)
-		}
+// maxBuffers is the most shared buffers one month's statement may use: the descent of the index (at most four levels at the
+// ledger's sizes), the leaf pages its rows are on, and one page of the table for each row, for need rows.
+func maxBuffers(need int) int64 { return int64(4 + 2*need) }
+
+// readProblem says how a month's statement read more than its page allows, or "": it walks the index it is written for in the
+// month's partition, reads the rows it returns, at most need, with nothing thrown away or sorted, within maxBuffers, and is not
+// compiled.
+func readProblem(plan testlib.Plan, query, part string, need int) string {
+	want := data.PartitionIndexName(part, intended[query])
+	switch {
+	case len(plan.Indexes) != 1 || plan.Indexes[0] != want || len(plan.SeqScans) != 0:
+		return fmt.Sprintf("read by %v and seq scans %v, not by %s", plan.Indexes, plan.SeqScans, want)
+	case plan.Read > int64(need) || plan.Read != plan.Returned:
+		return fmt.Sprintf("read %d rows to return %d (a page needs %d)", plan.Read, plan.Returned, need)
+	case plan.Discarded != 0 || plan.Sorted != 0:
+		return fmt.Sprintf("discarded %d, sorted %d", plan.Discarded, plan.Sorted)
+	case plan.Buffers > maxBuffers(need):
+		return fmt.Sprintf("%d buffers for %d rows", plan.Buffers, need)
+	case plan.JIT:
+		return "compiled before it ran"
 	}
-	slices.SortFunc(in, compareIDs)
-	if len(in) == 0 {
-		return uuid.Nil
-	}
-	return in[max(len(in)-records.ScanSize, 0)]
+	return ""
 }
 
-// probe plans and runs the stretch and the page of one filter in one window, and checks what they read.
-func (s skewed) probe(t *testing.T, mode testlib.PlanMode, f filter, from, until time.Time, months int) {
+// walk runs the statements of one read the way Read does, each with EXPLAIN, and checks each: it reads within its page
+// (readProblem) and touches the partition of its month and no other. It returns how many statements the read ran.
+func (s skewed) walk(t *testing.T, mode testlib.PlanMode, org uuid.UUID, f filter, from, until time.Time) int {
 	t.Helper()
-	low, top := records.IDBounds(from, until, uuid.Max)
-	edgeArgs := []string{s.orgLit(), uid(top), uid(low), fmt.Sprint(records.ScanSize)}
-	pageArgs := []string{s.orgLit(), uid(top), uid(s.edge(f, low, top)), ts(from), ts(until)}
-	if f.value != "" && f.page != "listEntriesOfRequest" {
-		edgeArgs = append([]string{s.orgLit(), f.value}, edgeArgs[1:]...)
-		pageArgs = append([]string{s.orgLit(), f.value}, pageArgs[1:]...)
-	}
-	if f.page == "listEntriesOfRequest" {
-		pageArgs = append(pageArgs, f.value)
-	}
-	pageArgs = append(pageArgs, pageArg())
-	// The stretch sorts its own ids to find the lowest (at most ScanSize of them); the page sorts nothing larger than itself.
-	for _, q := range []struct {
-		name    string
-		args    []string
-		maxSort int64
-	}{{f.edge, edgeArgs, records.ScanSize}, {f.page, pageArgs, records.DefaultPageSize + 1}} {
-		plan := testlib.ExplainBound(t, s.w.url, s.org.String(), mode, planByIndex(t), recordsDir(), q.name, q.args...)
-		if len(plan.SeqScans) != 0 || plan.Read > maxRead(months) || plan.Sorted > q.maxSort {
-			t.Errorf("%s, %s plan, %s: read %d rows (at most %d), sorted %d, seq scans %v, indexes %v",
-				f.name, mode, q.name, plan.Read, maxRead(months), plan.Sorted, plan.SeqScans, plan.Indexes)
+	got, ran := 0, 0
+	limit := records.DefaultPageSize
+	for _, m := range records.Months(from, until, nil) {
+		need := limit + 1 - got
+		args := []string{uid(org)}
+		if f.value != "" {
+			args = append(args, f.value)
+		}
+		args = append(args, ts(m.From), ts(m.Until), ts(m.Cursor.At), uid(m.Cursor.ID), fmt.Sprint(need))
+		plan := testlib.ExplainBound(t, s.w.url, org.String(), mode, hold(t), recordsDir(), f.query, args...)
+		ran++
+		part := fmt.Sprintf("record_entries_%04d_%02d", m.From.Year(), int(m.From.Month()))
+		if p := readProblem(plan, f.query, part, need); p != "" {
+			t.Errorf("%s, %s: %s", f.name, part, p)
+		}
+		if len(plan.Touched) > 1 || len(plan.Touched) == 1 && plan.Touched[0] != part {
+			t.Errorf("%s, %s: touched %v", f.name, part, plan.Touched)
+		}
+		got += int(plan.Returned)
+		if got > limit {
+			break
 		}
 	}
+	return ran
 }
 
-// A page of a search reads a bounded stretch of its own index and no more, whatever the value of the filter, the window, the
-// statistics and the plan: a rare kind, actor or thing, one no entry has and the most common; the whole trail and a request; over
-// the thirteen months and over one hour; with no statistics and with fresh ones; planned for any value and for the values given.
-// No plan reads a table from end to end or sorts more than a page.
-func TestEveryPageReadsABoundedStretchWhateverTheFilterWindowStatisticsAndPlan(t *testing.T) {
+// Every statement of every read, for every filter (rare, absent and common values) and the whole trail, over the thirteen
+// searchable months and over one hour, for a large and a tiny Organization, with no statistics and with fresh ones, planned for
+// any value and for its values, reads only the rows it returns from one partition, within the stated buffers; no read touches an
+// archived month; and a read runs at most one statement for each month of its window. No planner setting is changed.
+func TestEveryStatementOfAReadReadsOnlyWhatItReturnsFromOneMonth(t *testing.T) {
 	s := newSkewed(t)
-	hour := month(2027, 7).Add(600 * time.Minute)
+	full, fullUntil, err := records.Window(s.now, time.Time{}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hour := month(2027, 8).Add(240 * time.Hour)
+	windows := []struct {
+		name        string
+		from, until time.Time
+	}{{"thirteen months", full, fullUntil}, {"one hour", hour, hour.Add(time.Hour)}}
 	for _, stats := range []string{"no statistics", "fresh statistics"} {
 		if stats == "fresh statistics" {
 			testlib.Analyze(t, s.w.url, "kernel.record_entries")
 		}
 		for _, mode := range []testlib.PlanMode{testlib.Generic, testlib.Custom} {
-			for _, f := range s.filters() {
-				t.Run(stats+"/"+string(mode)+"/"+f.name, func(t *testing.T) {
-					s.probe(t, mode, f, s.from, s.until, skewMonths+1)
-					s.probe(t, mode, f, hour, hour.Add(time.Hour), 2)
-				})
+			for _, org := range []uuid.UUID{s.big, s.tiny} {
+				for _, f := range s.filters() {
+					if org == s.tiny && f.value != "" && !f.common {
+						continue // the tiny Organization's rare and absent values are the large one's absent ones
+					}
+					for _, win := range windows {
+						t.Run(fmt.Sprintf("%s/%s/%s/%s/%s", stats, mode, orgName(s, org), f.name, win.name), func(t *testing.T) {
+							ran := s.walk(t, mode, org, f, win.from, win.until)
+							most := len(records.Months(win.from, win.until, nil))
+							if ran > most || most > records.MaxMonths {
+								t.Errorf("%d statements for %d months", ran, most)
+							}
+							if org == s.big && f.common && win.name == "thirteen months" && ran != 1 {
+								t.Errorf("a common value took %d statements: the first month fills the page", ran)
+							}
+						})
+					}
+				}
 			}
 		}
 	}
 }
 
-// Every read of the ledger names the Organization in the condition of every index it scans, as its own parameter: the wall is
-// the second layer, not the only one. A read that left the Organization to the wall alone would show the wall's condition here
-// and not the parameter.
+func orgName(s skewed, org uuid.UUID) string {
+	if org == s.big {
+		return "large"
+	}
+	return "tiny"
+}
+
+// The three ways an earlier design read more than its page: a month with nothing of the filter reads nothing; the bottom of the
+// window stops the walk of the index (a one-hour window at the top of a full month reads its hour, not the month below it); and a
+// read is never worth compiling.
+func TestAReadOfAnEmptyMonthOrANarrowWindowReadsNothingMore(t *testing.T) {
+	s := newSkewed(t)
+	testlib.Analyze(t, s.w.url, "kernel.record_entries")
+	m := month(2027, 6)
+	for _, c := range []struct {
+		name        string
+		f           filter
+		from, until time.Time
+		want        int64
+	}{
+		{"a rare kind's empty month", filter{name: "rare", query: "listEntriesOfKind", value: lit(rareKind)}, m, m.AddDate(0, 1, 0), 0},
+		{"an absent request", filter{name: "absent", query: "listEntriesOfRequest", value: lit(uuid.NewString())}, m, m.AddDate(0, 1, 0), 0},
+		{"an hour at the month's top", filter{name: "whole", query: "listEntries"}, m.Add(1440 * time.Minute), m.Add(1500 * time.Minute), 51},
+		{"the last minutes of the month's entries", filter{name: "whole", query: "listEntries"}, m.Add(1495 * time.Minute), m.AddDate(0, 1, 0), 5},
+	} {
+		for _, mode := range []testlib.PlanMode{testlib.Generic, testlib.Custom} {
+			args := []string{uid(s.big)}
+			if c.f.value != "" {
+				args = append(args, c.f.value)
+			}
+			args = append(args, ts(c.from), ts(c.until), ts(c.until), uid(uuid.Max), "51")
+			plan := testlib.ExplainBound(t, s.w.url, s.big.String(), mode, hold(t), recordsDir(), c.f.query, args...)
+			part := fmt.Sprintf("record_entries_%04d_%02d", c.from.Year(), int(c.from.Month()))
+			if p := readProblem(plan, c.f.query, part, 51); p != "" || plan.Returned != c.want {
+				t.Errorf("%s, %s: %s; returned %d, want %d", c.name, mode, p, plan.Returned, c.want)
+			}
+		}
+	}
+}
+
+// A read by id probes the key of each month of the window, planned for any id or for its own: it reads one row, by the keys
+// alone, and no month outside the window.
+func TestAReadByIDProbesTheKeyOfEachMonth(t *testing.T) {
+	s := newSkewed(t)
+	id := ledgerfix.Write(t, s.w.url, s.big, []ledgerfix.Entry{{ID: uuid.New(), TxnAt: month(2027, 6).Add(time.Hour)}})[0]
+	from, until := records.SearchWindow(s.now)
+	archived := fmt.Sprintf("record_entries_%04d_%02d", from.AddDate(0, -1, 0).Year(), int(from.AddDate(0, -1, 0).Month()))
+	for _, stats := range []string{"no statistics", "fresh statistics"} {
+		if stats == "fresh statistics" {
+			testlib.Analyze(t, s.w.url, "kernel.record_entries")
+		}
+		for _, mode := range []testlib.PlanMode{testlib.Generic, testlib.Custom} {
+			plan := testlib.ExplainBound(t, s.w.url, s.big.String(), mode, hold(t), recordsDir(), "getEntry", uid(s.big), uid(id), ts(from), ts(until))
+			keys := slices.IndexFunc(plan.Indexes, func(ix string) bool { return !strings.HasSuffix(ix, "_pkey") }) < 0
+			if plan.Read != 1 || plan.Returned != 1 || len(plan.SeqScans) != 0 || !keys || slices.Contains(plan.Touched, archived) {
+				t.Errorf("%s, %s: read %d by %v, touched %v", stats, mode, plan.Read, plan.Indexes, plan.Touched)
+			}
+			// Each month a probe of its key: a few pages for the month that holds it and the root of the others.
+			if plan.Buffers > int64(4*len(plan.Touched)+4) {
+				t.Errorf("%s, %s: %d buffers for %d months", stats, mode, plan.Buffers, len(plan.Touched))
+			}
+		}
+	}
+}
+
+// Every read of the ledger names the Organization in the condition of every index it scans, so the wall's policy is the second
+// layer and not the only one: each month's statement of each filter, a read by id, and a read of private fields.
 func TestEveryReadOfTheLedgerNamesTheOrganizationInEveryIndexItScans(t *testing.T) {
 	s := newSkewed(t)
 	testlib.Analyze(t, s.w.url, "kernel.record_entries")
-	june := month(2027, 6)
-	inJune := s.ids[4*skewPerMonth+700]
-	low, top := records.IDBounds(s.from, s.until, uuid.Max)
-	win := []string{ts(s.from), ts(s.until)}
-	scan := fmt.Sprint(records.ScanSize)
-	cases := []struct {
-		query string
-		args  []string
-	}{
-		{"listEntriesOfRequest", append(append([]string{s.orgLit(), uid(top), uid(low)}, win...), lit("req-none"), pageArg())},
-		{"scanEdge", []string{s.orgLit(), uid(top), uid(low), scan}},
-		{"getEntry", []string{s.orgLit(), uid(inJune), ts(june), ts(june.AddDate(0, 1, 0))}},
-		{"getPrivate", []string{s.orgLit(), uid(inJune), ts(june.Add(700 * time.Minute))}},
-		{"listEntries", append(append([]string{s.orgLit(), uid(top), uid(low)}, win...), pageArg())},
-	}
-	for _, f := range []struct{ name, value string }{{"Kind", lit(commonKind)}, {"Actor", uid(s.commonActor)}, {"Target", uid(s.commonTarget)}} {
-		cases = append(cases,
-			struct {
-				query string
-				args  []string
-			}{"scanEdgeOf" + f.name, []string{s.orgLit(), f.value, uid(top), uid(low), scan}},
-			struct {
-				query string
-				args  []string
-			}{"listEntriesOf" + f.name, append(append([]string{s.orgLit(), f.value, uid(top), uid(low)}, win...), pageArg())})
-	}
-	for _, c := range cases {
-		plan := testlib.ExplainGenericBound(t, s.w.url, s.org.String(), recordsDir(), c.query, c.args...)
-		if len(plan.IndexConds) == 0 {
-			t.Errorf("%s scanned no index", c.query)
+	m := month(2027, 6)
+	window := []string{ts(m), ts(m.AddDate(0, 1, 0)), ts(m.AddDate(0, 1, 0)), uid(uuid.Max), "51"}
+	reads := map[string][]string{"getEntry": {uid(s.big), uid(uuid.New()), ts(m), ts(m.AddDate(0, 1, 0))}, "getPrivate": {uid(s.big), uid(uuid.New()), ts(m.Add(time.Hour))}}
+	for _, f := range s.filters() {
+		args := []string{uid(s.big)}
+		if f.value != "" {
+			args = append(args, f.value)
 		}
-		for i, cond := range plan.IndexConds {
-			if !strings.Contains(cond, "org_id = $1") {
-				t.Errorf("%s scans %s on %q, which does not name the Organization it was given", c.query, plan.Indexes[min(i, len(plan.Indexes)-1)], cond)
-			}
-		}
+		reads[f.query+" "+f.name] = append(args, window...)
 	}
-}
-
-// A read holds the planner of its transaction to the indexes before its stretch and its page (the statement the plan tests run
-// before each probe), whatever its filter: after the read, the transaction still plans without whole-table scans or sorts.
-func TestAReadHoldsThePlannerToTheIndexesForItsStretchAndItsPage(t *testing.T) {
-	w := newWorld(t)
-	for _, q := range []records.Query{{}, {Kind: "api.call"}, {Actor: uuid.New()}, {Target: uuid.New()}, {Request: uuid.NewString()}} {
-		got := map[string]string{}
-		err := tenancy.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-			if _, rerr := records.Read(ctx, tx, w.a, q); rerr != nil {
-				return rerr
+	for name, args := range reads {
+		query, _, _ := strings.Cut(name, " ")
+		for _, mode := range []testlib.PlanMode{testlib.Generic, testlib.Custom} {
+			plan := testlib.ExplainBound(t, s.w.url, s.big.String(), mode, hold(t), recordsDir(), query, args...)
+			if len(plan.IndexConds) == 0 || len(plan.SeqScans) != 0 {
+				t.Errorf("%s, %s: scans %v by no index", name, mode, plan.SeqScans)
 			}
-			for _, name := range []string{"enable_seqscan", "enable_bitmapscan", "enable_sort"} {
-				v, serr := fixturedb.New(tx).Setting(ctx, name)
-				if serr != nil {
-					return serr
+			for _, cond := range plan.IndexConds {
+				if !strings.Contains(cond, "(org_id = ") {
+					t.Errorf("%s, %s: an index scanned on %s, which does not name the Organization", name, mode, cond)
 				}
-				got[name] = v
 			}
-			return nil
-		})
-		if err != nil || got["enable_seqscan"] != "off" || got["enable_bitmapscan"] != "off" || got["enable_sort"] != "off" {
-			t.Errorf("after the read %+v the planner is %v: %v", q, got, err)
 		}
 	}
 }

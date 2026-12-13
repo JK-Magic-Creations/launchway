@@ -142,7 +142,7 @@ func newWorld(t *testing.T, tweaks ...func(*trail.Config)) *world {
 		t.Fatal(err)
 	}
 	kinds := tenancy.TrailKinds()
-	cfg := trail.Config{Registry: w.reg, Opener: w.keys, Installation: cell, InstallationKinds: kinds}
+	cfg := trail.Config{Registry: w.reg, Opener: w.keys, Installation: cell, InstallationKinds: kinds, Searches: records.AllSearches()}
 	for _, tweak := range tweaks {
 		tweak(&cfg)
 	}
@@ -279,7 +279,8 @@ func (w *world) entriesOf(scope tenancy.Scope, kind entry.Kind) []entry.Row {
 	w.t.Helper()
 	var out []entry.Row
 	err := tenancy.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		p, err := records.Read(ctx, tx, scope, records.Query{Kind: kind, Limit: records.MaxPageSize})
+		from, until := records.SearchWindow(clock.Real().Now())
+		p, err := records.Read(ctx, tx, scope, records.Query{Kind: kind, From: from, Until: until, Limit: records.MaxPageSize})
 		for i := len(p.Rows) - 1; i >= 0; i-- {
 			out = append(out, p.Rows[i])
 		}

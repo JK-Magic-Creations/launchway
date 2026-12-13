@@ -4,15 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"fmt"
-	"regexp"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
@@ -39,25 +36,39 @@ func TestThirteenMonthsCanBeSearchedAndAnOlderStartIsRefusedNotEmptied(t *testin
 	if _, _, err = records.Window(now, month(2027, 2), month(2027, 2)); !errors.Is(err, records.ErrBadWindow) {
 		t.Errorf("an empty window: %v", err)
 	}
-	cases := []struct {
-		made time.Time
-		want error
-	}{
-		{month(2027, 1).Add(-48 * time.Hour), records.ErrArchived},
-		{month(2027, 2).Add(-25 * time.Hour), records.ErrArchived},
-		{month(2027, 2).Add(-time.Hour), nil},
-		{month(2027, 6), nil},
+	if _, until, werr := records.Window(now, time.Time{}, month(2100, 1)); werr != nil || !until.Equal(now.Add(24*time.Hour)) {
+		t.Errorf("an end far ahead is cut to a day after now: %v, %v", until, werr)
 	}
-	for _, c := range cases {
-		from, until, werr := records.EntryWindow(now, ledgerfix.IDAt(c.made, 1))
-		if !errors.Is(werr, c.want) || (c.want == nil && (!from.Equal(month(2027, 2)) || !until.Equal(c.made.Add(24*time.Hour)))) {
-			t.Errorf("an id made at %v: %v to %v, %v", c.made, from, until, werr)
-		}
+	if from, until := records.SearchWindow(now); !from.Equal(month(2027, 2)) || !until.Equal(now.Add(24*time.Hour)) {
+		t.Errorf("the window of a read by id: %v to %v", from, until)
 	}
-	for _, id := range []uuid.UUID{uuid.Nil, uuid.NewSHA1(uuid.NameSpaceURL, []byte("v5")), uuid.Must(uuid.NewRandom())} {
-		if _, _, werr := records.EntryWindow(now, id); !errors.Is(werr, records.ErrNoEntry) {
-			t.Errorf("an id that is not a UUIDv7 (%s): %v", id, werr)
-		}
+	if f, u := records.SearchWindow(now); len(records.Months(f, u, nil)) != records.MaxMonths-1 {
+		t.Errorf("the searchable window is %d months", len(records.Months(f, u, nil)))
+	}
+	if n := len(records.Months(month(2027, 2), month(2028, 3).Add(time.Hour), nil)); n != records.MaxMonths {
+		t.Errorf("a window of %d months", n)
+	}
+}
+
+// The months of a window are walked newest first, each cut to the window, and a cursor starts the walk in its own month.
+func TestAWindowIsWalkedMonthByMonthFromTheCursor(t *testing.T) {
+	from, until := month(2027, 3).Add(time.Hour), month(2027, 5).Add(2*time.Hour)
+	got := records.Months(from, until, nil)
+	want := []records.Month{
+		{From: month(2027, 5), Until: until, Cursor: records.Position{At: until, ID: uuid.Max}},
+		{From: month(2027, 4), Until: month(2027, 5), Cursor: records.Position{At: month(2027, 5), ID: uuid.Max}},
+		{From: from, Until: month(2027, 4), Cursor: records.Position{At: month(2027, 4), ID: uuid.Max}},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("months %v", got)
+	}
+	at := records.Position{At: month(2027, 4).Add(3 * time.Hour), ID: uuid.New()}
+	got = records.Months(from, until, &at)
+	if len(got) != 2 || got[0].Cursor != at || !got[0].Until.Equal(at.At.Add(time.Microsecond)) || got[1].Until != month(2027, 4) {
+		t.Fatalf("months below a cursor %v", got)
+	}
+	if got := records.Months(from, until, &records.Position{At: from.Add(-time.Hour)}); len(got) != 0 {
+		t.Fatalf("a cursor below the window leaves %v", got)
 	}
 }
 
@@ -83,15 +94,41 @@ func idsOf(rows []entry.Row) []uuid.UUID {
 	return out
 }
 
-func TestAPageOfOneRequestLooksAtABoundedStretchAndTheNextPageGoesOn(t *testing.T) {
+// pages reads every page of a query to the end: each page full but the last, each next position below the one before.
+func pages(t *testing.T, scope tenancy.Scope, q records.Query) []uuid.UUID {
+	t.Helper()
+	var got []uuid.UUID
+	for n := 0; ; n++ {
+		p := read(t, scope, q)
+		got = append(got, idsOf(p.Rows)...)
+		if p.Next == nil {
+			return got
+		}
+		if len(p.Rows) != int(q.Limit) {
+			t.Fatalf("a page of %d with a next page", len(p.Rows))
+		}
+		if q.After != nil && !before(*p.Next, *q.After) {
+			t.Fatalf("the next page starts at %v, not below %v", p.Next, q.After)
+		}
+		if n > 1000 {
+			t.Fatal("the pages do not end")
+		}
+		q.After = p.Next
+	}
+}
+
+func before(a, b records.Position) bool {
+	return a.At.Before(b.At) || a.At.Equal(b.At) && compareIDs(a.ID, b.ID) < 0
+}
+
+func TestAPageOfOneRequestReadsItsEntriesNewestFirstToTheEnd(t *testing.T) {
 	w := newWorld(t)
-	const n = 2*records.ScanSize + 500
 	var mine []ledgerfix.Entry
 	var want []uuid.UUID
-	for i := range uint32(n) {
-		at := month(2027, 3).Add(time.Duration(i) * time.Minute) // runs over into April
+	for i := range uint32(500) {
+		at := month(2027, 3).Add(time.Duration(i) * 3 * time.Hour) // runs over into May
 		e := ledgerfix.Entry{N: i, TxnAt: at}
-		if i == 10 || i == records.ScanSize+100 || i == n-5 {
+		if i%7 == 0 {
 			e.Request = "req-wanted"
 			want = append(want, ledgerfix.IDAt(at, i))
 		}
@@ -101,42 +138,59 @@ func TestAPageOfOneRequestLooksAtABoundedStretchAndTheNextPageGoesOn(t *testing.
 	// The other Organization has entries of a request with the same id, newer than all of them.
 	ledgerfix.Write(t, w.url, w.b.Organization().ID(), []ledgerfix.Entry{{N: 1, TxnAt: month(2027, 6), Request: "req-wanted"}})
 	slices.Reverse(want)
-	q := records.Query{Request: "req-wanted", From: month(2027, 1), Until: month(2027, 7), Limit: 50}
-	var got []uuid.UUID
-	pages := 0
-	for {
-		p := read(t, w.a, q)
-		pages++
-		got = append(got, idsOf(p.Rows)...)
-		if p.Next == uuid.Nil {
-			break
-		}
-		if pages > 10 {
-			t.Fatal("the pages do not end")
-		}
-		q.Before = p.Next
-	}
+	got := pages(t, w.a, records.Query{Request: "req-wanted", From: month(2027, 1), Until: month(2027, 7), Limit: 7})
 	if !slices.Equal(got, want) {
 		t.Errorf("read %v, want %v", got, want)
-	}
-	// Each page looked at no more than ScanSize entries, so 2*ScanSize+500 take three pages (the last of which finds the end).
-	if pages != 3 {
-		t.Errorf("%d pages", pages)
-	}
-	full := read(t, w.a, records.Query{Request: "req-wanted", From: month(2027, 1), Until: month(2027, 7), Limit: 1})
-	// The page is as full as asked; the next starts at the newest entry not yet read or, when the stretch held no more, below it.
-	if len(full.Rows) != 1 || full.Next == uuid.Nil || compareIDs(full.Next, full.Rows[0].ID) > 0 {
-		t.Errorf("a full page: %v, next %v", idsOf(full.Rows), full.Next)
 	}
 	if _, err := records.Read(t.Context(), nil, w.a, records.Query{Request: "r", Kind: tombstoned}); !errors.Is(err, entry.ErrNotInTx) {
 		t.Errorf("no transaction: %v", err)
 	}
-	err := tenancy.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		_, rerr := records.Read(ctx, tx, w.a, records.Query{Request: "r", Kind: tombstoned})
-		return rerr
+	for name, q := range map[string]records.Query{
+		"a request and a kind":       {Request: "r", Kind: tombstoned, From: month(2027, 1), Until: month(2027, 7)},
+		"an actor and a thing":       {Actor: uuid.New(), Target: uuid.New(), From: month(2027, 1), Until: month(2027, 7)},
+		"no window":                  {Request: "r"},
+		"a window of fifteen months": {From: month(2027, 1), Until: month(2028, 4)},
+	} {
+		err := tenancy.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+			_, rerr := records.Read(ctx, tx, w.a, q)
+			return rerr
+		})
+		if !errors.Is(err, records.ErrBadQuery) && !errors.Is(err, records.ErrBadWindow) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Many entries written by one transaction share their recording time: the id orders them, and a page that ends among them is
+// followed by the rest.
+func TestEntriesOfOneTransactionArePagedByTheirIds(t *testing.T) {
+	w := newWorld(t)
+	at := month(2027, 4).Add(5 * time.Hour)
+	var same []ledgerfix.Entry
+	for i := range uint32(25) {
+		same = append(same, ledgerfix.Entry{N: i, TxnAt: at})
+	}
+	ids := ledgerfix.Write(t, w.url, w.a.Organization().ID(), same)
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return -compareIDs(a, b) })
+	if got := pages(t, w.a, records.Query{From: month(2027, 4), Until: month(2027, 5), Limit: 4}); !slices.Equal(got, ids) {
+		t.Errorf("read %v\nwant %v", got, ids)
+	}
+}
+
+// The order and the window are the ledger's recording time: an entry whose writer's clock was days off is found where it was
+// recorded, and shows its writer's time.
+func TestAnEntryIsFoundByWhenItWasRecordedWhateverItsWriterSaid(t *testing.T) {
+	w := newWorld(t)
+	at := month(2027, 4).Add(5 * time.Hour)
+	ids := ledgerfix.Write(t, w.url, w.a.Organization().ID(), []ledgerfix.Entry{
+		{N: 1, TxnAt: at, HappenedAt: at.Add(-9 * 24 * time.Hour)},
+		{N: 2, TxnAt: at.Add(time.Minute), HappenedAt: at.Add(6 * 24 * time.Hour)},
+		{ID: uuid.New(), TxnAt: at.Add(2 * time.Minute)},
 	})
-	if !errors.Is(err, records.ErrBadQuery) {
-		t.Errorf("a request and a kind: %v", err)
+	p := read(t, w.a, records.Query{From: at, Until: at.Add(time.Hour), Limit: 10})
+	slices.Reverse(ids)
+	if !slices.Equal(idsOf(p.Rows), ids) || !p.Rows[2].At.Equal(at.Add(-9*24*time.Hour)) || !p.Rows[2].TxnAt.Equal(at) {
+		t.Fatalf("read %v", p.Rows)
 	}
 }
 
@@ -151,19 +205,20 @@ func TestPagesStayWholeAcrossAMonthWhileEntriesAreWritten(t *testing.T) {
 	q := records.Query{From: month(2027, 5), Until: month(2027, 8), Limit: 3}
 	p := read(t, w.a, q)
 	got := idsOf(p.Rows)
-	// While the reader pages: newer entries are written (they belong to a later read), and one whose id was made before the
-	// reader's position, by a writer whose clock was behind, which a later page must not skip.
+	// While the reader pages: newer entries are recorded (they belong to a later read), and one recorded below the reader's
+	// position, which a later page must not skip.
 	late := ledgerfix.Write(t, w.url, org, []ledgerfix.Entry{
 		{N: 200, TxnAt: month(2027, 6).Add(time.Hour)}, {N: 201, TxnAt: month(2027, 6).Add(2 * time.Hour)},
-		{ID: ledgerfix.IDAt(month(2027, 5).Add(-time.Hour), 7), TxnAt: month(2027, 6).Add(3 * time.Hour)},
+		{N: 202, TxnAt: month(2027, 6).Add(-90 * time.Second)},
 	})
-	for p.Next != uuid.Nil {
-		q.Before = p.Next
+	for p.Next != nil {
+		q.After = p.Next
 		p = read(t, w.a, q)
 		got = append(got, idsOf(p.Rows)...)
 	}
-	want := append(slices.Clone(written), late[2])
-	slices.SortFunc(want, func(a, b uuid.UUID) int { return -compareIDs(a, b) })
+	// The entries come newest first by recording time; the late ones recorded after the reader's position belong to a later read,
+	// and the one recorded below it (a transaction that began before the reader's first page and committed after) is found.
+	want := []uuid.UUID{written[9], written[7], written[5], written[3], written[1], written[8], late[2], written[6], written[4], written[2], written[0]}
 	if !slices.Equal(got, want) {
 		t.Errorf("read %v\nwant %v", got, want)
 	}
@@ -364,6 +419,18 @@ func TestAnEntryIsReadByItsIdOnlyInItsOrganizationAndItsWindow(t *testing.T) {
 	if err != nil || row.ID != id || row.Request != "req-1" || string(row.Facts) != `{"n":1}` || !row.TxnAt.Equal(at) {
 		t.Fatalf("read %+v: %v", row, err)
 	}
+	// Nothing about the month is worked out from the id: an id that carries no time is found in its month too.
+	random := ledgerfix.Write(t, w.url, w.a.Organization().ID(), []ledgerfix.Entry{{ID: uuid.New(), TxnAt: month(2027, 3).Add(time.Hour)}})[0]
+	err = tenancy.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		r, gerr := records.Get(ctx, tx, w.a, random, month(2027, 1), month(2028, 1))
+		if gerr == nil && r.ID != random {
+			t.Errorf("read %v for %v", r.ID, random)
+		}
+		return gerr
+	})
+	if err != nil {
+		t.Fatalf("an id that carries no time: %v", err)
+	}
 	for name, c := range map[string]struct {
 		scope       tenancy.Scope
 		from, until time.Time
@@ -394,144 +461,3 @@ func TestAKindIsReadOnlyWhenAPartDeclaredIt(t *testing.T) {
 }
 
 // partitionMonth names the month of a partition of the ledger in the name of one of its indexes.
-func partitionMonth() *regexp.Regexp {
-	return regexp.MustCompile(`^record_(?:entries|private)_(\d{4}_\d{2})_`)
-}
-
-// monthsOf is the months whose partitions a plan read.
-func monthsOf(t *testing.T, plan testlib.Plan) []string {
-	t.Helper()
-	if len(plan.SeqScans) != 0 {
-		t.Errorf("seq scans %v", plan.SeqScans)
-	}
-	var out []string
-	for _, ix := range plan.Indexes {
-		m := partitionMonth().FindStringSubmatch(ix)
-		if m == nil {
-			t.Errorf("the index %s is not of a partition of the ledger", ix)
-			continue
-		}
-		if !slices.Contains(out, m[1]) {
-			out = append(out, m[1])
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-func monthNames(from time.Time, n int) []string {
-	out := make([]string, n)
-	for i := range out {
-		m := from.AddDate(0, i, 0)
-		out[i] = fmt.Sprintf("%04d_%02d", m.Year(), int(m.Month()))
-	}
-	return out
-}
-
-func TestTheReadsOfTheTrailReadOnlyTheMonthsOfTheirWindow(t *testing.T) {
-	w := newWorld(t)
-	org := w.a.Organization().ID()
-	var all []ledgerfix.Entry
-	for m := range 20 { // 2026-12 to 2028-07: every month of the window and some on each side
-		perMonth := uint32(40)
-		if m == 6 {
-			perMonth = 3000 // June 2027 is large enough that reading it whole costs more than its index
-		}
-		for i := range perMonth {
-			at := month(2026, 12).AddDate(0, m, 0).Add(time.Duration(i) * time.Minute)
-			e := ledgerfix.Entry{N: i, TxnAt: at}
-			if i%10 == 0 {
-				e.Request = "req-plan"
-			}
-			all = append(all, e)
-		}
-	}
-	ids := ledgerfix.Write(t, w.url, org, all)
-	testlib.Analyze(t, w.url, "kernel.record_entries")
-	now := time.Date(2028, 2, 10, 12, 0, 0, 0, time.UTC)
-	from, until, err := records.Window(now, time.Time{}, time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	lit := func(s string) string { return "'" + s + "'" }
-	ts := func(at time.Time) string { return lit(at.Format(time.RFC3339Nano)) + "::timestamptz" }
-	uid := func(id uuid.UUID) string { return lit(id.String()) + "::uuid" }
-	orgLit := uid(org)
-	top := uid(uuid.Max)
-	dir := "kernel/records/internal/recordsdb"
-	newest := monthNames(month(2027, 2), 13)
-	june := monthNames(month(2027, 6), 1)
-	inJune := ids[6*40+1500]
-	cases := []struct {
-		name, query string
-		args        []string
-		want        []string
-	}{
-		{"the default search", "listEntries", []string{orgLit, top, uid(uuid.Nil), ts(from), ts(until), "51"}, newest},
-		{"one month", "listEntries", []string{orgLit, top, uid(uuid.Nil), ts(month(2027, 6)), ts(month(2027, 7)), "51"}, june},
-		{"a request, its entries", "listEntriesOfRequest", []string{orgLit, top, uid(uuid.Nil), ts(month(2027, 6)), ts(month(2027, 7)), lit("req-plan"), "51"}, june},
-		{"an entry by its id", "getEntry", []string{orgLit, uid(inJune), ts(month(2027, 6)), ts(month(2027, 6).Add(48 * time.Hour))}, june},
-		{"its private fields", "getPrivate", []string{orgLit, uid(inJune), ts(month(2027, 6).Add(1500 * time.Minute))}, june},
-	}
-	for _, c := range cases {
-		plan := testlib.ExplainBound(t, w.url, org.String(), testlib.Generic, planByIndex(t), dir, c.query, c.args...)
-		got := monthsOf(t, plan)
-		t.Logf("%-24s months %v, rows %d, discarded %d", c.name, got, plan.Returned, plan.Discarded)
-		if !slices.Equal(got, c.want) {
-			t.Errorf("%s read the months %v, want %v", c.name, got, c.want)
-		}
-	}
-}
-
-// pagesOf reads every page of a query to the end and returns the ids in the order read and how many requests it took.
-func pagesOf(t *testing.T, scope tenancy.Scope, q records.Query, most int) ([]uuid.UUID, int) {
-	t.Helper()
-	var got []uuid.UUID
-	for pages := 1; ; pages++ {
-		p := read(t, scope, q)
-		got = append(got, idsOf(p.Rows)...)
-		if p.Next == uuid.Nil {
-			return got, pages
-		}
-		if pages >= most {
-			t.Fatalf("still a next page after %d requests", pages)
-		}
-		if compareIDs(p.Next, q.Before) >= 0 && q.Before != uuid.Nil {
-			t.Fatalf("the next page starts at %v, not below %v", p.Next, q.Before)
-		}
-		q.Before = p.Next
-	}
-}
-
-// A search of one kind in one hour of twenty busy days starts near the hour, not at the newest entry of the kind, and pages to the
-// end within the stated number of requests: one per ScanSize entries of the kind between the hour less a day and the hour plus a
-// day, one per page of what it finds, and one more. Each next page starts below the last.
-func TestANarrowWindowStartsNearItsEntriesAndPagesToTheEndInBoundedRequests(t *testing.T) {
-	w := newWorld(t)
-	start := month(2027, 5)
-	const days = 20
-	var mine []ledgerfix.Entry
-	var want []uuid.UUID
-	from := start.Add(240 * time.Hour)
-	until := from.Add(time.Hour)
-	inMargin := 0
-	for i := range uint32(days * 24 * 60) {
-		at := start.Add(time.Duration(i) * time.Minute)
-		mine = append(mine, ledgerfix.Entry{N: i, TxnAt: at, Kind: "api.busy"})
-		if !at.Before(from) && at.Before(until) {
-			want = append(want, ledgerfix.IDAt(at, i))
-		}
-		if !at.Before(from.Add(-24*time.Hour)) && at.Before(until.Add(24*time.Hour)) {
-			inMargin++
-		}
-	}
-	ledgerfix.Write(t, w.url, w.a.Organization().ID(), mine)
-	slices.Reverse(want)
-	const limit = 50
-	most := (inMargin+records.ScanSize-1)/records.ScanSize + (len(want)+limit-1)/limit + 1
-	got, pages := pagesOf(t, w.a, records.Query{Kind: "api.busy", From: from, Until: until, Limit: limit}, most)
-	t.Logf("%d entries in %d requests (at most %d)", len(got), pages, most)
-	if !slices.Equal(got, want) {
-		t.Errorf("read %d entries, want %d", len(got), len(want))
-	}
-}

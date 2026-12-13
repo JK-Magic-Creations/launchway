@@ -87,9 +87,19 @@ func tombstone(facts map[string]any) entry.Entry {
 	return entry.Entry{Kind: tombstoned, Target: entry.Ref{Kind: "blob.object", ID: thing}, Facts: facts}
 }
 
-// trail reads every entry of the scope's Organization, newest first.
+// searchable is the query over the months that can be searched now (the database records entries at its own time).
+func searchable(q records.Query) records.Query {
+	q.From, q.Until = records.SearchWindow(clock.Real().Now())
+	return q
+}
+
+// trail reads one page of the scope's Organization, newest first: in the window that can be searched now (the database records
+// entries at its own time, not the test's clock) when the query names none.
 func (*world) trail(t *testing.T, scope tenancy.Scope, q records.Query) []entry.Row {
 	t.Helper()
+	if q.From.IsZero() {
+		q = searchable(q)
+	}
 	var out []entry.Row
 	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		out, err = records.List(ctx, tx, scope, q)
@@ -317,7 +327,7 @@ func TestTheTrailIsReadByTargetActorKindAndTimeInPages(t *testing.T) {
 		t.Errorf("the pages hold %v", seen)
 	}
 	err = tenancy.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		_, lerr := records.List(ctx, tx, w.a, records.Query{Target: thing, Kind: tombstoned})
+		_, lerr := records.List(ctx, tx, w.a, searchable(records.Query{Target: thing, Kind: tombstoned}))
 		return lerr
 	})
 	if !errors.Is(err, records.ErrBadQuery) {
@@ -329,15 +339,16 @@ func TestTheTrailIsReadByTargetActorKindAndTimeInPages(t *testing.T) {
 func pagesOfTarget(t *testing.T, w *world) []uuid.UUID {
 	t.Helper()
 	var seen []uuid.UUID
-	for before := uuid.Nil; ; {
-		page := w.trail(t, w.a, records.Query{Target: thing, Before: before, Limit: 2})
+	var after *records.Position
+	for {
+		page := w.trail(t, w.a, records.Query{Target: thing, After: after, Limit: 2})
 		for _, r := range page {
 			seen = append(seen, r.ID)
 		}
 		if len(page) < 2 {
 			return seen
 		}
-		before = page[len(page)-1].ID
+		after = &records.Position{At: page[len(page)-1].TxnAt, ID: page[len(page)-1].ID}
 	}
 }
 

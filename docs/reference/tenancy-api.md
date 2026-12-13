@@ -81,9 +81,9 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `Table` | type | `Schema`, `Name`, `HasScope`, `HasID`, `Walled`, `CanDelete` |
 | `SweepOptions`, `SweepResult` | type | `BatchSize`, `MaxBatches`; `Removed`, `Batches`, `Done` |
 | `TrailEntry` | type | `ID`, `TxnAt`, `At`, `Cell`, `Kind`, `ActorKind`, `OperatorRef`, `SubjectOrg`, `Facts`, `Sum`; read by `Cell.Trail`, `Cell.ReadTrail` and `Cell.TrailEntryByID` |
-| `TrailQuery`, `TrailPage`, `InstallationTrail` | type | `Kind`, `Organization`, `Operator` (each filters when set), `From`, `Until` (required), `Before`, `Limit` (1 to `MaxPageSize`); `Entries`, `Next`; the interface of the two reads, which `*admin.Cell` implements |
+| `TrailQuery`, `TrailPage`, `TrailMonth`, `TrailPosition`, `InstallationTrail` | type | `Kind`, `Organization`, `Operator` (at most one filters), `Months` (1 to `MaxTrailMonths`, newest first, not overlapping: each `From`, `Until`, `CursorAt`, `CursorID`), `Limit` (1 to `MaxPageSize`); `Entries`, `Next` (a `TrailPosition`, nil on the last page); the interface of the two reads, which `*admin.Cell` implements |
 | `TrailKind`, `TrailKinds()` | type, func | The kinds the tenancy part writes to the trail, each with a sentence that explains it |
-| `TrailScanSize` | const | 2000: the most entries a page of `ReadTrail` looks at |
+| `MaxTrailMonths` | const | 14: the most months one read walks, one statement each |
 | `CellEntry`, `CellRecorder` | type | One entry of the trail and the interface that writes it: `RecordCell(ctx, tx, CellEntry)` |
 
 ### Cell methods
@@ -103,7 +103,7 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `ClearExpiredCreateKeys(ctx, batch)` | None: bookkeeping (`Housekeep`) | |
 | `Tables(ctx)` | None: a read of the catalog on the write login | |
 | `Trail(ctx, after, n)` | None: a read of `kernel.cell_entries` | |
-| `ReadTrail(ctx, TrailQuery)`, `TrailEntryByID(ctx, id, from, until)` | `trail.read`, in the operator's name, in the transaction of the read | `ErrNotOperator` for any caller that is not an operator, `ErrInvalidTrailQuery`, `ErrNotFound` |
+| `ReadTrail(ctx, TrailQuery)`, `TrailEntryByID(ctx, id, months)` | `trail.read`, in the operator's name, in the transaction of the read | `ErrNotOperator` for any caller that is not an operator, `ErrInvalidTrailQuery`, `ErrNotFound` |
 
 ### Global work reasons
 

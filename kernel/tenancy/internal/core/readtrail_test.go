@@ -13,6 +13,11 @@ import (
 // trailFrom and trailUntil bound a window wide enough for every entry a test writes, whatever the database's clock says.
 var trailFrom, trailUntil = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
 
+// wholeTrail is that window as the one "month" of a read: the core takes the months it is given and reads each by one statement.
+func wholeTrail() []TrailMonth {
+	return []TrailMonth{{From: trailFrom, Until: trailUntil, CursorAt: trailUntil, CursorID: uuid.Max}}
+}
+
 // trailOfTwo is a cell in which an operator made two Organizations, and that operator's context naming the call.
 func trailOfTwo(t *testing.T) (*Cell, uuid.UUID, context.Context) {
 	t.Helper()
@@ -31,7 +36,7 @@ func trailOfTwo(t *testing.T) (*Cell, uuid.UUID, context.Context) {
 // query with no window or a page out of bounds.
 func TestTheCoreRefusesTheInstallationsTrailToAnyoneButAnOperator(t *testing.T) {
 	c, operator, as := trailOfTwo(t)
-	q := TrailQuery{From: trailFrom, Until: trailUntil, Limit: 1}
+	q := TrailQuery{Months: wholeTrail(), Limit: 1}
 	for name, ctx := range map[string]context.Context{
 		"nobody": t.Context(),
 		"system": WithCaller(t.Context(), Caller{Kind: cellActorSystem}),
@@ -41,11 +46,21 @@ func TestTheCoreRefusesTheInstallationsTrailToAnyoneButAnOperator(t *testing.T) 
 		if _, err := c.ReadTrail(ctx, q); !errors.Is(err, ErrNotOperator) {
 			t.Errorf("%s read the trail: %v", name, err)
 		}
-		if _, err := c.TrailEntryByID(ctx, uuid.New(), trailFrom, trailUntil); !errors.Is(err, ErrNotOperator) {
+		if _, err := c.TrailEntryByID(ctx, uuid.New(), wholeTrail()); !errors.Is(err, ErrNotOperator) {
 			t.Errorf("%s read an entry: %v", name, err)
 		}
 	}
-	for _, bad := range []TrailQuery{{From: trailFrom, Until: trailUntil}, {From: trailUntil, Until: trailFrom, Limit: 1}, {From: trailFrom, Until: trailUntil, Limit: MaxPageSize + 1}} {
+	backwards := []TrailMonth{{From: trailUntil, Until: trailFrom, CursorAt: trailFrom, CursorID: uuid.Max}}
+	oldestFirst := []TrailMonth{{From: trailFrom, Until: trailFrom.AddDate(0, 1, 0)}, {From: trailFrom.AddDate(0, 1, 0), Until: trailFrom.AddDate(0, 2, 0)}}
+	tooMany := make([]TrailMonth, MaxTrailMonths+1)
+	for i := range tooMany {
+		tooMany[i] = TrailMonth{From: trailUntil.AddDate(0, -i-1, 0), Until: trailUntil.AddDate(0, -i, 0)}
+	}
+	for _, bad := range []TrailQuery{
+		{Months: wholeTrail()}, {Months: backwards, Limit: 1}, {Months: wholeTrail(), Limit: MaxPageSize + 1}, {Limit: 1},
+		{Months: oldestFirst, Limit: 1}, {Months: tooMany, Limit: 1},
+		{Months: wholeTrail(), Limit: 1, Kind: reasonCreate, Operator: operator},
+	} {
 		if _, err := c.ReadTrail(as, bad); !errors.Is(err, ErrInvalidTrailQuery) {
 			t.Errorf("the query %+v: %v", bad, err)
 		}
@@ -56,23 +71,23 @@ func TestTheCoreRefusesTheInstallationsTrailToAnyoneButAnOperator(t *testing.T) 
 // which reads on; the newest entry is the operator's read itself, with the call in its facts; an entry is read by its id.
 func TestTheCoreReadsTheInstallationsTrailForAnOperator(t *testing.T) {
 	c, operator, as := trailOfTwo(t)
-	q := TrailQuery{From: trailFrom, Until: trailUntil, Limit: 1}
+	q := TrailQuery{Months: wholeTrail(), Limit: 1}
 	first, err := c.ReadTrail(as, q)
-	if err != nil || len(first.Entries) != 1 || first.Next == uuid.Nil {
+	if err != nil || len(first.Entries) != 1 || first.Next == nil || first.Next.ID != first.Entries[0].ID {
 		t.Fatalf("the first page: %+v %v", first, err)
 	}
-	q.Before = first.Next
+	q.Months[0].CursorAt, q.Months[0].CursorID = first.Next.At, first.Next.ID
 	second, err := c.ReadTrail(as, q)
 	if err != nil || len(second.Entries) != 1 || second.Entries[0].ID == first.Entries[0].ID {
 		t.Fatalf("the second page: %+v %v", second, err)
 	}
 	read := first.Entries[0]
 	checkOperatorsRead(t, read, operator)
-	got, err := c.TrailEntryByID(as, read.ID, trailFrom, trailUntil)
+	got, err := c.TrailEntryByID(as, read.ID, wholeTrail())
 	if err != nil || got.ID != read.ID || got.Kind != read.Kind {
 		t.Errorf("the entry by its id: %+v %v", got, err)
 	}
-	if _, err = c.TrailEntryByID(as, uuid.New(), trailFrom, trailUntil); !errors.Is(err, ErrNotFound) {
+	if _, err = c.TrailEntryByID(as, uuid.New(), wholeTrail()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an id with no entry: %v", err)
 	}
 }

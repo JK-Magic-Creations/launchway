@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -13,9 +14,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/trail"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -418,7 +421,7 @@ func TestTheFiltersAndTheWindowOfASearch(t *testing.T) {
 		status int
 		code   string
 	}{
-		"archived":       {s.archived.String(), http.StatusUnprocessableEntity, "trail_archived"},
+		"archived":       {s.archived.String(), http.StatusNotFound, "not_found"},
 		"not a UUIDv7":   {uuid.NewString(), http.StatusNotFound, "not_found"},
 		"not there":      {ledgerfix.IDAt(month(2027, 6), 77).String(), http.StatusNotFound, "not_found"},
 		"globex's":       {s.glob[4].String(), http.StatusNotFound, "not_found"},
@@ -427,6 +430,53 @@ func TestTheFiltersAndTheWindowOfASearch(t *testing.T) {
 		r := w.get("/v1/organizations/acme/audit-trail/"+c.id, "auditor")
 		if r.status != c.status || (c.code != "" && r.code(t) != c.code) {
 			t.Errorf("%s: %d %s", name, r.status, r.body)
+		}
+	}
+}
+
+// A search by kind or by request whose index the step after rollout has not yet built is refused, with its own answer, and
+// the other searches are served; the catalogue says which are ready.
+func TestASearchWhoseIndexIsNotBuiltIsRefusedAndTheOthersServed(t *testing.T) {
+	w := newWorld(t, func(c *trail.Config) { c.Searches = records.Searches{} })
+	s := seed(w)
+	base := "/v1/organizations/acme/audit-trail?"
+	for _, q := range []string{"kind=api.denied_count", "request=" + url.QueryEscape(s.request)} {
+		if r := w.get(base+q, "auditor"); r.status != http.StatusUnprocessableEntity || r.code(t) != "trail_search_not_ready" {
+			t.Errorf("%s: %d %s", q, r.status, r.body)
+		}
+	}
+	if r := w.get("/v1/installation/trail?kind=organization.create", "operator"); r.status != http.StatusUnprocessableEntity || r.code(t) != "trail_search_not_ready" {
+		t.Errorf("the installation's trail by kind: %d %s", r.status, r.body)
+	}
+	if got := w.all(base+"actor="+s.actor.String(), "auditor"); !slices.Equal(got, []uuid.UUID{s.byActor}) {
+		t.Errorf("by actor: %v", got)
+	}
+	var ready records.Searches
+	err := tenancy.InOrg(t.Context(), w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (cerr error) {
+		ready, cerr = records.CheckSearches(ctx, tx)
+		return cerr
+	})
+	if err != nil || ready != records.AllSearches() {
+		t.Errorf("a database migrated to the end: %+v, %v", ready, err)
+	}
+	testlib.DropIndex(t, w.url, "kernel."+records.RequestIndex)
+	err = tenancy.InOrg(t.Context(), w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (cerr error) {
+		ready, cerr = records.CheckSearches(ctx, tx)
+		return cerr
+	})
+	if err != nil || ready != (records.Searches{Kind: true, InstallationKind: true}) {
+		t.Errorf("without the index of the search by request: %+v, %v", ready, err)
+	}
+	// Without an index that a read every server serves walks, the check fails and the server does not start: no statement held
+	// to indexes is ever left without its own.
+	for _, index := range []string{records.ActorIndex, records.InstallationTimeIndex} {
+		testlib.DropIndex(t, w.url, "kernel."+index)
+		err = tenancy.InOrg(t.Context(), w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (cerr error) {
+			_, cerr = records.CheckSearches(ctx, tx)
+			return cerr
+		})
+		if !errors.Is(err, records.ErrNoIndex) {
+			t.Errorf("without %s: %v", index, err)
 		}
 	}
 }
@@ -511,7 +561,7 @@ func TestAnOperatorReadsTheInstallationsTrailAndTheReadIsInIt(t *testing.T) {
 		path, code string
 		status     int
 	}{
-		"an archived entry": {"/v1/installation/trail/" + ids[0].String(), "trail_archived", http.StatusUnprocessableEntity},
+		"an archived entry": {"/v1/installation/trail/" + ids[0].String(), "not_found", http.StatusNotFound},
 		"an archived start": {"/v1/installation/trail?from=" + url.QueryEscape(month(2027, 1).Format(time.RFC3339)), "trail_archived", http.StatusUnprocessableEntity},
 		"no such entry":     {"/v1/installation/trail/" + ledgerfix.IDAt(month(2027, 4), 9).String(), "not_found", http.StatusNotFound},
 		"a kind of no one":  {"/v1/installation/trail?kind=organization.vanish", "invalid_request", http.StatusBadRequest},

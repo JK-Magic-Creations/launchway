@@ -134,39 +134,54 @@ FROM kernel.cell_entries WHERE id > @after_id::uuid ORDER BY id LIMIT @page_size
 -- (kernel.refuse_unrecorded).
 SELECT set_config('launchway.housekeep', 'on', true);
 
--- name: ScanCellEdge :one
--- How far down the installation's trail one page may look: the lowest id of the next scan_size entries below before_id in the
--- window, and how many there are (fewer than scan_size means the window ends there). No index leads with a filter of the trail
--- (it is small: the installation's own work), so a page is bounded by this count, not by how rare its filter is. It reads the key.
-SELECT coalesce((array_agg(s.id ORDER BY s.id))[1], '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS edge_id, count(*)::int AS scanned
-FROM (
-    SELECT c.id FROM kernel.cell_entries c
-    WHERE c.id < @before_id::uuid AND c.txn_at >= @from_at::timestamptz AND c.txn_at < @until_at::timestamptz
-    ORDER BY c.id DESC
-    LIMIT @scan_size::int
-) s;
-
 -- name: ListCellEntriesNewest :many
--- The installation's trail, newest first, from just below before_id down to edge_id, with the filters that are given (an empty
--- kind, or a missing Organization or operator, filters nothing).
+-- One month of the installation's trail, newest first by the ledger's recording time, below the cursor (cell_entries_txn_at_id_idx).
+-- Every predicate and the order are inside the index named, so the rows read are the rows returned; the caller gives the bounds
+-- of one month at a time, so one partition is read.
 SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
 FROM kernel.cell_entries
-WHERE id < @before_id::uuid AND id >= @edge_id::uuid AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz
-  AND (@topic::text = '' OR topic = @topic::text)
-  AND (sqlc.narg('subject_org_id')::uuid IS NULL OR subject_org_id = sqlc.narg('subject_org_id')::uuid)
-  AND (sqlc.narg('operator_ref')::uuid IS NULL OR operator_ref = sqlc.narg('operator_ref')::uuid)
-ORDER BY id DESC
+WHERE txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz
+  AND (txn_at, id) < (@cursor_at::timestamptz, @cursor_id::uuid)
+ORDER BY txn_at DESC, id DESC
+LIMIT @page_size::int;
+
+-- name: ListCellEntriesOfKind :many
+-- One month of the installation's trail of one kind (cell_entries_topic_txn_at_id_idx). The filter is written as kind = ANY (one
+-- kind) and the order names it, so no other index gives the order (see ListEntriesOfKind of the records part); the operator and
+-- Organization filters are written the same.
+-- Every predicate and the order are inside the index named, so the rows read are the rows returned; the caller gives the bounds
+-- of one month at a time, so one partition is read.
+SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
+FROM kernel.cell_entries
+WHERE topic = ANY (ARRAY[@topic::text]) AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz
+  AND (txn_at, id) < (@cursor_at::timestamptz, @cursor_id::uuid)
+ORDER BY topic DESC, txn_at DESC, id DESC
+LIMIT @page_size::int;
+
+-- name: ListCellEntriesOfOperator :many
+-- One month of the installation's trail of one operator (cell_entries_operator_ref_txn_at_id_idx).
+-- Every predicate and the order are inside the index named, so the rows read are the rows returned; the caller gives the bounds
+-- of one month at a time, so one partition is read.
+SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
+FROM kernel.cell_entries
+WHERE operator_ref = ANY (ARRAY[@operator_ref::uuid]) AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz
+  AND (txn_at, id) < (@cursor_at::timestamptz, @cursor_id::uuid)
+ORDER BY operator_ref DESC, txn_at DESC, id DESC
+LIMIT @page_size::int;
+
+-- name: ListCellEntriesOfOrganization :many
+-- One month of the installation's trail about one Organization (cell_entries_subject_org_id_txn_at_id_idx).
+-- Every predicate and the order are inside the index named, so the rows read are the rows returned; the caller gives the bounds
+-- of one month at a time, so one partition is read.
+SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
+FROM kernel.cell_entries
+WHERE subject_org_id = ANY (ARRAY[@subject_org_id::uuid]) AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz
+  AND (txn_at, id) < (@cursor_at::timestamptz, @cursor_id::uuid)
+ORDER BY subject_org_id DESC, txn_at DESC, id DESC
 LIMIT @page_size::int;
 
 -- name: GetCellEntry :one
--- One entry of the installation's trail by its id, in the months the bounds on txn_at leave.
+-- One entry of the installation's trail by its id, in one month: the caller probes each month of the searchable window in turn.
 SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
 FROM kernel.cell_entries
 WHERE id = @id AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz;
-
--- name: PlanByIndex :exec
--- Holds the planner of this transaction to the indexes for the reads that follow: a scan of a whole table, a scan by bitmap and a
--- sort are turned off, so a read whose order an index gives, and whose bounds are where that index starts and stops, has no plan
--- left but the walk of that index. Without it the planner may choose, for a common value with fresh statistics, to read every
--- row of the months and sort them. It lasts to the end of the transaction.
-SELECT set_config('enable_seqscan', 'off', true), set_config('enable_bitmapscan', 'off', true), set_config('enable_sort', 'off', true);

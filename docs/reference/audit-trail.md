@@ -18,12 +18,12 @@ The operations are in `kernel/records/trail/contract.yaml`, merged into `api/ope
 
 | Operation | Method and path | Permission | Recorded | Error codes |
 |---|---|---|---|---|
-| `listAuditTrail` | `GET /v1/organizations/{organization}/audit-trail` | `audit.read` in the Organization | windowed: `api.read`, target the Organization, with what was searched | `invalid_request`, `invalid_cursor`, `not_found`, `trail_archived`, `gone` |
-| `getAuditTrailEntry` | `GET /v1/organizations/{organization}/audit-trail/{entry}` | `audit.read` in the Organization | windowed: `api.read`, target `records.entry` and the entry's id | `not_found`, `trail_archived`, `gone` |
-| `openAuditTrailEntryPrivate` | `GET /v1/organizations/{organization}/audit-trail/{entry}/private` | `audit.export` in the Organization | each: `api.read`, target `records.entry` and the entry's id | `not_found`, `no_private_fields`, `private_fields_erased`, `private_fields_unreadable`, `trail_archived`, `gone` |
+| `listAuditTrail` | `GET /v1/organizations/{organization}/audit-trail` | `audit.read` in the Organization | windowed: `api.read`, target the Organization, with what was searched | `invalid_request`, `invalid_cursor`, `not_found`, `trail_archived`, `trail_search_not_ready`, `gone` |
+| `getAuditTrailEntry` | `GET /v1/organizations/{organization}/audit-trail/{entry}` | `audit.read` in the Organization | windowed: `api.read`, target `records.entry` and the entry's id | `not_found`, `gone` |
+| `openAuditTrailEntryPrivate` | `GET /v1/organizations/{organization}/audit-trail/{entry}/private` | `audit.export` in the Organization | each: `api.read`, target `records.entry` and the entry's id | `not_found`, `no_private_fields`, `private_fields_erased`, `private_fields_unreadable`, `gone` |
 | `listAuditKinds` | `GET /v1/organizations/{organization}/audit-kinds` | `audit.read` in the Organization | No | `not_found`, `gone` |
-| `listInstallationTrail` | `GET /v1/installation/trail` | `cell.read`, and the caller is an operator | `trail.read` in the installation's trail | `invalid_request`, `invalid_cursor`, `forbidden`, `trail_archived` |
-| `getInstallationTrailEntry` | `GET /v1/installation/trail/{entry}` | `cell.read`, and the caller is an operator | `trail.read` in the installation's trail | `forbidden`, `not_found`, `trail_archived` |
+| `listInstallationTrail` | `GET /v1/installation/trail` | `cell.read`, and the caller is an operator | `trail.read` in the installation's trail | `invalid_request`, `invalid_cursor`, `forbidden`, `trail_archived`, `trail_search_not_ready` |
+| `getInstallationTrailEntry` | `GET /v1/installation/trail/{entry}` | `cell.read`, and the caller is an operator | `trail.read` in the installation's trail | `forbidden`, `not_found` |
 | `listInstallationTrailKinds` | `GET /v1/installation/trail-kinds` | `cell.read`, and the caller is an operator | No | `forbidden` |
 
 A recorded read is written in the read's own transaction. **Windowed**: the first 20 reads of a caller and operation in a minute are entries `api.read`; the rest of the minute is one entry `api.read_count` with `count`, `from` and `until`, written when the caller's next minute begins, once a minute, or when the server stops. **Each**: every read is an entry. The facts of `api.read` are what was searched, in ids and declared values only: `filter_kind` (a declared kind), `filter_actor`, `filter_target` or `filter_request` (ids), `from`, `until` and `limit`. Nothing a caller wrote is kept.
@@ -45,11 +45,15 @@ A caller who lacks the permission in an Organization gets `not_found`, the answe
 | `cursor` | both lists | The `next_cursor` of the page before | None |
 | `sort` | both lists | `newest` | `newest` |
 
-`listAuditTrail` takes at most one of `kind`, `actor`, `target` and `request`; two are `invalid_request`. `listInstallationTrail` takes any of its filters together. A cursor is bound to its operation, its Organization and every other parameter, and expires after 24 hours: anything else is `invalid_cursor`.
+`listAuditTrail` takes at most one of `kind`, `actor`, `target` and `request`, and `listInstallationTrail` at most one of `kind`, `organization` and `operator`: each filter has its own index, and two are `invalid_request`. A search by `kind` or `request` reads an index that the step after an upgrade builds (see [Bounds of a page](#bounds-of-a-page)); until the server finds it built when it starts, such a search is `trail_search_not_ready` (422), and the other filters and the time range are served. A cursor is bound to its operation, its Organization and every other parameter, and expires after 24 hours: anything else is `invalid_cursor`.
 
 ## The window
 
-Thirteen months can be searched: the month of the server's time and the twelve before it, from the first day at 00:00 UTC (`records.SearchableFrom`). A `from` before that is `trail_archived`, never an empty page; the problem's detail names the first moment that can be searched, and every page carries it as `searchable_from`. An entry by its id whose id was made before that is `trail_archived` too. An id that is not a UUIDv7 names no entry (`not_found`).
+Thirteen months can be searched: the month of the server's time and the twelve before it, from the first day at 00:00 UTC (`records.SearchableFrom`). A `from` before that is `trail_archived`, never an empty page; the problem's detail names the first moment that can be searched, and every page carries it as `searchable_from`. An `until` more than a day after the server's time is cut to that.
+
+The window, the order and the paging are on `recorded_at`, the time the database gave the transaction that wrote the entry, then on the id; `time`, the writer's clock, is shown and never used to order, window or page. An entry whose writer's clock was days off is found where it was recorded.
+
+An entry is read by its id in the thirteen months: nothing about its month is worked out from the id, and one older than them is `not_found`, like an id that names no entry.
 
 ## Answers
 
@@ -57,8 +61,8 @@ Thirteen months can be searched: the month of the server's time and the twelve b
 
 | `AuditEntry` field | Content |
 |---|---|
-| `id` | The entry's id, a UUIDv7; the trail is ordered by it, newest first |
-| `time`, `recorded_at` | The writer's clock; the time the writing transaction began, by the database (the windows are on this one) |
+| `id` | The entry's id; among entries recorded at the same moment (one transaction writes many), the order is by it |
+| `time`, `recorded_at` | The writer's clock; the time the writing transaction began, by the database: the trail is ordered newest first by this one, and the window is on it |
 | `kind`, `outcome` | The declared kind; `succeeded`, `denied` or `failed` |
 | `actor` | `kind`, `ref` (left out for the system), `on_behalf_of`, `via`, `token` (the id of the credential, never its value): opaque ids, never names |
 | `target` | `kind` and `id` of what the entry is about |
@@ -75,21 +79,42 @@ An `InstallationEntry` has `id`, `time`, `recorded_at`, `cell`, `kind`, `actor` 
 
 ## Bounds of a page
 
+A search walks the months of its window newest first, one statement for each month (so each statement reads one partition), and stops when the page is full: at most 14 statements, since a window that does not start on the first of a month touches 14 months. Each statement walks the index that holds its filter and the order, from the cursor down, for the rows the page still needs and one more. Every predicate and the order are inside that one index, so the rows it reads are the rows it returns. Two things hold the planner to that walk, whatever its statistics say:
+
+- The read's transaction first turns off, for itself only, reading a table whole, bitmaps of rows, sorting and compiling (`data.HoldToIndexes`: `enable_seqscan`, `enable_bitmapscan`, `enable_sort`, `enable_incremental_sort` and `jit` off). The planner takes a disabled way only when no other exists, and the statement's own index always gives one.
+- Each statement is written so that its own index is the only index that gives the order: a filter is `= ANY` of one value and the order names the filter's column, so the time index with the other values thrown away does not give it either; a read by id is ordered by the key. Without this, a walk of another index would still be allowed.
+
+The server checks at start-up, from the catalog, that every index these reads walk exists and is valid, and does not start without one (`records.ErrNoIndex`).
+
 | Read | Most rows read by one request | Index | Source |
 |---|---|---|---|
-| The trail | 4,030: 2000 entries of the stretch, the page of them, and one more for each month looked in | The key `(org_id, id, txn_at)` | `kernel/records/read.go` |
-| One kind, actor or target | 4,030, whatever the value, the window and the statistics | `record_entries_topic_idx`, `record_entries_actor_ref_idx`, `record_entries_target_id_idx`, each `(org_id, filter, id)` | `kernel/records/queries/entries.sql` |
-| One request | 4,030 | The key | `kernel/records/read.go` |
-| The installation's trail | 2000 entries of the key (`tenancy.TrailScanSize`) | The key `(id, txn_at)` | `kernel/tenancy/internal/core/trail.go` |
-| One entry, its private fields | One row, in the months the id allows | The key | `kernel/records/read.go`, `kernel/records/private.go` |
+| The trail | (limit + 1) for each month walked: at most 14 × 201 | `record_entries_org_id_txn_at_id_idx (org_id, txn_at, id)` | `kernel/records/read.go` |
+| One kind, actor, thing or request | The same | `(org_id, topic, txn_at, id)`, `(org_id, actor_ref, txn_at, id)`, `(org_id, target_id, txn_at, id)`, `(org_id, request, txn_at, id)` | `kernel/records/queries/entries.sql` |
+| The installation's trail, and one kind, operator or Organization | The same | `(txn_at, id)`, `(topic, txn_at, id)`, `(operator_ref, txn_at, id)`, `(subject_org_id, txn_at, id)` | `kernel/tenancy/internal/core/trail.go` |
+| One entry, its private fields | One row: a probe of the key of each month of the window, in one statement | The key | `kernel/records/read.go`, `kernel/records/private.go` |
 
-Each page of a search reads a stretch of at most 2000 entries (`records.ScanSize`) of one index, between the cursor's position and the lowest id the window allows, then the page of that stretch in the window. The planner is held to the indexes for those two statements, so the bound does not depend on statistics or on the plan. A page may hold fewer entries than `limit`, or none, and still carry a `next_cursor`; the next page always starts below the last, so paging always ends: at most one request per 2000 entries of the filter between the window's start less a day and its end plus a day, one per page of what it finds, and one more.
+The plan tests check every statement of every filter, with rare, absent and common values, windows of thirteen months and of one hour, a large Organization among sixty small ones and a tiny one, an empty month, no statistics and fresh ones, and plans made for any value and for the values given: each is a walk of the index it is written for, in its own month's partition only, reads no more than the rows it returns and at most (page + 1), and uses at most 4 + 2 × (page + 1) shared buffers; no archived month is touched (`kernel/records/plan_test.go`, `kernel/tenancy/readtrail_test.go`). Without the hold, a plan made for any value priced a month's rows at a small fixed share and read a whole month of 3,000 entries, then sorted it, for a page of 51.
+
+A page is full unless the search has no more entries, and the next page starts below its last entry.
+
+The indexes of a search by kind and by request have text keys, which an upgrade's expanding step may not index on a table that already holds rows, so the step after rollout builds them, a month at a time. Between rollout and the end of that step, a search by kind or by request would read each month whole; the server reads from the catalog when it starts whether those indexes are built and valid (`records.CheckSearches`), refuses those two searches with `trail_search_not_ready` until a start finds them, and logs a warning saying so. The other searches have their indexes from the expanding step.
+
+## Cost of the indexes
+
+Each index is upkeep on every write of an entry. Measured on PostgreSQL 17 in a container on one laptop:
+
+| Write | Indexes | Time per 100,000 entries | Entries per second |
+|---|---|---|---|
+| Bulk: `INSERT ... SELECT` of 100,000 rows into a fresh copy of the partitioned table, four runs, twice | The three indexes before this design | about 997 ms | about 100,000 |
+| The same | The four by time, actor, thing and kind | about 1,094 ms | about 91,000 |
+| The same | Those four and the one by request | about 1,318 ms | about 76,000 |
+| Through `Record`, one entry per statement inside one transaction (`BenchmarkRecordInOneTransaction`) | Either set | 18 to 24 s (180 to 240 µs an entry) | about 4,000 to 5,500 |
+
+In a bulk insert the index by request adds about 2.2 µs an entry, 20 per cent of that insert. Through `Record` the difference between the index sets was smaller than the spread between runs; 2.2 µs is 0.9 to 1.2 per cent of the time of one entry. The ledger is only written through `Record`. `BenchmarkLedgerBulkInsert` (`kernel/records/edge_test.go`) repeats the bulk measurement, with every index and without the one by request.
 
 ## Boundaries
 
-- An entry of a transaction that commits after a page was read, with an id older than that page's position, is not in the paging that read it; a new first page shows it.
-- An entry is read by its id in the months its id allows; an entry written by a clock more than a day behind can be listed but not read by its id.
-- A window finds an entry whose id was made from a day before its start to a day after its end: an entry of a transaction that ran longer than a day, or of a writer whose clock was more than a day off, may be missed by a window that does not reach its id's time.
+- An entry is recorded at the time its transaction began. An entry of a transaction still open while a reader pages can appear below a page already read, by at most as long as that transaction ran: `data.TxOptions.MaxDuration` where the writer sets it; otherwise each statement is held by the statement timeout and each pause between statements by the idle timeout (30 seconds by default), and the transaction as a whole is not bounded. A new first page shows such an entry.
 - Each server counts its own first 20 reads of a caller in a minute; a count not yet written is lost if the server stops without writing it.
 - The server signs cursors with one key; changing the key ends every open cursor.
 - `sum` is shown and is not yet a proof: nothing seals the ledger. Every statement also runs under the data layer's statement timeout and the route class's time.

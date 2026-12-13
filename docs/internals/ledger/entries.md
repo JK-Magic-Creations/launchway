@@ -49,7 +49,7 @@ question: "How is an entry built, summed, stored and held insert only?"
 
 ### Reading
 
-`List` takes a `Query` with at most one of `Target`, `Actor` and `Kind` (`ErrBadQuery` otherwise), a time window on `txn_at`, a keyset `Before` id and a page size. It picks `ListEntries`, `ListEntriesOfTarget`, `ListEntriesOfActor` or `ListEntriesOfKind`, newest first, and returns rows whose facts are canonicalized again.
+`List` and `Read` take a `Query` with at most one of `Target`, `Actor`, `Kind` and `Request` (`ErrBadQuery` otherwise), a time window on `txn_at` of at most `MaxMonths` months, a keyset position `After` (`txn_at` and id) and a page size. `Months` cuts the window into months, newest first, from the position; for each, the statement of the filter (`ListEntries`, `ListEntriesOfTarget`, `ListEntriesOfActor`, `ListEntriesOfKind`, `ListEntriesOfRequest`) reads the rows the page still needs and one more, newest first by `(txn_at, id)`, in that month's partition, and the walk stops when it has them. `Read` and `Get` first hold the transaction's planner to walks of indexes (`tenancy.HoldToIndexes`, which is `data.HoldToIndexes`: whole-table scans, bitmaps, sorts and compiling off, to the end of the transaction). A filter is written `= ANY` of one value and the order names its column, so the only index that gives the order is the filter's own. The rows come back with their facts canonicalized again.
 
 ### Insert only
 

@@ -18,3 +18,13 @@ LEFT JOIN pg_catalog.pg_class c ON c.oid = i.inhrelid
 WHERE n.nspname = 'kernel' AND p.relname = ANY(@table_names::text[])
 GROUP BY p.relname
 ORDER BY p.relname;
+
+-- name: ValidIndexes :many
+-- Of the named indexes of the kernel's schema, those that exist and are valid: an index of a partitioned table is valid once
+-- every partition has its own copy, attached. It reads the catalogue only, never a row of an Organization.
+SELECT c.relname::text AS index_name
+FROM pg_catalog.pg_class AS c
+JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_index AS i ON i.indexrelid = c.oid
+WHERE n.nspname = 'kernel' AND c.relname = ANY (@names::text[]) AND i.indisvalid
+ORDER BY c.relname;

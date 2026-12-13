@@ -54,6 +54,9 @@ type Config struct {
 	Installation tenancy.InstallationTrail
 	// InstallationKinds is the catalogue of the kinds of the installation's trail.
 	InstallationKinds []tenancy.TrailKind
+	// Searches says which searches by a text key have their index (records.CheckSearches, read at start-up): a search by kind or
+	// by request whose index is not built is refused (trail_search_not_ready) rather than read month by month whole.
+	Searches records.Searches
 }
 
 // Module is the module of the trail: hand it to the server's Config. Its zero value serves the contract only (to print it).
@@ -198,7 +201,7 @@ func (m Module) list(ctx context.Context, call *api.OrgCall, _ api.None) (EntryP
 	if q.From, q.Until, err = window(call.Call); err != nil {
 		return EntryPage{}, err
 	}
-	if q.Before, err = after(page); err != nil {
+	if q.After, err = after(page); err != nil {
 		return EntryPage{}, err
 	}
 	q.Limit = limitOf(page.Limit)
@@ -215,10 +218,24 @@ func (m Module) list(ctx context.Context, call *api.OrgCall, _ api.None) (EntryP
 		}
 		out.Items = append(out.Items, e)
 	}
-	if read.Next != uuid.Nil {
-		out.NextCursor, err = page.Next([]string{read.Next.String()})
+	if read.Next != nil {
+		out.NextCursor, err = page.Next(positionOf(*read.Next))
 	}
 	return out, err
+}
+
+// trailMonths are the months of a read of the installation's trail, as the tenancy part takes them.
+func trailMonths(months []records.Month) []tenancy.TrailMonth {
+	out := make([]tenancy.TrailMonth, len(months))
+	for i, m := range months {
+		out[i] = tenancy.TrailMonth{From: m.From, Until: m.Until, CursorAt: m.Cursor.At, CursorID: m.Cursor.ID}
+	}
+	return out
+}
+
+// positionOf is what a cursor holds of the position a page ends at: the recording time, to the microsecond, and the id.
+func positionOf(p records.Position) []string {
+	return []string{p.At.UTC().Format(time.RFC3339Nano), p.ID.String()}
 }
 
 // searched is what a search asked for, as the facts of the entry that records it: the filter it named, its window and its page
@@ -248,6 +265,9 @@ func (m Module) query(call *api.Call) (records.Query, error) {
 		if !declared {
 			return q, invalid("kind", "names no declared kind of entry")
 		}
+		if !m.cfg.Searches.Kind {
+			return q, notReady("kind")
+		}
 		q.Kind = k
 	}
 	for _, f := range []struct {
@@ -269,6 +289,9 @@ func (m Module) query(call *api.Call) (records.Query, error) {
 		id, err := uuid.Parse(text)
 		if err != nil || id == uuid.Nil {
 			return q, invalid("request", "is not the id of a request")
+		}
+		if !m.cfg.Searches.Request {
+			return q, notReady("request")
 		}
 		q.Request = id.String()
 	}
@@ -300,17 +323,20 @@ func window(call *api.Call) (time.Time, time.Time, error) {
 	return from, until, err
 }
 
-// after is the id after which the page starts: the position the cursor holds, or none on the first page.
-func after(page api.PageRequest) (uuid.UUID, error) {
+// after is the position after which the page starts: the one the cursor holds, or none on the first page.
+func after(page api.PageRequest) (*records.Position, error) {
 	if len(page.After) == 0 {
-		return uuid.Nil, nil
+		return nil, nil
 	}
-	id, err := uuid.Parse(page.After[0])
-	if len(page.After) != 1 || err != nil {
-		// The cursor's signature held, so this is a cursor this server never made: it is refused like a forged one.
-		return uuid.Nil, api.NewError("invalid_cursor", "The cursor is not valid for this list. Start again from the first page.")
+	if len(page.After) == 2 {
+		at, terr := time.Parse(time.RFC3339Nano, page.After[0])
+		id, ierr := uuid.Parse(page.After[1])
+		if terr == nil && ierr == nil {
+			return &records.Position{At: at.UTC(), ID: id}, nil
+		}
 	}
-	return id, nil
+	// The cursor's signature held, so this is a cursor this server never made: it is refused like a forged one.
+	return nil, api.NewError("invalid_cursor", "The cursor is not valid for this list. Start again from the first page.")
 }
 
 func (Module) get(ctx context.Context, call *api.OrgCall, _ api.None) (Entry, error) {
@@ -328,15 +354,7 @@ func entryRow(ctx context.Context, call *api.OrgCall) (entry.Row, error) {
 	if err != nil {
 		return entry.Row{}, notFound()
 	}
-	from, until, err := records.EntryWindow(call.Now(), id)
-	switch {
-	case errors.Is(err, records.ErrNoEntry):
-		return entry.Row{}, notFound()
-	case errors.Is(err, records.ErrArchived):
-		return entry.Row{}, archived(call.Now())
-	case err != nil:
-		return entry.Row{}, err
-	}
+	from, until := records.SearchWindow(call.Now())
 	row, err := records.Get(ctx, call.Tx, call.Scope, id, from, until)
 	if errors.Is(err, records.ErrNoEntry) {
 		return entry.Row{}, notFound()
@@ -399,6 +417,9 @@ func (m Module) listInstallation(ctx context.Context, call *api.Call, _ api.None
 		if !slices.ContainsFunc(m.cfg.InstallationKinds, func(k tenancy.TrailKind) bool { return k.Kind == text }) {
 			return InstallationPage{}, invalid("kind", "names no kind of entry of the installation's trail")
 		}
+		if !m.cfg.Searches.InstallationKind {
+			return InstallationPage{}, notReady("kind")
+		}
 		q.Kind = text
 	}
 	for _, f := range []struct {
@@ -413,12 +434,18 @@ func (m Module) listInstallation(ctx context.Context, call *api.Call, _ api.None
 			*f.to = id
 		}
 	}
-	if q.From, q.Until, err = window(call); err != nil {
+	if q.Kind != "" && q.Organization != uuid.Nil || q.Kind != "" && q.Operator != uuid.Nil || q.Organization != uuid.Nil && q.Operator != uuid.Nil {
+		return InstallationPage{}, invalid("kind", "a search names at most one of kind, organization and operator")
+	}
+	from, until, err := window(call)
+	if err != nil {
 		return InstallationPage{}, err
 	}
-	if q.Before, err = after(page); err != nil {
+	at, err := after(page)
+	if err != nil {
 		return InstallationPage{}, err
 	}
+	q.Months = trailMonths(records.Months(from, until, at))
 	read, err := m.cfg.Installation.ReadTrail(ctx, q)
 	if err != nil {
 		return InstallationPage{}, err
@@ -431,8 +458,8 @@ func (m Module) listInstallation(ctx context.Context, call *api.Call, _ api.None
 		}
 		out.Items = append(out.Items, ie)
 	}
-	if read.Next != uuid.Nil {
-		out.NextCursor, err = page.Next([]string{read.Next.String()})
+	if read.Next != nil {
+		out.NextCursor, err = page.Next(positionOf(records.Position{At: read.Next.At, ID: read.Next.ID}))
 	}
 	return out, err
 }
@@ -445,16 +472,8 @@ func (m Module) getInstallation(ctx context.Context, call *api.Call, _ api.None)
 	if err != nil {
 		return InstallationEntry{}, notFound()
 	}
-	from, until, err := records.EntryWindow(call.Now(), id)
-	switch {
-	case errors.Is(err, records.ErrNoEntry):
-		return InstallationEntry{}, notFound()
-	case errors.Is(err, records.ErrArchived):
-		return InstallationEntry{}, archived(call.Now())
-	case err != nil:
-		return InstallationEntry{}, err
-	}
-	e, err := m.cfg.Installation.TrailEntryByID(ctx, id, from, until)
+	from, until := records.SearchWindow(call.Now())
+	e, err := m.cfg.Installation.TrailEntryByID(ctx, id, trailMonths(records.Months(from, until, nil)))
 	if errors.Is(err, tenancy.ErrNotFound) {
 		return InstallationEntry{}, notFound()
 	}
@@ -554,6 +573,10 @@ func notFound() *api.Error {
 
 func archived(now time.Time) *api.Error {
 	return api.NewError("trail_archived", "Only the months from "+records.SearchableFrom(now).Format(time.RFC3339)+" on can be searched; older months are archived.")
+}
+
+func notReady(filter string) *api.Error {
+	return api.NewError("trail_search_not_ready", "The search by "+filter+" is not ready: its index is built by the step after an upgrade, which has not finished. Search by time or by another filter.")
 }
 
 func invalid(field, message string) *api.Error {

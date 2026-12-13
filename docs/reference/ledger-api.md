@@ -22,12 +22,14 @@ Three packages export the ledger: `kernel/records` (the recorder), `kernel/recor
 | `New(ctx, reg, catalog, opts...)` | function | Checks the months ahead through `catalog` at the clock's time before it hands out a Recorder: `ErrHorizon` with fewer than three months left, and no Recorder. `ErrNoRegistry` when `reg` is nil, `ErrNoCatalog` when `catalog` is nil, `ErrNoClock` when no `entry.WithClock` is given |
 | `Catalog` | type | `func(ctx, fn func(ctx, tenancy.Tx) error) error`: a transaction to read the catalog in; the wiring passes `admin.Housekeep` bound to the cell |
 | `Recorder.Horizon()`, `Recorder.CheckHorizon(ctx)` | methods | The months ahead at the last check, and a new check that replaces it. The records part has no log or metrics: the wiring reports `Horizon().Warn` after `New` and calls `CheckHorizon` once a day while the server runs |
-| `Query`, `List`, `Read`, `Page` | types, functions | `Target`, `Actor`, `Kind`, `Request` (at most one), `From`, `Until`, `Before`, `Limit`. `Read` returns the rows and `Next`, the `Before` of the next page |
-| `Get(ctx, tx, scope, id, from, until)` | function | One entry by its id in the window; `ErrNoEntry` when there is none there |
+| `Query`, `List`, `Read`, `Page`, `Position` | types, functions | `Target`, `Actor`, `Kind`, `Request` (at most one, `ErrBadQuery` otherwise), `From`, `Until` (required, at most `MaxMonths` months, `ErrBadWindow` otherwise), `After` (a `Position`: `At`, the recording time, and `ID`), `Limit`. `Read` walks the months newest first, one statement each, and returns the rows and `Next`, the `After` of the next page (nil on the last) |
+| `Months(from, until, after)`, `Month`, `MaxMonths` | function, type, constant | The months of a window, newest first, each cut to the window, the first starting below the position given: `From`, `Until`, `Cursor`; 14 |
+| `Get(ctx, tx, scope, id, from, until)` | function | One entry by its id in the window, one statement probing the key of each month of it; `ErrNoEntry` when there is none there |
 | `OpenPrivate(ctx, tx, scope, opener, row)`, `Opener`, `Private` | function, types | Opens the sealed private fields of an entry and checks them against `Row.PrivateCommit`; `ErrNoPrivate`, `ErrPrivateErased`, `ErrPrivateUnreadable`, `ErrPrivateAltered` |
-| `SearchableMonths`, `SearchableFrom(now)`, `Window(now, from, until)`, `EntryWindow(now, id)` | constant, functions | 13 months; `ErrArchived` for a start before them, `ErrBadWindow` for an empty window |
+| `SearchableMonths`, `SearchableFrom(now)`, `Window(now, from, until)`, `SearchWindow(now)` | constant, functions | 13 months; `ErrArchived` for a start before them, `ErrBadWindow` for an empty window; an end more than a day after `now` is cut to that; `SearchWindow` is the whole of the months that can be searched |
+| `Searches`, `CheckSearches(ctx, tx)`, `Recorder.CheckSearches(ctx)`, `AllSearches()` | type, functions | Which searches by a text key have their index built and valid (`Kind`, `Request`, `InstallationKind`), from the catalog; the index names `KindIndex`, `RequestIndex`, `InstallationKindIndex` |
 | `DeclaredKind(reg, text)` | function | The kind a reader names, when a part declared it |
-| `DefaultPageSize`, `MaxPageSize`, `ScanSize`, `SaltBytes` | constants | 50, 200, 2000 (the most entries a page of a request looks at), 16 |
+| `DefaultPageSize`, `MaxPageSize`, `SaltBytes` | constants | 50, 200, 16 |
 | `CheckHorizon(ctx, tx, now)`, `Horizon` | function, type | How far ahead the months of the tables that only grow run: `End`, `Table`, `Warn` |
 | `WarnMonths`, `ReadyMonths` | constants | 6, 3 |
 | `ErrBadQuery`, `ErrNoEntry`, `ErrNoRegistry`, `ErrNoClock` | errors | |
@@ -68,4 +70,4 @@ Three packages export the ledger: `kernel/records` (the recorder), `kernel/recor
 
 ## Trail of the cell
 
-`tenancy.CellEntry`, `tenancy.CellRecorder` and `tenancy.TrailEntry` are in the [tenancy API](tenancy-api.md); `Cell.Trail` reads them oldest first and is not recorded. `Cell.ReadTrail` and `Cell.TrailEntryByID` (the interface `tenancy.InstallationTrail`) read them newest first for an operator, and each read that answers is an entry `trail.read`; `tenancy.TrailKinds` and `operate.TrailKinds` are the catalogue. `admin.Housekeep` runs bookkeeping that leaves no entry, and `admin.ErrTrailHasNoMonth` is an entry no partition takes.
+`tenancy.CellEntry`, `tenancy.CellRecorder` and `tenancy.TrailEntry` are in the [tenancy API](tenancy-api.md); `Cell.Trail` reads them oldest first and is not recorded. `Cell.ReadTrail` and `Cell.TrailEntryByID` (the interface `tenancy.InstallationTrail`) read them newest first for an operator, and each read that answers is an entry `trail.read`; `tenancy.TrailKinds` and `operate.TrailKinds` are the catalog. `admin.Housekeep` runs bookkeeping that leaves no entry, and `admin.ErrTrailHasNoMonth` is an entry no partition takes.

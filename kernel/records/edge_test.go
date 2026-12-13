@@ -5,7 +5,10 @@ import (
 	"embed"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -50,7 +53,7 @@ func TestTheOrganizationIsCheckedByTheInsertItself(t *testing.T) {
 	var recordErr, after error
 	err := tenancy.InOrg(actorCtx(t.Context()), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		recordErr = w.rec.Record(ctx, tx, w.b, tombstone(nil))
-		_, after = records.List(ctx, tx, w.a, records.Query{})
+		_, after = records.List(ctx, tx, w.a, searchable(records.Query{}))
 		return nil
 	})
 	if !errors.Is(recordErr, entry.ErrWrongOrganization) {
@@ -82,5 +85,56 @@ func BenchmarkRecord(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// BenchmarkRecordInOneTransaction is the cost of one entry written beside many others in one transaction: the INSERT and the
+// upkeep of the ledger's indexes, without the commit, which BenchmarkRecord counts once per entry.
+func BenchmarkRecordInOneTransaction(b *testing.B) {
+	cell := wall.NewCell(b)
+	scope := wall.NewOrganization(b, cell, "bench")
+	reg := entry.NewRegistry()
+	declare(b, reg)
+	rec, err := records.New(b.Context(), reg, catalogIn(scope), entry.WithClock(clock.NewFake(fakeStart)))
+	if err != nil {
+		b.Fatal(err)
+	}
+	err = tenancy.InOrg(actorCtx(b.Context()), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		for b.Loop() {
+			if rerr := rec.Record(ctx, tx, scope, tombstone(nil)); rerr != nil {
+				return rerr
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+}
+
+// BenchmarkLedgerBulkInsert is the cost of the ledger's indexes on the rawest write: 10,000 entries of one Organization by one
+// INSERT ... SELECT (each with a new actor, thing and request), with every index of the ledger, and again without the index of the
+// search by request, so the share of that index can be read off the two. The ledger is never written this way (Record writes
+// one row per statement, beside the work it records); it is the upper bound of what an index costs a write.
+func BenchmarkLedgerBulkInsert(b *testing.B) {
+	for _, c := range []struct {
+		name string
+		drop string
+	}{{"every index", ""}, {"without the index of requests", "kernel." + records.RequestIndex}} {
+		b.Run(c.name, func(b *testing.B) {
+			cell, url := wall.NewCellAt(b)
+			org := wall.NewOrganization(b, cell, "bench").Organization().ID()
+			if c.drop != "" {
+				testlib.DropIndex(b, url, c.drop)
+			}
+			const rows = 10_000
+			start := month(2027, 3)
+			n := 0
+			for b.Loop() {
+				ledgerfix.WriteBulk(b, url, org, ledgerfix.Bulk{Count: rows, Start: start.Add(time.Duration(n) * time.Second), Step: time.Millisecond})
+				n++
+			}
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(n*rows), "ns/entry")
+		})
 	}
 }

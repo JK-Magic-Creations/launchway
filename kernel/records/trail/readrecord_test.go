@@ -114,7 +114,7 @@ func (y yesTrail) ReadTrail(context.Context, tenancy.TrailQuery) (tenancy.TrailP
 	return tenancy.TrailPage{}, nil
 }
 
-func (y yesTrail) TrailEntryByID(_ context.Context, id uuid.UUID, _, _ time.Time) (tenancy.TrailEntry, error) {
+func (y yesTrail) TrailEntryByID(_ context.Context, id uuid.UUID, _ []tenancy.TrailMonth) (tenancy.TrailEntry, error) {
 	y.mu.Lock()
 	*y.asked++
 	y.mu.Unlock()

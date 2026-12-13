@@ -56,3 +56,34 @@ func (q *Queries) MonthsEnd(ctx context.Context, tableNames []string) ([]MonthsE
 	}
 	return items, nil
 }
+
+const validIndexes = `-- name: ValidIndexes :many
+SELECT c.relname::text AS index_name
+FROM pg_catalog.pg_class AS c
+JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_index AS i ON i.indexrelid = c.oid
+WHERE n.nspname = 'kernel' AND c.relname = ANY ($1::text[]) AND i.indisvalid
+ORDER BY c.relname
+`
+
+// Of the named indexes of the kernel's schema, those that exist and are valid: an index of a partitioned table is valid once
+// every partition has its own copy, attached. It reads the catalogue only, never a row of an Organization.
+func (q *Queries) ValidIndexes(ctx context.Context, names []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, validIndexes, names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var index_name string
+		if err := rows.Scan(&index_name); err != nil {
+			return nil, err
+		}
+		items = append(items, index_name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

@@ -3,8 +3,6 @@ package records
 import (
 	"errors"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 // SearchableMonths is how many months of the trail can be searched: the month the clock is in and the twelve before it. Older
@@ -12,8 +10,8 @@ import (
 // by a search; the archive and the export are not built yet.
 const SearchableMonths = 13
 
-// skew is how far the time of an entry's id (the writer's clock) may be ahead of the start of its transaction (the database's
-// clock): the bound a read by id puts on the months it looks in.
+// skew is how far the database's clock, which gives each entry its recording time, may be ahead of the server's: a window ends
+// at most this long after the server's now, so it holds at most the months of the searchable window and the month after.
 const skew = 24 * time.Hour
 
 // The refusals of a window.
@@ -32,7 +30,8 @@ func SearchableFrom(now time.Time) time.Time {
 }
 
 // Window is the window of a search at now: from and until as asked, or, where one is zero, the first searchable moment and a day
-// after now. A from before the first searchable moment is ErrArchived, whatever until says: the answer would leave out what is
+// after now; an until later than a day after now is cut to it (nothing is recorded later), so a read walks at most
+// SearchableMonths + 1 months. A from before the first searchable moment is ErrArchived, whatever until says: the answer would leave out what is
 // archived, and a reader must not take that for a month in which nothing happened.
 func Window(now, from, until time.Time) (time.Time, time.Time, error) {
 	start := SearchableFrom(now)
@@ -41,6 +40,9 @@ func Window(now, from, until time.Time) (time.Time, time.Time, error) {
 	}
 	if until.IsZero() {
 		until = now.UTC().Add(skew)
+	}
+	if limit := now.UTC().Add(skew); until.After(limit) {
+		until = limit
 	}
 	switch {
 	case from.Before(start):
@@ -51,18 +53,8 @@ func Window(now, from, until time.Time) (time.Time, time.Time, error) {
 	return from.UTC(), until.UTC(), nil
 }
 
-// EntryWindow is the window in which the entry with the id can be, at now: from the first searchable moment to a day after the
-// time of the id (no transaction that wrote an entry began after the entry's id was made, give or take the clocks). An id that is
-// not a UUIDv7 names no entry (ErrNoEntry); one made before the first searchable moment names an archived entry (ErrArchived).
-func EntryWindow(now time.Time, id uuid.UUID) (time.Time, time.Time, error) {
-	made, ok := idTime(id)
-	if !ok {
-		return time.Time{}, time.Time{}, ErrNoEntry
-	}
-	start := SearchableFrom(now)
-	until := made.Add(skew)
-	if !until.After(start) {
-		return time.Time{}, time.Time{}, ErrArchived
-	}
-	return start, until, nil
+// SearchWindow is the whole window that can be searched at now: from the first searchable moment to a day after now. A read of
+// one entry by its id probes each month of it.
+func SearchWindow(now time.Time) (time.Time, time.Time) {
+	return SearchableFrom(now), now.UTC().Add(skew)
 }

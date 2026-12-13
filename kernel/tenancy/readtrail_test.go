@@ -14,6 +14,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
@@ -26,7 +28,21 @@ type installationTrail struct {
 	operator, other uuid.UUID
 	org             uuid.UUID
 	window          tenancy.TrailQuery
+	from, until     time.Time
 	ctx             context.Context
+}
+
+// monthsOf are the months of a window below a position (nil: from its end), as the trail module hands them to the tenancy part.
+func monthsOf(from, until time.Time, after *tenancy.TrailPosition) []tenancy.TrailMonth {
+	var at *records.Position
+	if after != nil {
+		at = &records.Position{At: after.At, ID: after.ID}
+	}
+	var out []tenancy.TrailMonth
+	for _, m := range records.Months(from, until, at) {
+		out = append(out, tenancy.TrailMonth{From: m.From, Until: m.Until, CursorAt: m.Cursor.At, CursorID: m.Cursor.ID})
+	}
+	return out
 }
 
 func newInstallationTrail(t *testing.T) installationTrail {
@@ -46,13 +62,14 @@ func newInstallationTrail(t *testing.T) installationTrail {
 		written = append(written, e)
 	}
 	it.ids = ledgerfix.WriteCell(t, url, written)
-	it.window = tenancy.TrailQuery{From: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), Until: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), Limit: 50}
+	it.from, it.until = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)
+	it.window = tenancy.TrailQuery{Months: monthsOf(it.from, it.until, nil), Limit: 50}
 	it.ctx = actortest.Operator(t.Context(), it.operator, uuid.New())
 	return it
 }
 
 // read reads one page as the operator and returns its ids and its next position.
-func (it installationTrail) read(t *testing.T, q tenancy.TrailQuery) ([]uuid.UUID, uuid.UUID) {
+func (it installationTrail) read(t *testing.T, q tenancy.TrailQuery) ([]uuid.UUID, *tenancy.TrailPosition) {
 	t.Helper()
 	page, err := it.cell.ReadTrail(it.ctx, q)
 	if err != nil {
@@ -99,10 +116,13 @@ func TestAnOperatorPagesTheInstallationsTrailNewestFirstAndEachPageIsInIt(t *tes
 	for range 10 {
 		ids, next := it.read(t, q)
 		got = append(got, ids...)
-		if next == uuid.Nil {
+		if next == nil {
 			break
 		}
-		q.Before = next
+		if len(ids) != 2 {
+			t.Fatalf("a page of %d before the last", len(ids))
+		}
+		q.Months = monthsOf(it.from, it.until, next)
 	}
 	want := slices.Clone(it.ids)
 	slices.Reverse(want)
@@ -124,27 +144,27 @@ func TestTheInstallationsTrailIsFilteredAndEveryReadThatAnsweredIsInIt(t *testin
 		"kind":         {func(q *tenancy.TrailQuery) { q.Kind = "organization.create" }, []uuid.UUID{ids[6], ids[3], ids[0]}},
 		"organization": {func(q *tenancy.TrailQuery) { q.Organization = it.org }, []uuid.UUID{ids[7], ids[4], ids[1]}},
 		"operator":     {func(q *tenancy.TrailQuery) { q.Operator = it.other }, []uuid.UUID{ids[8], ids[5], ids[2]}},
-		"all three": {func(q *tenancy.TrailQuery) {
-			q.Kind, q.Organization, q.Operator = "organization.suspend", it.org, it.operator
-		}, []uuid.UUID{ids[7], ids[4], ids[1]}},
-		"none match": {func(q *tenancy.TrailQuery) { q.Kind, q.Operator = "organization.create", it.other }, nil},
+		"none match":   {func(q *tenancy.TrailQuery) { q.Kind = "organization.resume" }, nil},
 	} {
 		q := it.window
 		c.q(&q)
-		if read, next := it.read(t, q); !slices.Equal(read, c.want) || next != uuid.Nil {
+		if read, next := it.read(t, q); !slices.Equal(read, c.want) || next != nil {
 			t.Errorf("%s: read %v, next %v, want %v", name, read, next, c.want)
 		}
 	}
-	e, err := it.cell.TrailEntryByID(it.ctx, ids[4], it.window.From, it.window.Until)
+	e, err := it.cell.TrailEntryByID(it.ctx, ids[4], it.window.Months)
 	if err != nil || e.ID != ids[4] || e.OperatorRef != it.operator || e.SubjectOrg != it.org || e.Kind != "organization.suspend" || len(e.Sum) != 32 {
 		t.Errorf("by id: %+v, %v", e, err)
 	}
-	if _, err = it.cell.TrailEntryByID(it.ctx, ids[4], it.window.Until, it.window.Until.AddDate(0, 1, 0)); !errors.Is(err, tenancy.ErrNotFound) {
+	if _, err = it.cell.TrailEntryByID(it.ctx, ids[4], monthsOf(it.until, it.until.AddDate(0, 1, 0), nil)); !errors.Is(err, tenancy.ErrNotFound) {
 		t.Errorf("by id outside its window: %v", err)
 	}
-	// Five filtered reads and the read by id that answered; the one that found nothing is not recorded.
-	if n := it.reads(t); n != 6 {
-		t.Errorf("%d reads recorded, want 6", n)
+	if _, err = it.cell.ReadTrail(it.ctx, tenancy.TrailQuery{Kind: "organization.create", Operator: it.other, Months: it.window.Months, Limit: 1}); !errors.Is(err, tenancy.ErrInvalidTrailQuery) {
+		t.Errorf("two filters: %v", err)
+	}
+	// Four filtered reads and the read by id that answered; the one that found nothing and the refused one are not recorded.
+	if n := it.reads(t); n != 5 {
+		t.Errorf("%d reads recorded, want 5", n)
 	}
 }
 
@@ -171,7 +191,7 @@ func TestOnlyAnOperatorReadsTheInstallationsTrailAndARefusalLeavesNothing(t *tes
 		if !errors.Is(c.want, tenancy.ErrNotOperator) {
 			continue
 		}
-		if _, rerr := it.cell.TrailEntryByID(c.ctx, it.ids[0], it.window.From, it.window.Until); !errors.Is(rerr, c.want) {
+		if _, rerr := it.cell.TrailEntryByID(c.ctx, it.ids[0], it.window.Months); !errors.Is(rerr, c.want) {
 			t.Errorf("%s by id: %v", c.name, rerr)
 		}
 	}
@@ -180,59 +200,74 @@ func TestOnlyAnOperatorReadsTheInstallationsTrailAndARefusalLeavesNothing(t *tes
 	}
 }
 
-func TestAPageOfTheInstallationsTrailLooksAtABoundedStretch(t *testing.T) {
-	cell, url := wall.NewCellAt(t)
-	org := uuid.New()
+// Every statement of a read of the installation's trail, for each filter and the whole trail, rare, absent and common values,
+// with no statistics and fresh ones, planned for any value and for its values, held to indexes as the reads are, walks the index
+// it is written for in its month's partition and reads only the rows it returns.
+func TestEveryStatementOfAReadOfTheInstallationsTrailReadsOnlyWhatItReturns(t *testing.T) {
+	_, url := wall.NewCellAt(t)
+	org, operator := uuid.New(), uuid.New()
 	at := time.Date(2027, 8, 1, 0, 0, 0, 0, time.UTC)
-	n := uint32(tenancy.TrailScanSize + 300)
 	var written []ledgerfix.CellEntry
-	for i := range n {
-		e := ledgerfix.CellEntry{N: i, TxnAt: at.Add(time.Duration(i) * time.Minute), Kind: "organization.create"}
-		if i == 5 || i == n-5 {
-			e.Organization = org
+	for i := range uint32(3000) {
+		e := ledgerfix.CellEntry{N: i, TxnAt: at.Add(time.Duration(i) * time.Minute), Kind: "organization.list", Operator: operator, Organization: uuid.New()}
+		if i == 5 {
+			e.Kind, e.Organization, e.Operator = "organization.suspend", org, uuid.New()
 		}
 		written = append(written, e)
 	}
+	testlib.HoldAnalyze(t, url, "kernel.cell_entries")
 	ids := ledgerfix.WriteCell(t, url, written)
-	testlib.Analyze(t, url, "kernel.cell_entries")
-	ctx := actortest.Operator(t.Context(), uuid.New(), uuid.New())
-	q := tenancy.TrailQuery{Organization: org, From: at, Until: at.AddDate(0, 1, 0), Limit: 50}
-	first, err := cell.ReadTrail(ctx, q)
-	if err != nil || len(first.Entries) != 1 || first.Entries[0].ID != ids[n-5] || first.Next == uuid.Nil {
-		t.Fatalf("the first page: %+v (%v)", first, err)
-	}
-	q.Before = first.Next
-	second, err := cell.ReadTrail(ctx, q)
-	if err != nil || len(second.Entries) != 1 || second.Entries[0].ID != ids[5] || second.Next != uuid.Nil {
-		t.Fatalf("the second page: %+v (%v)", second, err)
-	}
-	checkCellPlans(t, url, at, ids)
-}
-
-// checkCellPlans requires each read of the installation's trail to read the key of August 2027 alone.
-func checkCellPlans(t *testing.T, url string, at time.Time, ids []uuid.UUID) {
-	t.Helper()
 	dir := "kernel/tenancy/internal/tenancydb"
+	hold := testlib.GeneratedQuery(t, "kernel/data", "holdToIndexes")
 	lit := func(s string) string { return "'" + s + "'" }
 	ts := func(at time.Time) string { return lit(at.Format(time.RFC3339)) + "::timestamptz" }
-	top := lit(uuid.Max.String()) + "::uuid"
-	for name, c := range map[string]struct {
-		query string
-		args  []string
+	uid := func(id uuid.UUID) string { return lit(id.String()) + "::uuid" }
+	window := func(from, until time.Time) []string {
+		return []string{ts(from), ts(until), ts(until), uid(uuid.Max), "51"}
+	}
+	month := window(at, at.AddDate(0, 1, 0))
+	hour := window(at.Add(1000*time.Minute), at.Add(1060*time.Minute))
+	cases := []struct {
+		name, query, value, index string
+		want                      int64
 	}{
-		"the stretch": {"scanCellEdge", []string{top, ts(at), ts(at.AddDate(0, 1, 0)), "2000"}},
-		"the page":    {"listCellEntriesNewest", []string{top, lit(ids[0].String()) + "::uuid", ts(at), ts(at.AddDate(0, 1, 0)), "''", "NULL", "NULL", "51"}},
-		"by id":       {"getCellEntry", []string{lit(ids[7].String()) + "::uuid", ts(at), ts(at.Add(24 * time.Hour))}},
-	} {
-		plan := testlib.ExplainGeneric(t, url, dir, c.query, c.args...)
-		t.Logf("%-12s indexes %v, seq scans %v, rows %d, discarded %d", name, plan.Indexes, plan.SeqScans, plan.Returned, plan.Discarded)
-		if len(plan.SeqScans) != 0 || len(plan.Indexes) == 0 {
-			t.Errorf("%s: seq scans %v, indexes %v", name, plan.SeqScans, plan.Indexes)
+		{"the whole trail", "listCellEntriesNewest", "", records.InstallationTimeIndex, 51},
+		{"a common kind", "listCellEntriesOfKind", lit("organization.list"), records.InstallationKindIndex, 51},
+		{"a rare kind", "listCellEntriesOfKind", lit("organization.suspend"), records.InstallationKindIndex, 1},
+		{"an absent kind", "listCellEntriesOfKind", lit("organization.resume"), records.InstallationKindIndex, 0},
+		{"a common operator", "listCellEntriesOfOperator", uid(operator), records.InstallationOperatorIndex, 51},
+		{"an absent operator", "listCellEntriesOfOperator", uid(uuid.New()), records.InstallationOperatorIndex, 0},
+		{"a rare Organization", "listCellEntriesOfOrganization", uid(org), records.InstallationOrganizationIndex, 1},
+		{"an absent Organization", "listCellEntriesOfOrganization", uid(uuid.New()), records.InstallationOrganizationIndex, 0},
+	}
+	for _, stats := range []string{"none", "fresh"} {
+		if stats == "fresh" {
+			testlib.Analyze(t, url, "kernel.cell_entries")
 		}
-		for _, ix := range plan.Indexes {
-			if ix != "cell_entries_2027_08_pkey" {
-				t.Errorf("%s read %s: not the key of August 2027 alone", name, ix)
+		for _, mode := range []testlib.PlanMode{testlib.Generic, testlib.Custom} {
+			for _, c := range cases {
+				for name, win := range map[string][]string{"a month": month, "an hour": hour} {
+					args := win
+					if c.value != "" {
+						args = append([]string{c.value}, win...)
+					}
+					plan := testlib.ExplainBound(t, url, "", mode, hold, dir, c.query, args...)
+					want := c.want
+					if name == "an hour" && want == 1 {
+						want = 0
+					}
+					index := data.PartitionIndexName("cell_entries_2027_08", c.index)
+					if plan.Returned != want || plan.Read != want || plan.Discarded != 0 || plan.Sorted != 0 || len(plan.SeqScans) != 0 || plan.JIT ||
+						len(plan.Indexes) != 1 || plan.Indexes[0] != index || len(plan.Touched) > 1 ||
+						len(plan.Touched) == 1 && plan.Touched[0] != "cell_entries_2027_08" || plan.Buffers > 4+2*51 {
+						t.Errorf("%s, %s, %s, %s: read %d, sorted %d, returned %d, want %d; touched %v, %d buffers", stats, mode, c.name, name, plan.Read, plan.Sorted, plan.Returned, want, plan.Touched, plan.Buffers)
+					}
+				}
 			}
 		}
+	}
+	plan := testlib.ExplainBound(t, url, "", testlib.Generic, hold, dir, "getCellEntry", uid(ids[7]), ts(at), ts(at.AddDate(0, 1, 0)))
+	if plan.Read != 1 || len(plan.Indexes) != 1 || plan.Indexes[0] != "cell_entries_2027_08_pkey" {
+		t.Errorf("by id: read %d by %v", plan.Read, plan.Indexes)
 	}
 }

@@ -1,7 +1,6 @@
 package records
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"time"
@@ -20,35 +19,40 @@ const (
 	MaxPageSize     = 200
 )
 
-// ScanSize is the most entries of the index one page looks at: of the filter's own index for a kind, an actor or a thing, of the
-// key for the whole trail and for a request (which no index leads with). A page may hold fewer entries than asked for, or none,
-// and still have a next page, so the cost of a page never depends on how rare the filter is or how narrow the window.
-const ScanSize = 2000
-
 // ErrBadQuery means a query that names more than one of target, actor, kind and request.
 var ErrBadQuery = errors.New("records: a query names at most one of target, actor, kind and request")
 
 // ErrNoEntry means there is no entry of the Organization with the id, in the months that can be searched.
 var ErrNoEntry = errors.New("records: no such entry")
 
-// earliest, latest and lastID are the bounds a query has when it names none: wide enough to hold any entry.
-func earliest() time.Time { return time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC) }
-func latest() time.Time   { return time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC) }
-func lastID() uuid.UUID   { return uuid.MustParse("ffffffff-ffff-ffff-ffff-ffffffffffff") }
+// MaxMonths is the most months one read walks: the searchable months and the month after (Window ends a day after now). A read
+// of a wider window is ErrBadWindow.
+const MaxMonths = SearchableMonths + 1
 
-// Query asks for one page of the trail of an Organization, newest first. With none of Target, Actor, Kind and Request it is the
-// whole trail; with one it is that thing's history, that principal's actions, that kind, or what one request wrote.
+// lastID is the highest id: the cursor of a month the page starts above.
+func lastID() uuid.UUID { return uuid.Max }
+
+// Position is where an entry stands in the order of the trail: the time the database began the transaction that wrote it, then
+// its id. A page starts below a position.
+type Position struct {
+	At time.Time
+	ID uuid.UUID
+}
+
+// Query asks for one page of the trail of an Organization, newest first by the time the ledger recorded each entry (the start
+// of its transaction, by the database's clock), then by id. With none of Target, Actor, Kind and Request it is the whole trail;
+// with one it is that thing's history, that principal's actions, that kind, or what one request wrote. It names at most one.
 type Query struct {
 	Target uuid.UUID
 	Actor  uuid.UUID
 	Kind   entry.Kind
-	// Request is the id of a request (or of a job); no index leads with it, so a page of it looks at no more than ScanSize entries.
+	// Request is the id of a request (or of a job), in the form it was recorded in.
 	Request string
-	// From and Until bound the time the database says the writing transaction began (zero means no bound). They are what lets the
-	// database leave out the months that cannot hold an answer; Window gives the bounds of the months that can be searched.
+	// From and Until bound the recording time, from included, until left out: Window gives them. The read walks the months between,
+	// newest first, at most MaxMonths (ErrBadWindow otherwise, and when either is zero).
 	From, Until time.Time
-	// Before is the id of the last entry of the page before (or the Next of that page); zero starts at the newest.
-	Before uuid.UUID
+	// After is the position of the last entry of the page before (the Next of that page); nil starts at the newest.
+	After *Position
 	// Limit is the page size; zero means DefaultPageSize, and MaxPageSize is the most.
 	Limit int32
 }
@@ -57,8 +61,8 @@ type Query struct {
 type Page struct {
 	// Rows are the entries, each as the entry.Row that was written, with the facts in canonical form again.
 	Rows []entry.Row
-	// Next is the Before of the next page; zero when this page is the last.
-	Next uuid.UUID
+	// Next is the After of the next page; nil when this page is the last. A page is full unless it is the last.
+	Next *Position
 }
 
 // List reads one page of the trail of the scope's Organization, in the transaction of the caller, and returns its rows.
@@ -67,9 +71,10 @@ func List(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, q Query) ([]e
 	return p.Rows, err
 }
 
-// Read reads one page of the trail of the scope's Organization, in the transaction of the caller. Every statement names the
-// Organization and the window of time, and reads at most the page and one more row (an indexed filter), or at most ScanSize
-// entries (the request).
+// Read reads one page of the trail of the scope's Organization, in the transaction of the caller. It walks the months of the
+// window newest first, one statement for each month (so each statement reads one partition), each a walk of the index that holds
+// the filter and the order, from the cursor down, for the rows the page still needs and one more; it stops when it has them. So a
+// page reads at most (Limit + 1) rows from each month it walks, and walks at most the months of the window.
 func Read(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, q Query) (Page, error) {
 	if err := entry.InTransaction(ctx, tx, scope); err != nil {
 		return Page{}, err
@@ -77,191 +82,103 @@ func Read(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, q Query) (Pag
 	if set(q.Target != uuid.Nil, q.Actor != uuid.Nil, q.Kind != "", q.Request != "") > 1 {
 		return Page{}, ErrBadQuery
 	}
-	b := bounds(q)
-	b.org = scope.Organization().ID()
-	db := recordsdb.New(tx)
-	// The planner is held to the indexes for the two statements of the page, and for the rest of the read's transaction (see
-	// tenancy.PlanByIndex).
-	if err := tenancy.PlanByIndex(ctx, tx); err != nil {
+	limit := int32(DefaultPageSize)
+	if q.Limit > 0 {
+		limit = min(q.Limit, MaxPageSize)
+	}
+	months := Months(q.From, q.Until, q.After)
+	if q.From.IsZero() || q.Until.IsZero() || len(months) > MaxMonths {
+		return Page{}, ErrBadWindow
+	}
+	if err := tenancy.HoldToIndexes(ctx, tx); err != nil {
 		return Page{}, err
 	}
-	return readPage(ctx, db, b, q)
-}
-
-// readPage reads one page: the stretch of the filter's index (or of the key), and the page of it in the window.
-func readPage(ctx context.Context, db *recordsdb.Queries, b window, q Query) (Page, error) {
-	if q.Request != "" {
-		return ofRequest(ctx, db, b, q.Request)
+	month := monthReader(ctx, recordsdb.New(tx), scope.Organization().ID(), q)
+	var rows []recordsdb.ListEntriesRow
+	for _, m := range months {
+		got, err := month(m, limit+1-int32(len(rows)))
+		if err != nil {
+			return Page{}, err
+		}
+		rows = append(rows, got...)
+		if len(rows) > int(limit) {
+			break
+		}
 	}
-	var st stretch
-	var err error
-	switch {
-	case q.Target != uuid.Nil:
-		st, err = ofID(ctx, db, b, q.Target, false)
-	case q.Actor != uuid.Nil:
-		st, err = ofID(ctx, db, b, q.Actor, true)
-	case q.Kind != "":
-		st, err = ofKind(ctx, db, b, q.Kind)
-	default:
-		st, err = ofAll(ctx, db, b)
-	}
-	if err != nil {
-		return Page{}, err
-	}
-	return st.page(b.limit)
-}
-
-// stretch is what one page read: the rows of the window in the stretch of the index, one more than the page when there are, and
-// how far the stretch went (its lowest id, and how many entries of the index it held).
-type stretch struct {
-	rows    []recordsdb.ListEntriesRow
-	edge    uuid.UUID
-	scanned int32
-}
-
-// page is the page a stretch makes: the rows up to the limit, and where the next page starts: after the last row when there are
-// more rows than the page holds, below the stretch when the stretch was full (a page that may be short, or empty, and still have
-// a next one), nowhere when the stretch reached the bottom of the window. Each next position is below the page's own start, so
-// paging always ends.
-func (st stretch) page(limit int32) (Page, error) {
-	rows := st.rows
-	var next uuid.UUID
-	switch {
-	case len(rows) > int(limit):
+	var next *Position
+	if len(rows) > int(limit) {
 		rows = rows[:limit]
-		next = rows[len(rows)-1].ID
-	case st.scanned >= ScanSize:
-		next = st.edge
+		last := rows[len(rows)-1]
+		next = &Position{At: last.TxnAt.UTC(), ID: last.ID}
 	}
 	out, err := rowsOf(rows)
 	return Page{Rows: out, Next: next}, err
 }
 
-// ofRequest reads a page of what one request wrote: the stretch of the key, and in it the entries of the request.
-func ofRequest(ctx context.Context, db *recordsdb.Queries, w window, request string) (Page, error) {
-	edge, err := db.ScanEdge(ctx, recordsdb.ScanEdgeParams{OrgID: w.org, BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
-	if err != nil {
-		return Page{}, err
-	}
-	rows, err := db.ListEntriesOfRequest(ctx, recordsdb.ListEntriesOfRequestParams{
-		OrgID: w.org, BeforeID: w.before, EdgeID: edge.EdgeID, FromAt: w.from, UntilAt: w.until, Request: request, PageSize: w.limit + 1,
-	})
-	if err != nil {
-		return Page{}, err
-	}
-	st := stretch{rows: converted(rows, func(r recordsdb.ListEntriesOfRequestRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), edge: edge.EdgeID, scanned: edge.Scanned}
-	return st.page(w.limit)
+// Month is the part of a window in one month of the ledger, and the cursor a read of it starts below.
+type Month struct {
+	From, Until time.Time
+	Cursor      Position
 }
 
-// window is the bounds of a page with their defaults filled in.
-type window struct {
-	org         uuid.UUID
-	before, low uuid.UUID
-	from, until time.Time
-	limit       int32
-}
-
-func bounds(q Query) window {
-	w := window{before: lastID(), from: earliest(), until: latest(), limit: DefaultPageSize}
-	if !q.From.IsZero() {
-		w.from = q.From
+// Months are the months of the window from..until, newest first, each cut to the window, starting at the month of the cursor
+// when there is one. The cursor of the month it is in is the cursor itself; of every month below, the end of that month.
+func Months(from, until time.Time, after *Position) []Month {
+	var out []Month
+	top := until
+	if after != nil && after.At.Before(top) {
+		top = after.At.Add(time.Microsecond) // the database keeps microseconds
 	}
-	if !q.Until.IsZero() {
-		w.until = q.Until
-	}
-	if q.Before != uuid.Nil {
-		w.before = q.Before
-	}
-	if q.Limit > 0 {
-		w.limit = min(q.Limit, MaxPageSize)
-	}
-	w.low, w.before = idBounds(w.from, w.until, w.before)
-	return w
-}
-
-// idBounds are the bounds on the id of an entry that the window allows, so a stretch starts at the window instead of walking to
-// it. The id of an entry is a UUIDv7 whose first 48 bits are the millisecond its writer made it at, and its transaction began at
-// most skew (a day) after that (the rule a read by id relies on too): an entry of the window has an id from the window's start
-// less a day. Above, an entry's id is made in its transaction, after it began: an entry of the window has an id before the window's
-// end plus a day, unless its transaction ran longer than a day or its writer's clock was more than a day ahead, an entry this read
-// does not find (a boundary the docs state). The upper bound only lowers the position a page starts at.
-func idBounds(from, until time.Time, before uuid.UUID) (low, top uuid.UUID) {
-	low = idAt(from.Add(-skew))
-	top = idAt(until.Add(skew).Add(time.Millisecond))
-	if bytes.Compare(before[:], top[:]) < 0 {
-		top = before
-	}
-	return low, top
-}
-
-// idAt is the lowest id a UUIDv7 made at the millisecond of at can have: every id made at that millisecond or later is not below it.
-func idAt(at time.Time) uuid.UUID {
-	ms := max(at.UnixMilli(), 0)
-	var id uuid.UUID
-	for i := 5; i >= 0; i-- {
-		id[i] = byte(ms & 0xff)
-		ms >>= 8
-	}
-	return id
-}
-
-// edgeOf is how far a stretch went: its lowest id and how many entries of the index it held.
-type edgeOf struct {
-	id      uuid.UUID
-	scanned int32
-}
-
-// stretchOf reads one page as a stretch: first how far down the filter's index it may look (ScanSize entries of the value at
-// most), then the page of that stretch in the window, one more than the page.
-func stretchOf[R any](edge func() (edgeOf, error), list func(edge uuid.UUID) ([]R, error), conv func(R) recordsdb.ListEntriesRow) (stretch, error) {
-	e, err := edge()
-	if err != nil {
-		return stretch{}, err
-	}
-	rows, err := list(e.id)
-	if err != nil {
-		return stretch{}, err
-	}
-	return stretch{rows: converted(rows, conv), edge: e.id, scanned: e.scanned}, nil
-}
-
-func ofAll(ctx context.Context, db *recordsdb.Queries, w window) (stretch, error) {
-	return stretchOf(func() (edgeOf, error) {
-		r, err := db.ScanEdge(ctx, recordsdb.ScanEdgeParams{OrgID: w.org, BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
-		return edgeOf{r.EdgeID, r.Scanned}, err
-	}, func(edge uuid.UUID) ([]recordsdb.ListEntriesRow, error) {
-		return db.ListEntries(ctx, recordsdb.ListEntriesParams{OrgID: w.org, BeforeID: w.before, EdgeID: edge, FromAt: w.from, UntilAt: w.until, PageSize: w.limit + 1})
-	}, func(r recordsdb.ListEntriesRow) recordsdb.ListEntriesRow { return r })
-}
-
-// ofID reads a page of one thing's entries (by its id as the target) or one principal's (as the actor).
-func ofID(ctx context.Context, db *recordsdb.Queries, w window, id uuid.UUID, asActor bool) (stretch, error) {
-	edge := func() (edgeOf, error) {
-		if asActor {
-			r, err := db.ScanEdgeOfActor(ctx, recordsdb.ScanEdgeOfActorParams{OrgID: w.org, ActorRef: id, BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
-			return edgeOf{r.EdgeID, r.Scanned}, err
+	for start := monthOf(top.Add(-time.Nanosecond)); top.After(from); start = start.AddDate(0, -1, 0) {
+		m := Month{From: maxTime(start, from), Until: top, Cursor: Position{At: top, ID: lastID()}}
+		if after != nil && !after.At.Before(m.From) && after.At.Before(m.Until) {
+			m.Cursor = *after
 		}
-		r, err := db.ScanEdgeOfTarget(ctx, recordsdb.ScanEdgeOfTargetParams{OrgID: w.org, TargetID: id, BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
-		return edgeOf{r.EdgeID, r.Scanned}, err
+		out = append(out, m)
+		top = start
 	}
-	list := func(edge uuid.UUID) ([]recordsdb.ListEntriesRow, error) {
-		if asActor {
-			rows, err := db.ListEntriesOfActor(ctx, recordsdb.ListEntriesOfActorParams{OrgID: w.org, ActorRef: id, BeforeID: w.before, EdgeID: edge, FromAt: w.from, UntilAt: w.until, PageSize: w.limit + 1})
+	return out
+}
+
+func monthOf(t time.Time) time.Time {
+	t = t.UTC()
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+// monthReader returns the statement for one month of the query's filter: the rows of the month below its cursor, at most n.
+func monthReader(ctx context.Context, db *recordsdb.Queries, org uuid.UUID, q Query) func(Month, int32) ([]recordsdb.ListEntriesRow, error) {
+	switch {
+	case q.Target != uuid.Nil:
+		return func(m Month, n int32) ([]recordsdb.ListEntriesRow, error) {
+			rows, err := db.ListEntriesOfTarget(ctx, recordsdb.ListEntriesOfTargetParams{OrgID: org, TargetID: q.Target, FromAt: m.From, UntilAt: m.Until, CursorAt: m.Cursor.At, CursorID: m.Cursor.ID, PageSize: n})
+			return converted(rows, func(r recordsdb.ListEntriesOfTargetRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), err
+		}
+	case q.Actor != uuid.Nil:
+		return func(m Month, n int32) ([]recordsdb.ListEntriesRow, error) {
+			rows, err := db.ListEntriesOfActor(ctx, recordsdb.ListEntriesOfActorParams{OrgID: org, ActorRef: q.Actor, FromAt: m.From, UntilAt: m.Until, CursorAt: m.Cursor.At, CursorID: m.Cursor.ID, PageSize: n})
 			return converted(rows, func(r recordsdb.ListEntriesOfActorRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), err
 		}
-		rows, err := db.ListEntriesOfTarget(ctx, recordsdb.ListEntriesOfTargetParams{OrgID: w.org, TargetID: id, BeforeID: w.before, EdgeID: edge, FromAt: w.from, UntilAt: w.until, PageSize: w.limit + 1})
-		return converted(rows, func(r recordsdb.ListEntriesOfTargetRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), err
+	case q.Kind != "":
+		return func(m Month, n int32) ([]recordsdb.ListEntriesRow, error) {
+			rows, err := db.ListEntriesOfKind(ctx, recordsdb.ListEntriesOfKindParams{OrgID: org, Topic: string(q.Kind), FromAt: m.From, UntilAt: m.Until, CursorAt: m.Cursor.At, CursorID: m.Cursor.ID, PageSize: n})
+			return converted(rows, func(r recordsdb.ListEntriesOfKindRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), err
+		}
+	case q.Request != "":
+		return func(m Month, n int32) ([]recordsdb.ListEntriesRow, error) {
+			rows, err := db.ListEntriesOfRequest(ctx, recordsdb.ListEntriesOfRequestParams{OrgID: org, Request: q.Request, FromAt: m.From, UntilAt: m.Until, CursorAt: m.Cursor.At, CursorID: m.Cursor.ID, PageSize: n})
+			return converted(rows, func(r recordsdb.ListEntriesOfRequestRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), err
+		}
 	}
-	return stretchOf(edge, list, func(r recordsdb.ListEntriesRow) recordsdb.ListEntriesRow { return r })
-}
-
-func ofKind(ctx context.Context, db *recordsdb.Queries, w window, kind entry.Kind) (stretch, error) {
-	return stretchOf(func() (edgeOf, error) {
-		r, err := db.ScanEdgeOfKind(ctx, recordsdb.ScanEdgeOfKindParams{OrgID: w.org, Topic: string(kind), BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
-		return edgeOf{r.EdgeID, r.Scanned}, err
-	}, func(edge uuid.UUID) ([]recordsdb.ListEntriesOfKindRow, error) {
-		return db.ListEntriesOfKind(ctx, recordsdb.ListEntriesOfKindParams{OrgID: w.org, Topic: string(kind), BeforeID: w.before, EdgeID: edge, FromAt: w.from, UntilAt: w.until, PageSize: w.limit + 1})
-	}, func(r recordsdb.ListEntriesOfKindRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) })
+	return func(m Month, n int32) ([]recordsdb.ListEntriesRow, error) {
+		return db.ListEntries(ctx, recordsdb.ListEntriesParams{OrgID: org, FromAt: m.From, UntilAt: m.Until, CursorAt: m.Cursor.At, CursorID: m.Cursor.ID, PageSize: n})
+	}
 }
 
 func converted[R any](rows []R, conv func(R) recordsdb.ListEntriesRow) []recordsdb.ListEntriesRow {
@@ -282,10 +199,17 @@ func set(named ...bool) int {
 	return n
 }
 
-// Get reads one entry of the scope's Organization by its id, in the transaction of the caller, in the months from and until bound
-// (EntryWindow gives them for an id). ErrNoEntry when there is none there.
+// Get reads one entry of the scope's Organization by its id, in the transaction of the caller, in the window from..until
+// (SearchWindow gives it): one statement that probes the primary key of each month of the window. Nothing about the month is
+// worked out from the id. ErrNoEntry when no month of the window holds it.
 func Get(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, from, until time.Time) (entry.Row, error) {
 	if err := entry.InTransaction(ctx, tx, scope); err != nil {
+		return entry.Row{}, err
+	}
+	if from.IsZero() || !until.After(from) || len(Months(from, until, nil)) > MaxMonths {
+		return entry.Row{}, ErrBadWindow
+	}
+	if err := tenancy.HoldToIndexes(ctx, tx); err != nil {
 		return entry.Row{}, err
 	}
 	r, err := recordsdb.New(tx).GetEntry(ctx, recordsdb.GetEntryParams{OrgID: scope.Organization().ID(), ID: id, FromAt: from, UntilAt: until})
@@ -333,18 +257,6 @@ func rowsOf(rows []recordsdb.ListEntriesRow) ([]entry.Row, error) {
 		out = append(out, row)
 	}
 	return out, nil
-}
-
-// idTime is the time a UUIDv7 was made, to the millisecond, and whether the id is one.
-func idTime(id uuid.UUID) (time.Time, bool) {
-	if id.Version() != 7 || id.Variant() != uuid.RFC4122 {
-		return time.Time{}, false
-	}
-	var ms int64
-	for _, b := range id[:6] {
-		ms = ms<<8 | int64(b)
-	}
-	return time.UnixMilli(ms).UTC(), true
 }
 
 // DeclaredKind is the kind a reader names in text (a filter of a search), when a part declared it in the registry; a kind nobody

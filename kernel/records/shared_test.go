@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/canon"
@@ -55,7 +54,8 @@ func (realRecorder) kept(t *testing.T, scope tenancy.Scope) []entry.Row {
 	t.Helper()
 	var out []entry.Row
 	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		out, err = records.List(ctx, tx, scope, records.Query{Limit: records.MaxPageSize})
+		from, until := records.SearchWindow(clock.Real().Now())
+		out, err = records.List(ctx, tx, scope, records.Query{From: from, Until: until, Limit: records.MaxPageSize})
 		return err
 	})
 	if err != nil {
@@ -280,13 +280,14 @@ func TestFactsReadBackFromJSONBCanonicalizeToTheBytesThatWereHashed(t *testing.T
 func everyEntry(t *testing.T, w *world) []entry.Row {
 	t.Helper()
 	var got []entry.Row
-	for before := uuid.Nil; ; {
-		page := w.trail(t, w.a, records.Query{Before: before, Limit: records.MaxPageSize})
+	var after *records.Position
+	for {
+		page := w.trail(t, w.a, records.Query{After: after, Limit: records.MaxPageSize})
 		got = append(got, page...)
 		if len(page) < records.MaxPageSize {
 			break
 		}
-		before = page[len(page)-1].ID
+		after = &records.Position{At: page[len(page)-1].TxnAt, ID: page[len(page)-1].ID}
 	}
 	slices.Reverse(got)
 	return got
@@ -370,65 +371,4 @@ func randomFacts(rng *sequence) map[string]any {
 		facts["zz"] = rng.Int64N(1 << 40)
 	}
 	return facts
-}
-
-// The four reads of the trail each run on an index that leads with the Organization, and a window on the time leaves the
-// database reading one month's partition and no other.
-func TestTheFourReadsUseAnIndexLedByTheOrganizationAndPrunePartitions(t *testing.T) {
-	w := newWorld(t)
-	actors := []uuid.UUID{person, uuid.MustParse("0192a3b4-3333-7000-8000-0000000000bb"), uuid.MustParse("0192a3b4-3333-7000-8000-0000000000cc")}
-	const rows = 3000
-	err := tenancy.InOrg(actorCtx(t.Context()), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		for i := range rows {
-			c := entry.WithActor(ctx, entry.Actor{Kind: entry.ActorPerson, Ref: actors[i%len(actors)], Via: entry.ViaSession})
-			target := uuid.UUID{0: 0x0a, 15: byte(i % 200)}
-			kind := entry.Kind("blob.object.tombstoned")
-			if i%5 == 0 {
-				kind = entry.CallKind
-			}
-			if rerr := w.rec.Record(c, tx, w.a, entry.Entry{Kind: kind, Target: entry.Ref{Kind: "blob.object", ID: target}}); rerr != nil {
-				return rerr
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	testlib.Analyze(t, w.url, "kernel.record_entries")
-	first := w.trail(t, w.a, records.Query{Limit: 1})
-	if len(first) != 1 {
-		t.Fatal("nothing was written")
-	}
-	month := time.Date(first[0].TxnAt.Year(), first[0].TxnAt.Month(), 1, 0, 0, 0, 0, time.UTC)
-	prefix := fmt.Sprintf("record_entries_%04d_%02d_", month.Year(), int(month.Month()))
-	org := w.a.Organization().ID().String()
-	lit := func(s string) string { return "'" + s + "'" }
-	window := []string{lit("ffffffff-ffff-ffff-ffff-ffffffffffff") + "::uuid", lit(uuid.Nil.String()) + "::uuid", lit(month.Format(time.RFC3339)) + "::timestamptz", lit(month.AddDate(0, 1, 0).Format(time.RFC3339)) + "::timestamptz", "50"}
-	dir := "kernel/records/internal/recordsdb"
-	cases := []struct {
-		name, query string
-		args        []string
-	}{
-		{"by time", "listEntries", append([]string{lit(org) + "::uuid"}, window...)},
-		{"by target", "listEntriesOfTarget", append([]string{lit(org) + "::uuid", lit(uuid.UUID{0: 0x0a, 15: 3}.String()) + "::uuid"}, window...)},
-		{"by actor", "listEntriesOfActor", append([]string{lit(org) + "::uuid", lit(person.String()) + "::uuid"}, window...)},
-		{"by kind", "listEntriesOfKind", append([]string{lit(org) + "::uuid", lit(string(tombstoned))}, window...)},
-	}
-	for _, c := range cases {
-		plan := testlib.ExplainBound(t, w.url, org, testlib.Generic, planByIndex(t), dir, c.query, c.args...)
-		t.Logf("%-10s indexes %v, seq scans %v, rows %d, discarded %d", c.name, plan.Indexes, plan.SeqScans, plan.Returned, plan.Discarded)
-		if len(plan.SeqScans) != 0 || len(plan.Indexes) == 0 {
-			t.Errorf("%s: seq scans %v, indexes %v", c.name, plan.SeqScans, plan.Indexes)
-		}
-		for _, ix := range plan.Indexes {
-			// Every index of a partition is named for the table, then for its columns, which start with the Organization; the key is the one with the suffix pkey.
-			if !strings.HasPrefix(ix, prefix+"org_id_") && ix != prefix+"pkey" {
-				t.Errorf("%s reads the index %s: not one of %s, led by org_id (or its key)", c.name, ix, prefix)
-			}
-		}
-		if plan.Returned == 0 {
-			t.Errorf("%s returned no rows: the plan proves nothing", c.name)
-		}
-	}
 }

@@ -36,31 +36,30 @@ func TestTheWallSuitePassesTheLedger(t *testing.T) {
 			case *recordsdb.InsertEntryParams:
 				*p = insertParams(p.OrgID, p.ID, "probe")
 			case *recordsdb.ListEntriesParams:
-				p.BeforeID, p.EdgeID, p.FromAt, p.UntilAt, p.PageSize = lastID, uuid.Nil, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
+				p.FromAt, p.UntilAt, p.CursorAt, p.CursorID, p.PageSize = wallFrom, wallUntil, wallUntil, lastID, 100
 			case *recordsdb.ListEntriesOfTargetParams:
-				p.BeforeID, p.EdgeID, p.FromAt, p.UntilAt, p.PageSize = lastID, uuid.Nil, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
+				p.FromAt, p.UntilAt, p.CursorAt, p.CursorID, p.PageSize = wallFrom, wallUntil, wallUntil, lastID, 100
 			case *recordsdb.ListEntriesOfActorParams:
-				p.BeforeID, p.EdgeID, p.FromAt, p.UntilAt, p.PageSize = lastID, uuid.Nil, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
+				p.FromAt, p.UntilAt, p.CursorAt, p.CursorID, p.PageSize = wallFrom, wallUntil, wallUntil, lastID, 100
 			case *recordsdb.ListEntriesOfKindParams:
-				p.BeforeID, p.EdgeID, p.FromAt, p.UntilAt, p.PageSize = lastID, uuid.Nil, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
+				p.FromAt, p.UntilAt, p.CursorAt, p.CursorID, p.PageSize = wallFrom, wallUntil, wallUntil, lastID, 100
 			case *recordsdb.ListEntriesOfRequestParams:
-				p.BeforeID, p.EdgeID, p.FromAt, p.UntilAt, p.PageSize = lastID, uuid.Nil, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
-			case *recordsdb.ScanEdgeParams:
-				p.BeforeID, p.LowID, p.ScanSize = lastID, uuid.Nil, 100
-			case *recordsdb.ScanEdgeOfTargetParams:
-				p.BeforeID, p.LowID, p.ScanSize = lastID, uuid.Nil, 100
-			case *recordsdb.ScanEdgeOfActorParams:
-				p.BeforeID, p.LowID, p.ScanSize = lastID, uuid.Nil, 100
-			case *recordsdb.ScanEdgeOfKindParams:
-				p.BeforeID, p.LowID, p.ScanSize = lastID, uuid.Nil, 100
+				p.FromAt, p.UntilAt, p.CursorAt, p.CursorID, p.PageSize = wallFrom, wallUntil, wallUntil, lastID, 100
 			case *recordsdb.GetEntryParams:
-				p.FromAt, p.UntilAt = time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0)
+				p.FromAt, p.UntilAt = wallFrom, wallUntil
 			}
 		},
 	})
 }
 
-var lastID = uuid.MustParse("ffffffff-ffff-ffff-ffff-ffffffffffff")
+var lastID = uuid.Max
+
+// The window of the wall suite's reads: every month of the ledger, in one statement (the suite checks whose rows come back, not
+// how many months a read walks).
+var (
+	wallFrom  = time.Unix(0, 0).UTC()
+	wallUntil = fakeStart.AddDate(100, 0, 0)
+)
 
 // insertParams is a valid entry for the wall suite to write; tag is in its text so one Organization's rows can be told from another's.
 func insertParams(org, id uuid.UUID, tag string) recordsdb.InsertEntryParams {

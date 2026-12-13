@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/trail"
 )
 
@@ -246,7 +248,9 @@ func TestTheHostsCommandsRefuseAnIncompleteConfiguration(t *testing.T) {
 // operator's name; without a session nobody reads it.
 func TestASignedInOperatorReadsTheInstallationsTrailAndTheReadIsInIt(t *testing.T) {
 	s := newSetup(t)
-	r := startOn(t, s, wiring{})
+	// The database stamps each entry with its own time and a window ends a day after the server's, so the server's fake clock
+	// starts at the machine's time.
+	r := startOn(t, s, wiring{clock: clock.NewFake(time.Now().UTC())})
 	cookies := map[string]string{}
 	if status, body := r.browse(cookies, "GET", "/v1/installation/trail", nil); status != 401 {
 		t.Fatalf("the trail without a session: %d %s", status, body)
@@ -259,8 +263,7 @@ func TestASignedInOperatorReadsTheInstallationsTrailAndTheReadIsInIt(t *testing.
 	if status, body := r.browse(cookies, "GET", "/v1/installation/trail", nil); status != 200 {
 		t.Fatalf("the first read: %d %s", status, body)
 	}
-	// The server's clock is a fake one and the database stamps the entries with its own time, so the window is left open ahead.
-	status, body := r.browse(cookies, "GET", "/v1/installation/trail?kind=trail.read&until=2100-01-01T00:00:00Z", nil)
+	status, body := r.browse(cookies, "GET", "/v1/installation/trail?kind=trail.read", nil)
 	var page trail.InstallationPage
 	if err := json.Unmarshal(body, &page); status != 200 || err != nil || len(page.Items) == 0 {
 		t.Fatalf("the second read: %d %s", status, body)

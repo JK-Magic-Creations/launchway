@@ -491,7 +491,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	}
 	stop := &stopping{}
 	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
-	trailModule, err := trailOf(p)
+	trailModule, err := trailOf(base, log, p)
 	if err != nil {
 		return err
 	}
@@ -568,14 +568,23 @@ func canListen(addr string) func(context.Context) error {
 }
 
 // trailOf is the module of the trail, made from the parts: the catalogue of the installation's kinds is the tenancy part's, the job
-// queue's and one for each global route of the contract that changes something.
-func trailOf(p *parts) (trail.Module, error) {
+// queue's and one for each global route of the contract that changes something; which searches by a text key have their index
+// is read from the catalogue now, once.
+func trailOf(ctx context.Context, log *slog.Logger, p *parts) (trail.Module, error) {
+	searches, err := p.rec.CheckSearches(ctx)
+	if err != nil {
+		return trail.Module{}, fmt.Errorf("the indexes of the trail's searches: %w", err)
+	}
+	if searches != records.AllSearches() {
+		log.LogAttrs(ctx, slog.LevelWarn, "the trail's searches by kind or by request are refused until the step after rollout has built their indexes; restart the server after it",
+			slog.Bool("kind", searches.Kind), slog.Bool("request", searches.Request), slog.Bool("installation_kind", searches.InstallationKind))
+	}
 	doc, err := servedContract()
 	if err != nil {
 		return trail.Module{}, fmt.Errorf("the contract: %w", err)
 	}
 	kinds := append(append(tenancy.TrailKinds(), operate.TrailKinds()...), api.GlobalKinds(doc)...)
-	return trail.New(trail.Config{Registry: p.reg, Opener: p.keys, Installation: p.cell, InstallationKinds: kinds})
+	return trail.New(trail.Config{Registry: p.reg, Opener: p.keys, Installation: p.cell, InstallationKinds: kinds, Searches: searches})
 }
 
 // checkHorizon checks the months ahead of the ledger once more and reports a warning or a refusal: the server keeps serving,

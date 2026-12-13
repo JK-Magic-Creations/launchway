@@ -16,6 +16,11 @@ import (
 // of that Organization only.
 type Tx = data.DBTX
 
+// HoldToIndexes holds the planner of the transaction to walks of indexes for the reads that follow, to its end
+// (data.HoldToIndexes): for the reads of the trails, each of whose statements has an index that holds all its predicates and
+// its order.
+func HoldToIndexes(ctx context.Context, tx Tx) error { return data.HoldToIndexes(ctx, tx) }
+
 // Isolation is how much a transaction sees of the others running beside it. The zero value is ReadCommitted.
 type Isolation int
 
@@ -183,8 +188,3 @@ func (c *Cell) inOrgOn(ctx context.Context, pool *data.Pool, id uuid.UUID, opts 
 
 // bindRow is what binding an Organization says about it.
 type bindRow struct{ state, homeCell string }
-
-// PlanByIndex holds the planner of the transaction to the indexes for the statements that follow, to the end of the transaction:
-// no plan reads a whole table, scans by bitmap or sorts. A read whose bound depends on walking one index (a stretch of the ledger,
-// say) runs after it, so the bound does not depend on the statistics or on the plan the planner would prefer.
-func PlanByIndex(ctx context.Context, tx Tx) error { return tenancydb.New(tx).PlanByIndex(ctx) }

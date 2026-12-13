@@ -85,14 +85,15 @@ func (*ledger) Entries(t *testing.T, scope tenancy.Scope) []entry.Row {
 	t.Helper()
 	var out []entry.Row
 	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		before := uuid.Nil
+		from, until := records.SearchWindow(clock.Real().Now())
+		var after *records.Position
 		for {
-			page, err := records.List(ctx, tx, scope, records.Query{Before: before, Limit: records.MaxPageSize})
+			page, err := records.List(ctx, tx, scope, records.Query{From: from, Until: until, After: after, Limit: records.MaxPageSize})
 			if err != nil || len(page) == 0 {
 				return err
 			}
 			out = append(out, page...)
-			before = page[len(page)-1].ID
+			after = &records.Position{At: page[len(page)-1].TxnAt, ID: page[len(page)-1].ID}
 		}
 	})
 	if err != nil {

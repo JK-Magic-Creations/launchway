@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -45,7 +46,7 @@ func TestAJobsEntryIsTheSystemsByWayOfTheJob(t *testing.T) {
 	}
 	var got []entry.Row
 	err := tenancy.InOrg(t.Context(), a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		got, err = records.List(ctx, tx, a, records.Query{Kind: jobDone})
+		got, err = records.List(ctx, tx, a, jobsDone())
 		return err
 	})
 	if err != nil || len(got) != 1 {
@@ -88,7 +89,7 @@ func TestTheRecordOfALongJobIsTheSystemsByWayOfTheJob(t *testing.T) {
 	}
 	var got []entry.Row
 	err := tenancy.InOrg(t.Context(), a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		got, err = records.List(ctx, tx, a, records.Query{Kind: jobDone})
+		got, err = records.List(ctx, tx, a, jobsDone())
 		return err
 	})
 	if err != nil || len(got) != 1 || got[0].Actor.Kind != entry.ActorSystem || got[0].Request != id.String() {
@@ -135,4 +136,10 @@ func TestTheGlobalWorkOfAJobIsRecordedInTheJobsName(t *testing.T) {
 	if len(found) != 1 || found[0]["operation"] != "global-work" || found[0]["request"] != id.String() {
 		t.Errorf("the job's global work left %v", found)
 	}
+}
+
+// jobsDone asks for the entries of finished jobs over the months that can be searched now.
+func jobsDone() records.Query {
+	from, until := records.SearchWindow(clock.Real().Now())
+	return records.Query{Kind: jobDone, From: from, Until: until}
 }

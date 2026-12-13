@@ -14,22 +14,32 @@ import (
 // reasonTrailRead is the kind of the entry that records an operator's read of the installation's trail.
 const reasonTrailRead = "trail.read"
 
-// TrailScanSize is the most entries of the installation's trail one page looks at: no index leads with a filter of the trail, so
-// a page of a rare filter may hold fewer entries than asked for, or none, and still have a next page.
-const TrailScanSize = 2000
+// MaxTrailMonths is the most months one read of the installation's trail walks: the searchable months and the month after.
+const MaxTrailMonths = 14
 
-// TrailQuery asks for one page of the installation's trail, newest first.
+// TrailMonth is the part of a read's window in one month, and the position the read of it starts below: the recording time and the
+// id of the last entry of the page before, or the end of the month.
+type TrailMonth struct {
+	From, Until time.Time
+	CursorAt    time.Time
+	CursorID    uuid.UUID
+}
+
+// TrailPosition is where an entry stands in the order of the trail: its recording time, then its id.
+type TrailPosition struct {
+	At time.Time
+	ID uuid.UUID
+}
+
+// TrailQuery asks for one page of the installation's trail, newest first by the time the ledger recorded each entry, then by id.
 type TrailQuery struct {
-	// Kind, Organization and Operator filter the entries: an entry of the kind, about the Organization, done by the operator.
-	// A zero value filters nothing.
+	// Kind, Organization and Operator filter the entries: an entry of the kind, about the Organization, done by the operator. A
+	// zero value filters nothing, and a query names at most one (each has its own index).
 	Kind         string
 	Organization uuid.UUID
 	Operator     uuid.UUID
-	// From and Until bound the time the database says the writing transaction began; both are required, and they are what lets
-	// the database leave out the months that cannot hold an answer.
-	From, Until time.Time
-	// Before is the Next of the page before; zero starts at the newest.
-	Before uuid.UUID
+	// Months are the months of the window, newest first, at most MaxTrailMonths, each read by one statement.
+	Months []TrailMonth
 	// Limit is the page size, from 1 to MaxPageSize.
 	Limit int32
 }
@@ -37,8 +47,8 @@ type TrailQuery struct {
 // TrailPage is one page of the installation's trail.
 type TrailPage struct {
 	Entries []TrailEntry
-	// Next is the Before of the next page; zero when this page is the last.
-	Next uuid.UUID
+	// Next is the position the next page starts below; nil when this page is the last. A page is full unless it is the last.
+	Next *TrailPosition
 }
 
 // TrailKind is a kind of entry of the installation's trail and what it records, in one sentence: the catalogue a reader renders
@@ -65,45 +75,45 @@ func TrailKinds() []TrailKind {
 
 // ReadTrail reads one page of the installation's trail for an operator, newest first. It is global work and is recorded: the read
 // leaves an entry of the trail, in the same transaction, in the operator's name, so the trail shows who read it. Only an operator
-// may read it (ErrNotOperator): the system has no reason to, and no other actor may. It reads at most TrailScanSize entries.
+// may read it (ErrNotOperator): the system has no reason to, and no other actor may. It reads the months newest first, one statement
+// each, each walking the index that holds the filter and the order for the rows the page still needs and one more, and stops when
+// it has them: at most (Limit + 1) rows from each of at most MaxTrailMonths months.
 func (c *Cell) ReadTrail(ctx context.Context, q TrailQuery) (TrailPage, error) {
 	if err := operatorOnly(ctx); err != nil {
 		return TrailPage{}, err
 	}
-	if q.Limit < 1 || q.Limit > MaxPageSize || !q.Until.After(q.From) {
+	if !validTrailQuery(q) {
 		return TrailPage{}, ErrInvalidTrailQuery
 	}
-	before := q.Before
-	if before == uuid.Nil {
-		before = uuid.Max
-	}
-	var edge tenancydb.ScanCellEdgeRow
-	var rows []tenancydb.ListCellEntriesNewestRow
-	err := c.global(ctx, reasonTrailRead, uuid.Nil, func(ctx context.Context, tx data.DBTX) (err error) {
-		db := tenancydb.New(tx)
-		edge, err = db.ScanCellEdge(ctx, tenancydb.ScanCellEdgeParams{BeforeID: before, FromAt: q.From, UntilAt: q.Until, ScanSize: TrailScanSize})
-		if err != nil {
+	var rows []tenancydb.ListCellEntriesRow
+	err := c.global(ctx, reasonTrailRead, uuid.Nil, func(ctx context.Context, tx data.DBTX) error {
+		if err := data.HoldToIndexes(ctx, tx); err != nil {
 			return err
 		}
-		rows, err = db.ListCellEntriesNewest(ctx, tenancydb.ListCellEntriesNewestParams{
-			BeforeID: before, EdgeID: edge.EdgeID, FromAt: q.From, UntilAt: q.Until, Topic: q.Kind,
-			SubjectOrgID: optional(q.Organization), OperatorRef: optional(q.Operator), PageSize: q.Limit + 1,
-		})
-		return err
+		month := cellMonth(ctx, tenancydb.New(tx), q)
+		for _, m := range q.Months {
+			got, err := month(m, q.Limit+1-int32(len(rows)))
+			if err != nil {
+				return err
+			}
+			rows = append(rows, got...)
+			if len(rows) > int(q.Limit) {
+				break
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return TrailPage{}, err
 	}
 	var page TrailPage
-	switch {
-	case len(rows) > int(q.Limit):
+	if len(rows) > int(q.Limit) {
 		rows = rows[:q.Limit]
-		page.Next = rows[len(rows)-1].ID
-	case edge.Scanned >= TrailScanSize:
-		page.Next = edge.EdgeID
+		last := rows[len(rows)-1]
+		page.Next = &TrailPosition{At: last.TxnAt.UTC(), ID: last.ID}
 	}
 	for _, r := range rows {
-		e, terr := trailEntryOf(tenancydb.ListCellEntriesRow(r))
+		e, terr := trailEntryOf(r)
 		if terr != nil {
 			return TrailPage{}, terr
 		}
@@ -112,24 +122,100 @@ func (c *Cell) ReadTrail(ctx context.Context, q TrailQuery) (TrailPage, error) {
 	return page, nil
 }
 
-// TrailEntryByID reads one entry of the installation's trail for an operator, in the months from and until bound. It is recorded
-// like ReadTrail. ErrNotFound when there is none there.
-func (c *Cell) TrailEntryByID(ctx context.Context, id uuid.UUID, from, until time.Time) (TrailEntry, error) {
+// validTrailQuery holds a query to a page size in bounds, at most one filter, and 1 to MaxTrailMonths months, newest first, none
+// empty, none overlapping the next.
+func validTrailQuery(q TrailQuery) bool {
+	filters := 0
+	for _, named := range []bool{q.Kind != "", q.Organization != uuid.Nil, q.Operator != uuid.Nil} {
+		if named {
+			filters++
+		}
+	}
+	if q.Limit < 1 || q.Limit > MaxPageSize || filters > 1 || len(q.Months) == 0 || len(q.Months) > MaxTrailMonths {
+		return false
+	}
+	for i, m := range q.Months {
+		if !m.Until.After(m.From) || (i > 0 && m.Until.After(q.Months[i-1].From)) {
+			return false
+		}
+	}
+	return true
+}
+
+// cellMonth returns the statement for one month of the query's filter: the rows of the month below its cursor, at most n.
+func cellMonth(ctx context.Context, db *tenancydb.Queries, q TrailQuery) func(TrailMonth, int32) ([]tenancydb.ListCellEntriesRow, error) {
+	switch {
+	case q.Kind != "":
+		return func(m TrailMonth, n int32) ([]tenancydb.ListCellEntriesRow, error) {
+			rows, err := db.ListCellEntriesOfKind(ctx, tenancydb.ListCellEntriesOfKindParams{Topic: q.Kind, FromAt: m.From, UntilAt: m.Until, CursorAt: m.CursorAt, CursorID: m.CursorID, PageSize: n})
+			return cellRows(rows, func(r tenancydb.ListCellEntriesOfKindRow) tenancydb.ListCellEntriesRow {
+				return tenancydb.ListCellEntriesRow(r)
+			}), err
+		}
+	case q.Operator != uuid.Nil:
+		return func(m TrailMonth, n int32) ([]tenancydb.ListCellEntriesRow, error) {
+			rows, err := db.ListCellEntriesOfOperator(ctx, tenancydb.ListCellEntriesOfOperatorParams{OperatorRef: q.Operator, FromAt: m.From, UntilAt: m.Until, CursorAt: m.CursorAt, CursorID: m.CursorID, PageSize: n})
+			return cellRows(rows, func(r tenancydb.ListCellEntriesOfOperatorRow) tenancydb.ListCellEntriesRow {
+				return tenancydb.ListCellEntriesRow(r)
+			}), err
+		}
+	case q.Organization != uuid.Nil:
+		return func(m TrailMonth, n int32) ([]tenancydb.ListCellEntriesRow, error) {
+			rows, err := db.ListCellEntriesOfOrganization(ctx, tenancydb.ListCellEntriesOfOrganizationParams{SubjectOrgID: q.Organization, FromAt: m.From, UntilAt: m.Until, CursorAt: m.CursorAt, CursorID: m.CursorID, PageSize: n})
+			return cellRows(rows, func(r tenancydb.ListCellEntriesOfOrganizationRow) tenancydb.ListCellEntriesRow {
+				return tenancydb.ListCellEntriesRow(r)
+			}), err
+		}
+	}
+	return func(m TrailMonth, n int32) ([]tenancydb.ListCellEntriesRow, error) {
+		rows, err := db.ListCellEntriesNewest(ctx, tenancydb.ListCellEntriesNewestParams{FromAt: m.From, UntilAt: m.Until, CursorAt: m.CursorAt, CursorID: m.CursorID, PageSize: n})
+		return cellRows(rows, func(r tenancydb.ListCellEntriesNewestRow) tenancydb.ListCellEntriesRow {
+			return tenancydb.ListCellEntriesRow(r)
+		}), err
+	}
+}
+
+func cellRows[R any](rows []R, conv func(R) tenancydb.ListCellEntriesRow) []tenancydb.ListCellEntriesRow {
+	out := make([]tenancydb.ListCellEntriesRow, len(rows))
+	for i, r := range rows {
+		out[i] = conv(r)
+	}
+	return out
+}
+
+// TrailEntryByID reads one entry of the installation's trail for an operator: it probes the key of each of the months given (at most
+// MaxTrailMonths), newest first, and stops at the first that holds it. It is recorded like ReadTrail. ErrNotFound when none does.
+func (c *Cell) TrailEntryByID(ctx context.Context, id uuid.UUID, months []TrailMonth) (TrailEntry, error) {
 	if err := operatorOnly(ctx); err != nil {
 		return TrailEntry{}, err
 	}
-	var row tenancydb.GetCellEntryRow
-	err := c.global(ctx, reasonTrailRead, uuid.Nil, func(ctx context.Context, tx data.DBTX) (err error) {
-		row, err = tenancydb.New(tx).GetCellEntry(ctx, tenancydb.GetCellEntryParams{ID: id, FromAt: from, UntilAt: until})
-		return err
-	})
-	if IsNoRows(err) {
-		return TrailEntry{}, ErrNotFound
+	if len(months) == 0 || len(months) > MaxTrailMonths {
+		return TrailEntry{}, ErrInvalidTrailQuery
 	}
+	var row *tenancydb.GetCellEntryRow
+	err := c.global(ctx, reasonTrailRead, uuid.Nil, func(ctx context.Context, tx data.DBTX) error {
+		if err := data.HoldToIndexes(ctx, tx); err != nil {
+			return err
+		}
+		db := tenancydb.New(tx)
+		for _, m := range months {
+			r, err := db.GetCellEntry(ctx, tenancydb.GetCellEntryParams{ID: id, FromAt: m.From, UntilAt: m.Until})
+			if IsNoRows(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			row = &r
+			return nil
+		}
+		// Found in no month: the read did not answer, so its entry is rolled back with the transaction.
+		return ErrNotFound
+	})
 	if err != nil {
 		return TrailEntry{}, err
 	}
-	return trailEntryOf(tenancydb.ListCellEntriesRow(row))
+	return trailEntryOf(tenancydb.ListCellEntriesRow(*row))
 }
 
 // operatorOnly refuses a context that does not carry an operator.

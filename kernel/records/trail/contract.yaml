@@ -4,11 +4,16 @@ tags:
       The audit trail of an Organization, and the installation's own trail: what happened, who did it and when, as the ledger
       recorded it. Thirteen months can be searched; older months are archived.
 x-launchway-errors:
+  trail_search_not_ready:
+    status: 422
+    title: The search by this filter is not ready
+    description: >-
+      The search by kind, or by request, reads an index of its own, which the step after an upgrade builds a month at a time. Until that step has finished (the server checks when it starts), such a search is refused rather than read month by month whole; search by time or by another filter meanwhile.
   trail_archived:
     status: 422
     title: The months asked for are archived
     description: >-
-      The time range starts before the first month that can be searched, or the entry is older than that. Thirteen months of the trail can be searched (this month and the twelve before it); the answer gives the first moment that can be. Older months are kept in the archive and are not searched.
+      The time range starts before the first month that can be searched. Thirteen months of the trail can be searched (this month and the twelve before it); the answer gives the first moment that can be. Older months are kept in the archive and are not searched.
   no_private_fields:
     status: 404
     title: The entry has no private fields
@@ -30,11 +35,13 @@ paths:
       operationId: listAuditTrail
       summary: Search the audit trail of an Organization
       description: >-
-        Returns a page of the entries of the Organization's audit trail, newest first, with a cursor for the next page. A search
-        covers one time range of the thirteen months that can be searched (by default all of them) and at most one of kind, actor,
-        target and request. Every page looks at no more than two thousand entries of the index of its filter (or of the trail), so a
-        page can hold fewer than asked for, or none, and still have a next page; the next page always starts below the last, so
-        paging always ends. Private fields are never in the list. The read is recorded in the trail.
+        Returns a page of the entries of the Organization's audit trail, newest first by the time the ledger recorded each (then
+        by id), with a cursor for the next page. A search covers one time range of the thirteen months that can be searched (by
+        default all of them), by recording time, and at most one of kind, actor, target and request: a second is refused. A page
+        is full unless the search has no more entries; the next page starts below the last. An entry written by a transaction
+        still open when a page was read is recorded at that transaction's start, so it can appear below a page already read, at
+        most the longest a transaction may run behind it. Private fields are never in the list. The read is recorded in the
+        trail.
       tags: [audit]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -43,7 +50,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-permission: audit.read
       x-launchway-recorded-read: windowed
-      x-launchway-error-codes: [invalid_cursor, not_found, trail_archived]
+      x-launchway-error-codes: [invalid_cursor, not_found, trail_archived, trail_search_not_ready]
       x-launchway-list:
         sorts: [newest]
         default-sort: newest
@@ -119,8 +126,8 @@ paths:
       summary: Read one entry of the audit trail of an Organization
       description: >-
         Returns one entry of the Organization's audit trail by its id, without its private fields. An entry of another
-        Organization, or one that does not exist, is not found; one older than the months that can be searched is archived. The
-        read is recorded in the trail.
+        Organization, one that does not exist, and one older than the months that can be searched are not found. The read is
+        recorded in the trail.
       tags: [audit]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -129,7 +136,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-permission: audit.read
       x-launchway-recorded-read: windowed
-      x-launchway-error-codes: [not_found, trail_archived]
+      x-launchway-error-codes: [not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/TrailEntry"
@@ -179,7 +186,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-permission: audit.export
       x-launchway-recorded-read: each
-      x-launchway-error-codes: [not_found, no_private_fields, private_fields_erased, private_fields_unreadable, trail_archived]
+      x-launchway-error-codes: [not_found, no_private_fields, private_fields_erased, private_fields_unreadable]
       parameters:
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/TrailEntry"
@@ -242,8 +249,8 @@ paths:
       description: >-
         Returns a page of the installation's own trail, newest first: the work done on the installation rather than inside an
         Organization, such as making, suspending and deleting Organizations. Only an operator may read it, and every read is itself
-        an entry of the trail. A page looks at no more than two thousand entries, so it can hold fewer than asked for, or none, and
-        still have a next page.
+        an entry of the trail. The order, the time range and the paging are those of an Organization's trail: newest first by
+        recording time, at most one of kind, organization and operator, and a page full unless the search has no more entries.
       tags: [audit]
       x-launchway-class: default
       x-launchway-scope: global
@@ -251,7 +258,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-permission: cell.read
-      x-launchway-error-codes: [invalid_cursor, forbidden, trail_archived]
+      x-launchway-error-codes: [invalid_cursor, forbidden, trail_archived, trail_search_not_ready]
       x-launchway-list:
         sorts: [newest]
         default-sort: newest
@@ -314,8 +321,8 @@ paths:
       operationId: getInstallationTrailEntry
       summary: Read one entry of the installation's trail
       description: >-
-        Returns one entry of the installation's trail by its id. Only an operator may read it, and the read is itself an entry of
-        the trail.
+        Returns one entry of the installation's trail by its id, if it is in the months that can be searched. Only an operator may
+        read it, and the read is itself an entry of the trail.
       tags: [audit]
       x-launchway-class: default
       x-launchway-scope: global
@@ -323,7 +330,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-permission: cell.read
-      x-launchway-error-codes: [forbidden, not_found, trail_archived]
+      x-launchway-error-codes: [forbidden, not_found]
       parameters:
         - $ref: "#/components/parameters/TrailEntry"
       responses:
