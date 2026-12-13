@@ -3,23 +3,3 @@
 //   sqlc v1.31.1
 
 package accessdb
-
-import (
-	"time"
-
-	"github.com/google/uuid"
-)
-
-// class=operational; about=the sessions that ended, read by every server of the cell to drop them from memory
-type KernelAccessFeed struct {
-	// class=operational
-	ID uuid.UUID
-	// class=operational
-	TxnAt time.Time
-	// class=operational
-	Kind string
-	// class=operational
-	SessionID *uuid.UUID
-	// class=operational
-	OperatorID *uuid.UUID
-}

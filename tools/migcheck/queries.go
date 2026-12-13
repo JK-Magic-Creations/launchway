@@ -90,6 +90,8 @@ func checkQueryFile(where, dir, body string, rules Rules, model *Model) ([]Findi
 	case "tenancy":
 		functions = append(functions, systemFunctions()...)
 		functions = append(functions, tenancyFunctions()...)
+	case "directory":
+		functions = append(functions, directoryFunctions()...)
 	case "fixture":
 		functions = append(functions, fixtureFunctions()...)
 	}

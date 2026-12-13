@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-37 tables and 348 columns.
+37 tables and 349 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 5 |
 | personal | 10 |
 | customer-content | 7 |
-| operational | 325 |
+| operational | 326 |
 | public | 1 |
 
 ## Tables
@@ -73,6 +73,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 |---|---|---|---|---|---|---|
 | `kernel.access_feed` | `id` | operational | clear | - | - | - |
 | `kernel.access_feed` | `txn_at` | operational | clear | - | - | - |
+| `kernel.access_feed` | `txid` | operational | clear | - | - | - |
 | `kernel.access_feed` | `kind` | operational | clear | - | - | - |
 | `kernel.access_feed` | `session_id` | operational | clear | - | - | - |
 | `kernel.access_feed` | `operator_id` | operational | clear | - | - | - |

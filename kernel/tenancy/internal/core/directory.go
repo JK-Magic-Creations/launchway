@@ -10,9 +10,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/internal/tenancydb"
 )
 
-// DirectoryMaxDuration is the longest a transaction of the directory's door may last. The readers of the access feed rely on
-// it: a row of the feed carries the database's time at the start of the transaction that wrote it, and a reader that reads
-// again from its last read's time less more than this sees every row that committed since.
+// DirectoryMaxDuration is the longest a transaction of the directory's door may last, from the moment the limit is set inside
+// it. It bounds the work of a transaction; nothing reads the feed of ended sessions by it (the feed is read by transaction id).
 const DirectoryMaxDuration = 5 * time.Second
 
 // DirectoryEntry is what the identity part records in the installation's trail for a change it makes: the kind of the change,
@@ -77,8 +76,9 @@ func (c *Cell) DirectoryTouch(ctx context.Context, fn func(ctx context.Context, 
 	})
 }
 
-// DirectoryRead runs fn in a read-only transaction bound to no Organization on the write login's pool, so it sees every change
-// committed before it began, whatever the read pool's lag.
+// DirectoryRead runs fn in a read-only REPEATABLE READ transaction bound to no Organization on the write login's pool, so it
+// sees every change committed before its first statement, whatever the read pool's lag, and every statement in it sees the same
+// snapshot.
 func (c *Cell) DirectoryRead(ctx context.Context, fn func(ctx context.Context, tx data.DBTX) error) error {
 	if c == nil {
 		return ErrNoCell
@@ -86,7 +86,7 @@ func (c *Cell) DirectoryRead(ctx context.Context, fn func(ctx context.Context, t
 	if inside(ctx) {
 		return ErrNested
 	}
-	return c.pool.InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: true, MaxDuration: DirectoryMaxDuration}, func(ctx context.Context, tx data.DBTX) error {
+	return c.pool.InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: true, Isolation: data.RepeatableRead, MaxDuration: DirectoryMaxDuration}, func(ctx context.Context, tx data.DBTX) error {
 		return fn(markInside(ctx), tx)
 	})
 }

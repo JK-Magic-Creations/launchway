@@ -12,20 +12,27 @@ import (
 	"github.com/google/uuid"
 )
 
-const feedNow = `-- name: FeedNow :one
-SELECT now()::timestamptz AS now
+const feedHorizon = `-- name: FeedHorizon :one
+SELECT pg_snapshot_xmin(pg_current_snapshot())::text::int8 AS xmin, now()::timestamptz AS now
 `
 
-// The database's time at the start of the reading transaction: the next read starts from it.
-func (q *Queries) FeedNow(ctx context.Context) (time.Time, error) {
-	row := q.db.QueryRow(ctx, feedNow)
-	var now time.Time
-	err := row.Scan(&now)
-	return now, err
+type FeedHorizonRow struct {
+	Xmin int64
+	Now  time.Time
+}
+
+// The reading transaction's snapshot: its xmin (every transaction it does not see has an id at or above it) and the database's
+// time. The transaction is REPEATABLE READ, so the reads after this one use the same snapshot.
+func (q *Queries) FeedHorizon(ctx context.Context) (FeedHorizonRow, error) {
+	row := q.db.QueryRow(ctx, feedHorizon)
+	var i FeedHorizonRow
+	err := row.Scan(&i.Xmin, &i.Now)
+	return i, err
 }
 
 const insertFeedRow = `-- name: InsertFeedRow :exec
-INSERT INTO kernel.access_feed (id, kind, session_id, operator_id) VALUES ($1, $2, $3, $4)
+INSERT INTO kernel.access_feed (id, kind, session_id, operator_id, txid)
+VALUES ($1, $2, $3, $4, pg_current_xact_id()::text::int8)
 `
 
 type InsertFeedRowParams struct {
@@ -35,7 +42,7 @@ type InsertFeedRowParams struct {
 	OperatorID *uuid.UUID
 }
 
-// A row of the feed, written in the transaction that ends the session or the sessions it names.
+// A row of the feed, written in the transaction that ends the session or the sessions it names, with that transaction's id.
 func (q *Queries) InsertFeedRow(ctx context.Context, arg InsertFeedRowParams) error {
 	_, err := q.db.Exec(ctx, insertFeedRow,
 		arg.ID,
@@ -47,31 +54,40 @@ func (q *Queries) InsertFeedRow(ctx context.Context, arg InsertFeedRowParams) er
 }
 
 const readFeed = `-- name: ReadFeed :many
-SELECT id, txn_at, kind, session_id, operator_id
+SELECT id, txid, kind, session_id, operator_id
 FROM kernel.access_feed
-WHERE txn_at > $1
-ORDER BY txn_at, id
-LIMIT $2
+WHERE txid > $1 OR (txid = $1 AND id > $2)
+ORDER BY txid, id
+LIMIT $3
 `
 
 type ReadFeedParams struct {
-	Since    time.Time
-	RowLimit int32
+	AfterTxid int64
+	AfterID   uuid.UUID
+	RowLimit  int32
 }
 
-// The rows written by transactions that started after since, oldest first: at most row_limit.
-func (q *Queries) ReadFeed(ctx context.Context, arg ReadFeedParams) ([]KernelAccessFeed, error) {
-	rows, err := q.db.Query(ctx, readFeed, arg.Since, arg.RowLimit)
+type ReadFeedRow struct {
+	ID         uuid.UUID
+	Txid       int64
+	Kind       string
+	SessionID  *uuid.UUID
+	OperatorID *uuid.UUID
+}
+
+// The rows after the key (after_txid, after_id), in the order of the transactions that wrote them: at most row_limit.
+func (q *Queries) ReadFeed(ctx context.Context, arg ReadFeedParams) ([]ReadFeedRow, error) {
+	rows, err := q.db.Query(ctx, readFeed, arg.AfterTxid, arg.AfterID, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []KernelAccessFeed{}
+	items := []ReadFeedRow{}
 	for rows.Next() {
-		var i KernelAccessFeed
+		var i ReadFeedRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.TxnAt,
+			&i.Txid,
 			&i.Kind,
 			&i.SessionID,
 			&i.OperatorID,

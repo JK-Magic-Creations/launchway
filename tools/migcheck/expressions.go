@@ -46,6 +46,12 @@ func tenancyFunctions() []string {
 	return []string{"pg_advisory_xact_lock", "hashtextextended", "set_config", "kernel.sweep_batch", "kernel.bind_for_write"}
 }
 
+// directoryFunctions are what only the queries of the identity part add: the id of the writing transaction and the xmin of the
+// reading snapshot, by which every server reads the feed of ended sessions without missing a row that committed late.
+func directoryFunctions() []string {
+	return []string{"pg_current_xact_id", "pg_current_snapshot", "pg_snapshot_xmin"}
+}
+
 // fixtureFunctions are what the queries of the test fixture add: they bind an Organization the way the tenancy part will,
 // take locks and read settings, to prove the data layer's behaviour.
 func fixtureFunctions() []string {

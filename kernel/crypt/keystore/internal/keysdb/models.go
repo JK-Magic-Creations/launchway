@@ -20,6 +20,8 @@ type KernelAccessFeed struct {
 	// class=operational
 	TxnAt time.Time
 	// class=operational
+	Txid int64
+	// class=operational
 	Kind string
 	// class=operational
 	SessionID pgtype.UUID

@@ -223,12 +223,14 @@ COMMENT ON COLUMN kernel.sessions.ended_at IS 'class=operational';
 COMMENT ON COLUMN kernel.sessions.end_reason IS 'class=operational';
 
 -- What every server of the cell reads once a second to drop what it holds in memory: a session that ended, or every session of
--- an operator. txn_at is the database's time at the start of the writing transaction, which lasts at most five seconds (the
--- identity part opens it so), so a reader that reads again from its last read's time less six seconds sees every row. Rows are
--- kept at least an hour.
+-- an operator. txid is the id of the writing transaction (pg_current_xact_id, 64 bits, never wraps). A transaction that a reader's
+-- snapshot does not see has an id at or above that snapshot's xmin, however long it ran or late it committed, so a reader that
+-- reads again every row from its last snapshot's xmin up sees every row; no clock or duration is assumed. txn_at only ages the
+-- rows out: they are kept an hour.
 CREATE TABLE kernel.access_feed (
     id uuid NOT NULL,
     txn_at timestamptz NOT NULL DEFAULT now(),
+    txid int8 NOT NULL,
     kind text NOT NULL,
     session_id uuid,
     operator_id uuid,
@@ -238,10 +240,12 @@ CREATE TABLE kernel.access_feed (
 );
 
 CREATE INDEX access_feed_txn_at_idx ON kernel.access_feed (txn_at);
+CREATE INDEX access_feed_txid_idx ON kernel.access_feed (txid, id);
 
 COMMENT ON TABLE kernel.access_feed IS 'class=operational; about=the sessions that ended, read by every server of the cell to drop them from memory';
 COMMENT ON COLUMN kernel.access_feed.id IS 'class=operational';
 COMMENT ON COLUMN kernel.access_feed.txn_at IS 'class=operational';
+COMMENT ON COLUMN kernel.access_feed.txid IS 'class=operational';
 COMMENT ON COLUMN kernel.access_feed.kind IS 'class=operational';
 COMMENT ON COLUMN kernel.access_feed.session_id IS 'class=operational';
 COMMENT ON COLUMN kernel.access_feed.operator_id IS 'class=operational';

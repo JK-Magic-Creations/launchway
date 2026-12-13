@@ -39,7 +39,8 @@ func (d *Door) Touch(ctx context.Context, fn func(ctx context.Context, tx core.T
 	return d.cell.DirectoryTouch(ctx, fn)
 }
 
-// Read runs fn in a read-only transaction bound to no Organization that sees every change committed before it began.
+// Read runs fn in a read-only REPEATABLE READ transaction bound to no Organization: every statement in it sees one snapshot, which
+// holds every change committed before its first statement.
 func (d *Door) Read(ctx context.Context, fn func(ctx context.Context, tx core.Tx) error) error {
 	return d.cell.DirectoryRead(ctx, fn)
 }

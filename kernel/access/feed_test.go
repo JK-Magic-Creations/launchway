@@ -55,6 +55,80 @@ func TestARevokedSessionIsRefusedOnEveryServerWithinTwoSeconds(t *testing.T) {
 	}
 }
 
+// A session's end that commits long after its transaction began, and after a later end committed, is still read by the other
+// server: the feed is read from the last snapshot's xmin, not from a time.
+func TestAnEndThatCommitsLateIsReadByEveryServer(t *testing.T) {
+	w := newWorld(t)
+	a, b := w.server(), w.server()
+	auth := webauthntest.New(origin, "launchway.test")
+	first, second, admin := newBrowser("192.0.2.130"), newBrowser("192.0.2.131"), newBrowser("192.0.2.132")
+	p := a.setup(first, auth)
+	a.signIn(second, auth, p)
+	a.signIn(admin, auth, p)
+	poll := func() {
+		w.clk.Advance(time.Second)
+		if err := b.svc.Poll(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	poll()
+	_, one := a.me(first)
+	_, two := a.me(second)
+	for _, br := range []*browser{first, second} {
+		if status, _ := b.me(br); status != 200 {
+			t.Fatalf("the other server before the ends: %d", status)
+		}
+	}
+	commit := a.svc.EndSessionHeld(t.Context(), one.Operator, one.Session)
+	t.Cleanup(func() { _ = commit() })
+	if got := a.do(admin, "DELETE", "/v1/access/sessions/"+two.Session.String(), nil); got.status != 204 {
+		t.Fatalf("a later end: %d %s", got.status, got.body)
+	}
+	for range 20 {
+		poll()
+	}
+	if status, _ := b.me(second); status != 401 {
+		t.Errorf("the end that committed first: %d", status)
+	}
+	if err := commit(); err != nil {
+		t.Fatal(err)
+	}
+	poll()
+	if status, _ := b.me(first); status != 401 {
+		t.Errorf("the end that committed twenty seconds after it began: %d", status)
+	}
+}
+
+// A session the memory holds is read again from the database once it was read thirty seconds ago, so an end that never reached
+// the feed is still seen.
+func TestASessionInMemoryIsReadAgainAfterThirtySeconds(t *testing.T) {
+	w := newWorld(t)
+	a, b := w.server(), w.server()
+	auth := webauthntest.New(origin, "launchway.test")
+	user := newBrowser("192.0.2.135")
+	a.setup(user, auth)
+	poll := func() {
+		w.clk.Advance(time.Second)
+		if err := b.svc.Poll(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	poll()
+	_, me := a.me(user)
+	if status, _ := b.me(user); status != 200 {
+		t.Fatalf("before: %d", status)
+	}
+	if err := a.svc.EndSessionUnfed(t.Context(), me.Operator, me.Session); err != nil {
+		t.Fatal(err)
+	}
+	for range 30 {
+		poll()
+	}
+	if status, _ := b.me(user); status != 401 {
+		t.Errorf("thirty seconds after an end the feed never told: %d", status)
+	}
+}
+
 // A server whose memory is not trusted (its last good read of the feed started more than two seconds ago) answers 503 with
 // Retry-After: 1 when it cannot read the session from the database in time, rather than answer from its memory; one that has
 // not read the feed for more than five seconds also empties its memory, so a good read later does not bring back what it held.

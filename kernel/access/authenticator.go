@@ -64,7 +64,7 @@ func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Princi
 	return api.Principal{ID: e.operator, Kind: entry.ActorOperator, Via: entry.ViaSession, TokenRef: id, AuthTime: e.authAt}, nil
 }
 
-// session finds a session: in memory while it is trusted, else in the database through the capped reads.
+// session finds a session: in memory while it is trusted and young, else in the database through the capped reads.
 func (s *Service) session(ctx context.Context, id uuid.UUID) (cached, error) {
 	if e, ok := s.cache.get(id); ok {
 		return e, nil
@@ -75,10 +75,11 @@ func (s *Service) session(ctx context.Context, id uuid.UUID) (cached, error) {
 	}
 	defer release()
 	epoch := s.cache.begin()
+	readAt := s.clock.Now()
 	var e cached
 	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q := accessdb.New(tx)
-		readAt, err := q.FeedNow(ctx)
+		horizon, err := q.FeedHorizon(ctx)
 		if err != nil {
 			return err
 		}
@@ -96,7 +97,7 @@ func (s *Service) session(ctx context.Context, id uuid.UUID) (cached, error) {
 		if err != nil {
 			return err
 		}
-		e = cached{operator: row.OperatorID, verifier: plain, authAt: row.AuthenticatedAt, expiresAt: row.ExpiresAt, lastSeen: row.LastSeenAt, lastStored: row.LastSeenAt, readAt: readAt}
+		e = cached{operator: row.OperatorID, verifier: plain, authAt: row.AuthenticatedAt, expiresAt: row.ExpiresAt, lastSeen: row.LastSeenAt, lastStored: row.LastSeenAt, readAt: readAt, readXmin: horizon.Xmin}
 		return nil
 	})
 	if err != nil {
