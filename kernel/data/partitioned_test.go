@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -15,6 +16,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // The table the files below index: three months, no default partition, as the ledger's tables are.
@@ -267,9 +270,9 @@ func impatient(url string) data.MigrateConfig {
 	return data.MigrateConfig{URL: url, Logins: testlib.Logins(), Clock: clock.NewFake(time.Unix(0, 0)), LockTimeout: 50 * time.Millisecond, LockRetries: 1}
 }
 
-// Every statement the runner makes waits for its lock only as long as the lock timeout, and is tried again: a concurrent build
-// that gave up leaves an invalid index on the partition, which the next run drops and builds again.
-func TestEveryStepGivesUpOnALockAndTheNextRunRebuildsWhatWasLeft(t *testing.T) {
+// Every statement the runner makes but a concurrent one waits for its lock only as long as the lock timeout, and is tried again;
+// a concurrent build that was stopped leaves an invalid index on the partition, which the next run drops and builds again.
+func TestAStepGivesUpOnALockAndTheNextRunRebuildsWhatWasLeft(t *testing.T) {
 	url := testlib.EmptyDatabaseURL(t)
 	if _, err := data.Migrate(t.Context(), ownerConfig(url), partSource("probe", false)); err != nil {
 		t.Fatal(err)
@@ -288,13 +291,25 @@ func TestEveryStepGivesUpOnALockAndTheNextRunRebuildsWhatWasLeft(t *testing.T) {
 	if _, err := data.Migrate(t.Context(), cfg, partSource("probe", true)); err == nil {
 		t.Fatal("the stop was not seen")
 	}
+	// A concurrent build waits for the write without a lock timeout; a run stopped while it waits leaves an invalid index.
 	release = holdingRowLock(t, url, `INSERT INTO probe.events_2026_02 VALUES (gen_random_uuid(), gen_random_uuid(), '2026-02-05', 'a')`)
-	if _, err := data.Migrate(t.Context(), impatient(url), partSource("probe", true)); !errors.Is(err, data.ErrLockTimeout) {
-		t.Fatalf("got %v, want ErrLockTimeout", err)
+	ctx, stop := context.WithCancel(t.Context())
+	stopper := spawn.Go(t.Context(), "stop the run while the build waits", func(c context.Context) error {
+		if err := wait.For(c, "the build to wait for the write", 300*time.Millisecond); err != nil {
+			return err
+		}
+		stop()
+		return nil
+	})
+	if _, err := data.Migrate(ctx, impatient(url), partSource("probe", true)); err == nil {
+		t.Fatal("the run that was stopped finished")
+	}
+	if err := stopper.Wait(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 	release()
 	if s := indexOf(t, pool, "probe", data.ChildIndexName("events_2026_02", "events_name_idx")); !s.exists || s.valid {
-		t.Fatalf("the build that gave up left %+v, want an invalid index", s)
+		t.Fatalf("the build that was stopped left %+v, want an invalid index", s)
 	}
 	if _, err := data.Migrate(t.Context(), ownerConfig(url), partSource("probe", true)); err != nil {
 		t.Fatal(err)
@@ -442,4 +457,45 @@ func TestTheNameOfAPartitionsIndexIsShortStableAndDistinct(t *testing.T) {
 		}
 		seen[name] = c
 	}
+}
+
+// A concurrent build waits for every transaction older than it, by design, and blocks no one while it waits: a long transaction
+// on another table, held for many times the lock timeout, delays the build and does not make it give up and start again.
+func TestAConcurrentBuildWaitsForALongTransactionPastTheLockTimeout(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), partSource("probe", false)); err != nil {
+		t.Fatal(err)
+	}
+	pool := pgPoolOf(t, url)
+	exec(t, pool, `CREATE TABLE probe.other (n int)`)
+	tx, err := pool.BeginTx(t.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(t.Context(), `SELECT count(*) FROM probe.other`); err != nil { // the snapshot is held from here
+		t.Fatal(err)
+	}
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			if rerr := tx.Rollback(context.Background()); rerr != nil {
+				t.Error(rerr)
+			}
+		})
+	}
+	t.Cleanup(release) // before the pool closes, whatever the outcome
+	releaser := spawn.Go(t.Context(), "end the long transaction", func(ctx context.Context) error {
+		if err := wait.For(ctx, "the build to wait past many lock timeouts", 800*time.Millisecond); err != nil {
+			return err
+		}
+		release()
+		return nil
+	})
+	if _, err := data.Migrate(t.Context(), impatient(url), partSource("probe", true)); err != nil {
+		t.Fatalf("the build gave up while an older transaction ran: %v", err)
+	}
+	if err := releaser.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	requireComplete(t, pool, url, "probe")
 }

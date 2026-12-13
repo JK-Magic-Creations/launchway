@@ -134,6 +134,7 @@ func migrate(ctx context.Context, cfg MigrateConfig, files []Migration) (done, h
 		lockTimeout = DefaultMigrateLockTimeout
 	}
 	cc.RuntimeParams["lock_timeout"] = strconv.FormatInt(lockTimeout.Milliseconds(), 10)
+	sc.lockTimeout = cc.RuntimeParams["lock_timeout"]
 	conn, err := pgx.ConnectConfig(ctx, cc)
 	if err != nil {
 		return nil, nil, classify(ctx, fmt.Errorf("data: connect to migrate: %w", err))
@@ -280,11 +281,12 @@ func readLedger(ctx context.Context, q *dbq.Queries) ([]applied, error) {
 
 // scripts are the statements the runner adds around the migrations of a source, rendered once.
 type scripts struct {
-	clock  clock.Clock
-	step   func(what string) error
-	logins setup.Logins
-	create map[string]string // the statement that makes the schema of a source
-	grants map[string]string // the statements that set the rights on it
+	clock       clock.Clock
+	lockTimeout string // the session's lock timeout in milliseconds
+	step        func(what string) error
+	logins      setup.Logins
+	create      map[string]string // the statement that makes the schema of a source
+	grants      map[string]string // the statements that set the rights on it
 }
 
 func newScripts(l setup.Logins, files []Migration) (*scripts, error) {

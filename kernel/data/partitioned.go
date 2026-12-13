@@ -98,10 +98,11 @@ func keyList(columns []string) string {
 
 // partitioned builds the index of one .partitioned.sql file.
 type partitioned struct {
-	conn *pgx.Conn
-	q    *dbq.Queries
-	ix   partitionedIndex
-	step func(what string) error
+	conn        *pgx.Conn
+	q           *dbq.Queries
+	ix          partitionedIndex
+	step        func(what string) error
+	lockTimeout string // the session's lock timeout, in milliseconds, which a concurrent step lifts and then puts back
 }
 
 // applyPartitioned builds the index of a .partitioned.sql file and records the file once the index of the partitioned table is
@@ -121,7 +122,7 @@ func applyPartitioned(ctx context.Context, conn *pgx.Conn, m Migration, sc *scri
 		return fmt.Errorf("%w: the index is on %s.%s, outside the schema %s of its source", ErrInvalidMigration, ix.schema, ix.table, m.Source)
 	}
 	start := sc.clock.Now()
-	p := &partitioned{conn: conn, q: dbq.New(conn), ix: ix, step: sc.step}
+	p := &partitioned{conn: conn, q: dbq.New(conn), ix: ix, step: sc.step, lockTimeout: sc.lockTimeout}
 	for attempt := 1; ; attempt++ {
 		err = p.build(ctx)
 		if sqlState(err) != codeLockTimeout || attempt > retries {
@@ -218,17 +219,40 @@ func (p *partitioned) partition(ctx context.Context, part dbq.PartitionsOfRow) e
 		return err
 	}
 	if have != nil && !have.IsValid {
-		if err = p.exec(ctx, "drop "+part.TableName, "DROP INDEX CONCURRENTLY "+quoted(part.SchemaName, child)); err != nil {
+		if err = p.concurrently(ctx, "drop "+part.TableName, "DROP INDEX CONCURRENTLY "+quoted(part.SchemaName, child)); err != nil {
 			return err
 		}
 		have = nil
 	}
 	if have == nil {
-		if err = p.exec(ctx, "build "+part.TableName, "CREATE INDEX CONCURRENTLY "+quoted(child)+" ON "+quoted(part.SchemaName, part.TableName)+" USING btree "+keyList(p.ix.columns)); err != nil {
+		if err = p.concurrently(ctx, "build "+part.TableName, "CREATE INDEX CONCURRENTLY "+quoted(child)+" ON "+quoted(part.SchemaName, part.TableName)+" USING btree "+keyList(p.ix.columns)); err != nil {
 			return err
 		}
 	}
 	return p.exec(ctx, "attach "+part.TableName, "ALTER INDEX "+quoted(p.ix.schema, p.ix.name)+" ATTACH PARTITION "+quoted(part.SchemaName, child))
+}
+
+// liftLockTimeout and putLockTimeout set the session's lock timeout around a concurrent step.
+const (
+	liftLockTimeout = "SELECT set_config('lock_timeout', '0', false)"
+	putLockTimeout  = "SELECT set_config('lock_timeout', $1, false)"
+)
+
+// concurrently runs a step built CONCURRENTLY with no lock timeout, then puts the session's back. Such a step waits, by design,
+// for every transaction older than it, anywhere in the database, and blocks no other session while it waits: under the lock
+// timeout a long transaction elsewhere (a backup, say) would make it give up, leave an invalid index and build it again from the
+// start, as often as it is tried. Its one blocking lock, on the table, is the share update exclusive lock that ordinary reads
+// and writes do not conflict with.
+func (p *partitioned) concurrently(ctx context.Context, what, sql string) (err error) {
+	if _, err = p.conn.Exec(ctx, liftLockTimeout); err != nil {
+		return err
+	}
+	defer func() {
+		if _, perr := p.conn.Exec(ctx, putLockTimeout, p.lockTimeout); err == nil {
+			err = perr
+		}
+	}()
+	return p.exec(ctx, what, sql)
 }
 
 // verified is the index of the name in the schema, or nil when there is none, checked to be the file's index on the table:
