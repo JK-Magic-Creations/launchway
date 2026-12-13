@@ -1,0 +1,197 @@
+package database_test
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/database"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/sandbox"
+)
+
+// fake is a sandbox that answers each of the server's programs from a script, and records the specs. The server
+// program blocks until its context ends, as a server does.
+type fake struct {
+	mu      sync.Mutex
+	specs   []sandbox.Spec
+	answers map[string]sandbox.Result
+	errs    map[string]error
+	seenPW  string
+	// serverEnds makes the server end at once, as one that fails to start does.
+	serverEnds bool
+}
+
+func (f *fake) Run(ctx context.Context, spec sandbox.Spec) (sandbox.Result, error) {
+	name := filepath.Base(spec.Program)
+	f.mu.Lock()
+	f.specs = append(f.specs, spec)
+	f.mu.Unlock()
+	if name == "initdb" {
+		for _, m := range spec.Mounts {
+			if m.Target == "/judge/pginit" {
+				b, err := os.ReadFile(filepath.Join(m.Source, "pw"))
+				if err != nil {
+					return sandbox.Result{}, err
+				}
+				f.mu.Lock()
+				f.seenPW = strings.TrimSpace(string(b))
+				f.mu.Unlock()
+			}
+		}
+	}
+	if err := f.errs[name]; err != nil {
+		return sandbox.Result{}, err
+	}
+	if name == "postgres" && len(spec.Args) > 0 && spec.Args[0] == "-D" {
+		if f.serverEnds {
+			return sandbox.Result{ExitCode: 1, Stderr: []byte("FATAL: no shared memory")}, nil
+		}
+		// The server writes its state into postmaster.pid as it starts: first starting, then ready.
+		for _, state := range []string{"starting", "ready"} {
+			if err := os.WriteFile(filepath.Join(spec.Mounts[0].Source, "postmaster.pid"), []byte("1\n/judge/pgdata\n0\n5432\n/judge/db\n\n0 0\n"+state+"\n"), 0o600); err != nil {
+				return sandbox.Result{}, err
+			}
+		}
+		<-ctx.Done()
+		return sandbox.Result{ExitCode: -1}, ctx.Err()
+	}
+	return f.answers[name], nil
+}
+
+func good() *fake {
+	return &fake{answers: map[string]sandbox.Result{"postgres": {Stdout: []byte("postgres (PostgreSQL) 17.12\n")}}, errs: map[string]error{}}
+}
+
+// root is an image's root file system with the server's programs and a postgres user.
+func root(t *testing.T, passwdFile string) string {
+	t.Helper()
+	r := t.TempDir()
+	for name, body := range map[string]string{"usr/local/bin/postgres": "", "etc/passwd": passwdFile} {
+		p := filepath.Join(r, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r
+}
+
+const users = "root:x:0:0::/root:/bin/sh\npostgres:x:70:70::/var/lib/postgresql:/bin/sh\n"
+
+// A server starts as the image's postgres user, on its own files, with no network, a socket only, scram
+// authentication and a fresh 256-bit password that the URL carries; its stop ends it, and the password file is gone.
+func TestAServerIsTheRunsOwn(t *testing.T) {
+	f := good()
+	p := database.Postgres{Sandbox: f, Root: root(t, users), Pin: "17.12"}
+	dir := t.TempDir()
+	srv, stop, err := p.Start(t.Context(), dir, "/judge/db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err = stop(t.Context()); err != nil {
+		t.Fatalf("a second stop: %v", err)
+	}
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pw, _ := u.User.Password()
+	if u.User.Username() != database.Login || len(pw) != 64 || pw != f.seenPW || u.Query().Get("host") != "/judge/db" || u.Host != "" {
+		t.Fatalf("url %s (initdb saw %q)", srv.URL, f.seenPW)
+	}
+	if srv.Socket != filepath.Join(dir, "socket") {
+		t.Fatalf("socket %s", srv.Socket)
+	}
+	if _, err = os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the server's directory is still there after its stop: %v", err)
+	}
+	checkSpecs(t, f, p.Root)
+}
+
+// checkSpecs holds that every program of the server ran on the image's files as its postgres user with no network,
+// that initdb set scram authentication, and that the server listens on its socket only.
+func checkSpecs(t *testing.T, f *fake, system string) {
+	t.Helper()
+	var server sandbox.Spec
+	for _, s := range f.specs {
+		if s.System != system || s.User != 70 || s.Network {
+			t.Errorf("%s: system %q user %d network %v", s.Program, s.System, s.User, s.Network)
+		}
+		if strings.Contains(strings.Join(s.Args, " "), "--auth=scram-sha-256") && !strings.HasSuffix(s.Program, "/initdb") {
+			t.Errorf("scram on %s", s.Program)
+		}
+		if s.Program == "/usr/local/bin/postgres" && len(s.Args) > 0 && s.Args[0] == "-D" {
+			server = s
+		}
+	}
+	args := strings.Join(server.Args, " ")
+	if !strings.Contains(args, "listen_addresses= ") || !strings.Contains(args, "-k /judge/db") {
+		t.Fatalf("the server listens beyond its socket: %s", args)
+	}
+	if !strings.Contains(strings.Join(f.specs[1].Args, " "), "--auth=scram-sha-256") {
+		t.Fatalf("initdb: %q", f.specs[1].Args)
+	}
+}
+
+// A machine without the pinned server's files, or with another release, or an image with no postgres user, is
+// refused before anything runs; a pin that names another release is never accepted.
+func TestTheServerMustBeThePinnedRelease(t *testing.T) {
+	cases := map[string]struct {
+		p    func(f *fake) database.Postgres
+		want error
+	}{
+		"no files": {func(f *fake) database.Postgres { return database.Postgres{Sandbox: f, Pin: "17.12"} }, database.ErrUnavailable},
+		"another release": {func(f *fake) database.Postgres {
+			return database.Postgres{Sandbox: f, Root: root(t, users), Pin: "17.13"}
+		}, database.ErrVersion},
+		"no postgres user": {func(f *fake) database.Postgres {
+			return database.Postgres{Sandbox: f, Root: root(t, "root:x:0:0::/root:/bin/sh\n"), Pin: "17.12"}
+		}, database.ErrUnavailable},
+	}
+	for name, c := range cases {
+		f := good()
+		if _, _, err := c.p(f).Start(t.Context(), t.TempDir(), "/judge/db"); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+}
+
+// A server whose initdb fails, or that never accepts connections, is not started: what it printed is in the error,
+// and a server that was running is stopped.
+func TestAServerThatDoesNotStart(t *testing.T) {
+	cases := map[string]func(f *fake){
+		"initdb fails":        func(f *fake) { f.answers["initdb"] = sandbox.Result{ExitCode: 1, Stderr: []byte("no space")} },
+		"the server ends":     func(f *fake) { f.serverEnds = true },
+		"the sandbox fails":   func(f *fake) { f.errs["initdb"] = sandbox.ErrSandbox },
+		"version check fails": func(f *fake) { f.errs["postgres"] = sandbox.ErrSandbox },
+	}
+	for name, set := range cases {
+		f := good()
+		set(f)
+		p := database.Postgres{Sandbox: f, Root: root(t, users), Pin: "17.12"}
+		if _, _, err := p.Start(t.Context(), t.TempDir(), "/judge/db"); err == nil {
+			t.Errorf("%s: started", name)
+		}
+	}
+}
+
+// The pin is the release of the postgres image the pipeline file names.
+func TestThePinIsThePipelinesImage(t *testing.T) {
+	pin, err := database.PinFrom([]byte("services:\n  test-postgres:\n    image: docker.io/library/postgres:17.12-alpine3.23@sha256:57a8\n"))
+	if err != nil || pin != "17.12" {
+		t.Fatalf("%q %v", pin, err)
+	}
+	if _, err := database.PinFrom([]byte("image: postgres:latest\n")); err == nil {
+		t.Fatal("a pipeline with no release gave a pin")
+	}
+}
