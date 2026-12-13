@@ -164,9 +164,9 @@ describe("assert", () => {
     expect(auth.got[0]?.signal).toBe(signal);
   });
 
-  it("refuses a passkey that does not name its account", async () => {
+  it("refuses a passkey that does not name its account, which the server cannot check, and says so", async () => {
     fakeAuthenticator({ userHandle: null });
-    expect((await failureOf(assert(requestOptions))).reason).toBe("bad_answer");
+    expect((await failureOf(assert(requestOptions))).reason).toBe("no_user_handle");
   });
 
   it("refuses an answer of the wrong shape", async () => {

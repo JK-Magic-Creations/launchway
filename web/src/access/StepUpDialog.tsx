@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../kit/Button.tsx";
 import { Dialog } from "../kit/Dialog.tsx";
+import type { Step } from "../webauthn/ceremony.ts";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
-import { type Step, stepUpOperator } from "./ceremony.ts";
+import { stepUpOperator } from "./ceremony.ts";
 import { Failure } from "./Failure.tsx";
 import { CeremonyProgress } from "./progress.tsx";
-import { useSession } from "./session.ts";
+import { recheckSession, useSession } from "./session.ts";
 import { settleStepUp, useStepUpAsked } from "./stepUp.ts";
 
 function Ask() {
@@ -19,7 +20,11 @@ function Ask() {
     stop.current = controller;
     setError(null);
     stepUpOperator(setStep, controller.signal).then(
-      () => settleStepUp(true),
+      () => {
+        settleStepUp(true);
+        // The session's time of the last passkey changed: what shows it is read again.
+        void recheckSession();
+      },
       (err: unknown) => {
         if (!controller.signal.aborted) {
           setStep(null);

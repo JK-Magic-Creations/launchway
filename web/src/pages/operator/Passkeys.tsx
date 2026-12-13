@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { addOperatorPasskey, type Step } from "../../access/ceremony.ts";
+import { addOperatorPasskey } from "../../access/ceremony.ts";
 import { Failure, type Wording } from "../../access/Failure.tsx";
 import { csrf, operatorCall } from "../../access/operatorCall.ts";
 import { CeremonyProgress } from "../../access/progress.tsx";
@@ -8,14 +8,15 @@ import { useRead } from "../../app/useRead.ts";
 import { Button } from "../../kit/Button.tsx";
 import { EmptyState } from "../../kit/EmptyState.tsx";
 import { ErrorState } from "../../kit/ErrorState.tsx";
+import { Icon } from "../../kit/Icon.tsx";
 import { Loading } from "../../kit/Loading.tsx";
 import { Notice } from "../../kit/Notice.tsx";
+import { Pill } from "../../kit/Pill.tsx";
 import { formatTime, Time } from "../../kit/Time.tsx";
+import type { Step } from "../../webauthn/ceremony.ts";
 import { passkeysAvailable } from "../../webauthn/passkeys.ts";
 
 type Passkey = Schemas["PasskeyInfo"];
-
-const algorithms: Readonly<Record<Passkey["algorithm"], string>> = { [-7]: "ES256", [-8]: "EdDSA", [-257]: "RS256" };
 
 /** statesNoModel tells an authenticator that does not state its model: it sends an identifier of zeros. */
 function statesNoModel(aaguid: string): boolean {
@@ -25,15 +26,15 @@ function statesNoModel(aaguid: string): boolean {
 const removeWording: Wording = {
   conflict: {
     title: "This passkey cannot be removed",
-    advice: "An operator always keeps at least one passkey. Add another before you remove this one.",
+    advice: "You always keep at least one passkey. Add another before you remove this one.",
   },
-  not_found: { title: "This passkey is gone already", advice: "It was removed meanwhile. The list is read again." },
+  not_found: { title: "This passkey is gone already", advice: "The server no longer has it." },
 };
 
 const addWording: Wording = {
   conflict: {
     title: "This passkey is registered already",
-    advice: "The authenticator you used holds a passkey of yours already. Use another device or security key.",
+    advice: "The device or key you used holds a passkey of yours already. Use another one.",
   },
 };
 
@@ -41,48 +42,69 @@ async function readPasskeys(signal: AbortSignal): Promise<readonly Passkey[]> {
   return (await operatorCall("listOperatorPasskeys", {}, signal)).data.passkeys;
 }
 
+function syncPill(p: Passkey) {
+  if (p.backed_up) {
+    return <Pill tone="ok">Synced</Pill>;
+  }
+  return <Pill>{p.backup_eligible ? "Not synced yet" : "This device only"}</Pill>;
+}
+
 function synced(p: Passkey): string {
   if (p.backed_up) {
-    return "Yes, it is copied to your other devices";
+    return "Yes: it is copied to your other devices";
   }
-  return p.backup_eligible ? "Not yet, though it may be" : "No, it stays on one device";
+  return p.backup_eligible ? "Not yet, though it can be" : "No: it stays on this one device or key";
 }
 
 function Remove({ passkey, onRemoved }: { readonly passkey: Passkey; readonly onRemoved: () => void }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const firstChoice = useRef<HTMLDivElement>(null);
+  const choices = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLDivElement>(null);
+  const asked = useRef(false);
+  const stop = useRef<AbortController | null>(null);
+  useEffect(() => () => stop.current?.abort(), []);
   useEffect(() => {
+    // The focus goes to the first choice when the question opens, and back to Remove when it closes.
     if (asking) {
-      firstChoice.current?.querySelector("button")?.focus();
+      asked.current = true;
+      choices.current?.querySelector("button")?.focus();
+    } else if (asked.current) {
+      opener.current?.querySelector("button")?.focus();
     }
   }, [asking]);
 
   const remove = async () => {
+    const controller = new AbortController();
+    stop.current = controller;
     setBusy(true);
     setError(null);
     try {
-      await operatorCall("removeOperatorPasskey", { path: { passkey: passkey.id }, headers: csrf });
+      await operatorCall("removeOperatorPasskey", { path: { passkey: passkey.id }, headers: csrf }, controller.signal);
       onRemoved();
     } catch (err) {
-      setError(err);
-      setBusy(false);
+      if (!controller.signal.aborted) {
+        setError(err);
+        setBusy(false);
+      }
     }
   };
 
   if (!asking) {
     return (
-      <Button onClick={() => setAsking(true)} label={`Remove the passkey added ${formatTime(passkey.created_at)}`}>
-        Remove
-      </Button>
+      <div ref={opener}>
+        <Button onClick={() => setAsking(true)} label={`Remove the passkey added ${formatTime(passkey.created_at)}`}>
+          Remove
+        </Button>
+      </div>
     );
   }
   return (
     <fieldset className="confirm">
       <legend>{`Remove the passkey added ${formatTime(passkey.created_at)}?`}</legend>
-      <p>It will no longer sign in. You may be asked to use a passkey first.</p>
-      <div className="actions" ref={firstChoice}>
+      <p>It will no longer sign you in. You may be asked to use a passkey first.</p>
+      <div className="actions" ref={choices}>
         <Button kind="danger" onClick={() => void remove()} busy={busy}>
           Remove this passkey
         </Button>
@@ -93,7 +115,7 @@ function Remove({ passkey, onRemoved }: { readonly passkey: Passkey; readonly on
   );
 }
 
-function Card({
+function Row({
   passkey,
   only,
   added,
@@ -105,26 +127,50 @@ function Card({
   readonly onRemoved: () => void;
 }) {
   return (
-    <li className="card">
-      <h3>
-        Passkey added <Time at={passkey.created_at} />
-        {added ? <span className="tag">Added just now, in this browser</span> : null}
-      </h3>
-      <dl className="details">
-        <dt>Last used to sign in</dt>
-        <dd>{passkey.last_used_at === undefined ? "Not yet" : <Time at={passkey.last_used_at} />}</dd>
-        <dt>Synced</dt>
-        <dd>{synced(passkey)}</dd>
-        <dt>Authenticator model, as it states (not checked)</dt>
-        <dd>{statesNoModel(passkey.aaguid) ? "Not stated" : <code>{passkey.aaguid}</code>}</dd>
-        <dt>Algorithm</dt>
-        <dd>{algorithms[passkey.algorithm]}</dd>
-      </dl>
-      {only ? (
-        <p className="muted">Your only passkey cannot be removed. Add another first.</p>
-      ) : (
-        <Remove passkey={passkey} onRemoved={onRemoved} />
-      )}
+    <li className="row">
+      <div className="row-line">
+        <Icon name="key" />
+        <div className="row-main">
+          <h3 className="row-title">
+            Passkey added <Time at={passkey.created_at} relative={true} />
+          </h3>
+          <p className="row-meta">
+            {passkey.last_used_at === undefined ? (
+              "Never used to sign in"
+            ) : (
+              <>
+                Last signed in <Time at={passkey.last_used_at} relative={true} />
+              </>
+            )}
+          </p>
+        </div>
+        <div className="row-pills">
+          {added ? <Pill tone="info">Added just now</Pill> : null}
+          {syncPill(passkey)}
+        </div>
+        <div className="row-actions">
+          {only ? <p className="muted">Your only passkey</p> : <Remove passkey={passkey} onRemoved={onRemoved} />}
+        </div>
+      </div>
+      <details className="row-details">
+        <summary>Details</summary>
+        <dl className="details">
+          <dt>Added</dt>
+          <dd>
+            <Time at={passkey.created_at} />
+          </dd>
+          <dt>Last signed in</dt>
+          <dd>{passkey.last_used_at === undefined ? "Never" : <Time at={passkey.last_used_at} />}</dd>
+          <dt>Synced</dt>
+          <dd>{synced(passkey)}</dd>
+          <dt>Model of the device or key</dt>
+          <dd>{statesNoModel(passkey.aaguid) ? "Not stated" : <code>{passkey.aaguid}</code>}</dd>
+          <dt>Passkey id</dt>
+          <dd>
+            <code>{passkey.id}</code>
+          </dd>
+        </dl>
+      </details>
     </li>
   );
 }
@@ -141,7 +187,8 @@ function List({ added, onRemoved }: { readonly added: string | null; readonly on
   if (keys.length === 0) {
     return (
       <EmptyState title="No passkey is listed">
-        The server lists no passkey for you. Add one now, or you will need a code from the host to sign in again.
+        The server lists no passkey for you. Add one now, or you will need a code from the server's host to sign in
+        again.
       </EmptyState>
     );
   }
@@ -151,14 +198,14 @@ function List({ added, onRemoved }: { readonly added: string | null; readonly on
         <div className="callout warn">
           <h3>Add a second passkey</h3>
           <p>
-            You have one passkey. If you lose it, only the recovery command on the server's host gets you back in. Add a
-            second one on another device or a security key, and keep them apart.
+            With one passkey, losing it locks you out until someone with access to the server's host lets you back in.
+            Add a second one on another device or a security key, and keep them apart.
           </p>
         </div>
       ) : null}
-      <ul className="cards">
+      <ul className="rows">
         {keys.map((k) => (
-          <Card key={k.id} passkey={k} only={keys.length === 1} added={k.id === added} onRemoved={onRemoved} />
+          <Row key={k.id} passkey={k} only={keys.length === 1} added={k.id === added} onRemoved={onRemoved} />
         ))}
       </ul>
     </>
@@ -215,14 +262,13 @@ export function Passkeys() {
   };
 
   return (
-    <section className="section panel" aria-labelledby={headingId}>
-      <h2 id={headingId} ref={heading} tabIndex={-1}>
-        Passkeys
-      </h2>
-      <p>
-        A passkey signs you in with this device's lock, a phone or a security key. Nothing secret leaves it, and it
-        works only at this installation's address.
-      </p>
+    <section className="section" aria-labelledby={headingId}>
+      <div className="section-head">
+        <h2 id={headingId} ref={heading} tabIndex={-1}>
+          Passkeys
+        </h2>
+        <p className="muted">Sign in with this device's lock, a phone or a security key. They work only here.</p>
+      </div>
       {notice === null ? null : (
         <Notice tone="ok" onDismiss={() => setNotice(null)}>
           {notice}

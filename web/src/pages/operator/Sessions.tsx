@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Failure, type Wording } from "../../access/Failure.tsx";
 import { csrf, operatorCall } from "../../access/operatorCall.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
@@ -7,15 +7,16 @@ import { useRead } from "../../app/useRead.ts";
 import { Button } from "../../kit/Button.tsx";
 import { EmptyState } from "../../kit/EmptyState.tsx";
 import { ErrorState } from "../../kit/ErrorState.tsx";
+import { Icon } from "../../kit/Icon.tsx";
 import { Loading } from "../../kit/Loading.tsx";
 import { Notice } from "../../kit/Notice.tsx";
-import { type Column, Table } from "../../kit/Table.tsx";
+import { Pill } from "../../kit/Pill.tsx";
 import { formatTime, Time } from "../../kit/Time.tsx";
 
 type Session = Schemas["SessionInfo"];
 
 const wording: Wording = {
-  not_found: { title: "That session had ended already", advice: "The list is read again." },
+  not_found: { title: "That session had ended already", advice: "The server no longer has it." },
 };
 
 async function readSessions(signal: AbortSignal): Promise<readonly Session[]> {
@@ -23,9 +24,9 @@ async function readSessions(signal: AbortSignal): Promise<readonly Session[]> {
 }
 
 /** end ends one session; one that had ended already counts as ended. */
-async function end(id: string): Promise<void> {
+async function end(id: string, signal: AbortSignal): Promise<void> {
   try {
-    await operatorCall("revokeOperatorSession", { path: { session: id }, headers: csrf });
+    await operatorCall("revokeOperatorSession", { path: { session: id }, headers: csrf }, signal);
   } catch (err) {
     if (!(err instanceof ApiError && err.kind === "not_found")) {
       throw err;
@@ -33,36 +34,68 @@ async function end(id: string): Promise<void> {
   }
 }
 
-type Acting = { readonly busy: string | null; readonly error: unknown };
-
-function columns(acting: Acting, onEnd: (s: Session) => void): readonly Column<Session>[] {
-  return [
-    { heading: "Session", cell: (s) => (s.current ? <strong>This browser</strong> : "Another browser or device") },
-    { heading: "Started", cell: (s) => <Time at={s.created_at} /> },
-    { heading: "Last used, about", cell: (s) => <Time at={s.last_seen_at} /> },
-    { heading: "Passkey last used", cell: (s) => <Time at={s.authenticated_at} /> },
-    { heading: "Ends at the latest", cell: (s) => <Time at={s.expires_at} /> },
-    {
-      heading: "Action",
-      cell: (s) =>
-        s.current ? (
-          "Sign out to end it"
-        ) : (
-          <Button
-            onClick={() => onEnd(s)}
-            busy={acting.busy === s.id}
-            label={`End the session started ${formatTime(s.created_at)}`}
-          >
-            End
-          </Button>
-        ),
-    },
-  ];
+function Row({
+  session,
+  busy,
+  onEnd,
+}: {
+  readonly session: Session;
+  readonly busy: boolean;
+  readonly onEnd: () => void;
+}) {
+  return (
+    <li className="row">
+      <div className="row-line">
+        <Icon name="device" />
+        <div className="row-main">
+          <h3 className="row-title">{session.current ? "This browser" : "Another browser or device"}</h3>
+          <p className="row-meta">
+            Last active <Time at={session.last_seen_at} relative={true} />
+          </p>
+        </div>
+        <div className="row-pills">{session.current ? <Pill tone="ok">You are here</Pill> : null}</div>
+        <div className="row-actions">
+          {session.current ? (
+            <p className="muted">Sign out to end it</p>
+          ) : (
+            <Button onClick={onEnd} busy={busy} label={`End the session started ${formatTime(session.created_at)}`}>
+              End
+            </Button>
+          )}
+        </div>
+      </div>
+      <details className="row-details">
+        <summary>Details</summary>
+        <dl className="details">
+          <dt>Signed in</dt>
+          <dd>
+            <Time at={session.created_at} />
+          </dd>
+          <dt>Last active, about</dt>
+          <dd>
+            <Time at={session.last_seen_at} />
+          </dd>
+          <dt>Passkey last used</dt>
+          <dd>
+            <Time at={session.authenticated_at} />
+          </dd>
+          <dt>Ends at the latest</dt>
+          <dd>
+            <Time at={session.expires_at} />
+          </dd>
+        </dl>
+      </details>
+    </li>
+  );
 }
+
+type Acting = { readonly busy: string | null; readonly error: unknown };
 
 function List({ onEnded }: { readonly onEnded: (message: string) => void }) {
   const read = useRead(readSessions);
   const [acting, setActing] = useState<Acting>({ busy: null, error: null });
+  const stop = useRef<AbortController | null>(null);
+  useEffect(() => () => stop.current?.abort(), []);
 
   if (read.state === "loading") {
     return <Loading what="your sessions" />;
@@ -78,40 +111,39 @@ function List({ onEnded }: { readonly onEnded: (message: string) => void }) {
   }
   const others = all.filter((s) => !s.current);
 
-  const endOne = async (s: Session) => {
-    setActing({ busy: s.id, error: null });
+  const act = async (busy: string, work: (signal: AbortSignal) => Promise<string>) => {
+    const controller = new AbortController();
+    stop.current = controller;
+    setActing({ busy, error: null });
     try {
-      await end(s.id);
-      onEnded("The session is ended. That browser is signed out within two seconds.");
+      onEnded(await work(controller.signal));
     } catch (err) {
-      setActing({ busy: null, error: err });
-    }
-  };
-  // One at a time, so a refusal stops the rest and is shown; the ones before it are ended.
-  const endOthers = async () => {
-    setActing({ busy: "others", error: null });
-    let ended = 0;
-    try {
-      for (const s of others) {
-        await end(s.id);
-        ended += 1;
+      if (!controller.signal.aborted) {
+        setActing({ busy: null, error: err });
       }
-      onEnded(
-        `${ended === 1 ? "1 other session is" : `${ended} other sessions are`} ended. Only this browser is signed in.`,
-      );
-    } catch (err) {
-      setActing({ busy: null, error: err });
     }
   };
+  const endOne = (s: Session) =>
+    act(s.id, async (signal) => {
+      await end(s.id, signal);
+      return "The session is ended. That browser is signed out within two seconds.";
+    });
+  // One at a time, so a refusal stops the rest and is shown; the ones before it are ended.
+  const endOthers = () =>
+    act("others", async (signal) => {
+      for (const s of others) {
+        await end(s.id, signal);
+      }
+      return `${others.length === 1 ? "1 other session is" : `${others.length} other sessions are`} ended. Only this browser is signed in.`;
+    });
 
   return (
     <>
-      <Table
-        caption="Your sessions, newest first"
-        columns={columns(acting, (s) => void endOne(s))}
-        rows={all}
-        rowKey={(s) => s.id}
-      />
+      <ul className="rows">
+        {all.map((s) => (
+          <Row key={s.id} session={s} busy={acting.busy === s.id} onEnd={() => void endOne(s)} />
+        ))}
+      </ul>
       <div className="actions">
         {others.length === 0 ? (
           <p className="muted">No other browser or device is signed in.</p>
@@ -133,14 +165,15 @@ export function Sessions() {
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
   return (
-    <section className="section panel" aria-labelledby={headingId}>
-      <h2 id={headingId} ref={heading} tabIndex={-1}>
-        Sessions
-      </h2>
-      <p>
-        Each browser you signed in with holds a session. A session ends after an hour without use, twelve hours after it
-        started, when you sign out there, or when you end it here.
-      </p>
+    <section className="section" aria-labelledby={headingId}>
+      <div className="section-head">
+        <h2 id={headingId} ref={heading} tabIndex={-1}>
+          Sessions
+        </h2>
+        <p className="muted">
+          A session ends after an hour unused, twelve hours after signing in, or when it is signed out or ended here.
+        </p>
+      </div>
       {notice === null ? null : (
         <Notice tone="ok" onDismiss={() => setNotice(null)}>
           {notice}

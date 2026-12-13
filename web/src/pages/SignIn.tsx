@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { type Step, signInOperator } from "../access/ceremony.ts";
+import { signInOperator } from "../access/ceremony.ts";
 import { Failure, type Wording } from "../access/Failure.tsx";
 import { CeremonyProgress } from "../access/progress.tsx";
 import { returnPath } from "../access/returnPath.ts";
@@ -7,15 +7,17 @@ import { readSession, type Session, useSession } from "../access/session.ts";
 import { usePath } from "../app/router.ts";
 import { Button } from "../kit/Button.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
+import { Icon } from "../kit/Icon.tsx";
 import { Link, navigate } from "../kit/Link.tsx";
 import { PageHeader } from "../kit/PageHeader.tsx";
+import type { Step } from "../webauthn/ceremony.ts";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
 
 const wording: Wording = {
   unauthenticated: {
     title: "That passkey was not accepted",
     advice:
-      "Use a passkey registered for this installation's operator. If you have lost every one, use a code from the host below.",
+      "Use a passkey registered for this installation's operator. If you have lost every one, use a code from the server's host below.",
   },
   rate_limited: {
     title: "Too many refused sign-ins from this address",
@@ -73,56 +75,54 @@ export function SignIn() {
     }
   };
 
-  const header = <PageHeader title="Sign in" lead="Sign in as this installation's operator, with your passkey." />;
+  const header = (
+    <div className="auth-head">
+      <Icon name="logo" large={true} />
+      <PageHeader title="Sign in" lead="Sign in as this installation's operator, with your passkey." />
+    </div>
+  );
   if (session.state === "signed-in" && step === null) {
     return (
-      <>
+      <div className="auth">
         {header}
-        <section className="section">
-          <p>You are signed in as this installation's operator.</p>
-          <p>
-            <Link to={next}>Continue</Link>
-          </p>
-        </section>
-      </>
+        <p>You are signed in as this installation's operator.</p>
+        <p>
+          <Link to={next}>Continue</Link>
+        </p>
+      </div>
     );
   }
   return (
-    <>
+    <div className="auth">
       {header}
       <Why session={session} />
-      <section className="section panel">
-        <h2>Use your passkey</h2>
-        <p>Your browser offers the passkeys it holds for this installation. No name or password is asked.</p>
-        {passkeysAvailable() ? (
-          <div className="actions">
-            <Button kind="primary" onClick={() => void signIn()} busy={step !== null}>
-              Sign in with a passkey
-            </Button>
-          </div>
-        ) : (
-          <Failure error={new PasskeyError("unsupported")} />
-        )}
-        <CeremonyProgress step={step} done={null} />
-        {error === null ? null : <Failure error={error} wording={wording} />}
-        {notKept ? (
-          <div className="state error" role="alert">
-            <h2>This browser did not keep the session</h2>
-            <p>
-              The passkey was accepted, but the browser did not keep the sign-in. Allow cookies for this site, then sign
-              in again.
-            </p>
-          </div>
-        ) : null}
-        {session.state === "failed" && step === null && error === null ? <ErrorState error={session.error} /> : null}
-      </section>
-      <section className="section">
-        <h2>First time here, or lost every passkey?</h2>
-        <p>
-          A one-time code printed on the server's host registers the first passkey, or replaces lost ones.{" "}
-          <Link to="/setup">Use a code from the host</Link>
-        </p>
-      </section>
-    </>
+      {passkeysAvailable() ? (
+        <div className="actions">
+          <Button kind="primary" onClick={() => void signIn()} busy={step !== null}>
+            Sign in with a passkey
+          </Button>
+        </div>
+      ) : (
+        <Failure error={new PasskeyError("unsupported")} />
+      )}
+      <p className="muted">
+        Your browser offers the passkeys it holds for this installation. No name or password is asked.
+      </p>
+      <CeremonyProgress step={step} done={null} />
+      {error === null ? null : <Failure error={error} wording={wording} />}
+      {notKept ? (
+        <div className="state error" role="alert">
+          <h2>This browser did not keep the session</h2>
+          <p>
+            The passkey was accepted, but the browser did not keep the sign-in. Allow cookies for this site, then sign
+            in again.
+          </p>
+        </div>
+      ) : null}
+      {session.state === "failed" && step === null && error === null ? <ErrorState error={session.error} /> : null}
+      <p className="auth-foot">
+        First time here, or lost every passkey? <Link to="/setup">Use a code from the server's host</Link>
+      </p>
+    </div>
   );
 }

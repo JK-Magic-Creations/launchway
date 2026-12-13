@@ -1,10 +1,21 @@
-// The calls of a signed-in operator. Each is the client's call, with two answers handled the same way everywhere: a session the
-// server no longer accepts ends the page's session (the frame then sends the browser to sign in, and back afterwards), and an
+// The calls of a signed-in operator. Each is the client's call, with three answers handled the same way everywhere. A read the
+// server refuses means the session ended: the frame sends the browser to sign in, and back afterwards. A change the server
+// refuses may instead have come from an address the server does not take changes from (it answers both the same way), so the
+// session is asked again: still signed in means the change was refused from here, which is said, and the session stays. An
 // operation that needs a recent passkey asks for one and is sent once more.
-import type { Operations } from "../api/contract.gen.ts";
+import { type Operations, operations } from "../api/contract.gen.ts";
 import { type Answer, ApiError, type CallableId, call, type Input } from "../api/http.ts";
-import { sessionEnded } from "./session.ts";
+import { readSession, sessionEnded } from "./session.ts";
 import { askStepUp } from "./stepUp.ts";
+
+/** RefusedHere is a change the server refused while the session is good: the page is open at an address other than the one
+ * the installation takes changes from. */
+export class RefusedHere extends Error {
+  constructor() {
+    super("the change was refused from this address");
+    this.name = "RefusedHere";
+  }
+}
 
 /** The header the server requires on a change sent with the session cookie, as the contract declares it. */
 export const csrf = { "X-Launchway-CSRF": "1" } as const;
@@ -34,9 +45,14 @@ export async function operatorCall<K extends CallableId>(
       return await call(id, input, signal);
     }
   } catch (err) {
-    if (refusedSession(err)) {
-      sessionEnded();
+    if (!refusedSession(err)) {
+      throw err;
     }
-    throw err;
+    if (operations[id].method === "GET") {
+      sessionEnded();
+      throw err;
+    }
+    const now = await readSession(signal);
+    throw now.state === "signed-in" ? new RefusedHere() : err;
   }
 }

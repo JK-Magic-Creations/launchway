@@ -2,10 +2,19 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/http.ts";
 import { fakeServer, problem } from "../api/testing.server.ts";
+import type { Step } from "../webauthn/ceremony.ts";
 import { fakeAuthenticator } from "../webauthn/testing.passkeys.ts";
-import { addOperatorPasskey, type Step, setUpOperator, signInOperator, stepUpOperator } from "./ceremony.ts";
-import { csrf, operatorCall } from "./operatorCall.ts";
-import { readSession, sessionEnded, signedOut, useSession } from "./session.ts";
+import { addOperatorPasskey, setUpOperator, signInOperator, stepUpOperator } from "./ceremony.ts";
+import { csrf, operatorCall, RefusedHere } from "./operatorCall.ts";
+import {
+  forgetSession,
+  readSession,
+  recheckSession,
+  sessionEnded,
+  signedOut,
+  useSession,
+  watchSession,
+} from "./session.ts";
 import { askStepUp, StepUpDeclined, settleStepUp, useStepUpAsked } from "./stepUp.ts";
 
 const me = {
@@ -68,10 +77,12 @@ describe("the session", () => {
     expect(result.current).toEqual({ state: "signed-out", why: "ended" });
   });
 
-  it("is signed out, not ended, when this page never had a session", async () => {
-    signedOut();
+  it("is signed out, not ended, when this page never had a session, and keeps why it is signed out", async () => {
+    forgetSession();
     fakeServer({ "GET /v1/access/me": problem(401, "unauthenticated") });
     expect(await readSession()).toEqual({ state: "signed-out", why: "not_yet" });
+    signedOut();
+    expect(await readSession()).toEqual({ state: "signed-out", why: "signed_out" });
   });
 
   it("keeps any other failure to be shown, since it says nothing of the session", async () => {
@@ -102,6 +113,56 @@ describe("the session", () => {
     expect(result.current).toEqual({ state: "signed-out", why: "ended" });
     act(() => signedOut());
     expect(result.current).toEqual({ state: "signed-out", why: "signed_out" });
+  });
+});
+
+describe("the session, changed elsewhere", () => {
+  it("is asked again when another page of the installation says it changed, or this page comes back into view", async () => {
+    fakeServer({ "GET /v1/access/me": { status: 200, body: me } });
+    await readSession();
+    const sent = fakeServer({ "GET /v1/access/me": problem(401, "unauthenticated") });
+    const { result } = renderHook(() => useSession());
+    const stop = watchSession();
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(result.current).toEqual({ state: "signed-out", why: "ended" });
+    await act(async () => {
+      window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+      window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false }));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(sent).toHaveLength(2);
+    stop();
+  });
+
+  it("tells the other pages when this one signs in or out, and hears them", async () => {
+    const heard: unknown[] = [];
+    const other = new BroadcastChannel("launchway.session");
+    other.addEventListener("message", (e) => heard.push(e.data));
+    signedOut();
+    fakeServer({ "GET /v1/access/me": { status: 200, body: me } });
+    await readSession();
+    act(() => signedOut());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(heard).toEqual(["changed", "changed"]);
+    const sent = fakeServer({ "GET /v1/access/me": { status: 200, body: me } });
+    const stop = watchSession();
+    other.postMessage("changed");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent).toHaveLength(1);
+    stop();
+    other.close();
+  });
+
+  it("is left as it was when asking again fails for another reason", async () => {
+    fakeServer({ "GET /v1/access/me": { status: 200, body: me } });
+    await readSession();
+    fakeServer({ "GET /v1/access/me": problem(503, "unavailable") });
+    await recheckSession();
+    const { result } = renderHook(() => useSession());
+    expect(result.current).toEqual({ state: "signed-in", me });
   });
 });
 
@@ -156,6 +217,50 @@ describe("operatorCall", () => {
       await rejection(operatorCall("listOperatorPasskeys", {}));
     });
     expect(result.current).toEqual({ state: "signed-out", why: "ended" });
+  });
+
+  it("asks the session again when a change is refused: still signed in means refused from this address, and the session stays", async () => {
+    fakeServer({ "GET /v1/access/me": { status: 200, body: me } });
+    await readSession();
+    const sent = fakeServer({
+      "DELETE /v1/access/sessions/s2": problem(401, "unauthenticated"),
+      "GET /v1/access/me": { status: 200, body: me },
+    });
+    const { result } = renderHook(() => useSession());
+    let err: unknown = null;
+    await act(async () => {
+      err = await rejection(operatorCall("revokeOperatorSession", { path: { session: "s2" }, headers: csrf }));
+    });
+    expect(err).toBeInstanceOf(RefusedHere);
+    expect(result.current).toEqual({ state: "signed-in", me });
+    expect(sent.map((s) => s.route)).toEqual(["DELETE /v1/access/sessions/s2", "GET /v1/access/me"]);
+  });
+
+  it("ends the page's session when a refused change finds the session refused too", async () => {
+    fakeServer({ "GET /v1/access/me": { status: 200, body: me } });
+    await readSession();
+    fakeServer({
+      "DELETE /v1/access/sessions/s2": problem(401, "unauthenticated"),
+      "GET /v1/access/me": problem(401, "unauthenticated"),
+    });
+    const { result } = renderHook(() => useSession());
+    let err: unknown = null;
+    await act(async () => {
+      err = await rejection(operatorCall("revokeOperatorSession", { path: { session: "s2" }, headers: csrf }));
+    });
+    expect((err as ApiError).kind).toBe("unauthenticated");
+    expect(result.current).toEqual({ state: "signed-out", why: "ended" });
+  });
+
+  it("sends a request that was on its way when the operator confirmed once more, without a second dialog", async () => {
+    const sent = fakeServer({ "DELETE /v1/access/passkeys/p1": [problem(401, "step_up_required"), { status: 204 }] });
+    const asked = askStepUp();
+    settleStepUp(true);
+    await asked;
+    const { result } = renderHook(() => useStepUpAsked());
+    await operatorCall("removeOperatorPasskey", { path: { passkey: "p1" }, headers: csrf });
+    expect(result.current).toBe(false);
+    expect(sent).toHaveLength(2);
   });
 
   it("asks for a step-up when the operation needs one, then sends it once more", async () => {

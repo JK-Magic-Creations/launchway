@@ -14,10 +14,10 @@ async function readInstallation(signal: AbortSignal) {
   return (await operatorCall("getInstallation", {}, signal)).data;
 }
 
-function Installation() {
+function Operators() {
   const read = useRead(readInstallation);
   if (read.state === "loading") {
-    return <Loading what="the installation" />;
+    return <Loading what="the number of operators" />;
   }
   if (read.state === "failed") {
     return <ErrorState error={read.error} />;
@@ -27,59 +27,54 @@ function Installation() {
     <dl className="details">
       <dt>Operators of this installation</dt>
       <dd>{n === 1 ? "1, you" : String(n)}</dd>
-      <dt>Answered by the cell</dt>
-      <dd>
-        <code>{read.value.cell}</code>
-      </dd>
     </dl>
   );
 }
 
-function Who({ operator, authenticatedAt }: { readonly operator: string; readonly authenticatedAt: string }) {
-  const id = useId();
+function Details({ operator, authenticatedAt }: { readonly operator: string; readonly authenticatedAt: string }) {
   return (
-    <section className="section panel" aria-labelledby={id}>
-      <h2 id={id}>Signed in</h2>
+    <details className="section disclosure">
+      <summary>Account details</summary>
       <dl className="details">
-        <dt>As</dt>
+        <dt>Signed in as</dt>
         <dd>The installation's operator</dd>
         <dt>Operator id</dt>
         <dd>
           <code>{operator}</code>
         </dd>
-        <dt>Passkey last used in this session</dt>
+        <dt>Passkey last used in this browser</dt>
         <dd>
           <Time at={authenticatedAt} />
         </dd>
       </dl>
-      <Installation />
-    </section>
+      <Operators />
+    </details>
   );
 }
 
 function Recovery({ operator }: { readonly operator: string }) {
   const id = useId();
   return (
-    <section className="section panel" aria-labelledby={id}>
-      <h2 id={id}>If you lose every passkey</h2>
-      <p>
-        Only someone who can run commands on the server's host can let you back in. On the host, with the database,
-        keyring and origin flags the server runs with, run:
+    <details className="section disclosure">
+      <summary>Lost every passkey?</summary>
+      <p id={id}>
+        Someone who can run commands on the server's host can let you back in. On the host, with the flags the server
+        runs with, they run:
       </p>
-      <pre className="command">
+      <pre className="command" aria-describedby={id}>
         <code>{`server recovery-code -operator ${operator} -reason "lost every passkey"`}</code>
       </pre>
       <p>
         Then open <Link to="/setup">Set up with a host code</Link>, paste the code and register a new passkey. The code
-        works once, for ten minutes. It removes every passkey you had and ends every session, so a lost passkey signs in
-        no more. The reason is kept in the installation's trail.
+        works once, for ten minutes. Every passkey you had is removed and every session ends, so a lost passkey signs in
+        no more.
       </p>
-    </section>
+    </details>
   );
 }
 
-/** Account is the signed-in operator's own page: who they are signed in as, their passkeys, their sessions, and the way back in
- * when every passkey is lost. */
+/** Account is the signed-in operator's own page: their passkeys and sessions first, then the details of the account and the
+ * way back in when every passkey is lost. */
 export function Account() {
   const session = useSession();
   // The frame draws this page only for a signed-in operator.
@@ -91,12 +86,12 @@ export function Account() {
     <>
       <PageHeader
         title="Your account"
-        lead="The installation operator's passkeys, sessions and way back in."
-        help="The operator runs the installation and belongs to no Organization. Signing in, adding or removing a passkey and ending a session are each recorded in the installation's trail."
+        lead="Your passkeys and where you are signed in."
+        help="You run this installation and belong to no Organization. Signing in, adding or removing a passkey and ending a session are each recorded in the installation's trail."
       />
-      <Who operator={me.operator} authenticatedAt={me.authenticated_at} />
       <Passkeys />
       <Sessions />
+      <Details operator={me.operator} authenticatedAt={me.authenticated_at} />
       <Recovery operator={me.operator} />
     </>
   );

@@ -24,6 +24,7 @@ type PasskeyFailure =
   | "wrong_address"
   | "bad_options"
   | "bad_answer"
+  | "no_user_handle"
   | "failed";
 
 /** PasskeyError is a ceremony that did not complete in the browser. Nothing was sent to the server for it. */
@@ -76,6 +77,11 @@ const words: Readonly<Record<PasskeyFailure, { readonly title: string; readonly 
   bad_answer: {
     title: "The authenticator's answer could not be read",
     advice: "Nothing was changed. Try again, or use another authenticator.",
+  },
+  no_user_handle: {
+    title: "This security key did not say whose passkey it holds",
+    advice:
+      "The installation needs that to check a passkey, and this key left it out. Nothing was changed. Use another passkey, or register this key again.",
   },
   failed: { title: "The passkey request failed", advice: "Nothing was changed. Try again." },
 };
@@ -228,10 +234,13 @@ export async function assert(options: RequestOptions, signal?: AbortSignal): Pro
     !("authenticatorData" in r && "signature" in r && "userHandle" in r) ||
     !isBuffer(r.authenticatorData) ||
     !isBuffer(r.signature) ||
-    !isBuffer(r.clientDataJSON) ||
-    !isBuffer(r.userHandle)
+    !isBuffer(r.clientDataJSON)
   ) {
     throw new PasskeyError("bad_answer");
+  }
+  if (!isBuffer(r.userHandle)) {
+    // The server checks the account a passkey belongs to by the user handle, so an answer without one cannot be checked.
+    throw new PasskeyError("no_user_handle");
   }
   const id = toBase64url(credential.rawId);
   return {

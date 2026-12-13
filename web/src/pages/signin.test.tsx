@@ -160,6 +160,61 @@ function pressRegister(): void {
   fireEvent.click(screen.getByRole("button", { name: "Register a passkey" }));
 }
 
+describe("Setup, and the code in the page", () => {
+  function codeInMarkup(): boolean {
+    return document.documentElement.outerHTML.includes("lwc_secret");
+  }
+
+  it("never writes the code into the markup: typed, refused at the start, or stopped in the browser", async () => {
+    await signedOutPage();
+    fakeAuthenticator({ create: refuse("NotAllowedError") });
+    fakeServer({
+      ...setupOk,
+      "POST /v1/access/setup/start": [problem(401, "unauthenticated"), { status: 200, body: creation }],
+    });
+    render(<Setup />);
+    typeCode("lwc_secret-code");
+    expect(codeInMarkup()).toBe(false);
+    pressRegister();
+    await screen.findByRole("alert");
+    expect(codeInMarkup()).toBe(false);
+    expect((screen.getByLabelText("Code from the host") as HTMLInputElement).value).toBe("lwc_secret-code");
+    pressRegister();
+    expect((await screen.findByRole("alert")).textContent).toContain("closed or refused");
+    expect(codeInMarkup()).toBe(false);
+  });
+
+  it("empties the box when the finish is refused, since the code was spent", async () => {
+    await signedOutPage();
+    fakeAuthenticator();
+    fakeServer({ ...setupOk, "POST /v1/access/setup/finish": problem(401, "unauthenticated") });
+    render(<Setup />);
+    typeCode("lwc_secret-code");
+    pressRegister();
+    await screen.findByRole("alert");
+    expect((screen.getByLabelText("Code from the host") as HTMLInputElement).value).toBe("");
+  });
+
+  it("empties the box when the page leaves", async () => {
+    await signedOutPage();
+    fakeAuthenticator();
+    const { unmount } = render(<Setup />);
+    const box = screen.getByLabelText("Code from the host") as HTMLInputElement;
+    typeCode("lwc_secret-code");
+    unmount();
+    expect(box.value).toBe("");
+  });
+
+  it("moves the focus to the box when the code is missing, so its error is read", async () => {
+    await signedOutPage();
+    fakeAuthenticator();
+    render(<Setup />);
+    pressRegister();
+    expect(document.activeElement).toBe(screen.getByLabelText("Code from the host"));
+    expect(document.activeElement?.getAttribute("aria-invalid")).toBe("true");
+  });
+});
+
 describe("Setup", () => {
   it("explains the operator, and asks for the code with help on its form", async () => {
     await signedOutPage();
@@ -211,11 +266,11 @@ describe("Setup", () => {
     pressRegister();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("The code was not accepted");
-    expect(alert.textContent).toContain("print a new one on the host");
+    expect(alert.textContent).toContain("print a new one on the server's host");
     expect((screen.getByLabelText("Code from the host") as HTMLInputElement).value).toBe("lwc_wrong");
   });
 
-  it("says slowed tries are slowed, that the code still works, and when to try again", async () => {
+  it("says slowed tries are slowed, that waiting does not void the code, and when to try again", async () => {
     await signedOutPage();
     fakeAuthenticator();
     fakeServer({ "POST /v1/access/setup/start": problem(429, "rate_limited", 10) });
@@ -224,7 +279,7 @@ describe("Setup", () => {
     pressRegister();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Tries from this address are being slowed");
-    expect(alert.textContent).toContain("The code still works");
+    expect(alert.textContent).toContain("Waiting does not void the code");
     expect(alert.textContent).toContain("Try again in 10 seconds.");
   });
 

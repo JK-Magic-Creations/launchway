@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { OperatorOnly } from "../access/OperatorOnly.tsx";
-import { forgetSession, readSession } from "../access/session.ts";
+import { forgetSession, readSession, watchSession } from "../access/session.ts";
 import { Crash } from "../pages/Crash.tsx";
 import { NotFound } from "../pages/NotFound.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
@@ -8,7 +8,8 @@ import { Layout } from "./Layout.tsx";
 import { pageAt } from "./registry.ts";
 import { usePath } from "./router.ts";
 
-/** useFirstSessionRead asks the server once, when the application starts, whether this browser is signed in. */
+/** useFirstSessionRead asks the server once, when the application starts, whether this browser is signed in, and then watches
+ * for a change made elsewhere: another page of the installation, or the page coming back into view. */
 function useFirstSessionRead(): void {
   // Nothing is known of the session before the server answers: no page of the operator's is drawn on an earlier answer.
   useState(forgetSession);
@@ -23,7 +24,11 @@ function useFirstSessionRead(): void {
         setThrown(err);
       }
     });
-    return () => stop.abort();
+    const unwatch = watchSession();
+    return () => {
+      stop.abort();
+      unwatch();
+    };
   }, []);
 }
 

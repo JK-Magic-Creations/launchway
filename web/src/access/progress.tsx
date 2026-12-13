@@ -1,4 +1,4 @@
-import type { Step } from "./ceremony.ts";
+import type { Step } from "../webauthn/ceremony.ts";
 
 const words: Readonly<Record<Step, string>> = {
   starting: "Asking the server to start…",

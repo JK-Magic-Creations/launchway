@@ -28,17 +28,30 @@ function section(name: string): HTMLElement {
 }
 
 describe("the account page", () => {
-  it("shows who is signed in, the installation, the passkeys, the sessions and the way back in", async () => {
+  it("leads with the passkeys and sessions as rows, and keeps the details and the way back in a step away", async () => {
     open(account);
     expect(await screen.findByRole("heading", { level: 1, name: "Your account" })).toBeTruthy();
-    expect(await screen.findByText("1, you")).toBeTruthy();
-    expect(screen.getByText("cell-1")).toBeTruthy();
-    expect(screen.getAllByText(me.operator).length).toBeGreaterThan(0);
-    expect(await within(section("Passkeys")).findAllByRole("listitem")).toHaveLength(2);
+    const keys = await within(section("Passkeys")).findAllByRole("listitem");
+    expect(keys).toHaveLength(2);
+    expect(within(keys[0] as HTMLElement).getByRole("heading", { level: 3 }).textContent).toMatch(
+      /^Passkey added .+ago$/,
+    );
+    expect(within(keys[0] as HTMLElement).getByText("Synced", { selector: ".pill" })).toBeTruthy();
+    expect(
+      within(keys[1] as HTMLElement).getByText(/^(This device only|Not synced yet)$/, { selector: ".pill" }),
+    ).toBeTruthy();
     expect(within(section("Passkeys")).getByText("Not stated")).toBeTruthy();
-    expect(within(section("Passkeys")).getByText("EdDSA")).toBeTruthy();
-    expect(await within(section("Sessions")).findByText("This browser")).toBeTruthy();
-    expect(section("If you lose every passkey").textContent).toContain(`server recovery-code -operator ${me.operator}`);
+    const rows = await within(section("Sessions")).findAllByRole("listitem");
+    expect(within(rows[0] as HTMLElement).getByRole("heading", { name: "This browser" })).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText("You are here")).toBeTruthy();
+    expect(await screen.findByText("1, you")).toBeTruthy();
+    const details = screen.getByText("Account details").closest("details");
+    expect(details?.open).toBe(false);
+    expect(details?.textContent).toContain(me.operator);
+    const lost = screen.getByText("Lost every passkey?").closest("details");
+    expect(lost?.open).toBe(false);
+    expect(lost?.textContent).toContain(`server recovery-code -operator ${me.operator}`);
+    expect(document.body.textContent).not.toMatch(/cell-1|ES256|EdDSA|ceremony|relying party/);
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("list", { name: "Operator" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Your account" }).getAttribute("aria-current")).toBe("page");
@@ -48,7 +61,7 @@ describe("the account page", () => {
     open({ ...account, "GET /v1/access/passkeys": passkeys(1) });
     const passkeysSection = await waitFor(() => section("Passkeys"));
     expect(await within(passkeysSection).findByRole("heading", { name: "Add a second passkey" })).toBeTruthy();
-    expect(within(passkeysSection).getByText("Your only passkey cannot be removed. Add another first.")).toBeTruthy();
+    expect(within(passkeysSection).getByText("Your only passkey")).toBeTruthy();
     expect(within(passkeysSection).queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 
@@ -109,6 +122,8 @@ describe("the account page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
     expect(screen.queryByRole("group", { name: /^Remove the passkey added/ })).toBeNull();
     const [again] = screen.getAllByRole("button", { name: /^Remove the passkey added/ });
+    // The focus goes back to the button that asked, not to the top of the page.
+    expect(document.activeElement).toBe(again);
     fireEvent.click(again as HTMLElement);
     fireEvent.click(screen.getByRole("button", { name: "Remove this passkey" }));
     const dialog = await screen.findByRole("dialog");
@@ -122,7 +137,7 @@ describe("the account page", () => {
     const [first] = await screen.findAllByRole("button", { name: /^Remove the passkey added/ });
     fireEvent.click(first as HTMLElement);
     fireEvent.click(screen.getByRole("button", { name: "Remove this passkey" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("An operator always keeps at least one passkey");
+    expect((await screen.findByRole("alert")).textContent).toContain("You always keep at least one passkey");
   });
 
   it("shows a step-up whose passkey failed, and lets it be tried again", async () => {
@@ -160,8 +175,9 @@ describe("the account page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add a passkey" }));
     answerFrom("GET /v1/access/passkeys", withThird);
     expect(await screen.findByText("The passkey is added. You can sign in with it now.")).toBeTruthy();
-    expect(await screen.findByText("Added just now, in this browser")).toBeTruthy();
-    expect(screen.getByText("No, it stays on one device")).toBeTruthy();
+    expect(await screen.findByText("Added just now")).toBeTruthy();
+    const added = screen.getByText("Added just now").closest("li");
+    expect(added?.querySelectorAll(".pill")).toHaveLength(2);
   });
 
   it.each([
@@ -214,6 +230,43 @@ describe("the account page", () => {
     expect(await screen.findByText("1 other session is ended. Only this browser is signed in.")).toBeTruthy();
   });
 
+  it("says a change refused from this address is refused, and stays signed in rather than going round through sign-in", async () => {
+    open({ ...account, "DELETE /v1/access/sessions/s2": problem(401, "unauthenticated") });
+    fireEvent.click(await screen.findByRole("button", { name: /^End the session started/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("This change was refused from this address");
+    expect(alert.textContent).toContain("still signed in");
+    expect(window.location.pathname).toBe("/operator/account");
+  });
+
+  it("says a confirmation that did not count did not count, after one step-up and no second dialog", async () => {
+    const sent = open({ ...account, ...stepUp, "DELETE /v1/access/sessions/s2": problem(401, "step_up_required") });
+    fireEvent.click(await screen.findByRole("button", { name: /^End the session started/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /passkey/i }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Your confirmation did not count for this change");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent.filter((r) => r.route === "POST /v1/access/step-up/start")).toHaveLength(1);
+  });
+
+  it("reads the session and the list again once the operator confirmed it is them and the change is made", async () => {
+    const sent = open({
+      ...account,
+      ...stepUp,
+      "DELETE /v1/access/sessions/s2": [problem(401, "step_up_required"), { status: 204 }],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /^End the session started/ }));
+    const dialog = await screen.findByRole("dialog");
+    answerFrom("GET /v1/access/me", { status: 200, body: { ...me, authenticated_at: "2026-01-02T05:00:00Z" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /passkey/i }));
+    expect(await screen.findByText(/The session is ended/)).toBeTruthy();
+    await waitFor(() => expect(sent.filter((r) => r.route === "GET /v1/access/me").length).toBeGreaterThan(1));
+    await waitFor(() => expect(sent.filter((r) => r.route === "GET /v1/access/sessions")).toHaveLength(2));
+    fireEvent.click(screen.getByText("Account details"));
+    expect(screen.getByText("Account details").closest("details")?.textContent).toContain("2026");
+  });
+
   it("shows why a session could not be ended", async () => {
     open({ ...account, "DELETE /v1/access/sessions/s2": problem(503, "unavailable") });
     fireEvent.click(await screen.findByRole("button", { name: /^End the session started/ }));
@@ -222,6 +275,19 @@ describe("the account page", () => {
 });
 
 describe("the operator's pages and the session", () => {
+  it("close the step-up and go to sign in when another page of the installation signs out", async () => {
+    open({ ...account, ...stepUp, "DELETE /v1/access/sessions/s2": problem(401, "step_up_required") });
+    fireEvent.click(await screen.findByRole("button", { name: /^End the session started/ }));
+    await screen.findByRole("dialog");
+    answerFrom("GET /v1/access/me", problem(401, "unauthenticated"));
+    const other = new BroadcastChannel("launchway.session");
+    other.postMessage("changed");
+    other.close();
+    await waitFor(() => expect(window.location.pathname).toBe("/sign-in"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByText(/Your session ended/)).toBeTruthy();
+  });
+
   it("send a signed-out browser to sign in, with the way back, replacing the address in the history", async () => {
     const before = window.history.length;
     open({ "GET /v1/access/me": problem(401, "unauthenticated") });

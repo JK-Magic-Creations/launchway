@@ -14,6 +14,11 @@ export class StepUpDeclined extends Error {
 type Waiting = { readonly done: Promise<void>; readonly settle: (confirmed: boolean) => void };
 
 let waiting: Waiting | null = null;
+let confirmedAt = Number.NEGATIVE_INFINITY;
+
+/** A request that was already on its way when the operator confirmed may be answered step_up_required just after: it is sent
+ * again without a second dialog. */
+const fresh = 10_000;
 const listeners = new Set<() => void>();
 
 function changed(): void {
@@ -35,6 +40,9 @@ export function useStepUpAsked(): boolean {
 /** askStepUp asks the operator to use their passkey again. It resolves once they did, and rejects with StepUpDeclined when they
  * closed the dialog or the caller stopped waiting. */
 export function askStepUp(signal?: AbortSignal): Promise<void> {
+  if (waiting === null && Date.now() - confirmedAt < fresh) {
+    return Promise.resolve();
+  }
   if (waiting === null) {
     let settle: (confirmed: boolean) => void = () => undefined;
     const done = new Promise<void>((resolve, reject) => {
@@ -65,6 +73,9 @@ export function settleStepUp(confirmed: boolean): void {
     return;
   }
   waiting = null;
+  if (confirmed) {
+    confirmedAt = Date.now();
+  }
   w.settle(confirmed);
   changed();
 }
