@@ -18,7 +18,7 @@ export GOTOOLCHAIN := $(or $(shell sh scripts/ci/toolchain.sh print),$(error no 
 # One explicit limit for every `go test` of a gate: a hang still fails, but not at a ten-minute default that a loaded machine can reach.
 GO_TEST_TIMEOUT := 30m
 # The web-* gates check the web application under web/; each one is a program in web/gates.
-GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets web-format web-lint web-types web-unused web-test web-build web-dependencies web-e2e test
+GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets web-format web-lint web-types web-unused web-test web-build web-dependencies web-audit web-e2e test
 # The gates that run once a day on main, not on every change (they take minutes, and the judge already runs on every change; the
 # test of a real object store needs a service the daily run is given).
 DAILY_GATES := judge-e2e real-store
@@ -62,7 +62,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check prepush daily judge tools toolchain warm gates generate data-inventory kernel-ci-image fuzz timing bench-jobs bench-api fuzz-crypt $(GATES) $(DAILY_GATES)
+.PHONY: help check prepush daily judge tools web-tools toolchain warm gates generate data-inventory kernel-ci-image fuzz timing bench-jobs bench-api fuzz-crypt $(GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -104,7 +104,12 @@ gates:
 toolchain:
 	@sh scripts/ci/toolchain.sh check
 
-tools: toolchain $(TOOL_STAMPS) $(GATE_STAMP)
+tools: toolchain $(TOOL_STAMPS) $(GATE_STAMP) web-tools
+
+# What the web gates run with, in bin/tools/web: the pinned Node.js (SHA-256 checked) and the locked packages (hashes checked, no
+# install scripts). It downloads only what is missing or changed.
+web-tools:
+	sh scripts/web/install.sh
 
 # Compile everything the gates compile, so the judge can seed the build cache of a run from this cache (which only
 # the judge's trusted step writes). Nothing is run: the test binaries are built and not started.
@@ -221,9 +226,9 @@ licenses: $(STAMPS)/go-licenses-$(GO_LICENSES_VERSION)-$(GOTOOLCHAIN)
 secrets: $(STAMPS)/gitleaks-$(GITLEAKS_VERSION)-$(GOTOOLCHAIN)
 	sh scripts/security/secrets.sh
 
-# The web gates. scripts/web/gate.sh runs the pinned Node (the one on PATH if it is that exact release, else a pinned download with
-# a pinned SHA-256), installs the locked packages into bin/web with no install scripts, and runs web/gates/NAME.ts. Each gate first
-# proves on its fixtures (web/gates/fixtures) that it refuses what it must refuse, then checks the application.
+# The web gates. Each target only calls scripts/web/gate.sh NAME, which runs web/gates/NAME.ts with the Node.js and packages of
+# bin/tools/web (see web-tools). Each gate first proves on its fixtures (web/gates/fixtures) that it refuses what it must refuse,
+# then checks the application. All but web-audit run without the network.
 web-format:
 	sh scripts/web/gate.sh format
 
@@ -244,6 +249,10 @@ web-build:
 
 web-dependencies:
 	sh scripts/web/gate.sh dependencies
+
+# The advisories of the locked packages, from the registry (npm audit): the one web gate that needs the network.
+web-audit:
+	sh scripts/web/gate.sh audit
 
 # The browser smoke test of the built application. It needs a Chromium: the one of WEB_CHROME, else the one playwright-core finds
 # in its browser directory. It downloads none.
