@@ -23,7 +23,7 @@ question: "How do I change the schema?"
 5. Do not write `GRANT`, `CREATE SCHEMA`, `CREATE POLICY` or `CREATE FUNCTION` (the kernel source may hold the last as `quality/rules.json` lists it). The runner makes the schema and sets the rights after each file.
 6. Run the checks: `make arch`. A finding names the rule and the change to make.
 7. Run the tests that migrate: `make test`. The test template database is rebuilt when any migration changes.
-8. Deploy the migration before the build that needs it: `server migrate` before the rollout applies the expanding files, and `server migrate -removing` after it applies the removing ones. The server checks the schema at start (`Pool.CheckSchema`): it refuses a schema that lacks an expanding migration the build has (`ErrBehind`) or holds a removing one the build does not know (`ErrAhead`), and accepts, with a warning naming them, expanding migrations ahead of it and removing ones still waiting for the run after the rollout.
+8. Deploy the migration before the build that needs it: `server migrate` before the rollout applies the expanding files, and `server migrate -removing -older-builds-stopped` after it, once no server of the older build is left, applies the removing ones. The server checks the schema at start (`Pool.CheckSchema`): it refuses a schema that lacks an expanding migration the build has (`ErrBehind`) or holds a removing one the build does not know (`ErrAhead`), and accepts, with a warning naming them, expanding migrations ahead of it and removing ones still waiting for the run after the rollout.
 
 ## What the gates check
 

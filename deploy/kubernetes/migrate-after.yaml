@@ -59,6 +59,9 @@ spec:
             - -read-login=$(READ_LOGIN)
             - -erase-login=$(ERASE_LOGIN)
             - -removing
+            # The operator's word, which the command cannot check: apply this Job only once the rollout has finished and no pod of
+            # the older build is left. A removing migration applied while one serves breaks its reads and writes.
+            - -older-builds-stopped
           env:
             # Read by Kubernetes to fill in the arguments above; the server reads no environment.
             - name: OWNER_LOGIN

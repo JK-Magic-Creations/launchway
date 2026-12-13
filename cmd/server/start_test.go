@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -258,4 +259,17 @@ func flagValue(t *testing.T, s setup, flag string) string {
 	}
 	t.Fatalf("the setup has no %s", flag)
 	return ""
+}
+
+func TestTheRunAfterARolloutNeedsTheOperatorsWordThatTheOlderBuildIsGone(t *testing.T) {
+	base := []string{"-owner-database-url-file", "f", "-owner-login", "o", "-app-login", "a", "-read-login", "r", "-erase-login", "e"}
+	for _, extra := range [][]string{{"-removing"}, {"-older-builds-stopped"}} {
+		if _, err := parseCommand("migrate", append(slices.Clone(base), extra...)); !errors.Is(err, errMigrateUsage) {
+			t.Errorf("%v: %v", extra, err)
+		}
+	}
+	c, err := parseCommand("migrate", append(slices.Clone(base), "-removing", "-older-builds-stopped"))
+	if err != nil || !c.removing {
+		t.Errorf("both: %+v %v", c, err)
+	}
 }

@@ -191,6 +191,6 @@ Readiness (`/v1/ready`) passes when the application login and the erase login an
 | Command | Meaning |
 |---|---|
 | `server migrate -owner-database-url-file F -owner-login O -app-login A -read-login R -erase-login E` | Applies the migrations as the owner login, the only command that holds it, and prints each file it applied and held. Without `-removing` it holds back the removing migrations (`NNNN_contract_name.sql`) and what follows them, for the run after a rollout; a new database gets every file. Running it again applies nothing. |
-| `server migrate ... -removing` | The run after a rollout: applies the removing migrations too. |
+| `server migrate ... -removing -older-builds-stopped` | The run after a rollout: applies the removing migrations too. `-removing` is refused without `-older-builds-stopped`, the operator's word that no server of an older build is running: the command cannot check it, and a removing migration applied while one serves breaks its reads and writes. |
 | `server database-script -owner-login O -app-login A -read-login R -erase-login E` | Prints `access.sql` and `database.sql` for the database's administrator to run once, before the first migration. |
 | `server contract` | Prints the merged contract and exits. |

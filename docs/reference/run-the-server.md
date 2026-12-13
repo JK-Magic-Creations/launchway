@@ -34,7 +34,7 @@ The server is one program, `cmd/server`. It serves the programming interface und
 3. Before each rollout, migrate: `server migrate -owner-database-url-file owner-url -owner-login lw_owner -app-login lw_app -read-login lw_read -erase-login lw_erase`. It prints each file it applied and each it held. On Kubernetes this is `deploy/kubernetes/migrate-before.yaml`.
 4. Check: the server's command line with `-check` added checks everything below, prints the schema and each readiness check, and exits 0 when all pass.
 5. Start the server. On Kubernetes: `deploy/kubernetes/config.yaml` and `server.yaml`, with the image named by its digest.
-6. After the rollout, when no server of the older build is left, run the removing migrations: `server migrate ... -removing`. On Kubernetes this is `deploy/kubernetes/migrate-after.yaml`.
+6. After the rollout, when no server of the older build is left, run the removing migrations: `server migrate ... -removing -older-builds-stopped`. The second flag is your word that the older build is gone; the command cannot check it, and a removing migration applied while an older server runs breaks its reads and writes. On Kubernetes this is `deploy/kubernetes/migrate-after.yaml`.
 
 The Kubernetes manifests expect a Secret `launchway-server` with the keys `database-url`, `erase-database-url`, `cursor-key` and `keyring`, a Secret `launchway-migrate` with the key `owner-database-url`, and a ReadWriteMany volume claim `launchway-blobs` (or the `-blob-s3` flags in place of `-blob-dir`). Only the init container of each pod mounts its secret, and only the keys it needs; it copies them owner-only into memory, which the server or the migrate job mounts. They hold no Ingress: put the installation's own gateway in front, with TLS.
 
