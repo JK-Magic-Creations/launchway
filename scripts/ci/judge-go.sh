@@ -46,8 +46,10 @@ if go="$(command -v go 2>/dev/null)" && go="$(readlink -f "$go")"; then
 	host="$(dirname "$(dirname "$go")")"
 fi
 if [ -z "$host" ] || ! cp -a "$host" "$goroot" 2>/dev/null || [ "$(tree_hash "$goroot")" != "$tree_pin" ]; then
-	chmod -R u+w "$goroot" 2>/dev/null || true
-	rm -rf "$goroot"
+	if [ -d "$goroot" ]; then
+		chmod -R u+w "$goroot"
+		rm -rf "$goroot"
+	fi
 	name="$release.$(printf '%s' "$platform" | tr / -).tar.gz"
 	[ -f "$archives/$name" ] || die "the host's Go is not the pinned $release and $archives/$name is not there: fetch https://go.dev/dl/$name into it (it is checked against tools/toolchain.pins)"
 	[ "$(sha256sum "$archives/$name" | cut -d' ' -f1)" = "$archive_hash" ] || die "$archives/$name does not have the hash tools/toolchain.pins pins"

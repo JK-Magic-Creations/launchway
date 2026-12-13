@@ -119,7 +119,7 @@ func TestSandboxWritesAreHeldToTheLimits(t *testing.T) {
 		"a plain file":         "head -c 200M /dev/zero > /out/x",
 		"an unlinked file":     "exec 3>/out/x; rm /out/x; head -c 200M /dev/zero >&3",
 		"an unreadable dir":    "mkdir /out/d; exec 3>/out/d/x; chmod 000 /out/d; head -c 200M /dev/zero >&3",
-		"a filled sparse file": "truncate -s 1T /out/s; head -c 200M /dev/zero | dd of=/out/s bs=1M seek=4096 conv=notrunc status=none",
+		"a filled sparse file": "dd if=/dev/null of=/out/s bs=1M seek=1048576 status=none; head -c 200M /dev/zero | dd of=/out/s bs=1M seek=4096 conv=notrunc status=none",
 		"a hard link":          "mkdir /out/d; : > /out/d/x; ln /out/d/x /out/y; exec 3>>/out/y; chmod 000 /out/d; rm /out/y; head -c 200M /dev/zero >&3",
 		"many small files":     "seq 1 400000 | sed 's|^|/out/f|' | xargs touch",
 		"an open descriptor":   "exec 3>/out/x; mkdir /out/d; mv /out/x /out/d/x; chmod 000 /out/d; head -c 200M /dev/zero >&3",
@@ -138,7 +138,7 @@ func TestSandboxWritesAreHeldToTheLimits(t *testing.T) {
 
 // What is written counts once: a file linked under many names, or a sparse file, holds only what was written.
 func TestSandboxWritesCountOnce(t *testing.T) {
-	res := inSandbox(t, sandbox.Spec{Program: "sh", Args: []string{"-c", "head -c 16M /dev/zero > /out/a; for i in $(seq 1 64); do ln /out/a /out/a$i; done; truncate -s 1T /out/s; echo done"},
+	res := inSandbox(t, sandbox.Spec{Program: "sh", Args: []string{"-c", "head -c 16M /dev/zero > /out/a; for i in $(seq 1 64); do ln /out/a /out/a$i; done; dd if=/dev/null of=/out/s bs=1M seek=1048576 status=none; echo done"},
 		Limits: writeLimits(), Mounts: []sandbox.Mount{{Source: writable(t), Target: "/out", Access: sandbox.Writable}}})
 	if res.Breach != "" || strings.TrimSpace(string(res.Stdout)) != "done" {
 		t.Fatalf("%+v", res)

@@ -213,11 +213,12 @@ func TestJudgeKilledLeavesNoServer(t *testing.T) {
 			t.Error(closeErr)
 		}
 	}()
+	scratch := writable(t)
 	ctx, kill := context.WithCancel(t.Context())
 	defer kill()
 	judged := spawn.Go(ctx, "judge", func(ctx context.Context) error {
 		_, runErr := proc.Run(ctx, proc.Command{Program: j.binary, Dir: repo, Timeout: proc.MaxTimeout,
-			Args: []string{"-cache", j.cache, "-cgroup", j.cgroup, "-proxy", proxy, "-postgres", root, "refs/heads/main"},
+			Args: []string{"-cache", j.cache, "-cgroup", j.cgroup, "-scratch", scratch, "-proxy", proxy, "-postgres", root, "refs/heads/main"},
 			Env:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "GIT_TERMINAL_PROMPT=0"}})
 		// A judge that ended before its gate said it runs releases the wait below, which then finds no server.
 		if f, openErr := fifos.OpenFile("ready", os.O_RDWR, 0); openErr == nil {
@@ -235,7 +236,7 @@ func TestJudgeKilledLeavesNoServer(t *testing.T) {
 	if err = ready.Wait(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	dirs, err := filepath.Glob(filepath.Join(j.cache, "state.*", "db.*"))
+	dirs, err := filepath.Glob(filepath.Join(scratch, "judge.*", "db.*"))
 	if err != nil || len(dirs) != 1 {
 		t.Fatalf("the run's server directory: %q %v", dirs, err)
 	}

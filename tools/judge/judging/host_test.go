@@ -3,6 +3,7 @@ package judging
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -81,22 +82,27 @@ func (h hostSandbox) Run(ctx context.Context, spec sandbox.Spec) (res sandbox.Re
 // prune takes out of an overlay's upper directory what is the same there as in its lower one, so that, as in a real
 // overlay's, what is left is what the command wrote, made or removed (a file it removed from the lower, which this
 // sandbox lets it write, is left in the upper: a whiteout in a real one).
-func prune(upper, lower string) error {
-	var paths []string
-	err := filepath.WalkDir(upper, func(p string, _ fs.DirEntry, err error) error {
-		paths = append(paths, p)
-		return err
-	})
+func prune(upper, lower string) (err error) {
+	up, err := os.OpenRoot(upper)
 	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Join(err, up.Close()) }()
+	low, err := os.OpenRoot(lower)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, low.Close()) }()
+	var paths []string
+	if err = fs.WalkDir(up.FS(), ".", func(p string, _ fs.DirEntry, err error) error {
+		paths = append(paths, p)
+		return err
+	}); err != nil {
+		return err
+	}
 	for _, p := range slices.Backward(paths[1:]) {
-		rel, err := filepath.Rel(upper, p)
-		if err != nil {
-			return err
-		}
-		if same(p, filepath.Join(lower, rel)) {
-			if err := os.Remove(p); err != nil {
+		if same(up, low, p) {
+			if err = up.Remove(p); err != nil {
 				return err
 			}
 		}
@@ -104,23 +110,23 @@ func prune(upper, lower string) error {
 	return nil
 }
 
-// same says whether two paths hold the same: two files with the same mode and bytes, or two directories, the first
-// one empty.
-func same(a, b string) bool {
-	ia, errA := os.Lstat(a)
-	ib, errB := os.Lstat(b)
+// same says whether a path holds the same in two roots: two files with the same mode and bytes, or two directories,
+// the first one empty.
+func same(a, b *os.Root, p string) bool {
+	ia, errA := a.Lstat(p)
+	ib, errB := b.Lstat(p)
 	if errA != nil || errB != nil || ia.Mode() != ib.Mode() {
 		return false
 	}
 	if ia.IsDir() {
-		entries, err := os.ReadDir(a)
+		entries, err := fs.ReadDir(a.FS(), p)
 		return err == nil && len(entries) == 0
 	}
 	if !ia.Mode().IsRegular() {
 		return false
 	}
-	da, errA := os.ReadFile(a)
-	db, errB := os.ReadFile(b)
+	da, errA := a.ReadFile(p)
+	db, errB := b.ReadFile(p)
 	return errA == nil && errB == nil && bytes.Equal(da, db)
 }
 

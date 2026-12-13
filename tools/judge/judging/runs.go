@@ -166,21 +166,9 @@ func (j *judgement) ownRun(ctx context.Context) error {
 	if !j.bootstrap && (len(j.changed) == 0 || j.outcome.FailKind == verdict.Integrity) {
 		return nil
 	}
-	gates, store := j.setup.gates, j.setup.store
-	if !j.bootstrap {
-		var err error
-		if store, err = j.ownTools(ctx); err != nil {
-			if step, ok := errors.AsType[*gate.StepError](err); ok {
-				j.o.say("the change's own tools could not be made:")
-				j.o.lines(tail(step.Output, 40))
-				j.outcome.Own = verdict.OwnFail
-				return nil
-			}
-			return err
-		}
-		if gates, err = j.trusted(j.tree(j.headAll)).Gates(ctx, store, false); err != nil {
-			return err
-		}
+	gates, store, err := j.ownGates(ctx)
+	if err != nil || store == "" {
+		return err
 	}
 	j.o.say("the change's own gates (information, but they must pass too):")
 	results, err := j.runGates(ctx, runSpec{entries: j.headAll, gates: gates, own: true, tools: store})
@@ -197,6 +185,27 @@ func (j *judgement) ownRun(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// ownGates are the gates of the change's own run and the tool store it runs with: in the bootstrap main's (the
+// change's, then), otherwise the change's list, read with the tools of its own pins. A change whose own tools could not
+// be made has no store (""), and its own run has failed.
+func (j *judgement) ownGates(ctx context.Context) ([]string, string, error) {
+	if j.bootstrap {
+		return j.setup.gates, j.setup.store, nil
+	}
+	store, err := j.ownTools(ctx)
+	if step, ok := errors.AsType[*gate.StepError](err); ok {
+		j.o.say("the change's own tools could not be made:")
+		j.o.lines(tail(step.Output, 40))
+		j.outcome.Own = verdict.OwnFail
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	gates, err := j.trusted(j.tree(j.headAll)).Gates(ctx, store, false)
+	return gates, store, err
 }
 
 // compare runs the comparison of the protected files over fresh exports of the two trees: information only.
