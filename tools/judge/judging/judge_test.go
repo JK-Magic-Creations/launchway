@@ -162,6 +162,17 @@ func units() []unit {
 	}
 }
 
+// goRoot is the Go this test runs with, which the judge copies as the pinned release.
+func goRoot(t *testing.T) string {
+	t.Helper()
+	res, err := proc.Run(t.Context(), proc.Command{Program: "go", Args: []string{"env", "GOROOT"}, Timeout: proc.MaxTimeout,
+		Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "GOROOT=" + os.Getenv("GOROOT")}})
+	if err != nil {
+		t.Fatalf("go env GOROOT: %v\n%s", err, res.Stderr)
+	}
+	return strings.TrimSpace(string(res.Stdout))
+}
+
 // TestTheJudgeInThisProcess runs the judge over a small fixture for each outcome, with a fake sandbox that runs each
 // command on the host (the real sandbox is tested by the daily end-to-end tests).
 func TestTheJudgeInThisProcess(t *testing.T) {
@@ -170,6 +181,7 @@ func TestTheJudgeInThisProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	goroot := goRoot(t)
 	cache := filepath.Join(t.TempDir(), "cache")
 	t.Cleanup(func() {
 		if err := sandbox.RemoveAll(cache); err != nil {
@@ -181,7 +193,7 @@ func TestTheJudgeInThisProcess(t *testing.T) {
 			t.Parallel()
 			repo := fixture(t, u.base)
 			commit(t, repo, u.change)
-			c := Config{Probe: u.probe, BaseRef: "refs/heads/main", Dir: repo, Cache: cache, GoRoot: "/usr/local/go",
+			c := Config{Probe: u.probe, BaseRef: "refs/heads/main", Dir: repo, Cache: cache, GoRoot: goroot,
 				Archives: filepath.Join(caches, "launchway-judge", "toolchain-dl"), Bwrap: "bwrap"}
 			if u.noGo {
 				c.Cache, c.GoRoot, c.Archives = t.TempDir(), t.TempDir(), t.TempDir()
