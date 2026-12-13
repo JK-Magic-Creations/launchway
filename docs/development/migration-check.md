@@ -60,9 +60,9 @@ Details that table does not give:
 - An expression may call the 16 functions `now`, `transaction_timestamp`, `lower`, `upper`, `length`, `char_length`, `octet_length`, `btrim`, `ltrim`, `rtrim`, `abs`, `jsonb_typeof`, `jsonb_array_length`, `starts_with`, `position` and `substring`, the last only as `substring(text from n for m)` with whole numbers, and the operators in a closed list. A cast to `reg*`, `oid`, `xml`, `xid`, `cid` or `tid`, an XML expression and a collation are refused.
 - An index method is `btree`, `gin` or `brin`.
 - A name is lower-case letters, digits and underscores, starts with a letter and has at most 63 bytes.
-- A function or trigger is allowed only in the kernel source and only as `quality/rules.json` lists it (`create-function`, `create-trig`). A function is `SECURITY INVOKER`. A trigger is a `BEFORE ROW` trigger on a kernel table that runs a kernel function. The kernel functions are `wall`, `bind_for_write`, `sweep_batch` and `organizations_guard`; the kernel trigger is `organizations_guard`.
+- A function or trigger is allowed only in the kernel source and only as `quality/rules.json` lists it (`create-function`, `create-trig`). A function is `SECURITY INVOKER`. A trigger is a `BEFORE ROW` trigger on a kernel table that runs a kernel function. The kernel functions are `wall`, `bind_for_write`, `sweep_batch`, `organizations_guard` and `unit_written`; the kernel trigger is `organizations_guard`, and the triggers of the mark of a write are made only by `kernel.wall` (rule `wall-mark`).
 
-### Catalog rules (20)
+### Catalog rules (21)
 
 | Rule | What it requires |
 |---|---|
@@ -75,6 +75,7 @@ Details that table does not give:
 | `scope-column` | A table has `org_id uuid NOT NULL` as its first column, or is a listed global table |
 | `row-security` | A walled table has row-level security enabled and forced |
 | `policy-exact` | A walled table has exactly one policy, the one `kernel.wall` makes |
+| `wall-mark` | A walled table, a partition included, has exactly the four enabled statement triggers `kernel.wall` makes (`unit_written_insert`, `_update`, `_delete`, `_truncate`), each calling `kernel.unit_written` with the name of the table's root; a global table has none |
 | `scoped-foreign-key` | A reference to a walled table names `org_id` on both sides; a global table may not reference a walled one |
 | `scoped-unique-index` | A unique index on a walled table starts with `org_id` |
 | `scoped-index` | An index on a walled table starts with `org_id`; `unscoped_indexes` in `quality/rules.json` lists exceptions (none on `main`) |
@@ -93,9 +94,9 @@ Details that table does not give:
 |---|---|
 | `query-shape` | Each file parses, and the number of statements equals the number of `-- name:` lines |
 | `query-kind` | A statement is `SELECT`, `INSERT`, `UPDATE` or `DELETE`; `SELECT INTO` is refused |
-| `query-call` | A query calls only the functions of its directory's kind; an application query may not call `current_setting` |
+| `query-call` | A query calls only the functions of its directory's kind; no query calls `set_config` on the mark of a unit's writes, `current_setting` of a `launchway.` setting is read only by the end check of units (the mark) and the policy, and `set_config` of a name given at run time only by the tenancy part |
 | `query-operator` | Operators come from the closed list |
-| `query-relation` | An application query does not read schema `kernel`, the catalog, `information_schema` or a `pg_*` relation |
+| `query-relation` | An application query does not read schema `kernel`, another module's schema, the catalog, `information_schema` or a `pg_*` relation, and a module's query names every table with its schema |
 | `query-layout` | One root `sqlc.yaml`; output directories hold only `db.go`, `models.go` and `NAME.sql.go`; query and output directories are unique per entry |
 
 The classification adds its own rules to the same run: the declaration rules, the query rules `sealed-query`, `sealed-override` and `operational-flow`, and the catalog rule `class-catalogue`. They are in [The classification checks](../internals/classification/checks.md).

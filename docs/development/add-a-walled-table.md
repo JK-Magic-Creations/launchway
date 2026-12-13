@@ -55,7 +55,7 @@ The steps use a module named `notes` with a table `notes.notes`. The module `exa
 | Gate | Rule or test | What it refuses |
 |---|---|---|
 | `arch` | `scope-column` | A table without `org_id uuid NOT NULL` as its first column that is not a listed global table |
-| `arch` | `row-security`, `policy-exact`, `wall-form` | A walled table without enabled and forced row-level security, with another policy, or a call to `kernel.wall` that is not `SELECT kernel.wall('schema.table')` |
+| `arch` | `row-security`, `policy-exact`, `wall-form`, `wall-mark` | A walled table without enabled and forced row-level security, with another policy, without the four triggers of the mark `kernel.wall` gives it, or a call to `kernel.wall` that is not `SELECT kernel.wall('schema.table')` |
 | `arch` | `walled-id` | A walled table without a `uuid` column `id` in its primary key |
 | `arch` | `scoped-index`, `scoped-unique-index`, `scoped-foreign-key` | An index or unique index not starting with `org_id`; a reference that omits it |
 | `arch` | `query-relation`, `query-call`, `query-kind` | A query that reads schema `kernel`, calls `current_setting`, `set_config` or a function outside the application list, or is not a `SELECT`, `INSERT`, `UPDATE` or `DELETE` |

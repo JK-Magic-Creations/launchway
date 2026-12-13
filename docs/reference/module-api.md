@@ -43,7 +43,7 @@ The tables list the exported identifiers of `kernel/module` (in `kernel/module/m
 | `Err` | type | The error type of the part; match with `errors.Is` |
 | `ErrBadStart` | error | `Begin` without what a unit needs, or in a unit's transaction |
 | `ErrBookkeeping` | error | A declaration of bookkeeping that is not allowed |
-| `ErrNotCounted` | error | The database does not count the rows a transaction writes |
+| `ErrNotMarked` | error | A table behind the wall lacks the triggers that mark a write |
 | `ErrNotYourKind` | error | `Record` of a kind of another module |
 | `ErrReadOnly` | error | `Record` in a read-only unit |
 | `ErrUnitEnded` | error | A use of a unit, or of its transaction, after its work |
