@@ -227,6 +227,38 @@ func checkClosureContext(s *source, r rule) []hit {
 	return out
 }
 
+// checkEveryCallback refuses a function given to the periodic primitive that waits for a retry (For, Backoff, Jitter), and an
+// argument that is not a function written in place, which no rule could read.
+func checkEveryCallback(s *source, r rule) []hit {
+	if s.info == nil {
+		return nil
+	}
+	var out []hit
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || !slices.Contains(r.Targets, s.keyOf(s.info.Uses[calleeIdent(ast.Unparen(call.Fun))])) || len(call.Args) == 0 {
+			return true
+		}
+		last := ast.Unparen(call.Args[len(call.Args)-1])
+		lit, isLit := last.(*ast.FuncLit)
+		if !isLit {
+			out = append(out, hit{last.Pos(), "the function given to Every is not written in place"})
+			return true
+		}
+		ast.Inspect(lit.Body, func(m ast.Node) bool {
+			if id, isID := m.(*ast.Ident); isID {
+				switch s.keyOf(s.info.Uses[id]) {
+				case "//kernel/wait.For", "//kernel/wait.Backoff", "//kernel/wait.Jitter":
+					out = append(out, hit{id.Pos(), "the function given to Every waits for a retry"})
+				}
+			}
+			return true
+		})
+		return true
+	})
+	return out
+}
+
 // outsideContexts are the places in a function literal that name a context declared outside it or make a root one.
 func (s *source) outsideContexts(lit *ast.FuncLit) []hit {
 	var out []hit

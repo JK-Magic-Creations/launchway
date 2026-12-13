@@ -68,5 +68,5 @@ func TestJitterStaysBetweenHalfAndWhole(t *testing.T) {
 }
 
 func TestSurfaceIsPinned(t *testing.T) {
-	testlib.PinSurface(t, ".", []string{"Backoff", "ErrNoReason", "For", "Jitter"})
+	testlib.PinSurface(t, ".", []string{"Backoff", "Beat", "Beat.Stop", "Beat.Ticks", "ErrNoPeriod", "ErrNoReason", "Every", "EveryOn", "FakePacer", "FakePacer.Advance", "FakePacer.Beat", "FakePacer.Beats", "For", "Jitter", "NewFakePacer", "Pacer", "Pacer.Beat", "Real"})
 }

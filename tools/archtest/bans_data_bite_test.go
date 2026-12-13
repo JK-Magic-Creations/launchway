@@ -200,12 +200,15 @@ var tenancyFixtures = []dataFixture{
 
 // waitFixture is a tree with the waiting part, so the fixtures can use what the rule about retries names.
 var waitFixture = map[string]string{
-	"kernel/wait/w.go": "package wait\n\nfunc For() {}\n\nfunc Backoff() {}\n\nfunc Jitter() {}\n",
+	"kernel/wait/w.go": "package wait\n\nfunc For() {}\n\nfunc Backoff() {}\n\nfunc Jitter() {}\n\nfunc Every(args ...any) {}\n",
 }
 
 // The background work of the kernel is the jobs part's: a retry delay, a wait that is a retry loop, and the read of the whole
 // round all stay in the few places that own them.
 var jobsFixtures = []dataFixture{
+	tf("a periodic function that waits for a retry", "kernel/data/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Every(func() { wait.Backoff() }) }\n", "every-no-retry", waitFixture),
+	tf("a periodic function that is not written in place", "kernel/data/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc g() {}\n\nfunc f() { wait.Every(g) }\n", "every-no-retry", waitFixture),
+	tf("a periodic function written in place that does its work", "kernel/data/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Every(func() {}) }\n", "", waitFixture),
 	tf("a back-off written by hand in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Backoff() }\n", "retry-loop", waitFixture),
 	tf("a jitter in the request path", "kernel/api/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Jitter() }\n", "retry-loop", waitFixture),
 	tf("a wait inside a retry loop in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() {\n\tfor range 3 {\n\t\twait.For()\n\t}\n}\n", "retry-loop", waitFixture),

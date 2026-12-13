@@ -2,6 +2,10 @@
 // its context ends, so shutdown and deadlines are never held up by a sleeping
 // goroutine, and a wait with no stated reason is refused. The random spread that
 // keeps retries from arriving together is made here too.
+//
+// Periodic work that is not a retry (the heartbeat of a stream) uses Every. Its shape cannot express a retry: the function it runs
+// returns nothing, the period is fixed and a run that outlasts the period makes the missed ticks be skipped. A loop that waits
+// and tries again after a failure uses For, Backoff and Jitter, in the code that is allowed to, or is a job.
 package wait
 
 import (
