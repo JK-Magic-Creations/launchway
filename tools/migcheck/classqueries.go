@@ -370,38 +370,40 @@ func (r *sealedReader) positions(n *pg.SelectStmt) {
 		targets = targets.Larg
 	}
 	places, sure := r.places(targets)
-	var check func(clause string, node *pg.Node)
-	check = func(clause string, node *pg.Node) {
-		if set := node.GetGroupingSet(); set != nil {
-			for _, inner := range set.Content {
-				check(clause, inner)
-			}
-			return
-		}
-		if node.GetSortBy() != nil {
-			node = node.GetSortBy().Node
-		}
-		v, ok := node.GetAConst().GetVal().(*pg.A_Const_Ival)
-		if !ok {
-			return
-		}
-		switch at := int(v.Ival.GetIval()); {
-		case at >= 1 && at <= len(places) && places[at-1]:
-			r.add("the rows are %s by place %d of the select list, which is a protected column: they are sorted or compared by it", clause, at)
-		case !sure && len(r.rows) > 0:
-			r.add("the rows are %s by place %d of a select list with a star whose columns cannot be told, over a table with a protected column: name the column", clause, at)
-		}
-	}
 	for _, s := range n.SortClause {
-		check("ordered", s)
+		r.place("ordered", s, places, sure)
 	}
 	for _, g := range n.GroupClause {
-		check("grouped", g)
+		r.place("grouped", g, places, sure)
 	}
 	for _, d := range n.DistinctClause {
 		if d != nil && d.Node != nil {
-			check("made distinct", d)
+			r.place("made distinct", d, places, sure)
 		}
+	}
+}
+
+// place refuses one item of ORDER BY, GROUP BY or DISTINCT ON that is the place of a protected column, looking inside a grouping
+// set.
+func (r *sealedReader) place(clause string, node *pg.Node, places []bool, sure bool) {
+	if set := node.GetGroupingSet(); set != nil {
+		for _, inner := range set.Content {
+			r.place(clause, inner, places, sure)
+		}
+		return
+	}
+	if node.GetSortBy() != nil {
+		node = node.GetSortBy().Node
+	}
+	v, ok := node.GetAConst().GetVal().(*pg.A_Const_Ival)
+	if !ok {
+		return
+	}
+	switch at := int(v.Ival.GetIval()); {
+	case at >= 1 && at <= len(places) && places[at-1]:
+		r.add("the rows are %s by place %d of the select list, which is a protected column: they are sorted or compared by it", clause, at)
+	case !sure && len(r.rows) > 0:
+		r.add("the rows are %s by place %d of a select list with a star whose columns cannot be told, over a table with a protected column: name the column", clause, at)
 	}
 }
 
