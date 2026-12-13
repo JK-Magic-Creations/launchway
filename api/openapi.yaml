@@ -2090,7 +2090,7 @@ paths:
         - audit
       operationId: listAuditTrail
       summary: Search the audit trail of an Organization
-      description: Returns a page of the entries of the Organization's audit trail, newest first, with a cursor for the next page. A search covers one time range of the thirteen months that can be searched (by default all of them) and at most one of kind, actor, target and request. A page of a request looks at no more than two thousand entries, so it can hold fewer than asked for, or none, and still have a next page. Private fields are never in the list. The read is recorded in the trail.
+      description: Returns a page of the entries of the Organization's audit trail, newest first, with a cursor for the next page. A search covers one time range of the thirteen months that can be searched (by default all of them) and at most one of kind, actor, target and request. Every page looks at no more than two thousand entries of the index of its filter (or of the trail), so a page can hold fewer than asked for, or none, and still have a next page; the next page always starts below the last, so paging always ends. Private fields are never in the list. The read is recorded in the trail.
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Cursor'
@@ -2121,8 +2121,8 @@ paths:
           required: false
           schema:
             type: string
-            maxLength: 128
-            pattern: ^[A-Za-z0-9._:-]+$
+            format: uuid
+            maxLength: 36
       responses:
         "200":
           description: A page of entries, newest first.

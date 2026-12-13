@@ -37,7 +37,7 @@ type seeded struct {
 // seed writes two entries a month for each Organization from January 2027 (archived at now) to February 2028.
 func seed(w *world) seeded {
 	w.t.Helper()
-	s := seeded{actor: uuid.New(), target: uuid.New(), request: "req-" + uuid.NewString()}
+	s := seeded{actor: uuid.New(), target: uuid.New(), request: uuid.NewString()}
 	write := func(scope tenancy.Scope, mine bool) []uuid.UUID {
 		var es []ledgerfix.Entry
 		offset := uint32(500) // the ids of the two Organizations differ, as ids made by two writers do
@@ -404,6 +404,8 @@ func TestTheFiltersAndTheWindowOfASearch(t *testing.T) {
 		"a page too large":       {"limit=201", http.StatusBadRequest, "invalid_request"},
 		"an empty page":          {"limit=0", http.StatusBadRequest, "invalid_request"},
 		"a long request":         {"request=" + strings.Repeat("r", 129), http.StatusBadRequest, "invalid_request"},
+		"a request of words":     {"request=my-own-words", http.StatusBadRequest, "invalid_request"},
+		"a nil request":          {"request=" + uuid.Nil.String(), http.StatusBadRequest, "invalid_request"},
 		"a time that is not":     {"from=yesterday", http.StatusBadRequest, "invalid_request"},
 		"a nil actor":            {"actor=" + uuid.Nil.String(), http.StatusBadRequest, "invalid_request"},
 	} {

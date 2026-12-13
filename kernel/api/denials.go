@@ -40,7 +40,7 @@ func countFields() []entry.Field {
 func ReadFields() []entry.Field {
 	return []entry.Field{
 		{Name: "filter_kind", Type: entry.FieldString, Max: 64}, {Name: "filter_actor", Type: entry.FieldUUID},
-		{Name: "filter_target", Type: entry.FieldUUID}, {Name: "filter_request", Type: entry.FieldString, Max: 128}, {Name: "from", Type: entry.FieldTime}, {Name: "until", Type: entry.FieldTime},
+		{Name: "filter_target", Type: entry.FieldUUID}, {Name: "filter_request", Type: entry.FieldUUID}, {Name: "from", Type: entry.FieldTime}, {Name: "until", Type: entry.FieldTime},
 		{Name: "limit", Type: entry.FieldInt},
 	}
 }

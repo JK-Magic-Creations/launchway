@@ -233,7 +233,7 @@ func searched(q records.Query) map[string]any {
 	case q.Target != uuid.Nil:
 		f["filter_target"] = q.Target
 	case q.Request != "":
-		f["filter_request"] = q.Request
+		f["filter_request"] = uuid.MustParse(q.Request)
 	}
 	return f
 }
@@ -263,9 +263,14 @@ func (m Module) query(call *api.Call) (records.Query, error) {
 			*f.to = id
 		}
 	}
+	// A request is named by the id the server made for it (or a job's): nothing a caller chose is kept in the read's entry.
 	if text, ok := call.Query("request"); ok {
 		named++
-		q.Request = text
+		id, err := uuid.Parse(text)
+		if err != nil || id == uuid.Nil {
+			return q, invalid("request", "is not the id of a request")
+		}
+		q.Request = id.String()
 	}
 	if named > 1 {
 		return q, invalid("kind", "a search names at most one of kind, actor, target and request")

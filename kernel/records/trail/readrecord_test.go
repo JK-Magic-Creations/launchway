@@ -153,3 +153,23 @@ func TestANameKeptForAnOrganizationThatDoesNotExistYetAnswersAsUnknown(t *testin
 		t.Errorf("a kept name: %d %s; an unknown one: %d %s", kept.status, kept.body, unknown.status, unknown.body)
 	}
 }
+
+// A read by request keeps the request's id in its entry, as an id; every fact a read may keep is an id, a time, a number or a
+// declared kind, never text the caller wrote.
+func TestARecordedReadKeepsOnlyIdsAndDeclaredValuesOfWhatWasSearched(t *testing.T) {
+	w := newWorld(t)
+	req := uuid.New()
+	if r := w.get("/v1/organizations/acme/audit-trail?request="+req.String(), "auditor"); r.status != http.StatusOK {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	reads := w.recordedReads(w.acme)
+	if len(reads) != 1 || factsOf(t, reads[0])["filter_request"] != req.String() {
+		t.Fatalf("the read by request was recorded as %+v", reads)
+	}
+	for _, f := range api.ReadFields() {
+		closed := f.Type == entry.FieldUUID || f.Type == entry.FieldTime || f.Type == entry.FieldInt || f.Name == "filter_kind"
+		if !closed {
+			t.Errorf("the fact %s of a read may hold text a caller wrote (%v)", f.Name, f.Type)
+		}
+	}
+}
