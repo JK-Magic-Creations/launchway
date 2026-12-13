@@ -256,10 +256,7 @@ func TestEveryStatementOfAReadOfTheInstallationsTrailReadsOnlyWhatItReturns(t *t
 					if name == "an hour" && want == 1 {
 						want = 0
 					}
-					index := data.PartitionIndexName("cell_entries_2027_08", c.index)
-					if plan.Returned != want || plan.Read != want || plan.Discarded != 0 || plan.Sorted != 0 || len(plan.SeqScans) != 0 || plan.JIT ||
-						len(plan.Indexes) != 1 || plan.Indexes[0] != index || len(plan.Touched) > 1 ||
-						len(plan.Touched) == 1 && plan.Touched[0] != "cell_entries_2027_08" || plan.Buffers > 4+2*51 {
+					if !walksOnly(plan, "cell_entries_2027_08", c.index, want) {
 						t.Errorf("%s, %s, %s, %s: read %d, sorted %d, returned %d, want %d; touched %v, %d buffers", stats, mode, c.name, name, plan.Read, plan.Sorted, plan.Returned, want, plan.Touched, plan.Buffers)
 					}
 				}
@@ -270,4 +267,18 @@ func TestEveryStatementOfAReadOfTheInstallationsTrailReadsOnlyWhatItReturns(t *t
 	if plan.Read != 1 || len(plan.Indexes) != 1 || plan.Indexes[0] != "cell_entries_2027_08_pkey" {
 		t.Errorf("by id: read %d by %v", plan.Read, plan.Indexes)
 	}
+}
+
+// walksOnly is whether a plan walked only the given index of the given partition, read exactly the want rows it returned, sorted
+// and discarded nothing, compiled nothing, and stayed within the buffers of a page of 51: 4 + 2 for each row.
+func walksOnly(plan testlib.Plan, partition, index string, want int64) bool {
+	switch {
+	case plan.Returned != want || plan.Read != want || plan.Discarded != 0 || plan.Sorted != 0 || len(plan.SeqScans) != 0 || plan.JIT:
+		return false
+	case len(plan.Indexes) != 1 || plan.Indexes[0] != data.PartitionIndexName(partition, index):
+		return false
+	case len(plan.Touched) > 1 || len(plan.Touched) == 1 && plan.Touched[0] != partition:
+		return false
+	}
+	return plan.Buffers <= 4+2*51
 }

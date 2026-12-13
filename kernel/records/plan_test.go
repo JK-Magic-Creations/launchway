@@ -177,44 +177,63 @@ func (s skewed) walk(t *testing.T, mode testlib.PlanMode, org uuid.UUID, f filte
 // Every statement of every read, for every filter (rare, absent and common values) and the whole trail, over the thirteen
 // searchable months and over one hour, for a large and a tiny Organization, with no statistics and with fresh ones, planned for
 // any value and for its values, reads only the rows it returns from one partition, within the stated buffers; no read touches an
-// archived month; and a read runs at most one statement for each month of its window. No planner setting is changed.
+// archived month; and a read runs at most one statement for each month of its window. Each runs held to its indexes, as the
+// program's reads are.
 func TestEveryStatementOfAReadReadsOnlyWhatItReturnsFromOneMonth(t *testing.T) {
 	s := newSkewed(t)
+	for _, stats := range []string{"no statistics", "fresh statistics"} {
+		if stats == "fresh statistics" {
+			testlib.Analyze(t, s.w.url, "kernel.record_entries")
+		}
+		for _, c := range readCases(t, s) {
+			t.Run(stats+"/"+c.name, func(t *testing.T) {
+				ran := s.walk(t, c.mode, c.org, c.f, c.from, c.until)
+				most := len(records.Months(c.from, c.until, nil))
+				if ran > most || most > records.MaxMonths {
+					t.Errorf("%d statements for %d months", ran, most)
+				}
+				if c.org == s.big && c.f.common && c.whole && ran != 1 {
+					t.Errorf("a common value took %d statements: the first month fills the page", ran)
+				}
+			})
+		}
+	}
+}
+
+// readCase is one read of the matrix: a plan mode, an Organization, a filter and a window.
+type readCase struct {
+	name        string
+	mode        testlib.PlanMode
+	org         uuid.UUID
+	f           filter
+	from, until time.Time
+	whole       bool // the window is every searchable month
+}
+
+// readCases are the reads of the matrix, for each plan mode, Organization, filter and window. The tiny Organization's rare and
+// absent values are the large one's absent ones, so it is read only by its common values and the whole trail.
+func readCases(t *testing.T, s skewed) []readCase {
+	t.Helper()
 	full, fullUntil, err := records.Window(s.now, time.Time{}, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	hour := month(2027, 8).Add(240 * time.Hour)
-	windows := []struct {
-		name        string
-		from, until time.Time
-	}{{"thirteen months", full, fullUntil}, {"one hour", hour, hour.Add(time.Hour)}}
-	for _, stats := range []string{"no statistics", "fresh statistics"} {
-		if stats == "fresh statistics" {
-			testlib.Analyze(t, s.w.url, "kernel.record_entries")
-		}
-		for _, mode := range []testlib.PlanMode{testlib.Generic, testlib.Custom} {
-			for _, org := range []uuid.UUID{s.big, s.tiny} {
-				for _, f := range s.filters() {
-					if org == s.tiny && f.value != "" && !f.common {
-						continue // the tiny Organization's rare and absent values are the large one's absent ones
-					}
-					for _, win := range windows {
-						t.Run(fmt.Sprintf("%s/%s/%s/%s/%s", stats, mode, orgName(s, org), f.name, win.name), func(t *testing.T) {
-							ran := s.walk(t, mode, org, f, win.from, win.until)
-							most := len(records.Months(win.from, win.until, nil))
-							if ran > most || most > records.MaxMonths {
-								t.Errorf("%d statements for %d months", ran, most)
-							}
-							if org == s.big && f.common && win.name == "thirteen months" && ran != 1 {
-								t.Errorf("a common value took %d statements: the first month fills the page", ran)
-							}
-						})
-					}
+	windows := []readCase{{name: "thirteen months", from: full, until: fullUntil, whole: true}, {name: "one hour", from: hour, until: hour.Add(time.Hour)}}
+	var out []readCase
+	for _, mode := range []testlib.PlanMode{testlib.Generic, testlib.Custom} {
+		for _, org := range []uuid.UUID{s.big, s.tiny} {
+			for _, f := range s.filters() {
+				if org == s.tiny && f.value != "" && !f.common {
+					continue
+				}
+				for _, w := range windows {
+					out = append(out, readCase{name: fmt.Sprintf("%s/%s/%s/%s", mode, orgName(s, org), f.name, w.name), mode: mode, org: org, f: f, from: w.from, until: w.until, whole: w.whole})
 				}
 			}
 		}
 	}
+	return out
 }
 
 func orgName(s skewed, org uuid.UUID) string {

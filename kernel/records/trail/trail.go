@@ -412,31 +412,11 @@ func (m Module) listInstallation(ctx context.Context, call *api.Call, _ api.None
 	if err != nil {
 		return InstallationPage{}, err
 	}
-	q := tenancy.TrailQuery{Limit: limitOf(page.Limit)}
-	if text, ok := call.Query("kind"); ok {
-		if !slices.ContainsFunc(m.cfg.InstallationKinds, func(k tenancy.TrailKind) bool { return k.Kind == text }) {
-			return InstallationPage{}, invalid("kind", "names no kind of entry of the installation's trail")
-		}
-		if !m.cfg.Searches.InstallationKind {
-			return InstallationPage{}, notReady("kind")
-		}
-		q.Kind = text
+	q, err := m.installationFilter(call)
+	if err != nil {
+		return InstallationPage{}, err
 	}
-	for _, f := range []struct {
-		name string
-		to   *uuid.UUID
-	}{{"organization", &q.Organization}, {"operator", &q.Operator}} {
-		if text, ok := call.Query(f.name); ok {
-			id, perr := uuid.Parse(text)
-			if perr != nil || id == uuid.Nil {
-				return InstallationPage{}, invalid(f.name, "is not an id")
-			}
-			*f.to = id
-		}
-	}
-	if q.Kind != "" && q.Organization != uuid.Nil || q.Kind != "" && q.Operator != uuid.Nil || q.Organization != uuid.Nil && q.Operator != uuid.Nil {
-		return InstallationPage{}, invalid("kind", "a search names at most one of kind, organization and operator")
-	}
+	q.Limit = limitOf(page.Limit)
 	from, until, err := window(call)
 	if err != nil {
 		return InstallationPage{}, err
@@ -462,6 +442,36 @@ func (m Module) listInstallation(ctx context.Context, call *api.Call, _ api.None
 		out.NextCursor, err = page.Next(positionOf(records.Position{At: read.Next.At, ID: read.Next.ID}))
 	}
 	return out, err
+}
+
+// installationFilter reads the one filter a read of the installation's trail may name: a kind, an Organization or an operator.
+func (m Module) installationFilter(call *api.Call) (tenancy.TrailQuery, error) {
+	var q tenancy.TrailQuery
+	if text, ok := call.Query("kind"); ok {
+		if !slices.ContainsFunc(m.cfg.InstallationKinds, func(k tenancy.TrailKind) bool { return k.Kind == text }) {
+			return tenancy.TrailQuery{}, invalid("kind", "names no kind of entry of the installation's trail")
+		}
+		if !m.cfg.Searches.InstallationKind {
+			return tenancy.TrailQuery{}, notReady("kind")
+		}
+		q.Kind = text
+	}
+	for _, f := range []struct {
+		name string
+		to   *uuid.UUID
+	}{{"organization", &q.Organization}, {"operator", &q.Operator}} {
+		if text, ok := call.Query(f.name); ok {
+			id, perr := uuid.Parse(text)
+			if perr != nil || id == uuid.Nil {
+				return tenancy.TrailQuery{}, invalid(f.name, "is not an id")
+			}
+			*f.to = id
+		}
+	}
+	if q.Kind != "" && q.Organization != uuid.Nil || q.Kind != "" && q.Operator != uuid.Nil || q.Organization != uuid.Nil && q.Operator != uuid.Nil {
+		return tenancy.TrailQuery{}, invalid("kind", "a search names at most one of kind, organization and operator")
+	}
+	return q, nil
 }
 
 func (m Module) getInstallation(ctx context.Context, call *api.Call, _ api.None) (InstallationEntry, error) {

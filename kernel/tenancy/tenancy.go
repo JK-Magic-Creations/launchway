@@ -74,11 +74,11 @@ func TrailKinds() []TrailKind { return core.TrailKinds() }
 // MaxTrailMonths is the most months one read of the installation's trail walks.
 const MaxTrailMonths = core.MaxTrailMonths
 
-// TrailMonth is one month of a read of the installation's trail, and TrailPosition where an entry stands in its order.
-type (
-	TrailMonth    = core.TrailMonth
-	TrailPosition = core.TrailPosition
-)
+// TrailMonth is one month of a read of the installation's trail.
+type TrailMonth = core.TrailMonth
+
+// TrailPosition is where an entry of the installation's trail stands in its order.
+type TrailPosition = core.TrailPosition
 
 // InstallationTrail reads the installation's trail for an operator. A Cell is one (kernel/tenancy/admin); the server's wiring
 // hands it to the part that serves the reads, which cannot name a Cell. Every read is recorded in the trail itself, in the

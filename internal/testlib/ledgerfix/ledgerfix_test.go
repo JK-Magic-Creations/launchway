@@ -39,7 +39,7 @@ func TestTheEntriesAreWrittenInTheMonthsGiven(t *testing.T) {
 	}, ledgerfix.Private{ID: ledgerfix.IDAt(at, 1), TxnAt: at, Subject: operator, Sealed: sealedShape()})
 	var page records.Page
 	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (rerr error) {
-		page, rerr = records.Read(ctx, tx, scope, records.Query{})
+		page, rerr = records.Read(ctx, tx, scope, records.Query{From: at, Until: at.AddDate(0, 2, 0)})
 		return rerr
 	})
 	if err != nil || len(page.Rows) != 2 || page.Rows[0].ID != ids[1] || !page.Rows[0].TxnAt.Equal(at.AddDate(0, 1, 0)) || page.Rows[1].Request != "req-1" {

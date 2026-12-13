@@ -2,7 +2,8 @@ package records_test
 
 // The call table of the wall suite for the queries of the ledger: tools/walltable writes such a table next to a queries package,
 // and the same text is kept here, in a test file, because a kernel package may not import the test helpers from code that ships.
-// TestTheCallTableNamesEveryQuery fails when a query is added to the package and not to the table.
+// TestTheCallTableNamesEveryQuery fails when a query is added to the package and not to the table. The rows of the entry
+// statements have the same fields, so each is collected as the row of ListEntries.
 
 import (
 	"context"
@@ -151,22 +152,7 @@ func collectrecordsdbGetEntryParams(dst *[]string, v recordsdb.GetEntryParams) {
 }
 
 func collectrecordsdbGetEntryRow(dst *[]string, v recordsdb.GetEntryRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.PrivateCommit)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbListEntriesRow(dst, recordsdb.ListEntriesRow(v))
 }
 
 func makerecordsdbGetPrivateParams(v call.Values) recordsdb.GetPrivateParams {
@@ -271,22 +257,7 @@ func collectrecordsdbListEntriesOfActorParams(dst *[]string, v recordsdb.ListEnt
 }
 
 func collectrecordsdbListEntriesOfActorRow(dst *[]string, v recordsdb.ListEntriesOfActorRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.PrivateCommit)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbListEntriesRow(dst, recordsdb.ListEntriesRow(v))
 }
 
 func makerecordsdbListEntriesOfKindParams(v call.Values) recordsdb.ListEntriesOfKindParams {
@@ -305,22 +276,7 @@ func collectrecordsdbListEntriesOfKindParams(dst *[]string, v recordsdb.ListEntr
 }
 
 func collectrecordsdbListEntriesOfKindRow(dst *[]string, v recordsdb.ListEntriesOfKindRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.PrivateCommit)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbListEntriesRow(dst, recordsdb.ListEntriesRow(v))
 }
 
 func makerecordsdbListEntriesOfRequestParams(v call.Values) recordsdb.ListEntriesOfRequestParams {
@@ -339,22 +295,7 @@ func collectrecordsdbListEntriesOfRequestParams(dst *[]string, v recordsdb.ListE
 }
 
 func collectrecordsdbListEntriesOfRequestRow(dst *[]string, v recordsdb.ListEntriesOfRequestRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.PrivateCommit)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbListEntriesRow(dst, recordsdb.ListEntriesRow(v))
 }
 
 func makerecordsdbListEntriesOfTargetParams(v call.Values) recordsdb.ListEntriesOfTargetParams {
@@ -373,22 +314,7 @@ func collectrecordsdbListEntriesOfTargetParams(dst *[]string, v recordsdb.ListEn
 }
 
 func collectrecordsdbListEntriesOfTargetRow(dst *[]string, v recordsdb.ListEntriesOfTargetRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.PrivateCommit)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbListEntriesRow(dst, recordsdb.ListEntriesRow(v))
 }
 
 func collectrecordsdbMonthsEndRow(dst *[]string, v recordsdb.MonthsEndRow) {

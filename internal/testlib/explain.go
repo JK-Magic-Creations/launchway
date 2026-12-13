@@ -124,14 +124,7 @@ func Analyze(t testing.TB, appURL, table string) {
 	if len(parts) > 2 || slices.Contains(parts, "") {
 		t.Fatalf("analyze: %q is not a table name", table)
 	}
-	pool, err := pgxpool.New(t.Context(), OwnerURL(t, appURL))
-	if err != nil {
-		t.Fatalf("connect as the owner: %v", err)
-	}
-	defer pool.Close()
-	if _, err = pool.Exec(t.Context(), explainStatement(t, "analyze", pgx.Identifier(parts).Sanitize())); err != nil {
-		t.Fatalf("analyze %s: %v", table, err)
-	}
+	asOwner(t, appURL, "analyze", parts)
 }
 
 // DropIndex drops an index of the test's database, as its owner: for a test of what the program does while an index the step
@@ -142,13 +135,19 @@ func DropIndex(t testing.TB, appURL, index string) {
 	if len(parts) != 2 || slices.Contains(parts, "") {
 		t.Fatalf("drop index: %q is not a schema and an index", index)
 	}
+	asOwner(t, appURL, "dropindex", parts)
+}
+
+// asOwner runs the named statement of explainsql on the name given, quoted, as the owner of the database of appURL.
+func asOwner(t testing.TB, appURL, statement string, name []string) {
+	t.Helper()
 	pool, err := pgxpool.New(t.Context(), OwnerURL(t, appURL))
 	if err != nil {
 		t.Fatalf("connect as the owner: %v", err)
 	}
 	defer pool.Close()
-	if _, err = pool.Exec(t.Context(), explainStatement(t, "dropindex", pgx.Identifier(parts).Sanitize())); err != nil {
-		t.Fatalf("drop the index %s: %v", index, err)
+	if _, err = pool.Exec(t.Context(), explainStatement(t, statement, pgx.Identifier(name).Sanitize())); err != nil {
+		t.Fatalf("%s %s: %v", statement, strings.Join(name, "."), err)
 	}
 }
 

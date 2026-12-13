@@ -91,14 +91,14 @@ func (c *Cell) ReadTrail(ctx context.Context, q TrailQuery) (TrailPage, error) {
 			return err
 		}
 		month := cellMonth(ctx, tenancydb.New(tx), q)
-		for _, m := range q.Months {
-			got, err := month(m, q.Limit+1-int32(len(rows)))
+		for need, i := q.Limit+1, 0; need > 0 && i < len(q.Months); i++ {
+			got, err := month(q.Months[i], need)
 			if err != nil {
 				return err
 			}
 			rows = append(rows, got...)
-			if len(rows) > int(q.Limit) {
-				break
+			for range got { // a month's statement returns at most need rows
+				need--
 			}
 		}
 		return nil
