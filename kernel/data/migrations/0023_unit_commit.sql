@@ -44,12 +44,18 @@ BEGIN
         PERFORM pg_catalog.set_config('launchway.unit_written', pg_catalog.ltrim(seen || ',' || TG_ARGV[0], ','), true);
     END IF;
     IF nullif(pg_catalog.current_setting('launchway.org', true), '') IS NULL
-        OR pg_catalog.current_setting('launchway.unit', true) IS DISTINCT FROM 'on'
-        OR TG_ARGV[0] IN ('kernel.record_entries', 'kernel.record_private')
-        OR pg_catalog.strpos(',' || coalesce(pg_catalog.current_setting('launchway.unit_kept', true), '') || ',', ',' || TG_ARGV[0] || ',') > 0
-        OR (TG_OP = 'DELETE' AND EXISTS (SELECT FROM kernel.organizations o
-            WHERE o.id = nullif(pg_catalog.current_setting('launchway.org', true), '')::uuid AND o.state = 'deleting')) THEN
+        OR pg_catalog.current_setting('launchway.unit', true) IS DISTINCT FROM 'on' THEN
         RETURN NULL;
+    END IF;
+    IF TG_ARGV[0] IN ('kernel.record_entries', 'kernel.record_private')
+        OR pg_catalog.strpos(',' || coalesce(pg_catalog.current_setting('launchway.unit_kept', true), '') || ',', ',' || TG_ARGV[0] || ',') > 0 THEN
+        RETURN NULL;
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        IF EXISTS (SELECT FROM kernel.organizations o
+            WHERE o.id = nullif(pg_catalog.current_setting('launchway.org', true), '')::uuid AND o.state = 'deleting') THEN
+            RETURN NULL;
+        END IF;
     END IF;
     seen := coalesce(pg_catalog.current_setting('launchway.unit_unrecorded', true), '');
     IF pg_catalog.strpos(',' || seen || ',', ',' || TG_ARGV[0] || ',') = 0 THEN
@@ -88,6 +94,7 @@ SET search_path = pg_catalog
 AS $commit$
 DECLARE
     unrecorded text := coalesce(pg_catalog.current_setting('launchway.unit_unrecorded', true), '');
+    own boolean;
 BEGIN
     PERFORM pg_catalog.set_config('launchway.unit_queued', '', true);
     IF coalesce(pg_catalog.current_setting('launchway.unit_recorded', true), '') <> '' THEN
@@ -99,10 +106,15 @@ BEGIN
     END IF;
     IF pg_catalog.strpos(',' || unrecorded || ',', ',' || TG_ARGV[0] || ',') = 0
         AND TG_ARGV[0] NOT IN ('kernel.record_entries', 'kernel.record_private')
-        AND pg_catalog.strpos(',' || coalesce(pg_catalog.current_setting('launchway.unit_kept', true), '') || ',', ',' || TG_ARGV[0] || ',') = 0
-        AND NOT (TG_OP = 'DELETE' AND EXISTS (SELECT FROM kernel.organizations o
-            WHERE o.id = nullif(pg_catalog.current_setting('launchway.org', true), '')::uuid AND o.state = 'deleting')) THEN
-        unrecorded := pg_catalog.ltrim(unrecorded || ',' || TG_ARGV[0], ',');
+        AND pg_catalog.strpos(',' || coalesce(pg_catalog.current_setting('launchway.unit_kept', true), '') || ',', ',' || TG_ARGV[0] || ',') = 0 THEN
+        own := true;
+        IF TG_OP = 'DELETE' THEN
+            own := NOT EXISTS (SELECT FROM kernel.organizations o
+                WHERE o.id = nullif(pg_catalog.current_setting('launchway.org', true), '')::uuid AND o.state = 'deleting');
+        END IF;
+        IF own THEN
+            unrecorded := pg_catalog.ltrim(unrecorded || ',' || TG_ARGV[0], ',');
+        END IF;
     END IF;
     IF unrecorded <> '' THEN
         RAISE EXCEPTION 'the transaction changed data and recorded nothing'

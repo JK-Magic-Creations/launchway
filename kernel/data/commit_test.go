@@ -144,7 +144,7 @@ func TestTheErasureOfAnOrganizationCommitsUnrecorded(t *testing.T) {
 }
 
 // BenchmarkTheCheckAtCommit measures what the check at commit costs a unit's transaction that writes and records: the same
-// transaction (bind, write, one entry, COMMIT) on two tables behind the wall that differ only in the deferred trigger, one row in
+// transaction (bind, one entry, write, COMMIT) on two tables behind the wall that differ only in the deferred trigger, one row in
 // one statement, a thousand statements of one row, and ten thousand rows in one statement. The difference is the trigger's
 // condition, evaluated for each row, and the one check queued for the transaction and run at its COMMIT.
 func BenchmarkTheCheckAtCommit(b *testing.B) {
@@ -197,7 +197,9 @@ var benchTables = []string{
 	"DROP TRIGGER unit_commit ON probe.unchecked",
 }
 
-// timeUnit times one unit's transaction that fills table and records one entry, from its binding to its COMMIT.
+// timeUnit times one unit's transaction that records one entry and fills table, from its binding to its COMMIT. The entry comes
+// first because a write to the table without the check, with none queued and nothing recorded, is refused at once; the check at
+// commit reads the same marks either way.
 func timeUnit(b *testing.B, pool *pgxpool.Pool, org uuid.UUID, fill, table string) time.Duration {
 	b.Helper()
 	start := time.Now()
@@ -211,11 +213,11 @@ func timeUnit(b *testing.B, pool *pgxpool.Pool, org uuid.UUID, fill, table strin
 		args []any
 	}{
 		{bindChecked, []any{data.OrgSetting, org.String(), data.UnitSetting, unitOn, data.UnitKeptSetting, noBookkeeping}},
-		{fmt.Sprintf(fill, table), nil},
 		{recordEntry, []any{org, "probe.noted"}},
+		{fmt.Sprintf(fill, table), nil},
 	}
 	if !strings.HasPrefix(fill, "DO") {
-		steps[1].args = []any{org}
+		steps[2].args = []any{org}
 	}
 	for _, s := range steps {
 		if _, err := tx.Exec(b.Context(), s.sql, s.args...); err != nil {
@@ -230,9 +232,10 @@ func timeUnit(b *testing.B, pool *pgxpool.Pool, org uuid.UUID, fill, table strin
 
 // BenchmarkTheCheckAtCommitOnTheServer measures the same cost on the server alone, with no round trip in it: a block of the
 // server's own language runs a thousand units one after the other in one transaction of the owner that is rolled back, each
-// clearing the marks of a unit, writing one row, marking the unit recorded and running its deferred check at once (SET
-// CONSTRAINTS ... IMMEDIATE, what COMMIT does), on the table with the deferred trigger and on the one without, alternating. Only
-// the block is timed. The difference is what the check adds to a unit's transaction that writes one row.
+// clearing the marks of a unit, marking it recorded, writing one row and running its deferred check at once (SET CONSTRAINTS ...
+// IMMEDIATE, what COMMIT does), on the table with the deferred trigger and on the one without, alternating; the unit is marked
+// recorded before it writes because a write to the table without the check, with none queued and nothing recorded, is refused at
+// once. Only the block is timed. The difference is what the check adds to a unit's transaction that writes one row.
 func BenchmarkTheCheckAtCommitOnTheServer(b *testing.B) {
 	url := testlib.DatabaseURL(b, probe("mark"))
 	cfg, err := pgxpool.ParseConfig(testlib.OwnerURL(b, url))
@@ -256,8 +259,8 @@ func BenchmarkTheCheckAtCommitOnTheServer(b *testing.B) {
 		return fmt.Sprintf(`DO $b$ BEGIN FOR i IN 1..%d LOOP
 PERFORM set_config('launchway.unit_queued', '', true), set_config('launchway.unit_unrecorded', '', true),
     set_config('launchway.unit_recorded', '', true);
-INSERT INTO %s (org_id, id, body) VALUES ('%s', gen_random_uuid(), 'x');
 PERFORM set_config('launchway.unit_recorded', 'on', true);
+INSERT INTO %s (org_id, id, body) VALUES ('%s', gen_random_uuid(), 'x');
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;
 END LOOP; END $b$`, units, table, org)
