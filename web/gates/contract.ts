@@ -278,6 +278,11 @@ function render(yamlText: string): string {
   }
   out += `/** The operations of the contract: what each one takes and answers. */\nexport interface Operations {\n${types.join("")}}\n\n`;
   out += `/** How each operation is called. */\nexport const operations = {\n${specs.join("")}} as const;\n`;
+  const errors = obj(contract["x-launchway-errors"], "x-launchway-errors");
+  const codes = Object.keys(errors)
+    .sort()
+    .map((c) => JSON.stringify(c));
+  out += `\n/** The stable codes of the problems the server answers: the contract's catalogue, x-launchway-errors. */\nexport type ErrorCode = ${codes.join(" | ")};\n`;
   return out;
 }
 
