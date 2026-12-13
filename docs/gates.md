@@ -44,6 +44,7 @@ These are this project's own gates. They bind no one who uses the platform. Refe
 | One list | `TestTheJudgeAndMakeCheckRunTheSameListOfGates` | `GATES` in `Makefile` |
 | Pipeline | `TestPipelineMatchesTheMakefileInRepository` | `.launchway/pipeline.yaml` |
 | Built output | `TestNoBuiltOutputIsTracked` | no tracked program, object, archive (zip, jar, gzip, tar, xz, zstd, bzip2, 7z) or module of bytecode, judged by its first bytes; no image and no file over 1 MB unless `allowedLarge` in `tools/archtest` names it with a reason |
+| Code the gates cannot see | `TestNoCodeIsHiddenFromTheGates` | no tracked assembly, object (`.syso`), C, C++, Objective-C, Fortran or SWIG file, and no Go file that imports `"C"` (cgo): the gates read only Go. `allowedNative` in `tools/archtest` would name an exception with its reason; it names none |
 | Tolerated lists | `TestNoToleratedListsInRepository` | file names, `.golangci.yml`, `quality/`, scripts |
 | Judge script | `TestJudgeAfterARunTouchesNothingARunCouldHaveWritten` | `scripts/ci/judge.sh` |
 | Migrations and queries | `tools/migcheck` | `migrations` of `quality/rules.json` |
