@@ -24,10 +24,13 @@ func BoundTo(ctx context.Context, tx Tx, scope Scope) error {
 	return nil
 }
 
-// Guarded returns a handle on tx that sends a statement only while check returns nil, and otherwise returns check's error in
+// Gate is what a guarded handle asks before each statement (see data.Gate).
+type Gate = data.Gate
+
+// Guarded returns a handle on tx that sends a statement only when gate lets it in, and otherwise returns the gate's error in
 // place of running it. The kernel hands a module a guarded handle, so a handle kept beyond the work it was given for is refused
 // at its next statement instead of reaching a transaction that belongs to other work or to none.
-func Guarded(tx Tx, check func() error) Tx { return data.Guard(tx, check) }
+func Guarded(tx Tx, gate Gate) Tx { return data.Guard(tx, gate) }
 
 // AppendOnlyTables names, with their schema, the tables that only ever grow (the data layer's pinned list): the parts that check
 // them read the names from here, since only the tenancy part reaches the data layer.

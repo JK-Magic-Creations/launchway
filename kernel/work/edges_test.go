@@ -3,6 +3,7 @@ package work_test
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -10,8 +11,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -63,10 +66,9 @@ func TestTheEndCheckSeesCascadesAndPartitions(t *testing.T) {
 	}
 }
 
-// The counts are of attempts, and the check holds to them: an update that matched a row and changed no value is a write the
-// unit did not record, and is refused; an update that matched no row wrote nothing, and passes as no change. (A write rolled
-// back to a savepoint counts too; no unit can open a savepoint: its handle has no Begin and a query cannot be SAVEPOINT.)
-func TestTheEndCheckCountsAttempts(t *testing.T) {
+// The mark is of statements that wrote a row: an update that matched a row and changed no value is a write the unit did not
+// record, and is refused; an update that matched no row wrote nothing, and passes as no change.
+func TestTheEndCheckSeesEveryStatementThatWroteARow(t *testing.T) {
 	w := newWorld(t)
 	_, err := w.silently(t, func(ctx context.Context, q *notesdb.Queries, org, note uuid.UUID) error {
 		_, rerr := q.RenameNote(ctx, notesdb.RenameNoteParams{OrgID: org, ID: note, Body: "kept"})
@@ -84,21 +86,26 @@ func TestTheEndCheckCountsAttempts(t *testing.T) {
 	}
 }
 
-// A unit is checked against the tables it can write, those of its module's own schema and the kernel's, so the cost of the check
-// does not grow with the number of modules. A write of another module's table is refused when the module is built (the
-// migration check refuses a query that names a table of another schema), not at the end of the unit: this test holds the
-// boundary where it is.
-func TestAUnitIsCheckedOnTheTablesOfItsOwnSchemaAndTheKernels(t *testing.T) {
+// A unit of any module is checked on every table behind the wall, its own module's or not: a write of another module's table,
+// which the migration check refuses when the module is built, is refused at the end of the unit too.
+func TestAUnitIsCheckedOnEveryTableBehindTheWall(t *testing.T) {
 	w := newWorld(t)
 	add := func(ctx context.Context, u *work.Unit) error {
 		_, err := notesdb.New(u.Tx()).AddNote(ctx, notesdb.AddNoteParams{OrgID: u.Organization(), ID: uuid.New(), Body: "unrecorded"})
 		return err
 	}
-	if _, err := w.beginFor(t.Context(), example.Name, false, add); !slices.Equal(unrecordedTables(err), []string{"example.notes"}) {
-		t.Errorf("a write of the module's own table: %v", err)
+	for _, module := range []string{example.Name, "other"} {
+		if _, err := w.beginFor(t.Context(), module, false, add); !slices.Equal(unrecordedTables(err), []string{"example.notes"}) {
+			t.Errorf("a write of example.notes by a unit of %s: %v", module, err)
+		}
 	}
-	if changed, err := w.beginFor(t.Context(), "other", false, add); err != nil || changed {
-		t.Errorf("a write of another schema's table, which the build refuses: changed %v, %v", changed, err)
+}
+
+// The checker does not start on a database with a table behind the wall that a write would leave no mark on.
+func TestTheCheckerRefusesATableBehindTheWallWithoutItsMark(t *testing.T) {
+	cell := wall.NewCell(t, wall.SourceOf("unmarked", wall.Migrations{FS: os.DirFS("testdata/unmarked")}))
+	if _, err := worktest.NewChecker(t.Context(), cell, nil); !errors.Is(err, work.ErrNotMarked) {
+		t.Errorf("a table walled without its mark: %v", err)
 	}
 }
 

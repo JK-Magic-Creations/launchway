@@ -23,9 +23,13 @@ func TestAJobsEntryIsTheSystemsByWayOfTheJob(t *testing.T) {
 	if err := reg.Declare("jobs", entry.Spec{Kind: jobDone, Explain: "A test job did its work."}); err != nil {
 		t.Fatal(err)
 	}
-	var recordErr error
+	var (
+		recordErr error
+		rec       *records.Recorder
+	)
 	w := newWorld(t, func(w *world) {
-		rec, err := records.New(t.Context(), reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
+		var err error
+		rec, err = records.New(t.Context(), reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
 			return admin.Housekeep(ctx, w.cell, fn)
 		}, entry.WithClock(w.clock))
 		if err != nil {
@@ -38,7 +42,7 @@ func TestAJobsEntryIsTheSystemsByWayOfTheJob(t *testing.T) {
 		if err = w.reg.register("record", handler, KindOptions{}); err != nil {
 			t.Fatal(err)
 		}
-	}, nil)
+	}, func(c *Config) { c.Recorder = rec }) // one ledger, as the server has: its entries are the unit's own
 	a := w.org("actor-a")
 	id := w.enqueue(a, "record", `"x"`)
 	if n := w.drain(w.q); n != 1 || recordErr != nil {
@@ -64,9 +68,13 @@ func TestTheRecordOfALongJobIsTheSystemsByWayOfTheJob(t *testing.T) {
 	if err := reg.Declare("jobs", entry.Spec{Kind: jobDone, Explain: "A test job did its work."}); err != nil {
 		t.Fatal(err)
 	}
-	var recordErr error
+	var (
+		recordErr error
+		rec       *records.Recorder
+	)
 	w := newWorld(t, func(w *world) {
-		rec, err := records.New(t.Context(), reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
+		var err error
+		rec, err = records.New(t.Context(), reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
 			return admin.Housekeep(ctx, w.cell, fn)
 		}, entry.WithClock(w.clock))
 		if err != nil {
@@ -81,7 +89,7 @@ func TestTheRecordOfALongJobIsTheSystemsByWayOfTheJob(t *testing.T) {
 		if err = w.reg.registerLong("long-record", long, KindOptions{}); err != nil {
 			t.Fatal(err)
 		}
-	}, nil)
+	}, func(c *Config) { c.Recorder = rec }) // one ledger, as the server has: its entries are the unit's own
 	a := w.org("actor-long")
 	id := w.enqueue(a, "long-record", `"x"`)
 	if n := w.drain(w.q); n != 1 || recordErr != nil {

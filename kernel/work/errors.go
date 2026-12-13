@@ -25,15 +25,15 @@ const (
 	// ErrBookkeeping means a declaration of bookkeeping that names no table behind the wall, names one twice, or gives no
 	// reason.
 	ErrBookkeeping Err = "work: a bookkeeping declaration is not allowed"
-	// ErrNotCounted means the database does not count the rows each transaction writes (track_counts is off), so the end of a
-	// unit could not see a write: the kernel does not start.
-	ErrNotCounted Err = "work: the database does not count the rows a transaction writes"
+	// ErrNotMarked means a table behind the wall lacks the triggers that mark a write to it (kernel.wall gives them), so the end of
+	// a unit could not see a write: the kernel does not start.
+	ErrNotMarked Err = "work: a table behind the wall is not marked when written"
 )
 
 // UnrecordedError is ErrUnrecorded with the tables that were written.
 type UnrecordedError struct {
 	// Tables are the schema and name of each table written (the root of a partitioned one), sorted, each once: those the work's
-	// code named and those the database wrote for it (a delete that cascades).
+	// code named and those the database wrote for it (a delete that cascades, a trigger).
 	Tables []string
 }
 

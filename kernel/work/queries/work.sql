@@ -1,35 +1,32 @@
--- The statements of the end of a unit of work (kernel/work). None reads or writes a row of any table: they read the catalogue
--- once at start, and at the end of a unit the transaction's own state.
+-- The statements of the end of a unit of work (kernel/work). None reads or writes a row of any table: two read the catalogue
+-- once when the server starts, and the end of a unit reads the transaction's own mark of what it wrote.
 
--- name: CountsKept :one
--- Whether the server counts the rows each transaction writes: without it the counts read at the end of a unit are always zero, so
--- the kernel refuses to start rather than pass every unit.
-SELECT current_setting('track_counts')::boolean AS kept;
-
--- name: WalledLeaves :many
--- Every table that holds rows (a plain table or the leaf partition of one) whose table, or the root of whose partition tree, is
--- behind the wall, with the schema and name of that root: a partition writes its own counts, and is judged as the table it is a
--- part of.
-SELECT c.oid::bigint AS leaf, rn.nspname::text AS root_schema, r.relname::text AS root_table
+-- name: WalledRoots :many
+-- Every table behind the wall that is not a partition of another: the tables a declaration of bookkeeping may name.
+SELECT (n.nspname || '.' || c.relname)::text AS name
 FROM pg_catalog.pg_class c
-JOIN pg_catalog.pg_class r ON r.oid = coalesce(pg_partition_root(c.oid), c.oid)
-JOIN pg_catalog.pg_namespace rn ON rn.oid = r.relnamespace
-WHERE c.relkind = 'r' AND r.relrowsecurity
-ORDER BY c.oid;
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity AND NOT c.relispartition
+ORDER BY 1;
 
--- name: Assigned :one
--- Whether the transaction has an id: it has one only when it wrote a row or locked one.
-SELECT (pg_current_xact_id_if_assigned() IS NOT NULL)::boolean AS assigned;
+-- name: Unmarked :many
+-- Every table behind the wall (a partition too) that lacks one of the four triggers of the mark of a write, or has one that does
+-- not fire: the kernel does not start while one does, since a write to it would leave no mark.
+SELECT (n.nspname || '.' || c.relname)::text AS name
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity
+  AND (
+    SELECT count(*)
+    FROM pg_catalog.pg_trigger g
+    JOIN pg_catalog.pg_proc p ON p.oid = g.tgfoid
+    JOIN pg_catalog.pg_namespace pn ON pn.oid = p.pronamespace
+    WHERE g.tgrelid = c.oid AND g.tgenabled = 'O' AND pn.nspname = 'kernel' AND p.proname = 'unit_written'
+      AND g.tgname IN ('unit_written_insert', 'unit_written_update', 'unit_written_delete', 'unit_written_truncate')
+  ) <> 4
+ORDER BY 1;
 
 -- name: Written :one
--- The checked tables (leaves) the transaction wrote a row of, and whether it wrote a row of a bookkeeping table. The counts are
--- of attempts: a row written in a savepoint that was rolled back, or an update that changed nothing, counts.
-SELECT
-    ARRAY(
-        SELECT c.leaf FROM unnest(sqlc.arg(checked)::bigint[]) AS c(leaf)
-        WHERE pg_stat_get_xact_tuples_inserted(c.leaf::oid) + pg_stat_get_xact_tuples_updated(c.leaf::oid) + pg_stat_get_xact_tuples_deleted(c.leaf::oid) > 0
-    )::bigint[] AS unrecorded,
-    EXISTS (
-        SELECT 1 FROM unnest(sqlc.arg(kept)::bigint[]) AS k(leaf)
-        WHERE pg_stat_get_xact_tuples_inserted(k.leaf::oid) + pg_stat_get_xact_tuples_updated(k.leaf::oid) + pg_stat_get_xact_tuples_deleted(k.leaf::oid) > 0
-    )::boolean AS kept_written;
+-- The tables behind the wall the transaction wrote a row of (or truncated), by the names of their roots, joined by commas: the
+-- mark the triggers of kernel.wall leave, empty when the transaction wrote none.
+SELECT coalesce(current_setting('launchway.unit_written', true), '')::text AS written;

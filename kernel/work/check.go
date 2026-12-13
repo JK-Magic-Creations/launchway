@@ -24,135 +24,74 @@ type Bookkeeping struct {
 
 var tableName = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
 
-// Checker is the end check of units: the tables behind the wall, read from the catalogue once when the server starts, split
-// into those a unit must record a change of and the bookkeeping ones, by schema. Each leaf partition is judged as the table it
-// belongs to.
-//
-// A unit is checked against the tables of its module's own schema and of the kernel's, the only tables it can write: a module's
-// queries name only its own schema and a foreign key stays in its schema (the migration check refuses both otherwise), only the
-// kernel's migrations hold triggers, and a module reaches the kernel's tables only through the kernel's functions that take its
-// unit. The cost of the check is so the count of those tables, whatever the number of modules.
+// Checker is the end check of units: the tables behind the wall declared as bookkeeping, checked against the catalogue once
+// when the server starts. The end of a unit reads the mark of the tables the transaction wrote, which the database leaves itself
+// (the triggers kernel.wall gives every table behind the wall, partitions too): it covers every schema, the tables the module's
+// code named and those the database wrote for it (a cascade, a trigger), and a table made after the server started.
 type Checker struct {
-	schemas map[string]*leaves
-	names   map[int64]string
+	kept   map[string]bool
+	walled []string
 }
-
-// leaves are the leaf tables of one schema: those a unit must record a change of, and the bookkeeping ones.
-type leaves struct {
-	checked, kept []int64
-}
-
-// kernelSchema is the schema of the kernel's own tables, which every unit can reach through the kernel's functions.
-const kernelSchema = "kernel"
 
 // NewChecker reads the catalogue in tx (a transaction that may read it: admin.Housekeep) and makes the checker. It refuses a
 // declaration of bookkeeping that names no table behind the wall, names one twice or gives no reason (ErrBookkeeping), and a
-// database that does not count the rows a transaction writes (ErrNotCounted).
+// database with a table behind the wall that a write would leave no mark on (ErrNotMarked).
 func NewChecker(ctx context.Context, tx tenancy.Tx, kept []Bookkeeping) (*Checker, error) {
 	q := workdb.New(tx)
-	counted, err := q.CountsKept(ctx)
+	unmarked, err := q.Unmarked(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("work: read whether the database counts writes: %w", err)
+		return nil, fmt.Errorf("work: read whether every table behind the wall is marked: %w", err)
 	}
-	if !counted {
-		return nil, ErrNotCounted
+	if len(unmarked) != 0 {
+		return nil, fmt.Errorf("%w: %s", ErrNotMarked, strings.Join(unmarked, ", "))
 	}
-	want := map[string]bool{}
+	walled, err := q.WalledRoots(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("work: read the tables behind the wall: %w", err)
+	}
+	c := &Checker{kept: map[string]bool{}}
 	for _, b := range kept {
 		switch {
 		case !tableName.MatchString(b.Table) || strings.TrimSpace(b.Reason) == "":
 			return nil, fmt.Errorf("%w: %q needs a schema, a name and a reason", ErrBookkeeping, b.Table)
-		case want[b.Table]:
+		case c.kept[b.Table]:
 			return nil, fmt.Errorf("%w: %s is declared twice", ErrBookkeeping, b.Table)
+		case !slices.Contains(walled, b.Table):
+			return nil, fmt.Errorf("%w: %s is not a table behind the wall", ErrBookkeeping, b.Table)
 		}
-		want[b.Table] = true
+		c.kept[b.Table] = true
 	}
-	rows, err := q.WalledLeaves(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("work: read the tables behind the wall: %w", err)
-	}
-	c := &Checker{schemas: map[string]*leaves{}, names: map[int64]string{}}
-	found := map[string]bool{}
-	for _, l := range rows {
-		name := l.RootSchema + "." + l.RootTable
-		c.names[l.Leaf] = name
-		set := c.schemas[l.RootSchema]
-		if set == nil {
-			set = &leaves{}
-			c.schemas[l.RootSchema] = set
-		}
-		if want[name] {
-			found[name] = true
-			set.kept = append(set.kept, l.Leaf)
-			continue
-		}
-		set.checked = append(set.checked, l.Leaf)
-	}
-	for name := range want {
-		if !found[name] {
-			return nil, fmt.Errorf("%w: %s is not a table behind the wall", ErrBookkeeping, name)
+	for _, t := range walled {
+		if !c.kept[t] {
+			c.walled = append(c.walled, t)
 		}
 	}
 	return c, nil
 }
 
-// made says whether the checker was made by NewChecker: the zero Checker knows no table and would pass every unit.
-func (c *Checker) made() bool { return c != nil && c.names != nil }
+// made says whether the checker was made by NewChecker: the zero Checker would pass every unit.
+func (c *Checker) made() bool { return c != nil && c.kept != nil }
 
-// Tables lists the tables (each once, roots of partitions) the checker requires a unit to record a change of, sorted.
-func (c *Checker) Tables() []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, set := range c.schemas {
-		for _, oid := range set.checked {
-			if n := c.names[oid]; !seen[n] {
-				seen[n] = true
-				out = append(out, n)
-			}
-		}
-	}
-	slices.Sort(out)
-	return out
-}
+// Tables lists the tables behind the wall (roots of partitions) the checker requires a unit to record a change of, as the server
+// started, sorted; a table made later is checked too.
+func (c *Checker) Tables() []string { return slices.Clone(c.walled) }
 
-// reach is the leaves a unit of the module can write: those of its own schema and the kernel's.
-func (c *Checker) reach(module string) (checked, kept []int64) {
-	for _, schema := range []string{module, kernelSchema} {
-		if set := c.schemas[schema]; set != nil {
-			checked = append(checked, set.checked...)
-			kept = append(kept, set.kept...)
-		}
-		if module == kernelSchema {
-			break
-		}
-	}
-	return checked, kept
-}
-
-// check is the end check of a unit of the module that wrote no entry. It returns whether the transaction changed a bookkeeping
-// table the unit can reach, and refuses one that changed any other table behind the wall the unit can reach.
-func (c *Checker) check(ctx context.Context, tx tenancy.Tx, module string) (bool, error) {
-	q := workdb.New(tx)
-	assigned, err := q.Assigned(ctx)
-	if err != nil || !assigned {
+// check is the end check of a unit that wrote no entry. It returns whether the transaction wrote a table behind the wall, and
+// refuses one that wrote any that is not bookkeeping.
+func (c *Checker) check(ctx context.Context, tx tenancy.Tx) (bool, error) {
+	written, err := workdb.New(tx).Written(ctx)
+	if err != nil || written == "" {
 		return false, err
 	}
-	checked, kept := c.reach(module)
-	row, err := q.Written(ctx, workdb.WrittenParams{Checked: checked, Kept: kept})
-	if err != nil {
-		return false, err
-	}
-	if len(row.Unrecorded) != 0 {
-		seen := map[string]bool{}
-		var tables []string
-		for _, oid := range row.Unrecorded {
-			if n := c.names[oid]; !seen[n] {
-				seen[n] = true
-				tables = append(tables, n)
-			}
+	var tables []string
+	for _, t := range strings.Split(written, ",") {
+		if !c.kept[t] {
+			tables = append(tables, t)
 		}
+	}
+	if len(tables) != 0 {
 		slices.Sort(tables)
 		return false, &UnrecordedError{Tables: tables}
 	}
-	return row.KeptWritten, nil
+	return true, nil
 }

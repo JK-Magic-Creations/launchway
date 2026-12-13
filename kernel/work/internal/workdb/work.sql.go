@@ -9,65 +9,69 @@ import (
 	"context"
 )
 
-const assigned = `-- name: Assigned :one
-SELECT (pg_current_xact_id_if_assigned() IS NOT NULL)::boolean AS assigned
-`
-
-// Whether the transaction has an id: it has one only when it wrote a row or locked one.
-func (q *Queries) Assigned(ctx context.Context) (bool, error) {
-	row := q.db.QueryRow(ctx, assigned)
-	var assigned bool
-	err := row.Scan(&assigned)
-	return assigned, err
-}
-
-const countsKept = `-- name: CountsKept :one
-
-SELECT current_setting('track_counts')::boolean AS kept
-`
-
-// The statements of the end of a unit of work (kernel/work). None reads or writes a row of any table: they read the catalogue
-// once at start, and at the end of a unit the transaction's own state.
-// Whether the server counts the rows each transaction writes: without it the counts read at the end of a unit are always zero, so
-// the kernel refuses to start rather than pass every unit.
-func (q *Queries) CountsKept(ctx context.Context) (bool, error) {
-	row := q.db.QueryRow(ctx, countsKept)
-	var kept bool
-	err := row.Scan(&kept)
-	return kept, err
-}
-
-const walledLeaves = `-- name: WalledLeaves :many
-SELECT c.oid::bigint AS leaf, rn.nspname::text AS root_schema, r.relname::text AS root_table
+const unmarked = `-- name: Unmarked :many
+SELECT (n.nspname || '.' || c.relname)::text AS name
 FROM pg_catalog.pg_class c
-JOIN pg_catalog.pg_class r ON r.oid = coalesce(pg_partition_root(c.oid), c.oid)
-JOIN pg_catalog.pg_namespace rn ON rn.oid = r.relnamespace
-WHERE c.relkind = 'r' AND r.relrowsecurity
-ORDER BY c.oid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity
+  AND (
+    SELECT count(*)
+    FROM pg_catalog.pg_trigger g
+    JOIN pg_catalog.pg_proc p ON p.oid = g.tgfoid
+    JOIN pg_catalog.pg_namespace pn ON pn.oid = p.pronamespace
+    WHERE g.tgrelid = c.oid AND g.tgenabled = 'O' AND pn.nspname = 'kernel' AND p.proname = 'unit_written'
+      AND g.tgname IN ('unit_written_insert', 'unit_written_update', 'unit_written_delete', 'unit_written_truncate')
+  ) <> 4
+ORDER BY 1
 `
 
-type WalledLeavesRow struct {
-	Leaf       int64
-	RootSchema string
-	RootTable  string
-}
-
-// Every table that holds rows (a plain table or the leaf partition of one) whose table, or the root of whose partition tree, is
-// behind the wall, with the schema and name of that root: a partition writes its own counts, and is judged as the table it is a
-// part of.
-func (q *Queries) WalledLeaves(ctx context.Context) ([]WalledLeavesRow, error) {
-	rows, err := q.db.Query(ctx, walledLeaves)
+// Every table behind the wall (a partition too) that lacks one of the four triggers of the mark of a write, or has one that does
+// not fire: the kernel does not start while one does, since a write to it would leave no mark.
+func (q *Queries) Unmarked(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, unmarked)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []WalledLeavesRow{}
+	items := []string{}
 	for rows.Next() {
-		var i WalledLeavesRow
-		if err := rows.Scan(&i.Leaf, &i.RootSchema, &i.RootTable); err != nil {
+		var name string
+		if err := rows.Scan(&name); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const walledRoots = `-- name: WalledRoots :many
+
+SELECT (n.nspname || '.' || c.relname)::text AS name
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity AND NOT c.relispartition
+ORDER BY 1
+`
+
+// The statements of the end of a unit of work (kernel/work). None reads or writes a row of any table: two read the catalogue
+// once when the server starts, and the end of a unit reads the transaction's own mark of what it wrote.
+// Every table behind the wall that is not a partition of another: the tables a declaration of bookkeeping may name.
+func (q *Queries) WalledRoots(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, walledRoots)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -76,32 +80,14 @@ func (q *Queries) WalledLeaves(ctx context.Context) ([]WalledLeavesRow, error) {
 }
 
 const written = `-- name: Written :one
-SELECT
-    ARRAY(
-        SELECT c.leaf FROM unnest($1::bigint[]) AS c(leaf)
-        WHERE pg_stat_get_xact_tuples_inserted(c.leaf::oid) + pg_stat_get_xact_tuples_updated(c.leaf::oid) + pg_stat_get_xact_tuples_deleted(c.leaf::oid) > 0
-    )::bigint[] AS unrecorded,
-    EXISTS (
-        SELECT 1 FROM unnest($2::bigint[]) AS k(leaf)
-        WHERE pg_stat_get_xact_tuples_inserted(k.leaf::oid) + pg_stat_get_xact_tuples_updated(k.leaf::oid) + pg_stat_get_xact_tuples_deleted(k.leaf::oid) > 0
-    )::boolean AS kept_written
+SELECT coalesce(current_setting('launchway.unit_written', true), '')::text AS written
 `
 
-type WrittenParams struct {
-	Checked []int64
-	Kept    []int64
-}
-
-type WrittenRow struct {
-	Unrecorded  []int64
-	KeptWritten bool
-}
-
-// The checked tables (leaves) the transaction wrote a row of, and whether it wrote a row of a bookkeeping table. The counts are
-// of attempts: a row written in a savepoint that was rolled back, or an update that changed nothing, counts.
-func (q *Queries) Written(ctx context.Context, arg WrittenParams) (WrittenRow, error) {
-	row := q.db.QueryRow(ctx, written, arg.Checked, arg.Kept)
-	var i WrittenRow
-	err := row.Scan(&i.Unrecorded, &i.KeptWritten)
-	return i, err
+// The tables behind the wall the transaction wrote a row of (or truncated), by the names of their roots, joined by commas: the
+// mark the triggers of kernel.wall leave, empty when the transaction wrote none.
+func (q *Queries) Written(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, written)
+	var written string
+	err := row.Scan(&written)
+	return written, err
 }

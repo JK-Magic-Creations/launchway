@@ -2,7 +2,6 @@ package work
 
 import (
 	"context"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -57,15 +56,10 @@ func (e *Erasure) Do(ctx context.Context, fn func(ctx context.Context, tx tenanc
 		return ErrBadStart
 	}
 	return e.e.InOrg(ctx, tenancy.Options{}, func(ctx context.Context, raw tenancy.Tx) error {
-		var live atomic.Bool
-		live.Store(true)
-		defer live.Store(false)
-		return fn(ctx, tenancy.Guarded(raw, func() error {
-			if !live.Load() {
-				return ErrUnitEnded
-			}
-			return nil
-		}))
+		var g gate
+		g.open.Store(true)
+		defer g.shut()
+		return fn(ctx, tenancy.Guarded(raw, &g))
 	})
 }
 

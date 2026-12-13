@@ -3,6 +3,7 @@ package work_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -68,14 +69,11 @@ func TestAModulesPartInDeletionIsAskedReadOnlyAndErasesThroughItsOwnDoor(t *test
 	if _, err := cell.BeginDeletion(op, id); err != nil {
 		t.Fatal(err)
 	}
-	for range 10 {
-		res, err := cell.Sweep(op, id, admin.SweepOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if res.Done {
-			break
-		}
+	sweep(op, t, cell, id)
+	// An erasure is no unit of work: what it removes is recorded in the installation's trail, by the steps of the deletion it is a
+	// part of, which the tenancy part records whoever erases.
+	if steps := trailOf(t, cell, id); !slices.Contains(steps, "organization.begin_deletion") || !slices.Contains(steps, "organization.end_deletion") {
+		t.Errorf("the deletion's steps in the trail: %v", steps)
 	}
 	if p.seen != id || !p.at.Equal(now) {
 		t.Errorf("the erasure was of %s at %s", p.seen, p.at)
@@ -87,6 +85,37 @@ func TestAModulesPartInDeletionIsAskedReadOnlyAndErasesThroughItsOwnDoor(t *test
 	if none.Organization() != uuid.Nil || !none.Now().IsZero() || !errors.Is(none.Do(t.Context(), nil), work.ErrBadStart) {
 		t.Error("an erasure no kernel path made")
 	}
+}
+
+// sweep runs the sweep of the Organization id until it is done.
+func sweep(op context.Context, t *testing.T, cell *admin.Cell, id uuid.UUID) {
+	t.Helper()
+	for range 10 {
+		res, err := cell.Sweep(op, id, admin.SweepOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Done {
+			return
+		}
+	}
+	t.Fatal("the sweep did not finish in ten calls")
+}
+
+// trailOf is the kinds of the entries of the installation's trail about the Organization id, oldest first.
+func trailOf(t *testing.T, cell *admin.Cell, id uuid.UUID) []string {
+	t.Helper()
+	trail, err := cell.Trail(t.Context(), uuid.Nil, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, e := range trail {
+		if e.SubjectOrg == id {
+			kinds = append(kinds, e.Kind)
+		}
+	}
+	return kinds
 }
 
 // What a unit and a job's reference say: who acts, for which call, Organization, module and job, at what time.

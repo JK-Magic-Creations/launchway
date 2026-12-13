@@ -51,10 +51,11 @@ func begin(ctx context.Context, s Start) (context.Context, *Unit, *End, error) {
 	tally := entry.NewTally(s.Recorder, s.Tx, s.Scope.Organization().ID())
 	u := &Unit{
 		scope: s.Scope, raw: s.Tx, rec: s.Recorder, tally: tally, clock: s.Clock, actor: actor, call: call,
-		module: s.Module, readOnly: s.ReadOnly, done: ctx.Done(),
+		module: s.Module, readOnly: s.ReadOnly,
 	}
-	u.tx = tenancy.Guarded(s.Tx, u.alive)
-	u.live.Store(true)
+	u.gate.done = ctx.Done()
+	u.gate.open.Store(true)
+	u.tx = tenancy.Guarded(s.Tx, &u.gate)
 	return entry.WithTally(ctx, tally), u, &End{u: u, checker: s.Checker}, nil
 }
 
@@ -62,7 +63,7 @@ func begin(ctx context.Context, s Start) (context.Context, *Unit, *End, error) {
 // it as soon as the module's code returns, before it checks, records the call and commits.
 func (e *End) Close() {
 	if e != nil && e.u != nil {
-		e.u.live.Store(false)
+		e.u.gate.shut()
 	}
 }
 
@@ -71,8 +72,8 @@ func (e *End) Close() {
 // table behind the wall that is not bookkeeping while it recorded nothing (an *UnrecordedError, which is ErrUnrecorded): the
 // path must then roll the transaction back.
 //
-// It costs nothing when an entry was written; one statement when none was (did the transaction get an id at all?); and one more
-// when it did (the transaction's own counts of written rows, over the tables behind the wall).
+// It costs nothing when an entry was written, and one statement that reads one setting of the transaction when none was: the mark
+// of the tables behind the wall the transaction wrote, which the database's triggers leave.
 func (e *End) Check(ctx context.Context) (changed bool, err error) {
 	if e == nil || e.u == nil {
 		return false, ErrBadStart
@@ -83,5 +84,5 @@ func (e *End) Check(ctx context.Context) (changed bool, err error) {
 	if e.u.tally.Wrote() {
 		return true, nil
 	}
-	return e.checker.check(ctx, e.u.raw, e.u.module)
+	return e.checker.check(ctx, e.u.raw)
 }

@@ -125,9 +125,9 @@ func TestTheEndOfAUnitPassesWhatWasRecordedBookkeepingAndNothing(t *testing.T) {
 	}
 }
 
-// An entry written in the unit's transaction by a path that does not count it (a recorder given another context) is still the
-// ledger: the ledger's tables are bookkeeping, judged by their partitions' parent, and the unit passes as changed.
-func TestAnEntryWrittenOutsideTheCountIsStillTheLedger(t *testing.T) {
+// Only the unit's own entries clear it: an entry written in the unit's transaction by a path that does not count it (a recorder
+// given another context) is a write of the ledger, which is no bookkeeping, and the unit is refused.
+func TestAnEntryWrittenOutsideTheCountDoesNotClearTheUnit(t *testing.T) {
 	w := newWorld(t)
 	reg := entry.NewRegistry()
 	if err := reg.Declare(example.Name, example.Kinds()...); err != nil {
@@ -155,7 +155,7 @@ func TestAnEntryWrittenOutsideTheCountIsStillTheLedger(t *testing.T) {
 		changed, berr = end.Check(ctx)
 		return berr
 	})
-	if err != nil || !changed {
+	if !slices.Equal(unrecordedTables(err), []string{"kernel.record_entries"}) || changed {
 		t.Errorf("an entry written outside the count: changed %v, %v", changed, err)
 	}
 }
@@ -250,12 +250,12 @@ func TestBeginRefusesAStartWithoutWhatAUnitNeeds(t *testing.T) {
 func TestTheCheckerKnowsTheWalledTablesAndRefusesBadBookkeeping(t *testing.T) {
 	w := newWorld(t)
 	tables := w.checker.Tables()
-	for _, want := range []string{"example.notes", "example.tags", "kernel.blob_objects", "kernel.organization_limits"} {
+	for _, want := range []string{"example.notes", "example.tags", "kernel.blob_objects", "kernel.organization_limits", "kernel.record_entries", "kernel.org_keys"} {
 		if !slices.Contains(tables, want) {
 			t.Errorf("%s is not checked: %v", want, tables)
 		}
 	}
-	for _, kept := range []string{"example.reads", "example.tags_0", "kernel.jobs", "kernel.record_entries", "kernel.record_entries_2027_01"} {
+	for _, kept := range []string{"example.reads", "example.tags_0", "kernel.jobs", "kernel.idempotency_keys", "kernel.record_entries_2027_01"} {
 		if slices.Contains(tables, kept) {
 			t.Errorf("%s is checked", kept)
 		}
@@ -279,7 +279,7 @@ func TestTheKernelsBookkeepingIsExactlyThese(t *testing.T) {
 	for _, b := range work.KernelBookkeeping() {
 		got = append(got, b.Table)
 	}
-	want := []string{"kernel.jobs", "kernel.idempotency_keys", "kernel.org_keys", "kernel.record_entries", "kernel.record_private"}
+	want := []string{"kernel.jobs", "kernel.idempotency_keys"}
 	if !slices.Equal(got, want) {
 		t.Errorf("the kernel's bookkeeping is %v, want %v", got, want)
 	}

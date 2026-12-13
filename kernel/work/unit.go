@@ -3,7 +3,6 @@ package work
 import (
 	"context"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,22 +27,17 @@ type Unit struct {
 	call     entry.Call
 	module   string
 	readOnly bool
-	// done is closed when the context of the work ends (the request is cancelled, the lease is lost).
-	done <-chan struct{}
-	live atomic.Bool
+	// gate is open while the unit may be used: from Begin until its end closes it or the context of its work ends (the request is
+	// cancelled, the lease is lost). Every statement through the unit's handle passes it.
+	gate gate
 }
 
 // alive says whether the unit may still be used: made by a kernel path, not ended, and its work's context not done.
 func (u *Unit) alive() error {
-	if u == nil || !u.live.Load() {
+	if u == nil {
 		return ErrUnitEnded
 	}
-	select {
-	case <-u.done:
-		return ErrUnitEnded
-	default:
-		return nil
-	}
+	return u.gate.err()
 }
 
 // Err returns nil while the unit may be used, and ErrUnitEnded after its work ended.
@@ -69,7 +63,7 @@ func (u *Unit) Slug() string {
 // through it after the unit ended is refused with ErrUnitEnded, whoever kept it. It is read-only when the unit is.
 func (u *Unit) Tx() tenancy.Tx {
 	if u == nil || u.tx == nil {
-		return tenancy.Guarded(nil, func() error { return ErrUnitEnded })
+		return tenancy.Guarded(nil, new(gate))
 	}
 	return u.tx
 }
