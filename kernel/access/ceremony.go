@@ -398,22 +398,24 @@ func (s *Service) finishSetup(ctx context.Context, c ceremonyRow, reg Registrati
 	return token, err
 }
 
-// recoverOperator ends every session of the operator a recovery code names and removes every passkey they had: one that was stolen
-// rather than lost signs in no more. The operator adds others once signed in again.
+// recoverOperator removes every passkey the operator a recovery code names had, then ends every session of the operator: one
+// that was stolen rather than lost signs in no more. The order closes a race: a sign-in in flight holds its passkey's row, so the
+// removal waits for it to commit, and the end of the sessions, a later statement, then sees and ends the session it started; a
+// sign-in that begins later finds its passkey gone. The operator adds others once signed in again.
 func (s *Service) recoverOperator(ctx context.Context, tx tenancy.Tx, c ceremonyRow) ([]directory.Entry, error) {
 	q := accessdb.New(tx)
-	ended, err := s.endAll(ctx, tx, c.operator, uuid.Nil, endRecovery)
-	if err != nil {
-		return nil, err
-	}
-	entries := []directory.Entry{{Kind: KindCodeUsed, Operator: c.operator, Facts: map[string]any{"code": c.hostCode.String(), "purpose": purposeRecovery, "sessions_ended": ended}}}
-	if _, err = q.LockOperator(ctx, c.operator); err != nil {
+	if _, err := q.LockOperator(ctx, c.operator); err != nil {
 		return nil, err
 	}
 	removed, err := q.DeleteOperatorKeys(ctx, c.operator)
 	if err != nil {
 		return nil, err
 	}
+	ended, err := s.endAll(ctx, tx, c.operator, uuid.Nil, endRecovery)
+	if err != nil {
+		return nil, err
+	}
+	entries := []directory.Entry{{Kind: KindCodeUsed, Operator: c.operator, Facts: map[string]any{"code": c.hostCode.String(), "purpose": purposeRecovery, "sessions_ended": ended}}}
 	for _, id := range removed {
 		entries = append(entries, directory.Entry{Kind: KindPasskeyRemoved, Operator: c.operator, Facts: map[string]any{"passkey": id.String(), "reason": endRecovery}})
 	}

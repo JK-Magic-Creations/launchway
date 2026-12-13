@@ -798,6 +798,64 @@ func TestARecoveryCodeRegistersOnePasskeyHoweverManySetupsItStarts(t *testing.T)
 	}
 }
 
+// A recovery ends a sign-in that was in flight with the lost passkey: the recovery waits for it, and its session ends with the
+// others, so a thief who signed in at the same moment is not left a session.
+func TestARecoveryEndsASignInInFlightWithTheLostPasskey(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	owner := newBrowser("192.0.2.60")
+	lost := s.setup(owner, a)
+	_, me := s.me(owner)
+	code, err := s.svc.IssueRecoveryCode(t.Context(), me.Operator, "the passkey was stolen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := newBrowser("192.0.2.61")
+	challenge, handle := creation(t, s.do(fresh, "POST", "/v1/access/setup/start", map[string]string{"code": code}))
+	_, reg, err := webauthntest.New(origin, "launchway.test").Register(challenge, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The thief's sign-in with the lost passkey has used the passkey and started a session, and has not committed.
+	signInChallenge := []byte("the challenge of the thief's sign-in")
+	as, err := a.Assert(base64.RawURLEncoding.EncodeToString(signInChallenge), lost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(as)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var assertion access.AssertionJSON
+	if err = json.Unmarshal(raw, &assertion); err != nil {
+		t.Fatal(err)
+	}
+	commit, token := s.svc.SignInHeld(t.Context(), signInChallenge, assertion)
+	t.Cleanup(func() {
+		if cerr := commit(); cerr != nil {
+			t.Error(cerr)
+		}
+	})
+	blocked, answer := w.whileWaiting(func() reply {
+		return s.do(fresh, "POST", "/v1/access/setup/finish", map[string]any{"credential": reg})
+	})
+	if !blocked {
+		t.Errorf("the recovery did not wait for the sign-in in flight: %d", answer().status)
+	}
+	if err = commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := answer(); got.status != 204 {
+		t.Fatalf("the recovery: %d %s", got.status, got.body)
+	}
+	thief := newBrowser("192.0.2.62")
+	thief.cookies[access.SessionCookie] = token()
+	if status, _ := s.me(thief); status != 401 {
+		t.Errorf("the session of the sign-in that was in flight, after the recovery: %d", status)
+	}
+}
+
 // A sign-in whose user handle is not the operator's is refused, though the passkey and its signature are good.
 func TestASignInNeedsTheOperatorsUserHandle(t *testing.T) {
 	w := newWorld(t)

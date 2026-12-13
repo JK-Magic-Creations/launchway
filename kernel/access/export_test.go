@@ -135,3 +135,22 @@ func NewTokenText(t *testing.T) string {
 	}
 	return text
 }
+
+// SignInHeld signs in with an assertion of the challenge, as FinishSignIn does after its ceremony, in a transaction held open by
+// HoldWrite: a sign-in in flight. token is the session's cookie once commit has returned.
+func (s *Service) SignInHeld(ctx context.Context, challenge []byte, a AssertionJSON) (commit func() error, token func() string) {
+	var out string
+	commit = s.HoldWrite(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		operator, used, err := s.assert(ctx, tx, challenge, a, uuid.Nil)
+		if err != nil {
+			return nil, err
+		}
+		st, err := s.startSession(ctx, tx, operator, s.clock.Now(), "")
+		if err != nil {
+			return nil, err
+		}
+		out = st.token
+		return append([]directory.Entry{used}, st.entries...), nil
+	})
+	return commit, func() string { return out }
+}
