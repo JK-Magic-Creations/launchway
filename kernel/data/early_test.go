@@ -231,26 +231,14 @@ func runModelled(t *testing.T, pool *pgxpool.Pool, org uuid.UUID, ops []op) (got
 	}
 	defer rollback(t, tx)
 	must(t, tx, bindChecked, data.OrgSetting, org.String(), data.UnitSetting, unitOn, data.UnitKeptSetting, keptEvents)
-	m, saved := model{}, []model{}
-	var dbAborted, modelAborted bool
-	var gotSteps, wantSteps []string
+	var r modelRun
+	var dbAborted bool
+	var gotSteps []string
 	for i, o := range ops {
-		if o == opBack && len(saved) == 0 {
+		if o == opBack && len(r.saved) == 0 {
 			continue
 		}
-		if !modelAborted || o == opBack {
-			switch o {
-			case opSave:
-				saved = append(saved, m)
-			case opBack:
-				m, modelAborted = saved[len(saved)-1], false
-			default:
-				if m.apply(o) {
-					modelAborted = true
-					wantSteps = append(wantSteps, fmt.Sprint(i))
-				}
-			}
-		}
+		r.step(i, o)
 		if dbAborted && o != opBack {
 			continue
 		}
@@ -265,20 +253,56 @@ func runModelled(t *testing.T, pool *pgxpool.Pool, org uuid.UUID, ops []op) (got
 		}
 		dbAborted = false
 	}
-	if !modelAborted && m.fire() {
-		modelAborted = true
-		wantSteps = append(wantSteps, "commit")
+	if !r.aborted && r.m.fire() {
+		r.aborted = true
+		r.steps = append(r.steps, "commit")
 	}
-	err = tx.Commit(t.Context())
+	gotSteps, ended := commitModelled(t, tx, ops, dbAborted, gotSteps)
+	return outcome(gotSteps, ended), outcome(r.steps, r.aborted)
+}
+
+// commitModelled commits the transaction of runModelled and says whether it ended refused, adding "commit" to the steps refused
+// when the commit itself was.
+func commitModelled(t *testing.T, tx pgx.Tx, ops []op, aborted bool, steps []string) ([]string, bool) {
+	t.Helper()
+	err := tx.Commit(t.Context())
 	_, refused := data.Unrecorded(err)
 	switch {
-	case dbAborted && errors.Is(err, pgx.ErrTxCommitRollback), err == nil:
-	case !dbAborted && refused:
-		gotSteps = append(gotSteps, "commit")
+	case aborted && errors.Is(err, pgx.ErrTxCommitRollback), err == nil:
+	case !aborted && refused:
+		steps = append(steps, "commit")
 	default:
 		t.Fatalf("%s: commit: %v", describe(ops), err)
 	}
-	return outcome(gotSteps, dbAborted || err != nil), outcome(wantSteps, modelAborted)
+	return steps, aborted || err != nil
+}
+
+// modelRun is the model of one transaction as runModelled steps through it: the state, the states saved at each save point, whether
+// it is aborted, and the steps it refused.
+type modelRun struct {
+	m       model
+	saved   []model
+	aborted bool
+	steps   []string
+}
+
+// step runs the i-th step in the model; an aborted transaction runs only a roll-back to a save point, and a roll-back with no save
+// point is not run at all (runModelled skips it).
+func (r *modelRun) step(i int, o op) {
+	if r.aborted && o != opBack {
+		return
+	}
+	switch o {
+	case opSave:
+		r.saved = append(r.saved, r.m)
+	case opBack:
+		r.m, r.aborted = r.saved[len(r.saved)-1], false
+	default:
+		if r.m.apply(o) {
+			r.aborted = true
+			r.steps = append(r.steps, fmt.Sprint(i))
+		}
+	}
 }
 
 // outcome says where a transaction was refused and whether it ended refused.
