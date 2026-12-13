@@ -164,9 +164,10 @@ type Entry struct {
 type Recorder interface {
 	// Record writes e in tx, which must be the transaction of the scope's Organization.
 	Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e Entry) error
-	// EndCall is called by the API door once for each call that may have changed something, after the handler and before
-	// the commit. changed is the handler's own word: when true one api.call entry is written, when false nothing is.
-	EndCall(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, changed bool) error
+	// EndCall writes the one api.call entry of a call that changed something. The API door calls it once, after the handler
+	// and before the commit, when the end of the call's unit of work found that the transaction wrote (kernel/work), and never
+	// for a call that wrote nothing or replayed a stored answer: no handler says whether it changed anything.
+	EndCall(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error
 }
 
 // CellEntry is one record of the installation's own work, kept apart from every Organization's ledger. See CellRecorder.

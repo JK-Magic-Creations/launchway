@@ -85,7 +85,7 @@ func TestTheMemoryRecorderFailsOnRequestAndSettlesByHand(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("a failing recorder: %v", err)
 	}
-	if err = w.mem.EndCall(actorCtx(), nil, w.a, true); !errors.Is(err, boom) {
+	if err = w.mem.EndCall(actorCtx(), nil, w.a); !errors.Is(err, boom) {
 		t.Errorf("a failing EndCall: %v", err)
 	}
 	w.mem.FailWith(nil)
@@ -101,27 +101,25 @@ func TestTheMemoryRecorderFailsOnRequestAndSettlesByHand(t *testing.T) {
 	}
 }
 
-func TestTheMemoryRecorderEndsACallWithOneEntryOrNone(t *testing.T) {
+func TestTheMemoryRecorderEndsACallWithOneEntry(t *testing.T) {
 	w := newMemoryWorld(t)
-	for _, changed := range []bool{false, true} {
-		err := w.mem.InOrg(actorCtx(), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-			return w.mem.EndCall(ctx, tx, w.a, changed)
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+	err := w.mem.InOrg(actorCtx(), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.mem.EndCall(ctx, tx, w.a)
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	got := w.mem.Entries()
 	if len(got) != 1 || got[0].Kind != entry.CallKind || got[0].Target != entry.TargetOfCall(w.a.Organization().ID()) || got[0].Request != "r-1" {
 		t.Errorf("entries %+v", got)
 	}
 	noCall := entry.WithActor(context.Background(), entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob})
-	err := w.mem.InOrg(noCall, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return w.mem.EndCall(ctx, tx, w.a, true) })
+	err = w.mem.InOrg(noCall, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return w.mem.EndCall(ctx, tx, w.a) })
 	if !errors.Is(err, entry.ErrNoCall) {
 		t.Errorf("a call that changed with no call in the context: %v", err)
 	}
 	unnamed := entry.WithCall(noCall, entry.Call{Method: "session", Request: "r-2"})
-	err = w.mem.InOrg(unnamed, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return w.mem.EndCall(ctx, tx, w.a, true) })
+	err = w.mem.InOrg(unnamed, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return w.mem.EndCall(ctx, tx, w.a) })
 	if !errors.Is(err, entry.ErrNoCall) {
 		t.Errorf("a call that changed with no operation: %v", err)
 	}

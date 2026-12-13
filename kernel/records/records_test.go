@@ -182,7 +182,11 @@ func TestAFailedRecordRollsTheCallersChangeBack(t *testing.T) {
 	if !errors.Is(err, entry.ErrUndeclared) {
 		t.Fatalf("got %v", err)
 	}
-	if _, gerr := example.Get(t.Context(), w.a, noteID); !tenancy.IsNoRows(gerr) {
+	gerr := tenancy.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := notesdb.New(tx).GetNote(ctx, notesdb.GetNoteParams{OrgID: w.a.Organization().ID(), ID: noteID})
+		return err
+	})
+	if !tenancy.IsNoRows(gerr) {
 		t.Errorf("the change survived its failed record: %v", gerr)
 	}
 	if n := len(w.trail(t, w.a, records.Query{})); n != 0 {
@@ -266,27 +270,25 @@ func TestWhatIsRefusedLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-func TestEndCallWritesOneCallEntryWhenTheCallChangedAndNothingWhenItDidNot(t *testing.T) {
+func TestEndCallWritesOneCallEntryAndRefusesACallWithNoOperation(t *testing.T) {
 	w := newWorld(t)
-	for _, changed := range []bool{false, true} {
-		err := tenancy.InOrg(actorCtx(t.Context()), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-			return w.rec.EndCall(ctx, tx, w.a, changed)
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+	err := tenancy.InOrg(actorCtx(t.Context()), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.rec.EndCall(ctx, tx, w.a)
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	got := w.trail(t, w.a, records.Query{})
 	if len(got) != 1 || got[0].Kind != entry.CallKind || got[0].Target != entry.TargetOfCall(w.a.Organization().ID()) || got[0].Operation != "blob.object.delete" || string(got[0].Facts) != "{}" {
 		t.Errorf("entries %+v", got)
 	}
 	noCall := entry.WithActor(t.Context(), entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob})
-	err := tenancy.InOrg(noCall, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return w.rec.EndCall(ctx, tx, w.a, true) })
+	err = tenancy.InOrg(noCall, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return w.rec.EndCall(ctx, tx, w.a) })
 	if !errors.Is(err, entry.ErrNoCall) {
 		t.Errorf("a call with no call: %v", err)
 	}
 	unnamed := entry.WithCall(noCall, entry.Call{Method: "session", Request: "r-2"})
-	err = tenancy.InOrg(unnamed, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return w.rec.EndCall(ctx, tx, w.a, true) })
+	err = tenancy.InOrg(unnamed, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return w.rec.EndCall(ctx, tx, w.a) })
 	if !errors.Is(err, entry.ErrNoCall) {
 		t.Errorf("a call with no operation: %v", err)
 	}

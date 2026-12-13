@@ -62,16 +62,14 @@ func (m *MemoryRecorder) Record(ctx context.Context, tx tenancy.Tx, scope tenanc
 	m.mu.Lock()
 	m.pending[tx] = append(m.pending[tx], row)
 	m.mu.Unlock()
+	Tallied(ctx, m, tx, row.OrgID, row.Kind)
 	return nil
 }
 
-// EndCall keeps one api.call entry when changed is true and nothing when it is false.
-func (m *MemoryRecorder) EndCall(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, changed bool) error {
+// EndCall keeps one api.call entry.
+func (m *MemoryRecorder) EndCall(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
 	if err := m.failed(); err != nil {
 		return err
-	}
-	if !changed {
-		return nil
 	}
 	if c, ok := CallFrom(ctx); !ok || c.Operation == "" {
 		return ErrNoCall

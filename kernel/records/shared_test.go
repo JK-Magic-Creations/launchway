@@ -134,9 +134,9 @@ func rec(e entry.Entry) step {
 	}
 }
 
-func endCall(changed bool) step {
+func endCall() step {
 	return func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, r entry.Recorder) error {
-		return r.EndCall(ctx, tx, scope, changed)
+		return r.EndCall(ctx, tx, scope)
 	}
 }
 
@@ -162,7 +162,7 @@ func scriptCases() []scriptCase {
 			rec(tombstone(map[string]any{"bytes": int64(1), "held": true, "session": thing, "until": until})),
 			rec(entry.Entry{Kind: tombstoned, Target: entry.Ref{Kind: "blob.object", ID: other}, Outcome: entry.Denied}),
 		}},
-		{"rolled back", false, actorCtx, []step{rec(tombstone(nil)), endCall(true)}},
+		{"rolled back", false, actorCtx, []step{rec(tombstone(nil)), endCall()}},
 		{"refusals among successes", true, actorCtx, []step{
 			rec(entry.Entry{Kind: "blob.nothing", Target: entry.Ref{Kind: "x", ID: thing}}),
 			rec(tombstone(map[string]any{"colour": "red"})),
@@ -172,12 +172,12 @@ func scriptCases() []scriptCase {
 			rec(entry.Entry{Kind: tombstoned, Target: entry.Ref{Kind: "x"}}),
 			rec(tombstone(nil)),
 		}},
-		{"a call that changed and one that did not", true, actorCtx, []step{endCall(false), endCall(true)}},
-		{"an agent acting for a person", true, func(ctx context.Context) context.Context { return agentCtx(actorCtx(ctx)) }, []step{rec(tombstone(nil)), endCall(true)}},
-		{"no actor", true, func(ctx context.Context) context.Context { return ctx }, []step{rec(tombstone(nil)), endCall(true)}},
+		{"a call that changed", true, actorCtx, []step{endCall()}},
+		{"an agent acting for a person", true, func(ctx context.Context) context.Context { return agentCtx(actorCtx(ctx)) }, []step{rec(tombstone(nil)), endCall()}},
+		{"no actor", true, func(ctx context.Context) context.Context { return ctx }, []step{rec(tombstone(nil)), endCall()}},
 		{"no call in the context", true, func(ctx context.Context) context.Context {
 			return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob})
-		}, []step{rec(tombstone(nil)), endCall(true)}},
+		}, []step{rec(tombstone(nil)), endCall()}},
 	}
 }
 

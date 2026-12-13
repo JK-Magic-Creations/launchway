@@ -119,12 +119,17 @@ func (r *Recorder) Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	if err != nil {
 		return err
 	}
-	return insertError(recordsdb.New(tx).InsertEntry(ctx, recordsdb.InsertEntryParams{
+	err = insertError(recordsdb.New(tx).InsertEntry(ctx, recordsdb.InsertEntryParams{
 		OrgID: row.OrgID, ID: row.ID, HappenedAt: row.At, Topic: string(row.Kind), Outcome: string(row.Outcome),
 		ActorKind: string(row.Actor.Kind), ActorRef: optionalID(row.Actor.Ref), OnBehalfRef: optionalID(row.Actor.OnBehalfOf),
 		Via: row.Actor.Via, TokenRef: optionalID(row.Actor.TokenRef), Operation: optionalText(row.Operation), Request: optionalText(row.Request),
 		TargetTopic: row.Target.Kind, TargetID: row.Target.ID, Facts: row.Facts, EntrySum: row.Sum,
 	}))
+	if err != nil {
+		return err
+	}
+	entry.Tallied(ctx, r, tx, row.OrgID, row.Kind)
+	return nil
 }
 
 // insertError says why the database refused an entry, in the words of this part.
@@ -153,12 +158,9 @@ func (r refusal) Error() string { return r.word.Error() + ": " + r.cause.Error()
 // Is matches the word of the refusal.
 func (r refusal) Is(target error) bool { return target == r.word }
 
-// EndCall writes one api.call entry when changed is true, about the Organization, from the call in the context, and nothing when
-// it is false. A context with no call, or a call with no operation, is entry.ErrNoCall: the entry would not say what was done.
-func (r *Recorder) EndCall(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, changed bool) error {
-	if !changed {
-		return nil
-	}
+// EndCall writes one api.call entry about the Organization, from the call in the context. A context with no call, or a call with
+// no operation, is entry.ErrNoCall: the entry would not say what was done.
+func (r *Recorder) EndCall(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
 	if c, ok := entry.CallFrom(ctx); !ok || c.Operation == "" {
 		return entry.ErrNoCall
 	}
