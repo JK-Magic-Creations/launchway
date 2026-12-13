@@ -1,7 +1,6 @@
 package proc
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,10 +23,21 @@ var ErrNoGroup = errors.New("proc: this platform cannot kill a process group, wh
 // the group was killed: a process that left the group and may still be running.
 var ErrOutputHeld = errors.New("proc: the output was still held open by a process outside the group")
 
+// LongMaxOutput is the most RunLong keeps of each of a command's two outputs: of more, it keeps the last LongMaxOutput
+// bytes and returns ErrOutputLimit.
+const LongMaxOutput = 32 << 20
+
+// ErrOutputLimit is returned by RunLong when the command wrote more than LongMaxOutput to one of its outputs.
+var ErrOutputLimit = errors.New("proc: the command wrote more output than RunLong keeps")
+
+// outputLimit is LongMaxOutput, a variable only so that a test can lower it.
+var outputLimit = LongMaxOutput
+
 // cutLongTimeout cuts a timeout to LongMaxTimeout.
 func cutLongTimeout(d time.Duration) time.Duration { return min(d, LongMaxTimeout) }
 
-// RunLong runs a command that may need longer than MaxTimeout, up to LongMaxTimeout. A rule keeps it to the few
+// RunLong runs a command that may need longer than MaxTimeout, up to LongMaxTimeout, and keeps at most LongMaxOutput
+// of each of its outputs. A rule keeps it to the few
 // packages that need it. It refuses what Run refuses. The command starts a process group of its own. When the command
 // exits, or its timeout passes, or the context ends, the whole group is killed. RunLong returns once every process that
 // held the command's output open has exited, or a minute after the group was killed when a process outside the group
@@ -57,10 +67,35 @@ func RunLong(ctx context.Context, c Command) (Result, error) {
 	return startGroup(ctx, c, path, attr)
 }
 
-// output is a pipe whose read end a task drains into a buffer.
+// output is a pipe whose read end a task drains into a buffer that keeps the last outputLimit bytes.
 type output struct {
 	r, w *os.File
-	buf  bytes.Buffer
+	buf  tail
+}
+
+// tail keeps the last max bytes written to it, and whether more were written.
+type tail struct {
+	b   []byte
+	max int
+	cut bool
+}
+
+// Write keeps p; past twice the limit it drops all but the last max bytes, so a long output costs at most that.
+func (t *tail) Write(p []byte) (int, error) {
+	t.b = append(t.b, p...)
+	if len(t.b) > 2*t.max {
+		t.b = append(t.b[:0], t.b[len(t.b)-t.max:]...)
+		t.cut = true
+	}
+	return len(p), nil
+}
+
+// Bytes is the last max bytes, and whether anything before them was dropped.
+func (t *tail) Bytes() ([]byte, bool) {
+	if len(t.b) > t.max {
+		return t.b[len(t.b)-t.max:], true
+	}
+	return t.b, t.cut
 }
 
 func newOutput() (*output, error) {
@@ -68,7 +103,7 @@ func newOutput() (*output, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &output{r: r, w: w}, nil
+	return &output{r: r, w: w, buf: tail{max: outputLimit}}, nil
 }
 
 // startGroup starts the command in a group of its own, waits for it, kills the group and drains the output.
@@ -109,7 +144,12 @@ func startGroup(parent context.Context, c Command, path string, attr *groupAttrs
 	}
 	runErr = errors.Join(runErr, closeErr, attr.kill(cmd.Process.Pid), drainOutput(parent, drained, stdout, stderr))
 	runErr = errors.Join(runErr, taskErr(parent, drain), taskErr(parent, wait))
-	res = Result{Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes(), ExitCode: cmd.ProcessState.ExitCode()}
+	out, outCut := stdout.buf.Bytes()
+	errOut, errCut := stderr.buf.Bytes()
+	if outCut || errCut {
+		runErr = errors.Join(runErr, ErrOutputLimit)
+	}
+	res = Result{Stdout: out, Stderr: errOut, ExitCode: cmd.ProcessState.ExitCode()}
 	if runErr != nil {
 		return res, fmt.Errorf("run %s: %w", c.Program, runErr)
 	}
@@ -126,8 +166,8 @@ func taskErr(ctx context.Context, t *spawn.Task) error {
 }
 
 // outputGrace is how long the output may stay open after the group was killed: processes killed with SIGKILL close it
-// at once, so only a process that left the group can hold it this long.
-const outputGrace = time.Minute
+// at once, so only a process that left the group can hold it this long. A variable only so that a test can shorten it.
+var outputGrace = time.Minute
 
 // drainOutput waits until the output is drained, at most outputGrace after the group was killed. When the grace ends
 // first, a process outside the group still holds the output; the read ends are closed, which ends the reads.

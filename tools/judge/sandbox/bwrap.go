@@ -107,6 +107,8 @@ func (b Bwrap) Run(ctx context.Context, spec Spec) (Result, error) {
 		return out, nil
 	case errors.Is(err, proc.ErrOutputHeld):
 		return out, errors.Join(ErrEscaped, err)
+	case errors.Is(err, proc.ErrOutputLimit):
+		return out, err
 	case res.ExitCode > 0 && bytes.HasPrefix(res.Stderr, []byte("bwrap: ")):
 		return out, fmt.Errorf("%w: %s", ErrSandbox, bytes.TrimSpace(res.Stderr))
 	case res.ExitCode > 0 && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled):
