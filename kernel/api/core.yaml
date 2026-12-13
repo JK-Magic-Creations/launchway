@@ -543,6 +543,19 @@ components:
             detail: The server cannot take the request now.
             code: unavailable
             request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    Timeout:
+      description: The request took longer than its operation's time limit. A read changed nothing and can be narrowed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:timeout
+            title: The request took too long to answer
+            status: 504
+            detail: The request took too long and changed nothing. Narrow it (a shorter window, a filter, a smaller page) or try again.
+            code: timeout
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
     RateLimited:
       description: Too many requests, or too many streams open at once.
       headers:

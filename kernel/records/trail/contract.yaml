@@ -100,26 +100,75 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuditEntryPage"
-              example:
-                items:
-                  - id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
-                    time: "2027-03-04T10:15:00.123456Z"
-                    recorded_at: "2027-03-04T10:15:00.120001Z"
-                    kind: api.read
-                    outcome: succeeded
-                    actor:
-                      kind: person
-                      ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
-                      via: session
-                    target:
-                      kind: records.entry
-                      id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0f
-                    request: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
-                    facts: []
-                    has_private: false
-                    sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
-                searchable_from: "2026-04-01T00:00:00Z"
-                settled_before: "2027-03-04T10:16:05Z"
+              examples:
+                default:
+                  summary: The newest page, with older entries after it
+                  value:
+                    items:
+                      - id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                        time: "2027-03-04T10:15:00.123456Z"
+                        recorded_at: "2027-03-04T10:15:00.120001Z"
+                        kind: api.read
+                        outcome: succeeded
+                        actor:
+                          kind: person
+                          ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                          via: session
+                        target:
+                          kind: records.entry
+                          id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0f
+                        request: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+                        facts: []
+                        has_private: false
+                        sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
+                      - id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0e
+                        time: "2027-03-04T09:02:11.400000Z"
+                        recorded_at: "2027-03-04T09:02:11.398000Z"
+                        kind: api.call
+                        outcome: succeeded
+                        actor:
+                          kind: person
+                          ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                          via: session
+                        target:
+                          kind: member
+                          id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+                        request: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a11
+                        facts: []
+                        has_private: true
+                        sum: 0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be
+                    next_cursor: eyJrIjoiMDE5M2QxYTItN2M0YS03YjFlLTlkMWEtM2Y4ZjBlMmE0YjBlIn0
+                    searchable_from: "2026-04-01T00:00:00Z"
+                    settled_before: "2027-03-04T10:16:05Z"
+                older:
+                  summary: The last page of a search, with nothing older
+                  value:
+                    items:
+                      - id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0d
+                        time: "2027-03-03T17:40:00.000000Z"
+                        recorded_at: "2027-03-03T17:40:00.010000Z"
+                        kind: api.denied_count
+                        outcome: denied
+                        actor:
+                          kind: service
+                          ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a63
+                          via: token
+                        target:
+                          kind: member
+                          id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                        facts:
+                          - name: count
+                            value: "12"
+                        has_private: false
+                        sum: 4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f
+                    searchable_from: "2026-04-01T00:00:00Z"
+                    settled_before: "2027-03-04T10:16:05Z"
+                empty:
+                  summary: A search no entry matches
+                  value:
+                    items: []
+                    searchable_from: "2026-04-01T00:00:00Z"
+                    settled_before: "2027-03-04T10:16:05Z"
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":
@@ -128,6 +177,8 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "503":
           $ref: "#/components/responses/Unavailable"
+        "504":
+          $ref: "#/components/responses/Timeout"
   /v1/organizations/{organization}/audit-trail/{entry}:
     get:
       operationId: getAuditTrailEntry
@@ -243,6 +294,9 @@ paths:
                 $ref: "#/components/schemas/AuditKinds"
               example:
                 items:
+                  - kind: api.call
+                    explain: A request to the platform changed something in the Organization.
+                    facts: []
                   - kind: api.denied_count
                     explain: A caller was refused an operation more times in one minute than are recorded one by one.
                     facts:
@@ -303,23 +357,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InstallationEntryPage"
-              example:
-                items:
-                  - id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
-                    time: "2027-03-04T10:15:00.123456Z"
-                    recorded_at: "2027-03-04T10:15:00.120001Z"
-                    cell: main
-                    kind: organization.suspend
-                    actor:
-                      kind: operator
-                      ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
-                    organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
-                    facts:
-                      - name: reason
-                        value: security
-                    sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
-                searchable_from: "2026-04-01T00:00:00Z"
-                settled_before: "2027-03-04T10:16:05Z"
+              examples:
+                default:
+                  summary: The newest page, with older entries after it
+                  value:
+                    items:
+                      - id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                        time: "2027-03-04T10:15:00.123456Z"
+                        recorded_at: "2027-03-04T10:15:00.120001Z"
+                        cell: main
+                        kind: organization.suspend
+                        actor:
+                          kind: operator
+                          ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                        organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                        facts:
+                          - name: reason
+                            value: security
+                        sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
+                    next_cursor: eyJrIjoiMDE5M2QxYTItN2M0YS03YjFlLTlkMWEtM2Y4ZjBlMmE0YjEwIn0
+                    searchable_from: "2026-04-01T00:00:00Z"
+                    settled_before: "2027-03-04T10:16:05Z"
+                older:
+                  summary: The last page of a search, with nothing older
+                  value:
+                    items:
+                      - id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0c
+                        time: "2027-03-01T08:00:00.000000Z"
+                        recorded_at: "2027-03-01T08:00:00.002000Z"
+                        cell: main
+                        kind: organization.create
+                        actor:
+                          kind: system
+                        organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                        facts: []
+                        sum: 2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d
+                    searchable_from: "2026-04-01T00:00:00Z"
+                    settled_before: "2027-03-04T10:16:05Z"
+                empty:
+                  summary: A search no entry matches
+                  value:
+                    items: []
+                    searchable_from: "2026-04-01T00:00:00Z"
+                    settled_before: "2027-03-04T10:16:05Z"
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
@@ -328,6 +408,8 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "503":
           $ref: "#/components/responses/Unavailable"
+        "504":
+          $ref: "#/components/responses/Timeout"
   /v1/installation/trail/{entry}:
     get:
       operationId: getInstallationTrailEntry

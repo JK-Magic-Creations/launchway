@@ -1448,23 +1448,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/InstallationEntryPage'
-              example:
-                items:
-                  - actor:
-                      kind: operator
-                      ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
-                    cell: main
-                    facts:
-                      - name: reason
-                        value: security
-                    id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
-                    kind: organization.suspend
-                    organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
-                    recorded_at: "2027-03-04T10:15:00.120001Z"
-                    sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
-                    time: "2027-03-04T10:15:00.123456Z"
-                searchable_from: "2026-04-01T00:00:00Z"
-                settled_before: "2027-03-04T10:16:05Z"
+              examples:
+                default:
+                  summary: The newest page, with older entries after it
+                  value:
+                    items:
+                      - actor:
+                          kind: operator
+                          ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                        cell: main
+                        facts:
+                          - name: reason
+                            value: security
+                        id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                        kind: organization.suspend
+                        organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                        recorded_at: "2027-03-04T10:15:00.120001Z"
+                        sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
+                        time: "2027-03-04T10:15:00.123456Z"
+                    next_cursor: eyJrIjoiMDE5M2QxYTItN2M0YS03YjFlLTlkMWEtM2Y4ZjBlMmE0YjEwIn0
+                    searchable_from: "2026-04-01T00:00:00Z"
+                    settled_before: "2027-03-04T10:16:05Z"
+                empty:
+                  summary: A search no entry matches
+                  value:
+                    items: []
+                    searchable_from: "2026-04-01T00:00:00Z"
+                    settled_before: "2027-03-04T10:16:05Z"
+                older:
+                  summary: The last page of a search, with nothing older
+                  value:
+                    items:
+                      - actor:
+                          kind: system
+                        cell: main
+                        facts: []
+                        id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0c
+                        kind: organization.create
+                        organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                        recorded_at: "2027-03-01T08:00:00.002000Z"
+                        sum: 2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d
+                        time: "2027-03-01T08:00:00.000000Z"
+                    searchable_from: "2026-04-01T00:00:00Z"
+                    settled_before: "2027-03-04T10:16:05Z"
         "400":
           $ref: '#/components/responses/BadRequest'
         "403":
@@ -1473,6 +1499,8 @@ paths:
           $ref: '#/components/responses/Unprocessable'
         "503":
           $ref: '#/components/responses/Unavailable'
+        "504":
+          $ref: '#/components/responses/Timeout'
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
@@ -2076,6 +2104,9 @@ paths:
                 $ref: '#/components/schemas/AuditKinds'
               example:
                 items:
+                  - explain: A request to the platform changed something in the Organization.
+                    facts: []
+                    kind: api.call
                   - explain: A caller was refused an operation more times in one minute than are recorded one by one.
                     facts:
                       - name: count
@@ -2137,26 +2168,75 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEntryPage'
-              example:
-                items:
-                  - actor:
-                      kind: person
-                      ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
-                      via: session
-                    facts: []
-                    has_private: false
-                    id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
-                    kind: api.read
-                    outcome: succeeded
-                    recorded_at: "2027-03-04T10:15:00.120001Z"
-                    request: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
-                    sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
-                    target:
-                      id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0f
-                      kind: records.entry
-                    time: "2027-03-04T10:15:00.123456Z"
-                searchable_from: "2026-04-01T00:00:00Z"
-                settled_before: "2027-03-04T10:16:05Z"
+              examples:
+                default:
+                  summary: The newest page, with older entries after it
+                  value:
+                    items:
+                      - actor:
+                          kind: person
+                          ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                          via: session
+                        facts: []
+                        has_private: false
+                        id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                        kind: api.read
+                        outcome: succeeded
+                        recorded_at: "2027-03-04T10:15:00.120001Z"
+                        request: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+                        sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
+                        target:
+                          id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0f
+                          kind: records.entry
+                        time: "2027-03-04T10:15:00.123456Z"
+                      - actor:
+                          kind: person
+                          ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                          via: session
+                        facts: []
+                        has_private: true
+                        id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0e
+                        kind: api.call
+                        outcome: succeeded
+                        recorded_at: "2027-03-04T09:02:11.398000Z"
+                        request: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a11
+                        sum: 0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be
+                        target:
+                          id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+                          kind: member
+                        time: "2027-03-04T09:02:11.400000Z"
+                    next_cursor: eyJrIjoiMDE5M2QxYTItN2M0YS03YjFlLTlkMWEtM2Y4ZjBlMmE0YjBlIn0
+                    searchable_from: "2026-04-01T00:00:00Z"
+                    settled_before: "2027-03-04T10:16:05Z"
+                empty:
+                  summary: A search no entry matches
+                  value:
+                    items: []
+                    searchable_from: "2026-04-01T00:00:00Z"
+                    settled_before: "2027-03-04T10:16:05Z"
+                older:
+                  summary: The last page of a search, with nothing older
+                  value:
+                    items:
+                      - actor:
+                          kind: service
+                          ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a63
+                          via: token
+                        facts:
+                          - name: count
+                            value: "12"
+                        has_private: false
+                        id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0d
+                        kind: api.denied_count
+                        outcome: denied
+                        recorded_at: "2027-03-03T17:40:00.010000Z"
+                        sum: 4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f
+                        target:
+                          id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                          kind: member
+                        time: "2027-03-03T17:40:00.000000Z"
+                    searchable_from: "2026-04-01T00:00:00Z"
+                    settled_before: "2027-03-04T10:16:05Z"
         "400":
           $ref: '#/components/responses/BadRequest'
         "404":
@@ -2165,6 +2245,8 @@ paths:
           $ref: '#/components/responses/Unprocessable'
         "503":
           $ref: '#/components/responses/Unavailable'
+        "504":
+          $ref: '#/components/responses/Timeout'
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
@@ -2868,6 +2950,19 @@ components:
             detail: The Organization is suspended and cannot be changed.
             request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
             status: 403
+    Timeout:
+      description: The request took longer than its operation's time limit. A read changed nothing and can be narrowed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:launchway:problem:timeout
+            title: The request took too long to answer
+            code: timeout
+            detail: The request took too long and changed nothing. Narrow it (a shorter window, a filter, a smaller page) or try again.
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+            status: 504
     Unauthenticated:
       description: Authentication is required.
       content:
