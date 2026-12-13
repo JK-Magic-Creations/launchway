@@ -26,7 +26,7 @@ The table gives each package with its Internals pages and the status of its area
 | Job queue | Exists | `kernel/jobs`, `kernel/jobs/operate` | [Claim path](jobs/claim-path.md), [Wakes and folds](jobs/wakes-and-folds.md), [Servers and saturation](jobs/servers-and-saturation.md), [Failure, schedules and singletons](jobs/failure-schedules-singletons.md) |
 | Blob storage | In development | `kernel/blob`, `kernel/blob/store/...` | [Blob storage mechanisms](blob/index.md) |
 | API framework | In development | `kernel/api`, `kernel/api/contract`, `kernel/api/internal/door` | [Pipeline](api/pipeline.md), [Idempotency and audit](api/idempotency-and-audit.md), [Limits and cursors](api/limits-and-cursors.md), [Contract checks](api/contract-checks.md) |
-| Web application | In development | `web` | [Structure](web/structure.md) |
+| Web application | Exists | `web` | [Structure](web/structure.md) |
 
 The packages that have no Internals page each hold one capability, described in the `doc.go` of the package.
 

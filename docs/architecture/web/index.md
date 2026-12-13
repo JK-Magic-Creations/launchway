@@ -1,8 +1,7 @@
 ---
 title: "Web application"
 level: architecture
-status: in-development
-branch: web0
+status: exists
 question: "How is the web application structured, and how does a page get data?"
 ---
 
@@ -15,7 +14,7 @@ question: "How is the web application structured, and how does a page get data?"
 
 ## Problem and scope
 
-The platform needs a browser interface that shows the server's real state, that modules can add pages to without changing the core, and that holds the same standard as the server: no invented data, every error explained, every page usable by keyboard and screen reader.
+The platform needs a browser interface that shows the server's real state and that holds the same standard as the server: no invented data, every error explained, every page usable by keyboard and screen reader.
 
 In scope: the frame of the application, the registry of pages, the client of the API, the kit of interface parts and the pages of the core. Out of scope: the security policy ([Web security](security.md)) and the gates ([Web gates](../../development/gates/web-gates.md)).
 
@@ -25,10 +24,10 @@ In scope: the frame of the application, the registry of pages, the client of the
 |---|---|---|---|
 | WEB-1 | A call to the server names an operation of the contract; its method, address and parameters come from the client generated from `api/openapi.yaml`. No address of an operation is written by hand. | `call` in `web/src/api/http.ts` | `web/src/api/http.test.ts` |
 | WEB-2 | An answer other than the operation's success becomes an `ApiError` with a kind for its status, the problem's code, detail and violations, the `Retry-After` seconds, and the request id. | `web/src/api/http.ts` | `web/src/api/http.test.ts` |
-| WEB-3 | A page is shown only when its access rule holds for the caller's permissions, and the permissions come from the server only. Until the API reports them, the caller holds none and only public pages are shown or opened. | `web/src/app/access.ts` | `web/src/app/access.test.tsx` |
-| WEB-4 | Two pages with the same address, from the core or any module, stop the application when it starts. | `defineModule`, `compose` in `web/src/app/define.ts` | `web/src/app/app.test.tsx` |
+| WEB-3 | Every page is public: the platform has no sign-in, and no page acts in anyone's name. | `web/src/app/define.ts` (a page has no access rule) | `web/src/pages/pages.test.tsx` |
+| WEB-4 | Two pages with the same address, or an address without a leading slash, stop the application when it starts. | `definePages` in `web/src/app/define.ts` | `web/src/app/app.test.tsx` |
 | WEB-5 | The bundle holds no test, no gate, no fixture, no development package and no text of the contract's examples. | gate `web-build` | its fixtures |
-| WEB-6 | A page that fails while it draws is replaced by the failure page; the frame and navigation stay. | `ErrorBoundary` in `web/src/app/ErrorBoundary.tsx` | `web/src/app/app.test.tsx` |
+| WEB-6 | A page that fails while it draws is replaced by the failure page; the frame and navigation stay. When the frame itself fails, the failure page replaces the whole application, never a blank page. | `ErrorBoundary` in `web/src/app/ErrorBoundary.tsx`, around each page in `App.tsx` and around the application in `main.tsx` | `web/src/app/app.test.tsx`, `web/src/pages/pages.test.tsx` |
 | WEB-7 | Every page the links reach, and the page of an unknown address, has no automated accessibility violation at level A or AA in four views, and logs no error. | gate `web-e2e` | its fixtures |
 
 ## Components
@@ -37,8 +36,7 @@ In scope: the frame of the application, the registry of pages, the client of the
 |---|---|---|
 | The client | `web/src/api/http.ts`, `web/src/api/problem.ts` | `call(operationId, input, signal)`: the one fetch; problem documents read into `ApiError`. |
 | The generated contract | `web/src/api/contract.gen.ts` (not committed) | The schemas as types, each operation's input and result types, and each operation's method, address, parameters, answer kind, idempotency and time limit. |
-| The registry | `web/src/app/define.ts`, `web/src/app/modules.ts` | `defineModule` and `compose`; the pages of the core and of every `modules/NAME/web/index.ts`, found when the application is built. |
-| Access | `web/src/app/access.ts` | `useNavigation`, `usePage`: the pages the caller may see. |
+| The registry | `web/src/app/define.ts`, `web/src/pages/core.ts`, `web/src/app/registry.ts` | `definePages`; the pages of the application; `navigation` and `pageAt`. |
 | The frame | `web/src/app/App.tsx`, `web/src/app/Layout.tsx`, `web/src/app/shell.css` | Header, navigation, content, skip link, color choice, focus after a move. |
 | The router | `web/src/app/router.ts`, `web/src/kit/Link.tsx` | The address, from the browser's history; a link moves without a reload. |
 | Reading | `web/src/app/useRead.ts` | Loading, done or failed; the read is canceled when the page leaves. |
@@ -49,7 +47,7 @@ In scope: the frame of the application, the registry of pages, the client of the
 |---|---|---|
 | Home | `/` | `getHealth`, `getReadiness`, `getContract`: the state of the server, each with its request id. |
 | This installation | `/installation` | `getContract`: the title, version and operations of the contract the server serves. |
-| Sign in | `/sign-in` | Nothing. It says that the platform does not offer sign-in yet. It has no form. |
+| Sign in | `/sign-in` | Nothing. It says that this server does not offer sign-in. It has no form. |
 | Not found | any other address | Nothing. |
 | The failure page | in place of a page that failed | Nothing. |
 
@@ -74,7 +72,7 @@ sequenceDiagram
 
 *Figure: the page never builds an address; the client takes it from the contract.*
 
-1. The build finds the core's pages and every module's web package and composes one list of pages. An address claimed twice stops the application.
+1. The application's pages are one list, checked when it starts. Pages of modules are compiled in the same way when the first module brings any.
 2. The frame reads the address, finds the page the caller may open (or shows Not found), sets the tab's title, and moves focus to the page's heading after a move.
 3. A page reads with `useRead`. A read that fails with an `ApiError` is shown by `ErrorState`; any other error reaches the failure page.
 4. `call` sends the request with the page's credentials to its own origin, refuses redirects, asks for no cache, and gives up after the operation's time limit plus two seconds. An operation that takes an idempotency key gets a new one unless the caller gives one.
@@ -120,15 +118,10 @@ Rejected: a client written by hand, or one generated and committed.
 Why: a written address drifts from the contract; a committed file can be edited by hand. The generator runs before every gate.
 Cost: the generator reads only the parts of the schema language the contract uses, and refuses the rest.
 
-**Modules found when the application is built.**
-Rejected: loading a module's pages at run time.
+**Pages compiled in, never loaded at run time.**
+Rejected: loading a module's pages from the server.
 Why: nothing is fetched from anywhere at run time, and the bundle is checked as a whole.
-Cost: a module's pages need a new build.
-
-**No permission is guessed.**
-Rejected: showing pages and hiding them when the server refuses.
-Why: the server is the one source of who may do what.
-Cost: until the API reports permissions, only public pages exist.
+Cost: a page needs a new build.
 
 ## Verification
 
@@ -137,5 +130,5 @@ The unit tests under `web/src` hold WEB-1 to WEB-4 and WEB-6, with every file at
 ## Known limits
 
 - The server of the repository does not serve the application yet; the browser gate uses a test server that answers with the contract's examples.
-- The contract has no operation that reports a caller's permissions, so only public pages exist.
+- No module has pages yet; they arrive with the first module that needs them, under the same gates.
 - Sign-in, the in-application documentation and the pages of the platform's objects are not built.

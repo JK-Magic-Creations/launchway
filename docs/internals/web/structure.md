@@ -1,8 +1,7 @@
 ---
 title: "Web structure: internals"
 level: internals
-status: in-development
-branch: web0
+status: exists
 question: "How is the web source laid out, and how do pages, reads and errors work in code?"
 ---
 
@@ -20,8 +19,8 @@ question: "How is the web source laid out, and how do pages, reads and errors wo
 | `web/index.html` | The one page: a root element and the module script. No inline code. |
 | `web/src/main.tsx` | Applies the saved colors, loads the style sheets, draws `App`. |
 | `web/src/api/` | `http.ts` (`call`, `ApiError`), `problem.ts` (`readProblem`), and the generated `contract.gen.ts`. |
-| `web/src/app/` | The registry (`define.ts`, `modules.ts`), access (`access.ts`), the router (`router.ts`), reads (`useRead.ts`), colors (`theme.ts`), the frame (`App.tsx`, `Layout.tsx`, `ErrorBoundary.tsx`, `shell.css`). |
-| `web/src/kit/` | `tokens.css`, `kit.css`, and the parts: `Button`, `Link`, `TextField`, `PageHeader`, `EmptyState`, `ErrorState`, `Loading`, `Notice`, `Table`, `Icon`. |
+| `web/src/app/` | The pages' type and check (`define.ts`), the navigation and lookup (`registry.ts`), the router (`router.ts`), reads (`useRead.ts`), colors (`theme.ts`), the frame (`App.tsx`, `Layout.tsx`, `ErrorBoundary.tsx`, `shell.css`). |
+| `web/src/kit/` | `tokens.css`, `kit.css`, and the parts: `Button`, `Link`, `SearchField`, `PageHeader`, `EmptyState`, `ErrorState`, `Loading`, `Notice`, `Table`, `Icon`. |
 | `web/src/pages/` | The pages of the core and what they read (`server.ts`, `operations.ts`); `core.ts` defines them. |
 | `web/gates/` | The gate programs and their fixtures. Never bundled. |
 | `web/public/icon.svg` | The icon. |

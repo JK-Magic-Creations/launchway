@@ -1,8 +1,7 @@
 ---
 title: "Web application"
 level: concepts
-status: in-development
-branch: web0
+status: exists
 question: "What does the web application show, and what can code in the page do?"
 ---
 
@@ -21,12 +20,12 @@ A person who runs software delivery needs one place to see the state of the plat
 
 ## The model
 
-- A **page** has an address, a title, a rule for who may open it, and a place in the navigation if it has one. The core has its pages; a module adds its own pages when the application is built.
-- Who may open a page is the server's answer, never the page's guess. Until the API reports a caller's permissions, the application shows only public pages.
+- A **page** has an address, a title, and a place in the navigation if it has one. The pages are compiled into the application; pages of modules will be compiled in the same way.
+- Every page is public. The platform has no sign-in, and no page acts in anyone's name.
 - Every call to the server goes through one client generated from the API contract. An answer the server refuses becomes an error the page shows, with the request id that finds the request in the server's log.
 - The application is shaped as a frame: a header, the navigation, and the content of the page. It has light and dark colors, works on a narrow screen, and every part of it can be reached by keyboard and read by a screen reader.
 
-Today the application has a home page that shows the server's health, readiness and contract; a page that lists the operations of this installation; a sign-in page that says sign-in is not offered yet; a page for an unknown address; and a page shown in place of a page that failed.
+Today the application has a home page that shows the server's health, readiness and contract; a page that lists the operations of this installation; a sign-in page that says this server does not offer sign-in; a page for an unknown address; and a page shown in place of a page that failed.
 
 ```mermaid
 %% alt: The browser loads the static files and calls the server's API through one generated client; nothing else is reached.

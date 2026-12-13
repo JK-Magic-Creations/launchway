@@ -12,7 +12,7 @@ question: "What are the threats, the trust boundaries and the defense at each?"
 **Up:** [Security model](../concepts/security-model.md)  
 **Down:** [Web security](web/security.md)
 
-The column "Where" names the branch that holds the control. `main` is the main branch. The branch `web0` holds code that is in review and not merged.
+The column "Where" names the branch that holds the control. `main` is the main branch.
 
 ## Assets
 
@@ -47,7 +47,7 @@ Each row names an attacker position, the control that answers the threat, and a 
 | A stored answer of an idempotency key is read from the database or a backup. | Anyone with a copy of the database. | The answer and the request's fingerprint are sealed under the Organization's key; the caller is a reference, not a name. | `TestTheStoredAnswerOfAKeyIsSealed` | `main` |
 | Credential guessing and request floods. | An unauthenticated client. | Limits per address before anyone is known, per caller and per Organization; a backstop for addresses whose credentials are refused; caps on requests in flight. | `TestRequestsFromOneAddressAreLimitedBeforeAnyoneIsKnown`, `TestAnAddressWhoseCredentialsAreRefusedTooOftenIsNotAskedAgain`, `TestTheServerShedsRequestsPastTheCapsInsteadOfQueueingThem`, `TestRefusedCredentialsAreNeverLeftUncountedWhenTheTablesAreFull` | `main` |
 | A forged cursor or a replayed idempotency key. | An authenticated caller. | Cursors are signed and expire; a key belongs to its caller and Organization. | `TestATamperedOrExpiredCursorIsRefused`, `TestAKeyBelongsToTheCallerAndTheOrganization` | `main` |
-| Script injected into the web page. | Any text that reaches the page. | `web/security-headers.json` sets `default-src 'none'`, only `'self'` sources, no inline script or style, and Trusted Types with no policy. The policy is sent only by the test server of the browser gate; the server of the repository does not serve the application yet. | Gates `web-build` (the policy and the page) and `web-e2e` (a violation fails the page view). | `web0` |
+| Script injected into the web page. | Any text that reaches the page. | `web/security-headers.json` sets `default-src 'none'`, only `'self'` sources, no inline script or style, and Trusted Types with no policy. The policy is sent only by the test server of the browser gate; the server of the repository does not serve the application yet. | Gates `web-build` (the policy and the page) and `web-e2e` (a violation fails the page view). | `main` |
 
 ## Trust boundaries
 
@@ -72,7 +72,7 @@ flowchart LR
 
 | Crossing | What crosses | Control | Where |
 |---|---|---|---|
-| Browser to server | HTTP request with a credential | Authentication, authorization, limits; the page's `connect-src 'self'`. | `main`, `web0` |
+| Browser to server | HTTP request with a credential | Authentication, authorization, limits; the page's `connect-src 'self'`. | `main` |
 | Server to database | The application login, or the read login for read-only work | `CheckApplicationLogin` at start; `org_wall` on every row. | `main` |
 | Deletion sweep to database | The erase login, for the ledger of an Organization being deleted | `OpenErase` refuses any other login with `ErrNotErase` and holds it to `CheckApplicationLogin`; its grants allow reading and deleting the ledger only; `org_wall` and the trigger `kernel.ledger_erasable` hold its deletes to the bound Organization while it is being deleted. | `main` |
 | Migration runner to database | The owner login | `Migrate` refuses any other login with `ErrNotOwner` and an owner that can switch row-level security off with `ErrOwnerTooPowerful`; nothing else uses the owner login. | `main` |
@@ -100,7 +100,7 @@ sequenceDiagram
 
 | Limit | State | Consequence |
 |---|---|---|
-| No production server serves `quality/web/csp.json`. | Only the preview server of the browser gates sends the policy. | Until a server sends the policy, the policy is proved against the preview and not against a deployment. |
+| No server of the repository serves `web/security-headers.json`. | Only the test server of the browser gate sends the policy. | Until a server sends the policy, the policy is proved against the test server and not against a deployment. |
 | Rate limits are in the memory of one server. | The limiter is a token bucket per server (`api`). | A client that spreads requests over servers gets each server's budget. |
 | Organization limits other than `running_jobs` are stored and not enforced (`running_jobs` is read by the job queue). | `storage_bytes` and `requests_per_minute` have a default and a table row; no code reads them. | The API limiter uses its own buckets, not the Organization's `requests_per_minute`. |
 | No Authenticator or Authorizer is implemented. | `kernel/access` holds no code; the seams exist in `api`, and the server of `cmd/server` wires none. | Every request that needs a credential is refused; see [Identity and access](../concepts/next/identity-and-access.md). |

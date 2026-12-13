@@ -20,13 +20,13 @@ The tables list the tree of `main`. A path that exists only on a branch carries 
 | `kernel/` | The kernel parts. Each has a `doc.go` that states its purpose. | |
 | `modules/` | One directory for each product feature. It holds a README on `main`. | `api`: `modules/ping` |
 | `cmd/` | The programs. `cmd/server` is the server. | |
-| `web/` | The web application. It holds a README on `main`. | `web0`: the application and its gate programs |
+| `web/` | The web application and its gate programs. | |
 | `api/` | The committed contract: `openapi.yaml`, `released.yaml`, `approved-breaks.json`. | `main` |
 | `docs/` | This site and its checks. | |
 | `deploy/` | `chart/` (a README) and `images/kernel-ci` (the image the pipeline's steps run in). | |
 | `internal/testlib/` | Test helpers: throwaway databases, fixtures, probes, the wall suite. Only test files import it. Protected. | |
 | `quality/` | `rules.json`, which the gates read, and `gitleaks.toml`. Protected. | |
-| `scripts/` | The gate scripts and the judge. Protected. | `web0`: `scripts/web/` |
+| `scripts/` | The gate scripts and the judge. Protected. | |
 | `tools/` | The gate programs and their tests. Protected. | |
 | `sqlc/`, `sqlc.yaml` | The query generator's configuration and schema. | |
 | `.launchway/pipeline.yaml` | The pipeline. It calls the same `make` targets as `make check`. Protected. | |
@@ -63,7 +63,7 @@ The tables list the tree of `main`. A path that exists only on a branch carries 
 | `tools/toolchain.pins` | The Go releases the judge may use. | |
 | `scripts/ci` | `judge.sh`, `judge-e2e.sh`, `real-store.sh`, `toolchain.sh`, `go-env.sh`, `test-postgres.sh`. | |
 | `scripts/quality`, `scripts/security` | The scripts of the lint, `generated`, `vulncheck`, `licenses` and `secrets` gates. | |
-| `scripts/web` | The runner of the web gates and the pinned Node download. The gate programs are in `web/gates`. | `web0` |
+| `scripts/web` | The runner of the web gates and the pinned Node download. The gate programs are in `web/gates`. | |
 
 ### `internal/testlib/` and `docs/`
 

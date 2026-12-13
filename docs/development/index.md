@@ -47,7 +47,7 @@ This section describes how this project's own code is built and checked. None of
 | [Add a query](add-a-query.md) | A generated query. |
 | [Add a job kind](add-a-job-kind.md) | A new kind of job. |
 | [Add an API operation](add-an-api-operation.md) | A new operation of the contract. |
-| [Add a web page](add-a-web-page.md) | A new page of the web application, from the core or a module. |
+| [Add a web page](add-a-web-page.md) | A new page of the web application. |
 | [Add a rule or a gate](add-a-rule-or-gate.md) | A new ban or check. |
 | [The review standard](review-standard.md) | What a change meets before it is merged. |
 | [Commit conventions](commits.md) | The form of a commit. |

@@ -18,12 +18,13 @@ Source: `Makefile`. `make` with no target prints the same help (`.DEFAULT_GOAL :
 | Target | What it does | Source |
 |---|---|---|
 | `help` | Prints the main targets. | `Makefile` |
-| `check` | Installs the tools, then runs every gate in order and prints a table of results and times. A failed gate does not stop the others. It does not run `judge-e2e`, which is a daily gate. | `scripts/check.sh` |
+| `check` | Installs the tools, then runs every gate in order and prints a table of results and times. A failed gate does not stop the others. It does not run `judge-e2e`, which is a daily gate, nor the browser gate `web-e2e`. | `scripts/check.sh` |
 | `daily` | Runs the daily gates (`DAILY_GATES` in the `Makefile`: `judge-e2e`, `real-store`) and prints the same table. The daily job calls it once a day on `main`. | `scripts/check.sh` |
+| `check-browser` | Runs the gates that need a browser (`BROWSER_GATES`: `web-e2e`). | `scripts/check.sh` |
 | `prepush` | The same as `check`. | `Makefile` |
 | `gates` | Prints the gate names on one line, in run order. The judge reads this list. | `Makefile` |
 | `judge` | Runs `scripts/ci/judge.sh refs/heads/main` and prints the script's exit status last, because `make` reports a failed recipe as status 2. | `scripts/ci/judge.sh` |
-| `tools` | Checks the toolchain, installs the eight pinned tools into `bin/tools`, and builds the five gate tools. On the branch `web0` it also installs the web tools (`web-tools`). | `Makefile` |
+| `tools` | Checks the toolchain, installs the eight pinned tools into `bin/tools`, and builds the five gate tools. It also installs the web tools (`web-tools`). | `Makefile` |
 | `toolchain` | Fails with the reason when the Go release of `go.mod` cannot run. | `scripts/ci/toolchain.sh` |
 | `warm` | Builds and vets every package and builds every test binary without running it, so the judge can seed the build cache of a run. | `Makefile` |
 | `generate` | Regenerates the committed query code with `sqlc`, the call tables with `walltable` and the data inventory with `inventory`. | `Makefile` |
@@ -89,11 +90,11 @@ The gate tools `doccheck`, `covercheck`, `lintfilter`, `protect` and `walltable`
 | `GATE_RESULT_FILE` | The file a gate writes `skipped` to when it did not need to run. | `scripts/check.sh` |
 | `NAME`, `PORT`, `POSTGRES_IMAGE`, `CONTAINER_ENGINE` | The container name, listening socket, image and engine (`podman` or `docker`) of the test server. | `scripts/ci/test-postgres.sh` |
 | `DOCS_CHROME` | The path of a Chromium used to draw the diagrams of this site. | `docs/tools/render-diagrams.mjs` |
-| `WEB_CHROME` | The path of a Chromium for the browser gate `web-e2e` (branch `web0`); without it, the one `playwright-core` finds in its browser directory. | `web/gates/e2e.ts` |
+| `WEB_CHROME` | The path of a Chromium for the browser gate `web-e2e`; without it, the one `playwright-core` finds in its browser directory. | `web/gates/e2e.ts` |
 
-## In development
+## Web gates
 
-These targets exist on the branch `web0`, not on `main`. They are in the `GATES` list of that branch before `test`. Each runs `sh scripts/web/gate.sh NAME` and nothing else. `make tools` installs what they run with (target `web-tools`: the pinned Node.js and the locked packages, into `bin/tools/web`). See [Web gates](gates/web-gates.md).
+The first eight are in `GATES` before `test`; `web-e2e` is in `BROWSER_GATES`, which `make check-browser` runs and the judge does not. Each runs `sh scripts/web/gate.sh NAME` and nothing else. `make tools` installs what they run with (target `web-tools`: the pinned Node.js and the locked packages, into `bin/tools/web`). See [Web gates](gates/web-gates.md).
 
 | Target | What it does |
 |---|---|

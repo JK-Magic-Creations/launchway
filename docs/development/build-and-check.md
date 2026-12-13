@@ -76,7 +76,7 @@ The list is `GATES` in the `Makefile`. The quick gates come first and the tests 
 
 `judge-e2e` takes minutes and is not in this list: it is a daily gate. It runs once a day on `main`, through `make daily`, and fails when the judge does not behave as specified on a fresh clone (a README change exits 0, a protected change exits 3). The judge itself runs on every change. `real-store` is the other daily gate: it runs the blob store's test against the real S3-compatible service that `LAUNCHWAY_TEST_S3` names, and when none is named it prints that it did not run and shows as `skipped`. A gate may write `skipped` to the file named in `GATE_RESULT_FILE`, and the table then shows `skipped`; a failing gate is never shown as skipped.
 
-On the `web0` branch the list adds the nine [web gates](gates/web-gates.md) before `test`: `web-format`, `web-lint`, `web-types`, `web-unused`, `web-test`, `web-build`, `web-dependencies`, `web-audit` and `web-e2e`.
+Before `test` the list holds the eight [web gates](gates/web-gates.md): `web-format`, `web-lint`, `web-types`, `web-unused`, `web-test`, `web-build`, `web-dependencies` and `web-audit`. The browser gate `web-e2e` is in `BROWSER_GATES`: `make check-browser` runs it where a browser is present, and the pipeline runs it on every change in its own step.
 
 ## Testing rules
 

@@ -28,6 +28,8 @@ These are this project's own gates. They bind no one who uses the platform. Refe
 | `secrets` | `scripts/security/secrets.sh`, `quality/gitleaks.toml` | A secret in any branch of the history; a shallow checkout; any `.gitleaks*` file; `--ignore-gitleaks-allow` is always set. |
 | `judge-e2e` (daily) | `scripts/ci/judge-e2e.sh` | A wrong exit status of the judge on one of six changes. Runs once a day on `main`, not on a change. |
 | `real-store` (daily) | `scripts/ci/real-store.sh` | A real S3-compatible service (named by `LAUNCHWAY_TEST_S3`) that breaks a rule of the blob store: signed URLs, part checksums, the conditional completion, the store's own check. Without a service it prints that it did not run and shows as skipped. Runs once a day on `main`. |
+| `web-e2e` (browser) | `web/gates/e2e.ts` | The built application in a browser, in four views: accessibility violations, errors, other origins. In `BROWSER_GATES`, not in the judge's list; the pipeline step `web-browser` runs it on every change. |
+| `web-format`, `web-lint`, `web-types`, `web-unused`, `web-test`, `web-build`, `web-dependencies`, `web-audit` | `scripts/web/gate.sh`, `web/gates/*.ts` | The web application's findings; each is listed in [Web gates](development/gates/web-gates.md). |
 | `test` | `go test -race -cover`, `tools/covercheck` | A failing test; a package below the coverage floor (80); a package whose tests print no coverage line. |
 
 ## Architecture checks
@@ -193,5 +195,4 @@ The settings of the hosting side that the judge's protection relies on are in [C
 
 | Gate | Branch | Source |
 |---|---|---|
-| The nine web gates | `web0` | [Web gates](development/gates/web-gates.md) |
 | `docs-current` | `docs-current` | `scripts/quality/docs-current.sh`, `tools/doccurrent`, `docs/areas.json` |

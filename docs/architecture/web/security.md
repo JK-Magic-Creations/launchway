@@ -1,8 +1,7 @@
 ---
 title: "Web security: architecture"
 level: architecture
-status: in-development
-branch: web0
+status: exists
 question: "What can code in the page do, and which headers must the server send with it?"
 ---
 
