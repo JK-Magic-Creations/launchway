@@ -229,7 +229,9 @@ function api(
         (h.values !== null && !h.values.includes(req.headers[h.name.toLowerCase()])),
     );
     if (missing.length > 0) {
-      refused.push(`${route.id} was sent without the header ${missing.map((h) => h.name).join(", ")} as its contract requires it`);
+      refused.push(
+        `${route.id} was sent without the header ${missing.map((h) => h.name).join(", ")} as its contract requires it`,
+      );
       r = example(contract, { $ref: "#/components/responses/BadRequest" }, 400);
     } else {
       r = answers.next(route);
