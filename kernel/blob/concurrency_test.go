@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
@@ -41,6 +42,46 @@ func TestFoldsRunningTogetherAfterALimitChangeCreditItOnce(t *testing.T) {
 		w.Settle(w.A)
 		conserved(t, w, w.A, limit, blob.DefaultMaxObjects)
 	}
+}
+
+// A sync of the limit waits for another that is under way: each first writes the Organization's totals row, so the second cannot
+// read the room the first is about to credit and credit it again. The first is held open here, and the second is seen waiting for
+// its lock before the first ends; a second that did not wait would finish while the first is open.
+func TestASyncOfTheLimitWaitsForAnotherUnderWay(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.Ctx()
+	setLimit(t, w, w.A, 100_000)
+	w.Upload(w.A, blob.KindSource, content(500), 0)
+	w.Settle(w.A)
+	setLimit(t, w, w.A, 150_000)
+	watch := testlib.Watch(t, w.AppURL)
+	ready, release, held := heldTx(ctx, w.A, func(txCtx context.Context, tx tenancy.Tx) error {
+		_, err := blobdb.New(tx).TouchTotalsForSync(txCtx, blobdb.TouchTotalsForSyncParams{OrgID: w.A.Organization().ID(), Now: w.Clock.Now()})
+		return err
+	})
+	<-ready
+	finished := make(chan struct{})
+	second := spawn.Go(ctx, "second sync", func(ctx context.Context) error {
+		defer close(finished)
+		return w.Svc.RunJob(ctx, w.A, blob.JobFold, nil)
+	})
+	for !watch.LockWaiting(ctx) {
+		select {
+		case <-finished:
+			close(release)
+			t.Fatalf("a sync finished while another held the totals: %v", second.Wait(ctx))
+		default:
+		}
+	}
+	close(release)
+	if err := held.Wait(ctx); !errors.Is(err, errBackOut) {
+		t.Fatal(err)
+	}
+	if err := second.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	w.Settle(w.A)
+	conserved(t, w, w.A, 150_000, blob.DefaultMaxObjects)
 }
 
 // A reservation takes one slice, so a request that holds one does not stop another from taking a different one.

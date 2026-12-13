@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -106,6 +107,7 @@ func TestAHoldPlacedWhileTheDeletionBeginsEitherCommitsFirstAndRefusesItOrIsRefu
 	o := fillOrg(t, w, scope)
 	id := scope.Organization().ID()
 
+	watch := testlib.Watch(t, w.AppURL)
 	ready, release, task := holdOpen(ctx, scope, func(txCtx context.Context, tx tenancy.Tx) error {
 		return w.Svc.PlaceHold(txCtx, tx, scope, o.ID, hold("open"))
 	})
@@ -114,6 +116,12 @@ func TestAHoldPlacedWhileTheDeletionBeginsEitherCommitsFirstAndRefusesItOrIsRefu
 		_, err := w.Cell.BeginDeletion(ctx, id)
 		return err
 	})
+	// The deletion waits for the Organization's lock, which the open request holds: the database says a session waits.
+	for !watch.LockWaiting(ctx) {
+		if err := ctx.Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	close(release) // the hold commits; the deletion that was waiting for the Organization's lock now sees it
 	if err := task.Wait(ctx); err != nil {
 		t.Fatal(err)

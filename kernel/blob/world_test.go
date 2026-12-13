@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store/s3/fakes3"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
@@ -427,6 +429,23 @@ func (k *keysFirst) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error)
 	done, err := k.inner.Erase(ctx, e)
 	if err != nil || !done {
 		return done, err
+	}
+	// What the key service says it did is checked in its table: every key of the Organization is destroyed.
+	var left int
+	err = e.InOrg(ctx, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		recs, lerr := keystore.New().List(ctx, tx, e.Organization())
+		for _, r := range recs {
+			if r.State != crypt.StateDestroyed {
+				left++
+			}
+		}
+		return lerr
+	})
+	if err == nil && left > 0 {
+		err = fmt.Errorf("the key participant said it was done and %d keys are not destroyed", left)
+	}
+	if err != nil {
+		return false, err
 	}
 	k.mu.Lock()
 	if k.destroyed == nil {
