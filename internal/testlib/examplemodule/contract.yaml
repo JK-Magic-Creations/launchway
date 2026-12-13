@@ -1,3 +1,8 @@
+x-launchway-permissions:
+  example.write:
+    description: "Lets a member add the example module's notes to the Organization."
+    held: organization
+    roles: [developer, maintainer, owner]
 tags:
   - name: example
     description: The example module of the kernel's tests, to show every part of a module at work.
@@ -11,6 +16,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: example.write
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found, organization_suspended]
