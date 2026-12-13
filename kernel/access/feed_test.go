@@ -175,7 +175,8 @@ func TestAServerThatCannotReadTheFeedReadsThroughACappedLimiterThenAnswers503(t 
 
 // The identity part's secrets are sealed under the directory's key: when the key service cannot be reached, a server that does
 // not hold the key refuses every sign-in and every session with 503 and Retry-After: 1 (it fails closed and says the server is
-// unavailable), and works again when the key service is back.
+// unavailable), and works again when the key service is back. A session id nobody has is answered the same, after the same
+// work with the key, so neither the answer nor its time tells whether an id is a session's.
 func TestSignInFailsClosedWhenTheKeyServiceIsUnavailable(t *testing.T) {
 	w := newWorld(t)
 	first := w.server()
@@ -184,8 +185,11 @@ func TestSignInFailsClosedWhenTheKeyServiceIsUnavailable(t *testing.T) {
 	p := first.setup(user, auth)
 	other := w.server()
 	other.provider.setDown(true)
+	nobody := newBrowser("192.0.2.123")
+	nobody.cookies[access.SessionCookie] = access.NewTokenText(t)
 	for name, got := range map[string]reply{
 		"a session":              other.do(user, "GET", "/v1/access/me", nil),
+		"a session nobody has":   other.do(nobody, "GET", "/v1/access/me", nil),
 		"the start of a sign-in": other.do(newBrowser("192.0.2.121"), "POST", "/v1/access/sign-in/start", map[string]any{}),
 	} {
 		if got.status != 503 || got.header.Get("Retry-After") != "1" || got.code(t) != "unavailable" {

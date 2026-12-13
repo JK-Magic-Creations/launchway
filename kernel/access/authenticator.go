@@ -37,6 +37,8 @@ func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Princi
 	e, err := s.session(ctx, id)
 	switch {
 	case errors.Is(err, errSessionGone):
+		// The same comparison as for a session that exists, against a verifier no session has.
+		sameVerifier(verifier(purposeSession, secret), s.dummyVerifier)
 		return api.Principal{}, api.ErrUnauthenticated
 	case err != nil:
 		return api.Principal{}, err
@@ -84,14 +86,16 @@ func (s *Service) session(ctx context.Context, id uuid.UUID) (cached, error) {
 			return err
 		}
 		row, err := q.GetSession(ctx, id)
-		if tenancy.IsNoRows(err) {
+		if tenancy.IsNoRows(err) || err == nil && (row.EndedAt != nil || row.OperatorState != "active") {
+			// The same work with the directory's key as for a session that exists, and the same answer when the key service
+			// cannot be reached: neither the time taken nor the answer tells whether an id is a session's.
+			if _, serr := s.seal(ctx, tx, s.cols.session, id, s.dummyVerifier); serr != nil {
+				return serr
+			}
 			return errSessionGone
 		}
 		if err != nil {
 			return err
-		}
-		if row.EndedAt != nil || row.OperatorState != "active" {
-			return errSessionGone
 		}
 		plain, err := s.open(ctx, tx, s.cols.session, row.ID, row.VerifierSealed)
 		if err != nil {

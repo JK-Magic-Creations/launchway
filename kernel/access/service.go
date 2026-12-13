@@ -104,6 +104,9 @@ type Service struct {
 	// dummy is a key no credential has, verified against when a sign-in names a credential that does not exist, so the answer
 	// takes the same work whether it exists or not.
 	dummy []byte
+	// dummyVerifier is a session verifier no session has, sealed and compared when a request names a session that does not
+	// exist, so it costs what one that exists costs.
+	dummyVerifier []byte
 }
 
 // columns are the sealed columns of the identity part.
@@ -140,6 +143,7 @@ func New(cfg Config) (*Service, error) {
 	s := &Service{
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
 		polled: cfg.Polled, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(),
+		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)),
 	}
 	s.refused.start = cfg.Clock.Now()
 	return s, nil

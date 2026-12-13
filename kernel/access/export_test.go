@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"sync"
+	"testing"
 
 	"github.com/google/uuid"
 
@@ -124,3 +125,13 @@ func (s *Service) AssertFor(ctx context.Context, challenge []byte, a AssertionJS
 
 // ParseCode reads a host code as a person typed it.
 var ParseCode = parseCode
+
+// NewTokenText is the text of a session cookie that names no session.
+func NewTokenText(t *testing.T) string {
+	t.Helper()
+	_, _, text, err := newToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
