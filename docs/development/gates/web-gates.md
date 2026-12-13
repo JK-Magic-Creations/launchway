@@ -38,7 +38,7 @@ In scope: the nine gates, the program behind each one, the fixtures that prove e
 | The gate library | `web/gates/lib.ts` | `gate` (fixtures, then the check), `fixture` (a scratch copy of a fixture), `run`, `tool`, `biome` (with the configuration file named). |
 | The client generator | `web/gates/contract.ts` | Writes `web/src/api/contract.gen.ts` from `api/openapi.yaml` before every gate that needs it. |
 | The fixtures | `web/gates/fixtures/GATE/NAME` | Small projects, each file stored with the suffix `.fixture` so that no tool reads it in place. |
-| The test server | `web/gates/serve.ts` | Serves the built application with the security headers, and the contract's examples for the operations. A scenario, which the browser gate can change while it runs, makes an operation answer a declared error status (with that response's example) or an error code the operation declares (with the problem document built from the catalogue `x-launchway-errors` as the server builds it: type, title, status, code, request id, and the least value of each header the response declares, such as `Retry-After: 1`). It refuses a scenario the contract does not declare for the operation when the scenario is set, and records a request without a header its operation requires. |
+| The test server | `web/gates/serve.ts` | Serves the built application with the security headers, and the contract's examples for the operations. A scenario, which the browser gate can change while it runs, makes an operation answer a declared error status (with that response's example) or an error code the operation declares (with the problem document built from the catalog `x-launchway-errors` as the server builds it: type, title, status, code, request id, and the least value of each header the response declares, such as `Retry-After: 1`). It refuses a scenario the contract does not declare for the operation when the scenario is set, and records a request without a header its operation requires. |
 | The pipeline steps | `.launchway/pipeline.yaml` | Step `web` (image `node`) runs the eight gates of `GATES`; step `web-browser` (image `playwright`) runs the script of `web-e2e`. Neither keeps a cache. |
 
 | Gate | What it refuses | Fixtures that must be refused |
@@ -123,7 +123,7 @@ Cost: the judge's verdict does not cover `web-e2e`; the pipeline's blocking step
 **A test server, not the real server, for the browser gate.**
 Rejected: starting the composed server.
 Why: the server of the repository does not serve the application yet, and it needs migrations that no command runs yet.
-Cost: the browser gate sees the contract's examples, not a real server's answers. It cannot drift from the contract: every answer is an example, the contract document, or a problem built from the catalogue for a code the operation declares, and the passkeys the ceremonies use are read from the examples too.
+Cost: the browser gate sees the contract's examples, not a real server's answers. It cannot drift from the contract: every answer is an example, the contract document, or a problem built from the catalog for a code the operation declares, and the passkeys the ceremonies use are read from the examples too.
 
 **The contract's relying party, resolved to the test server.**
 Rejected: changing the examples to the loopback address, or a relying party only the gate knows.

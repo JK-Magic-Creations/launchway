@@ -55,7 +55,7 @@ question: "How is the web source laid out, and how do pages, reads and errors wo
 
 ## Errors
 
-`ApiError` has `kind`, `status`, `code`, `detail`, `requestId`, `violations` and `retryAfter`. `ErrorState` shows the kind in words, the detail, each violation with its field, when to try again, and the request id in a code element. `Failure` takes a `Wording` (an error code of the catalogue to a title and advice) so a page can say what a code means there; the generated `ErrorCode` type keeps the codes those of the catalogue. A `PasskeyError` or `StepUpDeclined` is shown in its own plain words.
+`ApiError` has `kind`, `status`, `code`, `detail`, `requestId`, `violations` and `retryAfter`. `ErrorState` shows the kind in words, the detail, each violation with its field, when to try again, and the request id in a code element. `Failure` takes a `Wording` (an error code of the catalog to a title and advice) so a page can say what a code means there; the generated `ErrorCode` type keeps the codes those of the catalog. A `PasskeyError` or `StepUpDeclined` is shown in its own plain words.
 
 ## Tests
 

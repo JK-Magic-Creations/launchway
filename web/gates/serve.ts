@@ -2,7 +2,7 @@
 // a built application with the headers of security-headers.json, and answers the operations of the contract with the contract's
 // own examples (and the contract document itself for getContract, as the real server does). A scenario can make an operation
 // answer one of its declared error statuses instead, with that response's example, or one of the error codes the operation
-// declares, with the problem document the server builds for it from the contract's catalogue. The browser gate can change the
+// declares, with the problem document the server builds for it from the contract's catalog. The browser gate can change the
 // scenario while the server runs, as a real server's answers change with its state. Nothing it answers comes from anywhere but
 // the contract: a scenario the contract does not declare for an operation is refused when it is set, and a request without a
 // header the operation requires is refused and recorded. The server of this repository does not serve the application yet;
@@ -110,7 +110,7 @@ type Answer = number | string;
 /** A scenario: what operations answer instead of their success. */
 export type Scenario = Readonly<Record<string, Answer | readonly Answer[]>>;
 
-// problem builds the problem document of an error code as the server does: type, title and status from the catalogue, the
+// problem builds the problem document of an error code as the server does: type, title and status from the catalog, the
 // code, and the request id.
 function problem(contract: Obj, route: Route, code: string): Reply {
   const spec = member(member(contract, "x-launchway-errors"), code);

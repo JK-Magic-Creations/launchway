@@ -100,7 +100,7 @@ sequenceDiagram
 | any other | `failed` | Something went wrong on the server |
 | no answer | `no_answer` | The server did not answer |
 
-A page may word an error code of the contract's catalogue in its own terms (`Wording` in `web/src/access/Failure.tsx`): a wrong host code reads "The code was not accepted", not "You are not signed in". The request id is shown either way.
+A page may word an error code of the contract's catalog in its own terms (`Wording` in `web/src/access/Failure.tsx`): a wrong host code reads "The code was not accepted", not "You are not signed in". The request id is shown either way.
 
 ### A passkey ceremony
 

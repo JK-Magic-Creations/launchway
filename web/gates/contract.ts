@@ -282,7 +282,7 @@ function render(yamlText: string): string {
   const codes = Object.keys(errors)
     .sort()
     .map((c) => JSON.stringify(c));
-  out += `\n/** The stable codes of the problems the server answers: the contract's catalogue, x-launchway-errors. */\nexport type ErrorCode = ${codes.join(" | ")};\n`;
+  out += `\n/** The stable codes of the problems the server answers: the contract's catalog, x-launchway-errors. */\nexport type ErrorCode = ${codes.join(" | ")};\n`;
   return out;
 }
 
