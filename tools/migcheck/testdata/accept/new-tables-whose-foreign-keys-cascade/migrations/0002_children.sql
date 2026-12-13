@@ -13,8 +13,8 @@ CREATE TABLE probe.children (
     other_thing_id uuid,
     kind_id uuid NOT NULL,
     CONSTRAINT children_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT children_thing_fkey FOREIGN KEY (org_id, thing_id) REFERENCES probe.things (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT children_other_thing_fkey FOREIGN KEY (org_id, other_thing_id) REFERENCES probe.things (org_id, id) ON DELETE SET NULL (other_thing_id),
+    CONSTRAINT children_thing_fkey FOREIGN KEY (org_id, thing_id) REFERENCES probe.things (org_id, id) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT children_other_thing_fkey FOREIGN KEY (org_id, other_thing_id) REFERENCES probe.things (org_id, id) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT children_kind_fkey FOREIGN KEY (org_id, kind_id) REFERENCES probe.kinds (org_id, id)
 );
 

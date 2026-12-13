@@ -1,0 +1,1 @@
+ALTER TABLE probe.t RENAME TO t2;

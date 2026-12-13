@@ -58,10 +58,12 @@ type state struct {
 	lastAdded map[string]colInfo
 	// functions are the functions, as schema.name, an earlier file made.
 	functions map[string]bool
+	// shape is what the rules for older tables read of the tables: keys, column types, length bounds and partitions.
+	shape shapes
 }
 
 func newState() *state {
-	return &state{tables: map[string]bool{}, proofs: map[string]string{}, validated: map[string]bool{}, partitioned: map[string]bool{}, lastAdded: map[string]colInfo{}, functions: map[string]bool{}}
+	return &state{tables: map[string]bool{}, proofs: map[string]string{}, validated: map[string]bool{}, partitioned: map[string]bool{}, lastAdded: map[string]colInfo{}, functions: map[string]bool{}, shape: newShapes()}
 }
 
 // fileCheck is one migration file as the rules read it.
@@ -264,14 +266,21 @@ func (fc *fileCheck) create(raw *pg.RawStmt, s *pg.CreateStmt) {
 	case "u", "t":
 		fc.add(RulePersistence, raw, "%s is UNLOGGED or TEMPORARY: such a table is lost in a crash or a restart and is not replicated; every table is a plain, logged table", key)
 	}
+	if s.IfNotExists && fc.strict() {
+		fc.add(RuleAlterAction, raw, "IF NOT EXISTS on a new table lets the check take a table that exists for a new one: name a table that does not exist yet")
+	}
 	fc.partition(raw, key, s)
 	fc.storage(raw, key, s)
-	fc.fresh[key] = true
+	if !fc.st.tables[key] {
+		fc.fresh[key] = true
+	}
 	for _, elt := range s.TableElts {
 		switch e := elt.Node.(type) {
 		case *pg.Node_ColumnDef:
+			fc.st.shape.column(key, e.ColumnDef)
 			fc.columnDef(raw, e.ColumnDef, false)
 		case *pg.Node_Constraint:
+			fc.st.shape.constraint(key, e.Constraint, "")
 			fc.constraint(raw, key, e.Constraint, true)
 		case *pg.Node_TableLikeClause:
 			fc.add(RulePartition, raw, "LIKE copies the shape of another table, with its defaults and constraints unchecked: write the columns out")
@@ -320,10 +329,14 @@ func (fc *fileCheck) partition(raw *pg.RawStmt, key string, s *pg.CreateStmt) {
 		if !fc.partitioned[parent] && !fc.st.partitioned[parent] {
 			fc.add(RulePartition, raw, "a partition is made of a partitioned table of this source, and %s is not one", parent)
 		}
-		if fc.strict() && fc.existing(parent) {
+		fc.st.shape.parentOf[key] = parent
+		if fc.strict() && fc.protected(parent) {
 			fc.attached[key] = true
 			if len(s.TableElts) > 0 {
 				fc.tightening(raw, "%s is a new partition of %s, which an older build writes through: it takes its columns and constraints from it, and adds none", key, parent)
+			}
+			if s.Partbound.IsDefault {
+				fc.tightening(raw, "%s is a DEFAULT partition of %s, which an older build writes through: it takes the rows the older build's writes were refused for, and makes every later partition scan it under a lock", key, parent)
 			}
 		}
 		if s.Partbound != nil {
@@ -500,27 +513,41 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 		fc.removal()
 		fc.validate(key, cmd.Name)
 	case pg.AlterTableType_AT_AddConstraint:
+		fc.st.shape.constraint(key, cmd.Def.GetConstraint(), "")
 		fc.constraint(raw, key, cmd.Def.GetConstraint(), fresh)
 		fc.tightens(raw, key, cmd.Def.GetConstraint(), fresh, "")
 	case pg.AlterTableType_AT_AddColumn:
 		fc.addsInRemoving(raw, "a new column")
-		if def := cmd.Def.GetColumnDef(); def != nil {
+		if cmd.MissingOk && fc.strict() {
+			fc.add(RuleAlterAction, raw, "IF NOT EXISTS on a new column lets the check take a column that exists for a new one: name a column that does not exist yet")
+		}
+		if def := cmd.Def.GetColumnDef(); def != nil && !cmd.MissingOk {
+			fc.st.shape.column(key, def)
 			fc.addedColumn(raw, key, def, fresh)
 		}
 		fc.addColumn(raw, key, cmd.Def.GetColumnDef(), !fresh && fc.existing(key))
 	case pg.AlterTableType_AT_SetNotNull:
 		fc.setNotNull(raw, key, cmd.Name, fresh)
 	case pg.AlterTableType_AT_DropNotNull:
+		fc.dropNotNull(raw, key, cmd.Name)
 	case pg.AlterTableType_AT_ColumnDefault:
 		fc.columnDefault(raw, key, cmd)
 	case pg.AlterTableType_AT_AlterColumnType:
 		fc.add(RuleAlterType, raw, "changing the type of %s.%s rewrites the table under a lock: add a new column, fill it in batches, switch, and drop the old one in a contract file", key, cmd.Name)
 	case pg.AlterTableType_AT_DropColumn, pg.AlterTableType_AT_DropConstraint:
+		fc.st.shape.dropped(key, cmd)
 		if !fc.removal() {
 			fc.add(RuleDrop, raw, "a DROP breaks the older build that is still running during a rollout: drop it in a later file named NNNN_contract_name.sql, after no build uses it")
 		}
 	default:
 		fc.add(RuleAlterAction, raw, "this change to a table is not one a migration makes (row-level security comes from kernel.wall, partitions are made with their parent, owners, schemas, storage and triggers are not a migration's to change)")
+	}
+}
+
+// dropNotNull refuses taking NOT NULL away in an expanding file: an older build reads the column into a value that cannot be NULL.
+func (fc *fileCheck) dropNotNull(raw *pg.RawStmt, key, col string) {
+	if fc.strict() {
+		fc.removalOf(raw, "taking away NOT NULL from "+key+"."+col+", which an older build reads into a value that cannot be NULL,")
 	}
 }
 
@@ -587,9 +614,21 @@ func (fc *fileCheck) index(raw *pg.RawStmt, s *pg.IndexStmt) {
 	if fc.existing(key) && !s.Concurrent {
 		fc.add(RuleIndexConcurrently, raw, "an index built on %s, which has rows, blocks its writes: build it CONCURRENTLY in a .notx.sql file", key)
 	}
+	fc.indexKind(raw, key, s)
+}
+
+// indexKind judges what an index does to an older build's writes: a unique index, or one an insert could fail on, on a table an
+// older build writes is a tightening; any other index is an addition.
+func (fc *fileCheck) indexKind(raw *pg.RawStmt, key string, s *pg.IndexStmt) {
 	if s.Unique && fc.protected(key) {
 		fc.uniqueIndex(raw, key, s)
 		return
+	}
+	if fc.strict() && fc.protected(key) {
+		if why := fc.olderTableIndex(key, s); why != "" {
+			fc.tightening(raw, "an index on %s, which an older build writes, %s: an older build's insert could fail on it", key, why)
+			return
+		}
 	}
 	fc.addsInRemoving(raw, "a new index")
 }
@@ -631,11 +670,12 @@ func (fc *fileCheck) rename(raw *pg.RawStmt, s *pg.RenameStmt) {
 		fc.add(RuleNotAllowed, raw, "rename of this kind of object is not allowed in a migration")
 		return
 	}
+	fc.follow(s)
 	if fc.contract {
 		fc.removes++
 		return
 	}
-	if s.Relation != nil && fc.fresh[s.Relation.Schemaname+"."+s.Relation.Relname] {
+	if s.Relation != nil && fc.fresh[s.Relation.Schemaname+"."+s.Newname] {
 		return
 	}
 	fc.add(RuleRename, raw, "a rename breaks the older build that is still running during a rollout: add the new name first, copy, and drop the old one in a later NNNN_contract_name.sql")
@@ -747,8 +787,8 @@ func (fc *fileCheck) trigger(raw *pg.RawStmt, s *pg.CreateTrigStmt) {
 	if !kernelTriggerShape(s) {
 		fc.add(RuleKernelOnly, raw, "a trigger of the kernel has no condition and is a BEFORE ROW trigger, or an AFTER STATEMENT trigger that reads transition tables on the table of jobs only, on a table of the kernel schema that runs a function of the kernel schema")
 	}
-	if key := fc.own(raw, s.Relation); fc.existing(key) && fc.strict() {
-		fc.tightening(raw, "a trigger on %s, which an earlier file made, changes what an older build's writes do", key)
+	if key := fc.own(raw, s.Relation); fc.strict() {
+		fc.tightening(raw, "a trigger on %s changes what an older build's writes do, and on a new table reached by an older build's delete can refuse it: a trigger goes in a removing file", key)
 		return
 	}
 	fc.addsInRemoving(raw, "a trigger")

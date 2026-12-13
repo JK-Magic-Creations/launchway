@@ -1,0 +1,3 @@
+CREATE TABLE IF NOT EXISTS probe.t (org_id uuid NOT NULL, id uuid NOT NULL, CONSTRAINT t_pkey PRIMARY KEY (org_id, id));
+ALTER TABLE probe.t ALTER COLUMN note SET DEFAULT 'x';
+ALTER TABLE probe.t ADD COLUMN big int4 NOT NULL DEFAULT 0;

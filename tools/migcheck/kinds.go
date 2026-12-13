@@ -13,19 +13,19 @@ import (
 // (`server migrate -removing`).
 //
 // The rule for an expanding file, kept simple enough to be plainly right (it proves nothing about values):
-//   - on a table an earlier file made, and on a new partition of one, no constraint of any kind is added, valid or not: no CHECK,
-//     NOT NULL, unique index, primary key or foreign key, on old columns or new ones (expand-tightens); those go in a removing file;
+//   - on a table an earlier file made, and on a new partition of one at any depth, no constraint of any kind is added, valid or
+//     not, and no DEFAULT partition (expand-tightens); those go in a removing file. Renames are followed;
 //   - a column added to such a table is nullable, and its default, if any, is one of a closed list typed against the column: an
 //     integer literal in the range of int2, int4 or int8, true or false on bool, a string literal on text, '{}' or '[]' on jsonb,
 //     now(), transaction_timestamp() or CURRENT_TIMESTAMP on timestamptz; nothing else, no cast (column-default). A default once
-//     set is not changed or taken away (change-default, drop);
-//   - a new table may carry any constraint, but a foreign key from it to a table whose rows an older build may delete (one an
-//     earlier file made, or a new one with such a key of its own) is ON DELETE CASCADE, or ON DELETE SET NULL on columns that are
-//     nullable and that no CHECK of the table reads, so that the older build's delete still works (expand-tightens);
-//   - an index that is not unique may be built, CONCURRENTLY on a table that has rows;
-//   - a wall is put only on a table the file makes; a trigger on an older table and a replaced function change in place what an
-//     older build's writes do (expand-tightens); no default, index, column or constraint is taken away (drop); no default of a
-//     column the file does not add is set or changed (change-default).
+//     set is not changed or taken away (change-default, drop), and neither is NOT NULL (drop);
+//   - a new table may carry any constraint, but a foreign key from it to a table whose rows an older build may delete or update
+//     (one an earlier file made, or a new one that cascades from one) references the primary key, ON DELETE CASCADE ON UPDATE
+//     CASCADE (expand-tightens);
+//   - an index that is not unique may be built, CONCURRENTLY on a table that has rows; on an older table its keys are plain
+//     columns, its predicate cannot raise, and a b-tree key is of fixed size or held by a length CHECK (expand-tightens);
+//   - no trigger is made, no function an earlier file made is replaced, and a wall is put only on a table the file makes
+//     (expand-tightens); IF NOT EXISTS on CREATE TABLE or ADD COLUMN is refused (alter-action).
 // A removing file only removes, tightens or changes in place, and does at least one of these (removing-shape).
 //
 // These rules hold above appliedThrough: a file at or below it is judged as it was when it was applied, and is never edited (the
@@ -33,9 +33,7 @@ import (
 //
 // The check judges each file against the schema the file before it left; it cannot see releases. The operator applies one release
 // at a time: its expanding files before its rollout, its removing files after it. The server refuses to start on a schema that
-// lacks an expanding file of its build (data.ErrBehind) or holds a removing file it does not know (data.ErrAhead). A dropped NOT
-// NULL is allowed in an expanding file: the older build reads only what is written, and the build that drops it must not write
-// NULL there until the release after.
+// lacks an expanding file of its build (data.ErrBehind) or holds a removing file it does not know (data.ErrAhead).
 
 // appliedThrough is the last migration of a source that was applied before the stricter rules: kernel 0019. It is named here
 // and nowhere else.

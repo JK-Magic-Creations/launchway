@@ -51,8 +51,29 @@ func TestATriggerOnAnOlderTableAndAReplacedFunctionAreTightenings(t *testing.T) 
 			t.Errorf("%s in an applied file was refused: %v", name, got)
 		}
 	}
-	// A trigger on a table the same file makes, and a new function, are additions.
-	if got := rulesOf(CheckStatements(kernelFiles(t, above, kindsFile(t, "fresh")), rules)); len(got) != 0 {
-		t.Errorf("a new table with its trigger was refused: %v", got)
+	// A new function is an addition; a trigger, even on a table the same file makes, goes in a removing file: an older build's
+	// delete can reach a new table through a cascade.
+	if got := rulesOf(CheckStatements(kernelFiles(t, above, kindsFile(t, "function")), rules)); len(got) != 0 {
+		t.Errorf("a new function was refused: %v", got)
+	}
+	if got := rulesOf(CheckStatements(kernelFiles(t, above, kindsFile(t, "fresh")), rules)); !slices.Contains(got, RuleExpandTightens) {
+		t.Errorf("a trigger on a new table in an expanding file was not refused: %v", got)
+	}
+}
+
+// Changes that would break an older build of the kernel, each as file 0020 on the kernel's own files: each is refused.
+func TestKernelChangesThatBreakAnOlderBuildAreRefused(t *testing.T) {
+	files, err := data.Load(data.KernelSource())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := files[len(files)-1].Version; last != appliedThrough(data.KernelName) {
+		t.Fatalf("the kernel's last file is %d, and the rules hold above %d", last, appliedThrough(data.KernelName))
+	}
+	for _, name := range []string{"kernel-a-table-made-again-then-a-trigger", "kernel-a-trigger-on-a-new-table-a-cascade-reaches", "kernel-a-listed-trigger-on-a-new-table-a-cascade-reaches"} {
+		next := data.Migration{Source: data.KernelName, Version: appliedThrough(data.KernelName) + 1, Name: "change", Transactional: true, SQL: kindsFile(t, name)}
+		if got := rulesOf(CheckStatements(append(slices.Clone(files), next), repoRules(t))); len(got) == 0 {
+			t.Errorf("%s was not refused", name)
+		}
 	}
 }

@@ -6,69 +6,42 @@ import (
 	pg "github.com/pganalyze/pg_query_go/v6"
 )
 
-// fileKeys is what the foreign-key rule reads of one expanding file: the foreign keys of its new tables, which of their columns are
-// NOT NULL, and which a CHECK reads.
-type fileKeys struct {
-	keys    []foreignKey
-	notNull map[string]bool // schema.table.column
-	checked map[string]bool // schema.table.column read by a CHECK of the table
-}
-
 type foreignKey struct {
 	raw      *pg.RawStmt
 	from, to string
 	con      *pg.Constraint
-	cols     []string
 }
 
-// foreignKeys holds a foreign key from a new table to a table whose rows an older build may delete to an action that lets the
-// delete go on: ON DELETE CASCADE, or ON DELETE SET NULL on columns that are nullable and that no CHECK of the table reads. An
-// older build may delete the rows of a table an earlier file made, and of a new table whose own foreign key cascades from one.
+// foreignKeys holds a foreign key from a new table to a table whose rows an older build may delete or update (one an earlier file
+// made, a new partition of one, or a new table whose own foreign key cascades from one) to what lets the older build's write go
+// on: it references the primary key, ON DELETE CASCADE and ON UPDATE CASCADE (no rule keeps a primary key from changing).
 // Statements are read in any order: the rule looks at the whole file.
 func (fc *fileCheck) foreignKeys(tree *pg.ParseResult) {
 	if !fc.strict() || fc.contract {
 		return
 	}
-	fk := fileKeys{notNull: map[string]bool{}, checked: map[string]bool{}}
-	fk.read(tree)
-	deletable := fc.deletable(fk.keys)
-	for _, k := range fk.keys {
-		if !fc.fresh[k.from] || fc.attached[k.from] || !deletable[k.to] {
+	keys := readForeignKeys(tree)
+	reached := fc.reached(keys)
+	for _, k := range keys {
+		if !fc.fresh[k.from] || fc.attached[k.from] || !reached[k.to] {
 			continue
 		}
-		if !fk.letsDeleteGoOn(k) {
-			fc.tightening(k.raw, "a foreign key from %s to %s, whose rows an older build may delete, would refuse that delete: make it ON DELETE CASCADE, or ON DELETE SET NULL on nullable columns no CHECK reads", k.from, k.to)
+		if k.con.FkDelAction != "c" || k.con.FkUpdAction != "c" || !fc.toPrimaryKey(k) {
+			fc.tightening(k.raw, "a foreign key from %s to %s, whose rows an older build deletes and updates, would refuse those writes: reference its primary key, ON DELETE CASCADE ON UPDATE CASCADE", k.from, k.to)
 		}
 	}
 }
 
-// read collects the foreign keys, NOT NULL columns and CHECKed columns of every table the file's statements touch.
-func (fk *fileKeys) read(tree *pg.ParseResult) {
-	for _, raw := range tree.Stmts {
-		switch n := raw.Stmt.Node.(type) {
-		case *pg.Node_CreateStmt:
-			key := relKey(n.CreateStmt.Relation)
-			for _, elt := range n.CreateStmt.TableElts {
-				fk.element(raw, key, elt)
-			}
-		case *pg.Node_AlterTableStmt:
-			key := relKey(n.AlterTableStmt.Relation)
-			for _, c := range n.AlterTableStmt.Cmds {
-				cmd := c.GetAlterTableCmd()
-				switch {
-				case cmd == nil:
-				case cmd.Subtype == pg.AlterTableType_AT_SetNotNull:
-					fk.notNull[key+"."+cmd.Name] = true
-				case cmd.Subtype == pg.AlterTableType_AT_AddColumn || cmd.Subtype == pg.AlterTableType_AT_AddConstraint:
-					fk.element(raw, key, cmd.Def)
-				}
-			}
-		}
-	}
+// toPrimaryKey says whether a foreign key references the primary key of its table.
+func (fc *fileCheck) toPrimaryKey(k foreignKey) bool {
+	pk := fc.st.shape.pkeyOf(k.to)
+	ref := names(k.con.PkAttrs)
+	return len(pk) > 0 && (len(ref) == 0 || slices.Equal(ref, pk))
 }
 
-// deletable are the tables whose rows an older build may delete: those an earlier file made, and new ones that cascade from one.
-func (fc *fileCheck) deletable(keys []foreignKey) map[string]bool {
+// reached are the tables whose rows an older build may delete or update: those an earlier file made, the new partitions of them,
+// and new tables that cascade from one.
+func (fc *fileCheck) reached(keys []foreignKey) map[string]bool {
 	out := map[string]bool{}
 	for t := range fc.st.tables {
 		if fc.existing(t) {
@@ -81,7 +54,7 @@ func (fc *fileCheck) deletable(keys []foreignKey) map[string]bool {
 	for grew := true; grew; {
 		grew = false
 		for _, k := range keys {
-			if !out[k.from] && out[k.to] && k.con.FkDelAction == "c" {
+			if !out[k.from] && out[k.to] && (k.con.FkDelAction == "c" || k.con.FkUpdAction == "c") {
 				out[k.from], grew = true, true
 			}
 		}
@@ -89,55 +62,36 @@ func (fc *fileCheck) deletable(keys []foreignKey) map[string]bool {
 	return out
 }
 
-// letsDeleteGoOn says whether the action of a foreign key lets a delete of the row it references go on.
-func (fk *fileKeys) letsDeleteGoOn(k foreignKey) bool {
-	switch k.con.FkDelAction {
-	case "c":
-		return true
-	case "n":
-		cols := k.cols
-		if set := names(k.con.FkDelSetCols); len(set) > 0 {
-			cols = set
+// readForeignKeys collects the foreign keys the file's statements write, on new tables and old.
+func readForeignKeys(tree *pg.ParseResult) []foreignKey {
+	var out []foreignKey
+	add := func(raw *pg.RawStmt, key string, n *pg.Node) {
+		cons := []*pg.Constraint{n.GetConstraint()}
+		if def := n.GetColumnDef(); def != nil {
+			cons = cons[:0]
+			for _, c := range def.Constraints {
+				cons = append(cons, c.GetConstraint())
+			}
 		}
-		return !slices.ContainsFunc(cols, func(c string) bool { return fk.notNull[k.from+"."+c] || fk.checked[k.from+"."+c] })
+		for _, con := range cons {
+			if con.GetContype() == pg.ConstrType_CONSTR_FOREIGN {
+				out = append(out, foreignKey{raw: raw, from: key, to: relKey(con.Pktable), con: con})
+			}
+		}
 	}
-	return false
-}
-
-// element reads a column or a constraint of a table.
-func (fk *fileKeys) element(raw *pg.RawStmt, key string, n *pg.Node) {
-	if def := n.GetColumnDef(); def != nil {
-		if def.IsNotNull {
-			fk.notNull[key+"."+def.Colname] = true
+	for _, raw := range tree.Stmts {
+		switch n := raw.Stmt.Node.(type) {
+		case *pg.Node_CreateStmt:
+			for _, elt := range n.CreateStmt.TableElts {
+				add(raw, relKey(n.CreateStmt.Relation), elt)
+			}
+		case *pg.Node_AlterTableStmt:
+			for _, c := range n.AlterTableStmt.Cmds {
+				if cmd := c.GetAlterTableCmd(); cmd != nil && (cmd.Subtype == pg.AlterTableType_AT_AddColumn || cmd.Subtype == pg.AlterTableType_AT_AddConstraint) {
+					add(raw, relKey(n.AlterTableStmt.Relation), cmd.Def)
+				}
+			}
 		}
-		for _, c := range def.Constraints {
-			fk.constraint(raw, key, c.GetConstraint(), def.Colname)
-		}
-		return
 	}
-	fk.constraint(raw, key, n.GetConstraint(), "")
-}
-
-func (fk *fileKeys) constraint(raw *pg.RawStmt, key string, con *pg.Constraint, inline string) {
-	if con == nil {
-		return
-	}
-	switch con.Contype {
-	case pg.ConstrType_CONSTR_NOTNULL:
-		fk.notNull[key+"."+inline] = true
-	case pg.ConstrType_CONSTR_PRIMARY:
-		for _, c := range orInline(names(con.Keys), inline) {
-			fk.notNull[key+"."+c] = true
-		}
-	case pg.ConstrType_CONSTR_CHECK:
-		cols := columnRefs(con.RawExpr)
-		if inline != "" {
-			cols = append(cols, inline)
-		}
-		for _, c := range cols {
-			fk.checked[key+"."+c] = true
-		}
-	case pg.ConstrType_CONSTR_FOREIGN:
-		fk.keys = append(fk.keys, foreignKey{raw: raw, from: key, to: relKey(con.Pktable), con: con, cols: orInline(names(con.FkAttrs), inline)})
-	}
+	return out
 }

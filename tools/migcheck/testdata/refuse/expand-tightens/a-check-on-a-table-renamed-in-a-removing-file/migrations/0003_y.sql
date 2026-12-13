@@ -1,0 +1,1 @@
+ALTER TABLE probe.t2 ADD CONSTRAINT t2_note_check CHECK (note IS NOT NULL) NOT VALID;
