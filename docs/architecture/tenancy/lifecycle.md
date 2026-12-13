@@ -241,3 +241,4 @@ The tests are in `kernel/tenancy/internal/core` and `kernel/tenancy/admin/admin_
 - The sweep cannot find a table that has `org_id` and no `id` column; it stops with `ErrNoIDColumn` and the migration check requires an `id` for a walled table (rule `walled-id`).
 - No request path calls the lifecycle on `main`; the callers are the tests.
 - `deleting` has no way back: `Resume` of a deleting Organization returns `ErrInvalidState`.
+- LIFE-21 is checked by what a participant declares, its `First` marker and its name: a participant that must be first but calls itself by another name is not caught. A list with no such participant is accepted; whether a cell needs one (the key participant does) is for the composition of the server to require.
