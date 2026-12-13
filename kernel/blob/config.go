@@ -14,6 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // Enqueuer is the part of the job queue this part uses.
@@ -90,6 +91,98 @@ type Config struct {
 	ReconcileInterval, ReconcileMinAge time.Duration
 	// PartTimeout bounds the move of one part; zero means DefaultPartTimeout.
 	PartTimeout time.Duration
+	// Grow holds the settings of growing objects (grow.go).
+	Grow GrowConfig
+}
+
+// GrowConfig is what growing objects are made with. Every field is a setting with a default; none of them is fixed in code.
+type GrowConfig struct {
+	// LeaseTTL is how long a writer's lease lasts after its last append; another writer may take the lease after that. Zero means
+	// DefaultLeaseTTL.
+	LeaseTTL time.Duration
+	// IdleAfter is how long a growing object may go without an append, its lease run out, before the sweep removes it as abandoned.
+	// Zero means DefaultIdleAfter.
+	IdleAfter time.Duration
+	// ReserveStep is how much room in the quota a growing object takes at a time: when it starts, and whenever an append would pass
+	// what it holds. Zero means DefaultReserveStep.
+	ReserveStep int64
+	// MaxSegments is the most parts one growing object may have. Zero means DefaultMaxSegments.
+	MaxSegments int32
+	// MaxSegmentSize is the largest part of a growing object (a part is held in memory while it is sealed). Zero means
+	// MaxHostedPartSize.
+	MaxSegmentSize int64
+	// ComposeGrace is how long the parts of a growing object stay after the ordinary object made from them is committed, so a read that
+	// began on the parts can finish. Zero means DefaultComposeGrace.
+	ComposeGrace time.Duration
+	// CacheTTL is how long a server keeps what it learned about a growing object (its kind, store, seal and the key its parts are sealed
+	// under) before it reads it again; an append on a server that has it in memory is one transaction. A placement changed meanwhile is
+	// seen by the append's statement, which refuses to make the part durable. Zero means DefaultGrowCacheTTL; at most MaxGrantTTL.
+	CacheTTL time.Duration
+	// CacheEntries is how many growing objects a server keeps in memory. Zero means DefaultGrowCacheEntries.
+	CacheEntries int
+	// FollowRecheck is how often a follower waiting for more reads the row again when no signal came: the bound on how late a follower
+	// on a server the signal does not reach learns of an append. Zero means DefaultFollowRecheck.
+	FollowRecheck time.Duration
+	// Waker carries the signal of an append to the followers waiting for it. Nil means a waker of this process only (NewLocalWaker).
+	Waker Waker
+	// Pacer paces the rechecks of followers. Nil means the machine's clock (wait.Real).
+	Pacer wait.Pacer
+}
+
+// The defaults of growing objects.
+const (
+	DefaultLeaseTTL         = 2 * time.Minute
+	DefaultIdleAfter        = 24 * time.Hour
+	DefaultReserveStep      = 8 << 20
+	DefaultMaxSegments      = 100_000
+	DefaultComposeGrace     = 10 * time.Minute
+	DefaultGrowCacheTTL     = time.Minute
+	DefaultGrowCacheEntries = 10_000
+	DefaultFollowRecheck    = 2 * time.Second
+)
+
+func (g *GrowConfig) defaults(c *Config) {
+	set := func(d *time.Duration, v time.Duration) {
+		if *d == 0 {
+			*d = v
+		}
+	}
+	set(&g.LeaseTTL, DefaultLeaseTTL)
+	set(&g.IdleAfter, DefaultIdleAfter)
+	set(&g.ComposeGrace, DefaultComposeGrace)
+	set(&g.CacheTTL, DefaultGrowCacheTTL)
+	set(&g.FollowRecheck, DefaultFollowRecheck)
+	if g.ReserveStep == 0 {
+		g.ReserveStep = DefaultReserveStep
+	}
+	if g.MaxSegments == 0 {
+		g.MaxSegments = DefaultMaxSegments
+	}
+	if g.MaxSegmentSize == 0 {
+		g.MaxSegmentSize = c.MaxHostedPartSize
+	}
+	if g.CacheEntries == 0 {
+		g.CacheEntries = DefaultGrowCacheEntries
+	}
+	if g.Waker == nil {
+		g.Waker = NewLocalWaker()
+	}
+	if g.Pacer == nil {
+		g.Pacer = wait.Real()
+	}
+}
+
+// validate refuses settings of growing objects that cannot work.
+func (g *GrowConfig) validate(c *Config) error {
+	switch {
+	case g.LeaseTTL < time.Second || g.IdleAfter < g.LeaseTTL || g.ComposeGrace < 0 || g.FollowRecheck < 10*time.Millisecond:
+		return fmt.Errorf("%w: a growing object's lease is at least a second, its idle limit at least its lease, and a follower rechecks at most a hundred times a second", ErrInvalid)
+	case g.CacheTTL < 0 || g.CacheTTL > MaxGrantTTL || g.CacheEntries < 1:
+		return fmt.Errorf("%w: what a server keeps of a growing object lasts at most %v (the erasure fence counts on it) and holds at least one", ErrInvalid, MaxGrantTTL)
+	case g.ReserveStep < sealedSize(0) || g.MaxSegments < 1 || g.MaxSegmentSize < 1 || g.MaxSegmentSize > c.MaxHostedPartSize:
+		return fmt.Errorf("%w: a growing object reserves at least %d bytes at a time and has parts of at most the hosted part limit", ErrInvalid, sealedSize(0))
+	}
+	return nil
 }
 
 // The defaults and bounds.
@@ -158,6 +251,7 @@ func (c *Config) defaults() {
 			*d.v = d.def
 		}
 	}
+	c.Grow.defaults(c)
 }
 
 func (c *Config) validate() error {
@@ -173,7 +267,7 @@ func (c *Config) validate() error {
 	case c.SweepInterval < time.Minute || c.SweepInterval > MaxSweepInterval:
 		return fmt.Errorf("%w: the sweep interval %v is outside 1 minute .. %v (bytes are gone within the undo window and a day only if the sweep is that frequent)", ErrInvalid, c.SweepInterval, MaxSweepInterval)
 	}
-	return cmp.Or(c.validateErasure(), c.validateLimits())
+	return cmp.Or(c.validateErasure(), c.validateLimits(), c.Grow.validate(c))
 }
 
 // validateErasure checks what the deletion of an Organization needs: the cell lists this part's participant, and the key
@@ -219,11 +313,12 @@ const fenceMargin = MaxStoreSkew + serverSkew
 // erasureFence is how long after the erasure of an Organization begins a store write that started before it can still land under
 // its prefix: the longer of a part sent by a signed URL issued just before (MaxGrantTTL, which every URL's lifetime is held under,
 // and PartTimeout, the time a part is given to move) and the completion of the largest object (StoreTimeout and CompletePerGiB for
-// each gibibyte of MaxObjectSize), and fenceMargin. The
+// each gibibyte of MaxObjectSize), an append to a growing object made from what a server kept in memory (Grow.CacheTTL, after which
+// the server reads the row again through the door that refuses a deleted Organization, and PartTimeout), and fenceMargin. The
 // erasure is done only after a pass over every store that begins at least this long after it began finds nothing. With the
 // defaults it is 8 hours 40 minutes.
 func (c *Config) erasureFence() time.Duration {
-	return max(MaxGrantTTL+c.PartTimeout, c.completeTimeout(c.MaxObjectSize)) + fenceMargin
+	return max(MaxGrantTTL+c.PartTimeout, c.Grow.CacheTTL+c.PartTimeout, c.completeTimeout(c.MaxObjectSize)) + fenceMargin
 }
 
 // completeTimeout is the time completing an upload of size bytes is allowed; see Service.completeTimeout.

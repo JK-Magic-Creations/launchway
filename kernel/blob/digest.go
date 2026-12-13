@@ -29,8 +29,11 @@ const (
 const (
 	tableSessions = "kernel.blob_sessions"
 	tableObjects  = "kernel.blob_objects"
-	digestSealed  = "content_digest_sealed"
-	digestBlind   = "content_digest_bidx"
+	// tableGrowing and tableGrowingParts hold the digest a writer declares for a growing object, and the digest of each of its parts.
+	tableGrowing      = "kernel.blob_growing"
+	tableGrowingParts = "kernel.blob_growing_parts"
+	digestSealed      = "content_digest_sealed"
+	digestBlind       = "content_digest_bidx"
 )
 
 func sealedDigestColumn(table string) (crypt.Column, error) {

@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-47 tables and 441 columns.
+49 tables and 475 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 9 |
 | personal | 13 |
-| customer-content | 7 |
-| operational | 410 |
+| customer-content | 9 |
+| operational | 442 |
 | public | 2 |
 
 ## Tables
@@ -32,6 +32,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.access_feed` | operational | the sessions that ended, read by every server of the cell to drop them from memory |
 | `kernel.audit_outbox` | operational | the audit events of the kernel global work, waiting to be read and cleared |
 | `kernel.blob_candidates` | operational | objects to look at for collection |
+| `kernel.blob_growing` | customer-content | objects being written in parts and readable while they grow |
+| `kernel.blob_growing_parts` | customer-content | the parts of growing objects, in order |
 | `kernel.blob_holds` | operational | the holds that keep objects, or the whole Organization, from being deleted |
 | `kernel.blob_objects` | customer-content | the objects whose bytes are in a store: where they are, their sizes and checksums, and their life |
 | `kernel.blob_parts` | operational | the parts of uploads in progress |
@@ -97,6 +99,40 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.blob_candidates` | `object_id` | operational | clear | - | - | - |
 | `kernel.blob_candidates` | `due_at` | operational | clear | - | - | - |
 | `kernel.blob_candidates` | `created_at` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `org_id` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `id` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `kind_name` | operational | clear | - | - | a kind the part declares in code |
+| `kernel.blob_growing` | `state` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `store` | operational | clear | - | - | the id of a store the operator registered |
+| `kernel.blob_growing` | `seal_mode` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `key_version` | operational | clear | - | - | the version of the Organization data key, never a key |
+| `kernel.blob_growing` | `placement_generation` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `holder_name` | operational | clear | - | - | the kind of record, a name from the code of a part |
+| `kernel.blob_growing` | `holder_id` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `lease_token` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `lease_expires_at` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `plain_size` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `size` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `segments` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `reserved_bytes` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `slices` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `slice_bytes` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `slice_objects` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `content_digest_sealed` | customer-content | sealed | checking that the object made from the parts is the content the writer declared | `row-lifetime` | the SHA-256 of the plaintext |
+| `kernel.blob_growing` | `content_check` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `created_at` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `written_at` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `committed_at` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `composed_at` | operational | clear | - | - | - |
+| `kernel.blob_growing_parts` | `org_id` | operational | clear | - | - | - |
+| `kernel.blob_growing_parts` | `id` | operational | clear | - | - | - |
+| `kernel.blob_growing_parts` | `object_id` | operational | clear | - | - | - |
+| `kernel.blob_growing_parts` | `plain_offset` | operational | clear | - | - | - |
+| `kernel.blob_growing_parts` | `plain_size` | operational | clear | - | - | - |
+| `kernel.blob_growing_parts` | `size` | operational | clear | - | - | - |
+| `kernel.blob_growing_parts` | `checksum` | operational | clear | - | - | the SHA-256 of the stored bytes of the part, which for a sealed part are ciphertext |
+| `kernel.blob_growing_parts` | `content_digest_sealed` | customer-content | sealed | telling a repeated append from different content at the same place | `row-lifetime` | the SHA-256 of the plaintext of the part |
+| `kernel.blob_growing_parts` | `created_at` | operational | clear | - | - | - |
 | `kernel.blob_holds` | `org_id` | operational | clear | - | - | - |
 | `kernel.blob_holds` | `id` | operational | clear | - | - | - |
 | `kernel.blob_holds` | `object_id` | operational | clear | - | - | - |

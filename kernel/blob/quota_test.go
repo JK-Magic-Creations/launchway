@@ -34,7 +34,7 @@ func conserved(t *testing.T, w *testWorld, scope tenancy.Scope, limit, objects i
 	return u
 }
 
-func setLimit(t *testing.T, w *testWorld, scope tenancy.Scope, bytes int64) {
+func setLimit(t testing.TB, w *testWorld, scope tenancy.Scope, bytes int64) {
 	t.Helper()
 	if err := w.Cell.SetLimit(t.Context(), scope.Organization(), tenancy.LimitStorageBytes, bytes); err != nil {
 		t.Fatal(err)

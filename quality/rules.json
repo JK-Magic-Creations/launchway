@@ -207,6 +207,8 @@
         "reason": "the blob part keeps the facts about the objects of one Organization (the objects, uploads, parts, references, holds, placements and the quota) in tables of the kernel's own schema behind the wall (the queries of a module may not name one); every statement names the Organization, and its call table is kept by hand beside the tests, since the generated one would sit in non-test code",
         "tables": [
           {"table": "kernel.blob_candidates", "ops": ["select", "insert", "delete"], "reason": "removals the jobs pick up: recorded, read and taken by the part"},
+          {"table": "kernel.blob_growing", "ops": ["select", "insert", "update", "delete"], "reason": "objects written in parts while they are read: started, read, appended to under a lease, committed, made ordinary objects and removed"},
+          {"table": "kernel.blob_growing_parts", "ops": ["select", "insert", "delete"], "reason": "the segments of a growing object: added by an append, read in order, and removed once the object is made or abandoned; never changed"},
           {"table": "kernel.blob_holds", "ops": ["select", "insert", "update", "delete"], "reason": "holds placed, read, released and removed with their object"},
           {"table": "kernel.blob_objects", "ops": ["select", "insert", "update", "delete"], "reason": "the objects of the Organization: made at a commit, read, changed through their lifecycle and erased"},
           {"table": "kernel.blob_parts", "ops": ["select", "insert", "update", "delete"], "reason": "the parts of an upload: claimed, read, given their ETag and removed with their session"},

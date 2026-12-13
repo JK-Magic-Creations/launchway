@@ -15,6 +15,8 @@ type faultyStore struct {
 	store.Store
 	mu    sync.Mutex
 	fails map[string]int
+	// after counts, for a fault set by FailAt, the calls of a method that pass before it fails once.
+	after map[string]int
 	// Err is the error a failed call returns.
 	Err error
 	// Calls counts the calls that reached the method, failed or not.
@@ -23,7 +25,7 @@ type faultyStore struct {
 
 // newFaultyStore wraps a store.
 func newFaultyStore(s store.Store) *faultyStore {
-	return &faultyStore{Store: s, Err: store.ErrTemporary, fails: map[string]int{}, calls: map[string]int{}}
+	return &faultyStore{Store: s, Err: store.ErrTemporary, fails: map[string]int{}, after: map[string]int{}, calls: map[string]int{}}
 }
 
 // Fail makes the next n calls of the method fail ("Put", "UploadPart", "CompleteUpload", "Delete", "Open", "CreateUpload", "Stat").
@@ -31,6 +33,13 @@ func (f *faultyStore) Fail(method string, n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.fails[method] = n
+}
+
+// FailAt makes the k-th next call of the method fail (k from 1), and only that one: a crash at that point of a longer piece of work.
+func (f *faultyStore) FailAt(method string, k int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.after[method] = k
 }
 
 // Calls is how many times the method was called.
@@ -44,6 +53,12 @@ func (f *faultyStore) hit(method string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls[method]++
+	if f.after[method] > 0 {
+		f.after[method]--
+		if f.after[method] == 0 {
+			return f.Err
+		}
+	}
 	if f.fails[method] > 0 {
 		f.fails[method]--
 		return f.Err

@@ -31,7 +31,7 @@ type ledger struct {
 // newLedger makes the recorder of a world, with the part's kinds declared and entry ids that grow in the order they are made, so
 // the trail of an Organization reads back in the order of its changes. It reads the catalogue (how far the ledger's partitions run)
 // in a transaction of an Organization of the world.
-func newLedger(t *testing.T, catalog tenancy.Scope, c clock.Clock) *ledger {
+func newLedger(t testing.TB, catalog tenancy.Scope, c clock.Clock) *ledger {
 	t.Helper()
 	reg := entry.NewRegistry()
 	if err := blob.DeclareKinds(reg); err != nil {

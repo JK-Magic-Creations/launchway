@@ -77,7 +77,7 @@ type worldOptions struct {
 
 // testWorld is a cell, a service on top of it, the stores and two Organizations.
 type testWorld struct {
-	T    *testing.T
+	T    testing.TB
 	Cell *admin.Cell
 	// AppURL is the address of the database as the application login, for the plan tests.
 	AppURL string
@@ -170,7 +170,7 @@ const UndoWindow = 15 * time.Minute
 const MinPart = 64 << 10
 
 // buildWorld makes a world. Placements are not set: a test says where each kind goes (PlaceAll).
-func buildWorld(t *testing.T, o worldOptions) *testWorld {
+func buildWorld(t testing.TB, o worldOptions) *testWorld {
 	t.Helper()
 	w := &testWorld{T: t, Clock: clock.NewFake(startTime()), FSDir: t.TempDir(), Person: uuid.New(), Operator: uuid.New()}
 	w.Keys = crypttest.NewWith(t, crypttest.Ring(t), w.Clock)

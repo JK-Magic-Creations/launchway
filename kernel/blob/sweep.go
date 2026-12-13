@@ -21,6 +21,8 @@ import (
 //     also gives back the reservations a lost job would have left held;
 //   - objects tombstoned longer ago than the grace (their bytes are removed);
 //   - candidates for collection that are due;
+//   - growing objects: abandoned when nobody wrote for GrowConfig.IdleAfter, made ordinary objects when committed and their job was
+//     lost, and their parts removed once they may go;
 //   - the fold of the quota changes.
 //
 // It enqueues itself again for the next interval, so it keeps running for as long as the Organization has rows to look after.
@@ -64,7 +66,7 @@ func (s *Service) sweep(ctx context.Context, scope tenancy.Scope) error {
 	if err = s.collect(ctx, scope); err != nil {
 		return err
 	}
-	more, err := s.lifecycleRound(ctx, scope)
+	more, err := s.rounds(ctx, scope)
 	if err != nil {
 		return err
 	}
@@ -151,4 +153,15 @@ func (s *Service) recheck(ctx context.Context, scope tenancy.Scope, payload []by
 		return fmt.Errorf("aborting the upload again: %w", aerr)
 	}
 	return fmt.Errorf("%w: the store still listed %d parts of an aborted upload", ErrIncomplete, len(parts))
+}
+
+// rounds runs the rounds of the sweep that work through a page at a time: the lifecycle of objects, then growing objects. more says
+// a page was full.
+func (s *Service) rounds(ctx context.Context, scope tenancy.Scope) (bool, error) {
+	more, err := s.lifecycleRound(ctx, scope)
+	if err != nil {
+		return false, err
+	}
+	moreGrowing, err := s.growSweep(ctx, scope)
+	return more || moreGrowing, err
 }

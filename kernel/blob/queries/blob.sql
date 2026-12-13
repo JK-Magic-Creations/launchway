@@ -302,11 +302,20 @@ SELECT EXISTS (SELECT 1 FROM kernel.blob_sessions s WHERE s.org_id = @org_id AND
 UPDATE kernel.blob_sessions SET content_digest_sealed = @content_digest_sealed, content_check = 'verified'
 WHERE org_id = @org_id AND id = @id AND state = 'open' AND content_check = @was;
 
+-- name: SetSessionDigest :execrows
+-- The digest of the content of an object made from the parts of a growing object, on its session while it is open: computed from the
+-- parts (verified), or the one the writer declared when it is not that one (asserted, so the verifier quarantines the object).
+UPDATE kernel.blob_sessions SET content_digest_sealed = @content_digest_sealed, content_check = @content_check
+WHERE org_id = @org_id AND id = @id AND state = 'open';
+
 -- name: ExistingIDs :many
--- Which of the ids are the id of an object or of a session of the Organization: the keys in a store are made from these ids.
+-- Which of the ids are the id of an object, of a session or of a segment of a growing object of the Organization: the keys in a store
+-- are made from these ids.
 SELECT o.id FROM kernel.blob_objects o WHERE o.org_id = @org_id AND o.id = ANY(sqlc.arg(ids)::uuid[])
 UNION ALL
-SELECT s.id FROM kernel.blob_sessions s WHERE s.org_id = @org_id AND s.id = ANY(sqlc.arg(ids)::uuid[]);
+SELECT s.id FROM kernel.blob_sessions s WHERE s.org_id = @org_id AND s.id = ANY(sqlc.arg(ids)::uuid[])
+UNION ALL
+SELECT g.id FROM kernel.blob_growing_parts g WHERE g.org_id = @org_id AND g.id = ANY(sqlc.arg(ids)::uuid[]);
 
 -- name: ErasureDue :one
 -- Whether the erasure fence has passed since the erasure of the Organization began, and whether its deadline has, judged in one
@@ -364,3 +373,120 @@ UPDATE kernel.blob_objects SET expires_at = @expires_at WHERE org_id = @org_id A
 -- The first statement of the sync of the limits: it writes the Organization's totals row, so two syncs cannot both go on from the same
 -- snapshot (the second waits for the first and then fails to serialise, and is run again from the new state).
 UPDATE kernel.blob_quota_totals SET limits_synced_at = @now::timestamptz WHERE org_id = @org_id;
+
+-- Growing objects (growing.go). An append is one statement (AppendSegment); the others run when a growing object starts, when its
+-- lease is taken, when it is committed and made an ordinary object, and when it is removed.
+
+-- name: InsertGrowing :exec
+INSERT INTO kernel.blob_growing (org_id, id, kind_name, state, store, seal_mode, key_version, placement_generation, holder_name, holder_id,
+    lease_token, lease_expires_at, reserved_bytes, slices, slice_bytes, slice_objects, created_at, written_at)
+VALUES (@org_id, @id, @kind_name, 'growing', @store, @seal_mode, sqlc.narg('key_version'), @placement_generation, @holder_name, @holder_id,
+    1, @lease_until, @reserved_bytes, @slices, @slice_bytes, @slice_objects, @now, @now);
+
+-- name: GetGrowing :one
+SELECT * FROM kernel.blob_growing WHERE org_id = @org_id AND id = @id;
+
+-- name: AppendSegment :execrows
+-- The append: the segment is inserted and its object advanced in one statement, only by the holder of the lease, only where the object
+-- ends, only within the room the object reserved and the limits it was given, only while the placement is the one the writer was told
+-- of, and never while a platform hold stands. A statement that changes nothing tells the caller to read the row and say why.
+WITH g AS (
+    UPDATE kernel.blob_growing o
+    SET plain_size = o.plain_size + sqlc.arg(plain_bytes)::bigint, size = o.size + sqlc.arg(stored_bytes)::bigint, segments = o.segments + 1,
+        written_at = @now, lease_expires_at = @lease_until
+    WHERE o.org_id = @org_id AND o.id = @object_id AND o.state = 'growing' AND o.lease_token = @token AND o.plain_size = sqlc.arg(plain_offset)::bigint
+      AND o.size + sqlc.arg(stored_bytes)::bigint <= o.reserved_bytes AND o.segments < sqlc.arg(max_segments)::int4
+      AND o.plain_size + sqlc.arg(plain_bytes)::bigint <= sqlc.arg(max_size)::bigint
+      AND EXISTS (SELECT 1 FROM kernel.blob_placements p WHERE p.org_id = o.org_id AND p.kind_name = o.kind_name AND p.generation = o.placement_generation)
+      AND NOT EXISTS (SELECT 1 FROM kernel.blob_holds h WHERE h.org_id = o.org_id AND h.released_at IS NULL AND h.holder_kind = 'platform')
+    RETURNING o.org_id, o.id
+)
+INSERT INTO kernel.blob_growing_parts (org_id, id, object_id, plain_offset, plain_size, size, checksum, content_digest_sealed, created_at)
+SELECT g.org_id, @id, g.id, sqlc.arg(plain_offset)::bigint, sqlc.arg(plain_bytes)::bigint, sqlc.arg(stored_bytes)::bigint, @checksum, sqlc.narg('content_digest_sealed'), @now FROM g;
+
+-- name: RenewLease :many
+-- An append of nothing: the holder of the lease says it is still there, and learns how much is durable.
+UPDATE kernel.blob_growing SET lease_expires_at = @lease_until
+WHERE org_id = @org_id AND id = @id AND state = 'growing' AND lease_token = @token
+RETURNING plain_size;
+
+-- name: SetGrowingGeneration :execrows
+-- After the placement changed and still allows the store of the object: the appends are told the generation it is now.
+UPDATE kernel.blob_growing SET placement_generation = @generation
+WHERE org_id = @org_id AND id = @id AND state = 'growing' AND placement_generation = @was;
+
+-- name: ExtendReservation :execrows
+-- Adds a step of reserved room to the object, for the holder of the lease only.
+UPDATE kernel.blob_growing
+SET reserved_bytes = reserved_bytes + sqlc.arg(bytes)::bigint, slices = slices || sqlc.arg(slices)::int2[],
+    slice_bytes = slice_bytes || sqlc.arg(slice_bytes)::bigint[], slice_objects = slice_objects || sqlc.arg(slice_objects)::bigint[]
+WHERE org_id = @org_id AND id = @id AND state = 'growing' AND lease_token = @token;
+
+-- name: TakeLease :one
+-- A new writer takes the lease once the last one's has run out: the token grows by one, so the last writer can never append again.
+-- Of two that take it at once, the second finds the lease running and takes nothing.
+UPDATE kernel.blob_growing SET lease_token = lease_token + 1, lease_expires_at = @lease_until
+WHERE org_id = @org_id AND id = @id AND state = 'growing' AND lease_expires_at <= @now
+RETURNING lease_token, lease_expires_at, plain_size;
+
+-- name: CommitGrowing :execrows
+-- The holder of the lease fixes the final size (what is durable) and the digest it declares; nothing is appended after.
+UPDATE kernel.blob_growing SET state = 'committed', committed_at = @now, content_digest_sealed = sqlc.narg('content_digest_sealed'), content_check = @content_check
+WHERE org_id = @org_id AND id = @id AND state = 'growing' AND lease_token = @token AND plain_size = @plain_size;
+
+-- name: MarkComposed :execrows
+-- In the transaction that commits the ordinary object: the growing object is composed, and its segments wait out the grace.
+UPDATE kernel.blob_growing SET state = 'composed', composed_at = @now WHERE org_id = @org_id AND id = @id AND state = 'committed';
+
+-- name: AbandonGrowing :execrows
+-- Claims a growing object for removal: the writer gives up (with its token), or nobody wrote for longer than the idle limit and the lease
+-- has run out.
+UPDATE kernel.blob_growing SET state = 'abandoned'
+WHERE org_id = @org_id AND id = @id AND state = 'growing'
+  AND (lease_token = sqlc.narg('token')::bigint OR (written_at <= @idle_before AND lease_expires_at <= @now));
+
+-- name: GetSegmentAt :one
+SELECT id, plain_offset, plain_size, size, checksum, content_digest_sealed FROM kernel.blob_growing_parts
+WHERE org_id = @org_id AND object_id = @object_id AND plain_offset = @plain_offset;
+
+-- name: SegmentsFrom :many
+-- The segments that hold the content from a place on, in order: the one the place falls in (the last that starts at or before it),
+-- then the ones after it. Each half is one range of the index of the object's segments: neither reads a segment of another object or
+-- one before the place.
+SELECT s.id, s.plain_offset, s.plain_size, s.size, s.checksum FROM (
+    (SELECT b.id, b.plain_offset, b.plain_size, b.size, b.checksum FROM kernel.blob_growing_parts b
+     WHERE b.org_id = @org_id AND b.object_id = @object_id AND b.plain_offset <= sqlc.arg(from_offset)::bigint
+     ORDER BY b.plain_offset DESC LIMIT 1)
+    UNION ALL
+    (SELECT a.id, a.plain_offset, a.plain_size, a.size, a.checksum FROM kernel.blob_growing_parts a
+     WHERE a.org_id = @org_id AND a.object_id = @object_id AND a.plain_offset > sqlc.arg(from_offset)::bigint
+       AND a.plain_offset < sqlc.arg(until_offset)::bigint
+     ORDER BY a.plain_offset LIMIT @batch)
+) s
+WHERE s.plain_offset < sqlc.arg(until_offset)::bigint
+ORDER BY s.plain_offset LIMIT @batch;
+
+-- name: DeleteSegments :execrows
+-- By the segments' own ids (the key of the table): the ids were read from the object's segments.
+DELETE FROM kernel.blob_growing_parts WHERE org_id = @org_id AND id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: DeleteGrowing :execrows
+DELETE FROM kernel.blob_growing WHERE org_id = @org_id AND id = @id AND state IN ('composed', 'abandoned');
+
+-- name: EraseGrowing :execrows
+DELETE FROM kernel.blob_growing WHERE org_id = @org_id AND id = @id;
+
+-- name: NextIdleGrowing :many
+SELECT id FROM kernel.blob_growing WHERE org_id = @org_id AND state = 'growing' AND written_at <= @idle_before ORDER BY written_at, id LIMIT @batch;
+
+-- name: NextCommittedGrowing :many
+SELECT id FROM kernel.blob_growing WHERE org_id = @org_id AND state = 'committed' AND committed_at <= @before ORDER BY committed_at, id LIMIT @batch;
+
+-- name: NextEndedGrowing :many
+-- The growing objects whose segments may go: abandoned ones, and composed ones past the grace.
+SELECT id FROM kernel.blob_growing WHERE org_id = @org_id AND state IN ('composed', 'abandoned') AND (state = 'abandoned' OR composed_at <= @before)
+ORDER BY composed_at, id LIMIT @batch;
+
+-- name: NextGrowing :many
+-- Every growing object, whatever its state: what the erasure of the Organization works through.
+SELECT id FROM kernel.blob_growing WHERE org_id = @org_id ORDER BY id LIMIT @batch;

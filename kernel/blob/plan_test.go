@@ -2,6 +2,7 @@ package blob_test
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"strconv"
 	"strings"
@@ -29,7 +30,7 @@ func lit(id uuid.UUID) string { return "'" + id.String() + "'::uuid" }
 
 // seedForPlans writes planRows rows of each table that a statement of the part reads by index, for both Organizations, through the
 // part's own statements.
-func seedForPlans(t *testing.T, w *testWorld) (object, session uuid.UUID) {
+func seedForPlans(t *testing.T, w *testWorld) (object, session, growing uuid.UUID) {
 	t.Helper()
 	now := w.Clock.Now()
 	kinds := []string{blob.KindSource, blob.KindArtifact, blob.KindLog}
@@ -61,16 +62,77 @@ func seedForPlans(t *testing.T, w *testWorld) (object, session uuid.UUID) {
 			if scope == w.A {
 				object, session = first, second
 			}
-			return seedQuota(ctx, q, org, now)
+			if err := seedQuota(ctx, q, org, now); err != nil {
+				return err
+			}
+			big, err := seedGrowing(ctx, q, org, rows, now)
+			if scope == w.A {
+				growing = big
+			}
+			return err
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, table := range []string{"blob_objects", "blob_refs", "blob_candidates", "blob_quota_changes", "blob_holds", "blob_sessions", "blob_parts"} {
+	for _, table := range []string{"blob_objects", "blob_refs", "blob_candidates", "blob_quota_changes", "blob_holds", "blob_sessions", "blob_parts", "blob_growing", "blob_growing_parts"} {
 		testlib.Analyze(t, w.AppURL, "kernel."+table)
 	}
-	return object, session
+	return object, session, growing
+}
+
+// growingSegments is how many segments the long-growing object of the plan data has: a day at a flush of a minute.
+const growingSegments = 1440
+
+// seedGrowing writes rows growing objects, a quarter in each state, each with one segment, and one object that has grown for a long
+// time, whose id it returns: a read of its segments must not read the segments of other objects, nor the ones before the place.
+func seedGrowing(ctx context.Context, q *blobdb.Queries, org uuid.UUID, rows int, now time.Time) (uuid.UUID, error) {
+	big := uuid.New()
+	if err := insertGrowing(ctx, q, org, big, now, growingSegments); err != nil {
+		return uuid.Nil, err
+	}
+	for i := range rows {
+		id := uuid.New()
+		at := now.Add(time.Duration(i) * time.Second)
+		if err := insertGrowing(ctx, q, org, id, at, 1); err != nil {
+			return uuid.Nil, err
+		}
+		var err error
+		switch i % 4 {
+		case 1:
+			_, err = q.CommitGrowing(ctx, blobdb.CommitGrowingParams{Now: &at, ContentCheck: "none", OrgID: org, ID: id, Token: 1, PlainSize: 10})
+		case 2:
+			if _, err = q.CommitGrowing(ctx, blobdb.CommitGrowingParams{Now: &at, ContentCheck: "none", OrgID: org, ID: id, Token: 1, PlainSize: 10}); err == nil {
+				_, err = q.MarkComposed(ctx, blobdb.MarkComposedParams{Now: &at, OrgID: org, ID: id})
+			}
+		case 3:
+			_, err = q.AbandonGrowing(ctx, blobdb.AbandonGrowingParams{OrgID: org, ID: id, Token: call.Ptr(int64(1)), IdleBefore: at, Now: at})
+		}
+		if err != nil {
+			return uuid.Nil, err
+		}
+	}
+	return big, nil
+}
+
+// insertGrowing starts a growing object and appends n segments of ten bytes to it, through the part's own statements.
+func insertGrowing(ctx context.Context, q *blobdb.Queries, org, id uuid.UUID, now time.Time, n int) error {
+	if err := q.InsertGrowing(ctx, blobdb.InsertGrowingParams{OrgID: org, ID: id, KindName: "plan", Store: FSStore, SealMode: "hosted", KeyVersion: call.Ptr(int32(1)),
+		PlacementGeneration: 1, HolderName: "r", HolderID: id, LeaseUntil: now.Add(time.Hour), ReservedBytes: 1 << 30, Slices: []int16{0}, SliceBytes: []int64{1 << 30},
+		SliceObjects: []int64{1}, Now: now}); err != nil {
+		return err
+	}
+	for k := range n {
+		added, err := q.AppendSegment(ctx, blobdb.AppendSegmentParams{ID: uuid.New(), PlainOffset: int64(k) * 10, PlainBytes: 10, StoredBytes: 74, Checksum: make([]byte, 32),
+			ContentDigestSealed: crypttest.Envelope(), Now: now, LeaseUntil: now.Add(time.Hour), OrgID: org, ObjectID: id, Token: 1, MaxSegments: 100_000, MaxSize: 1 << 40})
+		if err == nil && added != 1 {
+			err = fmt.Errorf("the segment at %d of a growing object of the plan data was not added", k*10)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // seedRow writes the rows of one object of the plan data: the object, its session and part, a reference, a candidate and a change.
@@ -149,6 +211,9 @@ func tstz(at time.Time) string {
 	return "'" + at.UTC().Format("2006-01-02 15:04:05") + "'::timestamptz"
 }
 
+// envelope is a sealed value of the right shape, for a statement whose column checks one.
+func envelope() string { return `'\x` + hex.EncodeToString(crypttest.Envelope().Bytes()) + `'::bytea` }
+
 const zeros = `'\x0000000000000000000000000000000000000000000000000000000000000000'::bytea`
 
 // planCase is one statement and the arguments to plan it with, in the order of its placeholders.
@@ -162,7 +227,12 @@ type planCase struct {
 
 // planCases are every statement of the part that reads or changes rows of a table that grows with an Organization's use. The
 // statements that only insert a row have no plan to prove.
-func planCases(org, object, session uuid.UUID, now time.Time) []planCase {
+func planCases(org, object, session, growing uuid.UUID, now time.Time) []planCase {
+	return append(objectPlanCases(org, object, session, now), growPlanCases(org, session, growing, now)...)
+}
+
+// objectPlanCases are the statements over objects, sessions, quotas and holds.
+func objectPlanCases(org, object, session uuid.UUID, now time.Time) []planCase {
 	o, ob, se := lit(org), lit(object), lit(session)
 	late := tstz(now.Add(24 * time.Hour))
 	at := tstz(now)
@@ -230,14 +300,44 @@ func planCases(org, object, session uuid.UUID, now time.Time) []planCase {
 	}
 }
 
+// growPlanCases are the statements over growing objects and their segments.
+func growPlanCases(org, session, growing uuid.UUID, now time.Time) []planCase {
+	o, se, gr := lit(org), lit(session), lit(growing)
+	late := tstz(now.Add(24 * time.Hour))
+	at := tstz(now)
+	return []planCase{
+		{"existingIDsOfSegments", "existingIDs", []string{o, "ARRAY[" + gr + "]"}, 0, 5},
+		{"getGrowing", "getGrowing", []string{o, gr}, 1, 0},
+		{"getSegmentAt", "getSegmentAt", []string{o, gr, "7000"}, 1, 0},
+		{"segmentsFrom", "segmentsFrom", []string{o, gr, "7005", "8000", "200"}, 100, 5},
+		{"segmentsFromTheStart", "segmentsFrom", []string{o, gr, "0", "1000000", "200"}, 200, 5},
+		{"nextIdleGrowing", "nextIdleGrowing", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
+		{"nextCommittedGrowing", "nextCommittedGrowing", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
+		{"nextEndedGrowing", "nextEndedGrowing", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
+		{"nextGrowing", "nextGrowing", []string{o, fmt.Sprint(planBatch)}, planBatch, 500},
+		{"appendSegment", "appendSegment", []string{"gen_random_uuid()", "14400", "10", "74", zeros, envelope(), at, late, o, gr, "1", "100000", "1099511627776"}, 0, 5},
+		{"abandonGrowing", "abandonGrowing", []string{o, gr, "99", at, at}, 0, 0},
+		{"commitGrowing", "commitGrowing", []string{at, zeros, "'none'", o, gr, "99", "1"}, 0, 0},
+		{"deleteGrowing", "deleteGrowing", []string{o, lit(uuid.Nil)}, 0, 0},
+		{"deleteSegments", "deleteSegments", []string{o, "ARRAY[" + lit(uuid.Nil) + "]"}, 0, 5},
+		{"eraseGrowing", "eraseGrowing", []string{o, lit(uuid.Nil)}, 0, 0},
+		{"extendReservation", "extendReservation", []string{"1", "ARRAY[0]::int2[]", "ARRAY[1]::int8[]", "ARRAY[0]::int8[]", o, gr, "99"}, 0, 0},
+		{"markComposed", "markComposed", []string{at, o, gr}, 0, 0},
+		{"renewLease", "renewLease", []string{late, o, gr, "99"}, 0, 0},
+		{"setGrowingGeneration", "setGrowingGeneration", []string{"2", o, gr, "99"}, 0, 0},
+		{"setSessionDigest", "setSessionDigest", []string{envelope(), "'verified'", o, se}, 0, 0},
+		{"takeLease", "takeLease", []string{late, o, gr, at}, 0, 0},
+	}
+}
+
 // Every statement that runs in a request, or in a batch of a job, over a table that grows with an Organization's use is served by an
 // index: no table is read from beginning to end, and what a scan reads and throws away is small next to what it returns.
 func TestStatementsOverTablesThatGrowAreServedByIndexes(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
 	w.PlaceAll(w.A, FSStore)
-	object, session := seedForPlans(t, w)
+	object, session, growing := seedForPlans(t, w)
 	org := w.A.Organization().ID()
-	for _, c := range planCases(org, object, session, w.Clock.Now()) {
+	for _, c := range planCases(org, object, session, growing, w.Clock.Now()) {
 		p := testlib.ExplainGenericBound(t, w.AppURL, org.String(), queryDir, c.query, c.args...)
 		if len(p.SeqScans) != 0 {
 			t.Errorf("%s reads %v from beginning to end", c.name, p.SeqScans)
@@ -254,11 +354,11 @@ func TestStatementsOverTablesThatGrowAreServedByIndexes(t *testing.T) {
 // Every statement of the package has a plan case or is one that only inserts: a statement added without either is found here.
 func TestEveryStatementIsPlannedOrInsertsOnly(t *testing.T) {
 	planned := map[string]bool{}
-	for _, c := range planCases(uuid.Nil, uuid.Nil, uuid.Nil, startTime()) {
+	for _, c := range planCases(uuid.Nil, uuid.Nil, uuid.Nil, uuid.Nil, startTime()) {
 		planned[c.query] = true
 	}
 	inserts := map[string]bool{"insertPlacement": true, "insertSession": true, "insertObject": true, "insertRef": true, "insertCandidate": true, "insertHold": true,
-		"insertSlice": true, "insertTotals": true, "insertChange": true, "claimPart": true, "updatePlacement": true, "tryLockSetup": true}
+		"insertSlice": true, "insertTotals": true, "insertChange": true, "claimPart": true, "updatePlacement": true, "tryLockSetup": true, "insertGrowing": true}
 	for _, name := range blobCalls().Names {
 		lower := strings.ToLower(name[:1]) + name[1:]
 		if !planned[lower] && !inserts[lower] {

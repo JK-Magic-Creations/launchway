@@ -80,15 +80,20 @@ func (s *Service) ensureQuota(ctx context.Context, q *blobdb.Queries, tx tenancy
 // fit; in both nothing was taken. A reservation can never take more than the slices hold, and the slices hold only what is
 // free, so the limit is never passed.
 func (s *Service) reserve(ctx context.Context, q *blobdb.Queries, scope tenancy.Scope, id uuid.UUID, size int64) (reservation, error) {
+	return s.reserveFor(ctx, q, scope, id, size, 1)
+}
+
+// reserveFor is reserve for a number of objects: one for an object that starts, none for a step of room a growing object adds.
+func (s *Service) reserveFor(ctx context.Context, q *blobdb.Queries, scope tenancy.Scope, id uuid.UUID, size, objects int64) (reservation, error) {
 	org := scope.Organization().ID()
-	one, err := q.ReserveOneSlice(ctx, blobdb.ReserveOneSliceParams{OrgID: org, Bytes: size, Objects: 1, Start: int32(id[15]) % SliceCount})
+	one, err := q.ReserveOneSlice(ctx, blobdb.ReserveOneSliceParams{OrgID: org, Bytes: size, Objects: objects, Start: int32(id[15]) % SliceCount})
 	if err != nil {
 		return reservation{}, err
 	}
 	if len(one) == 1 {
-		return reservation{slices: []int16{one[0]}, bytes: []int64{size}, objects: []int64{1}}, nil
+		return reservation{slices: []int16{one[0]}, bytes: []int64{size}, objects: []int64{objects}}, nil
 	}
-	rows, err := q.ReserveQuota(ctx, blobdb.ReserveQuotaParams{OrgID: org, Bytes: size, Objects: 1})
+	rows, err := q.ReserveQuota(ctx, blobdb.ReserveQuotaParams{OrgID: org, Bytes: size, Objects: objects})
 	if err != nil {
 		return reservation{}, err
 	}
@@ -96,7 +101,7 @@ func (s *Service) reserve(ctx context.Context, q *blobdb.Queries, scope tenancy.
 		return reservation{}, fmt.Errorf("%w: the reservation statement returned nothing", errBadState)
 	}
 	if !rows[0].Fits {
-		return reservation{}, s.refusal(ctx, q, org, size, int(rows[0].Seen))
+		return reservation{}, s.refusal(ctx, q, org, size, objects, int(rows[0].Seen))
 	}
 	var r reservation
 	for _, row := range rows {
@@ -110,7 +115,7 @@ func (s *Service) reserve(ctx context.Context, q *blobdb.Queries, scope tenancy.
 
 // refusal says why nothing was taken: busy when slices were held by others or when unfolded credits would make it fit, over the
 // limit otherwise.
-func (*Service) refusal(ctx context.Context, q *blobdb.Queries, org uuid.UUID, size int64, seen int) error {
+func (*Service) refusal(ctx context.Context, q *blobdb.Queries, org uuid.UUID, size, objects int64, seen int) error {
 	if seen < SliceCount {
 		return fmt.Errorf("%w: %d of %d quota slices were free to look at", ErrBusy, seen, SliceCount)
 	}
@@ -122,10 +127,10 @@ func (*Service) refusal(ctx context.Context, q *blobdb.Queries, org uuid.UUID, s
 	if err != nil {
 		return err
 	}
-	if st.FreeBytes+pc.FreeBytes >= size && st.FreeObjects+pc.FreeObjects >= 1 {
+	if st.FreeBytes+pc.FreeBytes >= size && st.FreeObjects+pc.FreeObjects >= objects {
 		return fmt.Errorf("%w: room that was given back is not folded into the quota yet", ErrBusy)
 	}
-	return fmt.Errorf("%w: %d bytes and one object do not fit", ErrQuotaExceeded, size)
+	return fmt.Errorf("%w: %d bytes and %d objects do not fit", ErrQuotaExceeded, size, objects)
 }
 
 // change inserts a row of changes.
@@ -141,6 +146,11 @@ func (s *Service) change(ctx context.Context, q *blobdb.Queries, scope tenancy.S
 // hold records that a reservation was made: the bytes moved from free to held (the slices already show the free side).
 func (s *Service) hold(ctx context.Context, q *blobdb.Queries, scope tenancy.Scope, size int64) error {
 	return s.change(ctx, q, scope, blobdb.InsertChangeParams{DHeldBytes: size, DHeldObjects: 1})
+}
+
+// holdBytes records that a growing object reserved room: bytes, and the object itself when it starts.
+func (s *Service) holdBytes(ctx context.Context, q *blobdb.Queries, scope tenancy.Scope, size, objects int64) error {
+	return s.change(ctx, q, scope, blobdb.InsertChangeParams{DHeldBytes: size, DHeldObjects: objects})
 }
 
 // settle records that a committed upload turns what it held into what the Organization uses.

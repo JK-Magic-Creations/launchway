@@ -36,6 +36,12 @@ const (
 	KindPlacementSet       entry.Kind = "blob.placement.set"
 	KindURLIssued          entry.Kind = "blob.url.issued"
 	KindOrphanRemoved      entry.Kind = "blob.orphan.removed"
+	KindGrowingStarted     entry.Kind = "blob.growing.started"
+	KindGrowingLeaseTaken  entry.Kind = "blob.growing.lease_taken"
+	KindGrowingCommitted   entry.Kind = "blob.growing.committed"
+	KindGrowingComposed    entry.Kind = "blob.growing.composed"
+	KindGrowingAbandoned   entry.Kind = "blob.growing.abandoned"
+	KindGrowingRemoved     entry.Kind = "blob.growing.removed"
 )
 
 // The targets of the entries: an object (also while it is being uploaded: the object has the session's id) or the Organization.
@@ -60,6 +66,7 @@ func factFields() []entry.Field {
 		{Name: "method", Type: entry.FieldString, Max: 8},
 		{Name: "valid_seconds", Type: entry.FieldInt},
 		{Name: "generation", Type: entry.FieldInt},
+		{Name: "lease_token", Type: entry.FieldInt},
 	}
 }
 
@@ -89,12 +96,19 @@ func Kinds() []entry.Spec {
 		KindPlacementSet:       "Where a kind of content of the Organization is stored, and its policy, was set.",
 		KindURLIssued:          "A signed address was issued for one request to a store.",
 		KindOrphanRemoved:      "Bytes at a store that no record of the Organization named were removed.",
+		KindGrowingStarted:     "An object that is written in parts while it is read began, and took its first room from the quota.",
+		KindGrowingLeaseTaken:  "Another writer took over an object that is written in parts; the last writer can no longer add to it.",
+		KindGrowingCommitted:   "An object that was written in parts was given its final size; nothing more is added to it.",
+		KindGrowingComposed:    "An object that was written in parts was made an ordinary object.",
+		KindGrowingAbandoned:   "An object that was written in parts was given up, by its writer or because nobody wrote to it for too long.",
+		KindGrowingRemoved:     "The parts of an object that was written in parts were removed from its store.",
 	}
 	out := make([]entry.Spec, 0, len(explain))
 	for _, k := range []entry.Kind{KindSessionCreated, KindUploadStarted, KindPartRecorded, KindObjectCommitted, KindSessionClosing, KindSessionClosed,
 		KindSessionPurged, KindQuotaCreated, KindObjectLinked, KindObjectUnlinked, KindObjectTombstoned, KindObjectRemoved, KindObjectExpired,
 		KindObjectRestored, KindObjectVerified, KindObjectQuarantined, KindHoldPlaced, KindHoldReleased, KindSuspended, KindSuspensionReleased,
-		KindPlacementSet, KindURLIssued, KindOrphanRemoved} {
+		KindPlacementSet, KindURLIssued, KindOrphanRemoved, KindGrowingStarted, KindGrowingLeaseTaken, KindGrowingCommitted, KindGrowingComposed,
+		KindGrowingAbandoned, KindGrowingRemoved} {
 		out = append(out, entry.Spec{Kind: k, Explain: explain[k], Fields: factFields()})
 	}
 	return out
@@ -120,6 +134,7 @@ type event struct {
 	method     string
 	valid      int64
 	generation int64
+	token      int64
 }
 
 func (e event) facts() map[string]any {
@@ -142,6 +157,7 @@ func (e event) facts() map[string]any {
 	put("method", e.method, e.method != "")
 	put("valid_seconds", e.valid, e.valid != 0)
 	put("generation", e.generation, e.generation != 0)
+	put("lease_token", e.token, e.token != 0)
 	return f
 }
 

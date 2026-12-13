@@ -12,6 +12,60 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+// class=customer-content; about=objects being written in parts and readable while they grow
+type KernelBlobGrowing struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=a kind the part declares in code
+	KindName string
+	// class=operational
+	State string
+	// class=operational; note=the id of a store the operator registered
+	Store string
+	// class=operational
+	SealMode string
+	// class=operational; note=the version of the Organization data key, never a key
+	KeyVersion *int32
+	// class=operational
+	PlacementGeneration int64
+	// class=operational; note=the kind of record, a name from the code of a part
+	HolderName string
+	// class=operational
+	HolderID uuid.UUID
+	// class=operational
+	LeaseToken int64
+	// class=operational
+	LeaseExpiresAt time.Time
+	// class=operational
+	PlainSize int64
+	// class=operational
+	Size int64
+	// class=operational
+	Segments int32
+	// class=operational
+	ReservedBytes int64
+	// class=operational
+	Slices []int16
+	// class=operational
+	SliceBytes []int64
+	// class=operational
+	SliceObjects []int64
+	// class=customer-content; enc=sealed; purpose=checking that the object made from the parts is the content the writer declared; retention=row-lifetime; note=the SHA-256 of the plaintext
+	ContentDigestSealed crypt.Sealed
+	// class=operational
+	ContentCheck string
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	WrittenAt time.Time
+	// class=operational
+	CommittedAt *time.Time
+	// class=operational
+	ComposedAt *time.Time
+}
+
 // class=customer-content; about=the objects whose bytes are in a store: where they are, their sizes and checksums, and their life
 type KernelBlobObject struct {
 	// class=operational

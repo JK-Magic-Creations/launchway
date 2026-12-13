@@ -24,6 +24,10 @@ type Service struct {
 	buffered atomic.Int64
 	// uses is the book of reads whose last-use times are not yet written.
 	uses useBook
+	// grow keeps what this server knows of growing objects (growcache.go).
+	grow *growCache
+	// txs counts the transactions the part opened through tx: what the measure of an append's round trips reads.
+	txs atomic.Int64
 }
 
 // New makes the part. It refuses a configuration that cannot work (see Config).
@@ -40,7 +44,7 @@ func New(cfg *Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: c, kinds: k}, nil
+	return &Service{cfg: c, kinds: k, grow: newGrowCache(c.Grow.CacheTTL, c.Grow.CacheEntries)}, nil
 }
 
 // ErasureFence is how long after the erasure of an Organization begins a store write that began before it can still land under its
@@ -51,11 +55,16 @@ func New(cfg *Config) (*Service, error) {
 // is 8 hours and 40 minutes; Config.ErasureDeadline must exceed it.
 func (s *Service) ErasureFence() time.Duration { return s.cfg.erasureFence() }
 
+// Transactions is how many transactions the part has opened for requests and jobs since it was made: the measure of what an
+// operation costs the database (an append on a server that has its object warm is one).
+func (s *Service) Transactions() int64 { return s.txs.Load() }
+
 // now is the part's time.
 func (s *Service) now() time.Time { return s.cfg.Clock.Now() }
 
 // tx runs fn in a transaction bound to the Organization of the scope. ro says it only reads.
-func (*Service) tx(ctx context.Context, scope tenancy.Scope, ro bool, fn func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error) error {
+func (s *Service) tx(ctx context.Context, scope tenancy.Scope, ro bool, fn func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error) error {
+	s.txs.Add(1)
 	return tenancy.InOrg(ctx, scope, tenancy.Options{ReadOnly: ro}, func(ctx context.Context, tx tenancy.Tx) error {
 		return fn(ctx, blobdb.New(tx), tx)
 	})
@@ -141,6 +150,10 @@ const (
 	jobRecheck   = "blob.recheck"
 	jobReconcile = "blob.reconcile"
 	jobVerify    = "blob.verify"
+	// jobCompose makes the ordinary object of a committed growing object; jobRemoveGrowing removes the parts of one that was composed
+	// or abandoned.
+	jobCompose       = "blob.compose"
+	jobRemoveGrowing = "blob.growing.remove"
 )
 
 // The states of an object (the column).
@@ -166,13 +179,18 @@ func (s *Service) RunJob(ctx context.Context, scope tenancy.Scope, kind string, 
 		return s.reconcile(ctx, scope, payload)
 	case jobVerify:
 		return s.verifyJob(ctx, scope)
-	case jobExpire, jobRemove:
+	case jobExpire, jobRemove, jobCompose, jobRemoveGrowing:
 		var p idPayload
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return fmt.Errorf("%w: reading the payload: %w", ErrInvalid, err)
 		}
-		if kind == jobExpire {
+		switch kind {
+		case jobExpire:
 			return s.expire(ctx, scope, p.ID)
+		case jobCompose:
+			return s.compose(ctx, scope, p.ID)
+		case jobRemoveGrowing:
+			return s.removeGrowing(ctx, scope, p.ID)
 		}
 		return s.remove(ctx, scope, p.ID)
 	}
@@ -189,6 +207,9 @@ const (
 	JobRecheck   = jobRecheck
 	JobReconcile = jobReconcile
 	JobVerify    = jobVerify
+	JobCompose   = jobCompose
+	// JobRemoveGrowing is the removal of the parts of a growing object.
+	JobRemoveGrowing = jobRemoveGrowing
 )
 
 // StoreKey is the key of an object's bytes in its store: a function of the Organization, the kind and the id of the object, so a

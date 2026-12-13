@@ -126,11 +126,13 @@ func (s *Service) reportOverdueErasure(ctx context.Context, e *tenancy.Erasure) 
 	return fenced, err
 }
 
-// eraseBatchOnce ends a batch of sessions and then, when there is none, deletes a batch of objects. It returns how many it did.
+// eraseBatchOnce ends a batch of sessions, then, when there is none, deletes a batch of objects, and then a batch of growing objects
+// with their parts. It returns how many it did.
 func (s *Service) eraseBatchOnce(ctx context.Context, e *tenancy.Erasure) (int, error) {
 	org := e.Organization()
 	var sessions []blobdb.NextSessionsRow
 	var objects []blobdb.NextObjectsRow
+	var growing []uuid.UUID
 	err := e.InOrg(ctx, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
 		q := blobdb.New(tx)
 		var err error
@@ -139,6 +141,10 @@ func (s *Service) eraseBatchOnce(ctx context.Context, e *tenancy.Erasure) (int, 
 			return err
 		}
 		objects, err = q.NextObjects(ctx, blobdb.NextObjectsParams{OrgID: org, Batch: eraseBatch})
+		if err != nil || len(objects) > 0 {
+			return err
+		}
+		growing, err = q.NextGrowing(ctx, blobdb.NextGrowingParams{OrgID: org, Batch: eraseBatch})
 		return err
 	})
 	if err != nil {
@@ -154,10 +160,15 @@ func (s *Service) eraseBatchOnce(ctx context.Context, e *tenancy.Erasure) (int, 
 			return 0, err
 		}
 	}
-	if len(sessions)+len(objects) == 0 {
+	for _, id := range growing {
+		if err = s.eraseGrowing(ctx, e, id); err != nil {
+			return 0, err
+		}
+	}
+	if len(sessions)+len(objects)+len(growing) == 0 {
 		return s.erasePrefixes(ctx, org)
 	}
-	return len(sessions) + len(objects), nil
+	return len(sessions) + len(objects) + len(growing), nil
 }
 
 // erasePrefixes removes what the stores that can list hold under the Organization's prefix, whatever the rows say: bytes written

@@ -56,7 +56,7 @@ func listCall[P any, R any](name string, mk func(call.Values) P, given func(*[]s
 func orgOnly(dst *[]string, org uuid.UUID) { call.ID(dst, org) }
 
 func moreCalls() []call.Call[blobdb.Queries] {
-	return append(append(moreCallsA(), moreCallsB()...), policyCalls()...)
+	return append(append(append(moreCallsA(), moreCallsB()...), policyCalls()...), growCalls()...)
 }
 
 func moreCallsA() []call.Call[blobdb.Queries] {

@@ -14,6 +14,36 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+const abandonGrowing = `-- name: AbandonGrowing :execrows
+UPDATE kernel.blob_growing SET state = 'abandoned'
+WHERE org_id = $1 AND id = $2 AND state = 'growing'
+  AND (lease_token = $3::bigint OR (written_at <= $4 AND lease_expires_at <= $5))
+`
+
+type AbandonGrowingParams struct {
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	Token      *int64
+	IdleBefore time.Time
+	Now        time.Time
+}
+
+// Claims a growing object for removal: the writer gives up (with its token), or nobody wrote for longer than the idle limit and the lease
+// has run out.
+func (q *Queries) AbandonGrowing(ctx context.Context, arg AbandonGrowingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, abandonGrowing,
+		arg.OrgID,
+		arg.ID,
+		arg.Token,
+		arg.IdleBefore,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const addToSlice = `-- name: AddToSlice :execrows
 UPDATE kernel.blob_quota_slices u SET free_bytes = u.free_bytes + $1, free_objects = u.free_objects + $2
 WHERE u.org_id = $3 AND u.id = (SELECT s.id FROM kernel.blob_quota_slices s WHERE s.org_id = $3 ORDER BY s.slice FOR UPDATE SKIP LOCKED LIMIT 1)
@@ -70,6 +100,63 @@ func (q *Queries) AnyActiveHold(ctx context.Context, orgID uuid.UUID) (int64, er
 	var held int64
 	err := row.Scan(&held)
 	return held, err
+}
+
+const appendSegment = `-- name: AppendSegment :execrows
+WITH g AS (
+    UPDATE kernel.blob_growing o
+    SET plain_size = o.plain_size + $3::bigint, size = o.size + $4::bigint, segments = o.segments + 1,
+        written_at = $7, lease_expires_at = $8
+    WHERE o.org_id = $9 AND o.id = $10 AND o.state = 'growing' AND o.lease_token = $11 AND o.plain_size = $2::bigint
+      AND o.size + $4::bigint <= o.reserved_bytes AND o.segments < $12::int4
+      AND o.plain_size + $3::bigint <= $13::bigint
+      AND EXISTS (SELECT 1 FROM kernel.blob_placements p WHERE p.org_id = o.org_id AND p.kind_name = o.kind_name AND p.generation = o.placement_generation)
+      AND NOT EXISTS (SELECT 1 FROM kernel.blob_holds h WHERE h.org_id = o.org_id AND h.released_at IS NULL AND h.holder_kind = 'platform')
+    RETURNING o.org_id, o.id
+)
+INSERT INTO kernel.blob_growing_parts (org_id, id, object_id, plain_offset, plain_size, size, checksum, content_digest_sealed, created_at)
+SELECT g.org_id, $1, g.id, $2::bigint, $3::bigint, $4::bigint, $5, $6, $7 FROM g
+`
+
+type AppendSegmentParams struct {
+	ID                  uuid.UUID
+	PlainOffset         int64
+	PlainBytes          int64
+	StoredBytes         int64
+	Checksum            []byte
+	ContentDigestSealed crypt.Sealed
+	Now                 time.Time
+	LeaseUntil          time.Time
+	OrgID               uuid.UUID
+	ObjectID            uuid.UUID
+	Token               int64
+	MaxSegments         int32
+	MaxSize             int64
+}
+
+// The append: the segment is inserted and its object advanced in one statement, only by the holder of the lease, only where the object
+// ends, only within the room the object reserved and the limits it was given, only while the placement is the one the writer was told
+// of, and never while a platform hold stands. A statement that changes nothing tells the caller to read the row and say why.
+func (q *Queries) AppendSegment(ctx context.Context, arg AppendSegmentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, appendSegment,
+		arg.ID,
+		arg.PlainOffset,
+		arg.PlainBytes,
+		arg.StoredBytes,
+		arg.Checksum,
+		arg.ContentDigestSealed,
+		arg.Now,
+		arg.LeaseUntil,
+		arg.OrgID,
+		arg.ObjectID,
+		arg.Token,
+		arg.MaxSegments,
+		arg.MaxSize,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const applyTotals = `-- name: ApplyTotals :exec
@@ -190,6 +277,38 @@ func (q *Queries) ClaimSession(ctx context.Context, arg ClaimSessionParams) (int
 	return result.RowsAffected(), nil
 }
 
+const commitGrowing = `-- name: CommitGrowing :execrows
+UPDATE kernel.blob_growing SET state = 'committed', committed_at = $1, content_digest_sealed = $2, content_check = $3
+WHERE org_id = $4 AND id = $5 AND state = 'growing' AND lease_token = $6 AND plain_size = $7
+`
+
+type CommitGrowingParams struct {
+	Now                 *time.Time
+	ContentDigestSealed crypt.Sealed
+	ContentCheck        string
+	OrgID               uuid.UUID
+	ID                  uuid.UUID
+	Token               int64
+	PlainSize           int64
+}
+
+// The holder of the lease fixes the final size (what is durable) and the digest it declares; nothing is appended after.
+func (q *Queries) CommitGrowing(ctx context.Context, arg CommitGrowingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, commitGrowing,
+		arg.Now,
+		arg.ContentDigestSealed,
+		arg.ContentCheck,
+		arg.OrgID,
+		arg.ID,
+		arg.Token,
+		arg.PlainSize,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const commitSession = `-- name: CommitSession :execrows
 UPDATE kernel.blob_sessions SET state = 'committed', finished_at = $1
 WHERE org_id = $2 AND id = $3 AND state = 'open' AND expires_at > $1
@@ -260,6 +379,23 @@ func (q *Queries) DebitSlices(ctx context.Context, arg DebitSlicesParams) (Debit
 	var i DebitSlicesRow
 	err := row.Scan(&i.Bytes, &i.Objects)
 	return i, err
+}
+
+const deleteGrowing = `-- name: DeleteGrowing :execrows
+DELETE FROM kernel.blob_growing WHERE org_id = $1 AND id = $2 AND state IN ('composed', 'abandoned')
+`
+
+type DeleteGrowingParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+func (q *Queries) DeleteGrowing(ctx context.Context, arg DeleteGrowingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteGrowing, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteHoldsOfObject = `-- name: DeleteHoldsOfObject :execrows
@@ -337,6 +473,24 @@ func (q *Queries) DeleteRefsOfObject(ctx context.Context, arg DeleteRefsOfObject
 	return result.RowsAffected(), nil
 }
 
+const deleteSegments = `-- name: DeleteSegments :execrows
+DELETE FROM kernel.blob_growing_parts WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type DeleteSegmentsParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// By the segments' own ids (the key of the table): the ids were read from the object's segments.
+func (q *Queries) DeleteSegments(ctx context.Context, arg DeleteSegmentsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSegments, arg.OrgID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteSession = `-- name: DeleteSession :execrows
 DELETE FROM kernel.blob_sessions WHERE org_id = $1 AND id = $2 AND state IN ('committed', 'closed')
 `
@@ -365,6 +519,23 @@ type DeleteSessionPartsParams struct {
 
 func (q *Queries) DeleteSessionParts(ctx context.Context, arg DeleteSessionPartsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteSessionParts, arg.OrgID, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const eraseGrowing = `-- name: EraseGrowing :execrows
+DELETE FROM kernel.blob_growing WHERE org_id = $1 AND id = $2
+`
+
+type EraseGrowingParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+func (q *Queries) EraseGrowing(ctx context.Context, arg EraseGrowingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseGrowing, arg.OrgID, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -437,6 +608,8 @@ const existingIDs = `-- name: ExistingIDs :many
 SELECT o.id FROM kernel.blob_objects o WHERE o.org_id = $1 AND o.id = ANY($2::uuid[])
 UNION ALL
 SELECT s.id FROM kernel.blob_sessions s WHERE s.org_id = $1 AND s.id = ANY($2::uuid[])
+UNION ALL
+SELECT g.id FROM kernel.blob_growing_parts g WHERE g.org_id = $1 AND g.id = ANY($2::uuid[])
 `
 
 type ExistingIDsParams struct {
@@ -444,7 +617,8 @@ type ExistingIDsParams struct {
 	Ids   []uuid.UUID
 }
 
-// Which of the ids are the id of an object or of a session of the Organization: the keys in a store are made from these ids.
+// Which of the ids are the id of an object, of a session or of a segment of a growing object of the Organization: the keys in a store
+// are made from these ids.
 func (q *Queries) ExistingIDs(ctx context.Context, arg ExistingIDsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, existingIDs, arg.OrgID, arg.Ids)
 	if err != nil {
@@ -463,6 +637,40 @@ func (q *Queries) ExistingIDs(ctx context.Context, arg ExistingIDsParams) ([]uui
 		return nil, err
 	}
 	return items, nil
+}
+
+const extendReservation = `-- name: ExtendReservation :execrows
+UPDATE kernel.blob_growing
+SET reserved_bytes = reserved_bytes + $1::bigint, slices = slices || $2::int2[],
+    slice_bytes = slice_bytes || $3::bigint[], slice_objects = slice_objects || $4::bigint[]
+WHERE org_id = $5 AND id = $6 AND state = 'growing' AND lease_token = $7
+`
+
+type ExtendReservationParams struct {
+	Bytes        int64
+	Slices       []int16
+	SliceBytes   []int64
+	SliceObjects []int64
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	Token        int64
+}
+
+// Adds a step of reserved room to the object, for the holder of the lease only.
+func (q *Queries) ExtendReservation(ctx context.Context, arg ExtendReservationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, extendReservation,
+		arg.Bytes,
+		arg.Slices,
+		arg.SliceBytes,
+		arg.SliceObjects,
+		arg.OrgID,
+		arg.ID,
+		arg.Token,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const findByContent = `-- name: FindByContent :one
@@ -501,6 +709,48 @@ func (q *Queries) FinishSession(ctx context.Context, arg FinishSessionParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getGrowing = `-- name: GetGrowing :one
+SELECT org_id, id, kind_name, state, store, seal_mode, key_version, placement_generation, holder_name, holder_id, lease_token, lease_expires_at, plain_size, size, segments, reserved_bytes, slices, slice_bytes, slice_objects, content_digest_sealed, content_check, created_at, written_at, committed_at, composed_at FROM kernel.blob_growing WHERE org_id = $1 AND id = $2
+`
+
+type GetGrowingParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+func (q *Queries) GetGrowing(ctx context.Context, arg GetGrowingParams) (KernelBlobGrowing, error) {
+	row := q.db.QueryRow(ctx, getGrowing, arg.OrgID, arg.ID)
+	var i KernelBlobGrowing
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.KindName,
+		&i.State,
+		&i.Store,
+		&i.SealMode,
+		&i.KeyVersion,
+		&i.PlacementGeneration,
+		&i.HolderName,
+		&i.HolderID,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.PlainSize,
+		&i.Size,
+		&i.Segments,
+		&i.ReservedBytes,
+		&i.Slices,
+		&i.SliceBytes,
+		&i.SliceObjects,
+		&i.ContentDigestSealed,
+		&i.ContentCheck,
+		&i.CreatedAt,
+		&i.WrittenAt,
+		&i.CommittedAt,
+		&i.ComposedAt,
+	)
+	return i, err
 }
 
 const getObject = `-- name: GetObject :one
@@ -619,6 +869,40 @@ func (q *Queries) GetPlacement(ctx context.Context, arg GetPlacementParams) (Get
 		&i.SealMode,
 		&i.Generation,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getSegmentAt = `-- name: GetSegmentAt :one
+SELECT id, plain_offset, plain_size, size, checksum, content_digest_sealed FROM kernel.blob_growing_parts
+WHERE org_id = $1 AND object_id = $2 AND plain_offset = $3
+`
+
+type GetSegmentAtParams struct {
+	OrgID       uuid.UUID
+	ObjectID    uuid.UUID
+	PlainOffset int64
+}
+
+type GetSegmentAtRow struct {
+	ID                  uuid.UUID
+	PlainOffset         int64
+	PlainSize           int64
+	Size                int64
+	Checksum            []byte
+	ContentDigestSealed crypt.Sealed
+}
+
+func (q *Queries) GetSegmentAt(ctx context.Context, arg GetSegmentAtParams) (GetSegmentAtRow, error) {
+	row := q.db.QueryRow(ctx, getSegmentAt, arg.OrgID, arg.ObjectID, arg.PlainOffset)
+	var i GetSegmentAtRow
+	err := row.Scan(
+		&i.ID,
+		&i.PlainOffset,
+		&i.PlainSize,
+		&i.Size,
+		&i.Checksum,
+		&i.ContentDigestSealed,
 	)
 	return i, err
 }
@@ -754,6 +1038,55 @@ func (q *Queries) InsertChange(ctx context.Context, arg InsertChangeParams) erro
 		arg.DUsedObjects,
 		arg.DHeldBytes,
 		arg.DHeldObjects,
+		arg.Now,
+	)
+	return err
+}
+
+const insertGrowing = `-- name: InsertGrowing :exec
+
+INSERT INTO kernel.blob_growing (org_id, id, kind_name, state, store, seal_mode, key_version, placement_generation, holder_name, holder_id,
+    lease_token, lease_expires_at, reserved_bytes, slices, slice_bytes, slice_objects, created_at, written_at)
+VALUES ($1, $2, $3, 'growing', $4, $5, $6, $7, $8, $9,
+    1, $10, $11, $12, $13, $14, $15, $15)
+`
+
+type InsertGrowingParams struct {
+	OrgID               uuid.UUID
+	ID                  uuid.UUID
+	KindName            string
+	Store               string
+	SealMode            string
+	KeyVersion          *int32
+	PlacementGeneration int64
+	HolderName          string
+	HolderID            uuid.UUID
+	LeaseUntil          time.Time
+	ReservedBytes       int64
+	Slices              []int16
+	SliceBytes          []int64
+	SliceObjects        []int64
+	Now                 time.Time
+}
+
+// Growing objects (growing.go). An append is one statement (AppendSegment); the others run when a growing object starts, when its
+// lease is taken, when it is committed and made an ordinary object, and when it is removed.
+func (q *Queries) InsertGrowing(ctx context.Context, arg InsertGrowingParams) error {
+	_, err := q.db.Exec(ctx, insertGrowing,
+		arg.OrgID,
+		arg.ID,
+		arg.KindName,
+		arg.Store,
+		arg.SealMode,
+		arg.KeyVersion,
+		arg.PlacementGeneration,
+		arg.HolderName,
+		arg.HolderID,
+		arg.LeaseUntil,
+		arg.ReservedBytes,
+		arg.Slices,
+		arg.SliceBytes,
+		arg.SliceObjects,
 		arg.Now,
 	)
 	return err
@@ -1270,6 +1603,25 @@ func (q *Queries) LockObjectShared(ctx context.Context, arg LockObjectSharedPara
 	return i, err
 }
 
+const markComposed = `-- name: MarkComposed :execrows
+UPDATE kernel.blob_growing SET state = 'composed', composed_at = $1 WHERE org_id = $2 AND id = $3 AND state = 'committed'
+`
+
+type MarkComposedParams struct {
+	Now   *time.Time
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// In the transaction that commits the ordinary object: the growing object is composed, and its segments wait out the grace.
+func (q *Queries) MarkComposed(ctx context.Context, arg MarkComposedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markComposed, arg.Now, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markErasing = `-- name: MarkErasing :execrows
 UPDATE kernel.blob_quota_totals SET erasing_at = coalesce($1::timestamptz, now()),
     erase_due_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint
@@ -1338,6 +1690,68 @@ func (q *Queries) NextAsserted(ctx context.Context, arg NextAssertedParams) ([]N
 	return items, nil
 }
 
+const nextCommittedGrowing = `-- name: NextCommittedGrowing :many
+SELECT id FROM kernel.blob_growing WHERE org_id = $1 AND state = 'committed' AND committed_at <= $2 ORDER BY committed_at, id LIMIT $3
+`
+
+type NextCommittedGrowingParams struct {
+	OrgID  uuid.UUID
+	Before *time.Time
+	Batch  int32
+}
+
+func (q *Queries) NextCommittedGrowing(ctx context.Context, arg NextCommittedGrowingParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, nextCommittedGrowing, arg.OrgID, arg.Before, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nextEndedGrowing = `-- name: NextEndedGrowing :many
+SELECT id FROM kernel.blob_growing WHERE org_id = $1 AND state IN ('composed', 'abandoned') AND (state = 'abandoned' OR composed_at <= $2)
+ORDER BY composed_at, id LIMIT $3
+`
+
+type NextEndedGrowingParams struct {
+	OrgID  uuid.UUID
+	Before *time.Time
+	Batch  int32
+}
+
+// The growing objects whose segments may go: abandoned ones, and composed ones past the grace.
+func (q *Queries) NextEndedGrowing(ctx context.Context, arg NextEndedGrowingParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, nextEndedGrowing, arg.OrgID, arg.Before, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextExpired = `-- name: NextExpired :many
 SELECT o.id, o.kind_name, o.size, o.plain_size, o.expires_at, o.created_at FROM kernel.blob_objects o WHERE o.org_id = $1 AND o.state = 'live' AND o.expires_at IS NOT NULL AND o.expires_at <= $2 AND o.quarantined_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM kernel.blob_holds h WHERE h.org_id = $1 AND h.object_id = o.id AND h.released_at IS NULL)
@@ -1380,6 +1794,66 @@ func (q *Queries) NextExpired(ctx context.Context, arg NextExpiredParams) ([]Nex
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nextGrowing = `-- name: NextGrowing :many
+SELECT id FROM kernel.blob_growing WHERE org_id = $1 ORDER BY id LIMIT $2
+`
+
+type NextGrowingParams struct {
+	OrgID uuid.UUID
+	Batch int32
+}
+
+// Every growing object, whatever its state: what the erasure of the Organization works through.
+func (q *Queries) NextGrowing(ctx context.Context, arg NextGrowingParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, nextGrowing, arg.OrgID, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nextIdleGrowing = `-- name: NextIdleGrowing :many
+SELECT id FROM kernel.blob_growing WHERE org_id = $1 AND state = 'growing' AND written_at <= $2 ORDER BY written_at, id LIMIT $3
+`
+
+type NextIdleGrowingParams struct {
+	OrgID      uuid.UUID
+	IdleBefore time.Time
+	Batch      int32
+}
+
+func (q *Queries) NextIdleGrowing(ctx context.Context, arg NextIdleGrowingParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, nextIdleGrowing, arg.OrgID, arg.IdleBefore, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1629,6 +2103,45 @@ func (q *Queries) ReleaseHold(ctx context.Context, arg ReleaseHoldParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const renewLease = `-- name: RenewLease :many
+UPDATE kernel.blob_growing SET lease_expires_at = $1
+WHERE org_id = $2 AND id = $3 AND state = 'growing' AND lease_token = $4
+RETURNING plain_size
+`
+
+type RenewLeaseParams struct {
+	LeaseUntil time.Time
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	Token      int64
+}
+
+// An append of nothing: the holder of the lease says it is still there, and learns how much is durable.
+func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, renewLease,
+		arg.LeaseUntil,
+		arg.OrgID,
+		arg.ID,
+		arg.Token,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var plain_size int64
+		if err := rows.Scan(&plain_size); err != nil {
+			return nil, err
+		}
+		items = append(items, plain_size)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reserveOneSlice = `-- name: ReserveOneSlice :many
 WITH pick AS (
     SELECT q.id FROM kernel.blob_quota_slices q
@@ -1761,6 +2274,72 @@ func (q *Queries) RestoreObject(ctx context.Context, arg RestoreObjectParams) (i
 	return result.RowsAffected(), nil
 }
 
+const segmentsFrom = `-- name: SegmentsFrom :many
+SELECT s.id, s.plain_offset, s.plain_size, s.size, s.checksum FROM (
+    (SELECT b.id, b.plain_offset, b.plain_size, b.size, b.checksum FROM kernel.blob_growing_parts b
+     WHERE b.org_id = $1 AND b.object_id = $2 AND b.plain_offset <= $3::bigint
+     ORDER BY b.plain_offset DESC LIMIT 1)
+    UNION ALL
+    (SELECT a.id, a.plain_offset, a.plain_size, a.size, a.checksum FROM kernel.blob_growing_parts a
+     WHERE a.org_id = $1 AND a.object_id = $2 AND a.plain_offset > $3::bigint
+       AND a.plain_offset < $4::bigint
+     ORDER BY a.plain_offset LIMIT $5)
+) s
+WHERE s.plain_offset < $4::bigint
+ORDER BY s.plain_offset LIMIT $5
+`
+
+type SegmentsFromParams struct {
+	OrgID       uuid.UUID
+	ObjectID    uuid.UUID
+	FromOffset  int64
+	UntilOffset int64
+	Batch       int32
+}
+
+type SegmentsFromRow struct {
+	ID          uuid.UUID
+	PlainOffset int64
+	PlainSize   int64
+	Size        int64
+	Checksum    []byte
+}
+
+// The segments that hold the content from a place on, in order: the one the place falls in (the last that starts at or before it),
+// then the ones after it. Each half is one range of the index of the object's segments: neither reads a segment of another object or
+// one before the place.
+func (q *Queries) SegmentsFrom(ctx context.Context, arg SegmentsFromParams) ([]SegmentsFromRow, error) {
+	rows, err := q.db.Query(ctx, segmentsFrom,
+		arg.OrgID,
+		arg.ObjectID,
+		arg.FromOffset,
+		arg.UntilOffset,
+		arg.Batch,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SegmentsFromRow{}
+	for rows.Next() {
+		var i SegmentsFromRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlainOffset,
+			&i.PlainSize,
+			&i.Size,
+			&i.Checksum,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setContentDigest = `-- name: SetContentDigest :execrows
 UPDATE kernel.blob_sessions SET content_digest_sealed = $1, content_check = 'verified'
 WHERE org_id = $2 AND id = $3 AND state = 'open' AND content_check = $4
@@ -1807,6 +2386,32 @@ func (q *Queries) SetExpiry(ctx context.Context, arg SetExpiryParams) (int64, er
 	return result.RowsAffected(), nil
 }
 
+const setGrowingGeneration = `-- name: SetGrowingGeneration :execrows
+UPDATE kernel.blob_growing SET placement_generation = $1
+WHERE org_id = $2 AND id = $3 AND state = 'growing' AND placement_generation = $4
+`
+
+type SetGrowingGenerationParams struct {
+	Generation int64
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	Was        int64
+}
+
+// After the placement changed and still allows the store of the object: the appends are told the generation it is now.
+func (q *Queries) SetGrowingGeneration(ctx context.Context, arg SetGrowingGenerationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setGrowingGeneration,
+		arg.Generation,
+		arg.OrgID,
+		arg.ID,
+		arg.Was,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setPartETag = `-- name: SetPartETag :execrows
 UPDATE kernel.blob_parts SET etag = $1
 WHERE org_id = $2 AND session_id = $3 AND part_number = $4 AND checksum = $5
@@ -1827,6 +2432,33 @@ func (q *Queries) SetPartETag(ctx context.Context, arg SetPartETagParams) (int64
 		arg.SessionID,
 		arg.PartNumber,
 		arg.Checksum,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setSessionDigest = `-- name: SetSessionDigest :execrows
+UPDATE kernel.blob_sessions SET content_digest_sealed = $1, content_check = $2
+WHERE org_id = $3 AND id = $4 AND state = 'open'
+`
+
+type SetSessionDigestParams struct {
+	ContentDigestSealed crypt.Sealed
+	ContentCheck        string
+	OrgID               uuid.UUID
+	ID                  uuid.UUID
+}
+
+// The digest of the content of an object made from the parts of a growing object, on its session while it is open: computed from the
+// parts (verified), or the one the writer declared when it is not that one (asserted, so the verifier quarantines the object).
+func (q *Queries) SetSessionDigest(ctx context.Context, arg SetSessionDigestParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setSessionDigest,
+		arg.ContentDigestSealed,
+		arg.ContentCheck,
+		arg.OrgID,
+		arg.ID,
 	)
 	if err != nil {
 		return 0, err
@@ -1970,6 +2602,39 @@ func (q *Queries) TakeChanges(ctx context.Context, arg TakeChangesParams) ([]Tak
 		return nil, err
 	}
 	return items, nil
+}
+
+const takeLease = `-- name: TakeLease :one
+UPDATE kernel.blob_growing SET lease_token = lease_token + 1, lease_expires_at = $1
+WHERE org_id = $2 AND id = $3 AND state = 'growing' AND lease_expires_at <= $4
+RETURNING lease_token, lease_expires_at, plain_size
+`
+
+type TakeLeaseParams struct {
+	LeaseUntil time.Time
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	Now        time.Time
+}
+
+type TakeLeaseRow struct {
+	LeaseToken     int64
+	LeaseExpiresAt time.Time
+	PlainSize      int64
+}
+
+// A new writer takes the lease once the last one's has run out: the token grows by one, so the last writer can never append again.
+// Of two that take it at once, the second finds the lease running and takes nothing.
+func (q *Queries) TakeLease(ctx context.Context, arg TakeLeaseParams) (TakeLeaseRow, error) {
+	row := q.db.QueryRow(ctx, takeLease,
+		arg.LeaseUntil,
+		arg.OrgID,
+		arg.ID,
+		arg.Now,
+	)
+	var i TakeLeaseRow
+	err := row.Scan(&i.LeaseToken, &i.LeaseExpiresAt, &i.PlainSize)
+	return i, err
 }
 
 const tombstoneObject = `-- name: TombstoneObject :one
