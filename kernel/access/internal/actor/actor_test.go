@@ -18,9 +18,9 @@ func TestTheActorsAreTheOnesNamed(t *testing.T) {
 		got  entry.Actor
 		want entry.Actor
 	}{
-		"a member":    {got: of(t, actor.Member(t.Context(), member, session)), want: entry.Actor{Kind: entry.ActorPerson, Ref: member, Via: entry.ViaSession, TokenRef: session}},
-		"an operator": {got: of(t, actor.Queued(t.Context(), operator)), want: entry.Actor{Kind: entry.ActorOperator, Ref: operator, Via: entry.ViaSession}},
-		"the system":  {got: of(t, actor.Queued(t.Context(), uuid.Nil)), want: entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob}},
+		"a member":    {got: of(actor.Member(t.Context(), member, session), t), want: entry.Actor{Kind: entry.ActorPerson, Ref: member, Via: entry.ViaSession, TokenRef: session}},
+		"an operator": {got: of(actor.Queued(t.Context(), operator), t), want: entry.Actor{Kind: entry.ActorOperator, Ref: operator, Via: entry.ViaSession}},
+		"the system":  {got: of(actor.Queued(t.Context(), uuid.Nil), t), want: entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob}},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s: %+v, want %+v", name, c.got, c.want)
@@ -28,7 +28,7 @@ func TestTheActorsAreTheOnesNamed(t *testing.T) {
 	}
 }
 
-func of(t *testing.T, ctx context.Context) entry.Actor {
+func of(ctx context.Context, t *testing.T) entry.Actor {
 	t.Helper()
 	a, ok := entry.ActorFrom(ctx)
 	if !ok {
