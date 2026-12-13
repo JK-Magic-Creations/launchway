@@ -115,14 +115,16 @@ const OrgSetting = "launchway.org"
 
 // apply sets the timeouts for the rest of the transaction and, in the same round trip, reads the Organization setting: it must be
 // empty, or the connection carries a binding from outside a transaction. A most of more than zero is set as transaction_timeout;
-// with none, transaction_timeout is left as the session, the role or the database set it.
+// with none, transaction_timeout is left as the setup stored it on the login. The database keeps a running limit when a shorter
+// one is set inside the transaction, so the running one is first turned off: the new one counts from this, the transaction's
+// first statement, and is at most LongestTransaction (InTx refuses a longer one).
 func (l limits) apply(ctx context.Context, tx pgx.Tx, most time.Duration) error {
 	var bound string
 	longest := ""
 	if most > 0 {
 		longest = strconv.FormatInt(max(most.Milliseconds(), 1), 10)
 	}
-	err := tx.QueryRow(ctx, "SELECT set_config('statement_timeout', $1, true) || set_config('lock_timeout', $2, true) || set_config('idle_in_transaction_session_timeout', $3, true) || CASE WHEN $5::text = '' THEN '' ELSE set_config('transaction_timeout', $5, true) END, coalesce(current_setting($4, true), '')",
+	err := tx.QueryRow(ctx, "SELECT set_config('statement_timeout', $1, true) || set_config('lock_timeout', $2, true) || set_config('idle_in_transaction_session_timeout', $3, true) || CASE WHEN $5::text = '' THEN '' ELSE set_config('transaction_timeout', '0', true) || set_config('transaction_timeout', $5, true) END, coalesce(current_setting($4, true), '')",
 		l.statement, l.lock, l.idle, OrgSetting, longest).Scan(new(string), &bound)
 	if err != nil {
 		return err
@@ -180,7 +182,7 @@ func open(ctx context.Context, cfg Config, erase bool, check func(ctx context.Co
 		pool.Close()
 		return nil, classify(ctx, fmt.Errorf("data: database does not answer: %w", err))
 	}
-	if err := check(ctx, pool); err != nil {
+	if err := errors.Join(check(ctx, pool), checkLongestTransaction(ctx, pool)); err != nil {
 		pool.Close()
 		return nil, classify(ctx, err)
 	}

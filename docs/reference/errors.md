@@ -29,6 +29,8 @@ Go error values of each part. Match an error with `errors.Is` or `errors.As`: th
 | `ErrStatementRunning` | A statement was still running when the function returned. Nothing is committed and the connection is abandoned. Where: `main`. | Fix the function: end every statement before it returns. |
 | `ErrCheckFailed` | `TxOptions.Check` refused the transaction before the commit. | The transaction rolled back; the wrapped error says why. |
 | `ErrNoCheck` | A transaction has no `Check` and no `Unbound`, or both. | Fix the call. |
+| `ErrPastLongestTransaction` | A transaction was asked for with a `MaxDuration` above `LongestTransaction` (60 s). | Fix the call; slow work runs outside a transaction. |
+| `ErrNoLongestTransaction` | The login of a pool has no `transaction_timeout` stored on it, a longer one than `LongestTransaction`, or one its address overrides. The pool does not open. | The administrator runs the setup's `access.sql` again on the database. |
 | `ErrStaleBinding` | A connection carried an Organization binding at the start of a transaction. The connection is closed. | The transaction did not run. |
 | `ErrPoolExhausted` | No connection became free within `AcquireTimeout`. | The transaction did not run. |
 | `ErrConflict` | A serialization failure or deadlock repeated until the reruns were used up. | Run the operation again or report the conflict. |

@@ -122,3 +122,21 @@ func (q *Queries) LoginFacts(ctx context.Context, arg LoginFactsParams) (LoginFa
 	)
 	return i, err
 }
+
+const transactionLimit = `-- name: TransactionLimit :one
+SELECT s.setting::bigint AS ms, s.source::text AS source FROM pg_catalog.pg_settings s WHERE s.name = 'transaction_timeout'
+`
+
+type TransactionLimitRow struct {
+	Ms     int64
+	Source string
+}
+
+// The session's transaction_timeout, in milliseconds, and where it came from: stored on the login ('user', or 'database user' when
+// stored on the login in this database), or another source (the address, the server's defaults).
+func (q *Queries) TransactionLimit(ctx context.Context) (TransactionLimitRow, error) {
+	row := q.db.QueryRow(ctx, transactionLimit)
+	var i TransactionLimitRow
+	err := row.Scan(&i.Ms, &i.Source)
+	return i, err
+}

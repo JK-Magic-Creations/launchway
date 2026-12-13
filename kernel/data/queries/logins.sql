@@ -60,3 +60,8 @@ SELECT
     )::boolean AS has_heavy_table_rights
 FROM pg_catalog.pg_roles r
 WHERE r.rolname = session_user;
+
+-- name: TransactionLimit :one
+-- The session's transaction_timeout, in milliseconds, and where it came from: stored on the login ('user', or 'database user' when
+-- stored on the login in this database), or another source (the address, the server's defaults).
+SELECT s.setting::bigint AS ms, s.source::text AS source FROM pg_catalog.pg_settings s WHERE s.name = 'transaction_timeout';

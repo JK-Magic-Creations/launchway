@@ -62,8 +62,21 @@ func CheckApplicationLogin(ctx context.Context, db DBTX) error {
 // rights, so the wall applies to it. A change to this list is a design decision.
 func pinnedFunctions() []string { return []string{"kernel.bind_for_write", "kernel.sweep_batch"} }
 
-// pinnedSettings are the settings the setup stores: the three limits (the pool sets them again in every transaction) and
-// the read login's read-only default.
+// pinnedSettings are the settings the setup stores: the three limits (the pool sets them again in every transaction), the
+// longest transaction of the logins that write the ledger and the read login's read-only default.
 func pinnedSettings() []string {
-	return []string{"statement_timeout", "lock_timeout", "idle_in_transaction_session_timeout", "default_transaction_read_only"}
+	return []string{"statement_timeout", "lock_timeout", "idle_in_transaction_session_timeout", "transaction_timeout", "default_transaction_read_only"}
+}
+
+// checkLongestTransaction refuses a session whose transaction_timeout is not the one stored on its login (by the user or the
+// user in this database: not one the address or the server's defaults gave) or is longer than LongestTransaction.
+func checkLongestTransaction(ctx context.Context, db DBTX) error {
+	limit, err := dbq.New(db).TransactionLimit(ctx)
+	if err != nil {
+		return fmt.Errorf("data: read the longest transaction: %w", err)
+	}
+	if limit.Ms <= 0 || limit.Ms > LongestTransaction.Milliseconds() || (limit.Source != "user" && limit.Source != "database user") {
+		return fmt.Errorf("%w: %d ms from %s, want at most %s stored on the login", ErrNoLongestTransaction, limit.Ms, limit.Source, LongestTransaction)
+	}
+	return nil
 }

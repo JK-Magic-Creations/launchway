@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Files holds the setup scripts, plain .sql files with placeholders ({{.Owner}}, {{.App}}, {{.Read}}, {{.Erase}},
@@ -40,6 +42,11 @@ const (
 	Schema    = "schema.sql"
 	DropIndex = "drop_index.sql"
 )
+
+// LongestTransaction is the longest a transaction of the application and erase logins may last, from its start: access.sql stores
+// it on both logins as transaction_timeout ({{.LongestTransaction}}). Every reader of the ledger relies on it: an entry is stamped
+// with the start of its transaction, so no entry stamped before a reader's time less this can still appear behind it.
+const LongestTransaction = 60 * time.Second
 
 // Logins names the four database logins.
 type Logins struct {
@@ -94,7 +101,8 @@ func Render(name string, l Logins, vars Vars) (string, error) {
 	}
 	all, erased := appendOnlyArrays()
 	out := strings.NewReplacer("{{.Owner}}", l.Owner, "{{.App}}", l.App, "{{.Read}}", l.Read, "{{.Erase}}", l.Erase,
-		"{{.Schema}}", vars.Schema, "{{.Index}}", vars.Index, "{{.AppendOnly}}", all, "{{.Erased}}", erased).Replace(string(text))
+		"{{.Schema}}", vars.Schema, "{{.Index}}", vars.Index, "{{.AppendOnly}}", all, "{{.Erased}}", erased,
+		"{{.LongestTransaction}}", strconv.FormatInt(LongestTransaction.Milliseconds(), 10)+"ms").Replace(string(text))
 	if i := strings.Index(out, "{{"); i >= 0 {
 		return "", fmt.Errorf("setup: %s holds a placeholder that nothing fills in: %.20s", name, out[i:])
 	}

@@ -1,0 +1,1 @@
+MERGE INTO probe.things t USING (SELECT '00000000-0000-0000-0000-000000000001'::uuid AS org_id) s ON t.org_id = s.org_id WHEN NOT MATCHED THEN INSERT (org_id, id, name) VALUES (s.org_id, s.org_id, 'x');

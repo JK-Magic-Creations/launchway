@@ -295,7 +295,7 @@ func TestAStepGivesUpOnALockAndTheNextRunRebuildsWhatWasLeft(t *testing.T) {
 	release = holdingRowLock(t, url, `INSERT INTO probe.events_2026_02 VALUES (gen_random_uuid(), gen_random_uuid(), '2026-02-05', 'a')`)
 	ctx, stop := context.WithCancel(t.Context())
 	stopper := spawn.Go(t.Context(), "stop the run while the build waits", func(c context.Context) error {
-		if err := wait.For(c, "the build to wait for the write", 300*time.Millisecond); err != nil {
+		if err := buildWaiting(c, pool); err != nil {
 			return err
 		}
 		stop()
@@ -485,6 +485,9 @@ func TestAConcurrentBuildWaitsForALongTransactionPastTheLockTimeout(t *testing.T
 	}
 	t.Cleanup(release) // before the pool closes, whatever the outcome
 	releaser := spawn.Go(t.Context(), "end the long transaction", func(ctx context.Context) error {
+		if err := buildWaiting(ctx, pool); err != nil {
+			return err
+		}
 		if err := wait.For(ctx, "the build to wait past many lock timeouts", 800*time.Millisecond); err != nil {
 			return err
 		}
@@ -576,5 +579,19 @@ func pendingDetach(t *testing.T, pool *pgxpool.Pool, table, partition string) {
 	}
 	if err = detach.Wait(t.Context()); err == nil {
 		t.Fatal("the detach was not cancelled")
+	}
+}
+
+// buildWaiting returns once a concurrent build of an index waits on a lock.
+func buildWaiting(ctx context.Context, pool *pgxpool.Pool) error {
+	for {
+		var waiting bool
+		if err := pool.QueryRow(ctx, `SELECT count(*) > 0 FROM pg_stat_activity
+		    WHERE query LIKE 'CREATE INDEX CONCURRENTLY%' AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`).Scan(&waiting); err != nil || waiting {
+			return err
+		}
+		if err := wait.For(ctx, "the build to wait for the write", 20*time.Millisecond); err != nil {
+			return err
+		}
 	}
 }

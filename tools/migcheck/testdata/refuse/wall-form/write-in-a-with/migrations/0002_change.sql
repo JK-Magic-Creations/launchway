@@ -1,0 +1,1 @@
+WITH w AS (INSERT INTO probe.things (org_id, id, name) VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 'x') RETURNING 1) SELECT kernel.wall('probe.things') FROM w;

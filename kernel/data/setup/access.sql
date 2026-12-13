@@ -11,6 +11,10 @@ BEGIN
     EXECUTE format('ALTER ROLE {{.App}} IN DATABASE %I SET statement_timeout = ''30s''', current_database());
     EXECUTE format('ALTER ROLE {{.App}} IN DATABASE %I SET lock_timeout = ''5s''', current_database());
     EXECUTE format('ALTER ROLE {{.App}} IN DATABASE %I SET idle_in_transaction_session_timeout = ''30s''', current_database());
+    -- The longest transaction of the logins that write the ledger: the application inserts entries, the erase login deletes them.
+    -- An entry is stamped with the start of its transaction, so a reader knows from this when no earlier entry can still appear;
+    -- a pool does not open on a login without it.
+    EXECUTE format('ALTER ROLE {{.App}} IN DATABASE %I SET transaction_timeout = ''{{.LongestTransaction}}''', current_database());
     EXECUTE format('ALTER ROLE {{.Read}} IN DATABASE %I SET statement_timeout = ''30s''', current_database());
     EXECUTE format('ALTER ROLE {{.Read}} IN DATABASE %I SET lock_timeout = ''5s''', current_database());
     EXECUTE format('ALTER ROLE {{.Read}} IN DATABASE %I SET idle_in_transaction_session_timeout = ''30s''', current_database());
@@ -18,6 +22,7 @@ BEGIN
     EXECUTE format('ALTER ROLE {{.Erase}} IN DATABASE %I SET statement_timeout = ''30s''', current_database());
     EXECUTE format('ALTER ROLE {{.Erase}} IN DATABASE %I SET lock_timeout = ''5s''', current_database());
     EXECUTE format('ALTER ROLE {{.Erase}} IN DATABASE %I SET idle_in_transaction_session_timeout = ''30s''', current_database());
+    EXECUTE format('ALTER ROLE {{.Erase}} IN DATABASE %I SET transaction_timeout = ''{{.LongestTransaction}}''', current_database());
 END
 $setup$;
 -- Large objects live outside the tables, so no row-level policy covers them. No login of the data layer uses them, so

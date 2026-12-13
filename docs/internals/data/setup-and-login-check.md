@@ -29,11 +29,11 @@ question: "How are the four logins made, and how are the application and erase l
 
 ### Setup
 
-`Render` replaces the six placeholders Owner, App, Read, Erase, Schema and Index, written in double braces with a leading dot, with the names in `setup.Logins` and `setup.Vars`, and two more with the pinned list of the tables that only grow (`setup.AppendOnly`). A login name must match `^[a-z][a-z0-9_]{0,39}$`, and the four names must differ; `TestBadNamesAreRefused` covers both. The administrator creates the four logins, then runs `access.sql` and then `database.sql` on each database. The migration runner runs `grants.sql` and `ledger.sql` after every migration, so the rights of the erase login on a partition made later are set the day it is made.
+`Render` replaces the six placeholders Owner, App, Read, Erase, Schema and Index, written in double braces with a leading dot, with the names in `setup.Logins` and `setup.Vars`, two more with the pinned list of the tables that only grow (`setup.AppendOnly`), and LongestTransaction with `setup.LongestTransaction` in milliseconds. A login name must match `^[a-z][a-z0-9_]{0,39}$`, and the four names must differ; `TestBadNamesAreRefused` covers both. The administrator creates the four logins, then runs `access.sql` and then `database.sql` on each database. The migration runner runs `grants.sql` and `ledger.sql` after every migration, so the rights of the erase login on a partition made later are set the day it is made.
 
 | Script | Run by | Effect |
 |---|---|---|
-| `access.sql` | Administrator, every database | Revokes all database rights from `PUBLIC`; grants `CONNECT` to the four logins and `CREATE` to the owner; sets `statement_timeout` 30 s, `lock_timeout` 5 s and `idle_in_transaction_session_timeout` 30 s on the application, read and erase logins; sets `default_transaction_read_only = on` on the read login; revokes the large-object functions (`lo_*`, `loread`, `lowrite`) from `PUBLIC` |
+| `access.sql` | Administrator, every database | Revokes all database rights from `PUBLIC`; grants `CONNECT` to the four logins and `CREATE` to the owner; sets `statement_timeout` 30 s, `lock_timeout` 5 s and `idle_in_transaction_session_timeout` 30 s on the application, read and erase logins; sets `transaction_timeout` to `setup.LongestTransaction` (60 s) on the application and erase logins, the two that write the ledger; sets `default_transaction_read_only = on` on the read login; revokes the large-object functions (`lo_*`, `loread`, `lowrite`) from `PUBLIC` |
 | `database.sql` | Administrator, once per database | Gives the owner the `public` schema and removes `PUBLIC` from it; revokes default `EXECUTE` on the owner's future functions from `PUBLIC`; creates schema `lw_guard`, function `lw_guard.refuse_ddl()` and the event trigger `lw_refuse_ddl` on `ddl_command_start` |
 | `schema.sql` | `Migrate`, before each file | `CREATE SCHEMA IF NOT EXISTS` for the source's schema, authorized to the owner login |
 | `grants.sql` | `Migrate`, after each file | `USAGE` on the schema to the application and read logins; `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tables and `USAGE`, `SELECT`, `UPDATE` on sequences to the application login; `SELECT` to the read login |
@@ -78,6 +78,12 @@ An installation made before the erase login existed has three logins. `Migrate` 
 
 `TestMigrateRefusesALoginThatDoesNotExistBeforeChangingAnything` shows the refusal and that a later run with the four logins applies every migration.
 
+### The longest transaction
+
+A pool, `Open` and `OpenErase` alike, opens only on a login held to the longest transaction: after the login's own check, `checkLongestTransaction` reads the session's `transaction_timeout` and where it came from (query `TransactionLimit`), and refuses with `ErrNoLongestTransaction` a value of zero, one above `LongestTransaction`, or one that is not stored on the login (an address that sets it, or the server's default). `InTx` refuses a `MaxDuration` above `LongestTransaction` with `ErrPastLongestTransaction` before it begins. The database keeps a running `transaction_timeout` when a shorter one is set inside the transaction, so `limits.apply` turns the running one off and sets the shorter one in the same statement. The reads of the trails rely on the bound (see [Reading the trail](../../concepts/audit-trail.md)). The owner login is not held to it: it writes no entry, because a migration file cannot hold a statement that writes a row or changes a login (`unlisted-statement`, `wall-form` and their fixtures `insert`, `update`, `delete`, `merge`, `copy`, `call`, `do-block`, `write-in-a-with`, `alter-role-set` and `alter-role-in-database-set`), and only the migration runner holds the owner login.
+
+An installation set up before this limit existed upgrades in one step: the administrator runs `access.sql` again on every database (`server database-script` prints it; it is safe to run again). Until then the server refuses to start with `ErrNoLongestTransaction`, whose message says exactly that. `TestAPoolOpensOnlyOnALoginHeldToTheLongestTransaction`, `TestAMaxDurationPastTheLongestTransactionIsRefused`.
+
 ## State machine
 
 None. Setup scripts are idempotent where they say so (`access.sql` begins "Safe to run again"); `database.sql` creates a schema and a trigger and fails on a second run.
@@ -101,8 +107,9 @@ None. A role changed after `Open` is not seen until the next start.
 | Statement timeout on the logins | 30 s | `access.sql` |
 | Lock timeout on the logins | 5 s | `access.sql` |
 | Idle-in-transaction timeout on the logins | 30 s | `access.sql` |
+| `setup.LongestTransaction` (`data.LongestTransaction`): `transaction_timeout` on the application and erase logins | 60 s | `setup/doc.go`, filled into `access.sql` |
 | `pinnedFunctions` | `kernel.bind_for_write`, `kernel.sweep_batch` | `logins.go` |
-| `pinnedSettings` | `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`, `default_transaction_read_only` | `logins.go` |
+| `pinnedSettings` | `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`, `transaction_timeout`, `default_transaction_read_only` | `logins.go` |
 | Login name | `^[a-z][a-z0-9_]{0,39}$` | `setup/doc.go` |
 
 ## Errors

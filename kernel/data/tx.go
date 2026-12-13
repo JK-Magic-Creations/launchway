@@ -80,8 +80,8 @@ type TxOptions struct {
 	Unbound bool
 	// MaxDuration, when more than zero, is the longest the transaction may last from its first statement: the database ends
 	// the session that holds it longer (transaction_timeout), whatever the transaction waits for. It does not cover the wait for
-	// a commit to become visible. Zero leaves transaction_timeout as the session, role or database set it. It is a whole number
-	// of milliseconds.
+	// a commit to become visible. Zero leaves transaction_timeout as the setup stored it on the login (LongestTransaction). It is a
+	// whole number of milliseconds, and at most LongestTransaction (ErrPastLongestTransaction).
 	MaxDuration time.Duration
 }
 
@@ -98,6 +98,9 @@ func (o TxOptions) reruns() int { return max(o.RerunUpTo, 0) }
 func (p *Pool) InTx(ctx context.Context, opts TxOptions, fn func(ctx context.Context, tx DBTX) error) error {
 	if (opts.Check == nil) == !opts.Unbound {
 		return ErrNoCheck
+	}
+	if opts.MaxDuration > LongestTransaction {
+		return fmt.Errorf("%w: %s, the longest is %s", ErrPastLongestTransaction, opts.MaxDuration, LongestTransaction)
 	}
 	limit := opts.reruns()
 	for attempt := 0; ; attempt++ {

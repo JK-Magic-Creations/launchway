@@ -36,6 +36,12 @@ var (
 	// ErrNoCheck means a transaction was asked for with no check before its commit and without saying it is unbound, or
 	// with both a check and the unbound option.
 	ErrNoCheck = errors.New("data: a transaction needs a Check, or the Unbound option and nothing else")
+	// ErrPastLongestTransaction means a transaction was asked for with a MaxDuration longer than LongestTransaction, the longest
+	// the logins that write the ledger are set up to allow.
+	ErrPastLongestTransaction = errors.New("data: a transaction may not be given longer than the longest transaction")
+	// ErrNoLongestTransaction means the login of a pool is not held to LongestTransaction: it carries no transaction_timeout
+	// stored on the login in the database, a longer one, or one the address overrides.
+	ErrNoLongestTransaction = errors.New("data: the login is not held to the longest transaction (transaction_timeout); the database's administrator runs the setup's access.sql on this database again (server setup-sql), then the server starts")
 	// ErrStaleBinding means a connection carried an Organization binding at the start of a transaction: it was
 	// changed outside a transaction. The transaction was not run and the connection was closed.
 	ErrStaleBinding = errors.New("data: the connection carries an Organization binding from outside a transaction")

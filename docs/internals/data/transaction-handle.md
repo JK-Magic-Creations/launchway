@@ -30,7 +30,7 @@ question: "How does one transaction attempt run, step by step?"
 
 `InTx`:
 
-1. Return `ErrNoCheck` unless exactly one of `Check` and `Unbound` is set.
+1. Return `ErrNoCheck` unless exactly one of `Check` and `Unbound` is set, and `ErrPastLongestTransaction` for a `MaxDuration` above `LongestTransaction`.
 2. `limit` is `max(RerunUpTo, 0)`. Loop with `attempt` counting from 0.
 3. Call `attempt`. On nil, return nil. On an error that is not `retryable`, return `classify(ctx, err)`.
 4. On a retryable error with `attempt >= limit`, return `ErrConflict` wrapping the error and the number of runs.
