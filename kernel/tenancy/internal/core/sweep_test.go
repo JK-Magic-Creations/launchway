@@ -80,6 +80,39 @@ func TestTheSweepDeletesAnOrganizationInBatchesAndItsRowLast(t *testing.T) {
 }
 
 // finishSweep is the second call: it picks up where the rows are and finishes.
+// A bound below the number of walled tables still ends the deletion: a call starts again at the first table, and a statement that
+// finds a table empty does not use up the call's batches, so the calls get further each time instead of going round the first
+// tables for ever.
+func TestASweepBoundBelowTheNumberOfTablesStillFinishes(t *testing.T) {
+	w := newWorld(t)
+	seedWidgets(t, w.a, 3)
+	if err := w.cell.SetLimit(t.Context(), w.a, LimitRunningJobs, 5); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.cell.BeginDeletion(t.Context(), w.a.ID()); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := w.cell.sweptTables(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.app) < 3 {
+		t.Fatalf("%d walled tables: the test needs more tables than the bound", len(plan.app))
+	}
+	var calls int
+	for res := (SweepResult{}); !res.Done; calls++ {
+		if calls == 10 {
+			t.Fatalf("the sweep did not end in %d calls of one batch each, over %d tables", calls, len(plan.app))
+		}
+		if res, err = w.cell.Sweep(t.Context(), w.a.ID(), SweepOptions{BatchSize: 1000, MaxBatches: 1}); err != nil || res.Batches > 1 {
+			t.Fatalf("call %d: %+v, %v", calls+1, res, err)
+		}
+	}
+	if o, gerr := w.cell.GetByID(t.Context(), w.a.ID()); gerr != nil || o.State() != Deleted {
+		t.Fatalf("the Organization is %s, %v", o.State(), gerr)
+	}
+}
+
 func finishSweep(t *testing.T, w *world) {
 	t.Helper()
 	// The next call picks up where the rows are and finishes.
@@ -128,9 +161,11 @@ func TestTheSweepFindsTheTablesFromTheCatalogue(t *testing.T) {
 	for _, tb := range tables.ledger {
 		ledger = append(ledger, tb.Schema+"."+tb.Name)
 	}
-	want := []string{"fixture.widgets", "kernel.idempotency_keys", "kernel.jobs", "kernel.org_keys", "kernel.organization_limits", "kernel.organization_profiles"}
+	want := []string{"fixture.widgets", "kernel.blob_candidates", "kernel.blob_holds", "kernel.blob_objects", "kernel.blob_parts",
+		"kernel.blob_placements", "kernel.blob_quota_changes", "kernel.blob_quota_slices", "kernel.blob_quota_totals", "kernel.blob_refs",
+		"kernel.blob_sessions", "kernel.idempotency_keys", "kernel.jobs", "kernel.org_keys", "kernel.organization_limits", "kernel.organization_profiles"}
 	if fmt.Sprint(names) != fmt.Sprint(want) {
-		t.Fatalf("the sweep would visit %v, want %v: the kernel's own walled tables (limits, jobs, keys, profiles and idempotency keys) and the module's, nothing else", names, want)
+		t.Fatalf("the sweep would visit %v, want %v: the kernel's own walled tables (limits, jobs, keys, profiles, idempotency keys and blob storage) and the module's, nothing else", names, want)
 	}
 	if want = []string{"kernel.record_entries", "kernel.record_private"}; fmt.Sprint(ledger) != fmt.Sprint(want) {
 		t.Fatalf("the sweep would delete the ledger from %v on the owner login, want %v", ledger, want)

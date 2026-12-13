@@ -30,7 +30,7 @@ question: "How are the rows of a deleted Organization removed?"
 2. `GetByID`. State `deleted` returns `Done` with nothing removed. A state other than `deleting` returns `ErrInvalidState`.
 3. `sweptTables` calls `Tables`, which reads the catalog on the write login and records nothing. It keeps every table with `org_id`; one with no `id` returns `ErrNoIDColumn`. The tables the pinned list `data.AppendOnly` marks erased (the ledger) go to a second list for step 7. Any other table the application login cannot delete from, and a table on the list that is kept, returns `ErrCannotSweep` before a row is deleted.
 4. Pass: for each table, `sweepTable` runs batches. Each batch is `inOrg` in sweep mode, running `kernel.sweep_batch(schema, table, batch)`. A batch that removes fewer than `batch` rows ends the table.
-5. If `MaxBatches` is above zero and the call has run that many batches, return with `Done` false.
+5. If `MaxBatches` is above zero and the call has run that many batches that deleted rows, return with `Done` false. A batch that finds the table empty is not counted: every call starts at the first table, so a bound that counted empty tables would, with more tables than the bound, never reach the last (`TestASweepBoundBelowTheNumberOfTablesStillFinishes`). A call therefore runs at most `MaxBatches` deleting batches and two empty probes for each table.
 6. Repeat the pass until a whole pass removes nothing. The door refuses writers to a deleting Organization, so the repeat does not wait for writers. It catches rows that a concurrent sweeper had not yet committed when this pass read the table.
 7. `ledgerEraser.erase` (`ledgererase.go`, the one place that says which login erases the ledger) deletes the ledger the same way, on `Config.ErasePool` (the erase login), through the same door in sweep mode, until a pass removes nothing. With no erase pool it runs `LedgerHoldsRows` and returns `ErrNoErasePool` when the Organization still has ledger rows. `newLedgerEraser` refuses, when the cell is made, a pool that was not opened by `data.OpenErase`. Changing the login that erases the ledger is a change to this file and the field of `Config` it reads.
 8. `finishDeletion` moves the Organization to `deleted`; `Done` is true.
@@ -82,7 +82,7 @@ sequenceDiagram
 
 ## Complexity and scale
 
-A table with `n` rows of the Organization takes `floor(n / batch) + 1` batches in the first pass: the last returns fewer than `batch` rows, possibly none. A pass that removes nothing adds one batch per table. The `ORDER BY id LIMIT` selects through the primary key, which starts with `org_id`. The batch size bounds the length of each transaction and the amount of redo log each writes. No test measures the time of a sweep over a large Organization; `TestTheSweepDeletesAnOrganizationInBatchesAndItsRowLast` runs with small batches to prove the order.
+A table with `n` rows of the Organization takes `floor(n / batch) + 1` batches in the first pass: the last returns fewer than `batch` rows, possibly none. A pass that removes nothing adds one statement per table, which `MaxBatches` does not count. The `ORDER BY id LIMIT` selects through the primary key, which starts with `org_id`. The batch size bounds the length of each transaction and the amount of redo log each writes. No test measures the time of a sweep over a large Organization; `TestTheSweepDeletesAnOrganizationInBatchesAndItsRowLast` runs with small batches to prove the order.
 
 ## Constants
 

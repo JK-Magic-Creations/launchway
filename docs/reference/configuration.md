@@ -70,7 +70,7 @@ This page lists every Go configuration field, environment variable and server fl
 | Field | Default | Meaning |
 |---|---|---|
 | `BatchSize` | `data.BulkChunk` (1,000) | The most rows one transaction deletes. |
-| `MaxBatches` | 0 (no limit) | Ends a call after this many batches. |
+| `MaxBatches` | 0 (no limit) | Ends a call after this many batches that deleted rows. |
 
 ### `operate.Config` (`kernel/jobs/operate/queue.go`)
 

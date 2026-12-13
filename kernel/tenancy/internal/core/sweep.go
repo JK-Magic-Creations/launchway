@@ -18,8 +18,11 @@ const ErrNoIDColumn Err = "tenancy: a table of Organizations has no id column"
 type SweepOptions struct {
 	// BatchSize is the most rows one transaction deletes: data.BulkChunk when not above zero.
 	BatchSize int32
-	// MaxBatches, when above zero, ends the call after that many batches even if the Organization is not empty, so the job
-	// that calls it can give the worker back and come again. Zero runs until the Organization is gone.
+	// MaxBatches, when above zero, ends the call after that many batches that deleted rows even if the Organization is not
+	// empty, so the job that calls it can give the worker back and come again. Zero runs until the Organization is gone. A
+	// statement that finds a table empty is not counted: every call starts again at the first table, so a bound that counted
+	// them would, with more tables than batches, never reach the last one. Such a statement is one probe of an index, and a
+	// call makes at most two of them for each table.
 	MaxBatches int
 }
 
@@ -27,7 +30,7 @@ type SweepOptions struct {
 type SweepResult struct {
 	// Removed is how many rows the call deleted.
 	Removed int64
-	// Batches is how many transactions it ran to delete them.
+	// Batches is how many transactions it ran that deleted rows.
 	Batches int
 	// Done is true when no table holds a row of the Organization and its own row has moved to deleted.
 	Done bool
@@ -175,7 +178,9 @@ func (c *Cell) sweepTable(ctx context.Context, pool *data.Pool, id uuid.UUID, tb
 			return false, err
 		}
 		res.Removed += removed
-		res.Batches++
+		if removed > 0 {
+			res.Batches++
+		}
 		if removed < int64(batch) {
 			return false, nil
 		}
