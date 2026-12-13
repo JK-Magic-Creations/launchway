@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -236,7 +237,7 @@ func (s *soak) startServers(ctx context.Context, have, n, workers int) []*Runnin
 		q := s.w.another("soak-"+strconv.Itoa(have+i), func(c *Config) {
 			c.StateClock = nil
 			c.Concurrency = workers
-			c.Lease = 3 * time.Second
+			c.Lease = soakLease
 			c.Retry = Retry{Base: 50 * time.Millisecond, Limit: 200 * time.Millisecond}
 			c.Tick = 50 * time.Millisecond
 			c.PeerEvery = 200 * time.Millisecond
@@ -329,37 +330,45 @@ func (s *soak) suspend(ctx context.Context) error {
 	return nil
 }
 
-// drain lets the servers finish what was committed. It fails the test when a hundred looks in a row find no job has run since the
-// last (a stall or a deadlock): how long the work takes does not matter, only that it goes on.
+// soakLease is the lease of the soak's servers: the time a killed server's claims stay running before a visit may expire them.
+const soakLease = 3 * time.Second
+
+// soakStall is how long, by the database's clock, the drain waits for a change before it calls the run stalled. Nothing in the run
+// stays the same for longer than one lease and a back-off: a claim of a killed server is expired at the first visit after its lease
+// ends and runs again after at most Retry.Limit. A lease that is never reclaimed never changes, so any finite bound catches it; four
+// leases leave a loaded machine room for its visits.
+const soakStall = 4 * soakLease
+
+// drain lets the servers finish what was committed. Progress is a job that runs or a row that changes state, and the stall is measured
+// on the database's clock, never in looks: a look may take no time at all (the progress channel still holds the signals of runs counted
+// long before), and the jobs a killed server ran are counted as run while their rows wait out its leases.
 func (s *soak) drain(ctx context.Context) {
-	last, still := -1, 0
+	lastRan, lastLeft, since := -1, []Stats(nil), databaseTimeAt(ctx, s.w.t, s.w)
 	for {
 		ran, committed := s.ranAll()
-		// A run on a server that was killed counts as a run, but its job is waiting for its lease or its retry: it is done when no
-		// Organization has a job left.
-		if ran == committed && s.nothingLeft(ctx) {
+		left := s.left(ctx)
+		if ran == committed && slices.Equal(left, make([]Stats, len(left))) {
 			return
 		}
-		if ran == last {
-			still++
-		} else {
-			last, still = ran, 0
-		}
-		if still >= 100 {
-			s.w.t.Fatalf("no progress: %d of %d committed jobs have run, left: %s (seed %d)", ran, committed, s.leftover(ctx), s.seed)
+		now := databaseTimeAt(ctx, s.w.t, s.w)
+		switch {
+		case ran != lastRan || !slices.Equal(left, lastLeft):
+			lastRan, lastLeft, since = ran, left, now
+		case now.Sub(since) > soakStall:
+			s.w.t.Fatalf("no progress for %v: %d of %d committed jobs have run, left: %s (seed %d)", now.Sub(since), ran, committed, s.leftover(ctx), s.seed)
 		}
 		s.waitProgress(ctx)
 	}
 }
 
-// nothingLeft says no tenant has a job in any state.
-func (s *soak) nothingLeft(ctx context.Context) bool {
-	for _, sc := range s.scopes {
-		if s.w.statsAt(ctx, sc) != (Stats{}) {
-			return false
-		}
+// left is what each tenant still has, by state; the age of the oldest ready job is left out, since it changes with time alone.
+func (s *soak) left(ctx context.Context) []Stats {
+	out := make([]Stats, len(s.scopes))
+	for i, sc := range s.scopes {
+		out[i] = s.w.statsAt(ctx, sc)
+		out[i].OldestReady = 0
 	}
-	return true
+	return out
 }
 
 // leftover says which tenants still have jobs, and in which states.

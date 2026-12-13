@@ -257,7 +257,7 @@ The scale tests, which count trips to the database, are described once, in [clai
 
 The tests are Go integration tests against PostgreSQL in the repository's test gate. They count trips, claims, visits and sweeps, and not seconds, so a loaded machine does not change a result. The wall suite runs on `kernel.jobs` (`TestTheWallSuitePassesTheJobTable`), and `TestTheCallTableNamesEveryQuery` fails when a query of the generated package is missing from the hand-written call table of the wall test. The rule `wall-tested` lists `kernel/jobs/operate` as a home because the table is kept by hand there.
 
-`TestRandomRequestsServersKilledFoldsAndSuspensionsLoseNoJobAndLeaveTheCountsExact` runs random requests, 1, 2 and 4 servers with one more pinned, killed servers, folds, and suspension and resume. It asserts every committed job ran once, no job waited more than `maxClaimsAJobMayWait` (1,500) claims of the servers, a constant of this test and not a design bound, the counts are exact and the rows of killed servers are removed.
+`TestRandomRequestsServersKilledFoldsAndSuspensionsLoseNoJobAndLeaveTheCountsExact` runs random requests, 1, 2 and 4 servers with one more pinned, killed servers, folds, and suspension and resume. It asserts every committed job ran once, no job waited more than `maxClaimsAJobMayWait` (1,500) claims of the servers, a constant of this test and not a design bound, the counts are exact and the rows of killed servers are removed. While it waits for the last jobs, it fails when no job runs and no row changes state for four leases on the database's clock; a lease that is never reclaimed changes nothing, so it fails there.
 
 ## Known limits
 
