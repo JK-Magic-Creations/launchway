@@ -47,3 +47,20 @@ func violated(err error, want data.ViolationKind) bool {
 	kind, _, ok := data.Violation(err)
 	return ok && kind == want
 }
+
+// IsBusy reports whether the work was refused for want of a connection or a lock, or because the caller's context ended: nothing
+// was done, and trying again later may work.
+func IsBusy(err error) bool {
+	return errors.Is(err, data.ErrPoolExhausted) || errors.Is(err, data.ErrLockTimeout) || errors.Is(err, data.ErrCanceled)
+}
+
+// IsTimeout reports whether a statement or the caller's deadline ran out.
+func IsTimeout(err error) bool {
+	return errors.Is(err, data.ErrStatementTimeout) || errors.Is(err, data.ErrDeadline)
+}
+
+// IsConflicting reports whether the transaction kept failing against concurrent ones until its retries were used up.
+func IsConflicting(err error) bool { return errors.Is(err, data.ErrConflict) }
+
+// IsOutcomeUnknown reports whether the commit did not answer: the work may or may not have been done.
+func IsOutcomeUnknown(err error) bool { return errors.Is(err, data.ErrOutcomeUnknown) }

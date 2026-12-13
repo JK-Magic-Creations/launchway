@@ -193,3 +193,16 @@ const (
 	ErrNested            = core.ErrNested
 	ErrDeletionRefused   = core.ErrDeletionRefused
 )
+
+// IsBusy reports whether the work was refused for want of a connection or a lock, or because the caller's context ended:
+// nothing was done, and trying again later may work.
+func IsBusy(err error) bool { return core.IsBusy(err) }
+
+// IsTimeout reports whether a statement or the caller's deadline ran out.
+func IsTimeout(err error) bool { return core.IsTimeout(err) }
+
+// IsConflicting reports whether the transaction kept failing against concurrent ones until its retries were used up.
+func IsConflicting(err error) bool { return core.IsConflicting(err) }
+
+// IsOutcomeUnknown reports whether the commit did not answer: the work may or may not have been done.
+func IsOutcomeUnknown(err error) bool { return core.IsOutcomeUnknown(err) }

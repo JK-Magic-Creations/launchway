@@ -85,3 +85,30 @@ func TestTheDoorRefusesWhatIsNotAScope(t *testing.T) {
 		t.Errorf("a zero scope: %v", err)
 	}
 }
+
+func TestTheAnswersAboutTheWorkNameTheDataLayersFailures(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		is   func(error) bool
+	}{
+		{"no connection", data.ErrPoolExhausted, tenancy.IsBusy},
+		{"a lock that did not come", data.ErrLockTimeout, tenancy.IsBusy},
+		{"a caller that left", data.ErrCanceled, tenancy.IsBusy},
+		{"a statement that ran too long", data.ErrStatementTimeout, tenancy.IsTimeout},
+		{"a deadline", data.ErrDeadline, tenancy.IsTimeout},
+		{"retries used up", data.ErrConflict, tenancy.IsConflicting},
+		{"a commit that did not answer", data.ErrOutcomeUnknown, tenancy.IsOutcomeUnknown},
+	}
+	for _, c := range cases {
+		if !c.is(c.err) {
+			t.Errorf("%s: not recognised", c.name)
+		}
+		if c.is(errors.New("something else")) {
+			t.Errorf("%s: another error was recognised", c.name)
+		}
+	}
+	if tenancy.IsBusy(data.ErrConflict) || tenancy.IsTimeout(data.ErrLockTimeout) {
+		t.Error("one kind of failure was taken for another")
+	}
+}
