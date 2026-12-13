@@ -117,6 +117,11 @@ type limits struct {
 // the tenancy part all use this one name; a test ties the migration text to it.
 const OrgSetting = "launchway.org"
 
+// UnitWrittenSetting is the name of the transaction-local setting the triggers of the wall set when a statement writes a table
+// behind the wall: the names of the tables written, which the end of a unit of work reads (kernel/work). The migration that
+// makes the triggers, the query of the end of a unit and the migration check use this one name; a test ties them to it.
+const UnitWrittenSetting = "launchway.unit_written"
+
 // apply sets the timeouts for the rest of the transaction and, in the same round trip, reads the Organization setting: it must be
 // empty, or the connection carries a binding from outside a transaction. transaction_timeout is always set, for the transaction
 // only: the login's limit (LongestTransaction at most), or the transaction's most when that is shorter; so a session setting left

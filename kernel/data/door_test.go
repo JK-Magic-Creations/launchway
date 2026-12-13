@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +140,30 @@ func TestTheWallReadsTheOneSettingName(t *testing.T) {
 	}
 	if strings.Contains(strings.ReplaceAll(string(text), "''"+data.OrgSetting+"''", ""), "launchway.") {
 		t.Error("the migration names another setting of the launchway namespace")
+	}
+}
+
+// The mark of a unit's writes is one constant: the migration that makes its triggers sets it, the end of a unit reads it, and they
+// name no other setting of the namespace beside the binding the wall reads.
+func TestTheMarkOfAUnitsWritesIsTheOneSettingName(t *testing.T) {
+	text, err := fs.ReadFile(data.KernelSource().FS, "migrations/0020_unit_written.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	query, err := os.ReadFile(filepath.Join(testlib.Root(t), "kernel", "work", "queries", "work.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mark := "'" + data.UnitWrittenSetting + "'"
+	if got := strings.Count(string(text), mark); got != 3 {
+		t.Errorf("the trigger names the mark %d times, want 3 (read it, set it first, add to it)", got)
+	}
+	if got := strings.Count(string(query), mark); got != 1 {
+		t.Errorf("the end of a unit names the mark %d times, want 1", got)
+	}
+	rest := strings.ReplaceAll(strings.ReplaceAll(string(text), mark, ""), "''"+data.OrgSetting+"''", "")
+	if strings.Contains(rest, "launchway.") || strings.Contains(strings.ReplaceAll(string(query), mark, ""), "launchway.") {
+		t.Error("the migration or the query names another setting of the launchway namespace")
 	}
 }
 
