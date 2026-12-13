@@ -177,6 +177,8 @@ paths:
       x-launchway-concurrency: none
       x-launchway-sets-cookies: [__Host-lw_operator]
       x-launchway-error-codes: [forbidden]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -290,6 +292,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
+        - $ref: "#/components/parameters/CSRF"
         - $ref: "#/components/parameters/Session"
       responses:
         "204":
@@ -314,6 +317,8 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [forbidden]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -355,6 +360,8 @@ paths:
       x-launchway-concurrency: none
       x-launchway-sets-cookies: [__Host-lw_operator]
       x-launchway-error-codes: [forbidden]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -421,6 +428,8 @@ paths:
       x-launchway-concurrency: none
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -465,6 +474,8 @@ paths:
       x-launchway-concurrency: none
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, conflict, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -509,6 +520,7 @@ paths:
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
       parameters:
+        - $ref: "#/components/parameters/CSRF"
         - $ref: "#/components/parameters/Passkey"
       responses:
         "204":
@@ -525,6 +537,14 @@ paths:
           $ref: "#/components/responses/Conflict"
 components:
   parameters:
+    CSRF:
+      name: X-Launchway-CSRF
+      in: header
+      required: true
+      description: Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin.
+      schema:
+        type: string
+        enum: ["1"]
     CeremonyCookie:
       name: __Host-lw_ceremony
       in: cookie

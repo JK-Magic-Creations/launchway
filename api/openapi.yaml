@@ -114,6 +114,8 @@ paths:
       operationId: finishOperatorPasskey
       summary: Finish registering another passkey
       description: Verifies the registration of the ceremony the caller's session started and stores the passkey. It needs a passkey assertion of the last five minutes.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -163,6 +165,8 @@ paths:
       operationId: startOperatorPasskey
       summary: Start registering another passkey
       description: Starts the registration of another passkey for the caller, bound to the caller's session. It needs a passkey assertion of the last five minutes.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -223,6 +227,7 @@ paths:
       summary: Remove one of the caller's passkeys
       description: Removes a passkey of the caller, never the last one. It needs a passkey assertion of the last five minutes.
       parameters:
+        - $ref: '#/components/parameters/CSRF'
         - $ref: '#/components/parameters/Passkey'
       responses:
         "204":
@@ -289,6 +294,7 @@ paths:
       summary: Revoke one of the caller's sessions
       description: Ends a session of the caller, which may be the one it calls from, on every server within two seconds. A session of another operator is not found.
       parameters:
+        - $ref: '#/components/parameters/CSRF'
         - $ref: '#/components/parameters/Session'
       responses:
         "204":
@@ -513,6 +519,8 @@ paths:
       operationId: signOutOperator
       summary: Sign out
       description: Ends the caller's session on every server within two seconds and clears its cookie.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -545,6 +553,8 @@ paths:
       operationId: finishOperatorStepUp
       summary: Finish proving who the caller is again
       description: Verifies the passkey's answer for the step-up the caller's session started, ends that session and starts a new one whose proof is now; the cookie is replaced.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -587,6 +597,8 @@ paths:
       operationId: startOperatorStepUp
       summary: Start proving who the caller is again
       description: Starts a passkey assertion bound to the caller's session, which an operation marked as needing a recent passkey asks for.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -850,6 +862,15 @@ paths:
       x-launchway-scope: global
 components:
   parameters:
+    CSRF:
+      description: Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin.
+      name: X-Launchway-CSRF
+      in: header
+      required: true
+      schema:
+        type: string
+        enum:
+          - "1"
     CeremonyCookie:
       description: The cookie that binds a ceremony to the browser that started it.
       name: __Host-lw_ceremony
