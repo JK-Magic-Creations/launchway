@@ -362,6 +362,20 @@ func temporaries(t *testing.T, s *Store) []string {
 	return out
 }
 
+// leaveTemporaries writes files as a write that stopped half way leaves them, at these names under the objects.
+func leaveTemporaries(t *testing.T, s *Store, data []byte, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		full := filepath.Join(s.Dir(), objectsDir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // RemoveTemporaries removes what writes that stopped half way left under a prefix, a page at a time, and nothing else: not the
 // objects, and not the temporary files of another prefix.
 func TestRemoveTemporariesRemovesOnlyTheTemporaryFilesOfThePrefix(t *testing.T) {
@@ -373,15 +387,7 @@ func TestRemoveTemporariesRemovesOnlyTheTemporaryFilesOfThePrefix(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"gone/k/aa/" + tmpPrefix + "1", "gone/k/bb/" + tmpPrefix + "2", "gone/" + tmpPrefix + "3", "kept/k/aa/" + tmpPrefix + "4"} {
-		full := filepath.Join(s.Dir(), objectsDir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	leaveTemporaries(t, s, data, "gone/k/aa/"+tmpPrefix+"1", "gone/k/bb/"+tmpPrefix+"2", "gone/"+tmpPrefix+"3", "kept/k/aa/"+tmpPrefix+"4")
 	removed := 0
 	for range 5 {
 		n, err := s.RemoveTemporaries(ctx, "gone/", 2)

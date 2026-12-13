@@ -87,8 +87,9 @@ func (s *Service) erasedIn(ctx context.Context, q *blobdb.Queries, org uuid.UUID
 // reportOverdueErasure logs a warning when the erasure began, its deadline has passed and bytes are still there. It
 // is raised at every call, so it is not forgotten. It also says whether the erasure fence has passed: whether no store write
 // that began before the deletion can still land.
-func (s *Service) reportOverdueErasure(ctx context.Context, e *tenancy.Erasure) (fenced bool, err error) {
-	err = e.InOrg(ctx, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+func (s *Service) reportOverdueErasure(ctx context.Context, e *tenancy.Erasure) (bool, error) {
+	fenced := false
+	err := e.InOrg(ctx, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		q := blobdb.New(tx)
 		row, err := q.ErasureDue(ctx, e.Organization())
 		if tenancy.IsNoRows(err) {

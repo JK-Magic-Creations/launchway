@@ -36,7 +36,7 @@ func (l *lateCompletion) CompleteUpload(ctx context.Context, key, id string, par
 	l.once.Do(func() { close(l.entered) })
 	<-l.gate
 	landed := []byte("bytes that landed late")
-	return l.Store.Put(ctx, key, bytes.NewReader(landed), int64(len(landed)), store.SHA256Hex(landed))
+	return l.Put(ctx, key, bytes.NewReader(landed), int64(len(landed)), store.SHA256Hex(landed))
 }
 
 func TestAStoreWriteInFlightWhenTheDeletionBeginsIsErasedAfterTheFence(t *testing.T) {
@@ -67,8 +67,8 @@ func TestAStoreWriteInFlightWhenTheDeletionBeginsIsErasedAfterTheFence(t *testin
 	}
 	late.armed.Store(true)
 	commit := spawn.Go(ctx, "commit", func(ctx context.Context) error {
-		_, err := w.Svc.Commit(ctx, scope, sess.ID)
-		return err
+		_, cerr := w.Svc.Commit(ctx, scope, sess.ID)
+		return cerr
 	})
 	<-late.entered
 	id := scope.Organization().ID()

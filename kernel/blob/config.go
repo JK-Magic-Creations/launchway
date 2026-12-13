@@ -1,6 +1,7 @@
 package blob
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -159,10 +160,6 @@ func (c *Config) validate() error {
 	switch {
 	case c.Stores == nil || c.Recorder == nil || c.Queue == nil || c.Clock == nil || c.Cell == nil:
 		return fmt.Errorf("%w: Stores, Recorder, Queue, Clock and Cell are required", ErrInvalid)
-	case !c.Cell.Participates(ParticipantName):
-		return fmt.Errorf("%w: the cell does not list the participant of deletion %q (DeletionParticipant): an Organization it deleted would leave its bytes", ErrInvalid, ParticipantName)
-	case c.Keys != nil && !c.Cell.Participates(crypt.ParticipantName):
-		return fmt.Errorf("%w: the cell does not list the key service's participant of deletion %q: an Organization it deleted would keep its keys", ErrInvalid, crypt.ParticipantName)
 	case c.PartSize%ChunkSize != 0 || c.PartSize < c.MinPartSize || c.MinPartSize < ChunkSize:
 		return fmt.Errorf("%w: the part size %d must be a multiple of %d and at least the minimum part size %d", ErrInvalid, c.PartSize, ChunkSize, c.MinPartSize)
 	case c.SessionTTL < time.Minute || c.SessionTTL > MaxSessionTTL:
@@ -171,12 +168,24 @@ func (c *Config) validate() error {
 		return fmt.Errorf("%w: the URL lifetime %v is outside 1 second .. %v", ErrInvalid, c.GrantTTL, MaxGrantTTL)
 	case c.SweepInterval < time.Minute || c.SweepInterval > MaxSweepInterval:
 		return fmt.Errorf("%w: the sweep interval %v is outside 1 minute .. %v (bytes are gone within the undo window and a day only if the sweep is that frequent)", ErrInvalid, c.SweepInterval, MaxSweepInterval)
+	}
+	return cmp.Or(c.validateErasure(), c.validateLimits())
+}
+
+// validateErasure checks what the deletion of an Organization needs: the cell lists this part's participant, and the key
+// service's when the part seals, and the deadline is past the fence.
+func (c *Config) validateErasure() error {
+	switch {
 	case c.ErasureDeadline < time.Hour:
 		return fmt.Errorf("%w: the erasure deadline %v is under an hour", ErrInvalid, c.ErasureDeadline)
+	case !c.Cell.Participates(ParticipantName):
+		return fmt.Errorf("%w: the cell does not list the participant of deletion %q (DeletionParticipant): an Organization it deleted would leave its bytes", ErrInvalid, ParticipantName)
+	case c.Keys != nil && !c.Cell.Participates(crypt.ParticipantName):
+		return fmt.Errorf("%w: the cell does not list the key service's participant of deletion %q: an Organization it deleted would keep its keys", ErrInvalid, crypt.ParticipantName)
 	case c.erasureFence() >= c.ErasureDeadline:
 		return fmt.Errorf("%w: the erasure deadline %v is not past the erasure fence %v", ErrInvalid, c.ErasureDeadline, c.erasureFence())
 	}
-	return c.validateLimits()
+	return nil
 }
 
 // validateLimits checks the sizes against each other: a part fits a hosted part, a hosted part fits the buffer budget and the

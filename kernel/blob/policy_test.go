@@ -191,7 +191,7 @@ func TestAContentScopeTheActorMayNotReadAnswersAsNothingFound(t *testing.T) {
 	bare := buildWorld(t, worldOptions{NoContentScopes: true})
 	bare.PlaceAll(bare.A, FSStore)
 	open := scopeOf("seen")
-	if _, _, err := bare.Svc.FindByContent(bare.Ctx(), bare.A, open, d); !errors.Is(err, blob.ErrInvalid) {
+	if _, _, err = bare.Svc.FindByContent(bare.Ctx(), bare.A, open, d); !errors.Is(err, blob.ErrInvalid) {
 		t.Errorf("a lookup with no authority over content scopes: %v", err)
 	}
 	_, err = bare.Svc.CreateSession(bare.Ctx(), bare.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, ContentScope: &open, Holder: newHolder()})

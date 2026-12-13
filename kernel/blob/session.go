@@ -113,7 +113,7 @@ func (s *Service) mayAddTo(ctx context.Context, scope tenancy.Scope, contentScop
 	case contentScope == nil:
 		return nil
 	case s.cfg.ContentScopes == nil:
-		return errNoContentScopes
+		return errNoContentScopes()
 	}
 	may, err := s.cfg.ContentScopes.MayWrite(ctx, scope, *contentScope)
 	if err == nil && !may {

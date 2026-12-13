@@ -66,7 +66,7 @@ type ContentScopes interface {
 }
 
 // errNoContentScopes refuses a content scope when the part was made without an authority over them.
-var errNoContentScopes = fmt.Errorf("%w: content scopes need Config.ContentScopes", ErrInvalid)
+func errNoContentScopes() error { return fmt.Errorf("%w: content scopes need Config.ContentScopes", ErrInvalid) }
 
 // The holders of a hold: the Organization (customer) or the platform.
 const (
@@ -444,7 +444,7 @@ func (s *Service) FindByContent(ctx context.Context, scope tenancy.Scope, conten
 		return Object{}, false, fmt.Errorf("%w: a lookup by content names a scope and a SHA-256", ErrInvalid)
 	}
 	if s.cfg.ContentScopes == nil {
-		return Object{}, false, errNoContentScopes
+		return Object{}, false, errNoContentScopes()
 	}
 	if may, err := s.cfg.ContentScopes.MayRead(ctx, scope, contentScope); err != nil || !may {
 		return Object{}, false, err
