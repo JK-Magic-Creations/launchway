@@ -5,8 +5,8 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -77,16 +77,13 @@ type (
 
 func readManifests(t *testing.T) map[string]manifest {
 	t.Helper()
-	files, err := filepath.Glob(filepath.Join(testlib.Root(t), "deploy", "kubernetes", "*.yaml"))
+	files, err := fs.Glob(os.DirFS(testlib.Root(t)), "deploy/kubernetes/*.yaml")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no manifests: %v", err)
 	}
 	out := map[string]manifest{}
 	for _, f := range files {
-		text, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
+		text := repoFile(t, f)
 		dec := yaml.NewDecoder(bytes.NewReader(text))
 		dec.KnownFields(false)
 		for {
@@ -126,18 +123,11 @@ func TestTheManifestsRunTheServerLockedDown(t *testing.T) {
 
 func checkPod(t *testing.T, name string, p podSpec) {
 	t.Helper()
-	sc := p.SecurityContext
-	if p.AutomountToken == nil || *p.AutomountToken || p.HostNetwork || sc.RunAsNonRoot == nil || !*sc.RunAsNonRoot || sc.RunAsUser == 0 || sc.Seccomp.Type != "RuntimeDefault" {
+	if !podLocked(p) {
 		t.Errorf("%s: the pod is not locked down", name)
 	}
-	for _, v := range p.Volumes {
-		if v.HostPath != nil {
-			t.Errorf("%s: the volume %s is a path of the node", name, v.Name)
-		}
-	}
 	for _, c := range append(append([]container{}, p.InitContainers...), p.Containers...) {
-		s := c.SecurityContext
-		if s.Escalation == nil || *s.Escalation || s.ReadOnlyRoot == nil || !*s.ReadOnlyRoot || strings.Join(s.Capabilities.Drop, ",") != "ALL" {
+		if !containerLocked(c) {
 			t.Errorf("%s/%s: the container is not locked down", name, c.Name)
 		}
 		if c.Resources.Requests["cpu"] == "" || c.Resources.Requests["memory"] == "" || c.Resources.Limits["memory"] == "" {
@@ -148,6 +138,27 @@ func checkPod(t *testing.T, name string, p podSpec) {
 		}
 	}
 }
+
+// podLocked says the pod has no service account token, no host network or path, runs as a user that is not root and filters
+// system calls.
+func podLocked(p podSpec) bool {
+	sc := p.SecurityContext
+	for _, v := range p.Volumes {
+		if v.HostPath != nil {
+			return false
+		}
+	}
+	return isFalse(p.AutomountToken) && !p.HostNetwork && isTrue(sc.RunAsNonRoot) && sc.RunAsUser != 0 && sc.Seccomp.Type == "RuntimeDefault"
+}
+
+// containerLocked says the container cannot gain privileges, writes nothing to its image, and has no capability.
+func containerLocked(c container) bool {
+	s := c.SecurityContext
+	return isFalse(s.Escalation) && isTrue(s.ReadOnlyRoot) && strings.Join(s.Capabilities.Drop, ",") == "ALL"
+}
+
+func isTrue(b *bool) bool  { return b != nil && *b }
+func isFalse(b *bool) bool { return b != nil && !*b }
 
 // expand fills in the $(NAME) of a container's arguments from the config map, as Kubernetes does.
 func expand(t *testing.T, ms map[string]manifest, c container) []string {
@@ -196,17 +207,14 @@ func TestTheManifestsGiveTheServerAndTheJobsCommandLinesTheyRead(t *testing.T) {
 }
 
 func TestEveryImageIsBuiltFromBasesNamedByDigest(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join(testlib.Root(t), "deploy", "images", "*", "Containerfile"))
+	files, err := fs.Glob(os.DirFS(testlib.Root(t)), "deploy/images/*/Containerfile")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no image definitions: %v", err)
 	}
 	arg := regexp.MustCompile(`^ARG ([A-Z_]+)=(\S+)$`)
 	from := regexp.MustCompile(`^FROM (\S+)(?: AS (\S+))?$`)
 	for _, f := range files {
-		text, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
+		text := repoFile(t, f)
 		args, stages := map[string]string{}, map[string]bool{"scratch": true}
 		lines := bufio.NewScanner(bytes.NewReader(text))
 		for lines.Scan() {
