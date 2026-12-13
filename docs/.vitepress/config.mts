@@ -202,6 +202,7 @@ export default defineConfig({
           { text: "API framework", link: '/concepts/api' },
           { text: "Entry ledger", link: '/concepts/ledger' },
           { text: "Audit trail", link: '/concepts/audit-trail' },
+          { text: "Trail pages", link: '/concepts/trail-pages' },
           { text: "Blob storage", link: '/concepts/blob' },
           { text: "Web application", link: '/concepts/web-app' },
           { text: "Operator access", link: '/concepts/operator-access' },

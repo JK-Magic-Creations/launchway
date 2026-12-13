@@ -11,7 +11,7 @@ question: "How does an Organization read who did what, and how does the operator
 **Question.** How does an Organization read who did what, and how does the operator read what was done to the installation?
 
 **Up:** [Concepts](index.md)  
-**Down:** [Entry ledger](../architecture/ledger/index.md) · [Audit trail operations](../reference/audit-trail.md)
+**Down:** [Entry ledger](../architecture/ledger/index.md) · [Audit trail operations](../reference/audit-trail.md) · [Trail pages](trail-pages.md)
 
 The **audit trail** of an Organization is its [ledger](ledger.md) as it reads it: the entries of what happened in it, newest first by the time the ledger recorded them, searched by that time and by one of kind, actor, thing or request. The **installation's trail** is the record of the work done on the installation as a whole, such as making, suspending and deleting Organizations; only an operator reads it.
 
