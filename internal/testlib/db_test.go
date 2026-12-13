@@ -435,3 +435,50 @@ func TestDescribeAndRefusedByPolicyReadTheDatabaseError(t *testing.T) {
 		}
 	}
 }
+
+// The owner's held snapshot is an open transaction of the owner with a snapshot, idle until it is released; releasing it twice
+// ends it once.
+func TestTheOwnersSnapshotIsHeldUntilItIsReleased(t *testing.T) {
+	url := DatabaseURL(t)
+	owner := OwnerHandle(t, url)
+	held := func() int {
+		var n int
+		err := owner.QueryRow(t.Context(), `SELECT count(*)::int FROM pg_stat_activity
+		    WHERE usename = current_user AND datname = current_database() AND state = 'idle in transaction' AND backend_xmin IS NOT NULL`).Scan(&n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	release := HoldSnapshotAsOwner(t, url)
+	if n := held(); n != 1 {
+		t.Fatalf("%d snapshots held by the owner, want 1", n)
+	}
+	release()
+	release()
+	if n := held(); n != 0 {
+		t.Errorf("%d snapshots held after the release", n)
+	}
+}
+
+// The owner's helpers: a transaction of the owner commits what its function did, and an index dropped by its name is gone.
+func TestTheOwnersTransactionAndTheDropOfAnIndex(t *testing.T) {
+	url := DatabaseURL(t, fixture.Source())
+	index := func() int {
+		var n int
+		AsOwner(t, url, func(ctx context.Context, tx data.DBTX) error {
+			return tx.QueryRow(ctx, `SELECT count(*)::int FROM pg_indexes WHERE schemaname = 'fixture' AND indexname = 'widgets_org_id_name_key'`).Scan(&n)
+		})
+		return n
+	}
+	if n := index(); n != 1 {
+		t.Fatalf("the fixture's index: %d", n)
+	}
+	DropIndex(t, url, "fixture.widgets_org_id_name_key")
+	if n := index(); n != 0 {
+		t.Errorf("the dropped index is still there: %d", n)
+	}
+	if a, b := PartitionIndexName("events_2026_01", "events_name_idx"), PartitionIndexName("events_2026_02", "events_name_idx"); a == b || a == "" {
+		t.Errorf("the names of two partitions' indexes: %q, %q", a, b)
+	}
+}
