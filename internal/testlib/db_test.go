@@ -219,37 +219,22 @@ func TestAddressHelpersKeepAnUnparsableAddressAsItIs(t *testing.T) {
 	}
 }
 
-func TestReadURLNamesTheReadLoginOnTheSameDatabase(t *testing.T) {
+func TestReadURLAndEraseURLNameTheirLoginOnTheSameDatabase(t *testing.T) {
 	app := DatabaseURL(t, fixture.Source())
-	pool, err := data.Open(t.Context(), data.Config{URL: ReadURL(t, app)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	var who string
-	err = pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) (err error) {
-		who, err = fixturedb.New(tx).LoginName(ctx)
-		return err
-	})
-	if err != nil || who != ReadLogin {
-		t.Fatalf("connected as %q, %v", who, err)
-	}
-}
-
-func TestEraseURLNamesTheEraseLoginOnTheSameDatabase(t *testing.T) {
-	app := DatabaseURL(t, fixture.Source())
-	pool, err := data.Open(t.Context(), data.Config{URL: EraseURL(t, app)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	var who string
-	err = pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) (err error) {
-		who, err = fixturedb.New(tx).LoginName(ctx)
-		return err
-	})
-	if err != nil || who != EraseLogin {
-		t.Fatalf("connected as %q, %v", who, err)
+	for login, url := range map[string]string{ReadLogin: ReadURL(t, app), EraseLogin: EraseURL(t, app)} {
+		pool, err := data.Open(t.Context(), data.Config{URL: url})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(pool.Close)
+		var who string
+		err = pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) (err error) {
+			who, err = fixturedb.New(tx).LoginName(ctx)
+			return err
+		})
+		if err != nil || who != login {
+			t.Errorf("connected as %q, %v, want %s", who, err, login)
+		}
 	}
 }
 

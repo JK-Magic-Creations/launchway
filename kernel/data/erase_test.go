@@ -42,12 +42,56 @@ type relationRights struct {
 // Organizations that binding reads; and nothing at all on any other relation (the installation's trail, the module's tables, the
 // sequences, the migration ledger). It may insert, update, truncate, reference or trigger nothing.
 func TestTheEraseLoginHoldsOnlyTheRightsOnTheLedger(t *testing.T) {
-	appURL := testlib.DatabaseURL(t, fixture.Source())
-	handle := testlib.AppHandle(t, appURL)
+	handle := testlib.AppHandle(t, testlib.DatabaseURL(t, fixture.Source()))
+	ledger := 0
+	for _, r := range eraseRightsOf(t, handle) {
+		if erasedRelation(r.name) {
+			ledger++
+		}
+		if problem := r.problem(); problem != "" {
+			t.Errorf("the erase login %s %s: %+v", problem, r.name, r)
+		}
+	}
+	if ledger < 50 {
+		t.Errorf("the erase login may delete from %d relations of the ledger, want the two tables and two years of months of each", ledger)
+	}
+	if got := strings.Join(eraseColumnsOf(t, handle), ","); got != "home_cell,id,state" {
+		t.Errorf("the erase login reads the columns %s of the table of Organizations, want home_cell, id and state", got)
+	}
+}
+
+// problem says what is wrong with the erase login's rights on the relation, or nothing.
+func (r relationRights) problem() string {
+	switch {
+	case r.writes():
+		return "may write other than by deleting"
+	case erasedRelation(r.name):
+		if !r.sel || !r.del {
+			return "may not read and delete"
+		}
+	case r.name == "kernel.organizations":
+		if r.sel || r.del || !r.colSel {
+			return "holds the wrong rights on"
+		}
+	case r.sel || r.del || r.colSel:
+		return "may read or delete"
+	}
+	return ""
+}
+
+// writes says whether the login may change the relation other than by deleting rows.
+func (r relationRights) writes() bool {
+	return r.ins || r.upd || r.trunc || r.refs || r.trig || r.colIns || r.colUpd
+}
+
+// eraseRightsOf reads the erase login's rights on every relation.
+func eraseRightsOf(t *testing.T, handle pgxdata.DBTX) []relationRights {
+	t.Helper()
 	rows, err := handle.Query(t.Context(), eraseRights, testlib.EraseLogin)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer rows.Close()
 	var all []relationRights
 	for rows.Next() {
 		var r relationRights
@@ -59,46 +103,29 @@ func TestTheEraseLoginHoldsOnlyTheRightsOnTheLedger(t *testing.T) {
 	if err = rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	ledger := 0
-	for _, r := range all {
-		if r.ins || r.upd || r.trunc || r.refs || r.trig || r.colIns || r.colUpd {
-			t.Errorf("the erase login may write %s other than by deleting: %+v", r.name, r)
-		}
-		switch {
-		case erasedRelation(r.name):
-			ledger++
-			if !r.sel || !r.del {
-				t.Errorf("the erase login may not read and delete %s: %+v", r.name, r)
-			}
-		case r.name == "kernel.organizations":
-			if r.sel || r.del || !r.colSel {
-				t.Errorf("the erase login's rights on the table of Organizations: %+v", r)
-			}
-		case r.sel || r.del || r.colSel:
-			t.Errorf("the erase login may read or delete %s: %+v", r.name, r)
-		}
-	}
-	if ledger < 50 {
-		t.Errorf("the erase login may delete from %d relations of the ledger, want the two tables and two years of months of each", ledger)
-	}
-	var columns []string
-	crows, err := handle.Query(t.Context(), organizationColumns, testlib.EraseLogin)
+	return all
+}
+
+// eraseColumnsOf reads the columns of the table of Organizations the erase login may read.
+func eraseColumnsOf(t *testing.T, handle pgxdata.DBTX) []string {
+	t.Helper()
+	rows, err := handle.Query(t.Context(), organizationColumns, testlib.EraseLogin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for crows.Next() {
+	defer rows.Close()
+	var columns []string
+	for rows.Next() {
 		var c string
-		if err = crows.Scan(&c); err != nil {
+		if err = rows.Scan(&c); err != nil {
 			t.Fatal(err)
 		}
 		columns = append(columns, c)
 	}
-	if err = crows.Err(); err != nil {
+	if err = rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(columns, ","); got != "home_cell,id,state" {
-		t.Errorf("the erase login reads the columns %s of the table of Organizations, want home_cell, id and state", got)
-	}
+	return columns
 }
 
 // erasedRelation says whether a relation, schema.name, is a table of the ledger the pinned list marks erased or a partition of one.

@@ -72,21 +72,21 @@ func rightsProblems(t *testing.T, url, table string) []string {
 	return out
 }
 
-// rightsAsTheyShouldBe says whether a login's rights on a relation of a table that only grows are the ones it should have.
+// growRights are the rights a login is held to on a relation of a table that only grows; nobody may update or truncate.
+type growRights struct{ sel, insert, del bool }
+
+// rightsAsTheyShouldBe says whether a login's rights on a relation of a table that only grows are the ones it should have: the
+// application and the owner select and insert (the application never naming txn_at), the read login selects, and the erase login
+// selects and deletes on the erased tables and has nothing on the others.
 func rightsAsTheyShouldBe(login string, r dbq.TableRightsRow) bool {
-	if r.CanUpdate || r.CanTruncate {
-		return false
-	}
-	switch login {
-	case testlib.EraseLogin:
-		return r.CanSelect == erased(r.TableName) && r.CanDelete == erased(r.TableName) && !r.CanInsertRows && !r.CanInsertTxnAt
-	case testlib.ReadLogin:
-		return r.CanSelect && !r.CanInsertRows && !r.CanDelete
-	case testlib.AppLogin:
-		return r.CanSelect && r.CanInsertRows && !r.CanInsertTxnAt && !r.CanDelete
-	default:
-		return r.CanSelect && r.CanInsertRows && !r.CanDelete
-	}
+	want := map[string]growRights{
+		testlib.AppLogin:   {sel: true, insert: true},
+		testlib.OwnerLogin: {sel: true, insert: true},
+		testlib.ReadLogin:  {sel: true},
+		testlib.EraseLogin: {sel: erased(r.TableName), del: erased(r.TableName)},
+	}[login]
+	got := growRights{sel: r.CanSelect, insert: r.CanInsertRows, del: r.CanDelete}
+	return got == want && !r.CanUpdate && !r.CanTruncate && (login != testlib.AppLogin || !r.CanInsertTxnAt)
 }
 
 // wallProblems lists the relations of the table's tree that are not behind the wall, when the table belongs to Organizations.
