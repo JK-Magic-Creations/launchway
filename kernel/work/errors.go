@@ -29,9 +29,10 @@ const (
 	// ErrBookkeeping means a declaration of bookkeeping that names no table behind the wall, names one twice, or gives no
 	// reason.
 	ErrBookkeeping Err = "work: a bookkeeping declaration is not allowed"
-	// ErrNotMarked means a table behind the wall lacks the triggers that mark a write to it (kernel.wall gives them), so the end of
-	// a unit could not see a write: the kernel does not start.
-	ErrNotMarked Err = "work: a table behind the wall is not marked when written"
+	// ErrNotMarked means the database's marks of a write, its check at commit or its wall are not the kernel's (a table behind the
+	// wall without the triggers kernel.wall gives it, another trigger or policy, a function of the check changed), so a write could
+	// commit unseen: the kernel does not start. The error is a *NotMarkedError naming what differs.
+	ErrNotMarked Err = "work: the marks and the check of the wall are not the kernel's"
 )
 
 // UnrecordedError is ErrUnrecorded with the tables that were written.
@@ -47,6 +48,20 @@ func (e *UnrecordedError) Error() string {
 
 // Is reports that an UnrecordedError is ErrUnrecorded.
 func (*UnrecordedError) Is(target error) bool { return target == ErrUnrecorded }
+
+// NotMarkedError is ErrNotMarked with what differs: each table behind the wall whose own triggers or wall are not kernel.wall's
+// (by name), "kernel.<function>" for a function of the check, "the policies", "the triggers outside the wall", "a trigger turned
+// off" and "the functions of the check at commit" (one missing or one too many).
+type NotMarkedError struct {
+	Differs []string
+}
+
+func (e *NotMarkedError) Error() string {
+	return string(ErrNotMarked) + ": " + strings.Join(e.Differs, ", ")
+}
+
+// Is reports that a NotMarkedError is ErrNotMarked.
+func (*NotMarkedError) Is(target error) bool { return target == ErrNotMarked }
 
 // AtCommit is the error of a unit's transaction as the path that opened it returns it: the database's refusal of the commit of a
 // transaction that wrote a row behind the wall that needs an entry and recorded nothing (kernel.unit_commit) is an

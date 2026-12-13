@@ -9,18 +9,42 @@ import (
 	"context"
 )
 
-const recordMarks = `-- name: RecordMarks :many
+const offTriggers = `-- name: OffTriggers :one
+SELECT pg_catalog.count(*)::bigint AS off
+FROM pg_catalog.pg_trigger g
+JOIN pg_catalog.pg_class c ON c.oid = g.tgrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE NOT g.tgisinternal AND g.tgenabled <> 'O' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
+`
+
+// How many triggers of the tables outside the server's own schemas do not fire as the kernel made them, copies on partitions too.
+func (q *Queries) OffTriggers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, offTriggers)
+	var off int64
+	err := row.Scan(&off)
+	return off, err
+}
+
+const otherTriggers = `-- name: OtherTriggers :many
 SELECT (g.tgenabled::text || ' ' || pg_catalog.pg_get_triggerdef(g.oid))::text AS trigger
 FROM pg_catalog.pg_trigger g
+JOIN pg_catalog.pg_class c ON c.oid = g.tgrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_class r ON r.oid = coalesce(pg_catalog.pg_partition_root(c.oid), c.oid)
 JOIN pg_catalog.pg_proc p ON p.oid = g.tgfoid
 JOIN pg_catalog.pg_namespace pn ON pn.oid = p.pronamespace
-WHERE NOT g.tgisinternal AND (g.tgname = 'unit_recorded' OR (pn.nspname = 'kernel' AND p.proname = 'unit_recorded'))
+WHERE NOT g.tgisinternal AND g.tgparentid = 0 AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
+  AND NOT ((c.relrowsecurity OR r.relrowsecurity)
+           AND (g.tgname LIKE 'unit\_written\_%' OR g.tgname = 'unit_commit' OR (pn.nspname = 'kernel' AND p.proname IN ('unit_written', 'unit_commit'))))
 ORDER BY 1
 `
 
-// Every trigger that runs the function of the record's mark, or carries its name, as "<enabled> <definition>".
-func (q *Queries) RecordMarks(ctx context.Context) ([]string, error) {
-	rows, err := q.db.Query(ctx, recordMarks)
+// Every trigger of every table outside the server's own schemas that is not a mark or a check of the wall on a table behind it
+// (WallState compares those), nor a copy the
+// database keeps on a partition of a trigger of its partitioned table, as "<enabled> <definition>": the kernel's own triggers,
+// and nothing else.
+func (q *Queries) OtherTriggers(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, otherTriggers)
 	if err != nil {
 		return nil, err
 	}
@@ -39,22 +63,63 @@ func (q *Queries) RecordMarks(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
-const unitFunctions = `-- name: UnitFunctions :many
-SELECT p.proname::text AS name, p.prosrc::text AS body, p.prosecdef AS definer
-FROM pg_catalog.pg_proc p
-JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = 'kernel' AND p.proname IN ('unit_written', 'unit_recorded', 'unit_commit')
+const policies = `-- name: Policies :many
+SELECT (n.nspname || '.' || c.relname || ' ' || pol.polname || ' ' || pol.polpermissive::text || ' ' || pol.polcmd::text || ' ' ||
+        pol.polroles::text || ' ' || coalesce(pg_catalog.pg_get_expr(pol.polqual, pol.polrelid), '') || ' ' ||
+        coalesce(pg_catalog.pg_get_expr(pol.polwithcheck, pol.polrelid), ''))::text AS policy
+FROM pg_catalog.pg_policy pol
+JOIN pg_catalog.pg_class c ON c.oid = pol.polrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 ORDER BY 1
 `
 
-type UnitFunctionsRow struct {
-	Name    string
-	Body    string
-	Definer bool
+// Every policy of every table, as "<table> <name> <permissive> <command> <roles> <using> <with check>", the expressions as the
+// database prints them.
+func (q *Queries) Policies(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, policies)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var policy string
+		if err := rows.Scan(&policy); err != nil {
+			return nil, err
+		}
+		items = append(items, policy)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-// The functions of the mark and of the check at commit, and the ledger's trigger of the record, as the database holds them: the
-// body and whether it runs with its owner's rights, for each function; the definition and whether it fires, for the trigger.
+const unitFunctions = `-- name: UnitFunctions :many
+SELECT p.proname::text AS name, p.prosrc::text AS body, l.lanname::text AS language,
+       pg_catalog.pg_get_function_identity_arguments(p.oid)::text AS arguments, pg_catalog.format_type(p.prorettype, NULL)::text AS result,
+       coalesce(pg_catalog.array_to_string(p.proconfig, ','), '')::text AS config, p.prosecdef AS definer, (p.proowner = n.nspowner)::boolean AS owned
+FROM pg_catalog.pg_proc p
+JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+JOIN pg_catalog.pg_language l ON l.oid = p.prolang
+WHERE n.nspname = 'kernel' AND p.proname IN ('unit_written', 'unit_recorded', 'unit_commit')
+ORDER BY 1, 4
+`
+
+type UnitFunctionsRow struct {
+	Name      string
+	Body      string
+	Language  string
+	Arguments string
+	Result    string
+	Config    string
+	Definer   bool
+	Owned     bool
+}
+
+// The functions of the mark and of the check at commit as the database holds them, every function of those names in the kernel's
+// schema: the body, the language, the arguments and the result, the settings it runs with (its search path), whether it runs with
+// its owner's rights, and whether its owner is the owner of the kernel's schema.
 func (q *Queries) UnitFunctions(ctx context.Context) ([]UnitFunctionsRow, error) {
 	rows, err := q.db.Query(ctx, unitFunctions)
 	if err != nil {
@@ -64,7 +129,16 @@ func (q *Queries) UnitFunctions(ctx context.Context) ([]UnitFunctionsRow, error)
 	items := []UnitFunctionsRow{}
 	for rows.Next() {
 		var i UnitFunctionsRow
-		if err := rows.Scan(&i.Name, &i.Body, &i.Definer); err != nil {
+		if err := rows.Scan(
+			&i.Name,
+			&i.Body,
+			&i.Language,
+			&i.Arguments,
+			&i.Result,
+			&i.Config,
+			&i.Definer,
+			&i.Owned,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -141,7 +215,7 @@ WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity AND NOT c.relispartition
 ORDER BY 1
 `
 
-// The statements of the end of a unit of work (kernel/work). None reads or writes a row of any table: three read the catalogue
+// The statements of the end of a unit of work (kernel/work). None reads or writes a row of any table: the rest read the catalogue
 // once when the server starts, and the end of a unit reads the transaction's own mark of what it wrote.
 // Every table behind the wall that is not a partition of another: the tables a declaration of bookkeeping may name.
 func (q *Queries) WalledRoots(ctx context.Context) ([]string, error) {

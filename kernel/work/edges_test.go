@@ -102,13 +102,22 @@ func TestAUnitIsCheckedOnEveryTableBehindTheWall(t *testing.T) {
 	}
 }
 
-// The checker does not start on a database whose marks or check at commit are not, to the letter, what kernel.wall and the
-// kernel's migration made: a table walled by hand with none, a mark that names the wrong root or fires on the wrong event, a check
-// at commit that is never queued, a partition left unwalled under a walled table, a function of the check replaced in place.
+// The checker does not start on a database whose marks, check at commit or wall are not what kernel.wall and the kernel's migration
+// made, and names what differs: a table walled by hand with none, a mark that names the wrong root or fires on the wrong event, a
+// check at commit that is never queued, a partition left unwalled under a walled table, a function of the check replaced in place
+// or made to look its calls up in another schema first, a trigger of its own on a table behind the wall that says a check is
+// queued or an entry was recorded, a second policy that lets every row through, and a guard of the kernel turned off.
 func TestTheCheckerRefusesATableBehindTheWallWithoutItsMark(t *testing.T) {
-	for _, dir := range []string{"unmarked", "wrongroot", "wrongevent", "neverqueued", "unwalledpartition", "replacedcheck"} {
+	for dir, differs := range map[string]string{
+		"unmarked": "unmarked.things", "wrongroot": "wrongroot.things", "wrongevent": "wrongevent.things", "neverqueued": "neverqueued.things",
+		"unwalledpartition": "unwalledpartition.events_2026",
+		"replacedcheck":     "kernel.unit_commit", "searchpath": "kernel.unit_commit", "extratrigger": "the triggers outside the wall",
+		"recordforged": "the triggers outside the wall", "extrapolicy": "the policies", "guardoff": "a trigger turned off",
+	} {
 		cell := wall.NewCell(t, wall.SourceOf(dir, wall.Migrations{FS: os.DirFS("testdata/" + dir)}))
-		if _, err := worktest.NewChecker(t.Context(), cell, nil); !errors.Is(err, work.ErrNotMarked) {
+		_, err := worktest.NewChecker(t.Context(), cell, nil)
+		var refused *work.NotMarkedError
+		if !errors.As(err, &refused) || !errors.Is(err, work.ErrNotMarked) || !slices.Contains(refused.Differs, differs) {
 			t.Errorf("%s: %v", dir, err)
 		}
 	}

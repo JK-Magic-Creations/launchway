@@ -35,10 +35,8 @@ type Checker struct {
 
 // NewChecker reads the catalogue in tx (a transaction that may read it: admin.Housekeep) and makes the checker. It refuses a
 // declaration of bookkeeping that names no table behind the wall, names one twice or gives no reason (ErrBookkeeping), and a
-// database whose marks and check at commit are not, to the letter, those kernel.wall and the kernel's migration made (ErrNotMarked):
-// on each table and partition behind the wall, row-level security forced and each trigger's full definition (table, events,
-// condition, function and its argument) and state; the bodies of the three functions, run as the caller; and the one trigger
-// of the ledger's record. A trigger turned off or replaced after start-up is not seen until the next start.
+// database whose marks and check at commit are not those kernel.wall and the kernel's migration made (ErrNotMarked, see marked).
+// A trigger, policy or function changed after start-up is not seen until the next start.
 func NewChecker(ctx context.Context, tx tenancy.Tx, kept []Bookkeeping) (*Checker, error) {
 	q := workdb.New(tx)
 	if err := marked(ctx, q); err != nil {
@@ -70,15 +68,40 @@ func NewChecker(ctx context.Context, tx tenancy.Tx, kept []Bookkeeping) (*Checke
 
 // marked refuses a database in which a write could commit without the check at commit seeing it (ErrNotMarked): a table behind
 // the wall, or a partition of one, that is not walled itself or whose triggers of the mark and of the check are not exactly the ones
-// kernel.wall makes, firing (compared with data.WallTriggers to the letter: the root they name, the events, the transition table,
-// the deferral, the condition that queues the check); a function of the mark or of the check whose body is not the one the kernel's
-// migration wrote, or that runs with its owner's rights; and a ledger whose trigger of the record is not the one (data.RecordMark).
+// kernel.wall makes, firing (compared with data.WallTriggers: the root they name, the events, the transition table, the deferral,
+// the condition that queues the check); any other trigger, on any table, that is not one of the kernel's own (data.KernelTriggers),
+// and any trigger turned off; any policy but the one kernel.wall gives each table behind the wall (data.WallPolicy); and a function
+// of the mark or of the check whose body, language, arguments, result, settings (its search path), rights or owner are not the
+// ones the kernel's migration made. What the definitions of the database's own functions do is outside it.
 func marked(ctx context.Context, q *workdb.Queries) error {
+	bad, err := wallState(ctx, q)
+	if err != nil {
+		return err
+	}
+	more, err := unitFunctions(ctx, q)
+	if err != nil {
+		return err
+	}
+	bad = append(bad, more...)
+	more, err = foreignState(ctx, q)
+	if err != nil {
+		return err
+	}
+	bad = append(bad, more...)
+	if len(bad) != 0 {
+		return &NotMarkedError{Differs: bad}
+	}
+	return nil
+}
+
+// wallState lists the tables behind the wall whose triggers of the mark and of the check, or whose own wall, are not kernel.wall's,
+// and the policies that are not the one of each table behind the wall.
+func wallState(ctx context.Context, q *workdb.Queries) ([]string, error) {
 	tables, err := q.WallState(ctx)
 	if err != nil {
-		return fmt.Errorf("work: read the triggers of the tables behind the wall: %w", err)
+		return nil, fmt.Errorf("work: read the triggers of the tables behind the wall: %w", err)
 	}
-	var bad []string
+	var bad, policies []string
 	for _, t := range tables {
 		want := []string{}
 		for _, w := range tenancy.WallTriggers(t.Name, t.Root, t.Leaf) {
@@ -87,34 +110,64 @@ func marked(ctx context.Context, q *workdb.Queries) error {
 		if !t.Walled || !slices.Equal(t.Triggers, want) {
 			bad = append(bad, t.Name)
 		}
+		if t.Walled {
+			policies = append(policies, tenancy.WallPolicy(t.Name))
+		}
 	}
+	held, err := q.Policies(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("work: read the policies: %w", err)
+	}
+	slices.Sort(policies)
+	if !slices.Equal(held, policies) {
+		bad = append(bad, "the policies")
+	}
+	return bad, nil
+}
+
+// unitFunctions lists the functions of the mark and of the check that are not, in every part the start-up check reads, the ones
+// the kernel's migration made: three trigger functions in plpgsql that take no argument, run as the caller by the owner of the kernel's schema, with the search path fixed to
+// the server's own schema, with the body the migration wrote.
+func unitFunctions(ctx context.Context, q *workdb.Queries) ([]string, error) {
 	bodies, err := tenancy.UnitFunctions()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	functions, err := q.UnitFunctions(ctx)
 	if err != nil {
-		return fmt.Errorf("work: read the functions of the check at commit: %w", err)
+		return nil, fmt.Errorf("work: read the functions of the check at commit: %w", err)
 	}
+	var bad []string
 	if len(functions) != len(bodies) {
 		bad = append(bad, "the functions of the check at commit")
 	}
 	for _, f := range functions {
-		if f.Definer || f.Body != bodies[f.Name] {
+		if f.Body != bodies[f.Name] || f.Language != "plpgsql" || f.Arguments != "" || f.Result != "trigger" ||
+			f.Config != "search_path=pg_catalog" || f.Definer || !f.Owned {
 			bad = append(bad, "kernel."+f.Name)
 		}
 	}
-	records, err := q.RecordMarks(ctx)
+	return bad, nil
+}
+
+// foreignState lists the triggers that are not the kernel's own and those it lacks, and says whether any trigger is turned off.
+func foreignState(ctx context.Context, q *workdb.Queries) ([]string, error) {
+	others, err := q.OtherTriggers(ctx)
 	if err != nil {
-		return fmt.Errorf("work: read the trigger of the ledger's record: %w", err)
+		return nil, fmt.Errorf("work: read the triggers: %w", err)
 	}
-	if !slices.Equal(records, []string{"O " + tenancy.RecordMark}) {
-		bad = append(bad, "the trigger of the ledger's record")
+	var bad []string
+	if !slices.Equal(others, tenancy.KernelTriggers()) {
+		bad = append(bad, "the triggers outside the wall")
 	}
-	if len(bad) != 0 {
-		return fmt.Errorf("%w: %s", ErrNotMarked, strings.Join(bad, ", "))
+	off, err := q.OffTriggers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("work: read the triggers turned off: %w", err)
 	}
-	return nil
+	if off != 0 {
+		bad = append(bad, "a trigger turned off")
+	}
+	return bad, nil
 }
 
 // made says whether the checker was made by NewChecker: the zero Checker would pass every unit.

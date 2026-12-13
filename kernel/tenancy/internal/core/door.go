@@ -234,6 +234,12 @@ func WallTriggers(table, root string, leaf bool) []data.WallTrigger {
 // RecordMark is data.RecordMark.
 const RecordMark = data.RecordMark
 
+// WallPolicy is data.WallPolicy.
+func WallPolicy(table string) string { return data.WallPolicy(table) }
+
+// KernelTriggers is data.KernelTriggers.
+func KernelTriggers() []string { return data.KernelTriggers() }
+
 // UnitFunctions is data.UnitFunctions.
 func UnitFunctions() (map[string]string, error) { return data.UnitFunctions() }
 

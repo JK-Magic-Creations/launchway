@@ -1,4 +1,4 @@
--- The statements of the end of a unit of work (kernel/work). None reads or writes a row of any table: three read the catalogue
+-- The statements of the end of a unit of work (kernel/work). None reads or writes a row of any table: the rest read the catalogue
 -- once when the server starts, and the end of a unit reads the transaction's own mark of what it wrote.
 
 -- name: WalledRoots :many
@@ -32,21 +32,52 @@ WHERE c.relkind IN ('r', 'p') AND (c.relrowsecurity OR r.relrowsecurity)
 ORDER BY 1;
 
 -- name: UnitFunctions :many
--- The functions of the mark and of the check at commit, and the ledger's trigger of the record, as the database holds them: the
--- body and whether it runs with its owner's rights, for each function; the definition and whether it fires, for the trigger.
-SELECT p.proname::text AS name, p.prosrc::text AS body, p.prosecdef AS definer
+-- The functions of the mark and of the check at commit as the database holds them, every function of those names in the kernel's
+-- schema: the body, the language, the arguments and the result, the settings it runs with (its search path), whether it runs with
+-- its owner's rights, and whether its owner is the owner of the kernel's schema.
+SELECT p.proname::text AS name, p.prosrc::text AS body, l.lanname::text AS language,
+       pg_catalog.pg_get_function_identity_arguments(p.oid)::text AS arguments, pg_catalog.format_type(p.prorettype, NULL)::text AS result,
+       coalesce(pg_catalog.array_to_string(p.proconfig, ','), '')::text AS config, p.prosecdef AS definer, (p.proowner = n.nspowner)::boolean AS owned
 FROM pg_catalog.pg_proc p
 JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+JOIN pg_catalog.pg_language l ON l.oid = p.prolang
 WHERE n.nspname = 'kernel' AND p.proname IN ('unit_written', 'unit_recorded', 'unit_commit')
-ORDER BY 1;
+ORDER BY 1, 4;
 
--- name: RecordMarks :many
--- Every trigger that runs the function of the record's mark, or carries its name, as "<enabled> <definition>".
+-- name: OtherTriggers :many
+-- Every trigger of every table outside the server's own schemas that is not a mark or a check of the wall on a table behind it
+-- (WallState compares those), nor a copy the
+-- database keeps on a partition of a trigger of its partitioned table, as "<enabled> <definition>": the kernel's own triggers,
+-- and nothing else.
 SELECT (g.tgenabled::text || ' ' || pg_catalog.pg_get_triggerdef(g.oid))::text AS trigger
 FROM pg_catalog.pg_trigger g
+JOIN pg_catalog.pg_class c ON c.oid = g.tgrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_class r ON r.oid = coalesce(pg_catalog.pg_partition_root(c.oid), c.oid)
 JOIN pg_catalog.pg_proc p ON p.oid = g.tgfoid
 JOIN pg_catalog.pg_namespace pn ON pn.oid = p.pronamespace
-WHERE NOT g.tgisinternal AND (g.tgname = 'unit_recorded' OR (pn.nspname = 'kernel' AND p.proname = 'unit_recorded'))
+WHERE NOT g.tgisinternal AND g.tgparentid = 0 AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
+  AND NOT ((c.relrowsecurity OR r.relrowsecurity)
+           AND (g.tgname LIKE 'unit\_written\_%' OR g.tgname = 'unit_commit' OR (pn.nspname = 'kernel' AND p.proname IN ('unit_written', 'unit_commit'))))
+ORDER BY 1;
+
+-- name: OffTriggers :one
+-- How many triggers of the tables outside the server's own schemas do not fire as the kernel made them, copies on partitions too.
+SELECT pg_catalog.count(*)::bigint AS off
+FROM pg_catalog.pg_trigger g
+JOIN pg_catalog.pg_class c ON c.oid = g.tgrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE NOT g.tgisinternal AND g.tgenabled <> 'O' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%';
+
+-- name: Policies :many
+-- Every policy of every table, as "<table> <name> <permissive> <command> <roles> <using> <with check>", the expressions as the
+-- database prints them.
+SELECT (n.nspname || '.' || c.relname || ' ' || pol.polname || ' ' || pol.polpermissive::text || ' ' || pol.polcmd::text || ' ' ||
+        pol.polroles::text || ' ' || coalesce(pg_catalog.pg_get_expr(pol.polqual, pol.polrelid), '') || ' ' ||
+        coalesce(pg_catalog.pg_get_expr(pol.polwithcheck, pol.polrelid), ''))::text AS policy
+FROM pg_catalog.pg_policy pol
+JOIN pg_catalog.pg_class c ON c.oid = pol.polrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 ORDER BY 1;
 
 -- name: Written :one

@@ -292,5 +292,12 @@ func WallTriggers(table, root string, leaf bool) []WallTrigger {
 // RecordMark is the ledger's trigger of the record (data.RecordMark).
 const RecordMark = core.RecordMark
 
+// WallPolicy is the one policy of a table behind the wall (data.WallPolicy), and KernelTriggers the kernel's own triggers besides
+// those of the wall (data.KernelTriggers), for the start-up check.
+func WallPolicy(table string) string { return core.WallPolicy(table) }
+
+// KernelTriggers is data.KernelTriggers.
+func KernelTriggers() []string { return core.KernelTriggers() }
+
 // UnitFunctions are the bodies of the functions of the check at commit (data.UnitFunctions).
 func UnitFunctions() (map[string]string, error) { return core.UnitFunctions() }

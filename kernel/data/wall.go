@@ -16,7 +16,7 @@ type WallTrigger struct {
 // table is the table ("schema.table"), root the root of its partition tree (the table itself when it is no partition), and leaf
 // whether it holds rows (a plain table or a partition, not a partitioned table). The four marks of a write run after each statement
 // that inserts, updates, deletes or truncates and name the root; a table that holds rows also has the deferred check at commit,
-// queued by the first row the transaction writes. The migration check and the start-up check of the kernel both compare what a
+// queued by the first row written while no check is queued, naming the root too. The migration check and the start-up check of the kernel both compare what a
 // table has with these, to the letter.
 func WallTriggers(table, root string, leaf bool) []WallTrigger {
 	mark := func(event, transition string) string {
@@ -27,7 +27,7 @@ func WallTriggers(table, root string, leaf bool) []WallTrigger {
 	if leaf {
 		out = append(out, WallTrigger{Name: "unit_commit", Definition: "CREATE CONSTRAINT TRIGGER unit_commit AFTER INSERT OR DELETE OR UPDATE ON " +
 			table + " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((COALESCE(current_setting('" + UnitQueuedSetting +
-			"'::text, true), ''::text) <> set_config('" + UnitQueuedSetting + "'::text, 'on'::text, true))) EXECUTE FUNCTION kernel.unit_commit()"})
+			"'::text, true), ''::text) <> set_config('" + UnitQueuedSetting + "'::text, 'on'::text, true))) EXECUTE FUNCTION kernel.unit_commit('" + root + "')"})
 	}
 	return append(out,
 		WallTrigger{Name: "unit_written_delete", Definition: mark("DELETE", " REFERENCING OLD TABLE AS written")},
@@ -65,3 +65,43 @@ const unitMigration = "migrations/0023_unit_commit.sql"
 
 // ErrUnitFunction means the kernel's own migration lacks the body of a function of the mark or of the check at commit.
 var ErrUnitFunction = errors.New("data: a function of the check at commit is missing from its migration")
+
+// WallPolicy is the one policy kernel.wall gives a table behind the wall ("schema.table"), as the start-up check reads every
+// policy: "<table> <name> <permissive> <command> <roles> <using> <with check>", the expressions as the database prints them.
+func WallPolicy(table string) string {
+	expr := "(org_id = (NULLIF(current_setting('" + OrgSetting + "'::text, true), ''::text))::uuid)"
+	return table + " org_wall true * {0} " + expr + " " + expr
+}
+
+// KernelTriggers are the kernel's own triggers besides the marks and the checks of the wall, as "<enabled> <definition>" the way
+// the database prints them, sorted: the guards of the kernel's tables, the count of the jobs and the mark of the ledger's record.
+// The start-up check refuses a database with any other trigger, on any table, or with one of these missing or changed.
+func KernelTriggers() []string {
+	row := func(name, events, table, function string) string {
+		return "O CREATE TRIGGER " + name + " BEFORE " + events + " ON kernel." + table + " FOR EACH ROW EXECUTE FUNCTION kernel." + function + "()"
+	}
+	const all = "INSERT OR DELETE OR UPDATE"
+	return []string{
+		row("directory_keys_recorded", all, "directory_keys", "refuse_unrecorded"),
+		row("job_count_changes_bound", all, "job_count_changes", "job_orgs_bound"),
+		row("job_counts_bound", all, "job_counts", "job_orgs_bound"),
+		row("job_orgs_bound", all, "job_orgs", "job_orgs_bound"),
+		row("job_wakes_bound", all, "job_wakes", "job_orgs_bound"),
+		"O CREATE TRIGGER jobs_counted_on_delete AFTER DELETE ON kernel.jobs REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION kernel.job_counts_deleted()",
+		"O CREATE TRIGGER jobs_counted_on_insert AFTER INSERT ON kernel.jobs REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION kernel.job_counts_inserted()",
+		"O CREATE TRIGGER jobs_counted_on_update AFTER UPDATE ON kernel.jobs REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION kernel.job_counts_updated()",
+		row("memberships_recorded", all, "memberships", "refuse_unrecorded"),
+		row("operator_passkeys_recorded", all, "operator_passkeys", "refuse_unrecorded"),
+		row("operators_recorded", all, "operators", "refuse_unrecorded"),
+		row("org_keys_destroyed_stay", "UPDATE", "org_keys", "org_keys_destroyed_stay"),
+		row("organization_limits_recorded", all, "organization_limits", "refuse_unrecorded"),
+		row("organizations_guard", all, "organizations", "organizations_guard"),
+		row("organizations_recorded", all, "organizations", "refuse_unrecorded"),
+		row("people_recorded", all, "people", "refuse_unrecorded"),
+		row("person_passkeys_recorded", all, "person_passkeys", "refuse_unrecorded"),
+		row("record_entries_erasable", "DELETE", "record_entries", "ledger_erasable"),
+		row("record_private_erasable", "DELETE", "record_private", "ledger_erasable"),
+		row("reserved_slugs_recorded", all, "reserved_slugs", "refuse_unrecorded"),
+		"O " + RecordMark,
+	}
+}
