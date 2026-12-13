@@ -46,6 +46,7 @@ The callers are the API server, for every request; the server's wiring, which ma
 | OPS-4 | A deletion a participant refuses changes nothing and answers `deletion_refused` with the participant's reason; a deletion that begins stops the members' sessions in the same transaction (IAM-31); its status is done only once the sweep finished | Code (`BeginDeletion`, `DeletionStatus`) | `TestADeletionIsRefusedWhileAParticipantRefusesAndFollowedToItsEnd`, `TestEveryChangeOfAnOrganizationCommitsWithItsNoticeOrNotAtAll`, `TestTheOperatorsRoutesChangeTheStateOfAnOrganization` |
 | OPS-5 | The operator issues the first Owner's invitation again only while the Organization has no member; otherwise `has_members` | Code (`ReissueInvitation`) | `TestTheFirstOwnersInvitationIsIssuedAgainOnlyWithoutMembers` |
 | OPS-6 | An operator, after a step-up, is shown the member ids of an Organization's Owners and nothing else about its members; the installation's trail records it in the operator's name, and the Organization's ledger through a notice in the same transaction | Code (`Owners`, `access.Service.Owners`); contract (`listOrganizationOwners`, `x-launchway-step-up`) | `TestAnOperatorSeesOnlyTheOwnersAndBothRecordsSaySo`, `TestTheOperatorsRoutesChangeTheStateOfAnOrganization` |
+| OPS-7 | A notice whose delivery fails does not hold back the others: it is tried again after those that never failed, and after `NoticeTries` (10) failed tries it is parked: kept, counted, and not tried again until an operator acts. The ledger receives entries in the order they are delivered, which is the order of the changes unless a delivery failed; each delivered entry carries `changed_at`, the time of the change. The count of notices waiting, the age of the oldest and the count parked are told to the `Backlog` hook once a minute, logged as a warning when one is parked or the oldest waited `NoticeLateAfter` (5 minutes), and shown by `-check` | Code (`DeliverNotices`, `failed`, `Notices`, `watchNotices`); database (`ListOrgNotices` orders by `tries, id` and skips parked rows) | `TestANoticeThatFailsDoesNotHoldBackTheOthers`, `TestANoticeThatWaitsTooLongIsReportedLate`, `TestTheLoopParksANoticeThatFailsAndCountsIt` |
 
 ## Components
 
@@ -138,6 +139,7 @@ erDiagram
 | A sixth wrong try from one address within 10 seconds | Refused without a comparison | 401 `unauthenticated` | `TestAnInvitationIsRefusedTheSameWayWhateverIsWrong` |
 | An invitation tried wrong 50 times in all | Refused even with its secret; the operator issues a new one | 401 `unauthenticated` | `TestAnInvitationTakesABoundedNumberOfWrongTriesInAll` |
 | A server stops after a change and before its notice is delivered | Another server, or the same one when it starts, records it once | none | `TestANoticeCommittedBeforeACrashIsRecordedOnceLater` |
+| A notice whose facts cannot be read, or that the ledger refuses | Tried again after the others; parked after 10 failed tries, with a warning that names its kind and Organization; the others are delivered | none | `TestANoticeThatFailsDoesNotHoldBackTheOthers` |
 | `recovery-code -owner` for an Organization with no Owner or more than one | No code; the host names the member with `-member` | exit 1 | `TestTheFirstOperatorSignsUpWithTheHostsCodeOnTheRealServer` |
 | The last Owner made a viewer | Nothing changes | 409 `conflict` | `TestARoleChangeReachesEveryServerAndTheLastOwnerStays` |
 | A change in a suspended Organization | Nothing changes | 409 `organization_suspended` | `TestASuspendedOrganizationIsReadAndADeletedOneEndsItsSessions` |
@@ -158,6 +160,8 @@ erDiagram
 | Wrong tries of an invitation in all | 50 | `access.InvitationTries` |
 | Keeping a person with no membership | 24 hours | `access.UnattachedFor` |
 | Notices delivered per pass | 100 | `noticeBatch` |
+| Failed tries of a notice before it is parked | 10 | `access.NoticeTries` |
+| Wait of the oldest notice before a warning | 5 minutes | `access.NoticeLateAfter` |
 | People removed per sweep | 100 | `peopleBatch` |
 
 ## Trade-offs
@@ -165,7 +169,7 @@ erDiagram
 - **A global table of memberships.** Rejected: a blind index of the person inside each Organization's walled rows. The sign-in must find the member from the passkey before the Organization's transaction, and an index sealed per Organization cannot be searched across them. Cost: the installation knows which random person id is a member of which Organization, with no name or address.
 - **The link in the fragment.** Rejected: a query parameter or a path segment, which a server log, a proxy and a referrer keep. Cost: the link needs a page that reads the fragment and posts it once.
 - **Owner and Viewer only.** The catalog names more roles, and the database allows these two. Cost: further roles need a migration.
-- **A notice queue for the Organization's ledger.** Rejected: writing the Organization's ledger in the transaction of the state change, which is global work and cannot bind an Organization; and writing it in the next transaction, which a crash between the two loses. The notice is a row written with the change and deleted in the transaction that records it. Cost: the ledger can be up to a second behind the trail when the immediate delivery fails.
+- **A notice queue for the Organization's ledger.** Rejected: writing the Organization's ledger in the transaction of the state change, which is global work and cannot bind an Organization; and writing it in the next transaction, which a crash between the two loses. The notice is a row written with the change and deleted in the transaction that records it. Cost: the ledger can be up to a second behind the trail when the immediate delivery fails, and an entry whose delivery failed arrives after later ones, so the entry says when the change was made (`changed_at`).
 - **Person ids kept operational.** The person id is a primary and a foreign key, and the classification rule never lets a key be personal: it travels into every index and plan. Each person id column says, in its note, that it is a pseudonymous reference to a person with no name or address beside it. Cost: an export of personal data finds the person through `kernel.people`, not through every table that names the id.
 
 ## Verification
@@ -180,4 +184,5 @@ Integration tests against PostgreSQL: `kernel/access/people_test.go`, `kernel/or
 - A person whose last membership ends is removed a day later (IAM-36); erasing a person at once, as an operation of its own, is not built.
 - An operator who accepts a first Owner's invitation from a browser where they are not signed in is not seen: the ledger cannot tell that acceptance from anyone else's.
 - An Organization whose only Owner lost every passkey, and whose host cannot be reached, has no way back.
+- A parked notice is tried again only when an operator clears its `parked_at` and `tries` in the database, once the cause is fixed; no command does it yet.
 - The sign-in finish of a slug that does not exist skips the Organization's transaction; measured on a local database, its median answer is about 0.25 ms faster than one for a slug that exists (about 2 ms in all), small next to network noise but not none.
