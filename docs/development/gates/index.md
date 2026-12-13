@@ -89,7 +89,7 @@ sequenceDiagram
 5. A gate may write `skipped` into `GATE_RESULT_FILE`; the table then shows `skipped` instead of `ok`. A gate that fails is never shown as skipped.
 6. After the last gate the script prints one table and exits 1 when any gate failed, naming the failed gates on standard error.
 
-The gates are, in run order: `fmt`, `vet`, `tidy`, `generated`, `arch`, `lint`, `lint-shell`, `docs`, `vulncheck`, `licenses`, `secrets`, `test`. The daily gates `judge-e2e` and `real-store` are in their own list (`DAILY_GATES`) and run once a day on `main` through `make daily`, not on a change (`TestTheDailyGateIsNotInThePerChangeList`). In development, [web gates](web-gates.md) add eight gates before `test`, and the `docs-current` gate follows `docs`.
+The gates are, in run order: `fmt`, `vet`, `tidy`, `generated`, `arch`, `lint`, `lint-shell`, `docs`, `vulncheck`, `licenses`, `secrets`, `test`. The daily gates `judge-e2e` and `real-store` are in their own list (`DAILY_GATES`) and run once a day on `main` through `make daily`, not on a change (`TestTheDailyGateIsNotInThePerChangeList`). In development, [web gates](web-gates.md) add nine gates before `test`, and the `docs-current` gate follows `docs`.
 
 | Gate in development | Branch | Refuses |
 |---|---|---|

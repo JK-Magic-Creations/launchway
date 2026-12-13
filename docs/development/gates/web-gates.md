@@ -19,7 +19,7 @@ This page describes the web gates of the branch `web0`. They are not on `main` y
 
 The Go gates do not read the web application. The web gates apply the same rules to it: one list of gates, exact versions, no tolerated finding, and a verdict that does not depend on who ran it. There is no baseline, no suppression comment, no allow-list and no switched-off rule: a finding is fixed in the code.
 
-In scope: the eight gates, the program behind each one, the fixtures that prove each one bites, and their inputs. Out of scope: the content security policy itself ([Web security](../../architecture/web/security.md)) and the structure of the application ([Web application](../../architecture/web/index.md)).
+In scope: the nine gates, the program behind each one, the fixtures that prove each one bites, and their inputs. Out of scope: the content security policy itself ([Web security](../../architecture/web/security.md)) and the structure of the application ([Web application](../../architecture/web/index.md)).
 
 ## Invariants
 
@@ -28,7 +28,7 @@ In scope: the eight gates, the program behind each one, the fixtures that prove 
 | DEV-W1 | The web gates are in the one `GATES` list of the `Makefile`, before `test`, and the pipeline runs every one of them. | gate `arch` | `TestPipelineMatchesTheMakefileInRepository` |
 | DEV-W2 | Each web gate first runs its fixtures: every fixture that must be refused is refused with the expected finding, and every clean fixture passes. Only then does it check the application. A gate whose fixtures do not behave fails. | `gate` in `web/gates/lib.ts` | the fixtures under `web/gates/fixtures` |
 | DEV-W3 | No comment, setting or file switches a check off: no lint or type suppression, no coverage exclusion, no double assertion through `unknown`, no rule set to `off`. | `web-lint` | fixtures `lint/lint-comment`, `lint/type-comment`, `lint/double-assertion` |
-| DEV-W4 | Every package is at one exact version, from `https://registry.npmjs.org/`, with a `sha512` hash, under a license that `quality/rules.json` lists, with no known advisory, and no install script runs. | `web-dependencies`, `scripts/web/gate.sh` | fixtures `dependencies/*` |
+| DEV-W4 | Every package is at one exact version, from `https://registry.npmjs.org/`, with a `sha512` hash, under a license that `quality/rules.json` lists, and no install script runs; no locked package has a known advisory. | `web-dependencies`, `web-audit`, `scripts/web/install.sh` | fixtures `dependencies/*`, `audit/vulnerable` |
 | DEV-W5 | The bundle holds only product code: no test, no gate, no fixture, no development package and no text of the contract's examples. | `web-build` | fixtures `build/*` |
 | DEV-W6 | The files and gate configuration of the web application are protected paths. | gate `arch` | `TestProtectedSetHoldsInRepository` |
 
@@ -36,13 +36,13 @@ In scope: the eight gates, the program behind each one, the fixtures that prove 
 
 | Component | Path | Responsibility |
 |---|---|---|
-| The runner | `scripts/web/gate.sh` | Finds the pinned Node, installs the locked packages into `bin/web`, and runs `web/gates/NAME.ts`. |
-| Node | `scripts/web/install-node.sh` | Downloads the pinned Node release and checks its SHA-256, when the Node on `PATH` is not that release. |
+| The runner | `scripts/web/gate.sh` | Runs `web/gates/NAME.ts` with the Node.js and packages of `bin/tools/web`. The make target `web-NAME` only calls it, so a step can run a gate in an image without `make`. |
+| The web tools | `scripts/web/install.sh`, `scripts/web/install-node.sh` | Run by `make tools` (target `web-tools`): the pinned Node.js, its SHA-256 checked, and the locked packages, by `npm ci --ignore-scripts`, into `bin/tools/web`. They download only what is missing or changed, so the gates run offline once the tools are in place. |
 | The gate library | `web/gates/lib.ts` | `gate` (fixtures, then the check), `fixture` (a scratch copy of a fixture), `run`, `tool`. |
 | The client generator | `web/gates/contract.ts` | Writes `web/src/api/contract.gen.ts` from `api/openapi.yaml` before every gate that needs it. |
 | The fixtures | `web/gates/fixtures/GATE/NAME` | Small projects, each file stored with the suffix `.fixture` so that no tool reads it in place. |
 | The test server | `web/gates/serve.ts` | Serves the built application with the security headers, and the contract's examples for the operations. |
-| The pipeline steps | `.launchway/pipeline.yaml` | Step `web` (image `node`) runs seven gates; step `web-browser` (image `playwright`) runs `web-e2e`. |
+| The pipeline steps | `.launchway/pipeline.yaml` | Step `web` (image `node`) runs eight gates; step `web-browser` (image `playwright`) runs the script of `web-e2e`. |
 
 | Gate | What it refuses | Fixtures that must be refused |
 |---|---|---|
@@ -52,7 +52,8 @@ In scope: the eight gates, the program behind each one, the fixtures that prove 
 | `web-unused` | A file that no entry reaches (only tests, or nothing), and an export that no other file that is not a test imports. | `unused/dead` |
 | `web-test` | A failing test, a focused test, and any file below the coverage floor of `quality/rules.json` (80) in statements, branches, functions or lines, judged file by file. | `test/failing`, `test/focused`, `test/uncovered` |
 | `web-build` | A bundled module that is not product code; a contract example's text in the output; a source map; inline script, inline style or an event attribute in `index.html`; a policy source other than `'self'` and `'none'`. It prints the size of every file it ships, as a report and never as a limit. | `build/test-in-bundle`, `build/dev-package`, `build/example-data`, `build/inline-script`, two policies |
-| `web-dependencies` | A version range, `overrides` or similar keys, an install script, a lock file that disagrees with `package.json`, a package from elsewhere than the registry, a package without a `sha512` hash, a license not listed, and any advisory `npm audit` reports. | `dependencies/range`, `dependencies/source`, `dependencies/integrity`, `dependencies/license`, `dependencies/vulnerable` |
+| `web-dependencies` | A version range, `overrides` or similar keys, an install script, a lock file that disagrees with `package.json`, a package from elsewhere than the registry, a package without a `sha512` hash, a license not listed. It needs no network. | `dependencies/range`, `dependencies/source`, `dependencies/integrity`, `dependencies/license` |
+| `web-audit` | Any advisory `npm audit` reports for a locked package. The one web gate that needs the network: it asks the registry. | `audit/vulnerable` |
 | `web-e2e` | In a browser, in four views (wide and narrow, light and dark), on every page the links reach and on an unknown address: an accessibility violation that `axe-core` finds against the Web Content Accessibility Guidelines 2.2 at levels A and AA, a console error or warning, a page error, a failed request, a request to another origin, an unexpected error status. It also checks the keyboard path (skip link, focus on the heading after a move), the not-ready state of the server and the request id in an error. | `e2e/inline-script`, `e2e/console-error`, `e2e/no-alt`, `e2e/other-origin` |
 
 ```mermaid
@@ -71,7 +72,7 @@ flowchart LR
 
 ## Mechanism
 
-1. `scripts/web/gate.sh NAME` uses the Node on `PATH` when it is exactly the pinned release, and otherwise the pinned download in `bin/`. It installs the packages of `web/package-lock.json` with `npm ci --ignore-scripts` into `bin/web` when the lock file, `package.json` or the Node release changed, and links `web/node_modules` to it.
+1. `make tools` runs `scripts/web/install.sh`, which installs the pinned Node.js into `bin/tools/web/node` and the packages of `web/package-lock.json` into `bin/tools/web/node_modules` when the pin, the lock file or `package.json` changed, and links `web/node_modules` to them. `scripts/web/gate.sh NAME` runs the same installer, which does nothing when they are in place.
 2. The gate program generates the client from the contract, then copies each fixture into a scratch directory with the gate configuration of `web/` and judges it. A fixture that must be refused names the finding it expects.
 3. The program judges the application and prints every finding. It exits 1 on any finding.
 
@@ -85,7 +86,7 @@ None. The gates keep no state between runs. Their inputs are `web/`, `api/openap
 |---|---|---|
 | A fixture is not refused, or a clean fixture is refused | The gate fails before it judges the application. | `the gate does not bite` |
 | No Chromium is found | `web-e2e` fails; it downloads none. | names `WEB_CHROME` |
-| The registry cannot be reached | `npm ci` or `npm audit` fails, and the gate with it. | the output of `npm` |
+| The registry cannot be reached | `make tools` fails when the packages are not installed yet; `web-audit` fails. The other web gates run offline. | the output of `npm` |
 | The pinned Node cannot be downloaded or its hash differs | The gate fails. | names the release and the hash |
 
 ## Limits
@@ -116,12 +117,11 @@ Cost: the browser gate sees the contract's examples, not a real server's answers
 
 ## Verification
 
-Each gate's fixtures are its own test: the gate fails when one of them does not behave. The pipeline runs `web-format`, `web-lint`, `web-types`, `web-unused`, `web-test`, `web-build` and `web-dependencies` in the step `web`, and `web-e2e` in the step `web-browser`. The step `test` waits for both.
+Each gate's fixtures are its own test: the gate fails when one of them does not behave. The pipeline runs `web-format`, `web-lint`, `web-types`, `web-unused`, `web-test`, `web-build`, `web-dependencies` and `web-audit` in the step `web`, and `sh scripts/web/gate.sh e2e` (the gate `web-e2e`) in the step `web-browser`, whose image has no `make`. The step `test` waits for both. A step may run a web gate's script in place of its make target (`TestPipelineMatchesTheMakefileInRepository`).
 
 ## Known limits
 
 - The judge runs the gates of `main` in its own image, which has Node only by download and no browser. Once the web gates are on `main`, `web-e2e` cannot pass under the judge until the judge's image has a browser. See [The judge](judge.md#known-limits).
-- The image of the step `web-browser` has the browser and Node 26.13.1 but no `make`, so the step cannot run `make web-e2e` as it is. The step needs an image with `make`, the pinned Node and the browser.
-- `web-dependencies` and the package install need the public registry; `npm audit` asks it for advisories on every run.
+- `make tools` needs the registry and `nodejs.org` the first time; `web-audit` needs the registry on every run.
 - A module's web package (`modules/NAME/web`) is bundled and type-checked, but the format, lint and coverage checks read only `web/`. They must be extended when the first module adds a web package.
 - The browser gate checks against the contract's examples, not a running server.

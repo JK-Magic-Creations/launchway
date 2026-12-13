@@ -60,6 +60,7 @@
     "unsets",
     "unwalled",
     "upserts",
-    "VitePress"
+    "VitePress",
+    "zstd"
   ]
 }

@@ -23,7 +23,7 @@ Source: `Makefile`. `make` with no target prints the same help (`.DEFAULT_GOAL :
 | `prepush` | The same as `check`. | `Makefile` |
 | `gates` | Prints the gate names on one line, in run order. The judge reads this list. | `Makefile` |
 | `judge` | Runs `scripts/ci/judge.sh refs/heads/main` and prints the script's exit status last, because `make` reports a failed recipe as status 2. | `scripts/ci/judge.sh` |
-| `tools` | Checks the toolchain, installs the eight pinned tools into `bin/tools`, and builds the five gate tools. | `Makefile` |
+| `tools` | Checks the toolchain, installs the eight pinned tools into `bin/tools`, and builds the five gate tools. On the branch `web0` it also installs the web tools (`web-tools`). | `Makefile` |
 | `toolchain` | Fails with the reason when the Go release of `go.mod` cannot run. | `scripts/ci/toolchain.sh` |
 | `warm` | Builds and vets every package and builds every test binary without running it, so the judge can seed the build cache of a run. | `Makefile` |
 | `generate` | Regenerates the committed query code with `sqlc`, the call tables with `walltable` and the data inventory with `inventory`. | `Makefile` |
@@ -93,7 +93,7 @@ The gate tools `doccheck`, `covercheck`, `lintfilter`, `protect` and `walltable`
 
 ## In development
 
-These targets exist on the branch `web0`, not on `main`. They are in the `GATES` list of that branch before `test`. Each runs `sh scripts/web/gate.sh NAME`. See [Web gates](gates/web-gates.md).
+These targets exist on the branch `web0`, not on `main`. They are in the `GATES` list of that branch before `test`. Each runs `sh scripts/web/gate.sh NAME` and nothing else. `make tools` installs what they run with (target `web-tools`: the pinned Node.js and the locked packages, into `bin/tools/web`). See [Web gates](gates/web-gates.md).
 
 | Target | What it does |
 |---|---|
@@ -103,7 +103,8 @@ These targets exist on the branch `web0`, not on `main`. They are in the `GATES`
 | `web-unused` | Files and exports nothing uses. |
 | `web-test` | The unit tests, with the coverage floor for every file. |
 | `web-build` | The production build, what it holds, the security policy, and a report of the size of each file. |
-| `web-dependencies` | Exact versions, the registry, hashes, licenses and advisories of the packages. |
+| `web-dependencies` | Exact versions, the registry, hashes and licenses of the packages. Offline. |
+| `web-audit` | The advisories of the locked packages, from the registry (`npm audit`). Needs the network. |
 | `web-e2e` | The built application in a browser: accessibility, errors, other origins, the keyboard path. Uses `WEB_CHROME` when set. |
 
 The branch `docs-current` adds the gate `docs-current` after `docs`: it fails when a change to code does not change the pages of its area. It is in development.
