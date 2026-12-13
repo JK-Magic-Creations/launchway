@@ -75,20 +75,23 @@ func TestDatabaseIsMigratedAndRunsAsTheApplicationLogin(t *testing.T) {
 	})
 }
 
+// Neither the application login nor the erase login runs DDL: the rights are missing and the guard refuses it besides.
 func TestApplicationLoginRunsNoDDL(t *testing.T) {
-	pool := Database(t, fixture.Source())
+	app := Database(t, fixture.Source())
 	files, err := fs.Glob(scripts, "testdata/app_ddl_*.sql")
 	if err != nil || len(files) < 5 {
 		t.Fatalf("scripts: %v %v", files, err)
 	}
-	for _, name := range files {
-		body, err := fs.ReadFile(scripts, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = pool.Exec(t.Context(), string(body), pgx.QueryExecModeSimpleProtocol)
-		if sqlState(err) != "42501" {
-			t.Errorf("%s: the application login ran DDL or failed another way: %v", name, err)
+	for login, pool := range map[string]*pgxpool.Pool{AppLogin: app, EraseLogin: LoginPool(t, app, EraseLogin)} {
+		for _, name := range files {
+			body, err := fs.ReadFile(scripts, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = pool.Exec(t.Context(), string(body), pgx.QueryExecModeSimpleProtocol)
+			if sqlState(err) != "42501" {
+				t.Errorf("%s: the %s login ran DDL or failed another way: %v", name, login, err)
+			}
 		}
 	}
 }
@@ -229,6 +232,23 @@ func TestReadURLNamesTheReadLoginOnTheSameDatabase(t *testing.T) {
 		return err
 	})
 	if err != nil || who != ReadLogin {
+		t.Fatalf("connected as %q, %v", who, err)
+	}
+}
+
+func TestEraseURLNamesTheEraseLoginOnTheSameDatabase(t *testing.T) {
+	app := DatabaseURL(t, fixture.Source())
+	pool, err := data.Open(t.Context(), data.Config{URL: EraseURL(t, app)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	var who string
+	err = pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) (err error) {
+		who, err = fixturedb.New(tx).LoginName(ctx)
+		return err
+	})
+	if err != nil || who != EraseLogin {
 		t.Fatalf("connected as %q, %v", who, err)
 	}
 }

@@ -265,13 +265,14 @@ func unlistedObject(o catq.ListObjectsRow, schemas []string) (Finding, bool) {
 }
 
 // kernelFunctions and kernelTriggers are the objects of the kernel's own migrations that are not relations: the wall, the
-// door for writers, the sweep's one statement, the guard of the table of Organizations and the guard of the table of the job
-// queue's round (a transaction bound to one Organization writes only its own row of it). A new one is a design decision.
+// door for writers, the sweep's one statement, the guard of the table of Organizations, the guard of the table of the job
+// queue's round (a transaction bound to one Organization writes only its own row of it) and the guard of the ledger's erasure
+// (a row is deleted only while its Organization is being deleted). A new one is a design decision.
 func kernelFunctions() []string {
-	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_inserted", "job_counts_deleted", "job_counts_updated"}
+	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_inserted", "job_counts_deleted", "job_counts_updated", "ledger_erasable"}
 }
 func kernelTriggers() []string {
-	return []string{"organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_bound", "job_count_changes_bound", "job_wakes_bound", "jobs_counted_on_insert", "jobs_counted_on_update", "jobs_counted_on_delete"}
+	return []string{"organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_bound", "job_count_changes_bound", "job_wakes_bound", "jobs_counted_on_insert", "jobs_counted_on_update", "jobs_counted_on_delete", "record_entries_erasable", "record_private_erasable"}
 }
 
 func snake() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]*$`) }

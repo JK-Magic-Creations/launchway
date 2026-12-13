@@ -107,7 +107,7 @@
       },
       {
         "statement": "create-trig",
-        "reason": "two shapes only, each without a condition: a BEFORE ROW guard (a CHECK sees only the new row, and the line of states, the immutable address, the reserved words and the rule that a transaction bound to one Organization writes only its own row are rules about the old row against the new one, or about the session, which only a trigger sees; the one place the database itself, whoever writes, keeps the line), and an AFTER STATEMENT trigger on the table of jobs alone that reads the rows the statement changed as transition tables and adds one row of changes to the counts, so a count is kept in the statement that changes what it counts and no change of a job waits for another"
+        "reason": "two shapes only, each without a condition: a BEFORE ROW guard (a CHECK sees only the new row, and the line of states, the immutable address, the reserved words, the rule that a transaction bound to one Organization writes only its own row and the rule that the ledger of an Organization is deleted only while the Organization is being deleted are rules about the old row against the new one, or about the session or another row, which only a trigger sees; the one place the database itself, whoever writes, keeps the line), and an AFTER STATEMENT trigger on the table of jobs alone that reads the rows the statement changed as transition tables and adds one row of changes to the counts, so a count is kept in the statement that changes what it counts and no change of a job waits for another"
       }
     ],
     "query_dirs": [

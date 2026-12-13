@@ -8,7 +8,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
 )
 
-var logins = setup.Logins{Owner: "own_x", App: "app_x", Read: "read_x"}
+var logins = setup.Logins{Owner: "own_x", App: "app_x", Read: "read_x", Erase: "erase_x"}
 
 func TestEveryScriptRendersWithTheNamesFilledIn(t *testing.T) {
 	files, err := fs.Glob(setup.Files, "*.sql")
@@ -20,7 +20,7 @@ func TestEveryScriptRendersWithTheNamesFilledIn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if strings.Contains(out, "{{") || strings.Contains(out, "lw_owner") || strings.Contains(out, "lw_app") {
+		if strings.Contains(out, "{{") || strings.Contains(out, "lw_owner") || strings.Contains(out, "lw_app") || strings.Contains(out, "lw_erase") {
 			t.Errorf("%s still holds a template action or a fixed login name", name)
 		}
 	}
@@ -28,11 +28,16 @@ func TestEveryScriptRendersWithTheNamesFilledIn(t *testing.T) {
 
 func TestBadNamesAreRefused(t *testing.T) {
 	for name, l := range map[string]setup.Logins{
-		"quote":     {Owner: "o'x", App: "a", Read: "r"},
-		"upper":     {Owner: "Owner", App: "a", Read: "r"},
-		"same":      {Owner: "a", App: "a", Read: "r"},
-		"empty":     {Owner: "o", App: "", Read: "r"},
-		"semicolon": {Owner: "o;drop", App: "a", Read: "r"},
+		"quote":          {Owner: "o'x", App: "a", Read: "r", Erase: "e"},
+		"upper":          {Owner: "Owner", App: "a", Read: "r", Erase: "e"},
+		"same":           {Owner: "a", App: "a", Read: "r", Erase: "e"},
+		"empty":          {Owner: "o", App: "", Read: "r", Erase: "e"},
+		"semicolon":      {Owner: "o;drop", App: "a", Read: "r", Erase: "e"},
+		"no erase":       {Owner: "o", App: "a", Read: "r"},
+		"erase is owner": {Owner: "o", App: "a", Read: "r", Erase: "o"},
+		"erase is app":   {Owner: "o", App: "a", Read: "r", Erase: "a"},
+		"erase is read":  {Owner: "o", App: "a", Read: "r", Erase: "r"},
+		"bad erase":      {Owner: "o", App: "a", Read: "r", Erase: "E;x"},
 	} {
 		if _, err := setup.Render(setup.Database, l, setup.Vars{}); err == nil {
 			t.Errorf("%s: accepted", name)

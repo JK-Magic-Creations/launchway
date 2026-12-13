@@ -20,7 +20,7 @@ import (
 var futurePartition embed.FS
 
 // growOnly are the tables that only grow, from the pinned list the setup is filled in with: the application and the owner may add
-// rows and read them and nothing else (the owner may also delete from the ones that are erased).
+// rows and read them and nothing else, and the erase login may read and delete the rows of the ones that are erased.
 func growOnly() []string {
 	var out []string
 	for _, t := range pgxdata.AppendOnly() {
@@ -29,8 +29,8 @@ func growOnly() []string {
 	return out
 }
 
-// erased says whether the owner may delete from a table that only grows (or a partition of it, by its name): the list marks the
-// ones whose rows of a deleted Organization the sweep removes on the owner login.
+// erased says whether the erase login may delete from a table that only grows (or a partition of it, by its name): the list marks
+// the ones whose rows of a deleted Organization the sweep removes on the erase login.
 func erased(relation string) bool {
 	for _, t := range pgxdata.AppendOnly() {
 		if strings.HasPrefix(relation, strings.TrimPrefix(t.Name, "kernel.")) {
@@ -57,26 +57,36 @@ func rightsOf(t *testing.T, url, login, table string) []dbq.TableRightsRow {
 
 // rightsProblems reads what a login may do to a table of the growing kind and to each partition of it, and says what is wrong: the
 // application and the owner may select and insert and nothing else, the application naming every column but txn_at, the read
-// login may select only, and the owner may also delete from the tables the list marks erased (and only from those).
+// login may select only, and the erase login may select and delete on the tables the list marks erased and nothing at all on the
+// others.
 func rightsProblems(t *testing.T, url, table string) []string {
 	t.Helper()
 	var out []string
-	for _, login := range []string{testlib.AppLogin, testlib.OwnerLogin, testlib.ReadLogin} {
+	for _, login := range []string{testlib.AppLogin, testlib.OwnerLogin, testlib.ReadLogin, testlib.EraseLogin} {
 		for _, r := range rightsOf(t, url, login, table) {
-			may := r.CanInsertRows
-			switch login {
-			case testlib.ReadLogin:
-				may = !r.CanInsertRows
-			case testlib.AppLogin:
-				may = may && !r.CanInsertTxnAt
-			}
-			mayDelete := login == testlib.OwnerLogin && erased(r.TableName)
-			if !r.CanSelect || !may || r.CanUpdate || r.CanDelete != mayDelete || r.CanTruncate {
+			if !rightsAsTheyShouldBe(login, r) {
 				out = append(out, login+" on "+r.TableName+": "+fmt.Sprintf("%+v", r))
 			}
 		}
 	}
 	return out
+}
+
+// rightsAsTheyShouldBe says whether a login's rights on a relation of a table that only grows are the ones it should have.
+func rightsAsTheyShouldBe(login string, r dbq.TableRightsRow) bool {
+	if r.CanUpdate || r.CanTruncate {
+		return false
+	}
+	switch login {
+	case testlib.EraseLogin:
+		return r.CanSelect == erased(r.TableName) && r.CanDelete == erased(r.TableName) && !r.CanInsertRows && !r.CanInsertTxnAt
+	case testlib.ReadLogin:
+		return r.CanSelect && !r.CanInsertRows && !r.CanDelete
+	case testlib.AppLogin:
+		return r.CanSelect && r.CanInsertRows && !r.CanInsertTxnAt && !r.CanDelete
+	default:
+		return r.CanSelect && r.CanInsertRows && !r.CanDelete
+	}
 }
 
 // wallProblems lists the relations of the table's tree that are not behind the wall, when the table belongs to Organizations.
@@ -92,9 +102,9 @@ func wallProblems(t *testing.T, url, table string) []string {
 }
 
 // A table that only grows is held so by the database: no login can change a row or empty the table, on the table or on any of its
-// partitions, and only the owner can remove rows, from the tables the list marks erased; the owner's attempts are made for real,
-// the rights of the others are read from the catalog (they have no way to run a statement of their own in a test of the data
-// layer). Unbound, the owner's delete reaches no row: the wall holds it to the Organization it is bound to.
+// partitions, and only the erase login can remove rows, from the tables the list marks erased; the owner's attempts are made for
+// real (it deletes from none of them), the rights of the others are read from the catalog. What the erase login can do with its
+// rights is tried for real by the tests of the sweep.
 func TestTheTablesThatOnlyGrowRefuseUpdateDeleteAndTruncateToEveryLoginOnEveryPartition(t *testing.T) {
 	appURL := testlib.DatabaseURL(t)
 	owner := testlib.OwnerAccessTo(t.Context(), t, appURL)
@@ -108,14 +118,7 @@ func TestTheTablesThatOnlyGrowRefuseUpdateDeleteAndTruncateToEveryLoginOnEveryPa
 		}
 		for _, r := range rows {
 			for _, write := range []string{testlib.OwnerUpdateID, testlib.OwnerDeleteAll, testlib.OwnerTruncate} {
-				err := owner.Write(t.Context(), write, "", "kernel", r.TableName, "")
-				if write == testlib.OwnerDeleteAll && erased(r.TableName) {
-					if err != nil {
-						t.Errorf("the owner's unbound delete on %s, which may delete and sees no row: %s", r.TableName, testlib.Describe(err))
-					}
-					continue
-				}
-				if !testlib.RefusedByPolicy(err) {
+				if err := owner.Write(t.Context(), write, "", "kernel", r.TableName, ""); !testlib.RefusedByPolicy(err) {
 					t.Errorf("the owner's %s on %s ended with: %s", write, r.TableName, testlib.Describe(err))
 				}
 			}
@@ -151,7 +154,7 @@ func TestAPartitionMadeLaterIsHeldTheSameWay(t *testing.T) {
 				return xerr
 			}
 		}
-		for _, login := range []string{testlib.AppLogin, testlib.OwnerLogin} {
+		for _, login := range []string{testlib.AppLogin, testlib.OwnerLogin, testlib.EraseLogin} {
 			after, aerr := relationsOf(ctx, tx, login)
 			if aerr != nil {
 				return aerr
@@ -180,8 +183,8 @@ func relationsOf(ctx context.Context, tx pgxdata.DBTX, login string) (map[string
 	return out, nil
 }
 
-// checkNewPartitions holds each relation that was not there before to the rules: no update or truncate, no delete but the owner's on
-// the tables the list marks erased, select and insert for the application, and the wall for the tables of Organizations. Each of the three tables must have got one.
+// checkNewPartitions holds each relation that was not there before to the rules each login's rights are held to on the tables that
+// only grow (rightsAsTheyShouldBe), and to the wall for the tables of Organizations. Each of the three tables must have got one.
 func checkNewPartitions(t *testing.T, login string, before, after map[string]dbq.TableRightsRow) {
 	t.Helper()
 	found := 0
@@ -190,9 +193,7 @@ func checkNewPartitions(t *testing.T, login string, before, after map[string]dbq
 			continue
 		}
 		found++
-		wantSelectInsert := login != testlib.AppLogin || (r.CanSelect && r.CanInsertRows && !r.CanInsertTxnAt)
-		mayDelete := login == testlib.OwnerLogin && erased(name)
-		if r.CanUpdate || r.CanDelete != mayDelete || r.CanTruncate || !wantSelectInsert {
+		if !rightsAsTheyShouldBe(login, r) {
 			t.Errorf("%s on the new partition %s: %+v", login, name, r)
 		}
 		if !strings.HasPrefix(name, "cell_entries") && (!r.IsWalled || r.Policies != 1) {
@@ -227,7 +228,7 @@ func TestTheApplicationCannotSupplyTheTimeOfTheWritingTransaction(t *testing.T) 
 }
 
 // The application login cannot delete an entry of an Organization's ledger, bound to that Organization, with its rows there: only the
-// sweep of an Organization that is being deleted removes them, on the owner login.
+// sweep of an Organization that is being deleted removes them, on the erase login.
 func TestTheApplicationCannotDeleteTheLedgerOfAnOrganization(t *testing.T) {
 	appURL := testlib.DatabaseURL(t)
 	app := testlib.AppHandle(t, appURL)

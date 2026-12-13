@@ -26,16 +26,19 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
 )
 
-// The three logins of the data layer, as the setup script names them. Their passwords on a throwaway server are
+// The four logins of the data layer, as the setup script names them. Their passwords on a throwaway server are
 // their names.
 const (
 	OwnerLogin = "lw_owner"
 	AppLogin   = "lw_app"
 	ReadLogin  = "lw_read"
+	EraseLogin = "lw_erase"
 )
 
-// Logins are the names of the three logins the tests run with.
-func Logins() setup.Logins { return setup.Logins{Owner: OwnerLogin, App: AppLogin, Read: ReadLogin} }
+// Logins are the names of the four logins the tests run with.
+func Logins() setup.Logins {
+	return setup.Logins{Owner: OwnerLogin, App: AppLogin, Read: ReadLogin, Erase: EraseLogin}
+}
 
 //go:embed roles.sql
 var rolesSQL string
@@ -109,7 +112,7 @@ func DataPool(t testing.TB, sources ...data.Source) *data.Pool {
 	return pool
 }
 
-// EmptyDatabase returns a pool on a fresh database that has the three logins and the setup script applied and no
+// EmptyDatabase returns a pool on a fresh database that has the four logins and the setup script applied and no
 // migration, connected as the OWNER login: for the tests of the migration runner itself.
 func EmptyDatabase(t testing.TB) *pgxpool.Pool {
 	t.Helper()
@@ -134,7 +137,7 @@ func OwnerPool(t testing.TB, sources ...data.Source) *pgxpool.Pool {
 	return pool
 }
 
-// LoginPool returns a pool on the database of a pool Database gave, connected as another of the three logins.
+// LoginPool returns a pool on the database of a pool Database gave, connected as another of the four logins.
 func LoginPool(t testing.TB, db *pgxpool.Pool, login string) *pgxpool.Pool {
 	t.Helper()
 	pool, err := pgxpool.New(t.Context(), loginURL(NeedPostgres(t), login, db.Config().ConnConfig.Database))
@@ -595,6 +598,17 @@ func ReadURL(t testing.TB, appURL string) string {
 		t.Fatalf("address: %v", err)
 	}
 	return loginURL(appURL, ReadLogin, strings.TrimPrefix(u.Path, "/"))
+}
+
+// EraseURL is the address of the same database as the erase login: for the tests of the erasure of a deleted Organization's
+// ledger and of what that login may not do.
+func EraseURL(t testing.TB, appURL string) string {
+	t.Helper()
+	u, err := url.Parse(appURL)
+	if err != nil {
+		t.Fatalf("address: %v", err)
+	}
+	return loginURL(appURL, EraseLogin, strings.TrimPrefix(u.Path, "/"))
 }
 
 // OwnerHandle is a handle on the database of appURL as the owner login, outside the data layer: no binding, no limits, no

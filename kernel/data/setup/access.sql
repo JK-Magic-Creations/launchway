@@ -4,7 +4,7 @@
 DO $setup$
 BEGIN
     EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
-    EXECUTE format('GRANT CONNECT ON DATABASE %I TO {{.Owner}}, {{.App}}, {{.Read}}', current_database());
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO {{.Owner}}, {{.App}}, {{.Read}}, {{.Erase}}', current_database());
     EXECUTE format('GRANT CREATE ON DATABASE %I TO {{.Owner}}', current_database());
     -- The limits are set on the logins as well as by the pool and at the start of every transaction, so a connection
     -- that reaches the database some other way (a pooling proxy, a console) has them too.
@@ -15,6 +15,9 @@ BEGIN
     EXECUTE format('ALTER ROLE {{.Read}} IN DATABASE %I SET lock_timeout = ''5s''', current_database());
     EXECUTE format('ALTER ROLE {{.Read}} IN DATABASE %I SET idle_in_transaction_session_timeout = ''30s''', current_database());
     EXECUTE format('ALTER ROLE {{.Read}} IN DATABASE %I SET default_transaction_read_only = on', current_database());
+    EXECUTE format('ALTER ROLE {{.Erase}} IN DATABASE %I SET statement_timeout = ''30s''', current_database());
+    EXECUTE format('ALTER ROLE {{.Erase}} IN DATABASE %I SET lock_timeout = ''5s''', current_database());
+    EXECUTE format('ALTER ROLE {{.Erase}} IN DATABASE %I SET idle_in_transaction_session_timeout = ''30s''', current_database());
 END
 $setup$;
 -- Large objects live outside the tables, so no row-level policy covers them. No login of the data layer uses them, so
