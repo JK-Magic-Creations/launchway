@@ -12,7 +12,9 @@ question: "How does the first Owner of an Organization sign in, and keep access?
 
 **Up:** [Organizations and their people](../concepts/organization-people.md)
 
-The first Owner has a link from the operator, as on [Create an Organization](create-an-organization.md). No web page reads the link: `/join` is not built, so each step is a call to the API from a browser at the installation's origin.
+The first Owner has a link from the operator, as on [Create an Organization](create-an-organization.md).
+
+**In the web application.** Open the link: the **Join an Organization** page takes the invitation out of the address and offers **Accept and register a passkey**. Then **Your account** in the Organization's part of the navigation shows your passkeys and sessions, your member id under **Account details**, and the way back in under **Lost every passkey?**. Add a second passkey there. Later, **Sign in to an Organization** (`/organization/sign-in`) takes the slug and your passkey; **Recover access with a host code** (`/recover`) takes a recovery code. The steps below are what the pages call.
 
 **Warning.** A sole Owner who loses the only passkey cannot get back in from inside the product: no other member exists to help, and the operator cannot act inside the Organization. Only a recovery code printed by a command on the server's host restores access, so on a hosted installation this depends on the people who run the host. If the host cannot be reached either, there is no way back: the Organization stays as it is, and nobody can sign in to it. Steps 3 and 5 are not optional.
 
@@ -38,6 +40,8 @@ The first Owner has a link from the operator, as on [Create an Organization](cre
 | `test` | `TestAPersonRecoveryCodeReplacesThePasskeysAndEndsTheSessions` | A recovery that leaves an earlier passkey working, or that another Organization of the person does not record |
 | `test` | `TestTheFirstOperatorSignsUpWithTheHostsCodeOnTheRealServer` | `-owner` for an Organization without exactly one Owner |
 | `test` | `TestEachRouteReadsOnlyTheCookieOfItsKind` | An operator's cookie standing for an Owner, or the reverse |
+| `web-test` | `web/src/pages/people.test.tsx` | An invitation left in the address or the markup, a refusal that says whether the Organization exists, a spent recovery code left in its box |
+| `web-e2e` | the ceremonies of the person's pages | Joining, signing in, recovering or giving a role that does not complete in a real browser |
 
 ## Done when
 

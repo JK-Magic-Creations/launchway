@@ -12,7 +12,11 @@ question: "How does an operator create an Organization and hand it to its first 
 
 **Up:** [Organizations and their people](../concepts/organization-people.md)
 
-An operator signed in as on [First run of an installation](first-run.md) creates the Organization and passes one link to its first Owner. No web page offers these steps: each one is a call to the API from the operator's browser session, with the headers `Origin` and `X-Launchway-CSRF: 1`.
+An operator signed in as on [First run of an installation](first-run.md) creates the Organization and passes one link to its first Owner.
+
+**In the web application.** Open **Organizations**, then **Create an Organization**: give its name and slug, and confirm with your passkey when asked. The page then offers the two ways to hand it over: **Become its Owner** registers a second passkey in this browser, for you as a person, and opens its members; **Show the link** gives the link for someone else, once. On an installation with no Organization yet, the first run goes on to these steps by itself. Each Organization's page (open it from the list) suspends and resumes it, issues the invitation again, shows its Owners' member ids for a recovery code, and deletes it once its slug is typed again.
+
+**With the API.** Each step is a call from the operator's browser session, with the headers `Origin` and `X-Launchway-CSRF: 1`.
 
 ## Steps
 
@@ -33,6 +37,8 @@ To suspend or resume, `POST /v1/operator/organizations/{id}/suspend` or `/resume
 | `test` | `TestAFirstOwnersInvitationIsVoidedByTheNextAndNoneOnceThereIsAMember` | An earlier link that still works after a new one |
 | `test` | `TestTheSecretOfAnInvitationIsNeverWrittenDown` | A link written to a log, the trail or a ledger |
 | `arch` | `directory-org` | Any part but the identity part reaching an Organization's members |
+| `web-test` | `web/src/pages/operator/organizations.test.tsx` | A retry with another key, a creation without the safety header, a deletion before the slug is typed again |
+| `web-e2e` | the ceremonies of the Organization pages | A creation, suspension, Owners' view or deletion that does not complete in a real browser, with step-up |
 
 ## Done when
 

@@ -21,11 +21,22 @@ A person who runs software delivery needs one place to see the state of the plat
 ## The model
 
 - A **page** has an address, a title, and a place in the navigation if it has one. The pages are compiled into the application; pages of modules will be compiled in the same way.
-- A page is open to anyone, or it is the **operator's**: the operator is the person who runs the installation, signs in with a passkey, and belongs to no Organization. An operator's page is shown only to a signed-in operator; anyone else is taken to sign in and brought back after. The operator's pages sit in their own part of the navigation, apart from the pages of an Organization that will come.
+- A page is open to anyone, or it is the **operator's**, or a **person's**. The operator is the person who runs the installation, signs in with a passkey, and belongs to no Organization. A person is a member of one or more Organizations and signs in to one of them, by its slug, with a passkey of their own. The two sessions are two cookies, and neither stands for the other: one browser may hold both, as when the operator is also an Owner. A page that needs a session is shown only to a browser that has it; anyone else is taken to the matching sign-in and brought back after. The operator's pages and the Organization's pages sit in their own parts of the navigation.
 - Every call to the server goes through one client generated from the API contract. An answer the server refuses becomes an error the page shows, with the request id that finds the request in the server's log.
 - The application is shaped as a frame: a header, the navigation, and the content of the page. It has light and dark colors, works on a narrow screen, and every part of it can be reached by keyboard and read by a screen reader.
 
-Today the application has a home page that shows the server's health, readiness and contract; a page that lists the operations of this installation; the operator's first run with a code from the host, sign-in with a passkey, and account (passkeys, sessions, and the way back in); a page for an unknown address; and a page shown in place of a page that failed. See [The operator's first run and account](../development/operator-account.md).
+Today the application has:
+
+- a home page that shows the server's health, readiness and contract, and a page that lists the operations of this installation;
+- the operator's first run with a code from the host, which on an installation with no Organization goes on to create the first one and hand it to its first Owner; sign-in with a passkey; and account (passkeys, sessions, and the way back in);
+- the operator's Organizations: the list, a page at a time by state; creating one with its first Owner's invitation, which the operator accepts in the same browser as a second identity or gives to someone else; and each one's page, to suspend and resume it, issue its invitation again, show its Owners' member ids for a recovery code, and delete it once its slug is typed again;
+- a person's way in: accepting an invitation (`/join`), signing in to an Organization by its slug, and recovering with a code from the host;
+- inside an Organization: its members and their roles, where an Owner gives roles, and the person's account (passkeys, sessions, and the way back in);
+- a page for an unknown address, and a page shown in place of a page that failed.
+
+See [The operator's first run and account](../development/operator-account.md), [Create an Organization](../development/create-an-organization.md) and [First run of an Owner](../development/owner-first-run.md).
+
+What the contract has no operation for, the application does not offer: renaming an Organization, searching the list, listing the Organizations a person is a member of (so there is no switcher between them), inviting a member beyond the first Owner, pending invitations, removing a member, and giving a sole Owner back their access, which only a command on the server's host does.
 
 ```mermaid
 %% alt: The browser loads the static files and calls the server's API through one generated client; nothing else is reached.
