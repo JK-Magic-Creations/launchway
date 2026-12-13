@@ -125,8 +125,9 @@ func (t Trusted) Warm(ctx context.Context, store, warm, modules string) error {
 	return failed("make warm", res, err)
 }
 
-// Modules downloads the modules that go.mod and go.sum of a tree (exported by tree, from Git) require into the judge's
-// module cache, and verifies the cache against go.sum.
+// Modules downloads every module of the module graph of a tree's go.mod and go.sum (exported by tree, from Git) into
+// the judge's module cache, and verifies the cache against go.sum. The whole graph (go mod download all), not only what
+// the build needs: a gate with no network (tidy) also reads the modules of the tests of the dependencies.
 func (t Trusted) Modules(ctx context.Context, tree Tree, modules string) (err error) {
 	gocache, err := os.MkdirTemp(t.Work, "modules-gocache.")
 	if err != nil {
@@ -135,7 +136,7 @@ func (t Trusted) Modules(ctx context.Context, tree Tree, modules string) (err er
 	defer func() { err = errors.Join(err, sandbox.RemoveAll(gocache)) }()
 	mods := t
 	mods.Tree = tree
-	for _, args := range [][]string{{"mod", "download"}, {"mod", "verify"}} {
+	for _, args := range [][]string{{"mod", "download", "all"}, {"mod", "verify"}} {
 		res, runErr := mods.step(ctx, "go", args, true, cacheMounts(gocache, modules), nil)
 		if stepErr := failed("go "+strings.Join(args, " "), res, runErr); stepErr != nil {
 			return stepErr
