@@ -77,7 +77,7 @@ func TestTheServersBookkeepingLeavesNoEntryInTheTrail(t *testing.T) {
 		t.Errorf("the servers' bookkeeping wrote %d entries to the trail", after-before)
 	}
 
-	if _, err := w.cell.Create(ctx, admin.CreateParams{Slug: "quiet-b", Name: "quiet-b"}); err != nil {
+	if _, err := w.cell.Create(ctx, admin.CreateParams{Slug: "quiet-b"}); err != nil {
 		t.Fatal(err)
 	}
 	if after := trailLength(t, w); after != before+1 {

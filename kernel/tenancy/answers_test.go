@@ -91,13 +91,13 @@ func TestTheAnswersAboutARefusalOfTheDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, noMonth := cell.Create(t.Context(), admin.CreateParams{Slug: "no-month", Name: "No month"})
+	_, noMonth := cell.Create(t.Context(), admin.CreateParams{Slug: "no-month"})
 
 	healthy, err := cellOn(t, testlib.DatabaseURL(t, fixture.Source()), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	org, err := healthy.Create(t.Context(), admin.CreateParams{Slug: "answers", Name: "Answers"})
+	org, err := healthy.Create(t.Context(), admin.CreateParams{Slug: "answers"})
 	if err != nil {
 		t.Fatal(err)
 	}

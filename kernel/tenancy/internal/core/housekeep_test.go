@@ -10,17 +10,13 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/internal/tenancydb"
 )
 
-// Nothing but bookkeeping passes through the door that records nothing: a real change attempted through Housekeep (renaming or
-// moving an Organization, reserving a word, setting a limit) is refused by the database, while the bookkeeping it is for (clearing
+// Nothing but bookkeeping passes through the door that records nothing: a real change attempted through Housekeep (moving an
+// Organization to another state, reserving a word, setting a limit) is refused by the database, while the bookkeeping it is for (clearing
 // expired keys) still runs. The same changes through their own recorded doors are allowed.
 func TestHousekeepRefusesEveryChangeThatMustBeRecorded(t *testing.T) {
 	c := newCell(t)
 	o := mustCreate(t, c, "housekept")
 	for name, change := range map[string]func(ctx context.Context, q *tenancydb.Queries) error{
-		"a rename": func(ctx context.Context, q *tenancydb.Queries) error {
-			_, err := q.RenameOrganization(ctx, tenancydb.RenameOrganizationParams{ID: o.ID(), HomeCell: c.name, Name: "Quietly"})
-			return err
-		},
 		"a step of state": func(ctx context.Context, q *tenancydb.Queries) error {
 			_, err := q.TransitionOrganization(ctx, tenancydb.TransitionOrganizationParams{ID: o.ID(), HomeCell: c.name, ToState: "suspended", FromStates: []string{"active"}})
 			return err
@@ -42,13 +38,13 @@ func TestHousekeepRefusesEveryChangeThatMustBeRecorded(t *testing.T) {
 		}
 	}
 	got, err := c.GetByID(t.Context(), o.ID())
-	if err != nil || got.Name() != o.Name() || got.State() != Active {
+	if err != nil || got.State() != Active {
 		t.Errorf("the Organization changed through Housekeep: %+v, %v", got, err)
 	}
 	if _, err = c.ClearExpiredCreateKeys(t.Context(), 100); err != nil {
 		t.Errorf("bookkeeping through Housekeep: %v", err)
 	}
-	if _, err = c.Rename(t.Context(), o.ID(), "Openly"); err != nil {
-		t.Errorf("a rename through its own door: %v", err)
+	if _, err = c.Suspend(t.Context(), o.ID()); err != nil {
+		t.Errorf("a step of state through its own door: %v", err)
 	}
 }

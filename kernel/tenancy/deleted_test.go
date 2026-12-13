@@ -50,7 +50,7 @@ func ownerRows(t *testing.T, owner *testlib.OwnerAccess, org uuid.UUID, schema, 
 // leave makes an Organization with a widget and an entry in its ledger, recorded in the transaction that made the widget.
 func leave(t *testing.T, cell *admin.Cell, rec *records.Recorder, slug string) tenancy.Scope {
 	t.Helper()
-	org, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug, Name: slug})
+	org, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug})
 	if err != nil {
 		t.Fatal(err)
 	}

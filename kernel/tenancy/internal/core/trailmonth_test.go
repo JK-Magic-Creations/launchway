@@ -26,7 +26,7 @@ func TestATrailWithNoMonthIsTheServersFaultNotBadInput(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 	c := cellOn(t, pool, "c1")
-	_, err = c.Create(t.Context(), CreateParams{Slug: "no-month", Name: "No month"})
+	_, err = c.Create(t.Context(), CreateParams{Slug: "no-month"})
 	if !errors.Is(err, ErrTrailHasNoMonth) || IsRefusedValue(err) {
 		t.Errorf("making an Organization with no month in the trail: %v (refused value %v)", err, IsRefusedValue(err))
 	}
