@@ -19,16 +19,29 @@ import (
 const sandboxPath = "PATH=/usr/bin:/bin"
 
 // roomy are limits no test command comes near.
-var roomy = sandbox.Limits{Memory: 2 << 30, Processes: 1024, Disk: 1 << 30}
+var roomy = sandbox.Limits{Memory: 2 << 30, Processes: 1024}
 
 func realBwrap(t *testing.T) sandbox.Bwrap {
 	t.Helper()
 	testlib.NeedTool(t, "bwrap")
-	b, err := sandbox.Probe(t.Context(), "bwrap", t.TempDir(), delegated(t))
+	b, err := sandbox.Probe(t.Context(), "bwrap", writable(t), delegated(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// writable is a new directory on a tmpfs for a sandbox to write, removed when the test ends whatever modes the
+// sandbox left in it.
+func writable(t *testing.T) string {
+	t.Helper()
+	dir := testlib.MemoryDir(t)
+	t.Cleanup(func() {
+		if err := sandbox.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	return dir
 }
 
 // run runs a program in a sandbox with dir mounted at /w (writable) and fails the test on a sandbox error.
@@ -115,7 +128,7 @@ func TestSandboxTheNetworkHasTheHostsResolver(t *testing.T) {
 
 func TestSandboxSourceIsReadOnly(t *testing.T) {
 	src := testlib.WriteTree(t, map[string]string{"a.txt": "base\n"})
-	out := t.TempDir()
+	out := writable(t)
 	mounts := []sandbox.Mount{{Source: src, Target: "/judge/src", Access: sandbox.ReadOnly}, {Source: out, Target: "/judge/src/bin", Access: sandbox.Writable}}
 	if res := inSandbox(t, sandbox.Spec{Program: "touch", Args: []string{"/judge/src/a.txt"}, Mounts: mounts}); res.ExitCode == 0 {
 		t.Fatal("the read-only source was written")
@@ -130,7 +143,7 @@ func TestSandboxSourceIsReadOnly(t *testing.T) {
 
 func TestSandboxAnOverlayLeavesTheLowerUnchanged(t *testing.T) {
 	lower := testlib.WriteTree(t, map[string]string{"cache/a": "warm\n"})
-	upper, work := t.TempDir(), t.TempDir()
+	upper, work := writable(t), writable(t)
 	t.Cleanup(func() {
 		if err := sandbox.RemoveAll(work); err != nil {
 			t.Error(err)

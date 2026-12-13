@@ -88,7 +88,7 @@ func login(t *testing.T, root, socket, password string) bool {
 func startServer(t *testing.T, root string) (socket, password string) {
 	t.Helper()
 	p := database.Postgres{Sandbox: realBwrap(t), Root: root, Pin: pinned(t)}
-	srv, stop, err := p.Start(t.Context(), t.TempDir(), "/judge/db")
+	srv, stop, err := p.Start(t.Context(), writable(t), "/judge/db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestDatabaseAProgramRunsInTheServersSandbox(t *testing.T) {
 func TestDatabaseServerProcess(t *testing.T) {
 	root := postgresRoot(t)
 	p := database.Postgres{Sandbox: realBwrap(t), Root: root, Pin: pinned(t)}
-	dir := filepath.Join(t.TempDir(), "db")
+	dir := filepath.Join(writable(t), "db")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestDatabaseServerOfAnotherRelease(t *testing.T) {
 	files.Files = strings.Repeat("0", 64)
 	for _, pin := range []database.Pin{release, files} {
 		p := database.Postgres{Sandbox: realBwrap(t), Root: postgresRoot(t), Pin: pin}
-		if _, _, err := p.Start(t.Context(), t.TempDir(), "/judge/db"); !errors.Is(err, database.ErrVersion) {
+		if _, _, err := p.Start(t.Context(), writable(t), "/judge/db"); !errors.Is(err, database.ErrVersion) {
 			t.Fatalf("%+v: got %v", pin, err)
 		}
 	}

@@ -35,6 +35,7 @@ type judgement struct {
 	repo *export.Repo
 
 	state, work      string
+	scratch          string // on a tmpfs: every place a sandbox of the run writes is under it
 	base, head       string
 	rulesrev         string
 	bootstrap        bool
@@ -78,7 +79,18 @@ func judge(ctx context.Context, c Config, d deps, o *output) (status int) {
 	if c.Probe {
 		return probe(ctx, src, state, base, head, o)
 	}
-	j := &judgement{c: c, d: d, o: o, state: state, work: filepath.Join(state, "work"), base: base, head: head}
+	scratch := state
+	if c.Scratch != "" {
+		if scratch, err = os.MkdirTemp(c.Scratch, "judge."); err != nil {
+			return o.die("the judge's scratch directory cannot be made", err)
+		}
+		defer func() {
+			if rmErr := sandbox.RemoveAll(scratch); rmErr != nil {
+				status = o.die("the judge's scratch directory cannot be removed", rmErr)
+			}
+		}()
+	}
+	j := &judgement{c: c, d: d, o: o, state: state, scratch: scratch, work: filepath.Join(scratch, "work"), base: base, head: head}
 	return j.run(ctx, src)
 }
 

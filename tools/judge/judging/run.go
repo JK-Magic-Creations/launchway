@@ -47,6 +47,10 @@ type Config struct {
 	NetworkEnv []string
 	// Bwrap is the sandbox program.
 	Bwrap string
+	// Scratch is a directory on a tmpfs where the judge puts every directory a sandbox writes, so that what a sandbox
+	// writes counts against its memory limit; "" puts them in the judge's state directory (only for a sandbox that
+	// does not hold the judge to that, as the tests' own).
+	Scratch string
 	// Cgroup is the cgroup v2 directory under which each sandbox gets a cgroup with its limits, or "self" for the
 	// judge's own (sandbox.Delegated).
 	Cgroup string

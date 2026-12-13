@@ -142,7 +142,7 @@ func fileHash(root *os.Root, name string) (string, error) {
 // archive hash. The copy is hashed, and then made read-only.
 func Prepare(pin Pin, dest, host, archive string) error {
 	if host != "" {
-		if err := copyTree(host, dest); err == nil {
+		if err := CopyTree(host, dest); err == nil {
 			if sum, err := TreeHash(dest); err == nil && sum == pin.Tree {
 				return ReadOnly(dest)
 			}
@@ -244,8 +244,8 @@ func unpackOne(tr *tar.Reader, root *os.Root, h *tar.Header, name string) error 
 	return nil
 }
 
-// copyTree copies the files, links and modes of src into dest, which must not exist.
-func copyTree(src, dest string) error {
+// CopyTree copies the files, links and modes of src into dest, which must not exist.
+func CopyTree(src, dest string) error {
 	from, err := os.OpenRoot(src)
 	if err != nil {
 		return err

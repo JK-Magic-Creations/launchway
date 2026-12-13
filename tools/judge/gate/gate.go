@@ -42,9 +42,9 @@ const (
 	DatabaseIn = "/judge/db"
 )
 
-// Limits are the limits of every gate and trusted step (Layout.Limits replaces them): 8 GiB of memory, 8192 tasks, and
-// 32 GiB written. The test gate of this repository needs a fraction of each.
-func Limits() sandbox.Limits { return sandbox.Limits{Memory: 8 << 30, Processes: 8192, Disk: 32 << 30} }
+// Limits are the limits of every gate and trusted step (Layout.Limits replaces them): 8 GiB of memory, which holds
+// what the gate writes too (its directories are on a tmpfs), and 8192 tasks.
+func Limits() sandbox.Limits { return sandbox.Limits{Memory: 8 << 30, Processes: 8192} }
 
 // SourceWrites are the directories of the source that the work of a gate writes into: the web application, where every
 // web gate generates the API contract code and links its packages. Each gate and each trusted step gets a fresh copy

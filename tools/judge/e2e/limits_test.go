@@ -88,7 +88,7 @@ func delegated(t *testing.T) sandbox.Cgroups {
 // A command that goes past its memory limit is ended with every process of its sandbox, and the result says so.
 func TestSandboxMemoryLimit(t *testing.T) {
 	res := inSandbox(t, sandbox.Spec{Program: "sh", Args: []string{"-c", "head -c 400M /dev/zero | tail -c 400M > /dev/null; echo survived"},
-		Limits: sandbox.Limits{Memory: 64 << 20, Processes: 64, Disk: 1 << 30}})
+		Limits: sandbox.Limits{Memory: 64 << 20, Processes: 64}})
 	if res.Breach != sandbox.BreachMemory || strings.Contains(string(res.Stdout), "survived") {
 		t.Fatalf("%+v", res)
 	}
@@ -99,21 +99,49 @@ func TestSandboxMemoryLimit(t *testing.T) {
 func TestSandboxProcessLimit(t *testing.T) {
 	testlib.NeedTool(t, "xz")
 	res := inSandbox(t, sandbox.Spec{Program: "sh", Args: []string{"-c", "head -c 32M /dev/zero | xz -1 -T 64 --block-size=65536 > /dev/null; exit 0"},
-		Limits: sandbox.Limits{Memory: 2 << 30, Processes: 16, Disk: 1 << 30}})
+		Limits: sandbox.Limits{Memory: 2 << 30, Processes: 16}})
 	if res.Breach != sandbox.BreachProcesses {
 		t.Fatalf("%+v", res)
 	}
 }
 
-// A command that writes more than its disk limit under its writable mounts is ended (here it would otherwise sleep
-// past the sandbox's timeout, which is an error), and the result says so.
-func TestSandboxDiskLimit(t *testing.T) {
-	out := t.TempDir()
-	res, err := realBwrap(t).Run(t.Context(), sandbox.Spec{Program: "sh", Args: []string{"-c", "head -c 50M /dev/zero > /out/x && exec sleep 600"},
-		Env: []string{sandboxPath}, Dir: "/", Timeout: 30 * time.Second,
-		Limits: sandbox.Limits{Memory: 2 << 30, Processes: 64, Disk: 1 << 20}, Mounts: []sandbox.Mount{{Source: out, Target: "/out", Access: sandbox.Writable}}})
-	if err != nil || res.Breach != sandbox.BreachDisk {
-		t.Fatalf("a command past its disk limit was not ended for it: %+v %v", res, err)
+// writeLimits are small limits for the tests of writes: 64 MiB of memory, which holds what the sandbox writes, far
+// below what each case writes.
+func writeLimits() sandbox.Limits {
+	return sandbox.Limits{Memory: 64 << 20, Processes: 64}
+}
+
+// Whatever way a command writes, what it writes is held to its limits: it is ended, and the result names the limit.
+// Each script writes far more than the limit and then waits; one that is not ended reaches the sandbox's deadline,
+// which is an error.
+func TestSandboxWritesAreHeldToTheLimits(t *testing.T) {
+	cases := map[string]string{
+		"a plain file":         "head -c 200M /dev/zero > /out/x",
+		"an unlinked file":     "exec 3>/out/x; rm /out/x; head -c 200M /dev/zero >&3",
+		"an unreadable dir":    "mkdir /out/d; exec 3>/out/d/x; chmod 000 /out/d; head -c 200M /dev/zero >&3",
+		"a filled sparse file": "truncate -s 1T /out/s; head -c 200M /dev/zero | dd of=/out/s bs=1M seek=4096 conv=notrunc status=none",
+		"a hard link":          "mkdir /out/d; : > /out/d/x; ln /out/d/x /out/y; exec 3>>/out/y; chmod 000 /out/d; rm /out/y; head -c 200M /dev/zero >&3",
+		"many small files":     "seq 1 400000 | sed 's|^|/out/f|' | xargs touch",
+		"an open descriptor":   "exec 3>/out/x; mkdir /out/d; mv /out/x /out/d/x; chmod 000 /out/d; head -c 200M /dev/zero >&3",
+	}
+	for name, script := range cases {
+		t.Run(name, func(t *testing.T) {
+			res, err := realBwrap(t).Run(t.Context(), sandbox.Spec{Program: "sh", Args: []string{"-c", script + "; exec sleep 600"},
+				Env: []string{sandboxPath}, Dir: "/", Timeout: time.Minute, Limits: writeLimits(),
+				Mounts: []sandbox.Mount{{Source: writable(t), Target: "/out", Access: sandbox.Writable}}})
+			if err != nil || res.Breach == "" {
+				t.Fatalf("a command that wrote past its limits was not ended for it: %+v %v", res, err)
+			}
+		})
+	}
+}
+
+// What is written counts once: a file linked under many names, or a sparse file, holds only what was written.
+func TestSandboxWritesCountOnce(t *testing.T) {
+	res := inSandbox(t, sandbox.Spec{Program: "sh", Args: []string{"-c", "head -c 16M /dev/zero > /out/a; for i in $(seq 1 64); do ln /out/a /out/a$i; done; truncate -s 1T /out/s; echo done"},
+		Limits: writeLimits(), Mounts: []sandbox.Mount{{Source: writable(t), Target: "/out", Access: sandbox.Writable}}})
+	if res.Breach != "" || strings.TrimSpace(string(res.Stdout)) != "done" {
+		t.Fatalf("%+v", res)
 	}
 }
 

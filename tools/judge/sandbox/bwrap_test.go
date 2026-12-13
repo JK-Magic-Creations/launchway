@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -102,7 +101,7 @@ func TestTheProbe(t *testing.T) {
 		{"bubblewrap 0.11.0", true, false},
 	}
 	for _, c := range cases {
-		b, err := sandbox.Probe(t.Context(), fakeBwrap(t, c.version, c.fails), t.TempDir(), &fakeLimiter{})
+		b, err := sandbox.Probe(t.Context(), fakeBwrap(t, c.version, c.fails), testlib.MemoryDir(t), &fakeLimiter{})
 		if (err == nil) != c.ok || err != nil && !errors.Is(err, sandbox.ErrMissing) {
 			t.Errorf("%q fails=%v: %v", c.version, c.fails, err)
 		}
@@ -209,13 +208,13 @@ func (h *fakeHeld) Release(context.Context) error {
 	return nil
 }
 
-var someLimits = sandbox.Limits{Memory: 1 << 30, Processes: 100, Disk: 1 << 30}
+var someLimits = sandbox.Limits{Memory: 1 << 30, Processes: 100}
 
 // Every sandbox has its three limits, and a Bwrap with no way to hold it to them runs nothing.
 func TestEverySandboxHasItsLimits(t *testing.T) {
 	spec := sandbox.Spec{Program: "true", Env: []string{path}, Dir: "/", Timeout: time.Minute}
 	b := sandbox.Bwrap{Program: fakeBwrap(t, "bubblewrap 0.11.0", false), Limiter: &fakeLimiter{}}
-	for _, l := range []sandbox.Limits{{}, {Memory: 1, Processes: 1}, {Memory: 1, Disk: 1}, {Processes: 1, Disk: 1}} {
+	for _, l := range []sandbox.Limits{{}, {Memory: 1}, {Processes: 1}} {
 		spec.Limits = l
 		if _, err := b.Run(t.Context(), spec); !errors.Is(err, sandbox.ErrNoLimits) {
 			t.Errorf("%+v: %v", l, err)
@@ -242,21 +241,30 @@ func TestABreachIsTheResult(t *testing.T) {
 	}
 }
 
-// What a command writes under its writable mounts is measured while it runs; past the disk limit its sandbox is ended
-// (here the fake's kill ends the command's wait) and the result names the disk.
-func TestTheDiskWrittenIsWatched(t *testing.T) {
-	out, fifos := t.TempDir(), t.TempDir()
-	fifo := filepath.Join(fifos, "kill")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	l := &fakeLimiter{fifo: fifo}
+// Every place a sandbox may write is on a tmpfs, so that what it writes counts against its memory limit: a writable
+// mount, an overlay's upper or work directory anywhere else is refused before anything runs.
+func TestEveryWritablePlaceIsInMemory(t *testing.T) {
+	l := &fakeLimiter{}
 	b := sandbox.Bwrap{Program: fakeBwrap(t, "bubblewrap 0.11.0", false), Limiter: l}
-	spec := sandbox.Spec{Program: "sh", Args: []string{"-c", "head -c 5000 /dev/zero > " + out + "/x; cat " + fifo}, Env: []string{path}, Dir: "/",
-		Timeout: time.Minute, Limits: sandbox.Limits{Memory: 1 << 30, Processes: 100, Disk: 1000},
-		Mounts: []sandbox.Mount{{Source: out, Target: "/out", Access: sandbox.Writable}}}
-	res, err := b.Run(t.Context(), spec)
-	if err != nil || res.Breach != sandbox.BreachDisk || string(res.Stdout) != "killed\n" {
-		t.Fatalf("%+v %v", res, err)
+	mem := testlib.MemoryDir(t)
+	good := sandbox.Spec{Program: "true", Env: []string{path}, Dir: "/", Timeout: time.Minute, Limits: someLimits,
+		Mounts:   []sandbox.Mount{{Source: mem, Target: "/out", Access: sandbox.Writable}, {Source: "/proc", Target: "/in"}},
+		Overlays: []sandbox.Overlay{{Lower: "/proc", Upper: mem, Work: mem, Target: "/o"}}}
+	if _, err := b.Run(t.Context(), good); err != nil {
+		t.Fatalf("writable places on a tmpfs, read-only ones anywhere: %v", err)
+	}
+	for name, edit := range map[string]func(*sandbox.Spec){
+		"a writable mount":          func(s *sandbox.Spec) { s.Mounts[0].Source = "/proc" },
+		"an overlay's upper":        func(s *sandbox.Spec) { s.Overlays[0].Upper = "/proc" },
+		"an overlay's work":         func(s *sandbox.Spec) { s.Overlays[0].Work = "/proc" },
+		"a place that is not there": func(s *sandbox.Spec) { s.Mounts[0].Source = filepath.Join(mem, "none") },
+	} {
+		spec := good
+		spec.Mounts, spec.Overlays = slices.Clone(good.Mounts), slices.Clone(good.Overlays)
+		edit(&spec)
+		l.held = nil
+		if _, err := b.Run(t.Context(), spec); !errors.Is(err, sandbox.ErrNotMemory) || l.held != nil {
+			t.Errorf("%s not on a tmpfs: %v (a cgroup was made: %v)", name, err, l.held != nil)
+		}
 	}
 }

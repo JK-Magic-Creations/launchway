@@ -15,8 +15,6 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // ErrMissing is a machine where the sandbox cannot run. The judge stops; it never runs a gate without the sandbox.
@@ -39,7 +37,6 @@ const (
 	probeTimeout   = time.Minute
 	probeMemory    = 256 << 20
 	probeProcesses = 64
-	probeDisk      = 1 << 20
 )
 
 func versionLine() *regexp.Regexp { return regexp.MustCompile(`^bubblewrap (\d+)\.(\d+)`) }
@@ -76,7 +73,7 @@ func Probe(ctx context.Context, program, scratch string, l Limiter) (Bwrap, erro
 	}
 	b := Bwrap{Program: program, Limiter: l}
 	if err = b.trial(ctx, scratch); err != nil {
-		if errors.Is(err, ErrNoCgroup) || errors.Is(err, ErrCgroupBusy) {
+		if errors.Is(err, ErrNoCgroup) || errors.Is(err, ErrCgroupBusy) || errors.Is(err, ErrNotMemory) {
 			return Bwrap{}, err
 		}
 		return Bwrap{}, errors.Join(ErrMissing, err)
@@ -97,7 +94,7 @@ func (b Bwrap) trial(ctx context.Context, scratch string) error {
 		}
 	}
 	res, err := b.Run(ctx, Spec{Program: "true", Env: []string{"PATH=/usr/bin:/bin"}, Dir: "/", Overlays: []Overlay{o}, Timeout: probeTimeout,
-		Limits: Limits{Memory: probeMemory, Processes: probeProcesses, Disk: probeDisk}})
+		Limits: Limits{Memory: probeMemory, Processes: probeProcesses}})
 	if err == nil && res.ExitCode != 0 {
 		err = fmt.Errorf("%w: %s", ErrSandbox, bytes.TrimSpace(res.Stderr))
 	}
@@ -107,8 +104,11 @@ func (b Bwrap) trial(ctx context.Context, scratch string) error {
 // Run runs the Spec in a new sandbox, held to its Limits, and returns when every process of it has ended.
 func (b Bwrap) Run(ctx context.Context, spec Spec) (res Result, err error) {
 	l := spec.Limits
-	if l.Memory <= 0 || l.Processes <= 0 || l.Disk <= 0 {
+	if l.Memory <= 0 || l.Processes <= 0 {
 		return Result{}, ErrNoLimits
+	}
+	if err = InMemory(writable(spec)...); err != nil {
+		return Result{}, err
 	}
 	if b.Limiter == nil {
 		return Result{}, ErrNoCgroup
@@ -125,23 +125,11 @@ func (b Bwrap) Run(ctx context.Context, spec Spec) (res Result, err error) {
 		return Result{}, err
 	}
 	defer func() { err = errors.Join(err, held.Release(ctx)) }()
-	var disk diskWatch
-	watching, stopWatching := context.WithCancel(ctx)
-	watch := spawn.Go(watching, "watch the disk of a sandbox", func(ctx context.Context) error {
-		return disk.run(ctx, wait.Real(), writable(spec), l.Disk, held.Kill)
-	})
 	got, runErr := proc.RunLong(ctx, proc.Command{Program: b.Program, Args: args, Env: spec.Env, Timeout: spec.Timeout, Cgroup: held.Cgroup()})
-	stopWatching()
-	if watchErr := watch.Wait(ctx); watchErr != nil && ctx.Err() == nil {
-		return Result{}, watchErr
-	}
 	out := Result{Stdout: got.Stdout, Stderr: got.Stderr, ExitCode: got.ExitCode}
 	breach, err := held.Breach()
 	if err != nil {
 		return out, err
-	}
-	if disk.broke() {
-		breach = BreachDisk
 	}
 	if breach != "" {
 		// Ended at its limit: the breach is the result, whatever the command's status or the error of its end.
@@ -169,8 +157,8 @@ func outcome(out Result, err error) (Result, error) {
 	return out, err
 }
 
-// writable are the host directories a command can write: its writable mounts and the upper directories of its
-// overlays.
+// writable are the host directories a command can write: its writable mounts and the upper and work directories of
+// its overlays.
 func writable(spec Spec) []string {
 	var out []string
 	for _, m := range spec.Mounts {
@@ -179,7 +167,7 @@ func writable(spec Spec) []string {
 		}
 	}
 	for _, o := range spec.Overlays {
-		out = append(out, o.Upper)
+		out = append(out, o.Upper, o.Work)
 	}
 	return out
 }

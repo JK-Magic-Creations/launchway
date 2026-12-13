@@ -78,7 +78,7 @@ type Spec struct {
 	User int
 	// Timeout is how long the command may run before every process of the sandbox is killed.
 	Timeout time.Duration
-	// Limits bound the memory, the processes and the disk of the sandbox; all three must be set.
+	// Limits bound the memory (what is written included) and the processes of the sandbox; both must be set.
 	Limits Limits
 }
 
@@ -88,7 +88,7 @@ type Result struct {
 	Stderr []byte
 	// ExitCode is the command's exit status. A command that was killed has a negative code.
 	ExitCode int
-	// Breach names the limit the command went past (BreachMemory, BreachProcesses or BreachDisk), or is "". A
+	// Breach names the limit the command went past (BreachMemory or BreachProcesses), or is "". A
 	// command with a breach was ended, and failed whatever its exit status.
 	Breach string
 }

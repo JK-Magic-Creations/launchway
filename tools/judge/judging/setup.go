@@ -176,14 +176,24 @@ func (j *judgement) kept() (string, error) {
 }
 
 // cachedTree is cached for a directory whose tree hash is recorded when it is made and checked before every use: the
-// tree is dir/tree, and a tree that differs from its record is never used.
-func cachedTree(dir string, build func(tree string) error) (string, error) {
+// tree is dir/tree, and a tree that differs from its record is never used. build writes the tree in a new directory
+// under scratch, where a sandbox may write; the judge then copies it into the cache.
+func cachedTree(dir, scratch string, build func(tree string) error) (string, error) {
 	tree := filepath.Join(dir, "tree")
-	err := cached(dir, func(tmp string) error {
-		if err := os.Mkdir(filepath.Join(tmp, "tree"), 0o700); err != nil {
+	err := cached(dir, func(tmp string) (err error) {
+		work, err := os.MkdirTemp(scratch, "build.")
+		if err != nil {
 			return err
 		}
-		if err := build(filepath.Join(tmp, "tree")); err != nil {
+		defer func() { err = errors.Join(err, sandbox.RemoveAll(work)) }()
+		built := filepath.Join(work, "tree")
+		if err = os.Mkdir(built, 0o700); err != nil {
+			return err
+		}
+		if err = build(built); err != nil {
+			return err
+		}
+		if err = toolchain.CopyTree(built, filepath.Join(tmp, "tree")); err != nil {
 			return err
 		}
 		sum, err := toolchain.TreeHash(filepath.Join(tmp, "tree"))
@@ -223,7 +233,7 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	toolsMods := filepath.Join(j.state, "tools-gomod")
+	toolsMods := filepath.Join(j.scratch, "tools-gomod")
 	if err = os.Mkdir(toolsMods, 0o700); err != nil {
 		return err
 	}
@@ -232,7 +242,7 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 		return err
 	}
 	j.o.say("the gate tools (a trusted step, before any code of the change runs)")
-	j.setup.store, err = cachedTree(filepath.Join(kept, "tools", key), func(tree string) error { return t.Tools(ctx, tree, toolsMods) })
+	j.setup.store, err = cachedTree(filepath.Join(kept, "tools", key), j.scratch, func(tree string) error { return t.Tools(ctx, tree, toolsMods) })
 	if err != nil {
 		return err
 	}
@@ -247,13 +257,13 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 		return err
 	}
 	j.o.say("warming the build cache (a trusted step)")
-	j.setup.warm, err = cachedTree(filepath.Join(kept, "gocache-warm", warmKey), func(tree string) error {
+	j.setup.warm, err = cachedTree(filepath.Join(kept, "gocache-warm", warmKey), j.scratch, func(tree string) error {
 		return t.Warm(ctx, j.setup.store, tree, toolsMods)
 	})
 	if err != nil {
 		return err
 	}
-	j.setup.modules = filepath.Join(j.state, "modcache")
+	j.setup.modules = filepath.Join(j.scratch, "modcache")
 	if err := os.Mkdir(j.setup.modules, 0o700); err != nil {
 		return err
 	}

@@ -36,9 +36,9 @@ var ErrVersion = errors.New("the PostgreSQL files are not those of the pinned im
 // ErrServerLimit is a server that went past one of its limits and was ended.
 var ErrServerLimit = errors.New("the run's database server went past its limit and was ended")
 
-// Limits are the limits of the server and its programs: 3 GiB of memory, 1024 tasks and 4 GiB written, those of the
-// pipeline's test service.
-func Limits() sandbox.Limits { return sandbox.Limits{Memory: 3 << 30, Processes: 1024, Disk: 4 << 30} }
+// Limits are the limits of the server and its programs: 4 GiB of memory, which holds its data directory too (a
+// tmpfs, as every place a sandbox writes), and 1024 tasks.
+func Limits() sandbox.Limits { return sandbox.Limits{Memory: 4 << 30, Processes: 1024} }
 
 // ErrStart is a server that did not start.
 var ErrStart = errors.New("the run's database server did not start")

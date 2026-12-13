@@ -12,38 +12,51 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
-
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // Limits bound what one sandbox may use. A command that goes past one is ended at once, every process of it, and
 // its Result names the limit (Breach): the caller counts that as a failure, whatever the command's exit status.
 type Limits struct {
 	// Memory is the most memory, in bytes, every process of the sandbox together may use, the page cache it causes
-	// included and no swap.
+	// included and no swap. It bounds what the command writes too: every place a sandbox may write is on a tmpfs
+	// (Bwrap.Run refuses any other), whose pages are charged to the cgroup of the process that writes them, so a file
+	// written, unlinked, hidden or linked counts against this limit like any other memory.
 	Memory int64
 	// Processes is the most tasks (processes and threads) the sandbox may have at once.
 	Processes int
-	// Disk is the most bytes the command may write under its writable mounts and the upper directories of its
-	// overlays, measured every DiskPeriod.
-	Disk int64
 }
 
 // The limits a sandbox can break, as Result.Breach names them.
 const (
 	BreachMemory    = "memory"
 	BreachProcesses = "processes"
-	BreachDisk      = "disk"
 )
 
-// DiskPeriod is how often the disk a sandbox wrote is measured.
-const DiskPeriod = time.Second
+// ErrNoLimits is a Spec without both limits: every sandbox has them.
+var ErrNoLimits = errors.New("a sandbox needs a memory and a process limit")
 
-// ErrNoLimits is a Spec without all three limits: every sandbox has them.
-var ErrNoLimits = errors.New("a sandbox needs a memory, a process and a disk limit")
+// ErrNotMemory is a place a sandbox would write that is not on a tmpfs, where what it writes would not count against
+// its memory limit.
+var ErrNotMemory = errors.New("every directory a sandbox writes must be on a tmpfs, so that what it writes counts against its memory limit")
+
+// tmpfsMagic is the type statfs reports for a tmpfs.
+const tmpfsMagic = 0x01021994
+
+// InMemory checks that each directory is on a tmpfs.
+func InMemory(dirs ...string) error {
+	for _, d := range dirs {
+		var st syscall.Statfs_t
+		if err := syscall.Statfs(d, &st); err != nil {
+			return errors.Join(ErrNotMemory, err)
+		}
+		if st.Type != tmpfsMagic {
+			return fmt.Errorf("%w: %s", ErrNotMemory, d)
+		}
+	}
+	return nil
+}
 
 // ErrNoCgroup is a machine where the judge cannot hold a sandbox to its limits.
 var ErrNoCgroup = errors.New("the judge needs a cgroup v2 directory it may manage, with the memory and pids controllers, " +
@@ -297,75 +310,6 @@ func waitEmpty(dir string, read func() (string, error)) (err error) {
 		}
 		if _, err = syscall.Read(fd, buf); err != nil {
 			return err
-		}
-	}
-}
-
-// writtenBytes is the size of every file under the directories.
-func writtenBytes(dirs []string) (int64, error) {
-	var total int64
-	for _, d := range dirs {
-		root, err := os.OpenRoot(d)
-		if err != nil {
-			return 0, err
-		}
-		walkErr := fs.WalkDir(root.FS(), ".", func(_ string, e fs.DirEntry, err error) error {
-			if err != nil || !e.Type().IsRegular() {
-				return err
-			}
-			info, err := e.Info()
-			if err == nil {
-				total += info.Size()
-			}
-			return err
-		})
-		if err := errors.Join(walkErr, root.Close()); err != nil {
-			return 0, err
-		}
-	}
-	return total, nil
-}
-
-// diskWatch measures, every period of the pacer, what the command wrote under dirs, and calls over once when it is
-// more than limit. It returns when ctx ends.
-type diskWatch struct {
-	mu   sync.Mutex
-	over bool
-	err  error // of the call of over
-}
-
-func (w *diskWatch) broke() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.over
-}
-
-func (w *diskWatch) run(ctx context.Context, p wait.Pacer, dirs []string, limit int64, over func() error) error {
-	err := wait.EveryOn(ctx, p, DiskPeriod, func(context.Context) { w.check(dirs, limit, over) })
-	if errors.Is(err, context.Canceled) {
-		err = nil
-	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return errors.Join(err, w.err)
-}
-
-// check measures once, and calls over the first time the measure is past the limit. A directory that cannot be
-// measured (the command made part of it unreadable) is measured again next period.
-func (w *diskWatch) check(dirs []string, limit int64, over func() error) {
-	n, err := writtenBytes(dirs)
-	if err != nil || n <= limit {
-		return
-	}
-	w.mu.Lock()
-	first := !w.over
-	w.over = true
-	w.mu.Unlock()
-	if first {
-		if err := over(); err != nil {
-			w.mu.Lock()
-			w.err = err
-			w.mu.Unlock()
 		}
 	}
 }

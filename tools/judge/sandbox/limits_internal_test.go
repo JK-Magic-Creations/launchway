@@ -1,14 +1,12 @@
 package sandbox
 
 import (
-	"context"
 	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // A directory stands in for a cgroup: the kernel's files are plain files here.
@@ -56,7 +54,7 @@ func TestADelegatedCgroupOffersTheControllers(t *testing.T) {
 // A sandbox's cgroup gets the limits, a memory breach that kills the whole group, and no swap where there is swap.
 func TestHoldSetsTheLimits(t *testing.T) {
 	parent := t.TempDir()
-	h, err := Cgroups{Parent: parent}.Hold(Limits{Memory: 1 << 30, Processes: 512, Disk: 1})
+	h, err := Cgroups{Parent: parent}.Hold(Limits{Memory: 1 << 30, Processes: 512})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,33 +120,5 @@ func TestTheWaitForAnEmptyCgroup(t *testing.T) {
 	}
 	if err := (&cgroup{dir: filepath.Join(t.TempDir(), "none")}).Release(t.Context()); err == nil {
 		t.Fatal("a cgroup that is not there was released")
-	}
-}
-
-// The watch measures what was written under the directories each period, and calls over once when it passes the
-// limit.
-func TestTheDiskWatch(t *testing.T) {
-	dir := testlib.WriteTree(t, map[string]string{"a": strings.Repeat("x", 600), "sub/b": strings.Repeat("y", 300)})
-	if n, err := writtenBytes([]string{dir}); err != nil || n != 900 {
-		t.Fatalf("%d %v", n, err)
-	}
-	if _, err := writtenBytes([]string{filepath.Join(dir, "none")}); err == nil {
-		t.Fatal("a directory that is not there was measured")
-	}
-	var w diskWatch
-	calls := 0
-	for _, limit := range []int64{1000, 900, 800, 800} {
-		w.check([]string{dir}, limit, func() error { calls++; return nil })
-		if over := limit < 900; w.broke() != over {
-			t.Errorf("limit %d: broke %v", limit, w.broke())
-		}
-	}
-	if calls != 1 {
-		t.Errorf("over was called %d times, want once", calls)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := w.run(ctx, wait.NewFakePacer(), []string{dir}, 1, func() error { return nil }); err != nil {
-		t.Errorf("a watch whose context ended: %v", err)
 	}
 }

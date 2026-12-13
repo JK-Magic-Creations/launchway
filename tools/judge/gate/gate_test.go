@@ -260,12 +260,12 @@ func TestAGatePastALimitFails(t *testing.T) {
 		}
 	}
 	f.act = func(sandbox.Spec, func(string) string) (sandbox.Result, error) {
-		return sandbox.Result{Breach: sandbox.BreachDisk}, nil
+		return sandbox.Result{Breach: sandbox.BreachProcesses}, nil
 	}
 	if err := tr.Tools(t.Context(), t.TempDir(), t.TempDir()); !errors.Is(err, gate.ErrTrusted) {
 		t.Fatalf("a trusted step past a limit: %v", err)
 	}
-	small := sandbox.Limits{Memory: 1, Processes: 1, Disk: 1}
+	small := sandbox.Limits{Memory: 1, Processes: 1}
 	r.Layout.Limits, f.specs = small, nil
 	if _, err := r.Run(t.Context(), []string{"second"}); err != nil {
 		t.Fatal(err)

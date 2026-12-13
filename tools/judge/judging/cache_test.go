@@ -34,12 +34,18 @@ func (r recorder) Run(ctx context.Context, spec sandbox.Spec) (sandbox.Result, e
 // judgeWith runs the judge over repo with the cache, and returns the status, the output and the Specs it ran.
 func judgeWith(t *testing.T, repo, cache string) (int, string, []sandbox.Spec) {
 	t.Helper()
+	return judgeIn(t, repo, cache, "")
+}
+
+// judgeIn is judgeWith with a scratch directory.
+func judgeIn(t *testing.T, repo, cache, scratch string) (int, string, []sandbox.Spec) {
+	t.Helper()
 	caches, err := os.UserCacheDir()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var specs []sandbox.Spec
-	c := Config{BaseRef: "refs/heads/main", Dir: repo, Cache: cache, GoRoot: goRoot(t),
+	c := Config{BaseRef: "refs/heads/main", Dir: repo, Cache: cache, GoRoot: goRoot(t), Scratch: scratch,
 		Archives: filepath.Join(caches, "launchway-judge", "toolchain-dl"), Bwrap: "bwrap"}
 	d := deps{stopCtx: t.Context(), sandbox: func(_ context.Context, scratch string) (sandbox.Sandbox, error) {
 		return recorder{hostSandbox: hostSandbox{scratch: scratch}, mu: &sync.Mutex{}, specs: &specs}, nil
@@ -174,5 +180,38 @@ func TestAToolStoreIsKeyedByTheWebLock(t *testing.T) {
 	stores, err := filepath.Glob(filepath.Join(cache, "repos", "*", "tools", "*"))
 	if err != nil || len(stores) != 2 {
 		t.Fatalf("got the tool stores %q, want one for each lock: %v", stores, err)
+	}
+}
+
+// Every place a sandbox of the run writes (a writable mount, an overlay's upper and work directories) is under the
+// scratch directory, the tmpfs whose pages count against the sandbox's memory limit, for the trusted steps, the gates
+// and the run's database alike; the scratch directory is empty again when the judge ends.
+func TestEverySandboxWritesOnlyInTheScratchDirectory(t *testing.T) {
+	testlib.NeedTool(t, "make")
+	scratch := t.TempDir()
+	repo := fixture(t, nil)
+	commit(t, repo, map[string]string{"app.txt": "two\n"})
+	status, out, specs := judgeIn(t, repo, newCache(t), scratch)
+	if status != 0 {
+		t.Fatalf("status %d, want 0:\n%s", status, out)
+	}
+	under := func(p string) bool {
+		rel, err := filepath.Rel(scratch, p)
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+	}
+	for _, s := range specs {
+		for _, m := range s.Mounts {
+			if m.Access == sandbox.Writable && !under(m.Source) {
+				t.Errorf("%s %v writes %s, outside the scratch directory", s.Program, s.Args, m.Source)
+			}
+		}
+		for _, o := range s.Overlays {
+			if !under(o.Upper) || !under(o.Work) {
+				t.Errorf("%s %v writes %s and %s, outside the scratch directory", s.Program, s.Args, o.Upper, o.Work)
+			}
+		}
+	}
+	if left, err := os.ReadDir(scratch); err != nil || len(left) != 0 {
+		t.Errorf("the scratch directory holds %d entries after the judge: %v", len(left), err)
 	}
 }

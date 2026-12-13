@@ -56,7 +56,7 @@ func (j *judgement) runGates(ctx context.Context, s runSpec) (results []gate.Res
 	base := r.Env
 	var srv database.Server
 	if needsDatabase(s.entries) {
-		dir, err := os.MkdirTemp(j.state, "db.")
+		dir, err := os.MkdirTemp(j.scratch, "db.")
 		if err != nil {
 			return nil, err
 		}
