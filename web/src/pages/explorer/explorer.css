@@ -54,3 +54,8 @@
   max-height: 32rem;
   overflow-y: auto;
 }
+
+/* An address has no place to break but its slashes, which a browser does not break at. */
+.row-meta code {
+  overflow-wrap: anywhere;
+}

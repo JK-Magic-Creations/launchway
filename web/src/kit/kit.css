@@ -108,6 +108,7 @@ a {
 
 .lead {
   margin: var(--sp-1) 0 0;
+  overflow-wrap: anywhere;
   color: var(--ink-2);
   font-size: var(--fs-lead);
 }

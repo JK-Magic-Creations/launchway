@@ -9,8 +9,10 @@
 // each refusal the contract declares for them; creating an Organization and becoming its Owner, suspending and resuming it,
 // showing its Owners, issuing its invitation again and deleting it. A person's: joining with an invitation, signing in to an
 // Organization and the way back, recovering with a host code, adding a passkey, giving a role, signing out, and the refusals
-// of each. The signed-out pages (sign-in, first run, the Organization's sign-in, joining, recovering) are walked in every view
-// as well, with neither session.
+// of each. The API explorer: finding an operation, opening it, trying a read and seeing the answer, Back and a reload, a change
+// confirmed by name and sent after step-up, a narrow screen, and the reference kept for a browser that is signed out. The
+// signed-out pages (sign-in, first run, the Organization's sign-in, joining, recovering) are walked in every view as well, with
+// neither session.
 //
 // The browser is the one WEB_CHROME names, or else the one the installed playwright-core finds; nothing is downloaded. A
 // machine without a browser fails this gate and says so. The ceremonies need a full Chromium (its headless shell has no
@@ -656,6 +658,7 @@ function flows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
     ...organizationFlows(origin, ex),
     ...personFlows(origin, ex),
     ...trailFlows(origin, ex),
+    ...explorerFlows(origin),
   ];
 }
 
@@ -1054,6 +1057,109 @@ function personFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
         server.answer({ getMemberMe: "unauthenticated" });
         await press(page, "Sign out of the Organization");
         await arrives(page, origin, "/organization/sign-in", out);
+      },
+    },
+  ];
+}
+
+// sidewaysScroll says whether the page scrolls sideways, which no view of any page may do.
+async function sidewaysScroll(page: Page, when: string, out: string[]): Promise<void> {
+  if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) {
+    out.push(`the page scrolls sideways ${when}`);
+  }
+}
+
+// explorerFlows check the API explorer against the contract the test server serves: find an operation, open it, try a read
+// and see the answer, keep the search and the operation through Back and a reload, ask before a change and send it after the
+// passkey check, and keep the reference for a browser that is signed out.
+function explorerFlows(origin: string): Flow[] {
+  const answer = (page: Page) => page.getByRole("group", { name: "The answer" });
+  const tryRead = async (page: Page, out: string[]) => {
+    await page.getByLabel("Find an operation").fill("server running");
+    await arrives(page, origin, "/api-explorer?q=server+running", out);
+    await page.getByRole("link", { name: "Tell whether the server is running" }).click();
+    await arrives(page, origin, "/api-explorer/getHealth", out);
+    await sees(
+      page.getByRole("heading", { level: 1, name: "Tell whether the server is running" }),
+      "the operation",
+      out,
+    );
+    await press(page, "Send the request");
+    if (await sees(answer(page), "the answer", out)) {
+      await sees(answer(page).getByText(/^200/), "the status of the answer", out);
+      await sees(answer(page).getByText("Request id"), "the request id", out);
+    }
+    await sees(page.getByText(`curl -X GET '${origin}/v1/health'`, { exact: false }), "the request as a command", out);
+  };
+  return [
+    {
+      name: "the API explorer: search, open an operation, try a read, and Back and a reload keep the place",
+      start: "/api-explorer",
+      scenario: {},
+      run: async (page, _, out) => {
+        await tryRead(page, out);
+        await page.goBack();
+        await arrives(page, origin, "/api-explorer?q=server+running", out);
+        if ((await page.getByLabel("Find an operation").inputValue()) !== "server running") {
+          out.push("Back does not bring the search back");
+        }
+        await page.goForward();
+        await arrives(page, origin, "/api-explorer/getHealth", out);
+        await page.waitForLoadState("networkidle");
+        await page.reload();
+        await sees(
+          page.getByRole("heading", { level: 1, name: "Tell whether the server is running" }),
+          "the operation after a reload",
+          out,
+        );
+      },
+    },
+    {
+      name: "the API explorer at 360 pixels: try a read",
+      start: "/api-explorer",
+      scenario: {},
+      width: 360,
+      run: async (page, _, out) => {
+        await tryRead(page, out);
+        await sidewaysScroll(page, "with the answer shown", out);
+      },
+    },
+    {
+      name: "the API explorer: a change is confirmed by name, then sent after the passkey check",
+      start: "/api-explorer/createOrganization",
+      scenario: { createOrganization: ["step_up_required"] },
+      held: { holds: true, verifies: true },
+      expected: ["/v1/operator/organizations"],
+      run: async (page, server, out) => {
+        await sees(page.getByText("Sent with your operator session."), "whose session sends it", out);
+        await press(page, "Send the request");
+        const ask = page.getByRole("dialog", { name: "Send createOrganization?" });
+        if (await sees(ask, "the question that names the change", out)) {
+          await ask.getByRole("button", { name: "Cancel" }).click();
+        }
+        if (server.refused.length > 0 || (await answer(page).count()) > 0) {
+          out.push("a change closed at the question was sent");
+        }
+        await press(page, "Send the request");
+        await page.getByRole("button", { name: "Send createOrganization" }).click();
+        await confirm(page, out);
+        if (await sees(answer(page), "the answer", out)) {
+          await sees(answer(page).getByText(/^201/), "the change made", out);
+        }
+      },
+    },
+    {
+      name: "the API explorer signed out: the reference stays, and sending asks to sign in",
+      start: "/api-explorer/listOrganizations",
+      scenario: nobody,
+      expected: [me, memberMe],
+      run: async (page, _, out) => {
+        await sees(page.getByRole("heading", { level: 2, name: "Parameters" }), "the reference", out);
+        const signIn = page.getByRole("link", { name: "Sign in as the operator" });
+        if (await sees(signIn, "the way to sign in", out)) {
+          await signIn.click();
+          await arrives(page, origin, "/sign-in?next=%2Fapi-explorer%2FlistOrganizations", out);
+        }
       },
     },
   ];
