@@ -15,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
@@ -71,6 +72,9 @@ type world struct {
 	ids     *people
 	holder  *refuser
 	ctx     context.Context
+	clk     *clock.Fake
+	rec     *records.Recorder
+	keys    *crypt.Service
 	catalog tenancy.Scope
 }
 
@@ -81,7 +85,7 @@ func newWorld(t *testing.T) *world {
 	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{holder}, Erase: true})
 	keys := crypttest.NewWith(t, crypttest.Ring(t), clk, func(c *crypt.Config) { c.Directory = keystore.NewDirectory() })
 	reg := entry.NewRegistry()
-	if err := errors.Join(access.DeclareKinds(reg), orgs.DeclareKinds(reg)); err != nil {
+	if err := errors.Join(api.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg)); err != nil {
 		t.Fatal(err)
 	}
 	catalog := wall.NewOrganization(t, cell, "catalog")
@@ -101,7 +105,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	ctx := actortest.Operator(t.Context(), uuid.New(), uuid.New())
-	return &world{t: t, cell: cell, svc: svc, ids: ids, holder: holder, ctx: ctx, catalog: catalog}
+	return &world{t: t, cell: cell, svc: svc, ids: ids, holder: holder, ctx: ctx, catalog: catalog, clk: clk, rec: rec, keys: keys}
 }
 
 // kinds counts the kinds of the committed entries of an Organization's ledger.
