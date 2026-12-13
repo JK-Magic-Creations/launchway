@@ -57,7 +57,8 @@
 //	TestJudgeReportsAComparisonThatCouldNotReadTheTreesAsItsOwnFailure  verdict TestCompare, TestDecide
 //	archtest TestJudgeAfterARunTouchesNothingARunCouldHaveWritten       gate TestIntact, TestModulesAreVerifiedFromGitAfterEachGate
 //	judge-e2e scenario readme (full gate list)                          e2e TestJudgeFullGateList
-//	judge-e2e scenarios protected, failing, attack, program, after      e2e TestJudge/protected, failing-gate, own-gate-files/*, leftover-process/*, rewrite-protected/*
+//	judge-e2e scenarios protected, failing, attack, after               e2e TestJudge/protected, failing-gate, own-gate-files/*, leftover-process/*, rewrite-protected/*
+//	judge-e2e scenario program                                          e2e TestDatabaseAProgramRunsInTheServersSandbox (on the server, not through a fixture's gate)
 //
 // Added, which the shell judge's tests lacked: e2e TestJudgeModuleCache/an edited module and a go.sum to match (go.mod
 // and go.sum for the check after each gate come from Git, so a run that rewrites them changes nothing),
@@ -65,7 +66,8 @@
 // only in a sandbox), e2e TestBothJudgesAgree, TestSandboxNoNetwork, TestSandboxSourceIsReadOnly,
 // TestSandboxTheNetworkHasTheHostsResolver, gate TestOnlyTheDeclaredGatesHaveTheNetwork, database TestAServerIsTheRunsOwn,
 // e2e TestDatabaseServerProcess (the pinned server: socket only, scram, the run's password), TestJudgeKilledLeavesNoServer
-// (SIGKILL of the judge leaves no server process).
+// (SIGKILL of the judge leaves no server process), TestSandboxMemoryLimit, TestSandboxProcessLimit, TestSandboxDiskLimit
+// (a sandbox past a limit is ended and the result names the limit; the shell judge limited only its container server).
 //
 // Where the two judges differ on purpose (each is safe: TestJudge/source-write-fails-the-gate shows a gate whose work
 // needs the write fails, and verdict TestAFailedBaseIsNeverAPassOrAPlainApproval that a failed base is only ever 1 or 4): a run that rewrites a protected file or a gate tool fails the shell judge's

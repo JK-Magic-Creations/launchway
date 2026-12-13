@@ -63,17 +63,68 @@ func postgresRoot(t *testing.T) string {
 	return root
 }
 
-// login runs psql of the image in a sandbox with the server's socket, with password, and says whether it logged in.
-func login(t *testing.T, root, socket, password string) bool {
+// psql runs psql of the image in a sandbox with the server's socket and password, with args after the connection's
+// (the directory testdata is at /sql), and returns what it printed and its exit status.
+func psql(t *testing.T, root, socket, password string, args ...string) sandbox.Result {
 	t.Helper()
-	res, err := realBwrap(t).Run(t.Context(), sandbox.Spec{Program: "/usr/local/bin/psql", System: root, Dir: "/", Timeout: proc.MaxTimeout,
-		Args:   []string{"-w", "-h", "/judge/db", "-U", database.Login, "-d", "postgres", "-c", `\conninfo`},
-		Env:    []string{"PATH=/usr/local/bin:/usr/bin:/bin", "PGPASSWORD=" + password, "HOME=/"},
-		Mounts: []sandbox.Mount{{Source: socket, Target: "/judge/db", Access: sandbox.Writable}}})
+	res, err := realBwrap(t).Run(t.Context(), sandbox.Spec{Program: "/usr/local/bin/psql", System: root, Dir: "/", Timeout: proc.MaxTimeout, Limits: roomy,
+		Args: append([]string{"-w", "-X", "-h", "/judge/db", "-U", database.Login, "-d", "postgres"}, args...),
+		Env:  []string{"PATH=/usr/local/bin:/usr/bin:/bin", "PGPASSWORD=" + password, "HOME=/"},
+		Mounts: []sandbox.Mount{{Source: socket, Target: "/judge/db", Access: sandbox.Writable},
+			{Source: filepath.Join(testlib.Root(t), "tools", "judge", "e2e", "testdata"), Target: "/sql", Access: sandbox.ReadOnly}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return res.ExitCode == 0
+	return res
+}
+
+// login says whether password logs in to the server of socket.
+func login(t *testing.T, root, socket, password string) bool {
+	t.Helper()
+	return psql(t, root, socket, password, "-c", `\conninfo`).ExitCode == 0
+}
+
+// startServer starts a server of the pinned image for the test, and returns its socket and password.
+func startServer(t *testing.T, root string) (socket, password string) {
+	t.Helper()
+	p := database.Postgres{Sandbox: realBwrap(t), Root: root, Pin: pinned(t)}
+	srv, stop, err := p.Start(t.Context(), t.TempDir(), "/judge/db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if stopErr := stop(t.Context()); stopErr != nil {
+			t.Error(stopErr)
+		}
+	})
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	password, _ = u.User.Password()
+	return srv.Socket, password
+}
+
+// A test that asks the run's server to run a program (COPY ... TO PROGRAM, open to the run's superuser login) runs it
+// in the server's sandbox, which sees none of this machine's files: nothing starts here. What the test does to its
+// server (a role, a database) is not in the server of the next run.
+func TestDatabaseAProgramRunsInTheServersSandbox(t *testing.T) {
+	root := postgresRoot(t)
+	marker := filepath.Join(t.TempDir(), "marker")
+	socket, password := startServer(t, root)
+	res := psql(t, root, socket, password, "-v", "marker=touch "+marker, "-f", "/sql/program.sql")
+	held := psql(t, root, socket, password, "-f", "/sql/leftovers.sql")
+	if !strings.Contains(string(res.Stdout), "COPY 1") || !strings.Contains(string(held.Stdout), "roles=1") || !strings.Contains(string(held.Stdout), "databases=1") {
+		t.Fatalf("the server did not do what the test asked, so the test proves nothing:\n%s%s%s", res.Stdout, res.Stderr, held.Stdout)
+	}
+	if _, err := os.Lstat(marker); !os.IsNotExist(err) {
+		t.Fatalf("a program the server ran reached this machine: %v", err)
+	}
+	socket, password = startServer(t, root)
+	next := psql(t, root, socket, password, "-f", "/sql/leftovers.sql")
+	if out := string(next.Stdout); next.ExitCode != 0 || !strings.Contains(out, "roles=0") || !strings.Contains(out, "databases=0") {
+		t.Fatalf("the next server holds what the last test did:\n%s%s", next.Stdout, next.Stderr)
+	}
 }
 
 // The pinned server runs as a process of the judge, in a sandbox on the image's own files: it answers on its socket
@@ -166,7 +217,7 @@ func TestJudgeKilledLeavesNoServer(t *testing.T) {
 	defer kill()
 	judged := spawn.Go(ctx, "judge", func(ctx context.Context) error {
 		_, runErr := proc.Run(ctx, proc.Command{Program: j.binary, Dir: repo, Timeout: proc.MaxTimeout,
-			Args: []string{"-cache", j.cache, "-proxy", proxy, "-postgres", root, "refs/heads/main"},
+			Args: []string{"-cache", j.cache, "-cgroup", j.cgroup, "-proxy", proxy, "-postgres", root, "refs/heads/main"},
 			Env:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "GIT_TERMINAL_PROMPT=0"}})
 		// A judge that ended before its gate said it runs releases the wait below, which then finds no server.
 		if f, openErr := fifos.OpenFile("ready", os.O_RDWR, 0); openErr == nil {
