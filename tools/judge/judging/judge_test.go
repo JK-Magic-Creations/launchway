@@ -23,7 +23,8 @@ const rules = `{
     "quality/",
     "tools/",
     ".gitignore",
-    "docs/"
+    "docs/",
+    ".launchway/"
   ]
 }
 `
@@ -113,10 +114,12 @@ func (f fakeDB) Start(_ context.Context, dir, _ string) (database.Server, func(c
 	if f.err != nil {
 		return database.Server{}, nil, f.err
 	}
-	return database.Server{Socket: dir, URL: "postgres:///p?host=%2Fjudge%2Fdb", TCP: "postgres://127.0.0.1:1/p"}, func(context.Context) error { return nil }, nil
+	return database.Server{Socket: dir, URL: "postgres:///p?host=%2Fjudge%2Fdb"}, func(context.Context) error { return nil }, nil
 }
 
 var errNoServer = errors.New("no server here")
+
+const pipeline = "image: docker.io/library/postgres:17.12-alpine3.23\n"
 
 type unit struct {
 	name     string
@@ -147,19 +150,22 @@ func units() []unit {
 		{name: "the probe, unchanged", probe: true, change: map[string]string{"app.txt": "two\n"}, want: 0, contains: []string{"unchanged"}},
 		{name: "the probe, changed", probe: true, change: map[string]string{"scripts/a.sh": "x\n"}, want: 0, contains: []string{"changed"}},
 		{name: "no sandbox", sandbox: sandbox.ErrMissing, change: map[string]string{"app.txt": "two\n"}, want: 1, contains: []string{"bubblewrap"}},
-		{name: "a server for the database tests", base: map[string]string{"scripts/ci/test-postgres.sh": "x\n", "Makefile": makefile + "show: ; @echo DB=$$LAUNCHWAY_TEST_POSTGRES\n"},
+		{name: "a server for the database tests", base: map[string]string{"scripts/ci/test-postgres.sh": "x\n", ".launchway/pipeline.yaml": pipeline, "Makefile": makefile + "show: ; @echo DB=$$LAUNCHWAY_TEST_POSTGRES\n"},
 			change: map[string]string{"app-check.sh": "echo \"DB=$LAUNCHWAY_TEST_POSTGRES\"\n"}, db: fakeDB{}, want: 0, contains: []string{"| DB=postgres:///p?host=%2Fjudge%2Fdb"}},
 		{name: "a trusted step that fails", base: map[string]string{"Makefile": strings.Replace(makefile, "tools: ; @mkdir -p bin/tools && touch bin/tools/x", "tools: ; @echo cannot-build >&2; exit 2", 1)},
 			change: map[string]string{"app.txt": "two\n"}, want: 1, contains: []string{"make tools", "| cannot-build"}},
 		{name: "no pinned Go", noGo: true, change: map[string]string{"app.txt": "two\n"}, want: 1, contains: []string{"judge: "}},
-		{name: "a server that does not start", base: map[string]string{"scripts/ci/test-postgres.sh": "x\n"}, change: map[string]string{"app.txt": "two\n"},
+		{name: "a server that does not start", base: map[string]string{"scripts/ci/test-postgres.sh": "x\n", ".launchway/pipeline.yaml": pipeline}, change: map[string]string{"app.txt": "two\n"},
 			db: fakeDB{err: errNoServer}, want: 1, contains: []string{"no server here"}},
+		{name: "database tests with no pinned server", base: map[string]string{"scripts/ci/test-postgres.sh": "x\n"}, change: map[string]string{"app.txt": "two\n"},
+			db: fakeDB{}, want: 1, contains: []string{"no .launchway/pipeline.yaml"}},
 	}
 }
 
-// TestTheJudgeInThisProcess runs the judge, with the real sandbox, over a small fixture for each outcome.
+// TestTheJudgeInThisProcess runs the judge over a small fixture for each outcome, with a fake sandbox that runs each
+// command on the host (the real sandbox is tested by the daily end-to-end tests).
 func TestTheJudgeInThisProcess(t *testing.T) {
-	testlib.NeedTool(t, "bwrap")
+	testlib.NeedTool(t, "make")
 	caches, err := os.UserCacheDir()
 	if err != nil {
 		t.Fatal(err)
@@ -180,12 +186,12 @@ func TestTheJudgeInThisProcess(t *testing.T) {
 			if u.noGo {
 				c.Cache, c.GoRoot, c.Archives = t.TempDir(), t.TempDir(), t.TempDir()
 			}
-			d := deps{database: u.db, stopCtx: t.Context(), sandbox: func(ctx context.Context, scratch string) (sandbox.Sandbox, error) {
+			d := deps{stopCtx: t.Context(), sandbox: func(_ context.Context, scratch string) (sandbox.Sandbox, error) {
 				if u.sandbox != nil {
 					return nil, u.sandbox
 				}
-				return sandbox.Probe(ctx, c.Bwrap, scratch)
-			}}
+				return hostSandbox{scratch: scratch}, nil
+			}, database: func(sandbox.Sandbox, string) database.Starter { return u.db }}
 			var out bytes.Buffer
 			status := judge(t.Context(), c, d, newOutput(&out, &out))
 			if status != u.want {
@@ -203,7 +209,7 @@ func TestTheJudgeInThisProcess(t *testing.T) {
 // Judge, as the command calls it, fails closed where there is no repository.
 func TestJudgeOutsideARepository(t *testing.T) {
 	var out bytes.Buffer
-	c := Config{BaseRef: "refs/heads/main", Dir: t.TempDir(), Cache: t.TempDir(), Bwrap: "bwrap", Podman: "podman"}
+	c := Config{BaseRef: "refs/heads/main", Dir: t.TempDir(), Cache: t.TempDir(), Bwrap: "bwrap"}
 	if status := Judge(t.Context(), t.Context(), c, &out, &out); status != 1 || !strings.Contains(out.String(), "judge: ") {
 		t.Fatalf("status %d:\n%s", status, out.String())
 	}

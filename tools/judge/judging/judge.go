@@ -16,8 +16,9 @@ import (
 
 // deps are what the judge runs things with: the sandbox (made by a probe that fails closed) and the database servers.
 type deps struct {
-	sandbox  func(ctx context.Context, scratch string) (sandbox.Sandbox, error)
-	database database.Starter
+	sandbox func(ctx context.Context, scratch string) (sandbox.Sandbox, error)
+	// database is the starter of a run's server, given the judge's sandbox and the release the run's tree pins.
+	database func(sb sandbox.Sandbox, pin string) database.Starter
 	// stopCtx is the context a database server is stopped with: one that a judge being stopped has not ended.
 	stopCtx context.Context
 }

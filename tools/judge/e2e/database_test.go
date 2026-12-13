@@ -1,0 +1,177 @@
+package e2e_test
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/database"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/sandbox"
+)
+
+// postgresRootVar names the root file system of the pinned PostgreSQL image on this machine, which the database
+// tests give the judge. They fail, never skip, where it is not set.
+const postgresRootVar = "LAUNCHWAY_JUDGE_POSTGRES"
+
+// pinned is the release the repository pins, which the image's programs must report.
+const pinned = "17.12"
+
+func postgresRoot(t *testing.T) string {
+	t.Helper()
+	root := os.Getenv(postgresRootVar)
+	if root == "" {
+		t.Fatalf("%s is not set: it must name the root file system of the pinned PostgreSQL image (its programs in usr/local/bin)", postgresRootVar)
+	}
+	r, err := os.OpenRoot(root)
+	if err == nil {
+		_, err = r.Stat("usr/local/bin/postgres")
+		err = errors.Join(err, r.Close())
+	}
+	if err != nil {
+		t.Fatalf("%s names no PostgreSQL image: %v", postgresRootVar, err)
+	}
+	return root
+}
+
+// login runs psql of the image in a sandbox with the server's socket, with password, and says whether it logged in.
+func login(t *testing.T, root, socket, password string) bool {
+	t.Helper()
+	res, err := realBwrap(t).Run(t.Context(), sandbox.Spec{Program: "/usr/local/bin/psql", System: root, Dir: "/", Timeout: proc.MaxTimeout,
+		Args:   []string{"-w", "-h", "/judge/db", "-U", database.Login, "-d", "postgres", "-c", `\conninfo`},
+		Env:    []string{"PATH=/usr/local/bin:/usr/bin:/bin", "PGPASSWORD=" + password, "HOME=/"},
+		Mounts: []sandbox.Mount{{Source: socket, Target: "/judge/db", Access: sandbox.Writable}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.ExitCode == 0
+}
+
+// The pinned server runs as a process of the judge, in a sandbox on the image's own files: it answers on its socket
+// with the run's password and with no other, and its stop ends it and removes its files.
+func TestDatabaseServerProcess(t *testing.T) {
+	root := postgresRoot(t)
+	p := database.Postgres{Sandbox: realBwrap(t), Root: root, Pin: pinned}
+	dir := filepath.Join(t.TempDir(), "db")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	srv, stop, err := p.Start(t.Context(), dir, "/judge/db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if stopErr := stop(t.Context()); stopErr != nil {
+			t.Error(stopErr)
+		}
+	}()
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	password, _ := u.User.Password()
+	if !login(t, root, srv.Socket, password) {
+		t.Fatal("the run's password does not log in")
+	}
+	if login(t, root, srv.Socket, "not-the-password") {
+		t.Fatal("a wrong password logged in")
+	}
+	if err = stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the server's directory outlived its stop: %v", err)
+	}
+}
+
+// A server of another release than the pin is refused before it starts.
+func TestDatabaseServerOfAnotherRelease(t *testing.T) {
+	p := database.Postgres{Sandbox: realBwrap(t), Root: postgresRoot(t), Pin: "16.0"}
+	if _, _, err := p.Start(t.Context(), t.TempDir(), "/judge/db"); !errors.Is(err, database.ErrVersion) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// serverProcesses lists the processes whose command line names the server of the run directory name.
+func serverProcesses(t *testing.T, name string) string {
+	t.Helper()
+	res, err := proc.Run(t.Context(), proc.Command{Program: "pgrep", Args: []string{"-a", "-f", "cluster_name=" + name + "|postgres: " + name + ":"},
+		Env: []string{"PATH=" + os.Getenv("PATH")}, Timeout: proc.MaxTimeout})
+	if err != nil && res.ExitCode != 1 {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(res.Stdout))
+}
+
+// A judge that is killed outright (SIGKILL: no handler of its runs) leaves no server behind: the server's sandbox
+// dies with its parent, and every process of the server with the sandbox's process namespace.
+func TestJudgeKilledLeavesNoServer(t *testing.T) {
+	j := build(t)
+	root := postgresRoot(t)
+	proxy := t.TempDir()
+	for _, f := range []string{"ready", "hold"} {
+		if err := syscall.Mkfifo(filepath.Join(proxy, f), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := lite(t, map[string]*string{"scripts/ci/test-postgres.sh": text("echo a laptop's server\n"),
+		".launchway/pipeline.yaml": text("image: docker.io/library/postgres:" + pinned + "-alpine3.23\n")})
+	// The check of the change says it runs, then waits for ever: the judge is killed while its server is up.
+	change(t, repo, map[string]string{"app-check.sh": "echo up > /judge/proxy/ready\ncat /judge/proxy/hold\n"})
+	fifos, err := os.OpenRoot(proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := fifos.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	}()
+	ctx, kill := context.WithCancel(t.Context())
+	defer kill()
+	judged := spawn.Go(ctx, "judge", func(ctx context.Context) error {
+		_, runErr := proc.Run(ctx, proc.Command{Program: j.binary, Dir: repo, Timeout: proc.MaxTimeout,
+			Args: []string{"-cache", j.cache, "-proxy", proxy, "-postgres", root, "refs/heads/main"},
+			Env:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "GIT_TERMINAL_PROMPT=0"}})
+		// A judge that ended before its gate said it runs releases the wait below, which then finds no server.
+		if f, openErr := fifos.OpenFile("ready", os.O_RDWR, 0); openErr == nil {
+			runErr = errors.Join(runErr, f.Close())
+		}
+		return runErr
+	})
+	ready := spawn.Go(t.Context(), "ready", func(context.Context) error {
+		f, openErr := fifos.Open("ready") // returns when the gate opens it to write
+		if openErr != nil {
+			return openErr
+		}
+		return f.Close()
+	})
+	if err = ready.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	dirs, err := filepath.Glob(filepath.Join(j.cache, "state.*", "db.*"))
+	if err != nil || len(dirs) != 1 {
+		t.Fatalf("the run's server directory: %q %v", dirs, err)
+	}
+	name := filepath.Base(dirs[0])
+	if serverProcesses(t, name) == "" {
+		t.Fatal("no server is running while the gate runs: the test would prove nothing")
+	}
+	kill() // proc ends a command whose context ends with SIGKILL, to the judge's process only
+	if err = judged.Wait(t.Context()); err == nil {
+		t.Fatal("the judge ended normally")
+	}
+	// The kernel ends the sandbox's processes after the judge's end, not with it: look until they are gone.
+	for range 2000 {
+		if serverProcesses(t, name) == "" {
+			return
+		}
+	}
+	t.Fatalf("a server outlived the judge:\n%s", serverProcesses(t, name))
+}

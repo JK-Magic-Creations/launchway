@@ -53,7 +53,7 @@ Each gate is a target of the same name, in this order.
 | `secrets` | `scripts/security/secrets.sh` | A secret in any branch of the history. |
 | `judge-e2e` (daily) | `scripts/ci/judge-e2e.sh` | A judge that gives another exit status than expected on one of six changes. Run by `make daily`. |
 | `real-store` (daily) | `scripts/ci/real-store.sh` | A real S3-compatible service, named by `LAUNCHWAY_TEST_S3`, that breaks a rule of the blob store. Without one it prints that it did not run and shows as skipped. Run by `make daily`. |
-| `judge-go-e2e` (daily) | `tools/judge/e2e` | A scenario of the judge in Go that ends with another status than expected, a status that differs from `judge.sh` on a fixture where the two must agree, or a full gate list that does not pass. Run by `make daily`. |
+| `judge-go-e2e` (daily) | `tools/judge/e2e` | A test of the judge in Go with the real `bwrap` and the pinned PostgreSQL server (`LAUNCHWAY_JUDGE_POSTGRES` names the image's files) that fails: the sandbox, the server, a killed judge, a scenario that ends with another status than expected, a status that differs from `judge.sh` on a fixture where the two must agree, or a full gate list that does not pass. Run by `make daily`. |
 | `test` | `go test -count=1 -race -cover` over every package except `tools/archtest` and `tools/migcheck`, then `covercheck` | A failing test; a package below the coverage floor. |
 
 ## Pinned tools

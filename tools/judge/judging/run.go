@@ -43,24 +43,25 @@ type Config struct {
 	GoRoot, Archives string
 	// Proxy is the user's module download cache, which the gates read as a module proxy; "" for none.
 	Proxy string
-	// Bwrap and Podman are the programs of the sandbox and of the database servers.
-	Bwrap, Podman string
+	// Bwrap is the sandbox program.
+	Bwrap string
+	// Postgres is the root file system of the pinned PostgreSQL image, whose programs run each run's database
+	// server; "" for none. The programs must report the release that the judged tree pins.
+	Postgres string
 }
 
 // Judge runs the judge and returns the exit status of the contract. A database server it started is stopped with
 // stop, a context that the end of ctx does not end, so that a judge being stopped still stops its servers.
 func Judge(ctx, stop context.Context, c Config, stdout, stderr io.Writer) int {
 	o := newOutput(stdout, stderr)
-	env, err := database.HostEnv()
-	if err != nil {
-		return o.die("", err)
-	}
 	d := deps{
 		sandbox: func(ctx context.Context, scratch string) (sandbox.Sandbox, error) {
 			return sandbox.Probe(ctx, c.Bwrap, scratch)
 		},
-		database: database.Podman{Program: c.Podman, Env: env},
-		stopCtx:  stop,
+		database: func(sb sandbox.Sandbox, pin string) database.Starter {
+			return database.Postgres{Sandbox: sb, Root: c.Postgres, Pin: pin}
+		},
+		stopCtx: stop,
 	}
 	return judge(ctx, c, d, o)
 }

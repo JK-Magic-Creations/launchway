@@ -58,7 +58,7 @@ func parse(args []string, errOut io.Writer) (judging.Config, error) {
 	fs.StringVar(&c.Archives, "archives", filepath.Join(caches, "launchway-judge", "toolchain-dl"), "the directory of official Go archives")
 	fs.StringVar(&c.Proxy, "proxy", filepath.Join(home, "go", "pkg", "mod", "cache", "download"), "the module download cache the gates read")
 	fs.StringVar(&c.Bwrap, "bwrap", "bwrap", "the bubblewrap program")
-	fs.StringVar(&c.Podman, "podman", "podman", "the podman program")
+	fs.StringVar(&c.Postgres, "postgres", "", "the root file system of the pinned PostgreSQL image, whose programs run each run's database server")
 	if err := fs.Parse(args); err != nil {
 		return judging.Config{}, err
 	}

@@ -1,0 +1,97 @@
+package judging
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/sandbox"
+)
+
+// hostSandbox is a fake sandbox: it runs a Spec's command on the host, with no isolation at all, in a directory
+// where each mount of the Spec is a link to its host directory (an overlay's lower tree is copied into its upper one)
+// and every path under /judge in the command, its directory and its environment is rewritten into that directory.
+// It lets the judge's own logic be tested where there is no sandbox program; what the sandbox keeps out is tested
+// with the real one, in the daily end-to-end tests. The go command is answered, not run: the fixtures require no
+// module, and go leaves a process behind (its telemetry) that only a real sandbox ends.
+type hostSandbox struct{ scratch string }
+
+func (h hostSandbox) Run(ctx context.Context, spec sandbox.Spec) (res sandbox.Result, err error) {
+	if spec.Program == "go" {
+		return res, nil
+	}
+	if err = sandbox.MakeMountPoints(spec); err != nil {
+		return res, err
+	}
+	view, err := os.MkdirTemp(h.scratch, "view.")
+	if err != nil {
+		return res, err
+	}
+	defer func() {
+		if rmErr := sandbox.RemoveAll(view); err == nil {
+			err = rmErr
+		}
+	}()
+	if err = link(view, spec); err != nil {
+		return res, err
+	}
+	in := func(s string) string { return strings.ReplaceAll(s, "/judge/", view+"/judge/") }
+	env := make([]string, len(spec.Env))
+	for i, e := range spec.Env {
+		env[i] = in(e)
+	}
+	args := make([]string, len(spec.Args))
+	for i, a := range spec.Args {
+		args[i] = in(a)
+	}
+	program := spec.Program
+	if strings.HasPrefix(program, "/judge/") {
+		program = in(program)
+	}
+	timeout := min(spec.Timeout, proc.MaxTimeout)
+	if timeout <= 0 {
+		timeout = time.Minute
+	}
+	out, runErr := proc.Run(ctx, proc.Command{Program: program, Args: args, Env: env, Dir: in(spec.Dir + "/"), Timeout: timeout})
+	res = sandbox.Result{Stdout: out.Stdout, Stderr: out.Stderr, ExitCode: out.ExitCode}
+	if runErr != nil && out.ExitCode <= 0 {
+		return res, runErr
+	}
+	return res, nil
+}
+
+// link makes, under view, each mount point of the Spec a link to its host directory, a parent before what is
+// mounted inside it.
+func link(view string, spec sandbox.Spec) error {
+	type point struct{ target, host string }
+	var points []point
+	for _, m := range spec.Mounts {
+		points = append(points, point{m.Target, m.Source})
+	}
+	for _, o := range spec.Overlays {
+		if err := os.CopyFS(o.Upper, os.DirFS(o.Lower)); err != nil {
+			return err
+		}
+		points = append(points, point{o.Target, o.Upper})
+	}
+	slices.SortStableFunc(points, func(a, b point) int {
+		return strings.Count(filepath.Clean(a.target), "/") - strings.Count(filepath.Clean(b.target), "/")
+	})
+	for _, p := range points {
+		at := filepath.Join(view, p.target)
+		if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
+			return err
+		}
+		if err := os.Remove(at); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err := os.Symlink(p.host, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}

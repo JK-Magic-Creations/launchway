@@ -124,13 +124,29 @@ func TestJudgeModuleCache(t *testing.T) {
 }
 
 // Every run of gates that needs a database server gets its own, started by the judge with a password it made; the
-// verdict run and the change's own run never share one. Where the machine cannot start one, the judge fails closed.
+// verdict run and the change's own run never share one. Where the machine cannot start one, or its programs are not
+// the pinned release, the judge fails closed.
 func TestJudgeDatabase(t *testing.T) {
-	testlib.NeedTool(t, "podman")
 	j := build(t)
-	repo := lite(t, map[string]*string{"scripts/ci/test-postgres.sh": text("echo a laptop's server\n")})
+	root := postgresRoot(t)
+	pipeline := "image: docker.io/library/postgres:" + pinned + "-alpine3.23\n"
+	repo := lite(t, map[string]*string{"scripts/ci/test-postgres.sh": text("echo a laptop's server\n"), ".launchway/pipeline.yaml": &pipeline})
 	change(t, repo, map[string]string{"docs/note.md": "x\n", "app-check.sh": "echo \"DB=$LAUNCHWAY_TEST_POSTGRES\"\n"})
-	r := j.run(t, repo, nil)
+	for name, c := range map[string]struct {
+		flags []string
+		want  string
+	}{
+		"no server":       {nil, "give their directory with -postgres"},
+		"another release": {[]string{"-postgres", root}, "not the pinned release"},
+	} {
+		other := lite(t, map[string]*string{"scripts/ci/test-postgres.sh": text("x\n"), ".launchway/pipeline.yaml": text(strings.Replace(pipeline, pinned, "16.0", 1))})
+		if name == "no server" {
+			other = repo
+		}
+		change(t, other, map[string]string{"docs/other.md": "x\n"})
+		check(t, scenario{code: 1, wants: []string{c.want}}, j.run(t, other, nil, c.flags...))
+	}
+	r := j.run(t, repo, nil, "-postgres", root)
 	check(t, scenario{code: 3, wants: []string{"| docs/note.md"}}, r)
 	urls := regexp.MustCompile(`\| DB=postgres://judge:([0-9a-f]{64})@/postgres\?host=%2Fjudge%2Fdb&sslmode=disable`).FindAllStringSubmatch(r.output, -1)
 	// the check of the change runs in the first gate of each of the two runs

@@ -59,8 +59,12 @@ func (j *judgement) runGates(ctx context.Context, s runSpec) (results []gate.Res
 		if err != nil {
 			return nil, err
 		}
+		pin, err := j.databasePin(ctx, s.entries)
+		if err != nil {
+			return nil, err
+		}
 		var stop func(context.Context) error
-		if srv, stop, err = j.d.database.Start(ctx, dir, gate.DatabaseIn); err != nil {
+		if srv, stop, err = j.d.database(j.sb, pin).Start(ctx, dir, gate.DatabaseIn); err != nil {
 			return nil, err
 		}
 		defer func() { err = errors.Join(err, stop(j.d.stopCtx)) }()
@@ -72,7 +76,7 @@ func (j *judgement) runGates(ctx context.Context, s runSpec) (results []gate.Res
 	}
 	for _, g := range gates {
 		j.o.out.Println("== " + verdict.Safe(g))
-		r.Env = append(slices.Clone(base), databaseEnv(srv, g)...)
+		r.Env = append(slices.Clone(base), databaseEnv(srv)...)
 		res, err := r.Gate(ctx, g)
 		if err != nil {
 			return results, err
@@ -195,14 +199,26 @@ func joinLines(lines []string) string {
 	return out
 }
 
-// databaseEnv names the run's server to a gate: on its port to a gate that shares the host's network (test, whose
-// client then sees a connection the server ends as it does in the pipeline), and on its socket to any other.
-func databaseEnv(srv database.Server, g string) []string {
-	switch {
-	case srv.URL == "":
+// databaseEnv names the run's server to every gate, on its socket.
+func databaseEnv(srv database.Server) []string {
+	if srv.URL == "" {
 		return nil
-	case gate.NeedsNetwork(g) && srv.TCP != "":
-		return []string{"LAUNCHWAY_TEST_POSTGRES=" + srv.TCP}
 	}
 	return []string{"LAUNCHWAY_TEST_POSTGRES=" + srv.URL}
+}
+
+// pipelineFile pins, in its test service's image, the release of the run's database server.
+const pipelineFile = ".launchway/pipeline.yaml"
+
+// databasePin is the PostgreSQL release that the run's tree pins, read from its Git objects.
+func (j *judgement) databasePin(ctx context.Context, entries []export.Entry) (string, error) {
+	i := slices.IndexFunc(entries, func(e export.Entry) bool { return e.Path == pipelineFile })
+	if i < 0 {
+		return "", errors.New("the tree has database tests but no " + pipelineFile + " to pin the server's release")
+	}
+	b, err := j.repo.Blob(ctx, entries[i].Object)
+	if err != nil {
+		return "", err
+	}
+	return database.PinFrom(b)
 }

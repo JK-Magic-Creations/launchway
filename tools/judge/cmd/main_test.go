@@ -18,11 +18,11 @@ func TestArgumentsAreRefusedWithTheUsage(t *testing.T) {
 
 func TestTheFlagsReachTheJudge(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "none")
-	c, err := parse([]string{"-protected-changed", "-cache", "/c", "-proxy", missing, "-bwrap", "/b", "-podman", "/p", "refs/heads/main"}, &bytes.Buffer{})
+	c, err := parse([]string{"-protected-changed", "-cache", "/c", "-proxy", missing, "-bwrap", "/b", "-postgres", "/p", "refs/heads/main"}, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.Probe || c.Cache != "/c" || c.Proxy != "" || c.Bwrap != "/b" || c.Podman != "/p" || c.BaseRef != "refs/heads/main" || c.Dir == "" {
+	if !c.Probe || c.Cache != "/c" || c.Proxy != "" || c.Bwrap != "/b" || c.Postgres != "/p" || c.BaseRef != "refs/heads/main" || c.Dir == "" {
 		t.Fatalf("%+v", c)
 	}
 	proxy := t.TempDir()
