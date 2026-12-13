@@ -131,10 +131,12 @@ func newSealedReader(where string, stmt *pg.Node, model *Model) *sealedReader {
 			r.fromDerived = true
 			if n.Alias != nil {
 				r.derived[n.Alias.Aliasname] = true
+				r.renames(n.Alias.Aliasname, n.Alias.Colnames, n.Subquery)
 			}
 		case *pg.CommonTableExpr:
 			mark(n.Ctequery)
 			r.derived[n.Ctename] = true
+			r.renames(n.Ctename, n.Aliascolnames, n.Ctequery)
 		case *pg.SubLink:
 			mark(n.Subselect)
 		case *pg.RangeFunction:
@@ -146,6 +148,23 @@ func newSealedReader(where string, stmt *pg.Node, model *Model) *sealedReader {
 	})
 	visit(stmt.ProtoReflect(), r.relation)
 	return r
+}
+
+// renames refuses a list of column names given to a derived table or a CTE that reads a table with a protected column: the rule
+// does not follow a column through such a list, so a protected column renamed by one would no longer be seen as one.
+func (r *sealedReader) renames(name string, colnames []*pg.Node, query *pg.Node) {
+	if len(colnames) == 0 || query == nil {
+		return
+	}
+	reads := false
+	visit(query.ProtoReflect(), func(m protoreflect.ProtoMessage) {
+		if v, ok := m.(*pg.RangeVar); ok && r.hasProtected(relKey(v)) {
+			reads = true
+		}
+	})
+	if reads {
+		r.add("%s is given a list of column names over a table with a protected column: a protected column renamed so is no longer seen as one; name the columns as they are", name)
+	}
 }
 
 // relation notes a table the statement reads: whether it names a derived table, and the names by which its whole row is reached
@@ -160,6 +179,9 @@ func (r *sealedReader) relation(m protoreflect.ProtoMessage) {
 			r.rows[n.Relname] = true
 			if n.Alias != nil {
 				r.rows[n.Alias.Aliasname] = true
+				if len(n.Alias.Colnames) > 0 {
+					r.add("%s is given a list of column names (%s AS %s(...)): a protected column renamed so is no longer seen as one; name the columns of a table with a protected column as they are", relKey(n), relKey(n), n.Alias.Aliasname)
+				}
 			}
 		}
 	case *pg.SelectStmt:
