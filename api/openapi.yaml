@@ -1456,7 +1456,7 @@ paths:
                     cell: main
                     facts:
                       - name: reason
-                        value: owner_request
+                        value: security
                     id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
                     kind: organization.suspend
                     organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
