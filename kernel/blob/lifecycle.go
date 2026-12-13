@@ -66,7 +66,9 @@ type ContentScopes interface {
 }
 
 // errNoContentScopes refuses a content scope when the part was made without an authority over them.
-func errNoContentScopes() error { return fmt.Errorf("%w: content scopes need Config.ContentScopes", ErrInvalid) }
+func errNoContentScopes() error {
+	return fmt.Errorf("%w: content scopes need Config.ContentScopes", ErrInvalid)
+}
 
 // The holders of a hold: the Organization (customer) or the platform.
 const (
