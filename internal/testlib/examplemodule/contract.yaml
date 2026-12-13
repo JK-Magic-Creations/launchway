@@ -15,6 +15,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found, organization_suspended]
       parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
