@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
@@ -466,4 +467,74 @@ func TestTheTrustedProxiesAreReadAsNetworksAndABadOneIsRefused(t *testing.T) {
 	if _, err = parseProxies("10.0.0.1"); err == nil {
 		t.Error("an address with no prefix length was accepted")
 	}
+}
+
+// namedPart is a participant that keeps nothing, under a name of the server's participants: a deletion begun with it records
+// the names the server has, so the server's sweep may finish it.
+type namedPart struct{ name string }
+
+func (p namedPart) Name() string                                        { return p.name }
+func (namedPart) Refuse(context.Context, tenancy.Scope) error           { return nil }
+func (namedPart) Erase(context.Context, *tenancy.Erasure) (bool, error) { return true, nil }
+
+func TestTheRunningServerSweepsAnOrganizationThatIsBeingDeleted(t *testing.T) {
+	rounds := make(chan string, 64)
+	r := start(t, wiring{authenticator: bearer{}, authorizer: allowAll{}, sweepEvery: time.Second, round: func(name string) {
+		select {
+		case rounds <- name:
+		default:
+		}
+	}})
+	defer func() {
+		r.stop()
+		if code := <-r.done; code != 0 {
+			t.Errorf("the server stopped with %d", code)
+		}
+	}()
+	pool, err := data.Open(t.Context(), data.Config{URL: r.setup.url, Name: "sweep-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	clk := clock.NewFake(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC))
+	ring, err := crypt.LoadKeyring(r.setup.keyring)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := crypt.New(crypt.Config{Provider: ring, Store: keystore.New(), Refs: crypt.FixedRef(keyRef), Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cell, err := admin.New(admin.Config{Name: "main", Pool: pool, Clock: clk, Participants: []tenancy.Participant{keys.Participant(), namedPart{name: blob.ParticipantName}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	org, err := cell.GetBySlug(t.Context(), "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cell.BeginDeletion(t.Context(), org.ID()); err != nil {
+		t.Fatal(err)
+	}
+	// Each look at the schedules is a chance for the sweep, which runs at most once a second; the server is given thirty of
+	// them, counted by its own looks and not by a clock of the test.
+	for looked := 0; looked < 30; {
+		select {
+		case name := <-rounds:
+			if name != "schedules" {
+				continue
+			}
+			looked++
+			got, err := cell.GetByID(t.Context(), org.ID())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.State() == tenancy.Deleted {
+				return
+			}
+		case <-t.Context().Done():
+			t.Fatal("the test ended before the sweep")
+		}
+	}
+	t.Fatal("the server never swept the Organization that is being deleted")
 }

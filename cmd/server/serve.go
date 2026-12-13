@@ -73,6 +73,8 @@ type wiring struct {
 	clock clock.Clock
 	// round, when set, is told each trip the job queue makes to the database on its own account (operate.Observer.Round).
 	round func(name string)
+	// sweepEvery, when set, replaces how often deleted Organizations are swept (sweepEvery).
+	sweepEvery time.Duration
 }
 
 // hooks are the authenticator and the authorizer: the identity part's, unless the wiring gives others.
@@ -234,7 +236,8 @@ type participantsFunc func(keys *crypt.Service, store tenancy.Participant) []ten
 
 // compose builds the parts in the order each needs the one before: the key service (checked by wrapping and unwrapping a key), the
 // cell with its participants and its erase login, the ledger (refused when fewer than three months of it are left ahead), the blob
-// part, and the job queue with the jobs of the API part and the blob part and the daily check of the ledger's months. Last, every blob store is checked by doing; a store that fails refuses the start.
+// part, and the job queue with the jobs of the API part and the blob part, the sweep of deleted Organizations and the daily check of
+// the ledger's months. Last, every blob store is checked by doing; a store that fails refuses the start.
 func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, pool, erase *data.Pool, participantsOf participantsFunc,
 	stores *blob.Stores, w wiring) (*parts, error) {
 	ring, err := crypt.LoadKeyring(a.keyringFile)
@@ -276,7 +279,11 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 		return nil, fmt.Errorf("the blob part: %w", err)
 	}
 	jobReg := operate.NewRegistry()
-	if err = registerJobs(jobReg, clk, log, rec, svc); err != nil {
+	every := sweepEvery
+	if w.sweepEvery > 0 {
+		every = w.sweepEvery
+	}
+	if err = registerJobs(jobReg, cell, every, clk, log, rec, svc); err != nil {
 		return nil, err
 	}
 	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: jobReg, Crypt: keys, Clock: clk, Observer: jobsLog{log: log, round: w.round}})
@@ -291,14 +298,18 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, queue: queue, blob: svc}, nil
 }
 
-// registerJobs registers what the job queue runs: the API part's jobs, the blob part's, and the daily check of the months ahead of
-// the ledger, a schedule of the cell: one server runs it each day, however many run.
-func registerJobs(reg *operate.Registry, clk clock.Clock, log *slog.Logger, rec *records.Recorder, svc *blob.Service) error {
+// registerJobs registers what the job queue runs: the API part's jobs, the blob part's, the sweep that carries on the deletion of
+// Organizations, and the daily check of the months ahead of the ledger. The last two are schedules of the cell: one server runs each
+// in each period, however many run.
+func registerJobs(reg *operate.Registry, cell *admin.Cell, every time.Duration, clk clock.Clock, log *slog.Logger, rec *records.Recorder, svc *blob.Service) error {
 	if err := api.RegisterJobs(jobs.RegistryOf(reg), clk, 0); err != nil {
 		return fmt.Errorf("the API part's jobs: %w", err)
 	}
 	if err := svc.Register(jobs.RegistryOf(reg)); err != nil {
 		return fmt.Errorf("the blob part's jobs: %w", err)
+	}
+	if err := operate.SweepDeletions(reg, cell, every); err != nil {
+		return fmt.Errorf("the sweep of deleted Organizations: %w", err)
 	}
 	return reg.Every(horizonName, horizonEvery, func(ctx context.Context, _ operate.Lease) error {
 		checkHorizon(ctx, log, rec)
@@ -327,6 +338,9 @@ func openPools(ctx context.Context, a serveArgs) (*data.Pool, *data.Pool, error)
 	}
 	return pool, erase, nil
 }
+
+// sweepEvery is how often the deletion of Organizations is carried on (operate.SweepDeletions).
+const sweepEvery = time.Minute
 
 // horizonName is the name of the schedule of the daily check of the ledger's months.
 const horizonName = "records.horizon"
