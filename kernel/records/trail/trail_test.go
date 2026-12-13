@@ -80,7 +80,7 @@ func seed(w *world) seeded {
 func isNewest(e trail.Entry, id uuid.UUID) bool {
 	return e.ID == id && e.Kind == "api.denied_count" && e.Outcome == "succeeded" && e.Actor.Kind == "person" && e.Actor.Ref != nil &&
 		e.Target.Kind == "organization" && len(e.Sum) == 64 && !e.HasPrivate && len(e.Facts) == 3 && e.Facts[0].Name == "count" &&
-		string(e.Facts[0].Value) == "3"
+		e.Facts[0].Value == "3" && e.Facts[1].Name == "from" && e.Facts[1].Value == "2027-05-01T00:00:00Z"
 }
 
 // recordedAs reports whether the entry of a read names the operation, its target, the caller and the request.
@@ -270,7 +270,7 @@ func TestPrivateFieldsAreNeverListedAndOpenWithTheirOwnPermissionAsARecordedRead
 	}
 	before := len(w.recordedReads(w.acme))
 	r := w.get("/v1/organizations/acme/audit-trail/"+kept.String()+"/private", "exporter")
-	if !opensAs(r, kept, pid("someone"), `"someone@example.com"`) {
+	if !opensAs(r, kept, pid("someone"), "someone@example.com") {
 		t.Fatalf("opened %d %s", r.status, r.body)
 	}
 	reads := w.recordedReads(w.acme)
@@ -292,7 +292,7 @@ func opensAs(r reply, id, subject uuid.UUID, email string) bool {
 		return false
 	}
 	return opened.Entry == id && opened.Subject != nil && *opened.Subject == subject && len(opened.Fields) == 1 &&
-		opened.Fields[0].Name == "email" && string(opened.Fields[0].Value) == email
+		opened.Fields[0].Name == "email" && opened.Fields[0].Value == email
 }
 
 func TestEachWayPrivateFieldsCannotBeOpenedIsItsOwnAnswerAndNotARead(t *testing.T) {

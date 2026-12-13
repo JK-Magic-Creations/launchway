@@ -51,7 +51,7 @@ Thirteen months can be searched: the month of the server's time and the twelve b
 
 ## Answers
 
-`AuditEntryPage` and `InstallationEntryPage` have `items`, `next_cursor` (null on the last page) and `searchable_from`.
+`AuditEntryPage` and `InstallationEntryPage` have `items`, `next_cursor` (left out on the last page) and `searchable_from`.
 
 | `AuditEntry` field | Content |
 |---|---|
@@ -61,13 +61,13 @@ Thirteen months can be searched: the month of the server's time and the twelve b
 | `actor` | `kind`, `ref` (left out for the system), `on_behalf_of`, `via`, `token` (the id of the credential, never its value): opaque ids, never names |
 | `target` | `kind` and `id` of what the entry is about |
 | `operation`, `request` | The call that wrote the entry, when there was one |
-| `facts` | A list of `name` and `value` (a string, an integer or a boolean; an id or a time is a string), in the order of their names |
+| `facts` | A list of `name` and `value`, in the order of their names; the value is text, of the type the kind declares (an integer or a boolean as its JSON text) |
 | `has_private` | Whether the entry has private fields; they are never in a list or an entry |
 | `sum` | The SHA-256 of the entry in its canonical form, in hexadecimal |
 
 An `InstallationEntry` has `id`, `time`, `recorded_at`, `cell`, `kind`, `actor` (`kind` `system` or `operator`, and the operator's `ref`), `organization` (when the work was about one), `facts` and `sum`.
 
-`AuditPrivate` has `entry`, `subject` (the id of the person the fields are about, or null) and `fields`, a list of `name` and `value`. The fields are returned only after they match the commitment the entry keeps; fields that do not are an `internal_error`, logged without their content.
+`AuditPrivate` has `entry`, `subject` (the id of the person the fields are about, left out when the writer did not say) and `fields`, a list of `name` and `value` as text. The fields are returned only after they match the commitment the entry keeps; fields that do not are an `internal_error`, logged without their content.
 
 `AuditKinds` has `items`, each a `kind`, its `explain` sentence and its `facts` (`name` and `type`: `string`, `int`, `bool`, `uuid` or `time`), in the order of their names.
 

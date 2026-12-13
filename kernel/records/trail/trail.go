@@ -94,7 +94,7 @@ func (m Module) Register(r *api.Registry) error {
 // EntryPage is a page of the audit trail of an Organization.
 type EntryPage struct {
 	Items          []Entry   `json:"items"`
-	NextCursor     *string   `json:"next_cursor"`
+	NextCursor     *string   `json:"next_cursor,omitempty"`
 	SearchableFrom time.Time `json:"searchable_from"`
 }
 
@@ -131,14 +131,14 @@ type Target struct {
 
 // Fact is one fact of an entry, or one private field.
 type Fact struct {
-	Name  string          `json:"name"`
-	Value json.RawMessage `json:"value"`
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // Private is the private fields of one entry, opened.
 type Private struct {
 	Entry   uuid.UUID  `json:"entry"`
-	Subject *uuid.UUID `json:"subject"`
+	Subject *uuid.UUID `json:"subject,omitempty"`
 	Fields  []Fact     `json:"fields"`
 }
 
@@ -163,7 +163,7 @@ type FactSpec struct {
 // InstallationPage is a page of the installation's trail.
 type InstallationPage struct {
 	Items          []InstallationEntry `json:"items"`
-	NextCursor     *string             `json:"next_cursor"`
+	NextCursor     *string             `json:"next_cursor,omitempty"`
 	SearchableFrom time.Time           `json:"searchable_from"`
 }
 
@@ -490,7 +490,7 @@ func installationEntryOf(e tenancy.TrailEntry) (InstallationEntry, error) {
 }
 
 // factsOf turns the canonical JSON object of facts into the list the answer shows, in the order of their names (the canonical
-// order). Every value is a string, an integer or a boolean.
+// order). A string is shown as it is; any other value (an integer, a boolean) as its canonical JSON text.
 func factsOf(canonical []byte) ([]Fact, error) {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(canonical, &obj); err != nil {
@@ -498,7 +498,13 @@ func factsOf(canonical []byte) ([]Fact, error) {
 	}
 	out := make([]Fact, 0, len(obj))
 	for name, v := range obj {
-		out = append(out, Fact{Name: name, Value: v})
+		text := string(v)
+		if len(v) > 0 && v[0] == '"' {
+			if err := json.Unmarshal(v, &text); err != nil {
+				return nil, fmt.Errorf("trail: the fact %q: %w", name, err)
+			}
+		}
+		out = append(out, Fact{Name: name, Value: text})
 	}
 	slices.SortFunc(out, func(a, b Fact) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil

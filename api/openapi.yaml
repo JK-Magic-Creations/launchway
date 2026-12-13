@@ -1463,7 +1463,6 @@ paths:
                     recorded_at: "2027-03-04T10:15:00.120001Z"
                     sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
                     time: "2027-03-04T10:15:00.123456Z"
-                next_cursor: null
                 searchable_from: "2026-04-01T00:00:00Z"
         "400":
           $ref: '#/components/responses/BadRequest'
@@ -2140,17 +2139,15 @@ paths:
                     facts: []
                     has_private: false
                     id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
-                    kind: api.call
-                    operation: echo
+                    kind: api.read
                     outcome: succeeded
                     recorded_at: "2027-03-04T10:15:00.120001Z"
                     request: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
                     sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
                     target:
-                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
-                      kind: organization
+                      id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0f
+                      kind: records.entry
                     time: "2027-03-04T10:15:00.123456Z"
-                next_cursor: null
                 searchable_from: "2026-04-01T00:00:00Z"
         "400":
           $ref: '#/components/responses/BadRequest'
@@ -2200,15 +2197,14 @@ paths:
                 facts: []
                 has_private: false
                 id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
-                kind: api.denied
-                operation: echo
-                outcome: denied
+                kind: api.read
+                outcome: succeeded
                 recorded_at: "2027-03-04T10:15:00.120001Z"
                 request: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
                 sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
                 target:
-                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
-                  kind: organization
+                  id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0f
+                  kind: records.entry
                 time: "2027-03-04T10:15:00.123456Z"
         "404":
           $ref: '#/components/responses/NotFound'
@@ -3065,7 +3061,6 @@ components:
       description: A page of the audit trail of an Organization, newest first.
       required:
         - items
-        - next_cursor
         - searchable_from
       type: object
       additionalProperties: false
@@ -3076,10 +3071,8 @@ components:
           items:
             $ref: '#/components/schemas/AuditEntry'
         next_cursor:
-          description: The cursor of the next page, or null on the last page.
-          type:
-            - string
-            - "null"
+          description: The cursor of the next page; left out on the last page.
+          type: string
         searchable_from:
           description: The first moment that can be searched now; the months before it are archived.
           type: string
@@ -3096,11 +3089,8 @@ components:
           description: The name the kind declares.
           type: string
         value:
-          description: The value, of the type the kind declares (an id or a time is a string).
-          oneOf:
-            - type: string
-            - type: integer
-            - type: boolean
+          description: The value as text, of the type the kind declares (listAuditKinds); an integer or a boolean as its JSON text.
+          type: string
     AuditFactSpec:
       description: One fact a kind declares.
       required:
@@ -3157,7 +3147,6 @@ components:
       description: The private fields of one entry, opened.
       required:
         - entry
-        - subject
         - fields
       type: object
       additionalProperties: false
@@ -3172,10 +3161,9 @@ components:
           items:
             $ref: '#/components/schemas/AuditFact'
         subject:
-          description: The id of the person the fields are about, when the writer said; null otherwise.
-          type:
-            - string
-            - "null"
+          description: The id of the person the fields are about; left out when the writer did not say.
+          type: string
+          format: uuid
     AuditTarget:
       description: What the entry is about.
       required:
@@ -3517,7 +3505,6 @@ components:
       description: A page of the installation's trail, newest first.
       required:
         - items
-        - next_cursor
         - searchable_from
       type: object
       additionalProperties: false
@@ -3528,10 +3515,8 @@ components:
           items:
             $ref: '#/components/schemas/InstallationEntry'
         next_cursor:
-          description: The cursor of the next page, or null on the last page.
-          type:
-            - string
-            - "null"
+          description: The cursor of the next page; left out on the last page.
+          type: string
         searchable_from:
           description: The first moment that can be searched now; the months before it are archived.
           type: string
