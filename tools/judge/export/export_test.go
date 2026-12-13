@@ -194,6 +194,9 @@ func TestOpenCopiesTheHistoryAndNeverReadsTheSourceAgain(t *testing.T) {
 	if err != nil || !ok || string(text) != "one\n" {
 		t.Fatalf("show: %q %v %v", text, ok, err)
 	}
+	if blob, err := r.Blob(t.Context(), entries[1].Object); err != nil || string(blob) != "two\nlines\n" {
+		t.Fatalf("blob: %q %v", blob, err)
+	}
 	if _, ok, err := r.Show(t.Context(), base, "blob.dat"); err != nil || ok {
 		t.Fatalf("a missing file: %v %v", ok, err)
 	}
@@ -280,5 +283,37 @@ func TestWorkingTreeOfTheProbe(t *testing.T) {
 	entries, err := src.Tree(t.Context(), tree)
 	if err != nil || !slices.ContainsFunc(entries, func(e export.Entry) bool { return e.Path == "scripts/new.sh" }) {
 		t.Fatalf("the untracked file is not in the tree: %v %v", entries, err)
+	}
+}
+
+// A file of a revision is read from the source and from the judge's repository; a missing one is no error, and a
+// failing git command names itself and what git printed.
+func TestReadingFilesAndObjects(t *testing.T) {
+	r, dir, base, head := open(t)
+	src := export.Source{Git: gitter(t), Dir: dir}
+	if text, ok, err := src.Show(t.Context(), head, "app.txt"); err != nil || !ok || string(text) != "two\nlines\n" {
+		t.Fatalf("source show: %q %v %v", text, ok, err)
+	}
+	if _, ok, err := src.Show(t.Context(), base, "missing.txt"); err != nil || ok {
+		t.Fatalf("source show of a missing file: %v %v", ok, err)
+	}
+	if id, ok, err := r.Object(t.Context(), head, "scripts"); err != nil || !ok || len(id) != 40 {
+		t.Fatalf("object: %q %v %v", id, ok, err)
+	}
+	if _, ok, err := r.Object(t.Context(), head, "missing"); err != nil || ok {
+		t.Fatalf("object of a missing path: %v %v", ok, err)
+	}
+}
+
+// A failing git command names itself and what git printed; a directory that is no repository does not open.
+func TestAFailingGitCommand(t *testing.T) {
+	r, _, base, head := open(t)
+	_, err := r.Tree(t.Context(), "no-such-revision")
+	var gitErr *export.GitError
+	if !errors.As(err, &gitErr) || errors.Unwrap(gitErr) == nil || !slices.Contains(gitErr.Args, "ls-tree") || gitErr.Stderr == "" {
+		t.Fatalf("a failing git command: %v", err)
+	}
+	if _, err := export.Open(t.Context(), export.Source{Git: gitter(t), Dir: t.TempDir()}, t.TempDir(), base, head); err == nil {
+		t.Fatal("a directory that is no repository opened")
 	}
 }

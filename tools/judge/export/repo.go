@@ -71,6 +71,12 @@ func (r *Repo) Show(ctx context.Context, rev, path string) ([]byte, bool, error)
 	return out, err == nil, err
 }
 
+// Blob is the content of a file object, as an Entry names it.
+func (r *Repo) Blob(ctx context.Context, object string) ([]byte, error) {
+	out, _, err := r.do(ctx, nil, "cat-file", "blob", object)
+	return out, err
+}
+
 // Object is the name of the object at path in a revision (a tree for a directory), and whether there is one.
 func (r *Repo) Object(ctx context.Context, rev, path string) (string, bool, error) {
 	out, exited, err := r.do(ctx, nil, "rev-parse", "--verify", "--quiet", rev+":"+path)
