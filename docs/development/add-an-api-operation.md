@@ -29,7 +29,7 @@ An operation is a path, a method, a contract entry and a handler. The contract e
 6. **Bind it in `Register`.** Add the call to the module's `Register`. An id that is empty or already bound is `ErrRegistry`.
 7. **Make sure the module is run.** `cmd/server` lists the modules in `modules()`.
 8. **Regenerate the committed contract.** Run `go run ./cmd/server contract > api/openapi.yaml`, then `make generate` to write the web client from it (`web/src/api/contract.gen.ts`, committed), and review both diffs.
-9. **Write the tests.** Test the handler with the example and the refusals of its contract, and, if it writes, test that a change leaves its entry: run the server with `recordtest.Memory()` (internal/testlib/recordtest) as its `Recorder`, and give a test of a handler an actor with `internal/testlib/actortest`.
+9. **Write the tests.** Test the handler with the example and the refusals of its contract, and, if it writes, test that a change leaves its entry: run the server with the in-memory recorder `Memory()` of `internal/testlib/recordtest` as its `Recorder`, and give a test of a handler an actor with `internal/testlib/actortest`.
 
 ### For a list
 
