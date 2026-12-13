@@ -21,6 +21,7 @@ const base = process.env.DOCS_BASE || '/launchway/'
 
 const referenceItems = [
   { text: "Reference", link: '/reference/' },
+  { text: "Run the server", link: '/reference/run-the-server' },
   { text: "Configuration", link: '/reference/configuration' },
   { text: "Limits", link: '/reference/limits' },
   { text: "Errors", link: '/reference/errors' },
