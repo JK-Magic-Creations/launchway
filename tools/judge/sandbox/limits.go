@@ -255,7 +255,12 @@ func (g *cgroup) Release(context.Context) error {
 
 // untilEmpty waits until the cgroup has no process left: the kernel signals each change of cgroup.events to inotify,
 // and the wait for the next one is bounded by releaseTimeout.
-func untilEmpty(dir string) (err error) {
+func untilEmpty(dir string) error {
+	return waitEmpty(dir, func() (string, error) { return readIn(dir, "cgroup.events") })
+}
+
+// waitEmpty is untilEmpty, with read the reading of cgroup.events, made after the watch is in place.
+func waitEmpty(dir string, read func() (string, error)) (err error) {
 	fd, err := syscall.InotifyInit1(syscall.IN_CLOEXEC)
 	if err != nil {
 		return err
@@ -274,7 +279,7 @@ func untilEmpty(dir string) (err error) {
 	}
 	events, buf := make([]syscall.EpollEvent, 1), make([]byte, 4096)
 	for {
-		state, err := readIn(dir, "cgroup.events")
+		state, err := read()
 		if err != nil {
 			return err
 		}

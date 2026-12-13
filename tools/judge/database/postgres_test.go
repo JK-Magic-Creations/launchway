@@ -3,6 +3,7 @@ package database_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -22,10 +23,12 @@ type fake struct {
 	answers map[string]sandbox.Result
 	errs    map[string]error
 	seenPW  string
-	// serverEnds makes the server end at once, as one that fails to start does; breach makes it end, once ready,
-	// past that limit.
-	serverEnds bool
-	breach     string
+	// serverEnds makes the server end at once, as one that fails to start does. breachAtStart makes it go past that
+	// limit while it starts, before it is ready. A limit sent on breach makes a ready server go past it then: only when
+	// the test sends it, so the order of the two is the test's.
+	serverEnds    bool
+	breachAtStart string
+	breach        chan string
 }
 
 func (f *fake) Run(ctx context.Context, spec sandbox.Spec) (sandbox.Result, error) {
@@ -55,15 +58,19 @@ func (f *fake) Run(ctx context.Context, spec sandbox.Spec) (sandbox.Result, erro
 		}
 		// The server writes its state into postmaster.pid as it starts: first starting, then ready.
 		for _, state := range []string{"starting", "ready"} {
+			if state == "ready" && f.breachAtStart != "" {
+				return sandbox.Result{ExitCode: -1, Breach: f.breachAtStart}, nil
+			}
 			if err := os.WriteFile(filepath.Join(spec.Mounts[0].Source, "postmaster.pid"), []byte("1\n/judge/pgdata\n0\n5432\n/judge/db\n\n0 0\n"+state+"\n"), 0o600); err != nil {
 				return sandbox.Result{}, err
 			}
 		}
-		if f.breach != "" {
-			return sandbox.Result{ExitCode: -1, Breach: f.breach}, nil
+		select {
+		case limit := <-f.breach:
+			return sandbox.Result{ExitCode: -1, Breach: limit}, nil
+		case <-ctx.Done():
+			return sandbox.Result{ExitCode: -1}, ctx.Err()
 		}
-		<-ctx.Done()
-		return sandbox.Result{ExitCode: -1}, ctx.Err()
 	}
 	return f.answers[name], nil
 }
@@ -194,10 +201,11 @@ func TestTheServerMustBeThePinnedRelease(t *testing.T) {
 	}
 }
 
-// Every program of the server runs with the server's limits; a server that goes past one ends, and its Running says so.
+// Every program of the server runs with the server's limits; a running server that goes past one ends, and its
+// Running says so.
 func TestAServerPastALimit(t *testing.T) {
 	f := good()
-	f.breach = sandbox.BreachMemory
+	f.breach = make(chan string, 1)
 	r := root(t, users)
 	p := database.Postgres{Sandbox: f, Root: r, Pin: pinOf(t, r, "17.12")}
 	srv, stop, err := p.Start(t.Context(), t.TempDir(), "/judge/db")
@@ -212,14 +220,39 @@ func TestAServerPastALimit(t *testing.T) {
 	if srv.Running == nil {
 		t.Fatal("the server has no Running")
 	}
+	if srv.Running.Err() != nil {
+		t.Fatalf("the server ended before it went past a limit: %v", context.Cause(srv.Running))
+	}
+	f.breach <- sandbox.BreachMemory
 	<-srv.Running.Done()
 	if cause := context.Cause(srv.Running); !errors.Is(cause, database.ErrServerLimit) {
 		t.Fatalf("the cause: %v", cause)
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, s := range f.specs {
 		if s.Limits != database.Limits() {
 			t.Errorf("%s ran with the limits %+v", s.Program, s.Limits)
 		}
+	}
+}
+
+// A server that goes past a limit while it starts is not started: Start says which limit, and nothing of it is left
+// (its directory is gone, so its stop has run).
+func TestAServerPastALimitWhileItStarts(t *testing.T) {
+	f := good()
+	f.breachAtStart = sandbox.BreachProcesses
+	r := root(t, users)
+	p := database.Postgres{Sandbox: f, Root: r, Pin: pinOf(t, r, "17.12")}
+	dir := filepath.Join(t.TempDir(), "db")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, stop, err := p.Start(t.Context(), dir, "/judge/db"); !errors.Is(err, database.ErrServerLimit) || stop != nil {
+		t.Fatalf("got %v (a stop: %v), want the limit and no server", err, stop != nil)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the server's directory outlived a start that failed: %v", err)
 	}
 }
 

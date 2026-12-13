@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
@@ -103,15 +102,20 @@ func TestTheWaitForAnEmptyCgroup(t *testing.T) {
 	if err := untilEmpty(empty); err != nil {
 		t.Fatal(err)
 	}
+	// The first reading finds processes, and the cgroup empties just after it (the kernel writes the file): the wait
+	// ends on the kernel's event, in this order every time.
 	busy := fakeCgroup(t, map[string]string{"cgroup.events": "populated 1\nfrozen 0\n"})
-	writer := spawn.Go(t.Context(), "empty the cgroup", func(context.Context) error {
-		return writeIn(busy, "cgroup.events", "populated 0\nfrozen 0\n")
-	})
-	if err := untilEmpty(busy); err != nil {
-		t.Fatal(err)
+	reads := 0
+	read := func() (string, error) {
+		reads++
+		state, err := readIn(busy, "cgroup.events")
+		if reads == 1 && err == nil {
+			err = writeIn(busy, "cgroup.events", "populated 0\nfrozen 0\n")
+		}
+		return state, err
 	}
-	if err := writer.Wait(t.Context()); err != nil {
-		t.Fatal(err)
+	if err := waitEmpty(busy, read); err != nil || reads != 2 {
+		t.Fatalf("%v after %d readings, want the end of the wait on the second", err, reads)
 	}
 	if err := untilEmpty(t.TempDir()); err == nil {
 		t.Fatal("a directory with no events file was taken for an empty cgroup")
