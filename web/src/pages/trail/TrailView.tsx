@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useCallback, useId, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Failure, type Wording } from "../../access/Failure.tsx";
 import type { ApiError } from "../../api/http.ts";
 import { useKeyset } from "../../app/useKeyset.ts";
@@ -22,6 +22,7 @@ import {
   searchAddress,
   valueError,
   type WindowName,
+  windowError,
   windowWords,
 } from "./search.ts";
 
@@ -167,6 +168,18 @@ function KindField<N extends string>({
   );
 }
 
+/** searchOf is the search a draft asks for: its one filter, an id in lower case as the server writes it, and its window. */
+function searchOf<N extends string>(active: FilterSpec<N> | null, draft: Draft): Search<N> {
+  const value = active === null ? "" : (draft.values[active.name] ?? "").trim();
+  const between = draft.window === "between";
+  return {
+    filter: active === null ? null : { name: active.name, value: active.takes === "id" ? value.toLowerCase() : value },
+    window: draft.window,
+    from: between ? fromLocal(draft.from) : null,
+    until: between ? fromLocal(draft.until) : null,
+  };
+}
+
 /** SearchForm is the search of a trail: one filter at a time, and a window of time. It sends nothing itself: it puts the search
  * in the address, and the list reads what the address says. */
 function SearchForm<N extends string>({
@@ -188,22 +201,15 @@ function SearchForm<N extends string>({
     const v = (draft.values[f.name] ?? "").trim();
     return v === "" ? null : valueError(f.takes, v);
   };
+  const between = draft.window === "between";
+  const untilError = between ? windowError(fromLocal(draft.from), fromLocal(draft.until)) : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setChecked(true);
-    if (active !== null && errorOf(active) !== null) {
+    if ((active !== null && errorOf(active) !== null) || untilError !== null) {
       return;
     }
-    const value = active === null ? "" : (draft.values[active.name] ?? "").trim();
-    navigate(
-      searchAddress(base, {
-        filter:
-          active === null ? null : { name: active.name, value: active.takes === "id" ? value.toLowerCase() : value },
-        window: draft.window,
-        from: draft.window === "between" ? fromLocal(draft.from) : null,
-        until: draft.window === "between" ? fromLocal(draft.until) : null,
-      }),
-    );
+    navigate(searchAddress(base, searchOf(active, draft)));
   };
   const set = (name: string, value: string) => setDraft((d) => ({ ...d, values: { ...d.values, [name]: value } }));
   return (
@@ -245,7 +251,7 @@ function SearchForm<N extends string>({
         })}
         {active === null ? null : (
           <div className="actions">
-            <Button onClick={() => setDraft((d) => ({ ...d, values: {} }))}>Clear the filter</Button>
+            <Button onClick={() => navigate(searchAddress(base, { ...search, filter: null }))}>Clear the filter</Button>
           </div>
         )}
       </fieldset>
@@ -271,6 +277,7 @@ function SearchForm<N extends string>({
             value={draft.until}
             onChange={(v) => setDraft((d) => ({ ...d, until: v }))}
             hint="Left out, in your own time zone. Leave it empty to read up to now."
+            {...(checked && untilError !== null ? { error: untilError } : {})}
           />
         </div>
       ) : null}
@@ -302,7 +309,7 @@ function Row({
             <code>{entry.kind}</code>
           </h3>
           <p className="row-meta">
-            <Time at={entry.recordedAt} relative={true} />, {entry.who}
+            <Time at={entry.recordedAt} exact="local" />, {entry.who}
           </p>
         </div>
         {entry.outcome === null ? null : (
@@ -322,11 +329,19 @@ function Row({
           )}
           <dt>Recorded</dt>
           <dd>
-            <Time at={entry.recordedAt} />
+            <Time at={entry.recordedAt} exact="local" />
+          </dd>
+          <dt>Recorded, in UTC</dt>
+          <dd>
+            <Time at={entry.recordedAt} exact="utc" />
           </dd>
           <dt>Happened</dt>
           <dd>
-            <Time at={entry.time} />
+            <Time at={entry.time} exact="local" />
+          </dd>
+          <dt>Happened, in UTC</dt>
+          <dd>
+            <Time at={entry.time} exact="utc" />
           </dd>
           {entry.details.map((d) => (
             <DetailRow key={d.label} detail={d} />
@@ -401,17 +416,30 @@ function DetailRow({ detail }: { readonly detail: Detail }) {
   );
 }
 
-/** List reads the trail for a search, a page at a time, newest first, and shows what has settled. */
+/** settledWords say what a search found, for the live region that announces it. */
+function settledWords(count: number, more: boolean, filtered: boolean): string {
+  if (count === 0) {
+    return filtered ? "No entry matches this search." : "No entry yet.";
+  }
+  return `${count} ${count === 1 ? "entry" : "entries"} found${more ? ", and older ones" : ""}.`;
+}
+
+/** List reads the trail for a search, a page at a time, newest first, and shows what has settled. query is the search as it is
+ * sent, its window already fixed: every page of the search, the first and each older one, sends exactly it. onSettled hears
+ * what the search found, or that it was refused. */
 function List<N extends string>({
   base,
   search,
+  query,
   load,
   kinds,
   wording,
   refused,
+  onSettled,
 }: {
   readonly base: string;
   readonly search: Search<N>;
+  readonly query: Readonly<Record<string, string>>;
   readonly load: (
     query: Readonly<Record<string, string>>,
     cursor: string | undefined,
@@ -420,16 +448,9 @@ function List<N extends string>({
   readonly kinds: Kinds;
   readonly wording: Wording;
   readonly refused: (error: ApiError) => ReactNode;
+  readonly onSettled: (words: string) => void;
 }) {
   const [first, setFirst] = useState<ShownPage | null>(null);
-  // The search's window is reckoned once, when it is shown: its older pages read the same window.
-  const query = useMemo(
-    () => ({
-      ...bounds(search, Date.now()),
-      ...(search.filter === null ? {} : { [search.filter.name]: search.filter.value }),
-    }),
-    [search],
-  );
   const read = useCallback(
     async (cursor: string | undefined, signal: AbortSignal) => {
       const page = await load(query, cursor, signal);
@@ -445,19 +466,31 @@ function List<N extends string>({
     () => new Map(kinds.state === "done" ? kinds.items.map((k) => [k.kind, k.explain] as const) : []),
     [kinds],
   );
+  const filtered = search.filter !== null || search.window !== "all";
+  const settled =
+    list.state === "loading"
+      ? null
+      : list.state === "failed"
+        ? "The search was not answered."
+        : settledWords(list.items.length, list.more, filtered);
+  useEffect(() => {
+    if (settled !== null) {
+      onSettled(settled);
+    }
+  }, [settled, onSettled]);
   if (list.state === "loading") {
     return <Loading what="the entries" />;
   }
   if (list.state === "failed") {
     return <Failure error={list.error} wording={wording} action={refused(list.error)} />;
   }
-  const filtered = search.filter !== null || search.window !== "all";
   return (
     <>
       {first === null ? null : (
         <p className="callout">
-          Newest first. Entries newer than <Time at={first.settledBefore} /> may still be arriving: work under way can
-          add one recorded before them. What is older is final. Searchable from <Time at={first.searchableFrom} />.
+          Newest first. Entries newer than <Time at={first.settledBefore} exact="local" /> may still be arriving: work
+          under way can add one recorded before them. What is older is final. Searchable from{" "}
+          <Time at={first.searchableFrom} exact="utc" />.
         </p>
       )}
       {list.items.length === 0 ? (
@@ -492,6 +525,19 @@ function List<N extends string>({
   );
 }
 
+/** A search as it started: its address, and what it sends, with a window counted back from now fixed at that moment. */
+type Started = { readonly key: string; readonly query: Readonly<Record<string, string>> };
+
+function start<N extends string>(key: string, search: Search<N>): Started {
+  return {
+    key,
+    query: {
+      ...bounds(search, Date.now()),
+      ...(search.filter === null ? {} : { [search.filter.name]: search.filter.value }),
+    },
+  };
+}
+
 /** TrailView is the search of a trail and its entries: the form, then the entries of the search the address names (query, the
  * address's query string). Both are drawn anew when the address changes, so Back shows the search it names. filters and load
  * are kept from one drawing to the next by the page. */
@@ -520,6 +566,30 @@ export function TrailView<N extends string>({
   const key = searchAddress(base, search);
   const formId = useId();
   const listId = useId();
+  // The search the list reads, with its window fixed when it started: a new address starts another search, whose results then
+  // take the focus and are announced.
+  const [started, setStarted] = useState<Started>(() => start(key, search));
+  const [status, setStatus] = useState("");
+  const results = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
+  if (started.key !== key) {
+    moved.current = true;
+    setStarted(start(key, search));
+  }
+  const onSettled = useCallback((words: string) => {
+    setStatus(words);
+    if (moved.current) {
+      moved.current = false;
+      results.current?.focus();
+    }
+  }, []);
+  const kindFilter =
+    search.filter !== null && filters.some((f) => f.name === search.filter?.name && f.takes === "kind");
+  // A kind is searched once the catalog says it is one; a catalog that could not be read leaves the server to say.
+  const unknownKind =
+    kindFilter && kinds.state === "done" && !kinds.items.some((k) => k.kind === search.filter?.value)
+      ? search.filter?.value
+      : undefined;
   return (
     <>
       <section className="section" aria-labelledby={formId}>
@@ -527,16 +597,30 @@ export function TrailView<N extends string>({
         <SearchForm key={key} base={base} filters={filters} kinds={kinds} search={search} />
       </section>
       <section className="section" aria-labelledby={listId}>
-        <h2 id={listId}>Entries</h2>
-        <List
-          key={key}
-          base={base}
-          search={search}
-          load={load}
-          kinds={kinds}
-          wording={{ ...searchWording, ...wording }}
-          refused={refused}
-        />
+        <h2 id={listId} ref={results} tabIndex={-1}>
+          Entries
+        </h2>
+        <p className="trail-results-status visually-hidden" role="status" aria-live="polite">
+          {status}
+        </p>
+        {unknownKind !== undefined ? (
+          <EmptyState title={`This trail has no kind named ${unknownKind}`}>
+            Choose a kind from the list, or <Link to={base}>see every entry</Link>.
+          </EmptyState>
+        ) : kindFilter && kinds.state === "loading" ? (
+          <Loading what="the kinds of entry" />
+        ) : started.key === key ? (
+          <List
+            base={base}
+            search={search}
+            query={started.query}
+            load={load}
+            kinds={kinds}
+            wording={{ ...searchWording, ...wording }}
+            refused={refused}
+            onSettled={onSettled}
+          />
+        ) : null}
       </section>
     </>
   );

@@ -118,6 +118,14 @@ export function searchAddress<N extends string>(base: string, search: Search<N>)
   return q === "" ? base : `${base}?${q}`;
 }
 
+/** windowError says why the moments of a window between two cannot be searched, or null when they can: an end that is not
+ * after its start. */
+export function windowError(from: string | null, until: string | null): string | null {
+  return from !== null && until !== null && Date.parse(until) <= Date.parse(from)
+    ? "The end must be after the start."
+    : null;
+}
+
 /** bounds are the from and until a search sends, at the moment now (milliseconds since the epoch): a span reaches back from now
  * and has no end, so it takes what is recorded while it is read; the whole window sends neither. */
 export function bounds<N extends string>(
@@ -136,7 +144,7 @@ export function bounds<N extends string>(
   return { from: new Date(now - spans[search.window]).toISOString() };
 }
 
-/** localMoment writes a moment for a box of type datetime-local, in the reader's own time zone, to the minute; empty for none. */
+/** localMoment writes a moment for a box of type datetime-local, in the reader's own time zone, to the second; empty for none. */
 export function localMoment(at: string | null): string {
   if (at === null) {
     return "";
@@ -146,7 +154,7 @@ export function localMoment(at: string | null): string {
     return "";
   }
   const p = (n: number) => String(n).padStart(2, "0");
-  return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`;
+  return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}`;
 }
 
 /** fromLocal reads what a box of type datetime-local holds as a moment (RFC 3339), or null when it holds none. */

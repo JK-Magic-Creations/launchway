@@ -48,8 +48,9 @@ function shown(e: Entry): Shown {
 
 const wording: Wording = {
   forbidden: {
-    title: "Your operator account does not read the installation's trail",
-    advice: "Reading it needs the right to read the installation, which the operator who set it up holds.",
+    title: "This session cannot read the installation's trail",
+    advice:
+      "The server refused the read to this session. Every operator's session reads the installation's trail: sign in as the operator again, then try again.",
   },
 };
 

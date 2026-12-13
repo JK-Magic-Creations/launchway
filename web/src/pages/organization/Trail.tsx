@@ -81,7 +81,7 @@ const notYourRole: Wording = {
   not_found: {
     title: "Your role does not read the trail",
     advice:
-      "You are a Viewer of this Organization, and reading its trail needs the right to read it, which an Owner holds. An Owner can give you that role.",
+      "You are a Viewer, and reading an Organization's trail needs the right to read it, which an Owner holds and a Viewer does not. An Owner can give you that role.",
   },
 };
 
@@ -123,6 +123,7 @@ export function Trail() {
   if (session.state !== "signed-in") {
     return null;
   }
+  const viewer = session.me.role === "viewer";
   const lead = confirmed
     ? `What happened in ${slug}, and who did it, newest first.`
     : "What happened in your Organization, newest first.";
@@ -143,11 +144,11 @@ export function Trail() {
           kinds={kinds}
           query={query}
           load={load}
-          // Once the slug is confirmed, a Viewer's refusal is the role's: a Viewer does not hold the right to read the trail.
-          wording={confirmed && session.me.role === "viewer" ? notYourRole : notOpen}
+          // A Viewer's refusal is the role's, whatever the slug: a Viewer reads no Organization's trail.
+          wording={viewer ? notYourRole : notOpen}
           refused={(error) =>
             // A slug this browser has not confirmed may be the wrong one: the page that asks for it opens the trail after.
-            error.kind === "not_found" && !confirmed ? (
+            error.kind === "not_found" && !confirmed && !viewer ? (
               <p>
                 <Link to="/organization?open=trail">Name your Organization</Link>
               </p>

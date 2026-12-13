@@ -177,12 +177,14 @@ describe("the audit trail of an Organization", () => {
     await waitFor(() => expect(trailCalls(sent)).toContain(`${trail}?actor=${actor}&limit=50`));
     expect((screen.getByRole("textbox", { name: "Actor" }) as HTMLInputElement).value).toBe(actor);
     fireEvent.click(screen.getByRole("button", { name: "Clear the filter" }));
+    await waitFor(() => expect(window.location.search).toBe(""));
     expect((screen.getByRole("textbox", { name: "Target" }) as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByRole("textbox", { name: "Actor" }) as HTMLInputElement).value).toBe("");
     act(() => {
       window.history.back();
     });
-    await waitFor(() => expect(window.location.search).toBe(""));
-    await waitFor(() => expect((screen.getByRole("textbox", { name: "Actor" }) as HTMLInputElement).value).toBe(""));
+    await waitFor(() => expect(window.location.search).toBe(`?actor=${actor}`));
+    await waitFor(() => expect((screen.getByRole("textbox", { name: "Actor" }) as HTMLInputElement).value).toBe(actor));
   });
 
   it("searches by a kind from the catalog", async () => {
@@ -236,7 +238,9 @@ describe("the audit trail of an Organization", () => {
         `${trail}?from=2027-03-01T00%3A00%3A00.000Z&until=2027-03-02T00%3A00%3A00.000Z&limit=50`,
       ]),
     );
-    expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe(localOf("2027-03-01T00:00:00Z"));
+    expect(new Date((screen.getByLabelText("From") as HTMLInputElement).value).toISOString()).toBe(
+      "2027-03-01T00:00:00.000Z",
+    );
   });
 
   it("opens the search a shared link names", async () => {
@@ -312,7 +316,7 @@ describe("the audit trail of an Organization", () => {
 function localOf(at: string): string {
   const t = new Date(at);
   const p = (n: number) => String(n).padStart(2, "0");
-  return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`;
+  return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}`;
 }
 
 const installation = "GET /v1/installation/trail";
@@ -394,8 +398,157 @@ describe("the installation's trail", () => {
     expect(
       await screen.findByRole("heading", {
         level: 2,
-        name: "Your operator account does not read the installation's trail",
+        name: "This session cannot read the installation's trail",
       }),
     ).toBeTruthy();
+  });
+});
+
+function zoneOf(at: string): string {
+  const part = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
+    .formatToParts(new Date(at))
+    .find((p) => p.type === "timeZoneName");
+  return part?.value ?? "";
+}
+
+function resultsHeading(): HTMLElement {
+  return screen.getByRole("heading", { level: 2, name: "Entries" });
+}
+
+function announced(): string {
+  return document.querySelector(".trail-results-status")?.textContent ?? "";
+}
+
+describe("the times of a trail", () => {
+  it("name their zone and show seconds, so two entries of one minute differ, with UTC on the opened entry", async () => {
+    asPerson("/o/acme/trail", {
+      [`${trail}?limit=50`]: page([
+        entry("0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10", {
+          recorded_at: "2027-03-04T10:15:42Z",
+          time: "2027-03-04T10:15:42Z",
+        }),
+        entry("0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0f", {
+          recorded_at: "2027-03-04T10:15:07Z",
+          time: "2027-03-04T10:15:07Z",
+        }),
+      ]),
+    });
+    const list = await screen.findByRole("list", { name: "Entries, newest first" });
+    const rows = [...list.querySelectorAll(":scope > li")];
+    const metas = rows.map((r) => r.querySelector(".row-meta")?.textContent ?? "");
+    expect(metas[0]).not.toBe(metas[1]);
+    for (const m of metas) {
+      expect(m).toMatch(/\d:\d\d:\d\d/);
+      expect(m).toContain(zoneOf("2027-03-04T10:15:42Z"));
+    }
+    const details = rows[1]?.querySelector("details") as HTMLElement;
+    const utc = [...details.querySelectorAll("dt")].filter((dt) => dt.textContent?.endsWith(", in UTC"));
+    expect(utc.map((dt) => dt.nextElementSibling?.textContent)).toEqual([
+      "Mar 4, 2027, 10:15:07 AM UTC",
+      "Mar 4, 2027, 10:15:07 AM UTC",
+    ]);
+    const note = screen.getByText(/may still be arriving/);
+    expect(note.textContent).toContain("Apr 1, 2026, 12:00:00 AM UTC");
+    expect(note.textContent).toContain(zoneOf(settled));
+  });
+});
+
+describe("the results of a search", () => {
+  it("take the focus and are announced after a search, a cleared filter and a narrower search, and not on opening", async () => {
+    asPerson("/o/acme/trail", {
+      [`${trail}?limit=50`]: page([entry("0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10")], "c1"),
+      [`${trail}?actor=${actor}&limit=50`]: page([entry("0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0e")]),
+      [`${trail}?target=${target}&limit=50`]: page([]),
+    });
+    await firstEntry();
+    expect(document.activeElement).not.toBe(resultsHeading());
+    fireEvent.change(screen.getByRole("textbox", { name: "Actor" }), { target: { value: actor } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() => expect(document.activeElement).toBe(resultsHeading()));
+    expect(announced()).toBe("1 entry found.");
+    fireEvent.click(screen.getByRole("button", { name: "Clear the filter" }));
+    await waitFor(() => expect(window.location.search).toBe(""));
+    await waitFor(() => expect(announced()).toBe("1 entry found, and older ones."));
+    expect(document.activeElement).toBe(resultsHeading());
+    (document.activeElement as HTMLElement).blur();
+    const row = await firstEntry();
+    fireEvent.click(within(row).getByRole("link", { name: "Only the entries about this target" }));
+    await waitFor(() => expect(announced()).toBe("No entry matches this search."));
+    expect(document.activeElement).toBe(resultsHeading());
+  });
+});
+
+describe("the window of a search", () => {
+  it("is fixed when the search starts: older pages send the same window with the cursor", async () => {
+    let now = Date.parse("2027-03-04T10:00:00Z");
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const sent = asPerson("/o/acme/trail?window=7d", {
+      [`${trail}?from=2027-02-25T10%3A00%3A00.000Z&limit=50`]: page(
+        [entry("0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10")],
+        "c1",
+      ),
+      [`${trail}?from=2027-02-25T10%3A00%3A00.000Z&cursor=c1&limit=50`]: page([
+        entry("0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0f"),
+      ]),
+    });
+    await firstEntry();
+    now += 5 * 60_000;
+    fireEvent.click(screen.getByRole("button", { name: "Show older" }));
+    expect(await screen.findByText("2 shown: the whole list.")).toBeTruthy();
+    expect(trailCalls(sent)).toEqual([
+      `${trail}?from=2027-02-25T10%3A00%3A00.000Z&limit=50`,
+      `${trail}?from=2027-02-25T10%3A00%3A00.000Z&cursor=c1&limit=50`,
+    ]);
+  });
+
+  it("refuses an end that is not after its start, on the field, before sending anything", async () => {
+    const sent = asPerson("/o/acme/trail", { [`${trail}?limit=50`]: page([]) });
+    await screen.findByText("No entry yet");
+    fireEvent.change(screen.getByRole("combobox", { name: "Window" }), { target: { value: "between" } });
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2027-03-02T00:00:00" } });
+    fireEvent.change(screen.getByLabelText("Until"), { target: { value: "2027-03-01T00:00:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByText("The end must be after the start.")).toBeTruthy();
+    expect((screen.getByLabelText("Until") as HTMLInputElement).getAttribute("aria-invalid")).toBe("true");
+    expect(window.location.search).toBe("");
+    expect(trailCalls(sent)).toEqual([`${trail}?limit=50`]);
+  });
+
+  it("keeps the seconds of a moment a link named when it is searched again", async () => {
+    asPerson("/o/acme/trail?from=2027-03-01T00%3A00%3A30.000Z", {
+      [`${trail}?from=2027-03-01T00%3A00%3A30.000Z&limit=50`]: page([]),
+    });
+    await screen.findByText("No entry matches this search");
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(window.location.search).toBe("?from=2027-03-01T00%3A00%3A30.000Z");
+  });
+});
+
+describe("a kind the catalog does not list", () => {
+  it("is not searched, and the page says it does not know it", async () => {
+    const sent = asPerson("/o/acme/trail?kind=no.such", {});
+    expect(await screen.findByText("This trail has no kind named no.such")).toBeTruthy();
+    expect(trailCalls(sent)).toEqual([]);
+  });
+});
+
+describe("a Viewer who opens the trail's address", () => {
+  it("is told the role does not read it, with no detour to name the Organization", async () => {
+    const viewer = { ...memberMe, role: "viewer" };
+    rememberOrganization(null);
+    asPerson("/o/acme/trail", { [`${trail}?limit=50`]: problem(404, "not_found") }, viewer);
+    expect(await screen.findByRole("heading", { level: 2, name: "Your role does not read the trail" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Name your Organization" })).toBeNull();
+  });
+});
+
+describe("the installation's trail, refused", () => {
+  it("names no distinction between operators", async () => {
+    asOperator("/operator/trail", { [`${installation}?limit=50`]: problem(403, "forbidden") });
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByRole("heading", { level: 2 }).textContent).toBe(
+      "This session cannot read the installation's trail",
+    );
+    expect(alert.textContent).not.toMatch(/set it up/);
   });
 });
