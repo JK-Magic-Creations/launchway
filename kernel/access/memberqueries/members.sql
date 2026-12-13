@@ -1,0 +1,33 @@
+-- name: InsertMember :exec
+-- A new member of the Organization.
+INSERT INTO kernel.members (org_id, id, role, origin) VALUES (@org_id, @id, @role, @origin);
+
+-- name: GetMember :one
+-- A member of the Organization, for the rights a request is decided by.
+SELECT id, role, state FROM kernel.members WHERE org_id = @org_id AND id = @id;
+
+-- name: CountMembers :one
+-- How many members the Organization has.
+SELECT count(*) FROM kernel.members WHERE org_id = @org_id;
+
+-- name: ListMembers :many
+-- The members of the Organization after a member id, in id order: at most row_limit.
+SELECT id, role, state, origin, joined_at FROM kernel.members WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
+
+-- name: VoidLiveInvitations :many
+-- Voids the live invitation of the Organization, if there is one, and returns its id: a new one replaces it.
+UPDATE kernel.invitations SET live = NULL, voided_at = @now::timestamptz WHERE org_id = @org_id AND live = 1 RETURNING id;
+
+-- name: InsertInvitation :exec
+-- A new invitation, the live one of the Organization.
+INSERT INTO kernel.invitations (org_id, id, purpose, role, verifier_sealed, live, expires_at)
+VALUES (@org_id, @id, @purpose, @role, @verifier_sealed, 1, @expires_at);
+
+-- name: GetInvitation :one
+-- An invitation of the Organization, locked for the rest of the transaction so two acceptances are taken one after the other.
+SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitations WHERE org_id = @org_id AND id = @id FOR UPDATE;
+
+-- name: UseInvitation :execrows
+-- Uses an invitation: it must still be live and not expired.
+UPDATE kernel.invitations SET live = NULL, used_at = @now::timestamptz, member_id = @member_id
+WHERE org_id = @org_id AND id = @id AND live = 1 AND expires_at > @now;

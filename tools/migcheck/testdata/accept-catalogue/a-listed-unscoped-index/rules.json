@@ -80,6 +80,34 @@
     {
       "table": "kernel.access_feed",
       "reason": "the identity part"
+    },
+    {
+      "table": "kernel.people",
+      "reason": "the people"
+    },
+    {
+      "table": "kernel.person_passkeys",
+      "reason": "the passkeys of the people"
+    },
+    {
+      "table": "kernel.memberships",
+      "reason": "the memberships of the people"
+    },
+    {
+      "table": "kernel.person_codes",
+      "reason": "the codes to recover people"
+    },
+    {
+      "table": "kernel.person_ceremonies",
+      "reason": "the ceremonies of the people"
+    },
+    {
+      "table": "kernel.person_sessions",
+      "reason": "the sessions of the people"
+    },
+    {
+      "table": "kernel.person_feed",
+      "reason": "the feed of the people"
     }
   ],
   "unscoped_indexes": [

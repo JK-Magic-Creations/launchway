@@ -993,6 +993,32 @@ type KernelIdempotencyKey struct {
 	ExpiresAt time.Time
 }
 
+// class=secret; about=the invitations to become a member of an Organization
+type KernelInvitation struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Purpose string
+	// class=operational
+	Role string
+	// class=secret; enc=sealed; purpose=checking the secret of an invitation link; retention=row-lifetime; note=the SHA-256 of the secret, sealed under the Organization key with the row id as the row
+	VerifierSealed crypt.Sealed
+	// class=operational
+	Live pgtype.Int2
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	UsedAt *time.Time
+	// class=operational
+	VoidedAt *time.Time
+	// class=operational
+	MemberID pgtype.UUID
+	// class=operational
+	CreatedAt time.Time
+}
+
 // class=customer-content; about=background work: what is to run, for which Organization, and how it is going
 type KernelJob struct {
 	// class=operational
@@ -1167,6 +1193,34 @@ type KernelJobWake struct {
 	DueAt time.Time
 }
 
+// class=operational; about=the members of an Organization, each known to it by its own random id and role only
+type KernelMember struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=a random id of the member in this Organization only: the person has another in each Organization
+	ID uuid.UUID
+	// class=operational
+	Role string
+	// class=operational
+	State string
+	// class=operational
+	Origin string
+	// class=operational
+	JoinedAt time.Time
+}
+
+// class=operational; about=which member of which Organization each person is, by random ids only
+type KernelMembership struct {
+	// class=operational; note=the random id of the person in the directory, never a name or an address
+	PersonID uuid.UUID
+	// class=operational
+	OrganizationID uuid.UUID
+	// class=operational
+	MemberID uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+}
+
 // class=personal; about=the operators of the installation, who administer it and are in no Organization
 type KernelOperator struct {
 	// class=operational; note=a random id the identity part gives the operator, never a name or an address
@@ -1295,6 +1349,142 @@ type KernelOrganizationProfile struct {
 	NameSealed crypt.Sealed
 	// class=operational
 	UpdatedAt time.Time
+}
+
+// class=personal; about=the people who sign in to the Organizations of the installation
+type KernelPerson struct {
+	// class=operational; note=a random id the identity part gives the person, never a name or an address, and never shown to an Organization
+	ID uuid.UUID
+	// class=operational
+	State string
+	// class=personal; enc=sealed; purpose=the user handle a passkey carries for its person, to match a sign-in to the person; retention=row-lifetime
+	HandleSealed crypt.Sealed
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=secret; about=the passkey ceremonies of people under way, each a challenge used once
+type KernelPersonCeremony struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Kind string
+	// class=operational; note=random bytes sent to the browser to be signed, which sign nothing by themselves
+	Challenge []byte
+	// class=secret; enc=sealed; purpose=binding a ceremony to the browser that started it; retention=1d; note=the SHA-256 of the cookie of the ceremony, sealed with the row id as the row
+	BindingSealed crypt.Sealed
+	// class=personal; enc=sealed; purpose=the user handle a passkey being registered is made for, until the registration ends; retention=1d
+	HandleSealed crypt.Sealed
+	// class=operational
+	SessionID pgtype.UUID
+	// class=operational
+	OrganizationID pgtype.UUID
+	// class=operational
+	InvitationID pgtype.UUID
+	// class=operational
+	CodeID pgtype.UUID
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	UsedAt *time.Time
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=secret; about=the one-time codes the host issues to recover a person who lost every passkey
+type KernelPersonCode struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the random id of the person the code enrols a passkey for
+	PersonID uuid.UUID
+	// class=operational; note=the Organization the person signs in to once recovered
+	OrganizationID uuid.UUID
+	// class=secret; enc=sealed; purpose=checking a code the host issued; retention=1d; note=the SHA-256 of the code, sealed with the row id as the row
+	VerifierSealed crypt.Sealed
+	// class=operational
+	Live pgtype.Int2
+	// class=operational
+	Attempts int32
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	UsedAt *time.Time
+	// class=operational
+	VoidedAt *time.Time
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=the sessions of people that ended and the rights that changed, read by every server of the cell to drop them from memory
+type KernelPersonFeed struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	Txid int64
+	// class=operational
+	Kind string
+	// class=operational
+	SessionID pgtype.UUID
+	// class=operational
+	PersonID pgtype.UUID
+	// class=operational
+	OrganizationID pgtype.UUID
+	// class=operational
+	MemberID pgtype.UUID
+}
+
+// class=operational; about=the passkeys of the people, each a public key and its signature counter
+type KernelPersonPasskey struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PersonID uuid.UUID
+	// class=operational; note=the credential id: the random handle the authenticator gave the key, meaningful to this installation only
+	Credential []byte
+	// class=public; note=a public key in COSE form
+	PublicKey []byte
+	// class=operational
+	Algorithm int32
+	// class=operational
+	SignCount int64
+	// class=operational; note=the model of authenticator as it said, never verified (attestation none)
+	Aaguid uuid.UUID
+	// class=operational
+	IsBackupEligible bool
+	// class=operational
+	IsBackedUp bool
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	LastUsedAt *time.Time
+}
+
+// class=secret; about=the sessions of the people, each bound to one Organization
+type KernelPersonSession struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PersonID uuid.UUID
+	// class=operational
+	OrganizationID uuid.UUID
+	// class=operational
+	MemberID uuid.UUID
+	// class=secret; enc=sealed; purpose=checking the secret of a session cookie; retention=1d; note=the SHA-256 of the secret, sealed with the row id as the row
+	VerifierSealed crypt.Sealed
+	// class=operational
+	AuthenticatedAt time.Time
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	LastSeenAt time.Time
+	// class=operational
+	EndedAt *time.Time
+	// class=operational
+	EndReason pgtype.Text
 }
 
 type KernelRecordEntries202612 struct {

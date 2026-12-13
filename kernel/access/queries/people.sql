@@ -1,0 +1,185 @@
+-- name: InsertPerson :exec
+-- A new person.
+INSERT INTO kernel.people (id, handle_sealed) VALUES (@id, @handle_sealed);
+
+-- name: GetPerson :one
+-- A person, for their user handle and their state.
+SELECT id, state, handle_sealed FROM kernel.people WHERE id = @id;
+
+-- name: LockPerson :one
+-- Locks the person's row for the rest of the transaction, so changes to their passkeys are made one after the other.
+SELECT id FROM kernel.people WHERE id = @id FOR UPDATE;
+
+-- name: InsertPersonKey :exec
+-- A passkey of a person. Its credential id is unique among the people's passkeys (a unique constraint).
+INSERT INTO kernel.person_passkeys (id, person_id, credential, public_key, algorithm, sign_count, aaguid, is_backup_eligible, is_backed_up)
+VALUES (@id, @person_id, @credential, @public_key, @algorithm, @sign_count, @aaguid, @is_backup_eligible, @is_backed_up);
+
+-- name: GetPersonKeyByID :one
+-- The passkey a sign-in names by its credential id.
+SELECT id, person_id, public_key, sign_count, is_backup_eligible
+FROM kernel.person_passkeys
+WHERE credential = @credential;
+
+-- name: UsePersonKey :execrows
+-- A sign-in with the passkey; it changes the row only if the counter is still what the sign-in read.
+UPDATE kernel.person_passkeys
+SET sign_count = @sign_count, is_backed_up = @is_backed_up, last_used_at = @used_at::timestamptz
+WHERE id = @id AND sign_count = @read_count;
+
+-- name: ListPersonKeys :many
+-- The passkeys of a person, oldest first: at most 100.
+SELECT id, algorithm, aaguid, is_backup_eligible, is_backed_up, created_at, last_used_at
+FROM kernel.person_passkeys
+WHERE person_id = @person_id
+ORDER BY created_at, id
+LIMIT 100;
+
+-- name: ListPersonKeyIDs :many
+-- The credential ids of a person's passkeys, for the options of a ceremony: at most 100.
+SELECT credential FROM kernel.person_passkeys WHERE person_id = @person_id ORDER BY created_at, id LIMIT 100;
+
+-- name: CountPersonKeys :one
+-- How many passkeys a person has.
+SELECT count(*) FROM kernel.person_passkeys WHERE person_id = @person_id;
+
+-- name: DeletePersonKey :execrows
+-- Removes a passkey of the person; another person's passkey is not found.
+DELETE FROM kernel.person_passkeys WHERE id = @id AND person_id = @person_id;
+
+-- name: DeletePersonKeys :many
+-- Removes every passkey of the person (a recovery replaces them), and returns their ids.
+DELETE FROM kernel.person_passkeys WHERE person_id = @person_id RETURNING id;
+
+-- name: InsertMembership :exec
+-- The person is the member of the Organization.
+INSERT INTO kernel.memberships (person_id, organization_id, member_id) VALUES (@person_id, @organization_id, @member_id);
+
+-- name: GetMembership :one
+-- The member a person is in an Organization.
+SELECT member_id FROM kernel.memberships WHERE person_id = @person_id AND organization_id = @organization_id;
+
+-- name: GetMember :one
+-- The person a member of an Organization is.
+SELECT person_id FROM kernel.memberships WHERE organization_id = @organization_id AND member_id = @member_id;
+
+-- name: DeleteOrganizationMemberships :execrows
+-- Removes the memberships of an Organization that is erased: at most row_limit at a time.
+DELETE FROM kernel.memberships
+WHERE (person_id, organization_id) IN (SELECT m.person_id, m.organization_id FROM kernel.memberships m WHERE m.organization_id = @organization_id LIMIT @row_limit);
+
+-- name: CountOrganizationMemberships :one
+-- How many memberships an Organization has.
+SELECT count(*) FROM kernel.memberships WHERE organization_id = @organization_id;
+
+-- name: VoidLivePersonCodes :execrows
+-- Voids the live code to recover a person, if there is one: a new code replaces it.
+UPDATE kernel.person_codes SET live = NULL, voided_at = @now::timestamptz WHERE live = 1;
+
+-- name: InsertPersonCode :exec
+-- A new code to recover a person, the live one.
+INSERT INTO kernel.person_codes (id, person_id, organization_id, verifier_sealed, live, expires_at)
+VALUES (@id, @person_id, @organization_id, @verifier_sealed, 1, @expires_at);
+
+-- name: GetLivePersonCode :one
+-- The live code to recover a person, locked for the rest of the transaction.
+SELECT id, person_id, organization_id, verifier_sealed, attempts, expires_at
+FROM kernel.person_codes
+WHERE live = 1
+FOR UPDATE;
+
+-- name: CountPersonCodeAttempt :exec
+-- A wrong try of the live code. Wrong tries never void a code: they only slow the next.
+UPDATE kernel.person_codes SET attempts = attempts + 1 WHERE id = @id AND live = 1;
+
+-- name: UsePersonCode :execrows
+-- Uses a code: it must still be the live one and not expired.
+UPDATE kernel.person_codes SET live = NULL, used_at = @now::timestamptz WHERE id = @id AND live = 1 AND expires_at > @now;
+
+-- name: InsertPersonCeremony :exec
+-- A ceremony of a person that has started.
+INSERT INTO kernel.person_ceremonies (id, kind, challenge, binding_sealed, handle_sealed, session_id, organization_id, invitation_id, code_id, expires_at)
+VALUES (@id, @kind, @challenge, @binding_sealed, @handle_sealed, @session_id, @organization_id, @invitation_id, @code_id, @expires_at);
+
+-- name: GetPersonCeremony :one
+-- A ceremony of a person that has not been used, locked for the rest of the transaction.
+SELECT id, kind, challenge, binding_sealed, handle_sealed, session_id, organization_id, invitation_id, code_id, expires_at
+FROM kernel.person_ceremonies
+WHERE id = @id AND used_at IS NULL
+FOR UPDATE;
+
+-- name: UsePersonCeremony :execrows
+-- Uses a ceremony of a person, once.
+UPDATE kernel.person_ceremonies SET used_at = @now::timestamptz WHERE id = @id AND used_at IS NULL;
+
+-- name: InsertPersonSession :exec
+-- A session of a person that has started, bound to one Organization and member.
+INSERT INTO kernel.person_sessions (id, person_id, organization_id, member_id, verifier_sealed, authenticated_at, created_at, expires_at, last_seen_at)
+VALUES (@id, @person_id, @organization_id, @member_id, @verifier_sealed, @authenticated_at, @created_at, @expires_at, @created_at);
+
+-- name: GetPersonSession :one
+-- A session of a person, for the check of a cookie.
+SELECT s.id, s.person_id, s.organization_id, s.member_id, s.verifier_sealed, s.authenticated_at, s.created_at, s.expires_at, s.last_seen_at, s.ended_at, p.state AS person_state
+FROM kernel.person_sessions s
+JOIN kernel.people p ON p.id = s.person_id
+WHERE s.id = @id;
+
+-- name: SeePersonSession :exec
+-- The session was used: the idle time counts from now.
+UPDATE kernel.person_sessions SET last_seen_at = @now WHERE id = @id AND ended_at IS NULL AND last_seen_at < @now;
+
+-- name: EndPersonSession :execrows
+-- Ends a session of the person; a session that has ended, or is another person's, is not found.
+UPDATE kernel.person_sessions SET ended_at = @now::timestamptz, end_reason = @reason::text
+WHERE id = @id AND person_id = @person_id AND ended_at IS NULL;
+
+-- name: EndPersonSessions :execrows
+-- Ends every session of a person but one (the nil id keeps none).
+UPDATE kernel.person_sessions SET ended_at = @now::timestamptz, end_reason = @reason::text
+WHERE person_id = @person_id AND ended_at IS NULL AND id <> @keep;
+
+-- name: EndOrganizationSessions :execrows
+-- Ends the sessions bound to an Organization: at most row_limit at a time.
+UPDATE kernel.person_sessions SET ended_at = @now::timestamptz, end_reason = 'organization_gone'
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.organization_id = @organization_id AND s.ended_at IS NULL LIMIT @row_limit);
+
+-- name: CountOrganizationSessions :one
+-- How many sessions bound to an Organization have not ended.
+SELECT count(*) FROM kernel.person_sessions WHERE organization_id = @organization_id AND ended_at IS NULL;
+
+-- name: ListPersonSessions :many
+-- The sessions of a person that have not ended or expired, newest first: at most 100.
+SELECT id, organization_id, authenticated_at, created_at, expires_at, last_seen_at
+FROM kernel.person_sessions
+WHERE person_id = @person_id AND ended_at IS NULL AND expires_at > @now AND last_seen_at > @idle_since
+ORDER BY created_at DESC, id
+LIMIT 100;
+
+-- name: InsertPersonFeedRow :exec
+-- A row of the people's feed, written in the transaction that makes the change it names, with that transaction's id.
+INSERT INTO kernel.person_feed (id, kind, session_id, person_id, organization_id, member_id, txid)
+VALUES (@id, @kind, @session_id, @person_id, @organization_id, @member_id, pg_current_xact_id()::text::int8);
+
+-- name: ReadPersonFeed :many
+-- The rows of the people's feed after the key (after_txid, after_id), in the order of the transactions that wrote them.
+SELECT id, txid, kind, session_id, person_id, organization_id, member_id
+FROM kernel.person_feed
+WHERE txid > @after_txid OR (txid = @after_txid AND id > @after_id)
+ORDER BY txid, id
+LIMIT @row_limit;
+
+-- name: SweepPersonFeed :execrows
+-- Removes the rows of the people's feed older than an hour.
+DELETE FROM kernel.person_feed WHERE txn_at < now() - make_interval(secs => 3600);
+
+-- name: SweepPersonCeremonies :execrows
+-- Removes the ceremonies of people that expired an hour ago or more.
+DELETE FROM kernel.person_ceremonies WHERE expires_at < now() - make_interval(secs => 3600);
+
+-- name: SweepPersonCodes :execrows
+-- Removes the codes to recover people that were made a day ago or more.
+DELETE FROM kernel.person_codes WHERE created_at < now() - make_interval(secs => 86400);
+
+-- name: SweepPersonSessions :execrows
+-- Removes the sessions of people that ended or expired a day ago or more.
+DELETE FROM kernel.person_sessions WHERE coalesce(ended_at, expires_at) < now() - make_interval(secs => 86400);
