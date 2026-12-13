@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,6 +57,30 @@ type Options struct {
 	RerunUpTo int
 	// maxDuration, when set, is the longest the transaction may last (the directory's door sets it).
 	maxDuration time.Duration
+	// Unit says the transaction is a unit of work's, which the database checks at its commit: one that wrote a row behind the
+	// wall that needs an entry, and wrote no entry of the ledger, does not commit (kernel.unit_commit). Kept names the tables
+	// ("schema.table") behind the wall that are the bookkeeping of the unit, which need none. The kernel's own work, which
+	// records what it records itself, leaves Unit unset. Only kernel paths set them, through the unit's checker.
+	Unit bool
+	Kept []string
+}
+
+// unitMark is how the binding marks the check at commit: "on" for a unit of work's transaction, else "".
+func (o Options) unitMark() string {
+	if o.Unit {
+		return "on"
+	}
+	return ""
+}
+
+// unitKey is the key of the context of a unit's transaction: the handle of the transaction the database checks at its commit.
+type unitKey struct{}
+
+// CheckedUnit says whether tx is the transaction of the function ctx was given to, bound with the check at commit on: a unit of
+// work begins only on one.
+func CheckedUnit(ctx context.Context, tx Tx) bool {
+	got, ok := ctx.Value(unitKey{}).(Tx)
+	return ok && tx != nil && got == tx
 }
 
 // mode says what a transaction may do to an Organization in each state: the door serves the Organization (modeServe) or,
@@ -166,11 +191,11 @@ func (c *Cell) inOrgOn(ctx context.Context, pool *data.Pool, id uuid.UUID, opts 
 		var err error
 		if opts.ReadOnly || m == modeSweep {
 			var r tenancydb.BindOrganizationRow
-			r, err = q.BindOrganization(ctx, tenancydb.BindOrganizationParams{Setting: data.OrgSetting, ID: id})
+			r, err = q.BindOrganization(ctx, tenancydb.BindOrganizationParams{Unit: opts.unitMark(), Kept: strings.Join(opts.Kept, ","), ID: id})
 			bound = bindRow{state: r.State, homeCell: r.HomeCell}
 		} else {
 			var r tenancydb.BindOrganizationForWriteRow
-			r, err = q.BindOrganizationForWrite(ctx, tenancydb.BindOrganizationForWriteParams{Setting: data.OrgSetting, ID: id})
+			r, err = q.BindOrganizationForWrite(ctx, tenancydb.BindOrganizationForWriteParams{Unit: opts.unitMark(), Kept: strings.Join(opts.Kept, ","), ID: id})
 			bound = bindRow{state: r.State, homeCell: r.HomeCell}
 		}
 		if data.IsNoRows(err) || (err == nil && bound.state == "") {
@@ -185,9 +210,32 @@ func (c *Cell) inOrgOn(ctx context.Context, pool *data.Pool, id uuid.UUID, opts 
 		if err = admit(State(bound.state), opts.ReadOnly, m); err != nil {
 			return err
 		}
-		return fn(withOrganization(withIsolation(markInside(ctx), opts.Isolation), id), tx)
+		ctx = withOrganization(withIsolation(markInside(ctx), opts.Isolation), id)
+		if opts.Unit {
+			ctx = context.WithValue(ctx, unitKey{}, Tx(tx))
+		}
+		return fn(ctx, tx)
 	})
 }
 
 // bindRow is what binding an Organization says about it.
 type bindRow struct{ state, homeCell string }
+
+// Unrecorded says whether err is the database's refusal of the commit of a unit of work (data.Unrecorded).
+func Unrecorded(err error) (tables []string, ok bool) { return data.Unrecorded(err) }
+
+// WallTriggers, RecordMark and UnitFunctions are the data layer's definitions of the triggers of the wall, of the ledger's record and
+// of the functions of the check at commit, for the kernel's start-up check (kernel/work), which reaches the data layer through this
+// part.
+func WallTriggers(table, root string, leaf bool) []data.WallTrigger {
+	return data.WallTriggers(table, root, leaf)
+}
+
+// RecordMark is data.RecordMark.
+const RecordMark = data.RecordMark
+
+// UnitFunctions is data.UnitFunctions.
+func UnitFunctions() (map[string]string, error) { return data.UnitFunctions() }
+
+// WallTrigger is data.WallTrigger.
+type WallTrigger = data.WallTrigger

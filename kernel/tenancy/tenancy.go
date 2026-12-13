@@ -235,6 +235,9 @@ func IsNoPartition(err error) bool { return core.IsNoPartition(err) }
 // a time-out or a cancelled context.
 func IsViolation(err error) bool { return core.IsViolation(err) }
 
+// Err is the type of the errors of this part a module can meet.
+type Err = core.Err
+
 // The errors a module can meet. Match them with errors.Is; the text is for people and never read.
 const (
 	ErrNotFound          = core.ErrNotFound
@@ -259,6 +262,14 @@ const (
 // nothing was done, and trying again later may work.
 func IsBusy(err error) bool { return core.IsBusy(err) }
 
+// Unrecorded says whether err is the database's refusal of the commit of a unit of work that wrote a row behind the wall that
+// needs an entry and recorded none, and the tables it wrote.
+func Unrecorded(err error) (tables []string, ok bool) { return core.Unrecorded(err) }
+
+// CheckedUnit says whether tx is the transaction of the function ctx was given to, bound with the check at commit on
+// (Options.Unit): a unit of work begins only on one.
+func CheckedUnit(ctx context.Context, tx Tx) bool { return core.CheckedUnit(ctx, tx) }
+
 // IsTimeout reports whether a statement or the caller's deadline ran out.
 func IsTimeout(err error) bool { return core.IsTimeout(err) }
 
@@ -267,3 +278,17 @@ func IsConflicting(err error) bool { return core.IsConflicting(err) }
 
 // IsOutcomeUnknown reports whether the commit did not answer: the work may or may not have been done.
 func IsOutcomeUnknown(err error) bool { return core.IsOutcomeUnknown(err) }
+
+// WallTrigger is one trigger kernel.wall gives a table behind the wall, as the database prints it.
+type WallTrigger = core.WallTrigger
+
+// WallTriggers are the triggers kernel.wall gives a table behind the wall (data.WallTriggers), RecordMark the ledger's trigger of the
+// record and UnitFunctions the bodies of the functions of the check at commit: what the kernel's start-up check (kernel/work)
+// compares the database with. The kernel's own; no module names them.
+func WallTriggers(table, root string, leaf bool) []WallTrigger { return core.WallTriggers(table, root, leaf) }
+
+// RecordMark is the ledger's trigger of the record (data.RecordMark).
+const RecordMark = core.RecordMark
+
+// UnitFunctions are the bodies of the functions of the check at commit (data.UnitFunctions).
+func UnitFunctions() (map[string]string, error) { return core.UnitFunctions() }

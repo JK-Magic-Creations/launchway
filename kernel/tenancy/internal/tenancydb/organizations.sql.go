@@ -13,54 +13,75 @@ import (
 )
 
 const bindOrganization = `-- name: BindOrganization :one
-SELECT set_config($1::text, o.id::text, true)::text AS bound, o.state, o.home_cell
+SELECT set_config('launchway.org', o.id::text, true)::text AS bound, o.state, o.home_cell,
+    set_config('launchway.unit', $1::text, true)::text AS unit, set_config('launchway.unit_kept', $2::text, true)::text AS kept
 FROM kernel.organizations o
-WHERE o.id = $2
+WHERE o.id = $3
 `
 
 type BindOrganizationParams struct {
-	Setting string
-	ID      uuid.UUID
+	Unit string
+	Kept string
+	ID   uuid.UUID
 }
 
 type BindOrganizationRow struct {
 	Bound    string
 	State    string
 	HomeCell string
+	Unit     string
+	Kept     string
 }
 
 // Binds the transaction to the Organization (the one statement that does, with BindOrganizationForWrite) and says what
-// state it is in and which cell it lives in. No row, no binding: an Organization that does not exist is never bound. This is
-// the door for reading: no lock.
+// state it is in and which cell it lives in. It also marks whether the transaction is a unit of work ('on' or ”) and which
+// tables behind the wall are its bookkeeping, which the check at commit reads (kernel.unit_commit). No row, no binding: an
+// Organization that does not exist is never bound. This is the door for reading: no lock.
 func (q *Queries) BindOrganization(ctx context.Context, arg BindOrganizationParams) (BindOrganizationRow, error) {
-	row := q.db.QueryRow(ctx, bindOrganization, arg.Setting, arg.ID)
+	row := q.db.QueryRow(ctx, bindOrganization, arg.Unit, arg.Kept, arg.ID)
 	var i BindOrganizationRow
-	err := row.Scan(&i.Bound, &i.State, &i.HomeCell)
+	err := row.Scan(
+		&i.Bound,
+		&i.State,
+		&i.HomeCell,
+		&i.Unit,
+		&i.Kept,
+	)
 	return i, err
 }
 
 const bindOrganizationForWrite = `-- name: BindOrganizationForWrite :one
-SELECT kernel.bind_for_write($1::text, $2::uuid)::text AS state, o.home_cell
+SELECT kernel.bind_for_write('launchway.org', $1::uuid)::text AS state, o.home_cell,
+    set_config('launchway.unit', $2::text, true)::text AS unit, set_config('launchway.unit_kept', $3::text, true)::text AS kept
 FROM kernel.organizations o
-WHERE o.id = $2::uuid
+WHERE o.id = $1::uuid
 `
 
 type BindOrganizationForWriteParams struct {
-	Setting string
-	ID      uuid.UUID
+	ID   uuid.UUID
+	Unit string
+	Kept string
 }
 
 type BindOrganizationForWriteRow struct {
 	State    string
 	HomeCell string
+	Unit     string
+	Kept     string
 }
 
-// The door for writing, in one round trip: binds, holds the Organization's state still (see kernel.bind_for_write) and says
-// what state (read under the lock) and cell (which never changes) it is in. No row, no binding.
+// The door for writing, in one round trip: binds, holds the Organization's state still (see kernel.bind_for_write), marks a
+// unit of work and its bookkeeping as BindOrganization does, and says what state (read under the lock) and cell (which never
+// changes) it is in. No row, no binding.
 func (q *Queries) BindOrganizationForWrite(ctx context.Context, arg BindOrganizationForWriteParams) (BindOrganizationForWriteRow, error) {
-	row := q.db.QueryRow(ctx, bindOrganizationForWrite, arg.Setting, arg.ID)
+	row := q.db.QueryRow(ctx, bindOrganizationForWrite, arg.ID, arg.Unit, arg.Kept)
 	var i BindOrganizationForWriteRow
-	err := row.Scan(&i.State, &i.HomeCell)
+	err := row.Scan(
+		&i.State,
+		&i.HomeCell,
+		&i.Unit,
+		&i.Kept,
+	)
 	return i, err
 }
 

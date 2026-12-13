@@ -72,16 +72,20 @@ SELECT pg_advisory_xact_lock(hashtextextended('launchway.organization:' || (@id:
 
 -- name: BindOrganization :one
 -- Binds the transaction to the Organization (the one statement that does, with BindOrganizationForWrite) and says what
--- state it is in and which cell it lives in. No row, no binding: an Organization that does not exist is never bound. This is
--- the door for reading: no lock.
-SELECT set_config(@setting::text, o.id::text, true)::text AS bound, o.state, o.home_cell
+-- state it is in and which cell it lives in. It also marks whether the transaction is a unit of work ('on' or '') and which
+-- tables behind the wall are its bookkeeping, which the check at commit reads (kernel.unit_commit). No row, no binding: an
+-- Organization that does not exist is never bound. This is the door for reading: no lock.
+SELECT set_config('launchway.org', o.id::text, true)::text AS bound, o.state, o.home_cell,
+    set_config('launchway.unit', @unit::text, true)::text AS unit, set_config('launchway.unit_kept', @kept::text, true)::text AS kept
 FROM kernel.organizations o
 WHERE o.id = @id;
 
 -- name: BindOrganizationForWrite :one
--- The door for writing, in one round trip: binds, holds the Organization's state still (see kernel.bind_for_write) and says
--- what state (read under the lock) and cell (which never changes) it is in. No row, no binding.
-SELECT kernel.bind_for_write(@setting::text, @id::uuid)::text AS state, o.home_cell
+-- The door for writing, in one round trip: binds, holds the Organization's state still (see kernel.bind_for_write), marks a
+-- unit of work and its bookkeeping as BindOrganization does, and says what state (read under the lock) and cell (which never
+-- changes) it is in. No row, no binding.
+SELECT kernel.bind_for_write('launchway.org', @id::uuid)::text AS state, o.home_cell,
+    set_config('launchway.unit', @unit::text, true)::text AS unit, set_config('launchway.unit_kept', @kept::text, true)::text AS kept
 FROM kernel.organizations o
 WHERE o.id = @id::uuid;
 

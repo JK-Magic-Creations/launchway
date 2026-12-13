@@ -25,7 +25,7 @@ func TestHousekeepRefusesEveryChangeThatMustBeRecorded(t *testing.T) {
 			return q.ReserveSlug(ctx, tenancydb.ReserveSlugParams{ID: uuid.Must(uuid.NewV7()), Word: "quietword", Reason: "x"})
 		},
 		"a limit": func(ctx context.Context, q *tenancydb.Queries) error {
-			if _, err := q.BindOrganization(ctx, tenancydb.BindOrganizationParams{Setting: data.OrgSetting, ID: o.ID()}); err != nil {
+			if _, err := q.BindOrganization(ctx, tenancydb.BindOrganizationParams{ID: o.ID()}); err != nil {
 				return err
 			}
 			_, err := q.SetLimit(ctx, tenancydb.SetLimitParams{OrgID: o.ID(), ID: uuid.Must(uuid.NewV7()), LimitKey: string(LimitRunningJobs), Amount: 7})
