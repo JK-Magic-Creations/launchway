@@ -164,6 +164,11 @@ func (p *pipe) parameters(_ context.Context) *Error {
 	for _, par := range p.rt.op.Params {
 		bad = append(bad, p.parameter(par)...)
 	}
+	// The shared header parameter is optional; an operation that requires a key says so in x-launchway-idempotency, and a retry of
+	// it is safe only if every request carries one.
+	if p.rt.op.Idempotency == "required" && p.r.Header.Get("Idempotency-Key") == "" {
+		bad = append(bad, contract.Violation{Pointer: "Idempotency-Key", Message: "is required"})
+	}
 	if len(bad) > 0 {
 		sortViolations(bad)
 		return badRequest("A parameter does not fit the contract.", bad)

@@ -1,9 +1,13 @@
 package api_test
 
 import (
+	"bytes"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 )
 
 const keyHeader = "Idempotency-Key"
@@ -129,5 +133,29 @@ func TestConflictingRequestsWithTheSameKeyAtTheSameTimeLetOneWin(t *testing.T) {
 	}
 	if w.things.created.Load() != 1 || created < 1 || created+refused != n {
 		t.Errorf("handler ran %d times; statuses %v", w.things.created.Load(), statuses)
+	}
+}
+
+// keyRequired is the things module with its create operation saying a key is required.
+type keyRequired struct{ *things }
+
+func (k keyRequired) Contract() contract.Fragment {
+	f := k.things.Contract()
+	f.Data = bytes.Replace(f.Data, []byte("x-launchway-idempotency: optional"), []byte("x-launchway-idempotency: required"), 1)
+	return f
+}
+
+// An operation whose contract requires a key is refused without one, before its handler runs; with one, it runs.
+func TestAnOperationThatRequiresAKeyIsRefusedWithoutOne(t *testing.T) {
+	w := newWorld(t, options{tweak: func(w *world, cfg *api.Config) {
+		cfg.Modules = []api.Module{relay{}, keyRequired{w.things}}
+	}})
+	without := w.do("POST", thingsPath, "alice", `{"name":"keyless"}`)
+	if without.status != 400 || without.code(t) != "invalid_request" || w.things.created.Load() != 0 {
+		t.Errorf("no key: %d %s, %d made", without.status, without.body, w.things.created.Load())
+	}
+	with := w.do("POST", thingsPath, "alice", `{"name":"keyed"}`, keyHeader, "key-0000009")
+	if with.status != 201 || w.things.created.Load() != 1 {
+		t.Errorf("a key: %d %s", with.status, with.body)
 	}
 }
