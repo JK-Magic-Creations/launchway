@@ -24,7 +24,7 @@
     "kernel/invariant/invariant_test.go",
     "kernel/proc/",
     "kernel/spawn/",
-    "kernel/wait/wait_test.go",
+    "kernel/wait/",
     "api/released.yaml",
     "api/approved-breaks.json",
     "docs/gates.md",
