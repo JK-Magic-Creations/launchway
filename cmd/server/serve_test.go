@@ -62,6 +62,9 @@ type setup struct {
 // keyRef is the reference of the key-encryption key in the test's keyring file.
 const keyRef = "test-kek"
 
+// publicOrigin is the origin the test's browsers reach the installation at.
+const publicOrigin = "https://launchway.test"
+
 func newSetup(t *testing.T) setup {
 	t.Helper()
 	url := testlib.DatabaseURL(t)
@@ -80,6 +83,7 @@ func newSetup(t *testing.T) setup {
 	return setup{url: url, keyring: filepath.Join(dir, "keyring"), args: []string{
 		"-listen", "127.0.0.1:0", "-cell", "main", "-database-url-file", filepath.Join(dir, "db"), "-erase-database-url-file", filepath.Join(dir, "erase"),
 		"-erase-login", testlib.EraseLogin, "-cursor-key-file", filepath.Join(dir, "cursor"), "-keyring-file", filepath.Join(dir, "keyring"), "-key-ref", keyRef,
+		"-public-origin", publicOrigin,
 	}}
 }
 
@@ -107,6 +111,12 @@ func start(t *testing.T, w wiring) *running {
 	t.Helper()
 	s := newSetup(t)
 	makeOrganization(t, s)
+	return startOn(t, s, w)
+}
+
+// startOn starts the server on a setup made before.
+func startOn(t *testing.T, s setup, w wiring) *running {
+	t.Helper()
 	ctx, stop := context.WithCancel(t.Context())
 	ready := make(chan string, 1)
 	w.ready = ready
@@ -229,10 +239,11 @@ func TestTheRealServerRefusesEveryRequestThatNeedsAnAuthenticatorWhenThereIsNone
 }
 
 // The server does not start without what it cannot run without, and says which it is: the database, the erase login, the key
-// that signs cursors and the key service. There is no stand-in for any of them.
+// that signs cursors, the key service and the public origin. There is no stand-in for any of them.
 func TestTheProgramRefusesAConfigurationThatLacksWhatItNeeds(t *testing.T) {
 	s := setup{args: []string{
 		"-database-url-file", "d", "-erase-database-url-file", "e", "-erase-login", "l", "-cursor-key-file", "c", "-keyring-file", "k", "-key-ref", "r",
+		"-public-origin", "https://launchway.test",
 	}}
 	if _, err := configure(s.args); err != nil {
 		t.Fatalf("a whole configuration: %v", err)
@@ -247,6 +258,7 @@ func TestTheProgramRefusesAConfigurationThatLacksWhatItNeeds(t *testing.T) {
 		"no cursor key":       {s.without("-cursor-key-file"), errNoCursorKey},
 		"no keyring":          {s.without("-keyring-file"), errNoKeyService},
 		"no key reference":    {s.without("-key-ref"), errNoKeyService},
+		"no public origin":    {s.without("-public-origin"), errNoOrigin},
 		"an argument":         {append(s.args, "x"), errUsage},
 		"an unknown flag":     {append(s.args, "-nope"), errUsage},
 	}

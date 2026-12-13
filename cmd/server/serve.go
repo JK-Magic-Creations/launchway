@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
@@ -27,6 +28,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
 )
@@ -50,15 +52,19 @@ var (
 	// errNoKeyService: nothing wraps the keys of the Organizations. The only key provider built in is a keyring file the operator
 	// protects (-keyring-file, with the reference of the key that wraps new keys, -key-ref); no key service is built in yet.
 	errNoKeyService = errors.New("server: no key service: -keyring-file and -key-ref are required (no key service is built in yet)")
+	// errNoOrigin: the installation's public origin is not given. Every passkey is bound to it, and a request that changes
+	// something must come from it, so there is no default.
+	errNoOrigin = errors.New("server: no public origin: -public-origin is required (https://host, as browsers reach the installation)")
 	// errUsage: the command line is not one the server reads.
 	// errNoKeyParticipant: the parts that take part in the deletion of an Organization do not start with the one that destroys
 	// its keys. The cell accepts a list without it; this server does not, because its key service keeps every Organization's keys.
 	errNoKeyParticipant = errors.New("server: the deletion of an Organization must begin with the destruction of its keys")
 	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...] -database-url-file file " +
-		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref | server contract")
+		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref -public-origin url | server contract | " +
+		"server setup-code [host flags] | server recovery-code -operator id -reason text [host flags]")
 )
 
-// wiring is what a test (or, later, the identity part) puts in place of the defaults: no authenticator refuses everything.
+// wiring is what a test puts in place of the defaults: the identity part authenticates and authorizes unless it says otherwise.
 type wiring struct {
 	authenticator api.Authenticator
 	authorizer    api.Authorizer
@@ -68,6 +74,18 @@ type wiring struct {
 	clock clock.Clock
 }
 
+// hooks are the authenticator and the authorizer: the identity part's, unless the wiring gives others.
+func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
+	authn, authz := api.Authenticator(ids), api.Authorizer(ids)
+	if w.authenticator != nil {
+		authn = w.authenticator
+	}
+	if w.authorizer != nil {
+		authz = w.authorizer
+	}
+	return authn, authz
+}
+
 func modules() []api.Module { return []api.Module{ping.Module{}} }
 
 // run is the whole program; it returns the exit code. ctx ends when the server is told to stop; base outlives it, and the
@@ -75,6 +93,9 @@ func modules() []api.Module { return []api.Module{ping.Module{}} }
 func run(ctx, base context.Context, args []string, out, errOut io.Writer, w wiring) int {
 	if len(args) == 1 && args[0] == "contract" {
 		return printContract(out, errOut)
+	}
+	if len(args) > 0 && (args[0] == "setup-code" || args[0] == "recovery-code") {
+		return hostCode(ctx, args[0], args[1:], out, errOut, w)
 	}
 	a, err := configure(args)
 	if err != nil {
@@ -92,6 +113,7 @@ type serveArgs struct {
 	listen, cell                  string
 	dbFile, eraseFile, eraseLogin string
 	keyFile, keyringFile, keyRef  string
+	origin                        string
 	trusted                       []netip.Prefix
 }
 
@@ -108,6 +130,7 @@ func configure(args []string) (serveArgs, error) {
 	fs.StringVar(&a.keyFile, "cursor-key-file", "", "a file that holds the key that signs cursors, at least 32 bytes")
 	fs.StringVar(&a.keyringFile, "keyring-file", "", "a keyring file (readable by its owner only) that holds the key-encryption keys")
 	fs.StringVar(&a.keyRef, "key-ref", "", "the reference of the key-encryption key that wraps new keys")
+	fs.StringVar(&a.origin, "public-origin", "", "the installation's public origin, https://host[:port], as browsers reach it")
 	proxies := fs.String("trusted-proxies", "", "networks (CIDR, separated by commas) whose X-Forwarded-For header is believed; empty believes none")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return serveArgs{}, errUsage
@@ -121,6 +144,8 @@ func configure(args []string) (serveArgs, error) {
 		return serveArgs{}, errNoCursorKey
 	case a.keyringFile == "" || a.keyRef == "":
 		return serveArgs{}, errNoKeyService
+	case a.origin == "":
+		return serveArgs{}, errNoOrigin
 	}
 	trusted, err := parseProxies(*proxies)
 	if err != nil {
@@ -140,6 +165,7 @@ func printContract(out, errOut io.Writer) int {
 	for _, m := range modules() {
 		frags = append(frags, m.Contract())
 	}
+	frags = append(frags, access.Fragment())
 	doc, err := contract.Merge(api.CoreContract(), frags...)
 	if err != nil {
 		return fail(errOut, "server: contract", err)
@@ -187,20 +213,17 @@ func participants(keys *crypt.Service) []tenancy.Participant {
 
 // parts are the pieces of the server that serve builds from the configuration, before it listens.
 type parts struct {
-	cell  *admin.Cell
-	keys  *crypt.Service
-	rec   *records.Recorder
-	queue *operate.Queue
+	cell   *admin.Cell
+	keys   *crypt.Service
+	rec    *records.Recorder
+	queue  *operate.Queue
+	access *access.Service
 }
 
 // compose builds the parts in the order each needs the one before: the key service, the cell with its participants and its
 // erase login, the ledger (refused when fewer than three months of it are left ahead) and the job queue with the API part's jobs.
 func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, pool, erase *data.Pool, participantsOf func(*crypt.Service) []tenancy.Participant) (*parts, error) {
-	ring, err := crypt.LoadKeyring(a.keyringFile)
-	if err != nil {
-		return nil, fmt.Errorf("the keyring: %w", err)
-	}
-	keys, err := crypt.New(crypt.Config{Provider: ring, Store: keystore.New(), Refs: crypt.FixedRef(crypt.KeyRef(a.keyRef)), Clock: clk, Logger: log})
+	keys, err := keyService(log, clk, a)
 	if err != nil {
 		return nil, fmt.Errorf("the key service: %w", err)
 	}
@@ -233,7 +256,37 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, fmt.Errorf("the job queue: %w", err)
 	}
-	return &parts{cell: cell, keys: keys, rec: rec, queue: queue}, nil
+	ids, err := identity(log, clk, a, cell, keys, wait.Real())
+	if err != nil {
+		return nil, err
+	}
+	if err = ids.Provision(ctx); err != nil {
+		return nil, fmt.Errorf("the key of the operators' secrets: %w", err)
+	}
+	return &parts{cell: cell, keys: keys, rec: rec, queue: queue, access: ids}, nil
+}
+
+// keyService is the key service: the keyring file wraps the keys of the Organizations and of the directory (the operators'
+// secrets) under the key -key-ref.
+func keyService(log *slog.Logger, clk clock.Clock, a serveArgs) (*crypt.Service, error) {
+	ring, err := crypt.LoadKeyring(a.keyringFile)
+	if err != nil {
+		return nil, fmt.Errorf("the keyring: %w", err)
+	}
+	keys, err := crypt.New(crypt.Config{Provider: ring, Store: keystore.New(), Directory: keystore.NewDirectory(), Refs: crypt.FixedRef(crypt.KeyRef(a.keyRef)), Clock: clk, Logger: log})
+	if err != nil {
+		return nil, fmt.Errorf("the key service: %w", err)
+	}
+	return keys, nil
+}
+
+// identity is the identity part of the cell: the operators, their passkeys and sessions.
+func identity(log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service, pacer wait.Pacer) (*access.Service, error) {
+	svc, err := access.New(access.Config{Door: directory.New(cell), Keys: keys, Origin: a.origin, Cell: a.cell, Clock: clk, Pacer: pacer, Logger: log})
+	if err != nil {
+		return nil, fmt.Errorf("the identity part (is -public-origin https://host?): %w", err)
+	}
+	return svc, nil
 }
 
 func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring) error {
@@ -267,8 +320,9 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring) e
 	if err != nil {
 		return err
 	}
+	authn, authz := w.hooks(p.access)
 	srv, err := api.NewServer(base, api.Config{
-		Modules: modules(), Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: w.authenticator, Authorizer: w.authorizer,
+		Modules: modules(), Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue),
 		Ready: []api.ReadyCheck{{Name: "database", Check: pool.Ping}}, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted,
 	})
@@ -285,13 +339,16 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring) e
 	horizon := spawn.Go(life, "records-horizon", func(ctx context.Context) error {
 		return wait.Every(ctx, horizonEvery, func(ctx context.Context) { checkHorizon(ctx, log, p.rec) })
 	})
+	feed := spawn.Go(life, "access-feed", p.access.Run)
 	serveErr := listenAndServe(ctx, base, srv, a.listen, w.ready)
 	grace, cancel := context.WithTimeout(base, shutdownGrace)
 	defer cancel()
 	stopErr := jobsRun.Stop(grace)
 	endLife()
-	if herr := horizon.Wait(grace); herr != nil && !errors.Is(herr, context.Canceled) {
-		stopErr = errors.Join(stopErr, herr)
+	for _, task := range []*spawn.Task{horizon, feed} {
+		if herr := task.Wait(grace); herr != nil && !errors.Is(herr, context.Canceled) {
+			stopErr = errors.Join(stopErr, herr)
+		}
 	}
 	return errors.Join(serveErr, stopErr)
 }
