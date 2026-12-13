@@ -161,7 +161,7 @@ func TestTheSweepFindsTheTablesFromTheCatalogue(t *testing.T) {
 	for _, tb := range tables.ledger {
 		ledger = append(ledger, tb.Schema+"."+tb.Name)
 	}
-	want := []string{"fixture.widgets", "kernel.blob_candidates", "kernel.blob_holds", "kernel.blob_objects", "kernel.blob_parts",
+	want := []string{"fixture.widgets", "kernel.blob_candidates", "kernel.blob_growing", "kernel.blob_growing_parts", "kernel.blob_holds", "kernel.blob_objects", "kernel.blob_parts",
 		"kernel.blob_placements", "kernel.blob_quota_changes", "kernel.blob_quota_slices", "kernel.blob_quota_totals", "kernel.blob_refs",
 		"kernel.blob_sessions", "kernel.idempotency_keys", "kernel.invitations", "kernel.jobs", "kernel.members", "kernel.org_keys",
 		"kernel.organization_limits", "kernel.organization_profiles"}
