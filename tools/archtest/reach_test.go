@@ -68,39 +68,59 @@ func (r *reach) walk(t types.Type, via string) {
 		r.named(u, via)
 	case *types.TypeParam:
 		r.walk(u.Constraint(), via)
-	case *types.Pointer:
-		r.walk(u.Elem(), via)
-	case *types.Slice:
-		r.walk(u.Elem(), via)
-	case *types.Array:
-		r.walk(u.Elem(), via)
-	case *types.Chan:
-		r.walk(u.Elem(), via)
-	case *types.Map:
-		r.walk(u.Key(), via)
-		r.walk(u.Elem(), via)
 	case *types.Signature:
 		r.tuple(u.Params(), via)
 		r.tuple(u.Results(), via)
 	case *types.Struct:
-		for i := range u.NumFields() {
-			if f := u.Field(i); f.Exported() {
-				r.walk(f.Type(), via+"."+f.Name())
-			}
-		}
+		r.fields(u, via)
 	case *types.Interface:
-		for i := range u.NumMethods() {
-			if m := u.Method(i); m.Exported() {
-				r.walk(m.Type(), via+"."+m.Name())
-			}
-		}
-		for i := range u.NumEmbeddeds() {
-			r.walk(u.EmbeddedType(i), via)
-		}
+		r.methods(u, via)
 	case *types.Union:
 		for i := range u.Len() {
 			r.walk(u.Term(i).Type(), via)
 		}
+	default:
+		for _, e := range elements(t) {
+			r.walk(e, via)
+		}
+	}
+}
+
+// elements are the types a pointer, slice, array, channel or map holds; none for any other type.
+func elements(t types.Type) []types.Type {
+	switch u := t.(type) {
+	case *types.Pointer:
+		return []types.Type{u.Elem()}
+	case *types.Slice:
+		return []types.Type{u.Elem()}
+	case *types.Array:
+		return []types.Type{u.Elem()}
+	case *types.Chan:
+		return []types.Type{u.Elem()}
+	case *types.Map:
+		return []types.Type{u.Key(), u.Elem()}
+	}
+	return nil
+}
+
+// fields walks the exported fields of a struct.
+func (r *reach) fields(u *types.Struct, via string) {
+	for i := range u.NumFields() {
+		if f := u.Field(i); f.Exported() {
+			r.walk(f.Type(), via+"."+f.Name())
+		}
+	}
+}
+
+// methods walks the exported methods and the embedded types of an interface.
+func (r *reach) methods(u *types.Interface, via string) {
+	for i := range u.NumMethods() {
+		if m := u.Method(i); m.Exported() {
+			r.walk(m.Type(), via+"."+m.Name())
+		}
+	}
+	for i := range u.NumEmbeddeds() {
+		r.walk(u.EmbeddedType(i), via)
 	}
 }
 
@@ -156,13 +176,34 @@ func surfaceReach(t *testing.T, root string, surface []string) map[string]string
 	for _, d := range exampleModuleDirs() {
 		patterns = append(patterns, "./"+d+"/...")
 	}
+	pkgs, byPath := loadReach(t, root, patterns)
+	r := &reach{module: module, surface: surface, aliases: map[string]string{}, seen: map[types.Type]bool{}, found: map[string]string{}}
+	roots, rootKeys := r.roots(t, byPath)
+	for i, obj := range roots {
+		r.walk(obj.Type(), rootKeys[i])
+	}
+	for _, p := range pkgs {
+		if !moduleCode(strings.TrimPrefix(p.PkgPath, module+"/") + "/x.go") {
+			continue
+		}
+		for id, inst := range p.TypesInfo.Instances {
+			if obj := p.TypesInfo.Uses[id]; obj != nil && r.key(obj) != "" {
+				r.walk(inst.Type, "an instance of "+r.key(obj))
+			}
+		}
+	}
+	return r.found
+}
+
+// loadReach loads the packages of the patterns with their types and syntax, by path.
+func loadReach(t *testing.T, root string, patterns []string) ([]*packages.Package, map[string]*packages.Package) {
+	t.Helper()
 	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedSyntax | packages.NeedFiles,
 		Dir: root, Env: testlib.Env(root)}
 	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &reach{module: module, surface: surface, aliases: map[string]string{}, seen: map[types.Type]bool{}, found: map[string]string{}}
 	byPath := map[string]*packages.Package{}
 	for _, p := range pkgs {
 		if len(p.Errors) != 0 {
@@ -170,9 +211,16 @@ func surfaceReach(t *testing.T, root string, surface []string) map[string]string
 		}
 		byPath[p.PkgPath] = p
 	}
+	return pkgs, byPath
+}
+
+// roots are the exported objects the surface names, each with its key, and the aliases of the kernel's types the surface lists.
+func (r *reach) roots(t *testing.T, byPath map[string]*packages.Package) ([]types.Object, []string) {
+	t.Helper()
+	module := r.module
 	var roots []types.Object
 	var rootKeys []string
-	for _, k := range surface {
+	for _, k := range r.surface {
 		p := byPath[module+strings.TrimPrefix(keyPackage(k), "/")]
 		if p == nil {
 			t.Fatalf("the surface names %s, whose package did not load", k)
@@ -190,20 +238,7 @@ func surfaceReach(t *testing.T, root string, surface []string) map[string]string
 			}
 		}
 	}
-	for i, obj := range roots {
-		r.walk(obj.Type(), rootKeys[i])
-	}
-	for _, p := range pkgs {
-		if !moduleCode(strings.TrimPrefix(p.PkgPath, module+"/") + "/x.go") {
-			continue
-		}
-		for id, inst := range p.TypesInfo.Instances {
-			if obj := p.TypesInfo.Uses[id]; obj != nil && r.key(obj) != "" {
-				r.walk(inst.Type, "an instance of "+r.key(obj))
-			}
-		}
-	}
-	return r.found
+	return roots, rootKeys
 }
 
 // Every type a module can name or is handed exposes nothing off the surface: no exported method of the kernel's that the surface
