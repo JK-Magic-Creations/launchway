@@ -227,3 +227,65 @@ func timeUnit(b *testing.B, pool *pgxpool.Pool, org uuid.UUID, fill, table strin
 	}
 	return time.Since(start)
 }
+
+// BenchmarkTheCheckAtCommitOnTheServer measures the same cost on the server alone, with no round trip in it: a block of the
+// server's own language runs a thousand units one after the other in one transaction of the owner that is rolled back, each
+// clearing the marks of a unit, writing one row, marking the unit recorded and running its deferred check at once (SET
+// CONSTRAINTS ... IMMEDIATE, what COMMIT does), on the table with the deferred trigger and on the one without, alternating. Only
+// the block is timed. The difference is what the check adds to a unit's transaction that writes one row.
+func BenchmarkTheCheckAtCommitOnTheServer(b *testing.B) {
+	url := testlib.DatabaseURL(b, probe("mark"))
+	cfg, err := pgxpool.ParseConfig(testlib.OwnerURL(b, url))
+	if err != nil {
+		b.Fatal(err)
+	}
+	cfg.MaxConns = 1
+	owner, err := pgxpool.NewWithConfig(b.Context(), cfg)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(owner.Close)
+	for _, sql := range benchTables {
+		if _, err := owner.Exec(b.Context(), sql); err != nil {
+			b.Fatal(err)
+		}
+	}
+	const units = 1000
+	org := uuid.New()
+	block := func(table string) string {
+		return fmt.Sprintf(`DO $b$ BEGIN FOR i IN 1..%d LOOP
+PERFORM set_config('launchway.unit_queued', '', true), set_config('launchway.unit_unrecorded', '', true),
+    set_config('launchway.unit_recorded', '', true);
+INSERT INTO %s (org_id, id, body) VALUES ('%s', gen_random_uuid(), 'x');
+PERFORM set_config('launchway.unit_recorded', 'on', true);
+SET CONSTRAINTS ALL IMMEDIATE;
+SET CONSTRAINTS ALL DEFERRED;
+END LOOP; END $b$`, units, table, org)
+	}
+	run := func(table string) time.Duration {
+		tx, err := owner.Begin(b.Context())
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer rollback(b, tx)
+		if _, err := tx.Exec(b.Context(), bindChecked, data.OrgSetting, org.String(), data.UnitSetting, unitOn, data.UnitKeptSetting, noBookkeeping); err != nil {
+			b.Fatal(err)
+		}
+		start := time.Now()
+		if _, err := tx.Exec(b.Context(), block(table)); err != nil {
+			b.Fatal(err)
+		}
+		return time.Since(start)
+	}
+	var with, without time.Duration
+	n := 0
+	for b.Loop() {
+		with += run("probe.notes")
+		without += run("probe.unchecked")
+		n++
+	}
+	per := func(d time.Duration) float64 { return float64(d.Nanoseconds()) / 1e3 / float64(n*units) }
+	b.ReportMetric(per(with), "checked-us/unit")
+	b.ReportMetric(per(without), "unchecked-us/unit")
+	b.ReportMetric(per(with-without), "check-us/unit")
+}
