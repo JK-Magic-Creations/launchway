@@ -63,6 +63,17 @@ type MigrateConfig struct {
 	// Clock is where the runner reads the time, to record how long a migration took. It is required: the real clock is
 	// chosen where the program is wired, and a test passes a fake one.
 	Clock clock.Clock
+	// HoldRemoving leaves the removing migrations (Migration.Removing) of a database that already holds migrations for a run
+	// without it, and every later file of the same source with them: it is the run before a rollout, while the older build still
+	// serves; the run after the rollout leaves it false. A database that holds no migration yet is new, no older build runs on
+	// it, and every file is applied either way.
+	HoldRemoving bool
+}
+
+// Applied is what a run of the migrations did: the files it applied, in order, and the ones it held back (HoldRemoving).
+type Applied struct {
+	Done []Migration
+	Held []Migration
 }
 
 func (c MigrateConfig) retries() int {
@@ -80,21 +91,32 @@ func (c MigrateConfig) retries() int {
 // configured with does not exist (ErrMissingLogin), when an applied
 // migration was edited (ErrChanged) or has gone missing (ErrMissing), and when a new migration has a lower number
 // than one applied (ErrOutOfOrder). One runner at a time migrates a database: another waits for the first.
-func Migrate(ctx context.Context, cfg MigrateConfig, sources ...Source) (done []Migration, err error) {
+func Migrate(ctx context.Context, cfg MigrateConfig, sources ...Source) ([]Migration, error) {
+	res, err := Apply(ctx, cfg, sources...)
+	return res.Done, err
+}
+
+// Apply is Migrate, and also says which files it held back (MigrateConfig.HoldRemoving).
+func Apply(ctx context.Context, cfg MigrateConfig, sources ...Source) (res Applied, err error) {
 	files, err := Load(append([]Source{KernelSource()}, sources...)...)
 	if err != nil {
-		return nil, err
+		return Applied{}, err
 	}
+	res.Done, res.Held, err = migrate(ctx, cfg, files)
+	return res, err
+}
+
+func migrate(ctx context.Context, cfg MigrateConfig, files []Migration) (done, held []Migration, err error) {
 	pc, err := Config{URL: cfg.URL, Name: "launchway-migrate"}.poolConfig()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sc, err := newScripts(cfg.Logins, files)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if cfg.Clock == nil {
-		return nil, ErrNoClock
+		return nil, nil, ErrNoClock
 	}
 	sc.clock = cfg.Clock
 	cc := pc.ConnConfig
@@ -108,35 +130,42 @@ func Migrate(ctx context.Context, cfg MigrateConfig, sources ...Source) (done []
 	cc.RuntimeParams["lock_timeout"] = strconv.FormatInt(lockTimeout.Milliseconds(), 10)
 	conn, err := pgx.ConnectConfig(ctx, cc)
 	if err != nil {
-		return nil, classify(ctx, fmt.Errorf("data: connect to migrate: %w", err))
+		return nil, nil, classify(ctx, fmt.Errorf("data: connect to migrate: %w", err))
 	}
 	defer finish(&err, func() error { return conn.Close(ctx) })
 	q := dbq.New(conn)
 	if err = requireOwner(ctx, q, cfg.Logins.Owner); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = requireLogins(ctx, q, cfg.Logins); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = lockMigrations(ctx, q); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer finish(&err, func() error { return q.UnlockMigrations(ctx, migrateLockKey) })
 	rows, err := readLedger(ctx, q)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	pending, err := plan(files, rows, true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	hold := cfg.HoldRemoving && len(rows) > 0
+	stopped := map[string]bool{}
 	for _, m := range pending {
+		if hold && (stopped[m.Source] || m.Removing()) {
+			stopped[m.Source] = true
+			held = append(held, m)
+			continue
+		}
 		if err = applyMigration(ctx, conn, m, sc, cfg.retries()); err != nil {
-			return done, fmt.Errorf("migration %s %s: %w", m.Source, m.File(), err)
+			return done, held, fmt.Errorf("migration %s %s: %w", m.Source, m.File(), err)
 		}
 		done = append(done, m)
 	}
-	return done, nil
+	return done, held, nil
 }
 
 // lockMigrations takes the runner lock, asking again every so often until it is free or the context ends.
@@ -358,32 +387,6 @@ func record(ctx context.Context, db DBTX, m Migration, took time.Duration) error
 		ID: id, Source: m.Source, Version: m.Version, Name: m.Name, Checksum: m.Checksum,
 		IsTransactional: m.Transactional, DurationMs: took.Milliseconds(),
 	})
-}
-
-// VerifySchema checks, for a server about to start, that the database holds every migration this build has, as
-// it was written. A schema that is ahead of the build is fine: an older build runs on a newer schema while a
-// rollout is under way, which is why a migration may only add until a later one removes what no build still reads.
-func (p *Pool) VerifySchema(ctx context.Context, sources ...Source) error {
-	files, err := Load(append([]Source{KernelSource()}, sources...)...)
-	if err != nil {
-		return err
-	}
-	var rows []applied
-	err = p.InTx(ctx, TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx DBTX) (err error) {
-		rows, err = readLedger(ctx, dbq.New(tx))
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	pending, err := plan(files, rows, false)
-	if err != nil {
-		return err
-	}
-	if len(pending) > 0 {
-		return fmt.Errorf("%w: %s %s has not been applied (run the migrations before the server)", ErrBehind, pending[0].Source, pending[0].File())
-	}
-	return nil
 }
 
 // allowedOwnerRoles are the predefined roles an owner may be a member of: they read and write rows, and row security still

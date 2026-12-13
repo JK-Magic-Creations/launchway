@@ -371,41 +371,6 @@ func TestAFailedConcurrentIndexIsFoundAndRefused(t *testing.T) {
 	}
 }
 
-func TestVerifySchemaAcceptsTheBuildsOwnSchemaAndOneAhead(t *testing.T) {
-	url := testlib.DatabaseURL(t, probe("ok"))
-	pool, err := data.Open(t.Context(), data.Config{URL: url})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	if err := pool.VerifySchema(t.Context(), probe("ok")); err != nil {
-		t.Fatalf("a schema as the build expects: %v", err)
-	}
-	if err := pool.VerifySchema(t.Context(), probe("missing")); err != nil {
-		t.Fatalf("a schema ahead of the build (an older build in a rollout): %v", err)
-	}
-	if err := pool.VerifySchema(t.Context()); err != nil {
-		t.Fatalf("a schema with a source this build does not know: %v", err)
-	}
-}
-
-func TestVerifySchemaRefusesASchemaBehindOrChanged(t *testing.T) {
-	pool, err := data.Open(t.Context(), data.Config{URL: testlib.DatabaseURL(t, probe("lockwait_a"))})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	if err := pool.VerifySchema(t.Context(), probe("ok")); !errors.Is(err, data.ErrBehind) {
-		t.Errorf("a schema behind the build: %v", err)
-	}
-	if err := pool.VerifySchema(t.Context(), probe("changed")); !errors.Is(err, data.ErrChanged) {
-		t.Errorf("a changed migration: %v", err)
-	}
-	if err := pool.VerifySchema(t.Context(), probe("gap")); !errors.Is(err, data.ErrInvalidMigration) {
-		t.Errorf("a source with a gap: %v", err)
-	}
-}
-
 // A build that failed half way leaves an invalid index; running the file again drops it and builds it anew.
 func TestAFailedConcurrentIndexIsDroppedAndBuiltAgainOnTheNextRun(t *testing.T) {
 	url := testlib.EmptyDatabaseURL(t)
