@@ -119,6 +119,34 @@ func (q *Queries) ListApplied(ctx context.Context) ([]ListAppliedRow, error) {
 	return items, nil
 }
 
+const missingLogins = `-- name: MissingLogins :many
+SELECT l.name::text AS login
+FROM unnest($1::text[]) AS l(name)
+WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname = l.name)
+ORDER BY l.name
+`
+
+// The logins named that do not exist on the server, in name order.
+func (q *Queries) MissingLogins(ctx context.Context, logins []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, missingLogins, logins)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var login string
+		if err := rows.Scan(&login); err != nil {
+			return nil, err
+		}
+		items = append(items, login)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const sessionLogin = `-- name: SessionLogin :one
 WITH RECURSIVE session AS (
     SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls, r.rolreplication FROM pg_catalog.pg_roles r WHERE r.rolname = session_user

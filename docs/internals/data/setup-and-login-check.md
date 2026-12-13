@@ -68,6 +68,16 @@ question: "How are the four logins made, and how are the application and erase l
 
 `Open` calls the check after the ping. A pool opened under a failing login is closed and `Open` returns the error. `OpenErase` first reads the session login and refuses any name but the erase login's with `ErrNotErase` (the owner, application and read logins and a superuser alike), then runs the same check: the erase login holds no right the check refuses, since its one pinned function is `kernel.sweep_batch` and its settings are the three timeouts. No server calls `Open` on `main`: `cmd/server` is a placeholder. The check reads `session_user`; a role switched to with `SET ROLE` is not checked.
 
+### Upgrading an installation made with three logins
+
+An installation made before the erase login existed has three logins. `Migrate` checks, after it has checked the owner and before it takes its lock or changes anything, that every login of `setup.Logins` exists (`requireLogins`, query `MissingLogins`), and refuses with `ErrMissingLogin`, naming each missing login. To upgrade, the administrator:
+
+1. creates the erase login, `CREATE ROLE <name> LOGIN PASSWORD ...`, with none of `SUPERUSER`, `BYPASSRLS`, `CREATEDB`, `CREATEROLE` or `REPLICATION` (`NOINHERIT` is recommended), and gives the name in the configuration;
+2. runs `access.sql` again on every database (it grants `CONNECT` and sets the timeouts, and is safe to run again) and replaces the function `lw_guard.refuse_ddl` with the one `database.sql` now makes, which also refuses DDL from the erase login (`database.sql` itself is not safe to run again: run its function as `CREATE OR REPLACE FUNCTION`). Without this step the erase login is still held by its missing rights, but not by the second lock;
+3. migrates: `ledger.sql` runs after the kernel's migrations and grants the erase login its rights on the ledger, and takes the right to delete from the ledger away from the owner.
+
+`TestMigrateRefusesALoginThatDoesNotExistBeforeChangingAnything` shows the refusal and that a later run with the four logins applies every migration.
+
 ## State machine
 
 None. Setup scripts are idempotent where they say so (`access.sql` begins "Safe to run again"); `database.sql` creates a schema and a trigger and fails on a second run.
@@ -103,6 +113,7 @@ None. A role changed after `Open` is not seen until the next start.
 | `data: check the login: ...` | The catalog could not be read |
 | `ErrNotOwner` | `Migrate` was given a login that is not the owner |
 | `ErrNotErase` | `OpenErase` was given a login that is not the erase login |
+| `ErrMissingLogin` | `Migrate` is configured with a login the server does not have; nothing was changed |
 | `ErrOwnerTooPowerful` | `Migrate` was given an owner that can switch row-level security off; see [Migration runner](migration-runner.md) |
 
 ## Tests

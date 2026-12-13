@@ -39,6 +39,7 @@ Go error values of each part. Match an error with `errors.Is` or `errors.As`: th
 | `ErrNoClock` | `Migrate` was given no `Clock`. | Set `Clock`. |
 | `ErrNotOwner` | Migrations were started under a login that is not the owner. | Use the owner login. |
 | `ErrNotErase` | `data.OpenErase` was given a login that is not the erase login. | Use the erase login. |
+| `ErrMissingLogin` | `Migrate` is configured with a login the server does not have, such as the erase login on an installation made with three. Nothing was changed. | Create the login, run `access.sql` again, then migrate; see [Setup and login check](../internals/data/setup-and-login-check.md). |
 | `ErrOwnerTooPowerful` | The owner login is a superuser, bypasses row-level security or can replicate, or reaches such a role or a predefined role that reaches the server, through any chain of memberships. | Use an owner login without those rights; `pg_read_all_data`, `pg_write_all_data` and `pg_maintain` are allowed. |
 | `ErrInvalidMigration` | A source breaks the rules of the files: a bad name, a gap or repeat in the numbers, an empty file. | Fix the files. |
 | `ErrChanged` | An applied migration has a different checksum. | Write a new migration; never edit one that has run. |

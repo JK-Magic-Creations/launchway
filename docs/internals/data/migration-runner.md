@@ -37,6 +37,7 @@ question: "How do migrations run, and what stops two runners?"
 4. Return `ErrNoClock` when `Clock` is nil.
 5. Connect with `statement_timeout = 0`, `idle_in_transaction_session_timeout = 0` and `lock_timeout` from `LockTimeout`.
 6. `requireOwner` reads the session login with `SessionLogin`. A login other than `Logins.Owner` returns `ErrNotOwner`. An owner that is a superuser, has BYPASSRLS, can replicate, or is a member (directly or through any chain of roles, whether or not it inherits the role, because `SET ROLE` reaches it) of such a role or of a predefined role other than `pg_read_all_data`, `pg_write_all_data` and `pg_maintain` returns `ErrOwnerTooPowerful`. The predefined roles that stay refused include `pg_execute_server_program`, `pg_read_server_files` and `pg_write_server_files`, which read tables around row security, and any predefined role PostgreSQL adds later until it is listed. The three allowed roles stay allowed because row security still applies to them. The check runs before the lock is taken or anything changes. `CheckApplicationLogin` refuses any membership at all, so everything this check refuses is refused for the application login too; `TestMigrateRefusesAnOwnerThatCanBypassRowSecurity` runs each refused owner through both checks, with real roles made for each refusal, and `TestMigrateAcceptsAnOwnerThatCannotBypassRowSecurity` runs the owners that pass.
+   Then `requireLogins` asks the server, with `MissingLogins`, whether each of the four logins of `Logins` exists, and returns `ErrMissingLogin`, naming the missing ones and what the administrator must run, before the lock is taken or anything changes (`TestMigrateRefusesALoginThatDoesNotExistBeforeChangingAnything`).
 7. `lockMigrations` calls `pg_try_advisory_lock` with `migrateLockKey` until it returns true, waiting `lockPoll` (200 ms) with jitter between calls. The lock is released when the run ends.
 8. `readLedger` returns no rows when `kernel.schema_migrations` does not exist.
 9. `plan(files, rows, true)` returns the pending files.
@@ -127,6 +128,7 @@ A transactional file whose statement hits the lock timeout is rolled back and tr
 | Error | Cause |
 |---|---|
 | `ErrNotOwner` | The session login is not `Logins.Owner` |
+| `ErrMissingLogin` | A login of `Logins` does not exist on the server (`requireLogins`); nothing was changed |
 | `ErrOwnerTooPowerful` | The owner login can switch row-level security off, itself or through a role |
 | `ErrChanged` | An applied file has another checksum or name |
 | `ErrMissing` | The ledger has a row with no file (strict only) |

@@ -20,6 +20,11 @@ import (
 // ErrNotOwner means migrations were started under a login that is not the owner login.
 var ErrNotOwner = errors.New("data: migrations run only as the owner login")
 
+// ErrMissingLogin means one of the four logins the configuration names does not exist on the server: an installation made before
+// a login was added, or a misspelt name. Nothing was changed; the administrator creates the login and runs the setup's access
+// script on the database, then migrates again.
+var ErrMissingLogin = errors.New("data: a login of the data layer does not exist")
+
 // ErrOwnerTooPowerful means the owner login can switch row-level security off: it is a superuser or has BYPASSRLS, itself or
 // through a role it is a member of. Migrations then run with the wall open, and FORCE ROW LEVEL SECURITY, which holds the
 // owner of a table, does not hold such a role.
@@ -71,7 +76,8 @@ func (c MigrateConfig) retries() int {
 // given, each file in the order of its number, each in a transaction of its own together with its row in the
 // ledger (a file named .notx.sql runs outside one, and its row follows). It returns the migrations it applied.
 //
-// It refuses, before it changes anything, to run as a login other than the owner (ErrNotOwner), when an applied
+// It refuses, before it changes anything, to run as a login other than the owner (ErrNotOwner), when one of the logins it is
+// configured with does not exist (ErrMissingLogin), when an applied
 // migration was edited (ErrChanged) or has gone missing (ErrMissing), and when a new migration has a lower number
 // than one applied (ErrOutOfOrder). One runner at a time migrates a database: another waits for the first.
 func Migrate(ctx context.Context, cfg MigrateConfig, sources ...Source) (done []Migration, err error) {
@@ -107,6 +113,9 @@ func Migrate(ctx context.Context, cfg MigrateConfig, sources ...Source) (done []
 	defer finish(&err, func() error { return conn.Close(ctx) })
 	q := dbq.New(conn)
 	if err = requireOwner(ctx, q, cfg.Logins.Owner); err != nil {
+		return nil, err
+	}
+	if err = requireLogins(ctx, q, cfg.Logins); err != nil {
 		return nil, err
 	}
 	if err = lockMigrations(ctx, q); err != nil {
@@ -182,6 +191,22 @@ func requireOwner(ctx context.Context, q *dbq.Queries, owner string) error {
 	}
 	if len(problems) > 0 {
 		return fmt.Errorf("%w: %s %s", ErrOwnerTooPowerful, who.Login, strings.Join(problems, ", "))
+	}
+	return nil
+}
+
+// requireLogins refuses a configuration that names a login the server does not have (ErrMissingLogin), naming each, before the
+// runner changes anything: the setup scripts grant rights to all four, and a grant to a role that does not exist would fail the
+// first migration half way through its steps.
+func requireLogins(ctx context.Context, q *dbq.Queries, l setup.Logins) error {
+	missing, err := q.MissingLogins(ctx, []string{l.Owner, l.App, l.Read, l.Erase})
+	if err != nil {
+		return classify(ctx, err)
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%w: %s; the administrator creates it (CREATE ROLE ... LOGIN, with none of SUPERUSER, BYPASSRLS, CREATEDB, "+
+			"CREATEROLE or REPLICATION), runs the setup's access.sql on every database, and migrates again",
+			ErrMissingLogin, strings.Join(missing, ", "))
 	}
 	return nil
 }

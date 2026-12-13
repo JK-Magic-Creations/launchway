@@ -185,6 +185,25 @@ func TestMigrateRunsOnlyAsTheOwnerLogin(t *testing.T) {
 	}
 }
 
+// An installation that lacks one of the four logins (one made before the erase login existed) is refused before anything is
+// changed, with an error of its own that names the login; once the configuration names logins that exist, every migration runs.
+func TestMigrateRefusesALoginThatDoesNotExistBeforeChangingAnything(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	cfg := ownerConfig(url)
+	cfg.Logins.Erase = "lw_never_made"
+	done, err := data.Migrate(t.Context(), cfg)
+	if !errors.Is(err, data.ErrMissingLogin) || len(done) != 0 {
+		t.Fatalf("a missing erase login: applied %d, %v", len(done), err)
+	}
+	all, err := data.Load(data.KernelSource())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, err = data.Migrate(t.Context(), ownerConfig(url)); err != nil || len(done) != len(all) {
+		t.Fatalf("after the refusal: applied %d of %d, %v", len(done), len(all), err)
+	}
+}
+
 func TestMigrateRefusesAChangedPastMigration(t *testing.T) {
 	url := testlib.EmptyDatabaseURL(t)
 	if _, err := data.Migrate(t.Context(), ownerConfig(url), probe("ok")); err != nil {

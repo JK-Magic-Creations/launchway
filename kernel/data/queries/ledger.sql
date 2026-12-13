@@ -92,3 +92,10 @@ SELECT
 FROM tree t
 JOIN pg_catalog.pg_class c ON c.oid = t.oid
 ORDER BY c.relname;
+
+-- name: MissingLogins :many
+-- The logins named that do not exist on the server, in name order.
+SELECT l.name::text AS login
+FROM unnest(sqlc.arg(logins)::text[]) AS l(name)
+WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname = l.name)
+ORDER BY l.name;
