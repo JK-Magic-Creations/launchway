@@ -147,15 +147,11 @@ func ExplainGenericBound(t testing.TB, appURL, org, queryDir, constName string, 
 }
 
 // ExplainBound is ExplainGenericBound in the mode given (the plan the database makes for the values, or for any value), after the
-// generated statement named setup has run in the same transaction ("" runs none): the statement the code runs before the query
-// to set how its transaction plans, so the probe plans as the code does.
-func ExplainBound(t testing.TB, appURL, org string, mode PlanMode, queryDir, setup, constName string, literals ...string) Plan {
+// statement setup has run in the same transaction ("" runs none): the generated statement the code runs before the query to set
+// how its transaction plans (see GeneratedQuery), so the probe plans as the code does.
+func ExplainBound(t testing.TB, appURL, org string, mode PlanMode, setup, queryDir, constName string, literals ...string) Plan {
 	t.Helper()
-	statement := GeneratedQuery(t, queryDir, constName)
-	if setup == "" {
-		return explainIn(t, appURL, org, mode, "", statement, literals)
-	}
-	return explainIn(t, appURL, org, mode, GeneratedQuery(t, queryDir, setup), statement, literals)
+	return explainIn(t, appURL, org, mode, setup, GeneratedQuery(t, queryDir, constName), literals)
 }
 
 func explainGeneric(t testing.TB, appURL, org, statement string, literals []string) Plan {
@@ -219,8 +215,14 @@ type planNode struct {
 	Plans        []planNode `json:"Plans"`
 }
 
-// scanNodes are the nodes of a plan that read a table or an index.
-var scanNodes = map[string]bool{"Seq Scan": true, "Index Scan": true, "Index Only Scan": true, "Bitmap Heap Scan": true, "Tid Scan": true, "Tid Range Scan": true}
+// isScan says whether a node of a plan reads a table or an index.
+func isScan(nodeType string) bool {
+	switch nodeType {
+	case "Seq Scan", "Index Scan", "Index Only Scan", "Bitmap Heap Scan", "Tid Scan", "Tid Range Scan":
+		return true
+	}
+	return false
+}
 
 // HoldAnalyze stops autovacuum from analyzing the partitions of a partitioned table of the test's database, so a test can plan
 // against tables the database has no statistics of, for as long as it does not call Analyze itself.
@@ -271,7 +273,7 @@ func readPlan(t testing.TB, doc []byte) Plan {
 			p.SeqScans = append(p.SeqScans, n.Relation)
 		}
 		p.Discarded += int64((n.RemovedByFlt + n.RemovedByRe) * max(n.Loops, 1))
-		if scanNodes[n.NodeType] {
+		if isScan(n.NodeType) {
 			p.Read += int64((n.ActualRows + n.RemovedByFlt + n.RemovedByRe) * max(n.Loops, 1))
 		}
 		if n.NodeType == "Sort" {

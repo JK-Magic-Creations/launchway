@@ -163,3 +163,10 @@ LIMIT @page_size::int;
 SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
 FROM kernel.cell_entries
 WHERE id = @id AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz;
+
+-- name: PlanByIndex :exec
+-- Holds the planner of this transaction to the indexes for the reads that follow: a scan of a whole table, a scan by bitmap and a
+-- sort are turned off, so a read whose order an index gives, and whose bounds are where that index starts and stops, has no plan
+-- left but the walk of that index. Without it the planner may choose, for a common value with fresh statistics, to read every
+-- row of the months and sort them. It lasts to the end of the transaction.
+SELECT set_config('enable_seqscan', 'off', true), set_config('enable_bitmapscan', 'off', true), set_config('enable_sort', 'off', true);

@@ -80,15 +80,12 @@ func Read(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, q Query) (Pag
 	b := bounds(q)
 	b.org = scope.Organization().ID()
 	db := recordsdb.New(tx)
-	// The planner is held to the indexes for the two statements of the page (see PlanByIndex), and given its choices back after.
-	if err := db.PlanByIndex(ctx); err != nil {
+	// The planner is held to the indexes for the two statements of the page, and for the rest of the read's transaction (see
+	// tenancy.PlanByIndex).
+	if err := tenancy.PlanByIndex(ctx, tx); err != nil {
 		return Page{}, err
 	}
-	p, err := readPage(ctx, db, b, q)
-	if err != nil {
-		return Page{}, err
-	}
-	return p, db.PlanFreely(ctx)
+	return readPage(ctx, db, b, q)
 }
 
 // readPage reads one page: the stretch of the filter's index (or of the key), and the page of it in the window.
@@ -100,9 +97,9 @@ func readPage(ctx context.Context, db *recordsdb.Queries, b window, q Query) (Pa
 	var err error
 	switch {
 	case q.Target != uuid.Nil:
-		st, err = ofTarget(ctx, db, b, q.Target)
+		st, err = ofID(ctx, db, b, q.Target, false)
 	case q.Actor != uuid.Nil:
-		st, err = ofActor(ctx, db, b, q.Actor)
+		st, err = ofID(ctx, db, b, q.Actor, true)
 	case q.Kind != "":
 		st, err = ofKind(ctx, db, b, q.Kind)
 	default:
@@ -237,22 +234,25 @@ func ofAll(ctx context.Context, db *recordsdb.Queries, w window) (stretch, error
 	}, func(r recordsdb.ListEntriesRow) recordsdb.ListEntriesRow { return r })
 }
 
-func ofTarget(ctx context.Context, db *recordsdb.Queries, w window, target uuid.UUID) (stretch, error) {
-	return stretchOf(func() (edgeOf, error) {
-		r, err := db.ScanEdgeOfTarget(ctx, recordsdb.ScanEdgeOfTargetParams{OrgID: w.org, TargetID: target, BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
+// ofID reads a page of one thing's entries (by its id as the target) or one principal's (as the actor).
+func ofID(ctx context.Context, db *recordsdb.Queries, w window, id uuid.UUID, asActor bool) (stretch, error) {
+	edge := func() (edgeOf, error) {
+		if asActor {
+			r, err := db.ScanEdgeOfActor(ctx, recordsdb.ScanEdgeOfActorParams{OrgID: w.org, ActorRef: id, BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
+			return edgeOf{r.EdgeID, r.Scanned}, err
+		}
+		r, err := db.ScanEdgeOfTarget(ctx, recordsdb.ScanEdgeOfTargetParams{OrgID: w.org, TargetID: id, BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
 		return edgeOf{r.EdgeID, r.Scanned}, err
-	}, func(edge uuid.UUID) ([]recordsdb.ListEntriesOfTargetRow, error) {
-		return db.ListEntriesOfTarget(ctx, recordsdb.ListEntriesOfTargetParams{OrgID: w.org, TargetID: target, BeforeID: w.before, EdgeID: edge, FromAt: w.from, UntilAt: w.until, PageSize: w.limit + 1})
-	}, func(r recordsdb.ListEntriesOfTargetRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) })
-}
-
-func ofActor(ctx context.Context, db *recordsdb.Queries, w window, actor uuid.UUID) (stretch, error) {
-	return stretchOf(func() (edgeOf, error) {
-		r, err := db.ScanEdgeOfActor(ctx, recordsdb.ScanEdgeOfActorParams{OrgID: w.org, ActorRef: actor, BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
-		return edgeOf{r.EdgeID, r.Scanned}, err
-	}, func(edge uuid.UUID) ([]recordsdb.ListEntriesOfActorRow, error) {
-		return db.ListEntriesOfActor(ctx, recordsdb.ListEntriesOfActorParams{OrgID: w.org, ActorRef: actor, BeforeID: w.before, EdgeID: edge, FromAt: w.from, UntilAt: w.until, PageSize: w.limit + 1})
-	}, func(r recordsdb.ListEntriesOfActorRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) })
+	}
+	list := func(edge uuid.UUID) ([]recordsdb.ListEntriesRow, error) {
+		if asActor {
+			rows, err := db.ListEntriesOfActor(ctx, recordsdb.ListEntriesOfActorParams{OrgID: w.org, ActorRef: id, BeforeID: w.before, EdgeID: edge, FromAt: w.from, UntilAt: w.until, PageSize: w.limit + 1})
+			return converted(rows, func(r recordsdb.ListEntriesOfActorRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), err
+		}
+		rows, err := db.ListEntriesOfTarget(ctx, recordsdb.ListEntriesOfTargetParams{OrgID: w.org, TargetID: id, BeforeID: w.before, EdgeID: edge, FromAt: w.from, UntilAt: w.until, PageSize: w.limit + 1})
+		return converted(rows, func(r recordsdb.ListEntriesOfTargetRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), err
+	}
+	return stretchOf(edge, list, func(r recordsdb.ListEntriesRow) recordsdb.ListEntriesRow { return r })
 }
 
 func ofKind(ctx context.Context, db *recordsdb.Queries, w window, kind entry.Kind) (stretch, error) {

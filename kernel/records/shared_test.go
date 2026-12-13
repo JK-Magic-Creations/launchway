@@ -416,7 +416,7 @@ func TestTheFourReadsUseAnIndexLedByTheOrganizationAndPrunePartitions(t *testing
 		{"by kind", "listEntriesOfKind", append([]string{lit(org) + "::uuid", lit(string(tombstoned))}, window...)},
 	}
 	for _, c := range cases {
-		plan := testlib.ExplainBound(t, w.url, org, testlib.Generic, dir, "planByIndex", c.query, c.args...)
+		plan := testlib.ExplainBound(t, w.url, org, testlib.Generic, planByIndex(t), dir, c.query, c.args...)
 		t.Logf("%-10s indexes %v, seq scans %v, rows %d, discarded %d", c.name, plan.Indexes, plan.SeqScans, plan.Returned, plan.Discarded)
 		if len(plan.SeqScans) != 0 || len(plan.Indexes) == 0 {
 			t.Errorf("%s: seq scans %v, indexes %v", c.name, plan.SeqScans, plan.Indexes)

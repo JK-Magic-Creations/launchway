@@ -1,6 +1,7 @@
 package records_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,8 +11,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 // skewed is a trail of thirteen months in which one kind, one actor and one thing make up most entries, a few others share the
@@ -74,7 +77,12 @@ func ts(at time.Time) string    { return lit(at.Format(time.RFC3339Nano)) + "::t
 func uid(id uuid.UUID) string   { return lit(id.String()) + "::uuid" }
 func (s skewed) orgLit() string { return uid(s.org) }
 func recordsDir() string        { return "kernel/records/internal/recordsdb" }
-func pageArg() string           { return fmt.Sprint(records.DefaultPageSize + 1) }
+
+// planByIndex is the statement a read runs before its stretch and its page (tenancy.PlanByIndex), so the probes plan as the read does.
+func planByIndex(t *testing.T) string {
+	return testlib.GeneratedQuery(t, "kernel/tenancy/internal/tenancydb", "planByIndex")
+}
+func pageArg() string { return fmt.Sprint(records.DefaultPageSize + 1) }
 
 // maxRead is the most rows one statement of a page may read: a stretch of ScanSize entries of the index, and one more row of each
 // month the statement looks in, which a scan of a month reads before it knows the stretch has ended.
@@ -140,7 +148,7 @@ func (s skewed) probe(t *testing.T, mode testlib.PlanMode, f filter, from, until
 		args    []string
 		maxSort int64
 	}{{f.edge, edgeArgs, records.ScanSize}, {f.page, pageArgs, records.DefaultPageSize + 1}} {
-		plan := testlib.ExplainBound(t, s.w.url, s.org.String(), mode, recordsDir(), "planByIndex", q.name, q.args...)
+		plan := testlib.ExplainBound(t, s.w.url, s.org.String(), mode, planByIndex(t), recordsDir(), q.name, q.args...)
 		if len(plan.SeqScans) != 0 || plan.Read > maxRead(months) || plan.Sorted > q.maxSort {
 			t.Errorf("%s, %s plan, %s: read %d rows (at most %d), sorted %d, seq scans %v, indexes %v",
 				f.name, mode, q.name, plan.Read, maxRead(months), plan.Sorted, plan.SeqScans, plan.Indexes)
@@ -211,6 +219,31 @@ func TestEveryReadOfTheLedgerNamesTheOrganizationInEveryIndexItScans(t *testing.
 			if !strings.Contains(cond, "org_id = $1") {
 				t.Errorf("%s scans %s on %q, which does not name the Organization it was given", c.query, plan.Indexes[min(i, len(plan.Indexes)-1)], cond)
 			}
+		}
+	}
+}
+
+// A read holds the planner of its transaction to the indexes before its stretch and its page (the statement the plan tests run
+// before each probe), whatever its filter: after the read, the transaction still plans without whole-table scans or sorts.
+func TestAReadHoldsThePlannerToTheIndexesForItsStretchAndItsPage(t *testing.T) {
+	w := newWorld(t)
+	for _, q := range []records.Query{{}, {Kind: "api.call"}, {Actor: uuid.New()}, {Target: uuid.New()}, {Request: uuid.NewString()}} {
+		got := map[string]string{}
+		err := tenancy.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+			if _, rerr := records.Read(ctx, tx, w.a, q); rerr != nil {
+				return rerr
+			}
+			for _, name := range []string{"enable_seqscan", "enable_bitmapscan", "enable_sort"} {
+				v, serr := fixturedb.New(tx).Setting(ctx, name)
+				if serr != nil {
+					return serr
+				}
+				got[name] = v
+			}
+			return nil
+		})
+		if err != nil || got["enable_seqscan"] != "off" || got["enable_bitmapscan"] != "off" || got["enable_sort"] != "off" {
+			t.Errorf("after the read %+v the planner is %v: %v", q, got, err)
 		}
 	}
 }

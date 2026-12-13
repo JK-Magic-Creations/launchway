@@ -609,29 +609,6 @@ func (q *Queries) ListEntriesOfTarget(ctx context.Context, arg ListEntriesOfTarg
 	return items, nil
 }
 
-const planByIndex = `-- name: PlanByIndex :exec
-SELECT set_config('enable_seqscan', 'off', true), set_config('enable_bitmapscan', 'off', true), set_config('enable_sort', 'off', true)
-`
-
-// Holds the planner of this transaction to the indexes for the reads of the trail that follow: a scan of a whole table, a scan by
-// bitmap and a sort are turned off, so the only plan left for a stretch or a page is the walk of the index its order names, which
-// starts and stops at its bounds. Without it the planner may choose, for a common value with fresh statistics, to read every entry
-// of the months and sort them. It lasts to the end of the transaction or to PlanFreely.
-func (q *Queries) PlanByIndex(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, planByIndex)
-	return err
-}
-
-const planFreely = `-- name: PlanFreely :exec
-SELECT set_config('enable_seqscan', 'on', true), set_config('enable_bitmapscan', 'on', true), set_config('enable_sort', 'on', true)
-`
-
-// Gives the planner of this transaction back its choices after the reads of the trail.
-func (q *Queries) PlanFreely(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, planFreely)
-	return err
-}
-
 const scanEdge = `-- name: ScanEdge :one
 SELECT coalesce((array_agg(s.id ORDER BY s.id))[1], '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS edge_id, count(*)::int AS scanned
 FROM (

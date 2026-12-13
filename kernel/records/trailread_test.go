@@ -474,7 +474,7 @@ func TestTheReadsOfTheTrailReadOnlyTheMonthsOfTheirWindow(t *testing.T) {
 		{"its private fields", "getPrivate", []string{orgLit, uid(inJune), ts(month(2027, 6).Add(1500 * time.Minute))}, june},
 	}
 	for _, c := range cases {
-		plan := testlib.ExplainBound(t, w.url, org.String(), testlib.Generic, dir, "planByIndex", c.query, c.args...)
+		plan := testlib.ExplainBound(t, w.url, org.String(), testlib.Generic, planByIndex(t), dir, c.query, c.args...)
 		got := monthsOf(t, plan)
 		t.Logf("%-24s months %v, rows %d, discarded %d", c.name, got, plan.Returned, plan.Discarded)
 		if !slices.Equal(got, c.want) {

@@ -253,3 +253,6 @@ func IsConflicting(err error) bool { return core.IsConflicting(err) }
 
 // IsOutcomeUnknown reports whether the commit did not answer: the work may or may not have been done.
 func IsOutcomeUnknown(err error) bool { return core.IsOutcomeUnknown(err) }
+
+// PlanByIndex holds the planner of the transaction to the indexes for the reads that follow; see core.PlanByIndex.
+func PlanByIndex(ctx context.Context, tx Tx) error { return core.PlanByIndex(ctx, tx) }

@@ -132,14 +132,3 @@ WHERE org_id = @org_id AND id = @id AND txn_at >= @from_at::timestamptz AND txn_
 SELECT subject_ref, fields_sealed
 FROM kernel.record_private
 WHERE org_id = @org_id AND id = @id AND txn_at = @txn_at;
-
--- name: PlanByIndex :exec
--- Holds the planner of this transaction to the indexes for the reads of the trail that follow: a scan of a whole table, a scan by
--- bitmap and a sort are turned off, so the only plan left for a stretch or a page is the walk of the index its order names, which
--- starts and stops at its bounds. Without it the planner may choose, for a common value with fresh statistics, to read every entry
--- of the months and sort them. It lasts to the end of the transaction or to PlanFreely.
-SELECT set_config('enable_seqscan', 'off', true), set_config('enable_bitmapscan', 'off', true), set_config('enable_sort', 'off', true);
-
--- name: PlanFreely :exec
--- Gives the planner of this transaction back its choices after the reads of the trail.
-SELECT set_config('enable_seqscan', 'on', true), set_config('enable_bitmapscan', 'on', true), set_config('enable_sort', 'on', true);

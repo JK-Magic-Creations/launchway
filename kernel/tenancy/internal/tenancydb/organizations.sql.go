@@ -701,6 +701,19 @@ func (q *Queries) MarkHousekeeping(ctx context.Context) error {
 	return err
 }
 
+const planByIndex = `-- name: PlanByIndex :exec
+SELECT set_config('enable_seqscan', 'off', true), set_config('enable_bitmapscan', 'off', true), set_config('enable_sort', 'off', true)
+`
+
+// Holds the planner of this transaction to the indexes for the reads that follow: a scan of a whole table, a scan by bitmap and a
+// sort are turned off, so a read whose order an index gives, and whose bounds are where that index starts and stops, has no plan
+// left but the walk of that index. Without it the planner may choose, for a common value with fresh statistics, to read every
+// row of the months and sort them. It lasts to the end of the transaction.
+func (q *Queries) PlanByIndex(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, planByIndex)
+	return err
+}
+
 const reserveSlug = `-- name: ReserveSlug :exec
 INSERT INTO kernel.reserved_slugs (id, word, reason) VALUES ($1, $2, $3) ON CONFLICT (word) DO NOTHING
 `
