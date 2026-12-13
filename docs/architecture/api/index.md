@@ -128,7 +128,7 @@ sequenceDiagram
 
 *Figure: the transaction opens after every check on the request, and the answer, the key and the entry of the call commit together.*
 
-1. **Request id.** The caller's `X-Request-Id` is kept when it matches `^[A-Za-z0-9._-]{8,64}$`, and replaced by a new UUID otherwise.
+1. **Request id.** The server makes a new UUID for every request: it is the id of the answer, the logs, the ledger and the installation's trail. A caller's `X-Request-Id` that matches `^[A-Za-z0-9._-]{8,64}$` is logged as `correlation_id` and is never the request's id, so a caller cannot give two requests one id.
 2. **Route.** The escaped path is matched against the contract segment by segment. No match is `404`; a match for another method is `405` with `Allow`; a segment that decodes to a slash, a backslash or a control character is `400`.
 3. **Size and load.** A route that needs no credential is first counted against its address. Then a declared `Content-Length` above the class limit is `413`, before anything is read. Then a route that needs a credential is counted against the server-wide cap on requests in flight (`503` at the cap).
 4. **Task.** The remaining steps run in a task under the class time with a recover. A panic is one uniform `500`.
@@ -163,7 +163,7 @@ A list is a keyset walk; there is no offset. The operation declares `x-launchway
 
 ### Idempotency and audit
 
-An unsafe Organization operation may declare `x-launchway-idempotency` as `optional` or `required` and takes the header `Idempotency-Key` (8 to 128 characters of `A-Za-z0-9._~-`). The key belongs to the caller and the Organization, is remembered for 24 hours, and its answer is stored in the transaction of the effect.
+An unsafe Organization operation may declare `x-launchway-idempotency` as `optional` or `required` (a request without a key is then `invalid_request`) and takes the header `Idempotency-Key` (8 to 128 characters of `A-Za-z0-9._~-`). The key belongs to the caller and the Organization, is remembered for 24 hours, and its answer is stored in the transaction of the effect.
 
 ```mermaid
 %% alt: Two requests with one key do the work once because the second claim waits on the unique index until the first transaction ends.
@@ -324,7 +324,7 @@ Not tested: throughput of the server, the latency of a request, and the behavior
 - **The `Auditor` hook logs.** The default `Auditor` writes a line for each request to the log; the durable record is the entry in the ledger.
 - **Only an operator may make a global change.** The installation's trail names the system or an operator; a global write by a person, a service or any other actor is refused.
 - **No rule stops a module from opening its own transaction.** A module that holds a `Scope` may call `tenancy.InOrg` itself and change its rows there with no `api.call` entry, and with no entry of the ledger unless it records one.
-- **The record of denials is per server and in memory.** The windows that count denials are in the memory of each server, so each server records its own first 20 a minute. When the queue or the table of windows is full, a denial is dropped. A crash loses the counts the server holds. Four kinds of denial are not recorded: of unauthenticated callers, of Organizations that do not exist, on global routes, and the revocation of a stream whose caller lost access.
+- **The record of denials is per server and in memory.** The windows that count denials are in the memory of each server, so each server records its own first 20 a minute. When the queue or the table of windows is full, a denial is dropped. A crash loses the counts the server holds. The denials dropped or refused are counted (`Metrics`) and reported in one log line a minute. A denial in a suspended Organization is recorded. Five kinds of denial are not recorded: of unauthenticated callers, of Organizations that do not exist, of Organizations being deleted or deleted (whose ledger takes no entry), on global routes, and the revocation of a stream whose caller lost access.
 - **A stream's opening and closing are not in the ledger.** Only the changes it makes through `StreamCall.Work` are.
 - **A stream holds a place of `MaxInFlight`.** A stream is counted against the server-wide cap on requests in flight until it ends, and against no per-Organization in-flight cap; its own caps are the stream caps.
 - **The web application does not call the framework.** The application's API modules address `/api/v1/` paths and the framework serves `/v1/` paths.
