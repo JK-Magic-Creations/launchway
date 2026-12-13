@@ -140,7 +140,7 @@ func (s *Service) removeOrphans(ctx context.Context, scope tenancy.Scope, spec S
 			return fmt.Errorf("deleting the orphan %s: %w", e.Key, err)
 		}
 		err = s.tx(ctx, scope, false, func(ctx context.Context, _ *blobdb.Queries, tx tenancy.Tx) error {
-			return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionOrphanRemoved, ObjectID: id, Store: spec.ID, Size: e.Size, Detail: "no object and no session names it"})
+			return s.record(ctx, tx, scope, event{kind: KindOrphanRemoved, object: id, store: spec.ID, size: e.Size, reason: "unnamed-bytes"})
 		})
 		if err != nil {
 			return err
@@ -230,7 +230,7 @@ func (s *Service) abortUnnamed(ctx context.Context, scope tenancy.Scope, spec St
 			}
 		}
 		err = s.tx(ctx, scope, false, func(ctx context.Context, _ *blobdb.Queries, tx tenancy.Tx) error {
-			return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionOrphanRemoved, ObjectID: id, Store: spec.ID, Detail: "an upload in progress that no session names"})
+			return s.record(ctx, tx, scope, event{kind: KindOrphanRemoved, object: id, store: spec.ID, reason: "unnamed-upload"})
 		})
 		if err != nil {
 			return err

@@ -11,12 +11,13 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 const fiveMiB = 5 << 20
 
-// clientKey is the key a client keeps for itself.
-func clientKey(*testing.T) []byte { return bytes.Repeat([]byte{9}, blob.KeySize) }
+// clientKey is the root key a client keeps for itself.
+func clientKey(*testing.T) []byte { return bytes.Repeat([]byte{9}, crypt.RootKeyLen) }
 
 // s3World is a world whose kinds go to the S3 store, with small parts for the filesystem and the real minimum for S3.
 func s3World(t *testing.T) *testWorld {
@@ -30,12 +31,12 @@ func s3World(t *testing.T) *testWorld {
 // placeClient makes the kind one the uploader seals, in the store.
 func placeClient(t *testing.T, w *testWorld, kind, storeID string) {
 	t.Helper()
-	cur, err := w.Svc.Placement(t.Context(), w.A, kind)
+	cur, err := w.Svc.Placement(w.Ctx(), w.A, kind)
 	if err != nil && !errors.Is(err, blob.ErrNoPlacement) {
 		t.Fatal(err)
 	}
 	cur.Kind, cur.Store, cur.SealMode, cur.AllowedStores = kind, storeID, blob.SealClient, nil
-	if _, err = w.Svc.SetPlacement(t.Context(), w.A, cur); err != nil {
+	if _, err = w.Svc.SetPlacement(w.Ctx(), w.A, cur); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -44,7 +45,7 @@ func placeClient(t *testing.T, w *testWorld, kind, storeID string) {
 func clientSession(t *testing.T, w *testWorld, kind string, plain int64, partSize int64) (blob.Session, *blob.ClientSealer, blob.Binding) {
 	t.Helper()
 	placeClient(t, w, kind, S3Store)
-	sess, err := w.Svc.CreateSession(t.Context(), w.A, blob.SessionParams{Kind: kind, PlainSize: plain, PartSize: partSize, Holder: newHolder(), Client: true, Envelope: []byte("key-of-the-client")})
+	sess, err := w.Svc.CreateSession(w.Ctx(), w.A, blob.SessionParams{Kind: kind, PlainSize: plain, PartSize: partSize, Holder: newHolder(), Client: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,14 +64,14 @@ func sendPart(t *testing.T, w *testWorld, sess blob.Session, cs *blob.ClientSeal
 	if err != nil || int64(len(sealed)) != cs.PartStoredSize(n) {
 		t.Fatalf("part %d sealed to %d bytes, %v", n, len(sealed), err)
 	}
-	g, err := w.Svc.IssueUpload(t.Context(), w.A, sess.ID, n, store.SHA256Hex(sealed), 0)
+	g, err := w.Svc.IssueUpload(w.Ctx(), w.A, sess.ID, n, store.SHA256Hex(sealed), 0)
 	if err != nil || g.Mode != blob.ModeDirect || g.Method != "PUT" || !strings.Contains(g.URL, "X-Amz-Signature") {
 		t.Fatalf("grant %+v, %v", g, err)
 	}
 	if status, body := w.Send(g, sealed); status != 200 {
 		t.Fatalf("the upload of part %d by URL: %d %s", n, status, body)
 	}
-	if _, err = w.Svc.ConfirmPart(t.Context(), w.A, sess.ID, n); err != nil {
+	if _, err = w.Svc.ConfirmPart(w.Ctx(), w.A, sess.ID, n); err != nil {
 		t.Fatal(err)
 	}
 	return sealed
@@ -78,7 +79,7 @@ func sendPart(t *testing.T, w *testWorld, sess blob.Session, cs *blob.ClientSeal
 
 func TestAClientSealedObjectGoesStraightToTheStoreAndBack(t *testing.T) {
 	w := s3World(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	data := content(2000)
 	sess, cs, b := clientSession(t, w, blob.KindArtifact, 2000, 0)
 	if !sess.Direct || sess.SealMode != blob.SealClient || sess.StoredSize != cs.PartStoredSize(1) {
@@ -110,14 +111,15 @@ func TestAClientSealedObjectGoesStraightToTheStoreAndBack(t *testing.T) {
 	theControlPlaneSawNoKey(t, w, o, sealed)
 }
 
-// theControlPlaneSawNoKey checks that a read through the control plane gives only the sealed stream, and that its Sealer was never used.
+// theControlPlaneSawNoKey checks that a read through the control plane gives only the sealed stream, and that the object names no key
+// of the Organization: the platform keeps nothing about the client's key.
 func theControlPlaneSawNoKey(t *testing.T, w *testWorld, o blob.Object, sealed []byte) {
 	t.Helper()
 	if raw, rerr := w.Read(w.A, o.ID, 0, -1); rerr != nil || !bytes.Equal(raw, sealed) {
 		t.Errorf("a read through the control plane: %d bytes, %v", len(raw), rerr)
 	}
-	if made, opened := w.Sealer.Calls(); made != 0 || opened != 0 {
-		t.Errorf("the Sealer was used %d and %d times for an object the client sealed", made, opened)
+	if row := rowOf(t, w.A, o.ID); row.KeyVersion != nil || row.SealMode != blob.SealClient {
+		t.Errorf("an object the client sealed is %s, and names a key version: %v", row.SealMode, row.KeyVersion != nil)
 	}
 }
 
@@ -138,7 +140,7 @@ func aURLIsForOnePart(t *testing.T, w *testWorld, g blob.Grant, own, other []byt
 
 func TestAMultipartClientSealedUploadByUrl(t *testing.T) {
 	w := s3World(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	n := fiveMiB + 1000
 	data := content(n)
 	sess, cs, _ := clientSession(t, w, blob.KindPackage, int64(n), fiveMiB)
@@ -163,7 +165,7 @@ func TestAMultipartClientSealedUploadByUrl(t *testing.T) {
 		sendPart(t, w, sess, cs, i+1, part)
 	}
 	o, err := w.Svc.Commit(ctx, w.A, sess.ID)
-	if err != nil || o.DigestAlg != blob.AlgSHA256Parts || o.Parts != 2 {
+	if err != nil || o.ChecksumAlg != blob.AlgSHA256Parts || o.Parts != 2 {
 		t.Fatalf("commit %+v, %v", o, err)
 	}
 	var digests [][]byte
@@ -174,7 +176,7 @@ func TestAMultipartClientSealedUploadByUrl(t *testing.T) {
 		}
 		digests = append(digests, d)
 	}
-	if !bytes.Equal(o.Digest, blob.PartsRoot(fiveMiB, digests)) {
+	if !bytes.Equal(o.Checksum, blob.PartsRoot(fiveMiB, digests)) {
 		t.Error("the digest of the object is not the root of the digests the parts were signed with")
 	}
 	if raw, rerr := w.Read(w.A, o.ID, 0, -1); rerr != nil || int64(len(raw)) != o.Size {
@@ -185,7 +187,7 @@ func TestAMultipartClientSealedUploadByUrl(t *testing.T) {
 // badUploadRequests checks that a URL is not made for a lifetime, a digest or a part that is not allowed.
 func badUploadRequests(t *testing.T, w *testWorld, sess blob.Session, digest string) {
 	t.Helper()
-	ctx := t.Context()
+	ctx := w.Ctx()
 	for _, ttl := range []time.Duration{-time.Second, blob.MaxGrantTTL + time.Second} {
 		if _, err := w.Svc.IssueUpload(ctx, w.A, sess.ID, 1, digest, ttl); !errors.Is(err, blob.ErrInvalid) {
 			t.Errorf("a URL that lives %v: %v", ttl, err)
@@ -216,7 +218,7 @@ func aURLIsForOneKey(t *testing.T, w *testWorld, g blob.Grant, body []byte) {
 
 func TestASignedUrlIsShortLivedAndGrantsOnlyItsOneRequest(t *testing.T) {
 	w := s3World(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	sess, cs, _ := clientSession(t, w, blob.KindArtifact, 10, 0)
 	sealed, err := cs.SealPart(1, content(10))
 	if err != nil {
@@ -234,22 +236,22 @@ func TestASignedUrlIsShortLivedAndGrantsOnlyItsOneRequest(t *testing.T) {
 	if status, _ := w.Send(g, sealed); status < 400 {
 		t.Errorf("an expired URL: %d", status)
 	}
-	// The URL does not appear in the audit trail.
-	for _, e := range w.Audit.Events() {
-		if strings.Contains(e.Detail, "Signature") || strings.Contains(e.Detail, "http") {
-			t.Errorf("the audit record %q carries a URL", e.Detail)
+	// The URL does not appear in the ledger.
+	for _, e := range w.Ledger.Entries(t, w.A) {
+		if strings.Contains(string(e.Facts), "Signature") || strings.Contains(string(e.Facts), "http") {
+			t.Errorf("the entry %s carries a URL: %s", e.Kind, e.Facts)
 		}
 	}
-	if w.Audit.Count(blob.ActionURLIssued) != 1 {
-		t.Errorf("%d records of URLs issued, want 1: refused requests issue nothing", w.Audit.Count(blob.ActionURLIssued))
+	if n := w.Ledger.Count(t, blob.KindURLIssued, w.A); n != 1 {
+		t.Errorf("%d entries of URLs issued, want 1: refused requests issue nothing", n)
 	}
 }
 
 func TestAUrlNeverOutlivesItsSession(t *testing.T) {
 	w := s3World(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	placeClient(t, w, blob.KindArtifact, S3Store)
-	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindArtifact, PlainSize: 10, Holder: newHolder(), Client: true, Envelope: []byte("k"), TTL: 2 * time.Minute})
+	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindArtifact, PlainSize: 10, Holder: newHolder(), Client: true, TTL: 2 * time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +270,7 @@ func TestAUrlNeverOutlivesItsSession(t *testing.T) {
 
 func TestBytesSealedByTheControlPlaneAreNeverGivenAsADirectUrl(t *testing.T) {
 	w := s3World(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 100, Holder: newHolder()})
 	if err != nil {
 		t.Fatal(err)
@@ -291,18 +293,18 @@ func TestBytesSealedByTheControlPlaneAreNeverGivenAsADirectUrl(t *testing.T) {
 	if err != nil || dg.Mode != blob.ModeProxy || dg.URL != "" {
 		t.Errorf("download grant %+v, %v", dg, err)
 	}
-	if w.Audit.Count(blob.ActionURLIssued) != 0 {
+	if w.Ledger.Count(t, blob.KindURLIssued, w.A) != 0 {
 		t.Error("a URL was recorded as issued where none was")
 	}
 }
 
 func TestAStoreThatCannotSignGetsProxyGrants(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	if _, err := w.Svc.SetPlacement(ctx, w.A, blob.Placement{Kind: blob.KindSource, Store: FSStore, SealMode: blob.SealClient}); err != nil {
 		t.Fatal(err)
 	}
-	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, Holder: newHolder(), Client: true, Envelope: []byte("k")})
+	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, Holder: newHolder(), Client: true})
 	if err != nil || sess.Direct {
 		t.Fatalf("session %+v, %v", sess, err)
 	}

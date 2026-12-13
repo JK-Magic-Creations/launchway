@@ -42,7 +42,7 @@ func TestTheSweepWaitsForTheBlobPartAndDeletesNoRowUntilTheBytesAreGone(t *testi
 	if n := countFiles(t, w.FSDir); n != 0 {
 		t.Fatalf("%d files of the deleted Organization are left in the store", n)
 	}
-	if w.Sealer.Destroys() == 0 {
+	if !w.KeysGone.Destroyed(id) {
 		t.Error("the keys of the Organization were not destroyed")
 	}
 	_ = waited
@@ -54,10 +54,12 @@ func TestTheSweepWaitsForTheBlobPartAndDeletesNoRowUntilTheBytesAreGone(t *testi
 
 func TestAnActiveHoldOfAnyKindRefusesTheDeletionOfTheOrganizationAndSurvives(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	scope := w.NewOrg("heldthrough")
 	o := fillOrg(t, w, scope)
-	if err := runIn(t, scope, func(tx tenancy.Tx) error { return w.Svc.PlaceHold(ctx, tx, scope, o.ID, "case", "litigation") }); err != nil {
+	if err := runIn(w, scope, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.Svc.PlaceHold(ctx, tx, scope, o.ID, hold("case"))
+	}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := w.Cell.BeginDeletion(ctx, scope.Organization().ID())
@@ -70,7 +72,9 @@ func TestAnActiveHoldOfAnyKindRefusesTheDeletionOfTheOrganizationAndSurvives(t *
 	if _, err = w.Svc.Get(ctx, scope, o.ID); err != nil {
 		t.Errorf("the held object after the refusal: %v", err)
 	}
-	if err = runIn(t, scope, func(tx tenancy.Tx) error { return w.Svc.ReleaseHold(ctx, tx, scope, o.ID, "case") }); err != nil {
+	if err = runIn(w, scope, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.Svc.ReleaseHold(ctx, tx, scope, o.ID, hold("case"))
+	}); err != nil {
 		t.Fatal(err)
 	}
 	sweepAll(t, w, scope) // lifted: the deletion goes through
@@ -97,13 +101,13 @@ func holdOpen(ctx context.Context, scope tenancy.Scope, fn func(ctx context.Cont
 // hold, and is refused.
 func TestAHoldPlacedWhileTheDeletionBeginsEitherCommitsFirstAndRefusesItOrIsRefusedGone(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	scope := w.NewOrg("raceone")
 	o := fillOrg(t, w, scope)
 	id := scope.Organization().ID()
 
 	ready, release, task := holdOpen(ctx, scope, func(txCtx context.Context, tx tenancy.Tx) error {
-		return w.Svc.PlaceHold(txCtx, tx, scope, o.ID, "open", "open")
+		return w.Svc.PlaceHold(txCtx, tx, scope, o.ID, hold("open"))
 	})
 	<-ready
 	deletion := spawn.Go(ctx, "begin-deletion", func(ctx context.Context) error {
@@ -122,7 +126,9 @@ func TestAHoldPlacedWhileTheDeletionBeginsEitherCommitsFirstAndRefusesItOrIsRefu
 	}
 
 	// The other order: the deletion begins first, and every door is closed after it.
-	if err := runIn(t, scope, func(tx tenancy.Tx) error { return w.Svc.ReleaseHold(ctx, tx, scope, o.ID, "open") }); err != nil {
+	if err := runIn(w, scope, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.Svc.ReleaseHold(ctx, tx, scope, o.ID, hold("open"))
+	}); err != nil {
 		t.Fatal(err)
 	}
 	sess, err := w.Svc.CreateSession(ctx, scope, blob.SessionParams{Kind: blob.KindArtifact, PlainSize: 100, Holder: newHolder()})
@@ -135,7 +141,9 @@ func TestAHoldPlacedWhileTheDeletionBeginsEitherCommitsFirstAndRefusesItOrIsRefu
 	if _, err = w.Cell.BeginDeletion(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if err = runIn(t, scope, func(tx tenancy.Tx) error { return w.Svc.PlaceHold(ctx, tx, scope, o.ID, "late", "late") }); !errors.Is(err, tenancy.ErrGone) {
+	if err = runIn(w, scope, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.Svc.PlaceHold(ctx, tx, scope, o.ID, hold("late"))
+	}); !errors.Is(err, tenancy.ErrGone) {
 		t.Errorf("a hold placed after the deletion began: %v", err)
 	}
 	if _, err = w.Svc.CreateSession(ctx, scope, blob.SessionParams{Kind: blob.KindArtifact, PlainSize: 5, Holder: newHolder()}); !errors.Is(err, tenancy.ErrGone) {

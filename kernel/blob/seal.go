@@ -2,7 +2,6 @@ package blob
 
 import (
 	"bytes"
-	"context"
 	"crypto/cipher"
 	"crypto/subtle"
 	"encoding/binary"
@@ -11,6 +10,8 @@ import (
 	"io"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 // Binding is what a sealed object is bound to: the Organization, the object and the kind. It is the associated data of every
@@ -30,33 +31,12 @@ func (b Binding) AAD() []byte {
 	return append(out, b.Kind...)
 }
 
-// MaxEnvelope is the longest wrapped key a Sealer may hand back.
-const MaxEnvelope = 4096
-
-// ErrKeysDestroyed means the keys of the Organization were destroyed: what was sealed under them cannot be opened again by anyone,
-// and nothing new can be sealed.
-var ErrKeysDestroyed = errors.New("blob: the keys of the Organization were destroyed")
-
-// KeySize is the size of the key of an Organization, and of the key a client seals with.
-const KeySize = 32
-
-// Sealer is the one thing of key management this package asks of the kernel's key service: the key of an Organization, and its
-// destruction. The key of each object is derived from the key of the Organization and the identity of the object here (HKDF-SHA-256),
-// so no two objects share a key, and the format of the bytes is owned by this package alone.
-type Sealer interface {
-	// OrganizationKey returns the Organization's key of the id given (empty: the current key, made the first time it is asked for)
-	// and its id. The key is KeySize bytes; the caller does not keep it. A destroyed key is ErrKeysDestroyed.
-	OrganizationKey(ctx context.Context, org uuid.UUID, keyID string) (key []byte, id string, err error)
-	// DestroyOrganizationKeys destroys every key of the Organization, for good. It is safe to call again, and again after a crash:
-	// when it returns nil the keys are gone.
-	DestroyOrganizationKeys(ctx context.Context, org uuid.UUID) error
-}
-
-const commitSize = 32
+// commitSize is the length of the key commitment in the header.
+const commitSize = crypt.ObjectCommitLen
 
 const (
 	sealMagic   = "LWB1"
-	sealVersion = 2
+	sealVersion = 1
 	chunkLog2   = 16
 	prefixSize  = 7
 	nonceSize   = 12

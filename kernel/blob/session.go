@@ -56,24 +56,14 @@ func (s *Service) CreateSession(ctx context.Context, scope tenancy.Scope, p Sess
 	if err != nil {
 		return Session{}, err
 	}
-	var envelope []byte
-	gen, err := s.firstLook(ctx, scope, &p)
+	gen, version, err := s.firstLook(ctx, scope, &p, id)
 	if err != nil {
 		return Session{}, err
-	}
-	switch gen.seal {
-	case sealHosted:
-		envelope, err = s.newEnvelope(ctx, scope.Organization().ID())
-		if err != nil {
-			return Session{}, err
-		}
-	case sealClient:
-		envelope = p.Envelope
 	}
 	var out Session
 	var refusal error
 	err = s.tx(ctx, scope, false, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
-		out, refusal = s.createIn(ctx, q, tx, scope, &p, id, envelope, gen)
+		out, refusal = s.createIn(ctx, q, tx, scope, &p, id, version, gen)
 		if refusal != nil && isQuotaRefusal(refusal) {
 			// Nothing was taken, but the changes that are waiting may hold what the Organization needs: look at them soon.
 			return s.scheduleFold(ctx, tx, scope)
@@ -91,35 +81,31 @@ func (s *Service) CreateSession(ctx context.Context, scope tenancy.Scope, p Sess
 
 func isQuotaRefusal(err error) bool { return errorsIs(err, ErrQuotaExceeded) || errorsIs(err, ErrBusy) }
 
-// firstLook decides the upload in a transaction that only reads, so the key service is not called with a transaction open.
-func (s *Service) firstLook(ctx context.Context, scope tenancy.Scope, p *SessionParams) (plan, error) {
+// firstLook decides the upload in a transaction that only reads and, for an object the control plane seals, derives its key once,
+// so that a session is not made for an Organization whose keys are gone. The version of the data key it was derived from is kept
+// with the session and the object, which are opened with that version after the Organization rotates.
+func (s *Service) firstLook(ctx context.Context, scope tenancy.Scope, p *SessionParams, id uuid.UUID) (plan, *int32, error) {
 	var pn plan
-	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
+	var version *int32
+	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
 		var perr error
-		pn, perr = s.makePlan(ctx, q, scope, p)
-		return perr
+		if pn, perr = s.makePlan(ctx, q, scope, p); perr != nil || pn.seal != sealHosted {
+			return perr
+		}
+		k, kerr := s.cfg.Keys.ObjectKey(ctx, tx, scope, Binding{Org: scope.Organization().ID(), Object: id, Kind: p.Kind}.AAD())
+		if kerr != nil {
+			return fmt.Errorf("deriving the key of the object: %w", kerr)
+		}
+		v := clamp32(int(k.KeyVersion()))
+		version = &v
+		return nil
 	})
-	return pn, err
-}
-
-// newEnvelope is the envelope of a new hosted-sealed object: the id of the current key of the Organization, which the object is
-// sealed under (with a key of its own derived from it). The key is fetched once here so that a session is not made for an
-// Organization whose keys are gone, or whose key service is down.
-func (s *Service) newEnvelope(ctx context.Context, org uuid.UUID) ([]byte, error) {
-	key, id, err := s.cfg.Sealer.OrganizationKey(ctx, org, "")
-	if err != nil {
-		return nil, fmt.Errorf("getting the key of the Organization: %w", err)
-	}
-	clear(key)
-	if len(key) != KeySize || len(id) == 0 || len(id) > MaxEnvelope {
-		return nil, fmt.Errorf("blob: the Sealer gave a key of %d bytes (%d are needed) and an id of %d bytes (1..%d are allowed)", len(key), KeySize, len(id), MaxEnvelope)
-	}
-	return []byte(id), nil
+	return pn, version, err
 }
 
 // createIn is the transaction of CreateSession. A refusal for quota is returned apart from the error, so the caller can commit
 // the work that does not depend on it.
-func (s *Service) createIn(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx, scope tenancy.Scope, p *SessionParams, id uuid.UUID, envelope []byte, first plan) (Session, error) {
+func (s *Service) createIn(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx, scope tenancy.Scope, p *SessionParams, id uuid.UUID, version *int32, first plan) (Session, error) {
 	pn, err := s.makePlan(ctx, q, scope, p)
 	if err != nil {
 		return Session{}, err
@@ -140,7 +126,10 @@ func (s *Service) createIn(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx
 	if err != nil {
 		return Session{}, err
 	}
-	row := s.sessionRow(scope, p, id, envelope, pn, res)
+	row, err := s.sessionRow(ctx, tx, scope, p, id, version, pn, res)
+	if err != nil {
+		return Session{}, err
+	}
 	if err = q.InsertSession(ctx, row); err != nil {
 		return Session{}, err
 	}
@@ -153,8 +142,8 @@ func (s *Service) createIn(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx
 	if err = s.scheduleFold(ctx, tx, scope); err != nil {
 		return Session{}, err
 	}
-	if err = s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionSessionCreated, Kind: p.Kind, SessionID: id, ObjectID: id, Store: pn.spec.ID, Size: row.Size,
-		Detail: fmt.Sprintf("%d parts, seal %s", row.PartCount, pn.seal)}); err != nil {
+	if err = s.record(ctx, tx, scope, event{kind: KindSessionCreated, object: id, blobKind: p.Kind, store: pn.spec.ID, size: row.Size,
+		parts: int(row.PartCount), seal: pn.seal}); err != nil {
 		return Session{}, err
 	}
 	sess, _, err := s.sessionOf(blobdb.KernelBlobSession{ID: id, KindName: p.Kind, State: SessionOpen, Store: row.Store, Size: row.Size, PlainSize: row.PlainSize,
@@ -162,31 +151,25 @@ func (s *Service) createIn(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx
 	return sess, err
 }
 
-// sessionRow is the row of a new session.
-func (s *Service) sessionRow(scope tenancy.Scope, p *SessionParams, id uuid.UUID, envelope []byte, pn plan, res reservation) blobdb.InsertSessionParams {
+// sessionRow is the row of a new session. A digest the uploader declares is sealed for the row.
+func (s *Service) sessionRow(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p *SessionParams, id uuid.UUID, version *int32, pn plan, res reservation) (blobdb.InsertSessionParams, error) {
 	org := scope.Organization().ID()
 	now := s.now()
 	row := blobdb.InsertSessionParams{OrgID: org, ID: id, KindName: p.Kind, Store: pn.spec.ID, StoreKey: storeKey(org, p.Kind, id), IsMultipart: pn.lay.parts() > 1,
-		Size: pn.lay.stored(), PlainSize: p.PlainSize, PartSize: pn.partSize, PartCount: clamp32(pn.lay.parts()), SealMode: pn.seal, Envelope: envelope, ContentDigestState: digestNone,
+		Size: pn.lay.stored(), PlainSize: p.PlainSize, PartSize: pn.partSize, PartCount: clamp32(pn.lay.parts()), SealMode: pn.seal, KeyVersion: version, ContentCheck: digestNone,
 		IsCache: p.Cache != nil, HolderName: p.Holder.Name, HolderID: p.Holder.ID, RetentionDays: clamp32(pn.pl.RetentionDays), LifetimeDays: clamp32(pn.policy.LifetimeDays), ContentScope: p.ContentScope, Slices: res.slices,
 		SliceBytes: res.bytes, SliceObjects: res.objects, Now: now, ExpiresAt: now.Add(pn.ttl)}
 	if len(p.ContentDigest) > 0 {
-		row.ContentDigest, row.ContentDigestState = p.ContentDigest, digestAsserted
-	}
-	if p.Cache != nil {
-		row.SourceNote = nonEmpty(p.Cache.Note)
-		if p.Cache.ObjectID != uuid.Nil {
-			row.SourceObjectID = &p.Cache.ObjectID
+		sealed, err := s.sealDigest(ctx, tx, scope, tableSessions, id, p.ContentDigest)
+		if err != nil {
+			return row, err
 		}
+		row.ContentDigestSealed, row.ContentCheck = sealed, digestAsserted
 	}
-	return row
-}
-
-func nonEmpty(s string) *string {
-	if s == "" {
-		return nil
+	if p.Cache != nil && p.Cache.ObjectID != uuid.Nil {
+		row.SourceObjectID = &p.Cache.ObjectID
 	}
-	return &s
+	return row, nil
 }
 
 // checkSource refuses a cache object whose source object is not an object of this Organization (the wall makes another
@@ -217,7 +200,7 @@ func (s *Service) startUpload(ctx context.Context, scope tenancy.Scope, sess Ses
 			if serr != nil || rows == 0 {
 				return serr
 			}
-			return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionUploadStarted, Kind: sess.Kind, SessionID: sess.ID, ObjectID: sess.ID, Store: sess.Store})
+			return s.record(ctx, tx, scope, event{kind: KindUploadStarted, object: sess.ID, blobKind: sess.Kind, store: sess.Store})
 		})
 		if err == nil && rows == 0 {
 			err = errors.Join(storeDo(ctx, s.cfg.StoreTimeout, func(ctx context.Context) error { return spec.Store.AbortUpload(ctx, key, token) }),
@@ -313,7 +296,7 @@ func (s *Service) closeSession(ctx context.Context, scope tenancy.Scope, id uuid
 		if claimed == 0 {
 			return nil
 		}
-		return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionSessionClosing, Kind: r.KindName, SessionID: id, ObjectID: id, Store: r.Store, Size: r.Size, Detail: reason})
+		return s.record(ctx, tx, scope, event{kind: KindSessionClosing, object: id, blobKind: r.KindName, store: r.Store, size: r.Size, reason: reason})
 	})
 	if err != nil {
 		return err
@@ -369,7 +352,7 @@ func (s *Service) finishClose(ctx context.Context, scope tenancy.Scope, row blob
 		if row.ClosedReason != nil {
 			reason = *row.ClosedReason
 		}
-		return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionSessionClosed, Kind: row.KindName, SessionID: row.ID, ObjectID: row.ID, Store: row.Store, Size: row.Size, Detail: reason})
+		return s.record(ctx, tx, scope, event{kind: KindSessionClosed, object: row.ID, blobKind: row.KindName, store: row.Store, size: row.Size, reason: reason})
 	})
 }
 

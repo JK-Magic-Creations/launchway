@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
@@ -54,8 +55,9 @@ func seedBlob(ctx context.Context, q *blobdb.Queries, known *parents, org uuid.U
 			return q.InsertPlacement(ctx, blobdb.InsertPlacementParams{OrgID: org, ID: uuid.New(), KindName: tag, Store: tag, AllowedStores: []string{tag}, AllowedRegions: []string{}, SealMode: "hosted", Now: at})
 		},
 		func() error {
-			return q.InsertObject(ctx, blobdb.InsertObjectParams{OrgID: org, ID: obj, KindName: "source", Store: tag, StoreKey: tag + "/k", Size: 10, PlainSize: 5, Digest: digest,
-				DigestAlg: "sha256", PartSize: 1, PartCount: 1, SealMode: "none", ContentDigestState: "none", Now: &at})
+			return q.InsertObject(ctx, blobdb.InsertObjectParams{OrgID: org, ID: obj, KindName: "source", Store: tag, StoreKey: tag + "/k", Size: 10, PlainSize: 5, Checksum: digest,
+				ChecksumAlg: "sha256", PartSize: 1, PartCount: 1, SealMode: "none", ContentCheck: "verified", ContentDigestSealed: crypttest.Envelope(),
+				ContentDigestBidx: bytes.Repeat([]byte{8}, 33), ContentScope: &holder, Now: &at})
 		},
 		func() error {
 			return q.InsertRef(ctx, blobdb.InsertRefParams{OrgID: org, ID: uuid.New(), ObjectID: obj, HolderName: tag, HolderID: holder, Now: at})
@@ -64,14 +66,14 @@ func seedBlob(ctx context.Context, q *blobdb.Queries, known *parents, org uuid.U
 			return q.InsertCandidate(ctx, blobdb.InsertCandidateParams{OrgID: org, ID: uuid.New(), ObjectID: obj, DueAt: at, Now: at})
 		},
 		func() error {
-			return q.InsertHold(ctx, blobdb.InsertHoldParams{OrgID: org, ID: uuid.New(), ObjectID: obj, HoldKey: tag, HolderKind: "customer", Reason: tag, Now: at})
+			return q.InsertHold(ctx, blobdb.InsertHoldParams{OrgID: org, ID: uuid.New(), ObjectID: obj, HolderName: tag, HolderID: holder, HolderKind: "customer", Now: at})
 		},
 		func() error {
-			return q.InsertSession(ctx, blobdb.InsertSessionParams{OrgID: org, ID: sess, KindName: "source", Store: tag, StoreKey: tag + "/s", SealMode: "none", ContentDigestState: "none", Size: 10, PlainSize: 10,
+			return q.InsertSession(ctx, blobdb.InsertSessionParams{OrgID: org, ID: sess, KindName: "source", Store: tag, StoreKey: tag + "/s", SealMode: "none", ContentCheck: "none", Size: 10, PlainSize: 10,
 				PartSize: 10, PartCount: 1, HolderName: tag, HolderID: holder, Slices: []int16{0}, SliceBytes: []int64{10}, SliceObjects: []int64{1}, Now: at, ExpiresAt: at.Add(time.Hour)})
 		},
 		func() error {
-			_, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: uuid.New(), SessionID: sess, PartNumber: 1, Size: 10, Digest: digest, Etag: tag, Now: at})
+			_, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: uuid.New(), SessionID: sess, PartNumber: 1, Size: 10, Checksum: digest, Etag: tag, Now: at})
 			return err
 		},
 		func() error {
@@ -110,20 +112,19 @@ func tuneBlob(known *parents, _ string, params any) {
 	case *blobdb.UpdatePlacementParams:
 		p.SealMode, p.AllowedStores, p.AllowedRegions = "hosted", []string{"x"}, []string{}
 	case *blobdb.InsertObjectParams:
-		p.KindName, p.DigestAlg, p.SealMode, p.Digest, p.PartCount, p.PartSize, p.Envelope = "cache", "sha256", "none", digest, 1, 1, nil
-		p.ContentDigest, p.ContentDigestState = nil, "none"
-		p.IsCache, p.SourceNote = true, call.Ptr("note")
-		p.ContentScope = ""
+		p.KindName, p.ChecksumAlg, p.SealMode, p.Checksum, p.PartCount, p.PartSize, p.KeyVersion = "cache", "sha256", "none", digest, 1, 1, nil
+		p.ContentDigestSealed, p.ContentDigestBidx, p.ContentCheck = crypttest.Envelope(), bytes.Repeat([]byte{8}, 33), "verified"
+		p.IsCache, p.ContentScope = true, call.Ptr(uuid.New())
 	case *blobdb.InsertSessionParams:
-		p.KindName, p.SealMode, p.PartCount, p.PartSize, p.Envelope = "cache", "none", 1, 1, nil
-		p.ContentDigest, p.ContentDigestState = nil, "none"
+		p.KindName, p.SealMode, p.PartCount, p.PartSize, p.KeyVersion, p.HolderName = "cache", "none", 1, 1, nil, "holder"
+		p.ContentDigestSealed, p.ContentCheck = crypttest.Envelope(), "asserted"
 		p.Slices, p.SliceBytes, p.SliceObjects, p.ExpiresAt = []int16{0}, []int64{1}, []int64{1}, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	case *blobdb.ClaimPartParams:
-		p.PartNumber, p.Digest, p.Etag, p.SessionID = 1, digest, "etag", parent(p.OrgID).session
+		p.PartNumber, p.Checksum, p.Etag, p.SessionID = 1, digest, "etag", parent(p.OrgID).session
 	case *blobdb.InsertHoldParams:
-		p.ObjectID, p.HolderKind = parent(p.OrgID).object, "customer"
+		p.ObjectID, p.HolderKind, p.HolderName = parent(p.OrgID).object, "customer", "legal.case"
 	case *blobdb.ReleaseHoldParams:
-		p.HolderKind = "customer"
+		p.HolderKind, p.HolderName = "customer", "legal.case"
 	case *blobdb.InsertRefParams:
 		p.HolderName, p.ObjectID = "holder", parent(p.OrgID).object
 	default:
@@ -135,9 +136,9 @@ func tuneBlob(known *parents, _ string, params any) {
 func tuneBlobSmall(params any, digest []byte) {
 	switch p := params.(type) {
 	case *blobdb.SetContentDigestParams:
-		p.ContentDigest = digest
+		p.ContentDigestSealed, p.Was = crypttest.Envelope(), "asserted"
 	case *blobdb.SetPartETagParams:
-		p.PartNumber, p.Digest, p.Etag = 1, digest, "etag"
+		p.PartNumber, p.Checksum, p.Etag = 1, digest, "etag"
 	case *blobdb.AddToSliceNumberedParams:
 		p.Slice = 0
 	case *blobdb.InsertSliceParams:

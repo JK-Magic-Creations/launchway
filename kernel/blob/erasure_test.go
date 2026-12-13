@@ -1,12 +1,14 @@
 package blob_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
@@ -14,14 +16,18 @@ import (
 // fillOrg gives an Organization an object with a reference, an object with a released hold, and an upload in progress.
 func fillOrg(t *testing.T, w *testWorld, scope tenancy.Scope) blob.Object {
 	t.Helper()
-	ctx := t.Context()
+	ctx := w.Ctx()
 	w.PlaceAll(scope, FSStore)
 	first := w.Upload(scope, blob.KindArtifact, content(3000), 0)
 	second := w.Upload(scope, blob.KindArtifact, content(5000), 0)
-	if err := runIn(t, scope, func(tx tenancy.Tx) error { return w.Svc.PlaceHold(ctx, tx, scope, second.ID, "case", "test") }); err != nil {
+	if err := runIn(w, scope, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.Svc.PlaceHold(ctx, tx, scope, second.ID, hold("case"))
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := runIn(t, scope, func(tx tenancy.Tx) error { return w.Svc.ReleaseHold(ctx, tx, scope, second.ID, "case") }); err != nil {
+	if err := runIn(w, scope, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.Svc.ReleaseHold(ctx, tx, scope, second.ID, hold("case"))
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.Svc.CreateSession(ctx, scope, blob.SessionParams{Kind: blob.KindArtifact, PlainSize: 100, Holder: newHolder()}); err != nil {
@@ -68,14 +74,14 @@ func TestAnOrganizationWithObjectsReferencesHoldsAndASessionIsSweptTableByTable(
 		t.Fatal("the stored files are not there to be erased")
 	}
 	sweepAll(t, w, scope) // the bytes are gone when the Organization is
-	if _, _, err := w.Sealer.OrganizationKey(t.Context(), scope.Organization().ID(), ""); !errors.Is(err, blob.ErrKeysDestroyed) {
-		t.Errorf("the key of a deleted Organization: %v", err)
+	if !w.KeysGone.Destroyed(scope.Organization().ID()) {
+		t.Error("the keys of the deleted Organization were not destroyed")
 	}
 }
 
 func TestAnOrganizationBeingDeletedIsNotServedAndItsBytesGoBeforeAnyRow(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	scope := w.NewOrg("eraseme")
 	fillOrg(t, w, scope)
 	if countFiles(t, w.FSDir) == 0 {
@@ -109,13 +115,13 @@ func TestTheKeysAreDestroyedBeforeAnyByteIsRemovedAndTheSweepWaitsForThem(t *tes
 	w := buildWorld(t, worldOptions{})
 	scope := w.NewOrg("keysfirst")
 	fillOrg(t, w, scope)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	id := scope.Organization().ID()
 	if _, err := w.Cell.BeginDeletion(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	// The key service fails: nothing is removed, and the sweep says why.
-	w.Sealer.FailDestroy = errors.New("key service down")
+	w.KeysGone.Fail(errors.New("key service down"))
 	if _, err := w.Cell.Sweep(ctx, id, admin.SweepOptions{}); err == nil {
 		t.Fatal("the deletion went on with the keys still there")
 	}
@@ -123,9 +129,9 @@ func TestTheKeysAreDestroyedBeforeAnyByteIsRemovedAndTheSweepWaitsForThem(t *tes
 		t.Fatal("bytes were removed before the keys were destroyed")
 	}
 	// The key service is back: at the moment the keys are destroyed, the bytes are all still there.
-	w.Sealer.FailDestroy = nil
+	w.KeysGone.Fail(nil)
 	var filesThen int
-	w.Sealer.OnDestroy = func() { filesThen = countFiles(t, w.FSDir) }
+	w.KeysGone.OnDestroy(func(uuid.UUID) { filesThen = countFiles(t, w.FSDir) })
 	for range 20 {
 		if sweepStep(t, w, id).Done {
 			break
@@ -134,8 +140,8 @@ func TestTheKeysAreDestroyedBeforeAnyByteIsRemovedAndTheSweepWaitsForThem(t *tes
 	if filesThen == 0 {
 		t.Error("when the keys were destroyed no bytes were left to protect")
 	}
-	if _, _, err := w.Sealer.OrganizationKey(ctx, id, ""); !errors.Is(err, blob.ErrKeysDestroyed) {
-		t.Errorf("the key of the Organization after its deletion: %v", err)
+	if !w.KeysGone.Destroyed(id) {
+		t.Error("the keys of the Organization were not destroyed by its deletion")
 	}
 	if n := countFiles(t, w.FSDir); n != 0 {
 		t.Errorf("%d files are left", n)
@@ -144,7 +150,7 @@ func TestTheKeysAreDestroyedBeforeAnyByteIsRemovedAndTheSweepWaitsForThem(t *tes
 
 func TestAStoreThatFailsStopsTheSweepBeforeAnyRowGoesAndItIsRetried(t *testing.T) {
 	w := buildWorld(t, worldOptions{Faulty: true})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	scope := w.NewOrg("storedown")
 	fillOrg(t, w, scope)
 	id := scope.Organization().ID()
@@ -170,16 +176,16 @@ func TestAnOrganizationWhoseKeysAreDestroyedCannotSealOrOpenAgain(t *testing.T) 
 	w := buildWorld(t, worldOptions{})
 	w.PlaceAll(w.A, FSStore)
 	o := w.Upload(w.A, blob.KindArtifact, content(500), 0)
-	if err := w.Sealer.DestroyOrganizationKeys(t.Context(), w.A.Organization().ID()); err != nil {
+	if err := w.Keys.Shred(w.Ctx(), w.A); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Read(w.A, o.ID, 0, -1); !errors.Is(err, blob.ErrKeysDestroyed) {
+	if _, err := w.Read(w.A, o.ID, 0, -1); !errors.Is(err, crypt.ErrDestroyed) {
 		t.Errorf("reading an object whose keys are gone: %v", err)
 	}
-	if _, err := w.Svc.CreateSession(t.Context(), w.A, blob.SessionParams{Kind: blob.KindArtifact, PlainSize: 10, Holder: newHolder()}); !errors.Is(err, blob.ErrKeysDestroyed) {
+	if _, err := w.Svc.CreateSession(w.Ctx(), w.A, blob.SessionParams{Kind: blob.KindArtifact, PlainSize: 10, Holder: newHolder()}); !errors.Is(err, crypt.ErrDestroyed) {
 		t.Errorf("a new upload after the keys are gone: %v", err)
 	}
-	if err := w.Sealer.DestroyOrganizationKeys(t.Context(), w.A.Organization().ID()); err != nil {
+	if err := w.Keys.Shred(w.Ctx(), w.A); err != nil {
 		t.Errorf("destroying again: %v", err)
 	}
 }
@@ -188,7 +194,7 @@ func TestAnOrganizationWhoseKeysAreDestroyedCannotSealOrOpenAgain(t *testing.T) 
 // names) is removed by the erasure too, and what is under another Organization's prefix is not touched.
 func TestTheErasureRemovesWhatNoRowNamesUnderThePrefixOfTheOrganizationAndNothingElse(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	w.PlaceAll(w.A, S3Store)
 	w.PlaceAll(w.B, S3Store)
 	w.Upload(w.A, blob.KindSource, content(300), 0)

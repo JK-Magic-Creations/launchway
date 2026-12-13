@@ -2,6 +2,7 @@ package blob_test
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"strings"
 	"testing"
@@ -10,6 +11,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -75,8 +78,17 @@ func seedRow(ctx context.Context, q *blobdb.Queries, org uuid.UUID, i int, kinds
 	id := uuid.New()
 	kind := kinds[i%len(kinds)]
 	expires := now.Add(time.Duration(i) * time.Second)
-	if err := q.InsertObject(ctx, blobdb.InsertObjectParams{OrgID: org, ID: id, KindName: kind, Store: FSStore, StoreKey: fmt.Sprintf("%s/%s/%s", org, kind, id),
-		Size: 100, PlainSize: 80, Digest: make([]byte, 32), DigestAlg: blob.AlgSHA256, PartSize: blob.DefaultPartSize, PartCount: 1, SealMode: blob.SealHosted, Envelope: []byte("e"), ContentDigestState: "none", Now: &now, ExpiresAt: &expires}); err != nil {
+	p := blobdb.InsertObjectParams{OrgID: org, ID: id, KindName: kind, Store: FSStore, StoreKey: fmt.Sprintf("%s/%s/%s", org, kind, id),
+		Size: 100, PlainSize: 80, Checksum: make([]byte, 32), ChecksumAlg: blob.AlgSHA256, PartSize: blob.DefaultPartSize, PartCount: 1, SealMode: blob.SealHosted,
+		KeyVersion: call.Ptr(int32(1)), ContentCheck: "none", Now: &now, ExpiresAt: &expires}
+	if i%2 == 0 {
+		// Half the objects can be found by their content, in one of a few scopes.
+		bidx := make([]byte, 33)
+		binary.BigEndian.PutUint64(bidx[1:], uint64(i))
+		p.ContentCheck, p.ContentDigestSealed, p.ContentDigestBidx = "verified", crypttest.Envelope(), bidx
+		p.ContentScope = call.Ptr(uuid.NewSHA1(org, []byte{byte(i % 7)}))
+	}
+	if err := q.InsertObject(ctx, p); err != nil {
 		return uuid.Nil, err
 	}
 	if err := seedMore(ctx, q, org, id, i, kind, now); err != nil {
@@ -98,15 +110,15 @@ func seedRow(ctx context.Context, q *blobdb.Queries, org uuid.UUID, i int, kinds
 // and parts are planned over tables of the size they have in use.
 func seedMore(ctx context.Context, q *blobdb.Queries, org, id uuid.UUID, i int, kind string, now time.Time) error {
 	if err := q.InsertSession(ctx, blobdb.InsertSessionParams{OrgID: org, ID: id, KindName: kind, Store: FSStore, StoreKey: fmt.Sprintf("%s/s/%s", org, id), IsMultipart: true,
-		Size: 100, PlainSize: 100, PartSize: 100, PartCount: 1, SealMode: "none", ContentDigestState: "none", HolderName: "r", HolderID: id, Slices: []int16{0},
+		Size: 100, PlainSize: 100, PartSize: 100, PartCount: 1, SealMode: "none", ContentCheck: "none", HolderName: "r", HolderID: id, Slices: []int16{0},
 		SliceBytes: []int64{1}, SliceObjects: []int64{1}, Now: now, ExpiresAt: now.Add(time.Duration(i) * time.Second)}); err != nil {
 		return err
 	}
-	if _, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: uuid.New(), SessionID: id, PartNumber: 1, Size: 100, Digest: make([]byte, 32), Etag: "e", Now: now}); err != nil {
+	if _, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: uuid.New(), SessionID: id, PartNumber: 1, Size: 100, Checksum: make([]byte, 32), Etag: "e", Now: now}); err != nil {
 		return err
 	}
 	if i%3 == 1 {
-		if err := q.InsertHold(ctx, blobdb.InsertHoldParams{OrgID: org, ID: uuid.New(), ObjectID: id, HoldKey: "k", HolderKind: "customer", Reason: "r", Now: now}); err != nil {
+		if err := q.InsertHold(ctx, blobdb.InsertHoldParams{OrgID: org, ID: uuid.New(), ObjectID: id, HolderName: "legal.case", HolderID: id, HolderKind: "customer", Now: now}); err != nil {
 			return err
 		}
 	}
@@ -189,18 +201,18 @@ func planCases(org, object, session uuid.UUID, now time.Time) []planCase {
 		{"commitSession", "commitSession", []string{at, o, se}, 0, 0},
 		{"finishSession", "finishSession", []string{at, o, se}, 0, 0},
 		{"setUploadHandle", "setUploadHandle", []string{"'t'", o, se}, 0, 0},
-		{"setContentDigest", "setContentDigest", []string{zeros, o, se}, 0, 0},
+		{"setContentDigest", "setContentDigest", []string{zeros, o, se, "'asserted'"}, 0, 0},
 		{"setPartETag", "setPartETag", []string{"'e'", o, se, "1", zeros}, 0, 0},
 		{"markErasing", "markErasing", []string{at, late, o}, 0, 5},
 		{"deleteRef", "deleteRef", []string{o, ob, "'r'", ob}, 0, 0},
 		{"deleteRefsOfObject", "deleteRefsOfObject", []string{o, ob}, 0, 0},
 		{"deleteHoldsOfObject", "deleteHoldsOfObject", []string{o, ob}, 0, 5},
-		{"releaseHold", "releaseHold", []string{at, o, ob, "'k'", "'customer'"}, 0, 5},
+		{"releaseHold", "releaseHold", []string{at, o, ob, "'legal.case'", ob, "'customer'"}, 0, 5},
 		{"erasureDue", "erasureDue", []string{o}, 1, 5},
 		{"isSuspended", "isSuspended", []string{o}, 0, 5},
 		{"nextAsserted", "nextAsserted", []string{o, fmt.Sprint(planBatch)}, 0, 500},
 		{"nextExpired", "nextExpired", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
-		{"findByContent", "findByContent", []string{o, "'s'", zeros}, 0, 5},
+		{"findByContent", "findByContent", []string{o, lit(uuid.NewSHA1(org, []byte{0})), "ARRAY['\\x" + strings.Repeat("00", 33) + "'::bytea]"}, 1, 5},
 		{"verifyObject", "verifyObject", []string{o, ob}, 0, 0},
 		{"quarantineObject", "quarantineObject", []string{at, o, ob}, 0, 0},
 		{"restoreObject", "restoreObject", []string{o, ob, at}, 0, 0},

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 func openAll(key []byte, b Binding, size int64, stream []byte) ([]byte, error) {
@@ -141,6 +143,16 @@ func TestEveryObjectHasAKeyAndACommitmentOfItsOwn(t *testing.T) {
 	if bytes.Equal(a1.Seal(nil, n, []byte("same"), nil), a2.Seal(nil, n, []byte("same"), nil)) {
 		t.Error("two objects seal the same bytes the same way under the same nonce: they share a key")
 	}
+}
+
+// objectKeys is the cipher and the commitment of an object sealed under a root key, as the key service derives them for the
+// binding this part gives it.
+func objectKeys(root []byte, b Binding) (cipher.AEAD, [commitSize]byte, error) {
+	k, err := crypt.DeriveObjectKey(root, b.AAD())
+	if err != nil {
+		return nil, [commitSize]byte{}, err
+	}
+	return k.AEAD(), k.Commitment(), nil
 }
 
 func mustKeys(t *testing.T, orgKey []byte, b Binding) (cipher.AEAD, [commitSize]byte) {

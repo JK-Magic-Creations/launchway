@@ -72,7 +72,7 @@ func (*Service) verified(src io.ReadCloser, o Object) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, errCloseWith(src, err)
 	}
-	v := &digestReader{src: src, want: o.Digest, alg: o.DigestAlg, lay: lay, size: o.Size, cur: sha256.New()}
+	v := &digestReader{src: src, want: o.Checksum, alg: o.ChecksumAlg, lay: lay, size: o.Size, cur: sha256.New()}
 	return v, nil
 }
 
@@ -161,7 +161,7 @@ func (s *Service) openHosted(ctx context.Context, scope tenancy.Scope, spec Stor
 	if err != nil {
 		return nil, err
 	}
-	sl, err := s.openSealer(ctx, scope.Organization().ID(), o.Kind, o.ID, o.envelope, lay)
+	sl, err := s.openSealer(ctx, scope, o.Kind, o.ID, o.keyVersion, lay)
 	if err != nil {
 		return nil, err
 	}

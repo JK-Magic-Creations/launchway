@@ -18,10 +18,10 @@ import (
 // PartInfo is a part as recorded.
 type PartInfo struct {
 	Number int
-	// Size is the size of the part as stored; Digest is the SHA-256 of the stored bytes, in hex.
-	Size   int64
-	Digest string
-	ETag   string
+	// Size is the size of the part as stored; Checksum is the SHA-256 of the stored bytes, in hex.
+	Size     int64
+	Checksum string
+	ETag     string
 }
 
 // etagPending marks a part that a signed URL was issued for and whose bytes have not been confirmed.
@@ -84,7 +84,7 @@ func (s *Service) uploadStreamed(ctx context.Context, scope tenancy.Scope, row b
 			return PartInfo{}, err
 		}
 	}
-	return PartInfo{Number: n, Size: size, Digest: sha256hex, ETag: etag}, nil
+	return PartInfo{Number: n, Size: size, Checksum: sha256hex, ETag: etag}, nil
 }
 
 func (s *Service) putPart(ctx context.Context, row blobdb.KernelBlobSession, spec StoreSpec, n int, body io.Reader, size int64, sha256hex string) (string, error) {
@@ -108,7 +108,7 @@ func (s *Service) uploadHosted(ctx context.Context, scope tenancy.Scope, row blo
 		return PartInfo{}, fmt.Errorf("%w: the memory for parts being sealed is in use", ErrBusy)
 	}
 	defer s.giveBuffer(need)
-	sl, err := s.openSealer(ctx, scope.Organization().ID(), row.KindName, row.ID, row.Envelope, lay)
+	sl, err := s.openSealer(ctx, scope, row.KindName, row.ID, row.KeyVersion, lay)
 	if err != nil {
 		return PartInfo{}, err
 	}
@@ -127,26 +127,53 @@ func (s *Service) uploadHosted(ctx context.Context, scope tenancy.Scope, row blo
 	if err = s.noteContentDigest(ctx, scope, row.ID, lay, sha256hex); err != nil {
 		return PartInfo{}, err
 	}
-	return PartInfo{Number: n, Size: int64(len(sealed)), Digest: sum, ETag: etag}, nil
+	return PartInfo{Number: n, Size: int64(len(sealed)), Checksum: sum, ETag: etag}, nil
 }
 
 // noteContentDigest records the digest of the plaintext as verified when the object is one part whose plaintext this part has
 // seen and checked (an object of several parts has a digest per part, and a digest of the whole is not known to the part that
-// carries one of them). An uploader's assertion that differs is an integrity error.
+// carries one of them): sealed for the session's row, so the database never holds it in the clear. An uploader's assertion that
+// differs is an integrity error. Without a key service no digest is kept.
 func (s *Service) noteContentDigest(ctx context.Context, scope tenancy.Scope, id uuid.UUID, lay layout, plainSHA256 string) error {
-	if lay.parts() != 1 {
+	if lay.parts() != 1 || s.cfg.Keys == nil {
 		return nil
 	}
 	digest, err := hex.DecodeString(plainSHA256)
-	if err != nil {
-		return fmt.Errorf("%w: the digest is not hex", ErrInvalid)
+	if err != nil || len(digest) != sha256.Size {
+		return fmt.Errorf("%w: the digest is not a SHA-256 in hex", ErrInvalid)
 	}
-	return s.tx(ctx, scope, false, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
-		rows, serr := q.SetContentDigest(ctx, blobdb.SetContentDigestParams{OrgID: scope.Organization().ID(), ID: id, ContentDigest: digest})
-		if serr == nil && rows == 0 {
-			return fmt.Errorf("%w: the content is not the one the uploader declared", ErrIntegrity)
+	return s.tx(ctx, scope, false, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
+		org := scope.Organization().ID()
+		r, gerr := q.GetSession(ctx, blobdb.GetSessionParams{OrgID: org, ID: id})
+		if gerr != nil {
+			return notFound(gerr)
 		}
-		return serr
+		switch r.ContentCheck {
+		case digestVerified:
+			return nil
+		case digestAsserted:
+			declared, oerr := s.openDigest(ctx, tx, scope, tableSessions, id, r.ContentDigestSealed)
+			if oerr != nil {
+				return oerr
+			}
+			if !sameDigest(declared, digest) {
+				return fmt.Errorf("%w: the content is not the one the uploader declared", ErrIntegrity)
+			}
+		}
+		sealed, serr := s.sealDigest(ctx, tx, scope, tableSessions, id, digest)
+		if serr != nil {
+			return serr
+		}
+		rows, uerr := q.SetContentDigest(ctx, blobdb.SetContentDigestParams{OrgID: org, ID: id, ContentDigestSealed: sealed, Was: r.ContentCheck})
+		if uerr != nil || rows == 1 {
+			return uerr
+		}
+		// Another request with this part (whose checksum is fixed by its claim, so its content is this one) got there first.
+		now, gerr := q.GetSession(ctx, blobdb.GetSessionParams{OrgID: org, ID: id})
+		if gerr == nil && now.ContentCheck != digestVerified {
+			return fmt.Errorf("%w: the upload changed while its content was checked", ErrBusy)
+		}
+		return gerr
 	})
 }
 
@@ -184,7 +211,7 @@ func (s *Service) claimPart(ctx context.Context, scope tenancy.Scope, id uuid.UU
 		if err != nil {
 			return err
 		}
-		rows, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: pid, SessionID: id, PartNumber: clamp32(n), Size: size, Digest: digest, Etag: etagPending, Now: s.now()})
+		rows, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: pid, SessionID: id, PartNumber: clamp32(n), Size: size, Checksum: digest, Etag: etagPending, Now: s.now()})
 		if err != nil || rows == 1 {
 			return err
 		}
@@ -192,7 +219,7 @@ func (s *Service) claimPart(ctx context.Context, scope tenancy.Scope, id uuid.UU
 		if err != nil {
 			return err
 		}
-		if !bytes.Equal(have.Digest, digest) || have.Size != size {
+		if !bytes.Equal(have.Checksum, digest) || have.Size != size {
 			return fmt.Errorf("%w: part %d has another digest recorded; a part cannot be replaced by different content, abort and start again", ErrInvalid, n)
 		}
 		return nil
@@ -201,7 +228,7 @@ func (s *Service) claimPart(ctx context.Context, scope tenancy.Scope, id uuid.UU
 
 // recordPart marks a part whose digest was claimed as stored, with the ETag the store gave, if the session is still open.
 func (s *Service) recordPart(ctx context.Context, scope tenancy.Scope, id uuid.UUID, p PartInfo) error {
-	digest, err := hex.DecodeString(p.Digest)
+	digest, err := hex.DecodeString(p.Checksum)
 	if err != nil {
 		return fmt.Errorf("%w: the digest of a part is not hex", ErrInvalid)
 	}
@@ -214,14 +241,14 @@ func (s *Service) recordPart(ctx context.Context, scope tenancy.Scope, id uuid.U
 		if r.State != SessionOpen || !r.ExpiresAt.After(s.now()) {
 			return fmt.Errorf("%w: it is %s", ErrSessionClosed, r.State)
 		}
-		rows, err := q.SetPartETag(ctx, blobdb.SetPartETagParams{OrgID: org, SessionID: id, PartNumber: clamp32(p.Number), Digest: digest, Etag: p.ETag})
+		rows, err := q.SetPartETag(ctx, blobdb.SetPartETagParams{OrgID: org, SessionID: id, PartNumber: clamp32(p.Number), Checksum: digest, Etag: p.ETag})
 		if err != nil {
 			return err
 		}
 		if rows == 0 {
 			return fmt.Errorf("%w: part %d has no claim for this digest", ErrInvalid, p.Number)
 		}
-		return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionPartRecorded, Kind: r.KindName, SessionID: id, ObjectID: id, Store: r.Store, Size: p.Size, Detail: fmt.Sprintf("part %d", p.Number)})
+		return s.record(ctx, tx, scope, event{kind: KindPartRecorded, object: id, blobKind: r.KindName, store: r.Store, size: p.Size, part: p.Number})
 	})
 }
 
@@ -245,12 +272,12 @@ func (s *Service) ConfirmPart(ctx context.Context, scope tenancy.Scope, id uuid.
 	if err != nil {
 		return PartInfo{}, fmt.Errorf("no URL was issued for part %d: %w", n, err)
 	}
-	digest := hex.EncodeToString(asked.Digest)
+	digest := hex.EncodeToString(asked.Checksum)
 	etag, err := s.stored(ctx, row, spec, lay, n, digest)
 	if err != nil {
 		return PartInfo{}, err
 	}
-	info := PartInfo{Number: n, Size: lay.partStored(n), Digest: digest, ETag: etag}
+	info := PartInfo{Number: n, Size: lay.partStored(n), Checksum: digest, ETag: etag}
 	if row.SealMode == sealNone {
 		if err = s.noteContentDigest(ctx, scope, id, lay, digest); err != nil {
 			return PartInfo{}, err

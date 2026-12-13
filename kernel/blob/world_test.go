@@ -9,11 +9,13 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
@@ -54,8 +56,8 @@ type worldOptions struct {
 	Faulty bool
 	// WrapFS wraps the filesystem store, to inject faults.
 	WrapFS func(store.Store) store.Store
-	// NoSealer leaves the Sealer out.
-	NoSealer bool
+	// NoKeys leaves the key service out of the part's configuration (the queue still has it).
+	NoKeys bool
 	// NoCheck leaves the stores unchecked: the self-check is not run when the world is made.
 	NoCheck bool
 	// IgnoreConditional makes the fake S3 overwrite where a create-only write is asked.
@@ -75,11 +77,17 @@ type testWorld struct {
 	AppURL string
 	Clock  *clock.Fake
 	Svc    *blob.Service
-	Audit  *recordingAuditor
-	Sealer *testSealer
+	// Ledger is the recorder: the entries of the Organizations' ledgers.
+	Ledger *ledger
 	Queue  *operate.Queue
-	// Keys is the key service: the Organizations' keys, which the queue seals what jobs carry with.
+	// Keys is the key service: the Organizations' keys, which the objects are sealed under and the queue seals what jobs carry
+	// with. It is the cell's first participant of a deletion.
 	Keys *crypt.Service
+	// KeysGone is the key service's participant of a deletion, as the cell runs it, with a way to make it fail and to see when it
+	// destroyed the keys.
+	KeysGone *keysFirst
+	// Person is who acts in the requests of a test (Ctx).
+	Person uuid.UUID
 	// FS is the filesystem store; FSDir is its directory.
 	FS *filesystem.Store
 	// Faulty wraps the filesystem store when worldOptions.Faulty is set.
@@ -96,6 +104,9 @@ type testWorld struct {
 	stores *blob.Stores
 }
 
+// Ctx is the context of a request of the world's person: each call is a request of its own.
+func (w *testWorld) Ctx() context.Context { return actortest.User(w.T.Context(), w.Person, uuid.New()) }
+
 // startTime is the time of the clock at the start of a world.
 func startTime() time.Time { return time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC) }
 
@@ -108,11 +119,14 @@ const MinPart = 64 << 10
 // buildWorld makes a world. Placements are not set: a test says where each kind goes (PlaceAll).
 func buildWorld(t *testing.T, o worldOptions) *testWorld {
 	t.Helper()
-	w := &testWorld{T: t, Clock: clock.NewFake(startTime()), Audit: &recordingAuditor{}, Sealer: newTestSealer(), FSDir: t.TempDir()}
+	w := &testWorld{T: t, Clock: clock.NewFake(startTime()), FSDir: t.TempDir(), Person: uuid.New()}
 	w.Keys = crypttest.NewWith(t, crypttest.Ring(t), w.Clock)
 	pool := o.PoolSize
-	pool.Participants = []tenancy.Participant{blob.KeysParticipant(w.Sealer), lateBlob{w}}
+	w.KeysGone = &keysFirst{inner: w.Keys.Participant()}
+	pool.Participants = []tenancy.Participant{w.KeysGone, lateBlob{w}}
+	pool.Erase = true
 	w.Cell, w.AppURL = wall.NewCellWith(t, pool)
+	w.Ledger = newLedger(t, w.Cell, w.Clock)
 	fs, err := filesystem.New(w.FSDir)
 	if err != nil {
 		t.Fatal(err)
@@ -166,9 +180,9 @@ func (w *testWorld) makeService(stores *blob.Stores, o worldOptions) {
 	t := w.T
 	t.Helper()
 	reg := operate.NewRegistry()
-	cfg := blob.Config{Stores: stores, Auditor: w.Audit, Reporter: w.Audit, Clock: w.Clock, MinPartSize: MinPart, PartSize: MinPart * 4}
-	if !o.NoSealer {
-		cfg.Sealer = w.Sealer
+	cfg := blob.Config{Stores: stores, Recorder: w.Ledger, Clock: w.Clock, MinPartSize: MinPart, PartSize: MinPart * 4}
+	if !o.NoKeys {
+		cfg.Keys = w.Keys
 	}
 	if !o.RealPolicy {
 		cfg.Kinds = shortUndoKinds()
@@ -196,7 +210,7 @@ func (w *testWorld) makeService(stores *blob.Stores, o worldOptions) {
 	if o.NoCheck {
 		return
 	}
-	reports, err := svc.CheckStores(t.Context())
+	reports, err := svc.CheckStores(w.Ctx())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +243,7 @@ func (w *testWorld) org(slug string) tenancy.Scope {
 func (w *testWorld) PlaceAll(scope tenancy.Scope, storeID string) {
 	w.T.Helper()
 	for _, d := range blob.DefaultKinds() {
-		if _, err := w.Svc.SetPlacement(w.T.Context(), scope, blob.Placement{Kind: d.Kind, Store: storeID, SealMode: blob.SealHosted}); err != nil {
+		if _, err := w.Svc.SetPlacement(w.Ctx(), scope, blob.Placement{Kind: d.Kind, Store: storeID, SealMode: blob.SealHosted}); err != nil {
 			w.T.Fatal(err)
 		}
 	}
@@ -242,7 +256,7 @@ func newHolder() blob.Holder { return blob.Holder{Name: "test-record", ID: uuid.
 // size given (zero is the service's).
 func (w *testWorld) Upload(scope tenancy.Scope, kind string, data []byte, partSize int64) blob.Object {
 	w.T.Helper()
-	o, err := w.TryUpload(w.T.Context(), scope, kind, data, partSize, newHolder())
+	o, err := w.TryUpload(w.Ctx(), scope, kind, data, partSize, newHolder())
 	if err != nil {
 		w.T.Fatal(err)
 	}
@@ -253,7 +267,7 @@ func (w *testWorld) Upload(scope tenancy.Scope, kind string, data []byte, partSi
 func (w *testWorld) TryUpload(ctx context.Context, scope tenancy.Scope, kind string, data []byte, partSize int64, h blob.Holder) (blob.Object, error) {
 	p := blob.SessionParams{Kind: kind, PlainSize: int64(len(data)), PartSize: partSize, Holder: h}
 	if kind == blob.KindCache {
-		p.Cache = &blob.CacheSource{Note: "rebuilt from the registry"}
+		p.Cache = &blob.CacheSource{}
 	}
 	sess, err := w.Svc.CreateSession(ctx, scope, p)
 	if err != nil {
@@ -280,7 +294,7 @@ func (w *testWorld) SendParts(ctx context.Context, scope tenancy.Scope, sess blo
 
 // Read reads a whole object through the control plane.
 func (w *testWorld) Read(scope tenancy.Scope, id uuid.UUID, off, length int64) ([]byte, error) {
-	r, err := w.Svc.Open(w.T.Context(), scope, id, off, length)
+	r, err := w.Svc.Open(w.Ctx(), scope, id, off, length)
 	if err != nil {
 		return nil, err
 	}
@@ -303,7 +317,7 @@ func (w *testWorld) Run(scope tenancy.Scope, kind string, id uuid.UUID) {
 // RunErr is Run that returns the error.
 func (w *testWorld) RunErr(scope tenancy.Scope, kind string, id uuid.UUID) error {
 	payload := []byte(`{"id":"` + id.String() + `"}`)
-	return w.Svc.RunJob(w.T.Context(), scope, kind, payload)
+	return w.Svc.RunJob(actortest.Job(w.T.Context(), kind, uuid.New()), scope, kind, payload)
 }
 
 // Settle runs the fold until nothing is left.
@@ -347,14 +361,14 @@ func (w *testWorld) NewOrg(slug string) tenancy.Scope { return w.org(slug) }
 
 // Forget lets go of every reference of an object and deletes it, as a caller that owns the references would.
 func (w *testWorld) Forget(scope tenancy.Scope, id uuid.UUID) error {
-	err := tenancy.InOrg(w.T.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	err := tenancy.InOrg(w.Ctx(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		_, derr := blobdb.New(tx).DeleteRefsOfObject(ctx, blobdb.DeleteRefsOfObjectParams{OrgID: scope.Organization().ID(), ObjectID: id})
 		return derr
 	})
 	if err != nil {
 		return err
 	}
-	return w.Svc.Delete(w.T.Context(), scope, id)
+	return w.Svc.Delete(w.Ctx(), scope, id)
 }
 
 // lateBlob is the participant of the blob part, made when the cell is: the service does not exist yet (it needs the queue, which
@@ -378,4 +392,71 @@ func shortUndoKinds() []blob.KindDecl {
 		kinds[i].UndoSeconds = int(UndoWindow / time.Second)
 	}
 	return kinds
+}
+
+// hold is the holder of a hold of the case named: the same name is the same holder.
+func hold(name string) blob.Holder {
+	return blob.Holder{Name: "legal.case", ID: uuid.NewSHA1(uuid.NameSpaceOID, []byte(name))}
+}
+
+// keysFirst is the key service's participant with a fault that a test can turn on, and a hook that runs when it has destroyed the
+// keys of an Organization. It keeps the name and the mark of the first participant, so the cell still holds it to the first place.
+type keysFirst struct {
+	inner tenancy.First
+
+	mu        sync.Mutex
+	fail      error
+	onDestroy func(uuid.UUID)
+	destroyed map[uuid.UUID]bool
+}
+
+func (k *keysFirst) Name() string { return k.inner.Name() }
+func (k *keysFirst) ErasesFirst() { k.inner.ErasesFirst() }
+
+func (k *keysFirst) Refuse(ctx context.Context, scope tenancy.Scope) error {
+	return k.inner.Refuse(ctx, scope)
+}
+
+func (k *keysFirst) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error) {
+	k.mu.Lock()
+	fail, hook := k.fail, k.onDestroy
+	k.mu.Unlock()
+	if fail != nil {
+		return false, fail
+	}
+	done, err := k.inner.Erase(ctx, e)
+	if err != nil || !done {
+		return done, err
+	}
+	k.mu.Lock()
+	if k.destroyed == nil {
+		k.destroyed = map[uuid.UUID]bool{}
+	}
+	k.destroyed[e.Organization()] = true
+	k.mu.Unlock()
+	if hook != nil {
+		hook(e.Organization())
+	}
+	return true, nil
+}
+
+// Fail makes the destruction of keys fail with err, until it is called with nil.
+func (k *keysFirst) Fail(err error) {
+	k.mu.Lock()
+	k.fail = err
+	k.mu.Unlock()
+}
+
+// OnDestroy runs fn each time the keys of an Organization have been destroyed.
+func (k *keysFirst) OnDestroy(fn func(uuid.UUID)) {
+	k.mu.Lock()
+	k.onDestroy = fn
+	k.mu.Unlock()
+}
+
+// Destroyed says whether the keys of the Organization were destroyed by its deletion.
+func (k *keysFirst) Destroyed(org uuid.UUID) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.destroyed[org]
 }

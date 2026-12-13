@@ -2,6 +2,7 @@ package blob_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -20,7 +22,7 @@ func TestOneOrganizationCannotReachAnythingOfAnother(t *testing.T) {
 		w := buildWorld(t, worldOptions{Config: func(c *blob.Config) { c.MinPartSize, c.PartSize = 5<<20, 5<<20 }})
 		w.PlaceAll(w.A, where)
 		w.PlaceAll(w.B, where)
-		ctx := t.Context()
+		ctx := w.Ctx()
 		secret := bytes.Repeat([]byte("of organization A "), 50)
 		a := w.Upload(w.A, blob.KindSource, secret, 0)
 		if _, err := w.Svc.Get(ctx, w.B, a.ID); !errors.Is(err, blob.ErrNotFound) {
@@ -35,10 +37,10 @@ func TestOneOrganizationCannotReachAnythingOfAnother(t *testing.T) {
 		if err := w.Svc.Delete(ctx, w.B, a.ID); !errors.Is(err, blob.ErrNotFound) {
 			t.Errorf("%s: Delete: %v", where, err)
 		}
-		if err := runIn(t, w.B, func(tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.B, a.ID, newHolder()) }); !errors.Is(err, blob.ErrNotFound) {
+		if err := runIn(w, w.B, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.B, a.ID, newHolder()) }); !errors.Is(err, blob.ErrNotFound) {
 			t.Errorf("%s: Link: %v", where, err)
 		}
-		if err := runIn(t, w.B, func(tx tenancy.Tx) error { return w.Svc.PlaceHold(ctx, tx, w.B, a.ID, "k", "r") }); !errors.Is(err, blob.ErrNotFound) {
+		if err := runIn(w, w.B, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.PlaceHold(ctx, tx, w.B, a.ID, hold("k")) }); !errors.Is(err, blob.ErrNotFound) {
 			t.Errorf("%s: PlaceHold: %v", where, err)
 		}
 		if list, _, err := w.Svc.List(ctx, w.B, blob.KindSource, uuid.Nil, 100); err != nil || len(list) != 0 {
@@ -59,7 +61,7 @@ func TestTheSameBytesAreTwoObjectsAndTwoKeys(t *testing.T) {
 	data := content(2000)
 	a := w.Upload(w.A, blob.KindSource, data, 0)
 	b := w.Upload(w.B, blob.KindSource, data, 0)
-	if a.ID == b.ID || bytes.Equal(a.Digest, b.Digest) {
+	if a.ID == b.ID || bytes.Equal(a.Checksum, b.Checksum) {
 		t.Fatal("two Organizations share an object or a ciphertext: deduplication across the wall")
 	}
 	if n := len(storedFiles(t, filepath.Join(w.FSDir, "objects"))); n != 2 {
@@ -67,29 +69,37 @@ func TestTheSameBytesAreTwoObjectsAndTwoKeys(t *testing.T) {
 	}
 	// A second upload of the same bytes in the same Organization is another object too: no deduplication at all.
 	again := w.Upload(w.A, blob.KindSource, data, 0)
-	if again.ID == a.ID || bytes.Equal(again.Digest, a.Digest) {
+	if again.ID == a.ID || bytes.Equal(again.Checksum, a.Checksum) {
 		t.Error("the same content in one Organization made no new object")
 	}
 }
 
-func TestEveryAuditRecordNamesTheOrganizationThatMadeTheChange(t *testing.T) {
+// Each change is an entry in the ledger of the Organization that made it, and only there: the same work in two Organizations
+// leaves the same trail in each.
+func TestEveryEntryIsInTheLedgerOfTheOrganizationThatMadeTheChange(t *testing.T) {
 	w := newWorld(t)
 	w.Upload(w.A, blob.KindSource, content(10), 0)
 	w.Upload(w.B, blob.KindSource, content(10), 0)
-	a, b := w.A.Organization().ID(), w.B.Organization().ID()
-	if len(w.Audit.Actions(a)) == 0 || len(w.Audit.Actions(a)) != len(w.Audit.Actions(b)) {
-		t.Errorf("A has %v, B has %v", w.Audit.Actions(a), w.Audit.Actions(b))
+	a, b := w.Ledger.Entries(t, w.A), w.Ledger.Entries(t, w.B)
+	if len(a) == 0 || len(a) != len(b) {
+		t.Fatalf("A has %d entries, B has %d", len(a), len(b))
+	}
+	for i := range a {
+		if a[i].Kind != b[i].Kind || a[i].OrgID != w.A.Organization().ID() || b[i].OrgID != w.B.Organization().ID() {
+			t.Errorf("entry %d: A's is %s of %s, B's is %s of %s", i, a[i].Kind, a[i].OrgID, b[i].Kind, b[i].OrgID)
+		}
 	}
 }
 
-func TestAFailedAuditRecordRefusesTheChange(t *testing.T) {
+// A change whose entry cannot be written does not happen: the entry is in the transaction of the change.
+func TestAFailedEntryRefusesTheChange(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
-	w.Audit.Fail = errors.New("the audit store is down")
+	ctx := w.Ctx()
+	w.Ledger.Fail(errors.New("the ledger is down"))
 	if _, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, Holder: newHolder()}); !errors.Is(err, blob.ErrNoAudit) {
 		t.Fatalf("CreateSession: %v", err)
 	}
-	w.Audit.Fail = nil
+	w.Ledger.Fail(nil)
 	if u, err := w.Svc.Usage(ctx, w.A); err != nil || u.HeldObjects != 0 || u.HeldBytes != 0 {
 		t.Errorf("a refused change reserved quota: %+v, %v", u, err)
 	}
@@ -101,22 +111,24 @@ func TestAFailedAuditRecordRefusesTheChange(t *testing.T) {
 	if err = w.SendParts(ctx, w.A, sess, content(10)); err != nil {
 		t.Fatal(err)
 	}
-	w.Audit.Fail = errors.New("the audit store is down")
+	w.Ledger.Fail(errors.New("the ledger is down"))
 	if _, err = w.Svc.Commit(ctx, w.A, sess.ID); !errors.Is(err, blob.ErrNoAudit) {
 		t.Fatalf("Commit: %v", err)
 	}
 	if list, _, lerr := w.Svc.List(ctx, w.A, blob.KindSource, uuid.Nil, 10); lerr != nil || len(list) != 0 {
-		t.Errorf("an object was committed without its audit record: %v, %v", list, lerr)
+		t.Errorf("an object was committed without its entry: %v, %v", list, lerr)
 	}
-	w.Audit.Fail = nil
+	w.Ledger.Fail(nil)
 	if _, err = w.Svc.Commit(ctx, w.A, sess.ID); err != nil {
 		t.Errorf("the commit tried again: %v", err)
 	}
 }
 
-func TestEveryChangeOfStateIsAudited(t *testing.T) {
+// Every change of state is an entry in the Organization's ledger, made by whoever made the change: the person of the request, or
+// the system by way of a job.
+func TestEveryChangeOfStateIsRecorded(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	if _, err := w.Svc.SetPlacement(ctx, w.A, blob.Placement{Kind: blob.KindLog, Store: FSStore, SealMode: blob.SealHosted}); err != nil {
 		t.Fatal(err)
 	}
@@ -125,13 +137,15 @@ func TestEveryChangeOfStateIsAudited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.PlaceHold(ctx, tx, w.A, o.ID, "k", "r") }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.PlaceHold(ctx, tx, w.A, o.ID, hold("k")) }); err != nil {
 		t.Fatal(err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.ReleaseHold(ctx, tx, w.A, o.ID, "k") }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.Svc.ReleaseHold(ctx, tx, w.A, o.ID, hold("k"))
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, newHolder()) }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, newHolder()) }); err != nil {
 		t.Fatal(err)
 	}
 	if err = w.Forget(w.A, o.ID); err != nil {
@@ -139,18 +153,22 @@ func TestEveryChangeOfStateIsAudited(t *testing.T) {
 	}
 	w.Clock.Advance(time.Hour)
 	w.Run(w.A, blob.JobRemove, o.ID)
-	for _, action := range []string{blob.ActionPlacementDecided, blob.ActionSessionCreated, blob.ActionPartRecorded, blob.ActionSessionCommitted, blob.ActionHoldPlaced,
-		blob.ActionHoldReleased, blob.ActionObjectLinked, blob.ActionObjectTombstoned, blob.ActionObjectRemoved} {
-		if w.Audit.Count(action) == 0 {
-			t.Errorf("no audit record of %s", action)
+	for _, kind := range []entry.Kind{blob.KindPlacementSet, blob.KindSessionCreated, blob.KindPartRecorded, blob.KindObjectCommitted, blob.KindHoldPlaced,
+		blob.KindHoldReleased, blob.KindObjectLinked, blob.KindObjectTombstoned, blob.KindObjectRemoved} {
+		if w.Ledger.Count(t, kind, w.A) == 0 {
+			t.Errorf("no entry of %s", kind)
 		}
 	}
-	for _, e := range w.Audit.Events() {
-		if e.Org != w.A.Organization().ID() && e.Org != w.B.Organization().ID() {
-			t.Errorf("a record for an Organization that is not here: %+v", e)
+	for _, e := range w.Ledger.Entries(t, w.A) {
+		byJob := e.Actor == (entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob})
+		byPerson := e.Actor.Kind == entry.ActorPerson && e.Actor.Ref == w.Person
+		if byJob != (e.Kind == blob.KindObjectRemoved) || !byJob && !byPerson {
+			t.Errorf("%s was recorded as made by %+v", e.Kind, e.Actor)
 		}
-		if e.Org == w.B.Organization().ID() && e.Action != blob.ActionPlacementDecided {
-			t.Errorf("B did nothing but place its kinds, and has the record %+v", e)
+	}
+	for _, e := range w.Ledger.Entries(t, w.B) {
+		if e.Kind != blob.KindPlacementSet {
+			t.Errorf("B did nothing but place its kinds, and has the entry %s", e.Kind)
 		}
 	}
 }
@@ -158,7 +176,7 @@ func TestEveryChangeOfStateIsAudited(t *testing.T) {
 // sessionDoorsAreShut checks that B can do nothing to a session of A, by any door.
 func sessionDoorsAreShut(t *testing.T, w *testWorld, where string) {
 	t.Helper()
-	ctx := t.Context()
+	ctx := w.Ctx()
 	// Another Organization's session, parts and commit.
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, Holder: newHolder()})
 	if err != nil {

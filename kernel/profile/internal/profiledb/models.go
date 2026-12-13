@@ -27,156 +27,286 @@ type KernelAuditOutbox struct {
 	SubjectID pgtype.UUID
 }
 
+// class=operational; about=objects to look at for collection
 type KernelBlobCandidate struct {
-	OrgID     uuid.UUID
-	ID        uuid.UUID
-	ObjectID  uuid.UUID
-	DueAt     time.Time
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	ObjectID uuid.UUID
+	// class=operational
+	DueAt time.Time
+	// class=operational
 	CreatedAt time.Time
 }
 
+// class=operational; about=the holds that keep objects, or the whole Organization, from being deleted
 type KernelBlobHold struct {
-	OrgID      uuid.UUID
-	ID         uuid.UUID
-	ObjectID   uuid.UUID
-	HoldKey    string
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	ObjectID uuid.UUID
+	// class=operational; note=the kind of record that placed the hold, a name from the code of a part
+	HolderName string
+	// class=operational
+	HolderID uuid.UUID
+	// class=operational
 	HolderKind string
-	Reason     string
-	PlacedAt   time.Time
+	// class=operational
+	PlacedAt time.Time
+	// class=operational
 	ReleasedAt pgtype.Timestamptz
 }
 
+// class=customer-content; about=the objects whose bytes are in a store: where they are, their sizes and checksums, and their life
 type KernelBlobObject struct {
-	OrgID              uuid.UUID
-	ID                 uuid.UUID
-	KindName           string
-	State              string
-	Store              string
-	StoreKey           string
-	Size               int64
-	PlainSize          int64
-	Digest             []byte
-	DigestAlg          string
-	PartSize           int64
-	PartCount          int32
-	SealMode           string
-	Envelope           []byte
-	ContentDigest      []byte
-	ContentDigestState string
-	IsCache            bool
-	SourceObjectID     pgtype.UUID
-	SourceNote         pgtype.Text
-	RetentionEndsAt    pgtype.Timestamptz
-	ContentScope       string
-	LastUsedAt         pgtype.Timestamptz
-	ExpiresAt          pgtype.Timestamptz
-	QuarantinedAt      pgtype.Timestamptz
-	CreatedAt          time.Time
-	TombstonedAt       pgtype.Timestamptz
-	RemoveAt           pgtype.Timestamptz
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=a kind the part declares in code
+	KindName string
+	// class=operational
+	State string
+	// class=operational
+	Store string
+	// class=operational; note=made of the Organization, the kind and the generated id only
+	StoreKey string
+	// class=operational
+	Size int64
+	// class=operational
+	PlainSize int64
+	// class=operational; note=the SHA-256 of the stored bytes, which for a sealed object are ciphertext
+	Checksum []byte
+	// class=operational
+	ChecksumAlg string
+	// class=operational
+	PartSize int64
+	// class=operational
+	PartCount int32
+	// class=operational
+	SealMode string
+	// class=operational; note=the version of the Organization data key, never a key
+	KeyVersion pgtype.Int4
+	// class=customer-content; enc=sealed; purpose=checking that the stored bytes are the content that was uploaded; retention=row-lifetime; note=the SHA-256 of the plaintext, which tells whether the content equals a known file
+	ContentDigestSealed crypt.Sealed
+	// class=customer-content; enc=blind; blind_of=content_digest_sealed; purpose=finding the same content again within one scope of the Organization; retention=row-lifetime
+	ContentDigestBidx []byte
+	// class=operational
+	ContentCheck string
+	// class=operational; note=the id of the repository the content belongs to, never a name
+	ContentScope pgtype.UUID
+	// class=operational
+	IsCache bool
+	// class=operational
+	SourceObjectID pgtype.UUID
+	// class=operational
+	RetentionEndsAt pgtype.Timestamptz
+	// class=operational
+	LastUsedAt pgtype.Timestamptz
+	// class=operational
+	ExpiresAt pgtype.Timestamptz
+	// class=operational
+	QuarantinedAt pgtype.Timestamptz
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	TombstonedAt pgtype.Timestamptz
+	// class=operational
+	RemoveAt pgtype.Timestamptz
 }
 
+// class=operational; about=the parts of uploads in progress
 type KernelBlobPart struct {
-	OrgID      uuid.UUID
-	ID         uuid.UUID
-	SessionID  uuid.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	SessionID uuid.UUID
+	// class=operational
 	PartNumber int32
-	Size       int64
-	Digest     []byte
-	Etag       string
-	CreatedAt  time.Time
+	// class=operational
+	Size int64
+	// class=operational; note=the SHA-256 of the stored bytes of the part, which for a sealed part are ciphertext
+	Checksum []byte
+	// class=operational
+	Etag string
+	// class=operational
+	CreatedAt time.Time
 }
 
+// class=operational; about=where each kind of content of an Organization is stored and the policy that applies to it
 type KernelBlobPlacement struct {
-	OrgID          uuid.UUID
-	ID             uuid.UUID
-	KindName       string
-	Store          string
-	AllowedStores  []string
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=a kind the part declares in code
+	KindName string
+	// class=operational; note=the id of a store the operator registered
+	Store string
+	// class=operational
+	AllowedStores []string
+	// class=operational
 	AllowedRegions []string
-	RetentionDays  int32
-	LifetimeDays   pgtype.Int4
-	UndoMs         pgtype.Int8
-	SealMode       string
-	Generation     int64
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// class=operational
+	RetentionDays int32
+	// class=operational
+	LifetimeDays pgtype.Int4
+	// class=operational
+	UndoMs pgtype.Int8
+	// class=operational
+	SealMode string
+	// class=operational
+	Generation int64
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	UpdatedAt time.Time
 }
 
+// class=operational; about=changes of the quota not yet folded into the totals
 type KernelBlobQuotaChange struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	Slice        int16
-	DFreeBytes   int64
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Slice int16
+	// class=operational
+	DFreeBytes int64
+	// class=operational
 	DFreeObjects int64
-	DUsedBytes   int64
+	// class=operational
+	DUsedBytes int64
+	// class=operational
 	DUsedObjects int64
-	DHeldBytes   int64
+	// class=operational
+	DHeldBytes int64
+	// class=operational
 	DHeldObjects int64
-	CreatedAt    time.Time
+	// class=operational
+	CreatedAt time.Time
 }
 
+// class=operational; about=what each Organization may still store, split into slices
 type KernelBlobQuotaSlice struct {
-	OrgID       uuid.UUID
-	ID          uuid.UUID
-	Slice       int16
-	FreeBytes   int64
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Slice int16
+	// class=operational
+	FreeBytes int64
+	// class=operational
 	FreeObjects int64
 }
 
+// class=operational; about=what each Organization uses and holds, and when the erasure of its bytes began
 type KernelBlobQuotaTotal struct {
-	OrgID          uuid.UUID
-	ID             uuid.UUID
-	UsedBytes      int64
-	UsedObjects    int64
-	HeldBytes      int64
-	HeldObjects    int64
-	ErasingAt      pgtype.Timestamptz
-	EraseDueAt     pgtype.Timestamptz
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	UsedBytes int64
+	// class=operational
+	UsedObjects int64
+	// class=operational
+	HeldBytes int64
+	// class=operational
+	HeldObjects int64
+	// class=operational
+	ErasingAt pgtype.Timestamptz
+	// class=operational
+	EraseDueAt pgtype.Timestamptz
+	// class=operational
 	LimitsSyncedAt pgtype.Timestamptz
 }
 
+// class=operational; about=which record of the Organization refers to which object
 type KernelBlobRef struct {
-	OrgID      uuid.UUID
-	ID         uuid.UUID
-	ObjectID   uuid.UUID
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	ObjectID uuid.UUID
+	// class=operational; note=the kind of record, a name from the code of a part
 	HolderName string
-	HolderID   uuid.UUID
-	CreatedAt  time.Time
+	// class=operational
+	HolderID uuid.UUID
+	// class=operational
+	CreatedAt time.Time
 }
 
+// class=customer-content; about=uploads in progress and the quota each holds
 type KernelBlobSession struct {
-	OrgID              uuid.UUID
-	ID                 uuid.UUID
-	KindName           string
-	State              string
-	Store              string
-	StoreKey           string
-	UploadToken        pgtype.Text
-	IsMultipart        bool
-	Size               int64
-	PlainSize          int64
-	PartSize           int64
-	PartCount          int32
-	SealMode           string
-	Envelope           []byte
-	ContentDigest      []byte
-	ContentDigestState string
-	IsCache            bool
-	SourceObjectID     pgtype.UUID
-	SourceNote         pgtype.Text
-	HolderName         string
-	HolderID           uuid.UUID
-	RetentionDays      int32
-	LifetimeDays       int32
-	ContentScope       string
-	Slices             []int16
-	SliceBytes         []int64
-	SliceObjects       []int64
-	ClosedReason       pgtype.Text
-	CreatedAt          time.Time
-	ExpiresAt          time.Time
-	FinishedAt         pgtype.Timestamptz
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=a kind the part declares in code
+	KindName string
+	// class=operational
+	State string
+	// class=operational
+	Store string
+	// class=operational; note=made of the Organization, the kind and the generated id only
+	StoreKey string
+	// class=operational; note=the id the store gave the multipart upload
+	UploadToken pgtype.Text
+	// class=operational
+	IsMultipart bool
+	// class=operational
+	Size int64
+	// class=operational
+	PlainSize int64
+	// class=operational
+	PartSize int64
+	// class=operational
+	PartCount int32
+	// class=operational
+	SealMode string
+	// class=operational; note=the version of the Organization data key, never a key
+	KeyVersion pgtype.Int4
+	// class=customer-content; enc=sealed; purpose=checking that the uploaded bytes are the content declared or computed; retention=row-lifetime; note=the SHA-256 of the plaintext
+	ContentDigestSealed crypt.Sealed
+	// class=operational
+	ContentCheck string
+	// class=operational; note=the id of the repository the content belongs to, never a name
+	ContentScope pgtype.UUID
+	// class=operational
+	IsCache bool
+	// class=operational
+	SourceObjectID pgtype.UUID
+	// class=operational; note=the kind of record, a name from the code of a part
+	HolderName string
+	// class=operational
+	HolderID uuid.UUID
+	// class=operational
+	RetentionDays int32
+	// class=operational
+	LifetimeDays int32
+	// class=operational
+	Slices []int16
+	// class=operational
+	SliceBytes []int64
+	// class=operational
+	SliceObjects []int64
+	// class=operational
+	ClosedReason pgtype.Text
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	FinishedAt pgtype.Timestamptz
 }
 
 type KernelCellEntries202612 struct {

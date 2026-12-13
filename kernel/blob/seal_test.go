@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
-func testKey(fill byte) []byte { return bytes.Repeat([]byte{fill}, KeySize) }
+func testKey(fill byte) []byte { return bytes.Repeat([]byte{fill}, crypt.RootKeyLen) }
 
 func bytesOf(n int) []byte {
 	b := make([]byte, n)
@@ -191,7 +193,7 @@ func TestThePartsRootDependsOnEveryPartTheirOrderAndTheCut(t *testing.T) {
 }
 
 func TestAKeyThatIsNotTheRightSizeIsRefused(t *testing.T) {
-	for _, k := range [][]byte{nil, bytesOf(KeySize - 1), bytesOf(KeySize + 1)} {
+	for _, k := range [][]byte{nil, bytesOf(crypt.RootKeyLen - 1), bytesOf(crypt.RootKeyLen + 1)} {
 		if _, err := NewClientSealer(k, Binding{}, 1, 0); err == nil {
 			t.Errorf("a key of %d bytes", len(k))
 		}

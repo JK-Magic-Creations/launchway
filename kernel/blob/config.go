@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -21,14 +24,17 @@ type Enqueuer interface {
 type Config struct {
 	// Stores are the registered stores. Required.
 	Stores *Stores
-	// Sealer makes the keys of the objects. Nil is allowed, and then no kind that must be encrypted can be stored.
-	Sealer Sealer
+	// Keys is the key service: the key of each object the part seals is derived from the Organization's data key, the digest of
+	// the plaintext is sealed and blind-indexed under the Organization's keys, and the keys are destroyed first when the Organization
+	// is deleted (its participant). Nil is allowed, and then no kind that must be encrypted can be stored and no digest is kept.
+	Keys *crypt.Service
 	// PlatformDoor says whether a call came through the platform's door; with none, no platform hold can be placed or lifted.
 	PlatformDoor PlatformDoor
-	// Auditor records the changes. Required.
-	Auditor Auditor
-	// Reporter is told of operational events that cannot be recorded in a transaction (an erasure past its deadline). Optional.
-	Reporter Reporter
+	// Recorder writes the entry of every change in the transaction of the change (Kinds). Required.
+	Recorder entry.Recorder
+	// Logger receives the operational events that no transaction can carry: an erasure of a deleted Organization that is past its
+	// deadline is a warning at each call of the erasure. Optional.
+	Logger *slog.Logger
 	// Queue runs the part's jobs. Required.
 	Queue Enqueuer
 	// Clock is the part's clock: the times written to the tables, the lifetime of a URL and of a session. Required.
@@ -55,7 +61,7 @@ type Config struct {
 	GrantTTL time.Duration
 	// ErasureDeadline is how long after an Organization's deletion begins its bytes may still be in the stores; zero means
 	// DefaultErasureDeadline. The keys are destroyed at once; the deadline is recorded, and an erasure that is overdue is an
-	// operational event (ActionErasureOverdue, told to the Reporter) at each call of the erasure.
+	// operational event (a warning to the Logger) at each call of the erasure.
 	ErasureDeadline time.Duration
 	// StoreTimeout bounds a call to a store that moves no bulk bytes; zero means DefaultStoreTimeout.
 	StoreTimeout time.Duration
@@ -100,6 +106,9 @@ const (
 )
 
 func (c *Config) defaults() {
+	if c.Logger == nil {
+		c.Logger = slog.New(slog.DiscardHandler)
+	}
 	if len(c.Kinds) == 0 {
 		c.Kinds = DefaultKinds()
 	}
@@ -139,8 +148,8 @@ func (c *Config) defaults() {
 
 func (c *Config) validate() error {
 	switch {
-	case c.Stores == nil || c.Auditor == nil || c.Queue == nil || c.Clock == nil:
-		return fmt.Errorf("%w: Stores, Auditor, Queue and Clock are required", ErrInvalid)
+	case c.Stores == nil || c.Recorder == nil || c.Queue == nil || c.Clock == nil:
+		return fmt.Errorf("%w: Stores, Recorder, Queue and Clock are required", ErrInvalid)
 	case c.PartSize%ChunkSize != 0 || c.PartSize < c.MinPartSize || c.MinPartSize < ChunkSize:
 		return fmt.Errorf("%w: the part size %d must be a multiple of %d and at least the minimum part size %d", ErrInvalid, c.PartSize, ChunkSize, c.MinPartSize)
 	case c.SessionTTL < time.Minute || c.SessionTTL > MaxSessionTTL:

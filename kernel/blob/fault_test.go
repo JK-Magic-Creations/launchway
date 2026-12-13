@@ -25,7 +25,7 @@ func faultyWorld(t *testing.T) *testWorld {
 // quota still held, and the expiry job removes the bytes and gives the quota back. Nothing is ever visible as an object.
 func TestACrashBetweenTheStoreWriteAndTheMetadataCommitLeavesNothingVisible(t *testing.T) {
 	w := faultyWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	data := content(3 * blob.ChunkSize)
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: int64(len(data)), PartSize: 2 * blob.ChunkSize, Holder: newHolder()})
 	if err != nil {
@@ -59,7 +59,7 @@ func TestACrashBetweenTheStoreWriteAndTheMetadataCommitLeavesNothingVisible(t *t
 // same Finalize and CommitTx can be done again.
 func TestACallerTransactionThatFailsAfterCommitTxRollsTheCommitBack(t *testing.T) {
 	w := faultyWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	data := content(500)
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 500, Holder: newHolder()})
 	if err != nil {
@@ -99,7 +99,7 @@ func TestACallerTransactionThatFailsAfterCommitTxRollsTheCommitBack(t *testing.T
 
 func TestATemporaryStoreFailureAtCompleteLeavesTheSessionOpenForARetry(t *testing.T) {
 	w := faultyWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	data := content(3 * blob.ChunkSize)
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: int64(len(data)), PartSize: 2 * blob.ChunkSize, Holder: newHolder()})
 	if err != nil {
@@ -122,7 +122,7 @@ func TestATemporaryStoreFailureAtCompleteLeavesTheSessionOpenForARetry(t *testin
 
 func TestAFailedPartWriteIsRetriedByTheCallerAndTheUnconfirmedPartBlocksTheCommit(t *testing.T) {
 	w := faultyWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	data := content(1000)
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 1000, Holder: newHolder()})
 	if err != nil {
@@ -145,7 +145,7 @@ func TestAFailedPartWriteIsRetriedByTheCallerAndTheUnconfirmedPartBlocksTheCommi
 
 func TestACreateUploadThatFailsClosesTheSessionAndReleasesItsQuota(t *testing.T) {
 	w := faultyWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	w.Faulty.Fail("CreateUpload", 1)
 	_, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 3 * blob.ChunkSize, PartSize: 2 * blob.ChunkSize, Holder: newHolder()})
 	if !errors.Is(err, store.ErrTemporary) {
@@ -159,7 +159,7 @@ func TestACreateUploadThatFailsClosesTheSessionAndReleasesItsQuota(t *testing.T)
 
 func TestAStoreThatFailsToDeleteKeepsTheObjectRemovingUntilARetrySucceeds(t *testing.T) {
 	w := faultyWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	o := w.Upload(w.A, blob.KindSource, content(100), 0)
 	if err := w.Forget(w.A, o.ID); err != nil {
 		t.Fatal(err)

@@ -67,7 +67,7 @@ func (s *Service) ensureQuota(ctx context.Context, q *blobdb.Queries, tx tenancy
 	if err = q.InsertTotals(ctx, blobdb.InsertTotalsParams{OrgID: org, ID: id}); err != nil {
 		return err
 	}
-	return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionQuotaCreated, Size: limit, Detail: "the quota of the Organization was made"})
+	return s.record(ctx, tx, scope, event{kind: KindQuotaCreated, size: limit})
 }
 
 // reserve takes room for one object of the given stored size. The usual request locks one slice only (the first, from a starting

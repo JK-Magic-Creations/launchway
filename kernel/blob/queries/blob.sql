@@ -26,10 +26,10 @@ SELECT EXISTS (SELECT 1 FROM kernel.blob_objects WHERE org_id = @org_id AND kind
 
 -- name: InsertSession :exec
 INSERT INTO kernel.blob_sessions (org_id, id, kind_name, state, store, store_key, upload_token, is_multipart, size, plain_size, part_size, part_count,
-    seal_mode, envelope, content_digest, content_digest_state, is_cache, source_object_id, source_note, holder_name, holder_id, retention_days, lifetime_days, content_scope, slices, slice_bytes, slice_objects,
+    seal_mode, key_version, content_digest_sealed, content_check, content_scope, is_cache, source_object_id, holder_name, holder_id, retention_days, lifetime_days, slices, slice_bytes, slice_objects,
     created_at, expires_at)
 VALUES (@org_id, @id, @kind_name, 'open', @store, @store_key, sqlc.narg('upload_token'), @is_multipart, @size, @plain_size, @part_size, @part_count,
-    @seal_mode, sqlc.narg('envelope'), sqlc.narg('content_digest'), @content_digest_state, @is_cache, sqlc.narg('source_object_id'), sqlc.narg('source_note'), @holder_name, @holder_id, @retention_days, @lifetime_days, @content_scope,
+    @seal_mode, sqlc.narg('key_version'), @content_digest_sealed, @content_check, sqlc.narg('content_scope'), @is_cache, sqlc.narg('source_object_id'), @holder_name, @holder_id, @retention_days, @lifetime_days,
     @slices, @slice_bytes, @slice_objects, @now, @expires_at);
 
 -- name: GetSession :one
@@ -58,27 +58,27 @@ DELETE FROM kernel.blob_sessions WHERE org_id = @org_id AND id = @id AND state I
 DELETE FROM kernel.blob_parts WHERE org_id = @org_id AND session_id = @session_id;
 
 -- name: ClaimPart :execrows
--- Records the digest of a part, once: the first digest recorded for a part of a session is the one the part has, and a later
--- claim with another digest finds the row and changes nothing.
-INSERT INTO kernel.blob_parts (org_id, id, session_id, part_number, size, digest, etag, created_at)
-VALUES (@org_id, @id, @session_id, @part_number, @size, @digest, @etag, @now)
+-- Records the checksum of a part, once: the first checksum recorded for a part of a session is the one the part has, and a later
+-- claim with another checksum finds the row and changes nothing.
+INSERT INTO kernel.blob_parts (org_id, id, session_id, part_number, size, checksum, etag, created_at)
+VALUES (@org_id, @id, @session_id, @part_number, @size, @checksum, @etag, @now)
 ON CONFLICT (org_id, session_id, part_number) DO NOTHING;
 
 -- name: SetPartETag :execrows
 UPDATE kernel.blob_parts SET etag = @etag
-WHERE org_id = @org_id AND session_id = @session_id AND part_number = @part_number AND digest = @digest;
+WHERE org_id = @org_id AND session_id = @session_id AND part_number = @part_number AND checksum = @checksum;
 
 -- name: ListParts :many
-SELECT part_number, size, digest, etag FROM kernel.blob_parts WHERE org_id = @org_id AND session_id = @session_id ORDER BY part_number LIMIT 10001;
+SELECT part_number, size, checksum, etag FROM kernel.blob_parts WHERE org_id = @org_id AND session_id = @session_id ORDER BY part_number LIMIT 10001;
 
 -- name: GetPart :one
-SELECT part_number, size, digest, etag FROM kernel.blob_parts WHERE org_id = @org_id AND session_id = @session_id AND part_number = @part_number;
+SELECT part_number, size, checksum, etag FROM kernel.blob_parts WHERE org_id = @org_id AND session_id = @session_id AND part_number = @part_number;
 
 -- name: InsertObject :exec
-INSERT INTO kernel.blob_objects (org_id, id, kind_name, state, store, store_key, size, plain_size, digest, digest_alg, part_size, part_count, seal_mode,
-    envelope, content_digest, content_digest_state, is_cache, source_object_id, source_note, retention_ends_at, content_scope, last_used_at, expires_at, created_at)
-VALUES (@org_id, @id, @kind_name, 'live', @store, @store_key, @size, @plain_size, @digest, @digest_alg, @part_size, @part_count, @seal_mode,
-    sqlc.narg('envelope'), sqlc.narg('content_digest'), @content_digest_state, @is_cache, sqlc.narg('source_object_id'), sqlc.narg('source_note'), sqlc.narg('retention_ends_at'), @content_scope, @now, sqlc.narg('expires_at'), @now);
+INSERT INTO kernel.blob_objects (org_id, id, kind_name, state, store, store_key, size, plain_size, checksum, checksum_alg, part_size, part_count, seal_mode,
+    key_version, content_digest_sealed, content_digest_bidx, content_check, content_scope, is_cache, source_object_id, retention_ends_at, last_used_at, expires_at, created_at)
+VALUES (@org_id, @id, @kind_name, 'live', @store, @store_key, @size, @plain_size, @checksum, @checksum_alg, @part_size, @part_count, @seal_mode,
+    sqlc.narg('key_version'), @content_digest_sealed, sqlc.narg('content_digest_bidx'), @content_check, sqlc.narg('content_scope'), @is_cache, sqlc.narg('source_object_id'), sqlc.narg('retention_ends_at'), @now, sqlc.narg('expires_at'), @now);
 
 -- name: GetObject :one
 SELECT * FROM kernel.blob_objects WHERE org_id = @org_id AND id = @id;
@@ -92,9 +92,9 @@ SELECT id, kind_name, state, retention_ends_at, source_object_id, quarantined_at
 SELECT id, state FROM kernel.blob_objects WHERE org_id = @org_id AND id = @id AND state = 'live' FOR SHARE SKIP LOCKED;
 
 -- name: ListObjects :many
--- A page of the live objects of a kind, after an id (the zero id for the first page). The envelope is left out: a listing is not for opening.
-SELECT o.org_id, o.id, o.kind_name, o.state, o.store, o.store_key, o.size, o.plain_size, o.digest, o.digest_alg, o.part_size, o.part_count, o.seal_mode,
-  o.content_digest, o.content_digest_state, o.is_cache, o.source_object_id, o.source_note, o.retention_ends_at, o.created_at
+-- A page of the live objects of a kind, after an id (the zero id for the first page). The sealed checksum is left out: a listing is not for opening.
+SELECT o.org_id, o.id, o.kind_name, o.state, o.store, o.store_key, o.size, o.plain_size, o.checksum, o.checksum_alg, o.part_size, o.part_count, o.seal_mode,
+  o.key_version, o.content_check, o.content_scope, o.is_cache, o.source_object_id, o.retention_ends_at, o.created_at
 FROM kernel.blob_objects o WHERE o.org_id = @org_id AND o.kind_name = @kind_name AND o.state = 'live' AND o.id > @after
   AND EXISTS (SELECT 1 FROM kernel.blob_refs r WHERE r.org_id = @org_id AND r.object_id = o.id)
 ORDER BY o.id LIMIT @page_size;
@@ -116,11 +116,11 @@ DELETE FROM kernel.blob_refs WHERE org_id = @org_id AND object_id = @object_id;
 SELECT EXISTS (SELECT 1 FROM kernel.blob_refs WHERE org_id = @org_id AND object_id = @object_id) AS has_ref;
 
 -- name: InsertHold :exec
-INSERT INTO kernel.blob_holds (org_id, id, object_id, hold_key, holder_kind, reason, placed_at)
-VALUES (@org_id, @id, @object_id, @hold_key, @holder_kind, @reason, @now) ON CONFLICT (org_id, object_id, hold_key) WHERE released_at IS NULL DO NOTHING;
+INSERT INTO kernel.blob_holds (org_id, id, object_id, holder_name, holder_id, holder_kind, placed_at)
+VALUES (@org_id, @id, @object_id, @holder_name, @holder_id, @holder_kind, @now) ON CONFLICT (org_id, object_id, holder_kind, holder_name, holder_id) WHERE released_at IS NULL DO NOTHING;
 
 -- name: ReleaseHold :execrows
-UPDATE kernel.blob_holds SET released_at = @now WHERE org_id = @org_id AND object_id = @object_id AND hold_key = @hold_key AND holder_kind = @holder_kind AND released_at IS NULL;
+UPDATE kernel.blob_holds SET released_at = @now WHERE org_id = @org_id AND object_id = @object_id AND holder_name = @holder_name AND holder_id = @holder_id AND holder_kind = @holder_kind AND released_at IS NULL;
 
 -- name: InsertCandidate :exec
 INSERT INTO kernel.blob_candidates (org_id, id, object_id, due_at, created_at) VALUES (@org_id, @id, @object_id, @due_at, @now);
@@ -296,9 +296,10 @@ SELECT EXISTS (SELECT 1 FROM kernel.blob_objects o WHERE o.org_id = @org_id AND 
 SELECT EXISTS (SELECT 1 FROM kernel.blob_sessions s WHERE s.org_id = @org_id AND s.kind_name = @kind_name AND s.store = @store AND s.state IN ('open', 'closing')) AS holds;
 
 -- name: SetContentDigest :execrows
--- Records the digest of the plaintext this part computed from the bytes it received, unless the uploader declared another.
-UPDATE kernel.blob_sessions SET content_digest = @content_digest, content_digest_state = 'verified'
-WHERE org_id = @org_id AND id = @id AND state = 'open' AND (content_digest IS NULL OR content_digest = @content_digest);
+-- Records the checksum of the plaintext this part computed from the bytes it received, while the session is open and its checksum is in
+-- the state the caller read (the caller compared a declared checksum with the computed one first).
+UPDATE kernel.blob_sessions SET content_digest_sealed = @content_digest_sealed, content_check = 'verified'
+WHERE org_id = @org_id AND id = @id AND state = 'open' AND content_check = @was;
 
 -- name: ExistingIDs :many
 -- Which of the ids are the id of an object or of a session of the Organization: the keys in a store are made from these ids.
@@ -315,19 +316,21 @@ SELECT t.erase_due_at FROM kernel.blob_quota_totals t WHERE t.org_id = @org_id;
 SELECT count(*)::bigint AS suspended FROM (SELECT h.id FROM kernel.blob_holds h WHERE h.org_id = @org_id AND h.released_at IS NULL AND h.holder_kind = 'platform' ORDER BY h.id LIMIT 1) h;
 
 -- name: NextAsserted :many
--- Objects whose plaintext digest was asserted and not yet checked.
-SELECT id, kind_name, size, plain_size, seal_mode, created_at FROM kernel.blob_objects WHERE org_id = @org_id AND state = 'live' AND content_digest_state = 'asserted' AND seal_mode <> 'client' ORDER BY id LIMIT @batch;
+-- Objects whose plaintext checksum was asserted and not yet checked.
+SELECT id, kind_name, size, plain_size, seal_mode, created_at FROM kernel.blob_objects WHERE org_id = @org_id AND state = 'live' AND content_check = 'asserted' AND seal_mode <> 'client' ORDER BY id LIMIT @batch;
 
 -- name: VerifyObject :execrows
-UPDATE kernel.blob_objects SET content_digest_state = 'verified' WHERE org_id = @org_id AND id = @id AND state = 'live' AND content_digest_state = 'asserted';
+UPDATE kernel.blob_objects SET content_check = 'verified' WHERE org_id = @org_id AND id = @id AND state = 'live' AND content_check = 'asserted';
 
 -- name: QuarantineObject :execrows
 -- The bytes are not the content that was declared: the object is set apart, readable by no one and deleted by no job.
-UPDATE kernel.blob_objects SET content_digest_state = 'mismatch', quarantined_at = @now WHERE org_id = @org_id AND id = @id AND state = 'live' AND content_digest_state = 'asserted';
+UPDATE kernel.blob_objects SET content_check = 'mismatch', quarantined_at = @now WHERE org_id = @org_id AND id = @id AND state = 'live' AND content_check = 'asserted';
 
 -- name: FindByContent :one
--- An object of the same content in the same scope of the Organization. The scope is always given: there is no lookup that spans scopes.
-SELECT id FROM kernel.blob_objects WHERE org_id = @org_id AND content_scope = @content_scope AND content_digest = @content_digest AND content_digest_state = 'verified' AND state = 'live' ORDER BY id LIMIT 1;
+-- An object of the same content in the same scope of the Organization, by the blind index of the checksum under every index key the
+-- Organization has. The scope is always given: there is no lookup that spans scopes, and none across Organizations.
+SELECT id FROM kernel.blob_objects WHERE org_id = @org_id AND content_scope = @content_scope::uuid AND content_digest_bidx = ANY(sqlc.arg(candidates)::bytea[])
+  AND content_check = 'verified' AND state = 'live' ORDER BY id LIMIT 1;
 
 -- name: NextExpired :many
 -- Objects whose lifetime is over and that no hold keeps, the oldest first.

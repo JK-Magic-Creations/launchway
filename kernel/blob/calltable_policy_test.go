@@ -50,7 +50,7 @@ func digestCalls() []call.Call[blobdb.Queries] {
 	at := callTime()
 	return []call.Call[blobdb.Queries]{
 		oneCall("FindByContent", func(v call.Values) blobdb.FindByContentParams {
-			return blobdb.FindByContentParams{OrgID: v.OrgID(), ContentScope: "s", ContentDigest: make([]byte, 32)}
+			return blobdb.FindByContentParams{OrgID: v.OrgID(), ContentScope: v.ID(), Candidates: [][]byte{make([]byte, 33)}}
 		}, func(d *[]string, p blobdb.FindByContentParams) { call.ID(d, p.OrgID) },
 			viaQ((*blobdb.Queries).FindByContent)),
 		rowsCall("VerifyObject", func(v call.Values) blobdb.VerifyObjectParams {

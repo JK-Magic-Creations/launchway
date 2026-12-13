@@ -2,6 +2,7 @@ package blob_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ import (
 
 func TestAPlacementNamesTheStoreForAKindAndAnOrganization(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	if _, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 1, Holder: newHolder()}); !errors.Is(err, blob.ErrNoPlacement) {
 		t.Fatalf("a kind with no placement: %v", err)
 	}
@@ -34,7 +35,7 @@ func TestAPlacementNamesTheStoreForAKindAndAnOrganization(t *testing.T) {
 
 func TestAPlacementIsRefusedForAStoreItsOwnPolicyForbids(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	for name, p := range map[string]blob.Placement{
 		"a store that is not registered":  {Kind: blob.KindSource, Store: "nowhere"},
 		"a store outside the allowed":     {Kind: blob.KindSource, Store: FSStore, AllowedStores: []string{S3Store}},
@@ -54,7 +55,7 @@ func TestAPlacementIsRefusedForAStoreItsOwnPolicyForbids(t *testing.T) {
 
 func TestAForbiddenStoreIsNeverWritten(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	if _, err := w.Svc.SetPlacement(ctx, w.A, blob.Placement{Kind: blob.KindSource, Store: FSStore, AllowedStores: []string{FSStore, SecondFS}, AllowedRegions: []string{"us", "eu"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestAForbiddenStoreIsNeverWritten(t *testing.T) {
 		t.Fatalf("a policy that drops the store of an open upload: %v", err)
 	}
 	// A change made by a path that does not look (a repair of the rows, say) is still not obeyed by the upload.
-	err = runIn(t, w.A, func(tx tenancy.Tx) error {
+	err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error {
 		_, uerr := blobdb.New(tx).UpdatePlacement(ctx, blobdb.UpdatePlacementParams{OrgID: w.A.Organization().ID(), KindName: blob.KindSource, Generation: 1, Store: SecondFS,
 			AllowedStores: []string{SecondFS}, AllowedRegions: []string{"eu"}, SealMode: blob.SealHosted, Now: w.Clock.Now()})
 		return uerr
@@ -100,7 +101,7 @@ func TestAForbiddenStoreIsNeverWritten(t *testing.T) {
 
 func TestAStoreWithLiveObjectsCannotLeaveThePolicy(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	if _, err := w.Svc.SetPlacement(ctx, w.A, blob.Placement{Kind: blob.KindSource, Store: FSStore}); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestAStoreWithLiveObjectsCannotLeaveThePolicy(t *testing.T) {
 
 func TestAChangeOfAPlacementNamesTheGenerationItRead(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	p, err := w.Svc.SetPlacement(ctx, w.A, blob.Placement{Kind: blob.KindLog, Store: FSStore})
 	if err != nil {
 		t.Fatal(err)
@@ -152,14 +153,14 @@ func TestAChangeOfAPlacementNamesTheGenerationItRead(t *testing.T) {
 
 func TestSealModesOfAPlacementDecideWhoMaySeal(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	h := newHolder()
 	for mode, want := range map[string]struct{ hosted, client bool }{blob.SealHosted: {true, false}, blob.SealClient: {false, true}} {
 		if _, err := w.Svc.SetPlacement(ctx, w.A, blob.Placement{Kind: blob.KindSource, Store: FSStore, SealMode: mode}); err != nil {
 			t.Fatal(err)
 		}
 		_, herr := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 1, Holder: h})
-		_, cerr := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 1, Holder: h, Client: true, Envelope: []byte("k")})
+		_, cerr := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 1, Holder: h, Client: true})
 		if (herr == nil) != want.hosted || (cerr == nil) != want.client {
 			t.Errorf("%s: hosted %v, client %v", mode, herr, cerr)
 		}
@@ -171,19 +172,19 @@ func TestSealModesOfAPlacementDecideWhoMaySeal(t *testing.T) {
 
 func TestThePlacementModeEitherNoLongerExists(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	if _, err := w.Svc.SetPlacement(t.Context(), w.A, blob.Placement{Kind: blob.KindSource, Store: FSStore, SealMode: "either"}); !errors.Is(err, blob.ErrInvalid) {
+	if _, err := w.Svc.SetPlacement(w.Ctx(), w.A, blob.Placement{Kind: blob.KindSource, Store: FSStore, SealMode: "either"}); !errors.Is(err, blob.ErrInvalid) {
 		t.Fatalf("a placement that lets the uploader choose who seals: %v", err)
 	}
 }
 
 func TestAStoreBehindTheCustomersAgentNeverCarriesBytes(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	if _, err := w.Svc.SetPlacement(ctx, w.A, blob.Placement{Kind: blob.KindSource, Store: AgentStore, SealMode: blob.SealClient}); err != nil {
 		t.Fatal(err)
 	}
 	data := content(300)
-	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 300, Holder: newHolder(), Client: true, Envelope: []byte("wrapped")})
+	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 300, Holder: newHolder(), Client: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +217,7 @@ func TestAStoreBehindTheCustomersAgentNeverCarriesBytes(t *testing.T) {
 // agentObjectIsReadAndRemoved commits the session at the agent and checks that nothing is read or removed by this process.
 func agentObjectIsReadAndRemoved(t *testing.T, w *testWorld, sess blob.Session) {
 	t.Helper()
-	ctx := t.Context()
+	ctx := w.Ctx()
 	o, err := w.Svc.Commit(ctx, w.A, sess.ID)
 	if err != nil || o.Store != AgentStore || o.SealMode != blob.SealClient {
 		t.Fatalf("commit: %+v, %v", o, err)
@@ -241,7 +242,7 @@ func agentObjectIsReadAndRemoved(t *testing.T, w *testWorld, sess blob.Session) 
 // twoOrganizationsTwoStores checks that A's objects are in the filesystem and B's in S3, as their placements say.
 func twoOrganizationsTwoStores(t *testing.T, w *testWorld) {
 	t.Helper()
-	ctx := t.Context()
+	ctx := w.Ctx()
 	a := w.Upload(w.A, blob.KindSource, content(100), 0)
 	b := w.Upload(w.B, blob.KindSource, content(100), 0)
 	if a.Store != FSStore || b.Store != S3Store {

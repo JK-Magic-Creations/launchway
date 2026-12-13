@@ -3,7 +3,7 @@ package blob
 import (
 	"context"
 	"fmt"
-	"time"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -74,7 +74,7 @@ func (s *Service) erasedIn(ctx context.Context, q *blobdb.Queries, org uuid.UUID
 	return err == nil && len(os) == 0, err
 }
 
-// reportOverdueErasure raises the operational event when the erasure began, its deadline has passed and bytes are still there. It
+// reportOverdueErasure logs a warning when the erasure began, its deadline has passed and bytes are still there. It
 // is raised at every call, so it is not forgotten.
 func (s *Service) reportOverdueErasure(ctx context.Context, e *tenancy.Erasure) error {
 	return e.InOrg(ctx, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
@@ -90,9 +90,8 @@ func (s *Service) reportOverdueErasure(ctx context.Context, e *tenancy.Erasure) 
 		if err != nil || done {
 			return err
 		}
-		if s.cfg.Reporter != nil {
-			s.cfg.Reporter.Report(ctx, e.Organization(), AuditEvent{Action: ActionErasureOverdue, Detail: "due " + due.UTC().Format(time.RFC3339)})
-		}
+		s.cfg.Logger.LogAttrs(ctx, slog.LevelWarn, "blob: the erasure of a deleted Organization's bytes is past its deadline",
+			slog.String("org", e.Organization().String()), slog.Time("due", due.UTC()))
 		return nil
 	})
 }

@@ -73,41 +73,44 @@ func (s *Service) platformOnly(ctx context.Context) error {
 
 // PlacePlatformHold suspends the Organization of the scope: while the hold is active it can be read and nothing can be written (no
 // upload, no commit, no link or unlink, no deletion, no change of a placement, no hold of its own), no lifetime ends, no object is
-// removed, and its deletion is refused. Only a call through the platform's door may do it, in the caller's transaction. Placing the
-// same key twice is one hold.
-func (s *Service) PlacePlatformHold(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, key, reason string) error {
+// removed, and its deletion is refused. Only a call through the platform's door may do it, in the caller's transaction: h is the
+// platform's record of the case (a legal hold, an investigation), which keeps the reason. Placing the same hold twice is one hold.
+func (s *Service) PlacePlatformHold(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, h Holder) error {
 	if err := s.platformOnly(ctx); err != nil {
 		return err
 	}
-	if key == "" || len(key) > 100 || len(reason) > 200 {
-		return fmt.Errorf("%w: a hold has a key of 1-100 characters and a reason of at most 200", ErrInvalid)
+	if err := h.valid(); err != nil {
+		return err
 	}
 	hid, err := newID()
 	if err != nil {
 		return err
 	}
 	q := blobdb.New(tx)
-	if err = q.InsertHold(ctx, blobdb.InsertHoldParams{OrgID: scope.Organization().ID(), ID: hid, ObjectID: uuid.Nil, HoldKey: key, HolderKind: holderPlatform, Reason: reason, Now: s.now()}); err != nil {
+	if err = q.InsertHold(ctx, blobdb.InsertHoldParams{OrgID: scope.Organization().ID(), ID: hid, ObjectID: uuid.Nil, HolderName: h.Name, HolderID: h.ID, HolderKind: holderPlatform, Now: s.now()}); err != nil {
 		return err
 	}
-	return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionPlatformHoldPlaced, Detail: key})
+	return s.record(ctx, tx, scope, event{kind: KindSuspended, holder: h})
 }
 
 // ReleasePlatformHold lifts a platform hold. Only a call through the platform's door may do it. The Organization is writable again
 // when no platform hold is left.
-func (s *Service) ReleasePlatformHold(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, key string) error {
+func (s *Service) ReleasePlatformHold(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, h Holder) error {
 	if err := s.platformOnly(ctx); err != nil {
 		return err
 	}
+	if err := h.valid(); err != nil {
+		return err
+	}
 	now := s.now()
-	n, err := blobdb.New(tx).ReleaseHold(ctx, blobdb.ReleaseHoldParams{OrgID: scope.Organization().ID(), ObjectID: uuid.Nil, HoldKey: key, HolderKind: holderPlatform, Now: &now})
+	n, err := blobdb.New(tx).ReleaseHold(ctx, blobdb.ReleaseHoldParams{OrgID: scope.Organization().ID(), ObjectID: uuid.Nil, HolderName: h.Name, HolderID: h.ID, HolderKind: holderPlatform, Now: &now})
 	if err != nil {
 		return err
 	}
 	if n == 0 {
 		return ErrNotFound
 	}
-	return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionPlatformHoldReleased, Detail: key})
+	return s.record(ctx, tx, scope, event{kind: KindSuspensionReleased, holder: h})
 }
 
 // Suspended says whether a platform hold is active on the Organization.
@@ -160,7 +163,7 @@ func (s *Service) Restore(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	if err = s.candidate(ctx, tx, scope, id, s.now().Add(busyRetry)); err != nil {
 		return err
 	}
-	return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionObjectRestored, ObjectID: id})
+	return s.record(ctx, tx, scope, event{kind: KindObjectRestored, object: id})
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -222,7 +225,7 @@ func (s *Service) expireOne(ctx context.Context, q *blobdb.Queries, tx tenancy.T
 	if _, err = q.DeleteRefsOfObject(ctx, blobdb.DeleteRefsOfObjectParams{OrgID: org, ObjectID: id}); err != nil {
 		return err
 	}
-	return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionObjectExpired, Kind: l.KindName, ObjectID: id})
+	return s.record(ctx, tx, scope, event{kind: KindObjectExpired, object: id, blobKind: l.KindName, reason: "lifetime"})
 }
 
 // ---- use ----
@@ -337,12 +340,17 @@ func (s *Service) verifyAsserted(ctx context.Context, scope tenancy.Scope) (int,
 
 func (s *Service) verifyOne(ctx context.Context, scope tenancy.Scope, id uuid.UUID) error {
 	var o blobdb.KernelBlobObject
-	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
+	var declared []byte
+	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
 		var gerr error
 		o, gerr = q.GetObject(ctx, blobdb.GetObjectParams{OrgID: scope.Organization().ID(), ID: id})
+		if gerr != nil || o.State != objLive || o.ContentCheck != digestAsserted {
+			return gerr
+		}
+		declared, gerr = s.openDigest(ctx, tx, scope, tableObjects, id, o.ContentDigestSealed)
 		return gerr
 	})
-	if tenancy.IsNoRows(err) || err == nil && (o.State != objLive || o.ContentDigestState != digestAsserted) {
+	if tenancy.IsNoRows(err) || err == nil && (o.State != objLive || o.ContentCheck != digestAsserted) {
 		return nil
 	}
 	if err != nil {
@@ -350,12 +358,12 @@ func (s *Service) verifyOne(ctx context.Context, scope tenancy.Scope, id uuid.UU
 	}
 	sum, rerr := s.plaintextDigest(ctx, scope, objectOf(o))
 	switch {
-	case rerr == nil && string(sum) == string(o.ContentDigest):
+	case rerr == nil && sameDigest(sum, declared):
 		return s.settleDigest(ctx, scope, id, true, "")
 	case rerr == nil:
-		return s.settleDigest(ctx, scope, id, false, "the content does not have the digest the uploader declared")
+		return s.settleDigest(ctx, scope, id, false, reasonNotDeclared)
 	case errors.Is(rerr, ErrIntegrity):
-		return s.settleDigest(ctx, scope, id, false, "the stored bytes do not open")
+		return s.settleDigest(ctx, scope, id, false, reasonDoesNotOpen)
 	default:
 		return rerr // the store or the key service could not be reached: try again
 	}
@@ -385,6 +393,12 @@ func (s *Service) plaintextDigest(ctx context.Context, scope tenancy.Scope, o Ob
 	return h.Sum(nil), errors.Join(err, r.Close())
 }
 
+// The reasons an object is set apart, as its entry records them.
+const (
+	reasonNotDeclared = "not-the-declared-content"
+	reasonDoesNotOpen = "does-not-open"
+)
+
 // settleDigest records the outcome of a verification.
 func (s *Service) settleDigest(ctx context.Context, scope tenancy.Scope, id uuid.UUID, ok bool, why string) error {
 	return s.tx(ctx, scope, false, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
@@ -394,31 +408,36 @@ func (s *Service) settleDigest(ctx context.Context, scope tenancy.Scope, id uuid
 			if err != nil || n == 0 {
 				return err
 			}
-			return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionDigestVerified, ObjectID: id})
+			return s.record(ctx, tx, scope, event{kind: KindObjectVerified, object: id})
 		}
 		n, err := q.QuarantineObject(ctx, blobdb.QuarantineObjectParams{OrgID: org, ID: id, Now: ptr(s.now())})
 		if err != nil || n == 0 {
 			return err
 		}
-		return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionObjectQuarantined, ObjectID: id, Detail: why})
+		return s.record(ctx, tx, scope, event{kind: KindObjectQuarantined, object: id, reason: why})
 	})
 }
 
 // ---- content in a scope ----
 
-// FindByContent looks for a live object of the Organization with the content whose plaintext SHA-256 is digest, within the content
-// scope given (a project, say, that the caller names when it uploads). There is no lookup that spans scopes or Organizations: the
-// scope is required, the statement names the Organization, and only digests this part verified itself are found, never one that
-// was only asserted. The bool says whether one was found.
-func (s *Service) FindByContent(ctx context.Context, scope tenancy.Scope, contentScope string, digest []byte) (Object, bool, error) {
-	if contentScope == "" || len(contentScope) > maxContentScope || len(digest) != sha256.Size {
-		return Object{}, false, fmt.Errorf("%w: a lookup by content names a scope (1-%d characters) and a SHA-256", ErrInvalid, maxContentScope)
+// FindByContent looks for a live object of the Organization whose plaintext SHA-256 is digest, within one content scope: the
+// repository the caller names, which the caller has already checked it may read. There is no lookup that spans scopes or
+// Organizations: the scope is required and is part of the blind index itself (equal content in two scopes has two unrelated
+// indexes), the statement names the Organization, and only digests this part verified are found, never one that was only
+// asserted. The bool says whether one was found.
+func (s *Service) FindByContent(ctx context.Context, scope tenancy.Scope, contentScope uuid.UUID, digest []byte) (Object, bool, error) {
+	if contentScope == uuid.Nil || len(digest) != sha256.Size {
+		return Object{}, false, fmt.Errorf("%w: a lookup by content names a scope and a SHA-256", ErrInvalid)
 	}
 	var out Object
 	var found bool
-	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
+	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
 		org := scope.Organization().ID()
-		id, qerr := q.FindByContent(ctx, blobdb.FindByContentParams{OrgID: org, ContentScope: contentScope, ContentDigest: digest})
+		candidates, berr := s.blindCandidates(ctx, tx, scope, contentScope, digest)
+		if berr != nil || len(candidates) == 0 {
+			return berr
+		}
+		id, qerr := q.FindByContent(ctx, blobdb.FindByContentParams{OrgID: org, ContentScope: contentScope, Candidates: candidates})
 		if tenancy.IsNoRows(qerr) {
 			return nil
 		}
@@ -434,9 +453,6 @@ func (s *Service) FindByContent(ctx context.Context, scope tenancy.Scope, conten
 	})
 	return out, found, err
 }
-
-// maxContentScope is the longest name of a content scope.
-const maxContentScope = 100
 
 // lifecycleRound is the part of the sweep that is about the life of the objects: the uses read since the last round are written,
 // the objects whose lifetime is over are deleted and a few whose digest was only asserted are checked. A suspended Organization is

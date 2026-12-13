@@ -55,7 +55,7 @@ func TestAStoreThatOverwritesOnASecondWriteFailsItsCheckAndGetsNoNewWrites(t *te
 		t.Error("the other stores are held to the failure of this one")
 	}
 	w.PlaceAll(w.A, S3Store)
-	_, err := w.Svc.CreateSession(t.Context(), w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, Holder: newHolder()})
+	_, err := w.Svc.CreateSession(w.Ctx(), w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, Holder: newHolder()})
 	if !errors.Is(err, blob.ErrStoreNotUsable) {
 		t.Errorf("a session for a store that failed its check: %v", err)
 	}
@@ -67,14 +67,14 @@ func TestAStoreThatOverwritesOnASecondWriteFailsItsCheckAndGetsNoNewWrites(t *te
 func TestAStoreThatWasNeverCheckedIsNotUsed(t *testing.T) {
 	w := buildWorld(t, worldOptions{NoCheck: true})
 	w.PlaceAll(w.A, FSStore)
-	_, err := w.Svc.CreateSession(t.Context(), w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, Holder: newHolder()})
+	_, err := w.Svc.CreateSession(w.Ctx(), w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, Holder: newHolder()})
 	if !errors.Is(err, blob.ErrStoreNotUsable) {
 		t.Errorf("a session for a store that was never checked: %v", err)
 	}
-	if _, err = w.Svc.CheckStores(t.Context()); err != nil {
+	if _, err = w.Svc.CheckStores(w.Ctx()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = w.Svc.CreateSession(t.Context(), w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, Holder: newHolder()}); err != nil {
+	if _, err = w.Svc.CreateSession(w.Ctx(), w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, Holder: newHolder()}); err != nil {
 		t.Errorf("after the check: %v", err)
 	}
 }
@@ -98,7 +98,7 @@ func TestAStoreWhoseClockIsFarFromOursFailsItsCheck(t *testing.T) {
 			w = buildWorld(t, worldOptions{NoCheck: true, WrapFS: func(fs store.Store) store.Store {
 				return skewed{Store: fs, by: c.by, at: func() time.Time { return w.Clock.Now() }}
 			}})
-			if _, err := w.Svc.CheckStores(t.Context()); err != nil {
+			if _, err := w.Svc.CheckStores(w.Ctx()); err != nil {
 				t.Fatal(err)
 			}
 			r := reportOf(t, w, FSStore)
@@ -111,7 +111,7 @@ func TestAStoreWhoseClockIsFarFromOursFailsItsCheck(t *testing.T) {
 
 func TestAStoreThatListsWrongOrCannotReadBackFailsItsCheck(t *testing.T) {
 	w := buildWorld(t, worldOptions{NoCheck: true, WrapFS: func(fs store.Store) store.Store { return forgetful{mustLister(t, fs)} }})
-	if _, err := w.Svc.CheckStores(t.Context()); err != nil {
+	if _, err := w.Svc.CheckStores(w.Ctx()); err != nil {
 		t.Fatal(err)
 	}
 	r := reportOf(t, w, FSStore)

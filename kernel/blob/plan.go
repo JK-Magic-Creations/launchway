@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -31,19 +33,17 @@ type plan struct {
 	policy   Policy
 }
 
-// CacheSource says where the content of a cache object comes from: an object of the Organization, or a note that names an outside
-// source of truth. Exactly one is set.
+// CacheSource says what a cache object is a copy of: an object of the Organization, or nothing the platform keeps (the source of
+// truth is outside, and the record that holds the cache object says what it is). A cache object can always be made again, so it
+// is kept for a short while since it was last used.
 type CacheSource struct {
+	// ObjectID is the object the cache was made from, or the nil id.
 	ObjectID uuid.UUID
-	Note     string
 }
 
 func (c *CacheSource) valid() error {
 	if c == nil {
-		return fmt.Errorf("%w: a cache object needs the reference to its source of truth", ErrInvalid)
-	}
-	if (c.ObjectID == uuid.Nil) == (c.Note == "") || len(c.Note) > 200 {
-		return fmt.Errorf("%w: a cache source is one object id or one note of at most 200 characters", ErrInvalid)
+		return fmt.Errorf("%w: a cache object says what it is a copy of", ErrInvalid)
 	}
 	return nil
 }
@@ -57,19 +57,19 @@ type SessionParams struct {
 	// PartSize is the size of the parts of a multipart upload; zero means the part's default. A sealed object's parts are
 	// whole numbers of chunks.
 	PartSize int64
-	// ContentScope is the scope in which the content of this object may be found again by its digest (a project, say); empty means
-	// the content is not to be found by its digest at all. Two objects with the same digest in different scopes are different
-	// objects, and nothing looks across scopes or Organizations (see FindByContent).
-	ContentScope string
+	// ContentScope is the id of the scope in which the content of this object may be found again by its digest: the repository
+	// it belongs to, which the caller has checked the uploader may write. Nil means the content is not to be found by its digest
+	// at all. Two objects with the same digest in different scopes are different objects, and nothing looks across scopes or
+	// Organizations (see FindByContent).
+	ContentScope *uuid.UUID
 	// Holder is the record that will refer to the object once it is committed, in the transaction that commits it.
 	Holder Holder
-	// Client says the uploader seals the content itself (placement permitting) and gives the envelope of the key it used.
+	// Client says the uploader seals the content itself (placement permitting), with a root key the platform never sees and keeps
+	// nothing about (NewClientSealer): the commitment in the header of the sealed object says which root key sealed it.
 	Client bool
-	// Envelope is the opaque wrapped key of a client-sealed object, at most MaxEnvelope bytes.
-	Envelope []byte
-	// ContentDigest, when given, is the SHA-256 of the whole plaintext content (32 bytes), which the uploader asserts. It is
-	// recorded as asserted; for an object of one part that the control plane can see the plaintext of, it is checked against the
-	// bytes and becomes verified.
+	// ContentDigest, when given, is the SHA-256 of the whole plaintext content (32 bytes), which the uploader asserts. It is kept
+	// sealed and recorded as asserted; for an object the control plane can read the plaintext of, it is checked against the bytes
+	// (at once for an object of one part, by a job for one of several) and becomes verified. It needs a key service.
 	ContentDigest []byte
 	// Cache is required for a cache object and refused for any other kind.
 	Cache *CacheSource
@@ -105,23 +105,19 @@ func checkShape(p *SessionParams, d KindDecl) error {
 		return fmt.Errorf("%w: a cache source goes with the kind %q and only with it", ErrInvalid, KindCache)
 	case checkContent(p) != nil:
 		return checkContent(p)
-	case len(p.Envelope) > MaxEnvelope:
-		return fmt.Errorf("%w: the envelope is %d bytes, more than %d", ErrInvalid, len(p.Envelope), MaxEnvelope)
-	case p.Client && len(p.Envelope) == 0, !p.Client && len(p.Envelope) != 0:
-		return fmt.Errorf("%w: an envelope goes with a client-sealed upload and only with it", ErrInvalid)
 	case p.Client && !d.Encrypted:
 		return fmt.Errorf("%w: the kind %q is not encrypted, so there is nothing for the uploader to seal", ErrInvalid, p.Kind)
 	}
 	return nil
 }
 
-// checkContent refuses a digest that is not a SHA-256, and a scope that is too long or has no digest to go with.
+// checkContent refuses a digest that is not a SHA-256 and a scope that is the nil id.
 func checkContent(p *SessionParams) error {
 	switch {
 	case len(p.ContentDigest) != 0 && len(p.ContentDigest) != sha256.Size:
 		return fmt.Errorf("%w: the content digest is %d bytes, not %d", ErrInvalid, len(p.ContentDigest), sha256.Size)
-	case len(p.ContentScope) > maxContentScope, p.ContentScope != "" && len(p.ContentDigest) == 0:
-		return fmt.Errorf("%w: a content scope is 1-%d characters and goes with a content digest", ErrInvalid, maxContentScope)
+	case p.ContentScope != nil && *p.ContentScope == uuid.Nil:
+		return fmt.Errorf("%w: a content scope is the id of a repository", ErrInvalid)
 	}
 	return nil
 }
@@ -185,8 +181,8 @@ func (s *Service) sealMode(d KindDecl, pl Placement, p *SessionParams) (string, 
 		return "", fmt.Errorf("%w: %q must be sealed by the uploader", ErrSealMode, p.Kind)
 	case p.Client:
 		return sealClient, nil
-	case s.cfg.Sealer == nil:
-		return "", fmt.Errorf("%w: %q", ErrNoSealer, p.Kind)
+	case s.cfg.Keys == nil:
+		return "", fmt.Errorf("%w: %q", ErrNoKeys, p.Kind)
 	}
 	return sealHosted, nil
 }
@@ -200,17 +196,26 @@ func noncePrefix(object uuid.UUID) [prefixSize]byte {
 	return out
 }
 
-// openSealer makes the sealer of a hosted-sealed object: the envelope is the id of the key of the Organization that sealed it.
-func (s *Service) openSealer(ctx context.Context, org uuid.UUID, kind string, object uuid.UUID, envelope []byte, lay layout) (*sealer, error) {
-	if s.cfg.Sealer == nil {
-		return nil, ErrNoSealer
+// openSealer makes the sealer of a hosted-sealed object, with the key derived from the version of the Organization's data key the
+// object names. The derivation reads in a short transaction of its own when the keys are not in memory.
+func (s *Service) openSealer(ctx context.Context, scope tenancy.Scope, kind string, object uuid.UUID, version *int32, lay layout) (*sealer, error) {
+	if s.cfg.Keys == nil {
+		return nil, ErrNoKeys
 	}
-	key, _, err := s.cfg.Sealer.OrganizationKey(ctx, org, string(envelope))
+	if version == nil {
+		return nil, fmt.Errorf("%w: a hosted-sealed object names no key version", errBadState)
+	}
+	b := Binding{Org: scope.Organization().ID(), Object: object, Kind: kind}
+	var k crypt.ObjectKey
+	err := s.tx(ctx, scope, true, func(ctx context.Context, _ *blobdb.Queries, tx tenancy.Tx) error {
+		var kerr error
+		k, kerr = s.cfg.Keys.ObjectKeyOfVersion(ctx, tx, scope, uint32(max(*version, 0)), b.AAD())
+		return kerr
+	})
 	if err != nil {
-		return nil, fmt.Errorf("getting the key of the Organization: %w", err)
+		return nil, fmt.Errorf("deriving the key of the object: %w", err)
 	}
-	defer clear(key)
-	return newSealer(key, Binding{Org: org, Object: object, Kind: kind}, lay.chunks())
+	return newSealer(k, b, lay.chunks())
 }
 
 // checkSizes refuses an object or a part above the limits: the object, the part, and (for a part the control plane seals, which

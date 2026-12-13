@@ -19,10 +19,10 @@ import (
 // Ready is an upload that the store has finished and whose digest is known: what CommitTx needs to write the object. It is made
 // by Finalize, outside any transaction, so the one transaction that commits holds no call to a store.
 type Ready struct {
-	sess   blobdb.KernelBlobSession
-	digest []byte
-	alg    string
-	done   *Object
+	sess     blobdb.KernelBlobSession
+	checksum []byte
+	alg      string
+	done     *Object
 }
 
 // Finalize finishes the upload at the store and checks it: every part is there with the size the layout fixes, the store holds
@@ -58,17 +58,17 @@ func (s *Service) Finalize(ctx context.Context, scope tenancy.Scope, id uuid.UUI
 	if err != nil {
 		return nil, err
 	}
-	digest, alg, list, err := checkParts(lay, parts)
+	checksum, alg, list, err := checkParts(lay, parts)
 	if err != nil {
 		return nil, err
 	}
 	if err = s.finishAtStore(ctx, row, lay, list); err != nil {
 		return nil, err
 	}
-	return &Ready{sess: row, digest: digest, alg: alg}, nil
+	return &Ready{sess: row, checksum: checksum, alg: alg}, nil
 }
 
-// checkParts checks that the parts are the whole of the layout and returns the digest of the object.
+// checkParts checks that the parts are the whole of the layout and returns the checksum of the object.
 func checkParts(lay layout, parts []blobdb.ListPartsRow) ([]byte, string, []store.Part, error) {
 	if len(parts) != lay.parts() {
 		return nil, "", nil, fmt.Errorf("%w: %d of %d parts have arrived", ErrIncomplete, len(parts), lay.parts())
@@ -85,7 +85,7 @@ func checkParts(lay layout, parts []blobdb.ListPartsRow) ([]byte, string, []stor
 		case p.Size != lay.partStored(n):
 			return nil, "", nil, fmt.Errorf("%w: part %d has %d bytes, not %d", ErrIncomplete, n, p.Size, lay.partStored(n))
 		}
-		digests[i], list[i] = p.Digest, store.Part{Number: n, ETag: p.Etag, Size: p.Size, SHA256: hex.EncodeToString(p.Digest)}
+		digests[i], list[i] = p.Checksum, store.Part{Number: n, ETag: p.Etag, Size: p.Size, SHA256: hex.EncodeToString(p.Checksum)}
 	}
 	if len(parts) == 1 {
 		return digests[0], AlgSHA256, list, nil
@@ -169,8 +169,11 @@ func (s *Service) CommitTx(ctx context.Context, tx tenancy.Tx, scope tenancy.Sco
 		return Object{}, err
 	}
 	o := blobdb.InsertObjectParams{OrgID: org, ID: r.sess.ID, KindName: r.sess.KindName, Store: r.sess.Store, StoreKey: r.sess.StoreKey, Size: r.sess.Size,
-		PlainSize: r.sess.PlainSize, Digest: r.digest, DigestAlg: r.alg, PartSize: r.sess.PartSize, PartCount: r.sess.PartCount, SealMode: r.sess.SealMode,
-		Envelope: r.sess.Envelope, ContentDigest: r.sess.ContentDigest, ContentDigestState: r.sess.ContentDigestState, IsCache: r.sess.IsCache, SourceObjectID: r.sess.SourceObjectID, SourceNote: r.sess.SourceNote, ContentScope: r.sess.ContentScope, Now: &now}
+		PlainSize: r.sess.PlainSize, Checksum: r.checksum, ChecksumAlg: r.alg, PartSize: r.sess.PartSize, PartCount: r.sess.PartCount, SealMode: r.sess.SealMode,
+		KeyVersion: r.sess.KeyVersion, ContentCheck: r.sess.ContentCheck, ContentScope: r.sess.ContentScope, IsCache: r.sess.IsCache, SourceObjectID: r.sess.SourceObjectID, Now: &now}
+	if err = s.carryDigest(ctx, tx, scope, r.sess, &o); err != nil {
+		return Object{}, err
+	}
 	if r.sess.RetentionDays > 0 {
 		until := now.Add(time.Duration(r.sess.RetentionDays) * 24 * time.Hour)
 		o.RetentionEndsAt = &until
@@ -194,13 +197,33 @@ func (s *Service) CommitTx(ctx context.Context, tx tenancy.Tx, scope tenancy.Sco
 	if err = s.scheduleVerify(ctx, tx, scope, o); err != nil {
 		return Object{}, err
 	}
-	if err = s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionSessionCommitted, Kind: r.sess.KindName, SessionID: r.sess.ID, ObjectID: r.sess.ID, Store: r.sess.Store, Size: r.sess.Size,
-		Detail: r.alg}); err != nil {
+	if err = s.record(ctx, tx, scope, event{kind: KindObjectCommitted, object: r.sess.ID, blobKind: r.sess.KindName, store: r.sess.Store, size: r.sess.Size,
+		parts: int(r.sess.PartCount), seal: r.sess.SealMode, alg: r.alg}); err != nil {
 		return Object{}, err
 	}
 	return objectOf(blobdb.KernelBlobObject{OrgID: org, ID: o.ID, KindName: o.KindName, State: objLive, Store: o.Store, StoreKey: o.StoreKey, Size: o.Size, PlainSize: o.PlainSize,
-		Digest: o.Digest, DigestAlg: o.DigestAlg, PartSize: o.PartSize, PartCount: o.PartCount, SealMode: o.SealMode, ContentDigest: o.ContentDigest, ContentDigestState: o.ContentDigestState, IsCache: o.IsCache, SourceObjectID: o.SourceObjectID,
-		SourceNote: o.SourceNote, RetentionEndsAt: o.RetentionEndsAt, CreatedAt: now}), nil
+		Checksum: o.Checksum, ChecksumAlg: o.ChecksumAlg, PartSize: o.PartSize, PartCount: o.PartCount, SealMode: o.SealMode, KeyVersion: o.KeyVersion, ContentCheck: o.ContentCheck,
+		ContentScope: o.ContentScope, IsCache: o.IsCache, SourceObjectID: o.SourceObjectID, RetentionEndsAt: o.RetentionEndsAt, CreatedAt: now}), nil
+}
+
+// carryDigest moves the digest of the plaintext the session holds to the object: opened from the session's row, sealed again for
+// the object's (a sealed value opens only for the row it was sealed for), and blind-indexed so the content can be found again.
+func (s *Service) carryDigest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, sess blobdb.KernelBlobSession, o *blobdb.InsertObjectParams) error {
+	if sess.ContentDigestSealed.IsZero() {
+		o.ContentCheck = digestNone
+		return nil
+	}
+	digest, err := s.openDigest(ctx, tx, scope, tableSessions, sess.ID, sess.ContentDigestSealed)
+	if err != nil {
+		return fmt.Errorf("opening the digest of the content: %w", err)
+	}
+	if o.ContentDigestSealed, err = s.sealDigest(ctx, tx, scope, tableObjects, sess.ID, digest); err != nil {
+		return err
+	}
+	if sess.ContentScope != nil {
+		o.ContentDigestBidx, err = s.blindDigest(ctx, tx, scope, *sess.ContentScope, digest)
+	}
+	return err
 }
 
 // alreadyCommitted answers a commit that lost the race to another commit of the same session with the object the winner made; a
@@ -260,9 +283,9 @@ func (s *Service) Commit(ctx context.Context, scope tenancy.Scope, id uuid.UUID)
 	return out, err
 }
 
-// DigestEquals says whether an object's digest is the one given: the declared whole-object digest of a client that computed
-// it the way this part does.
-func (o Object) DigestEquals(d []byte) bool { return bytes.Equal(o.Digest, d) }
+// ChecksumEquals says whether an object's checksum is the one given: the whole-object checksum of the stored bytes, computed the
+// way this part does.
+func (o Object) ChecksumEquals(d []byte) bool { return bytes.Equal(o.Checksum, d) }
 
 // completeTimeout is how long completing an upload of size bytes may take: the fixed bound for a call to a store, and for each
 // gibibyte more, what a store that joins the parts itself (the filesystem copies them) needs, so the time allowed grows with the
@@ -274,7 +297,7 @@ func (s *Service) completeTimeout(size int64) time.Duration {
 // scheduleVerify asks for the check of the digest an uploader asserted, when this part can make it (it cannot read inside an object a
 // client sealed).
 func (s *Service) scheduleVerify(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, o blobdb.InsertObjectParams) error {
-	if o.ContentDigestState != digestAsserted || o.SealMode == sealClient {
+	if o.ContentCheck != digestAsserted || o.SealMode == sealClient {
 		return nil
 	}
 	return s.enqueue(ctx, tx, scope, jobVerify, foldPayload{}, dedup("blob.verify"))

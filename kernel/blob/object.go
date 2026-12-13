@@ -11,7 +11,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
-// Object is a committed object.
+// Object is a committed object. Nothing in it is content: ids, sizes, the store, states and the checksum of the stored bytes.
 type Object struct {
 	ID    uuid.UUID
 	Kind  string
@@ -19,48 +19,45 @@ type Object struct {
 	State string
 	// Size is the stored size (the sealed stream when sealed); PlainSize is the content's.
 	Size, PlainSize int64
-	// Digest is the SHA-256 of the stored bytes when DigestAlg is AlgSHA256, and the root of the digests of the parts when it is
-	// AlgSHA256Parts.
-	Digest    []byte
-	DigestAlg string
-	PartSize  int64
-	Parts     int
-	SealMode  string
-	// ContentDigest is the SHA-256 of the plaintext content, or nil; ContentDigestState says whether this part computed it from the
-	// bytes ("verified"), the uploader declared it ("asserted") or there is none ("none"). Only a verified digest may be used
-	// to name content.
-	ContentDigest      []byte
-	ContentDigestState string
-	IsCache            bool
-	SourceObjectID     *uuid.UUID
-	SourceNote         string
+	// Checksum is the SHA-256 of the stored bytes when ChecksumAlg is AlgSHA256, and the root of the checksums of the parts when it
+	// is AlgSHA256Parts. For a sealed object the stored bytes are ciphertext.
+	Checksum    []byte
+	ChecksumAlg string
+	PartSize    int64
+	Parts       int
+	SealMode    string
+	// ContentCheck says how the SHA-256 of the plaintext, which is kept sealed, was checked: "verified" (this part computed it from
+	// the bytes, or read the object and found it right), "asserted" (the uploader declared it and nothing has checked it yet),
+	// "mismatch" (it was checked and found wrong: the object is set apart) or "none". Only a verified digest finds content again.
+	ContentCheck string
+	// ContentScope is the scope the content can be found again in (FindByContent), or nil.
+	ContentScope   *uuid.UUID
+	IsCache        bool
+	SourceObjectID *uuid.UUID
 	// RetainUntil is when the retention period ends; zero for none.
 	RetainUntil time.Time
 	CreatedAt   time.Time
 
-	storeKey string
-	envelope []byte
+	storeKey   string
+	keyVersion *int32
 }
 
 func objectOf(r blobdb.KernelBlobObject) Object {
-	o := Object{ID: r.ID, Kind: r.KindName, Store: r.Store, State: r.State, Size: r.Size, PlainSize: r.PlainSize, Digest: r.Digest, DigestAlg: r.DigestAlg,
-		PartSize: r.PartSize, Parts: int(r.PartCount), SealMode: r.SealMode, ContentDigest: r.ContentDigest, ContentDigestState: r.ContentDigestState, IsCache: r.IsCache, SourceObjectID: r.SourceObjectID, CreatedAt: r.CreatedAt,
-		storeKey: r.StoreKey, envelope: r.Envelope}
-	if r.SourceNote != nil {
-		o.SourceNote = *r.SourceNote
-	}
+	o := Object{ID: r.ID, Kind: r.KindName, Store: r.Store, State: r.State, Size: r.Size, PlainSize: r.PlainSize, Checksum: r.Checksum, ChecksumAlg: r.ChecksumAlg,
+		PartSize: r.PartSize, Parts: int(r.PartCount), SealMode: r.SealMode, ContentCheck: r.ContentCheck, ContentScope: r.ContentScope, IsCache: r.IsCache,
+		SourceObjectID: r.SourceObjectID, CreatedAt: r.CreatedAt, storeKey: r.StoreKey, keyVersion: r.KeyVersion}
 	if r.RetentionEndsAt != nil {
 		o.RetainUntil = *r.RetentionEndsAt
 	}
 	return o
 }
 
-// listed is an object of a page of a listing: it has no envelope, so it is not one to open (the caller opens by id).
+// listed is an object of a page of a listing.
 func listed(r blobdb.ListObjectsRow) Object {
 	return objectOf(blobdb.KernelBlobObject{OrgID: r.OrgID, ID: r.ID, KindName: r.KindName, State: r.State, Store: r.Store, StoreKey: r.StoreKey, Size: r.Size,
-		PlainSize: r.PlainSize, Digest: r.Digest, DigestAlg: r.DigestAlg, PartSize: r.PartSize, PartCount: r.PartCount, SealMode: r.SealMode,
-		ContentDigest: r.ContentDigest, ContentDigestState: r.ContentDigestState, IsCache: r.IsCache, SourceObjectID: r.SourceObjectID,
-		SourceNote: r.SourceNote, RetentionEndsAt: r.RetentionEndsAt, CreatedAt: r.CreatedAt})
+		PlainSize: r.PlainSize, Checksum: r.Checksum, ChecksumAlg: r.ChecksumAlg, PartSize: r.PartSize, PartCount: r.PartCount, SealMode: r.SealMode,
+		KeyVersion: r.KeyVersion, ContentCheck: r.ContentCheck, ContentScope: r.ContentScope, IsCache: r.IsCache, SourceObjectID: r.SourceObjectID,
+		RetentionEndsAt: r.RetentionEndsAt, CreatedAt: r.CreatedAt})
 }
 
 // link adds a reference to an object that was just made, in the caller's transaction.
@@ -148,7 +145,7 @@ func (s *Service) Link(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 	if err = s.link(ctx, q, org, id, h); err != nil {
 		return err
 	}
-	return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionObjectLinked, ObjectID: o.ID, Detail: h.Name})
+	return s.record(ctx, tx, scope, event{kind: KindObjectLinked, object: o.ID, holder: h})
 }
 
 // Unlink lets go of an object, in the caller's transaction. When the last holder lets go, the object is a candidate for
@@ -169,7 +166,7 @@ func (s *Service) Unlink(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	if err = s.candidate(ctx, tx, scope, id, s.now()); err != nil {
 		return err
 	}
-	return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionObjectUnlinked, ObjectID: id, Detail: h.Name})
+	return s.record(ctx, tx, scope, event{kind: KindObjectUnlinked, object: id, holder: h})
 }
 
 // candidate puts an object up for collection at a time and makes sure a job will look.
@@ -184,11 +181,12 @@ func (s *Service) candidate(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	return s.enqueue(ctx, tx, scope, jobCollect, foldPayload{}, jobRunAt(due), dedup("blob.collect:"+due.UTC().Format(time.RFC3339)))
 }
 
-// PlaceHold puts a legal hold on an object, in the caller's transaction. While any hold of any key is on it, nothing deletes
-// the object. Placing the same key twice is one hold.
-func (s *Service) PlaceHold(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, key, reason string) error {
-	if key == "" || len(key) > 100 || len(reason) > 200 {
-		return fmt.Errorf("%w: a hold has a key of 1-100 characters and a reason of at most 200", ErrInvalid)
+// PlaceHold puts a hold of the customer on an object, in the caller's transaction: h is the record that holds it (a legal case,
+// say), whose reason is kept there and not here. While any hold is on the object, nothing deletes it, and while any hold of the
+// Organization is active its deletion is refused. Placing the same hold twice is one hold.
+func (s *Service) PlaceHold(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, h Holder) error {
+	if err := h.valid(); err != nil {
+		return err
 	}
 	q := blobdb.New(tx)
 	org := scope.Organization().ID()
@@ -202,20 +200,23 @@ func (s *Service) PlaceHold(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	if err != nil {
 		return err
 	}
-	if err = q.InsertHold(ctx, blobdb.InsertHoldParams{OrgID: org, ID: hid, ObjectID: id, HoldKey: key, HolderKind: holderCustomer, Reason: reason, Now: s.now()}); err != nil {
+	if err = q.InsertHold(ctx, blobdb.InsertHoldParams{OrgID: org, ID: hid, ObjectID: id, HolderName: h.Name, HolderID: h.ID, HolderKind: holderCustomer, Now: s.now()}); err != nil {
 		return err
 	}
-	return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionHoldPlaced, ObjectID: id, Detail: key})
+	return s.record(ctx, tx, scope, event{kind: KindHoldPlaced, object: id, holder: h})
 }
 
 // ReleaseHold releases a hold. The object is then a candidate for collection if nothing refers to it.
-func (s *Service) ReleaseHold(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, key string) error {
+func (s *Service) ReleaseHold(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, h Holder) error {
+	if err := h.valid(); err != nil {
+		return err
+	}
 	q := blobdb.New(tx)
 	if err := s.gate(ctx, q, scope.Organization().ID()); err != nil {
 		return err
 	}
 	now := s.now()
-	n, err := q.ReleaseHold(ctx, blobdb.ReleaseHoldParams{OrgID: scope.Organization().ID(), ObjectID: id, HoldKey: key, HolderKind: holderCustomer, Now: &now})
+	n, err := q.ReleaseHold(ctx, blobdb.ReleaseHoldParams{OrgID: scope.Organization().ID(), ObjectID: id, HolderName: h.Name, HolderID: h.ID, HolderKind: holderCustomer, Now: &now})
 	if err != nil {
 		return err
 	}
@@ -225,7 +226,7 @@ func (s *Service) ReleaseHold(ctx context.Context, tx tenancy.Tx, scope tenancy.
 	if err = s.candidate(ctx, tx, scope, id, now); err != nil {
 		return err
 	}
-	return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionHoldReleased, ObjectID: id, Detail: key})
+	return s.record(ctx, tx, scope, event{kind: KindHoldReleased, object: id, holder: h})
 }
 
 // Delete deletes an object now: it is tombstoned (it can no longer be read), and a job removes the bytes after the grace. It
@@ -343,5 +344,5 @@ func (s *Service) tombstone(ctx context.Context, q *blobdb.Queries, tx tenancy.T
 	if err = s.enqueue(ctx, tx, scope, jobRemove, idPayload{ID: id}, jobRunAt(removeAfter), dedup("blob.remove:"+id.String())); err != nil {
 		return err
 	}
-	return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionObjectTombstoned, ObjectID: id})
+	return s.record(ctx, tx, scope, event{kind: KindObjectTombstoned, object: id})
 }

@@ -166,8 +166,7 @@ func (s *Service) SetPlacement(ctx context.Context, scope tenancy.Scope, p Place
 		}
 		p.UpdatedAt = s.now()
 		out = p
-		return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionPlacementDecided, Kind: p.Kind, Store: p.Store,
-			Detail: fmt.Sprintf("generation %d, allowed %v, regions %v, retention %d days, seal %s", p.Generation, p.AllowedStores, p.AllowedRegions, p.RetentionDays, p.SealMode)})
+		return s.record(ctx, tx, scope, event{kind: KindPlacementSet, blobKind: p.Kind, store: p.Store, seal: p.SealMode, generation: p.Generation})
 	})
 	return out, err
 }

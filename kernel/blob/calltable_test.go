@@ -9,6 +9,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
 )
@@ -574,10 +575,10 @@ func collectblobdbKernelBlobSession(dst *[]string, v blobdb.KernelBlobSession) {
 	call.Text(dst, v.Store)
 	call.Text(dst, v.StoreKey)
 	call.TextPtr(dst, v.UploadToken)
-	call.Bytes(dst, v.Envelope)
 	call.Text(dst, v.SealMode)
+	call.Bytes(dst, v.ContentDigestSealed.Bytes())
+	call.IDPtr(dst, v.ContentScope)
 	call.IDPtr(dst, v.SourceObjectID)
-	call.TextPtr(dst, v.SourceNote)
 	call.Text(dst, v.HolderName)
 	call.ID(dst, v.HolderID)
 	call.TextPtr(dst, v.ClosedReason)
@@ -727,14 +728,13 @@ func collectblobdbKernelBlobObject(dst *[]string, v blobdb.KernelBlobObject) {
 	call.Text(dst, v.State)
 	call.Text(dst, v.Store)
 	call.Text(dst, v.StoreKey)
-	call.Bytes(dst, v.Digest)
-	call.Text(dst, v.DigestAlg)
+	call.Bytes(dst, v.Checksum)
+	call.Text(dst, v.ChecksumAlg)
 	call.Text(dst, v.SealMode)
-	call.Bytes(dst, v.Envelope)
+	call.Bytes(dst, v.ContentDigestSealed.Bytes())
+	call.Bytes(dst, v.ContentDigestBidx)
+	call.IDPtr(dst, v.ContentScope)
 	call.IDPtr(dst, v.SourceObjectID)
-	if v.SourceNote != nil {
-		call.TextPtr(dst, v.SourceNote)
-	}
 }
 
 func collectblobdbListObjectsRow(dst *[]string, v blobdb.ListObjectsRow) {
@@ -744,13 +744,11 @@ func collectblobdbListObjectsRow(dst *[]string, v blobdb.ListObjectsRow) {
 	call.Text(dst, v.State)
 	call.Text(dst, v.Store)
 	call.Text(dst, v.StoreKey)
-	call.Bytes(dst, v.Digest)
-	call.Text(dst, v.DigestAlg)
+	call.Bytes(dst, v.Checksum)
+	call.Text(dst, v.ChecksumAlg)
 	call.Text(dst, v.SealMode)
+	call.IDPtr(dst, v.ContentScope)
 	call.IDPtr(dst, v.SourceObjectID)
-	if v.SourceNote != nil {
-		call.TextPtr(dst, v.SourceNote)
-	}
 }
 
 func makeblobdbGetPartParams(v call.Values) blobdb.GetPartParams {
@@ -767,7 +765,7 @@ func collectblobdbGetPartParams(dst *[]string, v blobdb.GetPartParams) {
 }
 
 func collectblobdbGetPartRow(dst *[]string, v blobdb.GetPartRow) {
-	call.Bytes(dst, v.Digest)
+	call.Bytes(dst, v.Checksum)
 	call.Text(dst, v.Etag)
 }
 
@@ -840,8 +838,9 @@ func makeblobdbInsertHoldParams(v call.Values) blobdb.InsertHoldParams {
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	out.ObjectID = v.ID()
-	out.HoldKey = v.Text()
-	out.Reason = v.Text()
+	out.HolderName = v.Text()
+	out.HolderID = v.ID()
+	out.HolderKind = "customer"
 	return out
 }
 
@@ -849,8 +848,8 @@ func collectblobdbInsertHoldParams(dst *[]string, v blobdb.InsertHoldParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.ID(dst, v.ObjectID)
-	call.Text(dst, v.HoldKey)
-	call.Text(dst, v.Reason)
+	call.Text(dst, v.HolderName)
+	call.ID(dst, v.HolderID)
 }
 
 func collectblobdbInsertObjectParams(dst *[]string, v blobdb.InsertObjectParams) {
@@ -859,12 +858,13 @@ func collectblobdbInsertObjectParams(dst *[]string, v blobdb.InsertObjectParams)
 	call.Text(dst, v.KindName)
 	call.Text(dst, v.Store)
 	call.Text(dst, v.StoreKey)
-	call.Bytes(dst, v.Digest)
-	call.Text(dst, v.DigestAlg)
+	call.Bytes(dst, v.Checksum)
+	call.Text(dst, v.ChecksumAlg)
 	call.Text(dst, v.SealMode)
-	call.Bytes(dst, v.Envelope)
+	call.Bytes(dst, v.ContentDigestSealed.Bytes())
+	call.Bytes(dst, v.ContentDigestBidx)
+	call.IDPtr(dst, v.ContentScope)
 	call.IDPtr(dst, v.SourceObjectID)
-	call.TextPtr(dst, v.SourceNote)
 }
 
 func makeblobdbInsertPlacementParams(v call.Values) blobdb.InsertPlacementParams {
@@ -915,10 +915,10 @@ func collectblobdbInsertSessionParams(dst *[]string, v blobdb.InsertSessionParam
 	call.Text(dst, v.Store)
 	call.Text(dst, v.StoreKey)
 	call.TextPtr(dst, v.UploadToken)
-	call.Bytes(dst, v.Envelope)
 	call.Text(dst, v.SealMode)
+	call.Bytes(dst, v.ContentDigestSealed.Bytes())
+	call.IDPtr(dst, v.ContentScope)
 	call.IDPtr(dst, v.SourceObjectID)
-	call.TextPtr(dst, v.SourceNote)
 	call.Text(dst, v.HolderName)
 	call.ID(dst, v.HolderID)
 }
@@ -968,7 +968,7 @@ func collectblobdbListPartsParams(dst *[]string, v blobdb.ListPartsParams) {
 }
 
 func collectblobdbListPartsRow(dst *[]string, v blobdb.ListPartsRow) {
-	call.Bytes(dst, v.Digest)
+	call.Bytes(dst, v.Checksum)
 	call.Text(dst, v.Etag)
 }
 
@@ -1024,7 +1024,8 @@ func collectblobdbQuotaStateRow(_ *[]string, _ blobdb.QuotaStateRow) {
 func collectblobdbReleaseHoldParams(dst *[]string, v blobdb.ReleaseHoldParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ObjectID)
-	call.Text(dst, v.HoldKey)
+	call.Text(dst, v.HolderName)
+	call.ID(dst, v.HolderID)
 }
 
 func makeblobdbReserveQuotaParams(v call.Values) blobdb.ReserveQuotaParams {
@@ -1173,16 +1174,18 @@ func makeInsertObjectParams(v call.Values) blobdb.InsertObjectParams {
 	out.StoreKey = v.Text()
 	out.Size = int64(1)
 	out.PlainSize = int64(1)
-	out.Digest = []byte(v.Text())
-	out.DigestAlg = v.Text()
+	out.Checksum = []byte(v.Text())
+	out.ChecksumAlg = v.Text()
 	out.PartSize = int64(1)
 	out.PartCount = int32(1)
 	out.SealMode = v.Text()
-	out.Envelope = []byte(v.Text())
-	out.ContentDigestState = "none"
+	out.KeyVersion = call.Ptr(int32(1))
+	out.ContentDigestSealed = crypttest.Envelope()
+	out.ContentDigestBidx = make([]byte, 33)
+	out.ContentCheck = "verified"
+	out.ContentScope = call.Ptr(v.ID())
 	out.IsCache = true
 	out.SourceObjectID = call.Ptr(v.ID())
-	out.SourceNote = call.Ptr(v.Text())
 	out.RetentionEndsAt = call.Ptr(callTime())
 	out.Now = call.Ptr(callTime())
 	return out
@@ -1202,11 +1205,12 @@ func makeInsertSessionParams(v call.Values) blobdb.InsertSessionParams {
 	out.PartSize = int64(1)
 	out.PartCount = int32(1)
 	out.SealMode = v.Text()
-	out.Envelope = []byte(v.Text())
-	out.ContentDigestState = "none"
+	out.KeyVersion = call.Ptr(int32(1))
+	out.ContentDigestSealed = crypttest.Envelope()
+	out.ContentCheck = "asserted"
+	out.ContentScope = call.Ptr(v.ID())
 	out.IsCache = true
 	out.SourceObjectID = call.Ptr(v.ID())
-	out.SourceNote = call.Ptr(v.Text())
 	out.HolderName = v.Text()
 	out.HolderID = v.ID()
 	out.RetentionDays = int32(1)
@@ -1233,7 +1237,9 @@ func makeReleaseHoldParams(v call.Values) blobdb.ReleaseHoldParams {
 	out.Now = call.Ptr(callTime())
 	out.OrgID = v.OrgID()
 	out.ObjectID = v.ID()
-	out.HoldKey = v.Text()
+	out.HolderName = v.Text()
+	out.HolderID = v.ID()
+	out.HolderKind = "customer"
 	return out
 }
 

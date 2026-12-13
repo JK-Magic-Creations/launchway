@@ -21,7 +21,7 @@ func stored(n int) int64 { return int64(n) + blob.HeaderSize + blob.TagSize }
 // conserved checks that what is free, held and used is the limit, bytes and objects, whatever has been folded.
 func conserved(t *testing.T, w *testWorld, scope tenancy.Scope, limit, objects int64) blob.Usage {
 	t.Helper()
-	u, err := w.Svc.Usage(t.Context(), scope)
+	u, err := w.Svc.Usage(w.Ctx(), scope)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func setLimit(t *testing.T, w *testWorld, scope tenancy.Scope, bytes int64) {
 
 func TestTheByteLimitIsAHardCapWithItsOwnError(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	limit := 3*stored(1000) + 10
 	setLimit(t, w, w.A, limit)
 	p := blob.SessionParams{Kind: blob.KindSource, PlainSize: 1000}
@@ -82,7 +82,7 @@ func TestTheObjectLimitIsAHardCapToo(t *testing.T) {
 	w.PlaceAll(w.A, FSStore)
 	var made int
 	for range blob.SliceCount + 3 {
-		_, err := w.Svc.CreateSession(t.Context(), w.A, blob.SessionParams{Kind: blob.KindLog, PlainSize: 1, Holder: newHolder()})
+		_, err := w.Svc.CreateSession(w.Ctx(), w.A, blob.SessionParams{Kind: blob.KindLog, PlainSize: 1, Holder: newHolder()})
 		if err == nil {
 			made++
 			continue
@@ -106,7 +106,7 @@ func TestSessionsAtTheSameTimeCannotPassTheLimit(t *testing.T) {
 	var wg sync.WaitGroup
 	for range tries {
 		wg.Go(func() {
-			_, err := w.Svc.CreateSession(t.Context(), w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 1000, Holder: newHolder()})
+			_, err := w.Svc.CreateSession(w.Ctx(), w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 1000, Holder: newHolder()})
 			switch {
 			case err == nil:
 				ok.Add(1)
@@ -143,7 +143,7 @@ var errBackOut = errors.New("back out")
 
 func TestAReservationNeverWaitsForOneAnotherRequestHolds(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	if _, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 1, Holder: newHolder()}); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestACommitSettlesWhatTheSessionHeld(t *testing.T) {
 
 func TestAChangeOfTheLimitReachesTheSlices(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	setLimit(t, w, w.A, 1_000_000)
 	if _, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 1000, Holder: newHolder()}); err != nil {
 		t.Fatal(err)
@@ -225,7 +225,7 @@ func TestAChangeOfTheLimitReachesTheSlices(t *testing.T) {
 
 func TestUsageIsReadWithoutScanningTheObjects(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	for range 3 {
 		w.Upload(w.A, blob.KindSource, content(100), 0)
 	}

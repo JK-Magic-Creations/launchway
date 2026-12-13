@@ -9,7 +9,7 @@ var (
 	// ErrNotFound: there is no such object, session or part in the Organization. An id of another Organization is the same
 	// answer, so an id says nothing about what exists elsewhere.
 	ErrNotFound = errors.New("blob: not found")
-	// ErrInvalid: an argument is not allowed (a size, a part number, a digest, an envelope, a name).
+	// ErrInvalid: an argument is not allowed (a size, a part number, a checksum, a name).
 	ErrInvalid = errors.New("blob: invalid argument")
 	// ErrQuotaExceeded: the Organization's limit (bytes or objects) leaves no room for the request. It is a hard cap, and not
 	// the same as ErrBusy.
@@ -25,8 +25,8 @@ var (
 	ErrPlacementInUse = errors.New("blob: the store still holds objects of the kind")
 	// ErrNotImplemented: moving content between stores is a background migration that is not built; the model refuses it.
 	ErrNotImplemented = errors.New("blob: moving a placement is not built")
-	// ErrNoSealer: the kind must be encrypted and no Sealer is configured, so nothing is stored.
-	ErrNoSealer = errors.New("blob: no Sealer is configured and the kind must be encrypted")
+	// ErrNoKeys: the kind must be encrypted, or a digest of the content kept sealed, and no key service is configured.
+	ErrNoKeys = errors.New("blob: no key service is configured")
 	// ErrSealMode: the placement does not allow the way the upload is sealed (by the uploader or by the control plane).
 	ErrSealMode = errors.New("blob: the placement does not allow this way of sealing")
 	// ErrSessionClosed: the session is not open (it was committed, abandoned or its time is up).

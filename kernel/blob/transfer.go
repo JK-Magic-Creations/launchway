@@ -3,6 +3,7 @@ package blob
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
@@ -91,8 +92,8 @@ func (s *Service) IssueUpload(ctx context.Context, scope tenancy.Scope, id uuid.
 		return Grant{}, err
 	}
 	err = s.tx(ctx, scope, false, func(ctx context.Context, _ *blobdb.Queries, tx tenancy.Tx) error {
-		return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionURLIssued, Kind: row.KindName, SessionID: id, ObjectID: id, Store: row.Store, Size: lay.partStored(n),
-			Detail: fmt.Sprintf("upload part %d, valid %v", n, life)})
+		return s.record(ctx, tx, scope, event{kind: KindURLIssued, object: id, blobKind: row.KindName, store: row.Store, size: lay.partStored(n),
+			part: n, method: http.MethodPut, valid: int64(life / time.Second)})
 	})
 	if err != nil {
 		return Grant{}, err
@@ -150,7 +151,7 @@ func (s *Service) IssueDownload(ctx context.Context, scope tenancy.Scope, id uui
 			return fmt.Errorf("signing the URL: %w", serr)
 		}
 		out = grantOf(signed)
-		return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionURLIssued, Kind: r.KindName, ObjectID: id, Store: r.Store, Size: r.Size, Detail: fmt.Sprintf("download, valid %v", life)})
+		return s.record(ctx, tx, scope, event{kind: KindURLIssued, object: id, blobKind: r.KindName, store: r.Store, size: r.Size, method: http.MethodGet, valid: int64(life / time.Second)})
 	})
 	return out, err
 }

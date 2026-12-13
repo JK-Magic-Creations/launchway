@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sync/atomic"
 	"time"
 
@@ -60,17 +61,6 @@ func notFound(err error) error {
 	return err
 }
 
-// audit writes the record of a change, in the transaction of the change.
-func (s *Service) audit(ctx context.Context, tx tenancy.Tx, org uuid.UUID, e AuditEvent) error {
-	if e.Actor == "" {
-		e.Actor = actorOf(ctx)
-	}
-	if err := s.cfg.Auditor.Record(ctx, tx, org, e); err != nil {
-		return fmt.Errorf("%w: %w", ErrNoAudit, err)
-	}
-	return nil
-}
-
 // enqueue adds a job to the transaction.
 func (s *Service) enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payload any, opts ...jobOption) error {
 	_, err := s.cfg.Queue.Enqueue(ctx, tx, scope, kind, payload, append(opts, unlimitedAttempts())...)
@@ -106,18 +96,22 @@ func storeDo(ctx context.Context, d time.Duration, fn func(ctx context.Context) 
 	return err
 }
 
-// Holder is the record that refers to an object: a kind of record and its id.
+// Holder is the record that refers to an object or holds it: a kind of record (a name from the code of the part that keeps it) and
+// its id.
 type Holder struct {
 	Name string
 	ID   uuid.UUID
 }
 
 func (h Holder) valid() error {
-	if h.ID == uuid.Nil || len(h.Name) == 0 || len(h.Name) > 64 {
-		return fmt.Errorf("%w: a holder needs a name of 1-64 characters and an id", ErrInvalid)
+	if h.ID == uuid.Nil || !holderName.MatchString(h.Name) {
+		return fmt.Errorf("%w: a holder needs a name from code (1-64 lower-case letters, digits and '_', '.', '-', starting with a letter) and an id", ErrInvalid)
 	}
 	return nil
 }
+
+// holderName is the grammar of the name of a kind of record: a name from the code of a part, never text a customer wrote.
+var holderName = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
 
 var errBadState = errors.New("blob: the row is in a state this code does not know")
 
@@ -193,10 +187,3 @@ const (
 // store behind the customer's agent, which holds the bytes under the key it is given, and a test that plays a store, can say where
 // an object is without asking.
 func StoreKey(org uuid.UUID, kind string, id uuid.UUID) string { return storeKey(org, kind, id) }
-
-// The states of the digest of the plaintext content of an object.
-const (
-	digestNone     = "none"
-	digestAsserted = "asserted"
-	digestVerified = "verified"
-)

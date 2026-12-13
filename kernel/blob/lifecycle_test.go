@@ -48,7 +48,7 @@ func TestAnObjectIsUploadedSealedCommittedAndReadBack(t *testing.T) {
 			data := content(size)
 			o := w.Upload(w.A, blob.KindArtifact, data, 0)
 			wantStored := int64(size) + blob.HeaderSize + blob.TagSize*max(1, int64((size+blob.ChunkSize-1)/blob.ChunkSize))
-			if o.PlainSize != int64(size) || o.Size != wantStored || o.SealMode != blob.SealHosted || o.DigestAlg != blob.AlgSHA256 || o.Parts != 1 || o.Store != where {
+			if o.PlainSize != int64(size) || o.Size != wantStored || o.SealMode != blob.SealHosted || o.ChecksumAlg != blob.AlgSHA256 || o.Parts != 1 || o.Store != where {
 				t.Fatalf("%s/%d: object %+v, want stored size %d", where, size, o, wantStored)
 			}
 			got, err := w.Read(w.A, o.ID, 0, -1)
@@ -71,7 +71,7 @@ func TestWhatTheStoreHoldsIsNotTheContent(t *testing.T) {
 		t.Error("the stored bytes are not sealed")
 	}
 	sum := sha256.Sum256(stored)
-	if !bytes.Equal(sum[:], o.Digest) {
+	if !bytes.Equal(sum[:], o.Checksum) {
 		t.Error("the digest of the object is not the digest of the stored bytes")
 	}
 }
@@ -93,7 +93,7 @@ func TestRangesOfASealedObjectAreReadByChunk(t *testing.T) {
 	if got, err := w.Read(w.A, o.ID, int64(len(data))+5, 10); err != nil || len(got) != 0 {
 		t.Errorf("a range after the end: %d bytes, %v", len(got), err)
 	}
-	if _, err := w.Svc.Open(t.Context(), w.A, o.ID, -1, 1); !errors.Is(err, blob.ErrInvalid) {
+	if _, err := w.Svc.Open(w.Ctx(), w.A, o.ID, -1, 1); !errors.Is(err, blob.ErrInvalid) {
 		t.Errorf("a negative offset: %v", err)
 	}
 }
@@ -103,7 +103,7 @@ func TestAMultipartObjectHasTheRootOfItsPartDigests(t *testing.T) {
 	part := int64(2 * blob.ChunkSize)
 	data := content(int(3*part) - 100)
 	o := w.Upload(w.A, blob.KindArtifact, data, part)
-	if o.DigestAlg != blob.AlgSHA256Parts || o.Parts != 3 || o.PartSize != part {
+	if o.ChecksumAlg != blob.AlgSHA256Parts || o.Parts != 3 || o.PartSize != part {
 		t.Fatalf("object %+v", o)
 	}
 	// The root is made from the digests of the parts as stored, in order, and commits to the part size.
@@ -121,10 +121,10 @@ func TestAMultipartObjectHasTheRootOfItsPartDigests(t *testing.T) {
 		sum := sha256.Sum256(stored[at : at+size])
 		digests, at = append(digests, sum[:]), at+size
 	}
-	if !bytes.Equal(blob.PartsRoot(part, digests), o.Digest) {
+	if !bytes.Equal(blob.PartsRoot(part, digests), o.Checksum) {
 		t.Error("the digest of the object is not the root of the digests of its parts")
 	}
-	if bytes.Equal(blob.PartsRoot(part*2, digests), o.Digest) {
+	if bytes.Equal(blob.PartsRoot(part*2, digests), o.Checksum) {
 		t.Error("the root does not depend on the part size")
 	}
 	if got, err := w.Read(w.A, o.ID, 0, -1); err != nil || !bytes.Equal(got, data) {
@@ -134,33 +134,33 @@ func TestAMultipartObjectHasTheRootOfItsPartDigests(t *testing.T) {
 
 func TestACommitRepeatedReturnsTheSameObject(t *testing.T) {
 	w := newWorld(t)
-	sess, err := w.Svc.CreateSession(t.Context(), w.A, blob.SessionParams{Kind: blob.KindLog, PlainSize: 10, Holder: newHolder()})
+	sess, err := w.Svc.CreateSession(w.Ctx(), w.A, blob.SessionParams{Kind: blob.KindLog, PlainSize: 10, Holder: newHolder()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = w.SendParts(t.Context(), w.A, sess, content(10)); err != nil {
+	if err = w.SendParts(w.Ctx(), w.A, sess, content(10)); err != nil {
 		t.Fatal(err)
 	}
-	first, err := w.Svc.Commit(t.Context(), w.A, sess.ID)
+	first, err := w.Svc.Commit(w.Ctx(), w.A, sess.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := w.Svc.Commit(t.Context(), w.A, sess.ID)
-	if err != nil || again.ID != first.ID || !bytes.Equal(again.Digest, first.Digest) {
+	again, err := w.Svc.Commit(w.Ctx(), w.A, sess.ID)
+	if err != nil || again.ID != first.ID || !bytes.Equal(again.Checksum, first.Checksum) {
 		t.Errorf("a second commit: %+v, %v", again, err)
 	}
 	w.Settle(w.A)
-	if u, uerr := w.Svc.Usage(t.Context(), w.A); uerr != nil || u.UsedObjects != 1 || u.HeldObjects != 0 || u.UsedBytes != first.Size {
+	if u, uerr := w.Svc.Usage(w.Ctx(), w.A); uerr != nil || u.UsedObjects != 1 || u.HeldObjects != 0 || u.UsedBytes != first.Size {
 		t.Errorf("usage after two commits: %+v, %v", u, uerr)
 	}
-	if n := w.Audit.Count(blob.ActionSessionCommitted); n != 1 {
-		t.Errorf("%d commit records for one object", n)
+	if n := w.Ledger.Count(t, blob.KindObjectCommitted, w.A); n != 1 {
+		t.Errorf("%d entries of a commit for one object", n)
 	}
 }
 
 func TestBytesThatAreNotWhatWasDeclaredCommitNothing(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	data := content(2000)
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 2000, Holder: newHolder()})
 	if err != nil {
@@ -204,7 +204,7 @@ func TestBytesThatAreNotWhatWasDeclaredCommitNothing(t *testing.T) {
 
 func TestAMultipartUploadWithAMissingPartDoesNotCommit(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	part := int64(2 * blob.ChunkSize)
 	data := content(int(3 * part))
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindPackage, PlainSize: int64(len(data)), PartSize: part, Holder: newHolder()})
@@ -230,7 +230,7 @@ func TestAMultipartUploadWithAMissingPartDoesNotCommit(t *testing.T) {
 
 func TestAHostedPartCannotBeReplacedByDifferentContent(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 100, Holder: newHolder()})
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +249,7 @@ func TestAHostedPartCannotBeReplacedByDifferentContent(t *testing.T) {
 
 func TestASessionNobodyCommitsIsCleanedWhenItsTimeIsUp(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	data := content(3 * blob.ChunkSize)
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: int64(len(data)), PartSize: 2 * blob.ChunkSize, Holder: newHolder(), TTL: time.Hour})
 	if err != nil {
@@ -284,14 +284,14 @@ func TestASessionNobodyCommitsIsCleanedWhenItsTimeIsUp(t *testing.T) {
 	if _, err = w.Svc.GetSession(ctx, w.A, sess.ID); !errors.Is(err, blob.ErrNotFound) {
 		t.Errorf("the session row after the cleaning: %v", err)
 	}
-	if got := w.Audit.Actions(w.A.Organization().ID()); got[len(got)-1] != blob.ActionSessionClosed {
-		t.Errorf("the last audit record is %q", got[len(got)-1])
+	if got := w.Ledger.Kinds(t, w.A); got[len(got)-1] != blob.KindSessionClosed {
+		t.Errorf("the last entry is %q", got[len(got)-1])
 	}
 }
 
 func TestAnAbortedSessionGivesBackItsQuotaAndItsBytes(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	before, err := w.Svc.Usage(ctx, w.A)
 	if err != nil {
 		t.Fatal(err)
@@ -325,7 +325,7 @@ func TestAnAbortedSessionGivesBackItsQuotaAndItsBytes(t *testing.T) {
 
 func TestAKindThatIsNotDeclaredCannotBeUsed(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	h := newHolder()
 	if _, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: "mystery", PlainSize: 1, Holder: h}); !errors.Is(err, blob.ErrUnknownKind) {
 		t.Errorf("CreateSession: %v", err)
@@ -356,22 +356,21 @@ func TestAKindMustBeDeclaredWithTheClassAndEncryption(t *testing.T) {
 		"a secret in clear":  {{Kind: "x", Class: blob.ClassSecret, Encrypted: false}},
 	} {
 		w := buildWorld(t, worldOptions{})
-		_ = w
-		_, err := blob.New(&blob.Config{Stores: &blob.Stores{}, Auditor: w.Audit, Queue: nil, Clock: w.Clock, Kinds: kinds})
+		_, err := blob.New(&blob.Config{Stores: &blob.Stores{}, Recorder: w.Ledger, Queue: nil, Clock: w.Clock, Kinds: kinds})
 		if !errors.Is(err, blob.ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
 
-func TestNothingIsStoredForAKindThatMustBeEncryptedWhenThereIsNoSealer(t *testing.T) {
-	w := buildWorld(t, worldOptions{NoSealer: true})
+func TestNothingIsStoredForAKindThatMustBeEncryptedWhenThereIsNoKeyService(t *testing.T) {
+	w := buildWorld(t, worldOptions{NoKeys: true})
 	w.PlaceAll(w.A, FSStore)
-	_, err := w.Svc.CreateSession(t.Context(), w.A, blob.SessionParams{Kind: blob.KindArtifact, PlainSize: 10, Holder: newHolder()})
-	if !errors.Is(err, blob.ErrNoSealer) {
+	_, err := w.Svc.CreateSession(w.Ctx(), w.A, blob.SessionParams{Kind: blob.KindArtifact, PlainSize: 10, Holder: newHolder()})
+	if !errors.Is(err, blob.ErrNoKeys) {
 		t.Fatalf("got %v", err)
 	}
-	if u, uerr := w.Svc.Usage(t.Context(), w.A); uerr != nil || u.HeldBytes != 0 || u.HeldObjects != 0 {
+	if u, uerr := w.Svc.Usage(w.Ctx(), w.A); uerr != nil || u.HeldBytes != 0 || u.HeldObjects != 0 {
 		t.Errorf("something was reserved: %+v, %v", u, uerr)
 	}
 	if countFiles(t, w.FSDir) != 0 {
@@ -380,14 +379,14 @@ func TestNothingIsStoredForAKindThatMustBeEncryptedWhenThereIsNoSealer(t *testin
 }
 
 func TestAKindDeclaredNotEncryptedIsStoredAsItIs(t *testing.T) {
-	w := buildWorld(t, worldOptions{NoSealer: true, Config: func(c *blob.Config) {
+	w := buildWorld(t, worldOptions{NoKeys: true, Config: func(c *blob.Config) {
 		c.Kinds = []blob.KindDecl{{Kind: "notice", Class: blob.ClassPublic, Encrypted: false}}
 	}})
-	if _, err := w.Svc.SetPlacement(t.Context(), w.A, blob.Placement{Kind: "notice", Store: FSStore}); err != nil {
+	if _, err := w.Svc.SetPlacement(w.Ctx(), w.A, blob.Placement{Kind: "notice", Store: FSStore}); err != nil {
 		t.Fatal(err)
 	}
 	data := []byte("open to everyone")
-	o, err := w.TryUpload(t.Context(), w.A, "notice", data, 0, newHolder())
+	o, err := w.TryUpload(w.Ctx(), w.A, "notice", data, 0, newHolder())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,22 +400,20 @@ func TestAKindDeclaredNotEncryptedIsStoredAsItIs(t *testing.T) {
 	if got, err = w.Read(w.A, o.ID, 5, 4); err != nil || string(got) != "to e" {
 		t.Errorf("a range of an unencrypted object: %q, %v", got, err)
 	}
-	_, err = w.Svc.CreateSession(t.Context(), w.A, blob.SessionParams{Kind: "notice", PlainSize: 1, Holder: newHolder(), Client: true, Envelope: []byte("k")})
+	_, err = w.Svc.CreateSession(w.Ctx(), w.A, blob.SessionParams{Kind: "notice", PlainSize: 1, Holder: newHolder(), Client: true})
 	if !errors.Is(err, blob.ErrInvalid) {
 		t.Errorf("a client seal for a kind that is not encrypted: %v", err)
 	}
 }
 
-func TestACacheObjectNamesItsSourceOfTruth(t *testing.T) {
+func TestACacheObjectIsACopyOfAnObjectOfItsOwnOrganizationOrOfNothingKeptHere(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	src := w.Upload(w.A, blob.KindArtifact, content(50), 0)
 	h := newHolder()
 	for name, p := range map[string]blob.SessionParams{
 		"no source":                 {Kind: blob.KindCache, PlainSize: 1, Holder: h},
-		"a source on another kind":  {Kind: blob.KindSource, PlainSize: 1, Holder: h, Cache: &blob.CacheSource{Note: "x"}},
-		"both":                      {Kind: blob.KindCache, PlainSize: 1, Holder: h, Cache: &blob.CacheSource{Note: "x", ObjectID: src.ID}},
-		"an empty source":           {Kind: blob.KindCache, PlainSize: 1, Holder: h, Cache: &blob.CacheSource{}},
+		"a source on another kind":  {Kind: blob.KindSource, PlainSize: 1, Holder: h, Cache: &blob.CacheSource{}},
 		"a source that is not here": {Kind: blob.KindCache, PlainSize: 1, Holder: h, Cache: &blob.CacheSource{ObjectID: uuid.New()}},
 	} {
 		if _, err := w.Svc.CreateSession(ctx, w.A, p); err == nil {
@@ -439,9 +436,9 @@ func TestACacheObjectNamesItsSourceOfTruth(t *testing.T) {
 	if _, err = w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindCache, PlainSize: 5, Holder: h, Cache: &blob.CacheSource{ObjectID: other.ID}}); !errors.Is(err, blob.ErrNotFound) {
 		t.Errorf("a source in another Organization: %v", err)
 	}
-	// And a note works for an outside source.
-	if o = w.Upload(w.A, blob.KindCache, content(5), 0); !o.IsCache || o.SourceNote == "" {
-		t.Errorf("a cache object with a note: %+v", o)
+	// And a cache of an outside source names no object: the record that holds it says what it is.
+	if o = w.Upload(w.A, blob.KindCache, content(5), 0); !o.IsCache || o.SourceObjectID != nil {
+		t.Errorf("a cache object of an outside source: %+v", o)
 	}
 }
 
@@ -458,7 +455,7 @@ func TestTheStoreKeyIsMadeOfTheOrganizationTheKindAndAnIdAndNothingTheCallerSays
 
 func TestListingIsPagedAndBounded(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	var ids []uuid.UUID
 	for range 5 {
 		ids = append(ids, w.Upload(w.A, blob.KindLog, content(3), 0).ID)

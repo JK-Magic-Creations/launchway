@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 const addToSlice = `-- name: AddToSlice :execrows
@@ -96,7 +98,7 @@ func (q *Queries) ApplyTotals(ctx context.Context, arg ApplyTotalsParams) error 
 }
 
 const claimPart = `-- name: ClaimPart :execrows
-INSERT INTO kernel.blob_parts (org_id, id, session_id, part_number, size, digest, etag, created_at)
+INSERT INTO kernel.blob_parts (org_id, id, session_id, part_number, size, checksum, etag, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (org_id, session_id, part_number) DO NOTHING
 `
@@ -107,13 +109,13 @@ type ClaimPartParams struct {
 	SessionID  uuid.UUID
 	PartNumber int32
 	Size       int64
-	Digest     []byte
+	Checksum   []byte
 	Etag       string
 	Now        time.Time
 }
 
-// Records the digest of a part, once: the first digest recorded for a part of a session is the one the part has, and a later
-// claim with another digest finds the row and changes nothing.
+// Records the checksum of a part, once: the first checksum recorded for a part of a session is the one the part has, and a later
+// claim with another checksum finds the row and changes nothing.
 func (q *Queries) ClaimPart(ctx context.Context, arg ClaimPartParams) (int64, error) {
 	result, err := q.db.Exec(ctx, claimPart,
 		arg.OrgID,
@@ -121,7 +123,7 @@ func (q *Queries) ClaimPart(ctx context.Context, arg ClaimPartParams) (int64, er
 		arg.SessionID,
 		arg.PartNumber,
 		arg.Size,
-		arg.Digest,
+		arg.Checksum,
 		arg.Etag,
 		arg.Now,
 	)
@@ -448,18 +450,20 @@ func (q *Queries) ExistingIDs(ctx context.Context, arg ExistingIDsParams) ([]uui
 }
 
 const findByContent = `-- name: FindByContent :one
-SELECT id FROM kernel.blob_objects WHERE org_id = $1 AND content_scope = $2 AND content_digest = $3 AND content_digest_state = 'verified' AND state = 'live' ORDER BY id LIMIT 1
+SELECT id FROM kernel.blob_objects WHERE org_id = $1 AND content_scope = $2::uuid AND content_digest_bidx = ANY($3::bytea[])
+  AND content_check = 'verified' AND state = 'live' ORDER BY id LIMIT 1
 `
 
 type FindByContentParams struct {
-	OrgID         uuid.UUID
-	ContentScope  string
-	ContentDigest []byte
+	OrgID        uuid.UUID
+	ContentScope uuid.UUID
+	Candidates   [][]byte
 }
 
-// An object of the same content in the same scope of the Organization. The scope is always given: there is no lookup that spans scopes.
+// An object of the same content in the same scope of the Organization, by the blind index of the checksum under every index key the
+// Organization has. The scope is always given: there is no lookup that spans scopes, and none across Organizations.
 func (q *Queries) FindByContent(ctx context.Context, arg FindByContentParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, findByContent, arg.OrgID, arg.ContentScope, arg.ContentDigest)
+	row := q.db.QueryRow(ctx, findByContent, arg.OrgID, arg.ContentScope, arg.Candidates)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -484,7 +488,7 @@ func (q *Queries) FinishSession(ctx context.Context, arg FinishSessionParams) (i
 }
 
 const getObject = `-- name: GetObject :one
-SELECT org_id, id, kind_name, state, store, store_key, size, plain_size, digest, digest_alg, part_size, part_count, seal_mode, envelope, content_digest, content_digest_state, is_cache, source_object_id, source_note, retention_ends_at, content_scope, last_used_at, expires_at, quarantined_at, created_at, tombstoned_at, remove_at FROM kernel.blob_objects WHERE org_id = $1 AND id = $2
+SELECT org_id, id, kind_name, state, store, store_key, size, plain_size, checksum, checksum_alg, part_size, part_count, seal_mode, key_version, content_digest_sealed, content_digest_bidx, content_check, content_scope, is_cache, source_object_id, retention_ends_at, last_used_at, expires_at, quarantined_at, created_at, tombstoned_at, remove_at FROM kernel.blob_objects WHERE org_id = $1 AND id = $2
 `
 
 type GetObjectParams struct {
@@ -504,19 +508,19 @@ func (q *Queries) GetObject(ctx context.Context, arg GetObjectParams) (KernelBlo
 		&i.StoreKey,
 		&i.Size,
 		&i.PlainSize,
-		&i.Digest,
-		&i.DigestAlg,
+		&i.Checksum,
+		&i.ChecksumAlg,
 		&i.PartSize,
 		&i.PartCount,
 		&i.SealMode,
-		&i.Envelope,
-		&i.ContentDigest,
-		&i.ContentDigestState,
+		&i.KeyVersion,
+		&i.ContentDigestSealed,
+		&i.ContentDigestBidx,
+		&i.ContentCheck,
+		&i.ContentScope,
 		&i.IsCache,
 		&i.SourceObjectID,
-		&i.SourceNote,
 		&i.RetentionEndsAt,
-		&i.ContentScope,
 		&i.LastUsedAt,
 		&i.ExpiresAt,
 		&i.QuarantinedAt,
@@ -528,7 +532,7 @@ func (q *Queries) GetObject(ctx context.Context, arg GetObjectParams) (KernelBlo
 }
 
 const getPart = `-- name: GetPart :one
-SELECT part_number, size, digest, etag FROM kernel.blob_parts WHERE org_id = $1 AND session_id = $2 AND part_number = $3
+SELECT part_number, size, checksum, etag FROM kernel.blob_parts WHERE org_id = $1 AND session_id = $2 AND part_number = $3
 `
 
 type GetPartParams struct {
@@ -540,7 +544,7 @@ type GetPartParams struct {
 type GetPartRow struct {
 	PartNumber int32
 	Size       int64
-	Digest     []byte
+	Checksum   []byte
 	Etag       string
 }
 
@@ -550,7 +554,7 @@ func (q *Queries) GetPart(ctx context.Context, arg GetPartParams) (GetPartRow, e
 	err := row.Scan(
 		&i.PartNumber,
 		&i.Size,
-		&i.Digest,
+		&i.Checksum,
 		&i.Etag,
 	)
 	return i, err
@@ -604,7 +608,7 @@ func (q *Queries) GetPlacement(ctx context.Context, arg GetPlacementParams) (Get
 }
 
 const getSession = `-- name: GetSession :one
-SELECT org_id, id, kind_name, state, store, store_key, upload_token, is_multipart, size, plain_size, part_size, part_count, seal_mode, envelope, content_digest, content_digest_state, is_cache, source_object_id, source_note, holder_name, holder_id, retention_days, lifetime_days, content_scope, slices, slice_bytes, slice_objects, closed_reason, created_at, expires_at, finished_at FROM kernel.blob_sessions WHERE org_id = $1 AND id = $2
+SELECT org_id, id, kind_name, state, store, store_key, upload_token, is_multipart, size, plain_size, part_size, part_count, seal_mode, key_version, content_digest_sealed, content_check, content_scope, is_cache, source_object_id, holder_name, holder_id, retention_days, lifetime_days, slices, slice_bytes, slice_objects, closed_reason, created_at, expires_at, finished_at FROM kernel.blob_sessions WHERE org_id = $1 AND id = $2
 `
 
 type GetSessionParams struct {
@@ -629,17 +633,16 @@ func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (KernelB
 		&i.PartSize,
 		&i.PartCount,
 		&i.SealMode,
-		&i.Envelope,
-		&i.ContentDigest,
-		&i.ContentDigestState,
+		&i.KeyVersion,
+		&i.ContentDigestSealed,
+		&i.ContentCheck,
+		&i.ContentScope,
 		&i.IsCache,
 		&i.SourceObjectID,
-		&i.SourceNote,
 		&i.HolderName,
 		&i.HolderID,
 		&i.RetentionDays,
 		&i.LifetimeDays,
-		&i.ContentScope,
 		&i.Slices,
 		&i.SliceBytes,
 		&i.SliceObjects,
@@ -741,17 +744,17 @@ func (q *Queries) InsertChange(ctx context.Context, arg InsertChangeParams) erro
 }
 
 const insertHold = `-- name: InsertHold :exec
-INSERT INTO kernel.blob_holds (org_id, id, object_id, hold_key, holder_kind, reason, placed_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (org_id, object_id, hold_key) WHERE released_at IS NULL DO NOTHING
+INSERT INTO kernel.blob_holds (org_id, id, object_id, holder_name, holder_id, holder_kind, placed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (org_id, object_id, holder_kind, holder_name, holder_id) WHERE released_at IS NULL DO NOTHING
 `
 
 type InsertHoldParams struct {
 	OrgID      uuid.UUID
 	ID         uuid.UUID
 	ObjectID   uuid.UUID
-	HoldKey    string
+	HolderName string
+	HolderID   uuid.UUID
 	HolderKind string
-	Reason     string
 	Now        time.Time
 }
 
@@ -760,44 +763,44 @@ func (q *Queries) InsertHold(ctx context.Context, arg InsertHoldParams) error {
 		arg.OrgID,
 		arg.ID,
 		arg.ObjectID,
-		arg.HoldKey,
+		arg.HolderName,
+		arg.HolderID,
 		arg.HolderKind,
-		arg.Reason,
 		arg.Now,
 	)
 	return err
 }
 
 const insertObject = `-- name: InsertObject :exec
-INSERT INTO kernel.blob_objects (org_id, id, kind_name, state, store, store_key, size, plain_size, digest, digest_alg, part_size, part_count, seal_mode,
-    envelope, content_digest, content_digest_state, is_cache, source_object_id, source_note, retention_ends_at, content_scope, last_used_at, expires_at, created_at)
+INSERT INTO kernel.blob_objects (org_id, id, kind_name, state, store, store_key, size, plain_size, checksum, checksum_alg, part_size, part_count, seal_mode,
+    key_version, content_digest_sealed, content_digest_bidx, content_check, content_scope, is_cache, source_object_id, retention_ends_at, last_used_at, expires_at, created_at)
 VALUES ($1, $2, $3, 'live', $4, $5, $6, $7, $8, $9, $10, $11, $12,
     $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $21)
 `
 
 type InsertObjectParams struct {
-	OrgID              uuid.UUID
-	ID                 uuid.UUID
-	KindName           string
-	Store              string
-	StoreKey           string
-	Size               int64
-	PlainSize          int64
-	Digest             []byte
-	DigestAlg          string
-	PartSize           int64
-	PartCount          int32
-	SealMode           string
-	Envelope           []byte
-	ContentDigest      []byte
-	ContentDigestState string
-	IsCache            bool
-	SourceObjectID     *uuid.UUID
-	SourceNote         *string
-	RetentionEndsAt    *time.Time
-	ContentScope       string
-	Now                *time.Time
-	ExpiresAt          *time.Time
+	OrgID               uuid.UUID
+	ID                  uuid.UUID
+	KindName            string
+	Store               string
+	StoreKey            string
+	Size                int64
+	PlainSize           int64
+	Checksum            []byte
+	ChecksumAlg         string
+	PartSize            int64
+	PartCount           int32
+	SealMode            string
+	KeyVersion          *int32
+	ContentDigestSealed crypt.Sealed
+	ContentDigestBidx   []byte
+	ContentCheck        string
+	ContentScope        *uuid.UUID
+	IsCache             bool
+	SourceObjectID      *uuid.UUID
+	RetentionEndsAt     *time.Time
+	Now                 *time.Time
+	ExpiresAt           *time.Time
 }
 
 func (q *Queries) InsertObject(ctx context.Context, arg InsertObjectParams) error {
@@ -809,19 +812,19 @@ func (q *Queries) InsertObject(ctx context.Context, arg InsertObjectParams) erro
 		arg.StoreKey,
 		arg.Size,
 		arg.PlainSize,
-		arg.Digest,
-		arg.DigestAlg,
+		arg.Checksum,
+		arg.ChecksumAlg,
 		arg.PartSize,
 		arg.PartCount,
 		arg.SealMode,
-		arg.Envelope,
-		arg.ContentDigest,
-		arg.ContentDigestState,
+		arg.KeyVersion,
+		arg.ContentDigestSealed,
+		arg.ContentDigestBidx,
+		arg.ContentCheck,
+		arg.ContentScope,
 		arg.IsCache,
 		arg.SourceObjectID,
-		arg.SourceNote,
 		arg.RetentionEndsAt,
-		arg.ContentScope,
 		arg.Now,
 		arg.ExpiresAt,
 	)
@@ -892,42 +895,41 @@ func (q *Queries) InsertRef(ctx context.Context, arg InsertRefParams) error {
 
 const insertSession = `-- name: InsertSession :exec
 INSERT INTO kernel.blob_sessions (org_id, id, kind_name, state, store, store_key, upload_token, is_multipart, size, plain_size, part_size, part_count,
-    seal_mode, envelope, content_digest, content_digest_state, is_cache, source_object_id, source_note, holder_name, holder_id, retention_days, lifetime_days, content_scope, slices, slice_bytes, slice_objects,
+    seal_mode, key_version, content_digest_sealed, content_check, content_scope, is_cache, source_object_id, holder_name, holder_id, retention_days, lifetime_days, slices, slice_bytes, slice_objects,
     created_at, expires_at)
 VALUES ($1, $2, $3, 'open', $4, $5, $6, $7, $8, $9, $10, $11,
-    $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-    $24, $25, $26, $27, $28)
+    $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22,
+    $23, $24, $25, $26, $27)
 `
 
 type InsertSessionParams struct {
-	OrgID              uuid.UUID
-	ID                 uuid.UUID
-	KindName           string
-	Store              string
-	StoreKey           string
-	UploadToken        *string
-	IsMultipart        bool
-	Size               int64
-	PlainSize          int64
-	PartSize           int64
-	PartCount          int32
-	SealMode           string
-	Envelope           []byte
-	ContentDigest      []byte
-	ContentDigestState string
-	IsCache            bool
-	SourceObjectID     *uuid.UUID
-	SourceNote         *string
-	HolderName         string
-	HolderID           uuid.UUID
-	RetentionDays      int32
-	LifetimeDays       int32
-	ContentScope       string
-	Slices             []int16
-	SliceBytes         []int64
-	SliceObjects       []int64
-	Now                time.Time
-	ExpiresAt          time.Time
+	OrgID               uuid.UUID
+	ID                  uuid.UUID
+	KindName            string
+	Store               string
+	StoreKey            string
+	UploadToken         *string
+	IsMultipart         bool
+	Size                int64
+	PlainSize           int64
+	PartSize            int64
+	PartCount           int32
+	SealMode            string
+	KeyVersion          *int32
+	ContentDigestSealed crypt.Sealed
+	ContentCheck        string
+	ContentScope        *uuid.UUID
+	IsCache             bool
+	SourceObjectID      *uuid.UUID
+	HolderName          string
+	HolderID            uuid.UUID
+	RetentionDays       int32
+	LifetimeDays        int32
+	Slices              []int16
+	SliceBytes          []int64
+	SliceObjects        []int64
+	Now                 time.Time
+	ExpiresAt           time.Time
 }
 
 func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) error {
@@ -944,17 +946,16 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 		arg.PartSize,
 		arg.PartCount,
 		arg.SealMode,
-		arg.Envelope,
-		arg.ContentDigest,
-		arg.ContentDigestState,
+		arg.KeyVersion,
+		arg.ContentDigestSealed,
+		arg.ContentCheck,
+		arg.ContentScope,
 		arg.IsCache,
 		arg.SourceObjectID,
-		arg.SourceNote,
 		arg.HolderName,
 		arg.HolderID,
 		arg.RetentionDays,
 		arg.LifetimeDays,
-		arg.ContentScope,
 		arg.Slices,
 		arg.SliceBytes,
 		arg.SliceObjects,
@@ -1017,8 +1018,8 @@ func (q *Queries) IsSuspended(ctx context.Context, orgID uuid.UUID) (int64, erro
 }
 
 const listObjects = `-- name: ListObjects :many
-SELECT o.org_id, o.id, o.kind_name, o.state, o.store, o.store_key, o.size, o.plain_size, o.digest, o.digest_alg, o.part_size, o.part_count, o.seal_mode,
-  o.content_digest, o.content_digest_state, o.is_cache, o.source_object_id, o.source_note, o.retention_ends_at, o.created_at
+SELECT o.org_id, o.id, o.kind_name, o.state, o.store, o.store_key, o.size, o.plain_size, o.checksum, o.checksum_alg, o.part_size, o.part_count, o.seal_mode,
+  o.key_version, o.content_check, o.content_scope, o.is_cache, o.source_object_id, o.retention_ends_at, o.created_at
 FROM kernel.blob_objects o WHERE o.org_id = $1 AND o.kind_name = $2 AND o.state = 'live' AND o.id > $3
   AND EXISTS (SELECT 1 FROM kernel.blob_refs r WHERE r.org_id = $1 AND r.object_id = o.id)
 ORDER BY o.id LIMIT $4
@@ -1032,29 +1033,29 @@ type ListObjectsParams struct {
 }
 
 type ListObjectsRow struct {
-	OrgID              uuid.UUID
-	ID                 uuid.UUID
-	KindName           string
-	State              string
-	Store              string
-	StoreKey           string
-	Size               int64
-	PlainSize          int64
-	Digest             []byte
-	DigestAlg          string
-	PartSize           int64
-	PartCount          int32
-	SealMode           string
-	ContentDigest      []byte
-	ContentDigestState string
-	IsCache            bool
-	SourceObjectID     *uuid.UUID
-	SourceNote         *string
-	RetentionEndsAt    *time.Time
-	CreatedAt          time.Time
+	OrgID           uuid.UUID
+	ID              uuid.UUID
+	KindName        string
+	State           string
+	Store           string
+	StoreKey        string
+	Size            int64
+	PlainSize       int64
+	Checksum        []byte
+	ChecksumAlg     string
+	PartSize        int64
+	PartCount       int32
+	SealMode        string
+	KeyVersion      *int32
+	ContentCheck    string
+	ContentScope    *uuid.UUID
+	IsCache         bool
+	SourceObjectID  *uuid.UUID
+	RetentionEndsAt *time.Time
+	CreatedAt       time.Time
 }
 
-// A page of the live objects of a kind, after an id (the zero id for the first page). The envelope is left out: a listing is not for opening.
+// A page of the live objects of a kind, after an id (the zero id for the first page). The sealed checksum is left out: a listing is not for opening.
 func (q *Queries) ListObjects(ctx context.Context, arg ListObjectsParams) ([]ListObjectsRow, error) {
 	rows, err := q.db.Query(ctx, listObjects,
 		arg.OrgID,
@@ -1078,16 +1079,16 @@ func (q *Queries) ListObjects(ctx context.Context, arg ListObjectsParams) ([]Lis
 			&i.StoreKey,
 			&i.Size,
 			&i.PlainSize,
-			&i.Digest,
-			&i.DigestAlg,
+			&i.Checksum,
+			&i.ChecksumAlg,
 			&i.PartSize,
 			&i.PartCount,
 			&i.SealMode,
-			&i.ContentDigest,
-			&i.ContentDigestState,
+			&i.KeyVersion,
+			&i.ContentCheck,
+			&i.ContentScope,
 			&i.IsCache,
 			&i.SourceObjectID,
-			&i.SourceNote,
 			&i.RetentionEndsAt,
 			&i.CreatedAt,
 		); err != nil {
@@ -1102,7 +1103,7 @@ func (q *Queries) ListObjects(ctx context.Context, arg ListObjectsParams) ([]Lis
 }
 
 const listParts = `-- name: ListParts :many
-SELECT part_number, size, digest, etag FROM kernel.blob_parts WHERE org_id = $1 AND session_id = $2 ORDER BY part_number LIMIT 10001
+SELECT part_number, size, checksum, etag FROM kernel.blob_parts WHERE org_id = $1 AND session_id = $2 ORDER BY part_number LIMIT 10001
 `
 
 type ListPartsParams struct {
@@ -1113,7 +1114,7 @@ type ListPartsParams struct {
 type ListPartsRow struct {
 	PartNumber int32
 	Size       int64
-	Digest     []byte
+	Checksum   []byte
 	Etag       string
 }
 
@@ -1129,7 +1130,7 @@ func (q *Queries) ListParts(ctx context.Context, arg ListPartsParams) ([]ListPar
 		if err := rows.Scan(
 			&i.PartNumber,
 			&i.Size,
-			&i.Digest,
+			&i.Checksum,
 			&i.Etag,
 		); err != nil {
 			return nil, err
@@ -1268,7 +1269,7 @@ func (q *Queries) MarkErasing(ctx context.Context, arg MarkErasingParams) (int64
 }
 
 const nextAsserted = `-- name: NextAsserted :many
-SELECT id, kind_name, size, plain_size, seal_mode, created_at FROM kernel.blob_objects WHERE org_id = $1 AND state = 'live' AND content_digest_state = 'asserted' AND seal_mode <> 'client' ORDER BY id LIMIT $2
+SELECT id, kind_name, size, plain_size, seal_mode, created_at FROM kernel.blob_objects WHERE org_id = $1 AND state = 'live' AND content_check = 'asserted' AND seal_mode <> 'client' ORDER BY id LIMIT $2
 `
 
 type NextAssertedParams struct {
@@ -1285,7 +1286,7 @@ type NextAssertedRow struct {
 	CreatedAt time.Time
 }
 
-// Objects whose plaintext digest was asserted and not yet checked.
+// Objects whose plaintext checksum was asserted and not yet checked.
 func (q *Queries) NextAsserted(ctx context.Context, arg NextAssertedParams) ([]NextAssertedRow, error) {
 	rows, err := q.db.Query(ctx, nextAsserted, arg.OrgID, arg.Batch)
 	if err != nil {
@@ -1514,7 +1515,7 @@ func (q *Queries) PendingChanges(ctx context.Context, orgID uuid.UUID) (PendingC
 }
 
 const quarantineObject = `-- name: QuarantineObject :execrows
-UPDATE kernel.blob_objects SET content_digest_state = 'mismatch', quarantined_at = $1 WHERE org_id = $2 AND id = $3 AND state = 'live' AND content_digest_state = 'asserted'
+UPDATE kernel.blob_objects SET content_check = 'mismatch', quarantined_at = $1 WHERE org_id = $2 AND id = $3 AND state = 'live' AND content_check = 'asserted'
 `
 
 type QuarantineObjectParams struct {
@@ -1577,14 +1578,15 @@ func (q *Queries) QuotaState(ctx context.Context, orgID uuid.UUID) (QuotaStateRo
 }
 
 const releaseHold = `-- name: ReleaseHold :execrows
-UPDATE kernel.blob_holds SET released_at = $1 WHERE org_id = $2 AND object_id = $3 AND hold_key = $4 AND holder_kind = $5 AND released_at IS NULL
+UPDATE kernel.blob_holds SET released_at = $1 WHERE org_id = $2 AND object_id = $3 AND holder_name = $4 AND holder_id = $5 AND holder_kind = $6 AND released_at IS NULL
 `
 
 type ReleaseHoldParams struct {
 	Now        *time.Time
 	OrgID      uuid.UUID
 	ObjectID   uuid.UUID
-	HoldKey    string
+	HolderName string
+	HolderID   uuid.UUID
 	HolderKind string
 }
 
@@ -1593,7 +1595,8 @@ func (q *Queries) ReleaseHold(ctx context.Context, arg ReleaseHoldParams) (int64
 		arg.Now,
 		arg.OrgID,
 		arg.ObjectID,
-		arg.HoldKey,
+		arg.HolderName,
+		arg.HolderID,
 		arg.HolderKind,
 	)
 	if err != nil {
@@ -1735,19 +1738,26 @@ func (q *Queries) RestoreObject(ctx context.Context, arg RestoreObjectParams) (i
 }
 
 const setContentDigest = `-- name: SetContentDigest :execrows
-UPDATE kernel.blob_sessions SET content_digest = $1, content_digest_state = 'verified'
-WHERE org_id = $2 AND id = $3 AND state = 'open' AND (content_digest IS NULL OR content_digest = $1)
+UPDATE kernel.blob_sessions SET content_digest_sealed = $1, content_check = 'verified'
+WHERE org_id = $2 AND id = $3 AND state = 'open' AND content_check = $4
 `
 
 type SetContentDigestParams struct {
-	ContentDigest []byte
-	OrgID         uuid.UUID
-	ID            uuid.UUID
+	ContentDigestSealed crypt.Sealed
+	OrgID               uuid.UUID
+	ID                  uuid.UUID
+	Was                 string
 }
 
-// Records the digest of the plaintext this part computed from the bytes it received, unless the uploader declared another.
+// Records the checksum of the plaintext this part computed from the bytes it received, while the session is open and its checksum is in
+// the state the caller read (the caller compared a declared checksum with the computed one first).
 func (q *Queries) SetContentDigest(ctx context.Context, arg SetContentDigestParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setContentDigest, arg.ContentDigest, arg.OrgID, arg.ID)
+	result, err := q.db.Exec(ctx, setContentDigest,
+		arg.ContentDigestSealed,
+		arg.OrgID,
+		arg.ID,
+		arg.Was,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -1775,7 +1785,7 @@ func (q *Queries) SetExpiry(ctx context.Context, arg SetExpiryParams) (int64, er
 
 const setPartETag = `-- name: SetPartETag :execrows
 UPDATE kernel.blob_parts SET etag = $1
-WHERE org_id = $2 AND session_id = $3 AND part_number = $4 AND digest = $5
+WHERE org_id = $2 AND session_id = $3 AND part_number = $4 AND checksum = $5
 `
 
 type SetPartETagParams struct {
@@ -1783,7 +1793,7 @@ type SetPartETagParams struct {
 	OrgID      uuid.UUID
 	SessionID  uuid.UUID
 	PartNumber int32
-	Digest     []byte
+	Checksum   []byte
 }
 
 func (q *Queries) SetPartETag(ctx context.Context, arg SetPartETagParams) (int64, error) {
@@ -1792,7 +1802,7 @@ func (q *Queries) SetPartETag(ctx context.Context, arg SetPartETagParams) (int64
 		arg.OrgID,
 		arg.SessionID,
 		arg.PartNumber,
-		arg.Digest,
+		arg.Checksum,
 	)
 	if err != nil {
 		return 0, err
@@ -2068,7 +2078,7 @@ func (q *Queries) UpdatePlacement(ctx context.Context, arg UpdatePlacementParams
 }
 
 const verifyObject = `-- name: VerifyObject :execrows
-UPDATE kernel.blob_objects SET content_digest_state = 'verified' WHERE org_id = $1 AND id = $2 AND state = 'live' AND content_digest_state = 'asserted'
+UPDATE kernel.blob_objects SET content_check = 'verified' WHERE org_id = $1 AND id = $2 AND state = 'live' AND content_check = 'asserted'
 `
 
 type VerifyObjectParams struct {

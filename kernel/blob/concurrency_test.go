@@ -21,7 +21,7 @@ import (
 // sum of what is free, held and used never passes the limit.
 func TestFoldsRunningTogetherAfterALimitChangeCreditItOnce(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	limit := int64(100_000)
 	setLimit(t, w, w.A, limit)
 	w.Upload(w.A, blob.KindSource, content(500), 0)
@@ -46,7 +46,7 @@ func TestFoldsRunningTogetherAfterALimitChangeCreditItOnce(t *testing.T) {
 // A reservation takes one slice, so a request that holds one does not stop another from taking a different one.
 func TestAReservationInFlightLeavesTheOtherSlicesToOtherRequests(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	if _, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 1, Holder: newHolder()}); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestAReservationInFlightLeavesTheOtherSlicesToOtherRequests(t *testing.T) {
 // The job that cleans after an ended upload acts for its own Organization and never on the bytes of an object.
 func TestTheRecheckOfAnUploadDeletesNothingOfAnotherOrganizationOrOfAnObject(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	w.PlaceAll(w.A, FSStore)
 	w.PlaceAll(w.B, FSStore)
 	mine := w.Upload(w.A, blob.KindSource, content(300), 0)
@@ -109,7 +109,7 @@ func TestTheRecheckOfAnUploadDeletesNothingOfAnotherOrganizationOrOfAnObject(t *
 // removed by the reconciliation; what is young, what a row names and what belongs to another Organization are left alone.
 func TestTheReconcilerFindsOrphanObjectsAndUploadsAtTheS3Store(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	w.PlaceAll(w.A, S3Store)
 	w.PlaceAll(w.B, S3Store)
 	kept := w.Upload(w.A, blob.KindSource, content(300), 0)

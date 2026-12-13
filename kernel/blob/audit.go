@@ -2,78 +2,157 @@ package blob
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
-// The actions of the audit records the part emits, one for each change of state.
+// The kinds of entry the part records in the ledger of the Organization, one for each change it makes, each in the transaction of
+// the change (Config.Recorder). The program declares them with DeclareKinds before the Recorder is made.
 const (
-	ActionSessionCreated   = "blob.session.created"
-	ActionUploadStarted    = "blob.upload.started"
-	ActionPartRecorded     = "blob.part.recorded"
-	ActionSessionCommitted = "blob.session.committed"
-	ActionSessionClosing   = "blob.session.closing"
-	ActionSessionClosed    = "blob.session.closed"
-	ActionSessionPurged    = "blob.session.purged"
-	ActionQuotaCreated     = "blob.quota.created"
-	ActionObjectLinked     = "blob.object.linked"
-	ActionObjectUnlinked   = "blob.object.unlinked"
-	ActionObjectTombstoned = "blob.object.tombstoned"
-	ActionObjectRemoved    = "blob.object.removed"
-	ActionHoldPlaced       = "blob.hold.placed"
-	ActionHoldReleased     = "blob.hold.released"
-	ActionPlacementDecided = "blob.placement.decided"
-	ActionURLIssued        = "blob.url.issued"
-	ActionOrphanRemoved    = "blob.orphan.removed"
-	// The events of the life of an object: its lifetime ended, it was taken back, its digest was checked, it was set apart, and
-	// the holds of the platform.
-	ActionObjectExpired        = "blob.object.expired"
-	ActionObjectRestored       = "blob.object.restored"
-	ActionDigestVerified       = "blob.object.verified"
-	ActionObjectQuarantined    = "blob.object.quarantined"
-	ActionPlatformHoldPlaced   = "blob.platform_hold.placed"
-	ActionPlatformHoldReleased = "blob.platform_hold.released"
-	// ActionErasureOverdue is an operational event: the bytes of a deleted Organization are still there after the deadline.
-	ActionErasureOverdue = "blob.erasure.overdue"
+	KindSessionCreated     entry.Kind = "blob.session.created"
+	KindUploadStarted      entry.Kind = "blob.upload.started"
+	KindPartRecorded       entry.Kind = "blob.part.recorded"
+	KindObjectCommitted    entry.Kind = "blob.object.committed"
+	KindSessionClosing     entry.Kind = "blob.session.closing"
+	KindSessionClosed      entry.Kind = "blob.session.closed"
+	KindSessionPurged      entry.Kind = "blob.session.purged"
+	KindQuotaCreated       entry.Kind = "blob.quota.created"
+	KindObjectLinked       entry.Kind = "blob.object.linked"
+	KindObjectUnlinked     entry.Kind = "blob.object.unlinked"
+	KindObjectTombstoned   entry.Kind = "blob.object.tombstoned"
+	KindObjectRemoved      entry.Kind = "blob.object.removed"
+	KindObjectExpired      entry.Kind = "blob.object.expired"
+	KindObjectRestored     entry.Kind = "blob.object.restored"
+	KindObjectVerified     entry.Kind = "blob.object.verified"
+	KindObjectQuarantined  entry.Kind = "blob.object.quarantined"
+	KindHoldPlaced         entry.Kind = "blob.hold.placed"
+	KindHoldReleased       entry.Kind = "blob.hold.released"
+	KindSuspended          entry.Kind = "blob.platform_hold.placed"
+	KindSuspensionReleased entry.Kind = "blob.platform_hold.released"
+	KindPlacementSet       entry.Kind = "blob.placement.set"
+	KindURLIssued          entry.Kind = "blob.url.issued"
+	KindOrphanRemoved      entry.Kind = "blob.orphan.removed"
 )
 
-// AuditEvent is what happened. Detail is a short text with no secret in it (a part number, a reason); a URL is never in it.
-type AuditEvent struct {
-	Action    string
-	Kind      string
-	ObjectID  uuid.UUID
-	SessionID uuid.UUID
-	Store     string
-	Size      int64
-	Detail    string
-	Actor     string
-}
+// The targets of the entries: an object (also while it is being uploaded: the object has the session's id) or the Organization.
+const (
+	targetObject       = "blob.object"
+	targetOrganization = "organization"
+)
 
-// Auditor writes the audit record of a change. It is called in the transaction that makes the change, with that transaction, so
-// the record and the change commit together or not at all; an error from it fails the change. The kernel's audit part is what
-// implements it in the program; the tests use a recording one.
-type Auditor interface {
-	Record(ctx context.Context, tx tenancy.Tx, org uuid.UUID, e AuditEvent) error
-}
-
-// Reporter is told of an operational event that happens where no transaction of the change can carry a record: the erasure of a
-// deleted Organization, which may not add a row. It is optional; without one such an event is not raised.
-type Reporter interface {
-	Report(ctx context.Context, org uuid.UUID, e AuditEvent)
-}
-
-type actorKey struct{}
-
-// WithActor says who is asking, for the audit records of what the request changes: a person, a Station, a service.
-func WithActor(ctx context.Context, actor string) context.Context {
-	return context.WithValue(ctx, actorKey{}, actor)
-}
-
-func actorOf(ctx context.Context) string {
-	if a, ok := ctx.Value(actorKey{}).(string); ok {
-		return a
+// The facts an entry may carry: ids, sizes, names from code and states, never content or anything a customer named.
+func factFields() []entry.Field {
+	return []entry.Field{
+		{Name: "blob_kind", Type: entry.FieldString, Max: 32},
+		{Name: "store", Type: entry.FieldString, Max: 64},
+		{Name: "size", Type: entry.FieldInt},
+		{Name: "parts", Type: entry.FieldInt},
+		{Name: "part", Type: entry.FieldInt},
+		{Name: "seal", Type: entry.FieldString, Max: 16},
+		{Name: "checksum_alg", Type: entry.FieldString, Max: 16},
+		{Name: "holder_name", Type: entry.FieldString, Max: 64},
+		{Name: "holder_id", Type: entry.FieldUUID},
+		{Name: "reason", Type: entry.FieldString, Max: 32},
+		{Name: "method", Type: entry.FieldString, Max: 8},
+		{Name: "valid_seconds", Type: entry.FieldInt},
+		{Name: "generation", Type: entry.FieldInt},
 	}
-	return ""
+}
+
+// Kinds are the declarations of the part's kinds of entry.
+func Kinds() []entry.Spec {
+	explain := map[entry.Kind]string{
+		KindSessionCreated:     "An upload of an object began and took its room from the quota.",
+		KindUploadStarted:      "The store was asked to take the parts of an upload.",
+		KindPartRecorded:       "A part of an upload was received and its checksum recorded.",
+		KindObjectCommitted:    "An upload was completed and its object made.",
+		KindSessionClosing:     "An upload was abandoned, by its uploader or because its time ran out.",
+		KindSessionClosed:      "An abandoned upload was removed from its store and its room given back.",
+		KindSessionPurged:      "The record of a finished upload was removed.",
+		KindQuotaCreated:       "The quota of the Organization's storage was set up.",
+		KindObjectLinked:       "A record of the Organization began to refer to an object.",
+		KindObjectUnlinked:     "A record of the Organization stopped referring to an object.",
+		KindObjectTombstoned:   "An object was deleted: it can no longer be read, and can be taken back until its undo window ends.",
+		KindObjectRemoved:      "The bytes of a deleted object were removed from its store.",
+		KindObjectExpired:      "An object reached the end of its lifetime and was deleted.",
+		KindObjectRestored:     "A deleted object was taken back within its undo window.",
+		KindObjectVerified:     "The content of an object was read and found to be what its uploader declared.",
+		KindObjectQuarantined:  "The content of an object was not what its uploader declared, and it was set apart.",
+		KindHoldPlaced:         "A hold was placed on an object: it cannot be deleted while the hold is on.",
+		KindHoldReleased:       "A hold on an object was released.",
+		KindSuspended:          "The platform placed a hold on the Organization: its storage can be read and not written.",
+		KindSuspensionReleased: "The platform released a hold on the Organization.",
+		KindPlacementSet:       "Where a kind of content of the Organization is stored, and its policy, was set.",
+		KindURLIssued:          "A signed address was issued for one request to a store.",
+		KindOrphanRemoved:      "Bytes at a store that no record of the Organization named were removed.",
+	}
+	out := make([]entry.Spec, 0, len(explain))
+	for _, k := range []entry.Kind{KindSessionCreated, KindUploadStarted, KindPartRecorded, KindObjectCommitted, KindSessionClosing, KindSessionClosed,
+		KindSessionPurged, KindQuotaCreated, KindObjectLinked, KindObjectUnlinked, KindObjectTombstoned, KindObjectRemoved, KindObjectExpired,
+		KindObjectRestored, KindObjectVerified, KindObjectQuarantined, KindHoldPlaced, KindHoldReleased, KindSuspended, KindSuspensionReleased,
+		KindPlacementSet, KindURLIssued, KindOrphanRemoved} {
+		out = append(out, entry.Spec{Kind: k, Explain: explain[k], Fields: factFields()})
+	}
+	return out
+}
+
+// DeclareKinds declares the part's kinds of entry in the registry the program's Recorder is made with.
+func DeclareKinds(r *entry.Registry) error { return r.Declare("blob", Kinds()...) }
+
+// event is one change to record. The zero values of the facts are left out.
+type event struct {
+	kind entry.Kind
+	// object is the object (or upload) the change is about; the zero id means the Organization.
+	object     uuid.UUID
+	blobKind   string
+	store      string
+	size       int64
+	parts      int
+	part       int
+	seal       string
+	alg        string
+	holder     Holder
+	reason     string
+	method     string
+	valid      int64
+	generation int64
+}
+
+func (e event) facts() map[string]any {
+	f := map[string]any{}
+	put := func(name string, v any, set bool) {
+		if set {
+			f[name] = v
+		}
+	}
+	put("blob_kind", e.blobKind, e.blobKind != "")
+	put("store", e.store, e.store != "")
+	put("size", e.size, e.size != 0)
+	put("parts", int64(e.parts), e.parts != 0)
+	put("part", int64(e.part), e.part != 0)
+	put("seal", e.seal, e.seal != "")
+	put("checksum_alg", e.alg, e.alg != "")
+	put("holder_name", e.holder.Name, e.holder.Name != "")
+	put("holder_id", e.holder.ID, e.holder.ID != uuid.Nil)
+	put("reason", e.reason, e.reason != "")
+	put("method", e.method, e.method != "")
+	put("valid_seconds", e.valid, e.valid != 0)
+	put("generation", e.generation, e.generation != 0)
+	return f
+}
+
+// record writes the entry of a change in the transaction of the change: when it fails, the change fails.
+func (s *Service) record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e event) error {
+	target := entry.Ref{Kind: targetObject, ID: e.object}
+	if e.object == uuid.Nil {
+		target = entry.Ref{Kind: targetOrganization, ID: scope.Organization().ID()}
+	}
+	if err := s.cfg.Recorder.Record(ctx, tx, scope, entry.Entry{Kind: e.kind, Target: target, Facts: e.facts()}); err != nil {
+		return fmt.Errorf("%w: %w", ErrNoAudit, err)
+	}
+	return nil
 }

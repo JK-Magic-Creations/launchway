@@ -8,68 +8,128 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+// class=customer-content; about=the objects whose bytes are in a store: where they are, their sizes and checksums, and their life
 type KernelBlobObject struct {
-	OrgID              uuid.UUID
-	ID                 uuid.UUID
-	KindName           string
-	State              string
-	Store              string
-	StoreKey           string
-	Size               int64
-	PlainSize          int64
-	Digest             []byte
-	DigestAlg          string
-	PartSize           int64
-	PartCount          int32
-	SealMode           string
-	Envelope           []byte
-	ContentDigest      []byte
-	ContentDigestState string
-	IsCache            bool
-	SourceObjectID     *uuid.UUID
-	SourceNote         *string
-	RetentionEndsAt    *time.Time
-	ContentScope       string
-	LastUsedAt         *time.Time
-	ExpiresAt          *time.Time
-	QuarantinedAt      *time.Time
-	CreatedAt          time.Time
-	TombstonedAt       *time.Time
-	RemoveAt           *time.Time
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=a kind the part declares in code
+	KindName string
+	// class=operational
+	State string
+	// class=operational
+	Store string
+	// class=operational; note=made of the Organization, the kind and the generated id only
+	StoreKey string
+	// class=operational
+	Size int64
+	// class=operational
+	PlainSize int64
+	// class=operational; note=the SHA-256 of the stored bytes, which for a sealed object are ciphertext
+	Checksum []byte
+	// class=operational
+	ChecksumAlg string
+	// class=operational
+	PartSize int64
+	// class=operational
+	PartCount int32
+	// class=operational
+	SealMode string
+	// class=operational; note=the version of the Organization data key, never a key
+	KeyVersion *int32
+	// class=customer-content; enc=sealed; purpose=checking that the stored bytes are the content that was uploaded; retention=row-lifetime; note=the SHA-256 of the plaintext, which tells whether the content equals a known file
+	ContentDigestSealed crypt.Sealed
+	// class=customer-content; enc=blind; blind_of=content_digest_sealed; purpose=finding the same content again within one scope of the Organization; retention=row-lifetime
+	ContentDigestBidx []byte
+	// class=operational
+	ContentCheck string
+	// class=operational; note=the id of the repository the content belongs to, never a name
+	ContentScope *uuid.UUID
+	// class=operational
+	IsCache bool
+	// class=operational
+	SourceObjectID *uuid.UUID
+	// class=operational
+	RetentionEndsAt *time.Time
+	// class=operational
+	LastUsedAt *time.Time
+	// class=operational
+	ExpiresAt *time.Time
+	// class=operational
+	QuarantinedAt *time.Time
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	TombstonedAt *time.Time
+	// class=operational
+	RemoveAt *time.Time
 }
 
+// class=customer-content; about=uploads in progress and the quota each holds
 type KernelBlobSession struct {
-	OrgID              uuid.UUID
-	ID                 uuid.UUID
-	KindName           string
-	State              string
-	Store              string
-	StoreKey           string
-	UploadToken        *string
-	IsMultipart        bool
-	Size               int64
-	PlainSize          int64
-	PartSize           int64
-	PartCount          int32
-	SealMode           string
-	Envelope           []byte
-	ContentDigest      []byte
-	ContentDigestState string
-	IsCache            bool
-	SourceObjectID     *uuid.UUID
-	SourceNote         *string
-	HolderName         string
-	HolderID           uuid.UUID
-	RetentionDays      int32
-	LifetimeDays       int32
-	ContentScope       string
-	Slices             []int16
-	SliceBytes         []int64
-	SliceObjects       []int64
-	ClosedReason       *string
-	CreatedAt          time.Time
-	ExpiresAt          time.Time
-	FinishedAt         *time.Time
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=a kind the part declares in code
+	KindName string
+	// class=operational
+	State string
+	// class=operational
+	Store string
+	// class=operational; note=made of the Organization, the kind and the generated id only
+	StoreKey string
+	// class=operational; note=the id the store gave the multipart upload
+	UploadToken *string
+	// class=operational
+	IsMultipart bool
+	// class=operational
+	Size int64
+	// class=operational
+	PlainSize int64
+	// class=operational
+	PartSize int64
+	// class=operational
+	PartCount int32
+	// class=operational
+	SealMode string
+	// class=operational; note=the version of the Organization data key, never a key
+	KeyVersion *int32
+	// class=customer-content; enc=sealed; purpose=checking that the uploaded bytes are the content declared or computed; retention=row-lifetime; note=the SHA-256 of the plaintext
+	ContentDigestSealed crypt.Sealed
+	// class=operational
+	ContentCheck string
+	// class=operational; note=the id of the repository the content belongs to, never a name
+	ContentScope *uuid.UUID
+	// class=operational
+	IsCache bool
+	// class=operational
+	SourceObjectID *uuid.UUID
+	// class=operational; note=the kind of record, a name from the code of a part
+	HolderName string
+	// class=operational
+	HolderID uuid.UUID
+	// class=operational
+	RetentionDays int32
+	// class=operational
+	LifetimeDays int32
+	// class=operational
+	Slices []int16
+	// class=operational
+	SliceBytes []int64
+	// class=operational
+	SliceObjects []int64
+	// class=operational
+	ClosedReason *string
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	FinishedAt *time.Time
 }

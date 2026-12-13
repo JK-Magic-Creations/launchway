@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-20 tables and 168 columns.
+29 tables and 280 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 1 |
-| personal | 8 |
-| customer-content | 4 |
-| operational | 155 |
+| personal | 7 |
+| customer-content | 6 |
+| operational | 266 |
 | public | 0 |
 
 ## Tables
@@ -30,8 +30,17 @@ This page is generated from the declarations in the migrations (`make data-inven
 | Table | Class | What it is for |
 |---|---|---|
 | `kernel.audit_outbox` | operational | the audit events of the kernel global work, waiting to be read and cleared |
+| `kernel.blob_candidates` | operational | objects to look at for collection |
+| `kernel.blob_holds` | operational | the holds that keep objects, or the whole Organization, from being deleted |
+| `kernel.blob_objects` | customer-content | the objects whose bytes are in a store: where they are, their sizes and checksums, and their life |
+| `kernel.blob_parts` | operational | the parts of uploads in progress |
+| `kernel.blob_placements` | operational | where each kind of content of an Organization is stored and the policy that applies to it |
+| `kernel.blob_quota_changes` | operational | changes of the quota not yet folded into the totals |
+| `kernel.blob_quota_slices` | operational | what each Organization may still store, split into slices |
+| `kernel.blob_quota_totals` | operational | what each Organization uses and holds, and when the erasure of its bytes began |
+| `kernel.blob_refs` | operational | which record of the Organization refers to which object |
+| `kernel.blob_sessions` | customer-content | uploads in progress and the quota each holds |
 | `kernel.cell_entries` | personal | the installation trail, one entry for each use of global work |
-| `kernel.idempotency_keys` | personal | the first answer to a request a caller named with a key, kept for a day so a retry gets it |
 | `kernel.job_count_changes` | operational | what each statement that changed jobs added to or took from the counts |
 | `kernel.job_counts` | operational | how many jobs each Organization has in each state, folded from the changes |
 | `kernel.job_orgs` | operational | the Organizations that have work, and whose turn it is |
@@ -59,6 +68,127 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.audit_outbox` | `cell` | operational | clear | - | - | - |
 | `kernel.audit_outbox` | `reason` | operational | clear | - | - | a reason from the kernel own list of reasons |
 | `kernel.audit_outbox` | `subject_id` | operational | clear | - | - | the id of what the event is about, a random identifier and no attribute of anyone |
+| `kernel.blob_candidates` | `org_id` | operational | clear | - | - | - |
+| `kernel.blob_candidates` | `id` | operational | clear | - | - | - |
+| `kernel.blob_candidates` | `object_id` | operational | clear | - | - | - |
+| `kernel.blob_candidates` | `due_at` | operational | clear | - | - | - |
+| `kernel.blob_candidates` | `created_at` | operational | clear | - | - | - |
+| `kernel.blob_holds` | `org_id` | operational | clear | - | - | - |
+| `kernel.blob_holds` | `id` | operational | clear | - | - | - |
+| `kernel.blob_holds` | `object_id` | operational | clear | - | - | - |
+| `kernel.blob_holds` | `holder_name` | operational | clear | - | - | the kind of record that placed the hold, a name from the code of a part |
+| `kernel.blob_holds` | `holder_id` | operational | clear | - | - | - |
+| `kernel.blob_holds` | `holder_kind` | operational | clear | - | - | - |
+| `kernel.blob_holds` | `placed_at` | operational | clear | - | - | - |
+| `kernel.blob_holds` | `released_at` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `org_id` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `id` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `kind_name` | operational | clear | - | - | a kind the part declares in code |
+| `kernel.blob_objects` | `state` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `store` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `store_key` | operational | clear | - | - | made of the Organization, the kind and the generated id only |
+| `kernel.blob_objects` | `size` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `plain_size` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `checksum` | operational | clear | - | - | the SHA-256 of the stored bytes, which for a sealed object are ciphertext |
+| `kernel.blob_objects` | `checksum_alg` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `part_size` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `part_count` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `seal_mode` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `key_version` | operational | clear | - | - | the version of the Organization data key, never a key |
+| `kernel.blob_objects` | `content_digest_sealed` | customer-content | sealed | checking that the stored bytes are the content that was uploaded | `row-lifetime` | the SHA-256 of the plaintext, which tells whether the content equals a known file |
+| `kernel.blob_objects` | `content_digest_bidx` | customer-content | blind of `content_digest_sealed` | finding the same content again within one scope of the Organization | `row-lifetime` | - |
+| `kernel.blob_objects` | `content_check` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `content_scope` | operational | clear | - | - | the id of the repository the content belongs to, never a name |
+| `kernel.blob_objects` | `is_cache` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `source_object_id` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `retention_ends_at` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `last_used_at` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `expires_at` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `quarantined_at` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `created_at` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `tombstoned_at` | operational | clear | - | - | - |
+| `kernel.blob_objects` | `remove_at` | operational | clear | - | - | - |
+| `kernel.blob_parts` | `org_id` | operational | clear | - | - | - |
+| `kernel.blob_parts` | `id` | operational | clear | - | - | - |
+| `kernel.blob_parts` | `session_id` | operational | clear | - | - | - |
+| `kernel.blob_parts` | `part_number` | operational | clear | - | - | - |
+| `kernel.blob_parts` | `size` | operational | clear | - | - | - |
+| `kernel.blob_parts` | `checksum` | operational | clear | - | - | the SHA-256 of the stored bytes of the part, which for a sealed part are ciphertext |
+| `kernel.blob_parts` | `etag` | operational | clear | - | - | - |
+| `kernel.blob_parts` | `created_at` | operational | clear | - | - | - |
+| `kernel.blob_placements` | `org_id` | operational | clear | - | - | - |
+| `kernel.blob_placements` | `id` | operational | clear | - | - | - |
+| `kernel.blob_placements` | `kind_name` | operational | clear | - | - | a kind the part declares in code |
+| `kernel.blob_placements` | `store` | operational | clear | - | - | the id of a store the operator registered |
+| `kernel.blob_placements` | `allowed_stores` | operational | clear | - | - | - |
+| `kernel.blob_placements` | `allowed_regions` | operational | clear | - | - | - |
+| `kernel.blob_placements` | `retention_days` | operational | clear | - | - | - |
+| `kernel.blob_placements` | `lifetime_days` | operational | clear | - | - | - |
+| `kernel.blob_placements` | `undo_ms` | operational | clear | - | - | - |
+| `kernel.blob_placements` | `seal_mode` | operational | clear | - | - | - |
+| `kernel.blob_placements` | `generation` | operational | clear | - | - | - |
+| `kernel.blob_placements` | `created_at` | operational | clear | - | - | - |
+| `kernel.blob_placements` | `updated_at` | operational | clear | - | - | - |
+| `kernel.blob_quota_changes` | `org_id` | operational | clear | - | - | - |
+| `kernel.blob_quota_changes` | `id` | operational | clear | - | - | - |
+| `kernel.blob_quota_changes` | `slice` | operational | clear | - | - | - |
+| `kernel.blob_quota_changes` | `d_free_bytes` | operational | clear | - | - | - |
+| `kernel.blob_quota_changes` | `d_free_objects` | operational | clear | - | - | - |
+| `kernel.blob_quota_changes` | `d_used_bytes` | operational | clear | - | - | - |
+| `kernel.blob_quota_changes` | `d_used_objects` | operational | clear | - | - | - |
+| `kernel.blob_quota_changes` | `d_held_bytes` | operational | clear | - | - | - |
+| `kernel.blob_quota_changes` | `d_held_objects` | operational | clear | - | - | - |
+| `kernel.blob_quota_changes` | `created_at` | operational | clear | - | - | - |
+| `kernel.blob_quota_slices` | `org_id` | operational | clear | - | - | - |
+| `kernel.blob_quota_slices` | `id` | operational | clear | - | - | - |
+| `kernel.blob_quota_slices` | `slice` | operational | clear | - | - | - |
+| `kernel.blob_quota_slices` | `free_bytes` | operational | clear | - | - | - |
+| `kernel.blob_quota_slices` | `free_objects` | operational | clear | - | - | - |
+| `kernel.blob_quota_totals` | `org_id` | operational | clear | - | - | - |
+| `kernel.blob_quota_totals` | `id` | operational | clear | - | - | - |
+| `kernel.blob_quota_totals` | `used_bytes` | operational | clear | - | - | - |
+| `kernel.blob_quota_totals` | `used_objects` | operational | clear | - | - | - |
+| `kernel.blob_quota_totals` | `held_bytes` | operational | clear | - | - | - |
+| `kernel.blob_quota_totals` | `held_objects` | operational | clear | - | - | - |
+| `kernel.blob_quota_totals` | `erasing_at` | operational | clear | - | - | - |
+| `kernel.blob_quota_totals` | `erase_due_at` | operational | clear | - | - | - |
+| `kernel.blob_quota_totals` | `limits_synced_at` | operational | clear | - | - | - |
+| `kernel.blob_refs` | `org_id` | operational | clear | - | - | - |
+| `kernel.blob_refs` | `id` | operational | clear | - | - | - |
+| `kernel.blob_refs` | `object_id` | operational | clear | - | - | - |
+| `kernel.blob_refs` | `holder_name` | operational | clear | - | - | the kind of record, a name from the code of a part |
+| `kernel.blob_refs` | `holder_id` | operational | clear | - | - | - |
+| `kernel.blob_refs` | `created_at` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `org_id` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `id` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `kind_name` | operational | clear | - | - | a kind the part declares in code |
+| `kernel.blob_sessions` | `state` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `store` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `store_key` | operational | clear | - | - | made of the Organization, the kind and the generated id only |
+| `kernel.blob_sessions` | `upload_token` | operational | clear | - | - | the id the store gave the multipart upload |
+| `kernel.blob_sessions` | `is_multipart` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `size` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `plain_size` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `part_size` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `part_count` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `seal_mode` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `key_version` | operational | clear | - | - | the version of the Organization data key, never a key |
+| `kernel.blob_sessions` | `content_digest_sealed` | customer-content | sealed | checking that the uploaded bytes are the content declared or computed | `row-lifetime` | the SHA-256 of the plaintext |
+| `kernel.blob_sessions` | `content_check` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `content_scope` | operational | clear | - | - | the id of the repository the content belongs to, never a name |
+| `kernel.blob_sessions` | `is_cache` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `source_object_id` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `holder_name` | operational | clear | - | - | the kind of record, a name from the code of a part |
+| `kernel.blob_sessions` | `holder_id` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `retention_days` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `lifetime_days` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `slices` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `slice_bytes` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `slice_objects` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `closed_reason` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `created_at` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `expires_at` | operational | clear | - | - | - |
+| `kernel.blob_sessions` | `finished_at` | operational | clear | - | - | - |
 | `kernel.cell_entries` | `id` | operational | clear | - | - | - |
 | `kernel.cell_entries` | `txn_at` | operational | clear | - | - | - |
 | `kernel.cell_entries` | `happened_at` | operational | clear | - | - | - |
@@ -69,15 +199,6 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.cell_entries` | `subject_org_id` | operational | clear | - | - | - |
 | `kernel.cell_entries` | `facts` | operational | clear | - | - | ids, counts and states only, never an Organization content |
 | `kernel.cell_entries` | `entry_sum` | operational | clear | - | - | - |
-| `kernel.idempotency_keys` | `org_id` | operational | clear | - | - | - |
-| `kernel.idempotency_keys` | `id` | operational | clear | - | - | - |
-| `kernel.idempotency_keys` | `principal_ref` | personal | ref | telling one caller from another in a retried request | `1d` | the uuid the identity part gives the caller, never a name or an address |
-| `kernel.idempotency_keys` | `idem_key` | operational | clear | - | - | a token the caller makes up to name a retry, of letters, digits and four marks, never read as anything else |
-| `kernel.idempotency_keys` | `operation` | operational | clear | - | - | the name of an operation of the API, from the contract |
-| `kernel.idempotency_keys` | `status` | operational | clear | - | - | - |
-| `kernel.idempotency_keys` | `answer_sealed` | customer-content | sealed | answering a retried request as the first was answered | `1d` | the fingerprint of the request with the body, ETag and Location of its answer, sealed under the Organization key with the row id as the row |
-| `kernel.idempotency_keys` | `created_at` | operational | clear | - | - | - |
-| `kernel.idempotency_keys` | `expires_at` | operational | clear | - | - | - |
 | `kernel.job_count_changes` | `id` | operational | clear | - | - | - |
 | `kernel.job_count_changes` | `organization_id` | operational | clear | - | - | - |
 | `kernel.job_count_changes` | `scheduled` | operational | clear | - | - | - |

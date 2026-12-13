@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
 )
@@ -66,7 +67,7 @@ func moreCallsA() []call.Call[blobdb.Queries] {
 				return q.AnyActiveHold(ctx, p)
 			}),
 		rowsCall("ClaimPart", func(v call.Values) blobdb.ClaimPartParams {
-			return blobdb.ClaimPartParams{OrgID: v.OrgID(), ID: v.ID(), SessionID: v.ID(), PartNumber: 1, Size: 1, Digest: make([]byte, 32), Etag: "e", Now: at}
+			return blobdb.ClaimPartParams{OrgID: v.OrgID(), ID: v.ID(), SessionID: v.ID(), PartNumber: 1, Size: 1, Checksum: make([]byte, 32), Etag: "e", Now: at}
 		}, func(d *[]string, p blobdb.ClaimPartParams) {
 			call.ID(d, p.OrgID)
 			call.ID(d, p.ID)
@@ -144,13 +145,13 @@ func moreCallsB() []call.Call[blobdb.Queries] {
 			},
 			func(*[]string, int16) {}),
 		rowsCall("SetContentDigest", func(v call.Values) blobdb.SetContentDigestParams {
-			return blobdb.SetContentDigestParams{OrgID: v.OrgID(), ID: v.ID(), ContentDigest: make([]byte, 32)}
+			return blobdb.SetContentDigestParams{OrgID: v.OrgID(), ID: v.ID(), ContentDigestSealed: crypttest.Envelope(), Was: "asserted"}
 		}, func(d *[]string, p blobdb.SetContentDigestParams) { call.ID(d, p.OrgID); call.ID(d, p.ID) },
 			func(ctx context.Context, q *blobdb.Queries, p blobdb.SetContentDigestParams) (int64, error) {
 				return q.SetContentDigest(ctx, p)
 			}),
 		rowsCall("SetPartETag", func(v call.Values) blobdb.SetPartETagParams {
-			return blobdb.SetPartETagParams{OrgID: v.OrgID(), SessionID: v.ID(), PartNumber: 1, Digest: make([]byte, 32), Etag: "e"}
+			return blobdb.SetPartETagParams{OrgID: v.OrgID(), SessionID: v.ID(), PartNumber: 1, Checksum: make([]byte, 32), Etag: "e"}
 		}, func(d *[]string, p blobdb.SetPartETagParams) { call.ID(d, p.OrgID); call.ID(d, p.SessionID) },
 			func(ctx context.Context, q *blobdb.Queries, p blobdb.SetPartETagParams) (int64, error) {
 				return q.SetPartETag(ctx, p)

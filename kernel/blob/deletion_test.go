@@ -11,18 +11,19 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 // runIn runs fn in a transaction of the Organization.
-func runIn(t *testing.T, scope tenancy.Scope, fn func(tx tenancy.Tx) error) error {
-	t.Helper()
-	return tenancy.InOrg(t.Context(), scope, tenancy.Options{}, func(_ context.Context, tx tenancy.Tx) error { return fn(tx) })
+func runIn(w *testWorld, scope tenancy.Scope, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	w.T.Helper()
+	return tenancy.InOrg(w.Ctx(), scope, tenancy.Options{}, fn)
 }
 
 func TestAnObjectNothingRefersToAnyMoreIsCollectedTombstonedAndThenRemoved(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	h := newHolder()
 	o, err := w.TryUpload(ctx, w.A, blob.KindArtifact, content(1000), 0, h)
 	if err != nil {
@@ -33,17 +34,17 @@ func TestAnObjectNothingRefersToAnyMoreIsCollectedTombstonedAndThenRemoved(t *te
 	}
 	// A second holder, then both let go: the object lives until the last has.
 	second := newHolder()
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, second) }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, second) }); err != nil {
 		t.Fatal(err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, o.ID, h) }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, o.ID, h) }); err != nil {
 		t.Fatal(err)
 	}
 	w.Run(w.A, blob.JobCollect, uuid.Nil)
 	if _, err = w.Svc.Get(ctx, w.A, o.ID); err != nil {
 		t.Fatalf("the object went while a holder remained: %v", err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, o.ID, second) }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, o.ID, second) }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = w.Svc.Get(ctx, w.A, o.ID); !errors.Is(err, blob.ErrNotFound) {
@@ -67,22 +68,26 @@ func TestAnObjectNothingRefersToAnyMoreIsCollectedTombstonedAndThenRemoved(t *te
 
 func TestALegalHoldBlocksDeletionAndCollection(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	h := newHolder()
 	o, err := w.TryUpload(ctx, w.A, blob.KindSource, content(100), 0, h)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.PlaceHold(ctx, tx, w.A, o.ID, "case-42", "litigation") }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.Svc.PlaceHold(ctx, tx, w.A, o.ID, hold("case-42"))
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.PlaceHold(ctx, tx, w.A, o.ID, "case-42", "again") }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.Svc.PlaceHold(ctx, tx, w.A, o.ID, hold("case-42"))
+	}); err != nil {
 		t.Errorf("placing the same hold twice: %v", err)
 	}
 	if err = w.Svc.Delete(ctx, w.A, o.ID); !errors.Is(err, blob.ErrHeld) {
 		t.Fatalf("Delete under a hold: %v", err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, o.ID, h) }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, o.ID, h) }); err != nil {
 		t.Fatal(err)
 	}
 	w.Run(w.A, blob.JobCollect, uuid.Nil)
@@ -92,10 +97,14 @@ func TestALegalHoldBlocksDeletionAndCollection(t *testing.T) {
 		t.Fatal("the bytes of an object on hold were removed")
 	}
 	// Releasing the hold lets the collection go on.
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.ReleaseHold(ctx, tx, w.A, o.ID, "case-42") }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.Svc.ReleaseHold(ctx, tx, w.A, o.ID, hold("case-42"))
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.ReleaseHold(ctx, tx, w.A, o.ID, "case-42") }); !errors.Is(err, blob.ErrNotFound) {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.Svc.ReleaseHold(ctx, tx, w.A, o.ID, hold("case-42"))
+	}); !errors.Is(err, blob.ErrNotFound) {
 		t.Errorf("releasing a hold twice: %v", err)
 	}
 	w.Run(w.A, blob.JobCollect, uuid.Nil)
@@ -108,7 +117,7 @@ func TestALegalHoldBlocksDeletionAndCollection(t *testing.T) {
 
 func TestRetentionBlocksDeletionUntilItEnds(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	if _, err := w.Svc.SetPlacement(ctx, w.A, blob.Placement{Kind: blob.KindLog, Store: FSStore, RetentionDays: 30}); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +132,7 @@ func TestRetentionBlocksDeletionUntilItEnds(t *testing.T) {
 	if err = w.Svc.Delete(ctx, w.A, o.ID); !errors.Is(err, blob.ErrRetained) {
 		t.Fatalf("Delete inside the retention: %v", err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, o.ID, h) }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, o.ID, h) }); err != nil {
 		t.Fatal(err)
 	}
 	w.Run(w.A, blob.JobCollect, uuid.Nil) // finds it retained and comes back when the retention ends
@@ -143,7 +152,7 @@ func TestRetentionBlocksDeletionUntilItEnds(t *testing.T) {
 
 func TestDeleteTombstonesAtOnceAndIsRepeatable(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	o := w.Upload(w.A, blob.KindSource, content(100), 0)
 	if err := w.Forget(w.A, o.ID); err != nil {
 		t.Fatal(err)
@@ -157,7 +166,7 @@ func TestDeleteTombstonesAtOnceAndIsRepeatable(t *testing.T) {
 	if _, err := w.Read(w.A, o.ID, 0, -1); !errors.Is(err, blob.ErrNotFound) {
 		t.Errorf("read after Delete: %v", err)
 	}
-	if err := runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, newHolder()) }); !errors.Is(err, blob.ErrNotFound) {
+	if err := runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, newHolder()) }); !errors.Is(err, blob.ErrNotFound) {
 		t.Errorf("a tombstoned object can be linked: %v", err)
 	}
 	w.Clock.Advance(time.Hour)
@@ -169,26 +178,25 @@ func TestDeleteTombstonesAtOnceAndIsRepeatable(t *testing.T) {
 
 func TestAnObjectCanHaveMoreReferencesThanOnceWasTheCap(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
 	o := w.Upload(w.A, blob.KindSource, content(10), 0)
 	var err error
 	for i := 1; i < 1100 && err == nil; i++ {
-		err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, newHolder()) })
+		err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, newHolder()) })
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, newHolder()) }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, newHolder()) }); err != nil {
 		t.Errorf("one more than the old cap of a thousand: %v", err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, blob.Holder{}) }); !errors.Is(err, blob.ErrInvalid) {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, blob.Holder{}) }); !errors.Is(err, blob.ErrInvalid) {
 		t.Errorf("a holder with no name: %v", err)
 	}
 }
 
 func TestObjectsAreImmutableOnceCommitted(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	data := content(500)
 	o := w.Upload(w.A, blob.KindSource, data, 0)
 	// A part sent to a committed session is refused, and the object reads as it was.
@@ -204,10 +212,10 @@ func TestObjectsAreImmutableOnceCommitted(t *testing.T) {
 	}
 }
 
-// checkRemoved checks what the removal of the one object of A leaves: no bytes, no use of the quota, and the two audit records.
+// checkRemoved checks what the removal of the one object of A leaves: no bytes, no use of the quota, and the two entries.
 func checkRemoved(t *testing.T, w *testWorld) {
 	t.Helper()
-	ctx := t.Context()
+	ctx := w.Ctx()
 	w.Settle(w.A)
 	if n := countFiles(t, w.FSDir); n != 0 {
 		t.Errorf("%d files left after the removal", n)
@@ -215,9 +223,9 @@ func checkRemoved(t *testing.T, w *testWorld) {
 	if u, uerr := w.Svc.Usage(ctx, w.A); uerr != nil || u.UsedBytes != 0 || u.UsedObjects != 0 {
 		t.Errorf("usage after the removal: %+v, %v", u, uerr)
 	}
-	want := []string{blob.ActionObjectTombstoned, blob.ActionObjectRemoved}
-	got := w.Audit.Actions(w.A.Organization().ID())
+	want := []entry.Kind{blob.KindObjectTombstoned, blob.KindObjectRemoved}
+	got := w.Ledger.Kinds(t, w.A)
 	if len(got) < 2 || got[len(got)-2] != want[0] || got[len(got)-1] != want[1] {
-		t.Errorf("the last audit records are %v, want %v", got[max(0, len(got)-2):], want)
+		t.Errorf("the last entries are %v, want %v", got[max(0, len(got)-2):], want)
 	}
 }

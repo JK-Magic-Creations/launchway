@@ -134,7 +134,7 @@ func (s *Service) purgeSession(ctx context.Context, scope tenancy.Scope, id uuid
 		if err != nil || n == 0 {
 			return err
 		}
-		return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionSessionPurged, SessionID: id, ObjectID: id})
+		return s.record(ctx, tx, scope, event{kind: KindSessionPurged, object: id})
 	})
 }
 
@@ -241,7 +241,7 @@ func (s *Service) remove(ctx context.Context, scope tenancy.Scope, id uuid.UUID)
 		if err = s.scheduleFold(ctx, tx, scope); err != nil {
 			return err
 		}
-		return s.audit(ctx, tx, scope.Organization().ID(), AuditEvent{Action: ActionObjectRemoved, ObjectID: id, Store: claimed.Store, Size: claimed.Size})
+		return s.record(ctx, tx, scope, event{kind: KindObjectRemoved, object: id, store: claimed.Store, size: claimed.Size})
 	})
 }
 

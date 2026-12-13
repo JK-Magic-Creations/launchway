@@ -18,6 +18,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -25,7 +26,7 @@ import (
 // issue asks for the URL of part n of a client-sealed upload.
 func issue(t *testing.T, w *testWorld, sess blob.Session, n int, sealed []byte) (blob.Grant, error) {
 	t.Helper()
-	return w.Svc.IssueUpload(t.Context(), w.A, sess.ID, n, store.SHA256Hex(sealed), 0)
+	return w.Svc.IssueUpload(w.Ctx(), w.A, sess.ID, n, store.SHA256Hex(sealed), 0)
 }
 
 func TestAPartsDigestIsRecordedOnceAndAReissueWithAnotherDigestIsRefused(t *testing.T) {
@@ -50,7 +51,7 @@ func TestAPartsDigestIsRecordedOnceAndAReissueWithAnotherDigestIsRefused(t *test
 
 func TestAProxiedPartCannotBeSentAgainWithOtherContent(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 500, Holder: newHolder()})
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func TestAProxiedPartCannotBeSentAgainWithOtherContent(t *testing.T) {
 
 func TestTwoRequestsWithDifferentPlaintextForOnePartNeverBothWrite(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	const racers = 6
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 2000, Holder: newHolder()})
 	if err != nil {
@@ -125,7 +126,7 @@ func TestTwoRequestsWithDifferentPlaintextForOnePartNeverBothWrite(t *testing.T)
 
 func TestAUrlCannotChangeWhatIsCommittedOrAddWhatIsAborted(t *testing.T) {
 	w := s3World(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	sess, cs, _ := clientSession(t, w, blob.KindArtifact, 1000, 0)
 	data := content(1000)
 	sealed, err := cs.SealPart(1, data)
@@ -163,7 +164,7 @@ func TestAUrlCannotChangeWhatIsCommittedOrAddWhatIsAborted(t *testing.T) {
 // theURLOfAnAbortedUploadIsDead starts an upload, aborts it, and checks that its URL adds nothing to the store.
 func theURLOfAnAbortedUploadIsDead(t *testing.T, w *testWorld, data []byte) {
 	t.Helper()
-	ctx := t.Context()
+	ctx := w.Ctx()
 	second, cs2, _ := clientSession(t, w, blob.KindArtifact, 1000, 0)
 	sealed2, err := cs2.SealPart(1, data)
 	if err != nil {
@@ -190,9 +191,9 @@ func storeKeyFor(w *testWorld, kind string, id uuid.UUID) string {
 
 func TestConfirmingAPartChecksTheDigestTheStoreReports(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	placeClient(t, w, blob.KindSource, AgentStore)
-	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 300, Holder: newHolder(), Client: true, Envelope: []byte("k")})
+	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 300, Holder: newHolder(), Client: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,11 +222,11 @@ func TestADirectUrlSignsTheContentHeadersAndADownloadIsAnAttachment(t *testing.T
 	w := s3World(t)
 	sess, cs, _ := clientSession(t, w, blob.KindArtifact, 1000, 0)
 	sealed := sendPart(t, w, sess, cs, 1, content(1000))
-	o, err := w.Svc.Commit(t.Context(), w.A, sess.ID)
+	o, err := w.Svc.Commit(w.Ctx(), w.A, sess.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := w.Svc.IssueUpload(t.Context(), w.A, anotherSession(t, w).ID, 1, store.SHA256Hex(sealed), 0)
+	g, err := w.Svc.IssueUpload(w.Ctx(), w.A, anotherSession(t, w).ID, 1, store.SHA256Hex(sealed), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +236,7 @@ func TestADirectUrlSignsTheContentHeadersAndADownloadIsAnAttachment(t *testing.T
 	if !strings.Contains(strings.ToLower(g.URL), "x-amz-signedheaders=") || !strings.Contains(strings.ToLower(g.URL), "content-type") {
 		t.Errorf("the content type is not among the signed headers: %s", g.URL)
 	}
-	dl, err := w.Svc.IssueDownload(t.Context(), w.A, o.ID, 0)
+	dl, err := w.Svc.IssueDownload(w.Ctx(), w.A, o.ID, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +259,7 @@ func TestTheLimitsOnPartsObjectsAndHostedPartsAreEnforcedWhenTheSessionIsMade(t 
 		c.MaxHostedPartSize, c.MaxPartSize, c.MaxObjectSize = 4*blob.ChunkSize, 8*blob.ChunkSize, 20*blob.ChunkSize
 	}})
 	w.PlaceAll(w.A, FSStore)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	for _, c := range []struct {
 		name string
 		p    blob.SessionParams
@@ -283,7 +284,7 @@ func TestTheLimitsOnPartsObjectsAndHostedPartsAreEnforcedWhenTheSessionIsMade(t 
 
 func TestAnUploadThatWasOpenWhenThePolicyChangedIsNotCommittedIntoAForbiddenStore(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	w.PlaceAll(w.A, FSStore)
 	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 100, Holder: newHolder()})
 	if err != nil {
@@ -301,7 +302,7 @@ func TestAnUploadThatWasOpenWhenThePolicyChangedIsNotCommittedIntoAForbiddenStor
 		t.Errorf("a placement that drops a store with an upload in progress: %v", err)
 	}
 	// A change of the rows made by a path that does not look is still not obeyed by the commit.
-	err = runIn(t, w.A, func(tx tenancy.Tx) error {
+	err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error {
 		_, uerr := blobdb.New(tx).UpdatePlacement(ctx, blobdb.UpdatePlacementParams{OrgID: w.A.Organization().ID(), KindName: blob.KindSource, Generation: pl.Generation,
 			Store: SecondFS, AllowedStores: []string{SecondFS}, AllowedRegions: []string{}, SealMode: blob.SealHosted, Now: w.Clock.Now()})
 		return uerr
@@ -316,13 +317,13 @@ func TestAnUploadThatWasOpenWhenThePolicyChangedIsNotCommittedIntoAForbiddenStor
 
 func TestTheSweepEndsAnExpiredSessionAndRemovesAnOverdueTombstoneWhenTheirJobsWereLost(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	h := newHolder()
 	o, err := w.TryUpload(ctx, w.A, blob.KindArtifact, content(500), 0, h)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, o.ID, h) }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, o.ID, h) }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 100, Holder: newHolder()}); err != nil {
@@ -344,7 +345,7 @@ func TestTheSweepEndsAnExpiredSessionAndRemovesAnOverdueTombstoneWhenTheirJobsWe
 
 func TestARequestThatFindsAnObjectLockedByAnotherIsToldBusyAndDoesNotWait(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	h := newHolder()
 	o, err := w.TryUpload(ctx, w.A, blob.KindArtifact, content(100), 0, h)
 	if err != nil {
@@ -362,7 +363,7 @@ func TestARequestThatFindsAnObjectLockedByAnotherIsToldBusyAndDoesNotWait(t *tes
 		})
 	})
 	<-held
-	linkErr := runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, newHolder()) })
+	linkErr := runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Link(ctx, tx, w.A, o.ID, newHolder()) })
 	deleteErr := w.Svc.Delete(ctx, w.A, o.ID)
 	close(release)
 	if err = holder.Wait(ctx); !errors.Is(err, errBackOut) {
@@ -375,7 +376,7 @@ func TestARequestThatFindsAnObjectLockedByAnotherIsToldBusyAndDoesNotWait(t *tes
 
 func TestDeletingAnObjectThatIsReferencedIsRefusedAndNothingIsDropped(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	h := newHolder()
 	o, err := w.TryUpload(ctx, w.A, blob.KindArtifact, content(100), 0, h)
 	if err != nil {
@@ -387,7 +388,7 @@ func TestDeletingAnObjectThatIsReferencedIsRefusedAndNothingIsDropped(t *testing
 	if _, err = w.Svc.Get(ctx, w.A, o.ID); err != nil {
 		t.Errorf("the object is gone: %v", err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, o.ID, h) }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, o.ID, h) }); err != nil {
 		t.Fatal(err)
 	}
 	if err = w.Svc.Delete(ctx, w.A, o.ID); err != nil {
@@ -397,7 +398,7 @@ func TestDeletingAnObjectThatIsReferencedIsRefusedAndNothingIsDropped(t *testing
 
 func TestACacheObjectIsNeverTheOnlyCopyItsSourceCannotGoFirst(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	src := newHolder()
 	source, err := w.TryUpload(ctx, w.A, blob.KindArtifact, content(100), 0, src)
 	if err != nil {
@@ -414,7 +415,7 @@ func TestACacheObjectIsNeverTheOnlyCopyItsSourceCannotGoFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = runIn(t, w.A, func(tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, source.ID, src) }); err != nil {
+	if err = runIn(w, w.A, func(ctx context.Context, tx tenancy.Tx) error { return w.Svc.Unlink(ctx, tx, w.A, source.ID, src) }); err != nil {
 		t.Fatal(err)
 	}
 	if err = w.Svc.Delete(ctx, w.A, source.ID); !errors.Is(err, blob.ErrIsSource) {
@@ -428,9 +429,9 @@ func TestACacheObjectIsNeverTheOnlyCopyItsSourceCannotGoFirst(t *testing.T) {
 
 func TestAClientSealedUploadThatIsNotInTheSealedFormatIsRefusedAtTheCommit(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	ctx := t.Context()
+	ctx := w.Ctx()
 	placeClient(t, w, blob.KindSource, FSStore)
-	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 100, Holder: newHolder(), Client: true, Envelope: []byte("k")})
+	sess, err := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 100, Holder: newHolder(), Client: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +446,7 @@ func TestAClientSealedUploadThatIsNotInTheSealedFormatIsRefusedAtTheCommit(t *te
 
 func TestTheDigestOfPlaintextIsVerifiedForOnePartAndAssertedOtherwise(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	data := content(700)
 	sum := store.SHA256Hex(data)
 	raw := make([]byte, 32)
@@ -463,12 +464,15 @@ func TestTheDigestOfPlaintextIsVerifiedForOnePartAndAssertedOtherwise(t *testing
 		t.Fatal(err)
 	}
 	o := w.Upload(w.A, blob.KindSource, data, 0)
-	if o.ContentDigestState != "verified" || hexOf(o.ContentDigest) != sum {
-		t.Errorf("the digest of the content: %s %x", o.ContentDigestState, o.ContentDigest)
+	if o.ContentCheck != "verified" {
+		t.Errorf("the digest of the content is %s", o.ContentCheck)
+	}
+	if got := sealedDigest(t, w, w.A, o.ID); hexOf(got) != sum {
+		t.Errorf("the digest kept for the content is %x", got)
 	}
 	multi := w.Upload(w.A, blob.KindSource, content(3*blob.ChunkSize), 2*blob.ChunkSize)
-	if multi.ContentDigestState != "none" {
-		t.Errorf("an object of several parts with no assertion: %q", multi.ContentDigestState)
+	if multi.ContentCheck != "none" {
+		t.Errorf("an object of several parts with no assertion: %q", multi.ContentCheck)
 	}
 }
 
@@ -476,7 +480,7 @@ func hexOf(b []byte) string { return hex.EncodeToString(b) }
 
 func TestTheReconcilerRemovesBytesNoRowNamesAndOnlyWhenTheyAreOldEnough(t *testing.T) {
 	w := newWorld(t)
-	ctx := t.Context()
+	ctx := w.Ctx()
 	kept := w.Upload(w.A, blob.KindSource, content(300), 0)
 	// The object a row names is old by the service's clock too (its file was written by the real clock, which is not the fake's).
 	if err := os.Chtimes(filepath.Join(w.FSDir, theStoredObject(t, w.FSDir)), w.Clock.Now(), w.Clock.Now()); err != nil {
@@ -518,4 +522,26 @@ func TestTheReconcilerRemovesBytesNoRowNamesAndOnlyWhenTheyAreOldEnough(t *testi
 	if _, err := w.Svc.Get(ctx, w.A, kept.ID); err != nil {
 		t.Errorf("the object a row names was touched: %v", err)
 	}
+}
+
+// sealedDigest opens the digest of the plaintext an object keeps sealed: the database holds it only sealed.
+func sealedDigest(t *testing.T, w *testWorld, scope tenancy.Scope, id uuid.UUID) []byte {
+	t.Helper()
+	col, err := crypt.SealedColumn("kernel.blob_objects", "content_digest_sealed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []byte
+	err = tenancy.InOrg(w.Ctx(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		row, gerr := blobdb.New(tx).GetObject(ctx, blobdb.GetObjectParams{OrgID: scope.Organization().ID(), ID: id})
+		if gerr != nil {
+			return gerr
+		}
+		out, gerr = w.Keys.Open(ctx, tx, scope, col, id, row.ContentDigestSealed)
+		return gerr
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
