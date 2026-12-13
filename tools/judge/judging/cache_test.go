@@ -1,0 +1,157 @@
+package judging
+
+import (
+	"bytes"
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/database"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/gate"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/sandbox"
+)
+
+// recorder is the host sandbox, keeping every Spec it ran.
+type recorder struct {
+	hostSandbox
+	mu    *sync.Mutex
+	specs *[]sandbox.Spec
+}
+
+func (r recorder) Run(ctx context.Context, spec sandbox.Spec) (sandbox.Result, error) {
+	r.mu.Lock()
+	*r.specs = append(*r.specs, spec)
+	r.mu.Unlock()
+	return r.hostSandbox.Run(ctx, spec)
+}
+
+// judgeWith runs the judge over repo with the cache, and returns the status, the output and the Specs it ran.
+func judgeWith(t *testing.T, repo, cache string) (int, string, []sandbox.Spec) {
+	t.Helper()
+	caches, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var specs []sandbox.Spec
+	c := Config{BaseRef: "refs/heads/main", Dir: repo, Cache: cache, GoRoot: goRoot(t),
+		Archives: filepath.Join(caches, "launchway-judge", "toolchain-dl"), Bwrap: "bwrap"}
+	d := deps{stopCtx: t.Context(), sandbox: func(_ context.Context, scratch string) (sandbox.Sandbox, error) {
+		return recorder{hostSandbox: hostSandbox{scratch: scratch}, mu: &sync.Mutex{}, specs: &specs}, nil
+	}, database: func(sandbox.Sandbox, string) database.Starter { return nil }}
+	var out bytes.Buffer
+	status := judge(t.Context(), c, d, newOutput(&out, &out))
+	return status, out.String(), specs
+}
+
+func newCache(t *testing.T) string {
+	t.Helper()
+	cache := filepath.Join(t.TempDir(), "cache")
+	t.Cleanup(func() {
+		if err := sandbox.RemoveAll(cache); err != nil {
+			t.Error(err)
+		}
+	})
+	return cache
+}
+
+// In the bootstrap the change's own Makefile builds the tools and warms the build cache: nothing it writes may be kept
+// where a later run would trust it. Only the toolchain copy, checked by hash before every use, stays in the cache.
+func TestABootstrapLeavesNothingALaterRunTrusts(t *testing.T) {
+	testlib.NeedTool(t, "make")
+	cache := newCache(t)
+	repo := fixture(t, map[string]string{"scripts/ci/judge.sh": ""})
+	commit(t, repo, map[string]string{"scripts/ci/judge.sh": "exit 0\n"})
+	if status, out, _ := judgeWith(t, repo, cache); status != 3 {
+		t.Fatalf("status %d, want 3:\n%s", status, out)
+	}
+	entries, err := os.ReadDir(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() != "goroot" {
+			t.Errorf("the bootstrap left %s in the cache", e.Name())
+		}
+	}
+}
+
+// A tool store that changed after it was made is refused, not used.
+func TestAToolStoreChangedSinceItWasMadeIsRefused(t *testing.T) {
+	testlib.NeedTool(t, "make")
+	cache := newCache(t)
+	repo := fixture(t, nil)
+	commit(t, repo, map[string]string{"app.txt": "two\n"})
+	if status, out, _ := judgeWith(t, repo, cache); status != 0 {
+		t.Fatalf("status %d, want 0:\n%s", status, out)
+	}
+	var tool string
+	err := filepath.WalkDir(cache, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Name() == "x" && strings.Contains(p, string(filepath.Separator)+"tools"+string(filepath.Separator)) {
+			tool = p
+		}
+		return err
+	})
+	if err != nil || tool == "" {
+		t.Fatalf("no tool in the cache: %v", err)
+	}
+	if err := os.WriteFile(tool, []byte("tampered\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, out, _ := judgeWith(t, repo, cache)
+	if status != 1 || !strings.Contains(out, "changed since it was made") {
+		t.Fatalf("status %d, want 1 and the changed store named:\n%s", status, out)
+	}
+}
+
+// The module cache the gate tools and the warm build cache are built with is the run's own, never one kept from an
+// earlier run: Go does not check a module it has extracted again, so a kept one could hold changed sources.
+func TestTheToolModulesAreTheRunsOwn(t *testing.T) {
+	testlib.NeedTool(t, "make")
+	cache := newCache(t)
+	repo := fixture(t, nil)
+	commit(t, repo, map[string]string{"app.txt": "two\n"})
+	status, out, specs := judgeWith(t, repo, cache)
+	if status != 0 {
+		t.Fatalf("status %d, want 0:\n%s", status, out)
+	}
+	builds := 0
+	for _, s := range specs {
+		if s.Program != "make" || !slices.Contains(s.Args, "tools") && !slices.Contains(s.Args, "warm") || slices.Contains(s.Args, "-n") {
+			continue
+		}
+		builds++
+		for _, m := range s.Mounts {
+			rel, err := filepath.Rel(cache, m.Source)
+			if m.Target == gate.ModCache && (err != nil || !strings.HasPrefix(rel, "state.")) {
+				t.Errorf("make %v ran with the module cache %s, which is not the run's own", s.Args, m.Source)
+			}
+		}
+	}
+	if builds != 2 {
+		t.Errorf("%d builds, want make tools and make warm", builds)
+	}
+}
+
+// Two repositories judged with one cache share no tool store, module cache or build cache: one repository's trusted
+// steps run its own base's code, which the other has no reason to trust.
+func TestTwoRepositoriesShareNoCache(t *testing.T) {
+	testlib.NeedTool(t, "make")
+	cache := newCache(t)
+	for range 2 {
+		repo := fixture(t, nil)
+		commit(t, repo, map[string]string{"app.txt": "two\n"})
+		if status, out, _ := judgeWith(t, repo, cache); status != 0 {
+			t.Fatalf("status %d, want 0:\n%s", status, out)
+		}
+	}
+	repos, err := os.ReadDir(filepath.Join(cache, "repos"))
+	if err != nil || len(repos) != 2 {
+		t.Fatalf("got %d directories of repositories, want 2: %v", len(repos), err)
+	}
+}

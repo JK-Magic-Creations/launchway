@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -152,21 +153,82 @@ func cached(dir string, build func(tmp string) error) error {
 	return nil
 }
 
-// trustedSteps builds the gate tools and the warm build cache from the rules revision (kept in the cache, keyed by
-// what they are built from), reads its gate list, and fills the module cache of the runs.
+// ErrCacheChanged is a directory of the cache whose files are not what they were when it was made.
+var ErrCacheChanged = errors.New("a directory of the judge's cache changed since it was made")
+
+// kept is where the judge keeps what its trusted steps make, for later runs: a directory per repository, so that no
+// repository's steps make what another's runs trust. In the bootstrap the change's own Makefile runs those steps, so
+// what they make is the run's alone and goes with its state.
+func (j *judgement) kept() (string, error) {
+	if j.bootstrap {
+		return filepath.Join(j.state, "kept"), nil
+	}
+	dir, err := filepath.Abs(j.c.Dir)
+	if err != nil {
+		return "", err
+	}
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(dir))
+	return filepath.Join(j.c.Cache, "repos", hex.EncodeToString(sum[:16])), nil
+}
+
+// cachedTree is cached for a directory whose tree hash is recorded when it is made and checked before every use: the
+// tree is dir/tree, and a tree that differs from its record is never used.
+func cachedTree(dir string, build func(tree string) error) (string, error) {
+	tree := filepath.Join(dir, "tree")
+	err := cached(dir, func(tmp string) error {
+		if err := os.Mkdir(filepath.Join(tmp, "tree"), 0o700); err != nil {
+			return err
+		}
+		if err := build(filepath.Join(tmp, "tree")); err != nil {
+			return err
+		}
+		sum, err := toolchain.TreeHash(filepath.Join(tmp, "tree"))
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(tmp, "tree.hash"), []byte(sum), 0o600)
+	})
+	if err != nil {
+		return "", err
+	}
+	want, err := os.ReadFile(filepath.Join(dir, "tree.hash"))
+	if err != nil {
+		return "", err
+	}
+	got, err := toolchain.TreeHash(tree)
+	if err != nil {
+		return "", err
+	}
+	if got != string(want) {
+		return "", fmt.Errorf("%w: %s", ErrCacheChanged, dir)
+	}
+	return tree, nil
+}
+
+// trustedSteps builds the gate tools and the warm build cache from the rules revision (kept, keyed by what they are
+// built from, and checked against the hash recorded when they were made), reads its gate list, and fills the module
+// cache of the runs. The module cache the tools and the warm cache are built with is the run's own: modules come from
+// the proxy and are checked against go.sum, or the checksum database, as they are extracted.
 func (j *judgement) trustedSteps(ctx context.Context) error {
 	t := j.trusted(j.tree(j.revAll(j.rulesrev)))
-	toolsMods := filepath.Join(j.c.Cache, "tools-gomod")
-	if err := os.MkdirAll(toolsMods, 0o700); err != nil {
+	kept, err := j.kept()
+	if err != nil {
+		return err
+	}
+	toolsMods := filepath.Join(j.state, "tools-gomod")
+	if err := os.Mkdir(toolsMods, 0o700); err != nil {
 		return err
 	}
 	key, err := j.cacheKey(ctx, "Makefile", "scripts", "tools", "go.mod", "go.sum")
 	if err != nil {
 		return err
 	}
-	j.setup.store = filepath.Join(j.c.Cache, "tools", key)
 	j.o.say("the gate tools (a trusted step, before any code of the change runs)")
-	if err = cached(j.setup.store, func(tmp string) error { return t.Tools(ctx, tmp, toolsMods) }); err != nil {
+	j.setup.store, err = cachedTree(filepath.Join(kept, "tools", key), func(tree string) error { return t.Tools(ctx, tree, toolsMods) })
+	if err != nil {
 		return err
 	}
 	if j.setup.storeHash, err = toolchain.TreeHash(j.setup.store); err != nil {
@@ -179,9 +241,11 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	j.setup.warm = filepath.Join(j.c.Cache, "gocache-warm", warmKey)
 	j.o.say("warming the build cache (a trusted step)")
-	if err := cached(j.setup.warm, func(tmp string) error { return t.Warm(ctx, j.setup.store, tmp, toolsMods) }); err != nil {
+	j.setup.warm, err = cachedTree(filepath.Join(kept, "gocache-warm", warmKey), func(tree string) error {
+		return t.Warm(ctx, j.setup.store, tree, toolsMods)
+	})
+	if err != nil {
 		return err
 	}
 	j.setup.modules = filepath.Join(j.state, "modcache")
