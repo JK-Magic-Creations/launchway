@@ -17,7 +17,8 @@ export GOTOOLCHAIN := $(or $(shell sh scripts/ci/toolchain.sh print),$(error no 
 # The gates, in the order `make check` runs them: the quick ones first, then the tests.
 # One explicit limit for every `go test` of a gate: a hang still fails, but not at a ten-minute default that a loaded machine can reach.
 GO_TEST_TIMEOUT := 30m
-GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets test
+# The web-* gates check the web application under web/; each one is a program in web/gates.
+GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets web-format web-lint web-types web-unused web-test web-build web-dependencies web-e2e test
 # The gates that run once a day on main, not on every change (they take minutes, and the judge already runs on every change; the
 # test of a real object store needs a service the daily run is given).
 DAILY_GATES := judge-e2e real-store
@@ -219,6 +220,35 @@ licenses: $(STAMPS)/go-licenses-$(GO_LICENSES_VERSION)-$(GOTOOLCHAIN)
 
 secrets: $(STAMPS)/gitleaks-$(GITLEAKS_VERSION)-$(GOTOOLCHAIN)
 	sh scripts/security/secrets.sh
+
+# The web gates. scripts/web/gate.sh runs the pinned Node (the one on PATH if it is that exact release, else a pinned download with
+# a pinned SHA-256), installs the locked packages into bin/web with no install scripts, and runs web/gates/NAME.ts. Each gate first
+# proves on its fixtures (web/gates/fixtures) that it refuses what it must refuse, then checks the application.
+web-format:
+	sh scripts/web/gate.sh format
+
+web-lint:
+	sh scripts/web/gate.sh lint
+
+web-types:
+	sh scripts/web/gate.sh types
+
+web-unused:
+	sh scripts/web/gate.sh unused
+
+web-test:
+	sh scripts/web/gate.sh test
+
+web-build:
+	sh scripts/web/gate.sh build
+
+web-dependencies:
+	sh scripts/web/gate.sh dependencies
+
+# The browser smoke test of the built application. It needs a Chromium: the one of WEB_CHROME, else the one playwright-core finds
+# in its browser directory. It downloads none.
+web-e2e:
+	sh scripts/web/gate.sh e2e
 
 # Every test (except tools/archtest and tools/migcheck, which the arch gate runs) under the race detector, then the
 # coverage floor of quality/rules.json: no package below it.

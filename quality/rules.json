@@ -27,7 +27,14 @@
     "kernel/wait/wait_test.go",
     "api/released.yaml",
     "api/approved-breaks.json",
-    "docs/gates.md"
+    "docs/gates.md",
+    "web/package.json",
+    "web/package-lock.json",
+    "web/biome.json",
+    "web/tsconfig.json",
+    "web/vite.config.ts",
+    "web/security-headers.json",
+    "web/gates/"
   ],
   "bans": [
     {"id": "sleep", "kind": "ref", "targets": ["time.Sleep", "syscall.Nanosleep"], "scope": "all", "home": ["kernel/wait"], "reason": "a bare sleep cannot be cancelled and hides a missing event", "use": "wait.For in kernel/wait, which takes a context and a reason"},
