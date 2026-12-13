@@ -66,7 +66,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check check-browser prepush daily judge tools web-tools toolchain warm gates generate data-inventory kernel-ci-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -87,6 +87,7 @@ help:
 	@echo "make bench-jobs   the absolute figures of the job queue (jobs a second), against the recorded ones; not part of make check"
 	@echo "make bench-api    the benchmarks of the API framework that are too slow for make check (the rate limiter at a million keys)"
 	@echo "make judge     the judge against local main: the gates of main over main's protected files and this change's others"
+	@echo "make judge-go  the judge in Go, built from main's commit, against local main"
 	@echo "make tools     install the pinned tools into bin/tools"
 	@echo "make GATE      one gate, for any GATE above"
 	@echo "make timing    the periodic check of time of the expression package (every wall-clock bound, and the time of every function); not a gate"
@@ -172,6 +173,11 @@ tidy:
 # the pipeline calls the script directly and reads the status itself.
 judge:
 	@sh scripts/ci/judge.sh refs/heads/main; status=$$?; echo "judge: the script's exit status is $$status"; exit $$status
+
+# The judge in Go (tools/judge), built from main's commit, never from this checkout, and run against main
+# (scripts/ci/judge-go.sh). It prints the judge's exit status last, as `judge` does.
+judge-go:
+	@sh scripts/ci/judge-go.sh refs/heads/main; status=$$?; echo "judge-go: the judge's exit status is $$status"; exit $$status
 
 # The judge itself, end to end, on a fresh clone: a README change passes (exit 0), a protected change needs the
 # owner (exit 3). It is a daily gate (DAILY_GATES): not in `make check`, not in the pipeline of a change.
