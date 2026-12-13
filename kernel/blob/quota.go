@@ -2,7 +2,6 @@ package blob
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -32,23 +31,29 @@ type reservation struct {
 	objects []int64
 }
 
-// ensureQuota makes the slices and the totals of the Organization the first time it takes any. Two requests that do it at the
-// same time do not wait for one another: one takes an advisory lock without waiting and the other is told ErrBusy.
+// ensureQuota makes the slices and the totals of the Organization the first time it takes any. The totals are inserted first: of
+// two requests that do it at the same time, the second waits at the unique key of the totals for the first to end (once in the
+// life of an Organization, and for no longer than the lock timeout of the connection), then inserts nothing and records nothing.
 func (s *Service) ensureQuota(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx, scope tenancy.Scope) error {
 	org := scope.Organization().ID()
 	n, err := q.QuotaIsSet(ctx, org)
 	if err != nil || n >= SliceCount {
 		return err
 	}
-	if locked, lerr := q.TryLockSetup(ctx, org.String()); lerr != nil || !locked {
-		return errors.Join(lerr, fmt.Errorf("%w: another request is making the quota of the Organization", ErrBusy))
+	id, err := newID()
+	if err != nil {
+		return err
+	}
+	made, err := q.InsertTotals(ctx, blobdb.InsertTotalsParams{OrgID: org, ID: id})
+	if err != nil {
+		return err
 	}
 	limit, err := tenancy.Limit(ctx, tx, scope, tenancy.LimitStorageBytes)
 	if err != nil {
 		return fmt.Errorf("reading the storage limit: %w", err)
 	}
 	for i := range int64(SliceCount) {
-		id, ierr := newID()
+		sid, ierr := newID()
 		if ierr != nil {
 			return ierr
 		}
@@ -56,16 +61,12 @@ func (s *Service) ensureQuota(ctx context.Context, q *blobdb.Queries, tx tenancy
 		if i == 0 {
 			bytes, objects = limit-bytes*(SliceCount-1), s.cfg.MaxObjectsPerOrg-objects*(SliceCount-1)
 		}
-		if ierr = q.InsertSlice(ctx, blobdb.InsertSliceParams{OrgID: org, ID: id, Slice: int16(i), FreeBytes: bytes, FreeObjects: objects}); ierr != nil {
+		if ierr = q.InsertSlice(ctx, blobdb.InsertSliceParams{OrgID: org, ID: sid, Slice: int16(i), FreeBytes: bytes, FreeObjects: objects}); ierr != nil {
 			return ierr
 		}
 	}
-	id, err := newID()
-	if err != nil {
-		return err
-	}
-	if err = q.InsertTotals(ctx, blobdb.InsertTotalsParams{OrgID: org, ID: id}); err != nil {
-		return err
+	if made == 0 {
+		return nil
 	}
 	return s.record(ctx, tx, scope, event{kind: KindQuotaCreated, size: limit})
 }

@@ -990,7 +990,7 @@ func (q *Queries) InsertSlice(ctx context.Context, arg InsertSliceParams) error 
 	return err
 }
 
-const insertTotals = `-- name: InsertTotals :exec
+const insertTotals = `-- name: InsertTotals :execrows
 INSERT INTO kernel.blob_quota_totals (org_id, id, used_bytes, used_objects, held_bytes, held_objects)
 VALUES ($1, $2, 0, 0, 0, 0) ON CONFLICT (org_id) DO NOTHING
 `
@@ -1000,9 +1000,14 @@ type InsertTotalsParams struct {
 	ID    uuid.UUID
 }
 
-func (q *Queries) InsertTotals(ctx context.Context, arg InsertTotalsParams) error {
-	_, err := q.db.Exec(ctx, insertTotals, arg.OrgID, arg.ID)
-	return err
+// The totals of an Organization the first time it takes any quota: the one request that inserts them makes the slices; another at
+// the same moment waits for it at the unique key and inserts nothing.
+func (q *Queries) InsertTotals(ctx context.Context, arg InsertTotalsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertTotals, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const isSuspended = `-- name: IsSuspended :one
@@ -2021,18 +2026,6 @@ func (q *Queries) TouchTotalsForSync(ctx context.Context, arg TouchTotalsForSync
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const tryLockSetup = `-- name: TryLockSetup :one
-SELECT pg_try_advisory_xact_lock(hashtextextended($1::text, 7)) AS locked
-`
-
-// Takes the lock that serialises the first making of an Organization's quota rows; false when another request holds it.
-func (q *Queries) TryLockSetup(ctx context.Context, orgID string) (bool, error) {
-	row := q.db.QueryRow(ctx, tryLockSetup, orgID)
-	var locked bool
-	err := row.Scan(&locked)
-	return locked, err
 }
 
 const updatePlacement = `-- name: UpdatePlacement :execrows

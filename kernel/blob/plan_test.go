@@ -137,7 +137,7 @@ func seedQuota(ctx context.Context, q *blobdb.Queries, org uuid.UUID, now time.T
 			return err
 		}
 	}
-	if err := q.InsertTotals(ctx, blobdb.InsertTotalsParams{OrgID: org, ID: uuid.New()}); err != nil {
+	if _, err := q.InsertTotals(ctx, blobdb.InsertTotalsParams{OrgID: org, ID: uuid.New()}); err != nil {
 		return err
 	}
 	return q.InsertPlacement(ctx, blobdb.InsertPlacementParams{OrgID: org, ID: uuid.New(), KindName: "plan", Store: FSStore, AllowedStores: []string{FSStore}, AllowedRegions: []string{}, SealMode: "hosted", Now: now})

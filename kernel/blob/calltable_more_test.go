@@ -166,7 +166,5 @@ func moreCallsB() []call.Call[blobdb.Queries] {
 			func(ctx context.Context, q *blobdb.Queries, p blobdb.StoreHoldsOpenSessionsParams) (bool, error) {
 				return q.StoreHoldsOpenSessions(ctx, p)
 			}),
-		oneCall("TryLockSetup", func(v call.Values) string { return v.OrgID().String() }, func(d *[]string, p string) { call.Text(d, p) },
-			func(ctx context.Context, q *blobdb.Queries, p string) (bool, error) { return q.TryLockSetup(ctx, p) }),
 	}
 }

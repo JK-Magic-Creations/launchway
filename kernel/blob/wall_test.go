@@ -79,7 +79,10 @@ func seedBlob(ctx context.Context, q *blobdb.Queries, known *parents, org uuid.U
 		func() error {
 			return q.InsertSlice(ctx, blobdb.InsertSliceParams{OrgID: org, ID: uuid.New(), Slice: 0, FreeBytes: 100, FreeObjects: 10})
 		},
-		func() error { return q.InsertTotals(ctx, blobdb.InsertTotalsParams{OrgID: org, ID: uuid.New()}) },
+		func() error {
+			_, err := q.InsertTotals(ctx, blobdb.InsertTotalsParams{OrgID: org, ID: uuid.New()})
+			return err
+		},
 		func() error {
 			return q.InsertChange(ctx, blobdb.InsertChangeParams{OrgID: org, ID: uuid.New(), DFreeBytes: 1, Now: at})
 		},

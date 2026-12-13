@@ -152,7 +152,9 @@ SELECT count(*)::bigint AS slices FROM kernel.blob_quota_slices WHERE org_id = @
 INSERT INTO kernel.blob_quota_slices (org_id, id, slice, free_bytes, free_objects)
 VALUES (@org_id, @id, @slice, @free_bytes, @free_objects) ON CONFLICT (org_id, slice) DO NOTHING;
 
--- name: InsertTotals :exec
+-- name: InsertTotals :execrows
+-- The totals of an Organization the first time it takes any quota: the one request that inserts them makes the slices; another at
+-- the same moment waits for it at the unique key and inserts nothing.
 INSERT INTO kernel.blob_quota_totals (org_id, id, used_bytes, used_objects, held_bytes, held_objects)
 VALUES (@org_id, @id, 0, 0, 0, 0) ON CONFLICT (org_id) DO NOTHING;
 
@@ -284,10 +286,6 @@ RETURNING s.slice;
 -- The fold's second choice when every slice is held: it waits (bounded by the lock timeout of the connection) for one slice.
 UPDATE kernel.blob_quota_slices SET free_bytes = free_bytes + @d_free_bytes, free_objects = free_objects + @d_free_objects
 WHERE org_id = @org_id AND slice = @slice;
-
--- name: TryLockSetup :one
--- Takes the lock that serialises the first making of an Organization's quota rows; false when another request holds it.
-SELECT pg_try_advisory_xact_lock(hashtextextended(@org_id::text, 7)) AS locked;
 
 -- name: HasCacheDependents :one
 SELECT EXISTS (SELECT 1 FROM kernel.blob_objects o WHERE o.org_id = @org_id AND o.source_object_id = sqlc.arg(object_id)::uuid AND o.state = 'live') AS has;
