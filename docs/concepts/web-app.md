@@ -33,6 +33,7 @@ Today the application has:
 - a person's way in: accepting an invitation (`/join`), signing in to an Organization by its slug, and recovering with a code from the host;
 - inside an Organization: its members and their roles, where an Owner gives roles; its [audit trail](trail-pages.md), for a member whose role reads it; and the person's account (passkeys, sessions, and the way back in);
 - the operator's [installation trail](trail-pages.md): the work done on the installation itself;
+- the [API explorer](api-explorer.md): every operation of the contract the server serves, each at its own address, with a form that sends it with the browser's session;
 - a page for an unknown address, and a page shown in place of a page that failed.
 
 See [The operator's first run and account](../development/operator-account.md), [Create an Organization](../development/create-an-organization.md) and [First run of an Owner](../development/owner-first-run.md).

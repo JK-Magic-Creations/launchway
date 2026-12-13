@@ -28,6 +28,7 @@ A reference page holds tables, one row for each identifier, each with its source
 | An operation of the audit trail or of the installation's trail, its parameters and answers | [Audit trail operations](audit-trail.md) | `kernel/records/trail/contract.yaml`. |
 | A kind, default, error, ledger entry or job of blob storage | [Blob storage reference](blob.md) | `kernel/blob`. |
 | An operation, route class, stream field or contract extension | [API contract](api-contract.md) | `kernel/api/core.yaml` and `api/openapi.yaml`. |
+| An address, control, state or constant of the API explorer | [Using the API explorer](api-explorer.md) | `web/src/pages/explorer`. |
 | A function or a limit of the expression language | [Expressions](expressions.md) | Tables generated from the code and checked by `TestReferenceInTheDocumentIsCurrent`. |
 | Whether a capability of the original Launchway is kept, improved or replaced, and where it is specified | [Feature ledger](feature-ledger.md) | The original's code and design, written by hand; planned rows describe no working software. |
 

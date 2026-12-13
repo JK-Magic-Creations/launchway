@@ -101,6 +101,10 @@
           "title": "Web application"
         },
         {
+          "slug": "concepts/api-explorer",
+          "title": "API explorer"
+        },
+        {
           "slug": "concepts/operator-access",
           "title": "Operator access"
         },
@@ -471,6 +475,10 @@
         {
           "slug": "reference/api-contract",
           "title": "API contract"
+        },
+        {
+          "slug": "reference/api-explorer",
+          "title": "Using the API explorer"
         },
         {
           "slug": "reference/operator-access",

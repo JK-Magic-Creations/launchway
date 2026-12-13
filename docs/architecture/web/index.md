@@ -10,13 +10,13 @@ question: "How is the web application structured, and how does a page get data?"
 **Question.** How is the web application structured, and how does a page get data?
 
 **Up:** [Web application](../../concepts/web-app.md)  
-**Down:** [Web structure](../../internals/web/structure.md) · [Web security](security.md) · [Add a web page](../../development/add-a-web-page.md)
+**Down:** [Web structure](../../internals/web/structure.md) · [Web security](security.md) · [Add a web page](../../development/add-a-web-page.md) · [Using the API explorer](../../reference/api-explorer.md)
 
 ## Problem and scope
 
 The platform needs a browser interface that shows the server's real state and that holds the same standard as the server: no invented data, every error explained, every page usable by keyboard and screen reader.
 
-In scope: the frame of the application, the registry of pages, the client of the API, the operator's session and passkey ceremonies, the kit of interface parts, the pages of the core and the trail pages. Out of scope: the security policy ([Web security](security.md)) and the gates ([Web gates](../../development/gates/web-gates.md)).
+In scope: the frame of the application, the registry of pages, the client of the API, the operator's session and passkey ceremonies, the kit of interface parts, the pages of the core, the trail pages and the [API explorer](../../concepts/api-explorer.md). Out of scope: the security policy ([Web security](security.md)) and the gates ([Web gates](../../development/gates/web-gates.md)).
 
 ## Invariants
 
@@ -39,6 +39,10 @@ In scope: the frame of the application, the registry of pages, the client of the
 | WEB-16 | A search of a trail sends at most one filter, and is kept in the address: the filter and the window are read from it, so Back and a shared link return the same search. A filter the address names that the server would refuse (an id that is not a UUID, a kind that is not a kind's name), a second filter, an unknown window and a moment that is not a time are dropped, never sent; an id is sent in lower case. A kind is sent only once the trail's catalog lists it: a kind it does not list is said, not searched (when the catalog cannot be read, the server is left to refuse it). A window whose end is not after its start is refused on its field. While one filter is filled in, the others are turned off, and each says why; clearing it searches again without it. | `parseSearch`, `searchAddress` in `web/src/pages/trail/search.ts`, `SearchForm` in `web/src/pages/trail/TrailView.tsx` | `web/src/pages/trail/search.test.ts`, `web/src/pages/trail.test.tsx`, gate `web-e2e` |
 | WEB-17 | A trail is read newest first with the cursor the page before gave. A search's window is fixed when the search starts: what it sends is worked out once, with its address, and every page of it, the first and each older one, sends exactly that. Each page shows the server's `settled_before`, in the reader's zone, and `searchable_from` in UTC. Every time is written to the second with its zone named, and an opened entry shows both its times in UTC too. An entry's private fields are shown as sealed, never opened. | `TrailView` and `List` in `web/src/pages/trail/TrailView.tsx`, `Time` in `web/src/kit/Time.tsx` | `web/src/pages/trail.test.tsx`, gate `web-e2e` |
 | WEB-18 | After a search the person started (the form, clearing the filter, a link that narrows it, or Back), the focus moves to the results' heading once they are read, and a live region says what the search found. Opening the page leaves the focus where the frame puts it. | `TrailView` in `web/src/pages/trail/TrailView.tsx` | `web/src/pages/trail.test.tsx`, gate `web-e2e` |
+| WEB-19 | The API explorer lists the operations of the contract the server answers `getContract` with, read when the page opens; the bundle holds no copy of the contract and no list of operations. It sends an operation only through `exchange`, which takes the method and address from the generated contract, and only an operation that `callable` names. | `readReference` in `web/src/pages/explorer/reference.ts`, `exchange` and `callable` in `web/src/api/http.ts`; gate `web-build` (no text of the contract's examples in the bundle) | `web/src/pages/explorer/reference.test.ts`, `web/src/pages/explorer/explorer.test.tsx`, `web/src/api/http.test.ts`, gate `web-e2e` |
+| WEB-20 | The explorer sends a change only after a question that names its operation id, from the button that names it; closing the question sends nothing. A stream, a step of a passkey ceremony and an operation that sets the session's cookies are never sent from it. | `Confirm` in `web/src/pages/explorer/TryIt.tsx`, `whyNot` in `web/src/pages/explorer/request.ts`, `tryIt` in `web/src/pages/explorer/tryIt.ts` | `web/src/pages/explorer/explorer.test.tsx`, `web/src/pages/explorer/request.test.ts`, `web/src/pages/explorer/tryIt.test.ts`, gate `web-e2e` |
+| WEB-21 | The explorer sends with the browser's session under the same rules as every call (`asSession`: step-up, an ended session, a change refused from this address); it asks for no token, and the command it shows carries no cookie or credential. | `asSession` in `web/src/access/operatorCall.ts`, `curl` in `web/src/pages/explorer/request.ts` | `web/src/pages/explorer/tryIt.test.ts`, `web/src/pages/explorer/request.test.ts`, `web/src/pages/explorer/explorer.test.tsx` |
+| WEB-22 | The explorer shows each answer whole: status, request id, readable headers and body, the first 65,536 characters of a longer body with the whole as a download, and each violation of a refusal on the field it names. | `web/src/pages/explorer/Answer.tsx`, `placeViolations` in `web/src/pages/explorer/request.ts` | `web/src/pages/explorer/explorer.test.tsx`, `web/src/pages/explorer/request.test.ts` |
 | WEB-11 | An operation that answers `step_up_required` asks once for the passkey of whoever's session sent it, operator or person, in one dialog shared by every page, and is sent once more after the passkey check; closing the dialog changes nothing. A request that arrives just after a confirmation does not open a second dialog, and the session is read again after it. The passkey of one kind of account never confirms for the other: an ask for the other kind waits until the open one is answered. | `operatorCall` and `memberCall` in `web/src/access/operatorCall.ts`, `web/src/access/stepUp.ts`, `web/src/access/StepUpDialog.tsx` | `web/src/access/access.test.ts`, `web/src/access/member.test.tsx`, `web/src/pages/operator/account.test.tsx`, gate `web-e2e` |
 
 ## Components
@@ -54,12 +58,15 @@ In scope: the frame of the application, the registry of pages, the client of the
 | Passkeys in the browser | `web/src/webauthn/` | `register` and `assert`: the options of the contract to the browser's credentials and back, in strict base64url without padding; each refusal of the browser as a `PasskeyError` with plain words. |
 | The sessions | `web/src/access/` | The operator's session and a person's, each as the server answers it; the ceremonies of each; `operatorCall` and `memberCall`, which send the header against cross-site requests, ask for step-up and notice a session that ended; the path back after sign-in; how a refusal is worded. |
 | The kit | `web/src/kit/` | Design tokens and the parts the pages use. |
+| The API explorer | `web/src/pages/explorer/` | The served contract read into operations by part (`reference.ts`); the form, the request and the command made from an operation (`request.ts`); the send (`tryIt.ts`); the list, the operation's page and the answer. |
 | The pages of the core | `web/src/pages/` | The pages in the table below, the Not found page and the failure page. |
 
 | Page | Address | Reads |
 |---|---|---|
 | Home | `/` | `getHealth`, `getReadiness`, `getContract`: the state of the server, each with its request id. |
 | This installation | `/installation` | `getContract`: the title, version and operations of the contract the server serves. |
+| API explorer | `/api-explorer` | `getContract`: every operation by part, found by its words (`?q=`). |
+| An operation | `/api-explorer/:operation` | `getContract`, then the operation itself when the person sends it, with the session it needs. |
 | Sign in | `/sign-in` | `startOperatorSignIn`, `finishOperatorSignIn`, then `getOperatorMe`. One button: sign in with a passkey. Then back to the checked path, or to the account. |
 | Set up with a host code | `/setup` | `startOperatorSetup`, `finishOperatorSetup`, then `getOperatorMe`. Says what the operator is and how to print a code; takes the code and registers a passkey. The same page takes a recovery code. Then `listOrganizations` with a limit of one: on an installation with none, it goes on to create the first Organization and hand it over, as on Create an Organization; otherwise to the account. |
 | Your account (the operator's) | `/operator/account` | `getOperatorMe`, `getInstallation`, `listOperatorPasskeys`, `listOperatorSessions`. Adds a passkey (`startOperatorPasskey`, `finishOperatorPasskey`), removes one (`removeOperatorPasskey`), ends a session (`revokeOperatorSession`), and explains recovery. |
@@ -158,6 +165,8 @@ None. The application stores nothing but the color choice, in the browser's loca
 | The browser refuses or closes the passkey prompt | The page says so in plain words, and that nothing was changed. |
 | The browser cannot use passkeys (no secure context, no support) | The sign-in and first-run pages say so and offer no button. |
 | Tries are slowed (429) | The page says so, and when to try again from `Retry-After`. |
+| The served contract has an operation this build has no client for | The explorer shows it as reference only and says the page was built without it. |
+| The explorer is open while signed out | The reference and the command stay; sending is replaced by a link to the matching sign-in that comes back to the operation. |
 
 ## Limits
 
@@ -165,6 +174,8 @@ None. The application stores nothing but the color choice, in the browser's loca
 |---|---|---|
 | Time of a call | the operation's `timeout-ms` plus 2 seconds | `web/src/api/http.ts` |
 | Width at which the navigation folds | 48rem | `web/src/app/shell.css` |
+| Characters of an answer the explorer draws | 65,536 | `shownLimit` in `web/src/pages/explorer/Answer.tsx` |
+| Levels of nested schema the explorer draws | 8 | `deepest` in `web/src/pages/explorer/SchemaView.tsx` |
 
 ## Trade-offs
 
@@ -173,6 +184,11 @@ Rejected: a client written by hand, or one generated and committed.
 Why: a written address drifts from the contract; a committed file can be edited by hand. The generator runs before every gate.
 Cost: the generator reads only the parts of the schema language the contract uses, and refuses the rest.
 
+**The explorer reads the served contract, not a copy.**
+Rejected: generating the explorer's data at build time from `api/openapi.yaml`, and a third-party explorer component.
+Why: the served document is the one the server checks requests against, including what a module adds; a copy can drift, and a component from elsewhere needs inline styles the policy refuses.
+Cost: the page reads the contract each time it opens, and an operation newer than the build is reference only.
+
 **Pages compiled in, never loaded at run time.**
 Rejected: loading a module's pages from the server.
 Why: nothing is fetched from anywhere at run time, and the bundle is checked as a whole.
@@ -180,13 +196,15 @@ Cost: a page needs a new build.
 
 ## Verification
 
-The unit tests under `web/src` hold WEB-1 to WEB-4, WEB-6, WEB-16 to WEB-18, with every file at or above the coverage floor. The gates `web-build` and `web-e2e` hold WEB-5 and WEB-7; the browser gate also walks a search of a trail by actor, an entry opened, an older page, and each refusal of a search.
+The unit tests under `web/src` hold WEB-1 to WEB-4, WEB-6 and WEB-16 to WEB-22, with every file at or above the coverage floor. The gates `web-build` and `web-e2e` hold WEB-5 and WEB-7; the browser gate also walks a search of a trail by actor, an entry opened, an older page, and each refusal of a search; and the API explorer: a search, an operation opened, a read sent, Back and a reload, a change confirmed by name and sent after step-up, a narrow screen, and the reference while signed out.
 
 ## Known limits
 
 - The server of the repository serves the application (`-web-dir`), but the browser gate runs without a database and uses a test server that answers with the contract's examples.
 - No module has pages yet; they arrive with the first module that needs them, under the same gates.
 - The in-application documentation and the pages of the platform's objects are not built.
+- The contract carries no safety class, so the explorer treats every operation that is not a `GET` as a change and asks before it; `listOrganizationOwners`, a `POST` that reads, is asked about too.
+- The explorer reads one contract for the installation; no operation gives the contract as one Organization sees it, so the list does not hide what the caller may not send.
 - Inviting a member beyond the first Owner, pending invitations, removing a member, renaming or searching Organizations, and a list of a person's Organizations (a switcher) have no operation, so no page offers them.
 - `getMemberMe` names the session's Organization by its id only. The page keeps the slug it learned, tied to that id, and drops it when the session is another Organization's or `listMembers` answers not found for it.
 - No operation says which permissions a member holds, only the role, so the trail page asks and words a `not_found`; a Viewer is told the role is the reason.

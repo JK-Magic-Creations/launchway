@@ -25,6 +25,12 @@ See [Transactions](architecture/data/transactions.md)
 
 See [The wall](architecture/tenancy/wall.md)
 
+### API explorer
+
+The page of the web application that lists the operations of the contract the server serves, each at its own address, and sends one with the browser's session.
+
+See [API explorer](concepts/api-explorer.md)
+
 ### Application login
 
 The database login the server connects as: row rights on its schemas, no DDL, no ownership, no role membership, checked at start by `CheckApplicationLogin`.

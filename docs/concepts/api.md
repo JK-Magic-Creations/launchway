@@ -60,7 +60,7 @@ flowchart LR
 - It does not isolate Organizations. The wall of [Organizations and isolation](tenancy.md) does; the framework opens the bound transaction the wall needs.
 - It does not keep a ledger of its own. It writes the entry of each change, and of each denial inside an Organization, to the ledger of the [records part](ledger.md), in the change's transaction.
 - It does not limit rates across servers.
-- It has no interactive explorer. The contract is checked to carry what one needs; none is built.
+- It is not read by people in the browser on its own: the [API explorer](api-explorer.md) of the web application reads the contract the server serves and sends an operation with the browser's session.
 
 ## Go deeper
 

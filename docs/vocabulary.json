@@ -3,6 +3,7 @@
   "terms": {
     "Abandoned transaction": "an InTx attempt whose function returned while a statement was still running",
     "Admin package": "kernel/tenancy/admin, the only package that can produce a scope for an arbitrary Organization",
+    "API explorer": "the page of the web application that lists the operations of the contract the server serves and sends one with the browser's session",
     "Application login": "the database login the server connects as: row rights on its schemas, no DDL, no ownership, no role membership, checked at start by CheckApplicationLogin",
     "Ban": "an entry of bans in quality/rules.json that names a construct the arch gate refuses outside its home packages",
     "Binding": "the transaction-local setting launchway.org that names the Organization a transaction is bound to",
