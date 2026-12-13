@@ -1475,12 +1475,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OrganizationPage'
-              example:
-                items:
-                  - created_at: "2026-01-02T03:04:05Z"
-                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
-                    slug: acme
-                    state: active
+              examples:
+                default:
+                  summary: A page of Organizations
+                  value:
+                    items:
+                      - created_at: "2026-01-02T03:04:05Z"
+                        id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                        slug: acme
+                        state: active
+                empty:
+                  summary: An installation with no Organization yet
+                  value:
+                    items: []
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":

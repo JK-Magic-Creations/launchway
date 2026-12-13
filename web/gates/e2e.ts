@@ -470,6 +470,27 @@ function flows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
       },
     },
     {
+      name: "first run on an installation with no Organization, to the first Owner's link",
+      start: "/setup",
+      scenario: signedOut,
+      expected: [me],
+      run: async (page, server, out) => {
+        await typeCode(page);
+        server.answer({ listOrganizations: { example: "empty" } });
+        await press(page, "Register a passkey");
+        await sees(
+          page.getByRole("heading", { level: 1, name: "Create the first Organization" }),
+          "the first Organization next",
+          out,
+        );
+        await page.getByLabel("Name").fill("Acme");
+        await press(page, "Create the Organization");
+        await press(page, "Show the link");
+        await sees(page.getByText(`/join#${ex.invitation}`), "the first Owner's link", out);
+        await codeInPage(page, "after the first run", out);
+      },
+    },
+    {
       name: "sign-in, and back to the page that asked for it",
       start: "/operator/account",
       scenario: { getOperatorMe: ["unauthenticated"] },
@@ -1060,6 +1081,11 @@ try {
         name: "a scenario the contract does not declare",
         findings: refusedScenario,
         want: /getReadiness answer conflict, which its contract does not declare/,
+      },
+      {
+        name: "an example the contract does not name",
+        findings: () => refusedScenario({ listOrganizations: { example: "none" } }),
+        want: /names the example none, which its contract does not declare/,
       },
       {
         name: "a named example of a response that has one example",
