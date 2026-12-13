@@ -1,0 +1,80 @@
+# The run of the migrations AFTER a rollout: once no server of the older build is left, it applies the removing migrations the
+# run before the rollout held back. It holds the owner login, which nothing else does.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: launchway-migrate-removing
+  labels:
+    app.kubernetes.io/name: launchway-migrate-removing
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: launchway-migrate-removing
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: registry.invalid/launchway-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          args:
+            - migrate
+            - -owner-database-url-file=/run/secrets/launchway/owner-database-url
+            - -owner-login=$(OWNER_LOGIN)
+            - -app-login=$(APP_LOGIN)
+            - -read-login=$(READ_LOGIN)
+            - -erase-login=$(ERASE_LOGIN)
+            - -removing
+          env:
+            # Read by Kubernetes to fill in the arguments above; the server reads no environment.
+            - name: OWNER_LOGIN
+              valueFrom:
+                configMapKeyRef:
+                  name: launchway-server
+                  key: owner-login
+            - name: APP_LOGIN
+              valueFrom:
+                configMapKeyRef:
+                  name: launchway-server
+                  key: app-login
+            - name: READ_LOGIN
+              valueFrom:
+                configMapKeyRef:
+                  name: launchway-server
+                  key: read-login
+            - name: ERASE_LOGIN
+              valueFrom:
+                configMapKeyRef:
+                  name: launchway-server
+                  key: erase-login
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/launchway
+              readOnly: true
+      volumes:
+        - name: secrets
+          secret:
+            secretName: launchway-migrate
+            defaultMode: 0400

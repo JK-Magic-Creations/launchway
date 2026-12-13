@@ -1,0 +1,156 @@
+# The server: a Deployment and the Service in front of it. No Ingress: put the platform's own gateway or ingress in front, with TLS.
+# Apply after the migrate job (migrate-before.yaml) has finished for this build.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: launchway-server
+  labels:
+    app.kubernetes.io/name: launchway-server
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: launchway-server
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: launchway-server
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Longer than the server's own shutdown: it stops taking requests, lets those in flight and the running jobs finish, then exits.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # The keyring must be readable by its owner only, and a secret volume a non-root user can read is readable by its group too:
+        # this copies it, owner-only, into memory the server alone mounts.
+        - name: keyring
+          image: docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
+          command: ["install", "-m", "0600", "/run/secrets/launchway/keyring", "/run/keys/keyring"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 16Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/launchway
+              readOnly: true
+            - name: keys
+              mountPath: /run/keys
+      containers:
+        - name: server
+          image: registry.invalid/launchway-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          args:
+            - -listen=0.0.0.0:8080
+            - -cell=$(CELL)
+            - -database-url-file=/run/secrets/launchway/database-url
+            - -erase-database-url-file=/run/secrets/launchway/erase-database-url
+            - -erase-login=$(ERASE_LOGIN)
+            - -cursor-key-file=/run/secrets/launchway/cursor-key
+            - -keyring-file=/run/keys/keyring
+            - -key-ref=primary
+            - -web-dir=/srv/web
+            - -web-headers-file=/srv/headers/security-headers.json
+            - -blob-dir=/var/lib/launchway/blobs
+          env:
+            # Read by Kubernetes to fill in the arguments above; the server reads no environment.
+            - name: CELL
+              valueFrom:
+                configMapKeyRef:
+                  name: launchway-server
+                  key: cell
+            - name: ERASE_LOGIN
+              valueFrom:
+                configMapKeyRef:
+                  name: launchway-server
+                  key: erase-login
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /v1/ready
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /v1/ready
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/launchway
+              readOnly: true
+            - name: keys
+              mountPath: /run/keys
+              readOnly: true
+            - name: blobs
+              mountPath: /var/lib/launchway/blobs
+      volumes:
+        - name: secrets
+          secret:
+            secretName: launchway-server
+            defaultMode: 0400
+        - name: keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        # Every replica must see the same store: a ReadWriteMany volume, or an S3-compatible bucket in its place (the -blob-s3
+        # flags, with the access key as one more file of the secret).
+        - name: blobs
+          persistentVolumeClaim:
+            claimName: launchway-blobs
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: launchway-server
+  labels:
+    app.kubernetes.io/name: launchway-server
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: launchway-server
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

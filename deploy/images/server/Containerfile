@@ -1,0 +1,31 @@
+# The image of the server: one static program, the built web application and the headers it is served with, on an empty base,
+# run as a user that is not root. Build it from the root of the repository:
+#   podman build -f deploy/images/server/Containerfile -t <registry>/launchway-server:<version> .
+# Every base image is named by digest. The web application is built from web/package-lock.json, whose every package npm checks
+# against the hash the lock file records, and no package runs a script. The image holds no shell and no package manager.
+ARG GO_IMAGE=docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
+ARG NODE_IMAGE=docker.io/library/node:26.15.0-bookworm@sha256:b355f0cc26c413eda7a4e04be3d14a992b5aa37ee2a5d772f626f01f77c47255
+
+FROM ${NODE_IMAGE} AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund --loglevel=error --registry=https://registry.npmjs.org/
+COPY web/ ./
+RUN node node_modules/vite/bin/vite.js build --logLevel warn --outDir /out/web --emptyOutDir
+
+FROM ${GO_IMAGE} AS server
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN GOTOOLCHAIN=local go mod download && go mod verify
+COPY . .
+RUN CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath go build -ldflags='-s -w' -o /out/server ./cmd/server
+
+FROM scratch
+COPY --from=server /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=server /out/server /server
+COPY --from=web /out/web /srv/web
+COPY web/security-headers.json /srv/headers/security-headers.json
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["/server"]
+CMD ["-listen", "0.0.0.0:8080", "-web-dir", "/srv/web", "-web-headers-file", "/srv/headers/security-headers.json"]

@@ -1,0 +1,14 @@
+# What the server and the migrate jobs are told that is not secret: the names of the database logins and of the cell. The secrets
+# they read (the database addresses, the cursor key, the keyring) are not here: make them as described in docs/operations/run-the-server.md.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: launchway-server
+  labels:
+    app.kubernetes.io/name: launchway-server
+data:
+  cell: main
+  owner-login: lw_owner
+  app-login: lw_app
+  read-login: lw_read
+  erase-login: lw_erase
