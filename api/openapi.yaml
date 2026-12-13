@@ -202,7 +202,11 @@ paths:
                       id: 3q2-7w
                   pubKeyCredParams:
                     - type: public-key
+                      alg: -8
+                    - type: public-key
                       alg: -7
+                    - type: public-key
+                      alg: -257
                   rp:
                     name: Launchway
                     id: launchway.example.com

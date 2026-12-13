@@ -463,7 +463,7 @@ paths:
                   rp: {id: launchway.example.com, name: Launchway}
                   user: {id: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, name: operator, displayName: Installation operator}
                   challenge: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-                  pubKeyCredParams: [{type: public-key, alg: -7}]
+                  pubKeyCredParams: [{type: public-key, alg: -8}, {type: public-key, alg: -7}, {type: public-key, alg: -257}]
                   timeout: 300000
                   excludeCredentials: [{type: public-key, id: 3q2-7w}]
                   authenticatorSelection: {residentKey: required, requireResidentKey: true, userVerification: required}
