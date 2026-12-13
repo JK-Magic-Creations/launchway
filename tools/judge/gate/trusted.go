@@ -127,17 +127,28 @@ func (t Trusted) Warm(ctx context.Context, store, warm, modules string) error {
 
 // Modules downloads every module of the module graph of a tree's go.mod and go.sum (exported by tree, from Git) into
 // the judge's module cache, and verifies the cache against go.sum. The whole graph (go mod download all), not only what
-// the build needs: a gate with no network (tidy) also reads the modules of the tests of the dependencies.
+// the build needs: a gate with no network (tidy) also reads the modules of the tests of the dependencies. The download
+// adds checksums to a copy of go.sum (-modfile), never to the tree's own, which stays read-only and is what the
+// verification reads.
 func (t Trusted) Modules(ctx context.Context, tree Tree, modules string) (err error) {
 	gocache, err := os.MkdirTemp(t.Work, "modules-gocache.")
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, sandbox.RemoveAll(gocache)) }()
+	copyDir, err := os.MkdirTemp(t.Work, "modules-modfile.")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, sandbox.RemoveAll(copyDir)) }()
+	if err = tree(ctx, copyDir); err != nil {
+		return err
+	}
 	mods := t
 	mods.Tree = tree
-	for _, args := range [][]string{{"mod", "download", "all"}, {"mod", "verify"}} {
-		res, runErr := mods.step(ctx, "go", args, true, cacheMounts(gocache, modules), nil)
+	mounts := append(cacheMounts(gocache, modules), sandbox.Mount{Source: copyDir, Target: ModFileDir, Access: sandbox.Writable})
+	for _, args := range [][]string{{"mod", "download", "-modfile=" + ModFileDir + "/go.mod", "all"}, {"mod", "verify"}} {
+		res, runErr := mods.step(ctx, "go", args, true, mounts, nil)
 		if stepErr := failed("go "+strings.Join(args, " "), res, runErr); stepErr != nil {
 			return stepErr
 		}

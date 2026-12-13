@@ -35,6 +35,7 @@ const (
 	GoRoot     = "/judge/go"
 	BuildCache = "/judge/gocache"
 	ModCache   = "/judge/gomod"
+	ModFileDir = "/judge/modfile"
 	ObjectsDir = "/judge/objects"
 	ProxyDir   = "/judge/proxy"
 	DatabaseIn = "/judge/db"

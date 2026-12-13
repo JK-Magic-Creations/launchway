@@ -346,7 +346,7 @@ func TestTrustedSteps(t *testing.T) {
 	checkTrustedNetwork(t, f.specs)
 	// The whole module graph is fetched: a gate with no network (tidy) reads the modules of the dependencies' tests.
 	if !slices.ContainsFunc(f.specs, func(s sandbox.Spec) bool {
-		return s.Program == "go" && slices.Equal(s.Args, []string{"mod", "download", "all"})
+		return s.Program == "go" && slices.Equal(s.Args, []string{"mod", "download", "-modfile=" + gate.ModFileDir + "/go.mod", "all"})
 	}) {
 		t.Error("the module step does not download the whole module graph")
 	}
