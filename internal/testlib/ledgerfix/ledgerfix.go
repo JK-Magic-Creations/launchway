@@ -6,6 +6,7 @@ package ledgerfix
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func IDAt(at time.Time, n uint32) uuid.UUID {
 	}
 	id[6] = 0x70
 	id[8] = 0x80
-	id[12], id[13], id[14], id[15] = byte(n>>24), byte(n>>16), byte(n>>8), byte(n)
+	binary.BigEndian.PutUint32(id[12:], n)
 	return id
 }
 

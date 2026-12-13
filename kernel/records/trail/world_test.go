@@ -188,7 +188,11 @@ func (w *world) get(path, who string) reply {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	defer func() { _ = res.Body.Close() }()
+	defer func() {
+		if cerr := res.Body.Close(); cerr != nil {
+			w.t.Error(cerr)
+		}
+	}()
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
 		w.t.Fatal(err)

@@ -50,7 +50,9 @@ type Private struct {
 }
 
 // privateColumn is the sealed column of the side rows.
-func privateColumn() (crypt.Column, error) { return crypt.SealedColumn("kernel.record_private", "fields_sealed") }
+func privateColumn() (crypt.Column, error) {
+	return crypt.SealedColumn("kernel.record_private", "fields_sealed")
+}
 
 // OpenPrivate opens the private fields of the entry row (as Get read it), in the transaction of the caller, with the key of the
 // scope's Organization, and checks them against the entry's commitment. It reads one side row, in the entry's month.

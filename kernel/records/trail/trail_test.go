@@ -76,6 +76,18 @@ func seed(w *world) seeded {
 	return s
 }
 
+// isNewest reports whether e reads as the newest entry the seed wrote.
+func isNewest(e trail.Entry, id uuid.UUID) bool {
+	return e.ID == id && e.Kind == "api.denied_count" && e.Outcome == "succeeded" && e.Actor.Kind == "person" && e.Actor.Ref != nil &&
+		e.Target.Kind == "organization" && len(e.Sum) == 64 && !e.HasPrivate && len(e.Facts) == 3 && e.Facts[0].Name == "count" &&
+		string(e.Facts[0].Value) == "3"
+}
+
+// recordedAs reports whether the entry of a read names the operation, its target, the caller and the request.
+func recordedAs(e entry.Row, op string, target entry.Ref, who uuid.UUID, r reply) bool {
+	return e.Operation == op && e.Target == target && e.Actor.Ref == who && e.Request == r.header.Get("X-Request-Id")
+}
+
 func TestAnOrganizationReadsItsTrailNewestFirstInPagesOfTheMonthsThatCanBeSearched(t *testing.T) {
 	w := newWorld(t)
 	s := seed(w)
@@ -87,9 +99,7 @@ func TestAnOrganizationReadsItsTrailNewestFirstInPagesOfTheMonthsThatCanBeSearch
 	if !p.SearchableFrom.Equal(month(2027, 2)) || len(p.Items) != 5 || p.NextCursor == nil {
 		t.Fatalf("the first page: %d items, from %v, next %v", len(p.Items), p.SearchableFrom, p.NextCursor)
 	}
-	e := p.Items[0]
-	if e.ID != s.acme[0] || e.Kind != "api.denied_count" || e.Outcome != "succeeded" || e.Actor.Kind != "person" || e.Actor.Ref == nil ||
-		e.Target.Kind != "organization" || len(e.Sum) != 64 || e.HasPrivate || len(e.Facts) != 3 || e.Facts[0].Name != "count" || string(e.Facts[0].Value) != "3" {
+	if e := p.Items[0]; !isNewest(e, s.acme[0]) {
 		t.Errorf("the newest entry reads %+v", e)
 	}
 	got := w.all("/v1/organizations/acme/audit-trail?limit=7", "auditor")
@@ -252,8 +262,6 @@ func sealed(w *world, scope tenancy.Scope, at time.Time, n uint32, fields string
 func TestPrivateFieldsAreNeverListedAndOpenWithTheirOwnPermissionAsARecordedRead(t *testing.T) {
 	w := newWorld(t)
 	kept := sealed(w, w.acme, month(2027, 8), 1, `{"email":"someone@example.com"}`, true)
-	erased := sealed(w, w.acme, month(2027, 8), 2, `{"email":"gone@example.com"}`, false)
-	plain := ledgerfix.Write(t, w.url, w.acme.Organization().ID(), []ledgerfix.Entry{{N: 3, TxnAt: month(2027, 8)}})[0]
 	for _, path := range []string{"/v1/organizations/acme/audit-trail", "/v1/organizations/acme/audit-trail/" + kept.String()} {
 		r := w.get(path, "exporter")
 		if r.status != http.StatusOK || strings.Contains(string(r.body), "example.com") || !strings.Contains(string(r.body), `"has_private":true`) {
@@ -262,23 +270,36 @@ func TestPrivateFieldsAreNeverListedAndOpenWithTheirOwnPermissionAsARecordedRead
 	}
 	before := len(w.recordedReads(w.acme))
 	r := w.get("/v1/organizations/acme/audit-trail/"+kept.String()+"/private", "exporter")
-	var opened trail.Private
-	if err := json.Unmarshal(r.body, &opened); err != nil || r.status != http.StatusOK || opened.Entry != kept || opened.Subject == nil || *opened.Subject != pid("someone") ||
-		len(opened.Fields) != 1 || opened.Fields[0].Name != "email" || string(opened.Fields[0].Value) != `"someone@example.com"` {
+	if !opensAs(r, kept, pid("someone"), `"someone@example.com"`) {
 		t.Fatalf("opened %d %s", r.status, r.body)
 	}
 	reads := w.recordedReads(w.acme)
 	if len(reads) != before+1 {
 		t.Fatalf("%d reads recorded, then %d", before, len(reads))
 	}
-	last := reads[len(reads)-1]
-	if last.Target != (entry.Ref{Kind: trail.EntryTarget, ID: kept}) || last.Operation != "openAuditTrailEntryPrivate" || last.Actor.Ref != pid("exporter") || last.Request != r.header.Get("X-Request-Id") {
+	if last := reads[len(reads)-1]; !recordedAs(last, "openAuditTrailEntryPrivate", entry.Ref{Kind: trail.EntryTarget, ID: kept}, pid("exporter"), r) {
 		t.Errorf("the opening was recorded as %+v", last)
 	}
 	if strings.Contains(w.logged(), "example.com") {
 		t.Error("the log holds a private field")
 	}
-	// Each way the fields cannot be opened is its own answer, and none is recorded as a read.
+}
+
+// opensAs reports whether the answer opened the fields of the entry id: one field, email, of the subject.
+func opensAs(r reply, id, subject uuid.UUID, email string) bool {
+	var opened trail.Private
+	if err := json.Unmarshal(r.body, &opened); err != nil || r.status != http.StatusOK {
+		return false
+	}
+	return opened.Entry == id && opened.Subject != nil && *opened.Subject == subject && len(opened.Fields) == 1 &&
+		opened.Fields[0].Name == "email" && string(opened.Fields[0].Value) == email
+}
+
+func TestEachWayPrivateFieldsCannotBeOpenedIsItsOwnAnswerAndNotARead(t *testing.T) {
+	w := newWorld(t)
+	kept := sealed(w, w.acme, month(2027, 8), 1, `{"email":"someone@example.com"}`, true)
+	erased := sealed(w, w.acme, month(2027, 8), 2, `{"email":"gone@example.com"}`, false)
+	plain := ledgerfix.Write(t, w.url, w.acme.Organization().ID(), []ledgerfix.Entry{{N: 3, TxnAt: month(2027, 8)}})[0]
 	for name, c := range map[string]struct {
 		id     uuid.UUID
 		status int
@@ -302,8 +323,8 @@ func TestPrivateFieldsAreNeverListedAndOpenWithTheirOwnPermissionAsARecordedRead
 	if r := w.get("/v1/organizations/acme/audit-trail/"+kept.String(), "exporter"); r.status != http.StatusOK || strings.Contains(string(r.body), "example.com") {
 		t.Errorf("the entry after its keys were destroyed: %d %s", r.status, r.body)
 	}
-	if n := len(w.recordedReads(w.acme)); n != len(reads)+1 {
-		t.Errorf("%d reads recorded after the refusals and one read, want %d", n, len(reads)+1)
+	if n := len(w.recordedReads(w.acme)); n != 1 {
+		t.Errorf("%d reads recorded after the refusals and one read, want 1", n)
 	}
 }
 
@@ -322,15 +343,21 @@ func TestEveryReadOfTheTrailIsRecordedAndTheCatalogueIsNot(t *testing.T) {
 	if len(reads) != 2 {
 		t.Fatalf("%d reads recorded", len(reads))
 	}
-	if reads[0].Operation != "listAuditTrail" || reads[0].Target != entry.TargetOfCall(w.acme.Organization().ID()) || reads[0].Request != list.header.Get("X-Request-Id") {
+	if !recordedAs(reads[0], "listAuditTrail", entry.TargetOfCall(w.acme.Organization().ID()), pid("auditor"), list) {
 		t.Errorf("the list was recorded as %+v", reads[0])
 	}
-	if reads[1].Operation != "getAuditTrailEntry" || reads[1].Target != (entry.Ref{Kind: trail.EntryTarget, ID: s.acme[3]}) || reads[1].Actor.Ref != pid("auditor") {
+	if !recordedAs(reads[1], "getAuditTrailEntry", entry.Ref{Kind: trail.EntryTarget, ID: s.acme[3]}, pid("auditor"), one) {
 		t.Errorf("the read of one entry was recorded as %+v", reads[1])
 	}
 	if n := len(w.recordedReads(w.glob)); n != 0 {
 		t.Errorf("globex's ledger holds %d reads of acme's", n)
 	}
+	checkCatalogue(t, kinds)
+}
+
+// checkCatalogue requires the catalogue of an Organization to explain its kinds and the record of a read.
+func checkCatalogue(t *testing.T, kinds reply) {
+	t.Helper()
 	var cat trail.Kinds
 	if err := json.Unmarshal(kinds.body, &cat); err != nil {
 		t.Fatal(err)
@@ -475,9 +502,7 @@ func TestAnOperatorReadsTheInstallationsTrailAndTheReadIsInIt(t *testing.T) {
 			t.Errorf("%s: read %v, want %v", name, got, c.want)
 		}
 	}
-	r := w.get("/v1/installation/trail/"+ids[1].String(), "operator")
-	var e trail.InstallationEntry
-	if err := json.Unmarshal(r.body, &e); err != nil || r.status != http.StatusOK || e.ID != ids[1] || e.Actor.Kind != "operator" || e.Actor.Ref == nil || *e.Actor.Ref != pid("operator") || e.Organization == nil || *e.Organization != org {
+	if r := w.get("/v1/installation/trail/"+ids[1].String(), "operator"); !installationEntryIs(r, ids[1], pid("operator"), org) {
 		t.Errorf("by id: %d %s", r.status, r.body)
 	}
 	for name, c := range map[string]struct {
@@ -495,6 +520,31 @@ func TestAnOperatorReadsTheInstallationsTrailAndTheReadIsInIt(t *testing.T) {
 		}
 	}
 	// Each read that answered is in the trail, in the operator's name: three pages, four filtered reads and one by id.
+	if reads := w.installationReads(t); reads != 3+4+1 {
+		t.Errorf("%d reads of the installation's trail are in it", reads)
+	}
+	var cat trail.Kinds
+	if err := json.Unmarshal(w.get("/v1/installation/trail-kinds", "operator").body, &cat); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(cat.Items, func(k trail.Kind) bool { return k.Kind == "trail.read" && k.Explain != "" }) ||
+		!slices.IsSortedFunc(cat.Items, func(a, b trail.Kind) int { return strings.Compare(a.Kind, b.Kind) }) {
+		t.Errorf("the catalogue: %+v", cat.Items)
+	}
+}
+
+// installationEntryIs reports whether the answer is the entry id, by the operator, about the Organization org.
+func installationEntryIs(r reply, id, operator, org uuid.UUID) bool {
+	var e trail.InstallationEntry
+	if err := json.Unmarshal(r.body, &e); err != nil || r.status != http.StatusOK {
+		return false
+	}
+	return e.ID == id && e.Actor.Kind == "operator" && e.Actor.Ref != nil && *e.Actor.Ref == operator && e.Organization != nil && *e.Organization == org
+}
+
+// installationReads counts the reads in the installation's trail, and requires each to name the operator and the call.
+func (w *world) installationReads(t *testing.T) int {
+	t.Helper()
 	trailNow, err := w.cell.Trail(t.Context(), uuid.Nil, 500)
 	if err != nil {
 		t.Fatal(err)
@@ -508,17 +558,7 @@ func TestAnOperatorReadsTheInstallationsTrailAndTheReadIsInIt(t *testing.T) {
 			}
 		}
 	}
-	if reads != 3+4+1 {
-		t.Errorf("%d reads of the installation's trail are in it", reads)
-	}
-	var cat trail.Kinds
-	if err := json.Unmarshal(w.get("/v1/installation/trail-kinds", "operator").body, &cat); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.ContainsFunc(cat.Items, func(k trail.Kind) bool { return k.Kind == "trail.read" && k.Explain != "" }) ||
-		!slices.IsSortedFunc(cat.Items, func(a, b trail.Kind) int { return strings.Compare(a.Kind, b.Kind) }) {
-		t.Errorf("the catalogue: %+v", cat.Items)
-	}
+	return reads
 }
 
 func TestTheModuleServesNothingWithoutItsParts(t *testing.T) {

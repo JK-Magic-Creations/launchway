@@ -290,8 +290,8 @@ func after(page api.PageRequest) (uuid.UUID, error) {
 	return id, nil
 }
 
-func (m Module) get(ctx context.Context, call *api.OrgCall, _ api.None) (Entry, error) {
-	row, err := m.row(ctx, call)
+func (Module) get(ctx context.Context, call *api.OrgCall, _ api.None) (Entry, error) {
+	row, err := entryRow(ctx, call)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -299,8 +299,8 @@ func (m Module) get(ctx context.Context, call *api.OrgCall, _ api.None) (Entry, 
 	return entryOf(row)
 }
 
-// row reads the entry the path names, in the months it can be in.
-func (m Module) row(ctx context.Context, call *api.OrgCall) (entry.Row, error) {
+// entryRow reads the entry the path names, in the months it can be in.
+func entryRow(ctx context.Context, call *api.OrgCall) (entry.Row, error) {
 	id, err := uuid.Parse(call.Path("entry"))
 	if err != nil {
 		return entry.Row{}, notFound()
@@ -322,7 +322,7 @@ func (m Module) row(ctx context.Context, call *api.OrgCall) (entry.Row, error) {
 }
 
 func (m Module) openPrivate(ctx context.Context, call *api.OrgCall, _ api.None) (Private, error) {
-	row, err := m.row(ctx, call)
+	row, err := entryRow(ctx, call)
 	if err != nil {
 		return Private{}, err
 	}

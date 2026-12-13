@@ -18,103 +18,140 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
-func TestOnlyAnOperatorReadsTheInstallationsTrailAndEveryReadIsInIt(t *testing.T) {
+// installationTrail is a cell whose trail holds nine entries from the end of March 2027 into April: by turns made by the
+// system, by one operator about an Organization, and by another operator.
+type installationTrail struct {
+	cell            *admin.Cell
+	ids             []uuid.UUID
+	operator, other uuid.UUID
+	org             uuid.UUID
+	window          tenancy.TrailQuery
+	ctx             context.Context
+}
+
+func newInstallationTrail(t *testing.T) installationTrail {
+	t.Helper()
 	cell, url := wall.NewCellAt(t)
-	operator, other := uuid.New(), uuid.New()
-	org := uuid.New()
+	it := installationTrail{cell: cell, operator: uuid.New(), other: uuid.New(), org: uuid.New()}
 	at := time.Date(2027, 3, 31, 23, 0, 0, 0, time.UTC)
 	var written []ledgerfix.CellEntry
 	for i := range uint32(9) {
 		e := ledgerfix.CellEntry{N: i, TxnAt: at.Add(time.Duration(i) * 20 * time.Minute), Kind: "organization.create"} // runs into April
 		switch i % 3 {
 		case 1:
-			e.Kind, e.Operator, e.Organization = "organization.suspend", operator, org
+			e.Kind, e.Operator, e.Organization = "organization.suspend", it.operator, it.org
 		case 2:
-			e.Kind, e.Operator = "organization.list", other
+			e.Kind, e.Operator = "organization.list", it.other
 		}
 		written = append(written, e)
 	}
-	ids := ledgerfix.WriteCell(t, url, written)
-	window := tenancy.TrailQuery{From: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), Until: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)}
-	ctx := actortest.Operator(t.Context(), operator, uuid.New())
+	it.ids = ledgerfix.WriteCell(t, url, written)
+	it.window = tenancy.TrailQuery{From: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), Until: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), Limit: 50}
+	it.ctx = actortest.Operator(t.Context(), it.operator, uuid.New())
+	return it
+}
 
-	// All of it, two at a time, newest first.
+// read reads one page as the operator and returns its ids and its next position.
+func (it installationTrail) read(t *testing.T, q tenancy.TrailQuery) ([]uuid.UUID, uuid.UUID) {
+	t.Helper()
+	page, err := it.cell.ReadTrail(it.ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []uuid.UUID
+	for _, e := range page.Entries {
+		out = append(out, e.ID)
+	}
+	return out, page.Next
+}
+
+// trail returns the whole trail, oldest first, without recording a read.
+func (it installationTrail) trail(t *testing.T) []tenancy.TrailEntry {
+	t.Helper()
+	trail, err := it.cell.Trail(t.Context(), uuid.Nil, admin.MaxPageSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return trail
+}
+
+// reads counts the entries that record a read, and checks that each names the operator and the call.
+func (it installationTrail) reads(t *testing.T) int {
+	t.Helper()
+	n := 0
+	for _, e := range it.trail(t) {
+		if e.Kind != "trail.read" {
+			continue
+		}
+		n++
+		if e.ActorKind != "operator" || e.OperatorRef != it.operator || !strings.Contains(string(e.Facts), actortest.Operation) {
+			t.Errorf("a read recorded as %+v", e)
+		}
+	}
+	return n
+}
+
+func TestAnOperatorPagesTheInstallationsTrailNewestFirstAndEachPageIsInIt(t *testing.T) {
+	it := newInstallationTrail(t)
 	var got []uuid.UUID
-	q := window
+	q := it.window
 	q.Limit = 2
 	for range 10 {
-		page, err := cell.ReadTrail(ctx, q)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range page.Entries {
-			got = append(got, e.ID)
-		}
-		if page.Next == uuid.Nil {
+		ids, next := it.read(t, q)
+		got = append(got, ids...)
+		if next == uuid.Nil {
 			break
 		}
-		q.Before = page.Next
+		q.Before = next
 	}
-	want := slices.Clone(ids)
+	want := slices.Clone(it.ids)
 	slices.Reverse(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("read %v, want %v", got, want)
 	}
-	// One filter at a time, and all of them together.
+	if n := it.reads(t); n != 5 {
+		t.Errorf("five pages left %d entries", n)
+	}
+}
+
+func TestTheInstallationsTrailIsFilteredAndEveryReadThatAnsweredIsInIt(t *testing.T) {
+	it := newInstallationTrail(t)
+	ids := it.ids
 	for name, c := range map[string]struct {
 		q    func(*tenancy.TrailQuery)
 		want []uuid.UUID
 	}{
 		"kind":         {func(q *tenancy.TrailQuery) { q.Kind = "organization.create" }, []uuid.UUID{ids[6], ids[3], ids[0]}},
-		"organization": {func(q *tenancy.TrailQuery) { q.Organization = org }, []uuid.UUID{ids[7], ids[4], ids[1]}},
-		"operator":     {func(q *tenancy.TrailQuery) { q.Operator = other }, []uuid.UUID{ids[8], ids[5], ids[2]}},
+		"organization": {func(q *tenancy.TrailQuery) { q.Organization = it.org }, []uuid.UUID{ids[7], ids[4], ids[1]}},
+		"operator":     {func(q *tenancy.TrailQuery) { q.Operator = it.other }, []uuid.UUID{ids[8], ids[5], ids[2]}},
 		"all three": {func(q *tenancy.TrailQuery) {
-			q.Kind, q.Organization, q.Operator = "organization.suspend", org, operator
+			q.Kind, q.Organization, q.Operator = "organization.suspend", it.org, it.operator
 		}, []uuid.UUID{ids[7], ids[4], ids[1]}},
-		"none match": {func(q *tenancy.TrailQuery) { q.Kind, q.Operator = "organization.create", other }, nil},
+		"none match": {func(q *tenancy.TrailQuery) { q.Kind, q.Operator = "organization.create", it.other }, nil},
 	} {
-		q := window
-		q.Limit = 50
+		q := it.window
 		c.q(&q)
-		page, err := cell.ReadTrail(ctx, q)
-		var read []uuid.UUID
-		for _, e := range page.Entries {
-			read = append(read, e.ID)
-		}
-		if err != nil || !slices.Equal(read, c.want) || page.Next != uuid.Nil {
-			t.Errorf("%s: read %v, next %v, want %v (%v)", name, read, page.Next, c.want, err)
+		if read, next := it.read(t, q); !slices.Equal(read, c.want) || next != uuid.Nil {
+			t.Errorf("%s: read %v, next %v, want %v", name, read, next, c.want)
 		}
 	}
-	e, err := cell.TrailEntryByID(ctx, ids[4], window.From, window.Until)
-	if err != nil || e.ID != ids[4] || e.OperatorRef != operator || e.SubjectOrg != org || e.Kind != "organization.suspend" || len(e.Sum) != 32 {
+	e, err := it.cell.TrailEntryByID(it.ctx, ids[4], it.window.From, it.window.Until)
+	if err != nil || e.ID != ids[4] || e.OperatorRef != it.operator || e.SubjectOrg != it.org || e.Kind != "organization.suspend" || len(e.Sum) != 32 {
 		t.Errorf("by id: %+v, %v", e, err)
 	}
-	if _, err = cell.TrailEntryByID(ctx, ids[4], window.Until, window.Until.AddDate(0, 1, 0)); !errors.Is(err, tenancy.ErrNotFound) {
+	if _, err = it.cell.TrailEntryByID(it.ctx, ids[4], it.window.Until, it.window.Until.AddDate(0, 1, 0)); !errors.Is(err, tenancy.ErrNotFound) {
 		t.Errorf("by id outside its window: %v", err)
 	}
+	// Five filtered reads and the read by id that answered; the one that found nothing is not recorded.
+	if n := it.reads(t); n != 6 {
+		t.Errorf("%d reads recorded, want 6", n)
+	}
+}
 
-	// Every read that answered left an entry in the operator's name: five pages, five filtered reads and one by id.
-	reads := 0
-	trail, err := cell.Trail(t.Context(), uuid.Nil, admin.MaxPageSize)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range trail {
-		if e.Kind == "trail.read" {
-			reads++
-			if e.ActorKind != "operator" || e.OperatorRef != operator || !strings.Contains(string(e.Facts), actortest.Operation) {
-				t.Errorf("a read recorded as %+v", e)
-			}
-		}
-	}
-	if reads != 11 {
-		t.Errorf("%d reads recorded, want 11", reads)
-	}
-
-	// No one else reads it, and a read with no window or a page out of bounds is refused before anything is read.
-	one := window
-	one.Limit = 1
-	large := window
+func TestOnlyAnOperatorReadsTheInstallationsTrailAndARefusalLeavesNothing(t *testing.T) {
+	it := newInstallationTrail(t)
+	before := it.trail(t)
+	large := it.window
 	large.Limit = admin.MaxPageSize + 1
 	for _, c := range []struct {
 		name string
@@ -122,25 +159,24 @@ func TestOnlyAnOperatorReadsTheInstallationsTrailAndEveryReadIsInIt(t *testing.T
 		q    tenancy.TrailQuery
 		want error
 	}{
-		{"the system", actortest.Job(t.Context(), "jobs.test", uuid.New()), one, tenancy.ErrNotOperator},
-		{"a person", actortest.User(t.Context(), uuid.New(), uuid.New()), one, tenancy.ErrNotOperator},
-		{"no caller", t.Context(), one, tenancy.ErrNotOperator},
-		{"no window", ctx, tenancy.TrailQuery{Limit: 1}, tenancy.ErrInvalidTrailQuery},
-		{"a large page", ctx, large, tenancy.ErrInvalidTrailQuery},
+		{"the system", actortest.Job(t.Context(), "jobs.test", uuid.New()), it.window, tenancy.ErrNotOperator},
+		{"a person", actortest.User(t.Context(), uuid.New(), uuid.New()), it.window, tenancy.ErrNotOperator},
+		{"no caller", t.Context(), it.window, tenancy.ErrNotOperator},
+		{"no window", it.ctx, tenancy.TrailQuery{Limit: 1}, tenancy.ErrInvalidTrailQuery},
+		{"a large page", it.ctx, large, tenancy.ErrInvalidTrailQuery},
 	} {
-		if _, rerr := cell.ReadTrail(c.ctx, c.q); !errors.Is(rerr, c.want) {
+		if _, rerr := it.cell.ReadTrail(c.ctx, c.q); !errors.Is(rerr, c.want) {
 			t.Errorf("%s: %v", c.name, rerr)
 		}
-		if c.want != tenancy.ErrNotOperator {
+		if !errors.Is(c.want, tenancy.ErrNotOperator) {
 			continue
 		}
-		if _, rerr := cell.TrailEntryByID(c.ctx, ids[0], window.From, window.Until); !errors.Is(rerr, c.want) {
+		if _, rerr := it.cell.TrailEntryByID(c.ctx, it.ids[0], it.window.From, it.window.Until); !errors.Is(rerr, c.want) {
 			t.Errorf("%s by id: %v", c.name, rerr)
 		}
 	}
-	after, err := cell.Trail(t.Context(), uuid.Nil, admin.MaxPageSize)
-	if err != nil || len(after) != len(trail) {
-		t.Errorf("a refused read left an entry: %d then %d (%v)", len(trail), len(after), err)
+	if after := it.trail(t); len(after) != len(before) {
+		t.Errorf("a refused read left an entry: %d then %d", len(before), len(after))
 	}
 }
 
@@ -170,7 +206,12 @@ func TestAPageOfTheInstallationsTrailLooksAtABoundedStretch(t *testing.T) {
 	if err != nil || len(second.Entries) != 1 || second.Entries[0].ID != ids[5] || second.Next != uuid.Nil {
 		t.Fatalf("the second page: %+v (%v)", second, err)
 	}
+	checkCellPlans(t, url, at, ids)
+}
 
+// checkCellPlans requires each read of the installation's trail to read the key of August 2027 alone.
+func checkCellPlans(t *testing.T, url string, at time.Time, ids []uuid.UUID) {
+	t.Helper()
 	dir := "kernel/tenancy/internal/tenancydb"
 	lit := func(s string) string { return "'" + s + "'" }
 	ts := func(at time.Time) string { return lit(at.Format(time.RFC3339)) + "::timestamptz" }
