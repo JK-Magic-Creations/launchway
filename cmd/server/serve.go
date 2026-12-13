@@ -372,23 +372,33 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err = checkStores(ctx, log, svc); err != nil {
 		return nil, err
 	}
+	ids, ops, err := people(ctx, log, clk, a, cell, keys, rec)
+	if err != nil {
+		return nil, err
+	}
+	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, queue: queue, blob: svc, access: ids, orgs: ops}, nil
+}
+
+// people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
+// of permissions, and the operators' part on Organizations on it.
+func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder) (*access.Service, *orgs.Service, error) {
 	doc, err := contract.Merge(api.CoreContract(), fragments()...)
 	if err != nil {
-		return nil, fmt.Errorf("the contract: %w", err)
+		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
 	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions()})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	profiles, err := profile.New(keys)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ops, err := orgs.New(orgs.Config{Cell: cell, Keys: keys, Profiles: profiles, Access: ids, Recorder: rec, Origin: a.origin, Logger: log})
 	if err != nil {
-		return nil, fmt.Errorf("the operators' Organizations: %w", err)
+		return nil, nil, fmt.Errorf("the operators' Organizations: %w", err)
 	}
-	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, queue: queue, blob: svc, access: ids, orgs: ops}, nil
+	return ids, ops, nil
 }
 
 // registerJobs registers what the job queue runs: the API part's jobs, the blob part's, the sweep that carries on the deletion of
