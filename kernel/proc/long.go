@@ -30,9 +30,6 @@ const LongMaxOutput = 32 << 20
 // ErrOutputLimit is returned by RunLong when the command wrote more than LongMaxOutput to one of its outputs.
 var ErrOutputLimit = errors.New("proc: the command wrote more output than RunLong keeps")
 
-// outputLimit is LongMaxOutput, a variable only so that a test can lower it.
-var outputLimit = LongMaxOutput
-
 // cutLongTimeout cuts a timeout to LongMaxTimeout.
 func cutLongTimeout(d time.Duration) time.Duration { return min(d, LongMaxTimeout) }
 
@@ -44,7 +41,9 @@ func cutLongTimeout(d time.Duration) time.Duration { return min(d, LongMaxTimeou
 // still holds it. The process is also killed if the thread that started it dies.
 //
 // A process that leaves the group (setsid) is out of its reach. Use a PID namespace when that must be stopped too.
-func RunLong(ctx context.Context, c Command) (Result, error) {
+func RunLong(ctx context.Context, c Command) (Result, error) { return runLong(ctx, c, longBounds()) }
+
+func runLong(ctx context.Context, c Command, b bounds) (Result, error) {
 	if err := check(c); err != nil {
 		return Result{}, err
 	}
@@ -64,10 +63,10 @@ func RunLong(ctx context.Context, c Command) (Result, error) {
 		return Result{}, err
 	}
 	c.Timeout = cutLongTimeout(c.Timeout)
-	return startGroup(ctx, c, path, attr)
+	return startGroup(ctx, c, path, attr, b)
 }
 
-// output is a pipe whose read end a task drains into a buffer that keeps the last outputLimit bytes.
+// output is a pipe whose read end a task drains into a buffer that keeps the last bytes, up to a limit.
 type output struct {
 	r, w *os.File
 	buf  tail
@@ -98,23 +97,23 @@ func (t *tail) Bytes() ([]byte, bool) {
 	return t.b, t.cut
 }
 
-func newOutput() (*output, error) {
+func newOutput(limit int) (*output, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	return &output{r: r, w: w, buf: tail{max: outputLimit}}, nil
+	return &output{r: r, w: w, buf: tail{max: limit}}, nil
 }
 
 // startGroup starts the command in a group of its own, waits for it, kills the group and drains the output.
-func startGroup(parent context.Context, c Command, path string, attr *groupAttrs) (res Result, err error) {
+func startGroup(parent context.Context, c Command, path string, attr *groupAttrs, b bounds) (res Result, err error) {
 	ctx, cancel := context.WithTimeout(parent, c.Timeout)
 	defer cancel()
-	stdout, err := newOutput()
+	stdout, err := newOutput(b.output)
 	if err != nil {
 		return Result{}, err
 	}
-	stderr, err := newOutput()
+	stderr, err := newOutput(b.output)
 	if err != nil {
 		return Result{}, errors.Join(err, stdout.r.Close(), stdout.w.Close())
 	}
@@ -142,7 +141,7 @@ func startGroup(parent context.Context, c Command, path string, attr *groupAttrs
 	case <-ctx.Done():
 		runErr = errors.Join(fmt.Errorf("%s stopped: %w", c.Program, ctx.Err()), attr.kill(cmd.Process.Pid), <-waited)
 	}
-	runErr = errors.Join(runErr, closeErr, attr.kill(cmd.Process.Pid), drainOutput(parent, drained, stdout, stderr))
+	runErr = errors.Join(runErr, closeErr, attr.kill(cmd.Process.Pid), drainOutput(parent, b.grace, drained, stdout, stderr))
 	runErr = errors.Join(runErr, taskErr(parent, drain), taskErr(parent, wait))
 	out, outCut := stdout.buf.Bytes()
 	errOut, errCut := stderr.buf.Bytes()
@@ -166,13 +165,22 @@ func taskErr(ctx context.Context, t *spawn.Task) error {
 }
 
 // outputGrace is how long the output may stay open after the group was killed: processes killed with SIGKILL close it
-// at once, so only a process that left the group can hold it this long. A variable only so that a test can shorten it.
-var outputGrace = time.Minute
+// at once, so only a process that left the group can hold it this long.
+const outputGrace = time.Minute
 
-// drainOutput waits until the output is drained, at most outputGrace after the group was killed. When the grace ends
-// first, a process outside the group still holds the output; the read ends are closed, which ends the reads.
-func drainOutput(parent context.Context, drained <-chan error, outputs ...*output) error {
-	ctx, cancel := context.WithTimeout(parent, outputGrace)
+// bounds are how much of each output RunLong keeps and how long the output may stay open after the group was
+// killed; a test runs with smaller ones.
+type bounds struct {
+	output int
+	grace  time.Duration
+}
+
+func longBounds() bounds { return bounds{output: LongMaxOutput, grace: outputGrace} }
+
+// drainOutput waits until the output is drained, at most grace after the group was killed. When the grace ends first,
+// a process outside the group still holds the output; the read ends are closed, which ends the reads.
+func drainOutput(parent context.Context, grace time.Duration, drained <-chan error, outputs ...*output) error {
+	ctx, cancel := context.WithTimeout(parent, grace)
 	defer cancel()
 	select {
 	case err := <-drained:

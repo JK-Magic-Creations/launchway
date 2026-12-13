@@ -3,9 +3,7 @@ package proc
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"syscall"
@@ -54,21 +52,33 @@ func TestRunLongRefusesWhatRunRefuses(t *testing.T) {
 // not the test runner's own timeout.
 const bound = 30 * time.Second
 
-// runBounded runs RunLong and fails the test when it has not returned within bound.
-func runBounded(t *testing.T, ctx context.Context, c Command) (Result, error) {
+// runBounded runs RunLong (with its context already ended when ended is set) and fails the test when it has not
+// returned within bound.
+func runBounded(t *testing.T, c Command, ended bool) (Result, error) {
 	t.Helper()
+	return runBoundedWith(t, c, ended, longBounds())
+}
+
+// runBoundedWith is runBounded with the given bounds of the output.
+func runBoundedWith(t *testing.T, c Command, ended bool, b bounds) (Result, error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if ended {
+		cancel()
+	}
 	type outcome struct {
 		res Result
 		err error
 	}
 	done := make(chan outcome, 1)
-	task := spawn.Go(ctx, "run the command", func(ctx context.Context) error {
-		res, err := RunLong(ctx, c)
+	task := spawn.Go(t.Context(), "run the command", func(context.Context) error {
+		res, err := runLong(ctx, c, b)
 		done <- outcome{res, err}
 		return nil
 	})
-	within, cancel := context.WithTimeout(t.Context(), bound)
-	defer cancel()
+	within, stop := context.WithTimeout(t.Context(), bound)
+	defer stop()
 	select {
 	case o := <-done:
 		if err := task.Wait(t.Context()); err != nil {
@@ -91,12 +101,12 @@ func makeCommand(t *testing.T, recipe string, timeout time.Duration) (Command, s
 
 func TestRunLongCapturesOutputAndTheExit(t *testing.T) {
 	c, _ := makeCommand(t, "echo out; echo err >&2; exit 3", time.Hour)
-	res, err := runBounded(t, t.Context(), c)
+	res, err := runBounded(t, c, false)
 	if err == nil || res.ExitCode == 0 || string(res.Stdout) != "out\n" || !strings.Contains(string(res.Stderr), "err") {
 		t.Fatalf("got %+v %v", res, err)
 	}
 	c, _ = makeCommand(t, "echo fine", time.Hour)
-	if res, err := runBounded(t, t.Context(), c); err != nil || string(res.Stdout) != "fine\n" || res.ExitCode != 0 {
+	if res, err := runBounded(t, c, false); err != nil || string(res.Stdout) != "fine\n" || res.ExitCode != 0 {
 		t.Fatalf("got %+v %v", res, err)
 	}
 }
@@ -105,7 +115,7 @@ func TestRunLongCapturesOutputAndTheExit(t *testing.T) {
 // the two pipes are drained at the same time (a server logs to stderr for as long as it runs).
 func TestRunLongDrainsBothOutputsAtOnce(t *testing.T) {
 	c, _ := makeCommand(t, "head -c 1048576 /dev/zero >&2; echo done", time.Hour)
-	res, err := runBounded(t, t.Context(), c)
+	res, err := runBounded(t, c, false)
 	if err != nil || string(res.Stdout) != "done\n" || len(res.Stderr) != 1<<20 {
 		t.Fatalf("stdout %q, %d bytes of stderr, %v", res.Stdout, len(res.Stderr), err)
 	}
@@ -133,7 +143,7 @@ func TestRunLongKillsTheGroupWhenTheCommandExits(t *testing.T) {
 	// The recipe leaves a process behind that holds the output open for ten minutes. RunLong returns only once every
 	// holder of the output has exited, so a clean return proves the group was killed; the deadline is never reached.
 	c, dir := makeCommand(t, "sleep 600 & echo $$! > pid; echo started", time.Hour)
-	res, err := runBounded(t, t.Context(), c)
+	res, err := runBounded(t, c, false)
 	if err != nil || string(res.Stdout) != "started\n" {
 		t.Fatalf("got %+v %v", res, err)
 	}
@@ -142,7 +152,7 @@ func TestRunLongKillsTheGroupWhenTheCommandExits(t *testing.T) {
 
 func TestRunLongKillsTheGroupAtItsDeadline(t *testing.T) {
 	c, dir := makeCommand(t, "sleep 600 & echo $$! > pid; sleep 600", 2*time.Second)
-	_, err := runBounded(t, t.Context(), c)
+	_, err := runBounded(t, c, false)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("got %v", err)
 	}
@@ -154,9 +164,7 @@ func TestRunLongKillsTheGroupAtItsDeadline(t *testing.T) {
 
 func TestRunLongStopsWhenItsContextEnds(t *testing.T) {
 	c, _ := makeCommand(t, "sleep 600", time.Hour)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := runBounded(t, ctx, c); !errors.Is(err, context.Canceled) {
+	if _, err := runBounded(t, c, true); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -164,14 +172,11 @@ func TestRunLongStopsWhenItsContextEnds(t *testing.T) {
 // A process that leaves the group (a new session) and keeps the output open is reported once the grace has passed.
 func TestRunLongReportsOutputHeldOutsideTheGroup(t *testing.T) {
 	testlib.NeedTool(t, "setsid")
-	grace := outputGrace
-	outputGrace = time.Second
-	t.Cleanup(func() { outputGrace = grace })
 	// The new session writes its pid itself, and the recipe waits for it: the group is killed as soon as make ends.
 	c, dir := makeCommand(t, "setsid sh -c 'echo $$$$ > pid; exec sleep 600' & while [ ! -s pid ]; do :; done; echo started", time.Hour)
-	_, err := runBounded(t, t.Context(), c)
+	_, err := runBoundedWith(t, c, false, bounds{output: LongMaxOutput, grace: time.Second})
 	pid := grandchild(t, dir)
-	if killErr := syscall.Kill(pid, syscall.SIGKILL); killErr != nil {
+	if killErr := syscall.Kill(pid, syscall.SIGKILL); killErr != nil && !errors.Is(killErr, syscall.ESRCH) {
 		t.Error(killErr)
 	}
 	if !errors.Is(err, ErrOutputHeld) {
@@ -181,67 +186,94 @@ func TestRunLongReportsOutputHeldOutsideTheGroup(t *testing.T) {
 
 // Output beyond the limit is cut to its last part, and the run is an error.
 func TestRunLongBoundsItsOutput(t *testing.T) {
-	limit := outputLimit
-	outputLimit = 1024
-	t.Cleanup(func() { outputLimit = limit })
+	small := bounds{output: 1024, grace: outputGrace}
 	c, _ := makeCommand(t, "head -c 100000 /dev/zero; printf end", time.Hour)
-	res, err := runBounded(t, t.Context(), c)
+	res, err := runBoundedWith(t, c, false, small)
 	if !errors.Is(err, ErrOutputLimit) || len(res.Stdout) != 1024 || !strings.HasSuffix(string(res.Stdout), "end") {
 		t.Fatalf("%d bytes ending %q, %v; want the last 1024 bytes and ErrOutputLimit", len(res.Stdout), res.Stdout[max(0, len(res.Stdout)-3):], err)
 	}
 	c, _ = makeCommand(t, "head -c 1024 /dev/zero", time.Hour)
-	if res, err = runBounded(t, t.Context(), c); err != nil || len(res.Stdout) != 1024 {
+	if res, err = runBoundedWith(t, c, false, small); err != nil || len(res.Stdout) != 1024 {
 		t.Fatalf("output at the limit: %d bytes, %v", len(res.Stdout), err)
 	}
 }
 
 // The command is killed when the process that started it dies (here with SIGKILL, so RunLong itself never kills it).
-// The helper below runs RunLong in a process of its own; the recipe hands the pid of make, RunLong's child, back
-// through a FIFO, and the test then kills the helper and waits, through a pidfd, for make to end.
+// The helper below runs RunLong in a process of its own, started by RunLong too; the recipe hands the pid of make, the
+// helper's child, back through a FIFO, and the test then kills the helper and waits, through a pidfd, for make to end.
 func TestRunLongCommandDiesWithItsStarter(t *testing.T) {
 	testlib.NeedTool(t, "make")
 	dir := testlib.WriteTree(t, map[string]string{"Makefile": "all:\n\techo $$PPID > fifo; sleep 600\n"})
 	if err := syscall.Mkfifo(dir+"/fifo", 0o600); err != nil {
 		t.Fatal(err)
 	}
-	helper := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestRunLongHelperProcess$")
-	helper.Env = append(os.Environ(), "PROC_TEST_HELPER_DIR="+dir)
-	if err := helper.Start(); err != nil {
-		t.Fatal(err)
-	}
-	fifo, err := os.OpenFile(dir+"/fifo", os.O_RDONLY, 0) // blocks until the recipe writes
+	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := io.ReadAll(fifo)
-	if err = errors.Join(err, fifo.Close()); err != nil {
-		t.Fatal(err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(text)))
-	if err != nil {
-		t.Fatalf("no pid: %q", text)
-	}
-	t.Cleanup(func() { _ = syscall.Kill(-pid, syscall.SIGKILL) }) // the group, when the test fails
+	helper := spawn.Go(t.Context(), "the helper", func(ctx context.Context) error {
+		_, runErr := RunLong(ctx, Command{Program: self, Args: []string{"-test.run=^TestRunLongHelperProcess$"},
+			Env: []string{"PATH=/usr/bin:/bin", "PROC_TEST_HELPER_DIR=" + dir}, Timeout: time.Hour})
+		return runErr
+	})
+	pid := readPid(t, dir, "fifo") // blocks until the recipe writes
+	// The group of make, when the test fails.
+	t.Cleanup(func() {
+		if killErr := syscall.Kill(-pid, syscall.SIGKILL); killErr != nil && !errors.Is(killErr, syscall.ESRCH) {
+			t.Error(killErr)
+		}
+	})
 	pidfd, err := pidfdOpen(pid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := helper.Process.Kill(); err != nil {
+	if err = syscall.Kill(readPid(t, dir, "helper"), syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
-	_ = helper.Wait() // killed: the error says so
+	if err = helper.Wait(t.Context()); err == nil {
+		t.Error("the helper was not killed")
+	}
 	if !exitsWithin(t, pidfd, bound) {
 		t.Fatalf("the command (pid %d) outlived the process that started it by %v", pid, bound)
 	}
 }
 
-// TestRunLongHelperProcess is the starter of TestRunLongCommandDiesWithItsStarter; run alone it does nothing.
+// readPid reads a process id from a file (or a FIFO) of dir.
+func readPid(t *testing.T, dir, name string) int {
+	t.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := root.ReadFile(name)
+	if err = errors.Join(err, root.Close()); err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(text)))
+	if err != nil {
+		t.Fatalf("no pid in %s: %q", name, text)
+	}
+	return pid
+}
+
+// TestRunLongHelperProcess is the starter of TestRunLongCommandDiesWithItsStarter; run alone it does nothing. It
+// writes its own pid, then runs the recipe until it is killed.
 func TestRunLongHelperProcess(t *testing.T) {
 	dir := os.Getenv("PROC_TEST_HELPER_DIR")
 	if dir == "" {
 		return
 	}
-	_, _ = RunLong(t.Context(), Command{Program: "make", Args: []string{"-s"}, Env: []string{"PATH=/usr/bin:/bin"}, Dir: dir, Timeout: time.Hour})
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = errors.Join(root.WriteFile("helper", []byte(strconv.Itoa(os.Getpid())), 0o600), root.Close())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = RunLong(t.Context(), Command{Program: "make", Args: []string{"-s"}, Env: []string{"PATH=/usr/bin:/bin"}, Dir: dir, Timeout: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func pidfdOpen(pid int) (int, error) {
@@ -258,13 +290,16 @@ const sysPidfdOpen = 434
 // exitsWithin waits for the process of a pidfd to exit (the pidfd becomes readable), at most d.
 func exitsWithin(t *testing.T, pidfd int, d time.Duration) bool {
 	t.Helper()
-	defer func() { _ = syscall.Close(pidfd) }()
 	ep, err := syscall.EpollCreate1(syscall.EPOLL_CLOEXEC)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = syscall.Close(ep) }()
-	if err = syscall.EpollCtl(ep, syscall.EPOLL_CTL_ADD, pidfd, &syscall.EpollEvent{Events: syscall.EPOLLIN, Fd: int32(pidfd)}); err != nil {
+	t.Cleanup(func() {
+		if closeErr := errors.Join(syscall.Close(pidfd), syscall.Close(ep)); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	if err = syscall.EpollCtl(ep, syscall.EPOLL_CTL_ADD, pidfd, &syscall.EpollEvent{Events: syscall.EPOLLIN}); err != nil {
 		t.Fatal(err)
 	}
 	events := make([]syscall.EpollEvent, 1)
