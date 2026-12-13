@@ -25,7 +25,7 @@ An **idempotency key** is a value the caller sends in the header `Idempotency-Ke
 | Table | `kernel.idempotency_keys` in `kernel/data/migrations/0017_idempotency_keys.sql` |
 | Purge | `RegisterJobs`, `PurgeExpiredKeys` in `kernel/api/purge.go` |
 | Entry of a change | `door.Org` in `kernel/api/internal/door/door.go`; `entry.Recorder.EndCall` |
-| Global work | `Call.Platform`, `door.Global`, `admin.Global` |
+| Global work | `api.CallPlatform`, `door.Global`, `admin.Global` |
 | Denials | `denials` in `kernel/api/denials.go` |
 | Hook | `Auditor`, `AuditRecord`, `LogAuditor` in `hooks.go` |
 

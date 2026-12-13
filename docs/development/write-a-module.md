@@ -33,7 +33,7 @@ A module is a package under `modules/` whose type implements `module.Module`: a 
 |---|---|
 | `org-door` | `tenancy.InOrg` in a module: the module works through its unit. |
 | `work-mint` | `work.Begin` or `work.NewRef` in a module: only the kernel paths make units. |
-| `unit-kernel` | `Unit.Kernel` in a module: the raw transaction is for kernel parts. |
+| `unit-kernel` | `work.KernelOf` in a module: the raw transaction is for kernel parts. |
 | `unit-keep` | A unit in a struct field, a package variable or a channel, handed to a goroutine, or returned. |
 | `entry-tally`, `entry-tallied` | Making, setting or marking the tally of a unit. |
 | `actor-context` | Setting who acts or which call is served. |

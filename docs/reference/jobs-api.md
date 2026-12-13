@@ -85,7 +85,7 @@ Two packages export the job queue. `kernel/jobs` is what a module imports. `kern
 
 ### Methods of `Queue`
 
-Each but `EnqueueFor` takes the caller's transaction `tx` and the `scope` of its Organization, and returns `ErrWrongOrganization` when they differ; `EnqueueFor` takes a unit of work.
+Each takes the caller's transaction `tx` and the `scope` of its Organization, and returns `ErrWrongOrganization` when they differ. A module enqueues through `Units` instead, with its unit of work.
 
 | Method | Returns | Meaning |
 |---|---|---|
@@ -97,6 +97,13 @@ Each but `EnqueueFor` takes the caller's transaction `tx` and the `scope` of its
 | `Stuck(ctx, tx, scope, after, n)` | `[]Stuck, error` | Failed and parked jobs, and those held back for a fault of the key service (with `HeldBy`, `Holds`, `FirstHeldAt`), after an id, in id order, at most `n` and at most 500 |
 | `Subscribe(ctx, tx, scope, kind)` | `error` | Starts the Organization's schedule for the kind, with `DedupKey("every")` |
 | `Unsubscribe(ctx, tx, scope, kind)` | `error` | Ends it |
+
+### `Units`
+
+`Queue.Units()` returns the queue's forms that take a unit of work, the only ones on a module's surface: a value with no other method, so a module handed it reaches nothing else of the queue.
+
+| Method | Returns | Meaning |
+|---|---|---|
 | `EnqueueFor(ctx, u, kind, payload, opts...)` | `JobID, error` | Adds a job of the unit's own module in the unit's transaction; a kind of another module is `ErrInvalid` |
 
 ## kernel/jobs/operate

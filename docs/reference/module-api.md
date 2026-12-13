@@ -36,20 +36,22 @@ The tables list the exported identifiers of `kernel/module` (in `kernel/module/m
 
 | Identifier | Kind | Meaning |
 |---|---|---|
+| `AtCommit` | function | `AtCommit(err) error`: the database's refusal of the commit of a unit's transaction (SQLSTATE `LWU01`) as an `*UnrecordedError`; any other error as itself |
 | `Begin` | function | `Begin(ctx, Start) (context.Context, *Unit, *End, error)`: the unit of a kernel path (rule `work-mint`) |
 | `Bookkeeping` | struct | A table exempt from the end check: `Table`, `Reason` |
-| `Checker` | struct | The end check, read from the catalogue: `Tables()` |
+| `Checker` | struct | The end check, read from the catalogue: `Tables()`, `Unit(tenancy.Options) tenancy.Options` (the options of a unit's transaction: checked at commit, with the bookkeeping) |
 | `End` | struct | The kernel path's hold on a unit: `Close()`, `Check(ctx) (changed bool, err error)` |
 | `Err` | type | The error type of the part; match with `errors.Is` |
-| `ErrBadStart` | error | `Begin` without what a unit needs, or in a unit's transaction |
+| `ErrBadStart` | error | `Begin` without what a unit needs, in a unit's transaction, or on a transaction not bound with `Checker.Unit` |
 | `ErrBookkeeping` | error | A declaration of bookkeeping that is not allowed |
-| `ErrNotMarked` | error | A table behind the wall lacks the triggers that mark a write |
+| `ErrNotMarked` | error | A table or partition behind the wall whose triggers differ from those `kernel.wall` gives it, or a function of the check that differs from the kernel's migration |
 | `ErrNotYourKind` | error | `Record` of a kind of another module |
 | `ErrReadOnly` | error | `Record` in a read-only unit |
 | `ErrUnitEnded` | error | A use of a unit, or of its transaction, after its work |
 | `ErrUnrecorded` | error | The transaction wrote a checked table and recorded nothing |
 | `Erasure` | struct | A module's step of the deletion of an Organization: `Organization`, `Now`, `Do` |
-| `Kernel` | struct | The unit's scope and raw transaction, for kernel parts (rule `unit-kernel`) |
+| `Kernel` | struct | The unit's scope and raw transaction, for kernel parts |
+| `KernelOf` | function | `KernelOf(ctx, *Unit) (context.Context, Kernel, error)`: the `Kernel` of a unit, for kernel parts only (rule `unit-kernel`) |
 | `KernelBookkeeping` | function | The kernel's own bookkeeping tables |
 | `NewChecker` | function | `NewChecker(ctx, tx, kept) (*Checker, error)` |
 | `NewRef` | function | The name of a job of the long form (rule `work-mint`) |
@@ -57,5 +59,5 @@ The tables list the exported identifiers of `kernel/module` (in `kernel/module/m
 | `Participate` | function | `Participate(module, Participant, clock.Clock) tenancy.Participant` |
 | `Ref` | struct | A job of the long form: `Organization`, `Job`, `Kind`, `Attempt`, `Scope` |
 | `Start` | struct | What a kernel path says about a unit: `Scope`, `Tx`, `Module`, `ReadOnly`, `Recorder`, `Checker`, `Clock` |
-| `Unit` | struct | `Err`, `Organization`, `Slug`, `Tx`, `ReadOnly`, `Actor`, `Call`, `Module`, `Now`, `Record`, `Kernel` |
+| `Unit` | struct | `Err`, `Organization`, `Slug`, `Tx`, `ReadOnly`, `Actor`, `Call`, `Module`, `Now`, `Record` |
 | `UnrecordedError` | struct | `ErrUnrecorded` with the `Tables` that were written and not recorded, sorted |

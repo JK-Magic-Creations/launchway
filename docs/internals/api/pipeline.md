@@ -120,7 +120,7 @@ stateDiagram-v2
 - **Time.** The transaction lives inside the task, so it ends when the handler returns or its context ends. A handler that ignores its context keeps the transaction until it returns, while the client has its `504`.
 - **Lock.** The only lock the framework takes is on `kernel.idempotency_keys`: a claim waits on the unique index for a concurrent claim of the same key (see [Idempotency and audit](idempotency-and-audit.md)). The wait ends with the other transaction or with the lock timeout of the data layer, which is `unavailable`.
 - **Entry.** `door.Org` calls `EndCall` once in the same transaction, after the closure returns and before commit; a refused entry rolls the change back.
-- **No transaction.** A global route holds none. `Call.Platform` opens one for the unsafe global work that needs it, through `admin.Global` with the kind `api.<operation in snake case>`, which writes one entry of the installation's trail.
+- **No transaction.** A global route holds none. `api.CallPlatform` opens one for the unsafe global work that needs it, through `admin.Global` with the kind `api.<operation in snake case>`, which writes one entry of the installation's trail.
 
 ## Concurrent cases
 

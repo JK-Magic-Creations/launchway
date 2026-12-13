@@ -100,7 +100,7 @@ The ban scan is linear in the number of source files times the number of rules. 
 |---|---|---|
 | Platforms known | 47 | `platforms` in `tools/archtest/scan_test.go` |
 | Minimum files seen by the ban scan | 20 | `TestBannedCallsHoldInRepository` in `tools/archtest/bans_test.go`: fewer fails as a scan that saw nothing |
-| Rule kinds | 28 (27 checkers and `walltested`) | `checkers` in `tools/archtest/bans_test.go`, `knownKinds` in `tools/archtest/rules_test.go` |
+| Rule kinds | 34 (33 checkers and `walltested`) | `checkers` in `tools/archtest/bans_test.go`, `knownKinds` in `tools/archtest/rules_test.go` |
 
 ## Errors
 
@@ -122,6 +122,7 @@ The ban scan is linear in the number of source files times the number of rules. 
 | Each helper home pins its exported surface, and each pin test is protected | `TestSurfaceIsPinned` in each of `kernel/clock`, `kernel/httpclient`, `kernel/invariant`, `kernel/proc`, `kernel/spawn`, `kernel/wait`; `TestProtectedSetHoldsInRepository` |
 | No directory is a home of the reflection rules, and the homes of the four doors out of the wall are exact | `TestTheReflectionHomesArePinned`, `TestTheHomesOfTheDoorsOutOfTheWallArePinned` |
 | The repository holds every ban | `TestBannedCallsHoldInRepository` |
+| Every type a module can name, through type parameters, embedded types and instances, exposes no exported method or field off the module's surface | `TestEveryTypeAModuleCanNameExposesOnlyItsSurface` |
 | Every ban has a refused fixture | `TestEveryRuleHasAFixtureThatIsRefused`, `TestBansRefuseViolationsAndPassCompliantCode` |
 | Import rules hold, and refuse | `TestImportRulesHoldInRepository`, `TestImportRulesRefuseViolations`, `TestTheDataLayerHasExactlyTheseImporters` |
 | The protected set | `TestProtectedSetHoldsInRepository`, `TestProtectedSetRefusesWeakeningForms`, `TestProtectedSetSeesTheCommitTheJudgeNames` |
