@@ -653,3 +653,25 @@ a.button {
     margin-bottom: var(--sp-2);
   }
 }
+
+/* TextAreaField: a box of several lines, as wide as its column. */
+.field.wide {
+  max-width: none;
+}
+
+.field textarea {
+  min-height: 8rem;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r1);
+  background: var(--sheet);
+  color: var(--ink);
+  font-family: ui-monospace, monospace;
+  font-size: var(--fs-small);
+  resize: vertical;
+}
+
+.field textarea[aria-invalid="true"],
+.field select[aria-invalid="true"] {
+  border-color: var(--bad);
+}

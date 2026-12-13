@@ -1,0 +1,56 @@
+/* The look of the API explorer's own parts. Every color is a token (kit/tokens.css). */
+.fields {
+  margin: var(--sp-4) 0;
+  padding: var(--sp-2) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  min-width: 0;
+}
+
+.fields legend {
+  padding: 0 var(--sp-2);
+  font-weight: 600;
+}
+
+.schema-box {
+  margin: var(--sp-3) 0;
+}
+
+.schema-box > p {
+  margin: var(--sp-1) 0;
+}
+
+.schema {
+  margin: var(--sp-1) 0;
+  padding-left: var(--sp-4);
+  border-left: 1px solid var(--line);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.schema li {
+  margin: var(--sp-2) 0;
+}
+
+.schema-text {
+  margin: var(--sp-1) 0 0;
+  color: var(--ink-2);
+}
+
+.example {
+  margin: var(--sp-3) 0;
+}
+
+.example figcaption {
+  font-weight: 600;
+}
+
+.answer-spec h3 {
+  margin-top: var(--sp-5);
+  font-size: var(--fs-body);
+}
+
+.answer-body {
+  max-height: 32rem;
+  overflow-y: auto;
+}

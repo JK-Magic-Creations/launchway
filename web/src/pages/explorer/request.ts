@@ -152,7 +152,7 @@ function typed(f: Field, raw: string): Typed {
 }
 
 /** What the fields make: the request, and the fields that cannot be sent as typed. */
-export type Built = { readonly input: RawInput; readonly errors: Readonly<Record<string, string>> };
+type Built = { readonly input: RawInput; readonly errors: Readonly<Record<string, string>> };
 
 /** isChange says whether the operation may change something: anything but a read. */
 export function isChange(op: Operation): boolean {
@@ -245,7 +245,7 @@ function fieldFor(fields: readonly Field[], pointer: string): Field | undefined 
 }
 
 /** Violations placed: by field key, and those that name no field of the form. */
-export type Placed = { readonly byField: Readonly<Record<string, string>>; readonly rest: readonly Violation[] };
+type Placed = { readonly byField: Readonly<Record<string, string>>; readonly rest: readonly Violation[] };
 
 /** placeViolations puts each violation of a refusal on the field it names: a parameter by its name, a member of the body by its
  * JSON pointer. A violation inside a member is said with its pointer. */

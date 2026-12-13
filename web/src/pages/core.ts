@@ -1,5 +1,7 @@
 import { definePages } from "../app/define.ts";
 import { About } from "./About.tsx";
+import { Explorer } from "./explorer/Explorer.tsx";
+import { OperationPage } from "./explorer/OperationPage.tsx";
 import { Home } from "./Home.tsx";
 import { Join } from "./Join.tsx";
 import { OrganizationSignIn } from "./OrganizationSignIn.tsx";
@@ -25,6 +27,13 @@ export const pages = definePages([
     component: About,
     nav: { label: "This installation", icon: "info", order: 20 },
   },
+  {
+    path: "/api-explorer",
+    title: "API explorer",
+    component: Explorer,
+    nav: { label: "API explorer", icon: "code", order: 30 },
+  },
+  { path: "/api-explorer/:operation", title: "API operation", component: OperationPage },
   { path: "/sign-in", title: "Sign in", component: SignIn },
   { path: "/setup", title: "Set up with a host code", component: Setup },
   { path: "/organization/sign-in", title: "Sign in to an Organization", component: OrganizationSignIn },

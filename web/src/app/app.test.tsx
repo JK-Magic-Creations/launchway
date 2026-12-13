@@ -75,6 +75,8 @@ describe("the registry", () => {
     expect(pages.map((p) => p.path)).toEqual([
       "/",
       "/installation",
+      "/api-explorer",
+      "/api-explorer/:operation",
       "/sign-in",
       "/setup",
       "/organization/sign-in",
@@ -97,8 +99,10 @@ describe("the registry", () => {
       "main This installation",
       "operator Your operator account",
       "organization Your account in the Organization",
+      "main API explorer",
     ]);
     expect(pageAt("/sign-in")?.page.title).toBe("Sign in");
+    expect(pageAt("/api-explorer/getHealth")?.params).toEqual({ operation: "getHealth" });
     expect(pageAt("/nowhere")).toBeUndefined();
   });
 

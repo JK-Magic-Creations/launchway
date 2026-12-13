@@ -26,7 +26,7 @@ export type Param = {
 export type Media = { readonly type: string; readonly schema: Schema | null; readonly examples: readonly Example[] };
 
 /** One answer an operation declares. */
-export type Answer = {
+type Answer = {
   readonly status: string;
   readonly description: string | null;
   readonly media: readonly Media[];
@@ -34,7 +34,7 @@ export type Answer = {
 };
 
 /** A permission of the catalog: what it lets the holder do, where it is held, and the roles that hold it. */
-export type Permission = {
+type Permission = {
   readonly name: string;
   readonly description: string | null;
   readonly held: string | null;

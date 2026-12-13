@@ -16,6 +16,7 @@ import { type Secret, SecretField } from "./SecretField.tsx";
 import { SelectField } from "./SelectField.tsx";
 import { ShowMore } from "./ShowMore.tsx";
 import { Table } from "./Table.tsx";
+import { TextAreaField } from "./TextAreaField.tsx";
 import { TextField } from "./TextField.tsx";
 import { Time } from "./Time.tsx";
 
@@ -420,5 +421,59 @@ describe("Time, exact", () => {
     expect(t.getAttribute("title")).toMatch(/\d:\d\d:07/);
     render(<Time at="nonsense" exact="local" />);
     expect(screen.getByText("nonsense").getAttribute("title")).toBe("nonsense");
+  });
+});
+
+describe("TextAreaField", () => {
+  it("has a visible label, reads its hint and error with the box, marks it invalid and reports each change", () => {
+    const onChange = vi.fn();
+    render(
+      <TextAreaField
+        label="Body"
+        value="{}"
+        onChange={onChange}
+        hint="JSON, as the schema says"
+        error="This is not JSON."
+      />,
+    );
+    const box = screen.getByLabelText("Body");
+    expect(box.tagName).toBe("TEXTAREA");
+    const described = (box.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id));
+    expect(described.map((d) => d?.textContent)).toEqual(["JSON, as the schema says", "This is not JSON."]);
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(box.getAttribute("spellcheck")).toBe("false");
+    fireEvent.change(box, { target: { value: "[]" } });
+    expect(onChange).toHaveBeenCalledWith("[]");
+  });
+
+  it("has no description and is not invalid without a hint or an error", () => {
+    render(<TextAreaField label="Body" value="" onChange={vi.fn()} />);
+    const box = screen.getByLabelText("Body");
+    expect(box.getAttribute("aria-describedby")).toBeNull();
+    expect(box.getAttribute("aria-invalid")).toBeNull();
+  });
+});
+
+describe("SelectField, refused", () => {
+  it("reads the error that refused the choice with the box, after its hint, and marks it invalid", () => {
+    render(
+      <SelectField
+        label="Reason"
+        value="a"
+        choices={[{ value: "a", label: "A" }]}
+        onChange={vi.fn()}
+        hint="Why"
+        error="is not one of the reasons"
+      />,
+    );
+    const box = screen.getByLabelText("Reason");
+    const described = (box.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id));
+    expect(described.map((d) => d?.textContent)).toEqual(["Why", "is not one of the reasons"]);
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("is not invalid without an error", () => {
+    render(<SelectField label="Reason" value="a" choices={[{ value: "a", label: "A" }]} onChange={vi.fn()} />);
+    expect(screen.getByLabelText("Reason").getAttribute("aria-invalid")).toBeNull();
   });
 });

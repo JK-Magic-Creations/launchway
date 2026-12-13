@@ -6,6 +6,7 @@ import { applyTheme, savedTheme } from "./app/theme.ts";
 import "./kit/tokens.css";
 import "./kit/kit.css";
 import "./app/shell.css";
+import "./pages/explorer/explorer.css";
 import { Crash } from "./pages/Crash.tsx";
 
 applyTheme(savedTheme());
