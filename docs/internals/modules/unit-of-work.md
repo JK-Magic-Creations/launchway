@@ -96,29 +96,49 @@ sequenceDiagram
 | `End.Check` of a read-only unit, or after an entry | No statement | `TestTheEndOfAUnitPassesWhatWasRecordedBookkeepingAndNothing` |
 | `End.Check` otherwise | One statement that reads one setting, whatever the number of tables | `BenchmarkTheEndCheck` |
 | A statement that writes a table behind the wall | One trigger call; its transition table holds the rows the statement wrote | `BenchmarkTheMarkOfAWrite` |
+| The check at commit, per transaction | One queued trigger call, run at `COMMIT`: one read of three settings | `BenchmarkTheCheckAtCommitOnTheServer`, `BenchmarkTheCheckAtCommit` |
+| The check at commit, per row written | The trigger's condition: one read and one write of a setting | `BenchmarkTheCheckAtCommit` |
 | A read | Nothing: no trigger fires on a read | Not applicable |
 | `NewChecker` | Two reads of the catalogue at start | None |
 
-Measured in the test gate's database (PostgreSQL 17 in a container on a 20-thread laptop, reached over the container's forwarded port), with the benchmarks named, `-benchtime` as shown, two runs each.
+Measured in the test gate's database (PostgreSQL 17 in a container on a 20-thread laptop shared with other work, reached over the container's forwarded port), with the benchmarks named, `-benchtime` as shown, two runs each, the load average noted where it mattered.
 
 The cost of the mark to a statement that writes (`BenchmarkTheMarkOfAWrite`, 100 iterations): a block of the server's own language runs the statements in a transaction of the owner that is rolled back, once with the table's four triggers and once with them turned off in that transaction, the two alternating, and only the block is timed, so the time is the server's and no round trip is in it.
 
 | Statement | Without the mark | With it | The mark |
 |---|---|---|---|
-| One-row insert | 6.9 to 8.5 µs | 10.5 to 11.3 µs | 2.8 to 3.6 µs |
-| One-row update | 29 to 38 µs | 32 to 42 µs | 3.3 to 4.0 µs |
-| Insert of 1,000 rows | 5.1 ms | 5.2 to 5.5 ms | 0.11 to 0.44 ms (0.1 to 0.4 µs a row) |
+| One-row insert | 11.4 to 11.8 µs | 15.3 to 16.1 µs | 3.9 to 4.3 µs |
+| One-row update | 41.7 to 42.4 µs | 45.8 to 46.4 µs | 4.0 µs |
+| Insert of 1,000 rows | 5.2 to 5.5 ms | 5.3 to 5.8 ms | 0.04 to 0.32 ms (under 0.4 µs a row) |
 
 The budget is 20 µs a statement that writes; a read fires no trigger and pays nothing, and a statement's rows cost a copy each in the transition table.
 
-The end check (`BenchmarkTheReadOfTheMark`, 20,000 transactions; `BenchmarkTheEndCheck`, 20,000 units): each client runs a transaction that writes one row behind the wall, then the statement of the check and a statement of the same shape that reads no setting, each timed by the client.
+The cost of the check at commit, measured two ways.
+
+On the server alone (`BenchmarkTheCheckAtCommitOnTheServer`, 50 iterations): a block of the server's own language runs 1,000 units one after the other in one transaction of the owner that is rolled back; each clears the marks of a unit, writes one row, marks itself recorded and runs its deferred check at once with `SET CONSTRAINTS ALL IMMEDIATE`, which is what `COMMIT` does. The block runs on the walled table and on a copy of it with the deferred trigger dropped, alternating, and only the block is timed, so no round trip is in the figure.
+
+| Unit | Without the check | With it | The check |
+|---|---|---|---|
+| One-row write, checked | 16.6 to 17.7 µs | 24.4 to 25.5 µs | 7.8 µs a transaction |
+
+Through the client (`BenchmarkTheCheckAtCommit`, 100 iterations): one unit's whole transaction (bind, write, one entry, `COMMIT`), timed by the client, on the same two tables, alternating.
+
+| Write | Without the check | With it | The check |
+|---|---|---|---|
+| One row in one statement | 326 to 440 µs a transaction | 355 to 475 µs | 29 to 35 µs, inside the spread of the round trips |
+| 1,000 one-row statements in one block | 12.3 to 12.4 ms | 17.6 to 17.8 ms | 5.3 µs a row |
+| 10,000 rows in one statement | 36.8 to 37.7 ms | 40.3 to 41.3 ms | 0.35 to 0.37 µs a row, 3.6 ms a transaction (under 10 %) |
+
+The check is queued once for each transaction and runs once at `COMMIT`, whatever the number of rows; every later row pays only the trigger's condition. Both stay inside the budget of 20 µs a statement that writes, so no batched form of the check was needed. The difference through the client for one row is a few microseconds' work hidden in the spread of two round trips; the figure on the server is the one to read.
+
+The end check (`BenchmarkTheReadOfTheMark`, `-benchtime=20000x`, so 20,000 transactions spread over the clients; `BenchmarkTheEndCheck`, `-benchtime=20000x`, 20,000 units on 32 connections at once): in the first, each client runs a transaction that writes one row behind the wall, then the statement of the check and a statement of the same shape that reads no setting, each timed by the client; in the second, only `End.Check` of a unit that wrote a row of bookkeeping and recorded nothing is timed. The percentiles are over every timed statement or unit. Load average 1.3 to 1.5 for the first, rising from 1.5 during the second.
 
 | Clients | Bare statement p50 / p99 | Statement of the check p50 / p99 | `End.Check`, whole unit path, p50 / p99 |
 |---|---|---|---|
-| 1 | 42 / 98 µs | 45 / 103 µs | Not measured apart |
-| 32 | 259 to 277 / 676 to 896 µs | 260 to 278 / 689 to 923 µs | 452 to 520 / 705 to 754 µs |
+| 1 | 25 / 85 to 88 µs | 26 / 87 to 91 µs | Not measured apart |
+| 32 | 248 to 273 / 833 to 1,207 µs | 249 to 273 / 835 to 1,160 µs | 276 to 556 / 986 to 993 µs |
 
-The check costs what any statement costs: the round trip, the same with and without the read of the setting to within a few microseconds and a few percent. Its budget of 50 µs at the 99th percentile with 32 units at once is below one bare round trip on this machine (98 µs at the 99th percentile with one client), so it is not met here, and cannot be by any design that reads the mark in a statement of its own; what the check adds to the round trip is within the noise. A read-only unit and a unit that recorded an entry send no statement.
+The check costs what any statement costs: the round trip, the same with and without the read of the setting to within a few microseconds and a few percent. Its budget of 50 µs at the 99th percentile with 32 units at once is below one bare round trip on this machine (85 µs at the 99th percentile with one client), so it is not met here, and cannot be by any design that reads the mark in a statement of its own; what the check adds to the round trip is within the noise, and the spread between runs at 32 clients is the machine's. A read-only unit and a unit that recorded an entry send no statement.
 
 ## Constants
 

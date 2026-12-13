@@ -147,7 +147,8 @@ A module's bookkeeping is declared in its manifest, in its own schema, with a re
 | Time a module's start may take | 5 seconds | `module.StartBudget` |
 | Statements of an end check | 0 for a read-only unit and when the unit's recorder wrote an entry; 1 otherwise | `work.End.Check` |
 | Rows the end check reads | None: it reads the catalogue at start and one setting of the transaction | `kernel/work/queries/work.sql` |
-| Cost of the mark to a statement that writes | Budget 20 µs; measured 2.8 to 4.0 µs for a one-row insert or update | [The unit of work](../../internals/modules/unit-of-work.md#complexity-and-scale) |
+| Cost of the mark to a statement that writes | Budget 20 µs; measured 3.9 to 4.3 µs for a one-row insert or update | [The unit of work](../../internals/modules/unit-of-work.md#complexity-and-scale) |
+| Cost of the check at commit | Budget 20 µs; measured 7.8 µs a transaction on the server, 5.3 µs for each later one-row statement, 0.35 µs a row of a 10,000-row insert (3.6 ms, under 10 % of the transaction) | [The unit of work](../../internals/modules/unit-of-work.md#complexity-and-scale) |
 | Cost of the end check | One round trip: measured the same as a bare statement to within a few microseconds; the budget of 50 µs at the 99th percentile with 32 units at once is below one bare round trip on the measuring machine and is not met there | [The unit of work](../../internals/modules/unit-of-work.md#complexity-and-scale) |
 
 ## Trade-offs
