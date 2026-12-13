@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>Fixture</h1>
+      <p>A page with nothing wrong.</p>
+    </main>
+  </body>
+</html>

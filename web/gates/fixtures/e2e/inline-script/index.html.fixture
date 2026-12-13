@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>Fixture</h1>
+      <p>An inline script, which the policy refuses.</p>
+      <script>document.title = "ran";</script>
+    </main>
+  </body>
+</html>

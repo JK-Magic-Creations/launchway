@@ -1,0 +1,3 @@
+import { parse } from "yaml";
+
+document.title = String(parse("title: parsed").title);

@@ -1,0 +1,3 @@
+import { used } from "./lib.ts";
+
+document.title = used();

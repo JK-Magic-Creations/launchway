@@ -1,0 +1,3 @@
+import { answer } from "./answers.test.ts";
+
+document.title = answer;

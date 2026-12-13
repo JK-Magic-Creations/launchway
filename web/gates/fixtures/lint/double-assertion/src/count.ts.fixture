@@ -1,0 +1,3 @@
+export function count(value: string): number {
+  return value as unknown as number;
+}

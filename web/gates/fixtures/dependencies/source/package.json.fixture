@@ -1,0 +1,7 @@
+{
+  "name": "fixture",
+  "private": true,
+  "devDependencies": {
+    "minimist": "1.2.8"
+  }
+}

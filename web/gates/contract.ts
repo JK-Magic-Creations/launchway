@@ -1,0 +1,284 @@
+// Writes src/api/contract.gen.ts from the contract, api/openapi.yaml: the types of its schemas, and for every operation its
+// method, path, parameters, body, answer and time limit. The client calls an operation by its id and nothing else, so no
+// address is written by hand anywhere in the application. A construct of the contract this program does not know stops it:
+// it never guesses a type.
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { parse } from "yaml";
+import { biome, contractPath, webRoot } from "./lib.ts";
+
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+type Obj = { [key: string]: Json };
+
+const generatedPath = path.join(webRoot, "src", "api", "contract.gen.ts");
+
+function isObj(v: Json | undefined): v is Obj {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function obj(v: Json | undefined, where: string): Obj {
+  if (!isObj(v)) {
+    throw new Error(`contract: ${where} is not an object`);
+  }
+  return v;
+}
+
+function str(v: Json | undefined, where: string): string {
+  if (typeof v !== "string") {
+    throw new Error(`contract: ${where} is not a string`);
+  }
+  return v;
+}
+
+function doc(text: Json | undefined, indent: string): string {
+  if (typeof text !== "string" || text.trim() === "") {
+    return "";
+  }
+  const lines = text.trim().replaceAll("*/", "*\\/").split("\n");
+  return `${indent}/** ${lines.join(`\n${indent} * `)} */\n`;
+}
+
+const knownSchemaKeys = new Set([
+  "type",
+  "description",
+  "properties",
+  "required",
+  "additionalProperties",
+  "items",
+  "enum",
+  "format",
+  "minimum",
+  "maximum",
+  "minLength",
+  "maxLength",
+  "pattern",
+  "example",
+  "$ref",
+  "x-launchway-open",
+  "minItems",
+  "maxItems",
+]);
+
+function refName(ref: string, where: string): string {
+  const prefix = "#/components/schemas/";
+  if (!ref.startsWith(prefix)) {
+    throw new Error(`contract: ${where} refers to ${ref}, which is not a schema of the contract`);
+  }
+  return ref.slice(prefix.length);
+}
+
+// typeOf turns one schema into a TypeScript type.
+function typeOf(schema: Obj, where: string, indent: string): string {
+  for (const key of Object.keys(schema)) {
+    if (!knownSchemaKeys.has(key)) {
+      throw new Error(`contract: ${where} uses ${key}, which the generator does not know`);
+    }
+  }
+  if (typeof schema.$ref === "string") {
+    return `Schemas[${JSON.stringify(refName(schema.$ref, where))}]`;
+  }
+  if (Array.isArray(schema.enum)) {
+    return schema.enum.map((v) => JSON.stringify(v)).join(" | ");
+  }
+  switch (schema.type) {
+    case "string":
+      return "string";
+    case "integer":
+    case "number":
+      return "number";
+    case "boolean":
+      return "boolean";
+    case "array":
+      return `readonly (${typeOf(obj(schema.items, `${where}.items`), `${where}.items`, indent)})[]`;
+    case "object":
+      return objectType(schema, where, indent);
+    default:
+      throw new Error(
+        `contract: ${where} has the type ${JSON.stringify(schema.type ?? null)}, which the generator does not know`,
+      );
+  }
+}
+
+function objectType(schema: Obj, where: string, indent: string): string {
+  const props = schema.properties === undefined ? {} : obj(schema.properties, `${where}.properties`);
+  const required = new Set(
+    Array.isArray(schema.required) ? schema.required.map((r) => str(r, `${where}.required`)) : [],
+  );
+  const names = Object.keys(props);
+  if (names.length === 0) {
+    if (schema["x-launchway-open"] === undefined && schema.additionalProperties === false) {
+      return "Record<string, never>";
+    }
+    return "Readonly<Record<string, unknown>>";
+  }
+  if (schema.additionalProperties !== false) {
+    throw new Error(`contract: ${where} is an object with properties that does not set additionalProperties: false`);
+  }
+  const inner = `${indent}  `;
+  const fields = names.map((name) => {
+    const prop = obj(props[name], `${where}.${name}`);
+    const optional = required.has(name) ? "" : "?";
+    return `${doc(prop.description, inner)}${inner}readonly ${JSON.stringify(name)}${optional}: ${typeOf(prop, `${where}.${name}`, inner)};\n`;
+  });
+  return `{\n${fields.join("")}${indent}}`;
+}
+
+type Param = {
+  name: string;
+  where: "path" | "query" | "header";
+  required: boolean;
+  type: string;
+  description: Json | undefined;
+};
+
+function parameters(op: Obj, components: Obj, where: string): Param[] {
+  const list = Array.isArray(op.parameters) ? op.parameters : [];
+  const shared = isObj(components.parameters) ? components.parameters : {};
+  return list.map((raw, i) => {
+    let p = obj(raw, `${where}.parameters[${i}]`);
+    if (typeof p.$ref === "string") {
+      const prefix = "#/components/parameters/";
+      if (!p.$ref.startsWith(prefix)) {
+        throw new Error(`contract: ${where} refers to ${p.$ref}, which is not a parameter of the contract`);
+      }
+      p = obj(shared[p.$ref.slice(prefix.length)], p.$ref);
+    }
+    const name = str(p.name, `${where}.parameters[${i}].name`);
+    const at = str(p.in, `${where}.${name}.in`);
+    if (at !== "path" && at !== "query" && at !== "header") {
+      throw new Error(`contract: ${where} has a parameter in ${at}, which the generator does not know`);
+    }
+    return {
+      name,
+      where: at,
+      required: p.required === true,
+      type: typeOf(obj(p.schema, `${where}.${name}.schema`), `${where}.${name}`, "      "),
+      description: p.description,
+    };
+  });
+}
+
+function paramGroup(params: Param[], where: Param["where"]): string {
+  const own = params.filter((p) => p.where === where);
+  if (own.length === 0) {
+    return "Record<string, never>";
+  }
+  const fields = own.map(
+    (p) =>
+      `${doc(p.description, "      ")}      readonly ${JSON.stringify(p.name)}${p.required ? "" : "?"}: ${p.type};\n`,
+  );
+  return `{\n${fields.join("")}    }`;
+}
+
+type Answer = { status: number; kind: "json" | "stream" | "none"; type: string };
+
+function answer(op: Obj, where: string): Answer {
+  const responses = obj(op.responses, `${where}.responses`);
+  const ok = Object.keys(responses)
+    .map(Number)
+    .filter((s) => s >= 200 && s < 300)
+    .sort((a, b) => a - b)[0];
+  if (ok === undefined) {
+    throw new Error(`contract: ${where} declares no successful answer`);
+  }
+  const response = obj(responses[String(ok)], `${where}.responses.${ok}`);
+  if (response.content === undefined) {
+    return { status: ok, kind: "none", type: "undefined" };
+  }
+  const content = obj(response.content, `${where}.responses.${ok}.content`);
+  if (isObj(content["application/json"])) {
+    const schema = obj(content["application/json"].schema, `${where}.responses.${ok}.schema`);
+    return { status: ok, kind: "json", type: typeOf(schema, `${where}.responses.${ok}`, "    ") };
+  }
+  if (isObj(content["text/event-stream"])) {
+    return { status: ok, kind: "stream", type: "string" };
+  }
+  throw new Error(`contract: ${where} answers ${Object.keys(content).join(", ")}, which the generator does not know`);
+}
+
+function body(op: Obj, where: string): string {
+  if (op.requestBody === undefined) {
+    return "undefined";
+  }
+  const content = obj(obj(op.requestBody, `${where}.requestBody`).content, `${where}.requestBody.content`);
+  const json = obj(content["application/json"], `${where}.requestBody: only application/json is known`);
+  return typeOf(obj(json.schema, `${where}.requestBody.schema`), `${where}.requestBody`, "    ");
+}
+
+const methods = ["get", "put", "post", "delete", "patch"] as const;
+
+// render returns the text of the generated module for the contract given as YAML.
+function render(yamlText: string): string {
+  const contract = obj(parse(yamlText) as Json, "the document");
+  const components = obj(contract.components, "components");
+  const schemas = obj(components.schemas, "components.schemas");
+  const classes = obj(contract["x-launchway-classes"], "x-launchway-classes");
+  const paths = obj(contract.paths, "paths");
+
+  let out =
+    "// Generated from api/openapi.yaml by web/gates/contract.ts. Do not edit: the gates write it again before they run.\n\n";
+  out += "/** The schemas of the contract. */\nexport interface Schemas {\n";
+  for (const name of Object.keys(schemas).sort()) {
+    const schema = obj(schemas[name], `components.schemas.${name}`);
+    out += `${doc(schema.description, "  ")}  readonly ${JSON.stringify(name)}: ${typeOf(schema, name, "  ")};\n`;
+  }
+  out += "}\n\n";
+
+  const types: string[] = [];
+  const specs: string[] = [];
+  const seen = new Set<string>();
+  for (const route of Object.keys(paths).sort()) {
+    const item = obj(paths[route], `paths.${route}`);
+    for (const method of methods) {
+      if (item[method] === undefined) {
+        continue;
+      }
+      const op = obj(item[method], `${method} ${route}`);
+      const id = str(op.operationId, `${method} ${route}.operationId`);
+      if (seen.has(id)) {
+        throw new Error(`contract: the operation id ${id} is used twice`);
+      }
+      seen.add(id);
+      const where = `${id} (${method.toUpperCase()} ${route})`;
+      const params = parameters(op, components, where);
+      const ans = answer(op, where);
+      const cls = obj(classes[str(op["x-launchway-class"], `${where}.x-launchway-class`)], `${where} class`);
+      const timeout = cls["timeout-ms"];
+      if (typeof timeout !== "number") {
+        throw new Error(`contract: the class of ${where} has no timeout-ms`);
+      }
+      types.push(
+        `${doc(op.summary, "  ")}  readonly ${id}: {\n` +
+          `    readonly path: ${paramGroup(params, "path")};\n` +
+          `    readonly query: ${paramGroup(params, "query")};\n` +
+          `    readonly headers: ${paramGroup(params, "header")};\n` +
+          `    readonly body: ${body(op, where)};\n` +
+          `    readonly result: ${ans.type};\n` +
+          "  };\n",
+      );
+      const names = (w: Param["where"]) => JSON.stringify(params.filter((p) => p.where === w).map((p) => p.name));
+      specs.push(
+        `  ${id}: {\n` +
+          `    method: ${JSON.stringify(method.toUpperCase())},\n` +
+          `    path: ${JSON.stringify(route)},\n` +
+          `    pathParams: ${names("path")},\n` +
+          `    queryParams: ${names("query")},\n` +
+          `    headerParams: ${names("header")},\n` +
+          `    answer: ${JSON.stringify(ans.kind)},\n` +
+          `    status: ${ans.status},\n` +
+          `    idempotency: ${JSON.stringify(str(op["x-launchway-idempotency"], `${where}.x-launchway-idempotency`))},\n` +
+          `    timeoutMs: ${timeout},\n` +
+          "  },\n",
+      );
+    }
+  }
+  out += `/** The operations of the contract: what each one takes and answers. */\nexport interface Operations {\n${types.join("")}}\n\n`;
+  out += `/** How each operation is called. */\nexport const operations = {\n${specs.join("")}} as const;\n`;
+  return out;
+}
+
+// generate writes the module from the contract file and formats it, so that it passes the format and lint gates like any file.
+export function generate(): void {
+  writeFileSync(generatedPath, render(readFileSync(contractPath, "utf8")));
+  biome(["format", "--write", generatedPath]);
+}
