@@ -31,6 +31,7 @@ Each part of the platform has one Concepts page: what the part is for, its model
 | Area | Status | In one sentence |
 |---|---|---|
 | [Entry ledger](ledger.md) | In development | One entry for each change, written with it and insert only. |
+| [Audit trail](audit-trail.md) | In development | An Organization reads its own entries, and the operator the installation's, and every read is itself recorded. |
 | [Blob storage](blob.md) | In development | The bytes of each Organization, sealed, under its own prefix, kept for the time its policy says and gone with it. |
 | [Operator access](operator-access.md) | In development | The installation's operators sign in with passkeys, starting from a one-time code the host prints. |
 | [Organizations and their people](organization-people.md) | In development | An operator creates an Organization and invites its first Owner; people sign in to it with passkeys as members with roles. |

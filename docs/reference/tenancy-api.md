@@ -80,7 +80,10 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `Principal` | type | Interface with `OrganizationID() uuid.UUID` |
 | `Table` | type | `Schema`, `Name`, `HasScope`, `HasID`, `Walled`, `CanDelete` |
 | `SweepOptions`, `SweepResult` | type | `BatchSize`, `MaxBatches`; `Removed`, `Batches`, `Done` |
-| `TrailEntry` | type | `ID`, `At`, `Cell`, `Kind`, `ActorKind`, `OperatorRef`, `SubjectOrg`, `Facts`, `Sum`; read by `Cell.Trail` |
+| `TrailEntry` | type | `ID`, `TxnAt`, `At`, `Cell`, `Kind`, `ActorKind`, `OperatorRef`, `SubjectOrg`, `Facts`, `Sum`; read by `Cell.Trail`, `Cell.ReadTrail` and `Cell.TrailEntryByID` |
+| `TrailQuery`, `TrailPage`, `InstallationTrail` | type | `Kind`, `Organization`, `Operator` (each filters when set), `From`, `Until` (required), `Before`, `Limit` (1 to `MaxPageSize`); `Entries`, `Next`; the interface of the two reads, which `*admin.Cell` implements |
+| `TrailKind`, `TrailKinds()` | type, func | The kinds the tenancy part writes to the trail, each with a sentence that explains it |
+| `TrailScanSize` | const | 2000: the most entries a page of `ReadTrail` looks at |
 | `CellEntry`, `CellRecorder` | type | One entry of the trail and the interface that writes it: `RecordCell(ctx, tx, CellEntry)` |
 
 ### Cell methods
@@ -100,10 +103,11 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `ClearExpiredCreateKeys(ctx, batch)` | None: bookkeeping (`Housekeep`) | |
 | `Tables(ctx)` | None: a read of the catalog on the write login | |
 | `Trail(ctx, after, n)` | None: a read of `kernel.cell_entries` | |
+| `ReadTrail(ctx, TrailQuery)`, `TrailEntryByID(ctx, id, from, until)` | `trail.read`, in the operator's name, in the transaction of the read | `ErrNotOperator` for any caller that is not an operator, `ErrInvalidTrailQuery`, `ErrNotFound` |
 
 ### Global work reasons
 
-Every use of global work records one of these reasons as the kind of an entry of `kernel.cell_entries`: `organization.create`, `organization.list`, `organization.suspend`, `organization.resume`, `organization.begin_deletion`, `organization.end_deletion` and `organization.reserve_slugs`; the jobs part adds `jobs.register_schedules`. `organization.set_limit` is also an event reason, but `SetLimit` writes it inside `InOrg`, not through global work. The wall suite adds `wall.unbound_look` in its own test database.
+Every use of global work records one of these reasons as the kind of an entry of `kernel.cell_entries`: `organization.create`, `organization.list`, `organization.suspend`, `organization.resume`, `organization.begin_deletion`, `organization.end_deletion`, `organization.reserve_slugs` and `trail.read`; the jobs part adds `jobs.register_schedules`. `organization.set_limit` is also an event reason, but `SetLimit` writes it inside `InOrg`, not through global work. The wall suite adds `wall.unbound_look` in its own test database.
 
 | Error | Returned when |
 |---|---|

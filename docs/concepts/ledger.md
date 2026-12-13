@@ -45,4 +45,5 @@ A handler calls `Record` inside the transaction of its change, and the door call
 - Architecture: [invariants, data model, failure modes and limits](../architecture/ledger/index.md).
 - Internals: [the sum, the canonical form, partitions and grants](../internals/ledger/entries.md).
 - Reference: [ledger API](../reference/ledger-api.md).
+- Reading it: [Audit trail](audit-trail.md).
 - Related: [Organizations and isolation](tenancy.md), [data layer](data-layer.md).

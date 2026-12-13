@@ -166,6 +166,10 @@ A universal code may be answered by any operation without declaring it. Any othe
 | `precondition_required` | 428 | no | An operation declared `x-launchway-concurrency: etag` receives no `If-Match` header. |
 | `rate_limited` | 429 | yes | The limiter refuses the address, the refused-credential counts, the caller or the Organization; a stream cap is reached. |
 | `internal_error` | 500 | yes | An error maps to no code; a handler panics; a response does not fit the contract; a handler sets a status or header the contract does not allow; an error carries a code the operation does not declare. |
+| `trail_archived` | 422 | no | A search of a trail whose `from` is before the first of the thirteen months that can be searched, or an entry whose id was made before them (`records.ErrArchived`). Declared by the trail module. |
+| `no_private_fields` | 404 | no | The entry whose private fields are asked for has none (`records.ErrNoPrivate`). Declared by the trail module. |
+| `private_fields_erased` | 410 | no | The private fields of the entry were erased; the entry keeps its commitment (`records.ErrPrivateErased`). Declared by the trail module. |
+| `private_fields_unreadable` | 410 | no | The key the private fields were sealed with was destroyed or revoked (`records.ErrPrivateUnreadable`). Declared by the trail module. |
 | `outcome_unknown` | 503 | yes | A commit does not answer (`tenancy.IsOutcomeUnknown`). |
 | `unavailable` | 503 | yes | A cap on requests in flight is reached; the `Authenticator` or `Authorizer` fails; the database is busy; readiness fails; a stream is requested during shutdown. |
 | `timeout` | 504 | yes | The route class time passes, or the data layer reports a statement or deadline timeout. |

@@ -11,11 +11,13 @@ question: "How are entries declared, written and held append only?"
 **Question.** How are entries declared, written and held append only?
 
 **Up:** [Entry ledger](../../concepts/ledger.md)  
-**Down:** [Entries: internals](../../internals/ledger/entries.md) · [Ledger API](../../reference/ledger-api.md)
+**Down:** [Entries: internals](../../internals/ledger/entries.md) · [Ledger API](../../reference/ledger-api.md) · [Audit trail operations](../../reference/audit-trail.md)
+
+**Also up:** [Audit trail](../../concepts/audit-trail.md)
 
 ## Problem and scope
 
-A part that changes an Organization's data must leave an entry in the same transaction, and no code must be able to alter the entry afterwards. The scope is `kernel/records` (the recorder and the reader), `kernel/records/entry` (the types, the registry of kinds and the memory recorder), `kernel/records/canon` (canonical JSON and framing), the tables `kernel.record_entries`, `kernel.record_private` and `kernel.cell_entries`, and the setup that makes them insert only. Callers are the door and any part that records. Sealing, a declarations check, private fields, anchors, export, retention, items, links and change control are not built; they are listed in [Known limits](#known-limits).
+A part that changes an Organization's data must leave an entry in the same transaction, and no code must be able to alter the entry afterwards. The scope is `kernel/records` (the recorder and the reader), `kernel/records/trail` (the API module that serves the reads), `kernel/records/entry` (the types, the registry of kinds and the memory recorder), `kernel/records/canon` (canonical JSON and framing), the tables `kernel.record_entries`, `kernel.record_private` and `kernel.cell_entries`, and the setup that makes them insert only. Callers are the door and any part that records. Sealing, a declarations check, the writing of private fields, anchors, export, retention, items, links and change control are not built; they are listed in [Known limits](#known-limits).
 
 ## Invariants
 
@@ -39,15 +41,28 @@ A part that changes an Organization's data must leave an entry in the same trans
 | REC-16 | The server is not ready with fewer than three months of partitions ahead, and warns with fewer than six. | `records.New` runs `CheckHorizon` and returns no Recorder under three months. | `TestNewChecksTheMonthsAheadBeforeItHandsOutARecorder`, `TestTheServerIsNotReadyWhenTheMonthsAheadRunShort`, `TestATableWithNoMonthIsNotReady` |
 | REC-17 | Canonical JSON refuses what it would otherwise change: a repeated key, a lone surrogate, invalid UTF-8 and an integer beyond 2^53. | `canon.FromJSON`. | `TestFromJSONRefusesWhatItWouldOtherwiseChange` |
 | REC-18 | A deleted Organization holds no row, its ledger included. | The sweep deletes the ledger last, on the erase login. | `TestADeletedOrganizationHoldsNoRow` |
+| REC-19 | A read of the trail returns only the entries of the route's Organization: no list, id, cursor or filter reaches another's. | Every read names `org_id` and runs in the read-only transaction the door binds to the Organization; the wall's policy; a cursor is bound to its operation, Organization and filter. | `TestNoRouteLeadsIntoAnotherOrganizationsTrail`, `TestAnEntryIsReadByItsIdOnlyInItsOrganizationAndItsWindow`, `TestTheWallSuitePassesTheLedger` |
+| REC-20 | Each operation declares its permission (`audit.read`, `audit.export`, `cell.read`) and the `Authorizer` is asked with it; a caller without it in an Organization gets the answer of an Organization that does not exist. | `x-launchway-permission`, `AuthzRequest.Permission`; the door's denial. | `TestEachOperationNeedsThePermissionItDeclares`, `TestAnOrganizationOneMayNotReadAndOneThatDoesNotExistAnswerTheSame`, `TestARecordedReadIsInTheLedgerBeforeItIsAnswered` |
+| REC-21 | Only an operator reads the installation's trail, whatever the `Authorizer` grants. | `Cell.ReadTrail` and `Cell.TrailEntryByID` refuse any other caller (`ErrNotOperator`); the handlers check the principal too. | `TestOnlyAnOperatorReadsTheInstallationsTrailAndEveryReadIsInIt`, `TestEachOperationNeedsThePermissionItDeclares` |
+| REC-22 | Every read of a trail that answers is an entry, written before the answer: `api.read` in the Organization's ledger (its target the Organization, or the entry read or opened), `trail.read` in the installation's trail in the transaction of the read. A read that cannot be recorded is not answered. The catalogues of kinds are not recorded. | `x-launchway-recorded-read` and `door.Record`; `Cell.ReadTrail` runs as global work. | `TestARecordedReadIsInTheLedgerBeforeItIsAnswered`, `TestARecordedReadThatCannotBeRecordedIsNotAnswered`, `TestEveryReadOfTheTrailIsRecordedAndTheCatalogueIsNot`, `TestOnlyAnOperatorReadsTheInstallationsTrailAndEveryReadIsInIt` |
+| REC-23 | A list is newest first by id, paged by keyset: pages neither repeat nor skip an entry written before the first page, across a month and while entries are written; a cursor that was changed, belongs elsewhere or is older than 24 hours is refused. | `id < before` and `ORDER BY id DESC`, never an offset; the signed cursor of the API part. | `TestPagesStayWholeAcrossAMonthWhileEntriesAreWritten`, `TestAnOrganizationReadsItsTrailNewestFirstInPagesOfTheMonthsThatCanBeSearched`, `TestACursorThatWasChangedOrHasExpiredIsRefused` |
+| REC-24 | Thirteen months can be searched; a window that starts earlier, or an entry whose id was made earlier, is refused as archived, never answered as empty. | `records.Window`, `records.EntryWindow`; the problem `trail_archived`. | `TestThirteenMonthsCanBeSearchedAndAnOlderStartIsRefusedNotEmptied`, `TestTheFiltersAndTheWindowOfASearch` |
+| REC-25 | Each read reads only the partitions of its window, by an index led by `org_id` (the ledger) or by the key (the installation's trail): the default search the thirteen newest months, a month's window that month alone, an entry or its private fields one month. | Every statement bounds `txn_at`; a read by id bounds it by the time of the id. | `TestTheReadsOfTheTrailReadOnlyTheMonthsOfTheirWindow`, `TestAPageOfTheInstallationsTrailLooksAtABoundedStretch` |
+| REC-26 | The work of a page is bounded whatever the filter: one more row than the page by an index, or at most 2000 entries of the key for a request and for the installation's trail. | `records.ScanSize`, `tenancy.TrailScanSize`: the page looks only above the edge `ScanEdge` found. | `TestAPageOfOneRequestLooksAtABoundedStretchAndTheNextPageGoesOn`, `TestAPageOfTheInstallationsTrailLooksAtABoundedStretch` |
+| REC-27 | Private fields are never in a list or an entry. They open only with `audit.export`, as a recorded read, only for their own entry (the seal is bound to its row) and only when they match the entry's commitment; erased, unreadable and altered fields are each refused with their own error. | `records.OpenPrivate`, `Row.PrivateCommit`. | `TestPrivateFieldsAreNeverListedAndOpenWithTheirOwnPermissionAsARecordedRead`, `TestPrivateFieldsOpenOnlyForTheirEntryAndEachRefusalIsItsOwn`, `TestFieldsThatDoNotMatchTheCommitmentAreRefused` |
+| REC-28 | A suspended Organization reads its trail, and the read is recorded; one being deleted is gone. | The door serves reads of a suspended Organization and `door.Record` writes through `admin.Operate`; the request path refuses an Organization being deleted. | `TestASuspendedOrganizationReadsItsTrailAndOneBeingDeletedIsGone` |
 
 ## Components
 
 | Component | Home | Responsibility |
 |---|---|---|
 | Recorder | `kernel/records` | `Record`, `EndCall`, `List`. `New` requires a clock (`ErrNoClock`): only the program's wiring chooses the real one. |
+| Reader | `kernel/records` (`read.go`, `window.go`, `private.go`) | `Read`, `Get`, `OpenPrivate`, `Window`, `EntryWindow`: one page, one entry, the private fields of one, and the thirteen months that can be searched. |
+| Trail module | `kernel/records/trail` | The API module of the seven reads; thin handlers over the reader and over `tenancy.InstallationTrail`. |
+| Installation's trail reader | `kernel/tenancy/internal/core` (`trail.go`) | `Cell.ReadTrail`, `Cell.TrailEntryByID`: newest first, for an operator, each read recorded. |
 | Entry types and registry | `kernel/records/entry` | `Entry`, `Actor`, `Call`, `Registry`, `Maker`, `MemoryRecorder`. Imports `kernel/tenancy` and `canon` only. |
 | Canonical form | `kernel/records/canon` | RFC 8785 JSON, `Frame` for the sum. Standard library only. |
-| Queries | `kernel/records/queries`, `kernel/records/internal/recordsdb` | One insert and four reads of `kernel.record_entries`, and one read of the catalog for the end of the months. |
+| Queries | `kernel/records/queries`, `kernel/records/internal/recordsdb` | One insert and five reads of `kernel.record_entries`, the stretch a page of a request may look at (`ScanEdge`), one entry, one side row of `kernel.record_private`, and one read of the catalog for the end of the months. |
 | Horizon check | `kernel/records` (`horizon.go`) | `CheckHorizon`: how far ahead the months of the tables that only grow run. |
 | Trail writer | `kernel/tenancy/internal/core` (`cellentry.go`) | `CellRecorder`, the default writer of `kernel.cell_entries`; `entry` re-exports the types. |
 | Setup | `kernel/data/setup/ledger.sql`, `kernel/data/setup/appendonly.go` | The pinned list of the tables that only grow (`AppendOnly`) and the revokes that make them insert only. |
@@ -65,13 +80,17 @@ The dependency edges are: `kernel/records` imports `entry`, `canon`, `recordsdb`
 7. Global work for no Organization calls `CellRecorder.RecordCell` in its transaction, in the name of the caller that `entry.WithActor` and `entry.WithCall` put in the context (an operator, or the system for a job and for work no one asked for); `Cell.Trail` reads the entries in id order. Repeated bookkeeping (heartbeats, turns, schedule firing, singleton holds, the catalog read) goes through `admin.Housekeep` and records nothing.
 8. `records.New`, which every server calls to get its Recorder, checks the months ahead with its clock: fewer than three is `ErrHorizon` and no Recorder, so the server cannot start; fewer than six sets `Horizon.Warn` on the Recorder it returns. The records part has no log or metrics surface, and the kernel has no place for a cell-wide daily check yet, so the server's wiring (`cmd/server`, a placeholder today) must report the warning it reads from `Recorder.Horizon` and call `Recorder.CheckHorizon` once a day.
 9. The sweep of an Organization that is being deleted deletes its rows from the ledger last, on the erase login (`Config.ErasePool`); the cell's trail keeps the entry that ends the deletion.
+10. A read of the trail comes through the API: the door authenticates, asks the `Authorizer` with the operation's permission, opens a read-only transaction bound to the Organization (a suspended one too), and the handler calls `records.Read`, `records.Get` or `records.OpenPrivate`. `records.Window` holds the search to the thirteen months that can be searched. When the handler answers, the door writes the entry `api.read` in a transaction of its own through `admin.Operate` and only then sends the answer.
+11. A page of the trail or of one kind, actor or target reads one row more than it holds, by an index led by `org_id`, and the last row it holds is the cursor's position. A page of a request first finds the edge of the next 2000 entries on the key (`ScanEdge`) and reads the request's entries above it; when the stretch was full and the page was not, the cursor's position is the edge.
+12. Opening the private fields reads the side row in the entry's month, opens it with the Organization's key (the seal is bound to the entry's id), checks the SHA-256 of the salt and the fields against `private_commit`, and returns the canonical fields without the salt.
+13. `Cell.ReadTrail` reads the installation's trail as global work in the operator's name, so the entry `trail.read` is written in the transaction of the read; it refuses any caller that is not an operator before it opens one.
 
 ## Data model
 
 | Table | Scope | Key | Notes |
 |---|---|---|---|
 | `kernel.record_entries` | Walled by `org_id` | `(org_id, id, txn_at)` | Range partitioned by `txn_at`, 24 months from December 2026. Indexes `record_entries_target_id_idx (org_id, target_id, id)`, `record_entries_actor_ref_idx (org_id, actor_ref, id)`, `record_entries_topic_idx (org_id, topic, id)` on the parent. |
-| `kernel.record_private` | Walled by `org_id` | `(org_id, id, txn_at)` | Partitioned the same way. Holds `subject_ref` and sealed `fields_sealed`. It has no writer. |
+| `kernel.record_private` | Walled by `org_id` | `(org_id, id, txn_at)` | Partitioned the same way. Holds `subject_ref` and sealed `fields_sealed`: the salt (16 bytes) and the canonical JSON of the fields, sealed under the Organization's key and bound to the entry's id. `private_commit` of the entry is the SHA-256 of the same salt and fields. It has no writer yet; the reader opens it. |
 | `kernel.cell_entries` | Global | `(id, txn_at)` | Partitioned the same way. No `org_id`; `subject_org_id` names the Organization an entry is about. |
 
 The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) and the partitions are in the migrations `0015_records.sql` and `0016_cell_entries.sql` and in [Schema](../../reference/schema.md).
@@ -93,6 +112,11 @@ The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) 
 | The database refuses the insert for another reason | The change rolls back | `records.ErrNotRecorded` | None: the recorder checks every value the table's constraints check |
 | A sweep with ledger rows and no erase pool | The deletion is not finished | `admin.ErrNoErasePool` | `TestASweepWithNoEraseLoginLeavesTheDeletionUnfinished` |
 | The recorder fails | The change rolls back | the recorder's error | `TestTheMemoryRecorderFailsOnRequestAndSettlesByHand` |
+| A search that starts before the thirteen months, or an entry older than them | Refused, with the first moment that can be searched | `records.ErrArchived`, problem `trail_archived` | `TestTheFiltersAndTheWindowOfASearch` |
+| Two filters, a kind nobody declared, an empty window | Refused | `records.ErrBadQuery`, `records.ErrBadWindow`, problem `invalid_request` | `TestTheFiltersAndTheWindowOfASearch` |
+| Private fields asked of an entry with none, erased, under a destroyed or revoked key, or that do not match | Refused, each with its own answer | `records.ErrNoPrivate`, `ErrPrivateErased`, `ErrPrivateUnreadable` (and `crypt.ErrDestroyed` or `crypt.ErrKeyRevoked`), `ErrPrivateAltered` (an `internal_error`) | `TestPrivateFieldsOpenOnlyForTheirEntryAndEachRefusalIsItsOwn` |
+| The entry of a recorded read cannot be written | No answer | the recorder's error, `internal_error` (or `gone` when the Organization's deletion began) | `TestARecordedReadThatCannotBeRecordedIsNotAnswered` |
+| A caller who is not an operator reads the installation's trail | Refused, nothing read or recorded | `tenancy.ErrNotOperator`, problem `forbidden` | `TestOnlyAnOperatorReadsTheInstallationsTrailAndEveryReadIsInIt` |
 
 ## Limits
 
@@ -103,6 +127,8 @@ The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) 
 | Operation and request | 1 to 200 characters | `entry.MaxTextBytes`, `record_entries_operation_check` |
 | Integer fact | at most 2^53 in size | `canon.MaxSafeInteger` |
 | Page of a read | 50 by default, 200 at most | `records.DefaultPageSize`, `records.MaxPageSize` |
+| Entries one page of a request, or of the installation's trail, looks at | 2000 | `records.ScanSize`, `tenancy.TrailScanSize` |
+| Months that can be searched | 13: the server's month and the twelve before it | `records.SearchableMonths` |
 | Partitions | 24 monthly partitions from December 2026 | `0015_records.sql`, `0016_cell_entries.sql` |
 | Months ahead | warn under 6, not ready under 3; a test fails with under 12 from the day it runs | `records.WarnMonths`, `records.ReadyMonths`, `TestTheMigrationsMakeMonthsAtLeastAYearAhead` |
 
@@ -116,6 +142,11 @@ The columns, the CHECK constraints (closed vocabularies, lengths, 32-byte sums) 
 | Memory recorder | Shares `entry.Maker` with the real one | A separate fake | One set of refusals | `entry` carries the logic of the registry |
 | Canonical JSON | Own RFC 8785 code | A library | No dependency in the part the sum depends on | The code is ours to test |
 | Table drop | `kernel.audit_outbox` stays, retired and unused | Drop it in a migration | The migration check does not let a migration drop a table | An unused table until the check allows a drop in a contract file |
+| Search by request | A bounded stretch of the key per page | An index on `(org_id, request, id)` | An index on an existing partitioned table must be built concurrently, which PostgreSQL does not do on a partitioned table, and building it partition by partition is not allowed by the migration check | A page of a request may hold fewer entries than asked, or none, and still have a next page |
+| Filters of the installation's trail | A bounded stretch of the key per page, every filter applied within it | An index per filter | The trail is the installation's own work, small beside the ledger, and the same rule about indexes holds | Same as above |
+| Recording a read | `api.read` in a transaction of its own, after the read and before the answer | In the read's transaction | The read's transaction is read-only, for a suspended Organization too | A read whose entry fails costs the read and is not answered |
+| Suspended Organization | Its trail can be read, and the read is recorded | Refused like a change | An Organization under suspension, and its operator, need its trail most | The record of a read is written to a suspended Organization's ledger |
+| The boundary of thirteen months | Whole months, UTC, from the server's clock; a start before it is refused | Silently clip the window | A reader must not take an archived month for a month in which nothing happened | A search that starts too early must be sent again |
 
 ## Verification
 
@@ -125,9 +156,13 @@ The tests are Go tests; those with a database run against PostgreSQL in the test
 
 - No seal: a removed row is not detected by the platform, and the ledger is not tamper-evident.
 - No check that declared kinds match the code that records them.
-- `kernel.record_private` has no writer, and a person's data cannot yet be kept apart from the entry.
+- `kernel.record_private` has no writer, and a person's data cannot yet be kept apart from the entry. The reads and the opening are built and tested on rows the tests write as the owner.
+- The months older than thirteen are not readable: the export of archived months is a later piece of work, and so is a search of text.
+- A search of the Organization's trail takes one of kind, actor, target and request at a time, and a page of a request or of the installation's trail looks at 2000 entries at most.
+- The record of a failed read (a refusal, an entry not found, fields that cannot be opened) is not written; a denial is, as `api.denied`.
+- The installation's trail is searched in the same thirteen months, by the server's clock, as the ledger.
 - No anchors, export or retention.
 - No job adds partitions yet: the months the migrations make end in December 2028, and `CheckHorizon` is the warning. The partition maintainer is a later piece of work; each partition it makes must be registered with the wall and must get the same revokes and column grants as the ledger script gives (the script runs after migrations only, so the maintainer must apply them itself).
 - The cell's trail keeps its entries about a deleted Organization (ids, times and kinds), including the end of its deletion.
 - No items, links or change control.
-- The reads by actor and by kind may use the primary key and discard rows when the filter is rare in a month; the plan test requires an index that starts with `org_id` and one partition, not the best index.
+- The reads by actor and by kind may use the primary key and discard rows when the filter is rare in a month; the plan test requires an index that starts with `org_id` and one partition, not the best index. Such a read is still bounded by the statement timeout.
