@@ -21,6 +21,11 @@ const peekContract = `
 tags:
   - name: peek
     description: Reads whose reading is recorded, for the tests of the framework.
+x-launchway-permissions:
+  peek.read:
+    description: "Lets a member peek at the things of the Organization."
+    held: organization
+    roles: [owner]
 paths:
   /v1/organizations/{organization}/peek/{thing}:
     get:
@@ -67,6 +72,7 @@ paths:
       x-launchway-auth: required
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-permission: peek.read
       x-launchway-recorded-read: windowed
       x-launchway-error-codes: [not_found]
       parameters:
@@ -182,7 +188,7 @@ func TestARecordedReadIsInTheLedgerBeforeItIsAnswered(t *testing.T) {
 		t.Errorf("the read of everything was recorded as %+v", got[1])
 	}
 	perms.mu.Lock()
-	if perms.seen["peekThing"] != "peek.read" || perms.seen["peekAll"] != "" {
+	if perms.seen["peekThing"] != "peek.read" || perms.seen["peekAll"] != "peek.read" {
 		t.Errorf("the Authorizer was asked about %v", perms.seen)
 	}
 	perms.mu.Unlock()

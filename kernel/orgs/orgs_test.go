@@ -160,7 +160,8 @@ func (w *world) kinds(org tenancy.Organization) map[entry.Kind]int {
 	scope := admin.OrgScope(org)
 	out := map[entry.Kind]int{}
 	err := tenancy.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		rows, err := records.List(ctx, tx, scope, records.Query{Limit: records.MaxPageSize})
+		from, until := records.SearchWindow(time.Now()) // the database records entries at its own time
+		rows, err := records.List(ctx, tx, scope, records.Query{From: from, Until: until, Limit: records.MaxPageSize})
 		for _, r := range rows {
 			out[r.Kind]++
 		}

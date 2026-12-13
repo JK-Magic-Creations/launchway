@@ -257,6 +257,7 @@ paths:
       x-launchway-auth: required
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-permission: cell.read
       x-launchway-error-codes: [invalid_cursor, forbidden, trail_archived, trail_search_not_ready]
       x-launchway-list:
@@ -329,6 +330,7 @@ paths:
       x-launchway-auth: required
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-permission: cell.read
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
@@ -369,6 +371,7 @@ paths:
       x-launchway-auth: required
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-permission: cell.read
       x-launchway-error-codes: [forbidden]
       responses:
