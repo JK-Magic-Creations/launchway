@@ -78,7 +78,7 @@ stateDiagram-v2
 | Step | Transaction | Lock taken | Who else can hold it | Behavior when held |
 |---|---|---|---|---|
 | `ReserveOneSlice` | Organization, write | one slice row `FOR UPDATE SKIP LOCKED` | another reservation | takes another slice, or `ErrBusy` |
-| `syncLimits` | Organization, repeatable read, rerun up to 5 | the totals row, by `TouchTotalsForSync` | another sync | the second fails to serialise and runs again |
+| `syncLimits` | Organization, repeatable read, rerun up to 5 | the totals row, by `TouchTotalsForSync` | another sync | the second fails to serialize and runs again |
 | `ClaimRemoval` | Organization, write | the object row | another remover | skips it |
 | `BeginDeletion` asks `Refuse` | tenancy, global | the Organization's lock, exclusive | every writer | waits for them, then asks; a writer after it sees `tenancy.ErrGone` |
 | `eraseObject` | Organization, deleting door | none beyond the rows | none: the Organization is closed | none |

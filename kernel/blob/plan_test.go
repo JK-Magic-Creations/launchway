@@ -84,9 +84,9 @@ func seedRow(ctx context.Context, q *blobdb.Queries, org uuid.UUID, i int, kinds
 	if i%2 == 0 {
 		// Half the objects can be found by their content, in one of a few scopes.
 		bidx := make([]byte, 33)
-		binary.BigEndian.PutUint64(bidx[1:], uint64(i))
+		binary.BigEndian.PutUint32(bidx[1:], id.ID())
 		p.ContentCheck, p.ContentDigestSealed, p.ContentDigestBidx = "verified", crypttest.Envelope(), bidx
-		p.ContentScope = call.Ptr(uuid.NewSHA1(org, []byte{byte(i % 7)}))
+		p.ContentScope = call.Ptr(uuid.NewSHA1(org, id[:1]))
 	}
 	if err := q.InsertObject(ctx, p); err != nil {
 		return uuid.Nil, err

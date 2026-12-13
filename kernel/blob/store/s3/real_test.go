@@ -21,9 +21,9 @@ import (
 // own, or the fake when none is named. A run that must prove a real service sets testlib.EnvS3Required, and then fails without one.
 func target(t *testing.T) (*world, bool) {
 	t.Helper()
-	svc, real := testlib.RealS3(t)
+	svc, named := testlib.RealS3(t)
 	prefix := "launchway-test/" + uuid.NewString() + "/"
-	if !real {
+	if !named {
 		return newWorld(t, prefix, false), false
 	}
 	hc, err := httpclient.New(60*time.Second, allowLoopback())
@@ -93,8 +93,8 @@ func secondWriteIsRefused(t *testing.T, s *Store, key string) {
 // by signed URLs with their checksums, a completion that names every part's checksum, a part whose bytes are not the checksum
 // signed for refused, and a create-only write that does not overwrite.
 func TestTheStoreKeepsTheRulesOfARealService(t *testing.T) {
-	w, real := target(t)
-	t.Logf("against a real service: %v", real)
+	w, named := target(t)
+	t.Logf("against a real service: %v", named)
 	ctx := t.Context()
 	storetest.Run(ctx, t, w.store, storetest.Options{EnforcesMinPart: true})
 	key := "o/k/ab/direct"

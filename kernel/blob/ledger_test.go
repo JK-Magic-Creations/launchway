@@ -81,7 +81,7 @@ func (l *ledger) EndCall(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 }
 
 // Entries are the committed entries of an Organization, oldest first.
-func (l *ledger) Entries(t *testing.T, scope tenancy.Scope) []entry.Row {
+func (*ledger) Entries(t *testing.T, scope tenancy.Scope) []entry.Row {
 	t.Helper()
 	var out []entry.Row
 	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {

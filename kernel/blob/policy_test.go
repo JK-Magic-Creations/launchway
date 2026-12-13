@@ -574,7 +574,7 @@ type countingHandler struct {
 	n  int
 }
 
-func (h *countingHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (*countingHandler) Enabled(context.Context, slog.Level) bool { return true }
 
 func (h *countingHandler) Handle(_ context.Context, r slog.Record) error {
 	if r.Level == slog.LevelWarn {

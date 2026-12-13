@@ -159,6 +159,12 @@ func TestEveryChangeOfStateIsRecorded(t *testing.T) {
 			t.Errorf("no entry of %s", kind)
 		}
 	}
+	entriesAreBy(t, w)
+}
+
+// entriesAreBy checks who each entry of A names (the person, or the job for the removal) and that B has only its placements.
+func entriesAreBy(t *testing.T, w *testWorld) {
+	t.Helper()
 	for _, e := range w.Ledger.Entries(t, w.A) {
 		byJob := e.Actor == (entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob})
 		byPerson := e.Actor.Kind == entry.ActorPerson && e.Actor.Ref == w.Person

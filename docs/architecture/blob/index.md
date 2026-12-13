@@ -120,7 +120,7 @@ stateDiagram-v2
   live --> live: "verifyOne: quarantined_at set"
 ```
 
-*Figure: an object is tombstoned by collection or by expiry, and its bytes are removed only after its undo window.*
+*Figure: an object becomes a tombstone by collection or by expiry, and its bytes are removed only after its undo window.*
 
 The sweep (`blob.sweep`, each Organization, at most 12 hours apart) does what the event jobs would have done: it ends sessions, removes due tombstones, expires objects, writes the last use of caches, verifies digests, collects and folds. The last use of a cache is noted in memory when it is read and written by the sweep in one statement, so a read writes no row.
 

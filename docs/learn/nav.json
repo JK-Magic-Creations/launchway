@@ -65,6 +65,10 @@
           "title": "Entry ledger"
         },
         {
+          "slug": "concepts/blob",
+          "title": "Blob storage"
+        },
+        {
           "slug": "concepts/api",
           "title": "API framework"
         },
@@ -168,6 +172,10 @@
           "title": "Entry ledger"
         },
         {
+          "slug": "architecture/blob/index",
+          "title": "Blob storage"
+        },
+        {
           "slug": "architecture/api/index",
           "title": "API framework"
         },
@@ -247,6 +255,10 @@
           "title": "Entries"
         },
         {
+          "slug": "internals/blob/index",
+          "title": "Blob storage mechanisms"
+        },
+        {
           "slug": "internals/expressions/check",
           "title": "Expression check"
         },
@@ -316,6 +328,10 @@
         {
           "slug": "reference/ledger-api",
           "title": "Ledger API"
+        },
+        {
+          "slug": "reference/blob",
+          "title": "Blob storage reference"
         },
         {
           "slug": "reference/api-contract",

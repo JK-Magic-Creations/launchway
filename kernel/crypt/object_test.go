@@ -151,7 +151,7 @@ func TestARootKeyGivesTheKeysOfItsObjects(t *testing.T) {
 	if err != nil || other.Commitment() == k.Commitment() || bytes.Equal(sealed(other, "x"), sealed(k, "x")) {
 		t.Errorf("another root gives the same key: %v", err)
 	}
-	if (crypt.ObjectKey{}).IsZero() != true || k.IsZero() {
+	if !(crypt.ObjectKey{}).IsZero() || k.IsZero() {
 		t.Error("IsZero")
 	}
 }
