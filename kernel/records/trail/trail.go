@@ -54,9 +54,10 @@ type Config struct {
 	Installation tenancy.InstallationTrail
 	// InstallationKinds is the catalogue of the kinds of the installation's trail.
 	InstallationKinds []tenancy.TrailKind
-	// Searches says which searches by a text key have their index (records.CheckSearches, read at start-up): a search by kind or
-	// by request whose index is not built is refused (trail_search_not_ready) rather than read month by month whole.
-	Searches records.Searches
+	// Searches says which indexes of the trails are valid now (records.SearchWatch.Searches, read again every
+	// records.SearchCheckEvery). A read whose index is not valid is refused, never read month by month whole: a search by kind or
+	// by request whose index the step after an upgrade has not built is trail_search_not_ready, any other trail_index_unavailable.
+	Searches func() records.Searches
 }
 
 // Module is the module of the trail: hand it to the server's Config. Its zero value serves the contract only (to print it).
@@ -64,7 +65,7 @@ type Module struct{ cfg Config }
 
 // New makes the module from its configuration.
 func New(cfg Config) (Module, error) {
-	if cfg.Registry == nil || cfg.Opener == nil || cfg.Installation == nil {
+	if cfg.Registry == nil || cfg.Opener == nil || cfg.Installation == nil || cfg.Searches == nil {
 		return Module{}, ErrConfig
 	}
 	return Module{cfg: cfg}, nil
@@ -267,9 +268,6 @@ func (m Module) query(call *api.Call) (records.Query, error) {
 		if !declared {
 			return q, invalid("kind", "names no declared kind of entry")
 		}
-		if !m.cfg.Searches.Kind {
-			return q, notReady("kind")
-		}
 		q.Kind = k
 	}
 	for _, f := range []struct {
@@ -295,15 +293,35 @@ func (m Module) query(call *api.Call) (records.Query, error) {
 		if text != id.String() {
 			return q, api.NewError("unprocessable", "A request id is written as the server writes it, in lower case.")
 		}
-		if !m.cfg.Searches.Request {
-			return q, notReady("request")
-		}
 		q.Request = id.String()
 	}
 	if named > 1 {
 		return q, invalid("kind", "a search names at most one of kind, actor, target and request")
 	}
-	return q, nil
+	switch {
+	case q.Kind != "":
+		return q, m.ready("kind", records.KindIndex)
+	case q.Request != "":
+		return q, m.ready("request", records.RequestIndex)
+	case q.Actor != uuid.Nil:
+		return q, m.ready("actor", records.ActorIndex)
+	case q.Target != uuid.Nil:
+		return q, m.ready("target", records.TargetIndex)
+	}
+	return q, m.ready("time", records.TimeIndex)
+}
+
+// ready refuses a read whose index is not valid now: one the step after an upgrade builds (by kind or by request) is not
+// ready yet; any other was dropped or left invalid while the server runs, and the read is refused until it is valid again.
+func (m Module) ready(filter, index string) error {
+	if m.cfg.Searches().Has(index) {
+		return nil
+	}
+	switch index {
+	case records.KindIndex, records.RequestIndex, records.InstallationKindIndex:
+		return notReady(filter)
+	}
+	return api.NewError("trail_index_unavailable", "The index this read walks ("+index+") is not valid now; the read is refused rather than read the months whole. The operator rebuilds the index.")
 }
 
 // window reads the time range of a search and holds it to the months that can be searched.
@@ -456,9 +474,6 @@ func (m Module) installationFilter(call *api.Call) (tenancy.TrailQuery, error) {
 		if !slices.ContainsFunc(m.cfg.InstallationKinds, func(k tenancy.TrailKind) bool { return k.Kind == text }) {
 			return tenancy.TrailQuery{}, invalid("kind", "names no kind of entry of the installation's trail")
 		}
-		if !m.cfg.Searches.InstallationKind {
-			return tenancy.TrailQuery{}, notReady("kind")
-		}
 		q.Kind = text
 	}
 	for _, f := range []struct {
@@ -476,7 +491,15 @@ func (m Module) installationFilter(call *api.Call) (tenancy.TrailQuery, error) {
 	if q.Kind != "" && q.Organization != uuid.Nil || q.Kind != "" && q.Operator != uuid.Nil || q.Organization != uuid.Nil && q.Operator != uuid.Nil {
 		return tenancy.TrailQuery{}, invalid("kind", "a search names at most one of kind, organization and operator")
 	}
-	return q, nil
+	switch {
+	case q.Kind != "":
+		return q, m.ready("kind", records.InstallationKindIndex)
+	case q.Organization != uuid.Nil:
+		return q, m.ready("organization", records.InstallationOrganizationIndex)
+	case q.Operator != uuid.Nil:
+		return q, m.ready("operator", records.InstallationOperatorIndex)
+	}
+	return q, m.ready("time", records.InstallationTimeIndex)
 }
 
 func (m Module) getInstallation(ctx context.Context, call *api.Call, _ api.None) (InstallationEntry, error) {

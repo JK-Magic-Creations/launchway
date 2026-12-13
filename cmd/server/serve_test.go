@@ -554,3 +554,27 @@ func TestTheRunningServerSweepsAnOrganizationThatIsBeingDeleted(t *testing.T) {
 	}
 	t.Fatal("the server never swept the Organization that is being deleted")
 }
+
+// A reading of the indexes of the trails is logged only when it changes what is served: a warning when an index is lost, a note
+// when all are valid again, a warning when the catalogue could not be read, and nothing when nothing changed.
+func TestAReadingOfTheTrailsIndexesIsLoggedWhenItChangesWhatIsServed(t *testing.T) {
+	all, lost := records.AllSearches(), records.SearchesOf(records.TimeIndex)
+	for _, c := range []struct {
+		name          string
+		before, after records.Searches
+		err           error
+		want          []slog.Level
+	}{
+		{"nothing changed", all, all, nil, nil},
+		{"an index lost", all, lost, nil, []slog.Level{slog.LevelWarn}},
+		{"all valid again", lost, all, nil, []slog.Level{slog.LevelInfo}},
+		{"the catalogue not read", all, all, errors.New("down"), []slog.Level{slog.LevelWarn}},
+	} {
+		var mu sync.Mutex
+		var seen []slog.Level
+		searchesSeen(t.Context(), slog.New(levels{mu: &mu, seen: &seen}), c.before, c.after, c.err)
+		if !slices.Equal(seen, c.want) {
+			t.Errorf("%s: logged %v, want %v", c.name, seen, c.want)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -21,7 +22,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/trail"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // seeded is what seed wrote: the ids of each Organization's entries that can be searched, newest first, and the rest.
@@ -441,7 +444,9 @@ func TestTheFiltersAndTheWindowOfASearch(t *testing.T) {
 // A search by kind or by request whose index the step after rollout has not yet built is refused, with its own answer, and
 // the other searches are served; the catalogue says which are ready.
 func TestASearchWhoseIndexIsNotBuiltIsRefusedAndTheOthersServed(t *testing.T) {
-	w := newWorld(t, func(c *trail.Config) { c.Searches = records.Searches{} })
+	w := newWorld(t, func(c *trail.Config) {
+		c.Searches = func() records.Searches { return records.SearchesOf(records.RequiredIndexes()...) }
+	})
 	s := seed(w)
 	base := "/v1/organizations/acme/audit-trail?"
 	for _, q := range []string{"kind=api.denied_count", "request=" + url.QueryEscape(s.request)} {
@@ -468,7 +473,7 @@ func TestASearchWhoseIndexIsNotBuiltIsRefusedAndTheOthersServed(t *testing.T) {
 		ready, cerr = records.CheckSearches(ctx, tx)
 		return cerr
 	})
-	if err != nil || ready != (records.Searches{Kind: true, InstallationKind: true}) {
+	if err != nil || ready != records.SearchesOf(append(records.RequiredIndexes(), records.KindIndex, records.InstallationKindIndex)...) {
 		t.Errorf("without the index of the search by request: %+v, %v", ready, err)
 	}
 	// Without an index that a read every server serves walks, the check fails and the server does not start: no statement held
@@ -631,5 +636,60 @@ func TestTheModuleServesNothingWithoutItsParts(t *testing.T) {
 	}
 	if frag := (trail.Module{}).Contract(); frag.Name != "trail" || len(frag.Data) == 0 || (trail.Module{}).Name() != "trail" {
 		t.Errorf("the contract of the zero module: %q", frag.Name)
+	}
+}
+
+// An index dropped, or left invalid, while the server runs is seen at the next reading of the catalogue: from then on the reads
+// that walk it are refused (trail_index_unavailable), never read the months whole, the others are served, and the watch names it.
+func TestAnIndexLostWhileTheServerRunsRefusesItsReadsFromTheNextCheck(t *testing.T) {
+	w := newWorld(t)
+	s := seed(w)
+	pacer := wait.NewFakePacer()
+	readings := make(chan records.Searches, 4)
+	ctx, stop := context.WithCancel(t.Context())
+	run := spawn.Go(ctx, "watch the indexes", func(ctx context.Context) error {
+		return w.watch.Run(ctx, pacer, func(_, after records.Searches, err error) {
+			if err != nil {
+				t.Error(err)
+			}
+			readings <- after
+		})
+	})
+	t.Cleanup(func() {
+		stop()
+		if err := run.Wait(context.Background()); !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	})
+	for pacer.Beats() == 0 {
+		runtime.Gosched()
+	}
+	base := "/v1/organizations/acme/audit-trail?"
+	if got := w.all(base+"actor="+s.actor.String(), "auditor"); !slices.Equal(got, []uuid.UUID{s.byActor}) {
+		t.Fatalf("by actor, before: %v", got)
+	}
+	testlib.DropIndex(t, w.url, "kernel."+records.ActorIndex)
+	testlib.DropIndex(t, w.url, "kernel."+records.InstallationOperatorIndex)
+	if r := w.get(base+"actor="+s.actor.String(), "auditor"); r.status != http.StatusOK {
+		t.Errorf("before the next check the watch still holds what it read: %d %s", r.status, r.body)
+	}
+	pacer.Advance(records.SearchCheckEvery)
+	if after := <-readings; after.Has(records.ActorIndex) || !after.Has(records.TimeIndex) {
+		t.Fatalf("the reading after the drop: %+v", after)
+	}
+	for _, path := range []string{base + "actor=" + s.actor.String(), "/v1/installation/trail?operator=" + pid("operator").String()} {
+		who := "auditor"
+		if strings.HasPrefix(path, "/v1/installation") {
+			who = "operator"
+		}
+		if r := w.get(path, who); r.status != http.StatusServiceUnavailable || r.code(t) != "trail_index_unavailable" {
+			t.Errorf("%s: %d %s", path, r.status, r.body)
+		}
+	}
+	if r := w.get(base+"limit=1", "auditor"); r.status != http.StatusOK {
+		t.Errorf("the whole trail: %d %s", r.status, r.body)
+	}
+	if got := w.watch.Searches().Missing(); !slices.Equal(got, []string{records.ActorIndex, records.InstallationOperatorIndex}) {
+		t.Errorf("missing %v", got)
 	}
 }

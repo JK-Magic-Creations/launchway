@@ -34,6 +34,8 @@ type probeAnswer struct {
 	Schema probeSchema  `json:"schema"`
 	// Horizon is absent when the catalogue could not be read.
 	Horizon *probeHorizon `json:"horizon,omitempty"`
+	// TrailIndexes names the indexes of the trails that were not valid at the last reading: their reads are refused.
+	TrailIndexes []string `json:"trail_indexes"`
 }
 
 type probeCheck struct {
@@ -70,6 +72,7 @@ type probePort struct {
 	checks []api.ReadyCheck
 	schema *schemaWatch
 	rec    *records.Recorder
+	watch  *records.SearchWatch
 	log    *slog.Logger
 }
 
@@ -113,6 +116,7 @@ func (p probePort) answer(ctx context.Context) probeAnswer {
 	if err == nil || errors.Is(err, records.ErrHorizon) {
 		a.Horizon = &probeHorizon{End: h.End, Table: h.Table, Warn: h.Warn, Short: err != nil}
 	}
+	a.TrailIndexes = p.watch.Searches().Missing()
 	return a
 }
 

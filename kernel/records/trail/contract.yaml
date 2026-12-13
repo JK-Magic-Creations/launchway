@@ -8,7 +8,12 @@ x-launchway-errors:
     status: 422
     title: The search by this filter is not ready
     description: >-
-      The search by kind, or by request, reads an index of its own, which the step after an upgrade builds a month at a time. Until that step has finished (the server checks when it starts), such a search is refused rather than read month by month whole; search by time or by another filter meanwhile.
+      The search by kind, or by request, reads an index of its own, which the step after an upgrade builds a month at a time. Until that step has finished (the server reads it again every 30 seconds), such a search is refused rather than read month by month whole; search by time or by another filter meanwhile.
+  trail_index_unavailable:
+    status: 503
+    title: The index of this read is not valid
+    description: >-
+      Every read of the trail walks an index, and the server reads every 30 seconds whether each is valid. When the one this read walks was dropped or left invalid, the read is refused rather than read month by month whole, and the server says it is not ready, until the operator has rebuilt the index. Try again later.
   trail_archived:
     status: 422
     title: The months asked for are archived
@@ -50,7 +55,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-permission: audit.read
       x-launchway-recorded-read: windowed
-      x-launchway-error-codes: [invalid_cursor, not_found, unprocessable, trail_archived, trail_search_not_ready]
+      x-launchway-error-codes: [invalid_cursor, not_found, unprocessable, trail_archived, trail_search_not_ready, trail_index_unavailable]
       x-launchway-list:
         sorts: [newest]
         default-sort: newest
@@ -121,6 +126,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/organizations/{organization}/audit-trail/{entry}:
     get:
       operationId: getAuditTrailEntry
@@ -260,7 +267,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-credential: operator
       x-launchway-permission: cell.read
-      x-launchway-error-codes: [invalid_cursor, forbidden, trail_archived, trail_search_not_ready]
+      x-launchway-error-codes: [invalid_cursor, forbidden, trail_archived, trail_search_not_ready, trail_index_unavailable]
       x-launchway-list:
         sorts: [newest]
         default-sort: newest
@@ -319,6 +326,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/installation/trail/{entry}:
     get:
       operationId: getInstallationTrailEntry

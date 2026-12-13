@@ -5,9 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // The indexes of the searches whose key is text (the kind of an entry, the request that wrote it): an expanding step may not
@@ -39,42 +43,135 @@ func RequiredIndexes() []string {
 }
 
 // ErrNoIndex means an index that a read of the trails walks is missing or not valid: the reads hold the planner to walks of
-// indexes, so a statement without its index would be planned as a scan it was told not to make. The server does not start.
+// indexes, so a statement without its index would be planned as a scan it was told not to make. The server does not start, and
+// a running server refuses the reads that walk it and names it on the probe port.
 var ErrNoIndex = errors.New("records: an index the reads of the trails walk is missing or not valid")
 
-// Searches says which of the searches by a text key have their index, built and valid: the server reads it from the
-// catalogue once, at start-up, and refuses the others until a later start finds their index.
-type Searches struct {
-	Kind, Request, InstallationKind bool
+// SearchCheckEvery is how often a running server reads again from the catalogue which indexes of the trails are valid
+// (SearchWatch.Run): an index dropped, or left invalid, while it runs is seen within this, and its reads are refused from then on.
+const SearchCheckEvery = 30 * time.Second
+
+// trailIndexes are the indexes of the reads of the trails, in a fixed order: each has one bit of Searches.
+func trailIndexes() []string {
+	return append(RequiredIndexes(), KindIndex, RequestIndex, InstallationKindIndex)
 }
 
-// AllSearches is every search ready: for tests and tools that run on a database migrated to the end.
-func AllSearches() Searches { return Searches{Kind: true, Request: true, InstallationKind: true} }
+// Searches says which indexes of the reads of the trails are built and valid, as the catalogue said when it was last read. The
+// reads of the trails refuse a read whose index is not among them. The zero value has none.
+type Searches struct{ valid uint16 }
 
-// CheckSearches reads from the catalogue, in the transaction tx, which of the searches by a text key have their index; ErrNoIndex
-// (naming it) when one of RequiredIndexes is missing or not valid.
-func CheckSearches(ctx context.Context, tx tenancy.Tx) (Searches, error) {
-	valid, err := recordsdb.New(tx).ValidIndexes(ctx, append(RequiredIndexes(), KindIndex, RequestIndex, InstallationKindIndex))
+// SearchesOf is the Searches with exactly these indexes valid (the names of this package's constants; others are ignored).
+func SearchesOf(valid ...string) Searches {
+	var s Searches
+	for i, name := range trailIndexes() {
+		if slices.Contains(valid, name) {
+			s.valid |= 1 << i
+		}
+	}
+	return s
+}
+
+// AllSearches is every index valid: for tests and tools that run on a database migrated to the end.
+func AllSearches() Searches { return SearchesOf(trailIndexes()...) }
+
+// Has says whether the index is valid.
+func (s Searches) Has(index string) bool {
+	i := slices.Index(trailIndexes(), index)
+	return i >= 0 && s.valid&(1<<i) != 0
+}
+
+// Missing names every index of the trails that is not valid, in a fixed order; none when all are.
+func (s Searches) Missing() []string {
+	out := []string{}
+	for _, name := range trailIndexes() {
+		if !s.Has(name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// missing names the required indexes that are not valid; ErrNoIndex names them.
+func (s Searches) missing() error {
+	var out []string
+	for _, name := range RequiredIndexes() {
+		if !s.Has(name) {
+			out = append(out, name)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", ErrNoIndex, strings.Join(out, ", "))
+}
+
+// readSearches reads from the catalogue, in the transaction tx, which indexes of the trails are valid.
+func readSearches(ctx context.Context, tx tenancy.Tx) (Searches, error) {
+	valid, err := recordsdb.New(tx).ValidIndexes(ctx, trailIndexes())
 	if err != nil {
 		return Searches{}, err
 	}
-	for _, name := range RequiredIndexes() {
-		if !slices.Contains(valid, name) {
-			return Searches{}, fmt.Errorf("%w: %s", ErrNoIndex, name)
-		}
-	}
-	return Searches{
-		Kind: slices.Contains(valid, KindIndex), Request: slices.Contains(valid, RequestIndex),
-		InstallationKind: slices.Contains(valid, InstallationKindIndex),
-	}, nil
+	return SearchesOf(valid...), nil
 }
 
-// CheckSearches reads from the catalogue which of the searches by a text key have their index.
-func (r *Recorder) CheckSearches(ctx context.Context) (Searches, error) {
+// CheckSearches reads from the catalogue, in the transaction tx, which indexes of the trails are valid; ErrNoIndex (naming
+// them) when one of RequiredIndexes is missing or not valid.
+func CheckSearches(ctx context.Context, tx tenancy.Tx) (Searches, error) {
+	s, err := readSearches(ctx, tx)
+	if err != nil {
+		return Searches{}, err
+	}
+	if err = s.missing(); err != nil {
+		return Searches{}, err
+	}
+	return s, nil
+}
+
+// SearchWatch holds which indexes of the trails are valid while the server runs: read once when it is made, then again every
+// SearchCheckEvery (Run). The reads of the trails ask it before each read (Searches).
+type SearchWatch struct {
+	rec *Recorder
+	now atomic.Pointer[Searches]
+}
+
+// WatchSearches reads from the catalogue which indexes of the trails are valid, and refuses (ErrNoIndex) when a required one is
+// not: a server does not start without them. The watch it returns holds what it read until Run reads again.
+func (r *Recorder) WatchSearches(ctx context.Context) (*SearchWatch, error) {
+	w := &SearchWatch{rec: r}
+	s, err := w.read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err = s.missing(); err != nil {
+		return nil, err
+	}
+	w.now.Store(&s)
+	return w, nil
+}
+
+func (w *SearchWatch) read(ctx context.Context) (Searches, error) {
 	var s Searches
-	err := r.catalog(ctx, func(ctx context.Context, tx tenancy.Tx) (cerr error) {
-		s, cerr = CheckSearches(ctx, tx)
+	err := w.rec.catalog(ctx, func(ctx context.Context, tx tenancy.Tx) (cerr error) {
+		s, cerr = readSearches(ctx, tx)
 		return cerr
 	})
 	return s, err
+}
+
+// Searches is which indexes of the trails were valid when the catalogue was last read.
+func (w *SearchWatch) Searches() Searches { return *w.now.Load() }
+
+// Run reads the catalogue again every SearchCheckEvery, on the pacer's rhythm, until ctx ends, and keeps what it read; seen is
+// told each reading, what was held before and what is held now, or the error of a reading that failed (what was held is kept).
+func (w *SearchWatch) Run(ctx context.Context, p wait.Pacer, seen func(before, after Searches, err error)) error {
+	return wait.EveryOn(ctx, p, SearchCheckEvery, func(ctx context.Context) {
+		before := w.Searches()
+		after, err := w.read(ctx)
+		if err == nil {
+			w.now.Store(&after)
+		} else {
+			after = before
+		}
+		seen(before, after, err)
+	})
 }

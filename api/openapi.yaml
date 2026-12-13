@@ -1471,6 +1471,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         "422":
           $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
@@ -1480,6 +1482,7 @@ paths:
         - forbidden
         - trail_archived
         - trail_search_not_ready
+        - trail_index_unavailable
       x-launchway-idempotency: none
       x-launchway-list:
         default-limit: 50
@@ -2160,6 +2163,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         "422":
           $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
@@ -2169,6 +2174,7 @@ paths:
         - unprocessable
         - trail_archived
         - trail_search_not_ready
+        - trail_index_unavailable
       x-launchway-idempotency: none
       x-launchway-list:
         default-limit: 50
@@ -4251,8 +4257,12 @@ x-launchway-errors:
     description: The time range starts before the first month that can be searched. Thirteen months of the trail can be searched (this month and the twelve before it); the answer gives the first moment that can be. Older months are kept in the archive and are not searched.
     title: The months asked for are archived
     status: 422
+  trail_index_unavailable:
+    description: Every read of the trail walks an index, and the server reads every 30 seconds whether each is valid. When the one this read walks was dropped or left invalid, the read is refused rather than read month by month whole, and the server says it is not ready, until the operator has rebuilt the index. Try again later.
+    title: The index of this read is not valid
+    status: 503
   trail_search_not_ready:
-    description: The search by kind, or by request, reads an index of its own, which the step after an upgrade builds a month at a time. Until that step has finished (the server checks when it starts), such a search is refused rather than read month by month whole; search by time or by another filter meanwhile.
+    description: The search by kind, or by request, reads an index of its own, which the step after an upgrade builds a month at a time. Until that step has finished (the server reads it again every 30 seconds), such a search is refused rather than read month by month whole; search by time or by another filter meanwhile.
     title: The search by this filter is not ready
     status: 422
   unauthenticated:

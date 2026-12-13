@@ -18,11 +18,11 @@ The operations are in `kernel/records/trail/contract.yaml`, merged into `api/ope
 
 | Operation | Method and path | Permission | Recorded | Error codes |
 |---|---|---|---|---|
-| `listAuditTrail` | `GET /v1/organizations/{organization}/audit-trail` | `audit.read` in the Organization | windowed: `api.read`, target the Organization, with what was searched | `invalid_request`, `invalid_cursor`, `not_found`, `unprocessable`, `trail_archived`, `trail_search_not_ready`, `gone` |
+| `listAuditTrail` | `GET /v1/organizations/{organization}/audit-trail` | `audit.read` in the Organization | windowed: `api.read`, target the Organization, with what was searched | `invalid_request`, `invalid_cursor`, `not_found`, `unprocessable`, `trail_archived`, `trail_search_not_ready`, `trail_index_unavailable`, `gone` |
 | `getAuditTrailEntry` | `GET /v1/organizations/{organization}/audit-trail/{entry}` | `audit.read` in the Organization | windowed: `api.read`, target `records.entry` and the entry's id | `not_found`, `gone` |
 | `openAuditTrailEntryPrivate` | `GET /v1/organizations/{organization}/audit-trail/{entry}/private` | `audit.export` in the Organization | each: `api.read`, target `records.entry` and the entry's id | `not_found`, `no_private_fields`, `private_fields_erased`, `private_fields_unreadable`, `gone` |
 | `listAuditKinds` | `GET /v1/organizations/{organization}/audit-kinds` | `audit.read` in the Organization | No | `not_found`, `gone` |
-| `listInstallationTrail` | `GET /v1/installation/trail` | `cell.read`, and the caller is an operator | `trail.read` in the installation's trail | `invalid_request`, `invalid_cursor`, `forbidden`, `trail_archived`, `trail_search_not_ready` |
+| `listInstallationTrail` | `GET /v1/installation/trail` | `cell.read`, and the caller is an operator | `trail.read` in the installation's trail | `invalid_request`, `invalid_cursor`, `forbidden`, `trail_archived`, `trail_search_not_ready`, `trail_index_unavailable` |
 | `getInstallationTrailEntry` | `GET /v1/installation/trail/{entry}` | `cell.read`, and the caller is an operator | `trail.read` in the installation's trail | `forbidden`, `not_found` |
 | `listInstallationTrailKinds` | `GET /v1/installation/trail-kinds` | `cell.read`, and the caller is an operator | No | `forbidden` |
 
@@ -45,7 +45,7 @@ A caller who lacks the permission in an Organization gets `not_found`, the answe
 | `cursor` | both lists | The `next_cursor` of the page before | None |
 | `sort` | both lists | `newest` | `newest` |
 
-`listAuditTrail` takes at most one of `kind`, `actor`, `target` and `request`, and `listInstallationTrail` at most one of `kind`, `organization` and `operator`: each filter has its own index, and two are `invalid_request`. A search by `kind` or `request` reads an index that the step after an upgrade builds (see [Bounds of a page](#bounds-of-a-page)); until the server finds it built when it starts, such a search is `trail_search_not_ready` (422), and the other filters and the time range are served. A cursor is bound to its operation, its Organization and every other parameter, and expires after 24 hours: anything else is `invalid_cursor`.
+`listAuditTrail` takes at most one of `kind`, `actor`, `target` and `request`, and `listInstallationTrail` at most one of `kind`, `organization` and `operator`: each filter has its own index, and two are `invalid_request`. A search by `kind` or `request` reads an index that the step after an upgrade builds (see [Bounds of a page](#bounds-of-a-page)); until the server finds it built (it reads the catalog when it starts and every 30 seconds after), such a search is `trail_search_not_ready` (422), and the other filters and the time range are served. Any other read whose index was dropped or left invalid while the server runs is `trail_index_unavailable` (503) from the next reading until the index is valid again; the probe port names the index (`trail_indexes`). A cursor is bound to its operation, its Organization and every other parameter, and expires after 24 hours: anything else is `invalid_cursor`.
 
 ## The window
 
@@ -81,7 +81,7 @@ An `InstallationEntry` has `id`, `time`, `recorded_at`, `cell`, `kind`, `actor` 
 
 A search walks the months of its window newest first, one statement for each month (so each statement reads one partition), and stops when the page is full: at most 14 statements, since a window that does not start on the first of a month touches 14 months. Each statement walks the index that holds its filter and the order, from the cursor down, for the rows the page still needs and one more. Every predicate and the order are inside that one index, so the rows it reads are the rows it returns. Two things hold the planner to that walk, whatever its statistics say:
 
-- The read's transaction first turns off, for itself only, reading a table whole, bitmaps of rows, sorting and compiling (`data.HoldToIndexes`: `enable_seqscan`, `enable_bitmapscan`, `enable_sort`, `enable_incremental_sort` and `jit` off). The planner takes a disabled way only when no other exists, and the statement's own index always gives one.
+- The read's transaction first turns off, for itself only, reading a table whole, bitmaps of rows, sorting and compiling (`data.HoldToIndexes`: `enable_seqscan`, `enable_bitmapscan`, `enable_sort`, `enable_incremental_sort` and `jit` off) and bounds each of its statements to 2 seconds (`statement_timeout`, `data.HeldStatementTimeout`): the largest page measured reads 51 rows and 7 buffers, so a statement that runs that long has a plan gone wrong, and is ended rather than let run. The planner takes a disabled way only when no other exists, and the statement's own index always gives one.
 - Each statement is written so that its own index is the only index that gives the order: a filter is `= ANY` of one value and the order names the filter's column, so the time index with the other values thrown away does not give it either; a read by id is ordered by the key. Without this, a walk of another index would still be allowed.
 
 The server checks at start-up, from the catalog, that every index these reads walk exists and is valid, and does not start without one (`records.ErrNoIndex`).
@@ -97,7 +97,7 @@ The plan tests check every statement of every filter, with rare, absent and comm
 
 A page is full unless the search has no more entries, and the next page starts below its last entry.
 
-The indexes of a search by kind and by request have text keys, which an upgrade's expanding step may not index on a table that already holds rows, so the step after rollout builds them, a month at a time. Between rollout and the end of that step, a search by kind or by request would read each month whole; the server reads from the catalog when it starts whether those indexes are built and valid (`records.CheckSearches`), refuses those two searches with `trail_search_not_ready` until a start finds them, and logs a warning saying so. The other searches have their indexes from the expanding step.
+The indexes of a search by kind and by request have text keys, which an upgrade's expanding step may not index on a table that already holds rows, so the step after rollout builds them, a month at a time. Between rollout and the end of that step, a search by kind or by request would read each month whole; the server reads from the catalog when it starts, and every 30 seconds while it runs (`records.SearchWatch`, `records.SearchCheckEvery`), whether those indexes are built and valid, refuses those two searches with `trail_search_not_ready` until a reading finds them, and logs a warning saying so. No restart is needed once the step has built them. The other searches have their indexes from the expanding step.
 
 ## Cost of the indexes
 

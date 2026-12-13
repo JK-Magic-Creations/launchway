@@ -103,6 +103,15 @@ type wiring struct {
 	probe func(string)
 	// stage, when set, is told each step of the stop as it begins ("jobs").
 	stage func(string)
+	// pacer, when set, replaces the real rhythm of the reading of the trails' indexes.
+	pacer wait.Pacer
+}
+
+func (w wiring) pacerOr() wait.Pacer {
+	if w.pacer != nil {
+		return w.pacer
+	}
+	return wait.Real()
 }
 
 func (w wiring) sweepInterval() time.Duration {
@@ -490,11 +499,11 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		return err
 	}
 	stop := &stopping{}
-	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
-	trailModule, err := trailOf(base, log, p)
+	trailModule, watch, err := trailOf(base, log, p)
 	if err != nil {
 		return err
 	}
+	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
 	authn, authz := w.hooks(p.access)
 	srv, err := api.NewServer(base, api.Config{
 		Modules: append(modules(trailModule), p.orgs), Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
@@ -511,11 +520,11 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		}
 		return report(ctx, out, state, p, append(checks, ready...))
 	}
-	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, log: log}, w.probe)
+	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
 	if err != nil {
 		return err
 	}
-	err = serveUntilStopped(ctx, base, log, srv, p, a, w, stop)
+	err = serveUntilStopped(ctx, base, log, srv, p, a, w, stop, watch)
 	grace, cancel := context.WithTimeout(base, shutdownGrace)
 	defer cancel()
 	return errors.Join(err, stopProbe(grace))
@@ -526,7 +535,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 // and lets the running ones finish (jobsGrace), cancelling and handing back the leases of those still running at the deadline, then
 // stops the identity part's loop (identityGrace). The job queue lives on base, not ctx, so the signal that ends ctx does not cancel
 // its runs; the pools close last, when serve returns.
-func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Server, p *parts, a serveArgs, w wiring, stop *stopping) error {
+func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Server, p *parts, a serveArgs, w wiring, stop *stopping, watch *records.SearchWatch) error {
 	life, endLife := context.WithCancel(base)
 	defer endLife()
 	jobsRun, err := p.queue.Start(life)
@@ -534,6 +543,9 @@ func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Ser
 		return fmt.Errorf("start the job queue: %w", err)
 	}
 	stopIdentity := runIdentity(life, p.access)
+	watching := spawn.Go(life, "trail-indexes", func(ctx context.Context) error {
+		return watch.Run(ctx, w.pacerOr(), func(before, after records.Searches, err error) { searchesSeen(ctx, log, before, after, err) })
+	})
 	serveErr := listenAndServe(ctx, base, log, srv, a, w, stop)
 	log.LogAttrs(base, slog.LevelInfo, "stopping: the requests are done; the running jobs have their grace")
 	w.step("jobs")
@@ -551,6 +563,9 @@ func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Ser
 	idCtx, idCancel := context.WithTimeout(base, identityGrace)
 	defer idCancel()
 	idErr := stopIdentity(idCtx)
+	if werr := watching.Wait(idCtx); werr != nil && !errors.Is(werr, context.Canceled) {
+		idErr = errors.Join(idErr, werr)
+	}
 	log.LogAttrs(base, slog.LevelInfo, "stopping: the job queue has stopped; closing the database pools")
 	return errors.Join(serveErr, stopErr, idErr)
 }
@@ -568,23 +583,40 @@ func canListen(addr string) func(context.Context) error {
 }
 
 // trailOf is the module of the trail, made from the parts: the catalogue of the installation's kinds is the tenancy part's, the job
-// queue's and one for each global route of the contract that changes something; which searches by a text key have their index
-// is read from the catalogue now, once.
-func trailOf(ctx context.Context, log *slog.Logger, p *parts) (trail.Module, error) {
-	searches, err := p.rec.CheckSearches(ctx)
+// queue's and one for each global route of the contract that changes something. Which indexes of the trails are valid is read
+// from the catalogue now, and again every records.SearchCheckEvery while the server runs (the watch it returns); the server does
+// not start without the indexes every read walks.
+func trailOf(ctx context.Context, log *slog.Logger, p *parts) (trail.Module, *records.SearchWatch, error) {
+	watch, err := p.rec.WatchSearches(ctx)
 	if err != nil {
-		return trail.Module{}, fmt.Errorf("the indexes of the trail's searches: %w", err)
+		return trail.Module{}, nil, fmt.Errorf("the indexes of the trail's searches: %w", err)
 	}
-	if searches != records.AllSearches() {
-		log.LogAttrs(ctx, slog.LevelWarn, "the trail's searches by kind or by request are refused until the step after rollout has built their indexes; restart the server after it",
-			slog.Bool("kind", searches.Kind), slog.Bool("request", searches.Request), slog.Bool("installation_kind", searches.InstallationKind))
-	}
+	searchesSeen(ctx, log, records.AllSearches(), watch.Searches(), nil)
 	doc, err := servedContract()
 	if err != nil {
-		return trail.Module{}, fmt.Errorf("the contract: %w", err)
+		return trail.Module{}, nil, fmt.Errorf("the contract: %w", err)
 	}
 	kinds := append(append(tenancy.TrailKinds(), operate.TrailKinds()...), api.GlobalKinds(doc)...)
-	return trail.New(trail.Config{Registry: p.reg, Opener: p.keys, Installation: p.cell, InstallationKinds: kinds, Searches: searches})
+	m, err := trail.New(trail.Config{Registry: p.reg, Opener: p.keys, Installation: p.cell, InstallationKinds: kinds, Searches: watch.Searches})
+	return m, watch, err
+}
+
+// searchesSeen logs a reading of the indexes of the trails that changed what is served: a warning naming each index that is not
+// valid (its reads are refused), and a note when all are valid again. A reading that failed is logged and changes nothing.
+func searchesSeen(ctx context.Context, log *slog.Logger, before, after records.Searches, err error) {
+	if err != nil {
+		log.LogAttrs(ctx, slog.LevelWarn, "the indexes of the trails could not be read again; the last reading holds", slog.Any("error", err))
+		return
+	}
+	if before == after {
+		return
+	}
+	if after == records.AllSearches() {
+		log.LogAttrs(ctx, slog.LevelInfo, "every index of the trails is valid; every read of the trails is served")
+		return
+	}
+	log.LogAttrs(ctx, slog.LevelWarn, "reads of the trails that walk these indexes are refused until they are built and valid",
+		slog.Any("indexes", after.Missing()))
 }
 
 // checkHorizon checks the months ahead of the ledger once more and reports a warning or a refusal: the server keeps serving,

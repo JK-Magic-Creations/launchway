@@ -112,6 +112,7 @@ type world struct {
 	logs       *bytes.Buffer
 	logMu      *sync.Mutex
 	denials    chan api.DenialRecord
+	watch      *records.SearchWatch
 }
 
 // watch is the Metrics hook of the tests: it says what became of each denial, so a test waits for the record of a denial
@@ -141,8 +142,11 @@ func newWorld(t *testing.T, tweaks ...func(*trail.Config)) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if w.watch, err = rec.WatchSearches(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	kinds := tenancy.TrailKinds()
-	cfg := trail.Config{Registry: w.reg, Opener: w.keys, Installation: cell, InstallationKinds: kinds, Searches: records.AllSearches()}
+	cfg := trail.Config{Registry: w.reg, Opener: w.keys, Installation: cell, InstallationKinds: kinds, Searches: w.watch.Searches}
 	for _, tweak := range tweaks {
 		tweak(&cfg)
 	}

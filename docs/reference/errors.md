@@ -169,6 +169,8 @@ A universal code may be answered by any operation without declaring it. Any othe
 | `rate_limited` | 429 | yes | The limiter refuses the address, the refused-credential counts, the caller or the Organization; a stream cap is reached. |
 | `internal_error` | 500 | yes | An error maps to no code; a handler panics; a response does not fit the contract; a handler sets a status or header the contract does not allow; an error carries a code the operation does not declare. |
 | `trail_archived` | 422 | no | A search of a trail whose `from` is before the first of the thirteen months that can be searched, or an entry whose id was made before them (`records.ErrArchived`). Declared by the trail module. |
+| `trail_search_not_ready` | 422 | no | A search by kind or by request whose index the step after an upgrade has not built yet, as the server last read the catalog (at start-up, then every 30 seconds). Declared by the trail module. |
+| `trail_index_unavailable` | 503 | yes | A read of a trail whose index was dropped or left invalid while the server runs, from the next reading of the catalog until the index is valid again (`records.SearchWatch`). Declared by the trail module. |
 | `no_private_fields` | 404 | no | The entry whose private fields are asked for has none (`records.ErrNoPrivate`). Declared by the trail module. |
 | `private_fields_erased` | 410 | no | The private fields of the entry were erased; the entry keeps its commitment (`records.ErrPrivateErased`). Declared by the trail module. |
 | `private_fields_unreadable` | 410 | no | The key the private fields were sealed with was destroyed or revoked (`records.ErrPrivateUnreadable`). Declared by the trail module. |
