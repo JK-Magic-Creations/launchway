@@ -71,9 +71,9 @@ func lintMutations() []mutation {
 		{name: "a route open to all that names a credential", core: true, from: "      operationId: getHealth\n", to: "      operationId: getHealth\n      x-launchway-credential: person\n", rule: "credential"},
 		{name: "a permission that is not a resource and a verb", from: "      x-launchway-permission: thing.read\n", to: "      x-launchway-permission: Things\n", rule: "permission"},
 		{name: "a permission of a route open to everyone", core: true, from: "      operationId: getHealth\n", to: "      operationId: getHealth\n      x-launchway-permission: platform.read\n", rule: "permission"},
-		{name: "a recorded read that changes something", from: "      operationId: createThing\n", to: "      operationId: createThing\n      x-launchway-recorded-read: true\n", rule: "recorded-read"},
-		{name: "a recorded read that is not true", from: "      operationId: listThings\n", to: "      operationId: listThings\n      x-launchway-recorded-read: false\n", rule: "recorded-read"},
-		{name: "a recorded read of the installation", core: true, from: "      operationId: getHealth\n", to: "      operationId: getHealth\n      x-launchway-recorded-read: true\n", rule: "recorded-read"},
+		{name: "a recorded read that changes something", from: "      operationId: createThing\n", to: "      operationId: createThing\n      x-launchway-recorded-read: each\n", rule: "recorded-read"},
+		{name: "a recorded read of no known way", from: "      operationId: listThings\n", to: "      operationId: listThings\n      x-launchway-recorded-read: true\n", rule: "recorded-read"},
+		{name: "a recorded read of the installation", core: true, from: "      operationId: getHealth\n", to: "      operationId: getHealth\n      x-launchway-recorded-read: windowed\n", rule: "recorded-read"},
 	}
 }
 

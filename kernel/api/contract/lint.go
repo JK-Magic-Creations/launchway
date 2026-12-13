@@ -281,8 +281,8 @@ func (l *linter) recordedRead(id string, op Operation) {
 	if !declared {
 		return
 	}
-	if b, ok := v.(bool); !ok || !b {
-		l.add(id, "recorded-read", "x-launchway-recorded-read is true or left out")
+	if s, ok := v.(string); !ok || (s != RecordedEach && s != RecordedWindowed) {
+		l.add(id, "recorded-read", "x-launchway-recorded-read is each, windowed or left out")
 	}
 	if !op.Safe() || op.Scope != "organization" || op.Stream != nil {
 		l.add(id, "recorded-read", "only a read inside an Organization that is not a stream can be a recorded read")

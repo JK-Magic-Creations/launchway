@@ -29,18 +29,19 @@ type Call struct {
 	// Operation is the operation of the contract that is served.
 	Operation contract.Operation
 
-	values   map[string]string
-	status   int
-	etag     string
-	location string
-	codec    *CursorCodec
-	clk      clock.Clock
-	filter   string
-	org      string
-	platform func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error
-	cookies  []string
-	address  string
-	read     entry.Ref
+	values    map[string]string
+	status    int
+	etag      string
+	location  string
+	codec     *CursorCodec
+	clk       clock.Clock
+	filter    string
+	org       string
+	platform  func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error
+	cookies   []string
+	address   string
+	read      entry.Ref
+	readFacts map[string]any
 }
 
 // ClientAddress is the address the request is counted against by the rate limits: the peer of the connection, or, only when that
@@ -51,6 +52,10 @@ func (c *Call) ClientAddress() string { return c.address }
 // SetReadTarget names what a recorded read (x-launchway-recorded-read) read, for its entry: the entry the caller opened, say. A read
 // that names nothing is recorded against its Organization. It has no effect on any other operation.
 func (c *Call) SetReadTarget(kind string, id uuid.UUID) { c.read = entry.Ref{Kind: kind, ID: id} }
+
+// SetReadFacts says what a recorded read searched, for its entry: facts of KindRead (ReadFields), ids and declared values only. A
+// fact the kind does not declare makes the entry, and so the read, fail.
+func (c *Call) SetReadFacts(facts map[string]any) { c.readFacts = facts }
 
 // ErrNoPlatform is what Platform returns on a route that cannot change anything outside an Organization: a safe operation, or a
 // server that was given no Config.Platform.

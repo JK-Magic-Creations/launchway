@@ -22,5 +22,5 @@
 //     of credential the route accepts; a route inside an Organization accepts a person's.
 //   - x-launchway-permissions (top level of a fragment): the catalogue of permissions, each with what it allows, where it is
 //     held (organization or installation) and the built-in roles that hold it.
-//   - x-launchway-recorded-read (operation, a read inside an Organization): the read itself is recorded in the ledger.
+//   - x-launchway-recorded-read (operation, a read inside an Organization): each or windowed; the read itself is recorded in the ledger.
 package contract

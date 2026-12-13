@@ -59,15 +59,26 @@ func Record(ctx context.Context, scope tenancy.Scope, rec entry.Recorder, c Call
 	if rec == nil {
 		return ErrNoRecorder
 	}
+	return Read(ctx, scope, rec, c, func(ctx context.Context, tx tenancy.Tx) error {
+		return rec.Record(ctx, tx, scope, e)
+	})
+}
+
+// Read runs a read whose reading is recorded: fn in a transaction bound to the Organization of the scope, in the caller's name,
+// opened read-write through the kernel's own door (admin.Operate) so that the entry of the read is written in the read's own
+// transaction, for a suspended Organization too; one being deleted is refused (tenancy.ErrGone). No call is ended: a read changes
+// nothing, and fn writes the read's entry with the Recorder itself.
+func Read(ctx context.Context, scope tenancy.Scope, rec entry.Recorder, c Caller, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	if rec == nil {
+		return ErrNoRecorder
+	}
 	open := entry.Opener(admin.Operate)
 	if a, ok := rec.(around); ok {
 		open = func(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 			return a.Around(ctx, admin.Operate, scope, opts, fn)
 		}
 	}
-	return open(As(ctx, c), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		return rec.Record(ctx, tx, scope, e)
-	})
+	return open(As(ctx, c), scope, tenancy.Options{}, fn)
 }
 
 // around is a Recorder that opens the transactions it records in through a door it is given (entry.MemoryRecorder).

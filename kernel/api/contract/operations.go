@@ -50,12 +50,22 @@ type Operation struct {
 	// The server hands it to the Authorizer with every request of the operation; empty when the operation declares none.
 	Permission string
 	// RecordedRead (x-launchway-recorded-read) says that a read of the operation is itself recorded in the Organization's
-	// ledger: the server writes one entry of who read and what before the answer is sent, and sends no answer when it cannot.
-	RecordedRead bool
+	// ledger, in the read's own transaction, and how: RecordedEach writes one entry for every read; RecordedWindowed writes one for
+	// each of the first reads of a caller and operation in a minute and one count for the rest of the minute. Empty when the reads
+	// are not recorded.
+	RecordedRead string
 	// Credential is the kind of credential the operation accepts: on a route outside any Organization that needs authentication,
 	// x-launchway-credential (operator or person); on a route inside an Organization, a person's. Empty for a route open to all.
 	Credential string
 }
+
+// The ways a read is recorded (x-launchway-recorded-read).
+const (
+	// RecordedEach: every read is its own entry, never counted (the opening of personal data, say).
+	RecordedEach = "each"
+	// RecordedWindowed: the first reads of a caller and operation in a minute are entries, the rest one count.
+	RecordedWindowed = "windowed"
+)
 
 // StreamSpec says how a streaming operation is served: a session that stays open and sends events (server-sent events).
 // Every time is in milliseconds and every limit is a count; none is optional, so a stream cannot be declared without them.
@@ -196,7 +206,7 @@ func (d *Document) readOperation(method, path string, item, raw node) (Operation
 		Class: getString(raw, "x-launchway-class"), Scope: getString(raw, "x-launchway-scope"),
 		Auth: getString(raw, "x-launchway-auth"), Idempotency: getString(raw, "x-launchway-idempotency"),
 		Concurrency: getString(raw, "x-launchway-concurrency"), ErrorCodes: getStrings(raw, "x-launchway-error-codes"),
-		Permission: getString(raw, "x-launchway-permission"), RecordedRead: getBool(raw, "x-launchway-recorded-read"),
+		Permission: getString(raw, "x-launchway-permission"), RecordedRead: getString(raw, "x-launchway-recorded-read"),
 		Responses: map[int]Response{},
 	}
 	op.Params = d.readParams(append(getList(item, "parameters"), getList(raw, "parameters")...))

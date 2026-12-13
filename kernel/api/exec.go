@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/apidb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -55,6 +56,9 @@ func (p *pipe) execute(ctx context.Context) *response {
 		}
 		return resp
 	}
+	if p.rt.op.RecordedRead != "" {
+		return p.recordedRead(ctx, call)
+	}
 	var out *response
 	err := door.Org(ctx, p.scope, p.rt.op.Safe(), p.s.cfg.Recorder, p.caller(), func(ctx context.Context, tx tenancy.Tx) (bool, error) {
 		oc := &OrgCall{Call: call, Scope: p.scope, Tx: tx}
@@ -74,23 +78,41 @@ func (p *pipe) execute(ctx context.Context) *response {
 		// lock timeout (unavailable, retry); it is never reported as an answer about the key, which cannot be known.
 		return p.s.problem(p.rq, asProblem(err, true))
 	}
-	if p.rt.op.RecordedRead {
-		if err = p.recordRead(ctx, call); err != nil {
-			return p.s.problem(p.rq, asProblem(err, true))
-		}
-	}
 	return out
 }
 
-// recordRead writes the entry of a recorded read, after the read and before its answer is sent, in a transaction of its own (the
-// read's was read-only). When the entry cannot be written the caller is not answered with what was read: a read the trail does
-// not show is not served.
-func (p *pipe) recordRead(ctx context.Context, call *Call) error {
-	target := call.read
-	if target.ID == uuid.Nil {
-		target = entry.TargetOfCall(p.org.ID())
+// recordedRead runs a read whose reading is recorded (x-launchway-recorded-read), in a transaction the door opens read-write, and
+// writes the read's entry in that same transaction after the handler and before the answer is sent: a read that cannot be recorded
+// is not answered, and an answered read has its entry, or, past the first ReadIndividually of a windowed read in a minute, its
+// place in the minute's count. The count of the caller's window that ended before this read is written once the read's own
+// transaction is over.
+func (p *pipe) recordedRead(ctx context.Context, call *Call) *response {
+	caller := *p.caller()
+	var out *response
+	var ended *window
+	err := door.Read(ctx, p.scope, p.s.cfg.Recorder, caller, func(ctx context.Context, tx tenancy.Tx) error {
+		var rerr error
+		if out, rerr = p.invoke(ctx, &OrgCall{Call: call, Scope: p.scope, Tx: tx}, call); rerr != nil {
+			return rerr
+		}
+		individual := true
+		if p.rt.op.RecordedRead == contract.RecordedWindowed {
+			individual, ended = p.s.denials.read(p.scope, caller, p.s.cfg.Clock.Now())
+		}
+		if !individual {
+			return nil
+		}
+		target := call.read
+		if target.ID == uuid.Nil {
+			target = entry.TargetOfCall(p.org.ID())
+		}
+		return p.s.cfg.Recorder.Record(ctx, tx, p.scope, entry.Entry{Kind: KindRead, Target: target, Facts: call.readFacts})
+	})
+	p.s.denials.writeCount(ctx, p.s.denials.reads, ended)
+	if err != nil {
+		return p.s.problem(p.rq, asProblem(err, true))
 	}
-	return door.Record(ctx, p.scope, p.s.cfg.Recorder, *p.caller(), entry.Entry{Kind: KindRead, Target: target})
+	return out
 }
 
 // invoke calls the handler and makes the answer from what it returned.

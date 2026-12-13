@@ -111,12 +111,23 @@ type world struct {
 	authz      *grants
 	logs       *bytes.Buffer
 	logMu      *sync.Mutex
+	denials    chan api.DenialRecord
 }
 
-func newWorld(t *testing.T) *world {
+// watch is the Metrics hook of the tests: it says what became of each denial, so a test waits for the record of a denial
+// without sleeping.
+type watch struct{ denials chan api.DenialRecord }
+
+func (watch) ObserveRequest(api.RequestObservation) {}
+
+func (watch) ObserveStreamLeak(string) {}
+
+func (m watch) ObserveDenial(what api.DenialRecord) { m.denials <- what }
+
+func newWorld(t *testing.T, tweaks ...func(*trail.Config)) *world {
 	t.Helper()
 	cell, url := wall.NewCellAt(t)
-	w := &world{t: t, cell: cell, url: url, clk: clock.NewFake(now()), keys: crypttest.New(t), reg: entry.NewRegistry(), authz: &grants{}, logs: &bytes.Buffer{}, logMu: &sync.Mutex{}}
+	w := &world{t: t, cell: cell, url: url, clk: clock.NewFake(now()), keys: crypttest.New(t), reg: entry.NewRegistry(), authz: &grants{}, logs: &bytes.Buffer{}, logMu: &sync.Mutex{}, denials: make(chan api.DenialRecord, 64)}
 	w.acme, w.glob = wall.NewOrganization(t, cell, "acme"), wall.NewOrganization(t, cell, "globex")
 	crypttest.Provision(t, w.keys, w.acme)
 	crypttest.Provision(t, w.keys, w.glob)
@@ -131,13 +142,17 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	kinds := tenancy.TrailKinds()
-	mod, err := trail.New(trail.Config{Registry: w.reg, Opener: w.keys, Installation: cell, InstallationKinds: kinds})
+	cfg := trail.Config{Registry: w.reg, Opener: w.keys, Installation: cell, InstallationKinds: kinds}
+	for _, tweak := range tweaks {
+		tweak(&cfg)
+	}
+	mod, err := trail.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv, err := api.NewServer(t.Context(), api.Config{
 		Modules: []api.Module{mod}, Organizations: api.CellOrganizations(cell), Platform: api.CellPlatform(cell),
-		Authenticator: bearer{}, Authorizer: w.authz, Recorder: rec, Crypt: w.keys, Clock: w.clk,
+		Authenticator: bearer{}, Authorizer: w.authz, Recorder: rec, Crypt: w.keys, Clock: w.clk, Metrics: watch{w.denials},
 		Logger: slog.New(slog.NewJSONHandler(lockedWriter{w.logMu, w.logs}, &slog.HandlerOptions{Level: slog.LevelDebug})), CursorKeys: [][]byte{bytes.Repeat([]byte("c"), 32)},
 	})
 	if err != nil {
@@ -256,9 +271,15 @@ func (w *world) all(path, who string) []uuid.UUID {
 // recordedReads are the reads of the Organization's trail its ledger holds, whatever their month, oldest first.
 func (w *world) recordedReads(scope tenancy.Scope) []entry.Row {
 	w.t.Helper()
+	return w.entriesOf(scope, api.KindRead)
+}
+
+// entriesOf are the entries of one kind the Organization's ledger holds, oldest first.
+func (w *world) entriesOf(scope tenancy.Scope, kind entry.Kind) []entry.Row {
+	w.t.Helper()
 	var out []entry.Row
 	err := tenancy.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		p, err := records.Read(ctx, tx, scope, records.Query{Kind: api.KindRead, Limit: records.MaxPageSize})
+		p, err := records.Read(ctx, tx, scope, records.Query{Kind: kind, Limit: records.MaxPageSize})
 		for i := len(p.Rows) - 1; i >= 0; i-- {
 			out = append(out, p.Rows[i])
 		}

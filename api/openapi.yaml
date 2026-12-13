@@ -2170,7 +2170,7 @@ paths:
         sorts:
           - newest
       x-launchway-permission: audit.read
-      x-launchway-recorded-read: true
+      x-launchway-recorded-read: windowed
       x-launchway-scope: organization
   /v1/organizations/{organization}/audit-trail/{entry}:
     get:
@@ -2193,6 +2193,7 @@ paths:
                 actor:
                   kind: service
                   ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  token: 01900000-0000-7000-8000-000000000001
                   via: token
                 facts: []
                 has_private: false
@@ -2218,7 +2219,7 @@ paths:
         - trail_archived
       x-launchway-idempotency: none
       x-launchway-permission: audit.read
-      x-launchway-recorded-read: true
+      x-launchway-recorded-read: windowed
       x-launchway-scope: organization
   /v1/organizations/{organization}/audit-trail/{entry}/private:
     get:
@@ -2260,7 +2261,7 @@ paths:
         - trail_archived
       x-launchway-idempotency: none
       x-launchway-permission: audit.export
-      x-launchway-recorded-read: true
+      x-launchway-recorded-read: each
       x-launchway-scope: organization
   /v1/organizations/{organization}/echo:
     post:

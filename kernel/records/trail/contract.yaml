@@ -41,7 +41,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-permission: audit.read
-      x-launchway-recorded-read: true
+      x-launchway-recorded-read: windowed
       x-launchway-error-codes: [invalid_cursor, not_found, trail_archived]
       x-launchway-list:
         sorts: [newest]
@@ -127,7 +127,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-permission: audit.read
-      x-launchway-recorded-read: true
+      x-launchway-recorded-read: windowed
       x-launchway-error-codes: [not_found, trail_archived]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -149,6 +149,7 @@ paths:
                   kind: service
                   ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
                   via: token
+                  token: 01900000-0000-7000-8000-000000000001
                 target:
                   kind: records.entry
                   id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0f
@@ -176,7 +177,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-permission: audit.export
-      x-launchway-recorded-read: true
+      x-launchway-recorded-read: each
       x-launchway-error-codes: [not_found, no_private_fields, private_fields_erased, private_fields_unreadable, trail_archived]
       parameters:
         - $ref: "#/components/parameters/Organization"

@@ -23,18 +23,35 @@ const (
 	// KindDeniedCount is the number of denials of one caller and operation in one window that were not recorded one by one.
 	KindDeniedCount entry.Kind = "api.denied_count"
 	// KindRead is one read of an operation whose reads are recorded (x-launchway-recorded-read): the Organization's trail, or the
-	// private fields of one of its entries.
+	// private fields of one of its entries. Its facts say what was searched.
 	KindRead entry.Kind = "api.read"
+	// KindReadCount is the number of reads of one caller and operation in one window that were not recorded one by one.
+	KindReadCount entry.Kind = "api.read_count"
 )
+
+// countFields are the facts of an entry that counts what was not recorded one by one in a window.
+func countFields() []entry.Field {
+	return []entry.Field{{Name: "count", Type: entry.FieldInt}, {Name: "from", Type: entry.FieldTime}, {Name: "until", Type: entry.FieldTime}}
+}
+
+// ReadFields are the facts an entry of KindRead may carry: what the read searched, in ids and declared values only (the kind,
+// actor, target or request it filtered by, its window and its page size), never text a caller wrote. The filters are named
+// filter_*, apart from the kind, actor and target every entry has.
+func ReadFields() []entry.Field {
+	return []entry.Field{
+		{Name: "filter_kind", Type: entry.FieldString, Max: 64}, {Name: "filter_actor", Type: entry.FieldUUID},
+		{Name: "filter_target", Type: entry.FieldUUID}, {Name: "filter_request", Type: entry.FieldString, Max: 128}, {Name: "from", Type: entry.FieldTime}, {Name: "until", Type: entry.FieldTime},
+		{Name: "limit", Type: entry.FieldInt},
+	}
+}
 
 // Kinds are the kinds of entry the API part declares.
 func Kinds() []entry.Spec {
 	return []entry.Spec{
 		{Kind: KindDenied, Explain: "A caller was refused an operation inside the Organization."},
-		{Kind: KindDeniedCount, Explain: "A caller was refused an operation more times in one minute than are recorded one by one.", Fields: []entry.Field{
-			{Name: "count", Type: entry.FieldInt}, {Name: "from", Type: entry.FieldTime}, {Name: "until", Type: entry.FieldTime},
-		}},
-		{Kind: KindRead, Explain: "A caller read records of the Organization whose reading is itself recorded, such as its audit trail."},
+		{Kind: KindDeniedCount, Explain: "A caller was refused an operation more times in one minute than are recorded one by one.", Fields: countFields()},
+		{Kind: KindRead, Explain: "A caller read records of the Organization whose reading is itself recorded, such as its audit trail.", Fields: ReadFields()},
+		{Kind: KindReadCount, Explain: "A caller read records whose reading is recorded more times in one minute than are recorded one by one.", Fields: countFields()},
 	}
 }
 
@@ -42,11 +59,13 @@ func Kinds() []entry.Spec {
 // Recorder is made, which freezes the registry.
 func DeclareKinds(reg *entry.Registry) error { return reg.Declare("api", Kinds()...) }
 
-// The limits of the record of denials. A caller that is refused an operation of an Organization has its first DeniedIndividually
-// denials in a minute recorded one by one; the rest of that minute are counted, and the count is recorded once when the minute is
-// over, so that a caller who is refused again and again cannot fill the Organization's ledger.
+// The limits of the record of denials and of windowed reads. A caller that is refused an operation of an Organization has its first
+// DeniedIndividually denials in a minute recorded one by one; the rest of that minute are counted, and the count is recorded once
+// when the minute is over, so that a caller who is refused again and again cannot fill the Organization's ledger. A read recorded
+// windowed (x-launchway-recorded-read: windowed) follows the same rule with ReadIndividually.
 const (
 	DeniedIndividually = 20
+	ReadIndividually   = DeniedIndividually
 	denialWindow       = time.Minute
 	// denialQueue is how many denials may wait to be recorded; a denial that finds the queue full is not recorded (DenialDropped).
 	denialQueue = 1024
@@ -80,17 +99,81 @@ type denial struct {
 	at     time.Time
 }
 
-type denialKey struct {
+type windowKey struct {
 	org, principal uuid.UUID
 	operation      string
 }
 
-// denialCount is the window of one key: when it began, how many denials it has had, and whom and where they are about.
-type denialCount struct {
+// window is the minute of one key: when it began, how many it has had, and whom and where they are about.
+type window struct {
 	from   time.Time
 	n      int
 	scope  tenancy.Scope
 	caller door.Caller
+}
+
+// tally keeps the windows of one kind of record (denials, or windowed reads): the first `individually` of a caller, operation and
+// Organization in a minute are entries, the rest are counted, and the count is one entry of countKind once the minute is over.
+type tally struct {
+	countKind    entry.Kind
+	outcome      entry.Outcome
+	individually int
+
+	mu      sync.Mutex
+	windows map[windowKey]*window
+}
+
+func newTally(countKind entry.Kind, outcome entry.Outcome, individually int) *tally {
+	return &tally{countKind: countKind, outcome: outcome, individually: individually, windows: map[windowKey]*window{}}
+}
+
+// admit counts one more at `at` for the caller in the scope: individual says it is among the first of its window, ended is the
+// window of the same key that ended before it (its count is due), and full says the table of windows had no room, so it is in no
+// window at all.
+func (t *tally) admit(scope tenancy.Scope, caller door.Caller, at time.Time) (individual bool, ended *window, full bool) {
+	key := windowKey{org: scope.Organization().ID(), principal: caller.Actor.Ref, operation: caller.Call.Operation}
+	from := at.Truncate(denialWindow)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	w := t.windows[key]
+	if w != nil && !w.from.Equal(from) {
+		ended, w = w, nil
+		delete(t.windows, key)
+	}
+	if w == nil && len(t.windows) >= maxDenialWindows {
+		return false, ended, true
+	}
+	if w == nil {
+		w = &window{from: from, scope: scope, caller: caller}
+		w.caller.Call.Request = ""
+		t.windows[key] = w
+	}
+	w.n++
+	return w.n <= t.individually, ended, false
+}
+
+// due removes and returns the windows that have ended at now (all of them when all is set).
+func (t *tally) due(now time.Time, all bool) []*window {
+	var ended []*window
+	t.mu.Lock()
+	for k, w := range t.windows {
+		if all || !now.Before(w.from.Add(denialWindow)) {
+			ended = append(ended, w)
+			delete(t.windows, k)
+		}
+	}
+	t.mu.Unlock()
+	return ended
+}
+
+// count is the entry of a window that has ended, when more came in it than were recorded one by one; nil when none was counted.
+func (t *tally) count(w *window) *entry.Entry {
+	if w == nil || w.n <= t.individually {
+		return nil
+	}
+	return &entry.Entry{Kind: t.countKind, Target: entry.TargetOfCall(w.scope.Organization().ID()), Outcome: t.outcome, Facts: map[string]any{
+		"count": int64(w.n - t.individually), "from": w.from, "until": w.from.Add(denialWindow),
+	}}
 }
 
 // denials records the denials of callers inside an Organization off the path of the request: the request only puts the denial on
@@ -101,8 +184,9 @@ type denials struct {
 	cfg   Config
 	queue chan denial
 
-	mu      sync.Mutex
-	windows map[denialKey]*denialCount
+	denied *tally
+	// reads are the windows of the reads recorded windowed; their counts are written by the same task as the counts of denials.
+	reads *tally
 
 	tasks []*spawn.Task
 
@@ -117,7 +201,10 @@ type denials struct {
 // startDenials starts the two tasks of the record of denials for the life of the server: one writes each denial as it comes, the
 // other writes the counts of the windows that have ended, once a minute.
 func startDenials(life context.Context, cfg Config) *denials {
-	d := &denials{cfg: cfg, queue: make(chan denial, denialQueue), windows: map[denialKey]*denialCount{}}
+	d := &denials{
+		cfg: cfg, queue: make(chan denial, denialQueue),
+		denied: newTally(KindDeniedCount, entry.Denied, DeniedIndividually), reads: newTally(KindReadCount, entry.Succeeded, ReadIndividually),
+	}
 	d.tasks = []*spawn.Task{
 		spawn.Go(life, "api-denials", func(ctx context.Context) error {
 			for {
@@ -166,71 +253,60 @@ func (d *denials) reportLost(ctx context.Context) {
 	if dropped == 0 && failed == 0 {
 		return
 	}
-	d.cfg.Logger.LogAttrs(ctx, slog.LevelError, "denials were not recorded", slog.Int64("dropped", dropped), slog.Int64("failed", failed), slog.Any("last_error", last))
+	d.cfg.Logger.LogAttrs(ctx, slog.LevelError, "denials or counts of reads were not recorded", slog.Int64("dropped", dropped), slog.Int64("failed", failed), slog.Any("last_error", last))
 }
 
 // handle writes one denial, or counts it when its window has had DeniedIndividually already. A denial of a new window first writes
 // the count of the window before it, when that had any.
 func (d *denials) handle(ctx context.Context, one denial) {
-	key := denialKey{org: one.scope.Organization().ID(), principal: one.caller.Actor.Ref, operation: one.caller.Call.Operation}
-	from := one.at.Truncate(denialWindow)
-	d.mu.Lock()
-	var ended *denialCount
-	w := d.windows[key]
-	if w != nil && !w.from.Equal(from) {
-		ended, w = w, nil
-		delete(d.windows, key)
-	}
-	if w == nil && len(d.windows) >= maxDenialWindows {
-		d.mu.Unlock()
-		d.writeCount(ctx, ended)
+	individual, ended, full := d.denied.admit(one.scope, one.caller, one.at)
+	d.writeCount(ctx, d.denied, ended)
+	switch {
+	case full:
 		d.drop()
-		return
-	}
-	if w == nil {
-		w = &denialCount{from: from, scope: one.scope, caller: one.caller}
-		w.caller.Call.Request = ""
-		d.windows[key] = w
-	}
-	w.n++
-	individual := w.n <= DeniedIndividually
-	d.mu.Unlock()
-	d.writeCount(ctx, ended)
-	if !individual {
+	case !individual:
 		d.cfg.Metrics.ObserveDenial(DenialCounted)
-		return
+	default:
+		e := entry.Entry{Kind: KindDenied, Target: entry.TargetOfCall(one.scope.Organization().ID()), Outcome: entry.Denied}
+		d.result(door.Record(ctx, one.scope, d.cfg.Recorder, one.caller, e), DenialRecorded)
 	}
-	e := entry.Entry{Kind: KindDenied, Target: entry.TargetOfCall(key.org), Outcome: entry.Denied}
-	d.result(door.Record(ctx, one.scope, d.cfg.Recorder, one.caller, e), DenialRecorded)
+}
+
+// read says whether a windowed read at `at` is recorded one by one, and returns the caller's window that ended before it, whose
+// count the caller writes (writeCount) once its own transaction is over. A read that finds the table of windows full is recorded
+// one by one: a read is never left out of the record.
+func (d *denials) read(scope tenancy.Scope, caller door.Caller, at time.Time) (bool, *window) {
+	individual, ended, full := d.reads.admit(scope, caller, at)
+	return individual || full, ended
 }
 
 // flush writes the counts of the windows that have ended (all of them when the server stops) and forgets those windows.
 func (d *denials) flush(ctx context.Context, all bool) {
 	now := d.cfg.Clock.Now()
-	var ended []*denialCount
-	d.mu.Lock()
-	for k, w := range d.windows {
-		if all || !now.Before(w.from.Add(denialWindow)) {
-			ended = append(ended, w)
-			delete(d.windows, k)
+	for _, t := range []*tally{d.denied, d.reads} {
+		for _, w := range t.due(now, all) {
+			d.writeCount(ctx, t, w)
 		}
-	}
-	d.mu.Unlock()
-	for _, w := range ended {
-		d.writeCount(ctx, w)
 	}
 }
 
-// writeCount writes the count of a window that has ended, when more denials came in it than were recorded one by one.
-func (d *denials) writeCount(ctx context.Context, w *denialCount) {
-	if w == nil || w.n <= DeniedIndividually {
+// writeCount writes the count of a window that has ended, when more came in it than were recorded one by one.
+func (d *denials) writeCount(ctx context.Context, t *tally, w *window) {
+	e := t.count(w)
+	if e == nil {
 		return
 	}
-	org := w.scope.Organization().ID()
-	e := entry.Entry{Kind: KindDeniedCount, Target: entry.TargetOfCall(org), Outcome: entry.Denied, Facts: map[string]any{
-		"count": int64(w.n - DeniedIndividually), "from": w.from, "until": w.from.Add(denialWindow),
-	}}
-	d.result(door.Record(ctx, w.scope, d.cfg.Recorder, w.caller, e), DenialCountRecorded)
+	err := door.Record(ctx, w.scope, d.cfg.Recorder, w.caller, *e)
+	if t == d.denied {
+		d.result(err, DenialCountRecorded)
+		return
+	}
+	if err != nil && !errors.Is(err, tenancy.ErrGone) {
+		d.lostMu.Lock()
+		d.failed++
+		d.lastErr = err
+		d.lostMu.Unlock()
+	}
 }
 
 func (d *denials) result(err error, ok DenialRecord) {

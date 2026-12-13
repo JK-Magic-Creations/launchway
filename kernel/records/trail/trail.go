@@ -202,6 +202,7 @@ func (m Module) list(ctx context.Context, call *api.OrgCall, _ api.None) (EntryP
 		return EntryPage{}, err
 	}
 	q.Limit = limitOf(page.Limit)
+	call.SetReadFacts(searched(q))
 	read, err := records.Read(ctx, call.Tx, call.Scope, q)
 	if err != nil {
 		return EntryPage{}, err
@@ -218,6 +219,23 @@ func (m Module) list(ctx context.Context, call *api.OrgCall, _ api.None) (EntryP
 		out.NextCursor, err = page.Next([]string{read.Next.String()})
 	}
 	return out, err
+}
+
+// searched is what a search asked for, as the facts of the entry that records it: the filter it named, its window and its page
+// size. The request is the id the caller named, held by the contract to the characters of an id.
+func searched(q records.Query) map[string]any {
+	f := map[string]any{"from": q.From, "until": q.Until, "limit": int64(q.Limit)}
+	switch {
+	case q.Kind != "":
+		f["filter_kind"] = string(q.Kind)
+	case q.Actor != uuid.Nil:
+		f["filter_actor"] = q.Actor
+	case q.Target != uuid.Nil:
+		f["filter_target"] = q.Target
+	case q.Request != "":
+		f["filter_request"] = q.Request
+	}
+	return f
 }
 
 // query reads the filters of a search: at most one of kind, actor, target and request.

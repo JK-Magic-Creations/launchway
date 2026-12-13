@@ -34,7 +34,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-permission: peek.read
-      x-launchway-recorded-read: true
+      x-launchway-recorded-read: windowed
       x-launchway-error-codes: [not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -67,7 +67,7 @@ paths:
       x-launchway-auth: required
       x-launchway-idempotency: none
       x-launchway-concurrency: none
-      x-launchway-recorded-read: true
+      x-launchway-recorded-read: windowed
       x-launchway-error-codes: [not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -215,5 +215,58 @@ func TestARecordedReadThatCannotBeRecordedIsNotAnswered(t *testing.T) {
 	}
 	if bytes.Contains(r.body, []byte(thing.String())) {
 		t.Errorf("the answer holds what was read: %s", r.body)
+	}
+}
+
+// sameTx is the memory ledger with one more thing: it keeps the transaction the entry of a recorded read was written in.
+type sameTx struct {
+	*entry.MemoryRecorder
+	mu  sync.Mutex
+	got tenancy.Tx
+}
+
+func (s *sameTx) Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e entry.Entry) error {
+	if e.Kind == api.KindRead {
+		s.mu.Lock()
+		s.got = tx
+		s.mu.Unlock()
+	}
+	return s.MemoryRecorder.Record(ctx, tx, scope, e)
+}
+
+// txPeek is the peek module that keeps the transaction its handler was given.
+type txPeek struct {
+	peekModule
+	mu  *sync.Mutex
+	got *tenancy.Tx
+}
+
+func (m txPeek) Register(r *api.Registry) error {
+	keep := func(_ context.Context, call *api.OrgCall, _ api.None) (peeked, error) {
+		m.mu.Lock()
+		*m.got = call.Tx
+		m.mu.Unlock()
+		return peeked{ID: call.Scope.Organization().ID().String()}, nil
+	}
+	return errors.Join(api.HandleOrg(r, "peekThing", keep), api.HandleOrg(r, "peekAll", keep))
+}
+
+func TestTheEntryOfARecordedReadIsWrittenInTheReadsOwnTransaction(t *testing.T) {
+	var handled tenancy.Tx
+	mod := txPeek{mu: &sync.Mutex{}, got: &handled}
+	rec := &sameTx{}
+	w := newWorld(t, options{modules: []api.Module{mod}, tweak: func(w *world, cfg *api.Config) {
+		rec.MemoryRecorder = w.rec
+		cfg.Recorder = rec
+	}})
+	if r := w.do(http.MethodGet, "/v1/organizations/acme/peek", "alice", ""); r.status != http.StatusOK {
+		t.Fatalf("peek all: %d %s", r.status, r.body)
+	}
+	mod.mu.Lock()
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	defer mod.mu.Unlock()
+	if handled == nil || rec.got != handled {
+		t.Errorf("the read ran in %p and its entry was written in %p", handled, rec.got)
 	}
 }
