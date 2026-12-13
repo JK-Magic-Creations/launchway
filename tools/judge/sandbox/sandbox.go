@@ -67,6 +67,13 @@ type Spec struct {
 	Overlays []Overlay
 	// Network gives the command the host's network. Only the gates of the judge's network table have it.
 	Network bool
+	// System, when set, is a directory that holds another system's files (an image's root file system): the system
+	// directories are bound from it instead of the host's, so the command runs on that system's programs and
+	// libraries. The judge runs the pinned database server so.
+	System string
+	// User is the user and group id the command has inside the sandbox (a user of System's /etc/passwd); 0 keeps the
+	// judge's own. It maps to the judge's own user outside: it gives no privilege.
+	User int
 	// Timeout is how long the command may run before every process of the sandbox is killed.
 	Timeout time.Duration
 }

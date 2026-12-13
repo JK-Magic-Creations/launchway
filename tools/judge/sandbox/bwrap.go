@@ -159,10 +159,14 @@ func Args(spec Spec) ([]string, error) {
 	}
 	args := []string{"--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-ipc",
 		"--unshare-uts", "--unshare-cgroup-try", "--hostname", "judge"}
+	if spec.User > 0 {
+		id := strconv.Itoa(spec.User)
+		args = append(args, "--uid", id, "--gid", id)
+	}
 	if !spec.Network {
 		args = append(args, "--unshare-net")
 	}
-	args = append(args, systemArgs()...)
+	args = append(args, systemArgs(spec.System)...)
 	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run")
 	if spec.Network {
 		args = append(args, resolverArgs()...)
@@ -175,19 +179,23 @@ func Args(spec Spec) ([]string, error) {
 
 // systemArgs bind the host's system directories read-only, and make the ones that are links on the host (/bin to
 // usr/bin) the same links.
-func systemArgs() []string {
+func systemArgs(root string) []string {
 	var args []string
 	for _, d := range systemDirs() {
-		info, err := os.Lstat(d)
+		host := filepath.Join(root, d)
+		if root == "" {
+			host = d
+		}
+		info, err := os.Lstat(host)
 		switch {
 		case err != nil:
 			continue
 		case info.Mode()&os.ModeSymlink != 0:
-			if target, err := os.Readlink(d); err == nil {
+			if target, err := os.Readlink(host); err == nil {
 				args = append(args, "--symlink", target, d)
 			}
 		case info.IsDir():
-			args = append(args, "--ro-bind", d, d)
+			args = append(args, "--ro-bind", host, d)
 		}
 	}
 	return args
