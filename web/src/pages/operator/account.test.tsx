@@ -185,7 +185,7 @@ describe("the account page", () => {
       { ...addPasskey, "POST /v1/access/passkeys/finish": problem(409, "conflict") },
       "This passkey is registered already",
     ],
-    [addPasskey, "This authenticator already holds a passkey here", "InvalidStateError"],
+    [addPasskey, "This device or key already holds a passkey here", "InvalidStateError"],
   ])("says why a passkey was not added (%#)", async (routes, words, thrown?: string) => {
     open({ ...account, ...routes }, thrown === undefined ? {} : { create: refuse(thrown) });
     fireEvent.click(await screen.findByRole("button", { name: "Add a passkey" }));

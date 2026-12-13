@@ -304,7 +304,7 @@ describe("Setup", () => {
     render(<Setup />);
     typeCode("lwc_code");
     pressRegister();
-    expect((await screen.findByRole("alert")).textContent).toContain("This authenticator already holds a passkey here");
+    expect((await screen.findByRole("alert")).textContent).toContain("This device or key already holds a passkey here");
   });
 
   it("stays, and says so, when the browser did not keep the session", async () => {

@@ -60,10 +60,10 @@ const words: Readonly<Record<PasskeyFailure, { readonly title: string; readonly 
   no_authenticator: {
     title: "No passkey could answer",
     advice:
-      "This device has no authenticator that can verify you with a PIN or biometrics. Use a phone, a security key or another device.",
+      "This device cannot verify you with a PIN, a fingerprint or a face. Use a phone, a security key or another device.",
   },
   already_registered: {
-    title: "This authenticator already holds a passkey here",
+    title: "This device or key already holds a passkey here",
     advice: "Use it to sign in, or register on another device or security key.",
   },
   wrong_address: {
@@ -75,8 +75,8 @@ const words: Readonly<Record<PasskeyFailure, { readonly title: string; readonly 
     advice: "Nothing was changed. Load the page again and retry.",
   },
   bad_answer: {
-    title: "The authenticator's answer could not be read",
-    advice: "Nothing was changed. Try again, or use another authenticator.",
+    title: "The passkey's answer could not be read",
+    advice: "Nothing was changed. Try again, or use another device or security key.",
   },
   no_user_handle: {
     title: "This security key did not say whose passkey it holds",
