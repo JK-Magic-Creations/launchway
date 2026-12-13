@@ -47,6 +47,8 @@ type Pool struct {
 	AcquireTimeout time.Duration
 	// Participants are the parts that take part in the deletion of an Organization, in the order they erase.
 	Participants []tenancy.Participant
+	// Transport is how the write pool reaches the server (testlib.Over); "" as the test server is reached.
+	Transport testlib.Transport
 }
 
 // NewCellWith is NewCellAt with the write pool sized as the test says.
@@ -54,7 +56,11 @@ func NewCellWith(t testing.TB, size Pool, sources ...data.Source) (cell *admin.C
 	t.Helper()
 	url := testlib.DatabaseURL(t, sources...)
 	testlib.Guard(t, url) // every database test is scanned: a sealed column holds an envelope in every row
-	write, err := data.Open(t.Context(), data.Config{URL: url, Name: "launchway-wall", MaxConns: size.MaxConns, IdleInTxTimeout: size.IdleInTx, AcquireTimeout: size.AcquireTimeout})
+	writeURL := url
+	if size.Transport != "" {
+		writeURL = testlib.Over(t, url, size.Transport)
+	}
+	write, err := data.Open(t.Context(), data.Config{URL: writeURL, Name: "launchway-wall", MaxConns: size.MaxConns, IdleInTxTimeout: size.IdleInTx, AcquireTimeout: size.AcquireTimeout})
 	if err != nil {
 		t.Fatalf("wall: open the pool: %v", err)
 	}
