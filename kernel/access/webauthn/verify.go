@@ -14,6 +14,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // The refusals of a ceremony, in the order the checks run. A caller answers each the same way (the ceremony failed); the
@@ -202,32 +203,87 @@ func (rp RelyingParty) flags(a AuthData) error {
 	return nil
 }
 
-// clientDataFields are the members of the client data that are checked.
-type clientDataFields struct {
-	Type        *string `json:"type"`
-	Challenge   *string `json:"challenge"`
-	Origin      *string `json:"origin"`
-	CrossOrigin *bool   `json:"crossOrigin"`
-	TopOrigin   *string `json:"topOrigin"`
+// The members of the client data that are checked, by their exact names.
+const (
+	memberType        = "type"
+	memberChallenge   = "challenge"
+	memberOrigin      = "origin"
+	memberCrossOrigin = "crossOrigin"
+	memberTopOrigin   = "topOrigin"
+)
+
+func checkedMembers() []string {
+	return []string{memberType, memberChallenge, memberOrigin, memberCrossOrigin, memberTopOrigin}
 }
 
-// clientData checks the client data: a JSON object of at most 4096 bytes, no member twice, of the ceremony's type, with the
-// challenge (base64url with no padding), the origin of the relying party, not cross-origin and with no top origin.
+// clientData checks the client data: a JSON object of at most 4096 bytes of valid UTF-8, no member twice even in another case,
+// no member that differs only in case from a checked one, of the ceremony's type, with the challenge (base64url with no padding),
+// the origin of the relying party, not cross-origin, and with no top origin (not even null).
 func (rp RelyingParty) clientData(raw []byte, typ string, challenge []byte) error {
-	if len(raw) > maxClientData || !json.Valid(raw) || repeatsAMember(raw) {
+	if len(raw) > maxClientData || !utf8.Valid(raw) || !json.Valid(raw) {
 		return ErrClientData
 	}
-	var c clientDataFields
-	if err := json.Unmarshal(raw, &c); err != nil {
+	m, ok := members(raw)
+	if !ok {
 		return ErrClientData
 	}
-	if c.Type == nil || c.Origin == nil || *c.Type != typ || *c.Origin != rp.Origin || !sameChallenge(c.Challenge, challenge) {
+	gotType, ok1 := textMember(m, memberType)
+	gotOrigin, ok2 := textMember(m, memberOrigin)
+	gotChallenge, ok3 := textMember(m, memberChallenge)
+	if !ok1 || !ok2 || !ok3 || gotType != typ || gotOrigin != rp.Origin || !sameChallenge(&gotChallenge, challenge) {
 		return ErrClientData
 	}
-	if c.CrossOrigin != nil && *c.CrossOrigin || c.TopOrigin != nil {
+	if cross, present := m[memberCrossOrigin]; present && string(cross) != "false" {
+		return ErrClientData
+	}
+	if _, present := m[memberTopOrigin]; present {
 		return ErrClientData
 	}
 	return nil
+}
+
+// textMember reads a member that must be a JSON string.
+func textMember(m map[string]json.RawMessage, name string) (string, bool) {
+	v, ok := m[name]
+	if !ok || len(v) == 0 || v[0] != '"' {
+		return "", false
+	}
+	var out string
+	if err := json.Unmarshal(v, &out); err != nil {
+		return "", false
+	}
+	return out, true
+}
+
+// members reads the top-level object of a JSON text by the exact names of its members. It refuses a text that is not an object,
+// names a member twice in any case, or has a member that differs only in case from a checked one: two readers of the same bytes
+// must not see two different values.
+func members(raw []byte) (map[string]json.RawMessage, bool) {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return nil, false
+	}
+	out := map[string]json.RawMessage{}
+	folded := map[string]bool{}
+	for d.More() {
+		t, err := d.Token()
+		name, isName := t.(string)
+		if err != nil || !isName || folded[strings.ToLower(name)] {
+			return nil, false
+		}
+		folded[strings.ToLower(name)] = true
+		for _, known := range checkedMembers() {
+			if name != known && strings.EqualFold(name, known) {
+				return nil, false
+			}
+		}
+		var v json.RawMessage
+		if err = d.Decode(&v); err != nil {
+			return nil, false
+		}
+		out[name] = v
+	}
+	return out, true
 }
 
 // sameChallenge says whether the client data's challenge, strict base64url with no padding, is the ceremony's, in constant time.
@@ -237,27 +293,4 @@ func sameChallenge(text *string, challenge []byte) bool {
 	}
 	got, err := base64.RawURLEncoding.Strict().DecodeString(*text)
 	return err == nil && subtle.ConstantTimeCompare(got, challenge) == 1
-}
-
-// repeatsAMember says whether the top-level object of a JSON text names a member twice, or is not an object: two readers of the
-// same bytes must not see two different values.
-func repeatsAMember(raw []byte) bool {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	if t, err := d.Token(); err != nil || t != json.Delim('{') {
-		return true
-	}
-	seen := map[string]bool{}
-	for d.More() {
-		t, err := d.Token()
-		name, isName := t.(string)
-		if err != nil || !isName || seen[name] {
-			return true
-		}
-		seen[name] = true
-		var skip json.RawMessage
-		if err = d.Decode(&skip); err != nil {
-			return true
-		}
-	}
-	return false
 }
