@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work/internal/workdb"
 )
@@ -27,8 +26,9 @@ func TestTheDigestOfTheCheckAtCommitIsTheMigratedOne(t *testing.T) {
 					continue
 				}
 				seen++
-				if got := tenancy.TriggerDigest(printed, table.Name, table.Root); got != data.UnitCommitDigest {
-					t.Errorf("%s: the migrated check at commit has digest %s, the kernel holds it to %s", table.Name, got, data.UnitCommitDigest)
+				want := tenancy.WallTriggers(table.Name, table.Root, true)[0]
+				if got := tenancy.TriggerDigest(printed, table.Name, table.Root); want.Name != "unit_commit" || got != want.Digest {
+					t.Errorf("%s: the migrated check at commit has digest %s, the kernel holds %s to %s", table.Name, got, want.Name, want.Digest)
 				}
 			}
 		}
