@@ -34,9 +34,9 @@ The check has three parts. It has no command line; `make arch` runs it as a Go t
 
 `Discover` returns `kernel/data/migrations` and each `modules/*/migrations`. Any other `kernel/*/migrations` is refused: the kernel has one source and one numbering.
 
-### Statement rules (34)
+### Statement rules (35)
 
-`invalid-sql`, `unlisted-statement`, `schema-qualified`, `own-schema`, `forbidden-type`, `column-default`, `persistence`, `partition`, `alter-action`, `drop`, `rename`, `alter-type`, `set-not-null`, `add-column-not-null`, `volatile-default`, `constraint-not-valid`, `unique-using-index`, `index-concurrently`, `concurrently-needs-notx`, `notx-shape`, `drop-index`, `index-method`, `wall-form`, `security-definer`, `comment-target`, `kernel-only`, `unlisted-function`, `unlisted-operator`, `unlisted-expression`, `index-option`, `index-only`, `identifier`, `expand-tightens`, `removing-shape`. The reason for each is in the table on [Migrations](../architecture/data/migrations.md#rules-for-a-migration).
+`invalid-sql`, `unlisted-statement`, `schema-qualified`, `own-schema`, `forbidden-type`, `column-default`, `persistence`, `partition`, `alter-action`, `drop`, `rename`, `alter-type`, `set-not-null`, `add-column-not-null`, `volatile-default`, `constraint-not-valid`, `unique-using-index`, `index-concurrently`, `concurrently-needs-notx`, `notx-shape`, `drop-index`, `index-method`, `wall-form`, `security-definer`, `comment-target`, `kernel-only`, `unlisted-function`, `unlisted-operator`, `unlisted-expression`, `index-option`, `index-only`, `identifier`, `expand-tightens`, `removing-shape`, `change-default`. The reason for each is in the table on [Migrations](../architecture/data/migrations.md#rules-for-a-migration).
 
 Details that table does not give:
 
@@ -44,7 +44,13 @@ Details that table does not give:
 - A default is a constant, a cast of a constant, `now()` or `transaction_timestamp()`. A generated or identity column is refused.
 - A `.notx.sql` file holds one statement: `CREATE INDEX CONCURRENTLY IF NOT EXISTS` or `DROP INDEX CONCURRENTLY IF EXISTS`.
 - A contract file is named `NNNN_contract_name.sql`. It is the only file that may drop a column or constraint or rename.
-- Every file is one of two kinds, and its name says which. An expanding file (any other name) only adds: a constraint it adds to a table that already exists may read only columns the same file adds (`expand-tightens`), because a new rule on old columns can refuse what the build still running writes. A removing file (`NNNN_contract_name.sql`) only removes or tightens: it adds no table, column, index, function, trigger or wall, and removes or tightens at least one thing (`removing-shape`). Tightening is `SET NOT NULL`, `VALIDATE CONSTRAINT`, or a constraint added on columns that already existed. `server migrate` applies the expanding files before a rollout and holds the removing ones for the run after it (`-removing`).
+- Every file is one of two kinds, and its name says which. An expanding file (any other name) leaves an older build's reads and writes as they were; a removing file (`NNNN_contract_name.sql`) removes, tightens or changes in place, and does nothing else (`removing-shape`). In an expanding file:
+  - a CHECK, foreign key or unique constraint added to a table an earlier file made reads only columns the same file adds, and a CHECK passes the value those columns get from an older build's insert: their default, or NULL, which passes only an expression that is NULL whenever its columns are (no `IS NULL`, `IS DISTINCT FROM`, `COALESCE` or `CASE`) (`expand-tightens`);
+  - a unique index on such a table has a key column, nullable and without a default, that the same file adds, or for a `.notx.sql` file (one statement) the file just before it; no expression key and no `NULLS NOT DISTINCT` (`expand-tightens`);
+  - a wall goes only on a table the same file makes (`expand-tightens`);
+  - no default is taken away and no index is dropped (`drop`), and no default is set on a column the same file does not add (`change-default`).
+- The check judges each file against the schema the file before it left. The order of releases is the operator's: one release at a time, its expanding files before its rollout and its removing files after it. A build whose removing files the database does not hold yet, followed by expanding ones, is refused at start (`ErrBehind`) until the run after the earlier rollout applies them.
+- A dropped NOT NULL is allowed in an expanding file: an older build reads what is written, so the build that drops it writes no NULL there until the release after.
 - An expression may call the 16 functions `now`, `transaction_timestamp`, `lower`, `upper`, `length`, `char_length`, `octet_length`, `btrim`, `ltrim`, `rtrim`, `abs`, `jsonb_typeof`, `jsonb_array_length`, `starts_with`, `position` and `substring`, the last only as `substring(text from n for m)` with whole numbers, and the operators in a closed list. A cast to `reg*`, `oid`, `xml`, `xid`, `cid` or `tid`, an XML expression and a collation are refused.
 - An index method is `btree`, `gin` or `brin`.
 - A name is lower-case letters, digits and underscores, starts with a letter and has at most 63 bytes.

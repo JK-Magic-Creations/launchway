@@ -54,10 +54,12 @@ type state struct {
 	// partitioned holds the partitioned tables of the source: a partition may be made, in this file or a later one, only
 	// of one of them.
 	partitioned map[string]bool
+	// lastAdded are the columns the file before added: a .notx file holds one statement, so its unique index may count on them.
+	lastAdded map[string]colInfo
 }
 
 func newState() *state {
-	return &state{tables: map[string]bool{}, proofs: map[string]string{}, validated: map[string]bool{}, partitioned: map[string]bool{}}
+	return &state{tables: map[string]bool{}, proofs: map[string]string{}, validated: map[string]bool{}, partitioned: map[string]bool{}, lastAdded: map[string]colInfo{}}
 }
 
 // fileCheck is one migration file as the rules read it.
@@ -72,7 +74,7 @@ type fileCheck struct {
 	partitioned map[string]bool // partitioned tables this file creates: the only parents a partition may have
 	contract    bool
 	// added are the columns, as schema.table.column, this file adds to tables an earlier file made.
-	added map[string]bool
+	added map[string]colInfo
 	// removes counts what a removing file removes or tightens.
 	removes int
 	out     []Finding
@@ -89,12 +91,13 @@ func CheckStatements(files []data.Migration, rules Rules) []Finding {
 		}
 		st := states[m.Source]
 		fc := &fileCheck{m: m, where: m.Source + "/" + m.File(), sql: m.SQL, schema: m.Source, rules: rules, st: st,
-			fresh: map[string]bool{}, partitioned: map[string]bool{}, added: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
+			fresh: map[string]bool{}, partitioned: map[string]bool{}, added: map[string]colInfo{}, contract: strings.HasPrefix(m.Name, "contract_")}
 		out = append(out, fc.run()...)
 		for t := range fc.fresh {
 			st.tables[t] = true
 		}
 		maps.Copy(st.partitioned, fc.partitioned)
+		st.lastAdded = fc.added
 	}
 	return out
 }
@@ -170,7 +173,6 @@ func (fc *fileCheck) statement(raw *pg.RawStmt) {
 	case *pg.Node_AlterTableStmt:
 		fc.alterTable(raw, n.AlterTableStmt)
 	case *pg.Node_IndexStmt:
-		fc.addsInRemoving(raw, "a new index")
 		fc.index(raw, n.IndexStmt)
 	case *pg.Node_DropStmt:
 		fc.drop(raw, n.DropStmt)
@@ -179,7 +181,6 @@ func (fc *fileCheck) statement(raw *pg.RawStmt) {
 	case *pg.Node_CommentStmt:
 		fc.comment(raw, n.CommentStmt)
 	case *pg.Node_SelectStmt:
-		fc.addsInRemoving(raw, "the wall of a table")
 		fc.wall(raw, n.SelectStmt)
 	case *pg.Node_CreateFunctionStmt:
 		fc.addsInRemoving(raw, "a function")
@@ -487,11 +488,11 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 		fc.validate(key, cmd.Name)
 	case pg.AlterTableType_AT_AddConstraint:
 		fc.constraint(raw, key, cmd.Def.GetConstraint(), fresh)
-		fc.tightens(raw, key, cmd.Def.GetConstraint(), fresh)
+		fc.tightens(raw, key, cmd.Def.GetConstraint(), fresh, "")
 	case pg.AlterTableType_AT_AddColumn:
 		fc.addsInRemoving(raw, "a new column")
 		if def := cmd.Def.GetColumnDef(); def != nil {
-			fc.added[key+"."+def.Colname] = true
+			fc.addedColumn(raw, key, def, fresh)
 		}
 		fc.addColumn(raw, key, cmd.Def.GetColumnDef(), !fresh && fc.existing(key))
 	case pg.AlterTableType_AT_SetNotNull:
@@ -501,9 +502,7 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 		}
 	case pg.AlterTableType_AT_DropNotNull:
 	case pg.AlterTableType_AT_ColumnDefault:
-		if cmd.Def != nil {
-			fc.defaultExpr(raw, cmd.Name, cmd.Def, false)
-		}
+		fc.columnDefault(raw, key, cmd)
 	case pg.AlterTableType_AT_AlterColumnType:
 		fc.add(RuleAlterType, raw, "changing the type of %s.%s rewrites the table under a lock: add a new column, fill it in batches, switch, and drop the old one in a contract file", key, cmd.Name)
 	case pg.AlterTableType_AT_DropColumn, pg.AlterTableType_AT_DropConstraint:
@@ -570,6 +569,11 @@ func (fc *fileCheck) index(raw *pg.RawStmt, s *pg.IndexStmt) {
 	if fc.existing(key) && !s.Concurrent {
 		fc.add(RuleIndexConcurrently, raw, "an index built on %s, which has rows, blocks its writes: build it CONCURRENTLY in a .notx.sql file", key)
 	}
+	if s.Unique && fc.existing(key) {
+		fc.uniqueIndex(raw, key, s)
+		return
+	}
+	fc.addsInRemoving(raw, "a new index")
 }
 
 func (fc *fileCheck) drop(raw *pg.RawStmt, s *pg.DropStmt) {
@@ -577,9 +581,7 @@ func (fc *fileCheck) drop(raw *pg.RawStmt, s *pg.DropStmt) {
 		fc.add(RuleDrop, raw, "a migration drops nothing but an index (DROP INDEX CONCURRENTLY IF EXISTS), and a column or constraint in a contract file: tables and schemas are not dropped by a migration")
 		return
 	}
-	if fc.contract {
-		fc.removes++
-	}
+	fc.removalOf(raw, "dropping an index, which may be the uniqueness an older build's writes rely on,")
 	if !s.Concurrent || !s.MissingOk {
 		fc.add(RuleDropIndex, raw, "an index is dropped CONCURRENTLY and IF EXISTS, alone in a .notx.sql file: it otherwise blocks writes while it waits for its lock, and fails when run again")
 	}
@@ -646,6 +648,11 @@ func (fc *fileCheck) wall(raw *pg.RawStmt, s *pg.SelectStmt) {
 	if !fc.known(key) {
 		fc.add(RuleWallForm, raw, "kernel.wall names %s, which no migration has made yet", key)
 	}
+	if fc.existing(key) {
+		fc.tightening(raw, "a wall put on %s, which an earlier file made, hides its rows from an older build", key)
+		return
+	}
+	fc.addsInRemoving(raw, "the wall of a table")
 }
 
 // wallCall returns the call of kernel.wall when the select is exactly SELECT kernel.wall('text').

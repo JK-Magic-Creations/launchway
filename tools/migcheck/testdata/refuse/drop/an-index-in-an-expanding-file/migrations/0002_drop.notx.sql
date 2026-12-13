@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS probe.things_note_idx;

@@ -52,6 +52,7 @@ const (
 	// RuleExpandTightens and RuleRemovingShape hold a file to its kind (kinds.go): an expanding file tightens nothing an older
 	// build writes, and a removing file (NNNN_contract_name.sql) adds nothing and removes or tightens something.
 	RuleExpandTightens = "expand-tightens"
+	RuleChangeDefault  = "change-default"
 	RuleRemovingShape  = "removing-shape"
 )
 
@@ -122,7 +123,7 @@ func StatementRules() []string {
 		RuleVolatileDefault, RuleConstraintNotValid, RuleUniqueUsingIndex, RuleIndexConcurrently, RuleConcurrentlyNoTx,
 		RuleNoTxShape, RuleDropIndex, RuleIndexMethod, RuleWallForm, RuleSecurityDefiner, RuleCommentTarget, RuleKernelOnly,
 		RuleUnlistedFunction, RuleUnlistedOperator, RuleUnlistedExpression, RuleIndexOption, RuleIndexOnly, RuleIdentifier,
-		RuleExpandTightens, RuleRemovingShape}
+		RuleExpandTightens, RuleRemovingShape, RuleChangeDefault}
 }
 
 // CatalogueRules lists every rule that reads the catalogue.
