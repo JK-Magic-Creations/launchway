@@ -21,6 +21,12 @@ export function useQuery(): URLSearchParams {
   return new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search));
 }
 
+/** useQueryString returns the query string of the address as text, and follows every change to it: the same text from one
+ * drawing to the next until the address changes, so what a page works out from it is worked out once. */
+export function useQueryString(): string {
+  return useSyncExternalStore(subscribe, () => window.location.search);
+}
+
 /** The parts of the address that the shown page's pattern names, given by the frame. */
 export const Params = createContext<Readonly<Record<string, string>>>({});
 
