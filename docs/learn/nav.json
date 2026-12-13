@@ -77,6 +77,10 @@
           "title": "Web application"
         },
         {
+          "slug": "concepts/operator-access",
+          "title": "Operator access"
+        },
+        {
           "slug": "concepts/next/stations",
           "title": "Stations"
         },
@@ -174,6 +178,10 @@
         {
           "slug": "architecture/blob/index",
           "title": "Blob storage"
+        },
+        {
+          "slug": "architecture/access/index",
+          "title": "Operator access"
         },
         {
           "slug": "architecture/api/index",
@@ -336,6 +344,10 @@
         {
           "slug": "reference/api-contract",
           "title": "API contract"
+        },
+        {
+          "slug": "reference/operator-access",
+          "title": "Operator access reference"
         },
         {
           "slug": "reference/expressions",

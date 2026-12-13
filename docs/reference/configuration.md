@@ -110,8 +110,9 @@ Only `Logger`, `Clock`, `CursorKeys` and `Recorder` are always required.
 | `Modules` | none | The modules whose operations the server serves. |
 | `Organizations` | none | Finds the Organization of a route; required with an Organization route. |
 | `Platform` | none | Opens the transaction of a global route that changes something. |
-| `Authenticator` | `RefuseAll()` | Refuses every request that needs a credential. |
-| `Authorizer` | `DenyAll()` | Allows nothing. |
+| `Identity` | none | The identity part; its fragment is the only one that may declare a passkey ceremony or a cookie. The server gives `kernel/access`. |
+| `Authenticator` | `RefuseAll()` | Refuses every request that needs a credential. The server gives the identity part's. |
+| `Authorizer` | `DenyAll()` | Allows nothing. The server gives the identity part's. |
 | `Limiter` | `NewTokenBucket(Clock, DefaultBuckets())` | The rate limiter. |
 | `Auditor` | `LogAuditor(Logger)` | Receives one record for each changing request. |
 | `Metrics` | none | Counts. |
@@ -166,10 +167,11 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`). The server does not st
 | `-erase-database-url-file` | none, required | A file holding the database address as the erase login, which removes the ledger of a deleted Organization. |
 | `-erase-login` | none, required | The name of the erase login; the pool refuses to open as any other. |
 | `-cursor-key-file` | none, required | A file holding the key that signs cursors, at least 32 bytes. |
-| `-keyring-file` | none, required | A keyring file, readable by its owner only, of the key-encryption keys that wrap the keys of the Organizations. It is the one key provider built in; no key service is built in yet. |
+| `-keyring-file` | none, required | A keyring file, readable by its owner only, of the key-encryption keys that wrap the keys of the Organizations and of the directory (the operators' secrets). It is the one key provider built in; no key service is built in yet. |
 | `-key-ref` | none, required | The reference, in the keyring, of the key that wraps new keys. |
+| `-public-origin` | none, required | The installation's public origin, `https://host[:port]`, as browsers reach it: every passkey is bound to its host, and a request that changes something must come from it. |
 | `-trusted-proxies` | empty | Networks in CIDR form, separated by commas, whose `X-Forwarded-For` is believed. |
 
-`server contract` prints the merged contract and exits.
+`server contract` prints the merged contract and exits. `server setup-code` and `server recovery-code` print a one-time code for an operator's passkey and exit; their flags are in [Operator access reference](operator-access.md#host-commands).
 
-The server builds the key service first, then the cell with the key service first among the parts that take part in the deletion of an Organization, then the ledger, which refuses to start with fewer than three months of partitions left ahead and is checked again once a day, then the job queue with the API part's jobs, and the server last.
+The server builds the key service first, then the cell with the key service first among the parts that take part in the deletion of an Organization, then the ledger, which refuses to start with fewer than three months of partitions left ahead and is checked again once a day, then the job queue with the API part's jobs, then the identity part, which makes the directory's key if there is none (a key service that cannot be reached stops the start), and the server last.

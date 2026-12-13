@@ -87,7 +87,7 @@ Details that table does not give:
 
 The classification adds its own rules to the same run: the declaration rules, the query rules `sealed-query`, `sealed-override` and `operational-flow`, and the catalog rule `class-catalogue`. They are in [The classification checks](../internals/classification/checks.md).
 
-Directory kinds, from `quality/rules.json` `query_dirs`: `system` (catalog reads and the migration lock), `tenancy` (the system's plus `pg_advisory_xact_lock`, `hashtextextended`, `set_config`, `kernel.sweep_batch`, `kernel.bind_for_write`) and `fixture` (the test fixture's own list). An application directory gets none of those. A directory of the `idempotency` kind lists the tables it may use and the statements it may run on each (`tables`), and a `system` directory may list them too and is then held to the list (the blob part's does): a query that names another table, or does more to one, is refused.
+Directory kinds, from `quality/rules.json` `query_dirs`: `system` (catalog reads and the migration lock), `tenancy` (the system's plus `pg_advisory_xact_lock`, `hashtextextended`, `set_config`, `kernel.sweep_batch`, `kernel.bind_for_write`) and `fixture` (the test fixture's own list). An application directory gets none of those. A directory of the `idempotency` kind (the API part's keys) or the `directory` kind (the identity part's global tables) lists the tables it may use and the statements it may run on each (`tables`), and a `system` directory may list them too and is then held to the list (the blob part's does): a query that names another table, or does more to one, is refused.
 
 ## State machine
 
@@ -114,7 +114,7 @@ The statement check is linear in the size of the files. The catalog check reads 
 | Index methods | `btree`, `gin`, `brin` | `statements.go` |
 | Identifier length | 63 bytes | `statements.go` |
 | Scope column | `org_id` | `quality/rules.json` `migrations.scope_column` |
-| Global tables | 5 | `quality/rules.json` `migrations.global_tables` |
+| Global tables | 20 | `quality/rules.json` `migrations.global_tables` |
 | Coverage floor | 80 percent | `quality/rules.json` `coverage_floor` |
 
 ## Errors

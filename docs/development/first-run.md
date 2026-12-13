@@ -1,0 +1,37 @@
+---
+title: "First run of an installation"
+level: how-to
+status: in-development
+branch: access1
+question: "How does the first operator of a new installation sign in?"
+---
+
+# First run of an installation
+
+**Question.** How does the first operator of a new installation sign in?
+
+**Up:** [Operator access](../concepts/operator-access.md)
+
+The server refuses every request that needs authentication until the first operator has registered a passkey. The steps run on the server's host, then in a browser.
+
+## Steps
+
+1. Start the server with its public origin, the `https` address browsers reach it at: add `-public-origin https://launchway.example.com` to the flags of [Configuration](../reference/configuration.md). The origin's host is the passkey's RP ID; a passkey made for one origin does not work for another.
+2. On the host, print a code with the same database, keyring and origin files as the server: `server setup-code -database-url-file FILE -keyring-file FILE -key-ref REF -public-origin https://launchway.example.com`. It prints one line that starts with `lwc_`. The code lives 10 minutes (`CodeLife`), works once, and a new `setup-code` voids it.
+3. In a browser at the origin, call `POST /v1/access/setup/start` with `{"code": "lwc_..."}`, pass the options it returns to `navigator.credentials.create`, and send the result to `POST /v1/access/setup/finish`. The browser keeps the session cookie `__Host-lw_operator`.
+4. Check the sign-in: `GET /v1/access/me` names the operator, and `GET /v1/access/installation` answers `operators: 1`.
+5. Add a second passkey on another device (`POST /v1/access/passkeys/start` and `/finish`): with one passkey, losing it needs the recovery command.
+
+If every passkey is lost, run `server recovery-code -operator ID -reason "..."` with the same flags as step 2. The reason is kept in the installation's trail; the code registers a new passkey for that operator and ends every session they had.
+
+## What the gates check
+
+| Gate | Rule or test | Refuses |
+|---|---|---|
+| `test` | `TestTheProgramRefusesAConfigurationThatLacksWhatItNeeds` | A server started without `-public-origin` |
+| `test` | `TestTheFirstOperatorSignsUpWithTheHostsCodeOnTheRealServer` | A first run that lets anyone in before the code, or prints more than the code |
+| `arch` | `directory-door` | Any part but the identity part and the wiring reaching the operators' tables |
+
+## Done when
+
+`GET /v1/access/me` answers 200 with the operator, `setup-code` now exits with an error because an operator exists, and the operator has at least two passkeys.

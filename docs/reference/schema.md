@@ -59,6 +59,13 @@ erDiagram
 | `kernel.organization_create_keys` | Global | `0002_organizations.sql` | Idempotency keys of Organization creation |
 | `kernel.audit_outbox` | Global | `0002_organizations.sql` | Retired: events of global work, replaced by `kernel.cell_entries`; nothing writes or reads it and it holds nothing new |
 | `kernel.cell_entries` | Global, insert only | `0016_cell_entries.sql` | Entries about what the cell did |
+| `kernel.directory_keys` | Global | `0018_operators.sql` | The directory's keys, wrapped by the key service; seal the operators' secrets |
+| `kernel.operators` | Global | `0018_operators.sql` | The installation's operators |
+| `kernel.operator_passkeys` | Global | `0018_operators.sql` | Each operator's passkeys |
+| `kernel.host_codes` | Global | `0018_operators.sql` | One-time codes the host prints, as sealed verifiers |
+| `kernel.ceremonies` | Global | `0018_operators.sql` | Passkey ceremonies in progress, used once |
+| `kernel.sessions` | Global | `0018_operators.sql` | Operators' sessions, as sealed verifiers |
+| `kernel.access_feed` | Global | `0018_operators.sql` | Ended sessions, read by every server each second |
 | `kernel.record_entries` | Walled, insert only | `0015_records.sql` | The entries of each Organization |
 | `kernel.record_private` | Walled, insert only | `0015_records.sql` | Sealed private fields of entries; no writer yet |
 | `kernel.organization_limits` | Walled | `0003_organization_limits.sql` | Per-Organization limits |

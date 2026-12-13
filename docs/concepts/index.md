@@ -32,6 +32,7 @@ Each part of the platform has one Concepts page: what the part is for, its model
 |---|---|---|
 | [Entry ledger](ledger.md) | In development | One entry for each change, written with it and insert only. |
 | [Blob storage](blob.md) | In development | The bytes of each Organization, sealed, under its own prefix, kept for the time its policy says and gone with it. |
+| [Operator access](operator-access.md) | In development | The installation's operators sign in with passkeys, starting from a one-time code the host prints. |
 
 ### Next
 

@@ -15,6 +15,7 @@
     "/<[^>]+>/g"
   ],
   "words": [
+    "AAGUID",
     "analysed",
     "autovacuum",
     "backquote",
@@ -22,8 +23,11 @@
     "hkdf",
     "BYPASSRLS",
     "bytea",
+    "CBOR",
     "CEL",
     "cgo",
+    "COSE",
+    "CTAP",
     "Fuzzer",
     "fuzzer",
     "goroutines",

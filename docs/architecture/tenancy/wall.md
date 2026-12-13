@@ -157,7 +157,7 @@ erDiagram
 
 *Figure: `organization_limits` is walled (its column is `org_id`); `organizations` and `organization_create_keys` are global.*
 
-The global tables, a closed list in `quality/rules.json` (`migrations.global_tables`), are `kernel.organizations`, `kernel.reserved_slugs`, `kernel.organization_create_keys`, `kernel.audit_outbox` (retired: nothing writes or reads it and it holds nothing new), `kernel.cell_entries` and `kernel.schema_migrations`. Every other table has an `org_id` column and the wall, or the migration check refuses it (`global-table-listed`, `global-table-has-scope`, `scope-column`). A table that spans Organizations is added to the list by changing that file; `quality/` is a protected path.
+The global tables, a closed list in `quality/rules.json` (`migrations.global_tables`), are `kernel.organizations`, `kernel.reserved_slugs`, `kernel.organization_create_keys`, `kernel.audit_outbox` (retired: nothing writes or reads it and it holds nothing new), `kernel.cell_entries` and `kernel.schema_migrations`, the job queue's tables, and the identity part's seven tables of operators (see [Operator access](../access/index.md#data-model)). Every other table has an `org_id` column and the wall, or the migration check refuses it (`global-table-listed`, `global-table-has-scope`, `scope-column`). A table that spans Organizations is added to the list by changing that file; `quality/` is a protected path.
 
 ### Global tables carry no policy
 
