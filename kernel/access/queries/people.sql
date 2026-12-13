@@ -100,17 +100,32 @@ DELETE FROM kernel.people WHERE id = @id;
 
 -- name: InsertOrgNotice :exec
 -- Queues an entry for an Organization's ledger, in the transaction of the change it is about.
-INSERT INTO kernel.org_notices (id, organization_id, kind, target_kind, target_id, actor_kind, actor_ref, facts)
-VALUES (@id, @organization_id, @kind, @target_kind, @target_id, @actor_kind, @actor_ref, @facts);
+INSERT INTO kernel.org_notices (id, organization_id, kind, target_kind, target_id, actor_kind, actor_ref, facts, created_at)
+VALUES (@id, @organization_id, @kind, @target_kind, @target_id, @actor_kind, @actor_ref, @facts, @created_at);
 
 -- name: ListOrgNotices :many
--- The entries waiting for their Organization's ledger, oldest first.
-SELECT id, organization_id FROM kernel.org_notices ORDER BY id LIMIT @row_limit;
+-- The entries waiting for their Organization's ledger: those that never failed first, then by how often they failed, each group
+-- oldest first. A parked entry is not listed.
+SELECT id, organization_id FROM kernel.org_notices WHERE parked_at IS NULL ORDER BY tries, id LIMIT @row_limit;
 
 -- name: TakeOrgNotice :one
 -- Takes one entry to deliver: it is deleted in the transaction that records it, so it is recorded once.
 DELETE FROM kernel.org_notices WHERE id = @id
-RETURNING id, organization_id, kind, target_kind, target_id, actor_kind, actor_ref, facts;
+RETURNING id, organization_id, kind, target_kind, target_id, actor_kind, actor_ref, facts, created_at;
+
+-- name: FailOrgNotice :one
+-- Counts a failed delivery of an entry, and parks it at the last try allowed: it is kept, and not tried again.
+UPDATE kernel.org_notices
+SET tries = tries + 1, parked_at = CASE WHEN tries + 1 >= @tries_allowed::integer THEN @now::timestamptz END
+WHERE id = @id AND parked_at IS NULL
+RETURNING kind, organization_id, parked_at;
+
+-- name: CountOrgNotices :one
+-- The entries not yet delivered: how many wait, the time of the oldest that waits (now when none waits), and how many are parked.
+SELECT count(*) FILTER (WHERE parked_at IS NULL) AS waiting,
+    coalesce(min(created_at) FILTER (WHERE parked_at IS NULL), @now::timestamptz)::timestamptz AS oldest,
+    count(*) FILTER (WHERE parked_at IS NOT NULL) AS parked
+FROM kernel.org_notices;
 
 -- name: CountOrganizationMemberships :one
 -- How many memberships an Organization has.

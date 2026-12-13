@@ -1305,8 +1305,12 @@ type KernelOrgNotice struct {
 	ActorRef pgtype.UUID
 	// class=operational; note=ids, kinds and reasons from closed lists only
 	Facts []byte
-	// class=operational
+	// class=operational; note=the time of the change
 	CreatedAt time.Time
+	// class=operational; note=the deliveries that failed
+	Tries int32
+	// class=operational; note=set when the notice failed too often to be tried again, and kept until an operator acts
+	ParkedAt *time.Time
 }
 
 // class=operational; about=the Organizations of the installation: the address, the state and the cell of each

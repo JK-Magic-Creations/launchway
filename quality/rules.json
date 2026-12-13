@@ -215,7 +215,7 @@
           {"table": "kernel.person_ceremonies", "ops": ["select", "insert", "update", "delete"], "reason": "started, used once, and swept an hour after they expire"},
           {"table": "kernel.person_sessions", "ops": ["select", "insert", "update", "delete"], "reason": "started, seen, ended, and swept a day after they end"},
           {"table": "kernel.person_feed", "ops": ["select", "insert", "delete"], "reason": "written when a session ends or a member's rights change, read by every server, and swept an hour later"},
-          {"table": "kernel.org_notices", "ops": ["select", "insert", "delete"], "reason": "an entry an Organization's ledger must receive for a change made outside it, queued in the transaction of the change and deleted in the transaction that records it"}
+          {"table": "kernel.org_notices", "ops": ["select", "insert", "update", "delete"], "reason": "an entry an Organization's ledger must receive for a change made outside it, queued in the transaction of the change, deleted in the transaction that records it, and counted or parked when its delivery fails"}
         ]
       },
       {

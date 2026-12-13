@@ -1,9 +1,11 @@
 package access_test
 
 import (
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -89,5 +91,112 @@ func TestAnOperatorSeesOnlyTheOwnersAndBothRecordsSaySo(t *testing.T) {
 	w.addMember(s, scope, access.RoleOwner)
 	if _, err = s.svc.SoleOwner(t.Context(), org); !errors.Is(err, access.ErrNotSoleOwner) {
 		t.Errorf("two Owners: %v", err)
+	}
+}
+
+// A notice that cannot be delivered does not hold back those queued after it: a hundred notices whose facts cannot be read, then
+// a good one, and the good one reaches its ledger.
+func TestANoticeThatFailsDoesNotHoldBackTheOthers(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope := s.org("acme")
+	org := scope.Organization().ID()
+	ctx := actortest.Operator(t.Context(), uuid.New(), uuid.New())
+	target := entry.Ref{Kind: "organization", ID: org}
+	for range 100 {
+		bad := access.Notice{Org: org, Kind: access.KindOwnersListed, Target: target, Facts: map[string]any{"owners": "x"}}
+		if err := s.svc.QueueOnlyForTest(ctx, bad); err != nil {
+			t.Fatal(err)
+		}
+	}
+	good := access.Notice{Org: org, Kind: access.KindOwnersListed, Target: target, Facts: map[string]any{"owners": int64(1)}}
+	if err := s.svc.QueueOnlyForTest(ctx, good); err != nil {
+		t.Fatal(err)
+	}
+	queued := w.clk.Now()
+	w.clk.Advance(time.Minute)
+	// One more pass than the tries: the first pass takes a batch of 100, so one unreadable notice waits a pass for its first try.
+	for range access.NoticeTries + 1 {
+		if err := s.svc.DeliverNotices(t.Context()); err == nil {
+			t.Error("a pass that met unreadable notices reported nothing")
+		}
+	}
+	var found []entry.Row
+	for _, r := range w.ledger(scope) {
+		if r.Kind == access.KindOwnersListed {
+			found = append(found, r)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("the good notice was recorded %d times", len(found))
+	}
+	var facts struct {
+		ChangedAt time.Time `json:"changed_at"`
+	}
+	if err := json.Unmarshal(found[0].Facts, &facts); err != nil || !facts.ChangedAt.Equal(queued) {
+		t.Errorf("the entry dates the change at %v, not %v (%v)", facts.ChangedAt, queued, err)
+	}
+	// Every unreadable notice is now parked: kept and counted, and no longer tried.
+	b, err := s.svc.Notices(t.Context())
+	if err != nil || b.Parked != 100 || b.Waiting != 0 || b.Late {
+		t.Fatalf("after every try: %+v %v", b, err)
+	}
+	if err = s.svc.DeliverNotices(t.Context()); err != nil {
+		t.Errorf("a pass with only parked notices: %v", err)
+	}
+	if b, err = s.svc.Notices(t.Context()); err != nil || b.Parked != 100 {
+		t.Errorf("after one more pass: %+v %v", b, err)
+	}
+}
+
+// A notice that waits longer than NoticeLateAfter is reported late, with the age of the oldest that waits.
+func TestANoticeThatWaitsTooLongIsReportedLate(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope := s.org("acme")
+	org := scope.Organization().ID()
+	n := access.Notice{Org: org, Kind: access.KindOwnersListed, Target: entry.Ref{Kind: "organization", ID: org}, Facts: map[string]any{"owners": int64(1)}}
+	if err := s.svc.QueueOnlyForTest(actortest.Operator(t.Context(), uuid.New(), uuid.New()), n); err != nil {
+		t.Fatal(err)
+	}
+	w.clk.Advance(access.NoticeLateAfter - time.Second)
+	if b, err := s.svc.Notices(t.Context()); err != nil || b.Waiting != 1 || b.Oldest != access.NoticeLateAfter-time.Second || b.Late {
+		t.Fatalf("just before it is late: %+v %v", b, err)
+	}
+	w.clk.Advance(time.Second)
+	if b, err := s.svc.Notices(t.Context()); err != nil || !b.Late {
+		t.Fatalf("when it is late: %+v %v", b, err)
+	}
+	if err := s.svc.DeliverNotices(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := s.svc.Notices(t.Context()); err != nil || b != (access.NoticeBacklog{}) {
+		t.Errorf("once delivered: %+v %v", b, err)
+	}
+}
+
+// The loop of a server delivers the notices each second, and once a minute tells its Backlog hook the state of those not yet
+// delivered: a notice that cannot be delivered is parked, and counted there.
+func TestTheLoopParksANoticeThatFailsAndCountsIt(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope := s.org("acme")
+	org := scope.Organization().ID()
+	bad := access.Notice{Org: org, Kind: access.KindOwnersListed, Target: entry.Ref{Kind: "organization", ID: org}, Facts: map[string]any{"owners": "x"}}
+	if err := s.svc.QueueOnlyForTest(actortest.Operator(t.Context(), uuid.New(), uuid.New()), bad); err != nil {
+		t.Fatal(err)
+	}
+	s.run()
+	// One tick more than a minute: the loop tells the hook after the minute's read of the feed, before the next.
+	for range time.Minute/time.Second + 1 {
+		w.tick(s)
+	}
+	select {
+	case b := <-s.backlogs:
+		if b.Parked != 1 || b.Waiting != 0 {
+			t.Errorf("the loop's count: %+v", b)
+		}
+	default:
+		t.Error("the loop told its hook nothing in a minute")
 	}
 }

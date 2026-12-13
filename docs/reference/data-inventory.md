@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-47 tables and 439 columns.
+47 tables and 441 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 9 |
 | personal | 13 |
 | customer-content | 7 |
-| operational | 408 |
+| operational | 410 |
 | public | 2 |
 
 ## Tables
@@ -388,7 +388,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.org_notices` | `actor_kind` | operational | clear | - | - | - |
 | `kernel.org_notices` | `actor_ref` | operational | clear | - | - | the operator who acted, as the trail names them |
 | `kernel.org_notices` | `facts` | operational | clear | - | - | ids, kinds and reasons from closed lists only |
-| `kernel.org_notices` | `created_at` | operational | clear | - | - | - |
+| `kernel.org_notices` | `created_at` | operational | clear | - | - | the time of the change |
+| `kernel.org_notices` | `tries` | operational | clear | - | - | the deliveries that failed |
+| `kernel.org_notices` | `parked_at` | operational | clear | - | - | set when the notice failed too often to be tried again, and kept until an operator acts |
 | `kernel.organization_create_keys` | `id` | operational | clear | - | - | - |
 | `kernel.organization_create_keys` | `idem_key` | operational | clear | - | - | a random key the caller made up for the request |
 | `kernel.organization_create_keys` | `organization_id` | operational | clear | - | - | - |

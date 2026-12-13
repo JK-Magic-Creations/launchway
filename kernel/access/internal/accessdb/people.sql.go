@@ -14,6 +14,27 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+const countOrgNotices = `-- name: CountOrgNotices :one
+SELECT count(*) FILTER (WHERE parked_at IS NULL) AS waiting,
+    coalesce(min(created_at) FILTER (WHERE parked_at IS NULL), $1::timestamptz)::timestamptz AS oldest,
+    count(*) FILTER (WHERE parked_at IS NOT NULL) AS parked
+FROM kernel.org_notices
+`
+
+type CountOrgNoticesRow struct {
+	Waiting int64
+	Oldest  time.Time
+	Parked  int64
+}
+
+// The entries not yet delivered: how many wait, the time of the oldest that waits (now when none waits), and how many are parked.
+func (q *Queries) CountOrgNotices(ctx context.Context, now time.Time) (CountOrgNoticesRow, error) {
+	row := q.db.QueryRow(ctx, countOrgNotices, now)
+	var i CountOrgNoticesRow
+	err := row.Scan(&i.Waiting, &i.Oldest, &i.Parked)
+	return i, err
+}
+
 const countOrganizationMemberships = `-- name: CountOrganizationMemberships :one
 SELECT count(*) FROM kernel.memberships WHERE organization_id = $1
 `
@@ -246,6 +267,33 @@ func (q *Queries) EndPersonSessions(ctx context.Context, arg EndPersonSessionsPa
 	return result.RowsAffected(), nil
 }
 
+const failOrgNotice = `-- name: FailOrgNotice :one
+UPDATE kernel.org_notices
+SET tries = tries + 1, parked_at = CASE WHEN tries + 1 >= $1::integer THEN $2::timestamptz END
+WHERE id = $3 AND parked_at IS NULL
+RETURNING kind, organization_id, parked_at
+`
+
+type FailOrgNoticeParams struct {
+	TriesAllowed int32
+	Now          time.Time
+	ID           uuid.UUID
+}
+
+type FailOrgNoticeRow struct {
+	Kind           string
+	OrganizationID uuid.UUID
+	ParkedAt       *time.Time
+}
+
+// Counts a failed delivery of an entry, and parks it at the last try allowed: it is kept, and not tried again.
+func (q *Queries) FailOrgNotice(ctx context.Context, arg FailOrgNoticeParams) (FailOrgNoticeRow, error) {
+	row := q.db.QueryRow(ctx, failOrgNotice, arg.TriesAllowed, arg.Now, arg.ID)
+	var i FailOrgNoticeRow
+	err := row.Scan(&i.Kind, &i.OrganizationID, &i.ParkedAt)
+	return i, err
+}
+
 const getLivePersonCode = `-- name: GetLivePersonCode :one
 SELECT id, person_id, organization_id, verifier_sealed, attempts, expires_at
 FROM kernel.person_codes
@@ -454,8 +502,8 @@ func (q *Queries) InsertMembership(ctx context.Context, arg InsertMembershipPara
 }
 
 const insertOrgNotice = `-- name: InsertOrgNotice :exec
-INSERT INTO kernel.org_notices (id, organization_id, kind, target_kind, target_id, actor_kind, actor_ref, facts)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO kernel.org_notices (id, organization_id, kind, target_kind, target_id, actor_kind, actor_ref, facts, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertOrgNoticeParams struct {
@@ -467,6 +515,7 @@ type InsertOrgNoticeParams struct {
 	ActorKind      string
 	ActorRef       *uuid.UUID
 	Facts          []byte
+	CreatedAt      time.Time
 }
 
 // Queues an entry for an Organization's ledger, in the transaction of the change it is about.
@@ -480,6 +529,7 @@ func (q *Queries) InsertOrgNotice(ctx context.Context, arg InsertOrgNoticeParams
 		arg.ActorKind,
 		arg.ActorRef,
 		arg.Facts,
+		arg.CreatedAt,
 	)
 	return err
 }
@@ -655,7 +705,7 @@ func (q *Queries) InsertPersonSession(ctx context.Context, arg InsertPersonSessi
 }
 
 const listOrgNotices = `-- name: ListOrgNotices :many
-SELECT id, organization_id FROM kernel.org_notices ORDER BY id LIMIT $1
+SELECT id, organization_id FROM kernel.org_notices WHERE parked_at IS NULL ORDER BY tries, id LIMIT $1
 `
 
 type ListOrgNoticesRow struct {
@@ -663,7 +713,8 @@ type ListOrgNoticesRow struct {
 	OrganizationID uuid.UUID
 }
 
-// The entries waiting for their Organization's ledger, oldest first.
+// The entries waiting for their Organization's ledger: those that never failed first, then by how often they failed, each group
+// oldest first. A parked entry is not listed.
 func (q *Queries) ListOrgNotices(ctx context.Context, rowLimit int32) ([]ListOrgNoticesRow, error) {
 	rows, err := q.db.Query(ctx, listOrgNotices, rowLimit)
 	if err != nil {
@@ -1024,7 +1075,7 @@ func (q *Queries) SweepPersonSessions(ctx context.Context) (int64, error) {
 
 const takeOrgNotice = `-- name: TakeOrgNotice :one
 DELETE FROM kernel.org_notices WHERE id = $1
-RETURNING id, organization_id, kind, target_kind, target_id, actor_kind, actor_ref, facts
+RETURNING id, organization_id, kind, target_kind, target_id, actor_kind, actor_ref, facts, created_at
 `
 
 type TakeOrgNoticeRow struct {
@@ -1036,6 +1087,7 @@ type TakeOrgNoticeRow struct {
 	ActorKind      string
 	ActorRef       *uuid.UUID
 	Facts          []byte
+	CreatedAt      time.Time
 }
 
 // Takes one entry to deliver: it is deleted in the transaction that records it, so it is recorded once.
@@ -1051,6 +1103,7 @@ func (q *Queries) TakeOrgNotice(ctx context.Context, id uuid.UUID) (TakeOrgNotic
 		&i.ActorKind,
 		&i.ActorRef,
 		&i.Facts,
+		&i.CreatedAt,
 	)
 	return i, err
 }

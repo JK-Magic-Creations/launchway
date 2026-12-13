@@ -398,11 +398,28 @@ func (s *Service) Run(ctx context.Context) error {
 		}
 		if beats++; beats%sweepEvery == 0 {
 			s.flushRefusals(ctx)
+			s.watchNotices(ctx)
 			if err := s.Sweep(ctx); err != nil {
 				s.log.WarnContext(ctx, "access: the sweep failed", "error", err)
 			}
 		}
 	})
+}
+
+// watchNotices reads the state of the notices not yet delivered, tells the Backlog hook, and warns when one is parked or late.
+func (s *Service) watchNotices(ctx context.Context) {
+	b, err := s.Notices(ctx)
+	if err != nil {
+		s.log.WarnContext(ctx, "access: the notices not yet delivered could not be counted", "error", err)
+		return
+	}
+	if s.backlog != nil {
+		s.backlog(b)
+	}
+	if b.Late || b.Parked > 0 {
+		s.log.WarnContext(ctx, "access: notices for the ledgers of Organizations are late or parked",
+			"waiting", b.Waiting, "oldest", b.Oldest, "parked", b.Parked)
+	}
 }
 
 // UnattachedFor is how long a person who is a member of no Organization is kept: their passkeys, sessions and recovery codes,

@@ -98,6 +98,8 @@ type server struct {
 	provider *switchable
 	pacer    *wait.FakePacer
 	polls    chan error
+	// backlogs receives what the server's loop tells its Backlog hook.
+	backlogs chan access.NoticeBacklog
 }
 
 // world is an installation of one cell, whose servers share a database and a clock.
@@ -153,10 +155,10 @@ func (w *world) server() *server {
 	keys := crypttest.NewWith(w.t, provider, w.clk, func(c *crypt.Config) { c.Directory = keystore.NewDirectory() })
 	log := slog.New(slog.NewTextHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	pacer := wait.NewFakePacer()
-	polls := make(chan error, 1)
+	polls, backlogs := make(chan error, 1), make(chan access.NoticeBacklog, 1)
 	svc, err := access.New(access.Config{
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
-		Polled: func(err error) { polls <- err }, Recorder: w.rec, Organizations: w.orgs, Permissions: permissions(w.t),
+		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: w.rec, Organizations: w.orgs, Permissions: permissions(w.t),
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -171,7 +173,15 @@ func (w *world) server() *server {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return &server{t: w.t, svc: svc, keys: keys, cell: w.cell, srv: srv, provider: provider, pacer: pacer, polls: polls}
+	return &server{t: w.t, svc: svc, keys: keys, cell: w.cell, srv: srv, provider: provider, pacer: pacer, polls: polls, backlogs: backlogs}
+}
+
+// offer keeps the first state the loop tells until a test takes it, and drops the later ones, so a loop is never held.
+func offer(backlogs chan access.NoticeBacklog, b access.NoticeBacklog) {
+	select {
+	case backlogs <- b:
+	default:
+	}
 }
 
 // run starts the server's reading of the feed, which ends with the test.

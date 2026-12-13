@@ -334,8 +334,11 @@ CREATE TABLE kernel.org_notices (
     actor_kind text NOT NULL,
     actor_ref uuid,
     facts jsonb NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
+    created_at timestamptz NOT NULL,
+    tries integer NOT NULL DEFAULT 0,
+    parked_at timestamptz,
     CONSTRAINT org_notices_pkey PRIMARY KEY (id),
+    CONSTRAINT org_notices_tries_check CHECK (tries >= 0),
     CONSTRAINT org_notices_kind_check CHECK (kind IN ('orgs.organization.created', 'orgs.organization.suspended', 'orgs.organization.resumed', 'access.member.recovered', 'access.member.session_ended', 'access.owners.listed')),
     CONSTRAINT org_notices_target_kind_check CHECK (target_kind IN ('organization', 'member')),
     CONSTRAINT org_notices_actor_kind_check CHECK (actor_kind IN ('operator', 'system')),
@@ -344,6 +347,7 @@ CREATE TABLE kernel.org_notices (
 );
 
 CREATE INDEX org_notices_organization_id_idx ON kernel.org_notices (organization_id);
+CREATE INDEX org_notices_waiting_idx ON kernel.org_notices (tries, id) WHERE parked_at IS NULL;
 
 COMMENT ON TABLE kernel.org_notices IS 'class=operational; about=the entries an Organization ledger must receive for changes made outside it, until they are delivered';
 COMMENT ON COLUMN kernel.org_notices.id IS 'class=operational';
@@ -354,7 +358,9 @@ COMMENT ON COLUMN kernel.org_notices.target_id IS 'class=operational; note=the O
 COMMENT ON COLUMN kernel.org_notices.actor_kind IS 'class=operational';
 COMMENT ON COLUMN kernel.org_notices.actor_ref IS 'class=operational; note=the operator who acted, as the trail names them';
 COMMENT ON COLUMN kernel.org_notices.facts IS 'class=operational; note=ids, kinds and reasons from closed lists only';
-COMMENT ON COLUMN kernel.org_notices.created_at IS 'class=operational';
+COMMENT ON COLUMN kernel.org_notices.created_at IS 'class=operational; note=the time of the change';
+COMMENT ON COLUMN kernel.org_notices.tries IS 'class=operational; note=the deliveries that failed';
+COMMENT ON COLUMN kernel.org_notices.parked_at IS 'class=operational; note=set when the notice failed too often to be tried again, and kept until an operator acts';
 
 -- A change to a person, a passkey or a membership is recorded: the database refuses it in a transaction marked as housekeeping.
 CREATE TRIGGER people_recorded BEFORE INSERT OR UPDATE OR DELETE ON kernel.people

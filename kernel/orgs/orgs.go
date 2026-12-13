@@ -44,13 +44,17 @@ var (
 	ErrConfig = errors.New("orgs: the part cannot be made")
 )
 
+// changedAt is the fact that says when the change was made: the entries of this part are queued as notices and delivered later,
+// so the time of the entry itself is the time of its delivery.
+var changedAt = entry.Field{Name: "changed_at", Type: entry.FieldTime}
+
 // LedgerKinds are the kinds this part writes in an Organization's ledger.
 func LedgerKinds() []entry.Spec {
 	reason := entry.Field{Name: "reason", Type: entry.FieldString, Max: 20}
 	return []entry.Spec{
-		{Kind: KindCreated, Explain: "An operator created the Organization.", Fields: []entry.Field{{Name: "slug", Type: entry.FieldString, Max: 40}}},
-		{Kind: KindSuspended, Explain: "An operator suspended the Organization: it can be read and not changed until it is resumed.", Fields: []entry.Field{reason}},
-		{Kind: KindResumed, Explain: "An operator resumed the Organization: it can be changed again.", Fields: []entry.Field{reason}},
+		{Kind: KindCreated, Explain: "An operator created the Organization.", Fields: []entry.Field{{Name: "slug", Type: entry.FieldString, Max: 40}, changedAt}},
+		{Kind: KindSuspended, Explain: "An operator suspended the Organization: it can be read and not changed until it is resumed.", Fields: []entry.Field{reason, changedAt}},
+		{Kind: KindResumed, Explain: "An operator resumed the Organization: it can be changed again.", Fields: []entry.Field{reason, changedAt}},
 	}
 }
 

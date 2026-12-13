@@ -90,6 +90,9 @@ type Config struct {
 	// Polled, when set, is told the outcome of every read of the feed (nil for a good one): for the metrics of the wiring and for
 	// tests that move time by hand.
 	Polled func(err error)
+	// Backlog, when set, is told once a minute the state of the notices for the ledgers not yet delivered (see Notices): for the
+	// metrics of the wiring, such as the age of the oldest and the number parked.
+	Backlog func(NoticeBacklog)
 	// FallbackWait is how long a request waits for a place to read the database while the feed is stale (default 100 ms).
 	FallbackWait time.Duration
 	// Recorder writes the entries about members in an Organization's ledger; Organizations finds an Organization by its slug, for
@@ -127,6 +130,7 @@ type Service struct {
 	fallback *fallback
 	refused  refusals
 	polled   func(error)
+	backlog  func(NoticeBacklog)
 	// dummy is a key no credential has, verified against when a sign-in names a credential that does not exist, so the answer
 	// takes the same work whether it exists or not.
 	dummy []byte
@@ -181,7 +185,7 @@ func New(cfg Config) (*Service, error) {
 	}
 	s := &Service{
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
-		polled: cfg.Polled, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
+		polled: cfg.Polled, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
 		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations,
 		holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}

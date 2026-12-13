@@ -94,12 +94,12 @@ func LedgerKinds() []entry.Spec {
 		{Kind: KindMemberCreated, Explain: "A member was made, with a role.", Fields: []entry.Field{text("role"), text("origin")}},
 		{Kind: KindMemberRoleChanged, Explain: "A member was given another role.", Fields: []entry.Field{text("from"), text("to")}},
 		{Kind: KindMemberSignedIn, Explain: "A member signed in with a passkey.", Fields: []entry.Field{id("session")}},
-		{Kind: KindMemberRecovered, Explain: "A member's person registered a new passkey with a code the host issued; every earlier passkey and session of the person ended.", Fields: []entry.Field{{Name: "passkeys_removed", Type: entry.FieldInt}, {Name: "sessions_ended", Type: entry.FieldInt}}},
+		{Kind: KindMemberRecovered, Explain: "A member's person registered a new passkey with a code the host issued; every earlier passkey and session of the person ended.", Fields: []entry.Field{{Name: "passkeys_removed", Type: entry.FieldInt}, {Name: "sessions_ended", Type: entry.FieldInt}, changedAt}},
 		{Kind: KindMemberPasskeyAdded, Explain: "A member's person registered a passkey.", Fields: []entry.Field{{Name: "algorithm", Type: entry.FieldInt}, {Name: "backup_eligible", Type: entry.FieldBool}}},
 		{Kind: KindMemberPasskeyGone, Explain: "A member's person removed one of their passkeys.", Fields: []entry.Field{{Name: "remaining", Type: entry.FieldInt}}},
 		{Kind: KindMemberSession, Explain: "A session of a member started.", Fields: []entry.Field{id("session")}},
-		{Kind: KindMemberSessionEnded, Explain: "A session of a member ended: signed out, revoked or replaced.", Fields: []entry.Field{id("session"), text("reason")}},
-		{Kind: KindOwnersListed, Explain: "An operator was shown the member ids of the Organization's Owners, and nothing else about its members, to help an Owner who lost every passkey.", Fields: []entry.Field{{Name: "owners", Type: entry.FieldInt}}},
+		{Kind: KindMemberSessionEnded, Explain: "A session of a member ended: signed out, revoked or replaced.", Fields: []entry.Field{id("session"), text("reason"), changedAt}},
+		{Kind: KindOwnersListed, Explain: "An operator was shown the member ids of the Organization's Owners, and nothing else about its members, to help an Owner who lost every passkey.", Fields: []entry.Field{{Name: "owners", Type: entry.FieldInt}, changedAt}},
 		{Kind: KindMemberSteppedUp, Explain: "A member used a passkey again in a session, which started a new session in its place.", Fields: []entry.Field{id("session"), id("previous_session")}},
 	}
 }
