@@ -1,11 +1,12 @@
 // web-e2e: the built application in a real browser, against the test server (gates/serve.ts), which sends the headers of
 // security-headers.json and answers with the contract's own examples. Every page reachable by a link is opened in light and
-// dark, wide and narrow, and fails on: a console error or warning, an error in the page, a failed request, a request to another
+// dark, wide and narrow (360 pixels, where nothing may make the page scroll sideways), and fails on: a console error or warning, an error in the page, a failed request, a request to another
 // origin, an answer of 400 or more the scenario did not ask for, a content security policy violation, and any WCAG 2.2 AA
 // violation axe-core finds. Then the shell's own behavior is checked: the server's state as the server answers, the request id
 // of a refused request shown, the skip link, the focus after a move, the page for an unknown address. Then the operator's
 // passkey ceremonies run against a virtual authenticator: first run, sign-in and the way back, adding a passkey, step-up,
-// removing one, ending other sessions, signing out, a session that ended, and each refusal the contract declares for them.
+// removing one, ending other sessions, a change refused from this address, signing out, a session that ended, and each
+// refusal the contract declares for them. The signed-out sign-in and first-run pages are walked in every view as well.
 //
 // The browser is the one WEB_CHROME names, or else the one the installed playwright-core finds; nothing is downloaded. A
 // machine without a browser fails this gate and says so. The ceremonies need a full Chromium (its headless shell has no
@@ -26,8 +27,8 @@ const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const views = [
   { name: "wide light", width: 1280, height: 800, scheme: "light" },
   { name: "wide dark", width: 1280, height: 800, scheme: "dark" },
-  { name: "narrow light", width: 390, height: 844, scheme: "light" },
-  { name: "narrow dark", width: 390, height: 844, scheme: "dark" },
+  { name: "narrow light", width: 360, height: 780, scheme: "light" },
+  { name: "narrow dark", width: 360, height: 780, scheme: "dark" },
 ] as const;
 
 type Watch = { readonly findings: string[]; readonly expected: readonly string[] };
@@ -98,6 +99,9 @@ async function inspect(browser: Browser, origin: string, start: readonly string[
       await page.goto(origin + next);
       await settle(page);
       findings.push(...(await axe(page, `${next} (${view.name})`)));
+      if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) {
+        findings.push(`${next} (${view.name}): the page scrolls sideways`);
+      }
       if (view.name === "wide light") {
         const links = await page.$$eval("a[href^='/']", (as) => as.map((a) => a.getAttribute("href") ?? "/"));
         queue.push(...links);
@@ -316,6 +320,19 @@ async function typeCode(page: Page): Promise<void> {
   await page.getByLabel("Code from the host").fill("  lwc_typed-by-the-browser-gate \n");
 }
 
+// codeInPage finds the typed code anywhere the page's markup, its address or its storage would keep it.
+async function codeInPage(page: Page, when: string, out: string[]): Promise<void> {
+  const kept = await page.evaluate(() => [
+    document.documentElement.outerHTML,
+    location.href,
+    JSON.stringify({ ...localStorage }),
+    JSON.stringify({ ...sessionStorage }),
+  ]);
+  if (kept.some((k) => k.includes("lwc_typed"))) {
+    out.push(`keeps the code in the page's markup, address or storage ${when}`);
+  }
+}
+
 async function removeFirst(page: Page): Promise<void> {
   await press(page, /^Remove the passkey added/);
   await press(page, "Remove this passkey");
@@ -329,11 +346,13 @@ function refusals(): Flow[] {
     expected: [me, expected],
     run: async (page, _, out) => {
       await typeCode(page);
+      await codeInPage(page, "once typed", out);
       await press(page, "Register a passkey");
       for (const w of words) {
         await sees(page.getByRole("alert").filter({ hasText: w }), `"${w}"`, out);
       }
       await sees(page.getByRole("alert").filter({ hasText: "Request id" }), "the request id", out);
+      await codeInPage(page, "after a refusal", out);
     },
   });
   const signIn = (name: string, scenario: Scenario, words: string, expected: readonly string[], held?: Held): Flow => ({
@@ -415,14 +434,7 @@ function flows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
           "the account after the first run",
           out,
         );
-        const kept = await page.evaluate(() => [
-          location.href,
-          JSON.stringify({ ...localStorage }),
-          JSON.stringify({ ...sessionStorage }),
-        ]);
-        if (kept.some((k) => k.includes("lwc_"))) {
-          out.push("keeps the code in the address or in storage");
-        }
+        await codeInPage(page, "after the first run", out);
       },
     },
     {
@@ -470,7 +482,7 @@ function flows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
       run: async (page, _, out) => {
         await press(page, "Add a passkey");
         await sees(
-          page.getByRole("alert").filter({ hasText: "This authenticator already holds a passkey here" }),
+          page.getByRole("alert").filter({ hasText: "This device or key already holds a passkey here" }),
           "why",
           out,
         );
@@ -526,7 +538,7 @@ function flows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
       run: async (page, _, out) => {
         await removeFirst(page);
         await sees(
-          page.getByRole("alert").filter({ hasText: "An operator always keeps at least one passkey" }),
+          page.getByRole("alert").filter({ hasText: "You always keep at least one passkey" }),
           "the rule",
           out,
         );
@@ -543,6 +555,21 @@ function flows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
           "that they are ended",
           out,
         );
+      },
+    },
+    {
+      name: "a change refused from this address",
+      start: "/operator/account",
+      scenario: { revokeOperatorSession: "unauthenticated" },
+      expected: [session],
+      run: async (page, _, out) => {
+        await press(page, /^End the session started/);
+        await sees(
+          page.getByRole("alert").filter({ hasText: "This change was refused from this address" }),
+          "that the change was refused from this address",
+          out,
+        );
+        await arrives(page, origin, "/operator/account", out);
       },
     },
     {
@@ -624,20 +651,18 @@ async function refusedScenario(): Promise<string[]> {
   }
 }
 
-// missingHeader proves that the test server refuses a change sent without the header its operation requires.
-async function missingHeader(): Promise<string[]> {
+// refusedRequest proves that the test server refuses, and records, a request the server would refuse.
+async function refusedRequest(route: string, init: (origin: string) => RequestInit): Promise<string[]> {
   const s = await serve(fixture("e2e/clean"));
   try {
-    await fetch(`${s.url}/v1/access/sign-out`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    return [...s.refused];
+    const answered = await fetch(s.url + route, init(s.url));
+    return s.refused.map((r) => `${r}, answered ${answered.status}`);
   } finally {
     await s.close();
   }
 }
+
+const json = { "Content-Type": "application/json" };
 
 async function fixturePage(browser: Browser, name: string): Promise<string[]> {
   const server = await serve(fixture(name));
@@ -681,9 +706,43 @@ try {
         want: /getReadiness answer conflict, which its contract does not declare/,
       },
       {
-        name: "a change sent without the header its operation requires",
-        findings: missingHeader,
-        want: /signOutOperator was sent without the header X-Launchway-CSRF as its contract requires it/,
+        name: "a change sent without the header against forged requests",
+        findings: () =>
+          refusedRequest("/v1/access/sign-out", (origin) => ({
+            method: "POST",
+            headers: { ...json, Origin: origin },
+            body: "{}",
+          })),
+        want: /signOutOperator was sent without the header X-Launchway-CSRF: 1, which the server refuses as forged.*answered 401/,
+      },
+      {
+        name: "a change sent from another origin",
+        findings: () =>
+          refusedRequest("/v1/access/sign-out", () => ({
+            method: "POST",
+            headers: { ...json, Origin: "http://elsewhere.test", "X-Launchway-CSRF": "1" },
+            body: "{}",
+          })),
+        want: /signOutOperator came from the origin http:\/\/elsewhere\.test.*answered 401/,
+      },
+      {
+        name: "a body its operation does not allow",
+        findings: () =>
+          refusedRequest("/v1/access/setup/start", () => ({
+            method: "POST",
+            headers: json,
+            body: JSON.stringify({ code: 5, extra: true }),
+          })),
+        want: /startOperatorSetup was sent as its contract does not allow: the body\/code is integer.*the body\/extra is not a member.*answered 400/,
+      },
+      {
+        name: "a path parameter its operation does not allow",
+        findings: () =>
+          refusedRequest("/v1/access/sessions/not-an-id", (origin) => ({
+            method: "DELETE",
+            headers: { Origin: origin, "X-Launchway-CSRF": "1" },
+          })),
+        want: /revokeOperatorSession was sent as its contract does not allow: the path parameter session/,
       },
     ],
     async () => {
@@ -692,8 +751,13 @@ try {
       try {
         const walked = await inspect(browser, server.url, ["/", "/no/such/page"]);
         console.log(`web-e2e: walked ${[...walked.seen].join(", ")} in ${views.length} views each`);
+        server.answer(signedOut);
+        const out = await inspect(browser, server.url, ["/sign-in", "/setup"], [me]);
+        server.answer({});
+        console.log(`web-e2e: walked ${[...out.seen].join(", ")} signed out, in ${views.length} views each`);
         return [
           ...walked.findings,
+          ...out.findings.map((f) => `signed out: ${f}`),
           ...(await behavior(browser, server.url)),
           ...(await notReady(browser, built.dist)),
           ...(await ceremonies(built.dist)),
