@@ -362,7 +362,7 @@ paths:
         - access
       operationId: startOperatorSetup
       summary: Start registering a passkey with a host code
-      description: Checks a one-time code the host printed and starts the registration of a passkey, the first operator's or, with a recovery code, a new one of the operator it names. The answer carries the options for the browser and sets the cookie that binds the registration to this browser. A code that is wrong, used, voided, expired, or for the first operator once one exists is refused the same way. Wrong tries never void the code; after ten, one more is compared each second, and a try beyond that is refused without being compared.
+      description: Checks a one-time code the host printed and starts the registration of a passkey, the first operator's or, with a recovery code, a new one of the operator it names. The answer carries the options for the browser and sets the cookie that binds the registration to this browser. A code that is wrong, used, voided, expired, or for the first operator once one exists is refused the same way. Wrong tries never void the code. Each address has five tries, then one every ten seconds, and all addresses together a cap; a try beyond either is refused without being compared.
       requestBody:
         required: true
         content:
