@@ -1,0 +1,354 @@
+package api
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+)
+
+//go:embed core.yaml
+var coreContract []byte
+
+// CoreContract is the core part of the contract: the route classes, the catalogue of error codes, the shared schemas and
+// parameters, and the operations of the server itself (health, readiness and the contract).
+func CoreContract() contract.Fragment { return contract.Fragment{Name: "core", Data: coreContract} }
+
+// Config is what a Server is made from. Only Logger, Clock and CursorKeys are required; every hook that is left out has a
+// safe default: no authenticator refuses every request that needs one, no authorizer allows nothing.
+type Config struct {
+	// Core replaces the core part of the contract; it exists for tests that need other limits. Leave it nil.
+	Core *contract.Fragment
+	// Modules are the modules whose operations the server serves.
+	Modules []Module
+	// Organizations finds the Organization of a route; it is required when the contract has an Organization route.
+	Organizations Organizations
+	// Platform opens the transaction of a global route that changes something (see Call.Platform); it is required when a global
+	// operation with an unsafe method has a handler. CellPlatform makes one from a Cell.
+	Platform Platform
+	// Authenticator, Authorizer, Limiter, Auditor and Metrics are the hooks; see their types for the defaults.
+	Authenticator Authenticator
+	Authorizer    Authorizer
+	Limiter       RateLimiter
+	Auditor       Auditor
+	Metrics       Metrics
+	// Ready are the checks of the readiness endpoint, the database first.
+	Ready []ReadyCheck
+	// Logger receives the structured request log. It never receives a body, a header or a credential.
+	Logger *slog.Logger
+	// Clock tells the time of the rate limiter, the cursors, the idempotency keys and the windows of denials.
+	Clock clock.Clock
+	// CursorKeys sign the cursors of lists: the first signs, all verify. Each is at least 32 bytes.
+	CursorKeys [][]byte
+	// Pause waits for d or until ctx ends, and returns nil only after the full wait. Streams use it for their heartbeat. The
+	// default waits in real time; a test supplies one it controls, so no test depends on how long anything takes.
+	Pause func(ctx context.Context, d time.Duration) error
+	// StreamGrace is how long a stream's handler has to return after the stream ended; the default is five seconds.
+	StreamGrace time.Duration
+	// Jobs starts the schedule of the job that removes expired idempotency keys (see RegisterJobs) for an Organization when it
+	// first claims a key. Without it nothing removes them: whoever owns the table does.
+	Jobs KeySubscriber
+	// StreamRecheckFailures is how many re-checks of a stream may fail to be made in a row (the identity service is down) before
+	// the stream is closed as unverified; the default is 3. StreamUnverifiedMax is the longest a stream may go without a
+	// successful re-check; the default is five minutes.
+	StreamRecheckFailures int
+	StreamUnverifiedMax   time.Duration
+	// TrustedProxies are the peers whose X-Forwarded-For header is believed: only a request that arrives from one of them has its
+	// client address read from the header (from the right, skipping trusted hops); from any other peer the header is ignored.
+	// The default is none: the address of the connection is used.
+	TrustedProxies []netip.Prefix
+	// MaxInFlight caps the requests being served at once (streams have caps of their own), and MaxInFlightPerOrganization the
+	// requests of one Organization. A request past a cap is answered at once with 503 and Retry-After; none waits. The defaults
+	// are 4096 and 256. The routes that need no authentication (health, readiness, the contract) are not counted.
+	MaxInFlight, MaxInFlightPerOrganization int
+	// ReadyCacheFor is how long an answer of the readiness check is reused, so that a probe cannot become load on the database;
+	// the default is two seconds.
+	ReadyCacheFor time.Duration
+	// Recorder writes the ledger: the door ends every call that can change something with it, in the transaction of the change,
+	// and denials are recorded through it. Required; the kinds it writes for the API part must be declared in its registry
+	// (DeclareKinds) before it is made. Tests use entry.Memory.
+	Recorder entry.Recorder
+	// Crypt seals the answers kept under idempotency keys with the Organization's key. Required when an operation inside an
+	// Organization takes an idempotency key.
+	Crypt *crypt.Service
+	// DenialPacer paces the writing of the counts of denials that were not recorded one by one (see denials.go); the default is
+	// the machine's clock. A test supplies one it moves.
+	DenialPacer wait.Pacer
+	// UncheckedResponses switches off the check of every response body against the contract. The check is on by default:
+	// a response that does not fit the contract is answered as an internal error and logged, so the contract cannot lie.
+	UncheckedResponses bool
+}
+
+// The limits the server puts on every connection: the time to send the headers, to send the whole request, and to sit idle
+// between requests. writeTimeout is the time to write the answer of a route that has no class timeout of its own (one that
+// matched nothing); a matched route is given its class's timeout and a margin.
+const (
+	readHeaderTimeout = 10 * time.Second
+	readTimeout       = 30 * time.Second
+	idleTimeout       = 60 * time.Second
+	writeTimeout      = 30 * time.Second
+	writeMargin       = 5 * time.Second
+)
+
+// ErrConfig means a Config cannot make a Server.
+var ErrConfig = errors.New("api: the server cannot be made")
+
+// route is an operation with everything the server needs to serve it.
+type route struct {
+	op      contract.Operation
+	class   contract.Class
+	bind    *binding
+	segs    []contract.Segment
+	timeout time.Duration
+	// stream is the operation's x-launchway-stream, nil for an ordinary route.
+	stream *contract.StreamSpec
+	// globalKind is the kind of the entry of the installation's trail for a global route that changes something.
+	globalKind string
+}
+
+// Server serves the contract over HTTP. Make one with NewServer and hand it to an http.Server (Serve does) or call it as an
+// http.Handler.
+type Server struct {
+	cfg    Config
+	doc    *contract.Document
+	routes map[int][]*route
+	codec  *CursorCodec
+	srv    *http.Server
+	// drain is closed when Shutdown begins: open streams tell their clients to reconnect and end, and new ones are refused.
+	drain     chan struct{}
+	drainOnce sync.Once
+	// life ends with the server: Shutdown, or the end of Config.Context.
+	life context.Context
+	// flight counts the requests being served.
+	flight *flight
+	// grace waits for the handler of a stream that has ended to return, for at most Config.StreamGrace, and says whether it did. It
+	// is made when the server is, from the life of the server, because the wait outlives the request it is for.
+	grace    func(handlerDone <-chan struct{}) bool
+	stopLife context.CancelFunc
+	// answerCol is the sealed column of the answers of idempotency keys.
+	answerCol crypt.Column
+	// denials records the denials of callers inside an Organization, off the request's path.
+	denials *denials
+}
+
+// NewServer merges the contract, binds the handlers and proves that the two agree. It fails, naming every disagreement, when
+// an operation has no handler, a handler has no operation, a handler's class does not match the operation's scope, or an
+// example of the contract does not fit the Go types of its handler; and when the document is not explorer-ready (Lint). The
+// context is the life of the server: its background work (the removal of expired idempotency keys) ends with it, and with Shutdown.
+func NewServer(ctx context.Context, cfg Config) (*Server, error) {
+	if cfg.Logger == nil || cfg.Clock == nil || len(cfg.CursorKeys) == 0 {
+		return nil, fmt.Errorf("%w: a Logger, a Clock and a cursor key are required", ErrConfig)
+	}
+	if cfg.Recorder == nil {
+		return nil, fmt.Errorf("%w: a Recorder is required: every change is recorded in its transaction", ErrConfig)
+	}
+	codec, err := NewCursorCodec(cfg.Clock, cfg.CursorKeys...)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+	cfg = withDefaults(cfg)
+	doc, err := buildContract(cfg)
+	if err != nil {
+		return nil, err
+	}
+	reg := NewRegistry()
+	if err = registerAll(reg, cfg, doc); err != nil {
+		return nil, err
+	}
+	if err = reg.verify(doc); err != nil {
+		return nil, err
+	}
+	answerCol, err := crypt.SealedColumn("kernel.idempotency_keys", "answer_sealed")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+	life, stop := context.WithCancel(ctx)
+	s := &Server{cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), answerCol: answerCol}
+	s.grace = graceWaiter(life, cfg)
+	// The limits of the connection itself. The time to write is set for each request (a stream sets it for each write), because
+	// a limit for the whole server would cut the streams; the time to read is set again for each route class.
+	s.srv = &http.Server{Handler: s, ReadHeaderTimeout: readHeaderTimeout, ReadTimeout: readTimeout, IdleTimeout: idleTimeout, MaxHeaderBytes: 16 << 10}
+	if err = s.buildRoutes(reg); err != nil {
+		stop()
+		return nil, err
+	}
+	s.denials = startDenials(life, cfg)
+	return s, nil
+}
+
+func withDefaults(cfg Config) Config {
+	if cfg.Authenticator == nil {
+		cfg.Authenticator = RefuseAll()
+	}
+	if cfg.Authorizer == nil {
+		cfg.Authorizer = DenyAll()
+	}
+	if cfg.Limiter == nil {
+		cfg.Limiter = NewTokenBucket(cfg.Clock, DefaultBuckets())
+	}
+	if cfg.Auditor == nil {
+		cfg.Auditor = LogAuditor(cfg.Logger)
+	}
+	if cfg.Pause == nil {
+		cfg.Pause = everyPause(wait.Real())
+	}
+	if cfg.StreamRecheckFailures <= 0 {
+		cfg.StreamRecheckFailures = 3
+	}
+	if cfg.StreamUnverifiedMax <= 0 {
+		cfg.StreamUnverifiedMax = 5 * time.Minute
+	}
+	if cfg.MaxInFlight <= 0 {
+		cfg.MaxInFlight = 4096
+	}
+	if cfg.MaxInFlightPerOrganization <= 0 {
+		cfg.MaxInFlightPerOrganization = 256
+	}
+	if cfg.ReadyCacheFor <= 0 {
+		cfg.ReadyCacheFor = 2 * time.Second
+	}
+	if cfg.StreamGrace <= 0 {
+		cfg.StreamGrace = 5 * time.Second
+	}
+	if cfg.Metrics == nil {
+		cfg.Metrics = noMetrics{}
+	}
+	if cfg.DenialPacer == nil {
+		cfg.DenialPacer = wait.Real()
+	}
+	return cfg
+}
+
+func buildContract(cfg Config) (*contract.Document, error) {
+	core := CoreContract()
+	if cfg.Core != nil {
+		core = *cfg.Core
+	}
+	frags := make([]contract.Fragment, 0, len(cfg.Modules))
+	for _, m := range cfg.Modules {
+		frags = append(frags, m.Contract())
+	}
+	doc, err := contract.Merge(core, frags...)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+	if findings := doc.Lint(); len(findings) > 0 {
+		parts := make([]string, 0, len(findings))
+		for _, f := range findings {
+			parts = append(parts, f.String())
+		}
+		return nil, fmt.Errorf("%w: the contract is not good enough: %s", ErrConfig, strings.Join(parts, "; "))
+	}
+	return doc, nil
+}
+
+// ConnectionLimits are the times the server allows a connection, whatever the route: to send the headers, to send the whole
+// request, to write an answer that has no class timeout of its own, and to sit idle between requests. A route class adds its own
+// timeout for the work, and a stream its own times for each write.
+type ConnectionLimits struct {
+	ReadHeader, Read, Write, Idle time.Duration
+}
+
+// ConnectionLimits returns the limits the server was made with.
+func (s *Server) ConnectionLimits() ConnectionLimits {
+	return ConnectionLimits{ReadHeader: s.srv.ReadHeaderTimeout, Read: s.srv.ReadTimeout, Write: writeTimeout, Idle: s.srv.IdleTimeout}
+}
+
+// Contract returns the merged document the server serves and enforces.
+func (s *Server) Contract() *contract.Document { return s.doc }
+
+func (s *Server) buildRoutes(reg *Registry) error {
+	s.routes = map[int][]*route{}
+	for _, op := range s.doc.Operations() {
+		class, ok := s.doc.Class(op.Class)
+		if !ok {
+			return fmt.Errorf("%w: operation %s names the class %q, which is not declared", ErrConfig, op.ID, op.Class)
+		}
+		if op.Scope == "global" && !op.Safe() && s.cfg.Platform == nil {
+			return fmt.Errorf("%w: operation %s changes something outside an Organization and the config has no Platform", ErrConfig, op.ID)
+		}
+		if op.Scope == "organization" && s.cfg.Organizations == nil {
+			return fmt.Errorf("%w: operation %s is inside an Organization and the config has no Organizations", ErrConfig, op.ID)
+		}
+		if op.Scope == "organization" && op.Idempotency != "none" && s.cfg.Crypt == nil {
+			return fmt.Errorf("%w: operation %s takes an idempotency key and the config has no Crypt to seal its answer", ErrConfig, op.ID)
+		}
+		rt := &route{op: op, class: class, bind: reg.bindings[op.ID], segs: op.Segments(), timeout: time.Duration(class.TimeoutMS) * time.Millisecond, stream: op.Stream}
+		if op.Scope == "global" && !op.Safe() {
+			rt.globalKind = globalKind(op.ID)
+		}
+		s.routes[len(rt.segs)] = append(s.routes[len(rt.segs)], rt)
+	}
+	return nil
+}
+
+// Serve serves on the listener until Shutdown is called, and returns nil after a clean shutdown. Requests in flight keep their
+// own contexts, so a shutdown lets them finish. The server sets the limits of the connection that the route classes do not
+// (the time to send the headers, idle connections, the size of the headers).
+func (s *Server) Serve(ln net.Listener) error {
+	if err := s.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("api: serve: %w", err)
+	}
+	return nil
+}
+
+// Shutdown stops accepting connections and waits for the requests in flight to finish, until ctx ends; then it closes what is
+// left, and writes the counts of denials it holds. Call it from the command's main, with a context that has the grace period.
+func (s *Server) Shutdown(ctx context.Context) error {
+	s.drainOnce.Do(func() { close(s.drain) })
+	err := s.srv.Shutdown(ctx)
+	s.stopLife()
+	s.denials.stop(ctx)
+	if err != nil {
+		return fmt.Errorf("api: shutdown: %w", errors.Join(err, s.srv.Close()))
+	}
+	return nil
+}
+
+// everyPause makes the default Pause out of wait.Every, the one way to do periodic work: it waits for one period of the pacer, then
+// ends the rhythm. It returns nil only after the full wait.
+func everyPause(p wait.Pacer) func(ctx context.Context, d time.Duration) error {
+	return func(ctx context.Context, d time.Duration) error {
+		inner, done := context.WithCancel(ctx)
+		defer done()
+		fired := false
+		err := wait.EveryOn(inner, p, d, func(context.Context) {
+			fired = true
+			done()
+		})
+		if fired {
+			return nil
+		}
+		return fmt.Errorf("the wait of %s ended early: %w", d, err)
+	}
+}
+
+// globalKind is the kind of the entry of the installation's trail for the global operation id: "api." and the id in lower-case
+// words joined by underscores (createThing is api.create_thing). The lint holds an id to lower-case letters and digits with
+// capitals between words, so the kind is always in the grammar of a kind.
+func globalKind(id string) string {
+	var b strings.Builder
+	b.WriteString("api.")
+	for _, r := range id {
+		if unicode.IsUpper(r) {
+			b.WriteByte('_')
+			r = unicode.ToLower(r)
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}

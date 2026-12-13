@@ -1,0 +1,529 @@
+openapi: 3.1.0
+info:
+  title: Launchway API
+  version: "1"
+  description: |
+    The programming interface of the platform. There is one version, v1, and it only grows: an operation, a field or an error
+    code may be added, and nothing a client relies on is removed, narrowed or made required.
+
+    Every error is a problem document (RFC 9457, application/problem+json) with a stable `code`. Every request carries an
+    `X-Request-Id`, which is returned. A list is a page: send the `next_cursor` of a page back as `cursor` to get the next.
+    An operation that creates something takes an `Idempotency-Key`, and an update sends `If-Match`.
+tags:
+  - name: platform
+    description: "The server itself: health, readiness and this document."
+x-launchway-classes:
+  quick:
+    max-body-bytes: 0
+    timeout-ms: 5000
+  default:
+    max-body-bytes: 1048576
+    timeout-ms: 15000
+  bulk:
+    max-body-bytes: 8388608
+    timeout-ms: 60000
+  stream:
+    max-body-bytes: 0
+    timeout-ms: 5000
+x-launchway-headers:
+  X-Content-Type-Options: nosniff
+  Cache-Control: no-store
+  X-Frame-Options: DENY
+  Content-Security-Policy: "default-src 'none'; frame-ancestors 'none'"
+  Referrer-Policy: no-referrer
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+x-launchway-errors:
+  invalid_request:
+    status: 400
+    title: The request is not valid
+    description: >-
+      The request is malformed: a body that is not JSON, a field the contract does not know, a value outside what the contract allows, a parameter that is missing or undeclared. The violations list says where, never what was sent.
+    universal: true
+
+  invalid_cursor:
+    status: 400
+    title: The cursor is not valid
+    description: >-
+      The cursor was changed, belongs to another list, another sort, another filter or another Organization, or has expired. Start again from the first page.
+
+  unauthenticated:
+    status: 401
+    title: Authentication is required
+    description: >-
+      No credential was sent, or the credential was not accepted.
+    universal: true
+
+  forbidden:
+    status: 403
+    title: The caller may not do this
+    description: >-
+      The caller is known and is not allowed to call this operation. A route inside an Organization never answers this: a caller who may not use an Organization is told it does not exist.
+
+  organization_suspended:
+    status: 403
+    title: The Organization is suspended
+    description: >-
+      The Organization can be read and cannot be changed while it is suspended.
+    universal: true
+
+  not_found:
+    status: 404
+    title: Not found
+    description: >-
+      There is no such route, Organization or object, or the caller may not know that there is. The answer is the same in every case.
+    universal: true
+
+  method_not_allowed:
+    status: 405
+    title: The method is not allowed
+    description: >-
+      The route exists and does not take this method. The Allow header lists the methods it takes.
+    universal: true
+
+  request_timeout:
+    status: 408
+    title: The request took too long to send
+    description: >-
+      The client did not send the whole request within the time the route class allows.
+    universal: true
+
+  conflict:
+    status: 409
+    title: The request conflicts with the current state
+    description: >-
+      The change cannot be made because of the state of the object or because a concurrent change won. Read the object again and decide.
+
+  already_exists:
+    status: 409
+    title: It already exists
+    description: >-
+      An object with the same unique name already exists.
+
+  gone:
+    status: 410
+    title: The Organization is being deleted or is deleted
+    description: >-
+      The Organization is no longer served.
+    universal: true
+
+  precondition_failed:
+    status: 412
+    title: The precondition failed
+    description: >-
+      The ETag in If-Match is not the current one: the object changed since it was read. Read it again.
+
+  payload_too_large:
+    status: 413
+    title: The body is too large
+    description: >-
+      The request body is larger than the route class allows.
+    universal: true
+
+  unsupported_media_type:
+    status: 415
+    title: The content type is not supported
+    description: >-
+      A body must be application/json.
+    universal: true
+
+  unprocessable:
+    status: 422
+    title: The request cannot be applied
+    description: >-
+      The request is well formed and a rule of the object refuses it.
+
+  idempotency_key_reuse:
+    status: 422
+    title: The idempotency key was used for another request
+    description: >-
+      The same Idempotency-Key was sent with a different operation, path or body. A key names one request.
+    universal: true
+
+  precondition_required:
+    status: 428
+    title: The request must say what it changes
+    description: >-
+      An update must send If-Match with the ETag of the version it read.
+
+  rate_limited:
+    status: 429
+    title: Too many requests
+    description: >-
+      The caller or the Organization sent more requests than it may. The Retry-After header says when to try again.
+    universal: true
+
+  internal_error:
+    status: 500
+    title: Something went wrong
+    description: >-
+      The server failed. The request id identifies the failure in the server's log; nothing else about it is sent.
+    universal: true
+
+  unavailable:
+    status: 503
+    title: The service is not available
+    description: >-
+      The server cannot take the request now: a dependency is down or the database is busy. Try again later; the Retry-After header may say when.
+    universal: true
+
+  outcome_unknown:
+    status: 503
+    title: The outcome is not known
+    description: >-
+      The change may or may not have been made. Read before you try again, or send the same Idempotency-Key.
+    universal: true
+
+  timeout:
+    status: 504
+    title: The request took too long to answer
+    description: >-
+      The server did not finish within the time the route class allows. The change may still complete.
+    universal: true
+
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Tell whether the server is running
+      description: Answers 200 while the process is running. It does not look at the database; use the readiness check for that.
+      tags: [platform]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: none
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: []
+      responses:
+        "200":
+          description: The server is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: ok
+  /v1/ready:
+    get:
+      operationId: getReadiness
+      summary: Tell whether the server can take requests
+      description: Answers 200 when every dependency the server needs, the database first, answers, and 503 when one does not.
+      tags: [platform]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: none
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [unavailable]
+      responses:
+        "200":
+          description: Every dependency answers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: ok
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/openapi.json:
+    get:
+      operationId: getContract
+      summary: Read this contract
+      description: Returns the OpenAPI 3.1 document of this server, built from the core and the modules it runs, as JSON.
+      tags: [platform]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: none
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: []
+      responses:
+        "200":
+          description: The document.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: An OpenAPI 3.1 document.
+                x-launchway-open: The server sends the document it was built from, whose members are the OpenAPI specification's and not this contract's.
+              example:
+                openapi: 3.1.0
+components:
+  headers:
+    RateLimit-Limit:
+      description: How many requests the limit that is nearest to being used up allows at once (its burst). Sent on every answer of a route that is behind a limit, when the limiter says it.
+      schema:
+        type: integer
+        minimum: 1
+    RateLimit-Remaining:
+      description: How many requests that limit still allows now. 0 on a refused request.
+      schema:
+        type: integer
+        minimum: 0
+    RateLimit-Reset:
+      description: Whole seconds until that limit has recovered all of its burst.
+      schema:
+        type: integer
+        minimum: 0
+    Retry-After:
+      description: Whole seconds to wait before a request of the same caller, Organization or address is tried again.
+      schema:
+        type: integer
+        minimum: 1
+  parameters:
+    Organization:
+      name: organization
+      in: path
+      required: true
+      description: The slug of the Organization the call is for.
+      schema:
+        type: string
+        pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+        maxLength: 40
+      example: acme
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9._~-]+$"
+        minLength: 8
+        maxLength: 128
+      example: 0b6c1f0e-4f43-4c3f-9c8e-2f6f8d1f2a11
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: The ETag of the version the caller read. The change is made only if it is still the current one.
+      schema:
+        type: string
+        maxLength: 200
+      example: '"3f7a9c1e0b6d2a44"'
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: The next_cursor of the previous page. Leave it out for the first page.
+      schema:
+        type: string
+        maxLength: 1024
+  schemas:
+    Health:
+      type: object
+      description: The answer of a health or readiness check.
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          description: ok when the check passed.
+          enum: [ok]
+    Violation:
+      type: object
+      description: One place where a request did not fit the contract.
+      additionalProperties: false
+      required: [pointer, message]
+      properties:
+        pointer:
+          type: string
+          description: A JSON pointer to the field, or the name of the parameter.
+        message:
+          type: string
+          description: What is wrong. It never repeats the value that was sent.
+    Problem:
+      type: object
+      description: A problem document (RFC 9457) with a stable code.
+      additionalProperties: false
+      required: [type, title, status, code, request_id]
+      properties:
+        type:
+          type: string
+          description: A URI reference that names the kind of problem; it is stable.
+        title:
+          type: string
+          description: A short summary that does not change between occurrences.
+        status:
+          type: integer
+          description: The HTTP status.
+        detail:
+          type: string
+          description: What happened this time, in words a person can read. It holds no internal detail.
+        code:
+          type: string
+          description: The stable error code to match on; the catalogue is in x-launchway-errors.
+        request_id:
+          type: string
+          description: The id of the request, as in the X-Request-Id header.
+        violations:
+          type: array
+          description: Where the request did not fit the contract, when it did not.
+          items:
+            $ref: "#/components/schemas/Violation"
+  responses:
+    BadRequest:
+      description: The request is not valid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:invalid_request
+            title: The request is not valid
+            status: 400
+            detail: One or more fields did not fit the contract.
+            code: invalid_request
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    Unauthenticated:
+      description: Authentication is required.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:unauthenticated
+            title: Authentication is required
+            status: 401
+            detail: A credential is required.
+            code: unauthenticated
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    Forbidden:
+      description: The caller may not do this.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:forbidden
+            title: The caller may not do this
+            status: 403
+            detail: The caller may not do this.
+            code: forbidden
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    Suspended:
+      description: The Organization is suspended.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:organization_suspended
+            title: The Organization is suspended
+            status: 403
+            detail: The Organization is suspended and cannot be changed.
+            code: organization_suspended
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    NotFound:
+      description: Not found.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:not_found
+            title: Not found
+            status: 404
+            detail: There is no such object.
+            code: not_found
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    Conflict:
+      description: The request conflicts with the current state.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:conflict
+            title: The request conflicts with the current state
+            status: 409
+            detail: A concurrent change won.
+            code: conflict
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    Gone:
+      description: The Organization is being deleted or is deleted.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:gone
+            title: The Organization is being deleted or is deleted
+            status: 410
+            detail: The Organization is being deleted.
+            code: gone
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    PreconditionFailed:
+      description: The precondition failed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:precondition_failed
+            title: The precondition failed
+            status: 412
+            detail: The ETag is not the current one.
+            code: precondition_failed
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    Unprocessable:
+      description: The request cannot be applied.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:unprocessable
+            title: The request cannot be applied
+            status: 422
+            detail: A rule of the object refuses the request.
+            code: unprocessable
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    PreconditionRequired:
+      description: The request must say what it changes.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:precondition_required
+            title: The request must say what it changes
+            status: 428
+            detail: If-Match is required.
+            code: precondition_required
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    Unavailable:
+      description: The service is not available.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:unavailable
+            title: The service is not available
+            status: 503
+            detail: The server cannot take the request now.
+            code: unavailable
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    RateLimited:
+      description: Too many requests, or too many streams open at once.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+        RateLimit-Limit:
+          $ref: "#/components/headers/RateLimit-Limit"
+        RateLimit-Remaining:
+          $ref: "#/components/headers/RateLimit-Remaining"
+        RateLimit-Reset:
+          $ref: "#/components/headers/RateLimit-Reset"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:rate_limited
+            title: Too many requests
+            status: 429
+            detail: Too many requests. Try again later.
+            code: rate_limited
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10

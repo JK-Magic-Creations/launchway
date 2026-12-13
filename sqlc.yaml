@@ -130,6 +130,21 @@ sql:
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
           - { db_type: timestamptz, go_type: time.Time }
           - { column: "*.*.*_sealed", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed }
+  # The API part's own queries: the idempotency keys, whose answers are sealed under the Organization's key.
+  - engine: postgresql
+    schema: [sqlc/schemas.sql, kernel/data/migrations]
+    queries: kernel/api/queries
+    gen:
+      go:
+        package: apidb
+        out: kernel/api/internal/apidb
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { column: "*.*.*_sealed", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed }
   # The tenancy part's own queries: the Organizations, the binding of a transaction, the sweep.
   - engine: postgresql
     schema: [sqlc/schemas.sql, kernel/data/migrations]

@@ -1,0 +1,297 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// None is the type of a request or a response that has no body.
+type None struct{}
+
+// Module is what a module hands the API: the part of the contract it owns and the handlers of its operations. The contract
+// part is merged with the core and the other modules' (a name that is taken is refused), and every operation in it must get a
+// handler, and every handler an operation, or the server does not start.
+type Module interface {
+	// Name is the module's name, used in messages.
+	Name() string
+	// Contract is the OpenAPI fragment the module owns: its paths, schemas and parameters, and error codes.
+	Contract() contract.Fragment
+	// Register binds the module's handlers to its operation ids with Handle and HandleOrg.
+	Register(r *Registry) error
+}
+
+// ErrRegistry means a handler cannot be bound: the operation id is taken, or the Registry is closed.
+var ErrRegistry = errors.New("api: the handler cannot be registered")
+
+// Registry collects the handlers of the modules, each under the id of the operation of the contract it serves.
+type Registry struct {
+	bindings map[string]*binding
+}
+
+// NewRegistry makes an empty Registry.
+func NewRegistry() *Registry { return &Registry{bindings: map[string]*binding{}} }
+
+// invoker runs a handler: it reads the body into the handler's input type and calls it, and returns the value to send.
+type invoker func(ctx context.Context, call *OrgCall, body []byte, hasBody bool) (any, error)
+
+// binding is a handler as the server keeps it, with what is needed to prove it agrees with the contract.
+type binding struct {
+	scope string
+	run   invoker
+	// stream is set for the handler of a streaming operation; serve is then the handler and run, checkIn and checkOut are nil.
+	stream bool
+	serve  func(ctx context.Context, call *StreamCall, st *Stream) error
+	// checkIn reads an example of a request body into the handler's input type, strictly.
+	checkIn func(example any) error
+	// checkOut reads an example of a response body into the handler's output type, strictly, and compares what it writes
+	// back with the example.
+	checkOut func(example any) error
+}
+
+// OrgCall is what a handler of an Organization route is given. The Scope and the Tx are the Organization's, bound before the
+// handler runs: the handler cannot run unbound, and it has no way to name another Organization (the admin package, which
+// can, is closed to modules by an architecture rule). The Tx is the transaction the framework opened with tenancy.InOrg; the
+// handler uses it for its queries and does not open another (InOrg does not nest).
+type OrgCall struct {
+	*Call
+	// Scope is the Organization the route is for.
+	Scope tenancy.Scope
+	// Tx is the bound transaction: read-only for a safe method.
+	Tx tenancy.Tx
+}
+
+// Handle binds the handler of an operation that is not inside an Organization (x-launchway-scope: global), such as a route
+// that needs no sign-in or one that lists what the caller belongs to. It is the separate, explicit class for routes that cross
+// Organizations: such a handler gets no transaction and no Scope. The input is decoded strictly from the request body
+// (None when the operation takes none), and the output is written as the response body.
+func Handle[In, Out any](r *Registry, operationID string, fn func(ctx context.Context, call *Call, in In) (Out, error)) error {
+	run := func(ctx context.Context, oc *OrgCall, body []byte, hasBody bool) (any, error) {
+		in, err := decodeInput[In](body, hasBody)
+		if err != nil {
+			return nil, err
+		}
+		return fn(ctx, oc.Call, in)
+	}
+	return bind[In, Out](r, operationID, "global", run)
+}
+
+// HandleOrg binds the handler of an operation inside an Organization (x-launchway-scope: organization). The handler is run
+// by the server inside a transaction bound to the Organization of the route, after the caller was authenticated, the
+// Organization was found, the caller was allowed to use it and the request was checked against the contract.
+func HandleOrg[In, Out any](r *Registry, operationID string, fn func(ctx context.Context, call *OrgCall, in In) (Out, error)) error {
+	run := func(ctx context.Context, oc *OrgCall, body []byte, hasBody bool) (any, error) {
+		in, err := decodeInput[In](body, hasBody)
+		if err != nil {
+			return nil, err
+		}
+		return fn(ctx, oc, in)
+	}
+	return bind[In, Out](r, operationID, "organization", run)
+}
+
+// decodeInput reads the body into the handler's input type; the body has already been checked against the contract.
+func decodeInput[In any](body []byte, hasBody bool) (In, error) {
+	var in In
+	if hasBody {
+		if err := decodeStrict(body, &in); err != nil {
+			return in, badRequest("The body does not fit the contract.", nil).WithCause(err)
+		}
+	}
+	return in, nil
+}
+
+func bind[In, Out any](r *Registry, operationID, scope string, run invoker) error {
+	if operationID == "" {
+		return fmt.Errorf("%w: an operation id is needed", ErrRegistry)
+	}
+	if _, taken := r.bindings[operationID]; taken {
+		return fmt.Errorf("%w: operation %s already has a handler", ErrRegistry, operationID)
+	}
+	r.bindings[operationID] = &binding{
+		scope: scope, run: run,
+		checkIn:  func(example any) error { var in In; return readExample(example, &in, false) },
+		checkOut: func(example any) error { var out Out; return readExample(example, &out, true) },
+	}
+	return nil
+}
+
+// readExample writes an example as JSON and reads it into the Go type strictly (an unknown field is an error). With
+// roundTrip, what the type writes back must be the example again, so a field the type has no place for, or writes under
+// another name, or fails to write, is found.
+func readExample[T any](example any, into *T, roundTrip bool) error {
+	text, err := json.Marshal(example)
+	if err != nil {
+		return fmt.Errorf("the example cannot be written: %w", err)
+	}
+	if derr := decodeStrict(text, into); derr != nil {
+		return derr
+	}
+	if !roundTrip {
+		return nil
+	}
+	back, merr := json.Marshal(into)
+	if merr != nil {
+		return fmt.Errorf("the type cannot be written: %w", merr)
+	}
+	if canonical(text) != canonical(back) {
+		return errors.New("the type does not write the example back as it is")
+	}
+	return nil
+}
+
+// canonical writes JSON with sorted keys, so two documents with the same content compare equal.
+func canonical(data []byte) string {
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		return string(data)
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		return string(data)
+	}
+	return string(out)
+}
+
+// operationIDs lists the registered operation ids, sorted.
+func (r *Registry) operationIDs() []string {
+	out := make([]string, 0, len(r.bindings))
+	for id := range r.bindings {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// MismatchKind says how a handler and the contract disagree.
+type MismatchKind string
+
+// The kinds of mismatch between the contract and the handlers.
+const (
+	// MismatchNoHandler: an operation of the contract has no handler.
+	MismatchNoHandler MismatchKind = "no-handler"
+	// MismatchNoOperation: a handler is bound to an operation id the contract does not have.
+	MismatchNoOperation MismatchKind = "no-operation"
+	// MismatchScope: the handler is bound as global and the operation is in an Organization, or the other way round.
+	MismatchScope MismatchKind = "scope"
+	// MismatchStream: the operation is a stream in the contract and its handler is not, or the other way round.
+	MismatchStream MismatchKind = "stream"
+	// MismatchRequestExample: a request example of the contract cannot be read by the handler's input type.
+	MismatchRequestExample MismatchKind = "request-example"
+	// MismatchResponseExample: a response example of the contract does not survive being read and written by the handler's output type.
+	MismatchResponseExample MismatchKind = "response-example"
+)
+
+// Mismatch is one disagreement between the contract and a handler.
+type Mismatch struct {
+	// Kind says what disagrees.
+	Kind MismatchKind
+	// Operation is the operation id.
+	Operation string
+	// Err is what the Go type said about the example, for the example kinds. It is reached with errors.Unwrap and errors.As,
+	// never through the text of the mismatch.
+	Err error
+}
+
+// Error describes the mismatch.
+func (m *Mismatch) Error() string { return m.describe() }
+
+func (m *Mismatch) describe() string { return "operation " + m.Operation + ": " + string(m.Kind) }
+
+// Unwrap returns what the Go type said.
+func (m *Mismatch) Unwrap() error { return m.Err }
+
+// MismatchError is the refusal to start a server whose handlers and contract disagree. It lists every mismatch, so one run
+// shows them all, and it is an ErrRegistry.
+type MismatchError struct {
+	// Items are the mismatches, in the order of the contract.
+	Items []*Mismatch
+}
+
+// Error lists the mismatches.
+func (e *MismatchError) Error() string {
+	parts := make([]string, len(e.Items))
+	for i, m := range e.Items {
+		parts[i] = m.describe()
+	}
+	return ErrRegistry.Error() + ": " + strings.Join(parts, "; ")
+}
+
+// Is reports that a MismatchError is an ErrRegistry.
+func (*MismatchError) Is(target error) bool { return target == ErrRegistry }
+
+// verify proves that the handlers and the contract agree, route by route: no operation without a handler, no handler without
+// an operation, the handler's class matching the operation's scope, and every example of the contract readable by the
+// handler's Go types (a request example must be read, a response example must be written back unchanged).
+func (r *Registry) verify(doc *contract.Document) error {
+	var found []*Mismatch
+	seen := map[string]bool{}
+	for _, op := range doc.Operations() {
+		seen[op.ID] = true
+		b, ok := r.bindings[op.ID]
+		if !ok {
+			found = append(found, &Mismatch{Kind: MismatchNoHandler, Operation: op.ID})
+			continue
+		}
+		found = append(found, checkBinding(op, b)...)
+	}
+	for _, id := range r.operationIDs() {
+		if !seen[id] {
+			found = append(found, &Mismatch{Kind: MismatchNoOperation, Operation: id})
+		}
+	}
+	if len(found) > 0 {
+		return &MismatchError{Items: found}
+	}
+	return nil
+}
+
+func checkBinding(op contract.Operation, b *binding) []*Mismatch {
+	var out []*Mismatch
+	if b.scope != op.Scope {
+		out = append(out, &Mismatch{Kind: MismatchScope, Operation: op.ID})
+	}
+	if b.stream != (op.Stream != nil) {
+		return append(out, &Mismatch{Kind: MismatchStream, Operation: op.ID})
+	}
+	if b.stream {
+		return out
+	}
+	if op.Body != nil {
+		for _, ex := range op.Body.Examples {
+			if err := b.checkIn(ex); err != nil {
+				out = append(out, &Mismatch{Kind: MismatchRequestExample, Operation: op.ID, Err: err})
+			}
+		}
+	}
+	for _, status := range sortedStatuses(op.Responses) {
+		resp := op.Responses[status]
+		if resp.Problem || resp.Schema == nil {
+			continue
+		}
+		for _, ex := range resp.Examples {
+			if err := b.checkOut(ex); err != nil {
+				out = append(out, &Mismatch{Kind: MismatchResponseExample, Operation: op.ID, Err: err})
+			}
+		}
+	}
+	return out
+}
+
+func sortedStatuses(m map[int]contract.Response) []int {
+	out := make([]int, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Ints(out)
+	return out
+}

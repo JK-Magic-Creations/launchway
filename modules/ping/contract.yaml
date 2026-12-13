@@ -1,0 +1,198 @@
+tags:
+  - name: ping
+    description: The example module, to see that the server and the contract work.
+paths:
+  /v1/ping:
+    get:
+      operationId: ping
+      summary: Check that the server answers
+      description: Answers pong to anyone, with no credential. It is the smallest operation of the contract and the example of one that needs no sign-in.
+      tags: [ping]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: none
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: []
+      responses:
+        "200":
+          description: The server is there.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pong"
+              example:
+                message: pong
+  /v1/organizations/{organization}/whoami:
+    get:
+      operationId: whoami
+      summary: Say who the caller is in an Organization
+      description: Returns the caller and the Organization of the route. The answer carries an ETag, and a request with If-None-Match that names it is answered 304 with no body.
+      tags: [ping]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+      responses:
+        "200":
+          description: The caller and the Organization.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Whoami"
+              example:
+                principal: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                organization:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                  slug: acme
+        "304":
+          description: The caller already has this version.
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/echo:
+    post:
+      operationId: echo
+      summary: Repeat a message back
+      description: Returns the message that was sent, with the Organization and the caller. Send an Idempotency-Key and a retry returns the first answer.
+      tags: [ping]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EchoRequest"
+            example:
+              message: hello
+      responses:
+        "200":
+          description: The message, repeated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Echo"
+              example:
+                message: hello
+                organization: acme
+                principal: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/watch:
+    get:
+      operationId: watch
+      summary: Open a stream that says hello and counts
+      description: Opens a stream of server-sent events, the example of a long-lived route. It sends hello once, then count tick events, then stays open until the caller leaves, the server shuts down or the caller's access ends.
+      tags: [ping]
+      x-launchway-class: stream
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found, rate_limited, unavailable]
+      x-launchway-stream:
+        events: [hello, tick]
+        heartbeat-ms: 15000
+        idle-ms: 300000
+        recheck-ms: 30000
+        write-timeout-ms: 10000
+        buffer-events: 64
+        max-event-bytes: 4096
+        reconnect-ms: 2000
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: count
+          in: query
+          required: false
+          description: How many tick events to send after hello, none to twenty. The default is three.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 20
+      responses:
+        "200":
+          description: The stream is open. Events are hello once, then tick for each count.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Server-sent events.
+              example: "event: hello\ndata: {\"principal\":\"user-7\",\"organization\":\"acme\"}\n\nevent: tick\ndata: {\"n\":1}\n\n"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  schemas:
+    Pong:
+      type: object
+      description: The answer of ping.
+      additionalProperties: false
+      required: [message]
+      properties:
+        message:
+          type: string
+          description: Always pong.
+    Whoami:
+      type: object
+      description: The caller and the Organization of the route.
+      additionalProperties: false
+      required: [principal, organization]
+      properties:
+        principal:
+          type: string
+          description: The id of the caller.
+        organization:
+          type: object
+          description: The Organization of the route.
+          additionalProperties: false
+          required: [id, slug]
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: The id of the Organization.
+            slug:
+              type: string
+              description: The slug of the Organization.
+    EchoRequest:
+      type: object
+      description: The message to repeat.
+      additionalProperties: false
+      required: [message]
+      properties:
+        message:
+          type: string
+          description: The text to repeat, one to two hundred characters.
+          minLength: 1
+          maxLength: 200
+    Echo:
+      type: object
+      description: The message that was sent.
+      additionalProperties: false
+      required: [message, organization, principal]
+      properties:
+        message:
+          type: string
+          description: The text that was sent.
+        organization:
+          type: string
+          description: The slug of the Organization.
+        principal:
+          type: string
+          description: The id of the caller.

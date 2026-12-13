@@ -1,0 +1,83 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+)
+
+type healthOut struct {
+	Status string `json:"status"`
+}
+
+// registerAll binds the handlers of the core operations and then the handlers of every module.
+func registerAll(reg *Registry, cfg Config, doc *contract.Document) error {
+	if err := registerCore(reg, cfg, doc); err != nil {
+		return err
+	}
+	for _, m := range cfg.Modules {
+		if err := m.Register(reg); err != nil {
+			return fmt.Errorf("%w: module %s: %w", ErrConfig, m.Name(), err)
+		}
+	}
+	return nil
+}
+
+func registerCore(reg *Registry, cfg Config, doc *contract.Document) error {
+	text, err := doc.JSON()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+	health := func(context.Context, *Call, None) (healthOut, error) { return healthOut{Status: "ok"}, nil }
+	cache := &readyCache{}
+	ready := func(ctx context.Context, _ *Call, _ None) (healthOut, error) {
+		return cache.answer(ctx, cfg)
+	}
+	document := func(context.Context, *Call, None) (json.RawMessage, error) { return json.RawMessage(text), nil }
+	for _, step := range []error{
+		Handle(reg, "getHealth", health),
+		Handle(reg, "getReadiness", ready),
+		Handle(reg, "getContract", document),
+	} {
+		if step != nil {
+			return fmt.Errorf("%w: %w", ErrConfig, step)
+		}
+	}
+	return nil
+}
+
+// readyCache keeps the answer of the readiness check for Config.ReadyCacheFor, and lets one request at a time ask: a probe, or
+// an attacker, cannot turn the check into load on the database. The liveness route asks nothing at all.
+type readyCache struct {
+	mu    sync.Mutex
+	valid bool
+	at    time.Time
+	ok    bool
+}
+
+func (c *readyCache) answer(ctx context.Context, cfg Config) (healthOut, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.valid || cfg.Clock.Since(c.at) >= cfg.ReadyCacheFor {
+		c.valid, c.at, c.ok = true, cfg.Clock.Now(), runReady(ctx, cfg)
+	}
+	if !c.ok {
+		return healthOut{}, NewError("unavailable", "The server is not ready.").WithRetryAfter(1)
+	}
+	return healthOut{Status: "ok"}, nil
+}
+
+func runReady(ctx context.Context, cfg Config) bool {
+	for _, c := range cfg.Ready {
+		if err := c.Check(ctx); err != nil {
+			cfg.Logger.LogAttrs(ctx, slog.LevelWarn, "not ready", slog.String("check", c.Name), slog.Any("error", err))
+			return false
+		}
+	}
+	return true
+}

@@ -32,3 +32,7 @@ SELECT pg_sleep(sqlc.arg(seconds)::float8);
 -- Moves a row to another Organization: what a hostile or mistaken statement could try. The database refuses it.
 UPDATE fixture.widgets SET org_id = @to_org WHERE org_id = @org_id AND id = @id
 RETURNING *;
+
+-- name: DeleteWidget :execrows
+-- Removes a widget of the Organization and says how many rows went: none when there is no such widget.
+DELETE FROM fixture.widgets WHERE org_id = @org_id AND id = @id;

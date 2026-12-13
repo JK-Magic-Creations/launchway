@@ -1,0 +1,145 @@
+package api
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// Error is a problem a handler or the framework answers with: a code of the contract's catalogue, a sentence that holds no
+// internal detail, and where a request did not fit, the violations. The framework turns it into a problem document
+// (RFC 9457) whose status is the code's status in the catalogue.
+type Error struct {
+	code       string
+	detail     string
+	violations []contract.Violation
+	retryAfter int
+	cause      error
+}
+
+// NewError makes an Error. The code must be in the catalogue of the contract (and declared by the operation, or universal):
+// an Error with any other code is answered as internal_error and logged. The detail is sent to the caller, so it must say
+// nothing about the inside of the server.
+func NewError(code, detail string) *Error { return &Error{code: code, detail: detail} }
+
+// WithCause records the error that led to this one. The cause is logged and never sent.
+func (e *Error) WithCause(cause error) *Error {
+	out := *e
+	out.cause = cause
+	return &out
+}
+
+// WithViolations adds the places where a request did not fit.
+func (e *Error) WithViolations(v []contract.Violation) *Error {
+	out := *e
+	out.violations = v
+	return &out
+}
+
+// WithRetryAfter sets the Retry-After header, in seconds.
+func (e *Error) WithRetryAfter(seconds int) *Error {
+	out := *e
+	out.retryAfter = seconds
+	return &out
+}
+
+// Code is the code of the catalogue.
+func (e *Error) Code() string { return e.code }
+
+// Error describes the problem for a log, with its cause.
+func (e *Error) Error() string {
+	if e.cause != nil {
+		return "api: " + e.code + ": " + e.detail + ": " + e.cause.Error()
+	}
+	return "api: " + e.code + ": " + e.detail
+}
+
+// Unwrap returns the cause.
+func (e *Error) Unwrap() error { return e.cause }
+
+// ErrUnauthenticated is what an Authenticator returns when the caller sent no credential or one that is not accepted.
+var ErrUnauthenticated = errors.New("api: not authenticated")
+
+// errAuthenticatorPrincipal is the cause of a request whose authenticator returned a principal the ledger cannot name (no id, an
+// unknown kind or way in, or the system).
+var errAuthenticatorPrincipal = errors.New("api: the authenticator returned a principal the ledger cannot name")
+
+// ErrDenied is what an Authorizer returns when the caller may not do what it asked.
+var ErrDenied = errors.New("api: not allowed")
+
+// notFound is the one answer for a route, an Organization or an object that is not there or that the caller may not know about.
+func notFound() *Error {
+	return NewError("not_found", "There is no such route, Organization or object.")
+}
+
+func internal() *Error {
+	return NewError("internal_error", "The server failed. Quote the request id when you report it.")
+}
+
+func badRequest(detail string, violations []contract.Violation) *Error {
+	return NewError("invalid_request", detail).WithViolations(violations)
+}
+
+// asProblem turns any error a handler or the data layer returned into the Error the caller sees. An Error is returned as it
+// is; the errors of the tenancy part and the data layer are mapped to their codes; anything else is an internal error, whose
+// text is logged and never sent. A handler may return the three errors the pipeline itself maps: ErrDenied (a decision the
+// handler found at the object, which is not_found inside an Organization, as everywhere in it, and forbidden outside one),
+// ErrUnauthenticated (a credential that no longer holds: unauthenticated) and ErrCursor (invalid_cursor). They are client
+// answers, so a handler that returns them is not reported as a failure of the server.
+func asProblem(err error, inOrg bool) *Error {
+	var apiErr *Error
+	if errors.As(err, &apiErr) {
+		return apiErr
+	}
+	switch {
+	case errors.Is(err, ErrDenied) && inOrg:
+		return notFound().WithCause(err)
+	case errors.Is(err, ErrDenied):
+		return NewError("forbidden", "You may not do this.").WithCause(err)
+	case errors.Is(err, ErrUnauthenticated):
+		return NewError("unauthenticated", "A valid credential is required.").WithCause(err)
+	case errors.Is(err, ErrCursor):
+		return NewError("invalid_cursor", "The cursor is not valid for this list. Start again from the first page.").WithCause(err)
+	}
+	if mapped := mapTenancy(err); mapped != nil {
+		return mapped.WithCause(err)
+	}
+	if mapped := mapData(err); mapped != nil {
+		return mapped.WithCause(err)
+	}
+	return internal().WithCause(err)
+}
+
+func mapTenancy(err error) *Error {
+	switch {
+	case errors.Is(err, tenancy.ErrNotFound), errors.Is(err, tenancy.ErrNotHere), tenancy.IsNoRows(err):
+		return notFound()
+	case errors.Is(err, tenancy.ErrSuspended):
+		return NewError("organization_suspended", "The Organization is suspended: it can be read and not changed.")
+	case errors.Is(err, tenancy.ErrGone):
+		return NewError("gone", "The Organization is being deleted or is deleted.")
+	case errors.Is(err, tenancy.ErrConflict), errors.Is(err, tenancy.ErrInvalidState):
+		return NewError("conflict", "The request conflicts with the current state. Read the object again.")
+	case tenancy.IsDuplicate(err):
+		return NewError("already_exists", "An object with the same unique name already exists.")
+	case tenancy.IsRefusedValue(err):
+		return NewError("unprocessable", "A rule of the object refuses these values.")
+	}
+	return nil
+}
+
+func mapData(err error) *Error {
+	switch {
+	case tenancy.IsConflicting(err):
+		return NewError("conflict", "The request conflicts with a concurrent change. Read the object again.")
+	case tenancy.IsBusy(err):
+		return NewError("unavailable", "The server is busy. Try again.").WithRetryAfter(1)
+	case tenancy.IsTimeout(err), errors.Is(err, context.DeadlineExceeded):
+		return NewError("timeout", "The request took too long. The change may still complete.")
+	case tenancy.IsOutcomeUnknown(err):
+		return NewError("outcome_unknown", "The change may or may not have been made. Read before you try again.")
+	}
+	return nil
+}

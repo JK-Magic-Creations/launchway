@@ -1,0 +1,336 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+)
+
+// maxPath is the longest path the server looks at.
+const maxPath = 2048
+
+// reqState is what the server knows about one request while it is served.
+type reqState struct {
+	id     string
+	method string
+	start  time.Time
+	route  *route
+	// mu guards principal and org: a step that the request has already given up on may still be finishing.
+	mu          sync.Mutex
+	principal   string
+	org         string
+	undeclared  string
+	writeFailed bool
+	// streamReason is why a stream ended, for the log.
+	streamReason string
+	// hold is what the request holds against the caps on streams; respond gives it back on every path out.
+	hold *slotHold
+	// flight holds what the request is counted against in the caps on requests being served.
+	flight *slotHold
+	// addr is the network address of the client.
+	addr string
+	// rate is the limit the request is nearest to using up, as the limiter said, for the RateLimit headers.
+	rate RateDecision
+}
+
+// noteRate keeps the decision of the limit nearest to being used up, so the answer tells the caller about the one that will
+// refuse it first.
+func (rq *reqState) noteRate(d RateDecision) {
+	if d.Limit <= 0 {
+		return
+	}
+	rq.mu.Lock()
+	defer rq.mu.Unlock()
+	if rq.rate.Limit == 0 || d.Remaining < rq.rate.Remaining {
+		rq.rate = d
+	}
+}
+
+// rateNow reads the decision noted for the request.
+func (rq *reqState) rateNow() RateDecision {
+	rq.mu.Lock()
+	defer rq.mu.Unlock()
+	return rq.rate
+}
+
+func (rq *reqState) setPrincipal(id string) {
+	rq.mu.Lock()
+	rq.principal = id
+	rq.mu.Unlock()
+}
+
+func (rq *reqState) setOrg(id string) {
+	rq.mu.Lock()
+	rq.org = id
+	rq.mu.Unlock()
+}
+
+func (rq *reqState) who() (principal, org string) {
+	rq.mu.Lock()
+	defer rq.mu.Unlock()
+	return rq.principal, rq.org
+}
+
+func requestIDPattern() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9._-]{8,64}$`) }
+
+// requestID takes the id the caller sent when it is plain, and makes one when it is not (or absent): an id from outside is
+// copied into logs and headers, so only a safe form is kept.
+func requestID(r *http.Request) string {
+	if v := r.Header.Get("X-Request-Id"); requestIDPattern().MatchString(v) {
+		return v
+	}
+	return uuid.NewString()
+}
+
+// ServeHTTP serves one request. The order is fixed, and documented in the package documentation: request id, route, size
+// check, then a task that runs authentication, rate limits, parameters, Organization, authorization, the body, idempotency and
+// the handler under the class's timeout and a recover; then the answer is written once, logged, counted and audited.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	rq := &reqState{id: requestID(r), method: r.Method, start: s.cfg.Clock.Now(), hold: &slotHold{}, flight: &slotHold{}}
+	resp := s.respond(w, r, rq)
+	resp.write(w, rq, s.doc.ResponseHeaders())
+	s.after(r, rq, resp)
+}
+
+// respond makes the answer for a request.
+func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *response {
+	defer rq.flight.Release()
+	rc := http.NewResponseController(w)
+	rt, values, refusal := s.admit(rc, r, rq)
+	if refusal != nil {
+		return refusal
+	}
+	defer rq.hold.Abandon()
+	ctx, cancel := context.WithTimeout(r.Context(), rt.timeout)
+	defer cancel()
+	s.setDeadlines(ctx, rc, rt)
+	var resp *response
+	task := spawn.Go(ctx, "api-request", func(ctx context.Context) error {
+		resp = s.pipeline(ctx, r, rq, values)
+		return nil
+	})
+	err := task.Wait(ctx)
+	var panicked *spawn.PanicError
+	switch {
+	case err == nil && resp.accepted != nil:
+		return s.stream(w, r, rq, resp.accepted)
+	case err == nil:
+		return resp
+	case errors.As(err, &panicked):
+		s.cfg.Logger.LogAttrs(ctx, slog.LevelError, "handler panicked", slog.String("request_id", rq.id), slog.String("operation", rt.op.ID), slog.String("stack", string(panicked.Stack)))
+		return s.problem(rq, internal())
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return s.problem(rq, NewError("timeout", "The request took too long. The change may still complete."))
+	}
+	// The connection ended before the request did (the client left, or the read deadline of a slow one passed): nobody is
+	// left to read the answer, and the log says what happened.
+	return s.problem(rq, NewError("request_timeout", "The request was not completed."))
+}
+
+// admit does what is done before a request has its time: it names the client's address, counts it against the limit of that
+// address (nobody is known yet), finds the route, checks the size the client announced and counts the request against the cap on
+// requests being served. A refusal is the answer.
+func (s *Server) admit(rc *http.ResponseController, r *http.Request, rq *reqState) (*route, map[string]string, *response) {
+	rq.addr = s.clientAddress(r)
+	if dl, ok := deadlineIn(r.Context(), writeTimeout); ok {
+		if err := rc.SetWriteDeadline(dl); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			s.cfg.Logger.LogAttrs(r.Context(), slog.LevelDebug, "write deadline", slog.Any("error", err))
+		}
+	}
+	rt, values, merr := s.match(r)
+	if merr != nil {
+		if refused := s.addressRefusal(r.Context(), rq); refused != nil {
+			return nil, nil, refused
+		}
+		return nil, nil, s.matchProblem(rq, merr)
+	}
+	rq.route = rt
+	// Nobody is known yet, so what a route that needs no credential gets is counted against the address. A route that needs
+	// one is counted against its caller once the credential is accepted, and against the address only when it is not.
+	if rt.op.Auth == "none" {
+		if refused := s.addressRefusal(r.Context(), rq); refused != nil {
+			return nil, nil, refused
+		}
+	}
+	if r.ContentLength > rt.class.MaxBodyBytes {
+		return nil, nil, s.problem(rq, NewError("payload_too_large", "The body is larger than this route allows."))
+	}
+	if rt.op.Auth != "none" {
+		release, ok := s.flight.enter("")
+		if !ok {
+			return nil, nil, s.problem(rq, NewError("unavailable", "The server is busy. Try again.").WithRetryAfter(1))
+		}
+		rq.flight.add(release)
+	}
+	return rt, values, nil
+}
+
+// addressRefusal counts a request that is from nobody known against its network address and answers 429 when the address has
+// made too many.
+func (s *Server) addressRefusal(ctx context.Context, rq *reqState) *response {
+	d := s.cfg.Limiter.Allow(ctx, RateKey{Address: rq.addr})
+	rq.noteRate(d)
+	if d.Allowed {
+		return nil
+	}
+	return s.problem(rq, NewError("rate_limited", "Too many requests from this address. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds())+1))
+}
+
+// setDeadlines gives the connection the times of the route: the body must arrive before the answer is due, so a slow client is
+// told it was too slow (408) and not that the server was; an ordinary answer must be written within its class's time and a margin.
+func (s *Server) setDeadlines(ctx context.Context, rc *http.ResponseController, rt *route) {
+	dl, ok := ctx.Deadline()
+	if !ok {
+		return
+	}
+	if err := rc.SetReadDeadline(dl.Add(-rt.timeout / 4)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		s.cfg.Logger.LogAttrs(ctx, slog.LevelDebug, "read deadline", slog.Any("error", err))
+	}
+	if rt.stream != nil {
+		return
+	}
+	if err := rc.SetWriteDeadline(dl.Add(writeMargin)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		s.cfg.Logger.LogAttrs(ctx, slog.LevelDebug, "write deadline", slog.Any("error", err))
+	}
+}
+
+// matchError is why a request matched no route.
+type matchError struct {
+	status  int
+	allowed []string
+}
+
+func (s *Server) matchProblem(rq *reqState, m *matchError) *response {
+	switch m.status {
+	case http.StatusBadRequest:
+		return s.problem(rq, badRequest("The path is not valid.", nil))
+	case http.StatusMethodNotAllowed:
+		resp := s.problem(rq, NewError("method_not_allowed", "This route does not take this method."))
+		resp.allow = joinMethods(m.allowed)
+		return resp
+	}
+	return s.problem(rq, notFound())
+}
+
+// match finds the route of a request from the escaped path: segment by segment, so an encoded slash is part of a value and
+// never a separator, and nothing is cleaned, redirected or decoded twice. A segment that decodes to a slash, a backslash or a
+// control character is refused.
+func (s *Server) match(r *http.Request) (*route, map[string]string, *matchError) {
+	raw := r.URL.EscapedPath()
+	if len(raw) > maxPath || !strings.HasPrefix(raw, "/") {
+		return nil, nil, &matchError{status: http.StatusBadRequest}
+	}
+	parts := strings.Split(raw[1:], "/")
+	decoded := make([]string, len(parts))
+	for i, p := range parts {
+		d, err := url.PathUnescape(p)
+		if err != nil || strings.ContainsAny(d, "/\\") || hasControl(d) {
+			return nil, nil, &matchError{status: http.StatusBadRequest}
+		}
+		decoded[i] = d
+	}
+	var allowed []string
+	for _, rt := range s.routes[len(decoded)] {
+		values, ok := fit(rt, decoded)
+		if !ok {
+			continue
+		}
+		if rt.op.Method == r.Method {
+			return rt, values, nil
+		}
+		allowed = append(allowed, rt.op.Method)
+	}
+	if len(allowed) > 0 {
+		sort.Strings(allowed)
+		return nil, nil, &matchError{status: http.StatusMethodNotAllowed, allowed: allowed}
+	}
+	return nil, nil, &matchError{status: http.StatusNotFound}
+}
+
+func hasControl(s string) bool {
+	for _, c := range s {
+		if c < 0x20 || c == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+func fit(rt *route, parts []string) (map[string]string, bool) {
+	values := map[string]string{}
+	for i, seg := range rt.segs {
+		switch {
+		case seg.Param && parts[i] != "":
+			values[seg.Text] = parts[i]
+		case !seg.Param && seg.Text == parts[i]:
+		default:
+			return nil, false
+		}
+	}
+	return values, true
+}
+
+// after logs, counts and audits a request that has been answered.
+func (s *Server) after(r *http.Request, rq *reqState, resp *response) {
+	elapsed := s.cfg.Clock.Since(rq.start)
+	opID := ""
+	if rq.route != nil {
+		opID = rq.route.op.ID
+	}
+	level := slog.LevelInfo
+	switch {
+	case resp.status >= 500:
+		level = slog.LevelError
+	case opID == "getHealth" || opID == "getReadiness":
+		level = slog.LevelDebug
+	}
+	who, org := rq.who()
+	attrs := []slog.Attr{
+		slog.String("request_id", rq.id), slog.String("method", rq.method), slog.String("operation", opID),
+		slog.Int("status", resp.status), slog.Duration("duration", elapsed), slog.Int("bytes", len(resp.body)),
+		slog.String("principal", who), slog.String("organization", org),
+	}
+	if resp.problem != nil {
+		attrs = append(attrs, slog.String("code", resp.problem.code), slog.Any("error", resp.problem))
+	}
+	if rq.undeclared != "" {
+		attrs = append(attrs, slog.String("undeclared_code", rq.undeclared))
+	}
+	if rq.streamReason != "" {
+		attrs = append(attrs, slog.String("stream_reason", rq.streamReason))
+	}
+	if rq.writeFailed {
+		attrs = append(attrs, slog.Bool("write_failed", true))
+	}
+	s.cfg.Logger.LogAttrs(r.Context(), level, "request", attrs...)
+	s.cfg.Metrics.ObserveRequest(RequestObservation{OperationID: opID, Method: rq.method, Status: resp.status, Duration: elapsed, ResponseBytes: len(resp.body)})
+	if safeMethod(rq.method) || resp.streamed {
+		return
+	}
+	outcome := "succeeded"
+	switch {
+	case resp.status >= 500:
+		outcome = "failed"
+	case resp.status >= 400:
+		outcome = "rejected"
+	}
+	rec := AuditRecord{RequestID: rq.id, OperationID: opID, Method: rq.method, Principal: who, Organization: org, Outcome: outcome, Status: resp.status, At: s.cfg.Clock.Now()}
+	if err := s.cfg.Auditor.Record(r.Context(), rec); err != nil {
+		s.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "audit failed", slog.String("request_id", rq.id), slog.Any("error", err))
+	}
+}
+
+func safeMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
+}

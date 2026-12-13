@@ -1,0 +1,220 @@
+package api
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// Principal is who a request was made by, as the identity part verified it. ID is the uuid the identity part gives the caller,
+// never a name or an address: the ledger, the idempotency keys and the rate limiter use it to tell callers apart. Kind and Via
+// say what sort of caller it is and how it came in, in the words of the ledger (entry.ActorKind and the entry.Via constants);
+// OnBehalfOf and TokenRef are what the ledger keeps of an agent's person and of the credential used, when there are such.
+type Principal struct {
+	ID   uuid.UUID
+	Kind entry.ActorKind
+	Via  string
+	// OnBehalfOf is the person an agent or a service acted for; TokenRef the id of the credential, never its value.
+	OnBehalfOf, TokenRef uuid.UUID
+	// Organization is the id of the one Organization the credential is bound to (an Organization's token, say); empty when it is
+	// bound to none. The server refuses a request for another Organization with the answer for an Organization that does not
+	// exist, whatever the Authorizer would say, unless Operator is set.
+	Organization string
+	// Operator says the identity part has marked the caller as one that may act in every Organization its policy lets it
+	// (a person of the platform's operator, not a token of one Organization). Only it lifts the binding above.
+	Operator bool
+}
+
+// actor is the principal as the ledger names it.
+func (p Principal) actor() entry.Actor {
+	return entry.Actor{Kind: p.Kind, Ref: p.ID, OnBehalfOf: p.OnBehalfOf, Via: p.Via, TokenRef: p.TokenRef}
+}
+
+// valid says whether the ledger can name the principal: an id, a kind of actor that is not the system, and a known way in. An
+// authenticator that returns anything else is at fault, and the request is not served.
+func (p Principal) valid() bool {
+	return p.ID != uuid.Nil && p.Kind != entry.ActorSystem && slices.Contains(entry.Actors(), p.Kind) && slices.Contains(entry.Vias(), p.Via)
+}
+
+// boundElsewhere says whether the credential is bound to an Organization other than org and is not an operator's.
+func (p Principal) boundElsewhere(org tenancy.Organization) bool {
+	return p.Organization != "" && !p.Operator && p.Organization != org.ID().String()
+}
+
+// IsZero says whether there is no principal.
+func (p Principal) IsZero() bool { return p.ID == uuid.Nil }
+
+// Authenticator turns the credentials of a request into a Principal. It returns ErrUnauthenticated (or wraps it) when there
+// is none or it is not accepted; any other error is a failure of the authenticator and is answered as unavailable. It must
+// not read the body. The real authenticators come with the identity part.
+type Authenticator interface {
+	Authenticate(ctx context.Context, r *http.Request) (Principal, error)
+}
+
+// refuseAll is the authenticator a server has when none is configured: nobody is let in.
+type refuseAll struct{}
+
+func (refuseAll) Authenticate(context.Context, *http.Request) (Principal, error) {
+	return Principal{}, ErrUnauthenticated
+}
+
+// RefuseAll is the Authenticator a server without one gets: every request that needs authentication is refused. The server
+// is never open by default.
+func RefuseAll() Authenticator { return refuseAll{} }
+
+// AuthzRequest is what an Authorizer judges.
+type AuthzRequest struct {
+	// Principal is the verified caller.
+	Principal Principal
+	// OperationID and Method name what is asked.
+	OperationID string
+	Method      string
+	// Organization is the Organization the route is for. For a route that is not inside an Organization it is the zero
+	// value; so it is when the Organization named in the path does not exist, and the server then refuses whatever the
+	// Authorizer answers, so that a missing Organization and one the caller may not use are one answer.
+	Organization tenancy.Organization
+}
+
+// Authorizer decides whether a principal may do what it asks. It returns nil to allow, ErrDenied (or an error that wraps it)
+// to refuse; any other error is a failure of the authorizer and is answered as unavailable.
+type Authorizer interface {
+	Authorize(ctx context.Context, req AuthzRequest) error
+}
+
+type denyAll struct{}
+
+func (denyAll) Authorize(context.Context, AuthzRequest) error { return ErrDenied }
+
+// DenyAll is the Authorizer a server without one gets: nothing is allowed.
+func DenyAll() Authorizer { return denyAll{} }
+
+// RateKey says whose requests a RateLimiter counts: a caller (Organization empty) or an Organization (all of its callers).
+type RateKey struct {
+	Caller       string
+	Organization string
+	// Address is a network address (see Config.TrustedProxies): the key of a request nobody has been identified for. With
+	// Failed it counts the requests of that address whose credentials were refused: those of one Credential (a short
+	// fingerprint of what the request sent, so a bad client is told apart from the others behind its address), or, with no
+	// Credential, all of them together.
+	Address    string
+	Failed     bool
+	Credential string
+	// Peek asks without spending: the answer is what a request would get, and nothing is counted.
+	Peek bool
+}
+
+// RateDecision is a RateLimiter's answer.
+type RateDecision struct {
+	// Allowed says the request may go on.
+	Allowed bool
+	// RetryAfter says how long until a request of the key is likely to be allowed.
+	RetryAfter time.Duration
+	// Limit is the burst of the limit the decision was made against, Remaining how many more requests it allows now (0 for a
+	// refusal) and Reset how long until it has recovered all its burst. The server sends them as RateLimit-Limit,
+	// RateLimit-Remaining and RateLimit-Reset. A limiter that does not say (a Limit of zero) causes no header to be sent.
+	Limit, Remaining int
+	Reset            time.Duration
+}
+
+// RateLimiter decides whether a request may go on. The server asks twice: once for the caller, as soon as it is known, and
+// once for the Organization, after the caller is known to be allowed to use it. NewTokenBucket is the default and counts in
+// the memory of one server: with several servers the limits are per server.
+type RateLimiter interface {
+	Allow(ctx context.Context, key RateKey) RateDecision
+}
+
+// StreamLimiter is the part of the rate-limit hook that caps streams: how many a caller, and all the callers of an Organization
+// together, may hold open at once. The server asks for the caller (RateKey with no Organization) and then for the Organization,
+// and calls the release function when the stream ends. A RateLimiter that does not implement it puts no cap on streams.
+// NewTokenBucket does, in the memory of one server.
+type StreamLimiter interface {
+	AcquireStream(ctx context.Context, key RateKey) (release func(), d RateDecision)
+}
+
+// AuditRecord says that a request that changes something was made: who, for which Organization, which operation, how it
+// ended, and the request id. It holds no body, no header and no value of the request.
+type AuditRecord struct {
+	RequestID   string
+	OperationID string
+	Method      string
+	// Principal is the id of the caller, empty when there was none.
+	Principal string
+	// Organization is the id of the Organization, empty when the route is not inside one or the Organization was not found.
+	Organization string
+	// Outcome is "succeeded" (a 2xx or 3xx status), "rejected" (a 4xx) or "failed" (a 5xx).
+	Outcome string
+	Status  int
+	At      time.Time
+	// Phase is "" for an ordinary request, and "open" or "close" for the two records of a stream.
+	Phase string
+	// Reason says why a stream ended (one of the Reason constants); it is set on the "close" record only.
+	Reason string
+	// Duration is how long a stream was open; it is set on the "close" record only.
+	Duration time.Duration
+}
+
+// Auditor receives one AuditRecord for every request whose method can change something, and two for every stream (when it opens
+// and when it closes), after the answer is written. It is a feed for a log line and for metrics, not the record of a change: that
+// is the ledger entry the server writes through Config.Recorder in the transaction of the change, which commits with it or not at
+// all. The context of the close record of a stream whose client has left is already done. An error is logged; the request has
+// already been answered. LogAuditor is the default.
+type Auditor interface {
+	Record(ctx context.Context, rec AuditRecord) error
+}
+
+type logAuditor struct{ log *slog.Logger }
+
+func (a logAuditor) Record(ctx context.Context, rec AuditRecord) error {
+	a.log.LogAttrs(ctx, slog.LevelInfo, "audit",
+		slog.String("request_id", rec.RequestID), slog.String("operation", rec.OperationID), slog.String("method", rec.Method),
+		slog.String("principal", rec.Principal), slog.String("organization", rec.Organization),
+		slog.String("outcome", rec.Outcome), slog.Int("status", rec.Status),
+		slog.String("phase", rec.Phase), slog.String("reason", rec.Reason), slog.Duration("duration", rec.Duration))
+	return nil
+}
+
+// LogAuditor writes each record to the structured log. It is the default.
+func LogAuditor(log *slog.Logger) Auditor { return logAuditor{log: log} }
+
+// RequestObservation is what a Metrics hook is told about a finished request.
+type RequestObservation struct {
+	// OperationID is empty when no route matched.
+	OperationID string
+	Method      string
+	Status      int
+	Duration    time.Duration
+	// ResponseBytes is the size of the body that was sent.
+	ResponseBytes int
+}
+
+// Metrics receives one observation per request. It must not block. The default does nothing.
+type Metrics interface {
+	ObserveRequest(obs RequestObservation)
+	// ObserveStreamLeak says that the handler of a stream did not return within Config.StreamGrace of the stream ending.
+	ObserveStreamLeak(operationID string)
+	// ObserveDenial says what became of a denial inside an Organization, or of a window's count of them (see DeniedIndividually).
+	ObserveDenial(what DenialRecord)
+}
+
+type noMetrics struct{}
+
+func (noMetrics) ObserveRequest(RequestObservation) {}
+
+func (noMetrics) ObserveStreamLeak(string) {}
+
+func (noMetrics) ObserveDenial(DenialRecord) {}
+
+// ReadyCheck is one thing the readiness check looks at, such as the database.
+type ReadyCheck struct {
+	// Name is logged when the check fails; it is never sent to the caller.
+	Name string
+	// Check returns an error when the dependency does not answer.
+	Check func(ctx context.Context) error
+}

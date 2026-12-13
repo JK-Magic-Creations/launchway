@@ -1,0 +1,133 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+)
+
+// response is an answer before it is written: the handler and the framework make one, and only the server writes it, once.
+type response struct {
+	status     int
+	body       []byte
+	media      string
+	etag       string
+	location   string
+	allow      string
+	retryAfter int
+	replayed   bool
+	problem    *Error
+	// accepted is set when the request is a stream that passed every check: the server then runs the stream and writes the
+	// answer itself, as events, and streamed is set when it has.
+	accepted *pipe
+	streamed bool
+}
+
+type problemBody struct {
+	Type       string               `json:"type"`
+	Title      string               `json:"title"`
+	Status     int                  `json:"status"`
+	Detail     string               `json:"detail,omitempty"`
+	Code       string               `json:"code"`
+	RequestID  string               `json:"request_id"`
+	Violations []contract.Violation `json:"violations,omitempty"`
+}
+
+// problem makes the answer for an error. An error whose code is not in the catalogue, or is not one the operation may answer
+// (declared or universal), is answered as internal_error: the contract is the list of what the server says.
+func (s *Server) problem(rq *reqState, e *Error) *response {
+	spec, ok := s.doc.ErrorCode(e.code)
+	if ok && rq.route != nil && !spec.Universal && !containsString(rq.route.op.ErrorCodes, e.code) {
+		ok = false
+	}
+	if !ok {
+		rq.undeclared = e.code
+		e = internal().WithCause(e)
+		spec, _ = s.doc.ErrorCode("internal_error")
+	}
+	body, err := json.Marshal(problemBody{
+		Type: "urn:launchway:problem:" + spec.Code, Title: spec.Title, Status: spec.Status, Detail: e.detail,
+		Code: spec.Code, RequestID: rq.id, Violations: e.violations,
+	})
+	if err != nil {
+		body = []byte(`{"type":"urn:launchway:problem:internal_error","title":"Something went wrong","status":500,"code":"internal_error"}`)
+	}
+	return &response{status: spec.Status, body: body, media: "application/problem+json", retryAfter: e.retryAfter, problem: e}
+}
+
+func containsString(list []string, s string) bool {
+	for _, e := range list {
+		if e == s {
+			return true
+		}
+	}
+	return false
+}
+
+// safeHeader says whether a value can be put in a header as it is: visible ASCII and spaces only, so nothing can add a header
+// or split the answer.
+func safeHeader(v string) bool {
+	for i := 0; i < len(v); i++ {
+		if v[i] < 0x20 || v[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+func (resp *response) write(w http.ResponseWriter, rq *reqState, fixed []contract.Header) {
+	if resp.streamed {
+		return
+	}
+	h := w.Header()
+	h.Set("X-Request-Id", rq.id)
+	setFixedHeaders(h, rq, fixed)
+	if resp.etag != "" {
+		h.Set("ETag", resp.etag)
+	}
+	if resp.location != "" {
+		h.Set("Location", resp.location)
+	}
+	if resp.allow != "" {
+		h.Set("Allow", resp.allow)
+	}
+	if resp.retryAfter > 0 {
+		h.Set("Retry-After", strconv.Itoa(resp.retryAfter))
+	}
+	if resp.replayed {
+		h.Set("Idempotency-Replayed", "true")
+	}
+	hasBody := resp.status != http.StatusNoContent && resp.status != http.StatusNotModified && len(resp.body) > 0
+	if hasBody {
+		h.Set("Content-Type", resp.media)
+		h.Set("Content-Length", strconv.Itoa(len(resp.body)))
+	}
+	w.WriteHeader(resp.status)
+	if hasBody && rq.method != http.MethodHead {
+		if _, err := io.Copy(w, bytes.NewReader(resp.body)); err != nil {
+			rq.writeFailed = true
+		}
+	}
+}
+
+// setFixedHeaders sets what every answer carries: the headers the contract declares (x-launchway-headers: nosniff, no-store,
+// frame denial, a content policy, the referrer policy and transport security) and, when the limiter said, the RateLimit headers
+// of the limit that was nearest to being used up.
+func setFixedHeaders(h http.Header, rq *reqState, fixed []contract.Header) {
+	for _, f := range fixed {
+		h.Set(f.Name, f.Value)
+	}
+	if d := rq.rateNow(); d.Limit > 0 {
+		h.Set("RateLimit-Limit", strconv.Itoa(d.Limit))
+		h.Set("RateLimit-Remaining", strconv.Itoa(max(d.Remaining, 0)))
+		h.Set("RateLimit-Reset", strconv.Itoa(int((d.Reset+time.Second-1)/time.Second)))
+	}
+}
+
+func joinMethods(m []string) string { return strings.Join(m, ", ") }

@@ -15,11 +15,11 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 )
 
-// requiredProtected is the least the protected set must name: the gate files, the judge's own files and the
-// documentation of the gates. The judge (scripts/ci/judge.sh) reads the list from quality/rules.json.
+// requiredProtected is the least the protected set must name: the gate files, the judge's own files, the
+// documentation of the gates and the released contract with its approved breaks (the contract gate compares against them). The judge (scripts/ci/judge.sh) reads the list from quality/rules.json.
 var requiredProtected = []string{
 	"Makefile", "scripts/", "tools/", "quality/", ".golangci.yml", ".launchway/", ".gitattributes", ".gitignore",
-	"internal/testlib/", "docs/gates.md", ".github/", "sqlc.yaml", "docs/cspell.json",
+	"internal/testlib/", "docs/gates.md", ".github/", "sqlc.yaml", "docs/cspell.json", "api/released.yaml", "api/approved-breaks.json",
 }
 
 var (

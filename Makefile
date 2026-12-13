@@ -60,7 +60,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check prepush daily judge tools toolchain warm gates generate data-inventory kernel-ci-image fuzz timing bench-jobs fuzz-crypt $(GATES) $(DAILY_GATES)
+.PHONY: help check prepush daily judge tools toolchain warm gates generate data-inventory kernel-ci-image fuzz timing bench-jobs bench-api fuzz-crypt $(GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -78,6 +78,7 @@ help:
 	@echo "make prepush   the same as make check"
 	@echo "make daily     the daily gates, run once a day on main: $(DAILY_GATES)"
 	@echo "make bench-jobs   the absolute figures of the job queue (jobs a second), against the recorded ones; not part of make check"
+	@echo "make bench-api    the benchmarks of the API framework that are too slow for make check (the rate limiter at a million keys)"
 	@echo "make judge     the judge against local main: the gates of main over main's protected files and this change's others"
 	@echo "make tools     install the pinned tools into bin/tools"
 	@echo "make GATE      one gate, for any GATE above"
@@ -237,6 +238,11 @@ timing:
 # figure recorded in kernel/jobs/operate/testdata/bench-figures.txt. It is not a gate: the tests count trips to the database.
 bench-jobs: tools
 	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -bench . -benchtime=1x ./kernel/jobs/operate
+
+# The benchmarks of the API framework that are too slow for the blocking check: the rate limiter at a million keys. They are
+# not a gate; run them before changing the limiter, and compare.
+bench-api: tools
+	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -bench . -benchtime=1x ./kernel/api/
 
 # The long run of the fuzz target of the envelope parser. It is not a gate: a crash it finds is added to testdata/fuzz as a failing input.
 fuzz-crypt: tools

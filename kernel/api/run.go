@@ -1,0 +1,323 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// pipe is the state of one request as it passes the steps of the pipeline.
+type pipe struct {
+	s         *Server
+	r         *http.Request
+	rq        *reqState
+	rt        *route
+	principal Principal
+	values    map[string]string
+	query     map[string]string
+	org       tenancy.Organization
+	scope     tenancy.Scope
+	body      []byte
+	hasBody   bool
+}
+
+// pipeline runs the steps in their fixed order, inside the task that respond runs under the class's timeout. A step that
+// returns an error ends the request with it; the steps after authentication never run for a caller who is not known.
+func (s *Server) pipeline(ctx context.Context, r *http.Request, rq *reqState, pathValues map[string]string) *response {
+	p := &pipe{s: s, r: r, rq: rq, rt: rq.route, values: map[string]string{}, query: map[string]string{}}
+	for k, v := range pathValues {
+		p.values["path:"+k] = v
+	}
+	steps := []func(context.Context) *Error{
+		p.authenticate, p.limitCaller, p.parameters, p.organization, p.limitOrganization, p.readBody, p.checkBody,
+	}
+	if rq.route.stream != nil {
+		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.parameters, p.organization, p.limitOrganization, p.noBody, p.slots}
+	}
+	for _, step := range steps {
+		if e := step(ctx); e != nil {
+			return s.problem(rq, e)
+		}
+	}
+	if rq.route.stream != nil {
+		return &response{status: http.StatusOK, accepted: p}
+	}
+	return p.execute(ctx)
+}
+
+func (p *pipe) authenticate(ctx context.Context) *Error {
+	if p.rt.op.Auth == "none" {
+		return nil
+	}
+	// A credential that was refused too often from this address is not looked at again (the check of a credential is work too),
+	// and neither is any from an address that has had too many refused: the first counts one client, so a bad one does not shut
+	// out the others behind its address; the second is the backstop against guessing with a different credential each time.
+	fingerprint, sent := credentialFingerprint(p.r)
+	pair := RateKey{Address: p.rq.addr, Failed: true, Credential: fingerprint}
+	whole := RateKey{Address: p.rq.addr, Failed: true}
+	peeks := []RateKey{pair, whole}
+	if !sent {
+		// A request that carries no credential is from nobody: its address is asked first, so a flood of them costs no check.
+		peeks = append(peeks, RateKey{Address: p.rq.addr})
+	}
+	for _, k := range peeks {
+		k.Peek = true
+		if d := p.s.cfg.Limiter.Allow(ctx, k); !d.Allowed {
+			return NewError("rate_limited", "Too many credentials were refused. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
+		}
+	}
+	who, err := p.s.cfg.Authenticator.Authenticate(ctx, p.r)
+	switch {
+	case errors.Is(err, ErrUnauthenticated) || err == nil && who.IsZero():
+		if e := p.recordRefusal(ctx, pair, whole); e != nil {
+			return e
+		}
+		// A request that is from nobody is counted against its address like any other.
+		d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr})
+		p.rq.noteRate(d)
+		if !d.Allowed {
+			return NewError("rate_limited", "Too many requests from this address. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
+		}
+		return NewError("unauthenticated", "A valid credential is required.")
+	case err != nil:
+		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(err).WithRetryAfter(1)
+	}
+	if !who.valid() {
+		// The ledger could not name this caller: the authenticator is at fault, and nothing is done in a name nobody can read.
+		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(errAuthenticatorPrincipal).WithRetryAfter(1)
+	}
+	p.principal = who
+	p.rq.setPrincipal(who.ID.String())
+	return nil
+}
+
+// recordRefusal counts a refused credential, and fails closed. The count of the one credential may not be recordable (its table
+// is full of keys that still owe time): then the refusal is still counted, against the backstop of all the refused credentials of
+// the address, which every refusal is counted against anyway. If even that cannot be recorded, or the address is over it, the
+// attempt is answered with the retryable limit error and not as a plain refusal that would leave no trace.
+func (p *pipe) recordRefusal(ctx context.Context, pair, whole RateKey) *Error {
+	p.s.cfg.Limiter.Allow(ctx, pair)
+	if d := p.s.cfg.Limiter.Allow(ctx, whole); !d.Allowed {
+		return NewError("rate_limited", "Too many credentials were refused. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
+	}
+	return nil
+}
+
+func (p *pipe) limitCaller(ctx context.Context) *Error {
+	if p.principal.IsZero() {
+		return nil
+	}
+	return p.limit(ctx, RateKey{Caller: p.principal.ID.String()})
+}
+
+func (p *pipe) limitOrganization(ctx context.Context) *Error {
+	if p.org.IsZero() {
+		return nil
+	}
+	if p.rt.stream == nil {
+		release, ok := p.s.flight.enter(p.org.ID().String())
+		if !ok {
+			return NewError("unavailable", "This Organization has too many requests in progress. Try again.").WithRetryAfter(1)
+		}
+		p.rq.flight.add(release)
+	}
+	return p.limit(ctx, RateKey{Caller: p.principal.ID.String(), Organization: p.org.ID().String()})
+}
+
+func (p *pipe) limit(ctx context.Context, key RateKey) *Error {
+	d := p.s.cfg.Limiter.Allow(ctx, key)
+	p.rq.noteRate(d)
+	if d.Allowed {
+		return nil
+	}
+	seconds := int(d.RetryAfter.Seconds()) + 1
+	return NewError("rate_limited", "Too many requests. Try again later.").WithRetryAfter(seconds)
+}
+
+// parameters checks the path, query and header parameters against the contract: each declared one against its schema, a
+// query parameter that is not declared or is sent twice is refused.
+func (p *pipe) parameters(_ context.Context) *Error {
+	if p.rt.op.Concurrency == "etag" && p.r.Header.Get("If-Match") == "" {
+		return NewError("precondition_required", "Send If-Match with the ETag of the version you read.")
+	}
+	q, err := url.ParseQuery(p.r.URL.RawQuery)
+	if err != nil {
+		return badRequest("The query is not valid.", nil)
+	}
+	var bad []contract.Violation
+	for name, vals := range q {
+		if _, ok := p.rt.op.Param("query", name); !ok || len(vals) != 1 {
+			bad = append(bad, contract.Violation{Pointer: name, Message: "is not a parameter of this operation, or is sent twice"})
+			continue
+		}
+		p.query[name] = vals[0]
+	}
+	for _, par := range p.rt.op.Params {
+		bad = append(bad, p.parameter(par)...)
+	}
+	if len(bad) > 0 {
+		sortViolations(bad)
+		return badRequest("A parameter does not fit the contract.", bad)
+	}
+	return nil
+}
+
+func sortViolations(v []contract.Violation) {
+	for i := 1; i < len(v); i++ {
+		for j := i; j > 0 && v[j].Pointer < v[j-1].Pointer; j-- {
+			v[j], v[j-1] = v[j-1], v[j]
+		}
+	}
+}
+
+func (p *pipe) parameter(par contract.Param) []contract.Violation {
+	var raw string
+	var present bool
+	switch par.In {
+	case "path":
+		raw, present = p.values["path:"+par.Name]
+	case "query":
+		raw, present = p.query[par.Name]
+	case "header":
+		raw = p.r.Header.Get(par.Name)
+		present = raw != ""
+		if present {
+			p.values["header:"+strings.ToLower(par.Name)] = raw
+		}
+	}
+	if !present {
+		if par.Required {
+			return []contract.Violation{{Pointer: par.Name, Message: "is required"}}
+		}
+		return nil
+	}
+	if par.In == "query" {
+		p.values["query:"+par.Name] = raw
+	}
+	out := p.s.doc.Validate(par.Schema, typed(par.Schema, raw))
+	for i := range out {
+		out[i].Pointer = par.Name + out[i].Pointer
+	}
+	return out
+}
+
+// typed reads the text of a parameter as the type its schema names, so an integer parameter is checked as a number.
+func typed(schema map[string]any, raw string) any {
+	switch schema["type"] {
+	case "integer", "number":
+		if _, err := strconv.ParseFloat(raw, 64); err == nil {
+			return json.Number(raw)
+		}
+	case "boolean":
+		if b, err := strconv.ParseBool(raw); err == nil && (raw == "true" || raw == "false") {
+			return b
+		}
+	}
+	return raw
+}
+
+// organization finds the Organization of the route and asks the Authorizer. A missing Organization, one in another cell and one
+// the caller may not use are one answer, not_found, and the work done is the same in every case: one lookup and one question to
+// the Authorizer.
+func (p *pipe) organization(ctx context.Context) *Error {
+	op := p.rt.op
+	if op.Scope != "organization" {
+		return p.authorize(ctx, tenancy.Organization{}, false)
+	}
+	org, err := p.s.cfg.Organizations.Organization(ctx, p.values["path:organization"])
+	if err != nil && !errors.Is(err, tenancy.ErrNotFound) && !errors.Is(err, tenancy.ErrNotHere) {
+		return asProblem(err, false)
+	}
+	if err != nil {
+		org = tenancy.Organization{}
+	}
+	if e := p.authorize(ctx, org, true); e != nil {
+		return e
+	}
+	if p.rt.stream != nil && org.State() != tenancy.Active {
+		return NewError("organization_suspended", "The Organization is not active, so nothing can be streamed from it.")
+	}
+	p.org, p.scope = org, p.s.cfg.Organizations.Scope(org)
+	p.rq.setOrg(org.ID().String())
+	p.values["org"] = org.ID().String()
+	return nil
+}
+
+func (p *pipe) authorize(ctx context.Context, org tenancy.Organization, inOrg bool) *Error {
+	if p.rt.op.Auth == "none" {
+		return nil
+	}
+	err := p.s.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Organization: org})
+	denied := errors.Is(err, ErrDenied) || (inOrg && (org.IsZero() || p.principal.boundElsewhere(org)))
+	switch {
+	case err != nil && !errors.Is(err, ErrDenied):
+		return NewError("unavailable", "The request could not be authorised. Try again.").WithCause(err).WithRetryAfter(1)
+	case denied && inOrg:
+		// A denial in an Organization that exists, of a caller the ledger can name, is recorded there; the request only queues it,
+		// so the answer comes after the same work as for an Organization that does not exist.
+		if !org.IsZero() && !p.principal.IsZero() {
+			p.s.denials.offer(denial{scope: p.s.cfg.Organizations.Scope(org), caller: *p.caller(), at: p.s.cfg.Clock.Now()})
+		}
+		return notFound()
+	case denied:
+		return NewError("forbidden", "You may not do this.")
+	}
+	return nil
+}
+
+// readBody reads the body within the class's size, and refuses one on an operation that takes none.
+func (p *pipe) readBody(_ context.Context) *Error {
+	op := p.rt.op
+	limit := p.rt.class.MaxBodyBytes
+	if op.Body == nil {
+		limit = 0
+	}
+	data, err := io.ReadAll(io.LimitReader(p.r.Body, limit+1))
+	var netErr net.Error
+	switch {
+	case errors.As(err, &netErr) && netErr.Timeout():
+		return NewError("request_timeout", "The request was not sent in time.")
+	case err != nil:
+		return badRequest("The body could not be read.", nil).WithCause(err)
+	case int64(len(data)) > limit && op.Body == nil:
+		return badRequest("This operation takes no body.", nil)
+	case int64(len(data)) > limit:
+		return NewError("payload_too_large", "The body is larger than this route allows.")
+	}
+	p.body, p.hasBody = data, len(data) > 0
+	return nil
+}
+
+// checkBody checks the body against the contract: the media type, that it is JSON with no repeated name, and its schema.
+func (p *pipe) checkBody(_ context.Context) *Error {
+	body := p.rt.op.Body
+	if body == nil {
+		return nil
+	}
+	if !p.hasBody {
+		if body.Required {
+			return badRequest("A body is required.", []contract.Violation{{Pointer: "", Message: "is required"}})
+		}
+		return nil
+	}
+	if !isJSONMedia(p.r.Header.Get("Content-Type")) {
+		return NewError("unsupported_media_type", "The body must be application/json.")
+	}
+	value, err := parseJSON(p.body)
+	if err != nil {
+		return badRequest("The body is not valid JSON.", nil).WithCause(err)
+	}
+	if bad := p.s.doc.Validate(body.Schema, value); len(bad) > 0 {
+		return badRequest("The body does not fit the contract.", bad)
+	}
+	return nil
+}

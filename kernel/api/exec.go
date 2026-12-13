@@ -1,0 +1,246 @@
+package api
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/apidb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// IdempotencyTTL is how long the answer to a key is remembered.
+const IdempotencyTTL = 24 * time.Hour
+
+func (p *pipe) newCall() *Call {
+	c := &Call{
+		RequestID: p.rq.id, Principal: p.principal, Operation: p.rt.op, values: p.values,
+		codec: p.s.codec, clk: p.s.cfg.Clock, filter: filterOf(p.query), org: p.values["org"],
+	}
+	if p.rt.op.Scope == "global" && !p.rt.op.Safe() && p.s.cfg.Platform != nil {
+		kind := p.rt.globalKind
+		c.platform = func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+			return p.s.cfg.Platform.Work(ctx, kind, p.caller(), fn)
+		}
+	}
+	return c
+}
+
+// execute runs the handler. A route inside an Organization runs in the transaction the door opens for the Organization of the
+// route (read-only for a safe method), so the handler is handed a bound transaction and has no other way to the database; the
+// idempotency key, when there is one, is claimed and the answer stored in that same transaction, and for a method that can change
+// something the door ends the call in it with one entry of the ledger when the handler changed something.
+func (p *pipe) execute(ctx context.Context) *response {
+	call := p.newCall()
+	if p.rt.op.Scope != "organization" {
+		caller := p.caller()
+		resp, err := p.invoke(door.As(ctx, *caller), &OrgCall{Call: call}, call)
+		if err != nil {
+			return p.s.problem(p.rq, asProblem(err, false))
+		}
+		return resp
+	}
+	var out *response
+	err := door.Org(ctx, p.scope, p.rt.op.Safe(), p.s.cfg.Recorder, p.caller(), func(ctx context.Context, tx tenancy.Tx) (bool, error) {
+		oc := &OrgCall{Call: call, Scope: p.scope, Tx: tx}
+		var rerr error
+		if key, has := p.values["header:idempotency-key"]; has && p.rt.op.Idempotency != "none" {
+			out, rerr = p.withKey(ctx, oc, key)
+		} else {
+			out, rerr = p.invoke(ctx, oc, call)
+		}
+		// A call that succeeded changed something, unless it was a replay, which repeats an answer and changes nothing: the door
+		// ends the call with one entry when this is true and with none when it is false, in the transaction of the change, so no
+		// handler can commit a change without its entry.
+		return rerr == nil && !out.replayed, rerr
+	})
+	if err != nil {
+		// A claim that waited for a concurrent request with the same key and ran out of lock time is a busy server like any other
+		// lock timeout (unavailable, retry); it is never reported as an answer about the key, which cannot be known.
+		return p.s.problem(p.rq, asProblem(err, true))
+	}
+	return out
+}
+
+// invoke calls the handler and makes the answer from what it returned.
+func (p *pipe) invoke(ctx context.Context, oc *OrgCall, call *Call) (*response, error) {
+	value, err := p.rt.bind.run(ctx, oc, p.body, p.hasBody)
+	if err != nil {
+		return nil, err
+	}
+	return p.success(call, value)
+}
+
+func (p *pipe) success(call *Call, value any) (*response, error) {
+	op := p.rt.op
+	status := call.status
+	if status == 0 {
+		status = op.Success()
+	}
+	spec, declared := op.Responses[status]
+	if !declared || status < 200 || status > 299 {
+		return nil, internal().WithCause(fmt.Errorf("the handler of %s answered %d, which the contract does not declare", op.ID, status))
+	}
+	resp := &response{status: status, media: "application/json", etag: call.etag, location: call.location}
+	if !safeHeader(resp.etag) || !safeHeader(resp.location) {
+		return nil, internal().WithCause(errors.New("the handler set a header value that is not plain"))
+	}
+	if status == http.StatusNoContent {
+		return resp, nil
+	}
+	body, err := json.Marshal(value)
+	if err != nil {
+		return nil, internal().WithCause(err)
+	}
+	resp.body = body
+	if !p.s.cfg.UncheckedResponses && spec.Schema != nil {
+		if cerr := p.checkResponse(spec.Schema, body); cerr != nil {
+			return nil, cerr
+		}
+	}
+	if op.Method == http.MethodGet && resp.etag != "" && matchesETag(p.r.Header.Get("If-None-Match"), resp.etag, true) {
+		return &response{status: http.StatusNotModified, etag: resp.etag}, nil
+	}
+	return resp, nil
+}
+
+func (p *pipe) checkResponse(schema map[string]any, body []byte) error {
+	value, err := parseJSON(body)
+	if err != nil {
+		return internal().WithCause(err)
+	}
+	if bad := p.s.doc.Validate(schema, value); len(bad) > 0 {
+		return internal().WithCause(fmt.Errorf("the response of %s does not fit the contract: %s %s", p.rt.op.ID, bad[0].Pointer, bad[0].Message))
+	}
+	return nil
+}
+
+// fingerprint names the request a key was used for: the operation, where it points and what it carries.
+func (p *pipe) fingerprint() string {
+	parts := []string{p.rt.op.ID}
+	var paths []string
+	for k, v := range p.values {
+		if strings.HasPrefix(k, "path:") {
+			paths = append(paths, k+"="+v)
+		}
+	}
+	sort.Strings(paths)
+	parts = append(parts, strings.Join(paths, "&"), fingerprintQuery(p), string(p.body))
+	return hashParts(parts)
+}
+
+func fingerprintQuery(p *pipe) string {
+	var q []string
+	for k, v := range p.query {
+		q = append(q, k+"="+v)
+	}
+	sort.Strings(q)
+	return strings.Join(q, "&")
+}
+
+// storedAnswer is what a key keeps of the first request and its answer, sealed as one value: the fingerprint of the request, so a
+// reuse of the key for another request is told apart, and the answer, so a retry gets it.
+type storedAnswer struct {
+	Fingerprint string `json:"f"`
+	Body        []byte `json:"b,omitempty"`
+	ETag        string `json:"e,omitempty"`
+	Location    string `json:"l,omitempty"`
+}
+
+// withKey runs the handler under an idempotency key, in the transaction of the effect. Expired keys are not removed here (a job
+// does that, see purge.go); a claim takes over the row of an expired key. The key is claimed first: a second request with the
+// same key that arrives while the first is running waits on the claim (the unique index), and when the first commits, finds the
+// key held and replays the stored answer; when it fails, the claim goes with the rollback and the second runs.
+func (p *pipe) withKey(ctx context.Context, oc *OrgCall, key string) (*response, error) {
+	q := apidb.New(oc.Tx)
+	org := p.org.ID()
+	now := p.s.cfg.Clock.Now()
+	hash := p.fingerprint()
+	id, err := newID()
+	if err != nil {
+		return nil, internal().WithCause(err)
+	}
+	_, err = q.ClaimKey(ctx, apidb.ClaimKeyParams{
+		OrgID: org, ID: id, PrincipalRef: p.principal.ID, IdemKey: key, Operation: p.rt.op.ID, Now: now, ExpiresAt: now.Add(IdempotencyTTL),
+	})
+	switch {
+	case err == nil:
+		// The Organization's purge schedule starts with its first key: one insert in this transaction, deduplicated after that.
+		if p.s.cfg.Jobs != nil {
+			if serr := p.s.cfg.Jobs.Subscribe(ctx, oc.Tx, p.scope, PurgeKind); serr != nil {
+				return nil, fmt.Errorf("start the purge of idempotency keys: %w", serr)
+			}
+		}
+		return p.runAndStore(ctx, oc, q, id, hash)
+	case tenancy.IsNoRows(err):
+		return p.replay(ctx, oc.Tx, q, key, hash, now)
+	}
+	return nil, err
+}
+
+func (p *pipe) runAndStore(ctx context.Context, oc *OrgCall, q *apidb.Queries, id uuid.UUID, hash string) (*response, error) {
+	resp, err := p.invoke(ctx, oc, oc.Call)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := json.Marshal(storedAnswer{Fingerprint: hash, Body: resp.body, ETag: resp.etag, Location: resp.location})
+	if err != nil {
+		return nil, internal().WithCause(err)
+	}
+	sealed, err := p.s.cfg.Crypt.Seal(ctx, oc.Tx, p.scope, p.s.answerCol, id, plain)
+	clear(plain)
+	if err != nil {
+		return nil, fmt.Errorf("seal the answer of an idempotency key: %w", err)
+	}
+	if err = q.CompleteKey(ctx, apidb.CompleteKeyParams{OrgID: p.org.ID(), ID: id, Status: clampInt32(resp.status), AnswerSealed: sealed}); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+// replay answers a key that is already held: the first answer when the request is the same, an error when it is not.
+func (p *pipe) replay(ctx context.Context, tx tenancy.Tx, q *apidb.Queries, key, hash string, now time.Time) (*response, error) {
+	row, err := q.GetKey(ctx, apidb.GetKeyParams{OrgID: p.org.ID(), PrincipalRef: p.principal.ID, IdemKey: key, Now: now})
+	if err != nil {
+		return nil, err
+	}
+	if row.Operation != p.rt.op.ID {
+		return nil, reused()
+	}
+	if row.Status == 0 || row.AnswerSealed.IsZero() {
+		return nil, internal().WithCause(errors.New("an idempotency key is held with no answer"))
+	}
+	plain, err := p.s.cfg.Crypt.Open(ctx, tx, p.scope, p.s.answerCol, row.ID, row.AnswerSealed)
+	if err != nil {
+		return nil, fmt.Errorf("open the answer of an idempotency key: %w", err)
+	}
+	var a storedAnswer
+	err = json.Unmarshal(plain, &a)
+	clear(plain)
+	if err != nil {
+		return nil, internal().WithCause(err)
+	}
+	if subtle.ConstantTimeCompare([]byte(a.Fingerprint), []byte(hash)) != 1 {
+		return nil, reused()
+	}
+	return &response{status: int(row.Status), body: a.Body, media: "application/json", etag: a.ETag, location: a.Location, replayed: true}, nil
+}
+
+func reused() *Error {
+	return NewError("idempotency_key_reuse", "This Idempotency-Key was used for a different request.")
+}
+
+// caller says who asked and through what, in the words of the ledger.
+func (p *pipe) caller() *door.Caller {
+	return &door.Caller{Actor: p.principal.actor(), Call: entry.Call{Operation: p.rt.op.ID, Method: p.rt.op.Method, Request: p.rq.id}}
+}

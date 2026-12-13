@@ -48,6 +48,24 @@ func (q *Queries) CreateWidget(ctx context.Context, arg CreateWidgetParams) (Fix
 	return i, err
 }
 
+const deleteWidget = `-- name: DeleteWidget :execrows
+DELETE FROM fixture.widgets WHERE org_id = $1 AND id = $2
+`
+
+type DeleteWidgetParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Removes a widget of the Organization and says how many rows went: none when there is no such widget.
+func (q *Queries) DeleteWidget(ctx context.Context, arg DeleteWidgetParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteWidget, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getWidget = `-- name: GetWidget :one
 SELECT org_id, id, name, state, created_at FROM fixture.widgets WHERE org_id = $1 AND id = $2
 `

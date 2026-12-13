@@ -1,0 +1,336 @@
+tags:
+  - name: widgets
+    description: Objects kept in the database, which the tests of the wall use.
+paths:
+  /v1/organizations/{organization}/widgets:
+    get:
+      operationId: listWidgets
+      summary: List the widgets of an Organization
+      description: Returns a page of the widgets of the Organization, in the order asked for, with a cursor for the next page.
+      tags: [widgets]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [name]
+        default-sort: name
+        default-limit: 2
+        max-limit: 5
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most widgets a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [name]
+        - name: state
+          in: query
+          required: false
+          description: Only the widgets in this state.
+          schema:
+            type: string
+            enum: [open, closed]
+      responses:
+        "200":
+          description: A page of widgets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WidgetPage"
+              example:
+                items:
+                  - id: 0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                    name: first
+                    state: open
+                next_cursor: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createWidget
+      summary: Create a widget
+      description: Creates a widget in the Organization. Send an Idempotency-Key to make a retry safe.
+      tags: [widgets]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewWidget"
+            example:
+              name: first
+      responses:
+        "201":
+          description: The widget was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Widget"
+              example:
+                id: 0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                name: first
+                state: open
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/widgets/{widget}:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: widget
+        in: path
+        required: true
+        description: The id of the widget.
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getWidget
+      summary: Read a widget
+      description: Returns the widget with this id, when the Organization has one.
+      tags: [widgets]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found]
+      responses:
+        "200":
+          description: The widget.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Widget"
+              example:
+                id: 0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                name: first
+                state: open
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      operationId: renameWidget
+      summary: Rename a widget
+      description: Changes the name of the widget with this id.
+      tags: [widgets]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewWidget"
+            example:
+              name: renamed
+      responses:
+        "200":
+          description: The widget was renamed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Widget"
+              example:
+                id: 0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                name: renamed
+                state: open
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteWidget
+      summary: Delete a widget
+      description: Removes the widget with this id from the Organization.
+      tags: [widgets]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found]
+      responses:
+        "204":
+          description: The widget was removed.
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/widget-events:
+    get:
+      operationId: watchWidgets
+      summary: Follow the widgets of an Organization as they change
+      description: Opens a stream of events that stays open until the caller leaves, the server shuts down, or the caller's access ends.
+      tags: [widgets]
+      x-launchway-class: stream
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found, rate_limited, unavailable]
+      x-launchway-stream:
+        events: [hello, widget]
+        heartbeat-ms: 1000
+        idle-ms: 5000
+        recheck-ms: 2000
+        write-timeout-ms: 3000
+        buffer-events: 4
+        max-event-bytes: 1024
+        reconnect-ms: 500
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+      responses:
+        "200":
+          description: The stream is open. Events are `hello` once, then `widget` for each change.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Server-sent events.
+              example: "event: hello\ndata: {\"principal\":\"alice\"}\n\n"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/organizations/{organization}/widget-stamps:
+    get:
+      operationId: stampWidgets
+      summary: Open a stream that stamps a widget
+      description: Opens a stream that makes a widget of the Organization as it opens, says so, and stays open; it shows what a stream that changes something leaves behind.
+      tags: [widgets]
+      x-launchway-class: stream
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found, rate_limited, unavailable]
+      x-launchway-stream:
+        events: [stamped]
+        heartbeat-ms: 1000
+        idle-ms: 5000
+        recheck-ms: 2000
+        write-timeout-ms: 3000
+        buffer-events: 4
+        max-event-bytes: 1024
+        reconnect-ms: 500
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+      responses:
+        "200":
+          description: The stream is open. The event is `stamped`, once.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Server-sent events.
+              example: "event: stamped\ndata: {\"name\":\"stamped\"}\n\n"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/widget-pings:
+    post:
+      operationId: pingWidgets
+      summary: Ask the installation to note a ping
+      description: Changes something outside every Organization, to show what a global route that changes something leaves behind.
+      tags: [widgets]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [rate_limited, unavailable]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Ping"
+            example: {}
+      responses:
+        "204":
+          description: The ping was noted.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  schemas:
+    Ping:
+      type: object
+      description: What is sent to note a ping, which is nothing.
+      additionalProperties: false
+    NewWidget:
+      type: object
+      description: What is sent to make or replace a widget.
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: The name of the widget.
+          minLength: 1
+          maxLength: 40
+    Widget:
+      type: object
+      description: A widget.
+      additionalProperties: false
+      required: [id, name, state]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the widget.
+        name:
+          type: string
+          description: The name of the widget.
+        state:
+          type: string
+          description: Whether the widget is open or closed.
+          enum: [open, closed]
+    WidgetPage:
+      type: object
+      description: A page of widgets.
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          description: The widgets of the page.
+          items:
+            $ref: "#/components/schemas/Widget"
+        next_cursor:
+          type: [string, "null"]
+          description: The cursor of the next page, or null on the last page.

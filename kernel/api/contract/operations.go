@@ -1,0 +1,282 @@
+package contract
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Operation is one operation of the contract, as the server serves it.
+type Operation struct {
+	// ID is the operation id, the name a handler is registered under.
+	ID string
+	// Method is the HTTP method, upper case.
+	Method string
+	// Path is the path template, such as /v1/organizations/{organization}/notes/{note}.
+	Path string
+	// Summary and Description are the texts of the explorer.
+	Summary     string
+	Description string
+	// Class names the route class (limits). Scope is "organization" or "global". Auth is "required" or "none".
+	// Idempotency is "none", "optional" or "required". Concurrency is "none" or "etag" (an update that needs If-Match).
+	Class       string
+	Scope       string
+	Auth        string
+	Idempotency string
+	Concurrency string
+	// ErrorCodes are the codes the operation declares, besides the universal ones.
+	ErrorCodes []string
+	// Params are the parameters of the path, the query and the headers.
+	Params []Param
+	// Body is the request body, nil when the operation takes none.
+	Body *Body
+	// Responses are the declared responses, by status.
+	Responses map[int]Response
+	// List is set for an operation that returns a page of a list.
+	List *ListSpec
+	// Stream is set for a long-lived streaming operation (x-launchway-stream); nil for an ordinary request and response.
+	Stream *StreamSpec
+}
+
+// StreamSpec says how a streaming operation is served: a session that stays open and sends events (server-sent events).
+// Every time is in milliseconds and every limit is a count; none is optional, so a stream cannot be declared without them.
+type StreamSpec struct {
+	// Events are the names of the events the stream may send, besides the ones the server itself sends (close, reconnect).
+	Events []string
+	// HeartbeatMS is how long the stream may be quiet before the server sends a comment line, so a dead connection is found.
+	HeartbeatMS int
+	// IdleMS ends a stream whose handler has sent nothing and said nothing (Touch) for this long.
+	IdleMS int
+	// RecheckMS is how often the credential, the Organization and the authorization are checked again.
+	RecheckMS int
+	// WriteTimeoutMS is how long one write to the client may take before the client is disconnected as too slow.
+	WriteTimeoutMS int
+	// BufferEvents is the most events that wait for a slow client; one more disconnects it.
+	BufferEvents int
+	// MaxEventBytes is the largest event data.
+	MaxEventBytes int
+	// ReconnectMS is what a client is told to wait before it reconnects (the SSE retry field).
+	ReconnectMS int
+}
+
+// Param is a parameter of an operation.
+type Param struct {
+	Name     string
+	In       string
+	Required bool
+	Schema   map[string]any
+}
+
+// Body is the request body of an operation (JSON only).
+type Body struct {
+	Required bool
+	Schema   map[string]any
+	Examples []any
+}
+
+// Response is a declared response of an operation.
+type Response struct {
+	Status      int
+	Description string
+	// Schema is nil for a response without a body.
+	Schema   map[string]any
+	Examples []any
+	// Problem says the response is a problem document (application/problem+json).
+	Problem bool
+	// Events says the response is a stream of events (text/event-stream); Schema then describes the text.
+	Events bool
+}
+
+// ListSpec says how an operation pages a list: the sorts it offers and the bounds of a page.
+type ListSpec struct {
+	Sorts        []string
+	DefaultSort  string
+	DefaultLimit int
+	MaxLimit     int
+}
+
+// Success returns the status an operation answers with when nothing is wrong: its lowest 2xx response.
+func (o Operation) Success() int {
+	best := 0
+	for status := range o.Responses {
+		if status >= 200 && status < 300 && (best == 0 || status < best) {
+			best = status
+		}
+	}
+	return best
+}
+
+// Safe says whether the method only reads.
+func (o Operation) Safe() bool {
+	return o.Method == "GET" || o.Method == "HEAD" || o.Method == "OPTIONS"
+}
+
+// Param finds a declared parameter.
+func (o Operation) Param(in, name string) (Param, bool) {
+	for _, p := range o.Params {
+		if p.In == in && p.Name == name {
+			return p, true
+		}
+	}
+	return Param{}, false
+}
+
+// Segments splits the path template into its parts. A part that is a parameter is returned as its name, with param true.
+func (o Operation) Segments() []Segment { return Segments(o.Path) }
+
+// Segment is a part of a path template.
+type Segment struct {
+	Text  string
+	Param bool
+}
+
+// Segments splits a path template such as /v1/things/{id}.
+func Segments(path string) []Segment {
+	var out []Segment
+	for _, part := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
+		if name, ok := strings.CutPrefix(part, "{"); ok && strings.HasSuffix(name, "}") {
+			out = append(out, Segment{Text: strings.TrimSuffix(name, "}"), Param: true})
+			continue
+		}
+		out = append(out, Segment{Text: part})
+	}
+	return out
+}
+
+func methods() []string {
+	return []string{"get", "put", "post", "patch", "delete", "head", "options"}
+}
+
+func (d *Document) readOperations() ([]Operation, error) {
+	paths := getNode(d.root, "paths")
+	var out []Operation
+	for _, path := range sortedKeys(paths) {
+		item, ok := paths[path].(node)
+		if !ok {
+			return nil, fmt.Errorf("%w: path %s is not an object", ErrDocument, path)
+		}
+		for _, m := range methods() {
+			raw, has := item[m].(map[string]any)
+			if !has {
+				continue
+			}
+			op, err := d.readOperation(strings.ToUpper(m), path, item, raw)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, op)
+		}
+	}
+	return out, nil
+}
+
+func (d *Document) readOperation(method, path string, item, raw node) (Operation, error) {
+	op := Operation{
+		ID: getString(raw, "operationId"), Method: method, Path: path,
+		Summary: getString(raw, "summary"), Description: getString(raw, "description"),
+		Class: getString(raw, "x-launchway-class"), Scope: getString(raw, "x-launchway-scope"),
+		Auth: getString(raw, "x-launchway-auth"), Idempotency: getString(raw, "x-launchway-idempotency"),
+		Concurrency: getString(raw, "x-launchway-concurrency"), ErrorCodes: getStrings(raw, "x-launchway-error-codes"),
+		Responses: map[int]Response{},
+	}
+	op.Params = d.readParams(append(getList(item, "parameters"), getList(raw, "parameters")...))
+	if body := getNode(raw, "requestBody"); body != nil {
+		op.Body = readBody(d.resolve(body))
+	}
+	if err := d.readResponses(&op, getNode(raw, "responses")); err != nil {
+		return Operation{}, err
+	}
+	if list := getNode(raw, "x-launchway-list"); list != nil {
+		op.List = readList(list)
+	}
+	if st := getNode(raw, "x-launchway-stream"); st != nil {
+		op.Stream = readStream(st)
+	}
+	return op, nil
+}
+
+func (d *Document) readParams(list []any) []Param {
+	var out []Param
+	for _, e := range list {
+		n, ok := e.(node)
+		if !ok {
+			continue
+		}
+		n = d.resolve(n)
+		out = append(out, Param{Name: getString(n, "name"), In: getString(n, "in"), Required: getBool(n, "required"), Schema: getNode(n, "schema")})
+	}
+	return out
+}
+
+func jsonMedia(content node) node { return getNode(content, "application/json") }
+
+func readBody(n node) *Body {
+	media := jsonMedia(getNode(n, "content"))
+	return &Body{Required: getBool(n, "required"), Schema: getNode(media, "schema"), Examples: examplesOf(media)}
+}
+
+func examplesOf(media node) []any {
+	var out []any
+	if v, ok := media["example"]; ok {
+		out = append(out, v)
+	}
+	ex := getNode(media, "examples")
+	for _, k := range sortedKeys(ex) {
+		if e, ok := ex[k].(node); ok {
+			if v, has := e["value"]; has {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+func (d *Document) readResponses(op *Operation, responses node) error {
+	for _, key := range sortedKeys(responses) {
+		status, err := strconv.Atoi(key)
+		if err != nil || status < 100 || status > 599 {
+			return fmt.Errorf("%w: operation %s has a response %q that is not a status", ErrDocument, op.ID, key)
+		}
+		raw, ok := responses[key].(node)
+		if !ok {
+			return fmt.Errorf("%w: operation %s response %s is not an object", ErrDocument, op.ID, key)
+		}
+		n := d.resolve(raw)
+		content := getNode(n, "content")
+		r := Response{Status: status, Description: getString(n, "description")}
+		if media := jsonMedia(content); media != nil {
+			r.Schema, r.Examples = getNode(media, "schema"), examplesOf(media)
+		}
+		if media := getNode(content, "text/event-stream"); media != nil {
+			r.Events, r.Schema, r.Examples = true, getNode(media, "schema"), examplesOf(media)
+		}
+		if media := getNode(content, "application/problem+json"); media != nil {
+			r.Problem, r.Schema, r.Examples = true, getNode(media, "schema"), examplesOf(media)
+		}
+		op.Responses[status] = r
+	}
+	return nil
+}
+
+func readList(n node) *ListSpec {
+	l := &ListSpec{Sorts: getStrings(n, "sorts"), DefaultSort: getString(n, "default-sort")}
+	if v, ok := getNumber(n, "default-limit"); ok {
+		l.DefaultLimit = int(v)
+	}
+	if v, ok := getNumber(n, "max-limit"); ok {
+		l.MaxLimit = int(v)
+	}
+	return l
+}
+
+func readStream(n node) *StreamSpec {
+	number := func(key string) int {
+		v, _ := getNumber(n, key)
+		return int(v)
+	}
+	return &StreamSpec{
+		Events: getStrings(n, "events"), HeartbeatMS: number("heartbeat-ms"), IdleMS: number("idle-ms"), RecheckMS: number("recheck-ms"),
+		WriteTimeoutMS: number("write-timeout-ms"), BufferEvents: number("buffer-events"), MaxEventBytes: number("max-event-bytes"),
+		ReconnectMS: number("reconnect-ms"),
+	}
+}

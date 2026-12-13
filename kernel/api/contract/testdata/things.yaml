@@ -1,0 +1,233 @@
+tags:
+  - name: things
+    description: A small made-up resource that the tests of the API framework use.
+paths:
+  /v1/organizations/{organization}/things:
+    get:
+      operationId: listThings
+      summary: List the things of an Organization
+      description: Returns a page of the things of the Organization, in the order asked for, with a cursor for the next page.
+      tags: [things]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [name, created]
+        default-sort: name
+        default-limit: 2
+        max-limit: 5
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most things a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [name, created]
+        - name: state
+          in: query
+          required: false
+          description: Only the things in this state.
+          schema:
+            type: string
+            enum: [open, closed]
+      responses:
+        "200":
+          description: A page of things.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThingPage"
+              example:
+                items:
+                  - id: 0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                    name: first
+                    state: open
+                next_cursor: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createThing
+      summary: Create a thing
+      description: Creates a thing in the Organization. Send an Idempotency-Key to make a retry safe.
+      tags: [things]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewThing"
+            example:
+              name: first
+      responses:
+        "201":
+          description: The thing was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Thing"
+              example:
+                id: 0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                name: first
+                state: open
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/things/{thing}:
+    put:
+      operationId: replaceThing
+      summary: Replace a thing
+      description: Replaces the thing when If-Match holds the ETag of the version that was read.
+      tags: [things]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: etag
+      x-launchway-error-codes: [precondition_failed, precondition_required, not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: thing
+          in: path
+          required: true
+          description: The id of the thing.
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewThing"
+            example:
+              name: renamed
+      responses:
+        "200":
+          description: The thing was replaced.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Thing"
+              example:
+                id: 0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                name: renamed
+                state: open
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/thing-events:
+    get:
+      operationId: watchThings
+      summary: Follow the things of an Organization as they change
+      description: Opens a stream of events that stays open until the caller leaves, the server shuts down, or the caller's access ends.
+      tags: [things]
+      x-launchway-class: stream
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found, rate_limited, unavailable]
+      x-launchway-stream:
+        events: [hello, thing]
+        heartbeat-ms: 1000
+        idle-ms: 5000
+        recheck-ms: 2000
+        write-timeout-ms: 3000
+        buffer-events: 4
+        max-event-bytes: 1024
+        reconnect-ms: 500
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+      responses:
+        "200":
+          description: The stream is open. Events are `hello` once, then `thing` for each change.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Server-sent events.
+              example: "event: hello\ndata: {\"principal\":\"alice\"}\n\n"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  schemas:
+    NewThing:
+      type: object
+      description: What is sent to make or replace a thing.
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: The name of the thing.
+          minLength: 1
+          maxLength: 40
+    Thing:
+      type: object
+      description: A thing.
+      additionalProperties: false
+      required: [id, name, state]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the thing.
+        name:
+          type: string
+          description: The name of the thing.
+        state:
+          type: string
+          description: Whether the thing is open or closed.
+          enum: [open, closed]
+    ThingPage:
+      type: object
+      description: A page of things.
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          description: The things of the page.
+          items:
+            $ref: "#/components/schemas/Thing"
+        next_cursor:
+          type: [string, "null"]
+          description: The cursor of the next page, or null on the last page.

@@ -1,0 +1,20 @@
+// Package contract is the model of the one contract file the programming interface is described by: an OpenAPI 3.1
+// document, built from a core part and the fragments the modules contribute.
+//
+// The package reads and merges the fragments (Merge), answers what the document says (Operations, Classes, ErrorCodes),
+// checks a value against a schema of the document (Document.Validate), says whether the document is good enough to build
+// an explorer on (Lint) and whether it broke a promise an earlier document made (Breaking). It holds no server and no
+// handler: the server is the package above, and it builds its route table from this model, so a route that is not in the
+// document does not exist.
+//
+// # Extensions
+//
+// The document carries what the server needs in extensions, so the file stays the single source of truth:
+//
+//   - x-launchway-classes (document): route classes, each with max-body-bytes and timeout-ms.
+//   - x-launchway-errors (document): the closed catalogue of error codes, each with a status, a title and a description.
+//   - x-launchway-headers (document, core only): the headers the server sets on every answer, with their fixed values.
+//   - x-launchway-class, x-launchway-scope (organization or global), x-launchway-auth (required or none),
+//     x-launchway-idempotency (none, optional or required), x-launchway-concurrency (none or etag),
+//     x-launchway-error-codes and x-launchway-list (operation): how the operation is served.
+package contract
