@@ -128,6 +128,17 @@ func (q *Queries) ListWidgets(ctx context.Context, orgID uuid.UUID) ([]FixtureWi
 	return items, nil
 }
 
+const markRecorded = `-- name: MarkRecorded :exec
+SELECT set_config('launchway.unit_recorded', 'on', true)
+`
+
+// Marks the transaction as one that recorded an entry, the mark the ledger's own trigger sets when an entry's row is written: the
+// test double of the recorder keeps its entries in memory and writes no row, so it marks the transaction itself.
+func (q *Queries) MarkRecorded(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, markRecorded)
+	return err
+}
+
 const moveWidget = `-- name: MoveWidget :one
 UPDATE fixture.widgets SET org_id = $1 WHERE org_id = $2 AND id = $3
 RETURNING org_id, id, name, state, created_at

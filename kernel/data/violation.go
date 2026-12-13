@@ -2,6 +2,7 @@ package data
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -59,4 +60,21 @@ func Violation(err error) (kind ViolationKind, constraint string, ok bool) {
 		return PermissionDenied, "", true
 	}
 	return 0, "", false
+}
+
+// UnrecordedCode is the SQLSTATE the check of a unit of work raises at its commit (kernel.unit_commit) when the unit wrote a row
+// behind the wall that needs an entry and wrote no entry of the ledger.
+const UnrecordedCode = "LWU01"
+
+// Unrecorded says whether err is the refusal of a unit's commit by the database, and the tables behind the wall the unit wrote
+// that needed an entry, sorted as the check listed them (from the error's detail, which the check fills with them).
+func Unrecorded(err error) (tables []string, ok bool) {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != UnrecordedCode {
+		return nil, false
+	}
+	if pgErr.Detail != "" {
+		tables = strings.Split(pgErr.Detail, ",")
+	}
+	return tables, true
 }

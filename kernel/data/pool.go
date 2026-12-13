@@ -122,6 +122,18 @@ const OrgSetting = "launchway.org"
 // makes the triggers, the query of the end of a unit and the migration check use this one name; a test ties them to it.
 const UnitWrittenSetting = "launchway.unit_written"
 
+// The other transaction-local settings of the check of a unit at its commit (migration 0021): the tables written that need an
+// entry, whether an entry was recorded, whether the check is queued, whether the transaction is the kernel's own unrecorded work
+// ("off") and the bookkeeping of its unit of work. Only the functions of that migration and the binding of an Organization set
+// them.
+const (
+	UnitUnrecordedSetting = "launchway.unit_unrecorded"
+	UnitRecordedSetting   = "launchway.unit_recorded"
+	UnitQueuedSetting     = "launchway.unit_queued"
+	UnitSetting           = "launchway.unit"
+	UnitKeptSetting       = "launchway.unit_kept"
+)
+
 // apply sets the timeouts for the rest of the transaction and, in the same round trip, reads the Organization setting: it must be
 // empty, or the connection carries a binding from outside a transaction. transaction_timeout is always set, for the transaction
 // only: the login's limit (LongestTransaction at most), or the transaction's most when that is shorter; so a session setting left

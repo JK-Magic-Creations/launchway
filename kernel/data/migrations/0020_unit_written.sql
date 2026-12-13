@@ -5,8 +5,9 @@
 -- kernel's namespace, which the end of a unit of work reads in one statement: a unit that recorded nothing and wrote a table
 -- behind the wall that is not bookkeeping is refused. A statement that matched no row leaves no mark. The setting lives as long as
 -- the transaction (a write rolled back to a save point takes its mark with it), so nothing carries over to the next transaction on
--- the connection. Only this function sets it: no query of the application may call set_config or read a setting of the kernel's
--- namespace, and a trigger function cannot be called but as a trigger.
+-- the connection. Only this function sets it: the migration check refuses, in every query, a set_config whose name is not a
+-- literal on the list of the query's kind (no module's query may set or read a setting of the kernel's namespace), and a trigger
+-- function cannot be called but as a trigger.
 CREATE FUNCTION kernel.unit_written() RETURNS trigger
 LANGUAGE plpgsql
 SECURITY INVOKER

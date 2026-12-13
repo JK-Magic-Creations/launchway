@@ -2,6 +2,11 @@
 -- Binds the transaction to an Organization the way the tenancy part will: the policy of the table reads this setting.
 SELECT set_config('launchway.org', sqlc.arg(org)::text, true);
 
+-- name: MarkRecorded :exec
+-- Marks the transaction as one that recorded an entry, the mark the ledger's own trigger sets when an entry's row is written: the
+-- test double of the recorder keeps its entries in memory and writes no row, so it marks the transaction itself.
+SELECT set_config('launchway.unit_recorded', 'on', true);
+
 -- name: LeakOrg :exec
 -- Binds the whole session, not the transaction: what a hostile or mistaken statement could do. Only a test runs it.
 SELECT set_config('launchway.org', sqlc.arg(org)::text, false);
