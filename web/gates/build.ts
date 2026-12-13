@@ -12,7 +12,7 @@ import { gzipSync } from "node:zlib";
 import { parse } from "yaml";
 import { type Built, bundle } from "./bundle.ts";
 import { generate } from "./contract.ts";
-import { contractPath, fixture, gate, repoRoot, scratch, webRoot } from "./lib.ts";
+import { contractPath, fixture, gate, scratch, webRoot } from "./lib.ts";
 import { policy } from "./serve.ts";
 
 type Lock = { packages: Record<string, { dev?: boolean }> };
@@ -35,7 +35,6 @@ function isTest(file: string): boolean {
 function foreign(modules: readonly string[], root: string, packages: ReadonlySet<string>): string[] {
   const out: string[] = [];
   const src = path.join(root, "src") + path.sep;
-  const moduleWeb = new RegExp(`^${path.join(repoRoot, "modules").replaceAll("\\", "\\\\")}/[^/]+/web/`);
   for (const raw of modules) {
     const id = raw.split("?")[0] ?? raw;
     if (id.startsWith("\0") || id === path.join(root, "index.html")) {
@@ -46,8 +45,10 @@ function foreign(modules: readonly string[], root: string, packages: ReadonlySet
       if (!packages.has(pkg)) {
         out.push(`the bundle holds the package ${pkg}, which is not one the application depends on to run`);
       }
-    } else if (!(id.startsWith(src) || moduleWeb.test(id)) || isTest(id)) {
+    } else if (!id.startsWith(src) || isTest(id)) {
       out.push(`the bundle holds ${path.relative(root, id)}, which is not product code`);
+    } else if (!/\.(tsx?|css)$/.test(id)) {
+      out.push(`the bundle holds ${path.relative(root, id)}, which is not TypeScript or CSS: no check reads it`);
     }
   }
   return out;
@@ -84,11 +85,18 @@ function pageFindings(text: string): string[] {
   return checks.filter(([re]) => re.test(text)).map(([, what]) => what);
 }
 
+// What the build writes, and nothing else: the page, the icon, and the hashed script and style sheet. Anything else in the output
+// came from the public folder or a plugin and was checked by no gate.
+const expectedOutput: readonly RegExp[] = [/^index\.html$/, /^icon\.svg$/, /^assets\/[\w-]+\.(js|css)$/];
+
 // shippedText finds what the built files must not hold.
 function shippedText(dist: string, forbidden: ReadonlySet<string>): string[] {
   const out: string[] = [];
   for (const f of files(dist)) {
     const rel = path.relative(dist, f);
+    if (!expectedOutput.some((re) => re.test(rel))) {
+      out.push(`${rel}: not a file the build is expected to write`);
+    }
     const text = readFileSync(f, "utf8");
     if (rel.endsWith(".map") || text.includes("sourceMappingURL")) {
       out.push(`${rel}: a source map ships`);
@@ -202,6 +210,16 @@ await gate(
       name: "an inline script in the page",
       findings: () => fixtureBuild("build/inline-script"),
       want: /an inline script/,
+    },
+    {
+      name: "a JavaScript module in the bundle",
+      findings: () => fixtureBuild("build/js-module"),
+      want: /src\/extra.js, which is not TypeScript or CSS/,
+    },
+    {
+      name: "a file of the public folder",
+      findings: () => fixtureBuild("build/public-file"),
+      want: /demo.json: not a file the build is expected to write/,
     },
     { name: "a clean application", findings: () => fixtureBuild("build/clean"), want: null },
     {

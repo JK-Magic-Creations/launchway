@@ -34,6 +34,8 @@
     "web/tsconfig.json",
     "web/vite.config.ts",
     "web/security-headers.json",
+    "web/index.html",
+    "web/public/",
     "web/gates/"
   ],
   "bans": [
