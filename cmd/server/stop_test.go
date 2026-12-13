@@ -71,11 +71,14 @@ func TestASignalLetsTheRunningJobFinishBeforeTheServerStops(t *testing.T) {
 	r, steps := signalled(t, wiring{jobs: job.register})
 	<-job.started
 	terminate(t)
-	if step := <-steps; step != "requests" {
+	if step := <-steps; step != "drain" {
 		t.Fatalf("the first step of the stop is %q", step)
 	}
-	if step := <-steps; step != "jobs" {
+	if step := <-steps; step != "requests" {
 		t.Fatalf("the second step of the stop is %q", step)
+	}
+	if step := <-steps; step != "jobs" {
+		t.Fatalf("the third step of the stop is %q", step)
 	}
 	select {
 	case err := <-job.ended:
@@ -96,6 +99,7 @@ func TestAJobThatOutlivesItsGraceIsCancelledAndTheServerStillStops(t *testing.T)
 	r, steps := signalled(t, wiring{jobs: job.register, jobsGrace: 50 * time.Millisecond})
 	<-job.started
 	terminate(t)
+	<-steps
 	<-steps
 	<-steps
 	if err := <-job.ended; err == nil {
@@ -138,14 +142,50 @@ func TestASignalLetsARequestInFlightFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	terminate(t)
-	if step := <-steps; step != "requests" {
+	if step := <-steps; step != "drain" {
 		t.Fatalf("the first step of the stop is %q", step)
+	}
+	if step := <-steps; step != "requests" {
+		t.Fatalf("the second step of the stop is %q", step)
 	}
 	rest, rerr := io.ReadAll(res.Body)
 	if rerr != nil || len(rest)+1 != len(big) {
 		t.Fatalf("the answer in flight was cut short: %d of %d bytes, %v", len(rest)+1, len(big), rerr)
 	}
 	if step := <-steps; step != "jobs" {
+		t.Fatalf("the third step of the stop is %q", step)
+	}
+	if code := <-r.done; code != 0 {
+		t.Errorf("the server stopped with %d", code)
+	}
+}
+
+// Told to stop, the server first says it is not ready and goes on serving, new connections too, until the drain ends; only then
+// does it close its listener.
+func TestASignalMakesTheServerNotReadyWhileItStillServesForTheDrain(t *testing.T) {
+	release := make(chan struct{})
+	pause := func(ctx context.Context, _ time.Duration) error {
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	r, steps := signalled(t, wiring{pause: pause}, "-drain", "5s")
+	terminate(t)
+	if step := <-steps; step != "drain" {
+		t.Fatalf("the first step of the stop is %q", step)
+	}
+	if code, _, _ := r.call(http.MethodGet, "/v1/ready", "", ""); code != http.StatusServiceUnavailable {
+		t.Errorf("ready during the drain: %d", code)
+	}
+	r.client.HTTPClient().CloseIdleConnections()
+	if code, _, _ := r.call(http.MethodGet, "/v1/health", "", ""); code != http.StatusOK {
+		t.Errorf("a new request during the drain: %d", code)
+	}
+	close(release)
+	if step := <-steps; step != "requests" {
 		t.Fatalf("the second step of the stop is %q", step)
 	}
 	if code := <-r.done; code != 0 {

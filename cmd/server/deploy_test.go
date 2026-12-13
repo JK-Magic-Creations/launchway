@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -30,6 +31,7 @@ type (
 	}
 	podSpec struct {
 		AutomountToken  *bool `yaml:"automountServiceAccountToken"`
+		Grace           int   `yaml:"terminationGracePeriodSeconds"`
 		HostNetwork     bool  `yaml:"hostNetwork"`
 		SecurityContext struct {
 			RunAsNonRoot *bool `yaml:"runAsNonRoot"`
@@ -53,6 +55,13 @@ type (
 		} `yaml:"secret"`
 	}
 	container struct {
+		Lifecycle struct {
+			PreStop struct {
+				Sleep struct {
+					Seconds int `yaml:"seconds"`
+				} `yaml:"sleep"`
+			} `yaml:"preStop"`
+		} `yaml:"lifecycle"`
 		Name  string   `yaml:"name"`
 		Image string   `yaml:"image"`
 		Args  []string `yaml:"args"`
@@ -354,4 +363,16 @@ func copiedPaths(containerfile string) []string {
 		}
 	}
 	return out
+}
+
+// The pod waits before the signal, then the server's stop runs every step to its bound: the grace Kubernetes gives covers both.
+func TestTheServersPodGivesItsStopTheTimeItTakes(t *testing.T) {
+	pod := readManifests(t)["Deployment/launchway-server"].Spec.Template.Spec
+	wait := pod.Containers[0].Lifecycle.PreStop.Sleep.Seconds
+	if wait == 0 {
+		t.Error("the server waits for no update of the endpoints before the signal")
+	}
+	if need := time.Duration(wait)*time.Second + stopBudget(); time.Duration(pod.Grace)*time.Second <= need {
+		t.Errorf("the pod's grace is %ds; the wait and the stop take up to %s", pod.Grace, need)
+	}
 }

@@ -70,7 +70,7 @@ func e2eFiles(t *testing.T, app, owner, dist string) (string, []string) {
 	return dir, []string{"-listen", "127.0.0.1:0", "-database-url-file", filepath.Join(dir, "db"),
 		"-erase-database-url-file", filepath.Join(dir, "erase"), "-erase-login", testlib.Logins().Erase,
 		"-cursor-key-file", filepath.Join(dir, "cursor"), "-keyring-file", filepath.Join(dir, "keyring"), "-key-ref", keyRef,
-		"-web-dir", dist, "-web-headers-file", headersFile(t), "-blob-dir", t.TempDir(), "-public-origin", publicOrigin}
+		"-web-dir", dist, "-web-headers-file", headersFile(t), "-blob-dir", t.TempDir(), "-public-origin", publicOrigin, "-drain", "0s"}
 }
 
 // listening reads the server's log until it says where it listens.

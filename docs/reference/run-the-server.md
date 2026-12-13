@@ -34,7 +34,7 @@ The server is one program, `cmd/server`. It serves the programming interface und
 3. Before each rollout, migrate: `server migrate -owner-database-url-file owner-url -owner-login lw_owner -app-login lw_app -read-login lw_read -erase-login lw_erase`. It prints each file it applied and each it held. On Kubernetes this is `deploy/kubernetes/migrate-before.yaml`.
 4. Check: the server's command line with `-check` added checks everything below, prints the schema, whether the first operator is set up and each readiness check, and exits 0 when all pass.
 5. Start the server. On Kubernetes: `deploy/kubernetes/config.yaml` (set `public-origin` to the address browsers use) and `server.yaml`, with the image named by its digest.
-6. The first run only: print a one-time code on the host with `server setup-code` and the server's `-database-url-file`, `-keyring-file`, `-key-ref`, `-public-origin` and `-cell`. On Kubernetes, run it in a server pod: `kubectl exec deploy/launchway-server -- /server setup-code -database-url-file=/run/keys/database-url -keyring-file=/run/keys/keyring -key-ref=primary -public-origin=https://...`. The code goes to standard output only.
+6. The first run only: print a one-time code on the host with `server setup-code` and the server's `-database-url-file`, `-keyring-file`, `-key-ref`, `-public-origin` and `-cell`. On Kubernetes, run it in a server pod: `kubectl exec deploy/launchway-server -- /server setup-code -database-url-file=/run/keys/database-url -keyring-file=/run/keys/keyring -key-ref=primary -public-origin=https://...`. The code goes to standard output only. Like the server, it refuses a schema behind the build or holding a removing migration the build does not know.
 7. Open the installation at its public origin, enter the code, and register the first operator's passkey. A second setup code is refused once an operator exists; an operator who lost every passkey gets a `server recovery-code` ([Operator access reference](operator-access.md#host-commands)).
 8. After each later rollout, when no server of the older build is left, run the removing migrations: `server migrate ... -removing -older-builds-stopped`. The second flag is your word that the older build is gone; the command cannot check it, and a removing migration applied while an older server runs breaks its reads and writes. On Kubernetes this is `deploy/kubernetes/migrate-after.yaml`.
 
@@ -59,7 +59,7 @@ In this order, and it refuses to start at the first that fails, naming it:
 | Path or event | What the server does |
 |---|---|
 | `/v1/health` | 200 while the process serves; asks nothing. |
-| `/v1/ready` | 200 when both logins answer, the schema still fits, the key service wraps and unwraps, and the blob store passed its self-check; else 503. The answer is kept for 2 seconds, and says only the status. |
+| `/v1/ready` | 200 when the server is not stopping, both logins answer, the schema still fits, the key service wraps and unwraps, and the blob store passed its self-check; else 503. The answer is kept for 2 seconds, and says only the status. |
 | `/v1/...` | The API, with its own headers (`x-launchway-headers` of the contract). |
 | `/`, `/index.html` | The page, `Cache-Control: no-store`. |
 | `/assets/<name>-<hash>.<ext>` | Kept for good (`immutable`). A missing asset is a 404, never the page. |
@@ -69,7 +69,7 @@ In this order, and it refuses to start at the first that fails, naming it:
 | Each second | Every server reads the feed of ended sessions; once a minute it counts refused ceremonies and sweeps expired ceremonies, codes and sessions. |
 | Each minute | One server sweeps the Organizations being deleted. |
 | Each day | One server checks the ledger's months ahead, and warns when few are left. |
-| `SIGTERM` | In order: stops taking connections and lets the requests in flight finish (20 seconds at most); stops claiming jobs and lets the running ones finish (25 seconds at most), then cancels those still running and hands their leases back, and exits non-zero; closes the database pools last. The feed of ended sessions stops with the jobs. The Kubernetes manifests give the pod 60 seconds. |
+| `SIGTERM` | In order: the readiness check fails and the server goes on serving, new connections too, for the drain (`-drain`, 5 seconds by default); it stops taking connections and lets the requests in flight finish (20 seconds at most); it stops claiming jobs and lets the running ones finish (25 seconds at most), then cancels those still running, writes that they ended, hands their leases back and takes its own row away (5 seconds at most), and exits non-zero; it stops reading the feed of ended sessions (5 seconds at most) and closes the database pools last. The Kubernetes manifests wait 5 seconds before the signal (`preStop`), so the endpoints stop naming the pod, and give the pod 75 seconds in all. |
 
 The probe port (`-probe-listen`, port 8081 in the manifests) is for the installation's monitoring, never the public: the public readiness check leaves out what would tell a stranger about the installation. `GET /ready` there answers with the same status code as `/v1/ready`, and a body:
 
@@ -88,7 +88,8 @@ The log is JSON on standard error. It holds no address, key or secret.
 
 ## Known limits
 
-- No one can sign in: no authenticator is built in yet. Only the operations that need no credential answer (health, readiness, the contract, ping); every other is refused.
+- Only operators sign in, with a passkey, and only through the installation's own pages: a request is an operator's only with the session cookie, and one that can change something must also carry the installation's origin and the CSRF header. There are no tokens for programs yet.
+- A signed-in operator may call the routes that are not inside an Organization. The routes inside an Organization are refused to every caller: Organizations have no members or roles yet.
 - The keyring file is the one key provider. Anyone who can read it can unwrap every key of every Organization.
 - The browser gate does not start this server: it runs where there is no database, and uses a test server that keeps to the same rules.
 - The image and the manifests are not built or applied by any gate; a test checks the manifests' security settings, that their command lines are ones the server reads, and that every base image is named by its digest.

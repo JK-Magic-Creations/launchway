@@ -90,6 +90,7 @@ func setupOn(t *testing.T, url string) setup {
 		"-listen", "127.0.0.1:0", "-cell", "main", "-database-url-file", filepath.Join(dir, "db"), "-erase-database-url-file", filepath.Join(dir, "erase"),
 		"-erase-login", testlib.EraseLogin, "-cursor-key-file", filepath.Join(dir, "cursor"), "-keyring-file", filepath.Join(dir, "keyring"), "-key-ref", keyRef,
 		"-web-dir", testWebDir(t), "-web-headers-file", headersFile(t), "-blob-dir", t.TempDir(), "-public-origin", publicOrigin,
+		"-drain", "0s",
 	}}
 }
 

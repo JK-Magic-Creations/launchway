@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
@@ -28,6 +29,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
 )
 
@@ -37,6 +39,13 @@ const (
 	// jobsGrace is how long the running jobs then have to finish before they are cancelled and their leases handed back. The two,
 	// and the closing of the pools, fit in the time an orchestrator gives a stopping process (60 seconds in deploy/kubernetes).
 	jobsGrace = 25 * time.Second
+	// identityGrace bounds the stop of the identity part's loop, after the jobs.
+	identityGrace = 5 * time.Second
+	// drainDefault is how long the server keeps serving, not ready, after it is told to stop (-drain): long enough for the
+	// readiness answer it keeps (2 seconds) to run out and for the load balancer to stop sending it requests.
+	drainDefault = 5 * time.Second
+	// handBackGrace is the job queue's own bound on what its stop does after the jobs' grace (operate.Running.Stop).
+	handBackGrace = 5 * time.Second
 	// horizonEvery is how often the months ahead of the ledger are checked again while the cell runs.
 	horizonEvery = 24 * time.Hour
 )
@@ -60,7 +69,7 @@ var (
 	// errNoKeyParticipant: the parts that take part in the deletion of an Organization do not start with the one that destroys
 	// its keys. The cell accepts a list without it; this server does not, because its key service keeps every Organization's keys.
 	errNoKeyParticipant = errors.New("server: the deletion of an Organization must begin with the destruction of its keys")
-	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...] [-check] -database-url-file file " +
+	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...] [-check] [-probe-listen addr] [-drain duration] -database-url-file file " +
 		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref -public-origin url -web-dir dir " +
 		"-web-headers-file file (-blob-dir dir | -blob-s3-endpoint url -blob-s3-bucket name -blob-s3-credentials-file file) | server migrate ... | " +
 		"server database-script ... | server contract | server setup-code [host flags] | server recovery-code -operator id -reason text [host flags]")
@@ -82,6 +91,8 @@ type wiring struct {
 	jobs func(*operate.Registry) error
 	// jobsGrace, when set, replaces jobsGrace.
 	jobsGrace time.Duration
+	// pause, when set, replaces the real wait of the drain.
+	pause func(ctx context.Context, d time.Duration) error
 	// probe, when set, is told the address of the probe port once it listens.
 	probe func(string)
 	// stage, when set, is told each step of the stop as it begins ("jobs").
@@ -100,6 +111,25 @@ func (w wiring) moreJobs(reg *operate.Registry) error {
 		return nil
 	}
 	return w.jobs(reg)
+}
+
+// pauseFor waits for d: the wiring's pause, else the real wait.
+func (w wiring) pauseFor(ctx context.Context, d time.Duration) error {
+	if w.pause != nil {
+		return w.pause(ctx, d)
+	}
+	// The first beat of a fixed period: a wait for an event, not a retry.
+	inner, done := context.WithCancel(ctx)
+	defer done()
+	fired := false
+	err := wait.Every(inner, d, func(context.Context) {
+		fired = true
+		done()
+	})
+	if fired {
+		return nil
+	}
+	return fmt.Errorf("the drain of %s ended early: %w", d, err)
 }
 
 func (w wiring) step(name string) {
@@ -418,7 +448,8 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if err != nil {
 		return err
 	}
-	ready := readyChecks(pool, erase, schema, p)
+	stop := &stopping{}
+	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
 	authn, authz := w.hooks(p.access)
 	srv, err := api.NewServer(base, api.Config{
 		Modules: modules(), Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
@@ -439,17 +470,18 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if err != nil {
 		return err
 	}
-	err = serveUntilStopped(ctx, base, log, srv, p, a.listen, w)
+	err = serveUntilStopped(ctx, base, log, srv, p, a, w, stop)
 	grace, cancel := context.WithTimeout(base, shutdownGrace)
 	defer cancel()
 	return errors.Join(err, stopProbe(grace))
 }
 
-// run2 serves until ctx ends, then stops in order, each step bounded: it stops taking connections and lets the requests in flight
-// finish (shutdownGrace), then stops claiming jobs and lets the running ones finish (jobsGrace), cancelling and handing back the
-// leases of those still running at the deadline. The job queue lives on base, not ctx, so the signal that ends ctx does not cancel
+// serveUntilStopped serves until ctx ends, then stops in order, each step bounded: it says it is not ready and keeps serving for the
+// drain (-drain), then stops taking connections and lets the requests in flight finish (shutdownGrace), then stops claiming jobs
+// and lets the running ones finish (jobsGrace), cancelling and handing back the leases of those still running at the deadline, then
+// stops the identity part's loop (identityGrace). The job queue lives on base, not ctx, so the signal that ends ctx does not cancel
 // its runs; the pools close last, when serve returns.
-func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Server, p *parts, listen string, w wiring) error {
+func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Server, p *parts, a serveArgs, w wiring, stop *stopping) error {
 	life, endLife := context.WithCancel(base)
 	defer endLife()
 	jobsRun, err := p.queue.Start(life)
@@ -457,7 +489,7 @@ func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Ser
 		return fmt.Errorf("start the job queue: %w", err)
 	}
 	stopIdentity := runIdentity(life, p.access)
-	serveErr := listenAndServe(ctx, base, log, srv, listen, w)
+	serveErr := listenAndServe(ctx, base, log, srv, a, w, stop)
 	log.LogAttrs(base, slog.LevelInfo, "stopping: the requests are done; the running jobs have their grace")
 	w.step("jobs")
 	grace := jobsGrace
@@ -471,7 +503,9 @@ func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Ser
 		stopErr = fmt.Errorf("the running jobs did not finish in %s, and were cancelled and handed back: %w", grace, stopErr)
 	}
 	endLife()
-	idErr := stopIdentity(jobsCtx)
+	idCtx, idCancel := context.WithTimeout(base, identityGrace)
+	defer idCancel()
+	idErr := stopIdentity(idCtx)
 	log.LogAttrs(base, slog.LevelInfo, "stopping: the job queue has stopped; closing the database pools")
 	return errors.Join(serveErr, stopErr, idErr)
 }
@@ -500,9 +534,27 @@ func checkHorizon(ctx context.Context, log *slog.Logger, rec *records.Recorder) 
 	}
 }
 
-func listenAndServe(ctx, base context.Context, log *slog.Logger, srv *api.Server, listen string, w wiring) error {
+// stopBudget is the longest the stop takes, every step at its bound; the pod's grace in deploy/kubernetes covers it.
+func stopBudget() time.Duration {
+	return drainDefault + shutdownGrace + jobsGrace + handBackGrace + identityGrace
+}
+
+// stopping is set when the server is told to stop: from then on its readiness check fails, while it still serves.
+type stopping struct{ set atomic.Bool }
+
+// errStopping: the server has been told to stop, and serves only until its drain ends.
+var errStopping = errors.New("server: stopping")
+
+func (s *stopping) check(context.Context) error {
+	if s.set.Load() {
+		return errStopping
+	}
+	return nil
+}
+
+func listenAndServe(ctx, base context.Context, log *slog.Logger, srv *api.Server, a serveArgs, w wiring, stop *stopping) error {
 	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", listen)
+	ln, err := lc.Listen(ctx, "tcp", a.listen)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
@@ -513,6 +565,14 @@ func listenAndServe(ctx, base context.Context, log *slog.Logger, srv *api.Server
 	}
 	if err = task.Wait(ctx); err == nil || !errors.Is(err, context.Canceled) {
 		return err
+	}
+	stop.set.Store(true)
+	log.LogAttrs(base, slog.LevelInfo, "stopping: not ready; serving until the drain ends", slog.Duration("drain", a.more.drain))
+	w.step("drain")
+	if a.more.drain > 0 {
+		if err = w.pauseFor(base, a.more.drain); err != nil {
+			return err
+		}
 	}
 	log.LogAttrs(base, slog.LevelInfo, "stopping: no new connections; the requests in flight have their grace")
 	w.step("requests")

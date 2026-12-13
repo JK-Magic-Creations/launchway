@@ -23,8 +23,9 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      # Longer than the server's own shutdown: it stops taking requests, lets those in flight and the running jobs finish, then exits.
-      terminationGracePeriodSeconds: 60
+      # Longer than the wait before the signal and the server's own stop together: it says it is not ready and serves for the drain,
+      # stops taking requests and lets those in flight finish, lets the running jobs finish and hands back the rest, then exits.
+      terminationGracePeriodSeconds: 75
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -99,6 +100,11 @@ spec:
                 configMapKeyRef:
                   name: launchway-server
                   key: public-origin
+          lifecycle:
+            # Before the signal, the pod keeps serving while the endpoints that still name it are updated.
+            preStop:
+              sleep:
+                seconds: 5
           ports:
             - name: http
               containerPort: 8080
