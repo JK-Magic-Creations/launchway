@@ -172,11 +172,11 @@ func (fc *fileCheck) checkNoTxShape(tree *pg.ParseResult) {
 	}
 }
 
-// checkPartitionedShape holds a .partitioned.sql file to the index the runner builds partition by partition: one CREATE INDEX,
-// in an expanding file, on a table an earlier file made partitioned, of plain columns in their default order, not unique, with no
+// checkPartitionedShape holds a .partitioned.sql file to the index the runner builds partition by partition: one CREATE INDEX on a
+// table an earlier file made partitioned, of plain columns in their default order, not unique, with no
 // predicate, written without CONCURRENTLY, IF NOT EXISTS or ONLY, which the runner chooses. The runner reads the same form
-// (data.Load refuses any other); the rules every index meets (index-option, index-method, and on an older table plain keys of
-// bounded size) still apply.
+// (data.Load refuses any other). The file is expanding or removing like any other, and the rules of its phase apply to the index:
+// one an older build's insert cannot fail on belongs in an expanding file, any other is a tightening, in a removing one.
 func (fc *fileCheck) checkPartitionedShape(tree *pg.ParseResult) {
 	if len(tree.Stmts) != 1 {
 		fc.add(RulePartitionedShape, nil, "a .partitioned.sql file holds exactly one CREATE INDEX (it has %d statements)", len(tree.Stmts))
@@ -189,9 +189,6 @@ func (fc *fileCheck) checkPartitionedShape(tree *pg.ParseResult) {
 		return
 	}
 	key := s.Relation.Schemaname + "." + s.Relation.Relname
-	if fc.contract {
-		fc.add(RulePartitionedShape, raw, "a .partitioned.sql file adds an index, which an expanding file does: name it NNNN_name.partitioned.sql")
-	}
 	if !fc.st.partitioned[key] {
 		fc.add(RulePartitionedShape, raw, "%s is not a partitioned table an earlier file made: a .partitioned.sql file builds an index on such a table; a table that is not partitioned takes CREATE INDEX CONCURRENTLY in a .notx.sql file", key)
 	}
