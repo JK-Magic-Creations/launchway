@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, call } from "./http.ts";
+import { ApiError, call, callable, exchange } from "./http.ts";
 
 type Sent = { url: string; init: RequestInit };
 
@@ -171,5 +171,59 @@ describe("call", () => {
     const reason = new DOMException("stopped", "AbortError");
     server(() => Promise.reject(reason));
     await expect(call("getHealth", {}, stop.signal)).rejects.toBe(reason);
+  });
+});
+
+describe("exchange", () => {
+  it("sends an operation as call does and gives the whole answer: status, headers, text and request id", async () => {
+    const sent = server(answer(200, { id: "x" }, { "Content-Type": "application/json", "X-Request-Id": "req-3" }));
+    const got = await exchange("echo", {
+      path: { organization: "acme" },
+      query: { left: undefined },
+      headers: { "X-Launchway-CSRF": "1" },
+      body: { message: "hi" },
+    });
+    const [{ url, init }] = sent as [Sent];
+    expect(url).toBe("/v1/organizations/acme/echo");
+    expect(init).toMatchObject({ method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store" });
+    expect((init.headers as Headers).get("X-Launchway-CSRF")).toBe("1");
+    expect((init.headers as Headers).get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
+    expect(got).toMatchObject({ status: 200, ok: true, text: '{"id":"x"}', requestId: "req-3", problem: null });
+    expect(got.headers).toContainEqual(["x-request-id", "req-3"]);
+  });
+
+  it("reads an answer of another success status as not the operation's success", async () => {
+    server(answer(201, { status: "ok" }));
+    const got = await exchange("getHealth", {});
+    expect(got).toMatchObject({ status: 201, ok: false, requestId: null, problem: { kind: "failed", status: 201 } });
+  });
+
+  it("reads a refusal into the same ApiError call throws, with its violations", async () => {
+    server(problem(422, "unprocessable", { violations: [{ pointer: "/name", message: "is too long" }], detail: "no" }));
+    const got = await exchange("getHealth", {});
+    expect(got.ok).toBe(false);
+    expect(got.problem).toMatchObject({
+      kind: "unprocessable",
+      status: 422,
+      code: "unprocessable",
+      requestId: "req-problem",
+      violations: [{ pointer: "/name", message: "is too long" }],
+    });
+    expect(got.text).toContain('"code":"unprocessable"');
+  });
+
+  it("says the server did not answer when the request could not be made", async () => {
+    server(() => Promise.reject(new TypeError("Failed to fetch")));
+    const err = await failure(exchange("getHealth", {}));
+    expect(err.kind).toBe("no_answer");
+  });
+});
+
+describe("callable", () => {
+  it("knows the operations this build can send as one request, and no other", () => {
+    expect(callable("getHealth")).toBe(true);
+    expect(callable("watch")).toBe(false);
+    expect(callable("notAnOperation")).toBe(false);
+    expect(callable("toString")).toBe(false);
   });
 });

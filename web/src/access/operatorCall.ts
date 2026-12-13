@@ -32,28 +32,33 @@ function needsStepUp(err: unknown): boolean {
   return err instanceof ApiError && err.code === "step_up_required";
 }
 
-async function callAs<K extends CallableId>(
+const sessionOf: Readonly<Record<Who, SessionStore<unknown>>> = { operator: operatorSession, member: memberSession };
+
+/** asSession sends a request with the session of who, operator or person, with the three answers handled as for every call:
+ * a passkey asked for and the request sent once more, a refused read that ends the session, and a refused change said to be
+ * refused from this address while the session is still good. attempt sends the request and throws its refusal as an ApiError. */
+export async function asSession<T>(
   who: Who,
-  session: SessionStore<unknown>,
-  id: K,
-  input: Input<K>,
+  read: boolean,
+  attempt: () => Promise<T>,
   signal?: AbortSignal,
-): Promise<Answer<Operations[K]["result"]>> {
+): Promise<T> {
+  const session = sessionOf[who];
   try {
     try {
-      return await call(id, input, signal);
+      return await attempt();
     } catch (err) {
       if (!needsStepUp(err)) {
         throw err;
       }
       await askStepUp(signal, who);
-      return await call(id, input, signal);
+      return await attempt();
     }
   } catch (err) {
     if (!refusedSession(err)) {
       throw err;
     }
-    if (operations[id].method === "GET") {
+    if (read) {
       session.ended();
       throw err;
     }
@@ -62,13 +67,22 @@ async function callAs<K extends CallableId>(
   }
 }
 
+function callAs<K extends CallableId>(
+  who: Who,
+  id: K,
+  input: Input<K>,
+  signal?: AbortSignal,
+): Promise<Answer<Operations[K]["result"]>> {
+  return asSession(who, operations[id].method === "GET", () => call(id, input, signal), signal);
+}
+
 /** operatorCall sends an operation as the signed-in operator. */
 export function operatorCall<K extends CallableId>(
   id: K,
   input: Input<K>,
   signal?: AbortSignal,
 ): Promise<Answer<Operations[K]["result"]>> {
-  return callAs("operator", operatorSession, id, input, signal);
+  return callAs("operator", id, input, signal);
 }
 
 /** memberCall sends an operation as the person signed in to an Organization. */
@@ -77,5 +91,5 @@ export function memberCall<K extends CallableId>(
   input: Input<K>,
   signal?: AbortSignal,
 ): Promise<Answer<Operations[K]["result"]>> {
-  return callAs("member", memberSession, id, input, signal);
+  return callAs("member", id, input, signal);
 }

@@ -93,18 +93,31 @@ function seconds(header: string | null): number | null {
   return Number(header);
 }
 
-async function failure(res: Response, requestId: string | null): Promise<ApiError> {
-  const isProblem = (res.headers.get("Content-Type") ?? "").startsWith("application/problem+json");
-  const problem = isProblem ? readProblem(await res.json().catch(() => null)) : null;
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** refusal reads an answer that is not the operation's success: the problem document when it is one, and the request id. */
+function refusal(status: number, headers: Headers, text: string, requestId: string | null): ApiError {
+  const isProblem = (headers.get("Content-Type") ?? "").startsWith("application/problem+json");
+  const problem = isProblem ? readProblem(parsed(text)) : null;
   return new ApiError({
-    kind: kinds[res.status] ?? "failed",
-    status: res.status,
+    kind: kinds[status] ?? "failed",
+    status,
     code: problem?.code ?? null,
     detail: problem?.detail ?? null,
     requestId: problem?.request_id ?? requestId,
     violations: problem?.violations ?? [],
-    retryAfter: seconds(res.headers.get("Retry-After")),
+    retryAfter: seconds(headers.get("Retry-After")),
   });
+}
+
+async function failure(res: Response, requestId: string | null): Promise<ApiError> {
+  return refusal(res.status, res.headers, await res.text().catch(() => ""), requestId);
 }
 
 function noAnswer(kind: "no_answer" | "timeout"): ApiError {
@@ -119,14 +132,16 @@ function noAnswer(kind: "no_answer" | "timeout"): ApiError {
   });
 }
 
-type RawInput = {
+/** What a request carries besides its method and address, which come from the contract. */
+export type RawInput = {
   readonly path?: Readonly<Record<string, string | number>>;
   readonly query?: Readonly<Record<string, string | number | boolean | undefined>>;
   readonly headers?: Readonly<Record<string, string | undefined>>;
   readonly body?: unknown;
 };
 
-function address(path: string, input: RawInput): string {
+/** address is an operation's address with the request's path parameters, escaped, and its query. */
+export function address(path: string, input: RawInput): string {
   let url = path;
   for (const [name, value] of Object.entries(input.path ?? {})) {
     url = url.replace(`{${name}}`, encodeURIComponent(String(value)));
@@ -196,17 +211,21 @@ async function document(spec: Spec, res: Response, requestId: string | null): Pr
   }
 }
 
-async function send(id: OperationId, input: RawInput, signal?: AbortSignal): Promise<Answer<unknown>> {
-  const spec = operations[id];
-  let res: Response;
+/** fetched sends the operation and returns the server's answer, or throws the ApiError of a request that was not answered. */
+async function fetched(spec: Spec, input: RawInput, signal: AbortSignal | undefined): Promise<Response> {
   try {
-    res = await fetch(address(spec.path, input), request(spec, input, signal));
+    return await fetch(address(spec.path, input), request(spec, input, signal));
   } catch (err) {
     if (signal?.aborted === true) {
       throw err;
     }
     throw noAnswer(err instanceof DOMException && err.name === "TimeoutError" ? "timeout" : "no_answer");
   }
+}
+
+async function send(id: OperationId, input: RawInput, signal?: AbortSignal): Promise<Answer<unknown>> {
+  const spec = operations[id];
+  const res = await fetched(spec, input, signal);
   const requestId = res.headers.get("X-Request-Id");
   if (res.status !== spec.status) {
     throw await failure(res, requestId);
@@ -223,4 +242,41 @@ export async function call<K extends CallableId>(
   const answer = await send(id, input, signal);
   // The server answers each operation with its contract's document; the generated type is that document.
   return answer as Answer<Operations[K]["result"]>;
+}
+
+/** The whole answer to a request, as the server sent it: what a page that shows the exchange itself reads. */
+export type Exchange = {
+  readonly status: number;
+  /** Whether the status is the operation's success in the contract. */
+  readonly ok: boolean;
+  /** The headers the browser lets the page read, by lower-case name. */
+  readonly headers: readonly (readonly [string, string])[];
+  readonly text: string;
+  readonly requestId: string | null;
+  /** The refusal read as call reads it, when the status is not the operation's success. */
+  readonly problem: ApiError | null;
+};
+
+/** exchange sends an operation as call does, to the same origin with the same rules, and returns the answer whatever its status.
+ * Only a request the server did not answer throws. */
+export async function exchange(id: CallableId, input: RawInput, signal?: AbortSignal): Promise<Exchange> {
+  const spec = operations[id];
+  const res = await fetched(spec, input, signal);
+  const text = await res.text();
+  const requestId = res.headers.get("X-Request-Id");
+  const ok = res.status === spec.status;
+  return {
+    status: res.status,
+    ok,
+    headers: [...res.headers.entries()].map(([name, value]) => [name.toLowerCase(), value] as const),
+    text,
+    requestId,
+    problem: ok ? null : refusal(res.status, res.headers, text, requestId),
+  };
+}
+
+/** callable says whether this build of the page has a client for an operation id that it can send as one request: an id of the
+ * contract it was built from, not a stream. */
+export function callable(id: string): id is CallableId {
+  return Object.hasOwn(operations, id) && operations[id as OperationId].answer !== "stream";
 }
