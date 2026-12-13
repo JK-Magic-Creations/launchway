@@ -50,7 +50,7 @@ A module adds tables, operations, kinds of entry, kinds of job and kinds of stor
 | Start and kit | `kernel/module/kit.go` | `Set.Start` gives each module a `Kit`, under `StartBudget`, and checks what it bound; `Started` hands the server the API modules and the readiness checks. |
 | Unit of work | `kernel/work/unit.go`, `begin.go` | `Unit`, `Begin`, `End.Close`, `End.Check`. |
 | End check | `kernel/work/check.go`, `queries/work.sql` | `Checker`, read from the catalogue once at start; the statement of the check. |
-| The mark of a write | `kernel/data/migrations/0020_unit_written.sql` | `kernel.unit_written` and the triggers `kernel.wall` gives every table behind the wall. |
+| The mark of a write | `kernel/data/migrations/0022_unit_written.sql` | `kernel.unit_written` and the triggers `kernel.wall` gives every table behind the wall. |
 | Job reference and erasure | `kernel/work/ref.go`, `participant.go` | `Ref` for the long form of a job; `Participant` and `Erasure` for a module's part in deletion. |
 | Tally | `kernel/records/entry/tally.go` | Says whether the unit's own recorder wrote an entry in the unit's transaction. |
 | Guarded transaction | `kernel/data/guard.go`, `kernel/tenancy/bound.go`, `kernel/work/gate.go` | The handle that refuses statements once the unit has ended, and the gate whose closing waits for a statement in flight. |

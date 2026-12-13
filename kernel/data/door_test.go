@@ -146,7 +146,7 @@ func TestTheWallReadsTheOneSettingName(t *testing.T) {
 // The mark of a unit's writes is one constant: the migration that makes its triggers sets it, the end of a unit reads it, and they
 // name no other setting of the namespace beside the binding the wall reads.
 func TestTheMarkOfAUnitsWritesIsTheOneSettingName(t *testing.T) {
-	text, err := fs.ReadFile(data.KernelSource().FS, "migrations/0020_unit_written.sql")
+	text, err := fs.ReadFile(data.KernelSource().FS, "migrations/0022_unit_written.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

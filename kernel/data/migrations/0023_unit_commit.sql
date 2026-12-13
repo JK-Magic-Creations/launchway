@@ -133,6 +133,8 @@ BEGIN
 END
 $wall$;
 
+SELECT kernel.wall('kernel.members');
+SELECT kernel.wall('kernel.invitations');
 SELECT kernel.wall('kernel.blob_candidates');
 SELECT kernel.wall('kernel.blob_holds');
 SELECT kernel.wall('kernel.blob_objects');

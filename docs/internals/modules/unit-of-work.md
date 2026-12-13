@@ -26,7 +26,7 @@ A **unit of work** (`work.Unit`) is the one handle a module's handler gets for a
 | `kernel/work/queries/work.sql` | `Unmarked`, `WalledRoots`, `Written` |
 | `kernel/work/ref.go`, `participant.go` | `Ref`; `Participant`, `Erasure`, `Participate` |
 | `kernel/work/kernel.go` | `KernelBookkeeping` |
-| `kernel/data/migrations/0020_unit_written.sql` | `kernel.unit_written` and the version of `kernel.wall` that gives every table behind the wall its four triggers |
+| `kernel/data/migrations/0022_unit_written.sql` | `kernel.unit_written` and the version of `kernel.wall` that gives every table behind the wall its four triggers |
 | `kernel/records/entry/tally.go` | `Tally`, `NewTally`, `WithTally`, `TallyFrom`, `Tallied` |
 | `kernel/data/guard.go`, `kernel/tenancy/bound.go` | `data.Gate`, `data.Guard`, `tenancy.Guarded` |
 | `kernel/api/internal/door/door.go` | `door.Org`: begin, close, check, `EndCall` |
