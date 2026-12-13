@@ -19,6 +19,15 @@ die() {
 	echo "judge-go: $*" >&2
 	exit 1
 }
+# Every program the script runs comes from the system's directories, never from the caller's PATH, in front of which
+# make puts the checkout's own bin/tools/bin. The caller's PATH only finds the host's Go, which is used only when a
+# copy of its tree has the pinned hash.
+caller_path="$PATH"
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+for program in git tar mktemp find sort xargs sha256sum cut awk uname readlink dirname cp chmod rm mkdir mv env systemd-run; do
+	command -v "$program" >/dev/null 2>&1 || die "$program is not in the system's directories ($PATH)"
+done
 archives="${XDG_CACHE_HOME:-$HOME/.cache}/launchway-judge/toolchain-dl"
 proxy="${LAUNCHWAY_JUDGE_PROXY:-$HOME/go/pkg/mod/cache/download}"
 build="$(mktemp -d)"
@@ -42,7 +51,7 @@ archive_hash="${pin% *}"
 tree_pin="${pin#* }"
 goroot="$build/goroot"
 host=""
-if go="$(command -v go 2>/dev/null)" && go="$(readlink -f "$go")"; then
+if go="$(PATH="$caller_path" command -v go 2>/dev/null)" && go="$(readlink -f "$go")"; then
 	host="$(dirname "$(dirname "$go")")"
 fi
 if [ -z "$host" ] || ! cp -a "$host" "$goroot" 2>/dev/null || [ "$(tree_hash "$goroot")" != "$tree_pin" ]; then

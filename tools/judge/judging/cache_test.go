@@ -3,6 +3,7 @@ package judging
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -268,5 +269,31 @@ func TestAToolStoreIsKeyedByTheKernel(t *testing.T) {
 	stores, err := filepath.Glob(filepath.Join(cache, "repos", "*", "tools", "*"))
 	if err != nil || len(stores) != 2 {
 		t.Fatalf("got the tool stores %q, want one for each kernel: %v", stores, err)
+	}
+}
+
+// The programs the judge starts on the host (git, the sandbox program) come from the system's directories, never from
+// the caller's PATH, which `make` puts the checkout's own bin/tools/bin in front of.
+func TestHostProgramsComeFromTheSystemDirectories(t *testing.T) {
+	testlib.NeedTool(t, "make")
+	hostile := t.TempDir()
+	marker := filepath.Join(hostile, "ran")
+	if err := os.WriteFile(filepath.Join(hostile, "git"), []byte("#!/bin/sh\ntouch "+marker+"\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	repo := fixture(t, nil)
+	commit(t, repo, map[string]string{"app.txt": "two\n"})
+	t.Setenv("PATH", hostile+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if status, out, _ := judgeWith(t, repo, newCache(t)); status != 0 {
+		t.Fatalf("status %d, want 0:\n%s", status, out)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("the judge ran the git of the caller's PATH")
+	}
+	if _, err := systemProgram("no-such-program-of-the-judge"); !errors.Is(err, ErrNoProgram) {
+		t.Fatalf("a program that is not in the system's directories: %v", err)
+	}
+	if p, err := systemProgram("sh"); err != nil || !filepath.IsAbs(p) {
+		t.Fatalf("sh: %q %v", p, err)
 	}
 }

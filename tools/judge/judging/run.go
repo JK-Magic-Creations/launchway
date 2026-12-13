@@ -24,6 +24,7 @@ package judging
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/database"
@@ -71,7 +72,11 @@ func Judge(ctx, stop context.Context, c Config, stdout, stderr io.Writer) int {
 			if err != nil {
 				return nil, err
 			}
-			return sandbox.Probe(ctx, c.Bwrap, scratch, cgroups)
+			program, err := systemProgram(c.Bwrap)
+			if err != nil {
+				return nil, errors.Join(sandbox.ErrMissing, err)
+			}
+			return sandbox.Probe(ctx, program, scratch, cgroups)
 		},
 		database: func(sb sandbox.Sandbox, pin database.Pin) database.Starter {
 			return database.Postgres{Sandbox: sb, Root: c.Postgres, Pin: pin}

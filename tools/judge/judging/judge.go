@@ -51,7 +51,11 @@ type judgement struct {
 
 // judge runs the judge and returns the exit status of the contract.
 func judge(ctx context.Context, c Config, d deps, o *output) (status int) {
-	git := export.Git{}
+	program, err := systemProgram("git")
+	if err != nil {
+		return o.die("the judge cannot read the trees", err)
+	}
+	git := export.Git{Program: program}
 	if err := os.MkdirAll(c.Cache, 0o700); err != nil {
 		return o.die("the judge's cache cannot be made", err)
 	}

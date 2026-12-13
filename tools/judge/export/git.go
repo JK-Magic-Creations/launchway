@@ -40,6 +40,8 @@ func baseRefPattern() *regexp.Regexp {
 type Git struct {
 	// Home is the HOME of every git command: a directory of the judge's own.
 	Home string
+	// Program is the git program, by its absolute path; "git" when empty.
+	Program string
 }
 
 func (g Git) env(extra ...string) []string {
@@ -74,7 +76,11 @@ func (e *GitError) Unwrap() error { return e.Err }
 // run runs git in dir with the extra environment and returns what it printed on its standard output. exited says the
 // command ran and exited with a non-zero status (as opposed to a failure to run it).
 func (g Git) run(ctx context.Context, dir string, env []string, args ...string) (out []byte, exited bool, err error) {
-	res, err := proc.Run(ctx, proc.Command{Program: "git", Args: append(neutral(), args...), Env: g.env(env...), Dir: dir, Timeout: Timeout})
+	program := g.Program
+	if program == "" {
+		program = "git"
+	}
+	res, err := proc.Run(ctx, proc.Command{Program: program, Args: append(neutral(), args...), Env: g.env(env...), Dir: dir, Timeout: Timeout})
 	if err != nil {
 		return res.Stdout, res.ExitCode > 0, &GitError{Args: args, Stderr: string(res.Stderr), Err: err}
 	}
