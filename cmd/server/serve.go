@@ -1,0 +1,330 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
+)
+
+const (
+	// shutdownGrace is how long the requests in flight and the running jobs have to finish after the server is told to stop.
+	shutdownGrace = 20 * time.Second
+	// horizonEvery is how often the months ahead of the ledger are checked again while the server runs.
+	horizonEvery = 24 * time.Hour
+)
+
+// The configuration the server cannot start without. Each names what is missing, so the operator knows what to provide.
+var (
+	// errNoDatabase: no file holds the address of the database as the application login.
+	errNoDatabase = errors.New("server: no database: -database-url-file is required")
+	// errNoErase: no file holds the address of the database as the erase login, or the erase login is not named. Without it the
+	// deletion of an Organization could never remove its ledger, so the server does not start.
+	errNoErase = errors.New("server: no erase login: -erase-database-url-file and -erase-login are required")
+	// errNoCursorKey: no file holds the key that signs cursors.
+	errNoCursorKey = errors.New("server: no cursor key: -cursor-key-file is required")
+	// errNoKeyService: nothing wraps the keys of the Organizations. The only key provider built in is a keyring file the operator
+	// protects (-keyring-file, with the reference of the key that wraps new keys, -key-ref); no key service is built in yet.
+	errNoKeyService = errors.New("server: no key service: -keyring-file and -key-ref are required (no key service is built in yet)")
+	// errUsage: the command line is not one the server reads.
+	// errNoKeyParticipant: the parts that take part in the deletion of an Organization do not start with the one that destroys
+	// its keys. The cell accepts a list without it; this server does not, because its key service keeps every Organization's keys.
+	errNoKeyParticipant = errors.New("server: the deletion of an Organization must begin with the destruction of its keys")
+	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...] -database-url-file file " +
+		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref | server contract")
+)
+
+// wiring is what a test (or, later, the identity part) puts in place of the defaults: no authenticator refuses everything.
+type wiring struct {
+	authenticator api.Authenticator
+	authorizer    api.Authorizer
+	// ready, when set, receives the address the server listens on, once it does.
+	ready chan<- string
+	// clock, when set, replaces the real clock.
+	clock clock.Clock
+}
+
+func modules() []api.Module { return []api.Module{ping.Module{}} }
+
+// run is the whole program; it returns the exit code. ctx ends when the server is told to stop; base outlives it, and the
+// shutdown (which must run after ctx has ended) is bounded from base.
+func run(ctx, base context.Context, args []string, out, errOut io.Writer, w wiring) int {
+	if len(args) == 1 && args[0] == "contract" {
+		return printContract(out, errOut)
+	}
+	a, err := configure(args)
+	if err != nil {
+		return fail(errOut, "server: will not start", err)
+	}
+	log := slog.New(slog.NewJSONHandler(errOut, nil))
+	if err = serve(ctx, base, log, a, w); err != nil {
+		return fail(errOut, "server: stopped", err)
+	}
+	return 0
+}
+
+// serveArgs are what the command line says.
+type serveArgs struct {
+	listen, cell                  string
+	dbFile, eraseFile, eraseLogin string
+	keyFile, keyringFile, keyRef  string
+	trusted                       []netip.Prefix
+}
+
+// configure reads the command line, and refuses one that leaves out what the server cannot run without, naming it.
+func configure(args []string) (serveArgs, error) {
+	fs := flag.NewFlagSet("server", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	var a serveArgs
+	fs.StringVar(&a.listen, "listen", "127.0.0.1:8080", "the address to listen on")
+	fs.StringVar(&a.cell, "cell", "main", "the name of this cell")
+	fs.StringVar(&a.dbFile, "database-url-file", "", "a file that holds the database address (the application login)")
+	fs.StringVar(&a.eraseFile, "erase-database-url-file", "", "a file that holds the database address as the erase login")
+	fs.StringVar(&a.eraseLogin, "erase-login", "", "the name of the erase login")
+	fs.StringVar(&a.keyFile, "cursor-key-file", "", "a file that holds the key that signs cursors, at least 32 bytes")
+	fs.StringVar(&a.keyringFile, "keyring-file", "", "a keyring file (readable by its owner only) that holds the key-encryption keys")
+	fs.StringVar(&a.keyRef, "key-ref", "", "the reference of the key-encryption key that wraps new keys")
+	proxies := fs.String("trusted-proxies", "", "networks (CIDR, separated by commas) whose X-Forwarded-For header is believed; empty believes none")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		return serveArgs{}, errUsage
+	}
+	switch {
+	case a.dbFile == "":
+		return serveArgs{}, errNoDatabase
+	case a.eraseFile == "" || a.eraseLogin == "":
+		return serveArgs{}, errNoErase
+	case a.keyFile == "":
+		return serveArgs{}, errNoCursorKey
+	case a.keyringFile == "" || a.keyRef == "":
+		return serveArgs{}, errNoKeyService
+	}
+	trusted, err := parseProxies(*proxies)
+	if err != nil {
+		return serveArgs{}, fmt.Errorf("the trusted proxies: %w", err)
+	}
+	a.trusted = trusted
+	return a, nil
+}
+
+func fail(errOut io.Writer, msg string, err error) int {
+	slog.New(slog.NewTextHandler(errOut, nil)).Error(msg, slog.Any("error", err))
+	return 1
+}
+
+func printContract(out, errOut io.Writer) int {
+	frags := []contract.Fragment{}
+	for _, m := range modules() {
+		frags = append(frags, m.Contract())
+	}
+	doc, err := contract.Merge(api.CoreContract(), frags...)
+	if err != nil {
+		return fail(errOut, "server: contract", err)
+	}
+	text, err := doc.YAML()
+	if err != nil {
+		return fail(errOut, "server: contract", err)
+	}
+	if _, err = out.Write(text); err != nil {
+		return 1
+	}
+	return 0
+}
+
+func readSecret(path string) ([]byte, error) {
+	text, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	return []byte(strings.TrimSpace(string(text))), nil
+}
+
+// parseProxies reads the list of networks whose forwarded-for header is believed.
+func parseProxies(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, part := range strings.Split(list, ",") {
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(strings.TrimSpace(part))
+		if err != nil {
+			return nil, fmt.Errorf("%q is not a network in CIDR form: %w", part, err)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// participants are the parts that take part in the deletion of an Organization, in the order they erase: the key service first,
+// because destroying an Organization's keys is what makes the rest of what it kept unreadable. The cell refuses a list that does
+// not start with it (admin.ErrBadParticipant).
+func participants(keys *crypt.Service) []tenancy.Participant {
+	return []tenancy.Participant{keys.Participant()}
+}
+
+// parts are the pieces of the server that serve builds from the configuration, before it listens.
+type parts struct {
+	cell  *admin.Cell
+	keys  *crypt.Service
+	rec   *records.Recorder
+	queue *operate.Queue
+}
+
+// compose builds the parts in the order each needs the one before: the key service, the cell with its participants and its
+// erase login, the ledger (refused when fewer than three months of it are left ahead) and the job queue with the API part's jobs.
+func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, pool, erase *data.Pool, participantsOf func(*crypt.Service) []tenancy.Participant) (*parts, error) {
+	ring, err := crypt.LoadKeyring(a.keyringFile)
+	if err != nil {
+		return nil, fmt.Errorf("the keyring: %w", err)
+	}
+	keys, err := crypt.New(crypt.Config{Provider: ring, Store: keystore.New(), Refs: crypt.FixedRef(crypt.KeyRef(a.keyRef)), Clock: clk, Logger: log})
+	if err != nil {
+		return nil, fmt.Errorf("the key service: %w", err)
+	}
+	list := participantsOf(keys)
+	if len(list) == 0 || list[0].Name() != tenancy.FirstName {
+		return nil, errNoKeyParticipant
+	}
+	cell, err := admin.New(admin.Config{Name: a.cell, Pool: pool, Clock: clk, Participants: list, ErasePool: erase})
+	if err != nil {
+		return nil, fmt.Errorf("the cell: %w", err)
+	}
+	reg := entry.NewRegistry()
+	if err = api.DeclareKinds(reg); err != nil {
+		return nil, fmt.Errorf("the kinds of the ledger: %w", err)
+	}
+	rec, err := records.New(ctx, reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
+		return admin.Housekeep(ctx, cell, fn)
+	}, entry.WithClock(clk))
+	if err != nil {
+		return nil, fmt.Errorf("the ledger: %w", err)
+	}
+	if h := rec.Horizon(); h.Warn {
+		log.LogAttrs(ctx, slog.LevelWarn, "the ledger has few months left ahead", slog.Any("horizon", h))
+	}
+	jobReg := operate.NewRegistry()
+	if err = api.RegisterJobs(jobs.RegistryOf(jobReg), clk, 0); err != nil {
+		return nil, err
+	}
+	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: jobReg, Crypt: keys, Clock: clk})
+	if err != nil {
+		return nil, fmt.Errorf("the job queue: %w", err)
+	}
+	return &parts{cell: cell, keys: keys, rec: rec, queue: queue}, nil
+}
+
+func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring) error {
+	url, err := readSecret(a.dbFile)
+	if err != nil {
+		return err
+	}
+	eraseURL, err := readSecret(a.eraseFile)
+	if err != nil {
+		return err
+	}
+	key, err := readSecret(a.keyFile)
+	if err != nil {
+		return err
+	}
+	clk := w.clock
+	if clk == nil {
+		clk = clock.Real()
+	}
+	pool, err := data.Open(ctx, data.Config{URL: string(url), Name: "launchway-server"})
+	if err != nil {
+		return fmt.Errorf("open the database: %w", err)
+	}
+	defer pool.Close()
+	erase, err := data.OpenErase(ctx, data.Config{URL: string(eraseURL), Name: "launchway-server-erase"}, a.eraseLogin)
+	if err != nil {
+		return fmt.Errorf("open the database as the erase login: %w", err)
+	}
+	defer erase.Close()
+	p, err := compose(ctx, log, clk, a, pool, erase, participants)
+	if err != nil {
+		return err
+	}
+	srv, err := api.NewServer(base, api.Config{
+		Modules: modules(), Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: w.authenticator, Authorizer: w.authorizer,
+		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue),
+		Ready: []api.ReadyCheck{{Name: "database", Check: pool.Ping}}, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted,
+	})
+	if err != nil {
+		return fmt.Errorf("build the server: %w", err)
+	}
+	// life is the life of the background work: it ends after the requests and the running jobs have had their grace.
+	life, endLife := context.WithCancel(ctx)
+	defer endLife()
+	jobsRun, err := p.queue.Start(life)
+	if err != nil {
+		return fmt.Errorf("start the job queue: %w", err)
+	}
+	horizon := spawn.Go(life, "records-horizon", func(ctx context.Context) error {
+		return wait.Every(ctx, horizonEvery, func(ctx context.Context) { checkHorizon(ctx, log, p.rec) })
+	})
+	serveErr := listenAndServe(ctx, base, srv, a.listen, w.ready)
+	grace, cancel := context.WithTimeout(base, shutdownGrace)
+	defer cancel()
+	stopErr := jobsRun.Stop(grace)
+	endLife()
+	if herr := horizon.Wait(grace); herr != nil && !errors.Is(herr, context.Canceled) {
+		stopErr = errors.Join(stopErr, herr)
+	}
+	return errors.Join(serveErr, stopErr)
+}
+
+// checkHorizon checks the months ahead of the ledger once more and reports a warning or a refusal: the server keeps serving,
+// and the operator has until the months run out to add more.
+func checkHorizon(ctx context.Context, log *slog.Logger, rec *records.Recorder) {
+	h, err := rec.CheckHorizon(ctx)
+	switch {
+	case err != nil:
+		log.LogAttrs(ctx, slog.LevelError, "the ledger has fewer months left ahead than a server may start with", slog.Any("horizon", h), slog.Any("error", err))
+	case h.Warn:
+		log.LogAttrs(ctx, slog.LevelWarn, "the ledger has few months left ahead", slog.Any("horizon", h))
+	}
+}
+
+func listenAndServe(ctx, base context.Context, srv *api.Server, listen string, ready chan<- string) error {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", listen)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	task := spawn.Go(ctx, "server", func(context.Context) error { return srv.Serve(ln) })
+	if ready != nil {
+		ready <- ln.Addr().String()
+	}
+	if err = task.Wait(ctx); err == nil || !errors.Is(err, context.Canceled) {
+		return err
+	}
+	grace, cancel := context.WithTimeout(base, shutdownGrace)
+	defer cancel()
+	if err = srv.Shutdown(grace); err != nil {
+		return err
+	}
+	return task.Wait(grace)
+}
