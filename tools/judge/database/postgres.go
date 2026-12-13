@@ -172,6 +172,7 @@ func (p Postgres) initdb(ctx context.Context, data, pwDir, pw string) error {
 
 // serve starts the server in the background, under the long deadline of a sandbox: it listens on the socket only,
 // and names itself (cluster_name) after the run's directory, so that its processes can be told apart. The returned
+// Its log goes to files in its data directory, not to the judge's memory. The returned
 // stop ends its sandbox (and with it every process of the server), waits until it has ended, and removes dir. The
 // returned context ends when the server does.
 func (p Postgres) serve(ctx context.Context, dir, data, sock string) (func(context.Context) error, context.Context) {
@@ -179,7 +180,7 @@ func (p Postgres) serve(ctx context.Context, dir, data, sock string) (func(conte
 	running, ended := context.WithCancelCause(ctx)
 	mounts := []sandbox.Mount{{Source: data, Target: dataIn, Access: sandbox.Writable}, {Source: sock, Target: socketIn, Access: sandbox.Writable}}
 	args := append([]string{"-D", dataIn, "-k", socketIn, "-c", "listen_addresses=", "-c", "cluster_name=" + filepath.Base(dir),
-		"-c", "dynamic_shared_memory_type=mmap"}, serverSettings()...)
+		"-c", "dynamic_shared_memory_type=mmap", "-c", "logging_collector=on", "-c", "log_directory=log"}, serverSettings()...)
 	spec := p.spec("postgres", args, mounts, proc.LongMaxTimeout)
 	task := spawn.Go(serverCtx, "database server", func(ctx context.Context) error {
 		res, err := p.Sandbox.Run(ctx, spec)
