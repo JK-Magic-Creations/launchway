@@ -60,9 +60,10 @@ func (q *Queries) CountPersonKeys(ctx context.Context, personID uuid.UUID) (int6
 	return count, err
 }
 
-const deleteOrganizationMemberships = `-- name: DeleteOrganizationMemberships :execrows
+const deleteOrganizationMemberships = `-- name: DeleteOrganizationMemberships :many
 DELETE FROM kernel.memberships
 WHERE (person_id, organization_id) IN (SELECT m.person_id, m.organization_id FROM kernel.memberships m WHERE m.organization_id = $1 LIMIT $2)
+RETURNING person_id
 `
 
 type DeleteOrganizationMembershipsParams struct {
@@ -70,9 +71,47 @@ type DeleteOrganizationMembershipsParams struct {
 	RowLimit       int32
 }
 
-// Removes the memberships of an Organization that is erased: at most row_limit at a time.
-func (q *Queries) DeleteOrganizationMemberships(ctx context.Context, arg DeleteOrganizationMembershipsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOrganizationMemberships, arg.OrganizationID, arg.RowLimit)
+// Removes the memberships of an Organization that is erased: at most row_limit at a time. Returns the people they were of.
+func (q *Queries) DeleteOrganizationMemberships(ctx context.Context, arg DeleteOrganizationMembershipsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteOrganizationMemberships, arg.OrganizationID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var person_id uuid.UUID
+		if err := rows.Scan(&person_id); err != nil {
+			return nil, err
+		}
+		items = append(items, person_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deletePerson = `-- name: DeletePerson :execrows
+DELETE FROM kernel.people WHERE id = $1
+`
+
+// Removes the person, once their passkeys, sessions and codes are gone.
+func (q *Queries) DeletePerson(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePerson, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deletePersonCodes = `-- name: DeletePersonCodes :execrows
+DELETE FROM kernel.person_codes WHERE person_id = $1
+`
+
+// Removes every recovery code of the person.
+func (q *Queries) DeletePersonCodes(ctx context.Context, personID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePersonCodes, personID)
 	if err != nil {
 		return 0, err
 	}
@@ -120,6 +159,19 @@ func (q *Queries) DeletePersonKeys(ctx context.Context, personID uuid.UUID) ([]u
 		return nil, err
 	}
 	return items, nil
+}
+
+const deletePersonSessions = `-- name: DeletePersonSessions :execrows
+DELETE FROM kernel.person_sessions WHERE person_id = $1
+`
+
+// Removes every session of the person.
+func (q *Queries) DeletePersonSessions(ctx context.Context, personID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePersonSessions, personID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const endOrganizationSessions = `-- name: EndOrganizationSessions :execrows
@@ -197,7 +249,7 @@ func (q *Queries) EndPersonSessions(ctx context.Context, arg EndPersonSessionsPa
 const getLivePersonCode = `-- name: GetLivePersonCode :one
 SELECT id, person_id, organization_id, verifier_sealed, attempts, expires_at
 FROM kernel.person_codes
-WHERE live = 1
+WHERE id = $1 AND live = 1
 FOR UPDATE
 `
 
@@ -210,9 +262,9 @@ type GetLivePersonCodeRow struct {
 	ExpiresAt      time.Time
 }
 
-// The live code to recover a person, locked for the rest of the transaction.
-func (q *Queries) GetLivePersonCode(ctx context.Context) (GetLivePersonCodeRow, error) {
-	row := q.db.QueryRow(ctx, getLivePersonCode)
+// A live code to recover a person, by the id its text carries, locked for the rest of the transaction.
+func (q *Queries) GetLivePersonCode(ctx context.Context, id uuid.UUID) (GetLivePersonCodeRow, error) {
+	row := q.db.QueryRow(ctx, getLivePersonCode, id)
 	var i GetLivePersonCodeRow
 	err := row.Scan(
 		&i.ID,
@@ -401,6 +453,37 @@ func (q *Queries) InsertMembership(ctx context.Context, arg InsertMembershipPara
 	return err
 }
 
+const insertOrgNotice = `-- name: InsertOrgNotice :exec
+INSERT INTO kernel.org_notices (id, organization_id, kind, target_kind, target_id, actor_kind, actor_ref, facts)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+`
+
+type InsertOrgNoticeParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Kind           string
+	TargetKind     string
+	TargetID       uuid.UUID
+	ActorKind      string
+	ActorRef       *uuid.UUID
+	Facts          []byte
+}
+
+// Queues an entry for an Organization's ledger, in the transaction of the change it is about.
+func (q *Queries) InsertOrgNotice(ctx context.Context, arg InsertOrgNoticeParams) error {
+	_, err := q.db.Exec(ctx, insertOrgNotice,
+		arg.ID,
+		arg.OrganizationID,
+		arg.Kind,
+		arg.TargetKind,
+		arg.TargetID,
+		arg.ActorKind,
+		arg.ActorRef,
+		arg.Facts,
+	)
+	return err
+}
+
 const insertPerson = `-- name: InsertPerson :exec
 INSERT INTO kernel.people (id, handle_sealed) VALUES ($1, $2)
 `
@@ -452,8 +535,8 @@ func (q *Queries) InsertPersonCeremony(ctx context.Context, arg InsertPersonCere
 }
 
 const insertPersonCode = `-- name: InsertPersonCode :exec
-INSERT INTO kernel.person_codes (id, person_id, organization_id, verifier_sealed, live, expires_at)
-VALUES ($1, $2, $3, $4, 1, $5)
+INSERT INTO kernel.person_codes (id, person_id, organization_id, verifier_sealed, live, expires_at, reason, note_sealed)
+VALUES ($1, $2, $3, $4, 1, $5, $6, $7)
 `
 
 type InsertPersonCodeParams struct {
@@ -462,9 +545,11 @@ type InsertPersonCodeParams struct {
 	OrganizationID uuid.UUID
 	VerifierSealed crypt.Sealed
 	ExpiresAt      time.Time
+	Reason         string
+	NoteSealed     crypt.Sealed
 }
 
-// A new code to recover a person, the live one.
+// A new code to recover a person, the person's live one.
 func (q *Queries) InsertPersonCode(ctx context.Context, arg InsertPersonCodeParams) error {
 	_, err := q.db.Exec(ctx, insertPersonCode,
 		arg.ID,
@@ -472,6 +557,8 @@ func (q *Queries) InsertPersonCode(ctx context.Context, arg InsertPersonCodePara
 		arg.OrganizationID,
 		arg.VerifierSealed,
 		arg.ExpiresAt,
+		arg.Reason,
+		arg.NoteSealed,
 	)
 	return err
 }
@@ -567,6 +654,36 @@ func (q *Queries) InsertPersonSession(ctx context.Context, arg InsertPersonSessi
 	return err
 }
 
+const listOrgNotices = `-- name: ListOrgNotices :many
+SELECT id, organization_id FROM kernel.org_notices ORDER BY id LIMIT $1
+`
+
+type ListOrgNoticesRow struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+// The entries waiting for their Organization's ledger, oldest first.
+func (q *Queries) ListOrgNotices(ctx context.Context, rowLimit int32) ([]ListOrgNoticesRow, error) {
+	rows, err := q.db.Query(ctx, listOrgNotices, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrgNoticesRow{}
+	for rows.Next() {
+		var i ListOrgNoticesRow
+		if err := rows.Scan(&i.ID, &i.OrganizationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPersonKeyIDs = `-- name: ListPersonKeyIDs :many
 SELECT credential FROM kernel.person_passkeys WHERE person_id = $1 ORDER BY created_at, id LIMIT 100
 `
@@ -639,6 +756,36 @@ func (q *Queries) ListPersonKeys(ctx context.Context, personID uuid.UUID) ([]Lis
 	return items, nil
 }
 
+const listPersonMemberships = `-- name: ListPersonMemberships :many
+SELECT organization_id, member_id FROM kernel.memberships WHERE person_id = $1 ORDER BY organization_id LIMIT 1000
+`
+
+type ListPersonMembershipsRow struct {
+	OrganizationID uuid.UUID
+	MemberID       uuid.UUID
+}
+
+// The Organizations a person is a member of, and the member they are in each.
+func (q *Queries) ListPersonMemberships(ctx context.Context, personID uuid.UUID) ([]ListPersonMembershipsRow, error) {
+	rows, err := q.db.Query(ctx, listPersonMemberships, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonMembershipsRow{}
+	for rows.Next() {
+		var i ListPersonMembershipsRow
+		if err := rows.Scan(&i.OrganizationID, &i.MemberID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPersonSessions = `-- name: ListPersonSessions :many
 SELECT id, organization_id, authenticated_at, created_at, expires_at, last_seen_at
 FROM kernel.person_sessions
@@ -690,6 +837,39 @@ func (q *Queries) ListPersonSessions(ctx context.Context, arg ListPersonSessions
 	return items, nil
 }
 
+const listUnattachedPeople = `-- name: ListUnattachedPeople :many
+SELECT p.id FROM kernel.people p
+WHERE p.unattached_at <= $1::timestamptz AND NOT EXISTS (SELECT 1 FROM kernel.memberships m WHERE m.person_id = p.id)
+ORDER BY p.unattached_at LIMIT $2 FOR UPDATE SKIP LOCKED
+`
+
+type ListUnattachedPeopleParams struct {
+	Before   time.Time
+	RowLimit int32
+}
+
+// The people a member of no Organization since before the time given, at most row_limit, locked. One with a membership again is
+// never listed, whatever its mark says.
+func (q *Queries) ListUnattachedPeople(ctx context.Context, arg ListUnattachedPeopleParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listUnattachedPeople, arg.Before, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockPerson = `-- name: LockPerson :one
 SELECT id FROM kernel.people WHERE id = $1 FOR UPDATE
 `
@@ -700,6 +880,26 @@ func (q *Queries) LockPerson(ctx context.Context, id uuid.UUID) (uuid.UUID, erro
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const markUnattached = `-- name: MarkUnattached :execrows
+UPDATE kernel.people p SET unattached_at = $1::timestamptz
+WHERE p.id = ANY($2::uuid[]) AND NOT EXISTS (SELECT 1 FROM kernel.memberships m WHERE m.person_id = p.id)
+`
+
+type MarkUnattachedParams struct {
+	Now time.Time
+	Ids []uuid.UUID
+}
+
+// Marks the people of these ids who are a member of no Organization, from now: a day later they are removed, unless a membership
+// arrives first.
+func (q *Queries) MarkUnattached(ctx context.Context, arg MarkUnattachedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markUnattached, arg.Now, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const readPersonFeed = `-- name: ReadPersonFeed :many
@@ -822,6 +1022,39 @@ func (q *Queries) SweepPersonSessions(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const takeOrgNotice = `-- name: TakeOrgNotice :one
+DELETE FROM kernel.org_notices WHERE id = $1
+RETURNING id, organization_id, kind, target_kind, target_id, actor_kind, actor_ref, facts
+`
+
+type TakeOrgNoticeRow struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Kind           string
+	TargetKind     string
+	TargetID       uuid.UUID
+	ActorKind      string
+	ActorRef       *uuid.UUID
+	Facts          []byte
+}
+
+// Takes one entry to deliver: it is deleted in the transaction that records it, so it is recorded once.
+func (q *Queries) TakeOrgNotice(ctx context.Context, id uuid.UUID) (TakeOrgNoticeRow, error) {
+	row := q.db.QueryRow(ctx, takeOrgNotice, id)
+	var i TakeOrgNoticeRow
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Kind,
+		&i.TargetKind,
+		&i.TargetID,
+		&i.ActorKind,
+		&i.ActorRef,
+		&i.Facts,
+	)
+	return i, err
+}
+
 const usePersonCeremony = `-- name: UsePersonCeremony :execrows
 UPDATE kernel.person_ceremonies SET used_at = $1::timestamptz WHERE id = $2 AND used_at IS NULL
 `
@@ -888,12 +1121,17 @@ func (q *Queries) UsePersonKey(ctx context.Context, arg UsePersonKeyParams) (int
 }
 
 const voidLivePersonCodes = `-- name: VoidLivePersonCodes :execrows
-UPDATE kernel.person_codes SET live = NULL, voided_at = $1::timestamptz WHERE live = 1
+UPDATE kernel.person_codes SET live = NULL, voided_at = $1::timestamptz WHERE person_id = $2 AND live = 1
 `
 
-// Voids the live code to recover a person, if there is one: a new code replaces it.
-func (q *Queries) VoidLivePersonCodes(ctx context.Context, now time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, voidLivePersonCodes, now)
+type VoidLivePersonCodesParams struct {
+	Now      time.Time
+	PersonID uuid.UUID
+}
+
+// Voids the person's live recovery code, if there is one: a new code for the same person replaces it.
+func (q *Queries) VoidLivePersonCodes(ctx context.Context, arg VoidLivePersonCodesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, voidLivePersonCodes, arg.Now, arg.PersonID)
 	if err != nil {
 		return 0, err
 	}

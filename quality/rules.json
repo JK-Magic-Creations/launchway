@@ -208,13 +208,14 @@
           {"table": "kernel.ceremonies", "ops": ["select", "insert", "update", "delete"], "reason": "started, used once, and swept an hour after they expire"},
           {"table": "kernel.sessions", "ops": ["select", "insert", "update", "delete"], "reason": "started, seen, ended, and swept a day after they end"},
           {"table": "kernel.access_feed", "ops": ["select", "insert", "delete"], "reason": "written when a session ends, read by every server, and swept an hour later"},
-          {"table": "kernel.people", "ops": ["select", "insert"], "reason": "made when a person accepts an invitation, read for a sign-in and a session; never changed or removed in this part"},
+          {"table": "kernel.people", "ops": ["select", "insert", "update", "delete"], "reason": "made when a person accepts an invitation, read for a sign-in and a session, marked when the person is left a member of no Organization, and removed a day after that unless a membership arrives"},
           {"table": "kernel.person_passkeys", "ops": ["select", "insert", "update", "delete"], "reason": "added, read for a sign-in, counted on each use and removed by their person or by a recovery"},
           {"table": "kernel.memberships", "ops": ["select", "insert", "delete"], "reason": "made with the member, read for a sign-in, and removed when the Organization is erased"},
           {"table": "kernel.person_codes", "ops": ["select", "insert", "update", "delete"], "reason": "issued by the host to recover a person, tried, used or voided, and swept a day later"},
           {"table": "kernel.person_ceremonies", "ops": ["select", "insert", "update", "delete"], "reason": "started, used once, and swept an hour after they expire"},
           {"table": "kernel.person_sessions", "ops": ["select", "insert", "update", "delete"], "reason": "started, seen, ended, and swept a day after they end"},
-          {"table": "kernel.person_feed", "ops": ["select", "insert", "delete"], "reason": "written when a session ends or a member's rights change, read by every server, and swept an hour later"}
+          {"table": "kernel.person_feed", "ops": ["select", "insert", "delete"], "reason": "written when a session ends or a member's rights change, read by every server, and swept an hour later"},
+          {"table": "kernel.org_notices", "ops": ["select", "insert", "delete"], "reason": "an entry an Organization's ledger must receive for a change made outside it, queued in the transaction of the change and deleted in the transaction that records it"}
         ]
       },
       {
@@ -370,6 +371,10 @@
       {
         "table": "kernel.person_feed",
         "reason": "one feed for the cell that every server reads to drop the sessions that ended and the rights that changed; it holds ids and times only"
+      },
+      {
+        "table": "kernel.org_notices",
+        "reason": "the queue of entries for the ledgers of every Organization, written by global work and read to be delivered before any Organization is bound"
       }
     ]
   }

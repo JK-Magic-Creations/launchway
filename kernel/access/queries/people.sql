@@ -55,6 +55,10 @@ DELETE FROM kernel.person_passkeys WHERE person_id = @person_id RETURNING id;
 -- The person is the member of the Organization.
 INSERT INTO kernel.memberships (person_id, organization_id, member_id) VALUES (@person_id, @organization_id, @member_id);
 
+-- name: ListPersonMemberships :many
+-- The Organizations a person is a member of, and the member they are in each.
+SELECT organization_id, member_id FROM kernel.memberships WHERE person_id = @person_id ORDER BY organization_id LIMIT 1000;
+
 -- name: GetMembership :one
 -- The member a person is in an Organization.
 SELECT member_id FROM kernel.memberships WHERE person_id = @person_id AND organization_id = @organization_id;
@@ -63,29 +67,69 @@ SELECT member_id FROM kernel.memberships WHERE person_id = @person_id AND organi
 -- The person a member of an Organization is.
 SELECT person_id FROM kernel.memberships WHERE organization_id = @organization_id AND member_id = @member_id;
 
--- name: DeleteOrganizationMemberships :execrows
--- Removes the memberships of an Organization that is erased: at most row_limit at a time.
+-- name: DeleteOrganizationMemberships :many
+-- Removes the memberships of an Organization that is erased: at most row_limit at a time. Returns the people they were of.
 DELETE FROM kernel.memberships
-WHERE (person_id, organization_id) IN (SELECT m.person_id, m.organization_id FROM kernel.memberships m WHERE m.organization_id = @organization_id LIMIT @row_limit);
+WHERE (person_id, organization_id) IN (SELECT m.person_id, m.organization_id FROM kernel.memberships m WHERE m.organization_id = @organization_id LIMIT @row_limit)
+RETURNING person_id;
+
+-- name: MarkUnattached :execrows
+-- Marks the people of these ids who are a member of no Organization, from now: a day later they are removed, unless a membership
+-- arrives first.
+UPDATE kernel.people p SET unattached_at = @now::timestamptz
+WHERE p.id = ANY(@ids::uuid[]) AND NOT EXISTS (SELECT 1 FROM kernel.memberships m WHERE m.person_id = p.id);
+
+-- name: ListUnattachedPeople :many
+-- The people a member of no Organization since before the time given, at most row_limit, locked. One with a membership again is
+-- never listed, whatever its mark says.
+SELECT p.id FROM kernel.people p
+WHERE p.unattached_at <= @before::timestamptz AND NOT EXISTS (SELECT 1 FROM kernel.memberships m WHERE m.person_id = p.id)
+ORDER BY p.unattached_at LIMIT @row_limit FOR UPDATE SKIP LOCKED;
+
+-- name: DeletePersonSessions :execrows
+-- Removes every session of the person.
+DELETE FROM kernel.person_sessions WHERE person_id = @person_id;
+
+-- name: DeletePersonCodes :execrows
+-- Removes every recovery code of the person.
+DELETE FROM kernel.person_codes WHERE person_id = @person_id;
+
+-- name: DeletePerson :execrows
+-- Removes the person, once their passkeys, sessions and codes are gone.
+DELETE FROM kernel.people WHERE id = @id;
+
+-- name: InsertOrgNotice :exec
+-- Queues an entry for an Organization's ledger, in the transaction of the change it is about.
+INSERT INTO kernel.org_notices (id, organization_id, kind, target_kind, target_id, actor_kind, actor_ref, facts)
+VALUES (@id, @organization_id, @kind, @target_kind, @target_id, @actor_kind, @actor_ref, @facts);
+
+-- name: ListOrgNotices :many
+-- The entries waiting for their Organization's ledger, oldest first.
+SELECT id, organization_id FROM kernel.org_notices ORDER BY id LIMIT @row_limit;
+
+-- name: TakeOrgNotice :one
+-- Takes one entry to deliver: it is deleted in the transaction that records it, so it is recorded once.
+DELETE FROM kernel.org_notices WHERE id = @id
+RETURNING id, organization_id, kind, target_kind, target_id, actor_kind, actor_ref, facts;
 
 -- name: CountOrganizationMemberships :one
 -- How many memberships an Organization has.
 SELECT count(*) FROM kernel.memberships WHERE organization_id = @organization_id;
 
 -- name: VoidLivePersonCodes :execrows
--- Voids the live code to recover a person, if there is one: a new code replaces it.
-UPDATE kernel.person_codes SET live = NULL, voided_at = @now::timestamptz WHERE live = 1;
+-- Voids the person's live recovery code, if there is one: a new code for the same person replaces it.
+UPDATE kernel.person_codes SET live = NULL, voided_at = @now::timestamptz WHERE person_id = @person_id AND live = 1;
 
 -- name: InsertPersonCode :exec
--- A new code to recover a person, the live one.
-INSERT INTO kernel.person_codes (id, person_id, organization_id, verifier_sealed, live, expires_at)
-VALUES (@id, @person_id, @organization_id, @verifier_sealed, 1, @expires_at);
+-- A new code to recover a person, the person's live one.
+INSERT INTO kernel.person_codes (id, person_id, organization_id, verifier_sealed, live, expires_at, reason, note_sealed)
+VALUES (@id, @person_id, @organization_id, @verifier_sealed, 1, @expires_at, @reason, @note_sealed);
 
 -- name: GetLivePersonCode :one
--- The live code to recover a person, locked for the rest of the transaction.
+-- A live code to recover a person, by the id its text carries, locked for the rest of the transaction.
 SELECT id, person_id, organization_id, verifier_sealed, attempts, expires_at
 FROM kernel.person_codes
-WHERE live = 1
+WHERE id = @id AND live = 1
 FOR UPDATE;
 
 -- name: CountPersonCodeAttempt :exec

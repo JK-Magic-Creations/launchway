@@ -15,6 +15,21 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+const countInvitationAttempt = `-- name: CountInvitationAttempt :exec
+UPDATE kernel.invitations SET attempts = attempts + 1 WHERE org_id = $1 AND id = $2 AND live = 1
+`
+
+type CountInvitationAttemptParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A wrong try of an invitation's link, from any address. Wrong tries never void it: past a cap they are refused uncompared.
+func (q *Queries) CountInvitationAttempt(ctx context.Context, arg CountInvitationAttemptParams) error {
+	_, err := q.db.Exec(ctx, countInvitationAttempt, arg.OrgID, arg.ID)
+	return err
+}
+
 const countMembers = `-- name: CountMembers :one
 SELECT count(*) FROM kernel.members WHERE org_id = $1
 `
@@ -177,6 +192,31 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 	return items, nil
 }
 
+const listOwners = `-- name: ListOwners :many
+SELECT id FROM kernel.members WHERE org_id = $1 AND role = 'owner' ORDER BY id LIMIT 1000
+`
+
+// The member ids of the Owners of the Organization, and nothing else about its members.
+func (q *Queries) ListOwners(ctx context.Context, orgID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOwners, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOwners = `-- name: LockOwners :many
 SELECT id FROM kernel.members WHERE org_id = $1 AND role = 'owner' ORDER BY id FOR UPDATE
 `
@@ -204,7 +244,7 @@ func (q *Queries) LockOwners(ctx context.Context, orgID uuid.UUID) ([]uuid.UUID,
 }
 
 const readInvitation = `-- name: ReadInvitation :one
-SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitations WHERE org_id = $1 AND id = $2
+SELECT id, purpose, role, verifier_sealed, live, expires_at, attempts FROM kernel.invitations WHERE org_id = $1 AND id = $2
 `
 
 type ReadInvitationParams struct {
@@ -219,6 +259,7 @@ type ReadInvitationRow struct {
 	VerifierSealed crypt.Sealed
 	Live           pgtype.Int2
 	ExpiresAt      time.Time
+	Attempts       int32
 }
 
 // An invitation of the Organization, for the check of its link before the acceptance starts.
@@ -232,6 +273,7 @@ func (q *Queries) ReadInvitation(ctx context.Context, arg ReadInvitationParams) 
 		&i.VerifierSealed,
 		&i.Live,
 		&i.ExpiresAt,
+		&i.Attempts,
 	)
 	return i, err
 }

@@ -29,7 +29,11 @@ SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitati
 
 -- name: ReadInvitation :one
 -- An invitation of the Organization, for the check of its link before the acceptance starts.
-SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitations WHERE org_id = @org_id AND id = @id;
+SELECT id, purpose, role, verifier_sealed, live, expires_at, attempts FROM kernel.invitations WHERE org_id = @org_id AND id = @id;
+
+-- name: CountInvitationAttempt :exec
+-- A wrong try of an invitation's link, from any address. Wrong tries never void it: past a cap they are refused uncompared.
+UPDATE kernel.invitations SET attempts = attempts + 1 WHERE org_id = @org_id AND id = @id AND live = 1;
 
 -- name: UseInvitation :execrows
 -- Uses an invitation: it must still be live and not expired.
@@ -44,3 +48,7 @@ SELECT id FROM kernel.members WHERE org_id = @org_id AND role = 'owner' ORDER BY
 -- name: SetMemberRole :execrows
 -- Gives a member of the Organization another role.
 UPDATE kernel.members SET role = @role WHERE org_id = @org_id AND id = @id AND role <> @role;
+
+-- name: ListOwners :many
+-- The member ids of the Owners of the Organization, and nothing else about its members.
+SELECT id FROM kernel.members WHERE org_id = @org_id AND role = 'owner' ORDER BY id LIMIT 1000;

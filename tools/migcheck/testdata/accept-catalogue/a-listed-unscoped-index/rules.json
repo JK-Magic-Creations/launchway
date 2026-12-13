@@ -108,6 +108,10 @@
     {
       "table": "kernel.person_feed",
       "reason": "the feed of the people"
+    },
+    {
+      "table": "kernel.org_notices",
+      "reason": "the notices for the ledgers of the Organizations"
     }
   ],
   "unscoped_indexes": [

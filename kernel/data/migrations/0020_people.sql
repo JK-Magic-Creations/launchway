@@ -24,16 +24,20 @@ CREATE TABLE kernel.people (
     state text NOT NULL DEFAULT 'active',
     handle_sealed bytea NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
+    unattached_at timestamptz,
     CONSTRAINT people_pkey PRIMARY KEY (id),
     CONSTRAINT people_state_check CHECK (state IN ('active')),
     CONSTRAINT people_handle_sealed_check CHECK (octet_length(handle_sealed) >= 62 AND get_byte(handle_sealed, 0) = 1)
 );
 
 COMMENT ON TABLE kernel.people IS 'class=personal; about=the people who sign in to the Organizations of the installation';
-COMMENT ON COLUMN kernel.people.id IS 'class=operational; note=a random id the identity part gives the person, never a name or an address, and never shown to an Organization';
+COMMENT ON COLUMN kernel.people.id IS 'class=operational; note=a pseudonymous reference to a person: a random id the identity part gives the person, never a name or an address, and never shown to an Organization: a key, so the classification keeps it operational, and no column joins it to a name or an address';
 COMMENT ON COLUMN kernel.people.state IS 'class=operational';
 COMMENT ON COLUMN kernel.people.handle_sealed IS 'class=personal; enc=sealed; purpose=the user handle a passkey carries for its person, to match a sign-in to the person; retention=row-lifetime';
 COMMENT ON COLUMN kernel.people.created_at IS 'class=operational';
+COMMENT ON COLUMN kernel.people.unattached_at IS 'class=operational; note=when the person was left a member of no Organization, after which the person and their passkeys, sessions and codes are removed in a day';
+
+CREATE INDEX people_unattached_at_idx ON kernel.people (unattached_at) WHERE unattached_at IS NOT NULL;
 
 -- A passkey of a person, as kernel.operator_passkeys is an operator's. The credential id is unique among the people's passkeys.
 CREATE TABLE kernel.person_passkeys (
@@ -61,7 +65,7 @@ CREATE INDEX person_passkeys_person_id_idx ON kernel.person_passkeys (person_id)
 
 COMMENT ON TABLE kernel.person_passkeys IS 'class=operational; about=the passkeys of the people, each a public key and its signature counter';
 COMMENT ON COLUMN kernel.person_passkeys.id IS 'class=operational';
-COMMENT ON COLUMN kernel.person_passkeys.person_id IS 'class=operational';
+COMMENT ON COLUMN kernel.person_passkeys.person_id IS 'class=operational; note=a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address';
 COMMENT ON COLUMN kernel.person_passkeys.credential IS 'class=operational; note=the credential id: the random handle the authenticator gave the key, meaningful to this installation only';
 COMMENT ON COLUMN kernel.person_passkeys.public_key IS 'class=public; note=a public key in COSE form';
 COMMENT ON COLUMN kernel.person_passkeys.algorithm IS 'class=operational';
@@ -85,7 +89,7 @@ CREATE TABLE kernel.memberships (
 );
 
 COMMENT ON TABLE kernel.memberships IS 'class=operational; about=which member of which Organization each person is, by random ids only';
-COMMENT ON COLUMN kernel.memberships.person_id IS 'class=operational; note=the random id of the person in the directory, never a name or an address';
+COMMENT ON COLUMN kernel.memberships.person_id IS 'class=operational; note=a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address';
 COMMENT ON COLUMN kernel.memberships.organization_id IS 'class=operational';
 COMMENT ON COLUMN kernel.memberships.member_id IS 'class=operational';
 COMMENT ON COLUMN kernel.memberships.created_at IS 'class=operational';
@@ -102,9 +106,13 @@ CREATE TABLE kernel.person_codes (
     expires_at timestamptz NOT NULL,
     used_at timestamptz,
     voided_at timestamptz,
+    reason text NOT NULL,
+    note_sealed bytea,
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT person_codes_pkey PRIMARY KEY (id),
-    CONSTRAINT person_codes_live_key UNIQUE (live),
+    CONSTRAINT person_codes_live_key UNIQUE (person_id, live),
+    CONSTRAINT person_codes_reason_check CHECK (reason IN ('lost_passkeys', 'compromised_passkey', 'other')),
+    CONSTRAINT person_codes_note_sealed_check CHECK (octet_length(note_sealed) >= 62 AND get_byte(note_sealed, 0) = 1),
     CONSTRAINT person_codes_person_id_fkey FOREIGN KEY (person_id) REFERENCES kernel.people (id),
     CONSTRAINT person_codes_live_check CHECK (live = 1 AND used_at IS NULL AND voided_at IS NULL OR live IS NULL),
     CONSTRAINT person_codes_attempts_check CHECK (attempts >= 0),
@@ -116,7 +124,7 @@ CREATE INDEX person_codes_person_id_idx ON kernel.person_codes (person_id);
 
 COMMENT ON TABLE kernel.person_codes IS 'class=secret; about=the one-time codes the host issues to recover a person who lost every passkey';
 COMMENT ON COLUMN kernel.person_codes.id IS 'class=operational';
-COMMENT ON COLUMN kernel.person_codes.person_id IS 'class=operational; note=the random id of the person the code enrols a passkey for';
+COMMENT ON COLUMN kernel.person_codes.person_id IS 'class=operational; note=a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address';
 COMMENT ON COLUMN kernel.person_codes.organization_id IS 'class=operational; note=the Organization the person signs in to once recovered';
 COMMENT ON COLUMN kernel.person_codes.verifier_sealed IS 'class=secret; enc=sealed; purpose=checking a code the host issued; retention=1d; note=the SHA-256 of the code, sealed with the row id as the row';
 COMMENT ON COLUMN kernel.person_codes.live IS 'class=operational';
@@ -125,6 +133,8 @@ COMMENT ON COLUMN kernel.person_codes.expires_at IS 'class=operational';
 COMMENT ON COLUMN kernel.person_codes.used_at IS 'class=operational';
 COMMENT ON COLUMN kernel.person_codes.voided_at IS 'class=operational';
 COMMENT ON COLUMN kernel.person_codes.created_at IS 'class=operational';
+COMMENT ON COLUMN kernel.person_codes.reason IS 'class=operational; note=one of a closed list';
+COMMENT ON COLUMN kernel.person_codes.note_sealed IS 'class=personal; enc=sealed; purpose=why the host recovered a person, in the words of the host operator; retention=1d; note=sealed under the directory key with the row id as the row';
 
 -- A passkey ceremony of a person under way, as kernel.ceremonies is an operator's. A ceremony started before anyone is known
 -- (accepting an invitation, signing in, recovering) is bound to the browser by a cookie whose SHA-256 is sealed in
@@ -199,7 +209,7 @@ CREATE INDEX person_sessions_expires_at_idx ON kernel.person_sessions (expires_a
 
 COMMENT ON TABLE kernel.person_sessions IS 'class=secret; about=the sessions of the people, each bound to one Organization';
 COMMENT ON COLUMN kernel.person_sessions.id IS 'class=operational';
-COMMENT ON COLUMN kernel.person_sessions.person_id IS 'class=operational';
+COMMENT ON COLUMN kernel.person_sessions.person_id IS 'class=operational; note=a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address';
 COMMENT ON COLUMN kernel.person_sessions.organization_id IS 'class=operational';
 COMMENT ON COLUMN kernel.person_sessions.member_id IS 'class=operational';
 COMMENT ON COLUMN kernel.person_sessions.verifier_sealed IS 'class=secret; enc=sealed; purpose=checking the secret of a session cookie; retention=1d; note=the SHA-256 of the secret, sealed with the row id as the row';
@@ -240,7 +250,7 @@ COMMENT ON COLUMN kernel.person_feed.txn_at IS 'class=operational';
 COMMENT ON COLUMN kernel.person_feed.txid IS 'class=operational';
 COMMENT ON COLUMN kernel.person_feed.kind IS 'class=operational';
 COMMENT ON COLUMN kernel.person_feed.session_id IS 'class=operational';
-COMMENT ON COLUMN kernel.person_feed.person_id IS 'class=operational';
+COMMENT ON COLUMN kernel.person_feed.person_id IS 'class=operational; note=a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address';
 COMMENT ON COLUMN kernel.person_feed.organization_id IS 'class=operational';
 COMMENT ON COLUMN kernel.person_feed.member_id IS 'class=operational';
 
@@ -283,8 +293,10 @@ CREATE TABLE kernel.invitations (
     used_at timestamptz,
     voided_at timestamptz,
     member_id uuid,
+    attempts int4 NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT invitations_pkey PRIMARY KEY (org_id, id),
+    CONSTRAINT invitations_attempts_check CHECK (attempts >= 0),
     CONSTRAINT invitations_live_key UNIQUE (org_id, live),
     CONSTRAINT invitations_purpose_check CHECK (purpose IN ('first_owner')),
     CONSTRAINT invitations_role_check CHECK (role IN ('owner', 'viewer')),
@@ -307,6 +319,42 @@ COMMENT ON COLUMN kernel.invitations.used_at IS 'class=operational';
 COMMENT ON COLUMN kernel.invitations.voided_at IS 'class=operational';
 COMMENT ON COLUMN kernel.invitations.member_id IS 'class=operational';
 COMMENT ON COLUMN kernel.invitations.created_at IS 'class=operational';
+COMMENT ON COLUMN kernel.invitations.attempts IS 'class=operational; note=the wrong tries of the link from every address together';
+
+-- What an Organization's ledger must learn of a change made outside it: a step of its life an operator took, or the recovery of
+-- one of its members by a code the host issued in another Organization. The row is written in the transaction of the change and
+-- delivered once into the Organization's ledger, by its id: the delivery records the entry and deletes the row in one
+-- transaction bound to the Organization. It names a member of that Organization only by that Organization's member id.
+CREATE TABLE kernel.org_notices (
+    id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    kind text NOT NULL,
+    target_kind text NOT NULL,
+    target_id uuid NOT NULL,
+    actor_kind text NOT NULL,
+    actor_ref uuid,
+    facts jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT org_notices_pkey PRIMARY KEY (id),
+    CONSTRAINT org_notices_kind_check CHECK (kind IN ('orgs.organization.created', 'orgs.organization.suspended', 'orgs.organization.resumed', 'access.member.recovered', 'access.member.session_ended', 'access.owners.listed')),
+    CONSTRAINT org_notices_target_kind_check CHECK (target_kind IN ('organization', 'member')),
+    CONSTRAINT org_notices_actor_kind_check CHECK (actor_kind IN ('operator', 'system')),
+    CONSTRAINT org_notices_actor_check CHECK (actor_kind = 'operator' AND actor_ref IS NOT NULL OR actor_kind = 'system' AND actor_ref IS NULL),
+    CONSTRAINT org_notices_facts_check CHECK (jsonb_typeof(facts) = 'object' AND octet_length(facts::text) <= 2048)
+);
+
+CREATE INDEX org_notices_organization_id_idx ON kernel.org_notices (organization_id);
+
+COMMENT ON TABLE kernel.org_notices IS 'class=operational; about=the entries an Organization ledger must receive for changes made outside it, until they are delivered';
+COMMENT ON COLUMN kernel.org_notices.id IS 'class=operational';
+COMMENT ON COLUMN kernel.org_notices.organization_id IS 'class=operational';
+COMMENT ON COLUMN kernel.org_notices.kind IS 'class=operational';
+COMMENT ON COLUMN kernel.org_notices.target_kind IS 'class=operational';
+COMMENT ON COLUMN kernel.org_notices.target_id IS 'class=operational; note=the Organization, or a member by that Organization member id only';
+COMMENT ON COLUMN kernel.org_notices.actor_kind IS 'class=operational';
+COMMENT ON COLUMN kernel.org_notices.actor_ref IS 'class=operational; note=the operator who acted, as the trail names them';
+COMMENT ON COLUMN kernel.org_notices.facts IS 'class=operational; note=ids, kinds and reasons from closed lists only';
+COMMENT ON COLUMN kernel.org_notices.created_at IS 'class=operational';
 
 -- A change to a person, a passkey or a membership is recorded: the database refuses it in a transaction marked as housekeeping.
 CREATE TRIGGER people_recorded BEFORE INSERT OR UPDATE OR DELETE ON kernel.people

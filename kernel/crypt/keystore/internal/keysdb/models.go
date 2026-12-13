@@ -1015,6 +1015,8 @@ type KernelInvitation struct {
 	VoidedAt *time.Time
 	// class=operational
 	MemberID pgtype.UUID
+	// class=operational; note=the wrong tries of the link from every address together
+	Attempts int32
 	// class=operational
 	CreatedAt time.Time
 }
@@ -1211,7 +1213,7 @@ type KernelMember struct {
 
 // class=operational; about=which member of which Organization each person is, by random ids only
 type KernelMembership struct {
-	// class=operational; note=the random id of the person in the directory, never a name or an address
+	// class=operational; note=a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address
 	PersonID uuid.UUID
 	// class=operational
 	OrganizationID uuid.UUID
@@ -1285,6 +1287,28 @@ type KernelOrgKey struct {
 	RetiredAt *time.Time
 }
 
+// class=operational; about=the entries an Organization ledger must receive for changes made outside it, until they are delivered
+type KernelOrgNotice struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	OrganizationID uuid.UUID
+	// class=operational
+	Kind string
+	// class=operational
+	TargetKind string
+	// class=operational; note=the Organization, or a member by that Organization member id only
+	TargetID uuid.UUID
+	// class=operational
+	ActorKind string
+	// class=operational; note=the operator who acted, as the trail names them
+	ActorRef pgtype.UUID
+	// class=operational; note=ids, kinds and reasons from closed lists only
+	Facts []byte
+	// class=operational
+	CreatedAt time.Time
+}
+
 // class=operational; about=the Organizations of the installation: the address, the state and the cell of each
 type KernelOrganization struct {
 	// class=operational
@@ -1353,7 +1377,7 @@ type KernelOrganizationProfile struct {
 
 // class=personal; about=the people who sign in to the Organizations of the installation
 type KernelPerson struct {
-	// class=operational; note=a random id the identity part gives the person, never a name or an address, and never shown to an Organization
+	// class=operational; note=a pseudonymous reference to a person: a random id the identity part gives the person, never a name or an address, and never shown to an Organization: a key, so the classification keeps it operational, and no column joins it to a name or an address
 	ID uuid.UUID
 	// class=operational
 	State string
@@ -1361,6 +1385,8 @@ type KernelPerson struct {
 	HandleSealed crypt.Sealed
 	// class=operational
 	CreatedAt time.Time
+	// class=operational; note=when the person was left a member of no Organization, after which the person and their passkeys, sessions and codes are removed in a day
+	UnattachedAt *time.Time
 }
 
 // class=secret; about=the passkey ceremonies of people under way, each a challenge used once
@@ -1395,7 +1421,7 @@ type KernelPersonCeremony struct {
 type KernelPersonCode struct {
 	// class=operational
 	ID uuid.UUID
-	// class=operational; note=the random id of the person the code enrols a passkey for
+	// class=operational; note=a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address
 	PersonID uuid.UUID
 	// class=operational; note=the Organization the person signs in to once recovered
 	OrganizationID uuid.UUID
@@ -1411,6 +1437,10 @@ type KernelPersonCode struct {
 	UsedAt *time.Time
 	// class=operational
 	VoidedAt *time.Time
+	// class=operational; note=one of a closed list
+	Reason string
+	// class=personal; enc=sealed; purpose=why the host recovered a person, in the words of the host operator; retention=1d; note=sealed under the directory key with the row id as the row
+	NoteSealed crypt.Sealed
 	// class=operational
 	CreatedAt time.Time
 }
@@ -1427,7 +1457,7 @@ type KernelPersonFeed struct {
 	Kind string
 	// class=operational
 	SessionID pgtype.UUID
-	// class=operational
+	// class=operational; note=a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address
 	PersonID pgtype.UUID
 	// class=operational
 	OrganizationID pgtype.UUID
@@ -1439,7 +1469,7 @@ type KernelPersonFeed struct {
 type KernelPersonPasskey struct {
 	// class=operational
 	ID uuid.UUID
-	// class=operational
+	// class=operational; note=a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address
 	PersonID uuid.UUID
 	// class=operational; note=the credential id: the random handle the authenticator gave the key, meaningful to this installation only
 	Credential []byte
@@ -1465,7 +1495,7 @@ type KernelPersonPasskey struct {
 type KernelPersonSession struct {
 	// class=operational
 	ID uuid.UUID
-	// class=operational
+	// class=operational; note=a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address
 	PersonID uuid.UUID
 	// class=operational
 	OrganizationID uuid.UUID

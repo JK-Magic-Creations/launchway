@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-46 tables and 426 columns.
+47 tables and 439 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 9 |
-| personal | 12 |
+| personal | 13 |
 | customer-content | 7 |
-| operational | 396 |
+| operational | 408 |
 | public | 2 |
 
 ## Tables
@@ -60,6 +60,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.operator_passkeys` | operational | the passkeys of the operators, each a public key and its signature counter |
 | `kernel.operators` | personal | the operators of the installation, who administer it and are in no Organization |
 | `kernel.org_keys` | secret | the wrapped data keys and index keys of each Organization |
+| `kernel.org_notices` | operational | the entries an Organization ledger must receive for changes made outside it, until they are delivered |
 | `kernel.organization_create_keys` | personal | idempotency keys of requests that create an Organization, kept for a day |
 | `kernel.organization_limits` | operational | a number for each named limit of an Organization |
 | `kernel.organization_profiles` | customer-content | what an Organization says about itself, sealed under its own key |
@@ -270,6 +271,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.invitations` | `used_at` | operational | clear | - | - | - |
 | `kernel.invitations` | `voided_at` | operational | clear | - | - | - |
 | `kernel.invitations` | `member_id` | operational | clear | - | - | - |
+| `kernel.invitations` | `attempts` | operational | clear | - | - | the wrong tries of the link from every address together |
 | `kernel.invitations` | `created_at` | operational | clear | - | - | - |
 | `kernel.job_count_changes` | `id` | operational | clear | - | - | - |
 | `kernel.job_count_changes` | `organization_id` | operational | clear | - | - | - |
@@ -348,7 +350,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.members` | `state` | operational | clear | - | - | - |
 | `kernel.members` | `origin` | operational | clear | - | - | - |
 | `kernel.members` | `joined_at` | operational | clear | - | - | - |
-| `kernel.memberships` | `person_id` | operational | clear | - | - | the random id of the person in the directory, never a name or an address |
+| `kernel.memberships` | `person_id` | operational | clear | - | - | a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address |
 | `kernel.memberships` | `organization_id` | operational | clear | - | - | - |
 | `kernel.memberships` | `member_id` | operational | clear | - | - | - |
 | `kernel.memberships` | `created_at` | operational | clear | - | - | - |
@@ -378,6 +380,15 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.org_keys` | `created_at` | operational | clear | - | - | - |
 | `kernel.org_keys` | `rewrapped_at` | operational | clear | - | - | - |
 | `kernel.org_keys` | `retired_at` | operational | clear | - | - | - |
+| `kernel.org_notices` | `id` | operational | clear | - | - | - |
+| `kernel.org_notices` | `organization_id` | operational | clear | - | - | - |
+| `kernel.org_notices` | `kind` | operational | clear | - | - | - |
+| `kernel.org_notices` | `target_kind` | operational | clear | - | - | - |
+| `kernel.org_notices` | `target_id` | operational | clear | - | - | the Organization, or a member by that Organization member id only |
+| `kernel.org_notices` | `actor_kind` | operational | clear | - | - | - |
+| `kernel.org_notices` | `actor_ref` | operational | clear | - | - | the operator who acted, as the trail names them |
+| `kernel.org_notices` | `facts` | operational | clear | - | - | ids, kinds and reasons from closed lists only |
+| `kernel.org_notices` | `created_at` | operational | clear | - | - | - |
 | `kernel.organization_create_keys` | `id` | operational | clear | - | - | - |
 | `kernel.organization_create_keys` | `idem_key` | operational | clear | - | - | a random key the caller made up for the request |
 | `kernel.organization_create_keys` | `organization_id` | operational | clear | - | - | - |
@@ -403,10 +414,11 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.organizations` | `created_at` | operational | clear | - | - | - |
 | `kernel.organizations` | `updated_at` | operational | clear | - | - | - |
 | `kernel.organizations` | `erasers` | operational | clear | - | - | the names of the participants of a deletion, written with its start |
-| `kernel.people` | `id` | operational | clear | - | - | a random id the identity part gives the person, never a name or an address, and never shown to an Organization |
+| `kernel.people` | `id` | operational | clear | - | - | a pseudonymous reference to a person: a random id the identity part gives the person, never a name or an address, and never shown to an Organization: a key, so the classification keeps it operational, and no column joins it to a name or an address |
 | `kernel.people` | `state` | operational | clear | - | - | - |
 | `kernel.people` | `handle_sealed` | personal | sealed | the user handle a passkey carries for its person, to match a sign-in to the person | `row-lifetime` | - |
 | `kernel.people` | `created_at` | operational | clear | - | - | - |
+| `kernel.people` | `unattached_at` | operational | clear | - | - | when the person was left a member of no Organization, after which the person and their passkeys, sessions and codes are removed in a day |
 | `kernel.person_ceremonies` | `id` | operational | clear | - | - | - |
 | `kernel.person_ceremonies` | `kind` | operational | clear | - | - | - |
 | `kernel.person_ceremonies` | `challenge` | operational | clear | - | - | random bytes sent to the browser to be signed, which sign nothing by themselves |
@@ -420,7 +432,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.person_ceremonies` | `used_at` | operational | clear | - | - | - |
 | `kernel.person_ceremonies` | `created_at` | operational | clear | - | - | - |
 | `kernel.person_codes` | `id` | operational | clear | - | - | - |
-| `kernel.person_codes` | `person_id` | operational | clear | - | - | the random id of the person the code enrols a passkey for |
+| `kernel.person_codes` | `person_id` | operational | clear | - | - | a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address |
 | `kernel.person_codes` | `organization_id` | operational | clear | - | - | the Organization the person signs in to once recovered |
 | `kernel.person_codes` | `verifier_sealed` | secret | sealed | checking a code the host issued | `1d` | the SHA-256 of the code, sealed with the row id as the row |
 | `kernel.person_codes` | `live` | operational | clear | - | - | - |
@@ -428,17 +440,19 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.person_codes` | `expires_at` | operational | clear | - | - | - |
 | `kernel.person_codes` | `used_at` | operational | clear | - | - | - |
 | `kernel.person_codes` | `voided_at` | operational | clear | - | - | - |
+| `kernel.person_codes` | `reason` | operational | clear | - | - | one of a closed list |
+| `kernel.person_codes` | `note_sealed` | personal | sealed | why the host recovered a person, in the words of the host operator | `1d` | sealed under the directory key with the row id as the row |
 | `kernel.person_codes` | `created_at` | operational | clear | - | - | - |
 | `kernel.person_feed` | `id` | operational | clear | - | - | - |
 | `kernel.person_feed` | `txn_at` | operational | clear | - | - | - |
 | `kernel.person_feed` | `txid` | operational | clear | - | - | - |
 | `kernel.person_feed` | `kind` | operational | clear | - | - | - |
 | `kernel.person_feed` | `session_id` | operational | clear | - | - | - |
-| `kernel.person_feed` | `person_id` | operational | clear | - | - | - |
+| `kernel.person_feed` | `person_id` | operational | clear | - | - | a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address |
 | `kernel.person_feed` | `organization_id` | operational | clear | - | - | - |
 | `kernel.person_feed` | `member_id` | operational | clear | - | - | - |
 | `kernel.person_passkeys` | `id` | operational | clear | - | - | - |
-| `kernel.person_passkeys` | `person_id` | operational | clear | - | - | - |
+| `kernel.person_passkeys` | `person_id` | operational | clear | - | - | a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address |
 | `kernel.person_passkeys` | `credential` | operational | clear | - | - | the credential id: the random handle the authenticator gave the key, meaningful to this installation only |
 | `kernel.person_passkeys` | `public_key` | public | clear | - | - | a public key in COSE form |
 | `kernel.person_passkeys` | `algorithm` | operational | clear | - | - | - |
@@ -449,7 +463,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.person_passkeys` | `created_at` | operational | clear | - | - | - |
 | `kernel.person_passkeys` | `last_used_at` | operational | clear | - | - | - |
 | `kernel.person_sessions` | `id` | operational | clear | - | - | - |
-| `kernel.person_sessions` | `person_id` | operational | clear | - | - | - |
+| `kernel.person_sessions` | `person_id` | operational | clear | - | - | a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address |
 | `kernel.person_sessions` | `organization_id` | operational | clear | - | - | - |
 | `kernel.person_sessions` | `member_id` | operational | clear | - | - | - |
 | `kernel.person_sessions` | `verifier_sealed` | secret | sealed | checking the secret of a session cookie | `1d` | the SHA-256 of the secret, sealed with the row id as the row |
