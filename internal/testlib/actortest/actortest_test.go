@@ -32,3 +32,18 @@ func TestTheHelpersPutTheActorAndTheCallTheTestNames(t *testing.T) {
 		}
 	}
 }
+
+// The job helper puts the system acting by way of the job in the context, with the job's kind and id as its call, as the job
+// server does for a handler.
+func TestTheJobHelperPutsTheSystemByWayOfTheJob(t *testing.T) {
+	job := uuid.New()
+	ctx := actortest.Job(t.Context(), "part.work", job)
+	a, ok := entry.ActorFrom(ctx)
+	if !ok || a != (entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob}) {
+		t.Errorf("the context carries %+v (%v)", a, ok)
+	}
+	call, ok := entry.CallFrom(ctx)
+	if !ok || call.Operation != "part.work" || call.Method != entry.ViaJob || call.Request != job.String() {
+		t.Errorf("the call is %+v (%v)", call, ok)
+	}
+}

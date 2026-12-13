@@ -49,6 +49,8 @@ type Pool struct {
 	Participants []tenancy.Participant
 	// Transport is how the write pool reaches the server (testlib.Over); "" as the test server is reached.
 	Transport testlib.Transport
+	// Erase gives the cell the erase login's pool, which the sweep of a deleted Organization needs to remove its ledger.
+	Erase bool
 }
 
 // NewCellWith is NewCellAt with the write pool sized as the test says.
@@ -70,7 +72,16 @@ func NewCellWith(t testing.TB, size Pool, sources ...data.Source) (cell *admin.C
 		t.Fatalf("wall: open the read pool: %v", err)
 	}
 	t.Cleanup(read.Close)
-	cell, err = admin.New(admin.Config{Name: "wall", Pool: write, ReadPool: read, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)), Participants: size.Participants})
+	cfg := admin.Config{Name: "wall", Pool: write, ReadPool: read, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)), Participants: size.Participants}
+	if size.Erase {
+		erase, eerr := data.OpenErase(t.Context(), data.Config{URL: testlib.EraseURL(t, url), Name: "launchway-wall-erase"}, testlib.EraseLogin)
+		if eerr != nil {
+			t.Fatalf("wall: open the erase pool: %v", eerr)
+		}
+		t.Cleanup(erase.Close)
+		cfg.ErasePool = erase
+	}
+	cell, err = admin.New(cfg)
 	if err != nil {
 		t.Fatalf("wall: make the cell: %v", err)
 	}

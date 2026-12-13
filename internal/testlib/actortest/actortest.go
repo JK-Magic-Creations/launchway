@@ -25,6 +25,13 @@ func Token(ctx context.Context, service, token, request uuid.UUID) context.Conte
 	return stamp(ctx, entry.Actor{Kind: entry.ActorService, Ref: service, Via: entry.ViaToken, TokenRef: token}, request)
 }
 
+// Job returns ctx carrying the system acting by way of a job of the kind, whose id is the request: what the job server puts in the
+// context of a handler, for a test that runs a part's job handler without the server.
+func Job(ctx context.Context, kind string, job uuid.UUID) context.Context {
+	ctx = entry.WithActor(ctx, entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob})
+	return entry.WithCall(ctx, entry.Call{Operation: kind, Method: entry.ViaJob, Request: job.String()})
+}
+
 func stamp(ctx context.Context, a entry.Actor, request uuid.UUID) context.Context {
 	ctx = entry.WithActor(ctx, a)
 	return entry.WithCall(ctx, entry.Call{Operation: Operation, Method: "test", Request: request.String()})
