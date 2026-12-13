@@ -85,7 +85,7 @@ server-image:
 	rm -rf bin/server-image && mkdir -p bin/server-image
 	git archive --format=tar HEAD > bin/server-image.tar
 	tar -x -f bin/server-image.tar -C bin/server-image
-	podman build -f deploy/images/server/Containerfile -t $(SERVER_IMAGE) bin/server-image
+	podman build -f bin/server-image/deploy/images/server/Containerfile -t $(SERVER_IMAGE) bin/server-image
 
 help:
 	@echo "make check     every gate, with the time each took: $(GATES)"
