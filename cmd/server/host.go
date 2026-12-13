@@ -78,6 +78,9 @@ func issueCode(ctx context.Context, a serveArgs, w wiring, operator uuid.UUID, r
 		return "", fmt.Errorf("open the database: %w", err)
 	}
 	defer pool.Close()
+	if _, err = pool.CheckSchema(ctx); err != nil {
+		return "", fmt.Errorf("the schema: %w", err)
+	}
 	keys, err := keyService(log, clk, a)
 	if err != nil {
 		return "", err

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
@@ -276,5 +278,25 @@ func TestTheRunAfterARolloutNeedsTheOperatorsWordThatTheOlderBuildIsGone(t *test
 	c, err := parseCommand("migrate", append(slices.Clone(base), "-removing", "-older-builds-stopped"))
 	if err != nil || !c.removing {
 		t.Errorf("both: %+v %v", c, err)
+	}
+}
+
+// The host's code commands check the schema as the server does: behind the build, or holding a removing migration it does not know,
+// no code is issued.
+func TestTheHostsCodeCommandsRefuseASchemaTheBuildDoesNotFit(t *testing.T) {
+	for name, s := range map[string]setup{
+		"behind": setupOn(t, appURL(t, testlib.EmptyDatabaseURL(t))),
+		"ahead":  setupOn(t, testlib.DatabaseURL(t, probeSource(t, "removing_last"))),
+	} {
+		a, err := configure(s.args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for which, operator := range map[string]uuid.UUID{"setup-code": uuid.Nil, "recovery-code": uuid.New()} {
+			_, err = issueCode(t.Context(), a, wiring{}, operator, "lost every passkey", io.Discard)
+			if !errors.Is(err, data.ErrBehind) && !errors.Is(err, data.ErrAhead) {
+				t.Errorf("%s on a schema %s: %v", which, name, err)
+			}
+		}
 	}
 }
