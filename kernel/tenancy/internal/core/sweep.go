@@ -54,13 +54,13 @@ type SweepResult struct {
 // transaction bound to the Organization (the one case where the door serves an Organization that is being deleted), until a
 // batch comes back short. It then goes over every table once more and goes on until a whole pass removes nothing, so rows
 // another sweeper was deleting at the same moment cannot be missed. The ledger of the Organization (the tables that only grow
-// and are erased with it, data.AppendOnly) goes last, the same way, on the owner login (Config.OwnerPool), the only login that
+// and are erased with it, data.AppendOnly) goes last, the same way, on the erase login (Config.ErasePool), the only login that
 // may delete from it. Only then does the Organization's own row move to deleted: it is the last thing to change, and the
 // installation's trail records it, which is what is left to show the Organization was erased.
 //
 // Errors: ErrNotFound, ErrNotHere, ErrInvalidState (the Organization is not being deleted), ErrNoIDColumn, ErrCannotSweep (a
-// table of Organizations the application may not delete from that is not on the list), ErrNoOwnerPool (ledger rows to delete
-// and no owner pool), ErrParticipantMissing, and what a participant failed with.
+// table of Organizations the application may not delete from that is not on the list), ErrNoErasePool (ledger rows to delete
+// and no erase pool), ErrParticipantMissing, and what a participant failed with.
 func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (SweepResult, error) {
 	batch := opts.BatchSize
 	if batch <= 0 {
@@ -95,7 +95,7 @@ func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (Swee
 	if stop, perr := c.sweepPasses(ctx, c.pool, id, plan.app, batch, opts.MaxBatches, &res); perr != nil || stop {
 		return res, perr
 	}
-	// The ledger goes last, on the owner login: it says what the Organization did up to its deletion, so it outlives the rest.
+	// The ledger goes last, on the erase login: it says what the Organization did up to its deletion, so it outlives the rest.
 	if stop, lerr := c.ledger.erase(ctx, c, id, plan.ledger, batch, opts.MaxBatches, &res); lerr != nil || stop {
 		return res, lerr
 	}
@@ -109,7 +109,7 @@ func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (Swee
 }
 
 // sweepPlan is what the sweep deletes from: app, the tables the application login deletes from; ledger, the tables that only
-// grow and are erased with the Organization, which only the owner login may delete from.
+// grow and are erased with the Organization, which only the erase login may delete from.
 type sweepPlan struct{ app, ledger []Table }
 
 // sweptTables are the tables with rows of Organizations, from the catalogue, split by the login that deletes from them. A table

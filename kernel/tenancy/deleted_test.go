@@ -69,8 +69,8 @@ func leave(t *testing.T, cell *admin.Cell, rec *records.Recorder, slug string) t
 	return scope
 }
 
-// deletionWorld is a cell with an owner pool, a recorder and the owner's access to the same database.
-func deletionWorld(t *testing.T, withOwner bool) (*admin.Cell, *records.Recorder, *testlib.OwnerAccess) {
+// deletionWorld is a cell with an erase pool (or none), a recorder and the owner's access to the same database.
+func deletionWorld(t *testing.T, withErase bool) (*admin.Cell, *records.Recorder, *testlib.OwnerAccess) {
 	t.Helper()
 	appURL := testlib.DatabaseURL(t, fixture.Source())
 	pool, err := data.Open(t.Context(), data.Config{URL: appURL, LockTimeout: time.Second})
@@ -79,13 +79,13 @@ func deletionWorld(t *testing.T, withOwner bool) (*admin.Cell, *records.Recorder
 	}
 	t.Cleanup(pool.Close)
 	cfg := admin.Config{Name: "c1", Pool: pool, Clock: clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))}
-	if withOwner {
-		owner, oerr := data.OpenOwner(t.Context(), data.Config{URL: testlib.OwnerURL(t, appURL), LockTimeout: time.Second}, testlib.OwnerLogin)
-		if oerr != nil {
-			t.Fatal(oerr)
+	if withErase {
+		erase, eerr := data.OpenErase(t.Context(), data.Config{URL: testlib.EraseURL(t, appURL), LockTimeout: time.Second}, testlib.EraseLogin)
+		if eerr != nil {
+			t.Fatal(eerr)
 		}
-		t.Cleanup(owner.Close)
-		cfg.OwnerPool = owner
+		t.Cleanup(erase.Close)
+		cfg.ErasePool = erase
 	}
 	cell, err := admin.New(cfg)
 	if err != nil {
@@ -113,7 +113,7 @@ func sweepAll(t *testing.T, cell *admin.Cell, id uuid.UUID) error {
 	}
 }
 
-// A deleted Organization holds no row in any table, its ledger included: the sweep deletes the ledger on the owner login,
+// A deleted Organization holds no row in any table, its ledger included: the sweep deletes the ledger on the erase login,
 // last. Another Organization's ledger is untouched, and the installation's trail keeps the record that the deletion ended.
 func TestADeletedOrganizationHoldsNoRow(t *testing.T) {
 	cell, rec, owner := deletionWorld(t, true)
@@ -155,23 +155,23 @@ func TestADeletedOrganizationHoldsNoRow(t *testing.T) {
 	}
 }
 
-// A cell with no owner pool cannot delete the ledger, so it never calls the deletion of an Organization with a ledger
+// A cell with no erase pool cannot delete the ledger, so it never calls the deletion of an Organization with a ledger
 // finished: the sweep stops with an error of its own and the Organization stays being deleted.
-func TestASweepWithNoOwnerLoginLeavesTheDeletionUnfinished(t *testing.T) {
+func TestASweepWithNoEraseLoginLeavesTheDeletionUnfinished(t *testing.T) {
 	cell, rec, owner := deletionWorld(t, false)
 	gone := leave(t, cell, rec, "leaving")
 	id := gone.Organization().ID()
 	if _, err := cell.BeginDeletion(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if err := sweepAll(t, cell, id); !errors.Is(err, admin.ErrNoOwnerPool) {
-		t.Fatalf("the sweep with no owner pool: %v", err)
+	if err := sweepAll(t, cell, id); !errors.Is(err, admin.ErrNoErasePool) {
+		t.Fatalf("the sweep with no erase pool: %v", err)
 	}
 	o, err := cell.GetByID(t.Context(), id)
 	if err != nil || o.State() != tenancy.Deleting {
 		t.Errorf("the Organization is %v (%v), want still being deleted", o.State(), err)
 	}
 	if got := ownerRows(t, owner, id, "kernel", "record_entries"); got == "[]" {
-		t.Error("the ledger went without the owner login")
+		t.Error("the ledger went without the erase login")
 	}
 }

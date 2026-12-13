@@ -9,6 +9,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
 )
 
+// ErrNotErase means a pool for the erasure of the ledger was opened on a login that is not the erase login.
+var ErrNotErase = errors.New("data: the pool for the erasure of the ledger runs only as the erase login")
+
 // ErrLoginTooPowerful means the login the application connected with can do more than the application may.
 var ErrLoginTooPowerful = errors.New("data: the application's database login has rights it must not have")
 

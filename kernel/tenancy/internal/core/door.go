@@ -114,7 +114,7 @@ func (c *Cell) inOrg(ctx context.Context, id uuid.UUID, opts Options, m mode, fn
 	return c.inOrgOn(ctx, c.poolFor(ctx, opts.ReadOnly), id, opts, m, fn)
 }
 
-// inOrgOn is inOrg on the pool given: the sweep's deletes from the ledger run on the owner pool, through the same binding and
+// inOrgOn is inOrg on the pool given: the sweep's deletes from the ledger run on the erase pool, through the same binding and
 // the same check before the commit.
 func (c *Cell) inOrgOn(ctx context.Context, pool *data.Pool, id uuid.UUID, opts Options, m mode, fn func(ctx context.Context, tx Tx) error) error {
 	if inside(ctx) {

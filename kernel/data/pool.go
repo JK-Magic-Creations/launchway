@@ -93,8 +93,9 @@ func (c Config) limits() limits {
 
 // Pool is a set of connections to the database. Run work through InTx; there is no way to take a connection out.
 type Pool struct {
-	pool    *pgxpool.Pool
-	owner   bool
+	pool *pgxpool.Pool
+	// erase is true for a pool on the erase login (OpenErase).
+	erase   bool
 	limits  limits
 	idle    time.Duration
 	acquire time.Duration
@@ -139,17 +140,28 @@ func Open(ctx context.Context, cfg Config) (*Pool, error) {
 	return open(ctx, cfg, false, func(ctx context.Context, pool *pgxpool.Pool) error { return CheckApplicationLogin(ctx, pool) })
 }
 
-// OpenOwner connects a Pool as the owner login, named by owner, and refuses any other login (ErrNotOwner) and an owner that
-// can switch row-level security off (ErrOwnerTooPowerful), the checks Migrate makes. It is for the one piece of work besides
-// the migrations that the design gives the owner: the sweep of an Organization that is being deleted removes its rows from the
-// tables that only grow, which no other login may delete from (see setup.AppendOnly). Row-level security still holds the owner:
-// a transaction reaches only the rows of the Organization it is bound to. Owner tells such a pool apart.
-func OpenOwner(ctx context.Context, cfg Config, owner string) (*Pool, error) {
-	return open(ctx, cfg, true, func(ctx context.Context, pool *pgxpool.Pool) error { return requireOwner(ctx, dbq.New(pool), owner) })
+// OpenErase connects a Pool as the erase login, named by erase: the login that deletes the ledger of an Organization that is
+// being deleted and nothing else (see setup.Logins). It refuses a session on any other login, the owner, the application and
+// the read login included (ErrNotErase), and an erase login that fails the application login's check (ErrLoginTooPowerful).
+// Erase tells such a pool apart.
+func OpenErase(ctx context.Context, cfg Config, erase string) (*Pool, error) {
+	return open(ctx, cfg, true, func(ctx context.Context, pool *pgxpool.Pool) error { return requireErase(ctx, pool, erase) })
+}
+
+// requireErase refuses a session that is not the erase login, then holds it to the check of the application login.
+func requireErase(ctx context.Context, pool *pgxpool.Pool, erase string) error {
+	who, err := dbq.New(pool).SessionLogin(ctx, allowedOwnerRoles())
+	if err != nil {
+		return err
+	}
+	if who.Login != erase {
+		return fmt.Errorf("%w: connected as %s, want %s", ErrNotErase, who.Login, erase)
+	}
+	return CheckApplicationLogin(ctx, pool)
 }
 
 // open connects a Pool, checks that the database answers and holds the login to check.
-func open(ctx context.Context, cfg Config, owner bool, check func(ctx context.Context, pool *pgxpool.Pool) error) (*Pool, error) {
+func open(ctx context.Context, cfg Config, erase bool, check func(ctx context.Context, pool *pgxpool.Pool) error) (*Pool, error) {
 	pc, err := cfg.poolConfig()
 	if err != nil {
 		return nil, err
@@ -167,11 +179,11 @@ func open(ctx context.Context, cfg Config, owner bool, check func(ctx context.Co
 		return nil, classify(ctx, err)
 	}
 	life, stop := context.WithCancel(ctx)
-	return &Pool{pool: pool, owner: owner, limits: cfg.limits(), idle: orDefault(cfg.IdleInTxTimeout, DefaultIdleInTxTimeout), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace), life: life, stop: stop}, nil
+	return &Pool{pool: pool, erase: erase, limits: cfg.limits(), idle: orDefault(cfg.IdleInTxTimeout, DefaultIdleInTxTimeout), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace), life: life, stop: stop}, nil
 }
 
-// Owner reports whether the pool connects as the owner login (OpenOwner).
-func (p *Pool) Owner() bool { return p.owner }
+// Erase reports whether the pool connects as the erase login (OpenErase).
+func (p *Pool) Erase() bool { return p.erase }
 
 // Close closes every connection once the work using them is done.
 func (p *Pool) Close() {

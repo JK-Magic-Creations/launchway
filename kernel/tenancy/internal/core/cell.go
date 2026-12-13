@@ -33,11 +33,11 @@ type Config struct {
 	// Participant). A server whose parts keep such things and that leaves one out deletes Organizations and leaves those
 	// things behind, so the list is made where the program is wired, beside the parts themselves.
 	Participants []Participant
-	// OwnerPool, when set, connects as the owner login (data.OpenOwner), for one piece of work only: the sweep of an
+	// ErasePool, when set, connects as the erase login (data.OpenErase), for one piece of work only: the sweep of an
 	// Organization that is being deleted removes its rows from the ledger, the tables that only grow and that no other login
 	// may delete from (data.AppendOnly, the ones marked erased). Without it a sweep that finds such rows stops with
-	// ErrNoOwnerPool before the deletion is finished, so a deleted Organization never keeps a row.
-	OwnerPool *data.Pool
+	// ErrNoErasePool before the deletion is finished, so a deleted Organization never keeps a row.
+	ErasePool *data.Pool
 	// CellRecorder writes the installation's trail of global work. When it is nil the cell writes its own entries to
 	// kernel.cell_entries, in the transaction of the work.
 	CellRecorder CellRecorder

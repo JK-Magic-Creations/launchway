@@ -21,9 +21,11 @@ func pgPool(t *testing.T, url string) *pgxpool.Pool {
 	return pool
 }
 
-func TestTheApplicationAndReadLoginsPassTheCheck(t *testing.T) {
+func TestTheApplicationReadAndEraseLoginsPassTheCheck(t *testing.T) {
 	app := testlib.Database(t, fixture.Source())
-	for name, pool := range map[string]*pgxpool.Pool{"app": app, "read": testlib.LoginPool(t, app, testlib.ReadLogin)} {
+	for name, pool := range map[string]*pgxpool.Pool{
+		"app": app, "read": testlib.LoginPool(t, app, testlib.ReadLogin), "erase": testlib.LoginPool(t, app, testlib.EraseLogin),
+	} {
 		if err := data.CheckApplicationLogin(t.Context(), pool); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -53,27 +55,44 @@ func TestOpenRefusesToStartUnderTheOwnerLogin(t *testing.T) {
 	}
 }
 
-// OpenOwner opens a pool on the owner login only, and says so; the application login is refused with the error of the migrations.
-func TestOpenOwnerOpensOnlyTheOwnerLogin(t *testing.T) {
+// OpenErase opens a pool on the erase login only, and says so. Every other login is refused: the owner, the application and the
+// read login for not being the erase login, and a superuser too.
+func TestOpenEraseOpensOnlyTheEraseLogin(t *testing.T) {
 	app := testlib.DatabaseURL(t, fixture.Source())
-	if _, err := data.OpenOwner(t.Context(), data.Config{URL: app}, testlib.OwnerLogin); !errors.Is(err, data.ErrNotOwner) {
-		t.Errorf("the application login as the owner: %v", err)
+	for name, url := range map[string]string{
+		"the owner": testlib.OwnerURL(t, app), "the application": app, "the read login": testlib.ReadURL(t, app),
+		"a superuser": testlib.NeedPostgres(t),
+	} {
+		if _, err := data.OpenErase(t.Context(), data.Config{URL: url}, testlib.EraseLogin); !errors.Is(err, data.ErrNotErase) {
+			t.Errorf("%s as the erase login: %v", name, err)
+		}
 	}
-	pool, err := data.OpenOwner(t.Context(), data.Config{URL: testlib.OwnerURL(t, app)}, testlib.OwnerLogin)
+	pool, err := data.OpenErase(t.Context(), data.Config{URL: testlib.EraseURL(t, app)}, testlib.EraseLogin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if !pool.Owner() {
-		t.Error("a pool on the owner login does not say so")
+	if !pool.Erase() {
+		t.Error("a pool on the erase login does not say so")
 	}
 	appPool, err := data.Open(t.Context(), data.Config{URL: app})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer appPool.Close()
-	if appPool.Owner() {
-		t.Error("a pool on the application login says it is the owner's")
+	if appPool.Erase() {
+		t.Error("a pool on the application login says it is the erase login's")
+	}
+}
+
+// The erase login named as such but holding more than it may is refused by the application login's check: here, a login that
+// may also TRUNCATE a table.
+func TestOpenEraseHoldsTheEraseLoginToTheCheck(t *testing.T) {
+	db := testlib.Database(t, fixture.Source())
+	probe := testlib.ProbeLogin(t, db, testlib.LoginTruncate)
+	who := probe.Config().ConnConfig.User
+	if _, err := data.OpenErase(t.Context(), data.Config{URL: probe.Config().ConnString()}, who); !errors.Is(err, data.ErrLoginTooPowerful) {
+		t.Errorf("an erase login that may truncate: %v", err)
 	}
 }
 

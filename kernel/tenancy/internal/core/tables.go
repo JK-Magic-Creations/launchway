@@ -22,7 +22,7 @@ type Table struct {
 	// Walled is true when row-level security is enabled and forced on the table.
 	Walled bool
 	// CanDelete is true when the login that listed the tables may delete from the table. The application may not delete from
-	// the tables that only grow (data.AppendOnly); the sweep deletes an Organization's rows from those it erases on the owner
+	// the tables that only grow (data.AppendOnly); the sweep deletes an Organization's rows from those it erases on the erase
 	// login, and refuses to start when any other table of Organizations is not deletable.
 	CanDelete bool
 }

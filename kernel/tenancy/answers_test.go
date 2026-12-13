@@ -64,16 +64,21 @@ func TestTheTablesThatOnlyGrowAreThePinnedList(t *testing.T) {
 	}
 }
 
-// A pool given as the owner's that connects as the application login is refused when the cell is made.
-func TestACellRefusesAnOwnerPoolThatIsNotTheOwners(t *testing.T) {
+// A pool given for the erasure of the ledger that was not opened on the erase login is refused when the cell is made: one on the
+// application login, one on the read login, and one on the erase login opened as an ordinary pool rather than by OpenErase.
+func TestACellRefusesAnErasePoolThatIsNotTheEraseLogins(t *testing.T) {
 	appURL := testlib.DatabaseURL(t, fixture.Source())
-	other, err := data.Open(t.Context(), data.Config{URL: appURL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(other.Close)
-	if _, err = cellOn(t, appURL, func(cfg *admin.Config) { cfg.OwnerPool = other }); !errors.Is(err, admin.ErrNoOwnerPool) {
-		t.Errorf("a cell with the application login as its owner pool: %v", err)
+	for name, url := range map[string]string{
+		"the application": appURL, "the read login": testlib.ReadURL(t, appURL), "the erase login opened as an ordinary pool": testlib.EraseURL(t, appURL),
+	} {
+		other, err := data.Open(t.Context(), data.Config{URL: url})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(other.Close)
+		if _, err = cellOn(t, appURL, func(cfg *admin.Config) { cfg.ErasePool = other }); !errors.Is(err, admin.ErrNoErasePool) {
+			t.Errorf("a cell with %s as its erase pool: %v", name, err)
+		}
 	}
 }
 
