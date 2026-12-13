@@ -42,12 +42,18 @@ func judgeWith(t *testing.T, repo, cache string) (int, string, []sandbox.Spec) {
 // judgeIn is judgeWith with a scratch directory.
 func judgeIn(t *testing.T, repo, cache, scratch string) (int, string, []sandbox.Spec) {
 	t.Helper()
+	return judgeAs(t, repo, cache, scratch, "")
+}
+
+// judgeAs is judgeIn in a trust domain.
+func judgeAs(t *testing.T, repo, cache, scratch, domain string) (int, string, []sandbox.Spec) {
+	t.Helper()
 	caches, err := os.UserCacheDir()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var specs []sandbox.Spec
-	c := Config{BaseRef: "refs/heads/main", Dir: repo, Cache: cache, GoRoot: goRoot(t), Scratch: scratch,
+	c := Config{BaseRef: "refs/heads/main", Dir: repo, Cache: cache, GoRoot: goRoot(t), Scratch: scratch, TrustDomain: domain,
 		Archives: filepath.Join(caches, "launchway-judge", "toolchain-dl"), Bwrap: "bwrap"}
 	d := deps{stopCtx: t.Context(), sandbox: func(_ context.Context, scratch string) (sandbox.Sandbox, error) {
 		return recorder{hostSandbox: hostSandbox{scratch: scratch}, mu: &sync.Mutex{}, specs: &specs}, nil
@@ -229,26 +235,33 @@ func storeBuilds(specs []sandbox.Spec) int {
 	return n
 }
 
-// What the judge keeps for later runs belongs to the repository, whatever checkout of it is judged: a clone in another
-// directory, or the same one moved, uses the stores already made.
-func TestTheKeptStoresFollowTheRepositoryNotItsPath(t *testing.T) {
+// What the judge keeps for later runs belongs to a repository within a trust domain, and is never shared across
+// domains: the checkouts of one repository given the same domain share the stores (a clone elsewhere, the same one
+// moved), the same repository in another domain (a fork's runner, for one) gets its own, and with no domain given
+// the domain is the checkout's own directory.
+func TestTheKeptStoresBelongToTheRepositoryInItsTrustDomain(t *testing.T) {
 	testlib.NeedTool(t, "make")
 	cache := newCache(t)
 	repo := fixture(t, nil)
 	commit(t, repo, map[string]string{"app.txt": "two\n"})
-	if status, out, specs := judgeWith(t, repo, cache); status != 0 || storeBuilds(specs) != 2 {
-		t.Fatalf("status %d with %d store builds, want 0 with 2:\n%s", status, storeBuilds(specs), out)
+	judgeRun := func(dir, domain string, builds int) {
+		t.Helper()
+		status, out, specs := judgeAs(t, dir, cache, "", domain)
+		if status != 0 || storeBuilds(specs) != builds {
+			t.Fatalf("%s in %q: status %d with %d store builds, want 0 with %d:\n%s", dir, domain, status, storeBuilds(specs), builds, out)
+		}
 	}
+	judgeRun(repo, "pipeline-a", 2)
 	moved := filepath.Join(t.TempDir(), "elsewhere")
 	if err := os.Rename(repo, moved); err != nil {
 		t.Fatal(err)
 	}
-	status, out, specs := judgeWith(t, moved, cache)
-	if status != 0 || storeBuilds(specs) != 0 {
-		t.Fatalf("the moved checkout: status %d with %d store builds, want 0 with none:\n%s", status, storeBuilds(specs), out)
-	}
-	if repos, err := os.ReadDir(filepath.Join(cache, "repos")); err != nil || len(repos) != 1 {
-		t.Fatalf("got %d directories of repositories, want 1: %v", len(repos), err)
+	judgeRun(moved, "pipeline-a", 0) // the same repository and domain: the stores already made
+	judgeRun(moved, "pipeline-b", 2) // another domain: never another's stores
+	judgeRun(moved, "", 2)           // no domain: the checkout's directory is the domain
+	judgeRun(moved, "", 0)
+	if repos, err := os.ReadDir(filepath.Join(cache, "repos")); err != nil || len(repos) != 3 {
+		t.Fatalf("got %d directories of repositories, want 3: %v", len(repos), err)
 	}
 }
 

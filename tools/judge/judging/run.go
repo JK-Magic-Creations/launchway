@@ -48,6 +48,10 @@ type Config struct {
 	NetworkEnv []string
 	// Bwrap is the sandbox program.
 	Bwrap string
+	// TrustDomain names who trusts what the judge keeps for later runs: kept stores are shared only by the runs of one
+	// repository in one domain, never across domains. A runner gives one per pipeline of a repository (never the same
+	// for a fork's runs and the repository's); "" makes the checkout's own directory the domain.
+	TrustDomain string
 	// Scratch is a directory on a tmpfs where the judge puts every directory a sandbox writes, so that what a sandbox
 	// writes counts against its memory limit; "" puts them in the judge's state directory (only for a sandbox that
 	// does not hold the judge to that, as the tests' own).

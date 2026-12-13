@@ -21,11 +21,11 @@ func TestArgumentsAreRefusedWithTheUsage(t *testing.T) {
 
 func TestTheFlagsReachTheJudge(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "none")
-	c, err := parse([]string{"-protected-changed", "-cache", "/c", "-proxy", missing, "-bwrap", "/b", "-postgres", "/p", "-cgroup", "self", "-scratch", "/s", "refs/heads/main"}, &bytes.Buffer{})
+	c, err := parse([]string{"-protected-changed", "-cache", "/c", "-proxy", missing, "-bwrap", "/b", "-postgres", "/p", "-cgroup", "self", "-scratch", "/s", "-trust-domain", "d", "refs/heads/main"}, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := judging.Config{Probe: true, Cache: "/c", Bwrap: "/b", Postgres: "/p", Cgroup: "self", Scratch: "/s", BaseRef: "refs/heads/main",
+	want := judging.Config{Probe: true, Cache: "/c", Bwrap: "/b", Postgres: "/p", Cgroup: "self", Scratch: "/s", TrustDomain: "d", BaseRef: "refs/heads/main",
 		Dir: c.Dir, GoRoot: c.GoRoot, Archives: c.Archives}
 	if !reflect.DeepEqual(c, want) || c.Dir == "" {
 		t.Fatalf("%+v, want %+v", c, want)

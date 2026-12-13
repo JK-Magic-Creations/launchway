@@ -166,19 +166,31 @@ func cached(dir string, build func(tmp string) error) error {
 // ErrCacheChanged is a directory of the cache whose files are not what they were when it was made.
 var ErrCacheChanged = errors.New("a directory of the judge's cache changed since it was made")
 
-// kept is where the judge keeps what its trusted steps make, for later runs: a directory per repository, so that no
-// repository's steps make what another's runs trust. A repository is known by the root commits of the base's history,
-// so every checkout of it, wherever it is, shares one. In the bootstrap the change's own Makefile runs those steps, so
-// what they make is the run's alone and goes with its state.
+// kept is where the judge keeps what its trusted steps make, for later runs: a directory per repository and trust
+// domain, so that no repository's steps make what another's runs trust, and no domain's (a fork's) what another's
+// trust. A repository is known by the root commits of the base's history; the domain is Config.TrustDomain, or the
+// checkout's own directory. In the bootstrap the change's own Makefile runs those steps, so what they make is the
+// run's alone and goes with its state.
 func (j *judgement) kept(ctx context.Context) (string, error) {
 	if j.bootstrap {
 		return filepath.Join(j.state, "kept"), nil
+	}
+	domain := "domain:" + j.c.TrustDomain
+	if j.c.TrustDomain == "" {
+		dir, err := filepath.Abs(j.c.Dir)
+		if err != nil {
+			return "", err
+		}
+		if dir, err = filepath.EvalSymlinks(dir); err != nil {
+			return "", err
+		}
+		domain = "checkout:" + dir
 	}
 	roots, err := j.repo.Roots(ctx, j.rulesrev)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(strings.Join(roots, "\n")))
+	sum := sha256.Sum256([]byte(domain + "\n" + strings.Join(roots, "\n")))
 	return filepath.Join(j.c.Cache, "repos", hex.EncodeToString(sum[:16])), nil
 }
 
