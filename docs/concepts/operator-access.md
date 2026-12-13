@@ -49,7 +49,7 @@ sequenceDiagram
 
 ## What it is not
 
-It is not the sign-in of people inside an Organization, of Stations or of agents; those are on [Identity and access](next/identity-and-access.md). It does not decide what a member of an Organization may do.
+It is not the sign-in of people inside an Organization, which is on [Organizations and their people](organization-people.md), nor of Stations or agents, which are on [Identity and access](next/identity-and-access.md). It does not decide what a member of an Organization may do.
 
 ## Go deeper
 

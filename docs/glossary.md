@@ -97,6 +97,12 @@ A caller-chosen key of 8 to 128 characters that makes a repeated unsafe request 
 
 See [API framework](architecture/api/index.md)
 
+### Invitation
+
+A link an operator issues for an Organization's first Owner: it works once, for 72 hours, and only its sealed verifier is stored.
+
+See [People and Organization operations](architecture/access/people.md)
+
 ### Launch
 
 A deployment of a built version to an environment. Named in the web application; no server code exists for it.
@@ -108,6 +114,12 @@ See [Product model](concepts/product-model.md)
 The time until which a claimed job belongs to its claimant (`lease_expires_at`), renewed every third of `Config.Lease`.
 
 See [Leases and fencing](architecture/jobs/leases-and-fencing.md)
+
+### Member
+
+A person inside one Organization, known to it by a random id of its own and a role; the person has another member id in each Organization.
+
+See [People and Organization operations](architecture/access/people.md)
 
 ### Migration
 
@@ -132,6 +144,12 @@ See [The wall](architecture/tenancy/wall.md)
 The database login that owns the schemas and runs migrations; nothing else uses it.
 
 See [Data layer](architecture/data/index.md)
+
+### Person
+
+Someone who signs in to Organizations with passkeys. People and their passkeys belong to the installation; only the global table of memberships links a person to a member.
+
+See [People and Organization operations](architecture/access/people.md)
 
 ### Pipeline
 

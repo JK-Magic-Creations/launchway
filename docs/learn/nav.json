@@ -81,6 +81,10 @@
           "title": "Operator access"
         },
         {
+          "slug": "concepts/organization-people",
+          "title": "Organizations and their people"
+        },
+        {
           "slug": "concepts/next/stations",
           "title": "Stations"
         },
@@ -182,6 +186,10 @@
         {
           "slug": "architecture/access/index",
           "title": "Operator access"
+        },
+        {
+          "slug": "architecture/access/people",
+          "title": "People and Organization operations"
         },
         {
           "slug": "architecture/api/index",
@@ -352,6 +360,10 @@
         {
           "slug": "reference/operator-access",
           "title": "Operator access reference"
+        },
+        {
+          "slug": "reference/people-and-organizations",
+          "title": "People and Organizations reference"
         },
         {
           "slug": "reference/expressions",

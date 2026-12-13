@@ -33,6 +33,7 @@ const referenceItems = [
   { text: "Blob storage reference", link: '/reference/blob' },
   { text: "API contract", link: '/reference/api-contract' },
   { text: "Operator access reference", link: '/reference/operator-access' },
+  { text: "People and Organizations reference", link: '/reference/people-and-organizations' },
   { text: "Expressions reference", link: '/reference/expressions' },
 ]
 
@@ -63,6 +64,8 @@ const developingItems = [
     { text: "Add a web page", link: '/development/add-a-web-page' },
     { text: "First run of an installation", link: '/development/first-run' },
     { text: "The operator's first run and account", link: '/development/operator-account' },
+    { text: "Create an Organization", link: '/development/create-an-organization' },
+    { text: "First run of an Owner", link: '/development/owner-first-run' },
     { text: "Add a rule or a gate", link: '/development/add-a-rule-or-gate' },
     { text: "The review standard", link: '/development/review-standard' },
     { text: "Commit conventions", link: '/development/commits' },
@@ -200,6 +203,7 @@ export default defineConfig({
           { text: "Blob storage", link: '/concepts/blob' },
           { text: "Web application", link: '/concepts/web-app' },
           { text: "Operator access", link: '/concepts/operator-access' },
+          { text: "Organizations and their people", link: '/concepts/organization-people' },
           { text: "Your pipeline is yours", link: '/concepts/your-pipeline-is-yours' },
           { text: "Protected pipeline definitions", link: '/concepts/protected-pipeline-definitions' },
           { text: "Next", collapsed: false, items: [
@@ -248,6 +252,7 @@ export default defineConfig({
           ] },
           { text: "Operator access", collapsed: true, items: [
             { text: "Operator access", link: '/architecture/access/' },
+            { text: "People and Organization operations", link: '/architecture/access/people' },
           ] },
           { text: "API framework", collapsed: true, items: [
             { text: "API framework", link: '/architecture/api/' },

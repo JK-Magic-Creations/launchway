@@ -24,6 +24,8 @@ The server refuses every request that needs authentication until the first opera
 
 If every passkey is lost, run `server recovery-code -operator ID -reason "..."` with the same flags as step 2. The reason is kept in the installation's trail; the code registers a new passkey for that operator, ends every session they had and removes every passkey they had, so a stolen one signs in no more. Add a second passkey again afterwards.
 
+Next: [Create an Organization](create-an-organization.md).
+
 ## What the gates check
 
 | Gate | Rule or test | Refuses |

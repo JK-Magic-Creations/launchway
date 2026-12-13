@@ -1,0 +1,114 @@
+---
+title: "People and Organizations reference"
+level: reference
+status: in-development
+branch: access2
+question: "Which operations, cookies, roles, permissions, ledger kinds and constants make up Organization operations and people?"
+---
+
+# People and Organizations reference
+
+**Question.** Which operations, cookies, roles, permissions, ledger kinds and constants make up Organization operations and people?
+
+The tables list the operations of `kernel/orgs/contract.yaml` and of the person routes of `kernel/access/contract.yaml`, and the cookies, roles, permissions, ledger kinds and constants of `kernel/access` and `kernel/orgs`.
+
+**Up:** [People and Organization operations](../architecture/access/people.md)
+
+## Operator operations
+
+| Operation | Method and path | Permission | Step-up | Source |
+|---|---|---|---|---|
+| `beginOrganizationDeletion` | `POST /v1/operator/organizations/{id}/deletion` | `organization.manage` | 300 s | `kernel/orgs/contract.yaml` |
+| `createOrganization` | `POST /v1/operator/organizations` | `organization.manage` | 300 s | `kernel/orgs/contract.yaml` |
+| `getOrganization` | `GET /v1/operator/organizations/{id}` | `organization.read` | none | `kernel/orgs/contract.yaml` |
+| `getOrganizationDeletion` | `GET /v1/operator/organizations/{id}/deletion` | `organization.read` | none | `kernel/orgs/contract.yaml` |
+| `listOrganizations` | `GET /v1/operator/organizations` | `organization.read` | none | `kernel/orgs/contract.yaml` |
+| `reissueOwnerInvitation` | `POST /v1/operator/organizations/{id}/invitation` | `organization.manage` | 300 s | `kernel/orgs/contract.yaml` |
+| `resumeOrganization` | `POST /v1/operator/organizations/{id}/resume` | `organization.manage` | 300 s | `kernel/orgs/contract.yaml` |
+| `suspendOrganization` | `POST /v1/operator/organizations/{id}/suspend` | `organization.manage` | 300 s | `kernel/orgs/contract.yaml` |
+
+## Person operations
+
+| Operation | Method and path | Credential | Step-up | Source |
+|---|---|---|---|---|
+| `changeMemberRole` | `PUT /v1/organizations/{organization}/members/{member}/role` | person, `member.manage` | 300 s | `kernel/access/contract.yaml` |
+| `finishInvitation` | `POST /v1/access/invitations/finish` | none (ceremony `invitation_finish`) | none | `kernel/access/contract.yaml` |
+| `finishMemberPasskey` | `POST /v1/access/member/passkeys/finish` | person | 300 s | `kernel/access/contract.yaml` |
+| `finishMemberRecovery` | `POST /v1/access/member/recovery/finish` | none (ceremony `member_recovery_finish`) | none | `kernel/access/contract.yaml` |
+| `finishMemberSignIn` | `POST /v1/access/member/sign-in/finish` | none (ceremony `member_sign_in_finish`) | none | `kernel/access/contract.yaml` |
+| `finishMemberStepUp` | `POST /v1/access/member/step-up/finish` | person | none | `kernel/access/contract.yaml` |
+| `getMemberMe` | `GET /v1/access/member/me` | person | none | `kernel/access/contract.yaml` |
+| `listMemberPasskeys` | `GET /v1/access/member/passkeys` | person | none | `kernel/access/contract.yaml` |
+| `listMembers` | `GET /v1/organizations/{organization}/members` | person, `member.read` | none | `kernel/access/contract.yaml` |
+| `listMemberSessions` | `GET /v1/access/member/sessions` | person | none | `kernel/access/contract.yaml` |
+| `removeMemberPasskey` | `DELETE /v1/access/member/passkeys/{passkey}` | person | 300 s | `kernel/access/contract.yaml` |
+| `revokeMemberSession` | `DELETE /v1/access/member/sessions/{session}` | person | none | `kernel/access/contract.yaml` |
+| `signOutMember` | `POST /v1/access/member/sign-out` | person | none | `kernel/access/contract.yaml` |
+| `startInvitation` | `POST /v1/access/invitations/start` | none (ceremony `invitation_start`) | none | `kernel/access/contract.yaml` |
+| `startMemberPasskey` | `POST /v1/access/member/passkeys/start` | person | 300 s | `kernel/access/contract.yaml` |
+| `startMemberRecovery` | `POST /v1/access/member/recovery/start` | none (ceremony `member_recovery_start`) | none | `kernel/access/contract.yaml` |
+| `startMemberSignIn` | `POST /v1/access/member/sign-in/start` | none (ceremony `member_sign_in_start`) | none | `kernel/access/contract.yaml` |
+| `startMemberStepUp` | `POST /v1/access/member/step-up/start` | person | none | `kernel/access/contract.yaml` |
+
+## Cookies
+
+| Name | Holds | Read by | Source |
+|---|---|---|---|
+| `__Host-lw_operator` | An operator's session | Routes with credential `operator` | `access.SessionCookie` |
+| `__Host-lw_session` | A person's session, bound to one Organization and member | Routes with credential `person` | `access.PersonCookie` |
+
+## Roles and permissions
+
+| Name | Kind | Held by | Source |
+|---|---|---|---|
+| `member.manage` | Permission, Organization | `owner`, `people_admin` | `kernel/access/contract.yaml` |
+| `member.read` | Permission, Organization | `viewer`, `reporter`, `developer`, `maintainer`, `owner`, `people_admin`, `auditor` | `kernel/access/contract.yaml` |
+| `organization.manage` | Permission, installation | operators | `kernel/orgs/contract.yaml` |
+| `organization.read` | Permission, installation | operators | `kernel/orgs/contract.yaml` |
+| `owner` | Role stored in `kernel.members` | the first member | `access.RoleOwner` |
+| `viewer` | Role stored in `kernel.members` | none until changed to | `access.RoleViewer` |
+
+## Suspension reasons
+
+| Reason | Source |
+|---|---|
+| `abuse` | `orgs.Reasons` |
+| `billing` | `orgs.Reasons` |
+| `legal` | `orgs.Reasons` |
+| `maintenance` | `orgs.Reasons` |
+| `owner_request` | `orgs.Reasons` |
+| `resolved` | `orgs.Reasons` |
+| `security` | `orgs.Reasons` |
+
+## Ledger kinds
+
+| Kind | Written when | Source |
+|---|---|---|
+| `access.invitation.accepted` | An invitation is used | `kernel/access/people.go` |
+| `access.invitation.issued` | An operator issues an invitation | `kernel/access/people.go` |
+| `access.member.created` | A member is made | `kernel/access/people.go` |
+| `access.member.passkey_added` | A person registers a passkey | `kernel/access/people.go` |
+| `access.member.passkey_removed` | A person removes a passkey, or a recovery removes them | `kernel/access/people.go` |
+| `access.member.recovered` | A person recovery code is used | `kernel/access/people.go` |
+| `access.member.role_changed` | A member's role changes | `kernel/access/people.go` |
+| `access.member.session_ended` | A person session bound to the Organization ends | `kernel/access/people.go` |
+| `access.member.session_started` | A person session starts | `kernel/access/people.go` |
+| `access.member.signed_in` | A member signs in | `kernel/access/people.go` |
+| `access.member.stepped_up` | A member steps up | `kernel/access/people.go` |
+| `orgs.organization.created` | An operator creates the Organization | `kernel/orgs/orgs.go` |
+| `orgs.organization.resumed` | An operator resumes it | `kernel/orgs/orgs.go` |
+| `orgs.organization.suspended` | An operator suspends it | `kernel/orgs/orgs.go` |
+
+## Host command
+
+| Command | Flags | Prints | Source |
+|---|---|---|---|
+| `recovery-code` | `-organization SLUG -member ID -reason TEXT`, with the flags of `setup-code` | One line starting with `lwc_`, a person recovery code for 10 minutes | `cmd/server/host.go` |
+
+## Constants
+
+| Constant | Value | Source |
+|---|---|---|
+| `InvitationLife` | 72 hours | `kernel/access/people.go` |
+| `RightsBudget` | 4 MiB | `kernel/access/rights.go` |
+| `eraseBatch` | 500 sessions | `kernel/access/participant.go` |
