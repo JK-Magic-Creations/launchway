@@ -1,6 +1,9 @@
 package migcheck
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	pg "github.com/pganalyze/pg_query_go/v6"
@@ -61,5 +64,40 @@ func TestOnlyTheTwoShapesOfTriggerAreOnesTheKernelMayMake(t *testing.T) {
 	}
 	if kernelTriggerShape(&pg.CreateTrigStmt{}) {
 		t.Error("a trigger with no table was allowed")
+	}
+}
+
+// The mark of the ledger's record is one exact trigger: after each statement that inserts into kernel.record_entries, reading the
+// new rows, running kernel.unit_recorded. Any other table, timing, event, function, transition or argument is refused: each file
+// of testdata/record-mark is one trigger, allowed when its name starts with "allow-" and refused when it starts with "refuse-".
+func TestTheMarkOfTheLedgersRecordIsOneExactTrigger(t *testing.T) {
+	dir := filepath.Join("testdata", "record-mark")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := 0
+	for _, e := range entries {
+		text, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree, err := pg.Parse(string(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := strings.HasPrefix(e.Name(), "allow-")
+		if !want && !strings.HasPrefix(e.Name(), "refuse-") {
+			t.Fatalf("%s says neither allow- nor refuse-", e.Name())
+		}
+		if want {
+			allowed++
+		}
+		if got := kernelTriggerShape(tree.Stmts[0].Stmt.GetCreateTrigStmt()); got != want {
+			t.Errorf("%s: allowed %v, want %v", e.Name(), got, want)
+		}
+	}
+	if allowed != 1 || len(entries) < 2 {
+		t.Errorf("the fixtures hold %d allowed triggers of %d, want one and the rest refused", allowed, len(entries))
 	}
 }

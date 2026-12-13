@@ -1,0 +1,1 @@
+CREATE TRIGGER m AFTER INSERT ON probe.record_entries REFERENCING NEW TABLE AS recorded FOR EACH STATEMENT EXECUTE FUNCTION kernel.unit_recorded();

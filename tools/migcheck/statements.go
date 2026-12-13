@@ -756,7 +756,7 @@ func (fc *fileCheck) wall(raw *pg.RawStmt, s *pg.SelectStmt) {
 	if !fc.known(key) {
 		fc.add(RuleWallForm, raw, "kernel.wall names %s, which no migration has made yet", key)
 	}
-	if fc.existing(key) {
+	if fc.existing(key) && fc.strict() {
 		fc.tightening(raw, "a wall put on %s, which an earlier file made, hides its rows from an older build", key)
 		return
 	}
@@ -840,7 +840,8 @@ func (fc *fileCheck) trigger(raw *pg.RawStmt, s *pg.CreateTrigStmt) {
 // countedTable is the one table whose changes a count may be kept from, in the statement that changes it: the table of jobs.
 const countedTable = "jobs"
 
-// kernelTriggerShape says whether a trigger is one of the two shapes the kernel may make.
+// kernelTriggerShape says whether a trigger is one of the shapes the kernel may make: a guard, the count of the jobs, or the mark of
+// the ledger's record (recordMark).
 func kernelTriggerShape(s *pg.CreateTrigStmt) bool {
 	if s.Relation == nil || s.Relation.Schemaname != data.KernelName || len(s.Funcname) != 2 || s.Funcname[0].GetString_().GetSval() != data.KernelName {
 		return false
@@ -850,8 +851,26 @@ func kernelTriggerShape(s *pg.CreateTrigStmt) bool {
 	}
 	guard := s.Row && s.Timing == triggerBefore && len(s.TransitionRels) == 0
 	count := !s.Row && s.Timing == triggerAfter && len(s.TransitionRels) > 0 && s.Relation.Relname == countedTable
-	return guard || count
+	return guard || count || recordMark(s)
 }
+
+// recordMark says whether a trigger is the one mark of the ledger's record: after each statement that inserts into the ledger
+// (kernel.record_entries) and nothing else, reading the rows it inserted as one new transition table, it runs
+// kernel.unit_recorded, which notes in the transaction that it recorded an entry, for the check at commit.
+func recordMark(s *pg.CreateTrigStmt) bool {
+	if s.Row || s.Isconstraint || s.Timing != triggerAfter || s.Events != triggerInsert || s.Relation.Relname != recordTable ||
+		s.Funcname[1].GetString_().GetSval() != recordMarkFunction || len(s.Args) != 0 || len(s.TransitionRels) != 1 {
+		return false
+	}
+	rel := s.TransitionRels[0].GetTriggerTransition()
+	return rel != nil && rel.IsNew && rel.IsTable
+}
+
+// recordTable is the ledger's table, and recordMarkFunction the function of its mark.
+const (
+	recordTable        = "record_entries"
+	recordMarkFunction = "unit_recorded"
+)
 
 // indexElementOptions says whether a column of an index names a collation, an operator class or its options.
 func indexElementOptions(s *pg.IndexStmt) bool {

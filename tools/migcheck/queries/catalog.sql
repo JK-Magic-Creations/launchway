@@ -116,15 +116,14 @@ WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
 ORDER BY 1, 2, 3;
 
 -- name: ListMarks :many
--- Every trigger that runs the function of the mark of a write (kernel.unit_written) or carries the name of one, with what it is
--- (its type bits, its transition tables, its arguments, its function) and whether it fires, so the set of a table can be compared
--- with the four kernel.wall makes exactly.
-SELECT g.tgrelid::bigint AS table_oid, g.tgname::text AS trigger_name, g.tgtype::integer AS type_bits,
-       coalesce(g.tgoldtable::text, '')::text AS old_table, coalesce(g.tgnewtable::text, '')::text AS new_table,
-       g.tgargs AS arguments, (n.nspname || '.' || p.proname)::text AS function_name, (g.tgenabled = 'O')::boolean AS fires
+-- Every trigger that runs a function of the mark of a write or of the check at commit (kernel.unit_written, kernel.unit_commit) or
+-- carries the name of one, with its whole definition as the database prints it and whether it fires, so the set of a table can be
+-- compared with the triggers kernel.wall makes, to the letter.
+SELECT g.tgrelid::bigint AS table_oid, g.tgname::text AS trigger_name, pg_catalog.pg_get_triggerdef(g.oid)::text AS definition,
+       (g.tgenabled = 'O')::boolean AS fires
 FROM pg_catalog.pg_trigger g
 JOIN pg_catalog.pg_proc p ON p.oid = g.tgfoid
 JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
 WHERE NOT g.tgisinternal
-  AND ((n.nspname = 'kernel' AND p.proname = 'unit_written') OR g.tgname LIKE 'unit\_written\_%')
+  AND ((n.nspname = 'kernel' AND p.proname IN ('unit_written', 'unit_commit')) OR g.tgname LIKE 'unit\_written\_%' OR g.tgname = 'unit_commit')
 ORDER BY 1, 2;

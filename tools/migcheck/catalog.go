@@ -70,12 +70,8 @@ type table struct {
 // mark is one trigger of the mark of a write on a table: its name, its type bits (the events, the timing and the level, as the
 // catalogue keeps them), the names of its transition tables, its arguments, its function and whether it fires.
 type mark struct {
-	name               string
-	bits               int32
-	oldTable, newTable string
-	arguments          string
-	function           string
-	fires              bool
+	name, definition string
+	fires            bool
 }
 
 func (t *table) key() string { return t.schema + "." + t.name }
@@ -135,8 +131,7 @@ func (c catalogue) loadMarks(ctx context.Context, q *catq.Queries) error {
 	}
 	for _, r := range rows {
 		if t := c[r.TableOid]; t != nil {
-			t.marks = append(t.marks, mark{name: r.TriggerName, bits: r.TypeBits, oldTable: r.OldTable, newTable: r.NewTable,
-				arguments: string(r.Arguments), function: r.FunctionName, fires: r.Fires})
+			t.marks = append(t.marks, mark{name: r.TriggerName, definition: r.Definition, fires: r.Fires})
 		}
 	}
 	return nil
@@ -150,19 +145,14 @@ const (
 	triggerTruncate = 32
 )
 
-// canonicalMarks are the four triggers kernel.wall gives a table behind the wall, by name: after each statement that inserts,
-// updates, deletes or truncates, reading the rows it wrote as the transition table "written" (none for a truncation), running
-// kernel.unit_written with the root of the table's partition tree as its one argument.
-func canonicalMarks(root string) []mark {
-	m := func(name string, bits int32, oldTable, newTable string) mark {
-		return mark{name: name, bits: bits, oldTable: oldTable, newTable: newTable, arguments: root + "\x00", function: "kernel.unit_written", fires: true}
+// canonicalMarks are the triggers kernel.wall gives a table behind the wall (data.WallTriggers), firing: the four marks of a write
+// and, on a table that holds rows, the deferred check at commit.
+func canonicalMarks(table, root string, leaf bool) []mark {
+	var out []mark
+	for _, w := range data.WallTriggers(table, root, leaf) {
+		out = append(out, mark{name: w.Name, definition: w.Definition, fires: true})
 	}
-	return []mark{
-		m("unit_written_delete", triggerDelete, "written", ""),
-		m("unit_written_insert", triggerInsert, "", "written"),
-		m("unit_written_truncate", triggerTruncate, "", ""),
-		m("unit_written_update", triggerUpdate, "", "written"),
-	}
+	return out
 }
 
 func (c catalogue) loadColumns(ctx context.Context, q *catq.Queries) error {
@@ -312,7 +302,7 @@ func unlistedObject(o catq.ListObjectsRow, schemas []string) (Finding, bool) {
 		return Finding{Rule: RuleSchemaOwner, Where: o.SchemaName, Message: "this schema belongs to no source: a source owns the one schema named after it"}, true
 	case o.Kind == "schema", o.Kind == "function" && o.SchemaName == "lw_guard", o.Kind == "function" && o.SchemaName == "kernel" && slices.Contains(kernelFunctions(), o.ObjectName),
 		o.Kind == "trigger" && o.SchemaName == "kernel" && slices.Contains(kernelTriggers(), o.ObjectName),
-		o.Kind == "trigger" && strings.HasPrefix(o.ObjectName, "unit_written_"): // held to the four kernel.wall makes, table by table
+		o.Kind == "trigger" && (strings.HasPrefix(o.ObjectName, "unit_written_") || o.ObjectName == "unit_commit"): // held to what kernel.wall makes, table by table
 		return Finding{}, false
 	}
 	return Finding{Rule: RuleUnlistedObject, Where: o.SchemaName + "." + o.ObjectName, Message: fmt.Sprintf("a %s is not something a migration makes", o.Kind)}, true
@@ -325,10 +315,10 @@ func unlistedObject(o catq.ListObjectsRow, schemas []string) (Finding, bool) {
 // must be recorded is made under the mark of housekeeping, on the tables of Organizations, of operators and of people). A new one is a
 // design decision.
 func kernelFunctions() []string {
-	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_inserted", "job_counts_deleted", "job_counts_updated", "ledger_erasable", "refuse_unrecorded", "unit_written"}
+	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_inserted", "job_counts_deleted", "job_counts_updated", "ledger_erasable", "refuse_unrecorded", "unit_written", "unit_recorded", "unit_commit"}
 }
 func kernelTriggers() []string {
-	return []string{"organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_bound", "job_count_changes_bound", "job_wakes_bound", "jobs_counted_on_insert", "jobs_counted_on_update", "jobs_counted_on_delete", "record_entries_erasable", "record_private_erasable", "organizations_recorded", "organization_limits_recorded", "reserved_slugs_recorded", "directory_keys_recorded", "operators_recorded", "operator_passkeys_recorded", "people_recorded", "person_passkeys_recorded", "memberships_recorded"}
+	return []string{"organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_bound", "job_count_changes_bound", "job_wakes_bound", "jobs_counted_on_insert", "jobs_counted_on_update", "jobs_counted_on_delete", "record_entries_erasable", "record_private_erasable", "organizations_recorded", "organization_limits_recorded", "reserved_slugs_recorded", "directory_keys_recorded", "operators_recorded", "operator_passkeys_recorded", "people_recorded", "person_passkeys_recorded", "memberships_recorded", "unit_recorded"}
 }
 
 func snake() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]*$`) }
@@ -514,8 +504,8 @@ func (tc *tableCheck) marks() {
 	for root.parent != 0 && tc.cat[root.parent] != nil {
 		root = tc.cat[root.parent]
 	}
-	if want := canonicalMarks(root.key()); !slices.Equal(tc.t.marks, want) {
-		tc.add(RuleWallMark, "", "a table behind the wall has exactly the four triggers of the mark of a write kernel.wall makes (%v); this one has %v", want, tc.t.marks)
+	if want := canonicalMarks(tc.t.key(), root.key(), !tc.t.isPartitioned); !slices.Equal(tc.t.marks, want) {
+		tc.add(RuleWallMark, "", "a table behind the wall has exactly the triggers kernel.wall makes, to the letter (%v); this one has %v", want, tc.t.marks)
 	}
 }
 

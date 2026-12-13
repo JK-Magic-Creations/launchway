@@ -1,0 +1,1 @@
+CREATE TRIGGER m AFTER INSERT ON kernel.organizations REFERENCING NEW TABLE AS recorded FOR EACH STATEMENT EXECUTE FUNCTION kernel.unit_recorded();

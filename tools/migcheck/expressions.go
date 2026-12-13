@@ -35,7 +35,7 @@ func applicationFunctions() []string {
 // functions and the migration lock.
 func systemFunctions() []string {
 	return []string{"current_database", "has_table_privilege", "has_schema_privilege", "has_function_privilege", "has_database_privilege",
-		"pg_get_expr", "pg_get_constraintdef", "format_type", "aclexplode", "to_regclass", "shobj_description", "pg_try_advisory_lock",
+		"pg_get_expr", "pg_get_constraintdef", "pg_get_triggerdef", "pg_partition_root", "format_type", "aclexplode", "to_regclass", "shobj_description", "pg_try_advisory_lock",
 		"pg_advisory_unlock"}
 }
 

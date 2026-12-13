@@ -1,0 +1,1 @@
+CREATE TRIGGER m AFTER DELETE ON kernel.record_entries REFERENCING OLD TABLE AS recorded FOR EACH STATEMENT EXECUTE FUNCTION kernel.unit_recorded();

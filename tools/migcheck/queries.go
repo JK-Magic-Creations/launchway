@@ -155,25 +155,44 @@ func queryClauseProblems(where, dir string, stmt *pg.Node, kind string) []Findin
 	return out
 }
 
-// settingProblems refuses a call that reads or sets a setting of the kernel's namespace where it may not. current_setting of one
-// reads the binding of the Organization, which only the policy reads, or the mark of the tables a transaction wrote, which only
-// the end of a unit of work reads (its own one statement). The mark is set by the trigger kernel.wall gives a table and by nothing
-// else: no query names it to set_config, and a name given to set_config as a parameter is the tenancy part's binding only.
+// settingProblems refuses a call that sets or reads a setting it may not. A setting is named by a literal, never at run time: a
+// name made of parameters or text could name any setting of the kernel's namespace, the marks of the check at commit among them.
+// set_config sets only the settings on the list of the kind of its query (settableBy): the tenancy part binds an Organization and
+// marks the transaction's check at commit, the test fixture binds an Organization, and no other query sets one. kernel.bind_for_write
+// is given the binding's name, as a literal. current_setting reads a setting of the kernel's namespace only where its kind may: the
+// end of a unit reads the mark of its writes, and nothing else reads one (the policy reads the binding in the database); only the
+// test fixture reads a setting it names at run time, and none of the kernel's namespace.
 func settingProblems(where, kind string, n *pg.FuncCall) []Finding {
 	name, _ := callName(n)
-	if (name != "current_setting" && name != "set_config") || len(n.Args) == 0 {
+	if (name != "current_setting" && name != "set_config" && name != "kernel.bind_for_write") || len(n.Args) == 0 {
 		return nil
 	}
+	literal := n.Args[0].GetAConst() != nil && n.Args[0].GetAConst().GetSval() != nil
 	setting := strings.ToLower(n.Args[0].GetAConst().GetSval().GetSval())
 	switch {
+	case name == "kernel.bind_for_write" && setting != data.OrgSetting:
+		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "kernel.bind_for_write is given the name of the binding, " + data.OrgSetting + ", as a literal"}}
+	case name == "set_config" && !literal:
+		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "set_config of a setting named at run time: a setting is named by a literal on the list of the kind of the query"}}
+	case name == "set_config" && !slices.Contains(settableBy(kind), setting):
+		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "set_config of " + setting + ", which a query of this kind may not set: the tenancy part binds an Organization and marks the check at commit, the marks of a unit's writes are set by the triggers of the wall alone"}}
+	case name == "current_setting" && !literal && kind != "fixture":
+		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "current_setting of a setting named at run time: a setting is named by a literal"}}
 	case name == "current_setting" && setting == data.UnitWrittenSetting && kind == "unitcheck":
 		return nil
 	case name == "current_setting" && strings.HasPrefix(setting, "launchway."):
 		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "current_setting reads the binding of the Organization or the mark of a unit's writes: only the policy and the end of a unit read them"}}
-	case name == "set_config" && setting == data.UnitWrittenSetting:
-		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "set_config of the mark of a unit's writes: only the trigger of the wall sets it"}}
-	case name == "set_config" && setting == "" && kind != "tenancy":
-		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "set_config of a setting named at run time: only the tenancy part binds an Organization that way"}}
+	}
+	return nil
+}
+
+// settableBy lists the settings a query of a kind may give set_config, by their literal names.
+func settableBy(kind string) []string {
+	switch kind {
+	case "tenancy":
+		return []string{data.OrgSetting, data.UnitSetting, data.UnitKeptSetting, "launchway.housekeep"}
+	case "fixture":
+		return []string{data.OrgSetting, data.UnitRecordedSetting}
 	}
 	return nil
 }
