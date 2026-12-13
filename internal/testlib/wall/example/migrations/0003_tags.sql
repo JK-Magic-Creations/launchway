@@ -7,7 +7,7 @@ CREATE TABLE example.tags (
     note_id uuid NOT NULL,
     tag text NOT NULL,
     CONSTRAINT tags_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT tags_note_fkey FOREIGN KEY (org_id, note_id) REFERENCES example.notes (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT tags_note_fkey FOREIGN KEY (org_id, note_id) REFERENCES example.notes (org_id, id) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT tags_tag_check CHECK (length(tag) BETWEEN 1 AND 1000)
 ) PARTITION BY HASH (id);
 
