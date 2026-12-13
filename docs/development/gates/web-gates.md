@@ -122,7 +122,7 @@ Cost: the judge's verdict does not cover `web-e2e`; the pipeline's blocking step
 
 **A test server, not the real server, for the browser gate.**
 Rejected: starting the composed server.
-Why: the server of the repository does not serve the application yet, and it needs migrations that no command runs yet.
+Why: the browser gate runs where there is no database, and the server refuses to start without one; the test server keeps to the server's rules for the files and its headers.
 Cost: the browser gate sees the contract's examples, not a real server's answers. It cannot drift from the contract: every answer is an example, the contract document, or a problem built from the catalog for a code the operation declares, and the passkeys the ceremonies use are read from the examples too.
 
 **The contract's relying party, resolved to the test server.**
