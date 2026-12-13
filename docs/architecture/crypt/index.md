@@ -14,7 +14,7 @@ question: "How does the platform seal stored values under a key of each Organiza
 
 ## Problem and scope
 
-A copy of the database must not show a password, a token or a customer's content. The scope is `kernel/crypt` (the key service, the envelope, the local `Keyring`) and `kernel/crypt/keystore` (the table of wrapped keys). Callers are the modules that own a sealed column: `kernel/jobs/operate` (the payload and the last error of a job) and `kernel/profile` (the display name of an Organization).
+A copy of the database must not show a password, a token or a customer's content. The scope is `kernel/crypt` (the key service, the envelope, the local `Keyring`) and `kernel/crypt/keystore` (the table of wrapped keys). Callers are the modules that own a sealed column: `kernel/jobs/operate` (the payload and the last error of a job) and `kernel/profile` (the display name of an Organization), and `kernel/blob`, which seals the content of each object under a key of its own from `ObjectKey`.
 
 Out of scope: which column must be sealed ([Data classification](../classification/index.md)), the encryption of disks and backups (the operator's), a provider for a cloud key service, and searching sealed data beyond equality.
 
@@ -46,6 +46,8 @@ Each invariant is a property a test can fail. The Test column names a test in `k
 | CRYPT-21 | After a key-encryption key is revoked at the key service, no process begins a `Seal` or an `Open` with a key it wraps later than `CacheTTL` after the key service stops unwrapping under it (a service that applies a revocation late adds its own delay), also one that kept the Organization warm all along; the call fails with `ErrKeyRevoked`. | The unwrap time of each key (CRYPT-9). | `TestARevokedKeyEncryptionKeyStopsAProcessThatKeepsTheOrganizationWarmWithinOneTTL` |
 | CRYPT-22 | Keys are never read from the snapshot of a REPEATABLE READ or SERIALIZABLE transaction: such a transaction is served from memory, and fails with `ErrSnapshot` when the keys are not there. | `tenancy.ReadsCommitted` before every read of the store. | `TestARepeatableReadTransactionUsesTheKeysWarmedBeforeIt`, `TestAnExplicitShredHoldsOnAnotherServerWithinOneTTLEvenForATransactionThatBeganBefore` |
 | CRYPT-20 | An Organization's display name is stored only sealed and is gone with the Organization. | `kernel.organization_profiles` is walled and its column is `name_sealed`; the sweep removes the row. | `TestAnOrganizationsNameIsKeptSealedAndReadBack`, `TestTheNameOfADeletedOrganizationIsGoneWithItsKey` |
+| CRYPT-23 | The key of an object is its own: another binding or another root gives an unrelated key and another commitment, and an object sealed before a rotation opens with the version it names. The data key never leaves the part. | `ObjectKey`, `ObjectKeyOfVersion` and `DeriveObjectKey` derive the key and the commitment with HKDF-SHA256 under labels of their own. | `TestTheKeyOfAnObjectIsItsOwnAndCommittedTo`, `TestAnObjectIsOpenedWithTheVersionItNamesAfterARotation`, `TestARootKeyGivesTheKeysOfItsObjects` |
+| CRYPT-24 | No object key comes from destroyed keys, and an empty or oversized binding or an all-zero root is refused. | The same key read as `Seal`; `validBinding`. | `TestNoObjectKeyComesFromDestroyedKeys`, `TestWhatAnObjectKeyIsMadeFromIsChecked` |
 
 ## Components
 
@@ -53,6 +55,7 @@ Each invariant is a property a test can fail. The Test column names a test in `k
 |---|---|---|
 | `Service` | `kernel/crypt/service.go`, `lifecycle.go` | `Seal`, `Open`, `Blind`, `BlindCandidates`, `Provision`, `Rotate`, `Rewrap`, `Shred`, `Warm`, `Forget`, `IsWarm`. |
 | Envelope | `kernel/crypt/envelope.go` | The format, `Sealed`, `Wrapped`, and the cipher. |
+| Object keys | `kernel/crypt/object.go` | `ObjectKey`: the key and commitment of one object of [blob storage](../blob/index.md), derived from a data key or a customer's root key. |
 | Cache | `kernel/crypt/cache.go` | The unwrapped keys, the tombstones and the flights. |
 | `KeyProvider`, `Keyring` | `kernel/crypt/provider.go`, `keyring.go` | The interface to a key service, and the local provider. |
 | `Participant` | `kernel/crypt/participant.go` | The step of an Organization's deletion that destroys its keys. |

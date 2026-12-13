@@ -29,6 +29,7 @@ const referenceItems = [
   { text: "Jobs API", link: '/reference/jobs-api' },
   { text: "Data inventory", link: '/reference/data-inventory' },
   { text: "Ledger API", link: '/reference/ledger-api' },
+  { text: "Blob storage reference", link: '/reference/blob' },
   { text: "API contract", link: '/reference/api-contract' },
   { text: "Expressions reference", link: '/reference/expressions' },
 ]
@@ -191,6 +192,7 @@ export default defineConfig({
           { text: "Data classification", link: '/concepts/data-classification' },
           { text: "API framework", link: '/concepts/api' },
           { text: "Entry ledger", link: '/concepts/ledger' },
+          { text: "Blob storage", link: '/concepts/blob' },
           { text: "Web application", link: '/concepts/web-app' },
           { text: "Your pipeline is yours", link: '/concepts/your-pipeline-is-yours' },
           { text: "Protected pipeline definitions", link: '/concepts/protected-pipeline-definitions' },
@@ -235,6 +237,9 @@ export default defineConfig({
           { text: "Entry ledger", collapsed: true, items: [
             { text: "Entry ledger", link: '/architecture/ledger/' },
           ] },
+          { text: "Blob storage", collapsed: true, items: [
+            { text: "Blob storage", link: '/architecture/blob/' },
+          ] },
           { text: "API framework", collapsed: true, items: [
             { text: "API framework", link: '/architecture/api/' },
             { text: "Streams", link: '/architecture/api/streams' },
@@ -273,6 +278,9 @@ export default defineConfig({
           ] },
           { text: "Entry ledger", collapsed: true, items: [
             { text: "Entries", link: '/internals/ledger/entries' },
+          ] },
+          { text: "Blob storage", collapsed: true, items: [
+            { text: "Blob storage mechanisms", link: '/internals/blob/' },
           ] },
           { text: "Expression language", collapsed: true, items: [
             { text: "Expression check", link: '/internals/expressions/check' },

@@ -19,6 +19,7 @@ question: "How is a value sealed, how are keys stored and cached, and what does 
 | `kernel/crypt/envelope.go` | The format, `Sealed`, `Wrapped`, `sealBytes`, `openBytes`, `messageKey`. |
 | `kernel/crypt/binding.go` | `Column`, `SealedColumn`, `BlindColumn`, the associated data, and the scanner `identifier` that checks a table or column name. |
 | `kernel/crypt/service.go` | `New`, `Seal`, `Open`, `Blind`, `BlindCandidates`, `Warm`. |
+| `kernel/crypt/object.go` | `ObjectKey`, `ObjectKeyOfVersion`, `DeriveObjectKey`: the keys of objects too large for a column. |
 | `kernel/crypt/lifecycle.go` | `Provision`, `Rotate`, `Rewrap`, `Shred`. |
 | `kernel/crypt/cache.go` | The cache, tombstones, flights and expiry. |
 | `kernel/crypt/keyring.go` | The local `KeyProvider`. |
@@ -48,6 +49,10 @@ One HKDF-SHA256 derivation (`messageKey`), with the salt as its salt and the hea
 ### Blind indexes
 
 A **blind index** is an HMAC-SHA256 of the value under the Organization's index key, stored in a `_bidx` column as one version byte and 32 bytes of MAC. `BlindCandidates` gives one value for each live version of the index key, so a lookup during a rotation is `WHERE x_bidx = ANY(@candidates)`. It leaks equality of values in one column of one Organization and nothing else. Prefix, range and substring search are not offered.
+
+### Object keys
+
+A value larger than `MaxPlaintext` is an object of blob storage, sealed in chunks by `kernel/blob`. Its key is derived here, so the data key never leaves the part. `deriveObjectKey` runs HKDF-SHA256 twice over the root key with no salt: once with the info `launchway/crypt/v1/object-key` and the binding, for the 32-byte AES-256-GCM key, and once with `launchway/crypt/v1/object-commitment` and the binding, for the 32-byte commitment (`ObjectCommitLen`). The root is the Organization's active data key (`ObjectKey`), the data key of the version the object names (`ObjectKeyOfVersion`, which is `ErrDestroyed` after a shred), or a 32-byte root a customer holds (`DeriveObjectKey`, version 0). The binding is 1 to 1,024 bytes; blob storage passes the Organization, the object and the kind. `ObjectKey` hands out the cipher, the commitment and the version, never key bytes. The nonces under the key are the caller's: blob storage uses a counter of chunks.
 
 ## Keys
 

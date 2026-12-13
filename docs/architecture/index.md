@@ -57,6 +57,7 @@ The status of each part is the status of its area page. A part that is in develo
 | `kernel/expression` | Exists | `main` | The expression language. |
 | `kernel/jobs` | Exists | `main` | The job queue. |
 | `kernel/api`, `modules/ping`, `cmd/server` | Exists | `main` | The contract, the server, one module, the serving command. |
+| `kernel/blob` | In development | `blob` | Objects in stores: uploads, sealing, references, holds, lifetimes, quota and the erasure of a deleted Organization's bytes. |
 | `kernel/records` | In development | `records` | The ledger of each Organization and the installation's trail, insert only, written in the transaction of the change. |
 | Web application | In development | `web-gates` | The dashboard, Projects, repository pages and pull requests, on preview data. |
 | `kernel/access`, `events`, `keys`, `observe`, `storage` | Next | none | A package with a `doc.go` and no code. |
@@ -139,6 +140,7 @@ sequenceDiagram
 | Tenancy | [Wall](tenancy/wall.md), [Organization lifecycle](tenancy/lifecycle.md) |
 | Expressions | [Expressions](expressions.md) |
 | Job queue | [Jobs](jobs/index.md), [Leases and fencing](jobs/leases-and-fencing.md), [Fairness](jobs/fairness.md) |
+| Blob storage | [Blob storage](blob/index.md) |
 | API framework | [API](api/index.md), [Streams](api/streams.md) |
 | Web application | [Web](web/index.md), [Web security](web/security.md) |
 | Threats and trust boundaries | [Security](security.md) |

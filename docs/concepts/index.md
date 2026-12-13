@@ -30,6 +30,7 @@ Each part of the platform has one Concepts page: what the part is for, its model
 | Area | Status | In one sentence |
 |---|---|---|
 | [Entry ledger](ledger.md) | In development | One entry for each change, written with it and insert only. |
+| [Blob storage](blob.md) | In development | The bytes of each Organization, sealed, under its own prefix, kept for the time its policy says and gone with it. |
 | [Web application](web-app.md) | In development | A dashboard of cards, Projects, repository pages and pull requests, on preview data. |
 
 ### Next

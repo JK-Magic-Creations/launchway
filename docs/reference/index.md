@@ -24,6 +24,7 @@ A reference page holds tables, one row for each identifier, each with its source
 | An exported function of `kernel/tenancy` | [Tenancy API](tenancy-api.md) | `go doc`. |
 | An exported function of `kernel/jobs` and its options | [Jobs API](jobs-api.md) | `go doc`. |
 | An exported function of `kernel/records` and its types | [Ledger API](ledger-api.md) | `go doc`. |
+| A kind, default, error, ledger entry or job of blob storage | [Blob storage reference](blob.md) | `kernel/blob`. |
 | An operation, route class, stream field or contract extension | [API contract](api-contract.md) | `kernel/api/core.yaml` and `api/openapi.yaml`. |
 | A function or a limit of the expression language | [Expressions](expressions.md) | Tables generated from the code and checked by `TestReferenceInTheDocumentIsCurrent`. |
 
