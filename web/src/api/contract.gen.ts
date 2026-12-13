@@ -21,6 +21,99 @@ export interface Schemas {
   readonly AssertionRequest: {
     readonly credential: Schemas["AssertionCredential"];
   };
+  /** Who acted, by opaque ids, never by name. A person's id stays the same after the person is erased, and names no one. */
+  readonly AuditActor: {
+    /** What kind of party acted. */
+    readonly kind: "person" | "service" | "station" | "agent" | "system" | "operator" | "vendor";
+    /** The person an agent or a service acted for, when there was one. */
+    readonly on_behalf_of?: string;
+    /** The id of the principal; left out for the system. */
+    readonly ref?: string;
+    /** The id of the credential that was used, never its value. */
+    readonly token?: string;
+    /** How the actor came in, such as session, token or job. */
+    readonly via: string;
+  };
+  /** One entry of the audit trail: what happened, to what, who did it, through which call and when, with the facts its kind declares. Private fields are never part of it; has_private says whether it has any. */
+  readonly AuditEntry: {
+    readonly actor: Schemas["AuditActor"];
+    /** The facts the kind declares, by name. */
+    readonly facts: readonly Schemas["AuditFact"][];
+    /** Whether the entry was written with private fields, which are opened by a separate operation. */
+    readonly has_private: boolean;
+    /** The id of the entry. Ids grow with time. */
+    readonly id: string;
+    /** The kind of entry (see the catalogue of kinds). */
+    readonly kind: string;
+    /** The operation of the call that wrote it, when a call did. */
+    readonly operation?: string;
+    /** How it ended. */
+    readonly outcome: "succeeded" | "denied" | "failed";
+    /** When the transaction that wrote it began, by the database's clock. Time ranges are on this time. */
+    readonly recorded_at: string;
+    /** The id of the request (or of the job) that wrote it, when there was one. */
+    readonly request?: string;
+    /** The SHA-256 of the entry in its canonical form, in hexadecimal. */
+    readonly sum: string;
+    readonly target: Schemas["AuditTarget"];
+    /** When it happened, by the clock of the server that wrote it. */
+    readonly time: string;
+  };
+  /** A page of the audit trail of an Organization, newest first. */
+  readonly AuditEntryPage: {
+    /** The entries of the page. */
+    readonly items: readonly Schemas["AuditEntry"][];
+    /** The cursor of the next page; left out on the last page. */
+    readonly next_cursor?: string;
+    /** The first moment that can be searched now; the months before it are archived. */
+    readonly searchable_from: string;
+    /** Entries recorded before this moment are final: no other entry will appear among them, and their order will not change. An entry recorded at or after it may still be joined by one recorded earlier, written by work still under way. It is the database's time less the longest a write may take and a margin, 65 seconds. A copy or a follower of the trail keeps only what is before it, and reads the rest again later. */
+    readonly settled_before: string;
+  };
+  /** One fact of an entry. */
+  readonly AuditFact: {
+    /** The name the kind declares. */
+    readonly name: string;
+    /** The value as text, of the type the kind declares (listAuditKinds); an integer or a boolean as its JSON text. */
+    readonly value: string;
+  };
+  /** One fact a kind declares. */
+  readonly AuditFactSpec: {
+    /** The name of the fact. */
+    readonly name: string;
+    /** The type of its value. */
+    readonly type: "string" | "int" | "bool" | "uuid" | "time";
+  };
+  /** One kind of entry. */
+  readonly AuditKind: {
+    /** One sentence that says what an entry of the kind records. */
+    readonly explain: string;
+    /** The facts an entry of the kind may carry. */
+    readonly facts: readonly Schemas["AuditFactSpec"][];
+    /** The name of the kind. */
+    readonly kind: string;
+  };
+  /** The catalogue of kinds of entry. */
+  readonly AuditKinds: {
+    /** The kinds, in order of their names. */
+    readonly items: readonly Schemas["AuditKind"][];
+  };
+  /** The private fields of one entry, opened. */
+  readonly AuditPrivate: {
+    /** The id of the entry. */
+    readonly entry: string;
+    /** The fields, by name. */
+    readonly fields: readonly Schemas["AuditFact"][];
+    /** The id of the person the fields are about; left out when the writer did not say. */
+    readonly subject?: string;
+  };
+  /** What the entry is about. */
+  readonly AuditTarget: {
+    /** Its id. */
+    readonly id: string;
+    /** The kind of thing. */
+    readonly kind: string;
+  };
   /** Bytes in URL-safe base64 with no padding. */
   readonly Base64URL: string;
   /** An assertion for a ceremony the caller's session started. */
@@ -125,6 +218,44 @@ export interface Schemas {
     readonly cell: string;
     /** How many operators the installation has. */
     readonly operators: number;
+  };
+  /** Who did the work on the installation. */
+  readonly InstallationActor: {
+    /** The system itself, or an operator. */
+    readonly kind: "system" | "operator";
+    /** The operator's id; left out for the system. */
+    readonly ref?: string;
+  };
+  /** One entry of the installation's trail. */
+  readonly InstallationEntry: {
+    readonly actor: Schemas["InstallationActor"];
+    /** The cell that did the work. */
+    readonly cell: string;
+    /** The facts of the entry, by name. */
+    readonly facts: readonly Schemas["AuditFact"][];
+    /** The id of the entry. */
+    readonly id: string;
+    /** The kind of entry (see the catalogue of the installation's kinds). */
+    readonly kind: string;
+    /** The Organization the work was about, when it was about one. */
+    readonly organization?: string;
+    /** When the transaction that wrote it began, by the database's clock. */
+    readonly recorded_at: string;
+    /** The SHA-256 of the entry in its canonical form, in hexadecimal. */
+    readonly sum: string;
+    /** When it happened, by the clock of the server that wrote it. */
+    readonly time: string;
+  };
+  /** A page of the installation's trail, newest first. */
+  readonly InstallationEntryPage: {
+    /** The entries of the page. */
+    readonly items: readonly Schemas["InstallationEntry"][];
+    /** The cursor of the next page; left out on the last page. */
+    readonly next_cursor?: string;
+    /** The first moment that can be searched now; the months before it are archived. */
+    readonly searchable_from: string;
+    /** Entries recorded before this moment are final: no other entry will appear among them, and their order will not change. An entry recorded at or after it may still be joined by one recorded earlier, written by work still under way. It is the database's time less the longest a write may take and a margin, 65 seconds. A copy or a follower of the trail keeps only what is before it, and reads the rest again later. */
+    readonly settled_before: string;
   };
   /** A first Owner's invitation: give the link to the person who will be the Owner, by a way only they read. The answer of a creation leaves it out on a retry once the Organization has a member. */
   readonly InvitationLink: {
@@ -678,6 +809,50 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["Health"];
   };
+  /** Search the installation's trail */
+  readonly listInstallationTrail: {
+    readonly path: Record<string, never>;
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most entries a page holds, 1 to 200. The default is 50. */
+      readonly limit?: number;
+      /** The order of the page. The trail is read newest first. */
+      readonly sort?: "newest";
+      /** The start of the time range, included, as the database recorded the writing transaction. The default is the first moment that can be searched; a time before it is refused as archived. */
+      readonly from?: string;
+      /** The end of the time range, left out. The default is a day from now. */
+      readonly until?: string;
+      /** Only the entries of this kind (see the catalogue of kinds). */
+      readonly kind?: string;
+      /** Only the entries about this Organization, by its id. */
+      readonly organization?: string;
+      /** Only what this operator did, by its id. */
+      readonly operator?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["InstallationEntryPage"];
+  };
+  /** List the kinds of entry of the installation's trail */
+  readonly listInstallationTrailKinds: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["AuditKinds"];
+  };
+  /** Read one entry of the installation's trail */
+  readonly getInstallationTrailEntry: {
+    readonly path: {
+      /** The id of the entry. */
+      readonly entry: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["InstallationEntry"];
+  };
   /** Read this contract */
   readonly getContract: {
     readonly path: Record<string, never>;
@@ -803,6 +978,73 @@ export interface Operations {
     };
     readonly body: Schemas["StepReason"];
     readonly result: Schemas["OrganizationInfo"];
+  };
+  /** List the kinds of entry of the audit trail */
+  readonly listAuditKinds: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["AuditKinds"];
+  };
+  /** Search the audit trail of an Organization */
+  readonly listAuditTrail: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most entries a page holds, 1 to 200. The default is 50. */
+      readonly limit?: number;
+      /** The order of the page. The trail is read newest first. */
+      readonly sort?: "newest";
+      /** The start of the time range, included, as the database recorded the writing transaction. The default is the first moment that can be searched; a time before it is refused as archived. */
+      readonly from?: string;
+      /** The end of the time range, left out. The default is a day from now. */
+      readonly until?: string;
+      /** Only the entries of this kind (see the catalogue of kinds). */
+      readonly kind?: string;
+      /** Only what this principal did, by its id. */
+      readonly actor?: string;
+      /** Only the entries about this thing, by its id. */
+      readonly target?: string;
+      /** Only what this request wrote, by the request id the answer to it carried in X-Request-Id (or a job's id), in lower case as the server writes it; another case is refused as unprocessable. */
+      readonly request?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["AuditEntryPage"];
+  };
+  /** Read one entry of the audit trail of an Organization */
+  readonly getAuditTrailEntry: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the entry. */
+      readonly entry: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["AuditEntry"];
+  };
+  /** Open the private fields of one entry of the audit trail */
+  readonly openAuditTrailEntryPrivate: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the entry. */
+      readonly entry: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["AuditPrivate"];
   };
   /** Repeat a message back */
   readonly echo: {
@@ -1251,6 +1493,39 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 5000,
   },
+  listInstallationTrail: {
+    method: "GET",
+    path: "/v1/installation/trail",
+    pathParams: [],
+    queryParams: ["cursor", "limit", "sort", "from", "until", "kind", "organization", "operator"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listInstallationTrailKinds: {
+    method: "GET",
+    path: "/v1/installation/trail-kinds",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  getInstallationTrailEntry: {
+    method: "GET",
+    path: "/v1/installation/trail/{entry}",
+    pathParams: ["entry"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   getContract: {
     method: "GET",
     path: "/v1/openapi.json",
@@ -1361,6 +1636,50 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  listAuditKinds: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/audit-kinds",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listAuditTrail: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/audit-trail",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort", "from", "until", "kind", "actor", "target", "request"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  getAuditTrailEntry: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/audit-trail/{entry}",
+    pathParams: ["organization", "entry"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  openAuditTrailEntryPrivate: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/audit-trail/{entry}/private",
+    pathParams: ["organization", "entry"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   echo: {
     method: "POST",
     path: "/v1/organizations/{organization}/echo",
@@ -1453,16 +1772,22 @@ export type ErrorCode =
   | "invalid_cursor"
   | "invalid_request"
   | "method_not_allowed"
+  | "no_private_fields"
   | "not_found"
   | "organization_suspended"
   | "outcome_unknown"
   | "payload_too_large"
   | "precondition_failed"
   | "precondition_required"
+  | "private_fields_erased"
+  | "private_fields_unreadable"
   | "rate_limited"
   | "request_timeout"
   | "step_up_required"
   | "timeout"
+  | "trail_archived"
+  | "trail_index_unavailable"
+  | "trail_search_not_ready"
   | "unauthenticated"
   | "unavailable"
   | "unprocessable"
