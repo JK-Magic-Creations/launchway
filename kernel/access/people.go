@@ -490,55 +490,81 @@ func (s *Service) StartMemberSignIn(ctx context.Context, slug string) (Started, 
 }
 
 // FinishMemberSignIn verifies the assertion of a sign-in the browser's cookie names and starts a session of the member the
-// passkey's person is in the ceremony's Organization. A passkey that does not exist, a person who is not a member and an
-// Organization that does not exist or is being deleted are refused the same way.
-func (s *Service) FinishMemberSignIn(ctx context.Context, cookie string, a AssertionJSON, old string) (string, error) {
-	c, err := s.takePersonCeremony(ctx, personSignIn, cookie, uuid.Nil)
-	var token string
-	if err == nil {
-		ran := false
-		err = gone(s.inOrg(ctx, c.org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
-			ran = true
-			member, st, serr := s.signInIn(ctx, tx, c, a, old)
-			if serr != nil {
-				return ctx, nil, serr
-			}
-			token = st.token
-			signed := entry.Entry{Kind: KindMemberSignedIn, Target: memberRef(member), Facts: map[string]any{"session": st.session}}
-			return asMember(ctx, member, st.session), append([]entry.Entry{signed}, st.entries...), nil
-		}))
-		if !ran {
-			// An Organization that does not exist (or is being deleted) costs the verification a wrong passkey costs.
-			_, verr := s.rp.VerifyAssertion(c.challenge, decodeAssertion(a).assertion, webauthn.Stored{PublicKeyCOSE: s.dummy})
-			err = errors.Join(err, verr)
-		}
+// passkey's person is in the ceremony's Organization, for a request from address (Call.ClientAddress). A passkey that does not
+// exist, a person who is not a member and an Organization that does not exist or is being deleted are refused the same way, after
+// the same work: the passkey is looked up and verified (against a key no passkey has when it does not exist), and the membership
+// looked up, before anything tells the Organizations apart. A refused finish spends a try of its address, as a host code does; a
+// finish beyond them is refused uncompared.
+func (s *Service) FinishMemberSignIn(ctx context.Context, address, cookie string, a AssertionJSON, old string) (string, error) {
+	if !s.signInTries.take(address, s.clock.Now()) {
+		s.refuse(ctx, "member_sign_in_finish")
+		return "", errRefused
 	}
-	if isRefusal(err) {
+	token, err := s.memberSignInFinish(ctx, cookie, a, old)
+	switch {
+	case err == nil:
+		s.signInTries.give(address, s.clock.Now())
+	case isRefusal(err):
 		s.refuse(ctx, "member_sign_in_finish")
 	}
 	return token, err
 }
 
-// signInIn verifies the assertion and starts the session of the person's member, in the transaction of the Organization.
-func (s *Service) signInIn(ctx context.Context, tx tenancy.Tx, c personCeremonyRow, a AssertionJSON, old string) (uuid.UUID, personStarted, error) {
-	person, err := s.assertPerson(ctx, tx, c.challenge, a, uuid.Nil)
+func (s *Service) memberSignInFinish(ctx context.Context, cookie string, a AssertionJSON, old string) (string, error) {
+	c, err := s.takePersonCeremony(ctx, personSignIn, cookie, uuid.Nil)
+	if err != nil {
+		return "", err
+	}
+	var key personKey
+	if err = s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		var verr error
+		if key, verr = s.verifyPerson(ctx, tx, c.challenge, a, uuid.Nil); verr != nil {
+			return verr
+		}
+		_, verr = membershipOf(ctx, tx, key.person, c.org)
+		return verr
+	}); err != nil {
+		return "", err
+	}
+	var token string
+	err = gone(s.inOrg(ctx, c.org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		member, st, serr := s.signInIn(ctx, tx, c, key, old)
+		if serr != nil {
+			return ctx, nil, serr
+		}
+		token = st.token
+		signed := entry.Entry{Kind: KindMemberSignedIn, Target: memberRef(member), Facts: map[string]any{"session": st.session}}
+		return asMember(ctx, member, st.session), append([]entry.Entry{signed}, st.entries...), nil
+	}))
+	return token, err
+}
+
+// signInIn uses the verified passkey and starts the session of the person's member, in the transaction of the Organization.
+func (s *Service) signInIn(ctx context.Context, tx tenancy.Tx, c personCeremonyRow, key personKey, old string) (uuid.UUID, personStarted, error) {
+	if err := s.usePersonKey(ctx, tx, key); err != nil {
+		return uuid.Nil, personStarted{}, err
+	}
+	member, err := memberOf(ctx, tx, key.person, c.org)
 	if err != nil {
 		return uuid.Nil, personStarted{}, err
 	}
-	member, err := memberOf(ctx, tx, person, c.org)
-	if err != nil {
-		return uuid.Nil, personStarted{}, err
-	}
-	st, err := s.startPersonSession(ctx, tx, person, c.org, member, s.clock.Now(), old)
+	st, err := s.startPersonSession(ctx, tx, key.person, c.org, member, s.clock.Now(), old)
 	return member, st, err
 }
 
-// memberOf finds the active member the person is in the Organization; a person who is none is refused.
-func memberOf(ctx context.Context, tx tenancy.Tx, person, org uuid.UUID) (uuid.UUID, error) {
+// membershipOf is the member id of the person in the Organization, from the memberships of the installation: no Organization's
+// transaction is needed, so it is looked up the same way whether the Organization exists or not.
+func membershipOf(ctx context.Context, tx tenancy.Tx, person, org uuid.UUID) (uuid.UUID, error) {
 	member, err := accessdb.New(tx).GetMembership(ctx, accessdb.GetMembershipParams{PersonID: person, OrganizationID: org})
 	if tenancy.IsNoRows(err) {
 		return uuid.Nil, errRefused
 	}
+	return member, err
+}
+
+// memberOf is the active member the person is in the Organization, in its transaction.
+func memberOf(ctx context.Context, tx tenancy.Tx, person, org uuid.UUID) (uuid.UUID, error) {
+	member, err := membershipOf(ctx, tx, person, org)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -550,14 +576,32 @@ func memberOf(ctx context.Context, tx tenancy.Tx, person, org uuid.UUID) (uuid.U
 }
 
 // assertPerson verifies an assertion of a person's passkey in the caller's transaction, as assert does an operator's: the passkey
-// (of the person given, unless that is the nil id), the user handle, the signature and the counter. It returns the person.
+// is looked up by its id, verified (against a key no passkey has when it does not exist), must be the person's (of, unless it is
+// the zero id) and carry the person's user handle, and its counter is moved on.
 func (s *Service) assertPerson(ctx context.Context, tx tenancy.Tx, challenge []byte, a AssertionJSON, of uuid.UUID) (uuid.UUID, error) {
+	key, err := s.verifyPerson(ctx, tx, challenge, a, of)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return key.person, s.usePersonKey(ctx, tx, key)
+}
+
+// personKey is a person's passkey an assertion was verified with, and what the verification moves its counter to.
+type personKey struct {
+	person, id          uuid.UUID
+	readCount, newCount int64
+	backedUp            bool
+}
+
+// verifyPerson verifies an assertion of a person's passkey and changes nothing: the passkey is looked up by its id and verified
+// against its key, or against a key no passkey has when it does not exist, so either costs the same; it must be the person's (of,
+// unless it is the zero id) and carry the person's user handle.
+func (s *Service) verifyPerson(ctx context.Context, tx tenancy.Tx, challenge []byte, a AssertionJSON, of uuid.UUID) (personKey, error) {
 	in := decodeAssertion(a)
-	q := accessdb.New(tx)
-	pk, err := q.GetPersonKeyByID(ctx, in.raw)
+	pk, err := accessdb.New(tx).GetPersonKeyByID(ctx, in.raw)
 	known := err == nil
 	if err != nil && !tenancy.IsNoRows(err) {
-		return uuid.Nil, err
+		return personKey{}, err
 	}
 	count, countOK := uint32Of(pk.SignCount)
 	stored := webauthn.Stored{PublicKeyCOSE: s.dummy}
@@ -566,23 +610,29 @@ func (s *Service) assertPerson(ctx context.Context, tx tenancy.Tx, challenge []b
 	}
 	got, verr := s.rp.VerifyAssertion(challenge, in.assertion, stored)
 	if !known || !countOK || verr != nil || !in.ok || (of != uuid.Nil && pk.PersonID != of) {
-		return uuid.Nil, errors.Join(errRefused, verr)
+		return personKey{}, errors.Join(errRefused, verr)
 	}
 	handle, err := s.personHandle(ctx, tx, pk.PersonID)
 	if err != nil {
-		return uuid.Nil, err
+		return personKey{}, err
 	}
 	if !sameHandle(handle, in.handle) {
-		return uuid.Nil, errRefused
+		return personKey{}, errRefused
 	}
-	n, err := q.UsePersonKey(ctx, accessdb.UsePersonKeyParams{ID: pk.ID, ReadCount: pk.SignCount, SignCount: int64(got.SignCount), IsBackedUp: got.BackedUp, UsedAt: s.clock.Now()})
+	return personKey{person: pk.PersonID, id: pk.ID, readCount: pk.SignCount, newCount: int64(got.SignCount), backedUp: got.BackedUp}, nil
+}
+
+// usePersonKey moves the counter of a verified passkey on, if no other use moved it since it was read: a passkey used twice at
+// once, or removed meanwhile, is refused.
+func (s *Service) usePersonKey(ctx context.Context, tx tenancy.Tx, key personKey) error {
+	n, err := accessdb.New(tx).UsePersonKey(ctx, accessdb.UsePersonKeyParams{ID: key.id, ReadCount: key.readCount, SignCount: key.newCount, IsBackedUp: key.backedUp, UsedAt: s.clock.Now()})
 	if err != nil {
-		return uuid.Nil, err
+		return err
 	}
 	if n != 1 {
-		return uuid.Nil, errRefused
+		return errRefused
 	}
-	return pk.PersonID, nil
+	return nil
 }
 
 // personHandle opens the user handle of a person.

@@ -90,7 +90,7 @@ func (l *lockedBuffer) String() string {
 
 // server is one server of the installation: its key service, its identity part with its own memory, and its API.
 type server struct {
-	t        *testing.T
+	t        testing.TB
 	svc      *access.Service
 	keys     *crypt.Service
 	cell     *wall.Cell
@@ -104,7 +104,7 @@ type server struct {
 
 // world is an installation of one cell, whose servers share a database and a clock.
 type world struct {
-	t        *testing.T
+	t        testing.TB
 	door     *directory.Door
 	orgs     api.Organizations
 	platform api.Platform
@@ -117,7 +117,7 @@ type world struct {
 	rec  *records.Recorder
 }
 
-func newWorld(t *testing.T) *world {
+func newWorld(t testing.TB) *world {
 	t.Helper()
 	clk := clock.NewFake(time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC))
 	cell, url := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{access.Participant(clk)}, Erase: true})
@@ -139,7 +139,7 @@ func newWorld(t *testing.T) *world {
 }
 
 // permissions is the catalogue of the contract the servers of a world serve.
-func permissions(t *testing.T) []contract.Permission {
+func permissions(t testing.TB) []contract.Permission {
 	t.Helper()
 	doc, err := contract.Merge(api.CoreContract(), access.Fragment())
 	if err != nil {
@@ -236,7 +236,7 @@ type reply struct {
 	cookies []*http.Cookie
 }
 
-func (r reply) code(t *testing.T) string {
+func (r reply) code(t testing.TB) string {
 	t.Helper()
 	var p struct {
 		Code string `json:"code"`
@@ -301,7 +301,7 @@ func (s *server) do(b *browser, method, path string, body any, headers ...string
 }
 
 // creation reads the options of a registration.
-func creation(t *testing.T, r reply) (challenge string, handle []byte) {
+func creation(t testing.TB, r reply) (challenge string, handle []byte) {
 	t.Helper()
 	var o access.CreationOptions
 	if err := json.Unmarshal(r.body, &o); err != nil {
@@ -314,7 +314,7 @@ func creation(t *testing.T, r reply) (challenge string, handle []byte) {
 	return o.Challenge, h
 }
 
-func request(t *testing.T, r reply) string {
+func request(t testing.TB, r reply) string {
 	t.Helper()
 	var o access.RequestOptions
 	if err := json.Unmarshal(r.body, &o); err != nil {

@@ -46,6 +46,17 @@ func (a *addressTries) take(address string, now time.Time) bool {
 	return true
 }
 
+// give gives the address back a try it spent, up to CodeTriesFree: for a step that succeeded, so only refused steps slow it.
+func (a *addressTries) give(address string, now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if b, known := a.tries[address]; known {
+		b = b.refilled(now)
+		b.left = min(float64(CodeTriesFree), b.left+1)
+		a.tries[address] = b
+	}
+}
+
 // forgetLocked forgets the addresses whose tries have all come back, and says whether a place is free.
 func (a *addressTries) forgetLocked(now time.Time) bool {
 	for address, b := range a.tries {

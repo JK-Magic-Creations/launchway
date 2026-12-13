@@ -36,7 +36,7 @@ func (s *server) org(slug string) tenancy.Scope {
 }
 
 // asOperator is the context of an operator's request.
-func asOperator(t *testing.T) context.Context {
+func asOperator(t testing.TB) context.Context {
 	t.Helper()
 	return actortest.Operator(t.Context(), uuid.New(), uuid.New())
 }
@@ -1044,5 +1044,57 @@ func TestASessionReplacedFromAnotherOrganizationIsRecordedInItsOwn(t *testing.T)
 	}
 	if n := ended() - before; n != 1 {
 		t.Errorf("%d ends recorded in the first Organization", n)
+	}
+}
+
+// A member's sign-in is slowed address by address as a host code is: an address has CodeTriesFree refused finishes, then one
+// each CodeAddressEvery, and a finish beyond them is refused even with the right passkey; another address is not slowed, and a
+// sign-in that succeeds spends nothing, so many members behind one address still sign in.
+func TestAMemberSignInIsSlowedAddressByAddress(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	_, _, p := s.owner("acme", a)
+	stranger := webauthntest.New(origin, "launchway.test")
+	_, _, q := s.owner("beta", stranger)
+	for range access.CodeTriesFree + 2 {
+		if r := s.memberSignIn(newBrowser("192.0.2.150"), "acme", a, p); r.status != 204 {
+			t.Fatalf("a sign-in that succeeds spent a try: %d %s", r.status, r.body)
+		}
+	}
+	for range access.CodeTriesFree {
+		if r := s.memberSignIn(newBrowser("192.0.2.150"), "acme", stranger, q); r.status != 401 {
+			t.Fatalf("a passkey of another Organization: %d %s", r.status, r.body)
+		}
+	}
+	if r := s.memberSignIn(newBrowser("192.0.2.150"), "acme", a, p); r.status != 401 {
+		t.Errorf("a finish beyond the address's tries was compared: %d %s", r.status, r.body)
+	}
+	if r := s.memberSignIn(newBrowser("192.0.2.151"), "acme", a, p); r.status != 204 {
+		t.Errorf("another address: %d %s", r.status, r.body)
+	}
+	w.clk.Advance(access.CodeAddressEvery)
+	if r := s.memberSignIn(newBrowser("192.0.2.150"), "acme", a, p); r.status != 204 {
+		t.Errorf("a try that came back: %d %s", r.status, r.body)
+	}
+}
+
+// A member's passkey that counts must count up: a sign-in moves the stored counter on, and an assertion whose counter went back,
+// as a copied passkey's does, is refused.
+func TestAMemberSignInNeedsAGrowingCounter(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	a.Counter = true
+	_, _, p := s.owner("acme", a)
+	for i := range 3 {
+		if r := s.memberSignIn(newBrowser(fmt.Sprintf("192.0.2.%d", 160+i)), "acme", a, p); r.status != 204 {
+			t.Fatalf("a sign-in with a counter that grew: %d %s", r.status, r.body)
+		}
+	}
+	p.SetCount(2)
+	a.Counter = false
+	if r := s.memberSignIn(newBrowser("192.0.2.170"), "acme", a, p); r.status != 401 {
+		t.Errorf("a counter that went back: %d", r.status)
 	}
 }

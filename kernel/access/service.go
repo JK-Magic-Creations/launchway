@@ -137,9 +137,11 @@ type Service struct {
 	// dummyVerifier is a session verifier no session has, sealed and compared when a request names a session that does not
 	// exist, so it costs what one that exists costs.
 	dummyVerifier []byte
-	// codeTries slows the tries of host codes address by address, and inviteTries the tries of invitations.
+	// codeTries slows the tries of host codes address by address, inviteTries the tries of invitations, and signInTries the
+	// refused sign-ins of members.
 	codeTries   *addressTries
 	inviteTries *addressTries
+	signInTries *addressTries
 	rec         Recorder
 	orgs        Organizations
 	// holds says, for each role, the permissions it holds in an Organization.
@@ -186,7 +188,7 @@ func New(cfg Config) (*Service, error) {
 	s := &Service{
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
 		polled: cfg.Polled, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
-		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations,
+		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), signInTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations,
 		holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
 	for _, p := range cfg.Permissions {
