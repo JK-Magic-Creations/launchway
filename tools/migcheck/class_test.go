@@ -195,7 +195,7 @@ func TestTheTablesOfWrappedKeysAreExactlyThese(t *testing.T) {
 	for _, w := range repoRules(t).WrappedKeyTables {
 		got = append(got, w.Table)
 	}
-	if want := []string{"kernel.org_keys"}; !slices.Equal(got, want) {
+	if want := []string{"kernel.org_keys", "kernel.directory_keys"}; !slices.Equal(got, want) {
 		t.Errorf("tables of wrapped keys changed: %v, was %v: a change here is a design decision", got, want)
 	}
 }

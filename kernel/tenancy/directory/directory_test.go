@@ -1,0 +1,100 @@
+package directory_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
+)
+
+// Every transaction of the directory's door lasts at most five seconds (the database ends a longer one), so the readers of the
+// access feed can rely on that bound; bookkeeping is marked as such, and a recorded write is not.
+func TestEveryTransactionOfTheDoorIsHeldToItsLongestDuration(t *testing.T) {
+	cell := wall.NewCell(t)
+	door := directory.New(cell)
+	ctx := t.Context()
+	check := func(name, housekeep string) func(ctx context.Context, tx data.DBTX) error {
+		return func(ctx context.Context, tx data.DBTX) error {
+			q := fixturedb.New(tx)
+			v, err := q.Setting(ctx, "transaction_timeout")
+			if err != nil {
+				return err
+			}
+			if v != "5s" {
+				t.Errorf("%s: transaction_timeout is %s", name, v)
+			}
+			if housekeep == "" {
+				return nil
+			}
+			h, err := q.Setting(ctx, "launchway.housekeep")
+			if err != nil || h != housekeep {
+				t.Errorf("%s: the mark of housekeeping is %q (%v), want %q", name, h, err, housekeep)
+			}
+			return err
+		}
+	}
+	if err := door.Read(ctx, check("read", "")); err != nil {
+		t.Fatal(err)
+	}
+	if err := door.Touch(ctx, check("touch", "on")); err != nil {
+		t.Fatal(err)
+	}
+	if err := door.Write(ctx, func(ctx context.Context, tx data.DBTX) ([]directory.Entry, error) {
+		return []directory.Entry{{Kind: "access.test.done"}}, check("write", "")(ctx, tx)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if directory.MaxDuration.String() != "5s" {
+		t.Errorf("the longest duration is %s", directory.MaxDuration)
+	}
+}
+
+// A write records what fn returns in the installation's trail, with the operator it names as the actor (the system when it names
+// none), and a write that would record nothing is refused and changes nothing.
+func TestAWriteRecordsItsEntriesAndIsRefusedWithoutOne(t *testing.T) {
+	cell := wall.NewCell(t)
+	door := directory.New(cell)
+	ctx := t.Context()
+	op := uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75")
+	if err := door.Write(ctx, func(context.Context, data.DBTX) ([]directory.Entry, error) {
+		return []directory.Entry{{Kind: "access.test.by_host", Facts: map[string]any{"purpose": "first_operator"}}, {Kind: "access.test.by_operator", Operator: op}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for name, entries := range map[string][]directory.Entry{"no entry": nil, "an entry of no kind": {{Kind: ""}}} {
+		if err := door.Write(ctx, func(context.Context, data.DBTX) ([]directory.Entry, error) { return entries, nil }); !errors.Is(err, directory.ErrNoEntry) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	trail, err := cell.Trail(ctx, uuid.Nil, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range trail {
+		got = append(got, e.Kind+" "+e.ActorKind+" "+e.OperatorRef.String())
+	}
+	want := []string{"access.test.by_host system " + uuid.Nil.String(), "access.test.by_operator operator " + op.String()}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("the trail: %v", got)
+	}
+}
+
+// A door inside a door is refused: the inner call would open a second transaction while the first holds its connection.
+func TestTheDoorIsNotOpenedInsideItself(t *testing.T) {
+	cell := wall.NewCell(t)
+	door := directory.New(cell)
+	err := door.Touch(t.Context(), func(ctx context.Context, _ data.DBTX) error {
+		return door.Read(ctx, func(context.Context, data.DBTX) error { return nil })
+	})
+	if !errors.Is(err, tenancy.ErrNested) {
+		t.Errorf("a door inside the door: %v", err)
+	}
+}

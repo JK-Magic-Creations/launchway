@@ -52,6 +52,34 @@
     {
       "table": "kernel.job_singletons",
       "reason": "the singletons of the cell"
+    },
+    {
+      "table": "kernel.directory_keys",
+      "reason": "the identity part"
+    },
+    {
+      "table": "kernel.operators",
+      "reason": "the identity part"
+    },
+    {
+      "table": "kernel.operator_passkeys",
+      "reason": "the identity part"
+    },
+    {
+      "table": "kernel.host_codes",
+      "reason": "the identity part"
+    },
+    {
+      "table": "kernel.ceremonies",
+      "reason": "the identity part"
+    },
+    {
+      "table": "kernel.sessions",
+      "reason": "the identity part"
+    },
+    {
+      "table": "kernel.access_feed",
+      "reason": "the identity part"
     }
   ],
   "unscoped_indexes": [

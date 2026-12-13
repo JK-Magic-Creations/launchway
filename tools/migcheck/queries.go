@@ -100,7 +100,7 @@ func checkQueryFile(where, dir, body string, rules Rules, model *Model) ([]Findi
 			out = append(out, Finding{Rule: RuleQueryKind, Where: where, Message: kindName(raw.Stmt) + " is not a query: a query is a SELECT, INSERT, UPDATE or DELETE"})
 			continue
 		}
-		for _, p := range expressionProblems(raw.Stmt, functions, [3]string{RuleQueryCall, RuleQueryOperator, RuleQueryKind}, kind == "application" || kind == "idempotency") {
+		for _, p := range expressionProblems(raw.Stmt, functions, [3]string{RuleQueryCall, RuleQueryOperator, RuleQueryKind}, kind == "application" || listed(kind)) {
 			out = append(out, Finding{Rule: p.rule, Where: where, Message: p.text})
 		}
 		out = append(out, queryClauseProblems(where, dir, raw.Stmt, kind)...)

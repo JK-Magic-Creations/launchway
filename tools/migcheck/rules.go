@@ -31,7 +31,7 @@ type Rules struct {
 	// the reason. Modules may not use them.
 	KernelStatements []KernelStatement `json:"kernel_statements"`
 	// QueryDirs lists the directories of query files that may call more than the application's list of functions, each with
-	// its kind ("system": catalogue reads and the migration lock; "tenancy": the system's and the binding of an Organization; "idempotency": the idempotency keys of the API part, a walled table of the kernel's schema read with application functions only; "fixture": the test fixture) and the reason.
+	// its kind ("system": catalogue reads and the migration lock; "tenancy": the system's and the binding of an Organization; "idempotency": the idempotency keys of the API part, a walled table of the kernel's schema read with application functions only; "directory": the identity part's tables of the installation, named in a list and read with application functions only; "fixture": the test fixture) and the reason.
 	QueryDirs []QueryDir `json:"query_dirs"`
 	// WrappedKeyTables lists the tables that may hold a column of wrapped keys (enc=wrapped), each with the reason. The list is
 	// pinned by a test.
@@ -58,9 +58,9 @@ type QueryDir struct {
 	Out    string `json:"out"`
 	Kind   string `json:"kind"`
 	Reason string `json:"reason"`
-	// Tables is the allow-list of a directory of the "idempotency" kind, and of a "system" directory that gives one: the only
-	// tables its queries may name, each with what they may do to it. A query that names another table, or does more to one, is
-	// refused.
+	// Tables is the allow-list of a directory of the "idempotency" or "directory" kind, and of a "system" directory that gives one:
+	// the only tables its queries may name, each with what they may do to it. A query that names another table, or does more to
+	// one, is refused.
 	Tables []QueryTable `json:"tables"`
 }
 
@@ -206,8 +206,10 @@ func (d QueryDir) validate() error {
 		homes = []string{"kernel/tenancy/"}
 	case "idempotency":
 		homes = []string{"kernel/api/"}
+	case "directory":
+		homes = []string{"kernel/access/"}
 	default:
-		return fmt.Errorf("query directory %s has kind %q: system, tenancy, idempotency or fixture", d.Dir, d.Kind)
+		return fmt.Errorf("query directory %s has kind %q: system, tenancy, idempotency, directory or fixture", d.Dir, d.Kind)
 	}
 	if err := d.validateTables(); err != nil {
 		return err
@@ -220,14 +222,17 @@ func (d QueryDir) validate() error {
 	return nil
 }
 
-// validateTables reads the allow-list of tables: a directory of the "idempotency" kind has one, a directory of the "system" kind may
-// have one and is then held to it, and no other kind has one.
+// listed says whether a directory of this kind must name the tables its queries may use, and may use no other.
+func listed(kind string) bool { return kind == "idempotency" || kind == "directory" }
+
+// validateTables reads the allow-list of tables: a directory of the "idempotency" or "directory" kind has one, a directory of the
+// "system" kind may have one and is then held to it, and no other kind has one.
 func (d QueryDir) validateTables() error {
 	switch {
-	case d.Kind == "idempotency" && len(d.Tables) == 0:
-		return fmt.Errorf("query directory %s of kind idempotency needs the list of the tables it may use", d.Dir)
-	case d.Kind != "idempotency" && d.Kind != "system" && len(d.Tables) > 0:
-		return fmt.Errorf("query directory %s has a list of tables, which only the idempotency and system kinds have", d.Dir)
+	case listed(d.Kind) && len(d.Tables) == 0:
+		return fmt.Errorf("query directory %s of kind %s needs the list of the tables it may use", d.Dir, d.Kind)
+	case !listed(d.Kind) && d.Kind != "system" && len(d.Tables) > 0:
+		return fmt.Errorf("query directory %s has a list of tables, which only the idempotency, directory and system kinds have", d.Dir)
 	case d.Tables != nil && len(d.Tables) == 0:
 		return fmt.Errorf("query directory %s has an empty list of tables", d.Dir)
 	}

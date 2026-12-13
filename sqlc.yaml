@@ -116,6 +116,7 @@ sql:
           - { column: "*.*.*_wrapped", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Wrapped }
           - { column: "*.*.*_sealed", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed }
           - { column: "kernel.org_keys.version", go_type: uint32 }
+          - { column: "kernel.directory_keys.version", go_type: uint32 }
   # The profile: what an Organization says about itself, sealed under its own key.
   - engine: postgresql
     schema: [sqlc/schemas.sql, kernel/data/migrations]
@@ -129,6 +130,23 @@ sql:
         overrides:
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
           - { db_type: timestamptz, go_type: time.Time }
+          - { column: "*.*.*_sealed", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed }
+  # The identity part's own queries: the operators, their passkeys and sessions, the host codes, the ceremonies and the feed.
+  - engine: postgresql
+    schema: [sqlc/schemas.sql, kernel/data/migrations]
+    queries: kernel/access/queries
+    gen:
+      go:
+        package: accessdb
+        out: kernel/access/internal/accessdb
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
           - { column: "*.*.*_sealed", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed }
   # The API part's own queries: the idempotency keys, whose answers are sealed under the Organization's key.
   - engine: postgresql

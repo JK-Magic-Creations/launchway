@@ -13,6 +13,20 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+// class=operational; about=the sessions that ended, read by every server of the cell to drop them from memory
+type KernelAccessFeed struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	Kind string
+	// class=operational
+	SessionID pgtype.UUID
+	// class=operational
+	OperatorID pgtype.UUID
+}
+
 // class=operational; about=the audit events of the kernel global work, waiting to be read and cleared
 type KernelAuditOutbox struct {
 	// class=operational
@@ -885,6 +899,76 @@ type KernelCellEntry struct {
 	EntrySum []byte
 }
 
+// class=secret; about=the passkey ceremonies under way, each a challenge used once
+type KernelCeremony struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Kind string
+	// class=operational; note=random bytes sent to the browser to be signed, which sign nothing by themselves
+	Challenge []byte
+	// class=secret; enc=sealed; purpose=binding a ceremony to the browser that started it; retention=1d; note=the SHA-256 of the cookie of the ceremony, sealed with the row id as the row
+	BindingSealed crypt.Sealed
+	// class=personal; enc=sealed; purpose=the user handle a passkey being registered is made for, until the registration ends; retention=1d
+	HandleSealed crypt.Sealed
+	// class=operational
+	SessionID pgtype.UUID
+	// class=operational
+	HostCodeID pgtype.UUID
+	// class=operational
+	OperatorID pgtype.UUID
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	UsedAt pgtype.Timestamptz
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=secret; about=the wrapped keys that seal the values of the identity part, which belong to no Organization
+type KernelDirectoryKey struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Purpose string
+	// class=operational
+	Version int32
+	// class=operational
+	State string
+	// class=operational; note=the name of a key-encryption key at the key service, which holds the key itself
+	KekRef string
+	// class=secret; enc=wrapped
+	KeyWrapped []byte
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	RetiredAt pgtype.Timestamptz
+}
+
+// class=secret; about=the one-time codes the host issues to make the first operator or to recover one
+type KernelHostCode struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Purpose string
+	// class=operational
+	OperatorID pgtype.UUID
+	// class=secret; enc=sealed; purpose=checking a code the host issued; retention=1d; note=the SHA-256 of the code, sealed with the row id as the row
+	VerifierSealed crypt.Sealed
+	// class=operational
+	Live pgtype.Int2
+	// class=operational
+	Attempts int32
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	UsedAt pgtype.Timestamptz
+	// class=operational
+	VoidedAt pgtype.Timestamptz
+	// class=operational
+	CreatedAt time.Time
+}
+
 // class=personal; about=the first answer to a request a caller named with a key, kept for a day so a retry gets it
 type KernelIdempotencyKey struct {
 	// class=operational
@@ -1079,6 +1163,46 @@ type KernelJobWake struct {
 	IsFullClear bool
 	// class=operational
 	DueAt time.Time
+}
+
+// class=personal; about=the operators of the installation, who administer it and are in no Organization
+type KernelOperator struct {
+	// class=operational; note=a random id the identity part gives the operator, never a name or an address
+	ID uuid.UUID
+	// class=operational
+	State string
+	// class=operational
+	Origin string
+	// class=personal; enc=sealed; purpose=the user handle a passkey carries for its operator, to match a sign-in to the operator; retention=row-lifetime
+	HandleSealed crypt.Sealed
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=the passkeys of the operators, each a public key and its signature counter
+type KernelOperatorPasskey struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	OperatorID uuid.UUID
+	// class=operational; note=the credential id: the random handle the authenticator gave the key, meaningful to this installation only
+	Credential []byte
+	// class=public; note=a public key in COSE form
+	PublicKey []byte
+	// class=operational
+	Algorithm int32
+	// class=operational
+	SignCount int64
+	// class=operational; note=the model of authenticator as it said, never verified (attestation none)
+	Aaguid uuid.UUID
+	// class=operational
+	IsBackupEligible bool
+	// class=operational
+	IsBackedUp bool
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	LastUsedAt pgtype.Timestamptz
 }
 
 // class=secret; about=the wrapped data keys and index keys of each Organization
@@ -2653,4 +2777,26 @@ type KernelSchemaMigration struct {
 	AppliedAt time.Time
 	// class=operational
 	DurationMs int64
+}
+
+// class=secret; about=the sessions of the operators
+type KernelSession struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	OperatorID uuid.UUID
+	// class=secret; enc=sealed; purpose=checking the secret of a session cookie; retention=1d; note=the SHA-256 of the secret, sealed with the row id as the row
+	VerifierSealed crypt.Sealed
+	// class=operational
+	AuthenticatedAt time.Time
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	LastSeenAt time.Time
+	// class=operational
+	EndedAt pgtype.Timestamptz
+	// class=operational
+	EndReason pgtype.Text
 }

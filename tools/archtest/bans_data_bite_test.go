@@ -25,8 +25,9 @@ func df(name, path, src, want string, more ...map[string]string) dataFixture {
 
 // tenancyFixture is a tree with a tenancy package, so the fixtures can use what the rules about it name.
 var tenancyFixture = map[string]string{
-	"kernel/tenancy/t.go":       "package tenancy\n\nfunc InOrg(args ...any) {}\n\nfunc OrganizationIDFromContext() {}\n",
-	"kernel/tenancy/admin/a.go": "package admin\n\ntype Cell struct{}\n\nfunc (*Cell) GetByID()       {}\nfunc (*Cell) BeginDeletion() {}\nfunc (*Cell) Sweep()         {}\nfunc (*Cell) List()          {}\nfunc (*Cell) SetLimit()      {}\n\nfunc New() *Cell { return nil }\n\nfunc Global(args ...any) {}\n\nfunc ReadGlobal(args ...any) {}\n\nfunc Housekeep(args ...any) {}\n\nfunc Operate(args ...any) {}\n\nfunc OrgScope() {}\n",
+	"kernel/tenancy/t.go":           "package tenancy\n\nfunc InOrg(args ...any) {}\n\nfunc OrganizationIDFromContext() {}\n",
+	"kernel/tenancy/directory/d.go": "package directory\n\ntype Door struct{}\n\nfunc New() *Door { return nil }\n\nfunc (*Door) Write(args ...any) {}\nfunc (*Door) Touch(args ...any) {}\nfunc (*Door) Read(args ...any)  {}\n",
+	"kernel/tenancy/admin/a.go":     "package admin\n\ntype Cell struct{}\n\nfunc (*Cell) GetByID()       {}\nfunc (*Cell) BeginDeletion() {}\nfunc (*Cell) Sweep()         {}\nfunc (*Cell) List()          {}\nfunc (*Cell) SetLimit()      {}\n\nfunc New() *Cell { return nil }\n\nfunc Global(args ...any) {}\n\nfunc ReadGlobal(args ...any) {}\n\nfunc Housekeep(args ...any) {}\n\nfunc Operate(args ...any) {}\n\nfunc OrgScope() {}\n",
 }
 
 // wallFixture is a tree with the type of module migrations and the wall suite's entry points.
@@ -224,6 +225,16 @@ var jobsFixtures = []dataFixture{
 	tf("a wait in the waiting part itself", "kernel/wait/b.go", head+"func g() { For() }\n", "", waitFixture),
 	tf("read-only global work in the request path", "kernel/api/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.ReadGlobal() }\n", "global-work", tenancyFixture),
 	tf("read-only global work in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() any { return admin.ReadGlobal }\n", "tenancy-admin", tenancyFixture),
+	tf("the directory's door in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy/directory\"\n\nfunc f(d *directory.Door) { d.Write() }\n", "directory-door", tenancyFixture),
+	tf("the directory's door in the request path", "kernel/api/a.go", head+"import \"example.test/fx/kernel/tenancy/directory\"\n\nfunc f(d *directory.Door) { d.Read() }\n", "directory-door", tenancyFixture),
+	tf("the directory's door in the key part", "kernel/crypt/a.go", head+"import \"example.test/fx/kernel/tenancy/directory\"\n\nfunc f(d *directory.Door) { d.Touch() }\n", "directory-door", tenancyFixture),
+	tf("the directory's door in a test of a module", "modules/m/a_test.go", head+"import _ \"example.test/fx/kernel/tenancy/directory\"\n", "directory-door", tenancyFixture),
+	tf("the directory's door in the identity part", "kernel/access/a.go", head+"import \"example.test/fx/kernel/tenancy/directory\"\n\nfunc f(d *directory.Door) { d.Write() }\n", "", tenancyFixture),
+	tf("the directory's door made by the server's wiring", "cmd/server/a.go", head+"import \"example.test/fx/kernel/tenancy/directory\"\n\nfunc f() any { return directory.New() }\n", "", tenancyFixture),
+	tf("the directory's door in its own package's production code", "kernel/tenancy/directory/b.go", "package directory\n\nfunc g() any { return New() }\n", "", tenancyFixture),
+	tf("the directory door's function that uses the caller's context", "kernel/access/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy/directory\"\n)\n\nfunc f(ctx context.Context, d *directory.Door) {\n\td.Write(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),
+	tf("the directory door's read function that makes a root context", "kernel/access/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy/directory\"\n)\n\nfunc f(d *directory.Door) {\n\td.Read(func(inner context.Context) { _, _ = context.Background(), inner })\n}\n", "door-context", tenancyFixture),
+	tf("the directory door's bookkeeping function that uses the caller's context", "kernel/access/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy/directory\"\n)\n\nfunc f(ctx context.Context, d *directory.Door) {\n\td.Touch(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),
 	tf("read-only global work in the jobs part", "kernel/jobs/operate/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.ReadGlobal() }\n", "", tenancyFixture),
 }
 
