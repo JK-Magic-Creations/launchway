@@ -13,6 +13,9 @@ type shapes struct {
 	pkeys    map[string][]string // schema.table: the columns of its primary key
 	types    map[string]colType  // schema.table.column
 	parentOf map[string]string   // schema.table of a partition: its parent
+	// partIndexes are the indexes of partitioned tables, schema.index to schema.table. PostgreSQL gives every partition of the
+	// table, one made later included, an index of the same definition attached to it, so no file names those.
+	partIndexes map[string]string
 }
 
 // colType is the type of a column: its name, and whether it carries a modifier (numeric(p, s)).
@@ -22,7 +25,7 @@ type colType struct {
 }
 
 func newShapes() shapes {
-	return shapes{pkeys: map[string][]string{}, types: map[string]colType{}, parentOf: map[string]string{}}
+	return shapes{pkeys: map[string][]string{}, types: map[string]colType{}, parentOf: map[string]string{}, partIndexes: map[string]string{}}
 }
 
 // column records the type of a column and the constraints written with it.
@@ -74,6 +77,11 @@ func (s shapes) renameTable(from, to string) {
 	for k, v := range s.parentOf {
 		if v == from {
 			s.parentOf[k] = to
+		}
+	}
+	for k, v := range s.partIndexes {
+		if v == from {
+			s.partIndexes[k] = to
 		}
 	}
 	movePrefix(s.types, from, to)

@@ -36,7 +36,7 @@ The check has three parts. It has no command line; `make arch` runs it as a Go t
 
 ### Statement rules (35)
 
-`invalid-sql`, `unlisted-statement`, `schema-qualified`, `own-schema`, `forbidden-type`, `column-default`, `persistence`, `partition`, `alter-action`, `drop`, `rename`, `alter-type`, `set-not-null`, `add-column-not-null`, `volatile-default`, `constraint-not-valid`, `unique-using-index`, `index-concurrently`, `concurrently-needs-notx`, `notx-shape`, `drop-index`, `index-method`, `wall-form`, `security-definer`, `comment-target`, `kernel-only`, `unlisted-function`, `unlisted-operator`, `unlisted-expression`, `index-option`, `index-only`, `identifier`, `expand-tightens`, `removing-shape`, `change-default`. The reason for each is in the table on [Migrations](../architecture/data/migrations.md#rules-for-a-migration).
+`invalid-sql`, `unlisted-statement`, `schema-qualified`, `own-schema`, `forbidden-type`, `column-default`, `persistence`, `partition`, `alter-action`, `drop`, `rename`, `alter-type`, `set-not-null`, `add-column-not-null`, `volatile-default`, `constraint-not-valid`, `unique-using-index`, `index-concurrently`, `concurrently-needs-notx`, `notx-shape`, `drop-index`, `index-method`, `wall-form`, `security-definer`, `comment-target`, `kernel-only`, `unlisted-function`, `unlisted-operator`, `unlisted-expression`, `index-option`, `index-only`, `identifier`, `expand-tightens`, `removing-shape`, `change-default`, `partitioned-shape`. The reason for each is in the table on [Migrations](../architecture/data/migrations.md#rules-for-a-migration).
 
 Details that table does not give:
 

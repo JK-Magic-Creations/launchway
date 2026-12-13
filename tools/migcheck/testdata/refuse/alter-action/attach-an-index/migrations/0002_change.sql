@@ -1,0 +1,1 @@
+ALTER INDEX probe.events_org_id_happened_at_idx ATTACH PARTITION probe.events_2026_org_id_happened_at_idx;

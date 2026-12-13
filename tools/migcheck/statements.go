@@ -136,7 +136,10 @@ func (fc *fileCheck) run() []Finding {
 		return fc.out
 	}
 	fc.longNames()
-	if !fc.m.Transactional {
+	switch {
+	case fc.m.Partitioned:
+		fc.checkPartitionedShape(tree)
+	case !fc.m.Transactional:
 		fc.checkNoTxShape(tree)
 	}
 	for _, raw := range tree.Stmts {
@@ -167,6 +170,46 @@ func (fc *fileCheck) checkNoTxShape(tree *pg.ParseResult) {
 	default:
 		fc.add(RuleNoTxShape, raw, "a .notx.sql file is only for CREATE INDEX CONCURRENTLY and DROP INDEX CONCURRENTLY")
 	}
+}
+
+// checkPartitionedShape holds a .partitioned.sql file to the index the runner builds partition by partition: one CREATE INDEX,
+// in an expanding file, on a table an earlier file made partitioned, of plain columns in their default order, not unique, with no
+// predicate, written without CONCURRENTLY, IF NOT EXISTS or ONLY, which the runner chooses. The runner reads the same form
+// (data.Load refuses any other); the rules every index meets (index-option, index-method, and on an older table plain keys of
+// bounded size) still apply.
+func (fc *fileCheck) checkPartitionedShape(tree *pg.ParseResult) {
+	if len(tree.Stmts) != 1 {
+		fc.add(RulePartitionedShape, nil, "a .partitioned.sql file holds exactly one CREATE INDEX (it has %d statements)", len(tree.Stmts))
+		return
+	}
+	raw := tree.Stmts[0]
+	s := raw.Stmt.GetIndexStmt()
+	if s == nil || s.Relation == nil {
+		fc.add(RulePartitionedShape, raw, "a .partitioned.sql file holds only CREATE INDEX name ON schema.table (column, ...)")
+		return
+	}
+	key := s.Relation.Schemaname + "." + s.Relation.Relname
+	if fc.contract {
+		fc.add(RulePartitionedShape, raw, "a .partitioned.sql file adds an index, which an expanding file does: name it NNNN_name.partitioned.sql")
+	}
+	if !fc.st.partitioned[key] {
+		fc.add(RulePartitionedShape, raw, "%s is not a partitioned table an earlier file made: a .partitioned.sql file builds an index on such a table; a table that is not partitioned takes CREATE INDEX CONCURRENTLY in a .notx.sql file", key)
+	}
+	if s.Unique || s.WhereClause != nil || s.Concurrent || s.IfNotExists || !s.Relation.Inh || len(s.IndexIncludingParams) > 0 ||
+		(s.AccessMethod != "" && s.AccessMethod != "btree") || !plainKeys(s) {
+		fc.add(RulePartitionedShape, raw, "a .partitioned.sql file builds a b-tree index of plain columns, not unique, with no predicate, and without CONCURRENTLY, IF NOT EXISTS or ONLY: the runner makes those choices")
+	}
+}
+
+// plainKeys says whether every key of an index is a column, in the default order.
+func plainKeys(s *pg.IndexStmt) bool {
+	for _, p := range s.IndexParams {
+		e := p.GetIndexElem()
+		if e == nil || e.Name == "" || e.Ordering != pg.SortByDir_SORTBY_DEFAULT || e.NullsOrdering != pg.SortByNulls_SORTBY_NULLS_DEFAULT {
+			return false
+		}
+	}
+	return true
 }
 
 // kindName names a kind of statement in words, from the parser's own type name: CreateFunctionStmt is create-function.
@@ -608,10 +651,14 @@ func (fc *fileCheck) index(raw *pg.RawStmt, s *pg.IndexStmt) {
 		fc.add(RuleIndexOnly, raw, "an index made with ONLY on a partitioned table is invalid until every partition's index is attached, and attaching is not allowed: build the index on the partitioned table without ONLY")
 	}
 	fc.indexShape(raw, s)
+	if fc.partitioned[key] || fc.st.partitioned[key] {
+		fc.st.shape.partIndexes[s.Relation.Schemaname+"."+s.Idxname] = key
+	}
 	if s.Concurrent && fc.m.Transactional {
 		fc.add(RuleConcurrentlyNoTx, raw, "CONCURRENTLY cannot run inside the transaction of a migration: put this statement alone in a NNNN_name.notx.sql file")
 	}
-	if fc.existing(key) && !s.Concurrent {
+	// The runner builds the index of a .partitioned.sql file concurrently on each partition.
+	if fc.existing(key) && !s.Concurrent && !fc.m.Partitioned {
 		fc.add(RuleIndexConcurrently, raw, "an index built on %s, which has rows, blocks its writes: build it CONCURRENTLY in a .notx.sql file", key)
 	}
 	fc.indexKind(raw, key, s)
@@ -646,9 +693,7 @@ func (fc *fileCheck) drop(raw *pg.RawStmt, s *pg.DropStmt) {
 		return
 	}
 	fc.removalOf(raw, "dropping an index, which may be the uniqueness an older build's writes rely on,")
-	if !s.Concurrent || !s.MissingOk {
-		fc.add(RuleDropIndex, raw, "an index is dropped CONCURRENTLY and IF EXISTS, alone in a .notx.sql file: it otherwise blocks writes while it waits for its lock, and fails when run again")
-	}
+	var keys []string
 	for _, obj := range s.Objects {
 		var names []string
 		for _, part := range obj.GetList().GetItems() {
@@ -656,10 +701,28 @@ func (fc *fileCheck) drop(raw *pg.RawStmt, s *pg.DropStmt) {
 		}
 		if len(names) == 2 {
 			fc.ownName(raw, names[0], names[1])
+			keys = append(keys, names[0]+"."+names[1])
 		} else {
 			fc.add(RuleSchemaQualified, raw, "name the index schema.index")
 		}
 	}
+	if len(keys) == 1 && fc.st.shape.partIndexes[keys[0]] != "" {
+		fc.dropPartitioned(raw, s, keys[0])
+		return
+	}
+	if !s.Concurrent || !s.MissingOk {
+		fc.add(RuleDropIndex, raw, "an index is dropped CONCURRENTLY and IF EXISTS, alone in a .notx.sql file: it otherwise blocks writes while it waits for its lock, and fails when run again")
+	}
+}
+
+// dropPartitioned reads DROP INDEX of the index of a partitioned table, which PostgreSQL cannot drop CONCURRENTLY: a plain DROP
+// INDEX, in a removing file that runs in a transaction (its wait for the lock is bounded by the runner's lock timeout and tried
+// again); it drops the index of every partition with it.
+func (fc *fileCheck) dropPartitioned(raw *pg.RawStmt, s *pg.DropStmt, key string) {
+	if s.Concurrent || !fc.m.Transactional {
+		fc.add(RuleDropIndex, raw, "%s is the index of a partitioned table, which cannot be dropped CONCURRENTLY: drop it with DROP INDEX in a removing file, NNNN_contract_name.sql, that runs in a transaction", key)
+	}
+	delete(fc.st.shape.partIndexes, key)
 }
 
 func (fc *fileCheck) rename(raw *pg.RawStmt, s *pg.RenameStmt) {

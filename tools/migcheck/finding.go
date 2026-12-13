@@ -49,6 +49,8 @@ const (
 	RuleIndexOption        = "index-option"
 	RuleIndexOnly          = "index-only"
 	RuleIdentifier         = "identifier"
+	// RulePartitionedShape holds a .partitioned.sql file to the one index the runner builds partition by partition.
+	RulePartitionedShape = "partitioned-shape"
 	// RuleExpandTightens and RuleRemovingShape hold a file to its kind (kinds.go): an expanding file tightens nothing an older
 	// build writes, and a removing file (NNNN_contract_name.sql) adds nothing and removes or tightens something.
 	RuleExpandTightens = "expand-tightens"
@@ -123,7 +125,7 @@ func StatementRules() []string {
 		RuleVolatileDefault, RuleConstraintNotValid, RuleUniqueUsingIndex, RuleIndexConcurrently, RuleConcurrentlyNoTx,
 		RuleNoTxShape, RuleDropIndex, RuleIndexMethod, RuleWallForm, RuleSecurityDefiner, RuleCommentTarget, RuleKernelOnly,
 		RuleUnlistedFunction, RuleUnlistedOperator, RuleUnlistedExpression, RuleIndexOption, RuleIndexOnly, RuleIdentifier,
-		RuleExpandTightens, RuleRemovingShape, RuleChangeDefault}
+		RuleExpandTightens, RuleRemovingShape, RuleChangeDefault, RulePartitionedShape}
 }
 
 // CatalogueRules lists every rule that reads the catalogue.
