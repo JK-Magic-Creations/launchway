@@ -136,7 +136,7 @@ func newWorld(t *testing.T) *world {
 	}
 	catalog := wall.NewOrganization(t, cell, "catalog")
 	rec, err := records.New(t.Context(), reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
-		return tenancy.InOrg(ctx, catalog, tenancy.Options{ReadOnly: true}, fn)
+		return wall.InOrg(ctx, catalog, tenancy.Options{ReadOnly: true}, fn)
 	}, entry.WithClock(clk))
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func (w *world) kinds(org tenancy.Organization) map[entry.Kind]int {
 	w.t.Helper()
 	scope := admin.OrgScope(org)
 	out := map[entry.Kind]int{}
-	err := tenancy.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+	err := wall.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
 		from, until := records.SearchWindow(time.Now()) // the database records entries at its own time
 		rows, err := records.List(ctx, tx, scope, records.Query{From: from, Until: until, Limit: records.MaxPageSize})
 		for _, r := range rows {

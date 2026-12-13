@@ -134,7 +134,7 @@ func (s *server) memberStepUp(b *browser, a *webauthntest.Authenticator, p *weba
 func (w *world) ledger(scope tenancy.Scope) []entry.Row {
 	w.t.Helper()
 	var out []entry.Row
-	err := tenancy.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+	err := wall.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
 		from, until := records.SearchWindow(time.Now()) // the database records entries at its own time
 		out, err = records.List(ctx, tx, scope, records.Query{From: from, Until: until, Limit: records.MaxPageSize})

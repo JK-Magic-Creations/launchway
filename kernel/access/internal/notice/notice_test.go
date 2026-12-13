@@ -65,12 +65,12 @@ func (q queue) add(k string, facts string, operator uuid.UUID, at time.Time) uui
 }
 
 func (q queue) in(fn func(ctx context.Context, tx tenancy.Tx) error) error {
-	return tenancy.InOrg(q.t.Context(), q.scope, tenancy.Options{}, fn)
+	return wall.InOrg(q.t.Context(), q.scope, tenancy.Options{}, fn)
 }
 
 // deliver delivers the notice to l, in a transaction of the Organization that commits only when it succeeds.
 func (q queue) deliver(ctx context.Context, l *ledger, id uuid.UUID) error {
-	return tenancy.InOrg(ctx, q.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	return wall.InOrg(ctx, q.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		return notice.Deliver(ctx, tx, q.scope, l, id, kindOf)
 	})
 }

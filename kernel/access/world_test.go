@@ -127,7 +127,7 @@ func newWorld(t testing.TB) *world {
 	}
 	catalog := wall.NewOrganization(t, cell, "catalog")
 	rec, err := records.New(t.Context(), reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
-		return tenancy.InOrg(ctx, catalog, tenancy.Options{ReadOnly: true}, fn)
+		return wall.InOrg(ctx, catalog, tenancy.Options{ReadOnly: true}, fn)
 	}, entry.WithClock(clk))
 	if err != nil {
 		t.Fatal(err)

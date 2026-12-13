@@ -315,3 +315,10 @@ func ScopeOf(ctx context.Context, cell *admin.Cell, id uuid.UUID) (tenancy.Scope
 	}
 	return admin.OrgScope(o), nil
 }
+
+// InOrg opens a transaction of the Organization of scope through the raw door (tenancy.InOrg), for a test of a kernel part that
+// reads its Organization's ledger, makes its catalogue's recorder or delivers what the part itself delivers outside a unit. The raw
+// door is kept to its homes (rule org-door); a test reaches it through this helper, which is one of them.
+func InOrg(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	return tenancy.InOrg(ctx, scope, opts, fn)
+}
