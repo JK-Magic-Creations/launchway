@@ -82,7 +82,7 @@ func issueCode(ctx context.Context, a serveArgs, w wiring, operator uuid.UUID, r
 	if err != nil {
 		return "", err
 	}
-	cell, err := admin.New(admin.Config{Name: a.cell, Pool: pool, Clock: clk, Participants: participants(keys)})
+	cell, err := admin.New(admin.Config{Name: a.cell, Pool: pool, Clock: clk, Participants: participants(keys, &lateBlob{})})
 	if err != nil {
 		return "", fmt.Errorf("the cell: %w", err)
 	}

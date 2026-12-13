@@ -1,0 +1,202 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+)
+
+// probeSource is a source of migrations from the data layer's test files, which this build does not have: a database migrated
+// with it holds migrations ahead of the build.
+func probeSource(t *testing.T, dir string) data.Source {
+	t.Helper()
+	return data.Source{Name: "probe", FS: os.DirFS(filepath.Join(testlib.Root(t), "kernel", "data", "testdata", dir))}
+}
+
+// appURL is the address of the database of an owner's address as the application login.
+func appURL(t *testing.T, ownerURL string) string {
+	t.Helper()
+	u, err := url.Parse(ownerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := testlib.Logins()
+	u.User = url.UserPassword(l.App, l.App)
+	return u.String()
+}
+
+// startWith runs serve with the command line of s changed by change, and returns what it refused with and what -check printed.
+func startWith(t *testing.T, s setup, extra ...string) (string, error) {
+	t.Helper()
+	a, err := configure(append(append([]string{}, s.args...), extra...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err = serve(t.Context(), t.Context(), slog.New(slog.DiscardHandler), a, wiring{}, &out)
+	return out.String(), err
+}
+
+func TestTheServerRefusesASchemaBehindTheBuild(t *testing.T) {
+	s := setupOn(t, appURL(t, testlib.EmptyDatabaseURL(t)))
+	if _, err := startWith(t, s, "-check"); !errors.Is(err, data.ErrBehind) {
+		t.Errorf("a database with no migration: %v", err)
+	}
+}
+
+func TestTheServerRefusesARemovingMigrationItDoesNotKnow(t *testing.T) {
+	s := setupOn(t, testlib.DatabaseURL(t, probeSource(t, "removing_last")))
+	if _, err := startWith(t, s, "-check"); !errors.Is(err, data.ErrAhead) {
+		t.Errorf("a schema a newer build contracted: %v", err)
+	}
+}
+
+func TestTheCheckNamesTheMigrationsAheadOfTheBuildAndPasses(t *testing.T) {
+	s := setupOn(t, testlib.DatabaseURL(t, probeSource(t, "ok")))
+	out, err := startWith(t, s, "-check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"probe/0001_", "probe/0002_add_note", "ok database", "ok erase-database", "ok schema", "ok key-service", "ok blob-stores"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the check does not say %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestTheServerRefusesAKeyServiceWithoutItsKey(t *testing.T) {
+	s := newSetup(t)
+	if err := os.WriteFile(s.keyring, []byte(`{"keys": {"other": "`+strings.Repeat("72", 32)+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := startWith(t, s, "-check"); !errors.Is(err, errKeyService) {
+		t.Errorf("a keyring without the key reference: %v", err)
+	}
+}
+
+func TestTheServerRefusesABlobStoreThatFailsItsSelfCheck(t *testing.T) {
+	s := newSetup(t)
+	creds := filepath.Join(t.TempDir(), "credentials")
+	text, err := json.Marshal(map[string]string{"access_key_id": "test-id", "secret_access_key": strings.Repeat("x", 8)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(creds, text, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing listens on the store's address: the store is made, and fails each step of the self-check.
+	args := append(s.without("-blob-dir"), "-blob-s3-endpoint", "http://127.0.0.1:1", "-blob-s3-bucket", "launchway-test", "-blob-s3-region", "test-1",
+		"-blob-s3-credentials-file", creds, "-blob-s3-allow-networks", "127.0.0.0/8", "-check")
+	a, err := configure(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = serve(t.Context(), t.Context(), slog.New(slog.DiscardHandler), a, wiring{}, io.Discard); !errors.Is(err, errStore) {
+		t.Errorf("a store that does not answer: %v", err)
+	}
+}
+
+func TestTheStoresCredentialsMustBeTheirJSON(t *testing.T) {
+	unknown, err := json.Marshal(map[string]string{"access_key_id": "a", "secret_access_key": strings.Repeat("b", 8), "x": "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	half, err := json.Marshal(map[string]string{"access_key_id": "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"empty": "", "no secret": string(half), "unknown": string(unknown)} {
+		file := filepath.Join(t.TempDir(), "credentials")
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readCredentials(file); err == nil || text != "" && !errors.Is(err, errCredentials) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestTheServerRefusesAWebDirectoryWithoutThePage(t *testing.T) {
+	s := newSetup(t)
+	if _, err := startWith(t, s, "-web-dir", t.TempDir(), "-check"); !errors.Is(err, errWebDir) {
+		t.Errorf("an empty web directory: %v", err)
+	}
+}
+
+func TestMigrateAppliesTheBuildHoldsNothingNewAndIsIdempotent(t *testing.T) {
+	owner := testlib.EmptyDatabaseURL(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "owner")
+	if err := os.WriteFile(file, []byte(owner+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := testlib.Logins()
+	args := []string{"migrate", "-owner-database-url-file", file, "-owner-login", l.Owner, "-app-login", l.App, "-read-login", l.Read, "-erase-login", l.Erase}
+	var first, again bytes.Buffer
+	if code := run(t.Context(), t.Context(), args, &first, io.Discard, wiring{}); code != 0 {
+		t.Fatalf("migrate: %d", code)
+	}
+	if !strings.Contains(first.String(), "applied kernel/0001_") || strings.Contains(first.String(), "held ") {
+		t.Errorf("the first run of a new database:\n%s", first.String())
+	}
+	if code := run(t.Context(), t.Context(), args, &again, io.Discard, wiring{}); code != 0 || strings.Contains(again.String(), "applied ") {
+		t.Errorf("the second run: %d\n%s", code, again.String())
+	}
+	pool, err := data.Open(t.Context(), data.Config{URL: appURL(t, owner)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if state, err := pool.CheckSchema(t.Context()); err != nil || len(state.Ahead) != 0 || len(state.Waiting) != 0 {
+		t.Errorf("the schema after migrate: %+v %v", state, err)
+	}
+}
+
+func TestMigrateRefusesAnyLoginButTheOwner(t *testing.T) {
+	owner := testlib.EmptyDatabaseURL(t)
+	file := filepath.Join(t.TempDir(), "app")
+	if err := os.WriteFile(file, []byte(appURL(t, owner)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := testlib.Logins()
+	args := []string{"migrate", "-owner-database-url-file", file, "-owner-login", l.Owner, "-app-login", l.App, "-read-login", l.Read, "-erase-login", l.Erase}
+	if code := run(t.Context(), t.Context(), args, io.Discard, io.Discard, wiring{}); code == 0 {
+		t.Error("migrate ran as the application login")
+	}
+}
+
+func TestMigrateAndTheScriptRefuseACommandLineWithoutTheLogins(t *testing.T) {
+	for _, args := range [][]string{
+		{"migrate"},
+		{"migrate", "-owner-login", "o", "-app-login", "a", "-read-login", "r", "-erase-login", "e"},
+		{"database-script", "-owner-login", "o"},
+		{"database-script", "-owner-login", "o", "-app-login", "a", "-read-login", "r", "-erase-login", "e", "extra"},
+	} {
+		if code := run(t.Context(), t.Context(), args, io.Discard, io.Discard, wiring{}); code == 0 {
+			t.Errorf("%v ran", args)
+		}
+	}
+}
+
+func TestTheDatabaseScriptNamesEachLogin(t *testing.T) {
+	var out bytes.Buffer
+	args := []string{"database-script", "-owner-login", "lw_owner", "-app-login", "lw_app", "-read-login", "lw_read", "-erase-login", "lw_erase"}
+	if code := run(t.Context(), t.Context(), args, &out, io.Discard, wiring{}); code != 0 {
+		t.Fatalf("database-script: %d", code)
+	}
+	for _, login := range []string{"lw_owner", "lw_app", "lw_read", "lw_erase"} {
+		if !strings.Contains(out.String(), login) {
+			t.Errorf("the script does not name %s", login)
+		}
+	}
+}

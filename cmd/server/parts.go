@@ -1,0 +1,235 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// Why the parts cannot start or are not ready. Each names the part.
+var (
+	// errKeyService: the key service cannot wrap and unwrap a key under the reference the server wraps new keys with.
+	errKeyService = errors.New("server: the key service does not wrap and unwrap a key under -key-ref")
+	// errStore: a blob store failed its self-check.
+	errStore = errors.New("server: the blob store failed its self-check")
+	// errBlobLate: the blob part's participant of deletion was asked before the part was made (compose makes it before the queue
+	// starts, so a sweep can never meet this).
+	errBlobLate = errors.New("server: the blob part is not made yet")
+)
+
+// lateBlob is the blob part's participant of deletion. The cell is made with its participants, and the blob part is made with the
+// cell, so the cell is given this, which the part is put in when it is made.
+type lateBlob struct {
+	mu  sync.Mutex
+	svc *blob.Service
+}
+
+func (*lateBlob) Name() string { return blob.ParticipantName }
+
+func (l *lateBlob) inner() (tenancy.Participant, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.svc == nil {
+		return nil, errBlobLate
+	}
+	return l.svc.DeletionParticipant(), nil
+}
+
+func (l *lateBlob) Refuse(ctx context.Context, scope tenancy.Scope) error {
+	p, err := l.inner()
+	if err != nil {
+		return err
+	}
+	return p.Refuse(ctx, scope)
+}
+
+func (l *lateBlob) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error) {
+	p, err := l.inner()
+	if err != nil {
+		return false, err
+	}
+	return p.Erase(ctx, e)
+}
+
+func (l *lateBlob) set(svc *blob.Service) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.svc = svc
+}
+
+// forward hands the blob part the job queue, which is made after it (the queue needs the registry the part fills).
+type forward struct {
+	mu sync.Mutex
+	q  *jobs.Queue
+}
+
+func (f *forward) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payload any, opts ...jobs.Option) (jobs.JobID, error) {
+	f.mu.Lock()
+	q := f.q
+	f.mu.Unlock()
+	if q == nil {
+		return jobs.JobID{}, errBlobLate
+	}
+	return q.Enqueue(ctx, tx, scope, kind, payload, opts...)
+}
+
+func (f *forward) set(q *jobs.Queue) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.q = q
+}
+
+// checkKeys wraps a fresh key under ref and unwraps it: the key service has the key the server wraps new keys with, and answers.
+func checkKeys(ctx context.Context, p crypt.KeyProvider, ref crypt.KeyRef) error {
+	probe := make([]byte, 32)
+	if _, err := rand.Read(probe); err != nil {
+		return err
+	}
+	defer clear(probe)
+	bound := []byte("launchway-server-key-check")
+	wrapped, err := p.Wrap(ctx, ref, probe, bound)
+	if err != nil {
+		return fmt.Errorf("%w: wrap: %w", errKeyService, err)
+	}
+	back, err := p.Unwrap(ctx, ref, wrapped, bound)
+	if err != nil {
+		return fmt.Errorf("%w: unwrap: %w", errKeyService, err)
+	}
+	defer clear(back)
+	if !bytes.Equal(back, probe) {
+		return fmt.Errorf("%w: the key unwrapped is not the key wrapped", errKeyService)
+	}
+	return nil
+}
+
+// checkStores runs the self-check of every blob store and refuses the start when one fails, naming what it did wrong.
+func checkStores(ctx context.Context, log *slog.Logger, svc *blob.Service) error {
+	reports, err := svc.CheckStores(ctx)
+	if err != nil {
+		return fmt.Errorf("the blob stores' self-check: %w", err)
+	}
+	for _, r := range reports {
+		if !r.Passed {
+			return fmt.Errorf("%w: %s: %s", errStore, r.ID, strings.Join(r.Failures, "; "))
+		}
+		for _, n := range r.Notes {
+			log.LogAttrs(ctx, slog.LevelInfo, "blob store self-check note", slog.String("store", r.ID), slog.String("note", n))
+		}
+	}
+	return nil
+}
+
+// storesPassed is the readiness of the blob stores: each passed its self-check.
+func storesPassed(svc *blob.Service) func(context.Context) error {
+	return func(context.Context) error {
+		for _, r := range svc.StoreReports() {
+			if !r.Passed {
+				return fmt.Errorf("%w: %s", errStore, r.ID)
+			}
+		}
+		return nil
+	}
+}
+
+// schemaWatch checks the schema against the build, and logs what is not exactly the build's (migrations ahead, removing migrations
+// waiting) once each time that changes: at the start, and when the readiness check finds the next rollout's migrations applied.
+type schemaWatch struct {
+	pool *data.Pool
+	log  *slog.Logger
+	mu   sync.Mutex
+	last string
+}
+
+func (s *schemaWatch) check(ctx context.Context) (data.SchemaState, error) {
+	state, err := s.pool.CheckSchema(ctx)
+	if err != nil {
+		return state, err
+	}
+	if len(state.Ahead) == 0 && len(state.Waiting) == 0 {
+		return state, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if text := state.String(); text != s.last {
+		s.last = text
+		s.log.LogAttrs(ctx, slog.LevelWarn, "the schema is not exactly this build's", slog.String("schema", text))
+	}
+	return state, nil
+}
+
+// readyChecks are the checks of readiness, the database first: the server is ready when both logins answer, the schema fits the
+// build, the key service wraps and unwraps, and every blob store passed its self-check at the start.
+func readyChecks(pool, erase *data.Pool, schema *schemaWatch, p *parts) []api.ReadyCheck {
+	return []api.ReadyCheck{
+		{Name: "database", Check: pool.Ping},
+		{Name: "erase-database", Check: erase.Ping},
+		{Name: "schema", Check: func(ctx context.Context) error {
+			_, err := schema.check(ctx)
+			return err
+		}},
+		{Name: "key-service", Check: func(ctx context.Context) error { return checkKeys(ctx, p.ring, p.keyRef) }},
+		{Name: "blob-stores", Check: storesPassed(p.blob)},
+	}
+}
+
+// report is the answer of -check: the schema, then each check of readiness, one line each. It fails when one fails.
+func report(ctx context.Context, out io.Writer, state data.SchemaState, checks []api.ReadyCheck) error {
+	lines := []string{"schema: " + state.String()}
+	var failed error
+	for _, c := range checks {
+		if err := c.Check(ctx); err != nil {
+			failed = errors.Join(failed, fmt.Errorf("%s: %w", c.Name, err))
+			lines = append(lines, "FAILED "+c.Name)
+			continue
+		}
+		lines = append(lines, "ok "+c.Name)
+	}
+	if _, err := io.WriteString(out, strings.Join(lines, "\n")+"\n"); err != nil {
+		return err
+	}
+	return failed
+}
+
+// jobsLog is the job queue's observer: what the queue could not do, a schedule that ran late and handlers that ignore their
+// cancellation go to the log. The trips to the database are told to the wiring's round, for a test that waits for them.
+type jobsLog struct {
+	log   *slog.Logger
+	round func(string)
+}
+
+func (j jobsLog) Round(name string) {
+	if j.round != nil {
+		j.round(name)
+	}
+}
+func (jobsLog) Claimed(string, time.Duration)                   {}
+func (jobsLog) Finished(string, operate.Outcome, time.Duration) {}
+func (jobsLog) Counts(operate.View)                             {}
+func (jobsLog) Backlog(int64, time.Duration, int64)             {}
+
+func (j jobsLog) Error(op string, err error) {
+	j.log.LogAttrs(context.Background(), slog.LevelError, "job queue", slog.String("op", op), slog.Any("error", err))
+}
+
+func (j jobsLog) Late(name string, late time.Duration, reason string) {
+	j.log.LogAttrs(context.Background(), slog.LevelWarn, "schedule ran late", slog.String("schedule", name), slog.Duration("late", late), slog.String("reason", reason))
+}
+
+func (j jobsLog) Leaked(kind string, running int) {
+	j.log.LogAttrs(context.Background(), slog.LevelWarn, "job handlers ignore their cancellation", slog.String("kind", kind), slog.Int("running", running))
+}

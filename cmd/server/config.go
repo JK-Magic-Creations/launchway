@@ -1,0 +1,69 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"net/netip"
+)
+
+// The configuration the server cannot start without, beyond the database, the keys and the cursor key (serve.go). Each names
+// what is missing.
+var (
+	// errNoWeb: no directory holds the built web application, or no file holds the headers it is served with.
+	errNoWeb = errors.New("server: no web application: -web-dir and -web-headers-file are required")
+	// errNoStore: no blob store is named. The server keeps the bytes of the platform's objects in one, and there is no stand-in.
+	errNoStore = errors.New("server: no blob store: -blob-dir, or -blob-s3-endpoint with -blob-s3-bucket and -blob-s3-credentials-file, is required")
+	// errTwoStores: both kinds of blob store are named.
+	errTwoStores = errors.New("server: two blob stores: name -blob-dir or the -blob-s3 flags, not both")
+)
+
+// moreArgs is the part of the command line added with the web application, the blob store and the check mode.
+type moreArgs struct {
+	webDir, headersFile string
+	store               storeArgs
+	// check validates the configuration and every connection, reports, and exits without listening.
+	check bool
+}
+
+// storeArgs say where the blob store is: a directory, or a bucket of an S3-compatible object store.
+type storeArgs struct {
+	dir, region                    string
+	endpoint, bucket, s3Region     string
+	prefix, credentialsFile, allow string
+	allowed                        []netip.Prefix
+}
+
+func (m *moreArgs) register(fs *flag.FlagSet) {
+	fs.StringVar(&m.webDir, "web-dir", "", "the directory of the built web application (index.html and assets/)")
+	fs.StringVar(&m.headersFile, "web-headers-file", "", "the file of the headers the web application is served with (web/security-headers.json)")
+	fs.BoolVar(&m.check, "check", false, "check the configuration and every connection, report, and exit without serving")
+	fs.StringVar(&m.store.dir, "blob-dir", "", "a directory that is the blob store (a volume of its own)")
+	fs.StringVar(&m.store.region, "blob-region", "", "the region the blob store is in, for placement policies")
+	fs.StringVar(&m.store.endpoint, "blob-s3-endpoint", "", "the address of an S3-compatible object store, https://host[:port]")
+	fs.StringVar(&m.store.bucket, "blob-s3-bucket", "", "the bucket of the object store")
+	fs.StringVar(&m.store.s3Region, "blob-s3-region", "", "the signing region of the object store")
+	fs.StringVar(&m.store.prefix, "blob-s3-prefix", "", "a prefix put before every key in the bucket")
+	fs.StringVar(&m.store.credentialsFile, "blob-s3-credentials-file", "", "a file that holds the object store's access key (JSON)")
+	fs.StringVar(&m.store.allow, "blob-s3-allow-networks", "", "private networks (CIDR, separated by commas) the object store may be reached in")
+}
+
+// validate refuses a command line that leaves out what the server cannot run without.
+func (m *moreArgs) validate() error {
+	if m.webDir == "" || m.headersFile == "" {
+		return errNoWeb
+	}
+	s3 := m.store.endpoint != "" || m.store.bucket != "" || m.store.credentialsFile != ""
+	switch {
+	case m.store.dir != "" && s3:
+		return errTwoStores
+	case m.store.dir == "" && (m.store.endpoint == "" || m.store.bucket == "" || m.store.credentialsFile == ""):
+		return errNoStore
+	}
+	allowed, err := parseProxies(m.store.allow)
+	if err != nil {
+		return fmt.Errorf("the networks of the object store: %w", err)
+	}
+	m.store.allowed = allowed
+	return nil
+}

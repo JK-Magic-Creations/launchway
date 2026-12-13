@@ -7,9 +7,11 @@
 // the contract: a scenario the contract does not declare for an operation is refused when it is set. A request is checked as
 // the server checks it, and one the server would refuse is refused and recorded: a change that needs a session must come
 // from the page's own origin with the header against forged requests (the server answers 401, as it does for an ended
-// session), and its path, headers, cookies and body must be what the operation declares (400). The server of this repository
-// does not serve the application yet; this stands in only for the browser gate, until the composed server can be started by
-// it.
+// session), and its path, headers, cookies and body must be what the operation declares (400). The browser gate runs where
+// there is no database, so it cannot start the server of this repository; this keeps to the server's rules for the files
+// (cmd/server/web.go): an unknown path gets the page only when the browser is opening a page, never under /v1 or /assets/ and
+// never for a name with an extension, and everything else that is missing is a 404. The server's own tests check it against the
+// same headers file.
 import { randomUUID } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -506,16 +508,45 @@ async function api(
   res.end(r.type.includes("json") ? JSON.stringify(r.body) : String(r.body ?? ""));
 }
 
-function file(dist: string, p: Policy, res: ServerResponse, url: URL): void {
-  let rel = decodeURIComponent(url.pathname).replace(/^\/+/, "");
-  let full = path.join(dist, rel);
-  if (rel === "" || !full.startsWith(dist) || !statSync(full, { throwIfNoEntry: false })?.isFile()) {
-    rel = "index.html";
-    full = path.join(dist, rel);
+/** navigation says the browser is opening a page, as the server judges it. */
+function navigation(req: IncomingMessage): boolean {
+  const mode = req.headers["sec-fetch-mode"];
+  if (typeof mode === "string" && mode !== "") {
+    return mode === "navigate";
   }
+  return (req.headers.accept ?? "").split(",").some((t) => t.split(";")[0]?.trim() === "text/html");
+}
+
+function file(dist: string, p: Policy, req: IncomingMessage, res: ServerResponse, url: URL): void {
   res.setHeader("Content-Security-Policy", cspHeader(p));
   for (const [k, v] of Object.entries(p.headers)) {
     res.setHeader(k, v);
+  }
+  let rel = url.pathname.replace(/^\//, "");
+  let full = path.join(dist, rel);
+  const found =
+    rel !== "" &&
+    path.normalize(rel) === rel &&
+    full.startsWith(dist + path.sep) &&
+    statSync(full, { throwIfNoEntry: false })?.isFile();
+  if (!found) {
+    const fallback =
+      rel === "" ||
+      (navigation(req) &&
+        rel !== "v1" &&
+        !rel.startsWith("v1/") &&
+        rel !== "assets" &&
+        !rel.startsWith("assets/") &&
+        path.extname(rel) === "");
+    if (!fallback) {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.writeHead(404);
+      res.end("Not Found\n");
+      return;
+    }
+    rel = "index.html";
+    full = path.join(dist, rel);
   }
   const cache =
     rel === "index.html" ? p.cache["index.html"] : rel.startsWith("assets/") ? p.cache["assets/"] : p.cache.other;
@@ -550,7 +581,7 @@ export async function serve(dist: string, scenario: Scenario = {}): Promise<Runn
         res.end();
       });
     } else {
-      file(path.resolve(dist), p, res, url);
+      file(path.resolve(dist), p, req, res, url);
     }
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

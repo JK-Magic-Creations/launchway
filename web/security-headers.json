@@ -1,5 +1,5 @@
 {
-  "comment": "The headers the server sends with the web application, defined once. The server of this repository does not serve the application yet: the part that composes it must send these, and the browser gate's test server sends exactly these. contentSecurityPolicy is sent as the Content-Security-Policy header, each directive with its sources joined by spaces. Every source is 'self' or 'none': no other origin, no inline script or style, no eval. web-build refuses a policy that loosens that, and web-e2e fails on any violation the browser reports.",
+  "comment": "The headers the server sends with the web application, defined once. The server reads this file at start (-web-headers-file) and sends exactly these, and so does the browser gate's test server. contentSecurityPolicy is sent as the Content-Security-Policy header, each directive with its sources joined by spaces. Every source is 'self' or 'none': no other origin, no inline script or style, no eval. web-build refuses a policy that loosens that, and web-e2e fails on any violation the browser reports.",
   "contentSecurityPolicy": {
     "default-src": ["'none'"],
     "script-src": ["'self'"],
@@ -28,7 +28,7 @@
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
   },
   "cache": {
-    "index.html": "no-cache",
+    "index.html": "no-store",
     "assets/": "public, max-age=31536000, immutable",
     "other": "no-cache"
   }

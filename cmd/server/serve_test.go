@@ -67,7 +67,12 @@ const publicOrigin = "https://launchway.test"
 
 func newSetup(t *testing.T) setup {
 	t.Helper()
-	url := testlib.DatabaseURL(t)
+	return setupOn(t, testlib.DatabaseURL(t))
+}
+
+// setupOn is newSetup on the database of url, an address as the application login.
+func setupOn(t *testing.T, url string) setup {
+	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
 		"db":      url,
@@ -83,7 +88,7 @@ func newSetup(t *testing.T) setup {
 	return setup{url: url, keyring: filepath.Join(dir, "keyring"), args: []string{
 		"-listen", "127.0.0.1:0", "-cell", "main", "-database-url-file", filepath.Join(dir, "db"), "-erase-database-url-file", filepath.Join(dir, "erase"),
 		"-erase-login", testlib.EraseLogin, "-cursor-key-file", filepath.Join(dir, "cursor"), "-keyring-file", filepath.Join(dir, "keyring"), "-key-ref", keyRef,
-		"-public-origin", publicOrigin,
+		"-web-dir", testWebDir(t), "-web-headers-file", headersFile(t), "-blob-dir", t.TempDir(),
 	}}
 }
 
@@ -105,6 +110,7 @@ type running struct {
 	client *httpclient.Client
 	stop   context.CancelFunc
 	done   chan int
+	setup  setup
 }
 
 func start(t *testing.T, w wiring) *running {
@@ -131,7 +137,7 @@ func startOn(t *testing.T, s setup, w wiring) *running {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &running{t: t, base: "http://" + addr, client: client, stop: stop, done: done}
+		return &running{t: t, base: "http://" + addr, client: client, stop: stop, done: done, setup: s}
 	case code := <-done:
 		t.Fatalf("the server stopped with %d before it listened", code)
 	}
@@ -155,7 +161,7 @@ func makeOrganization(t *testing.T, s setup) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cell, err := admin.New(admin.Config{Name: "main", Pool: pool, Clock: clk, Participants: participants(keys)})
+	cell, err := admin.New(admin.Config{Name: "main", Pool: pool, Clock: clk, Participants: participants(keys, &lateBlob{})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +249,7 @@ func TestTheRealServerRefusesEveryRequestThatNeedsAnAuthenticatorWhenThereIsNone
 func TestTheProgramRefusesAConfigurationThatLacksWhatItNeeds(t *testing.T) {
 	s := setup{args: []string{
 		"-database-url-file", "d", "-erase-database-url-file", "e", "-erase-login", "l", "-cursor-key-file", "c", "-keyring-file", "k", "-key-ref", "r",
-		"-public-origin", "https://launchway.test",
+		"-web-dir", "w", "-web-headers-file", "h", "-blob-dir", "b",
 	}}
 	if _, err := configure(s.args); err != nil {
 		t.Fatalf("a whole configuration: %v", err)
@@ -252,18 +258,23 @@ func TestTheProgramRefusesAConfigurationThatLacksWhatItNeeds(t *testing.T) {
 		args []string
 		want error
 	}{
-		"no database":         {s.without("-database-url-file"), errNoDatabase},
-		"no erase login file": {s.without("-erase-database-url-file"), errNoErase},
-		"no erase login name": {s.without("-erase-login"), errNoErase},
-		"no cursor key":       {s.without("-cursor-key-file"), errNoCursorKey},
-		"no keyring":          {s.without("-keyring-file"), errNoKeyService},
-		"no key reference":    {s.without("-key-ref"), errNoKeyService},
-		"no public origin":    {s.without("-public-origin"), errNoOrigin},
-		"an argument":         {append(s.args, "x"), errUsage},
-		"an unknown flag":     {append(s.args, "-nope"), errUsage},
+		"no database":          {s.without("-database-url-file"), errNoDatabase},
+		"no erase login file":  {s.without("-erase-database-url-file"), errNoErase},
+		"no erase login name":  {s.without("-erase-login"), errNoErase},
+		"no cursor key":        {s.without("-cursor-key-file"), errNoCursorKey},
+		"no keyring":           {s.without("-keyring-file"), errNoKeyService},
+		"no key reference":     {s.without("-key-ref"), errNoKeyService},
+		"no web directory":     {s.without("-web-dir"), errNoWeb},
+		"no web headers":       {s.without("-web-headers-file"), errNoWeb},
+		"no blob store":        {s.without("-blob-dir"), errNoStore},
+		"two blob stores":      {append(s.args, "-blob-s3-endpoint", "https://store.test", "-blob-s3-bucket", "b", "-blob-s3-credentials-file", "c"), errTwoStores},
+		"half an object store": {append(s.without("-blob-dir"), "-blob-s3-endpoint", "https://store.test", "-blob-s3-bucket", "b"), errNoStore},
+		"a bad store network":  {append(s.args, "-blob-s3-allow-networks", "10.0.0.1"), nil},
+		"an argument":          {append(s.args, "x"), errUsage},
+		"an unknown flag":      {append(s.args, "-nope"), errUsage},
 	}
 	for name, c := range cases {
-		if _, err := configure(c.args); !errors.Is(err, c.want) {
+		if _, err := configure(c.args); c.want == nil && err == nil || c.want != nil && !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 		if code := run(t.Context(), t.Context(), c.args, io.Discard, io.Discard, wiring{}); code != 1 {
@@ -273,14 +284,14 @@ func TestTheProgramRefusesAConfigurationThatLacksWhatItNeeds(t *testing.T) {
 }
 
 // composeWith builds the parts against a test database, with the participants and the clock given.
-func composeWith(t *testing.T, clk clock.Clock, participantsOf func(*crypt.Service) []tenancy.Participant) error {
+func composeWith(t *testing.T, clk clock.Clock, participantsOf participantsFunc) error {
 	t.Helper()
 	_, err := composeParts(t, clk, slog.New(slog.NewTextHandler(io.Discard, nil)), participantsOf)
 	return err
 }
 
 // composeParts composes the server's parts on a fresh database; the pools are closed when the test ends.
-func composeParts(t *testing.T, clk clock.Clock, log *slog.Logger, participantsOf func(*crypt.Service) []tenancy.Participant) (*parts, error) {
+func composeParts(t *testing.T, clk clock.Clock, log *slog.Logger, participantsOf participantsFunc) (*parts, error) {
 	t.Helper()
 	s := newSetup(t)
 	a, err := configure(s.args)
@@ -297,7 +308,11 @@ func composeParts(t *testing.T, clk clock.Clock, log *slog.Logger, participantsO
 		t.Fatal(err)
 	}
 	t.Cleanup(erase.Close)
-	return compose(t.Context(), log, clk, a, pool, erase, participantsOf)
+	stores, err := openStores(a.more.store, clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return compose(t.Context(), log, clk, a, pool, erase, participantsOf, stores, wiring{})
 }
 
 // levels is a log handler that keeps the level of each line.
@@ -357,16 +372,18 @@ func TestTheServerIsNotBuiltWithoutTheKeyServiceFirstInTheDeletion(t *testing.T)
 	if err := composeWith(t, clk, participants); err != nil {
 		t.Fatalf("the server's own participants: %v", err)
 	}
-	none := func(*crypt.Service) []tenancy.Participant { return nil }
+	none := func(*crypt.Service, tenancy.Participant) []tenancy.Participant { return nil }
 	if err := composeWith(t, clk, none); !errors.Is(err, errNoKeyParticipant) {
 		t.Errorf("no participant: %v", err)
 	}
-	other := func(*crypt.Service) []tenancy.Participant { return []tenancy.Participant{otherPart{}} }
+	other := func(_ *crypt.Service, store tenancy.Participant) []tenancy.Participant {
+		return []tenancy.Participant{otherPart{}, store}
+	}
 	if err := composeWith(t, clk, other); !errors.Is(err, errNoKeyParticipant) {
 		t.Errorf("another participant first: %v", err)
 	}
-	late := func(keys *crypt.Service) []tenancy.Participant {
-		return []tenancy.Participant{otherPart{}, keys.Participant()}
+	late := func(keys *crypt.Service, store tenancy.Participant) []tenancy.Participant {
+		return []tenancy.Participant{otherPart{}, keys.Participant(), store}
 	}
 	if err := composeWith(t, clk, late); !errors.Is(err, errNoKeyParticipant) && !errors.Is(err, admin.ErrBadParticipant) {
 		t.Errorf("the key service after another: %v", err)
