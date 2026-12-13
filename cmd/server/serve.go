@@ -41,9 +41,12 @@ const (
 	jobsGrace = 25 * time.Second
 	// identityGrace bounds the stop of the identity part's loop, after the jobs.
 	identityGrace = 5 * time.Second
-	// drainDefault is how long the server keeps serving, not ready, after it is told to stop (-drain): long enough for the
-	// readiness answer it keeps (2 seconds) to run out and for the load balancer to stop sending it requests.
-	drainDefault = 5 * time.Second
+	// readyCacheFor is how long the server keeps an answer of its readiness check (api.Config.ReadyCacheFor).
+	readyCacheFor = 2 * time.Second
+	// drainDefault is how long the server keeps serving, not ready, after it is told to stop (-drain): longer than the readiness
+	// probe of deploy/kubernetes takes to see it (its period times its failure threshold) plus the time an answer is kept, so the
+	// load balancer has stopped sending it requests before it closes its listener.
+	drainDefault = 10 * time.Second
 	// handBackGrace is the job queue's own bound on what its stop does after the jobs' grace (operate.Running.Stop).
 	handBackGrace = 5 * time.Second
 	// horizonEvery is how often the months ahead of the ledger are checked again while the cell runs.
@@ -454,7 +457,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	srv, err := api.NewServer(base, api.Config{
 		Modules: modules(), Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web,
-		Ready: ready, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted,
+		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted,
 	})
 	if err != nil {
 		return fmt.Errorf("build the server: %w", err)

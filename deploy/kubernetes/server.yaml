@@ -117,12 +117,13 @@ spec:
               port: http
             periodSeconds: 2
             failureThreshold: 60
+          # Seen not ready within 4 seconds, plus the 2 seconds an answer is kept: inside the server's 10-second drain.
           readinessProbe:
             httpGet:
               path: /v1/ready
               port: http
-            periodSeconds: 10
-            failureThreshold: 3
+            periodSeconds: 2
+            failureThreshold: 2
           livenessProbe:
             httpGet:
               path: /v1/health

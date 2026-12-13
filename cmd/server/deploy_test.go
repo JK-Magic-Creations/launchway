@@ -90,7 +90,9 @@ type (
 		Startup   *probe `yaml:"startupProbe"`
 	}
 	probe struct {
-		HTTPGet struct{ Path string } `yaml:"httpGet"`
+		HTTPGet          struct{ Path string } `yaml:"httpGet"`
+		PeriodSeconds    int                   `yaml:"periodSeconds"`
+		FailureThreshold int                   `yaml:"failureThreshold"`
 	}
 )
 
@@ -374,5 +376,17 @@ func TestTheServersPodGivesItsStopTheTimeItTakes(t *testing.T) {
 	}
 	if need := time.Duration(wait)*time.Second + stopBudget(); time.Duration(pod.Grace)*time.Second <= need {
 		t.Errorf("the pod's grace is %ds; the wait and the stop take up to %s", pod.Grace, need)
+	}
+}
+
+// Told to stop, the server keeps serving, not ready, until the readiness probe has seen it: the drain outlasts the probe's period
+// times its failure threshold, plus the time the server keeps a readiness answer.
+func TestTheDrainOutlastsTheTimeTheReadinessProbeTakesToSeeIt(t *testing.T) {
+	ready := readManifests(t)["Deployment/launchway-server"].Spec.Template.Spec.Containers[0].Readiness
+	if ready == nil || ready.PeriodSeconds == 0 || ready.FailureThreshold == 0 {
+		t.Fatal("the server has no readiness probe with a period and a failure threshold")
+	}
+	if seen := time.Duration(ready.PeriodSeconds*ready.FailureThreshold)*time.Second + readyCacheFor; seen >= drainDefault {
+		t.Errorf("the probe sees the server not ready after up to %s, and the drain is %s", seen, drainDefault)
 	}
 }
