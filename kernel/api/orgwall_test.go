@@ -208,7 +208,7 @@ func (p principals) Authenticate(ctx context.Context, r *http.Request) (api.Prin
 }
 
 // entriesOf are the ledger entries of one request that committed, in every Organization.
-func (w *walledWorld) entriesOf(requestID string) []entry.Row {
+func (w *world) entriesOf(requestID string) []entry.Row {
 	w.t.Helper()
 	var out []entry.Row
 	for _, r := range w.rec.Entries() {

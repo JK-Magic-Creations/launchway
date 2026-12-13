@@ -22,10 +22,13 @@ const maxPath = 2048
 
 // reqState is what the server knows about one request while it is served.
 type reqState struct {
-	id     string
-	method string
-	start  time.Time
-	route  *route
+	// id is the server's: it names the request in the answer, the logs, the ledger and the trail.
+	id string
+	// correlation is the X-Request-Id the caller sent, when it is plain: a value of the logs only, never an id of the ledger.
+	correlation string
+	method      string
+	start       time.Time
+	route       *route
 	// mu guards principal and org: a step that the request has already given up on may still be finishing.
 	mu          sync.Mutex
 	principal   string
@@ -84,20 +87,21 @@ func (rq *reqState) who() (principal, org string) {
 
 func requestIDPattern() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9._-]{8,64}$`) }
 
-// requestID takes the id the caller sent when it is plain, and makes one when it is not (or absent): an id from outside is
-// copied into logs and headers, so only a safe form is kept.
-func requestID(r *http.Request) string {
+// correlationID is the X-Request-Id the caller sent when it is plain, and "" when it is not (or absent): a value from outside is
+// copied into the logs, so only a safe form is kept. It is never the request's id, which the server makes: a caller could send
+// the id of another request, or one id with many.
+func correlationID(r *http.Request) string {
 	if v := r.Header.Get("X-Request-Id"); requestIDPattern().MatchString(v) {
 		return v
 	}
-	return uuid.NewString()
+	return ""
 }
 
 // ServeHTTP serves one request. The order is fixed, and documented in the package documentation: request id, route, size
 // check, then a task that runs authentication, rate limits, parameters, Organization, authorization, the body, idempotency and
 // the handler under the class's timeout and a recover; then the answer is written once, logged, counted and audited.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	rq := &reqState{id: requestID(r), method: r.Method, start: s.cfg.Clock.Now(), hold: &slotHold{}, flight: &slotHold{}}
+	rq := &reqState{id: uuid.NewString(), correlation: correlationID(r), method: r.Method, start: s.cfg.Clock.Now(), hold: &slotHold{}, flight: &slotHold{}}
 	resp := s.respond(w, r, rq)
 	resp.write(w, rq, s.doc.ResponseHeaders())
 	s.after(r, rq, resp)
@@ -300,6 +304,9 @@ func (s *Server) after(r *http.Request, rq *reqState, resp *response) {
 		slog.String("request_id", rq.id), slog.String("method", rq.method), slog.String("operation", opID),
 		slog.Int("status", resp.status), slog.Duration("duration", elapsed), slog.Int("bytes", len(resp.body)),
 		slog.String("principal", who), slog.String("organization", org),
+	}
+	if rq.correlation != "" {
+		attrs = append(attrs, slog.String("correlation_id", rq.correlation))
 	}
 	if resp.problem != nil {
 		attrs = append(attrs, slog.String("code", resp.problem.code), slog.Any("error", resp.problem))

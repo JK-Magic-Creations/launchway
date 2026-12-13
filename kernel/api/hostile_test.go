@@ -144,12 +144,29 @@ func TestAMethodTheRouteDoesNotTakeIsRefusedWithTheMethodsItDoes(t *testing.T) {
 	}
 }
 
+// The id of a request is the server's, never the caller's: a caller who sends the same id twice cannot make two entries of the
+// ledger look like one request, nor take another request's id. What the caller sends is only a correlation for the logs.
+func TestTheRequestIdOfTheLedgerIsTheServersNotTheCallers(t *testing.T) {
+	w := newWorld(t, options{})
+	seen := map[string]bool{}
+	for range 2 {
+		got := w.do("POST", thingsPath, "alice", `{"name":"chosen"}`, "X-Request-Id", "caller-id-0001")
+		id := got.header.Get("X-Request-Id")
+		if got.status != 201 || id == "caller-id-0001" || seen[id] || len(w.entriesOf(id)) != 1 {
+			t.Errorf("a request that sent its own id: %d, answered as %q", got.status, id)
+		}
+		seen[id] = true
+	}
+	for _, r := range w.rec.Entries() {
+		if r.Request == "caller-id-0001" {
+			t.Errorf("an entry of the ledger carries the caller's id: %+v", r)
+		}
+	}
+}
+
 func TestARequestIdThatIsNotPlainIsReplacedAndAHeaderCannotBeInjected(t *testing.T) {
 	w := newWorld(t, options{})
-	if got := w.do("GET", "/v1/health", "", "", "X-Request-Id", "caller-id-0001"); got.header.Get("X-Request-Id") != "caller-id-0001" {
-		t.Errorf("a plain id was not kept: %q", got.header.Get("X-Request-Id"))
-	}
-	for _, id := range []string{"short", "has spaces in it", strings.Repeat("a", 65), "semi;colon;1234"} {
+	for _, id := range []string{"caller-id-0001", "short", "has spaces in it", strings.Repeat("a", 65), "semi;colon;1234"} {
 		if got := w.do("GET", "/v1/health", "", "", "X-Request-Id", id); got.header.Get("X-Request-Id") == id || len(got.header.Get("X-Request-Id")) != 36 {
 			t.Errorf("id %q: %q", id, got.header.Get("X-Request-Id"))
 		}

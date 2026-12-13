@@ -6,8 +6,8 @@ info:
     The programming interface of the platform. There is one version, v1, and it only grows: an operation, a field or an error
     code may be added, and nothing a client relies on is removed, narrowed or made required.
 
-    Every error is a problem document (RFC 9457, application/problem+json) with a stable `code`. Every request carries an
-    `X-Request-Id`, which is returned. A list is a page: send the `next_cursor` of a page back as `cursor` to get the next.
+    Every error is a problem document (RFC 9457, application/problem+json) with a stable `code`. Every answer carries an
+    `X-Request-Id` that the server makes. A list is a page: send the `next_cursor` of a page back as `cursor` to get the next.
     An operation that creates something takes an `Idempotency-Key`, and an update sends `If-Match`.
 tags:
   - name: platform

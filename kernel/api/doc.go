@@ -15,7 +15,8 @@
 //
 // The order is fixed, and the steps after authentication never run for a caller who is not known:
 //
-//  1. Request id: the caller's X-Request-Id when it is plain, else a new one; it is returned and logged.
+//  1. Request id: a new one, made by the server, returned and logged; a plain X-Request-Id from the caller is logged as a
+//     correlation only, never the id of the request in the ledger.
 //  2. Route: the escaped path is matched against the contract, segment by segment. No route is 404, a route that does not take
 //     the method is 405 with Allow, a segment that decodes to a slash, a backslash or a control character is 400.
 //  3. Size: a declared Content-Length above the route class's limit is 413 before anything is read.

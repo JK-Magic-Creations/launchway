@@ -52,7 +52,7 @@ sequenceDiagram
 
 *Figure: when the class time passes before the task ends, the answer is `timeout` and the task's result is dropped.*
 
-1. **`requestID`.** The header `X-Request-Id` is used when it matches `requestIDPattern`, else `uuid.NewString()` makes one. The id is set on the response and on every log line.
+1. **Request id.** `uuid.NewString()` makes the request's id, which is set on the response, on every log line and on every entry of the ledger and the trail. The header `X-Request-Id`, when it matches `requestIDPattern`, is kept by `correlationID` as the log's `correlation_id` only.
 2. **`admit`.**
    - The address is `clientAddress(r)`.
    - The write deadline is set to `writeTimeout`.
