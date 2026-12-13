@@ -48,7 +48,8 @@ func (j *judgement) tree(entries []export.Entry) gate.Tree {
 }
 
 func (j *judgement) trusted(tree gate.Tree) gate.Trusted {
-	return gate.Trusted{Sandbox: j.sb, Tree: tree, Work: j.work, GoRoot: j.setup.goroot, Proxy: j.c.Proxy, Objects: j.repo.Objects()}
+	return gate.Trusted{Sandbox: j.sb, Tree: tree, Work: j.work, GoRoot: j.setup.goroot, Proxy: j.c.Proxy, Objects: j.repo.Objects(),
+		NetworkEnv: j.c.NetworkEnv}
 }
 
 // prepare makes the toolchain, the gate tools, the gate list, the warm build cache and the module cache: everything
@@ -194,8 +195,12 @@ func cachedTree(dir string, build func(tree string) error) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	want, err := os.ReadFile(filepath.Join(dir, "tree.hash"))
+	root, err := os.OpenRoot(dir)
 	if err != nil {
+		return "", err
+	}
+	want, err := root.ReadFile("tree.hash")
+	if err = errors.Join(err, root.Close()); err != nil {
 		return "", err
 	}
 	got, err := toolchain.TreeHash(tree)
@@ -219,7 +224,7 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 		return err
 	}
 	toolsMods := filepath.Join(j.state, "tools-gomod")
-	if err := os.Mkdir(toolsMods, 0o700); err != nil {
+	if err = os.Mkdir(toolsMods, 0o700); err != nil {
 		return err
 	}
 	key, err := j.cacheKey(ctx, "Makefile", "scripts", "tools", "go.mod", "go.sum")

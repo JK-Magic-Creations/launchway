@@ -200,6 +200,39 @@ func checkGateSpecs(t *testing.T, specs []sandbox.Spec) []string {
 	return sources
 }
 
+// The proxy and certificate variables the judge was given reach the gates and the trusted steps that have the network,
+// and nothing else.
+func TestTheNetworkVariablesReachOnlyTheStepsWithTheNetwork(t *testing.T) {
+	f := &fake{}
+	r := runner(t, f)
+	r.Layout.NetworkEnv = []string{"HTTPS_PROXY=http://proxy.example.invalid:3128"}
+	if _, err := r.Run(t.Context(), []string{"first", "test"}); err != nil {
+		t.Fatal(err)
+	}
+	tr := gate.Trusted{Sandbox: f, Tree: func(_ context.Context, dir string) error { return writeFiles(dir, files()) }, Work: t.TempDir(),
+		GoRoot: t.TempDir(), NetworkEnv: r.Layout.NetworkEnv}
+	if err := tr.Tools(t.Context(), t.TempDir(), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tr.Gates(t.Context(), t.TempDir(), false); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, s := range f.specs {
+		if has := slices.Contains(s.Env, r.Layout.NetworkEnv[0]); has != s.Network {
+			t.Errorf("%s %v: network %v, the proxy variable given %v", s.Program, s.Args, s.Network, has)
+		} else if has {
+			seen++
+		}
+	}
+	if seen != 2 {
+		t.Errorf("%d steps with the network had the variable, want the test gate and make tools", seen)
+	}
+	if !slices.Equal(gate.NetworkVars(), []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR"}) {
+		t.Errorf("the variables a step with the network may be given changed: %q", gate.NetworkVars())
+	}
+}
+
 func TestOnlyTheDeclaredGatesHaveTheNetwork(t *testing.T) {
 	if got := gate.NetworkGates(); !slices.Equal(got, []string{"test", "vulncheck"}) {
 		t.Fatalf("the gates with the network changed: %q", got)

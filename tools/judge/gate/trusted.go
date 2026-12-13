@@ -44,8 +44,9 @@ type Trusted struct {
 	Proxy  string
 	// Objects is the judge's object directory, which an export with history reads.
 	Objects string
-	// Env is added to the environment of every step.
-	Env []string
+	// Env is added to the environment of every step; NetworkEnv to that of the steps with the network.
+	Env        []string
+	NetworkEnv []string
 }
 
 // step runs one command over a fresh export of the tree.
@@ -60,7 +61,7 @@ func (t Trusted) step(ctx context.Context, program string, args []string, networ
 		return sandbox.Result{}, err
 	}
 	spec := sandbox.Spec{
-		Program: program, Args: args, Dir: SourceDir, Env: append(Env(network, t.Proxy != ""), t.Env...), Network: network, Timeout: Deadline,
+		Program: program, Args: args, Dir: SourceDir, Env: append(append(Env(network, t.Proxy != ""), t.Env...), networkEnv(network, t.NetworkEnv)...), Network: network, Timeout: Deadline,
 		Mounts: append(append([]sandbox.Mount{
 			{Source: d.src, Target: SourceDir, Access: sandbox.ReadOnly},
 			{Source: d.bin, Target: SourceDir + "/bin", Access: sandbox.Writable},

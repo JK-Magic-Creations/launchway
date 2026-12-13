@@ -54,6 +54,20 @@ func Env(network, proxyDir bool) []string {
 	}
 }
 
+// NetworkVars are the variables a step with the network may be given (Layout.NetworkEnv): a proxy, and the
+// certificates that let a client trust it.
+func NetworkVars() []string {
+	return []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR"}
+}
+
+// networkEnv is env for a step with the network, and nothing for one without.
+func networkEnv(network bool, env []string) []string {
+	if !network {
+		return nil
+	}
+	return env
+}
+
 // makeArgs is `make GATE` with the shell and make's flags fixed on the command line.
 func makeArgs(target ...string) []string {
 	return append([]string{"SHELL=/bin/sh", "MAKEFLAGS=", "--no-print-directory"}, target...)
@@ -139,7 +153,7 @@ func (r *Runner) Gate(ctx context.Context, name string) (res Result, err error) 
 
 func (r *Runner) gateSpec(d dirs, name string) (sandbox.Spec, sandbox.Overlay, error) {
 	spec := sandbox.Spec{
-		Program: "make", Args: makeArgs(name), Dir: SourceDir, Env: append(Env(NeedsNetwork(name), r.Layout.Proxy != ""), r.Env...),
+		Program: "make", Args: makeArgs(name), Dir: SourceDir, Env: append(append(Env(NeedsNetwork(name), r.Layout.Proxy != ""), r.Env...), networkEnv(NeedsNetwork(name), r.Layout.NetworkEnv)...),
 		Network: NeedsNetwork(name), Timeout: Deadline,
 		Mounts: append([]sandbox.Mount{
 			{Source: d.src, Target: SourceDir, Access: sandbox.ReadOnly},

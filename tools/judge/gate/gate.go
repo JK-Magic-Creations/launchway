@@ -98,6 +98,9 @@ type Layout struct {
 	Objects   string
 	Proxy     string
 	Database  string
+	// NetworkEnv is added to the environment of the gates that have the network: the proxy and certificate variables
+	// the judge was given (NetworkVars). A gate with no network has no use for them.
+	NetworkEnv []string
 }
 
 // Expected is one protected file as the base has it: its path and mode. Its content is in the judge's reference

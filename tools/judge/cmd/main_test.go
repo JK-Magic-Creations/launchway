@@ -29,6 +29,15 @@ func TestTheFlagsReachTheJudge(t *testing.T) {
 	if c, err = parse([]string{"-proxy", proxy, "refs/heads/main"}, &bytes.Buffer{}); err != nil || c.Proxy != proxy {
 		t.Fatalf("an existing proxy directory is kept: %+v %v", c, err)
 	}
+	c, err = parse([]string{"-network-env", "HTTPS_PROXY=http://p:3128", "-network-env", "NO_PROXY=localhost", "refs/heads/main"}, &bytes.Buffer{})
+	if err != nil || strings.Join(c.NetworkEnv, " ") != "HTTPS_PROXY=http://p:3128 NO_PROXY=localhost" {
+		t.Fatalf("the network variables: %q %v", c.NetworkEnv, err)
+	}
+	for _, bad := range []string{"GOFLAGS=-x", "HTTPS_PROXY", "LD_PRELOAD=/x.so"} {
+		if _, err = parse([]string{"-network-env", bad, "refs/heads/main"}, &bytes.Buffer{}); err == nil {
+			t.Errorf("-network-env %s was accepted", bad)
+		}
+	}
 }
 
 // A judge started outside a repository fails closed, with the judge's own line.

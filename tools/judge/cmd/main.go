@@ -10,11 +10,15 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/gate"
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/judging"
 )
 
@@ -58,6 +62,15 @@ func parse(args []string, errOut io.Writer) (judging.Config, error) {
 	fs.StringVar(&c.Archives, "archives", filepath.Join(caches, "launchway-judge", "toolchain-dl"), "the directory of official Go archives")
 	fs.StringVar(&c.Proxy, "proxy", filepath.Join(home, "go", "pkg", "mod", "cache", "download"), "the module download cache the gates read")
 	fs.StringVar(&c.Bwrap, "bwrap", "bwrap", "the bubblewrap program")
+	fs.Func("network-env", "NAME=VALUE for the steps with the network, one per flag, for "+strings.Join(gate.NetworkVars(), ", "),
+		func(v string) error {
+			name, _, ok := strings.Cut(v, "=")
+			if !ok || !slices.Contains(gate.NetworkVars(), name) {
+				return fmt.Errorf("%q: give NAME=VALUE, with NAME one of %s", v, strings.Join(gate.NetworkVars(), ", "))
+			}
+			c.NetworkEnv = append(c.NetworkEnv, v)
+			return nil
+		})
 	fs.StringVar(&c.Postgres, "postgres", "", "the root file system of the pinned PostgreSQL image, whose programs run each run's database server")
 	if err := fs.Parse(args); err != nil {
 		return judging.Config{}, err
