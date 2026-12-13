@@ -1,5 +1,5 @@
 import { type ReactNode, useId, useState } from "react";
-import { memberSession, membersAddress, useOrganizationSlug } from "../access/memberSession.ts";
+import { memberSession, membersAddress, trailAddress, useOrganizationSlug } from "../access/memberSession.ts";
 import { StepUpDialog } from "../access/StepUpDialog.tsx";
 import { useSession } from "../access/session.ts";
 import { Button } from "../kit/Button.tsx";
@@ -37,18 +37,25 @@ function NavList({
   );
 }
 
-/** The members of the Organization the person is signed in to: its address holds the Organization's slug, so the link goes to
+/** The pages of the Organization the person is signed in to: their addresses hold the Organization's slug, so a link goes to
  * the page that asks for it when this page has not learned it. */
-function MembersLink({ path }: { readonly path: string }) {
-  const to = membersAddress(useOrganizationSlug());
-  const here = path === "/organization" || /^\/o\/[^/]+\/members$/.test(path);
+function OrganizationLinks({ path }: { readonly path: string }) {
+  const known = useOrganizationSlug();
   return (
-    <li>
-      <Link to={to} current={here}>
-        <Icon name="people" />
-        <span>Members</span>
-      </Link>
-    </li>
+    <>
+      <li>
+        <Link to={membersAddress(known)} current={path === "/organization" || /^\/o\/[^/]+\/members$/.test(path)}>
+          <Icon name="people" />
+          <span>Members</span>
+        </Link>
+      </li>
+      <li>
+        <Link to={trailAddress(known)} current={/^\/o\/[^/]+\/trail$/.test(path)}>
+          <Icon name="trail" />
+          <span>Audit trail</span>
+        </Link>
+      </li>
+    </>
   );
 }
 
@@ -127,7 +134,7 @@ export function Layout({ path, children }: { readonly path: string; readonly chi
                 pages={nav.filter((p) => p.nav.section === "organization")}
                 path={path}
                 labelledBy={organizationId}
-                first={<MembersLink path={path} />}
+                first={<OrganizationLinks path={path} />}
               />
             </div>
           ) : null}

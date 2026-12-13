@@ -63,6 +63,12 @@ export function useOrganizationSlug(): string | null {
   return confirmedSlug(memberSession.useSession(), known);
 }
 
+/** trailAddress is the address of the audit trail of the Organization the person is signed in to, or of the page that asks
+ * which one it is, and then opens its trail, when this page has not learned it. */
+export function trailAddress(known: string | null): string {
+  return known === null ? "/organization?open=trail" : `/o/${known}/trail`;
+}
+
 /** membersAddress is the address of the members of the Organization the person is signed in to, or of the page that asks which
  * one it is when this page has not learned it. */
 export function membersAddress(known: string | null): string {

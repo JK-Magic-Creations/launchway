@@ -2,14 +2,16 @@ import { definePages } from "../app/define.ts";
 import { About } from "./About.tsx";
 import { Home } from "./Home.tsx";
 import { Join } from "./Join.tsx";
+import { OrganizationSignIn } from "./OrganizationSignIn.tsx";
 import { Account } from "./operator/Account.tsx";
 import { CreateOrganization } from "./operator/NewOrganization.tsx";
 import { Organization } from "./operator/Organization.tsx";
 import { Organizations } from "./operator/Organizations.tsx";
+import { Trail as InstallationTrail } from "./operator/Trail.tsx";
 import { Account as MemberAccount } from "./organization/Account.tsx";
 import { Members } from "./organization/Members.tsx";
 import { Open } from "./organization/Open.tsx";
-import { OrganizationSignIn } from "./OrganizationSignIn.tsx";
+import { Trail } from "./organization/Trail.tsx";
 import { Recover } from "./Recover.tsx";
 import { Setup } from "./Setup.tsx";
 import { SignIn } from "./SignIn.tsx";
@@ -43,6 +45,13 @@ export const pages = definePages([
   },
   { path: "/operator/organizations/:id", title: "Organization", component: Organization, access: "operator" },
   {
+    path: "/operator/trail",
+    title: "Installation trail",
+    component: InstallationTrail,
+    access: "operator",
+    nav: { label: "Installation trail", icon: "trail", order: 15, section: "operator" },
+  },
+  {
     path: "/operator/account",
     title: "Your account",
     component: Account,
@@ -51,6 +60,7 @@ export const pages = definePages([
   },
   { path: "/organization", title: "Open your Organization", component: Open, access: "member" },
   { path: "/o/:slug/members", title: "Members", component: Members, access: "member" },
+  { path: "/o/:slug/trail", title: "Audit trail", component: Trail, access: "member" },
   {
     path: "/account",
     title: "Your account",

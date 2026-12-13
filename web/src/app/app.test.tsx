@@ -83,14 +83,17 @@ describe("the registry", () => {
       "/operator/organizations",
       "/operator/organizations/new",
       "/operator/organizations/:id",
+      "/operator/trail",
       "/operator/account",
       "/organization",
       "/o/:slug/members",
+      "/o/:slug/trail",
       "/account",
     ]);
     expect(navigation.map((p) => `${p.nav.section ?? "main"} ${p.nav.label}`)).toEqual([
       "main Home",
       "operator Organizations",
+      "operator Installation trail",
       "main This installation",
       "operator Your operator account",
       "organization Your account in the Organization",
@@ -109,6 +112,7 @@ describe("the registry", () => {
       params: { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b" },
     });
     expect(pageAt("/o/acme/members")?.params).toEqual({ slug: "acme" });
+    expect(pageAt("/o/acme/trail")?.page.title).toBe("Audit trail");
     expect(pageAt("/o/acme/members/more")).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { memberSession } from "../../access/memberSession.ts";
+import { useQueryString } from "../../app/router.ts";
 import { Button } from "../../kit/Button.tsx";
 import { navigate } from "../../kit/Link.tsx";
 import { PageHeader } from "../../kit/PageHeader.tsx";
@@ -8,9 +9,11 @@ import { slugError } from "../slug.ts";
 import { roleWords } from "./words.ts";
 
 /** Open asks which Organization the person is signed in to, by its slug, when this page has not learned it: the server names the
- * Organization of a session by its id, and its pages by its slug. */
+ * Organization of a session by its id, and its pages by its slug. It then opens the page the address names (open=trail), or
+ * the members. */
 export function Open() {
   const session = memberSession.useSession();
+  const page = new URLSearchParams(useQueryString()).get("open") === "trail" ? "trail" : "members";
   const [slug, setSlug] = useState("");
   const [checked, setChecked] = useState(false);
   const bad = slugError(slug);
@@ -18,7 +21,7 @@ export function Open() {
     e.preventDefault();
     setChecked(true);
     if (bad === null) {
-      navigate(`/o/${slug}/members`);
+      navigate(`/o/${slug}/${page}`);
     }
   };
   // The frame draws this page only for a signed-in person.
