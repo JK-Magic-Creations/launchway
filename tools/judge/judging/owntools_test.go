@@ -56,10 +56,12 @@ func TestAChangeOfThePinsGetsItsOwnTools(t *testing.T) {
 		says   string
 		builds int
 	}{
-		"a tool bump":          {map[string]string{"tools/pin": "2\n"}, 3, "tools/pin", 2},
-		"a web package bump":   {map[string]string{"web/package-lock.json": "2 sum-2\n"}, 3, "web/package-lock.json", 2},
-		"a tampered lock":      {map[string]string{"web/package-lock.json": "2 sum-3\n"}, 1, "does not match its integrity", 2},
-		"no pin or lock moved": {map[string]string{"docs/x.md": "x\n"}, 3, "docs/x.md", 1},
+		"a tool bump":                      {map[string]string{"tools/pin": "2\n"}, 3, "tools/pin", 2},
+		"a web package bump":               {map[string]string{"web/package-lock.json": "2 sum-2\n"}, 3, "web/package-lock.json", 2},
+		"a tampered lock":                  {map[string]string{"web/package-lock.json": "2 sum-3\n"}, 1, "does not match its integrity", 2},
+		"no pin or lock moved":             {map[string]string{"docs/x.md": "x\n"}, 3, "docs/x.md", 1},
+		"a kernel package no tool imports": {map[string]string{"docs/x.md": "x\n", "kernel/other/k.go": "package other\n"}, 3, "docs/x.md", 1},
+		"a kernel package a tool imports":  {map[string]string{"docs/x.md": "x\n", "kernel/wait/k.go": "package wait\n"}, 3, "docs/x.md", 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cache := newCache(t)

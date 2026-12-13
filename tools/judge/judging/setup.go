@@ -107,10 +107,13 @@ func (j *judgement) toolchain(ctx context.Context) error {
 	return toolchain.Check(j.setup.goroot, j.setup.pin)
 }
 
-// toolInputs are what `make tools` builds the tool store from: the Makefile and its scripts, the pins and the gate
-// tools' sources with the kernel packages they import, the module files and the web packages' lock.
-func toolInputs() []string {
-	return []string{"Makefile", "scripts", "tools", "kernel", "go.mod", "go.sum", "web/package.json", "web/package-lock.json"}
+// ToolInputs are exactly what `make tools` builds the tool store from, as paths of the tree: the Makefile (with its
+// pins) and its scripts, tools/ (the pins and the sources of the gate tools), the kernel packages the gate tools
+// import (an architecture test holds the list to their imports), the module files and the web packages' lock. A
+// change elsewhere, in the rest of kernel/ for one, builds no new store.
+func ToolInputs() []string {
+	return []string{"Makefile", "scripts", "tools", "go.mod", "go.sum", "web/package.json", "web/package-lock.json",
+		"kernel/clock", "kernel/crypt", "kernel/data", "kernel/records/canon", "kernel/spawn", "kernel/tenancy", "kernel/wait"}
 }
 
 // cacheKey names a directory of the cache by the release and the objects the revision has at the paths.
@@ -241,7 +244,7 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 	if err = os.Mkdir(toolsMods, 0o700); err != nil {
 		return err
 	}
-	key, err := j.cacheKey(ctx, j.rulesrev, toolInputs()...)
+	key, err := j.cacheKey(ctx, j.rulesrev, ToolInputs()...)
 	if err != nil {
 		return err
 	}
@@ -280,11 +283,11 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 // checks it by content against them (go.sum and the checksum database, the lock's hashes). That store is the run's
 // alone, under its scratch directory with a module cache of its own; it is never kept, and never mixed with main's.
 func (j *judgement) ownTools(ctx context.Context) (string, error) {
-	mainKey, err := j.cacheKey(ctx, j.rulesrev, toolInputs()...)
+	mainKey, err := j.cacheKey(ctx, j.rulesrev, ToolInputs()...)
 	if err != nil {
 		return "", err
 	}
-	ownKey, err := j.cacheKey(ctx, j.head, toolInputs()...)
+	ownKey, err := j.cacheKey(ctx, j.head, ToolInputs()...)
 	if err != nil || ownKey == mainKey {
 		return j.setup.store, err
 	}

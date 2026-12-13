@@ -252,14 +252,15 @@ func TestTheKeptStoresFollowTheRepositoryNotItsPath(t *testing.T) {
 	}
 }
 
-// The gate tools are built from the kernel's packages too: a base whose kernel changed gets a new store.
-func TestAToolStoreIsKeyedByTheKernel(t *testing.T) {
+// The tool store is keyed by exactly what the gate tools are built from: a base whose kernel changed where a gate
+// tool imports gets a new store, and one whose kernel changed elsewhere keeps the store it had.
+func TestAToolStoreIsKeyedByTheKernelPackagesTheToolsImport(t *testing.T) {
 	testlib.NeedTool(t, "make")
 	cache := newCache(t)
-	repo := fixture(t, map[string]string{"kernel/k.go": "package kernel\n"})
-	for i, src := range []string{"", "package kernel\n\nconst K = 2\n"} {
-		if src != "" {
-			commit(t, repo, map[string]string{"kernel/k.go": src})
+	repo := fixture(t, map[string]string{"kernel/wait/k.go": "package wait\n", "kernel/other/k.go": "package other\n"})
+	for i, edit := range []map[string]string{nil, {"kernel/other/k.go": "package other\n\nconst K = 2\n"}, {"kernel/wait/k.go": "package wait\n\nconst K = 2\n"}} {
+		if edit != nil { // main itself changed
+			commit(t, repo, edit)
 			git(t, repo, "branch", "-f", "main", "HEAD")
 		}
 		if status, out, _ := judgeWith(t, repo, cache); status != 0 {
@@ -268,7 +269,7 @@ func TestAToolStoreIsKeyedByTheKernel(t *testing.T) {
 	}
 	stores, err := filepath.Glob(filepath.Join(cache, "repos", "*", "tools", "*"))
 	if err != nil || len(stores) != 2 {
-		t.Fatalf("got the tool stores %q, want one for each kernel: %v", stores, err)
+		t.Fatalf("got the tool stores %q, want one before and one after the change of kernel/wait: %v", stores, err)
 	}
 }
 
