@@ -31,6 +31,9 @@ type Principal = core.Principal
 // CreateParams says what Create makes.
 type CreateParams = core.CreateParams
 
+// Also is work in the transaction of a step of an Organization's life; see core.Also.
+type Also = core.Also
+
 // ListParams says which page of Organizations List returns.
 type ListParams = core.ListParams
 

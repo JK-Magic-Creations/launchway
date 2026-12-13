@@ -48,7 +48,14 @@ type CreateParams struct {
 	// By is the verified principal that asks, as the identifier the identity part gives it: a reference, never a name or an
 	// address. It is required with a Key.
 	By uuid.UUID
+	// Also, when not nil, runs in the transaction that makes the Organization, after it is made; not on a retry that finds it.
+	Also Also
 }
+
+// Also is work in the transaction of a step of an Organization's life, after the step: what must hold exactly when the step does,
+// such as a notice for the Organization's ledger or a word to the other servers. It is handed the Organization as it is after the
+// step; its error rolls the step back. It does not run when the step finds the Organization already as asked.
+type Also func(ctx context.Context, tx Tx, org Organization) error
 
 // Create makes an Organization in this cell, in the active state, and writes an entry to the installation's trail in the same
 // transaction. The slug is checked here and again by the table. The display name is not the tenancy part's: it is the customer's content, and is set sealed under the Organization's own key (package profile). With a Key a retry is safe: it returns the first
@@ -117,8 +124,10 @@ func (c *Cell) createOnce(ctx context.Context, p CreateParams) (org Organization
 				return kerr
 			}
 		}
-		org, ierr = c.organizationFrom(row)
-		return ierr
+		if org, ierr = c.organizationFrom(row); ierr != nil || p.Also == nil {
+			return ierr
+		}
+		return p.Also(ctx, tx, org)
 	})
 	if raced {
 		return Organization{}, true, nil
@@ -352,13 +361,23 @@ func listInState(ctx context.Context, q *tenancydb.Queries, state State, after u
 // Suspend stops writes to an Organization: it can still be read. Suspending a suspended Organization is not an error.
 // Errors: ErrNotFound, ErrInvalidState.
 func (c *Cell) Suspend(ctx context.Context, id uuid.UUID) (Organization, error) {
-	return c.step(ctx, reasonSuspend, id, Suspended)
+	return c.SuspendAlso(ctx, id, nil)
+}
+
+// SuspendAlso is Suspend with more work in its transaction (see Also).
+func (c *Cell) SuspendAlso(ctx context.Context, id uuid.UUID, also Also) (Organization, error) {
+	return c.stepWith(ctx, reasonSuspend, id, Suspended, nil, nil, also)
 }
 
 // Resume makes a suspended Organization active again. Resuming an active one is not an error.
 // Errors: ErrNotFound, ErrInvalidState.
 func (c *Cell) Resume(ctx context.Context, id uuid.UUID) (Organization, error) {
-	return c.step(ctx, reasonResume, id, Active)
+	return c.ResumeAlso(ctx, id, nil)
+}
+
+// ResumeAlso is Resume with more work in its transaction (see Also).
+func (c *Cell) ResumeAlso(ctx context.Context, id uuid.UUID, also Also) (Organization, error) {
+	return c.stepWith(ctx, reasonResume, id, Active, nil, nil, also)
 }
 
 // BeginDeletion starts the deletion of an Organization: it stops being served at once (ErrGone), and the sweep then removes
@@ -370,6 +389,11 @@ func (c *Cell) Resume(ctx context.Context, id uuid.UUID) (Organization, error) {
 // process: another waits for it, or for its own context. Beginning the deletion of one that is already being deleted is not
 // an error and asks nobody. Errors: ErrNotFound, ErrInvalidState, ErrDeletionRefused.
 func (c *Cell) BeginDeletion(ctx context.Context, id uuid.UUID) (Organization, error) {
+	return c.BeginDeletionAlso(ctx, id, nil)
+}
+
+// BeginDeletionAlso is BeginDeletion with more work in its transaction, after every participant agreed (see Also).
+func (c *Cell) BeginDeletionAlso(ctx context.Context, id uuid.UUID, also Also) (Organization, error) {
 	if len(c.participants) > 0 {
 		select {
 		case c.starting <- struct{}{}:
@@ -394,7 +418,7 @@ func (c *Cell) BeginDeletion(ctx context.Context, id uuid.UUID) (Organization, e
 		}
 		// The creation keys of an Organization that is going away are of no use to anyone.
 		return q.ClearCreateKeysOfOrganization(inside, id)
-	})
+	}, also)
 }
 
 // finishDeletion is the last step of the sweep: the Organization's own row goes to deleted, after every row of every walled
@@ -405,14 +429,14 @@ func (c *Cell) finishDeletion(ctx context.Context, id uuid.UUID) (Organization, 
 
 // step moves an Organization one step along the line of states.
 func (c *Cell) step(ctx context.Context, reason string, id uuid.UUID, to State) (Organization, error) {
-	return c.stepWith(ctx, reason, id, to, nil, nil)
+	return c.stepWith(ctx, reason, id, to, nil, nil, nil)
 }
 
 // stepWith is step with more work in the same transaction. The Organization's lock is taken exclusively first: the step
 // waits for the writers already running and every writer after it sees the new state. erasers, when not nil, are the names
 // of the participants of a deletion, written with the step to deleting (the table refuses them with any other).
-func (c *Cell) stepWith(ctx context.Context, reason string, id uuid.UUID, to State, erasers []string, more func(ctx context.Context, q *tenancydb.Queries, row tenancydb.KernelOrganization) error) (Organization, error) {
-	return c.change(ctx, reason, id, func(ctx context.Context, q *tenancydb.Queries) (tenancydb.KernelOrganization, error) {
+func (c *Cell) stepWith(ctx context.Context, reason string, id uuid.UUID, to State, erasers []string, more func(ctx context.Context, q *tenancydb.Queries, row tenancydb.KernelOrganization) error, also Also) (Organization, error) {
+	return c.change(ctx, reason, id, func(ctx context.Context, tx Tx, q *tenancydb.Queries) (tenancydb.KernelOrganization, error) {
 		if err := q.LockOrganizationForChange(ctx, id); err != nil {
 			return tenancydb.KernelOrganization{}, err
 		}
@@ -420,17 +444,23 @@ func (c *Cell) stepWith(ctx context.Context, reason string, id uuid.UUID, to Sta
 		if err == nil && more != nil {
 			err = more(ctx, q, row)
 		}
+		if err == nil && also != nil {
+			var o Organization
+			if o, err = c.organizationFrom(row); err == nil {
+				err = also(ctx, tx, o)
+			}
+		}
 		return row, err
 	}, func(o Organization) bool { return o.state == to })
 }
 
 // change runs one update of the Organization's row as global work. When the update found no row, a look says why: no such
 // Organization, or one in a state that does not allow it, or (when already says so) one that is already as asked.
-func (c *Cell) change(ctx context.Context, reason string, id uuid.UUID, update func(ctx context.Context, q *tenancydb.Queries) (tenancydb.KernelOrganization, error), already func(Organization) bool) (Organization, error) {
+func (c *Cell) change(ctx context.Context, reason string, id uuid.UUID, update func(ctx context.Context, tx Tx, q *tenancydb.Queries) (tenancydb.KernelOrganization, error), already func(Organization) bool) (Organization, error) {
 	var out Organization
 	err := c.global(ctx, reason, id, func(ctx context.Context, tx data.DBTX) error {
 		q := tenancydb.New(tx)
-		row, err := update(ctx, q)
+		row, err := update(ctx, tx, q)
 		if data.IsNoRows(err) {
 			row, err = q.GetOrganizationByID(ctx, id)
 			if data.IsNoRows(err) {
