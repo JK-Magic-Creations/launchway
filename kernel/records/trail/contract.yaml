@@ -1,0 +1,690 @@
+tags:
+  - name: audit
+    description: >-
+      The audit trail of an Organization, and the installation's own trail: what happened, who did it and when, as the ledger
+      recorded it. Thirteen months can be searched; older months are archived.
+x-launchway-errors:
+  trail_archived:
+    status: 422
+    title: The months asked for are archived
+    description: >-
+      The time range starts before the first month that can be searched, or the entry is older than that. Thirteen months of the trail can be searched (this month and the twelve before it); the answer gives the first moment that can be. Older months are kept in the archive and are not searched.
+  no_private_fields:
+    status: 404
+    title: The entry has no private fields
+    description: >-
+      The entry exists and was written with no private fields, so there is nothing to open.
+  private_fields_erased:
+    status: 410
+    title: The private fields were erased
+    description: >-
+      The entry had private fields and they were erased, at the request of the person they were about. The entry itself is kept, with a commitment that says nothing of what they held.
+  private_fields_unreadable:
+    status: 410
+    title: The private fields can no longer be read
+    description: >-
+      The key the private fields were sealed with was destroyed or revoked. The entry is kept and can be read; its private fields cannot, by anyone, ever again.
+paths:
+  /v1/organizations/{organization}/audit-trail:
+    get:
+      operationId: listAuditTrail
+      summary: Search the audit trail of an Organization
+      description: >-
+        Returns a page of the entries of the Organization's audit trail, newest first, with a cursor for the next page. A search
+        covers one time range of the thirteen months that can be searched (by default all of them) and at most one of kind, actor,
+        target and request. A page of a request looks at no more than two thousand entries, so it can hold fewer than asked for, or
+        none, and still have a next page. Private fields are never in the list. The read is recorded in the trail.
+      tags: [audit]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-permission: audit.read
+      x-launchway-recorded-read: true
+      x-launchway-error-codes: [invalid_cursor, not_found, trail_archived]
+      x-launchway-list:
+        sorts: [newest]
+        default-sort: newest
+        default-limit: 50
+        max-limit: 200
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/TrailLimit"
+        - $ref: "#/components/parameters/TrailSort"
+        - $ref: "#/components/parameters/TrailFrom"
+        - $ref: "#/components/parameters/TrailUntil"
+        - $ref: "#/components/parameters/TrailKind"
+        - name: actor
+          in: query
+          required: false
+          description: Only what this principal did, by its id.
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+        - name: target
+          in: query
+          required: false
+          description: Only the entries about this thing, by its id.
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+        - name: request
+          in: query
+          required: false
+          description: Only what this request wrote, by the request id the answer to it carried in X-Request-Id (or a job's id).
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9._:-]+$"
+            maxLength: 128
+      responses:
+        "200":
+          description: A page of entries, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditEntryPage"
+              example:
+                items:
+                  - id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                    time: "2027-03-04T10:15:00.123456Z"
+                    recorded_at: "2027-03-04T10:15:00.120001Z"
+                    kind: api.call
+                    outcome: succeeded
+                    actor:
+                      kind: person
+                      ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                      via: session
+                    target:
+                      kind: organization
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    operation: echo
+                    request: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+                    facts: []
+                    has_private: false
+                    sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
+                next_cursor: null
+                searchable_from: "2026-04-01T00:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/audit-trail/{entry}:
+    get:
+      operationId: getAuditTrailEntry
+      summary: Read one entry of the audit trail of an Organization
+      description: >-
+        Returns one entry of the Organization's audit trail by its id, without its private fields. An entry of another
+        Organization, or one that does not exist, is not found; one older than the months that can be searched is archived. The
+        read is recorded in the trail.
+      tags: [audit]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-permission: audit.read
+      x-launchway-recorded-read: true
+      x-launchway-error-codes: [not_found, trail_archived]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/TrailEntry"
+      responses:
+        "200":
+          description: The entry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditEntry"
+              example:
+                id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                time: "2027-03-04T10:15:00.123456Z"
+                recorded_at: "2027-03-04T10:15:00.120001Z"
+                kind: api.denied
+                outcome: denied
+                actor:
+                  kind: service
+                  ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  via: token
+                target:
+                  kind: organization
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                operation: echo
+                request: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+                facts: []
+                has_private: false
+                sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/audit-trail/{entry}/private:
+    get:
+      operationId: openAuditTrailEntryPrivate
+      summary: Open the private fields of one entry of the audit trail
+      description: >-
+        Opens and returns the private fields of one entry: the personal or customer data the entry keeps sealed apart from it.
+        They are checked against the commitment the entry keeps before they are returned. Opening needs its own permission and is
+        itself recorded in the trail, with the entry as what was read. Fields that were erased, or whose key was destroyed, can no
+        longer be opened, and each says so.
+      tags: [audit]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-permission: audit.export
+      x-launchway-recorded-read: true
+      x-launchway-error-codes: [not_found, no_private_fields, private_fields_erased, private_fields_unreadable, trail_archived]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/TrailEntry"
+      responses:
+        "200":
+          description: The private fields of the entry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPrivate"
+              example:
+                entry: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                subject: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                fields:
+                  - name: email
+                    value: someone@example.com
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/audit-kinds:
+    get:
+      operationId: listAuditKinds
+      summary: List the kinds of entry of the audit trail
+      description: >-
+        Returns every kind of entry the parts of the platform declare, with the sentence that explains it and the facts an entry
+        of it may carry: the catalogue a reader shows an entry with. It is the same for every Organization.
+      tags: [audit]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-permission: audit.read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+      responses:
+        "200":
+          description: The kinds of entry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditKinds"
+              example:
+                items:
+                  - kind: api.denied_count
+                    explain: A caller was refused an operation more times in one minute than are recorded one by one.
+                    facts:
+                      - name: count
+                        type: int
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/installation/trail:
+    get:
+      operationId: listInstallationTrail
+      summary: Search the installation's trail
+      description: >-
+        Returns a page of the installation's own trail, newest first: the work done on the installation rather than inside an
+        Organization, such as making, suspending and deleting Organizations. Only an operator may read it, and every read is itself
+        an entry of the trail. A page looks at no more than two thousand entries, so it can hold fewer than asked for, or none, and
+        still have a next page.
+      tags: [audit]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-permission: cell.read
+      x-launchway-error-codes: [invalid_cursor, forbidden, trail_archived]
+      x-launchway-list:
+        sorts: [newest]
+        default-sort: newest
+        default-limit: 50
+        max-limit: 200
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/TrailLimit"
+        - $ref: "#/components/parameters/TrailSort"
+        - $ref: "#/components/parameters/TrailFrom"
+        - $ref: "#/components/parameters/TrailUntil"
+        - $ref: "#/components/parameters/TrailKind"
+        - name: organization
+          in: query
+          required: false
+          description: Only the entries about this Organization, by its id.
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+        - name: operator
+          in: query
+          required: false
+          description: Only what this operator did, by its id.
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+      responses:
+        "200":
+          description: A page of entries, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstallationEntryPage"
+              example:
+                items:
+                  - id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                    time: "2027-03-04T10:15:00.123456Z"
+                    recorded_at: "2027-03-04T10:15:00.120001Z"
+                    cell: main
+                    kind: organization.suspend
+                    actor:
+                      kind: operator
+                      ref: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    facts:
+                      - name: operation
+                        value: suspendOrganization
+                    sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
+                next_cursor: null
+                searchable_from: "2026-04-01T00:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/installation/trail/{entry}:
+    get:
+      operationId: getInstallationTrailEntry
+      summary: Read one entry of the installation's trail
+      description: >-
+        Returns one entry of the installation's trail by its id. Only an operator may read it, and the read is itself an entry of
+        the trail.
+      tags: [audit]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-permission: cell.read
+      x-launchway-error-codes: [forbidden, not_found, trail_archived]
+      parameters:
+        - $ref: "#/components/parameters/TrailEntry"
+      responses:
+        "200":
+          description: The entry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstallationEntry"
+              example:
+                id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                time: "2027-03-04T10:15:00.123456Z"
+                recorded_at: "2027-03-04T10:15:00.120001Z"
+                cell: main
+                kind: organization.create
+                actor:
+                  kind: system
+                organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                facts: []
+                sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/installation/trail-kinds:
+    get:
+      operationId: listInstallationTrailKinds
+      summary: List the kinds of entry of the installation's trail
+      description: >-
+        Returns every kind of entry of the installation's trail, with the sentence that explains it. Only an operator may read it.
+      tags: [audit]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-permission: cell.read
+      x-launchway-error-codes: [forbidden]
+      responses:
+        "200":
+          description: The kinds of entry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditKinds"
+              example:
+                items:
+                  - kind: organization.suspend
+                    explain: "An Organization was suspended: it can be read and not changed."
+                    facts: []
+        "403":
+          $ref: "#/components/responses/Forbidden"
+components:
+  parameters:
+    TrailEntry:
+      name: entry
+      in: path
+      required: true
+      description: The id of the entry.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+    TrailLimit:
+      name: limit
+      in: query
+      required: false
+      description: The most entries a page holds, 1 to 200. The default is 50.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+    TrailSort:
+      name: sort
+      in: query
+      required: false
+      description: The order of the page. The trail is read newest first.
+      schema:
+        type: string
+        enum: [newest]
+    TrailFrom:
+      name: from
+      in: query
+      required: false
+      description: >-
+        The start of the time range, included, as the database recorded the writing transaction. The default is the first moment
+        that can be searched; a time before it is refused as archived.
+      schema:
+        type: string
+        format: date-time
+        maxLength: 40
+    TrailUntil:
+      name: until
+      in: query
+      required: false
+      description: The end of the time range, left out. The default is a day from now.
+      schema:
+        type: string
+        format: date-time
+        maxLength: 40
+    TrailKind:
+      name: kind
+      in: query
+      required: false
+      description: Only the entries of this kind (see the catalogue of kinds).
+      schema:
+        type: string
+        pattern: "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){1,4}$"
+        maxLength: 100
+  schemas:
+    AuditEntryPage:
+      type: object
+      description: A page of the audit trail of an Organization, newest first.
+      additionalProperties: false
+      required: [items, next_cursor, searchable_from]
+      properties:
+        items:
+          type: array
+          description: The entries of the page.
+          items:
+            $ref: "#/components/schemas/AuditEntry"
+        next_cursor:
+          type: [string, "null"]
+          description: The cursor of the next page, or null on the last page.
+        searchable_from:
+          type: string
+          format: date-time
+          description: The first moment that can be searched now; the months before it are archived.
+    AuditEntry:
+      type: object
+      description: >-
+        One entry of the audit trail: what happened, to what, who did it, through which call and when, with the facts its kind
+        declares. Private fields are never part of it; has_private says whether it has any.
+      additionalProperties: false
+      required: [id, time, recorded_at, kind, outcome, actor, target, facts, has_private, sum]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the entry. Ids grow with time.
+        time:
+          type: string
+          format: date-time
+          description: When it happened, by the clock of the server that wrote it.
+        recorded_at:
+          type: string
+          format: date-time
+          description: When the transaction that wrote it began, by the database's clock. Time ranges are on this time.
+        kind:
+          type: string
+          description: The kind of entry (see the catalogue of kinds).
+        outcome:
+          type: string
+          enum: [succeeded, denied, failed]
+          description: How it ended.
+        actor:
+          $ref: "#/components/schemas/AuditActor"
+        target:
+          $ref: "#/components/schemas/AuditTarget"
+        operation:
+          type: string
+          description: The operation of the call that wrote it, when a call did.
+        request:
+          type: string
+          description: The id of the request (or of the job) that wrote it, when there was one.
+        facts:
+          type: array
+          description: The facts the kind declares, by name.
+          items:
+            $ref: "#/components/schemas/AuditFact"
+        has_private:
+          type: boolean
+          description: Whether the entry was written with private fields, which are opened by a separate operation.
+        sum:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: The SHA-256 of the entry in its canonical form, in hexadecimal.
+    AuditActor:
+      type: object
+      description: Who acted, by opaque ids, never by name. A person's id stays the same after the person is erased, and names no one.
+      additionalProperties: false
+      required: [kind, via]
+      properties:
+        kind:
+          type: string
+          enum: [person, service, station, agent, system, operator, vendor]
+          description: What kind of party acted.
+        ref:
+          type: string
+          format: uuid
+          description: The id of the principal; left out for the system.
+        on_behalf_of:
+          type: string
+          format: uuid
+          description: The person an agent or a service acted for, when there was one.
+        via:
+          type: string
+          description: How the actor came in, such as session, token or job.
+        token:
+          type: string
+          format: uuid
+          description: The id of the credential that was used, never its value.
+    AuditTarget:
+      type: object
+      description: What the entry is about.
+      additionalProperties: false
+      required: [kind, id]
+      properties:
+        kind:
+          type: string
+          description: The kind of thing.
+        id:
+          type: string
+          format: uuid
+          description: Its id.
+    AuditFact:
+      type: object
+      description: One fact of an entry.
+      additionalProperties: false
+      required: [name, value]
+      properties:
+        name:
+          type: string
+          description: The name the kind declares.
+        value:
+          description: The value, of the type the kind declares (an id or a time is a string).
+          oneOf:
+            - type: string
+            - type: integer
+            - type: boolean
+    AuditPrivate:
+      type: object
+      description: The private fields of one entry, opened.
+      additionalProperties: false
+      required: [entry, subject, fields]
+      properties:
+        entry:
+          type: string
+          format: uuid
+          description: The id of the entry.
+        subject:
+          type: [string, "null"]
+          description: The id of the person the fields are about, when the writer said; null otherwise.
+        fields:
+          type: array
+          description: The fields, by name.
+          items:
+            $ref: "#/components/schemas/AuditFact"
+    AuditKinds:
+      type: object
+      description: The catalogue of kinds of entry.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The kinds, in order of their names.
+          items:
+            $ref: "#/components/schemas/AuditKind"
+    AuditKind:
+      type: object
+      description: One kind of entry.
+      additionalProperties: false
+      required: [kind, explain, facts]
+      properties:
+        kind:
+          type: string
+          description: The name of the kind.
+        explain:
+          type: string
+          description: One sentence that says what an entry of the kind records.
+        facts:
+          type: array
+          description: The facts an entry of the kind may carry.
+          items:
+            $ref: "#/components/schemas/AuditFactSpec"
+    AuditFactSpec:
+      type: object
+      description: One fact a kind declares.
+      additionalProperties: false
+      required: [name, type]
+      properties:
+        name:
+          type: string
+          description: The name of the fact.
+        type:
+          type: string
+          enum: [string, int, bool, uuid, time]
+          description: The type of its value.
+    InstallationEntryPage:
+      type: object
+      description: A page of the installation's trail, newest first.
+      additionalProperties: false
+      required: [items, next_cursor, searchable_from]
+      properties:
+        items:
+          type: array
+          description: The entries of the page.
+          items:
+            $ref: "#/components/schemas/InstallationEntry"
+        next_cursor:
+          type: [string, "null"]
+          description: The cursor of the next page, or null on the last page.
+        searchable_from:
+          type: string
+          format: date-time
+          description: The first moment that can be searched now; the months before it are archived.
+    InstallationEntry:
+      type: object
+      description: One entry of the installation's trail.
+      additionalProperties: false
+      required: [id, time, recorded_at, cell, kind, actor, facts, sum]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the entry.
+        time:
+          type: string
+          format: date-time
+          description: When it happened, by the clock of the server that wrote it.
+        recorded_at:
+          type: string
+          format: date-time
+          description: When the transaction that wrote it began, by the database's clock.
+        cell:
+          type: string
+          description: The cell that did the work.
+        kind:
+          type: string
+          description: The kind of entry (see the catalogue of the installation's kinds).
+        actor:
+          $ref: "#/components/schemas/InstallationActor"
+        organization:
+          type: string
+          format: uuid
+          description: The Organization the work was about, when it was about one.
+        facts:
+          type: array
+          description: The facts of the entry, by name.
+          items:
+            $ref: "#/components/schemas/AuditFact"
+        sum:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: The SHA-256 of the entry in its canonical form, in hexadecimal.
+    InstallationActor:
+      type: object
+      description: Who did the work on the installation.
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [system, operator]
+          description: The system itself, or an operator.
+        ref:
+          type: string
+          format: uuid
+          description: The operator's id; left out for the system.

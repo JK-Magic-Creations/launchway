@@ -28,6 +28,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/profile"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/trail"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
@@ -155,7 +156,9 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 	return authn, authz
 }
 
-func modules() []api.Module { return []api.Module{ping.Module{}} }
+// modules are the modules the server serves, the trail made from the parts given; with none (to print the contract) the trail
+// is its zero value, which carries its contract and serves nothing.
+func modules(trailModule trail.Module) []api.Module { return []api.Module{ping.Module{}, trailModule} }
 
 // run is the whole program; it returns the exit code. ctx ends when the server is told to stop; base outlives it, and the
 // shutdown (which must run after ctx has ended) is bounded from base.
@@ -240,14 +243,19 @@ func fail(errOut io.Writer, msg string, err error) int {
 // fragments are the contract's fragments besides the core: the modules', the identity part's and the operators' Organizations.
 func fragments() []contract.Fragment {
 	frags := []contract.Fragment{}
-	for _, m := range modules() {
+	for _, m := range modules(trail.Module{}) {
 		frags = append(frags, m.Contract())
 	}
 	return append(frags, access.Fragment(), orgs.Fragment())
 }
 
+// servedContract is the contract the server serves: the core and the fragments.
+func servedContract() (*contract.Document, error) {
+	return contract.Merge(api.CoreContract(), fragments()...)
+}
+
 func printContract(out, errOut io.Writer) int {
-	doc, err := contract.Merge(api.CoreContract(), fragments()...)
+	doc, err := servedContract()
 	if err != nil {
 		return fail(errOut, "server: contract", err)
 	}
@@ -307,6 +315,7 @@ type parts struct {
 	ring   crypt.KeyProvider
 	keyRef crypt.KeyRef
 	rec    *records.Recorder
+	reg    *entry.Registry
 	queue  *operate.Queue
 	blob   *blob.Service
 	access *access.Service
@@ -376,13 +385,13 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, queue: queue, blob: svc, access: ids, orgs: ops}, nil
+	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, reg: reg, queue: queue, blob: svc, access: ids, orgs: ops}, nil
 }
 
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
 // of permissions, and the operators' part on Organizations on it.
 func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder) (*access.Service, *orgs.Service, error) {
-	doc, err := contract.Merge(api.CoreContract(), fragments()...)
+	doc, err := servedContract()
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
@@ -482,9 +491,13 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	}
 	stop := &stopping{}
 	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
+	trailModule, err := trailOf(p)
+	if err != nil {
+		return err
+	}
 	authn, authz := w.hooks(p.access)
 	srv, err := api.NewServer(base, api.Config{
-		Modules: append(modules(), p.orgs), Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
+		Modules: append(modules(trailModule), p.orgs), Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web,
 		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted,
 	})
@@ -552,6 +565,17 @@ func canListen(addr string) func(context.Context) error {
 		}
 		return ln.Close()
 	}
+}
+
+// trailOf is the module of the trail, made from the parts: the catalogue of the installation's kinds is the tenancy part's, the job
+// queue's and one for each global route of the contract that changes something.
+func trailOf(p *parts) (trail.Module, error) {
+	doc, err := servedContract()
+	if err != nil {
+		return trail.Module{}, fmt.Errorf("the contract: %w", err)
+	}
+	kinds := append(append(tenancy.TrailKinds(), operate.TrailKinds()...), api.GlobalKinds(doc)...)
+	return trail.New(trail.Config{Registry: p.reg, Opener: p.keys, Installation: p.cell, InstallationKinds: kinds})
 }
 
 // checkHorizon checks the months ahead of the ledger once more and reports a warning or a refusal: the server keeps serving,
