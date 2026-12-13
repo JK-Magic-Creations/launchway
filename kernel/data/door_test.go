@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -261,5 +262,41 @@ func TestATransactionNeedsACheckOrTheUnboundOption(t *testing.T) {
 	}
 	if err := pool.InTx(t.Context(), data.TxOptions{Unbound: true}, noop); err != nil {
 		t.Errorf("unbound: %v", err)
+	}
+}
+
+// A transaction opened with a longest duration carries it as transaction_timeout, and one opened without carries none.
+func TestMaxDurationIsSetAsTheTransactionTimeout(t *testing.T) {
+	pool := openPool(t, data.Config{})
+	for _, c := range []struct {
+		most time.Duration
+		want string
+	}{{0, "0"}, {5 * time.Second, "5s"}} {
+		err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, MaxDuration: c.most}, func(ctx context.Context, tx data.DBTX) error {
+			var v string
+			if e := tx.QueryRow(ctx, "SELECT current_setting('transaction_timeout')").Scan(&v); e != nil {
+				return e
+			}
+			if v != c.want {
+				t.Errorf("with MaxDuration %s transaction_timeout is %s, want %s", c.most, v, c.want)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A transaction that lasts longer than its MaxDuration is ended by the database and reported as ErrTransactionTimeout, and
+// nothing of it is committed.
+func TestATransactionLongerThanItsMaxDurationIsEnded(t *testing.T) {
+	pool := openPool(t, data.Config{})
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, MaxDuration: 100 * time.Millisecond}, func(ctx context.Context, tx data.DBTX) error {
+		_, e := tx.Exec(ctx, "select pg_sleep(2)")
+		return e
+	})
+	if !errors.Is(err, data.ErrTransactionTimeout) {
+		t.Fatalf("a transaction past its longest duration ended with %v, want ErrTransactionTimeout", err)
 	}
 }

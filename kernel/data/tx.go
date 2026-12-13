@@ -78,6 +78,10 @@ type TxOptions struct {
 	// forgetting it. An architecture rule allows this field only in the migration runner, the migration check, the
 	// test helpers and the tenancy part's core; everything else goes through the tenancy part, which sets Check.
 	Unbound bool
+	// MaxDuration, when more than zero, is the longest the transaction may last from its first statement: the database ends
+	// the session that holds it longer (transaction_timeout), whatever the transaction waits for. A part whose readers rely on
+	// a bound on how long a writer's transaction lasts (the access feed) asks for it; it is a whole number of milliseconds.
+	MaxDuration time.Duration
 }
 
 func (o TxOptions) reruns() int { return max(o.RerunUpTo, 0) }
@@ -173,7 +177,7 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 	// The limits are set again inside the transaction, so a connection that was handed to us by a pooling proxy, or
 	// changed by an earlier user, runs under them anyway. The same statement reads the Organization setting: a
 	// connection that still carries a binding was changed outside a transaction and is not used.
-	if err = p.limits.apply(ctx, tx); err != nil {
+	if err = p.limits.apply(ctx, tx, opts.MaxDuration); err != nil {
 		return err
 	}
 	if err = fn(ctx, h); err != nil {

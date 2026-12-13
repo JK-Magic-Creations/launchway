@@ -22,6 +22,9 @@ var (
 	// ErrIdleInTransaction means the transaction sat idle longer than the idle-in-transaction timeout and the
 	// database ended it.
 	ErrIdleInTransaction = errors.New("data: idle in transaction too long")
+	// ErrTransactionTimeout means the transaction lasted longer than the TxOptions.MaxDuration it was opened with and the
+	// database ended it: nothing of it was committed.
+	ErrTransactionTimeout = errors.New("data: the transaction lasted longer than it may")
 	// ErrStatementRunning means a statement (rows left open, or work in another goroutine) was still running when the function
 	// returned. Nothing is committed: the connection is abandoned and the database rolls the transaction back. It is a bug of
 	// the caller, which must end every statement before it returns.
@@ -59,6 +62,7 @@ const (
 	codeQueryCanceled = "57014"
 	codeLockTimeout   = "55P03"
 	codeIdleInTx      = "25P03"
+	codeTxTimeout     = "25P04"
 	codeReadOnly      = "25006"
 )
 
@@ -105,6 +109,8 @@ func classify(ctx context.Context, err error) error {
 		return fmt.Errorf("%w: %w", ErrLockTimeout, err)
 	case codeIdleInTx:
 		return fmt.Errorf("%w: %w", ErrIdleInTransaction, err)
+	case codeTxTimeout:
+		return fmt.Errorf("%w: %w", ErrTransactionTimeout, err)
 	case codeReadOnly:
 		return fmt.Errorf("%w: %w", ErrReadOnly, err)
 	}

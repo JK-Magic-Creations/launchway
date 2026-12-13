@@ -94,6 +94,10 @@ stateDiagram-v2
 
 `TxOptions.Isolation` is `ReadCommitted` (default), `RepeatableRead` or `Serializable`. At `Serializable` a function can read, decide and write without locks, and the database fails one of two conflicting transactions with `40001`. `TxOptions.ReadOnly` sets the access mode of the transaction, so the database refuses a write with `25006`, reported as `ErrReadOnly`.
 
+### Longest duration
+
+`TxOptions.MaxDuration`, when above zero, is set as `transaction_timeout` by the first statement of the transaction (the same one that sets the other limits), so the database ends a transaction that lasts longer, whatever it waits for, and `InTx` reports it as `ErrTransactionTimeout` (`25P04`). Nothing of it is committed. A part whose readers rely on how long a writer's transaction can last asks for it; the access feed is the first (see [Identity and access](../access/index.md)).
+
 ### Abandoned statements
 
 The handle counts the statements that are running (`busy`). When a function returns, or its caller gives up, while `busy` is above zero, `giveUp` seals the handle (`seal`), so no later statement starts, and takes the connection out of the pool (`abandon`). Nothing is sent on that connection: a commit or rollback would race the running statement inside the driver. The connection is closed when the last running statement ends, or after `AbandonGrace` (default `abandonGrace`, 30 s) whatever is running, and the server rolls back what the closed connection left open. A function that returns nil with a statement running returns `ErrStatementRunning` and commits nothing.

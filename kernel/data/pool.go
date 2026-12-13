@@ -113,12 +113,12 @@ type limits struct{ statement, lock, idle string }
 // the tenancy part all use this one name; a test ties the migration text to it.
 const OrgSetting = "launchway.org"
 
-// apply sets the timeouts for the rest of the transaction and, in the same round trip, reads the Organization setting:
+// apply sets the timeouts for the rest of the transaction (with transaction_timeout, most; zero is none) and, in the same round trip, reads the Organization setting:
 // it must be empty, or the connection carries a binding from outside a transaction.
-func (l limits) apply(ctx context.Context, tx pgx.Tx) error {
+func (l limits) apply(ctx context.Context, tx pgx.Tx, most time.Duration) error {
 	var bound string
-	err := tx.QueryRow(ctx, "SELECT set_config('statement_timeout', $1, true) || set_config('lock_timeout', $2, true) || set_config('idle_in_transaction_session_timeout', $3, true), coalesce(current_setting($4, true), '')",
-		l.statement, l.lock, l.idle, OrgSetting).Scan(new(string), &bound)
+	err := tx.QueryRow(ctx, "SELECT set_config('statement_timeout', $1, true) || set_config('lock_timeout', $2, true) || set_config('idle_in_transaction_session_timeout', $3, true) || set_config('transaction_timeout', $5, true), coalesce(current_setting($4, true), '')",
+		l.statement, l.lock, l.idle, OrgSetting, strconv.FormatInt(max(most.Milliseconds(), 0), 10)).Scan(new(string), &bound)
 	if err != nil {
 		return err
 	}
