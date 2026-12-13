@@ -245,7 +245,10 @@ DELETE FROM kernel.blob_holds WHERE org_id = @org_id AND object_id = @object_id;
 
 -- name: MarkErasing :execrows
 -- Notes that the erasure of the Organization has begun and when it is due; it changes a row the first time only, so the caller can tell.
-UPDATE kernel.blob_quota_totals SET erasing_at = @now::timestamptz, erase_due_at = @due::timestamptz WHERE org_id = @org_id AND erasing_at IS NULL;
+-- The time is the database's own unless a test gives one, so every server judges the erasure by the same clock.
+UPDATE kernel.blob_quota_totals SET erasing_at = coalesce(sqlc.narg('now')::timestamptz, now()),
+    erase_due_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @deadline_ms::bigint
+WHERE org_id = @org_id AND erasing_at IS NULL;
 
 -- name: AnyActiveHold :one
 -- Ordered by id so that the index of active holds (org_id, id) serves it however many holds the Organization has.
@@ -306,8 +309,12 @@ UNION ALL
 SELECT s.id FROM kernel.blob_sessions s WHERE s.org_id = @org_id AND s.id = ANY(sqlc.arg(ids)::uuid[]);
 
 -- name: ErasureDue :one
--- When the erasure of the Organization began and when it must be finished by; empty when it is not being erased.
-SELECT t.erasing_at, t.erase_due_at FROM kernel.blob_quota_totals t WHERE t.org_id = @org_id;
+-- Whether the erasure fence has passed since the erasure of the Organization began, and whether its deadline has, judged in one
+-- statement by one clock: the database's own unless a test gives one. No row when the Organization never had its quota made.
+SELECT t.erase_due_at,
+       coalesce(t.erasing_at + interval '1 millisecond' * @fence_ms::bigint <= coalesce(sqlc.narg('now')::timestamptz, now()), false)::bool AS fenced,
+       coalesce(t.erase_due_at < coalesce(sqlc.narg('now')::timestamptz, now()), false)::bool AS overdue
+FROM kernel.blob_quota_totals t WHERE t.org_id = @org_id;
 
 -- name: IsSuspended :one
 -- Whether a platform hold is active: the Organization may be read and not written. Ordered by id so the index of platform holds serves it.

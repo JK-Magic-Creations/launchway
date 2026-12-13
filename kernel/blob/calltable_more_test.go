@@ -90,7 +90,7 @@ func moreCallsA() []call.Call[blobdb.Queries] {
 				return q.HasCacheDependents(ctx, p)
 			}),
 		rowsCall("MarkErasing", func(v call.Values) blobdb.MarkErasingParams {
-			return blobdb.MarkErasingParams{OrgID: v.OrgID(), Now: at, Due: at}
+			return blobdb.MarkErasingParams{OrgID: v.OrgID(), Now: &at, DeadlineMs: 1000}
 		},
 			func(d *[]string, p blobdb.MarkErasingParams) { call.ID(d, p.OrgID) },
 			func(ctx context.Context, q *blobdb.Queries, p blobdb.MarkErasingParams) (int64, error) {

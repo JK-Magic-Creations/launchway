@@ -262,7 +262,8 @@ func (p *prober) clock(now func() time.Time, grantTTL time.Duration) {
 		return
 	}
 	p.report.ClockSkew = at.Sub(now())
-	if bound := max(grantTTL/10, time.Second); p.report.ClockSkew > bound || -p.report.ClockSkew > bound {
+	// A tenth of the URL lifetime, at most MaxStoreSkew (the lifetime is at most MaxGrantTTL), which the erasure fence allows for.
+	if bound := min(max(grantTTL/10, time.Second), MaxStoreSkew); p.report.ClockSkew > bound || -p.report.ClockSkew > bound {
 		p.fail("the store's clock is %v from ours, more than a tenth (%v) of the URL lifetime %v", p.report.ClockSkew, bound, grantTTL)
 	}
 }

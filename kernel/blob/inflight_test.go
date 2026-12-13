@@ -3,6 +3,7 @@ package blob_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store/filesystem"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
@@ -49,9 +51,9 @@ func TestAStoreWriteInFlightWhenTheDeletionBeginsIsErasedAfterTheFence(t *testin
 		late.Store = fsys
 		return late
 	}})
-	// With the default limits the fence is the completion of a 1 TiB object (30 seconds and 30 seconds for each of 1025 GiB) and a
-	// minute: what the documentation states.
-	if got, want := w.Svc.ErasureFence(), 8*time.Hour+34*time.Minute; got != want {
+	// With the default limits the fence is the completion of a 1 TiB object (30 seconds and 30 seconds for each of 1025 GiB) and
+	// seven minutes for the clocks (the six a store's may be off by, and one for a server's): what the documentation states.
+	if got, want := w.Svc.ErasureFence(), 8*time.Hour+40*time.Minute; got != want {
 		t.Errorf("the erasure fence with the defaults is %v, want %v", got, want)
 	}
 	ctx := w.Ctx()
@@ -169,5 +171,49 @@ func TestASignedUrlUsedAfterTheErasureBeganIsRefused(t *testing.T) {
 	}
 	if n := w.Fake.OpenUploads(); n != 0 {
 		t.Errorf("%d uploads are open at the store", n)
+	}
+}
+
+// The fence is judged by one clock, the database's, against the start of the erasure the database wrote: a server whose own clock
+// is far ahead does not say the erasure is done before the fence, so a write still in flight cannot be left behind.
+func TestAServerWhoseClockIsAheadDoesNotEndTheErasureBeforeTheFence(t *testing.T) {
+	w := buildWorld(t, worldOptions{DatabaseClock: true})
+	scope := w.NewOrg("skewed")
+	fillOrg(t, w, scope)
+	id := scope.Organization().ID()
+	if _, err := w.Cell.BeginDeletion(w.Op(), id); err != nil {
+		t.Fatal(err)
+	}
+	first, err := w.Cell.Sweep(w.Op(), id, admin.SweepOptions{})
+	if err != nil || first.Done {
+		t.Fatalf("the first sweep: %+v, %v", first, err)
+	}
+	// Another server, whose clock is a fence and an hour ahead of the one that began the erasure, sweeps next.
+	ahead := clock.NewFake(w.Clock.Now().Add(w.Svc.ErasureFence() + time.Hour))
+	cfg := w.validConfig()
+	cfg.Clock, cfg.Kinds = ahead, shortUndoKinds()
+	other, err := blob.New(&cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Svc = other
+	for range 3 {
+		res, err := w.Cell.Sweep(w.Op(), id, admin.SweepOptions{})
+		if err != nil || res.Done {
+			t.Fatalf("a server whose clock is ahead swept the Organization: %+v, %v", res, err)
+		}
+	}
+}
+
+// The erasure deadline must be past the fence: a part whose deadline would come before the last pass does not start.
+func TestThePartDoesNotStartWithAnErasureDeadlineNotPastTheFence(t *testing.T) {
+	w := buildWorld(t, worldOptions{NoCheck: true})
+	fence := w.Svc.ErasureFence()
+	for deadline, ok := range map[time.Duration]bool{fence: false, fence - time.Minute: false, fence + time.Millisecond: true} {
+		cfg := w.validConfig()
+		cfg.ErasureDeadline = deadline
+		if _, err := blob.New(&cfg); ok != (err == nil) || err != nil && !errors.Is(err, blob.ErrInvalid) {
+			t.Errorf("an erasure deadline of %v against a fence of %v: %v", deadline, fence, err)
+		}
 	}
 }

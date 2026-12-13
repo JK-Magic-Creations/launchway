@@ -45,9 +45,10 @@ func New(cfg *Config) (*Service, error) {
 
 // ErasureFence is how long after the erasure of an Organization begins a store write that began before it can still land under its
 // prefix: the longer of a part sent by a signed URL issued just before (MaxGrantTTL and Config.PartTimeout) and the completion of an
-// object of Config.MaxObjectSize (Config.StoreTimeout and Config.CompletePerGiB for each gibibyte), and a minute for the clocks. Erase is
-// done only after a pass over every store made this long after the erasure began finds nothing. With the defaults it is 8 hours
-// and 34 minutes; Config.ErasureDeadline must exceed it.
+// object of Config.MaxObjectSize (Config.StoreTimeout and Config.CompletePerGiB for each gibibyte), and a margin for the clocks:
+// MaxStoreSkew, the store skew the self-check accepts, and a minute for a server against the database. Erase is done only after a
+// pass over every store made this long after the erasure began finds nothing, judged by the database's clock. With the defaults it
+// is 8 hours and 40 minutes; Config.ErasureDeadline must exceed it.
 func (s *Service) ErasureFence() time.Duration { return s.cfg.erasureFence() }
 
 // now is the part's time.

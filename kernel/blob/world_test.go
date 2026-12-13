@@ -71,6 +71,8 @@ type worldOptions struct {
 	PoolSize wall.Pool
 	// NoContentScopes leaves the authority over content scopes out of the part's configuration.
 	NoContentScopes bool
+	// DatabaseClock leaves ErasureClock unset, so the erasure is judged by the database's clock; otherwise it is the world's clock.
+	DatabaseClock bool
 }
 
 // testWorld is a cell, a service on top of it, the stores and two Organizations.
@@ -232,6 +234,9 @@ func (w *testWorld) makeService(stores *blob.Stores, o worldOptions) {
 	t.Helper()
 	reg := operate.NewRegistry()
 	cfg := blob.Config{Stores: stores, Cell: w.Cell, Recorder: w.Ledger, Clock: w.Clock, MinPartSize: MinPart, PartSize: MinPart * 4}
+	if !o.DatabaseClock {
+		cfg.ErasureClock = w.Clock
+	}
 	if !o.NoKeys {
 		cfg.Keys = w.Keys
 	}

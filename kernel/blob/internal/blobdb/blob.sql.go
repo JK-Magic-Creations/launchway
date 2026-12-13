@@ -406,19 +406,30 @@ func (q *Queries) EraseSession(ctx context.Context, arg EraseSessionParams) (int
 }
 
 const erasureDue = `-- name: ErasureDue :one
-SELECT t.erasing_at, t.erase_due_at FROM kernel.blob_quota_totals t WHERE t.org_id = $1
+SELECT t.erase_due_at,
+       coalesce(t.erasing_at + interval '1 millisecond' * $1::bigint <= coalesce($2::timestamptz, now()), false)::bool AS fenced,
+       coalesce(t.erase_due_at < coalesce($2::timestamptz, now()), false)::bool AS overdue
+FROM kernel.blob_quota_totals t WHERE t.org_id = $3
 `
 
-type ErasureDueRow struct {
-	ErasingAt  *time.Time
-	EraseDueAt *time.Time
+type ErasureDueParams struct {
+	FenceMs int64
+	Now     *time.Time
+	OrgID   uuid.UUID
 }
 
-// When the erasure of the Organization began and when it must be finished by; empty when it is not being erased.
-func (q *Queries) ErasureDue(ctx context.Context, orgID uuid.UUID) (ErasureDueRow, error) {
-	row := q.db.QueryRow(ctx, erasureDue, orgID)
+type ErasureDueRow struct {
+	EraseDueAt *time.Time
+	Fenced     bool
+	Overdue    bool
+}
+
+// Whether the erasure fence has passed since the erasure of the Organization began, and whether its deadline has, judged in one
+// statement by one clock: the database's own unless a test gives one. No row when the Organization never had its quota made.
+func (q *Queries) ErasureDue(ctx context.Context, arg ErasureDueParams) (ErasureDueRow, error) {
+	row := q.db.QueryRow(ctx, erasureDue, arg.FenceMs, arg.Now, arg.OrgID)
 	var i ErasureDueRow
-	err := row.Scan(&i.ErasingAt, &i.EraseDueAt)
+	err := row.Scan(&i.EraseDueAt, &i.Fenced, &i.Overdue)
 	return i, err
 }
 
@@ -1260,18 +1271,21 @@ func (q *Queries) LockObjectShared(ctx context.Context, arg LockObjectSharedPara
 }
 
 const markErasing = `-- name: MarkErasing :execrows
-UPDATE kernel.blob_quota_totals SET erasing_at = $1::timestamptz, erase_due_at = $2::timestamptz WHERE org_id = $3 AND erasing_at IS NULL
+UPDATE kernel.blob_quota_totals SET erasing_at = coalesce($1::timestamptz, now()),
+    erase_due_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint
+WHERE org_id = $3 AND erasing_at IS NULL
 `
 
 type MarkErasingParams struct {
-	Now   time.Time
-	Due   time.Time
-	OrgID uuid.UUID
+	Now        *time.Time
+	DeadlineMs int64
+	OrgID      uuid.UUID
 }
 
 // Notes that the erasure of the Organization has begun and when it is due; it changes a row the first time only, so the caller can tell.
+// The time is the database's own unless a test gives one, so every server judges the erasure by the same clock.
 func (q *Queries) MarkErasing(ctx context.Context, arg MarkErasingParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markErasing, arg.Now, arg.Due, arg.OrgID)
+	result, err := q.db.Exec(ctx, markErasing, arg.Now, arg.DeadlineMs, arg.OrgID)
 	if err != nil {
 		return 0, err
 	}

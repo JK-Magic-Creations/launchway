@@ -25,7 +25,9 @@ func policyCalls() []call.Call[blobdb.Queries] {
 func erasureCalls() []call.Call[blobdb.Queries] {
 	at := callTime()
 	return []call.Call[blobdb.Queries]{
-		oneCall("ErasureDue", func(v call.Values) uuid.UUID { return v.OrgID() }, orgOnly,
+		oneCall("ErasureDue", func(v call.Values) blobdb.ErasureDueParams {
+			return blobdb.ErasureDueParams{OrgID: v.OrgID(), Now: &at, FenceMs: 1000}
+		}, func(d *[]string, p blobdb.ErasureDueParams) { call.ID(d, p.OrgID) },
 			viaQ((*blobdb.Queries).ErasureDue)),
 		oneCall("IsSuspended", func(v call.Values) uuid.UUID { return v.OrgID() }, orgOnly,
 			viaQ((*blobdb.Queries).IsSuspended)),

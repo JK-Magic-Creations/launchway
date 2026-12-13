@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -65,11 +66,21 @@ func (s *Service) erase(ctx context.Context, e *tenancy.Erasure) (bool, error) {
 	return false, nil
 }
 
+// erasureNow is the time the erasure is judged by: nil, so the database's own clock decides, unless a test set ErasureClock. The
+// start of the erasure is written and the fence and the deadline are compared with it by that one clock, in a statement, so two
+// servers whose clocks disagree still agree on when the fence has passed.
+func (s *Service) erasureNow() *time.Time {
+	if s.cfg.ErasureClock == nil {
+		return nil
+	}
+	t := s.cfg.ErasureClock.Now()
+	return &t
+}
+
 // noteErasureBegun records, the first time, that the erasure began and the deadline by which the bytes must be gone.
 func (s *Service) noteErasureBegun(ctx context.Context, e *tenancy.Erasure) error {
 	return e.InOrg(ctx, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		now := s.now()
-		_, err := blobdb.New(tx).MarkErasing(ctx, blobdb.MarkErasingParams{OrgID: e.Organization(), Now: now, Due: now.Add(s.cfg.ErasureDeadline)})
+		_, err := blobdb.New(tx).MarkErasing(ctx, blobdb.MarkErasingParams{OrgID: e.Organization(), Now: s.erasureNow(), DeadlineMs: s.cfg.ErasureDeadline.Milliseconds()})
 		return err
 	})
 }
@@ -91,7 +102,7 @@ func (s *Service) reportOverdueErasure(ctx context.Context, e *tenancy.Erasure) 
 	fenced := false
 	err := e.InOrg(ctx, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		q := blobdb.New(tx)
-		row, err := q.ErasureDue(ctx, e.Organization())
+		row, err := q.ErasureDue(ctx, blobdb.ErasureDueParams{OrgID: e.Organization(), Now: s.erasureNow(), FenceMs: s.cfg.erasureFence().Milliseconds()})
 		if tenancy.IsNoRows(err) {
 			fenced = true // no quota, so no session and no write was ever in flight
 			return nil
@@ -99,10 +110,9 @@ func (s *Service) reportOverdueErasure(ctx context.Context, e *tenancy.Erasure) 
 		if err != nil {
 			return err
 		}
-		now := s.now()
-		fenced = row.ErasingAt != nil && !now.Before(row.ErasingAt.Add(s.cfg.erasureFence()))
+		fenced = row.Fenced
 		due := row.EraseDueAt
-		if due == nil || !now.After(*due) {
+		if due == nil || !row.Overdue {
 			return nil
 		}
 		done, err := s.erasedIn(ctx, q, e.Organization())

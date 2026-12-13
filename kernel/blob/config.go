@@ -48,6 +48,10 @@ type Config struct {
 	Queue Enqueuer
 	// Clock is the part's clock: the times written to the tables, the lifetime of a URL and of a session. Required.
 	Clock clock.Clock
+	// ErasureClock, when set, is the time the erasure of a deleted Organization is judged by: when it began, its fence and its
+	// deadline. It is for tests, which move time by hand. Left nil, the database's own clock decides, in the statement that
+	// compares, so servers whose clocks disagree still agree on when the fence has passed.
+	ErasureClock clock.Clock
 	// Kinds are the declarations; empty means DefaultKinds.
 	Kinds []KindDecl
 	// PartSize is the part size of an upload that does not choose; zero means DefaultPartSize.
@@ -200,15 +204,24 @@ func (c *Config) validateLimits() error {
 
 var errNilConfig = errors.New("blob: nil configuration")
 
-// fenceMargin is added to the longest store write the part can have started, for the clocks of the servers and the store.
-const fenceMargin = time.Minute
+// MaxStoreSkew is the most a store's clock may be from ours and still pass its self-check: a tenth of the longest URL lifetime. A
+// signed URL is judged by the store's clock, so a URL can be honoured that much after our clock says it expired.
+const MaxStoreSkew = MaxGrantTTL / 10
+
+// serverSkew is what the fence allows for a server's clock, by which a URL's expiry is set, against the database's, by which the
+// fence is judged.
+const serverSkew = time.Minute
+
+// fenceMargin is added to the longest store write the part can have started: the store skew the self-check accepts and the skew
+// of a server against the database. With the defaults it is 7 minutes.
+const fenceMargin = MaxStoreSkew + serverSkew
 
 // erasureFence is how long after the erasure of an Organization begins a store write that started before it can still land under
 // its prefix: the longer of a part sent by a signed URL issued just before (MaxGrantTTL, which every URL's lifetime is held under,
 // and PartTimeout, the time a part is given to move) and the completion of the largest object (StoreTimeout and CompletePerGiB for
 // each gibibyte of MaxObjectSize), and fenceMargin. The
 // erasure is done only after a pass over every store that begins at least this long after it began finds nothing. With the
-// defaults it is 8 hours 34 minutes.
+// defaults it is 8 hours 40 minutes.
 func (c *Config) erasureFence() time.Duration {
 	return max(MaxGrantTTL+c.PartTimeout, c.completeTimeout(c.MaxObjectSize)) + fenceMargin
 }
