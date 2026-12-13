@@ -28,11 +28,11 @@ In scope: the frame of the application, the registry of pages, the client of the
 | WEB-4 | Two pages with the same address, or an address without a leading slash, stop the application when it starts. | `definePages` in `web/src/app/define.ts` | `web/src/app/app.test.tsx` |
 | WEB-5 | The bundle holds no test, no gate, no fixture, no development package and no text of the contract's examples. | gate `web-build` | its fixtures |
 | WEB-6 | A page that fails while it draws is replaced by the failure page; the frame and navigation stay. When the frame itself fails, the failure page replaces the whole application, never a blank page. | `ErrorBoundary` in `web/src/app/ErrorBoundary.tsx`, around each page in `App.tsx` and around the application in `main.tsx` | `web/src/app/app.test.tsx`, `web/src/pages/pages.test.tsx` |
-| WEB-7 | Every page the links reach, and the page of an unknown address, has no automated accessibility violation at level A or AA in four views, and logs no error. | gate `web-e2e` | its fixtures |
-| WEB-8 | A change sent with the operator's session carries the header `X-Launchway-CSRF: 1` that the contract requires. | `csrf` in `web/src/access/operatorCall.ts` | `web/src/access/access.test.ts`; the browser gate's test server refuses a request without it |
+| WEB-7 | Every page the links reach, the page of an unknown address, and the sign-in and first-run pages signed out, have no automated accessibility violation at level A or AA in four views, log no error, and at 360 pixels wide do not scroll sideways. | gate `web-e2e` | its fixtures |
+| WEB-8 | A change sent with the operator's session carries the header `X-Launchway-CSRF: 1` that the contract declares. A change the server refuses while the session is still good is said to be refused from this address; it does not end the session or send the browser to sign in. | `csrf`, `RefusedHere` in `web/src/access/operatorCall.ts` | `web/src/access/access.test.ts`, `web/src/pages/operator/account.test.tsx`; the browser gate's test server refuses a request without it, and a flow checks the refusal |
 | WEB-9 | The path back after sign-in is a path of this origin: never another address, never a path a browser reads as a host, never the sign-in or first-run page. Anything else is dropped for the account page. | `returnPath` in `web/src/access/returnPath.ts` | `web/src/access/access.test.ts`, `web/src/pages/signin.test.tsx`, gate `web-e2e` |
-| WEB-10 | The host code is sent once and kept nowhere: not in the address, the browser's storage, a log or an error. The field is emptied when the passkey is registered. | `web/src/pages/Setup.tsx` | `web/src/pages/signin.test.tsx`, gate `web-e2e` |
-| WEB-11 | An operation that answers `step_up_required` asks the operator once, in one dialog shared by every page, and is sent once more after the passkey check; closing the dialog changes nothing. | `operatorCall` in `web/src/access/operatorCall.ts`, `web/src/access/stepUp.ts`, `web/src/access/StepUpDialog.tsx` | `web/src/access/access.test.ts`, `web/src/pages/operator/account.test.tsx`, gate `web-e2e` |
+| WEB-10 | The host code is sent once and kept nowhere: not in the page's markup, the address, the browser's storage, a log or an error. The field is uncontrolled and read only when the form is sent; it is emptied once the code is spent and when it leaves the page. | `web/src/kit/SecretField.tsx`, `web/src/pages/Setup.tsx` | `web/src/pages/signin.test.tsx`, gate `web-e2e` |
+| WEB-11 | An operation that answers `step_up_required` asks the operator once, in one dialog shared by every page, and is sent once more after the passkey check; closing the dialog changes nothing. A request that arrives just after a confirmation does not open a second dialog, and the session is read again after it. | `operatorCall` in `web/src/access/operatorCall.ts`, `web/src/access/stepUp.ts`, `web/src/access/StepUpDialog.tsx` | `web/src/access/access.test.ts`, `web/src/pages/operator/account.test.tsx`, gate `web-e2e` |
 
 ## Components
 
@@ -110,11 +110,11 @@ A page may word an error code of the contract's catalog in its own terms (`Wordi
 
 The page holds the options and the answer only for the length of the ceremony.
 
-Each step is announced in a live region ("Asking the server to start", "Waiting for your passkey", "Checking the passkey with the server"), and the button says it is busy. `registerWith` and `assertWith` in `web/src/access/ceremony.ts` run the three steps for any kind of account; the operator's four ceremonies (setup, sign-in, step-up, adding a passkey) are built on them, and another kind of account adds its own beside them. A change made with the session that the server answers with `step_up_required` opens the step-up dialog; after the passkey check the change is sent again once.
+Each step is announced in a live region ("Asking the server to start", "Waiting for your passkey", "Checking the passkey with the server"), and the button says it is busy. `registerWith` and `assertWith` in `web/src/webauthn/ceremony.ts` run the three steps for any kind of account; the operator's four ceremonies (`web/src/access/ceremony.ts`) (setup, sign-in, step-up, adding a passkey) are built on them, and another kind of account adds its own beside them. A change made with the session that the server answers with `step_up_required` opens the step-up dialog; after the passkey check the change is sent again once.
 
 ## Data model
 
-None. The application stores nothing but the color choice, in the browser's local storage under `launchway.theme`. The session and the ceremony are cookies the server sets and the page cannot read; the host code lives in the field until it is sent.
+None. The application stores nothing but the color choice, in the browser's local storage under `launchway.theme`. The session and the ceremony are cookies the server sets and the page cannot read; the host code lives in the field's input, never in the page's state or markup, until it is sent.
 
 ## Failure modes
 
@@ -124,7 +124,8 @@ None. The application stores nothing but the color choice, in the browser's loca
 | The server is not ready | Home says so and shows the problem with its request id. |
 | A page throws while it draws | The failure page replaces it; the frame stays. |
 | An answer is not a problem document | The error has the status's kind and no code or detail. |
-| The session ends (an hour idle, twelve hours, ended elsewhere) | The next call answers 401; the frame goes to sign-in with the path back and says the session ended. A 401 on sign-in itself sends nowhere, so there is no loop. |
+| The session ends (an hour idle, twelve hours, ended elsewhere) | The next call answers 401; the frame goes to sign-in with the path back and says the session ended. A 401 on sign-in itself sends nowhere, so there is no loop. Another page of the installation in the same browser notices at once, through a broadcast, or when it is shown again. |
+| The server refuses a change as forged (wrong `Origin`, or no header against forged requests) | It answers 401, as for an ended session. The page reads the session once: still signed in, it says the change was refused from this address and why that happens, and stays. |
 | The browser refuses or closes the passkey prompt | The page says so in plain words, and that nothing was changed. |
 | The browser cannot use passkeys (no secure context, no support) | The sign-in and first-run pages say so and offer no button. |
 | Tries are slowed (429) | The page says so, and when to try again from `Retry-After`. |
