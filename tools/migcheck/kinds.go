@@ -37,9 +37,9 @@ import (
 // lacks an expanding file of its build (data.ErrBehind) or holds a removing file it does not know (data.ErrAhead).
 
 // kernelBaseline is the last migration of the kernel's schema before its first release. The files at or below it are the
-// foundation: they are held to every rule of the check but those that protect an older build running during a rollout (what an
-// expanding file may not do, the protected and tightening rules, the keys an older build's rows must meet), because before the
-// first release no older build exists. It may move up only until the first release, and it
+// foundation: an expanding one is held to every rule of the check but those that protect an older build running during a rollout
+// (what an expanding file may not do, the protected and tightening rules, the keys an older build's rows must meet), because before
+// the first release no older build exists; a removing one is held to every rule (strict). It may move up only until the first release, and it
 // stops moving at the first release: a test holds it to the baseline RELEASES records for that release, and another to
 // the kernel's last file. It is named here and nowhere else.
 const kernelBaseline int32 = 33
@@ -52,8 +52,9 @@ func appliedThrough(source string) int32 {
 	return 0
 }
 
-// strict says whether the file is judged by the stricter rules: it was not applied before them.
-func (fc *fileCheck) strict() bool { return fc.m.Version > appliedThrough(fc.m.Source) }
+// strict says whether the file is judged by the stricter rules: it is above the baseline, or it is a removing file, which exists
+// only for a rollout and is held to the rules of one at any number (what it tightens is its work, what it adds is refused).
+func (fc *fileCheck) strict() bool { return fc.contract || fc.m.Version > appliedThrough(fc.m.Source) }
 
 // colInfo is what the check knows of a column a file adds.
 type colInfo struct {

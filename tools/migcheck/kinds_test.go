@@ -61,6 +61,22 @@ func TestATriggerOnAnOlderTableAndAReplacedFunctionAreTightenings(t *testing.T) 
 	}
 }
 
+// A removing file exists for a rollout, and is judged by the rules of one at any number: at or below the baseline, as above it, a
+// trigger or a replaced function is its work, and a new table is not, which belongs in an expanding file.
+func TestARemovingFileIsJudgedByTheRolloutRulesAtAnyNumber(t *testing.T) {
+	rules := Rules{ScopeColumn: "org_id", KernelStatements: []KernelStatement{{Statement: "create-function"}, {Statement: "create-trig"}}}
+	for _, first := range []int32{appliedThrough(data.KernelName) - 1, appliedThrough(data.KernelName) + 1} {
+		for name, sql := range map[string]string{"a trigger": kindsFile(t, "trigger"), "a replaced function": kindsFile(t, "replace")} {
+			if got := rulesOf(CheckStatements(kernelFiles(t, first, "-"+sql), rules)); len(got) != 0 {
+				t.Errorf("%s in removing file %d was refused: %v", name, first+1, got)
+			}
+		}
+		if got := rulesOf(CheckStatements(kernelFiles(t, first, "-"+kindsFile(t, "function")), rules)); !slices.Contains(got, RuleRemovingShape) {
+			t.Errorf("a new function in removing file %d was not refused: %v", first+1, got)
+		}
+	}
+}
+
 // The baseline spares a foundation file only the rules that protect an older build during a rollout: IF NOT EXISTS on a new table
 // or a new column, which lets the check take one that exists for a new one, is refused at or below it as above it.
 func TestIfNotExistsIsRefusedInAFoundationFileToo(t *testing.T) {
