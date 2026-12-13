@@ -400,17 +400,18 @@ func TestTheFiltersAndTheWindowOfASearch(t *testing.T) {
 		status int
 		code   string
 	}{
-		"an archived start":      {"from=" + url.QueryEscape(month(2027, 1).Format(time.RFC3339)), http.StatusUnprocessableEntity, "trail_archived"},
-		"an empty range":         {"from=" + url.QueryEscape(month(2027, 6).Format(time.RFC3339)) + "&until=" + url.QueryEscape(month(2027, 6).Format(time.RFC3339)), http.StatusBadRequest, "invalid_request"},
-		"two filters":            {"kind=api.call&actor=" + s.actor.String(), http.StatusBadRequest, "invalid_request"},
-		"a kind nobody declared": {"kind=blob.object.vanished", http.StatusBadRequest, "invalid_request"},
-		"a page too large":       {"limit=201", http.StatusBadRequest, "invalid_request"},
-		"an empty page":          {"limit=0", http.StatusBadRequest, "invalid_request"},
-		"a long request":         {"request=" + strings.Repeat("r", 129), http.StatusBadRequest, "invalid_request"},
-		"a request of words":     {"request=my-own-words", http.StatusBadRequest, "invalid_request"},
-		"a nil request":          {"request=" + uuid.Nil.String(), http.StatusBadRequest, "invalid_request"},
-		"a time that is not":     {"from=yesterday", http.StatusBadRequest, "invalid_request"},
-		"a nil actor":            {"actor=" + uuid.Nil.String(), http.StatusBadRequest, "invalid_request"},
+		"an archived start":       {"from=" + url.QueryEscape(month(2027, 1).Format(time.RFC3339)), http.StatusUnprocessableEntity, "trail_archived"},
+		"an empty range":          {"from=" + url.QueryEscape(month(2027, 6).Format(time.RFC3339)) + "&until=" + url.QueryEscape(month(2027, 6).Format(time.RFC3339)), http.StatusBadRequest, "invalid_request"},
+		"two filters":             {"kind=api.call&actor=" + s.actor.String(), http.StatusBadRequest, "invalid_request"},
+		"a kind nobody declared":  {"kind=blob.object.vanished", http.StatusBadRequest, "invalid_request"},
+		"a page too large":        {"limit=201", http.StatusBadRequest, "invalid_request"},
+		"an empty page":           {"limit=0", http.StatusBadRequest, "invalid_request"},
+		"a long request":          {"request=" + strings.Repeat("r", 129), http.StatusBadRequest, "invalid_request"},
+		"a request of words":      {"request=my-own-words", http.StatusBadRequest, "invalid_request"},
+		"a nil request":           {"request=" + uuid.Nil.String(), http.StatusBadRequest, "invalid_request"},
+		"a request in upper case": {"request=" + strings.ToUpper(s.request), http.StatusUnprocessableEntity, "unprocessable"},
+		"a time that is not":      {"from=yesterday", http.StatusBadRequest, "invalid_request"},
+		"a nil actor":             {"actor=" + uuid.Nil.String(), http.StatusBadRequest, "invalid_request"},
 	} {
 		if r := w.get(base+c.query, "auditor"); r.status != c.status || r.code(t) != c.code {
 			t.Errorf("%s: %d %s", name, r.status, r.body)

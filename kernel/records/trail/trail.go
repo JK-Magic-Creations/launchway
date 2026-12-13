@@ -290,6 +290,9 @@ func (m Module) query(call *api.Call) (records.Query, error) {
 		if err != nil || id == uuid.Nil {
 			return q, invalid("request", "is not the id of a request")
 		}
+		if text != id.String() {
+			return q, api.NewError("unprocessable", "A request id is written as the server writes it, in lower case.")
+		}
 		if !m.cfg.Searches.Request {
 			return q, notReady("request")
 		}

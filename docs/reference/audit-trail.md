@@ -18,7 +18,7 @@ The operations are in `kernel/records/trail/contract.yaml`, merged into `api/ope
 
 | Operation | Method and path | Permission | Recorded | Error codes |
 |---|---|---|---|---|
-| `listAuditTrail` | `GET /v1/organizations/{organization}/audit-trail` | `audit.read` in the Organization | windowed: `api.read`, target the Organization, with what was searched | `invalid_request`, `invalid_cursor`, `not_found`, `trail_archived`, `trail_search_not_ready`, `gone` |
+| `listAuditTrail` | `GET /v1/organizations/{organization}/audit-trail` | `audit.read` in the Organization | windowed: `api.read`, target the Organization, with what was searched | `invalid_request`, `invalid_cursor`, `not_found`, `unprocessable`, `trail_archived`, `trail_search_not_ready`, `gone` |
 | `getAuditTrailEntry` | `GET /v1/organizations/{organization}/audit-trail/{entry}` | `audit.read` in the Organization | windowed: `api.read`, target `records.entry` and the entry's id | `not_found`, `gone` |
 | `openAuditTrailEntryPrivate` | `GET /v1/organizations/{organization}/audit-trail/{entry}/private` | `audit.export` in the Organization | each: `api.read`, target `records.entry` and the entry's id | `not_found`, `no_private_fields`, `private_fields_erased`, `private_fields_unreadable`, `gone` |
 | `listAuditKinds` | `GET /v1/organizations/{organization}/audit-kinds` | `audit.read` in the Organization | No | `not_found`, `gone` |
@@ -39,7 +39,7 @@ A caller who lacks the permission in an Organization gets `not_found`, the answe
 | `kind` | both lists | A declared kind (`listAuditKinds`, `listInstallationTrailKinds`); another is `invalid_request` | None |
 | `actor` | `listAuditTrail` | The id of a principal | None |
 | `target` | `listAuditTrail` | The id of the thing an entry is about | None |
-| `request` | `listAuditTrail` | A request id (the `X-Request-Id` of an answer) or a job's id, a UUID; anything else is `invalid_request` | None |
+| `request` | `listAuditTrail` | A request id (the `X-Request-Id` of an answer) or a job's id, a UUID in lower case as the server writes it; another case is `unprocessable` (422), anything else `invalid_request` | None |
 | `organization`, `operator` | `listInstallationTrail` | The id of an Organization the work was about; the id of the operator who did it | None |
 | `limit` | both lists | 1 to 200 | 50 |
 | `cursor` | both lists | The `next_cursor` of the page before | None |

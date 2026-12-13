@@ -2118,7 +2118,7 @@ paths:
             type: string
             format: uuid
             maxLength: 36
-        - description: Only what this request wrote, by the request id the answer to it carried in X-Request-Id (or a job's id).
+        - description: Only what this request wrote, by the request id the answer to it carried in X-Request-Id (or a job's id), in lower case as the server writes it; another case is refused as unprocessable.
           name: request
           in: query
           required: false
@@ -2164,6 +2164,7 @@ paths:
       x-launchway-error-codes:
         - invalid_cursor
         - not_found
+        - unprocessable
         - trail_archived
         - trail_search_not_ready
       x-launchway-idempotency: none
