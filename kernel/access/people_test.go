@@ -2,6 +2,7 @@ package access_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -569,5 +570,94 @@ func TestAPersonRecoveryCodeReplacesThePasskeysAndEndsTheSessions(t *testing.T) 
 	}
 	if n := w.ledgerKinds(scope)[access.KindMemberRecovered]; n != 1 {
 		t.Errorf("%d recoveries recorded", n)
+	}
+}
+
+// A member lists the sessions of their person, revokes another one, which the server then refuses, cannot revoke a session that is
+// not the person's, and signs out.
+func TestAMemberRevokesAnotherSessionAndSignsOut(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	s.run()
+	w.tick(s)
+	a := webauthntest.New(origin, "launchway.test")
+	_, owner, p := s.owner("acme", a)
+	other := newBrowser("192.0.2.110")
+	if r := s.memberSignIn(other, "acme", a, p); r.status != 204 {
+		t.Fatalf("a second session: %d %s", r.status, r.body)
+	}
+	var list access.SessionList
+	if r := s.do(owner, "GET", "/v1/access/member/sessions", nil); json.Unmarshal(r.body, &list) != nil || len(list.Sessions) != 2 {
+		t.Fatalf("the sessions: %d %s", r.status, r.body)
+	}
+	for _, x := range list.Sessions {
+		if x.Current {
+			continue
+		}
+		if r := s.do(owner, http.MethodDelete, "/v1/access/member/sessions/"+x.ID.String(), nil); r.status != 204 {
+			t.Fatalf("revoke: %d %s", r.status, r.body)
+		}
+	}
+	w.tick(s)
+	if status, _ := s.memberMe(other); status != 401 {
+		t.Errorf("a revoked session: %d", status)
+	}
+	if r := s.do(owner, http.MethodDelete, "/v1/access/member/sessions/"+uuid.NewString(), nil); r.status != 404 {
+		t.Errorf("revoke a session that is not the person's: %d", r.status)
+	}
+	if r := s.do(owner, "POST", "/v1/access/member/sign-out", map[string]any{}); r.status != 204 {
+		t.Errorf("sign out: %d %s", r.status, r.body)
+	}
+	if status, _ := s.memberMe(owner); status != 401 {
+		t.Errorf("after the sign-out: %d", status)
+	}
+}
+
+// addMemberPasskey registers a passkey of a new authenticator for the browser's member, after a step-up, and returns both.
+func (s *server) addMemberPasskey(b *browser, a *webauthntest.Authenticator, p *webauthntest.Passkey) (*webauthntest.Authenticator, *webauthntest.Passkey) {
+	s.t.Helper()
+	s.memberStepUp(b, a, p)
+	start := s.do(b, "POST", "/v1/access/member/passkeys/start", map[string]any{})
+	var st access.StartedCreation
+	if err := json.Unmarshal(start.body, &st); err != nil || start.status != 200 {
+		s.t.Fatalf("start a passkey: %d %s", start.status, start.body)
+	}
+	handle, err := base64.RawURLEncoding.DecodeString(st.Options.User.ID)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	second := webauthntest.New(origin, "launchway.test")
+	p2, reg, err := second.Register(st.Options.Challenge, handle)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if r := s.do(b, "POST", "/v1/access/member/passkeys/finish", map[string]any{"ceremony": st.Ceremony, "credential": reg}); r.status != 204 {
+		s.t.Fatalf("finish a passkey: %d %s", r.status, r.body)
+	}
+	return second, p2
+}
+
+// A member adds a passkey after a step-up and removes the first one, which then signs in no more while the new one does.
+func TestAMemberAddsAPasskeyAndRemovesTheFirst(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	_, owner, p := s.owner("acme", a)
+	second, p2 := s.addMemberPasskey(owner, a, p)
+	if _, me := s.memberMe(owner); me.Passkeys != 2 {
+		t.Errorf("%d passkeys", me.Passkeys)
+	}
+	var keys access.PasskeyList
+	if r := s.do(owner, "GET", "/v1/access/member/passkeys", nil); json.Unmarshal(r.body, &keys) != nil || len(keys.Passkeys) != 2 {
+		t.Fatalf("the passkeys: %d %s", r.status, r.body)
+	}
+	if r := s.do(owner, http.MethodDelete, "/v1/access/member/passkeys/"+keys.Passkeys[0].ID.String(), nil); r.status != 204 {
+		t.Fatalf("remove the first: %d %s", r.status, r.body)
+	}
+	if r := s.memberSignIn(newBrowser("192.0.2.111"), "acme", a, p); r.status != 401 {
+		t.Errorf("a removed passkey: %d", r.status)
+	}
+	if r := s.memberSignIn(newBrowser("192.0.2.112"), "acme", second, p2); r.status != 204 {
+		t.Errorf("the new passkey: %d %s", r.status, r.body)
 	}
 }
