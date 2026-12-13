@@ -1,0 +1,1 @@
+CREATE OR REPLACE FUNCTION kernel.things_guard() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;

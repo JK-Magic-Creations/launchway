@@ -3,6 +3,8 @@ package migcheck
 import (
 	pg "github.com/pganalyze/pg_query_go/v6"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
 // The two kinds of migration file. An expanding file (NNNN_name.sql) only adds: the build before it keeps working on the schema
@@ -12,26 +14,50 @@ import (
 //
 // What an older build does that a migration can break: it inserts rows without the columns it does not know (they get their
 // default, or NULL), writes the values it always wrote into the columns it knows, and reads every column it knows, with the
-// uniqueness, defaults and NOT NULL it was written against. So, in an expanding file:
-//   - no constraint may hold a row the older build writes: a CHECK, foreign key or uniqueness reads only columns the file adds, and
-//     only so that the default or NULL those columns get from the older build passes (expand-tightens);
-//   - a unique index is the same: on a table that already has rows it needs a key column the file (or, for a .notx file, which
-//     holds one statement, the file just before it) adds, nullable and without a default, so that rows the older build writes
-//     never meet (expand-tightens);
+// uniqueness, defaults, NOT NULL, triggers and functions it was written against. So, in an expanding file, on a table an earlier
+// file made:
+//   - a CHECK reads only columns the file adds, and is proved to pass the row the older build inserts: either every column it reads
+//     is nullable without a default and the CHECK is NULL whenever they are, or the CHECK, evaluated with each column's default (or
+//     NULL), is true or NULL; what cannot be proved is a tightening (expand-tightens). A default set later in the file counts;
+//   - a foreign key has a column the file adds, nullable and without a default, which the older build leaves NULL (under MATCH
+//     FULL, every column is such a column) (expand-tightens);
+//   - a unique index is a tightening (expand-tightens): a key column only an earlier file added may be one a build rolled out
+//     since writes, and the check cannot see which files share a release;
 //   - a wall is put only on a table the file makes: a wall on an older table hides its rows from the older build (expand-tightens);
+//   - a trigger on it, and a function an earlier file made, replaced, change in place what the older build's writes do
+//     (expand-tightens);
 //   - no default, index, column or constraint is taken away (drop): an older build relies on it;
 //   - no default of a column the file does not add is set or changed (change-default): the older build's inserts would store
 //     something else.
 // A removing file only removes, tightens or changes in place, and does at least one of these (removing-shape).
 //
-// The check judges each file against the schema the file before it left: it treats each file as a step a build may be rolled out
-// on. A build that runs on several such steps at once is the operator's to order: one release at a time, its expanding files
-// before its rollout, its removing files after it. A dropped NOT NULL is allowed in an expanding file: the older build reads only
-// what is written, and the build that drops it must not write NULL there until the release after.
+// The rules that read the schema of earlier files more strictly than the files already applied were written against hold above
+// appliedThrough: a file at or below it is judged as it was when it was applied, and is never edited (the runner refuses an applied
+// file whose checksum changed, data.ErrChanged).
+//
+// The check judges each file against the schema the file before it left; it cannot see releases. The operator applies one release
+// at a time: its expanding files before its rollout, its removing files after it. The server refuses to start on a schema that
+// lacks an expanding file of its build (data.ErrBehind) or holds a removing file it does not know (data.ErrAhead). A dropped NOT
+// NULL is allowed in an expanding file: the older build reads only what is written, and the build that drops it must not write
+// NULL there until the release after.
+
+// appliedThrough is the last migration of a source that was applied before the stricter rules: kernel 0019. It is named here
+// and nowhere else.
+func appliedThrough(source string) int32 {
+	if source == data.KernelName {
+		return 19
+	}
+	return 0
+}
+
+// strict says whether the file is judged by the stricter rules: it was not applied before them.
+func (fc *fileCheck) strict() bool { return fc.m.Version > appliedThrough(fc.m.Source) }
 
 // colInfo is what the check knows of a column a file adds.
 type colInfo struct {
 	notNull, hasDefault bool
+	// def is the default, when the check can read it.
+	def *pg.Node
 }
 
 // tightens judges a constraint added to a table an earlier file made: a tightening is refused in an expanding file and counted as
@@ -52,6 +78,13 @@ func (fc *fileCheck) constraintSafe(key string, con *pg.Constraint, inline strin
 		return fc.checkSafe(key, con.RawExpr, inline)
 	case pg.ConstrType_CONSTR_FOREIGN:
 		cols := orInline(names(con.FkAttrs), inline)
+		if fc.strict() {
+			// Under MATCH SIMPLE a row with NULL in any of the columns passes; under MATCH FULL only one with NULL in all.
+			if con.FkMatchtype == "f" {
+				return len(cols) > 0 && allNullable(key, cols, fc.added)
+			}
+			return distinctKey(key, cols, fc.added)
+		}
 		return len(cols) > 0 && allAdded(key, cols, fc.added)
 	case pg.ConstrType_CONSTR_UNIQUE:
 		return con.Indexname == "" && !con.NullsNotDistinct && distinctKey(key, orInline(names(con.Keys), inline), fc.added)
@@ -73,14 +106,35 @@ func (fc *fileCheck) checkSafe(key string, expr *pg.Node, inline string) bool {
 		cols = append(cols, inline)
 	}
 	defaulted := true
+	row := map[string]*pg.Node{}
 	for _, c := range cols {
 		info, ok := fc.added[key+"."+c]
 		if !ok {
 			return false
 		}
 		defaulted = defaulted && info.hasDefault
+		row[c] = info.def
 	}
-	return len(cols) > 0 && (defaulted || nullOnNull(expr))
+	if len(cols) == 0 {
+		return false
+	}
+	if !fc.strict() {
+		return defaulted || nullOnNull(expr)
+	}
+	if allNullable(key, cols, fc.added) && nullOnNull(expr) {
+		return true
+	}
+	return passes(expr, row)
+}
+
+// allNullable says whether every column is added by the file, nullable and without a default: the older build leaves it NULL.
+func allNullable(key string, cols []string, added map[string]colInfo) bool {
+	for _, c := range cols {
+		if info, ok := added[key+"."+c]; !ok || info.notNull || info.hasDefault {
+			return false
+		}
+	}
+	return true
 }
 
 // orInline is cols, or the column a constraint written inline in its definition is on.
@@ -94,7 +148,7 @@ func orInline(cols []string, inline string) []string {
 // uniqueIndex judges a unique index built on a table an earlier file made.
 func (fc *fileCheck) uniqueIndex(raw *pg.RawStmt, key string, s *pg.IndexStmt) {
 	added := fc.added
-	if !fc.m.Transactional {
+	if !fc.strict() && !fc.m.Transactional {
 		added = fc.st.lastAdded
 	}
 	var cols []string
@@ -107,7 +161,7 @@ func (fc *fileCheck) uniqueIndex(raw *pg.RawStmt, key string, s *pg.IndexStmt) {
 		}
 		cols = append(cols, e.Name)
 	}
-	if !expression && !s.NullsNotDistinct && distinctKey(key, cols, added) {
+	if !expression && !s.NullsNotDistinct && distinctKey(key, cols, added) && (!fc.strict() || fc.m.Transactional) {
 		fc.addsInRemoving(raw, "a unique index an older build's rows cannot meet")
 		return
 	}
@@ -158,6 +212,10 @@ func (fc *fileCheck) columnDefault(raw *pg.RawStmt, key string, cmd *pg.AlterTab
 		return
 	}
 	fc.defaultExpr(raw, cmd.Name, cmd.Def, false)
+	if info, ok := fc.added[key+"."+cmd.Name]; ok {
+		info.hasDefault, info.def = true, cmd.Def
+		fc.added[key+"."+cmd.Name] = info
+	}
 	if fc.contract {
 		fc.addsInRemoving(raw, "a default")
 		return
@@ -252,7 +310,7 @@ func (fc *fileCheck) addedColumn(raw *pg.RawStmt, key string, def *pg.ColumnDef,
 		case pg.ConstrType_CONSTR_NOTNULL:
 			info.notNull = true
 		case pg.ConstrType_CONSTR_DEFAULT:
-			info.hasDefault = true
+			info.hasDefault, info.def = true, c.GetConstraint().RawExpr
 		}
 	}
 	fc.added[key+"."+def.Colname] = info

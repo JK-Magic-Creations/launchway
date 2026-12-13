@@ -56,10 +56,12 @@ type state struct {
 	partitioned map[string]bool
 	// lastAdded are the columns the file before added: a .notx file holds one statement, so its unique index may count on them.
 	lastAdded map[string]colInfo
+	// functions are the functions, as schema.name, an earlier file made.
+	functions map[string]bool
 }
 
 func newState() *state {
-	return &state{tables: map[string]bool{}, proofs: map[string]string{}, validated: map[string]bool{}, partitioned: map[string]bool{}, lastAdded: map[string]colInfo{}}
+	return &state{tables: map[string]bool{}, proofs: map[string]string{}, validated: map[string]bool{}, partitioned: map[string]bool{}, lastAdded: map[string]colInfo{}, functions: map[string]bool{}}
 }
 
 // fileCheck is one migration file as the rules read it.
@@ -77,7 +79,9 @@ type fileCheck struct {
 	added map[string]colInfo
 	// removes counts what a removing file removes or tightens.
 	removes int
-	out     []Finding
+	// functions are the functions this file makes or replaces.
+	functions map[string]bool
+	out       []Finding
 }
 
 // CheckStatements reads every migration in order with the PostgreSQL parser and returns what it refuses. A source owns
@@ -91,13 +95,14 @@ func CheckStatements(files []data.Migration, rules Rules) []Finding {
 		}
 		st := states[m.Source]
 		fc := &fileCheck{m: m, where: m.Source + "/" + m.File(), sql: m.SQL, schema: m.Source, rules: rules, st: st,
-			fresh: map[string]bool{}, partitioned: map[string]bool{}, added: map[string]colInfo{}, contract: strings.HasPrefix(m.Name, "contract_")}
+			fresh: map[string]bool{}, partitioned: map[string]bool{}, added: map[string]colInfo{}, functions: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
 		out = append(out, fc.run()...)
 		for t := range fc.fresh {
 			st.tables[t] = true
 		}
 		maps.Copy(st.partitioned, fc.partitioned)
 		st.lastAdded = fc.added
+		maps.Copy(st.functions, fc.functions)
 	}
 	return out
 }
@@ -183,10 +188,8 @@ func (fc *fileCheck) statement(raw *pg.RawStmt) {
 	case *pg.Node_SelectStmt:
 		fc.wall(raw, n.SelectStmt)
 	case *pg.Node_CreateFunctionStmt:
-		fc.addsInRemoving(raw, "a function")
 		fc.function(raw, n.CreateFunctionStmt)
 	case *pg.Node_CreateTrigStmt:
-		fc.addsInRemoving(raw, "a trigger")
 		fc.trigger(raw, n.CreateTrigStmt)
 	default:
 		fc.refuse(raw)
@@ -696,11 +699,18 @@ func (fc *fileCheck) function(raw *pg.RawStmt, s *pg.CreateFunctionStmt) {
 			fc.add(RuleSecurityDefiner, raw, "a function that runs with its owner's rights lets whoever can call it do what the owner can: use SECURITY INVOKER")
 		}
 	}
-	if len(s.Funcname) == 2 {
-		fc.ownName(raw, s.Funcname[0].GetString_().GetSval(), s.Funcname[1].GetString_().GetSval())
-	} else {
+	if len(s.Funcname) != 2 {
 		fc.add(RuleSchemaQualified, raw, "name the function schema.function")
+		fc.addsInRemoving(raw, "a function")
+		return
 	}
+	name := fc.ownName(raw, s.Funcname[0].GetString_().GetSval(), s.Funcname[1].GetString_().GetSval())
+	fc.functions[name] = true
+	if fc.st.functions[name] && fc.strict() {
+		fc.tightening(raw, "%s is a function an earlier file made: replacing it changes in place what an older build's statements do", name)
+		return
+	}
+	fc.addsInRemoving(raw, "a function")
 }
 
 // triggerBefore is how the parser says BEFORE in the timing of a trigger.
@@ -720,6 +730,11 @@ func (fc *fileCheck) trigger(raw *pg.RawStmt, s *pg.CreateTrigStmt) {
 	if !kernelTriggerShape(s) {
 		fc.add(RuleKernelOnly, raw, "a trigger of the kernel has no condition and is a BEFORE ROW trigger, or an AFTER STATEMENT trigger that reads transition tables on the table of jobs only, on a table of the kernel schema that runs a function of the kernel schema")
 	}
+	if key := fc.own(raw, s.Relation); fc.existing(key) && fc.strict() {
+		fc.tightening(raw, "a trigger on %s, which an earlier file made, changes what an older build's writes do", key)
+		return
+	}
+	fc.addsInRemoving(raw, "a trigger")
 }
 
 // countedTable is the one table whose changes a count may be kept from, in the statement that changes it: the table of jobs.
