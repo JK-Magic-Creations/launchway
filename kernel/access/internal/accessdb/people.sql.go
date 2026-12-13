@@ -241,9 +241,10 @@ func (q *Queries) EndPersonSession(ctx context.Context, arg EndPersonSessionPara
 	return result.RowsAffected(), nil
 }
 
-const endPersonSessions = `-- name: EndPersonSessions :execrows
+const endPersonSessions = `-- name: EndPersonSessions :many
 UPDATE kernel.person_sessions SET ended_at = $1::timestamptz, end_reason = $2::text
 WHERE person_id = $3 AND ended_at IS NULL AND id <> $4
+RETURNING organization_id
 `
 
 type EndPersonSessionsParams struct {
@@ -253,18 +254,30 @@ type EndPersonSessionsParams struct {
 	Keep     uuid.UUID
 }
 
-// Ends every session of a person but one (the nil id keeps none).
-func (q *Queries) EndPersonSessions(ctx context.Context, arg EndPersonSessionsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, endPersonSessions,
+// Ends every session of a person but one (the nil id keeps none), and returns the Organization of each.
+func (q *Queries) EndPersonSessions(ctx context.Context, arg EndPersonSessionsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, endPersonSessions,
 		arg.Now,
 		arg.Reason,
 		arg.PersonID,
 		arg.Keep,
 	)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var organization_id uuid.UUID
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const failOrgNotice = `-- name: FailOrgNotice :one

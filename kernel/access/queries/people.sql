@@ -192,10 +192,11 @@ UPDATE kernel.person_sessions SET last_seen_at = @now WHERE id = @id AND ended_a
 UPDATE kernel.person_sessions SET ended_at = @now::timestamptz, end_reason = @reason::text
 WHERE id = @id AND person_id = @person_id AND ended_at IS NULL;
 
--- name: EndPersonSessions :execrows
--- Ends every session of a person but one (the nil id keeps none).
+-- name: EndPersonSessions :many
+-- Ends every session of a person but one (the nil id keeps none), and returns the Organization of each.
 UPDATE kernel.person_sessions SET ended_at = @now::timestamptz, end_reason = @reason::text
-WHERE person_id = @person_id AND ended_at IS NULL AND id <> @keep;
+WHERE person_id = @person_id AND ended_at IS NULL AND id <> @keep
+RETURNING organization_id;
 
 -- name: EndOrganizationSessions :execrows
 -- Ends the sessions bound to an Organization: at most row_limit at a time.

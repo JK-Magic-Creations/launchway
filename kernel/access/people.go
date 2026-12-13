@@ -94,7 +94,7 @@ func LedgerKinds() []entry.Spec {
 		{Kind: KindMemberCreated, Explain: "A member was made, with a role.", Fields: []entry.Field{text("role"), text("origin")}},
 		{Kind: KindMemberRoleChanged, Explain: "A member was given another role.", Fields: []entry.Field{text("from"), text("to")}},
 		{Kind: KindMemberSignedIn, Explain: "A member signed in with a passkey.", Fields: []entry.Field{id("session")}},
-		{Kind: KindMemberRecovered, Explain: "A member's person registered a new passkey with a code the host issued; every earlier passkey and session of the person ended.", Fields: []entry.Field{{Name: "passkeys_removed", Type: entry.FieldInt}, {Name: "sessions_ended", Type: entry.FieldInt}, changedAt}},
+		{Kind: KindMemberRecovered, Explain: "A member's person registered a new passkey with a code the host issued; every earlier passkey and session of the person ended. The count of sessions is of this Organization's.", Fields: []entry.Field{{Name: "passkeys_removed", Type: entry.FieldInt}, {Name: "sessions_ended", Type: entry.FieldInt}, changedAt}},
 		{Kind: KindMemberPasskeyAdded, Explain: "A member's person registered a passkey.", Fields: []entry.Field{{Name: "algorithm", Type: entry.FieldInt}, {Name: "backup_eligible", Type: entry.FieldBool}}},
 		{Kind: KindMemberPasskeyGone, Explain: "A member's person removed one of their passkeys.", Fields: []entry.Field{{Name: "remaining", Type: entry.FieldInt}}},
 		{Kind: KindMemberSession, Explain: "A session of a member started.", Fields: []entry.Field{id("session")}},
@@ -706,16 +706,20 @@ func (s *Service) endPersonSession(ctx context.Context, tx tenancy.Tx, person, s
 }
 
 // endPersonSessions ends every session of the person and writes the row of the feed, in the caller's transaction.
-func (s *Service) endPersonSessions(ctx context.Context, tx tenancy.Tx, person uuid.UUID, reason string) (int64, error) {
-	n, err := accessdb.New(tx).EndPersonSessions(ctx, accessdb.EndPersonSessionsParams{PersonID: person, Keep: uuid.Nil, Now: s.clock.Now(), Reason: reason})
+func (s *Service) endPersonSessions(ctx context.Context, tx tenancy.Tx, person uuid.UUID, reason string) (map[uuid.UUID]int64, error) {
+	orgs, err := accessdb.New(tx).EndPersonSessions(ctx, accessdb.EndPersonSessionsParams{PersonID: person, Keep: uuid.Nil, Now: s.clock.Now(), Reason: reason})
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if err = writeFeed(ctx, tx, accessdb.InsertPersonFeedRowParams{Kind: feedPerson, PersonID: &person}); err != nil {
-		return 0, err
+		return nil, err
 	}
 	s.cache.dropOperator(person)
-	return n, nil
+	ended := map[uuid.UUID]int64{}
+	for _, org := range orgs {
+		ended[org]++
+	}
+	return ended, nil
 }
 
 // writeFeed writes a row of the people's feed in the caller's transaction.

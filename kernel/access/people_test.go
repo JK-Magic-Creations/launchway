@@ -594,6 +594,31 @@ func TestAPersonRecoveryCodeReplacesThePasskeysAndEndsTheSessions(t *testing.T) 
 	}
 	w.tick(s)
 	w.recoveryNamesOnlyTheMemberThere(beta, there, scope.Organization().ID(), me.Member)
+	// Each ledger counts the sessions that ended in its own Organization only: the person had one in acme and none in beta.
+	for want, sc := range map[int64]tenancy.Scope{1: scope, 0: beta} {
+		if got := w.sessionsEndedByRecovery(sc); got != want {
+			t.Errorf("%s says %d sessions ended, not %d", sc.Organization().Slug(), got, want)
+		}
+	}
+}
+
+// sessionsEndedByRecovery is the count of sessions the recovery recorded in the Organization's ledger says ended.
+func (w *world) sessionsEndedByRecovery(scope tenancy.Scope) int64 {
+	w.t.Helper()
+	for _, r := range w.ledger(scope) {
+		if r.Kind != access.KindMemberRecovered {
+			continue
+		}
+		var facts struct {
+			Ended int64 `json:"sessions_ended"`
+		}
+		if err := json.Unmarshal(r.Facts, &facts); err != nil {
+			w.t.Fatal(err)
+		}
+		return facts.Ended
+	}
+	w.t.Fatal("no recovery recorded")
+	return 0
 }
 
 // Each person has their own recovery code: one person's new code voids none of another's, and wrong tries of one person's code
