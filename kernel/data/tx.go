@@ -79,8 +79,9 @@ type TxOptions struct {
 	// test helpers and the tenancy part's core; everything else goes through the tenancy part, which sets Check.
 	Unbound bool
 	// MaxDuration, when more than zero, is the longest the transaction may last from its first statement: the database ends
-	// the session that holds it longer (transaction_timeout), whatever the transaction waits for. A part whose readers rely on
-	// a bound on how long a writer's transaction lasts (the access feed) asks for it; it is a whole number of milliseconds.
+	// the session that holds it longer (transaction_timeout), whatever the transaction waits for. It does not cover the wait for
+	// a commit to become visible. Zero leaves transaction_timeout as the session, role or database set it. It is a whole number
+	// of milliseconds.
 	MaxDuration time.Duration
 }
 

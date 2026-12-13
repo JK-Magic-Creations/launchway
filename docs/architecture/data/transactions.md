@@ -96,7 +96,7 @@ stateDiagram-v2
 
 ### Longest duration
 
-`TxOptions.MaxDuration`, when above zero, is set as `transaction_timeout` by the first statement of the transaction (the same one that sets the other limits), so the database ends a transaction that lasts longer, whatever it waits for, and `InTx` reports it as `ErrTransactionTimeout` (`25P04`). Nothing of it is committed. A part whose readers rely on how long a writer's transaction can last asks for it; the access feed is the first (see [Identity and access](../access/index.md)).
+`TxOptions.MaxDuration`, when above zero, is set as `transaction_timeout` by the first statement of the transaction (the same one that sets the other limits), so the database ends a transaction that lasts longer, whatever it waits for, and `InTx` reports it as `ErrTransactionTimeout` (`25P04`). Nothing of it is committed. The limit runs from the statement that sets it, not from `BEGIN`, and does not cover the wait for a commit to become visible, so it bounds the work of a transaction and is no promise about when its changes are seen; the directory's door asks for it (see [Operator access](../access/index.md)). A transaction opened with no `MaxDuration` leaves `transaction_timeout` as the session, the role or the database set it.
 
 ### Abandoned statements
 

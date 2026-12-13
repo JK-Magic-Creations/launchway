@@ -265,13 +265,13 @@ func TestATransactionNeedsACheckOrTheUnboundOption(t *testing.T) {
 	}
 }
 
-// A transaction opened with a longest duration carries it as transaction_timeout, and one opened without carries none.
+// A transaction opened with a longest duration carries it as transaction_timeout.
 func TestMaxDurationIsSetAsTheTransactionTimeout(t *testing.T) {
 	pool := openPool(t, data.Config{})
 	for _, c := range []struct {
 		most time.Duration
 		want string
-	}{{0, "0"}, {5 * time.Second, "5s"}} {
+	}{{5 * time.Second, "5s"}, {1500 * time.Millisecond, "1500ms"}} {
 		err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, MaxDuration: c.most}, func(ctx context.Context, tx data.DBTX) error {
 			var v string
 			if e := tx.QueryRow(ctx, "SELECT current_setting('transaction_timeout')").Scan(&v); e != nil {
@@ -285,6 +285,35 @@ func TestMaxDurationIsSetAsTheTransactionTimeout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A transaction opened without a longest duration leaves the transaction_timeout the session, the role or the database set: the
+// data layer never sets it to zero over a limit an administrator chose.
+func TestNoMaxDurationLeavesTheTransactionTimeoutAsItWas(t *testing.T) {
+	pool := openPool(t, data.Config{MaxConns: 1})
+	read := func(opts data.TxOptions) string {
+		var v string
+		err := pool.InTx(t.Context(), opts, func(ctx context.Context, tx data.DBTX) error {
+			return tx.QueryRow(ctx, "SELECT current_setting('transaction_timeout')").Scan(&v)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	// The pool's one connection is given a limit of its own, as an administrator's setting of the role would give it.
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
+		return tx.QueryRow(ctx, "SELECT set_config('transaction_timeout', '7s', false)").Scan(new(string))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := read(data.TxOptions{Unbound: true}); v != "7s" {
+		t.Errorf("without MaxDuration transaction_timeout is %s, want the session's 7s", v)
+	}
+	if v := read(data.TxOptions{Unbound: true, MaxDuration: 2 * time.Second}); v != "2s" {
+		t.Errorf("with MaxDuration 2s transaction_timeout is %s", v)
 	}
 }
 
