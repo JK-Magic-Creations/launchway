@@ -49,40 +49,46 @@ func (fc *fileCheck) tightens(raw *pg.RawStmt, key string, con *pg.Constraint, f
 func (fc *fileCheck) constraintSafe(key string, con *pg.Constraint, inline string) bool {
 	switch con.Contype {
 	case pg.ConstrType_CONSTR_CHECK:
-		if con.RawExpr == nil {
-			return false
-		}
-		cols := columnRefs(con.RawExpr)
-		if inline != "" {
-			cols = append(cols, inline)
-		}
-		defaulted := true
-		for _, c := range cols {
-			info, ok := fc.added[key+"."+c]
-			if !ok {
-				return false
-			}
-			defaulted = defaulted && info.hasDefault
-		}
-		// A row the older build inserts holds the column's default, which the database checked against every row when the
-		// constraint is validated, or NULL, which passes only an expression that is NULL whenever its columns are.
-		return len(cols) > 0 && (defaulted || nullOnNull(con.RawExpr))
+		return fc.checkSafe(key, con.RawExpr, inline)
 	case pg.ConstrType_CONSTR_FOREIGN:
-		cols := names(con.FkAttrs)
-		if inline != "" && len(cols) == 0 {
-			cols = []string{inline}
-		}
-		return len(cols) > 0 && fc.allAdded(key, cols, fc.added)
+		cols := orInline(names(con.FkAttrs), inline)
+		return len(cols) > 0 && allAdded(key, cols, fc.added)
 	case pg.ConstrType_CONSTR_UNIQUE:
-		cols := names(con.Keys)
-		if inline != "" && len(cols) == 0 {
-			cols = []string{inline}
-		}
-		return con.Indexname == "" && !con.NullsNotDistinct && fc.distinctKey(key, cols, fc.added)
+		return con.Indexname == "" && !con.NullsNotDistinct && distinctKey(key, orInline(names(con.Keys), inline), fc.added)
 	}
 	// A primary key holds NOT NULL on every column; a constraint made from an index, or of a kind the check does not read, is
 	// judged a tightening.
 	return false
+}
+
+// checkSafe says whether a CHECK passes every row an older build writes: each column it reads is added by the file, and a row the
+// older build inserts holds the columns' defaults, which the database checks against every row when the constraint is validated,
+// or NULL, which passes only an expression that is NULL whenever its columns are.
+func (fc *fileCheck) checkSafe(key string, expr *pg.Node, inline string) bool {
+	if expr == nil {
+		return false
+	}
+	cols := columnRefs(expr)
+	if inline != "" {
+		cols = append(cols, inline)
+	}
+	defaulted := true
+	for _, c := range cols {
+		info, ok := fc.added[key+"."+c]
+		if !ok {
+			return false
+		}
+		defaulted = defaulted && info.hasDefault
+	}
+	return len(cols) > 0 && (defaulted || nullOnNull(expr))
+}
+
+// orInline is cols, or the column a constraint written inline in its definition is on.
+func orInline(cols []string, inline string) []string {
+	if inline != "" && len(cols) == 0 {
+		return []string{inline}
+	}
+	return cols
 }
 
 // uniqueIndex judges a unique index built on a table an earlier file made.
@@ -101,7 +107,7 @@ func (fc *fileCheck) uniqueIndex(raw *pg.RawStmt, key string, s *pg.IndexStmt) {
 		}
 		cols = append(cols, e.Name)
 	}
-	if !expression && !s.NullsNotDistinct && fc.distinctKey(key, cols, added) {
+	if !expression && !s.NullsNotDistinct && distinctKey(key, cols, added) {
 		fc.addsInRemoving(raw, "a unique index an older build's rows cannot meet")
 		return
 	}
@@ -110,7 +116,7 @@ func (fc *fileCheck) uniqueIndex(raw *pg.RawStmt, key string, s *pg.IndexStmt) {
 
 // distinctKey says whether a key has a column the older build never writes and that it leaves NULL: rows with NULL in a key are
 // distinct, so no row the older build writes can meet another.
-func (fc *fileCheck) distinctKey(key string, cols []string, added map[string]colInfo) bool {
+func distinctKey(key string, cols []string, added map[string]colInfo) bool {
 	for _, c := range cols {
 		if info, ok := added[key+"."+c]; ok && !info.notNull && !info.hasDefault {
 			return true
@@ -119,7 +125,7 @@ func (fc *fileCheck) distinctKey(key string, cols []string, added map[string]col
 	return false
 }
 
-func (fc *fileCheck) allAdded(key string, cols []string, added map[string]colInfo) bool {
+func allAdded(key string, cols []string, added map[string]colInfo) bool {
 	for _, c := range cols {
 		if _, ok := added[key+"."+c]; !ok {
 			return false

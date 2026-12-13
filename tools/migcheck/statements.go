@@ -560,9 +560,7 @@ func (fc *fileCheck) index(raw *pg.RawStmt, s *pg.IndexStmt) {
 	if s.Relation != nil && !s.Relation.Inh {
 		fc.add(RuleIndexOnly, raw, "an index made with ONLY on a partitioned table is invalid until every partition's index is attached, and attaching is not allowed: build the index on the partitioned table without ONLY")
 	}
-	if s.TableSpace != "" || len(s.Options) > 0 || indexElementOptions(s) {
-		fc.add(RuleIndexOption, raw, "an index has no storage options, tablespace, collation or operator class: those are an operator's choice, not a migration's")
-	}
+	fc.indexShape(raw, s)
 	if s.Concurrent && fc.m.Transactional {
 		fc.add(RuleConcurrentlyNoTx, raw, "CONCURRENTLY cannot run inside the transaction of a migration: put this statement alone in a NNNN_name.notx.sql file")
 	}
@@ -574,6 +572,13 @@ func (fc *fileCheck) index(raw *pg.RawStmt, s *pg.IndexStmt) {
 		return
 	}
 	fc.addsInRemoving(raw, "a new index")
+}
+
+// indexShape refuses an index of a kind, or with options, a migration does not choose.
+func (fc *fileCheck) indexShape(raw *pg.RawStmt, s *pg.IndexStmt) {
+	if s.TableSpace != "" || len(s.Options) > 0 || indexElementOptions(s) {
+		fc.add(RuleIndexOption, raw, "an index has no storage options, tablespace, collation or operator class: those are an operator's choice, not a migration's")
+	}
 }
 
 func (fc *fileCheck) drop(raw *pg.RawStmt, s *pg.DropStmt) {
