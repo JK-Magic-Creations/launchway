@@ -89,7 +89,7 @@ func tombstone(facts map[string]any) entry.Entry {
 
 // searchable is the query over the months that can be searched now (the database records entries at its own time).
 func searchable(q records.Query) records.Query {
-	q.From, q.Until = records.SearchWindow(clock.Real().Now())
+	q.From, q.Until = records.SearchWindow(time.Now())
 	return q
 }
 

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -85,7 +86,7 @@ func (*ledger) Entries(t *testing.T, scope tenancy.Scope) []entry.Row {
 	t.Helper()
 	var out []entry.Row
 	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		from, until := records.SearchWindow(clock.Real().Now())
+		from, until := records.SearchWindow(time.Now())
 		var after *records.Position
 		for {
 			page, err := records.List(ctx, tx, scope, records.Query{From: from, Until: until, After: after, Limit: records.MaxPageSize})

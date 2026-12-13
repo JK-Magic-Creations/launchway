@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -140,6 +140,6 @@ func TestTheGlobalWorkOfAJobIsRecordedInTheJobsName(t *testing.T) {
 
 // jobsDone asks for the entries of finished jobs over the months that can be searched now.
 func jobsDone() records.Query {
-	from, until := records.SearchWindow(clock.Real().Now())
+	from, until := records.SearchWindow(time.Now())
 	return records.Query{Kind: jobDone, From: from, Until: until}
 }

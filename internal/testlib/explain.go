@@ -116,6 +116,12 @@ const (
 	Custom  PlanMode = "custom"
 )
 
+// PartitionIndexName is the name the migration runner gives the copy of a partitioned table's index on one partition, for a
+// plan test that names the index a statement must walk.
+func PartitionIndexName(partition, index string) string {
+	return data.PartitionIndexName(partition, index)
+}
+
 // Analyze refreshes the planner's statistics of a table, as the owner of the database of appURL, so a plan test sees the plan
 // the table's real size would give.
 func Analyze(t testing.TB, appURL, table string) {

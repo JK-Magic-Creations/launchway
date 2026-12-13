@@ -11,7 +11,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 )
 
@@ -128,7 +127,7 @@ func maxBuffers(need int) int64 { return int64(4 + 2*need) }
 // month's partition, reads the rows it returns, at most need, with nothing thrown away or sorted, within maxBuffers, and is not
 // compiled.
 func readProblem(plan testlib.Plan, query, part string, need int) string {
-	want := data.PartitionIndexName(part, intended[query])
+	want := testlib.PartitionIndexName(part, intended[query])
 	switch {
 	case len(plan.Indexes) != 1 || plan.Indexes[0] != want || len(plan.SeqScans) != 0:
 		return fmt.Sprintf("read by %v and seq scans %v, not by %s", plan.Indexes, plan.SeqScans, want)

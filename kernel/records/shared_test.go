@@ -54,7 +54,7 @@ func (realRecorder) kept(t *testing.T, scope tenancy.Scope) []entry.Row {
 	t.Helper()
 	var out []entry.Row
 	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		from, until := records.SearchWindow(clock.Real().Now())
+		from, until := records.SearchWindow(time.Now())
 		out, err = records.List(ctx, tx, scope, records.Query{From: from, Until: until, Limit: records.MaxPageSize})
 		return err
 	})
