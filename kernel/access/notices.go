@@ -17,7 +17,7 @@ import (
 
 // changedAt is the fact of an entry delivered from a notice that says when the change was made: the entry itself carries the
 // time it was delivered.
-var changedAt = entry.Field{Name: "changed_at", Type: entry.FieldTime}
+func changedAt() entry.Field { return entry.Field{Name: "changed_at", Type: entry.FieldTime} }
 
 // noticeBatch is how many notices one delivery takes.
 const noticeBatch = 100
