@@ -52,14 +52,27 @@ func Org(ctx context.Context, scope tenancy.Scope, readOnly bool, rec entry.Reco
 }
 
 // Record writes one entry in a transaction of its own, bound to the Organization of the scope, in the caller's name: the record of
-// something that changed nothing (a denial), which has no transaction of a change to ride in.
+// something that changed nothing (a denial), which has no transaction of a change to ride in. It opens the kernel's own door
+// (admin.Operate), so an Organization that is suspended keeps the record; one being deleted takes none (tenancy.ErrGone). fn is
+// the Recorder's, never a caller's.
 func Record(ctx context.Context, scope tenancy.Scope, rec entry.Recorder, c Caller, e entry.Entry) error {
 	if rec == nil {
 		return ErrNoRecorder
 	}
-	return inOrg(rec)(As(ctx, c), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	open := entry.Opener(admin.Operate)
+	if a, ok := rec.(around); ok {
+		open = func(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+			return a.Around(ctx, admin.Operate, scope, opts, fn)
+		}
+	}
+	return open(As(ctx, c), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		return rec.Record(ctx, tx, scope, e)
 	})
+}
+
+// around is a Recorder that opens the transactions it records in through a door it is given (entry.MemoryRecorder).
+type around interface {
+	Around(ctx context.Context, open entry.Opener, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error
 }
 
 // opener is a Recorder that must see how the transactions it records in end, and so opens them itself through tenancy.InOrg: the

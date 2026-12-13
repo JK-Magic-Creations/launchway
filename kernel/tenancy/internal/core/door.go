@@ -109,6 +109,16 @@ func InOrg(ctx context.Context, scope Scope, opts Options, fn func(ctx context.C
 	return scope.org.cell.inOrg(ctx, scope.org.id, opts, modeServe, fn)
 }
 
+// Operate is the door for the kernel's own write to an Organization that is active or suspended (modeOperate): the record of a
+// denial, which must be kept while an Organization is suspended. It is never a caller's work: only the kernel's request path calls
+// it, through admin.Operate (rule global-work), to write one entry of the ledger. An Organization being deleted is refused.
+func Operate(ctx context.Context, scope Scope, opts Options, fn func(ctx context.Context, tx Tx) error) error {
+	if scope.IsZero() {
+		return ErrNoScope
+	}
+	return scope.org.cell.inOrg(ctx, scope.org.id, opts, modeOperate, fn)
+}
+
 // inOrg is the door for the Organization with this id, in the given mode.
 func (c *Cell) inOrg(ctx context.Context, id uuid.UUID, opts Options, m mode, fn func(ctx context.Context, tx Tx) error) error {
 	return c.inOrgOn(ctx, c.poolFor(ctx, opts.ReadOnly), id, opts, m, fn)

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -64,6 +65,8 @@ const (
 	DenialDropped DenialRecord = "dropped"
 	// DenialFailed: the Recorder refused the entry (or its count's), which is lost; the error is logged.
 	DenialFailed DenialRecord = "failed"
+	// DenialGone: the Organization is being deleted or is deleted, and its ledger takes no entry; the denial is in no entry.
+	DenialGone DenialRecord = "gone"
 )
 
 // denial is one refusal waiting to be recorded.
@@ -98,6 +101,13 @@ type denials struct {
 	windows map[denialKey]*denialCount
 
 	tasks []*spawn.Task
+
+	// lost counts the denials that are in no entry since the last report: dropped (the queue or the table of windows was full)
+	// and failed (the Recorder refused the entry), with the last refusal. reportLost logs them at most once a minute.
+	lostMu  sync.Mutex
+	dropped int64
+	failed  int64
+	lastErr error
 }
 
 // startDenials starts the two tasks of the record of denials for the life of the server: one writes each denial as it comes, the
@@ -118,6 +128,7 @@ func startDenials(life context.Context, cfg Config) *denials {
 		spawn.Go(life, "api-denial-counts", func(ctx context.Context) error {
 			return wait.EveryOn(ctx, cfg.DenialPacer, denialWindow, func(ctx context.Context) {
 				d.flush(ctx, false)
+				d.reportLost(ctx)
 			})
 		}),
 	}
@@ -129,8 +140,29 @@ func (d *denials) offer(one denial) {
 	select {
 	case d.queue <- one:
 	default:
-		d.cfg.Metrics.ObserveDenial(DenialDropped)
+		d.drop()
 	}
+}
+
+// drop counts a denial that is in no entry because the queue or the table of windows was full.
+func (d *denials) drop() {
+	d.lostMu.Lock()
+	d.dropped++
+	d.lostMu.Unlock()
+	d.cfg.Metrics.ObserveDenial(DenialDropped)
+}
+
+// reportLost writes one log line with the denials dropped and failed since the last report, when there were any. The task of the
+// counts calls it once a minute, and stop once more, so a flood of lost denials is one line a minute, not one a denial.
+func (d *denials) reportLost(ctx context.Context) {
+	d.lostMu.Lock()
+	dropped, failed, last := d.dropped, d.failed, d.lastErr
+	d.dropped, d.failed, d.lastErr = 0, 0, nil
+	d.lostMu.Unlock()
+	if dropped == 0 && failed == 0 {
+		return
+	}
+	d.cfg.Logger.LogAttrs(ctx, slog.LevelError, "denials were not recorded", slog.Int64("dropped", dropped), slog.Int64("failed", failed), slog.Any("last_error", last))
 }
 
 // handle writes one denial, or counts it when its window has had DeniedIndividually already. A denial of a new window first writes
@@ -148,7 +180,7 @@ func (d *denials) handle(ctx context.Context, one denial) {
 	if w == nil && len(d.windows) >= maxDenialWindows {
 		d.mu.Unlock()
 		d.writeCount(ctx, ended)
-		d.cfg.Metrics.ObserveDenial(DenialDropped)
+		d.drop()
 		return
 	}
 	if w == nil {
@@ -165,7 +197,7 @@ func (d *denials) handle(ctx context.Context, one denial) {
 		return
 	}
 	e := entry.Entry{Kind: KindDenied, Target: entry.TargetOfCall(key.org), Outcome: entry.Denied}
-	d.result(ctx, door.Record(ctx, one.scope, d.cfg.Recorder, one.caller, e), DenialRecorded)
+	d.result(door.Record(ctx, one.scope, d.cfg.Recorder, one.caller, e), DenialRecorded)
 }
 
 // flush writes the counts of the windows that have ended (all of them when the server stops) and forgets those windows.
@@ -194,12 +226,19 @@ func (d *denials) writeCount(ctx context.Context, w *denialCount) {
 	e := entry.Entry{Kind: KindDeniedCount, Target: entry.TargetOfCall(org), Outcome: entry.Denied, Facts: map[string]any{
 		"count": int64(w.n - DeniedIndividually), "from": w.from, "until": w.from.Add(denialWindow),
 	}}
-	d.result(ctx, door.Record(ctx, w.scope, d.cfg.Recorder, w.caller, e), DenialCountRecorded)
+	d.result(door.Record(ctx, w.scope, d.cfg.Recorder, w.caller, e), DenialCountRecorded)
 }
 
-func (d *denials) result(ctx context.Context, err error, ok DenialRecord) {
+func (d *denials) result(err error, ok DenialRecord) {
+	if errors.Is(err, tenancy.ErrGone) {
+		d.cfg.Metrics.ObserveDenial(DenialGone)
+		return
+	}
 	if err != nil {
-		d.cfg.Logger.LogAttrs(ctx, slog.LevelError, "a denial could not be recorded", slog.Any("error", err))
+		d.lostMu.Lock()
+		d.failed++
+		d.lastErr = err
+		d.lostMu.Unlock()
 		d.cfg.Metrics.ObserveDenial(DenialFailed)
 		return
 	}
@@ -220,6 +259,7 @@ func (d *denials) stop(ctx context.Context) {
 			d.handle(ctx, one)
 		default:
 			d.flush(ctx, true)
+			d.reportLost(ctx)
 			return
 		}
 	}

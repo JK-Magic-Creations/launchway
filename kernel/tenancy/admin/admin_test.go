@@ -66,3 +66,41 @@ func TestTheOperatorsWorkRunsThroughTheAdminPackage(t *testing.T) {
 		t.Errorf("the list: %+v, %v", page, err)
 	}
 }
+
+// The kernel's own door writes to an Organization that is active or suspended, where a caller's work may only read, and refuses
+// one being deleted.
+func TestTheKernelsOwnDoorWritesToASuspendedOrganizationAndNotToADeletedOne(t *testing.T) {
+	pool, err := data.Open(t.Context(), data.Config{URL: testlib.DatabaseURL(t, fixture.Source())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	cell, err := admin.New(admin.Config{Name: "c1", Pool: pool, Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	org, err := cell.Create(t.Context(), admin.CreateParams{Slug: "operated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cell.Suspend(t.Context(), org.ID()); err != nil {
+		t.Fatal(err)
+	}
+	scope := admin.OrgScope(org)
+	write := func(context.Context, tenancy.Tx) error { return nil }
+	if err = tenancy.InOrg(t.Context(), scope, tenancy.Options{}, write); !errors.Is(err, tenancy.ErrSuspended) {
+		t.Errorf("a caller's write to a suspended Organization: %v", err)
+	}
+	if err = admin.Operate(t.Context(), scope, tenancy.Options{}, write); err != nil {
+		t.Errorf("the kernel's own write to a suspended Organization: %v", err)
+	}
+	if _, err = cell.BeginDeletion(t.Context(), org.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if err = admin.Operate(t.Context(), scope, tenancy.Options{}, write); !errors.Is(err, tenancy.ErrGone) {
+		t.Errorf("the kernel's own write to an Organization being deleted: %v", err)
+	}
+	if err = admin.Operate(t.Context(), tenancy.Scope{}, tenancy.Options{}, write); !errors.Is(err, tenancy.ErrNoScope) {
+		t.Errorf("no scope: %v", err)
+	}
+}

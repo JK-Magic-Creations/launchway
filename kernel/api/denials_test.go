@@ -131,3 +131,31 @@ func TestStoppingTheServerWritesTheCountsItHolds(t *testing.T) {
 		t.Errorf("%d counts written at the stop, want 1", n)
 	}
 }
+
+// A denial in a suspended Organization is recorded: a suspended Organization is one whose probes matter. A denial in an
+// Organization being deleted is answered the same way and not recorded, and is no failure of the record.
+func TestADenialInASuspendedOrganizationIsRecordedAndInADeletedOneIsNot(t *testing.T) {
+	w := newWorld(t, options{})
+	globex, err := w.orgs.Organization(t.Context(), "globex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = w.cell.Suspend(t.Context(), globex.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.do("GET", globexThings, "alice", ""); got.status != 404 {
+		t.Fatalf("a denial in a suspended Organization: %d", got.status)
+	}
+	if what := w.metrics.denial(); what != api.DenialRecorded || len(w.entriesOfKind(api.KindDenied)) != 1 {
+		t.Errorf("a denial in a suspended Organization became %s, with %d entries", what, len(w.entriesOfKind(api.KindDenied)))
+	}
+	if _, err = w.cell.BeginDeletion(t.Context(), globex.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.do("GET", globexThings, "alice", ""); got.status != 404 {
+		t.Fatalf("a denial in an Organization being deleted: %d", got.status)
+	}
+	if what := w.metrics.denial(); what != api.DenialGone || len(w.entriesOfKind(api.KindDenied)) != 1 {
+		t.Errorf("a denial in an Organization being deleted became %s, with %d entries", what, len(w.entriesOfKind(api.KindDenied)))
+	}
+}

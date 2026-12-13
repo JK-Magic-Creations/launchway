@@ -63,6 +63,12 @@ func Global(ctx context.Context, cell *Cell, reason string, fn func(ctx context.
 	return core.Global(ctx, cell, reason, fn)
 }
 
+// Operate runs fn in a transaction bound to the Organization of the scope that may write while it is suspended, for the kernel's
+// own record of what was refused there; see core.Operate. Only the API part's door calls it (rule global-work).
+func Operate(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	return core.Operate(ctx, scope, opts, fn)
+}
+
 // Housekeep runs fn in a transaction that is bound to no Organization and records nothing, for the installation's own repeated
 // bookkeeping; see core.Housekeep.
 func Housekeep(ctx context.Context, cell *Cell, fn func(ctx context.Context, tx data.DBTX) error) error {

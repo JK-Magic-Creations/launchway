@@ -112,8 +112,16 @@ func (m *MemoryRecorder) Pending(tx tenancy.Tx) []Row {
 // InOrg runs fn through tenancy.InOrg and settles its transaction: the entries it recorded are kept when InOrg returns nil and
 // dropped when it returns an error. A run that is tried again (Options.RerunUpTo) starts with none.
 func (m *MemoryRecorder) InOrg(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	return m.Around(ctx, tenancy.InOrg, scope, opts, fn)
+}
+
+// Opener opens a transaction of an Organization: tenancy.InOrg, or another door of the kernel with the same shape.
+type Opener func(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error
+
+// Around is InOrg through another door: it runs fn through open and settles its transaction the same way.
+func (m *MemoryRecorder) Around(ctx context.Context, open Opener, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 	var seen []tenancy.Tx
-	err := tenancy.InOrg(ctx, scope, opts, func(ctx context.Context, tx tenancy.Tx) error {
+	err := open(ctx, scope, opts, func(ctx context.Context, tx tenancy.Tx) error {
 		m.Settle(tx, false)
 		seen = append(seen, tx)
 		return fn(ctx, tx)

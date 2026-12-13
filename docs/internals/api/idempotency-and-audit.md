@@ -33,7 +33,7 @@ An **idempotency key** is a value the caller sends in the header `Idempotency-Ke
 
 ### Key
 
-The header must match `^[A-Za-z0-9._~-]+$` and be 8 to 128 characters long, or the request is `invalid_request`. Only an Organization operation that declares `x-launchway-idempotency` as `optional` or `required` takes a key; the lint refuses the header on any other route and refuses a `POST` or `PATCH` Organization route that takes none.
+The header must match `^[A-Za-z0-9._~-]+$` and be 8 to 128 characters long, or the request is `invalid_request`. An operation that declares `required` is `invalid_request` without the header, before its handler runs. Only an Organization operation that declares `x-launchway-idempotency` as `optional` or `required` takes a key; the lint refuses the header on any other route and refuses a `POST` or `PATCH` Organization route that takes none.
 
 The **fingerprint** of a request is `sha256` over the operation id, the sorted path parameters, the sorted query and the raw body, joined by `NUL` bytes. A key belongs to the pair of caller (`Principal.ID`, stored as `principal_ref`) and Organization, so two callers may use the same text.
 
@@ -133,7 +133,7 @@ The hook `Auditor.Record` is a feed for logs and metrics, not the record. It is 
 
 ### Denials
 
-A caller refused an operation inside an Organization that exists is answered `not_found`, as if the Organization did not exist. The refusal is put on a queue without waiting, so the request does the same work either way, and a task of the server records it in a transaction of its own:
+A caller refused an operation inside an Organization that exists is answered `not_found`, as if the Organization did not exist. The refusal is put on a queue without waiting, so the request does the same work either way, and a task of the server records it in a transaction of its own. The transaction is opened through `admin.Operate`, the kernel's own door that may write to a suspended Organization, so a denial in a suspended Organization is recorded; only the API part's door calls it (rule `global-work`), and it runs only the Recorder's insert:
 
 - The first `DeniedIndividually` (20) denials of one caller, operation and Organization in a minute are each an `api.denied` entry, in the caller's name and the request's.
 - The rest of that minute are counted, and the count is one `api.denied_count` entry (facts `count`, `from`, `until`) written when the minute is over, or when the server stops.
@@ -143,7 +143,8 @@ The limits of this record:
 - The windows are kept in the memory of each server: with several servers, each records its own first 20.
 - A full queue (1,024 denials) or a full table of windows (100,000) drops a denial, and the `Metrics` hook says so (`dropped`).
 - A crash, or any end without stopping, loses the counts the server holds.
-- Four kinds of denial are not recorded: of callers who are not authenticated, of Organizations that do not exist, on global routes, and the revocation of a stream whose caller lost access.
+- A denial or a count that is dropped, or that the Recorder refuses, is counted (`Metrics`: `dropped`, `failed`) and reported in one error log line a minute with the numbers and the last refusal, not one line a denial.
+- Five kinds of denial are not recorded: of callers who are not authenticated, of Organizations that do not exist, of Organizations being deleted or deleted (`gone`: their ledger takes no entry), on global routes, and the revocation of a stream whose caller lost access.
 
 ## State machine
 
