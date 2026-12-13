@@ -225,6 +225,4 @@ The rule `global-work` limits who may call `admin.Global`, `admin.ReadGlobal` an
 - A PostgreSQL superuser or a role with `BYPASSRLS` sees every row. The application login is checked for this when the pool opens (TEN-4), and the owner login when migrations start (MIG-12).
 - The owner check stops a migration from reading or writing across Organizations by accident. It is not a limit on schema changes: the owner owns the tables and could write `ALTER TABLE ... NO FORCE ROW LEVEL SECURITY` or `DROP POLICY`, and what refuses that is the migration check, which allows no policy statement and no change to row-level security in a migration and compares every table's policy with the wall's.
 - A number computed from another Organization's rows that equals no stored value is not found by the wall suite.
-- No request path that uses the admin package exists on `main`; only the tenancy part and the test helpers import the admin package.
-
-> **In development.** The branch `api` adds the rule `org-door`, which limits who may call `InOrg`. It is not on `main`.
+- The request path of the API part imports the admin package (rule `tenancy-admin`), to find an Organization by its slug and to open the doors of a request.

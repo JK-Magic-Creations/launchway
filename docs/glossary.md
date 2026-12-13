@@ -63,13 +63,13 @@ See [Product model](concepts/product-model.md)
 
 ### Contract
 
-In development. The OpenAPI 3.1 document built from the core and the module fragments (`api/openapi.yaml`); the server is checked against it.
+The OpenAPI 3.1 document built from the core and the module fragments (`api/openapi.yaml`); the server is checked against it.
 
 See [API framework](architecture/api/index.md)
 
 ### Door
 
-The one function through which code reaches Organization rows: `tenancy.InOrg`. In development: the API framework adds `kernel/api/internal/door`, the one place that calls it for a request.
+The one function through which code reaches Organization rows: `tenancy.InOrg`. The API framework calls it in one place, `kernel/api/internal/door`, for a request.
 
 See [The wall](architecture/tenancy/wall.md)
 
@@ -93,7 +93,7 @@ See [Fairness](architecture/jobs/fairness.md)
 
 ### Idempotency key
 
-In development. A caller-chosen key of 8 to 128 characters that makes a repeated unsafe request return the first answer; stored in `kernel.idempotency_keys` in the effect's transaction.
+A caller-chosen key of 8 to 128 characters that makes a repeated unsafe request return the first answer; stored in `kernel.idempotency_keys` in the effect's transaction.
 
 See [API framework](architecture/api/index.md)
 
@@ -177,7 +177,7 @@ See [Fairness](architecture/jobs/fairness.md)
 
 ### Route class
 
-In development. The body limit and the time limit of an API operation: `quick`, `default`, `bulk` or `stream`.
+The body limit and the time limit of an API operation: `quick`, `default`, `bulk` or `stream`.
 
 See [API framework](architecture/api/index.md)
 
@@ -207,7 +207,7 @@ See [Stations](concepts/next/stations.md)
 
 ### Stream
 
-In development. An API operation that holds a server-sent-events session with declared heartbeat, idle, re-check and buffer limits.
+An API operation that holds a server-sent-events session with declared heartbeat, idle, re-check and buffer limits.
 
 See [Streams](architecture/api/streams.md)
 

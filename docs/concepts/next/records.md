@@ -33,7 +33,7 @@ A delivery system has to answer those three questions after the fact. Records wr
 | Existing part | What it does now |
 |---|---|
 | The entry ledger | [Entries](../ledger.md) are written in the same transaction as the change and are insert only by grant. In development. |
-| The audit row of every API change | [The API](../api.md) writes one row in the transaction of the effect. In development. |
+| The entry of every API change | [The API](../api.md) writes one entry of the ledger in the transaction of the effect, and one for each denial inside an Organization, up to twenty a minute and then a count. |
 
 The ledger is the first slice of the audit view. It has no seal, so it is append-only and not yet tamper-evident.
 

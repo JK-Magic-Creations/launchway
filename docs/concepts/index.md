@@ -23,12 +23,12 @@ Each part of the platform has one Concepts page: what the part is for, its model
 | [Job queue](job-queue.md) | Exists | Background work is kept in the database and shared fairly between Organizations. |
 | [Encryption at rest](encryption-at-rest.md) | Exists | Stored secrets and customer content are sealed under a key of each Organization. |
 | [Data classification](data-classification.md) | Exists | Every table and column declares what it holds, and the build refuses a protected value in the clear. |
+| [API](api.md) | Exists | One contract describes every operation, and every Organization route runs in one bound transaction. |
 
 ### In development
 
 | Area | Status | In one sentence |
 |---|---|---|
-| [API](api.md) | In development | One contract describes every operation, and every Organization route runs in one bound transaction. |
 | [Entry ledger](ledger.md) | In development | One entry for each change, written with it and insert only. |
 | [Web application](web-app.md) | In development | A dashboard of cards, Projects, repository pages and pull requests, on preview data. |
 

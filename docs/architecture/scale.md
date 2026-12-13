@@ -24,7 +24,7 @@ A cell is made from `core.Config` in `kernel/tenancy/internal/core/cell.go`, whi
 | A write pool (application login) and an optional read pool (read login) | `core.Config.Pool`, `core.Config.ReadPool` |
 | The rows of `kernel.organizations` whose `home_cell` is the cell's name | `0002_organizations.sql`, index `organizations_home_cell_id_idx` |
 | The tables of the job queue and the servers that claim from them | `kernel.jobs` (walled), `kernel.job_orgs`, `kernel.job_servers` (global) |
-| The in-memory state of each API server: rate-limit tables, streams in flight | `api.NewTokenBucket`, on `api` |
+| The in-memory state of each API server: rate-limit tables, streams in flight | `api.NewTokenBucket` |
 
 ```mermaid
 %% alt: A cell holds the Organizations of its home_cell, their walled job rows, and the global Round and server tables.

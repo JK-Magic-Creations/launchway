@@ -57,13 +57,11 @@ A **closed list** names every package that may use a capability. A test or a rul
 | Capability | Members | Pinned by | Where |
 |---|---|---|---|
 | Import `kernel/data` | `kernel/data`, `kernel/tenancy`, `cmd/server`, `tools/migcheck`, `internal/testlib` | `TestTheDataLayerHasExactlyTheseImporters` | `main` |
-| Import `kernel/tenancy/admin` (rule `tenancy-admin`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`, `internal/testlib/wall/example`; `kernel/jobs/operate`; `kernel/api` and `cmd/server` on `api` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main`, `api` |
-| Call `admin.Global`, `admin.ReadGlobal` or `admin.Housekeep` (rule `global-work`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`; `kernel/jobs/operate` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main` |
-| Put the actor and the call in the context (rule `actor-context`) | `kernel/jobs/operate`, the test helper `internal/testlib/actortest` (test files only); in tests, `kernel/records`, `kernel/records/entry`, `kernel/tenancy` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `records` |
+| Import `kernel/tenancy/admin` (rule `tenancy-admin`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`, `internal/testlib/wall/example`; `kernel/jobs/operate`; `kernel/api`, `kernel/api/internal/door` and `cmd/server` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main` |
+| Call `admin.Global`, `admin.ReadGlobal` or `admin.Housekeep` (rule `global-work`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`; `kernel/jobs/operate`; `kernel/api/internal/door` (a global route's change); `cmd/server` (the ledger's catalog) | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main` |
+| Put the actor and the call in the context (rule `actor-context`) | `kernel/api/internal/door`, `kernel/jobs/operate`, the test helper `internal/testlib/actortest` (test files only); in tests, `kernel/records`, `kernel/records/entry`, `kernel/tenancy` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `records` |
 | Make an `entry.Kind` from text that is not a constant (rule `records-kinds`) | `kernel/records` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `records` |
-| Call `tenancy.InOrg` in product code (rule `org-door`) | `kernel/tenancy`, `kernel/tenancy/internal/core`, `kernel/api/internal/door`, and the wall suite packages | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `api` |
-| Import `kernel/jobs/operate` (rule `jobs-operate`) | `kernel/jobs`, `kernel/jobs/operate` | `TestEveryRuleHasAFixtureThatIsRefused` | `main` |
-| Call `admin.PlatformWork` (rule `platform-work`) | `kernel/tenancy`, `kernel/tenancy/admin`, `kernel/api` | `TestEveryRuleHasAFixtureThatIsRefused` | `api` |
+| Import `kernel/jobs/operate` (rule `jobs-operate`) | `kernel/jobs`, `kernel/jobs/operate`, `cmd/server` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main` |
 
 ```mermaid
 %% alt: Only the listed packages reach the data layer and the admin part of tenancy, and a request reaches InOrg only through the door.
@@ -79,7 +77,9 @@ flowchart LR
   TEN -- "imports, closed list" --> DAT
   MIG -- "imports, closed list" --> DAT
   SRV -- "imports, closed list" --> DAT
-  DOOR -- "calls InOrg, rule org-door" --> TEN
+  DOOR -- "calls InOrg and says who acts, rule actor-context" --> TEN
+  DOOR -- "imports, rule tenancy-admin" --> ADM
+  SRV -- "imports, rule tenancy-admin" --> ADM
   OP -- "imports, rule tenancy-admin" --> ADM
   MOD -. "refused by rule tenancy-admin" .-> ADM
   MOD -. "refused: a module gets its transactions from tenancy (import rule)" .-> DAT
@@ -89,7 +89,7 @@ flowchart LR
 
 ## Homes
 
-A **home** is the one package allowed to use a banned construct. The table lists, for each home package on `main`, the rules for which it is a home. The rules `retry-loop` (homes `kernel/wait`, `kernel/jobs/operate` and `kernel/data`) and `jobs-operate` are on `main`; the rules on the `api` branch add `org-door` and `platform-work`.
+A **home** is the one package allowed to use a banned construct. The table lists, for each home package on `main`, the rules for which it is a home. The rules `retry-loop` (homes `kernel/wait`, `kernel/jobs/operate` and `kernel/data`) and `jobs-operate` are not in the table below.
 
 | Home package | Rules it is the home of |
 |---|---|
@@ -103,6 +103,9 @@ A **home** is the one package allowed to use a banned construct. The table lists
 | `kernel/spawn` | `goroutine`, `waitgroup-go`, `errgroup`, `recover`, `spawn-result` |
 | `kernel/tenancy`, `kernel/tenancy/admin` | `tenancy-admin`, `global-work`; `kernel/tenancy` also `scope-from-context` |
 | `kernel/tenancy/internal/core` | `unbound-transaction` |
+| `kernel/api` | `tenancy-admin`, `wall-tested` (its call table is kept by hand in a test file) |
+| `kernel/api/internal/door` | `tenancy-admin`, `global-work`, `actor-context` |
+| `cmd/server` | `tenancy-admin`, `global-work`, `jobs-operate` |
 | `kernel/wait` | `sleep`, `timers` |
 | `tools/migcheck` | `unbound-transaction` |
 | `tools/internal/report` | `error-text` |

@@ -1,8 +1,7 @@
 ---
 title: "Limits and cursors: internals"
 level: internals
-status: in-development
-branch: api
+status: exists
 question: "How are rates, load and list positions bounded, in code?"
 ---
 

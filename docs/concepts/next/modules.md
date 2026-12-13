@@ -34,7 +34,7 @@ A feature needs tables, operations, records, screens and documentation. If each 
 |---|---|---|
 | Migrations | A module hands the core the files of its migrations. Its name is the name of the one database schema it owns. | Exists. |
 | Contract fragment | A module contributes an OpenAPI fragment and binds its handlers through the API's module interface. The server merges fragments and refuses a name that is taken. | In development. |
-| An example module | One module shows a fragment and a handler. | In development. |
+| An example module | One module, `modules/ping`, shows a fragment and a handler. | Exists. |
 
 Required and not built: a module also contributes record kinds, interface cards and documentation pages through the same interface that carries its contract fragment.
 

@@ -35,7 +35,7 @@ The actors are not only people. A [Station](stations.md) acts for a customer's s
 |---|---|
 | The seams of the API | The API calls an authenticator and an authorizer, and carries a principal with an identifier, a kind, an Organization and an operator flag. In development. |
 | Fail-closed defaults | With no authenticator, every request that needs one is refused. With no authorizer, nothing is allowed. In development. |
-| The audit row | Records the principal of each change; see [Records](records.md). |
+| The entry of each change | Records the principal of each change in the ledger; see [Records](records.md). |
 
 ## What is decided and what is not
 

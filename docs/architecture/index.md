@@ -20,7 +20,7 @@ The platform is built in three layers. The **kernel** holds the parts every feat
 |---|---|---|
 | Kernel | `kernel/*` | The parts every module needs. It holds no product feature. |
 | Modules | `modules/*` | Product features built on the kernel. |
-| Commands | `cmd/*` | The programs. On `main`, `cmd/server` prints a line and exits. On the `api` branch it serves the contract. |
+| Commands | `cmd/*` | The programs. `cmd/server` serves the contract. |
 
 Dependencies point one way, from commands to modules to kernel parts. How the project keeps them so is described in [Layers and import rules](../development/layers.md).
 
@@ -56,7 +56,7 @@ The status of each part is the status of its area page. A part that is in develo
 | `kernel/module` | Exists | `main` | `Migrations`, the files a module registers. |
 | `kernel/expression` | Exists | `main` | The expression language. |
 | `kernel/jobs` | Exists | `main` | The job queue. |
-| `kernel/api`, `modules/ping`, `cmd/server` | In development | `api` | The contract, the server, one module, the serving command. |
+| `kernel/api`, `modules/ping`, `cmd/server` | Exists | `main` | The contract, the server, one module, the serving command. |
 | `kernel/records` | In development | `records` | The ledger of each Organization and the installation's trail, insert only, written in the transaction of the change. |
 | Web application | In development | `web-gates` | The dashboard, Projects, repository pages and pull requests, on preview data. |
 | `kernel/access`, `events`, `keys`, `observe`, `storage` | Next | none | A package with a `doc.go` and no code. |
@@ -98,7 +98,7 @@ flowchart LR
 
 ## The request path
 
-The path below is the order of a request that changes data in an Organization. Steps 1 to 3, 6 and the response check of step 7 are in the API framework on the `api` branch. Steps 4, 5 and the `Check` of step 7 are on `main`.
+The path below is the order of a request that changes data in an Organization. Steps 1 to 3, 6 and the response check of step 7 are in the API framework. Steps 4, 5 and the `Check` of step 7 are in the tenancy part.
 
 ```mermaid
 %% alt: A request is authenticated and authorized by the API, enters the Organization through the door, runs generated queries in a bound transaction, writes its ledger entry, and commits.
@@ -125,7 +125,7 @@ sequenceDiagram
 
 1. The client sends a request. The server matches it to an operation of the contract (`kernel/api/serve.go`).
 2. The server authenticates the caller, applies the rate limit, checks the parameters and asks the `Authorizer`, in that order and before any body is read.
-3. For an Organization route, `kernel/api/internal/door` is the one caller of `tenancy.InOrg`; the `org-door` rule refuses every other.
+3. For an Organization route, `kernel/api/internal/door` is the one caller of `tenancy.InOrg` in the API part, and the one place that puts the caller and the call in the context.
 4. `InOrg` reads the Organization's row, refuses an Organization of another cell, a suspended one for a write, and a deleting one, and passes a `Scope` to `InTx`.
 5. `InTx` begins the transaction with the pool's three timeouts and binds `launchway.org`. The generated queries run under the `org_wall` policy.
 6. The handler's effect, the idempotency key and the entry of the Organization's ledger (`kernel.record_entries`, from the [entry ledger](ledger/index.md)) are written in the same transaction.

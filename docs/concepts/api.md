@@ -1,8 +1,7 @@
 ---
 title: "API"
 level: concepts
-status: in-development
-branch: api
+status: exists
 question: "What is the programming interface, and what does every operation guarantee?"
 ---
 
@@ -49,7 +48,7 @@ flowchart LR
 | An Organization route runs in one transaction bound to its Organization. A caller of another Organization and a missing Organization get the same answer. | An authenticator and an authorizer must be configured. | [API invariants](../architecture/api/index.md#invariants) |
 | A credential bound to one Organization is refused in every other, unless its principal is an operator. | None. | [API invariants](../architecture/api/index.md#invariants) |
 | A request with an idempotency key has a stored answer if and only if its effect committed. | None. | [API invariants](../architecture/api/index.md#invariants) |
-| A change and its audit record commit together. A read, a replay and a refused change write none. | None. | [API invariants](../architecture/api/index.md#invariants) |
+| A change and its entry in the Organization's ledger commit together, in the caller's name. A read, a replay and a refused change write none. | A global change is recorded with the system as its actor. |  [API invariants](../architecture/api/index.md#invariants) |
 | Every error is a problem document with a code from a closed catalog and no internal detail. | None. | [API invariants](../architecture/api/index.md#invariants) |
 | A list is a keyset walk with no row skipped or repeated. A cursor is bound to its operation, Organization, sort and filter, and expires after 24 hours. | None. | [API invariants](../architecture/api/index.md#invariants) |
 | Each route class bounds the body and the time of a request. The server answers at once past its caps instead of queueing. | The limiter keeps its counts in the memory of one server, so limits are per server. | [API invariants](../architecture/api/index.md#invariants) |
@@ -59,7 +58,7 @@ flowchart LR
 
 - It does not identify anyone. Authentication and authorization are interfaces the framework calls; with none configured, every request that needs a credential is refused and nothing is allowed. See [identity and access](next/identity-and-access.md).
 - It does not isolate Organizations. The wall of [Organizations and isolation](tenancy.md) does; the framework opens the bound transaction the wall needs.
-- It does not ship audit records elsewhere. It writes them in the change's transaction; the part that reads them is not built ([records](next/records.md)).
+- It does not keep a ledger of its own. It writes the entry of each change, and of each denial inside an Organization, to the ledger of the [records part](ledger.md), in the change's transaction.
 - It does not limit rates across servers.
 - It has no interactive explorer. The contract is checked to carry what one needs; none is built.
 

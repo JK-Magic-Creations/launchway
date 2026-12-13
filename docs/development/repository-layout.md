@@ -21,7 +21,7 @@ The tables list the tree of `main`. A path that exists only on a branch carries 
 | `modules/` | One directory for each product feature. It holds a README on `main`. | `api`: `modules/ping` |
 | `cmd/` | The programs. `cmd/server` is the server. | |
 | `web/` | The web application. It holds a README on `main`. | `web-gates`: the application |
-| `api/` | The committed contract: `openapi.yaml`, `released.yaml`, `approved-breaks.json`. | `api` |
+| `api/` | The committed contract: `openapi.yaml`, `released.yaml`, `approved-breaks.json`. | `main` |
 | `docs/` | This site and its checks. | |
 | `deploy/` | `chart/` (a README) and `images/kernel-ci` (the image the pipeline's steps run in). | |
 | `internal/testlib/` | Test helpers: throwaway databases, fixtures, probes, the wall suite. Only test files import it. Protected. | |
@@ -45,7 +45,7 @@ The tables list the tree of `main`. A path that exists only on a branch carries 
 | `kernel/module` | `Migrations`, the files a module registers. | |
 | `kernel/expression` | The expression language. | |
 | `kernel/jobs` | The job queue. `operate/` holds the operator side and the implementation. | `main` |
-| `kernel/api` | The API framework. `contract/` holds the contract tools; `internal/door` the one caller of `InOrg` for requests. | `api` |
+| `kernel/api` | The API framework. `contract/` holds the contract tools; `internal/door` the one caller of `InOrg` for requests. | `main` |
 | `kernel/access`, `kernel/events`, `kernel/keys`, `kernel/observe`, `kernel/storage` | A `doc.go` and no code. | |
 
 ### `tools/`, `scripts/`, `quality/`

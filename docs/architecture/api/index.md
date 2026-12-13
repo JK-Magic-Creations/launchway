@@ -1,8 +1,7 @@
 ---
 title: "API framework"
 level: architecture
-status: in-development
-branch: api
+status: exists
 question: "How does a request become a committed effect?"
 ---
 
@@ -19,7 +18,7 @@ The framework turns an HTTP request into one of three outcomes: a refusal that n
 
 **In scope.** `kernel/api`, `kernel/api/contract`, `kernel/api/internal/door`, the core contract `kernel/api/core.yaml`, the committed contract files in `api/`, the server command `cmd/server` and the example module `modules/ping`.
 
-**Out of scope.** Identity and access: `Authenticator`, `Authorizer` and `Principal` are the seams of the framework, and no implementation of the first two exists. Durable shipping of audit records belongs to the events part. The row-level wall belongs to the [tenancy part](../tenancy/wall.md).
+**Out of scope.** Identity and access: `Authenticator`, `Authorizer` and `Principal` are the seams of the framework, and no implementation of the first two exists. The ledger belongs to the [records part](../ledger/index.md); the framework writes to it through the `entry.Recorder` it is given. The row-level wall belongs to the [tenancy part](../tenancy/wall.md).
 
 **Callers.** `cmd/server` builds a `Server` from a `Config` and serves it. A module supplies a `Module` (`Name`, `Contract`, `Register`) and its handlers.
 
@@ -33,9 +32,12 @@ The framework turns an HTTP request into one of three outcomes: a refusal that n
 | API-4 | Address and refused-credential limits are asked before the `Authenticator`, and no step after authentication runs for a caller who is not known | `Server.admit`, `pipe.authenticate` | `TestRequestsFromOneAddressAreLimitedBeforeAnyoneIsKnown`, `TestAnAddressWhoseCredentialsAreRefusedTooOftenIsNotAskedAgain`, `TestWithNoAuthenticatorEveryRequestThatNeedsOneIsRefused` |
 | API-5 | The `Authorizer` is asked for every Organization route whether or not the Organization exists; a missing Organization, one in another cell and a denial are one answer, `not_found`, after the same work | `pipe.organization`, `pipe.authorize` | `TestACallerOfAnotherOrganizationAndAMissingOrganizationAreTheSameAnswer`, `TestWithNoAuthorizerNothingIsAllowed` |
 | API-6 | A credential bound to one Organization (`Principal.Organization`) is refused in every other with `not_found`, unless the principal is an `Operator` | `Principal.boundElsewhere` | `TestACredentialBoundToAnOrganizationActsOnlyInIt` |
-| API-7 | The handler of an Organization route runs in the transaction `door.Org` opens for the route's Organization, read-only for a safe method; only `kernel/api/internal/door` calls `tenancy.InOrg`; a row of another Organization is not visible | rule `org-door`, the wall | `TestAnOrganizationRouteIsServedToAMemberInsideTheBoundTransaction`, `TestTheWallHoldsForStoredObjectsOfTwoOrganizations` |
+| API-7 | The handler of an Organization route runs in the transaction `door.Org` opens for the route's Organization, read-only for a safe method; in the API part only `kernel/api/internal/door` calls `tenancy.InOrg` and puts the actor and the call in the context; a row of another Organization is not visible | `door.Org`, rule `actor-context`, the wall | `TestAnOrganizationRouteIsServedToAMemberInsideTheBoundTransaction`, `TestTheWallHoldsForStoredObjectsOfTwoOrganizations` |
 | API-8 | An idempotency key holds an answer if and only if the effect committed | claim and answer in the transaction of the effect | `TestRequestsWithTheSameKeyAtTheSameTimeDoTheWorkOnce`, `TestAFailedRequestLeavesTheKeyFree` |
-| API-9 | A change and its row in `kernel.audit_outbox` commit together; a read, a replay and a refused change write none | `door.Org`, rules `org-door` and `platform-work` | `TestEveryChangeHasItsAuditRecordInTheSameTransactionAndNothingElseDoes`, `TestOrgWritesTheRecordOfAChangeInItsTransactionAndOnlyThen` |
+| API-9 | A change and its one `api.call` entry in the ledger commit together, in the caller's name; a read, a replay and a refused change write none; a refused entry fails the change; a global change leaves one entry of the installation's trail | `door.Org` (`EndCall`), `door.Global` (`admin.Global`), rules `actor-context` and `global-work` | `TestEveryChangeHasItsEntryInTheSameTransactionAndNothingElseDoes`, `TestAChangeWhoseEntryIsRefusedIsNotCommitted`, `TestOrgEndsTheCallInItsTransactionAndOnlyThen`, `TestAStreamsWriteAndAGlobalWriteEachLeaveExactlyOneEntry` |
+| API-18 | A principal the ledger cannot name (no known kind, the system, or no known way in) is not served | `pipe.authenticate`, `Principal.valid` | `TestAPrincipalTheLedgerCannotNameIsNotServed` |
+| API-19 | The stored answer of an idempotency key and the fingerprint of its request are sealed under the Organization's key; no column holds them in the clear | `pipe.runAndStore`, `crypt.Service.Seal` | `TestTheStoredAnswerOfAKeyIsSealed` |
+| API-20 | A denial inside an Organization is recorded: the first 20 of a caller, operation and Organization in a minute one by one, the rest as one count | `denials` | `TestTheFirstDenialsOfAMinuteAreRecordedAndTheRestCounted`, `TestStoppingTheServerWritesTheCountsItHolds` |
 | API-10 | A response that does not fit its contract is answered `internal_error` and the transaction rolls back | `pipe.checkResponse` | `TestAResponseWithAFieldTheContractLacksIsRefusedAndTheChangeIsRolledBack` |
 | API-11 | The route class bounds the request body and the time of the request; a handler that ignores cancellation is answered when the time is up | `Server.admit`, `pipe.readBody`, `Server.respond` | `TestABodyLargerThanTheClassAllowsIsRefusedWhateverHowItIsSent`, `TestAHandlerThatIgnoresCancellationIsAnsweredWhenTheTimeIsUp`, `TestEveryRouteHasATimeToReadAndATimeToWrite` |
 | API-12 | Every error answer is a problem document whose code is in the catalog and is declared by the operation or universal, and holds no internal detail | `Server.problem` | `TestEveryErrorIsAProblemDocumentThatNamesNoInternals` |
@@ -54,10 +56,11 @@ The framework turns an HTTP request into one of three outcomes: a refusal that n
 | Core contract | `kernel/api/core.yaml` | Route classes, the error catalog, shared schemas and parameters, the operations `getHealth`, `getReadiness` and `getContract` |
 | Registry | `kernel/api/registry.go` | Binds handlers to operation ids with `Handle`, `HandleOrg`, `HandleStream` and `HandleOrgStream`; proves they agree with the contract |
 | Hooks | `kernel/api/hooks.go` | The interfaces `Authenticator`, `Authorizer`, `RateLimiter`, `StreamLimiter`, `Auditor` and `Metrics` |
-| Door | `kernel/api/internal/door` | The one place that opens a transaction for a request, and writes the audit row in it |
+| Door | `kernel/api/internal/door` | The one place that says who is acting, opens a transaction for a request, and ends the call with its entry in it |
 | Limiter and caps | `kernel/api/limiter.go`, `pressure.go` | The default `RateLimiter`, the caps on requests in flight, the client address |
 | Cursors and ETags | `kernel/api/cursor.go`, `etag.go` | Signed cursors, paging helpers, `ETagOf`, `If-Match` |
-| Idempotency and audit | `kernel/api/queries`, `kernel/api/internal/apidb`, `purge.go` | Generated queries for `kernel.idempotency_keys` and `kernel.audit_outbox`, and the purge task |
+| Idempotency | `kernel/api/queries`, `kernel/api/internal/apidb`, `purge.go` | Generated queries for `kernel.idempotency_keys`, and the purge job |
+| Denials | `kernel/api/denials.go` | The record of refusals inside an Organization, off the path of the request |
 | Streams | `kernel/api/stream.go`, `stream_run.go`, `slots.go`, `grace.go` | Long-lived sessions ([Streams](streams.md)) |
 | Committed contract | `api/openapi.yaml`, `api/released.yaml`, `api/approved-breaks.json` | The built document, the last released document, the reviewed breaks |
 | Server command | `cmd/server` | Wires a cell, the database and the modules; `server contract` writes the document |
@@ -69,7 +72,7 @@ flowchart LR
   S["cmd/server"] -- "Config, Modules" --> A["kernel/api"]
   M["modules/ping"] -- "api.Handle, Contract" --> A
   A -- "door.Org" --> D["kernel/api/internal/door"]
-  D -- "InOrg, rule org-door" --> T["kernel/tenancy"]
+  D -- "InOrg, actor and call in the context" --> T["kernel/tenancy"]
   A -- "Organization, Scope" --> AD["kernel/tenancy/admin"]
   M -. "refused by rule tenancy-admin" .-> AD
 ```
@@ -87,7 +90,7 @@ A class sets the largest body and the time of a request. The classes are declare
 | `bulk` | 8,388,608 bytes | 60 s | no operation |
 | `stream` | 0 bytes | 5 s, the time to accept | `watch` |
 
-The scope of an operation, `organization` or `global`, and whether it is a stream decide what its handler is given. An `organization` route gets an `OrgCall` with a `Scope` and a bound `Tx`. A `global` route gets a `Call` with no scope and no transaction. A global route that changes something calls `Call.Platform`, which runs `fn` in a transaction bound to no Organization and writes the audit row in it (`Config.Platform`; rule `platform-work`). A stream of an Organization has no transaction and opens one for each piece of work with `StreamCall.Work`; a global stream cannot.
+The scope of an operation, `organization` or `global`, and whether it is a stream decide what its handler is given. An `organization` route gets an `OrgCall` with a `Scope` and a bound `Tx`. A `global` route gets a `Call` with no scope and no transaction. A global route that changes something calls `Call.Platform`, which runs `fn` through the recorded door of the tenancy part, `admin.Global`, in a transaction bound to no Organization that also writes one entry of the installation's trail (`Config.Platform`; rule `global-work`). The entry names the system as its actor, not the caller: the trail of the installation has no field for a caller yet. A stream of an Organization has no transaction and opens one for each piece of work with `StreamCall.Work`; a global stream cannot.
 
 ## Mechanism
 
@@ -96,7 +99,7 @@ The scope of an operation, `organization` or `global`, and whether it is a strea
 The order is fixed. Limits that need no identity come first, and nothing that costs work runs for a caller the server cannot place.
 
 ```mermaid
-%% alt: Limits and the credential check come before the Organization and the body, and the response is checked before the key's answer and the audit row are written in the same transaction.
+%% alt: Limits and the credential check come before the Organization and the body, and the response is checked before the sealed answer of the key and the entry of the call are written in the same transaction.
 sequenceDiagram
   participant C as client
   participant S as Server
@@ -118,12 +121,12 @@ sequenceDiagram
   D->>D: BEGIN bound, claim key if sent
   D->>H: handler(OrgCall)
   H-->>D: value
-  D->>D: check response, store answer, insert audit row, COMMIT
+  D->>D: check response, store sealed answer, EndCall, COMMIT
   D-->>S: response
   S-->>C: answer, then log, Metrics, Auditor
 ```
 
-*Figure: the transaction opens after every check on the request, and the answer, the key and the audit row commit together.*
+*Figure: the transaction opens after every check on the request, and the answer, the key and the entry of the call commit together.*
 
 1. **Request id.** The caller's `X-Request-Id` is kept when it matches `^[A-Za-z0-9._-]{8,64}$`, and replaced by a new UUID otherwise.
 2. **Route.** The escaped path is matched against the contract segment by segment. No match is `404`; a match for another method is `405` with `Allow`; a segment that decodes to a slash, a backslash or a control character is `400`.
@@ -131,10 +134,10 @@ sequenceDiagram
 4. **Task.** The remaining steps run in a task under the class time with a recover. A panic is one uniform `500`.
 5. **Authentication.** The counts of refused credentials are peeked, then the `Authenticator` is asked. An unauthenticated request is counted and answered `401`.
 6. **Caller limit, then parameters.** Path, query and header parameters are checked against their schemas; an undeclared or repeated query parameter is refused; an `etag` operation without `If-Match` is `428`.
-7. **Organization and authorization.** The Organization is looked up, the `Authorizer` is asked whatever the lookup found, and a credential bound elsewhere is refused. Then the Organization limit and its in-flight cap apply.
+7. **Organization and authorization.** The Organization is looked up, the `Authorizer` is asked whatever the lookup found, and a credential bound elsewhere is refused. A denial in an Organization that exists is put on the queue of the record of denials, without waiting. Then the Organization limit and its in-flight cap apply.
 8. **Body.** The body is read within the class limit, must be `application/json`, must have no repeated name, and must fit the schema; unknown fields are refused.
-9. **Effect.** `door.Org` opens the bound transaction. When the request carries an `Idempotency-Key` the key is claimed first, then the handler runs.
-10. **Response check, key answer, audit row.** The value is serialized and checked against the response schema of its status. The answer is stored under the key, the audit row is inserted, and the transaction commits.
+9. **Effect.** `door.Org` puts the caller and the call in the context and opens the bound transaction. When the request carries an `Idempotency-Key` the key is claimed first, then the handler runs.
+10. **Response check, key answer, entry.** The value is serialized and checked against the response schema of its status. The answer is sealed and stored under the key, the call is ended with its entry (`EndCall`), and the transaction commits.
 11. **After the answer.** The answer is written once. The request is logged without bodies or credentials, counted by `Metrics`, and, for a method that can change something, passed to the `Auditor`.
 
 ### Contract first and compatibility
@@ -181,7 +184,7 @@ sequenceDiagram
 
 *Figure: a concurrent duplicate waits for the first request and replays its stored answer; the handler runs once.*
 
-If the first request fails, its claim rolls back with its transaction, the second claim inserts the row, and the second request runs. The same key with another operation, path, query or body is `idempotency_key_reuse`. The record of a change is `kernel.audit_outbox` with reason `api.change` for an Organization route and a stream, and `api.<operation>` for a global route. [Idempotency and audit](../../internals/api/idempotency-and-audit.md) holds the statements.
+If the first request fails, its claim rolls back with its transaction, the second claim inserts the row, and the second request runs. The same key with another operation, path, query or body is `idempotency_key_reuse`. The record of a change is one `api.call` entry of the Organization's ledger for an Organization route and a stream, and one entry of the installation's trail of kind `api.<operation in snake case>` for a global route. [Idempotency and audit](../../internals/api/idempotency-and-audit.md) holds the statements.
 
 ### Optimistic concurrency
 
@@ -221,35 +224,24 @@ The client address is the peer of the connection. The header `X-Forwarded-For` i
 ## Data model
 
 ```mermaid
-%% alt: The key table is walled by org_id, and the audit outbox has no org_id and names the Organization as its subject.
+%% alt: The key table is walled by org_id; the caller is a reference and the answer is sealed.
 erDiagram
   IDEMPOTENCY_KEYS {
     uuid org_id PK
     uuid id PK
-    text principal
+    uuid principal_ref
     text idem_key
     text operation
-    text request_hash
     int status
-    bytea response_body
+    bytea answer_sealed
+    timestamptz created_at
     timestamptz expires_at
-  }
-  AUDIT_OUTBOX {
-    uuid id PK
-    timestamptz recorded_at
-    text cell
-    text reason
-    uuid subject_id
-    text principal
-    text operation
-    text method
-    text request
   }
 ```
 
-*Figure: `kernel.idempotency_keys` is walled and unique on `(org_id, principal, idem_key)`; `kernel.audit_outbox` is written in the same transaction and names the Organization in `subject_id`.*
+*Figure: `kernel.idempotency_keys` is walled and unique on `(org_id, principal_ref, idem_key)`; the answer and the request's fingerprint are one sealed value.*
 
-`kernel.idempotency_keys` has the constraints `idempotency_keys_org_id_principal_idem_key_key` (unique), `idempotency_keys_idem_key_check` (length 8 to 128), `idempotency_keys_request_hash_check` (length 64) and `idempotency_keys_status_check` (0, or 200 to 299), and the index `idempotency_keys_org_id_expires_at_idx`. It is walled by `kernel.wall('kernel.idempotency_keys')`. `kernel.audit_outbox` has no `org_id` column.
+`kernel.idempotency_keys` (migration `0017_idempotency_keys.sql`) has the constraints `idempotency_keys_org_id_principal_ref_idem_key_key` (unique), `idempotency_keys_idem_key_check` (length 8 to 128), `idempotency_keys_operation_check` (length 1 to 100), `idempotency_keys_status_check` (0, or 200 to 299) and `idempotency_keys_answer_sealed_check` (a sealed envelope), and the index `idempotency_keys_org_id_expires_at_idx`. It is walled by `kernel.wall('kernel.idempotency_keys')`. The class of each column is in [Idempotency and audit](../../internals/api/idempotency-and-audit.md#what-is-stored-and-its-class). The entries of changes and denials are rows of the ledger, `kernel.record_entries`, owned by the [records part](../ledger/index.md).
 
 ## Failure modes
 
@@ -264,6 +256,8 @@ erDiagram
 | Response does not fit the contract | Rolled back | `internal_error` | `TestAResponseWithAFieldTheContractLacksIsRefusedAndTheChangeIsRolledBack` |
 | Claim waits and runs out of lock time | Retry with the same key | `unavailable` | none |
 | Commit outcome unknown | The caller reads before retrying | `outcome_unknown` | none |
+| The ledger refuses the entry of a change | Rolled back | `internal_error` | `TestAChangeWhoseEntryIsRefusedIsNotCommitted` |
+| The authenticator names a principal the ledger cannot | Not served | `unavailable` | `TestAPrincipalTheLedgerCannotNameIsNotServed` |
 | Server past a cap | Answered at once | `unavailable` | `TestTheServerShedsRequestsPastTheCapsInsteadOfQueueingThem` |
 | Client sends the body slowly | Cut off; the handler never runs | `request_timeout` | `TestASlowClientIsCutOffAndTheHandlerIsNeverRun` |
 
@@ -298,7 +292,7 @@ erDiagram
 
 **One transaction door.**
 - *Rejected:* letting a handler open its own transaction.
-- *Why:* a handler that opened its own transaction would write without the audit row; the door writes both together, and rule `org-door` refuses every other call of `tenancy.InOrg` outside the tenancy part.
+- *Why:* a handler that opened its own transaction would change data without the entry that says who did it; the door writes both together. No rule stops a module from calling `tenancy.InOrg` itself: such work is not a request's, and leaves no `api.call` entry.
 - *Cost accepted:* a handler cannot choose its own isolation or retry policy.
 
 **Response validation at run time.**
@@ -311,13 +305,13 @@ erDiagram
 | Gate or test file | Holds |
 |---|---|
 | `kernel/api/pipeline_test.go`, `hostile_test.go`, `strict_test.go`, `pressure_test.go` | API-4, API-5, API-10, API-11, API-12, API-14, API-15, API-16 against an in-memory world |
-| `kernel/api/orgwall_test.go`, `wall_test.go`, `internal/door/door_test.go` | API-6, API-7, API-9 against PostgreSQL |
+| `kernel/api/orgwall_test.go`, `wall_test.go`, `internal/door/door_test.go`, `caller_test.go`, `denials_test.go`, `deleted_test.go` | API-6, API-7, API-9, API-18, API-19, API-20 against PostgreSQL, with `entry.Memory` as the recorder |
 | `kernel/api/idempotency_test.go`, `purge_test.go` | API-8 against PostgreSQL |
 | `kernel/api/page_test.go`, `cursor_test.go` | API-13 |
 | `kernel/api/limiter_test.go`, `limiter_bench_test.go` | API-15; the benchmark runs the limiter at a million keys (`make bench-api`) |
-| `cmd/server/contract_test.go` | API-1, API-2, API-3 |
+| `cmd/server/contract_test.go`, `serve_test.go` | API-1, API-2, API-3; what `cmd/server` builds and refuses |
 | `kernel/api/contract/*_test.go` | Lint, merge and breaking-change rules |
-| Rules `org-door`, `platform-work`, `tenancy-admin` in `quality/rules.json` | API-7, API-9 at build time (`arch` gate) |
+| Rules `actor-context`, `global-work`, `tenancy-admin` in `quality/rules.json` | API-7, API-9 at build time (`arch` gate) |
 
 Not tested: throughput of the server, the latency of a request, and the behavior of several servers behind one address.
 
@@ -327,7 +321,9 @@ Not tested: throughput of the server, the latency of a request, and the behavior
 - **No explorer.** The lint requires each operation to carry the texts and examples an explorer needs; no explorer is built.
 - **No WebSocket transport.**
 - **The limiter is per server.** Its counts are in the memory of one server, and they are lost at a restart.
-- **Audit shipping is not built.** `kernel.audit_outbox` rows accumulate until the events part reads them.
-- **The `Auditor` hook logs.** The default `Auditor` writes the record of a request to the log; the durable record is the row in `kernel.audit_outbox`.
+- **The `Auditor` hook logs.** The default `Auditor` writes a line for each request to the log; the durable record is the entry in the ledger.
+- **A global change is recorded as the system's.** Its entry in the installation's trail names the system as the actor, not the caller.
+- **The record of denials is per server and in memory.** Each server records its own first 20 a minute; a full queue drops denials; a server that ends without stopping loses the counts it holds; denials of unauthenticated callers, of missing Organizations, on global routes and of a stream ended by a lost membership are not recorded.
+- **A stream's opening and closing are not in the ledger.** Only the changes it makes through `StreamCall.Work` are.
 - **A stream holds a place of `MaxInFlight`.** A stream is counted against the server-wide cap on requests in flight until it ends, and against no per-Organization in-flight cap; its own caps are the stream caps.
 - **The web application does not call the framework.** The application's API modules address `/api/v1/` paths and the framework serves `/v1/` paths.

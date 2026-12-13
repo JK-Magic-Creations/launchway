@@ -20,7 +20,7 @@ The column "Where" names the branch that holds the control. `main` is the main b
 |---|---|---|
 | The rows of each Organization | PostgreSQL, tables with an `org_id` column | The `org_wall` policy and the door; see [Wall](tenancy/wall.md). |
 | The audit record of changes | `kernel.record_entries`, `kernel.cell_entries` | Written in the transaction of the change it records; the trail of the cell goes to `kernel.cell_entries` and the entries of an Organization to `kernel.record_entries`, both insert only by grant (see [Entry ledger](ledger/index.md)); neither is tamper-evident yet. |
-| Credentials of the program | The database address and the cursor-signing keys, read from files by `cmd/server` (on `api`) | Not logged; the API logger receives no header and no body. |
+| Credentials of the program | The database address and the cursor-signing keys, read from files by `cmd/server` | Not logged; the API logger receives no header and no body. |
 | Capacity of a cell | Connections, workers, request slots | Pool and queue limits; see [Scale](scale.md). |
 
 ## Threat model
@@ -41,11 +41,12 @@ Each row names an attacker position, the control that answers the threat, and a 
 | An expression exhausts time or memory. | A user who writes an expression. | Length, depth, cost, memory, time, pattern and result limits, checked at save time and at run time. | `TestCheckTimeLimitsRefuse`, `TestRunTimeLimitsStop`, `TestTheMemoryOfARunIsCountedAndLimited`, `TestARegularExpressionIsBoundedBeforeItStarts` | `main` |
 | A paused worker writes after another claimed its job. | A slow or partitioned server. | Every write of a running job matches `fence`; the effect and the completion are one transaction. | `TestAWorkerPausedPastItsLeaseCannotWrite`, `TestATakeoverOfASingletonWaitsForTheWriterUnderTheOldFence` | `main` |
 | One Organization's backlog starves the others. | A heavy Organization. | The Round gives each ready Organization a turn whatever its backlog. | `TestSmallOrganizationsFinishWhileOneOrganizationHoldsAHundredThousandJobs` | `main` |
-| A caller of one Organization acts in another. | An authenticated caller. | A credential bound to an Organization is refused elsewhere; the authorizer is asked even for a missing Organization; both answers are `not_found`. | `TestACredentialBoundToAnOrganizationActsOnlyInIt`, `TestACallerOfAnotherOrganizationAndAMissingOrganizationAreTheSameAnswer` | `api` |
-| The API serves a request nobody authenticated or authorized. | An operator wiring error. | With no `Authenticator` every request that needs one is refused; with no `Authorizer` nothing is allowed. | `TestWithNoAuthenticatorEveryRequestThatNeedsOneIsRefused`, `TestWithNoAuthorizerNothingIsAllowed` | `api` |
-| A handler changes data with no audit record or outside the bound transaction. | A module author. | Rule `org-door` leaves one caller of `InOrg` for requests; the audit row is written in the effect's transaction. | `TestEveryChangeHasItsAuditRecordInTheSameTransactionAndNothingElseDoes`, `TestOrgWritesTheRecordOfAChangeInItsTransactionAndOnlyThen` | `api` |
-| Credential guessing and request floods. | An unauthenticated client. | Limits per address before anyone is known, per caller and per Organization; a backstop for addresses whose credentials are refused; caps on requests in flight. | `TestRequestsFromOneAddressAreLimitedBeforeAnyoneIsKnown`, `TestAnAddressWhoseCredentialsAreRefusedTooOftenIsNotAskedAgain`, `TestTheServerShedsRequestsPastTheCapsInsteadOfQueueingThem`, `TestRefusedCredentialsAreNeverLeftUncountedWhenTheTablesAreFull` | `api` |
-| A forged cursor or a replayed idempotency key. | An authenticated caller. | Cursors are signed and expire; a key belongs to its caller and Organization. | `TestATamperedOrExpiredCursorIsRefused`, `TestAKeyBelongsToTheCallerAndTheOrganization` | `api` |
+| A caller of one Organization acts in another. | An authenticated caller. | A credential bound to an Organization is refused elsewhere; the authorizer is asked even for a missing Organization; both answers are `not_found`. | `TestACredentialBoundToAnOrganizationActsOnlyInIt`, `TestACallerOfAnotherOrganizationAndAMissingOrganizationAreTheSameAnswer` | `main` |
+| The API serves a request nobody authenticated or authorized. | An operator wiring error. | With no `Authenticator` every request that needs one is refused; with no `Authorizer` nothing is allowed. | `TestWithNoAuthenticatorEveryRequestThatNeedsOneIsRefused`, `TestWithNoAuthorizerNothingIsAllowed` | `main` |
+| A handler changes data with no entry in the ledger, in another's name, or outside the bound transaction. | A module author. | The API part opens a request's transaction in one place, `door.Org`; rule `actor-context` leaves the door alone to say who is acting; the entry is written in the effect's transaction and a refused entry rolls the change back. | `TestEveryChangeHasItsEntryInTheSameTransactionAndNothingElseDoes`, `TestAChangeWhoseEntryIsRefusedIsNotCommitted`, `TestOrgEndsTheCallInItsTransactionAndOnlyThen` | `main` |
+| A stored answer of an idempotency key is read from the database or a backup. | Anyone with a copy of the database. | The answer and the request's fingerprint are sealed under the Organization's key; the caller is a reference, not a name. | `TestTheStoredAnswerOfAKeyIsSealed` | `main` |
+| Credential guessing and request floods. | An unauthenticated client. | Limits per address before anyone is known, per caller and per Organization; a backstop for addresses whose credentials are refused; caps on requests in flight. | `TestRequestsFromOneAddressAreLimitedBeforeAnyoneIsKnown`, `TestAnAddressWhoseCredentialsAreRefusedTooOftenIsNotAskedAgain`, `TestTheServerShedsRequestsPastTheCapsInsteadOfQueueingThem`, `TestRefusedCredentialsAreNeverLeftUncountedWhenTheTablesAreFull` | `main` |
+| A forged cursor or a replayed idempotency key. | An authenticated caller. | Cursors are signed and expire; a key belongs to its caller and Organization. | `TestATamperedOrExpiredCursorIsRefused`, `TestAKeyBelongsToTheCallerAndTheOrganization` | `main` |
 | Script injected into the web page. | Any text that reaches the page. | `quality/web/csp.json` sets no inline script or style, trusted types with one policy and `default-src 'none'`, and the terminal runs in a frame with an opaque origin and `connect-src 'none'`. The policy is enforced only by the preview server of the browser gates; no deployed server sends it. | Gates `web-build`, `web-security`, `web-e2e` and `web-accessibility` (a policy violation fails the page view). | `web-gates` |
 
 ## Trust boundaries
@@ -64,7 +65,7 @@ flowchart LR
   B -- "HTTP + credential" --> S
   B -- "MessageChannel, transferred once" --> F
   F -. "refused: connect-src 'none'" .-> NET
-  S -- "InOrg(scope), rule org-door" --> D
+  S -- "InOrg(scope), through door.Org" --> D
   D -- "application login or read login" --> P
   MG -- "owner login" --> P
   D -- "erase login: the ledger of an Organization being deleted" --> P

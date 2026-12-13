@@ -1,8 +1,7 @@
 ---
 title: "API contract"
 level: reference
-status: in-development
-branch: api
+status: exists
 question: "Which extensions, classes and operations does the contract define?"
 ---
 

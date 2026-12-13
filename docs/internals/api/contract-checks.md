@@ -1,8 +1,7 @@
 ---
 title: "Contract checks: internals"
 level: internals
-status: in-development
-branch: api
+status: exists
 question: "How is the contract built, linted and compared with the last release?"
 ---
 

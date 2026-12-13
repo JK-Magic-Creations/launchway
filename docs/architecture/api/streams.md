@@ -1,8 +1,7 @@
 ---
 title: "Streams: architecture"
 level: architecture
-status: in-development
-branch: api
+status: exists
 question: "How does a long-lived session stay bounded and authorized?"
 ---
 
@@ -36,7 +35,7 @@ A **stream** is an API operation that holds a server-sent-events session open. A
 | STREAM-7 | `Shutdown` sends every open stream `event: reconnect` and closes it with `shutdown`, and refuses a stream opened during the shutdown with `503` | `Server.drain` | `TestShutdownTellsEveryStreamToReconnectAndRefusesNewOnes`, `TestTheRealServerEndsAnOpenStreamWithAReconnectWhenItIsToldToStop` |
 | STREAM-8 | `Send` refuses an event name the contract does not declare and event data larger than `max-event-bytes`, and the stream goes on | `Stream.send` | `TestAnEventTheContractDoesNotDeclareOrOfTheWrongSizeIsRefusedAndTheStreamGoesOn` |
 | STREAM-9 | A stream request takes no body, chunked or not | `pipe.noBody` | `TestAStreamRouteTakesNoBodyAndTheUsualGatesStillHold`, `TestAStreamRequestWithAChunkedBodyIsRefused` |
-| STREAM-10 | A change made through `StreamCall.Work` writes its audit row in the same transaction | `door.Org` | `TestAStreamsWriteAndAGlobalWriteEachLeaveExactlyOneRecord` |
+| STREAM-10 | A change made through `StreamCall.Work` leaves one `api.call` entry, in the caller's name, in the same transaction; work that changes nothing leaves none | `door.Org` | `TestAStreamsWriteAndAGlobalWriteEachLeaveExactlyOneEntry` |
 | STREAM-11 | A handler that panics closes its own stream and nothing else | `spawn.Go` in `Server.stream` | `TestAHandlerThatPanicsClosesItsStreamAndNothingElse` |
 
 ## Components
@@ -149,11 +148,11 @@ An answer of "no" ends the stream with the matching reason. A failure to ask (th
 
 ### The other direction
 
-A stream carries events from the server. A client that has something to say sends it as an ordinary operation. That is a `POST` that carries the session id from the first event and an `Idempotency-Key`, with the contract, rate limits and audit of any other operation. The module routes it to the stream's handler, which calls `Touch` so the session is not idle.
+A stream carries events from the server. A client that has something to say sends it as an ordinary operation. That is a `POST` that carries the session id from the first event and an `Idempotency-Key`, with the contract, rate limits and ledger entry of any other operation. The module routes it to the stream's handler, which calls `Touch` so the session is not idle.
 
 ## Data model
 
-None. A stream has no table. The audit records of its life, `open` and `close`, go to the `Auditor` hook, which logs by default. A change made through `StreamCall.Work` writes a row to `kernel.audit_outbox` in its own transaction.
+None. A stream has no table. The records of its life, `open` and `close`, go to the `Auditor` hook, which logs by default; they are not in the ledger. A change made through `StreamCall.Work` writes one `api.call` entry of the Organization's ledger in its own transaction.
 
 ## Failure modes
 
@@ -219,4 +218,5 @@ The tests run the clock and the pause of the server under their own control (`Co
 - The default limiter caps streams in the memory of one server; with several servers the caps are per server. A limiter that does not implement `StreamLimiter` puts no cap on streams.
 - A stream is counted against the server-wide `MaxInFlight` for as long as it is open.
 - Only server-sent events are built. A WebSocket transport and a full-duplex streaming `POST` are not.
-- The close audit record is made with the context of the request, which is already done when the client has left; a durable `Auditor` takes what it needs from the record and uses a context of its own.
+- The opening and the closing of a stream are not entries of the ledger; only the `Auditor` hook sees them. The close record is made with the context of the request, which is already done when the client has left.
+- A stream ended because its caller lost access to the Organization is not recorded as a denial.

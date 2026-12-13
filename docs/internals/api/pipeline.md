@@ -1,8 +1,7 @@
 ---
 title: "Request pipeline: internals"
 level: internals
-status: in-development
-branch: api
+status: exists
 question: "In what order does the server handle a request, in code?"
 ---
 
@@ -89,8 +88,9 @@ sequenceDiagram
    - The credential fingerprint is the first 8 bytes of a SHA-256 over the `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Api-Key` headers, as 16 hexadecimal digits.
    - `ErrUnauthenticated` or a zero `Principal` calls `recordRefusal`, which counts the pair and the whole address and fails to `rate_limited` when it cannot count, then counts the address and answers `unauthenticated`. Any other error is `unavailable`.
    - An accepted credential is not counted against its address.
-7. **`organization` in detail.** `Organizations.Organization(slug)` returns the Organization; `ErrNotFound` and `ErrNotHere` give a zero value. `authorize` runs in every case. A denial, a missing Organization and a credential bound to another Organization give the same `not_found`. A global route that is denied gives `forbidden`. An error from the `Authorizer` gives `unavailable`; any other lookup error is mapped by `asProblem`. A stream on an Organization that is not active gives `organization_suspended`.
-8. **`execute`.** For an Organization route, `door.Org` opens the transaction and calls the closure with a `tenancy.Tx`. The closure claims the key when the request has one and calls `invoke`. `success` turns the value into a response: status from `Call.SetStatus` or the operation's lowest 2xx, serialization, response check, `If-None-Match`. A closure that returns no error and a response that is not a replay marks the transaction as a change, and `door.Org` writes the audit row before commit. A global route calls the handler without a transaction.
+   - A principal the ledger cannot name (a kind that is not a person or a service, or the system, or a way in that is not known) is a fault of the `Authenticator`: the request is `unavailable` and nothing is done in its name.
+7. **`organization` in detail.** `Organizations.Organization(slug)` returns the Organization; `ErrNotFound` and `ErrNotHere` give a zero value. `authorize` runs in every case. A denial, a missing Organization and a credential bound to another Organization give the same `not_found`. A denial in an Organization that exists is offered to the record of denials, which never waits: a full queue drops it. A global route that is denied gives `forbidden`. An error from the `Authorizer` gives `unavailable`; any other lookup error is mapped by `asProblem`. A stream on an Organization that is not active gives `organization_suspended`.
+8. **`execute`.** For an Organization route, `door.Org` puts the caller and the call in the context (`entry.WithActor`, `entry.WithCall`), opens the transaction and calls the closure with a `tenancy.Tx`. The closure claims the key when the request has one and calls `invoke`. `success` turns the value into a response: status from `Call.SetStatus` or the operation's lowest 2xx, serialization, response check, `If-None-Match`. A closure that returns no error and a response that is not a replay marks the transaction as a change, and `door.Org` ends the call with `EndCall` before commit, which writes one `api.call` entry. A global route calls the handler without a transaction, with the caller and the call in its context.
 9. **`after`.** The request is logged at level error for 5xx, debug for the health routes and info otherwise. The line holds the request id, method, operation, status, duration, bytes, principal, Organization and the code of a problem. The body and the credential are never logged. `Metrics.ObserveRequest` is called. For a method that is not `GET`, `HEAD` or `OPTIONS`, and not a stream, the `Auditor` gets an `AuditRecord` with the outcome `succeeded`, `rejected` (4xx) or `failed` (5xx).
 
 ## State machine
@@ -119,8 +119,8 @@ stateDiagram-v2
 - **Transaction.** An Organization route runs inside `door.Org`, which calls `tenancy.InOrg` with the route's scope and the read-only flag of a safe method. The transaction is bound to the Organization and holds its row-level wall.
 - **Time.** The transaction lives inside the task, so it ends when the handler returns or its context ends. A handler that ignores its context keeps the transaction until it returns, while the client has its `504`.
 - **Lock.** The only lock the framework takes is on `kernel.idempotency_keys`: a claim waits on the unique index for a concurrent claim of the same key (see [Idempotency and audit](idempotency-and-audit.md)). The wait ends with the other transaction or with the lock timeout of the data layer, which is `unavailable`.
-- **Audit.** The audit row is inserted by `door.Org` in the same transaction, after the closure returns and before commit.
-- **No transaction.** A global route holds none. `Call.Platform` opens one for the unsafe global work that needs it, with the reason `api.<operation>`.
+- **Entry.** `door.Org` calls `EndCall` once in the same transaction, after the closure returns and before commit; a refused entry rolls the change back.
+- **No transaction.** A global route holds none. `Call.Platform` opens one for the unsafe global work that needs it, through `admin.Global` with the kind `api.<operation in snake case>`, which writes one entry of the installation's trail.
 
 ## Concurrent cases
 

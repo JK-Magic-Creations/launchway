@@ -1,8 +1,7 @@
 ---
 title: "Add an API operation"
 level: how-to
-status: in-development
-branch: api
+status: exists
 question: "How do I add an operation to the API?"
 ---
 
@@ -30,7 +29,7 @@ An operation is a path, a method, a contract entry and a handler. The contract e
 6. **Bind it in `Register`.** Add the call to the module's `Register`. An id that is empty or already bound is `ErrRegistry`.
 7. **Make sure the module is run.** `cmd/server` lists the modules in `modules()`.
 8. **Regenerate the committed contract.** Run `go run ./cmd/server contract > api/openapi.yaml` and review the diff.
-9. **Write the tests.** Test the handler with the example and the refusals of its contract, and, if it writes, test that a change leaves its audit record.
+9. **Write the tests.** Test the handler with the example and the refusals of its contract, and, if it writes, test that a change leaves its entry: run the server with `entry.Memory()` as its `Recorder`, and give a test of a handler an actor with `internal/testlib/actortest`.
 
 ### For a list
 
@@ -49,7 +48,7 @@ Declare `x-launchway-stream` and use `api.HandleOrgStream`. The handler receives
 | `go test` | Every operation has a handler of its scope; every example is read and reproduced by the handler's types | `TestTheServerBuildsFromTheContractWithEveryHandlerBound` |
 | `go test` | `api/openapi.yaml` is what `server contract` writes | `TestTheCommittedContractIsTheOneTheCodeBuilds` |
 | `go test` | The built contract breaks no promise of `api/released.yaml` | `TestTheContractHasBrokenNoPromiseOfTheReleasedOne` |
-| `arch` | Only the door calls `tenancy.InOrg`; only the framework and the admin part call `admin.PlatformWork` | rules `org-door` and `platform-work` |
+| `arch` | Only the door says who is acting and calls the recorded door of global work | rules `actor-context` and `global-work` |
 
 A change to `api/released.yaml` or `api/approved-breaks.json` is a change to a protected path and needs the [owner](../glossary.md#owner)'s review.
 
@@ -59,4 +58,4 @@ A change to `api/released.yaml` or `api/approved-breaks.json` is a change to a p
 - `api/openapi.yaml` is regenerated and its diff holds only the operation you added.
 - Every error the handler can return is declared by the operation or is universal.
 - A test shows the operation refusing a body, a parameter and a caller it must refuse.
-- If the operation changes data, a test shows its audit record in the same transaction.
+- If the operation changes data, a test shows its entry in the same transaction.

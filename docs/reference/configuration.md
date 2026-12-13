@@ -102,7 +102,7 @@ All fields are on `main`. A zero value means the default.
 
 ### `api.Config` (`kernel/api/server.go`)
 
-All fields are on `api`. Only `Logger`, `Clock`, `CursorKeys` and `Cell` are required.
+Only `Logger`, `Clock`, `CursorKeys` and `Recorder` are always required.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -120,14 +120,15 @@ All fields are on `api`. Only `Logger`, `Clock`, `CursorKeys` and `Cell` are req
 | `CursorKeys` | none | At least one key of at least 32 bytes; the first signs, all verify. |
 | `Pause` | `wait.For` | Waits for a stream's heartbeat. |
 | `StreamGrace` | 5 s | How long a stream's handler has to return after the stream ended. |
-| `PurgeEvery` | 5 min | The rest between passes that remove expired idempotency keys. |
 | `StreamRecheckFailures` | 3 | Failed re-checks in a row before a stream is closed as unverified. |
 | `StreamUnverifiedMax` | 5 min | The longest a stream goes without a successful re-check. |
 | `TrustedProxies` | none | Peers whose `X-Forwarded-For` is believed. |
 | `MaxInFlight` | 4096 | Requests served at once. |
 | `MaxInFlightPerOrganization` | 256 | Requests of one Organization served at once. |
 | `ReadyCacheFor` | 2 s | How long a readiness answer is reused. |
-| `Cell` | none | The cell's name, written on every audit record. |
+| `Recorder` | none, required | The ledger the entry of each change and each denial is written to: `records.New` in the server, `entry.Memory()` in a test. |
+| `Crypt` | none | The key service that seals the stored answers of idempotency keys; required when an Organization operation takes a key. |
+| `DenialPacer` | `wait.Real()` | The rhythm of the minute after which the counts of denials are written; a test gives a `wait.FakePacer`. |
 | `UncheckedResponses` | false | Switches off the check of each response against the contract. |
 
 ### `api.BucketConfig` and `api.Bucket` (`kernel/api/limiter.go`)
@@ -155,14 +156,20 @@ No product code reads the environment. The variables that this project's own che
 
 ## Server flags
 
-The flags belong to `cmd/server` on the `api` branch (`cmd/server/serve.go`). On `main` the command prints one line and exits with status 2 if given an argument.
+The flags belong to `cmd/server` (`cmd/server/serve.go`). The server does not start without the ones marked required, and says which is missing; nothing is put in the place of a missing one.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `-listen` | `127.0.0.1:8080` | The address to listen on. |
 | `-cell` | `main` | The name of this cell. |
 | `-database-url-file` | none, required | A file holding the database address (the application login). |
+| `-erase-database-url-file` | none, required | A file holding the database address as the erase login, which removes the ledger of a deleted Organization. |
+| `-erase-login` | none, required | The name of the erase login; the pool refuses to open as any other. |
 | `-cursor-key-file` | none, required | A file holding the key that signs cursors, at least 32 bytes. |
+| `-keyring-file` | none, required | A keyring file, readable by its owner only, of the key-encryption keys that wrap the keys of the Organizations. It is the one key provider built in; no key service is built in yet. |
+| `-key-ref` | none, required | The reference, in the keyring, of the key that wraps new keys. |
 | `-trusted-proxies` | empty | Networks in CIDR form, separated by commas, whose `X-Forwarded-For` is believed. |
 
 `server contract` prints the merged contract and exits.
+
+The server builds the key service first, then the cell with the key service first among the parts that take part in the deletion of an Organization, then the ledger, which refuses to start with fewer than three months of partitions left ahead and is checked again once a day, then the job queue with the API part's jobs, and the server last.
