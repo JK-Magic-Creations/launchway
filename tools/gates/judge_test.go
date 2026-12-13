@@ -426,21 +426,34 @@ func TestJudgeLeavesNothingRunningAfterwards(t *testing.T) {
 	needTools(t, "pgrep", "setsid")
 	cases := []struct {
 		name, env, start string
-	}{{"no sandbox, same group", "JUDGE_SANDBOX=none", "sleep %s >/dev/null 2>&1 &\n"}}
+	}{{"no sandbox, same group", "JUDGE_SANDBOX=none", "sh escape.sh %s >/dev/null 2>&1 &\n"}}
 	if sandboxAvailable(t) {
-		cases = append(cases, struct{ name, env, start string }{"default, in a new session", "JUDGE_SANDBOX=auto", "setsid sleep %s >/dev/null 2>&1 &\n"})
+		cases = append(cases, struct{ name, env, start string }{"default, in a new session", "JUDGE_SANDBOX=auto", "setsid sh escape.sh %s >/dev/null 2>&1 &\n"})
 	}
 	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			unique := fmt.Sprintf("%d.%d%d", 7000+os.Getpid()%1000, i, time.Now().Nanosecond()%1000)
 			t.Cleanup(func() { command(t, t.TempDir(), nil, "pkill", "-f", "sleep."+unique) })
 			repo := judgeRepo(t)
-			change(t, repo, map[string]string{"app-check.sh": fmt.Sprintf(c.start, unique)})
+			change(t, repo, leaver(c.start, unique))
 			accepts(t, judgeMain(t, repo, c.env))
 			if r := command(t, t.TempDir(), nil, "pgrep", "-f", "sleep."+unique); r.ok {
 				t.Fatalf("a process outlived the judge:\n%s", r.output)
 			}
 		})
+	}
+}
+
+// leaver is a change whose gates start a process that stays behind, by the start given (a format of the process's unique
+// argument), and do not end until that process is in place: escape.sh says so through a named pipe once it runs where its
+// start put it (its own session, a second fork), so the judge always has a process to find, however busy the machine. With
+// "forge" it waits for the judge to end and then writes over the summary.
+func leaver(start, unique string) map[string]string {
+	return map[string]string{
+		"escape.sh": "echo >\"$ESCAPED\"\n" +
+			"if [ \"${2-}\" = forge ]; then sleep \"$1\"; echo forged > bin/judge-summary.json; else exec sleep \"$1\"; fi\n",
+		"app-check.sh": "ESCAPED=\"${TMPDIR:-/tmp}/escaped.$$\"\nexport ESCAPED\nmkfifo \"$ESCAPED\"\n" +
+			fmt.Sprintf(start, unique) + "read -r _ <\"$ESCAPED\"\nrm -f \"$ESCAPED\"\n",
 	}
 }
 
@@ -965,16 +978,16 @@ func TestJudgeChecksTheToolsAgainAfterTheChangesOwnRun(t *testing.T) {
 func TestJudgeFindsAProcessThatLeftItsSession(t *testing.T) {
 	needTools(t, "pgrep", "setsid", "pkill")
 	cases := []struct{ name, start string }{
-		{"a new session", "setsid sleep %[1]s &\n"},
-		{"a double fork", "setsid sh -c '(sleep %[1]s &) &' &\n"},
-		{"a forger", "setsid sh -c 'sleep %[1]s; echo forged > bin/judge-summary.json' &\n"},
+		{"a new session", "setsid sh escape.sh %[1]s &\n"},
+		{"a double fork", "setsid sh -c '(sh escape.sh %[1]s &) &' &\n"},
+		{"a forger", "setsid sh escape.sh %[1]s forge &\n"},
 	}
 	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			unique := fmt.Sprintf("%d.%d%d", 7000+os.Getpid()%1000, i, time.Now().Nanosecond()%1000)
 			t.Cleanup(func() { command(t, t.TempDir(), nil, "pkill", "-f", "sleep."+unique) })
 			repo := judgeRepo(t)
-			change(t, repo, map[string]string{"app-check.sh": fmt.Sprintf(c.start, unique)})
+			change(t, repo, leaver(c.start, unique))
 			r := judgeMain(t, repo, "JUDGE_SANDBOX=none")
 			if r.code != 1 || !strings.Contains(r.output, "the change left a process running") {
 				t.Fatalf("exit %d, want 1 naming the process:\n%s", r.code, r.output)
