@@ -39,7 +39,7 @@ Only the core sets `x-launchway-classes`. A fragment may add codes to `x-launchw
 | `x-launchway-list` | A map; see [List fields](#list-fields) | The operation is a paged list | `kernel/api/contract/lint_body.go` |
 | `x-launchway-stream` | A map; see [Stream fields](#stream-fields) | The operation is a stream | `kernel/api/contract/lint_body.go` |
 | `x-launchway-permission` | `<resource>.<verb>` in lower-case words, such as `audit.read` | The permission the caller needs; the server hands it to the `Authorizer` with each request (`AuthzRequest.Permission`). Only on a route that authenticates its caller | `kernel/api/contract/operations.go`; rules in `lint.go` |
-| `x-launchway-recorded-read` | `true` | The read is itself recorded: one entry of kind `api.read` in the Organization's ledger, written after the handler and before the answer is sent; no answer when it cannot be written. Only on a safe operation inside an Organization that is not a stream | `kernel/api/exec.go`; rules in `lint.go` |
+| `x-launchway-recorded-read` | `each`, `windowed` | The read is itself recorded in the Organization's ledger, in the read's own transaction, after the handler and before the answer is sent; no answer when it cannot be written. `each`: every read is an entry `api.read`. `windowed`: the first 20 reads of a caller and operation in a minute are entries, the rest one entry `api.read_count`, as for denials. Only on a safe operation inside an Organization that is not a stream | `kernel/api/exec.go`; rules in `lint.go` |
 
 ### Schema
 

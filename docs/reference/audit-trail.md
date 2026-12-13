@@ -18,13 +18,15 @@ The operations are in `kernel/records/trail/contract.yaml`, merged into `api/ope
 
 | Operation | Method and path | Permission | Recorded | Error codes |
 |---|---|---|---|---|
-| `listAuditTrail` | `GET /v1/organizations/{organization}/audit-trail` | `audit.read` in the Organization | `api.read`, target the Organization | `invalid_request`, `invalid_cursor`, `not_found`, `trail_archived`, `gone` |
-| `getAuditTrailEntry` | `GET /v1/organizations/{organization}/audit-trail/{entry}` | `audit.read` in the Organization | `api.read`, target `records.entry` and the entry's id | `not_found`, `trail_archived`, `gone` |
-| `openAuditTrailEntryPrivate` | `GET /v1/organizations/{organization}/audit-trail/{entry}/private` | `audit.export` in the Organization | `api.read`, target `records.entry` and the entry's id | `not_found`, `no_private_fields`, `private_fields_erased`, `private_fields_unreadable`, `trail_archived`, `gone` |
+| `listAuditTrail` | `GET /v1/organizations/{organization}/audit-trail` | `audit.read` in the Organization | windowed: `api.read`, target the Organization, with what was searched | `invalid_request`, `invalid_cursor`, `not_found`, `trail_archived`, `gone` |
+| `getAuditTrailEntry` | `GET /v1/organizations/{organization}/audit-trail/{entry}` | `audit.read` in the Organization | windowed: `api.read`, target `records.entry` and the entry's id | `not_found`, `trail_archived`, `gone` |
+| `openAuditTrailEntryPrivate` | `GET /v1/organizations/{organization}/audit-trail/{entry}/private` | `audit.export` in the Organization | each: `api.read`, target `records.entry` and the entry's id | `not_found`, `no_private_fields`, `private_fields_erased`, `private_fields_unreadable`, `trail_archived`, `gone` |
 | `listAuditKinds` | `GET /v1/organizations/{organization}/audit-kinds` | `audit.read` in the Organization | No | `not_found`, `gone` |
 | `listInstallationTrail` | `GET /v1/installation/trail` | `cell.read`, and the caller is an operator | `trail.read` in the installation's trail | `invalid_request`, `invalid_cursor`, `forbidden`, `trail_archived` |
 | `getInstallationTrailEntry` | `GET /v1/installation/trail/{entry}` | `cell.read`, and the caller is an operator | `trail.read` in the installation's trail | `forbidden`, `not_found`, `trail_archived` |
 | `listInstallationTrailKinds` | `GET /v1/installation/trail-kinds` | `cell.read`, and the caller is an operator | No | `forbidden` |
+
+A recorded read is written in the read's own transaction. **Windowed**: the first 20 reads of a caller and operation in a minute are entries `api.read`; the rest of the minute is one entry `api.read_count` with `count`, `from` and `until`, written when the caller's next minute begins, once a minute, or when the server stops. **Each**: every read is an entry. The facts of `api.read` are what was searched: `filter_kind`, `filter_actor`, `filter_target` or `filter_request`, `from`, `until` and `limit`.
 
 A caller who lacks the permission in an Organization gets `not_found`, the answer for an Organization that does not exist. A caller who is not an operator gets `forbidden` from the installation's operations, whatever the `Authorizer` says: the tenancy part refuses the read too (`tenancy.ErrNotOperator`). A read that cannot be recorded is not answered.
 
@@ -75,9 +77,17 @@ An `InstallationEntry` has `id`, `time`, `recorded_at`, `cell`, `kind`, `actor` 
 
 | Read | Most rows read by one page | Index | Source |
 |---|---|---|---|
-| The trail, or one kind, actor or target | `limit` + 1 | The key `(org_id, id, txn_at)`, or `record_entries_topic_idx`, `record_entries_actor_ref_idx`, `record_entries_target_id_idx` | `kernel/records/read.go` |
+| The trail | `limit` + 1 | The key `(org_id, id, txn_at)` | `kernel/records/read.go` |
+| One kind, actor or target | `limit` + 1, whatever the value; rows thrown away no more than `limit` + 1 | `record_entries_topic_idx`, `record_entries_actor_ref_idx`, `record_entries_target_id_idx`, each `(org_id, filter, id)`: the statement writes the value as a range of one and orders by the filter first, so no other plan is cheaper | `kernel/records/queries/entries.sql` |
 | One request | 2000 entries (`records.ScanSize`) | The key | `kernel/records/read.go` |
 | The installation's trail | 2000 entries (`tenancy.TrailScanSize`) | The key `(id, txn_at)` | `kernel/tenancy/internal/core/trail.go` |
 | One entry, its private fields | One row, in the months the id allows | The key | `kernel/records/read.go`, `kernel/records/private.go` |
 
-A page of a request, or of the installation's trail, may hold fewer entries than `limit`, or none, and still carry a `next_cursor`. Every statement also runs under the data layer's statement timeout and the route class's time.
+A page of a request, or of the installation's trail, may hold fewer entries than `limit`, or none, and still carry a `next_cursor`. A search whose window ends inside a month also passes over that month's entries of the filter after its end.
+
+## Boundaries
+
+- An entry of a transaction that commits after a page was read, with an id older than that page's position, is not in the paging that read it; a new first page shows it.
+- An entry is read by its id in the months its id allows; an entry written by a clock more than a day behind can be listed but not read by its id.
+- The server signs cursors with one key; changing the key ends every open cursor.
+- `sum` is shown and is not yet a proof: nothing seals the ledger. Every statement also runs under the data layer's statement timeout and the route class's time.
