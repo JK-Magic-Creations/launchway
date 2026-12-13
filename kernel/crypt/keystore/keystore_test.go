@@ -229,3 +229,37 @@ func TestADestroyedKeyStaysDestroyedWhoeverWrites(t *testing.T) {
 		t.Fatal("a statement wrote to a destroyed key")
 	}
 }
+
+// The directory's store keeps one key a purpose and version, reads it back as it was written, and reports a failing
+// database.
+func TestTheDirectoryStoreKeepsItsKeysAndReportsAFailingDatabase(t *testing.T) {
+	cell := wall.NewCell(t)
+	scope := wall.NewOrganization(t, cell, "keys-directory")
+	store := keystore.NewDirectory()
+	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		rec := record(1, "k")
+		if made, ierr := store.Insert(ctx, tx, rec); ierr != nil || !made {
+			return fmt.Errorf("the first insert: %v, %w", made, ierr)
+		}
+		if made, ierr := store.Insert(ctx, tx, record(1, "k")); ierr != nil || made {
+			return fmt.Errorf("a second version 1 was made: %v, %w", made, ierr)
+		}
+		recs, lerr := store.List(ctx, tx)
+		if lerr != nil || len(recs) != 1 || recs[0].ID != rec.ID || recs[0].Version != 1 || recs[0].State != crypt.StateActive ||
+			recs[0].Ref != "k" || string(recs[0].Wrapped.Bytes()) != "wrapped-k" {
+			return fmt.Errorf("the keys read back: %v, %w", recs, lerr)
+		}
+		gone, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, lerr = store.List(gone, tx); lerr == nil {
+			t.Error("List on a context that ended succeeded")
+		}
+		if _, ierr := store.Insert(gone, tx, rec); ierr == nil {
+			t.Error("Insert on a context that ended succeeded")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
