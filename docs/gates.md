@@ -27,6 +27,7 @@ These are this project's own gates. They bind no one who uses the platform. Refe
 | `licenses` | `scripts/security/licenses.sh` | A dependency whose license is not in `licenses` of `quality/rules.json`. |
 | `secrets` | `scripts/security/secrets.sh`, `quality/gitleaks.toml` | A secret in any branch of the history; a shallow checkout; any `.gitleaks*` file; `--ignore-gitleaks-allow` is always set. |
 | `judge-e2e` (daily) | `scripts/ci/judge-e2e.sh` | A wrong exit status of the judge on one of six changes. Runs once a day on `main`, not on a change. |
+| `real-store` (daily) | `scripts/ci/real-store.sh` | A real S3-compatible service (named by `LAUNCHWAY_TEST_S3`) that breaks a rule of the blob store: signed URLs, part checksums, the conditional completion, the store's own check. Without a service it prints that it did not run and shows as skipped. Runs once a day on `main`. |
 | `test` | `go test -race -cover`, `tools/covercheck` | A failing test; a package below the coverage floor (80); a package whose tests print no coverage line. |
 
 ## Architecture checks

@@ -16,7 +16,7 @@ import (
 var perChangeGates = []string{"fmt", "vet", "tidy", "generated", "arch", "lint", "lint-shell", "docs", "vulncheck", "licenses", "secrets", "test"}
 
 // dailyGates are the gates that run once a day on main, and never on a change.
-var dailyGates = []string{"judge-e2e"}
+var dailyGates = []string{"judge-e2e", "real-store"}
 
 var dailyLine = regexp.MustCompile(`(?m)^DAILY_GATES\s*:=(.*)$`)
 
@@ -63,7 +63,7 @@ func TestTheDailyGateIsNotInThePerChangeList(t *testing.T) {
 }
 
 func TestADailyListThatIsWrongIsRefused(t *testing.T) {
-	good := "GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets test\nDAILY_GATES := judge-e2e\n\ndaily:\n\ttrue\n"
+	good := "GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets test\nDAILY_GATES := judge-e2e real-store\n\ndaily:\n\ttrue\n"
 	if f := dailyFindings(good); len(f) != 0 {
 		t.Fatalf("a good Makefile was refused: %v", f)
 	}
@@ -71,9 +71,9 @@ func TestADailyListThatIsWrongIsRefused(t *testing.T) {
 		"the daily gate back in the list": {strings.Replace(good, "secrets test", "secrets judge-e2e test", 1), "holds the daily gate"},
 		"a per-change gate dropped":       {strings.Replace(good, " vulncheck", "", 1), "lacks the gate vulncheck"},
 		"the test gate dropped":           {strings.Replace(good, " test\n", "\n", 1), "lacks the gate test"},
-		"the daily list emptied":          {strings.Replace(good, "DAILY_GATES := judge-e2e", "DAILY_GATES :=", 1), "DAILY_GATES is"},
-		"another gate made daily":         {strings.Replace(good, "DAILY_GATES := judge-e2e", "DAILY_GATES := judge-e2e lint", 1), "DAILY_GATES is"},
-		"no daily list":                   {strings.Replace(good, "DAILY_GATES := judge-e2e\n", "", 1), "no DAILY_GATES"},
+		"the daily list emptied":          {strings.Replace(good, "DAILY_GATES := judge-e2e real-store", "DAILY_GATES :=", 1), "DAILY_GATES is"},
+		"another gate made daily":         {strings.Replace(good, "DAILY_GATES := judge-e2e real-store", "DAILY_GATES := judge-e2e real-store lint", 1), "DAILY_GATES is"},
+		"no daily list":                   {strings.Replace(good, "DAILY_GATES := judge-e2e real-store\n", "", 1), "no DAILY_GATES"},
 		"no daily target":                 {strings.Replace(good, "daily:", "weekly:", 1), "no daily target"},
 	}
 	for name, c := range cases {

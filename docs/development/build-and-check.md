@@ -74,7 +74,7 @@ The list is `GATES` in the `Makefile`. The quick gates come first and the tests 
 | `secrets` | `gitleaks` finds a secret anywhere in the Git history. No ignore file or baseline is read. | |
 | `test` | A test fails, or a package is below the coverage floor of 80 percent. | |
 
-`judge-e2e` takes minutes and is not in this list: it is a daily gate. It runs once a day on `main`, through `make daily`, and fails when the judge does not behave as specified on a fresh clone (a README change exits 0, a protected change exits 3). The judge itself runs on every change. A gate may write `skipped` to the file named in `GATE_RESULT_FILE`, and the table then shows `skipped`; a failing gate is never shown as skipped.
+`judge-e2e` takes minutes and is not in this list: it is a daily gate. It runs once a day on `main`, through `make daily`, and fails when the judge does not behave as specified on a fresh clone (a README change exits 0, a protected change exits 3). The judge itself runs on every change. `real-store` is the other daily gate: it runs the blob store's test against the real S3-compatible service that `LAUNCHWAY_TEST_S3` names, and when none is named it prints that it did not run and shows as `skipped`. A gate may write `skipped` to the file named in `GATE_RESULT_FILE`, and the table then shows `skipped`; a failing gate is never shown as skipped.
 
 On the `web-gates` branch the list adds the web gates and `web-e2e-1` to `web-e2e-3` and `web-accessibility-1` and `web-accessibility-2`.
 

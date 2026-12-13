@@ -18,8 +18,9 @@ export GOTOOLCHAIN := $(or $(shell sh scripts/ci/toolchain.sh print),$(error no 
 # One explicit limit for every `go test` of a gate: a hang still fails, but not at a ten-minute default that a loaded machine can reach.
 GO_TEST_TIMEOUT := 30m
 GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets test
-# The gates that run once a day on main, not on every change (they take minutes, and the judge already runs on every change).
-DAILY_GATES := judge-e2e
+# The gates that run once a day on main, not on every change (they take minutes, and the judge already runs on every change; the
+# test of a real object store needs a service the daily run is given).
+DAILY_GATES := judge-e2e real-store
 
 # Pinned tools. A version is an exact release; go install checks the module download against
 # the Go checksum database. shellcheck is a pinned download with a pinned SHA-256
@@ -162,6 +163,11 @@ judge:
 # owner (exit 3). It is a daily gate (DAILY_GATES): not in `make check`, not in the pipeline of a change.
 judge-e2e: tools
 	sh scripts/ci/judge-e2e.sh
+
+# The blob part's test of a real S3-compatible service, named by LAUNCHWAY_TEST_S3. A daily gate (DAILY_GATES); without a service
+# it says it did not run and shows as skipped.
+real-store:
+	GO_TEST_TIMEOUT=$(GO_TEST_TIMEOUT) sh scripts/ci/real-store.sh
 
 # The typed queries (sqlc) are generated from the .sql files beside their package, and the generated code is committed.
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.

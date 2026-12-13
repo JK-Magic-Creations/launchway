@@ -61,7 +61,7 @@ The tables list the tree of `main`. A path that exists only on a branch carries 
 | `tools/lintfilter` | The filter over the linter's report. | |
 | `tools/walltable` | The call table of each module's generated queries, for the wall suite. | |
 | `tools/toolchain.pins` | The Go releases the judge may use. | |
-| `scripts/ci` | `judge.sh`, `judge-e2e.sh`, `toolchain.sh`, `go-env.sh`, `test-postgres.sh`. | |
+| `scripts/ci` | `judge.sh`, `judge-e2e.sh`, `real-store.sh`, `toolchain.sh`, `go-env.sh`, `test-postgres.sh`. | |
 | `scripts/quality`, `scripts/security` | The scripts of the lint, `generated`, `vulncheck`, `licenses` and `secrets` gates. | |
 | `scripts/web`, `quality/web` | The web gates and their data (policy, ratchets, shards). | `web-gates` |
 
