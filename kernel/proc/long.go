@@ -94,7 +94,7 @@ func startGroup(parent context.Context, c Command, path string, attr *groupAttrs
 	drained := make(chan error, 1)
 	drain := spawn.Go(ctx, "read the output of "+c.Program, func(context.Context) (err error) {
 		defer func() { drained <- err }()
-		return readBoth(stdout, stderr)
+		return readBoth(ctx, stdout, stderr)
 	})
 	waited := make(chan error, 1)
 	wait := spawn.Go(ctx, "wait for "+c.Program, func(context.Context) (err error) {
@@ -143,14 +143,30 @@ func drainOutput(parent context.Context, drained <-chan error, outputs ...*outpu
 	}
 }
 
-// readBoth drains both pipes, one after the other: a pipe that is full blocks only its writer, and the group's writers
-// end together when the group is killed.
-func readBoth(outputs ...*output) error {
+// readBoth drains the pipes at the same time, each into its buffer, until every one has ended. One after the other
+// would not do: a command that fills the second pipe while the first stays open (a server logging to stderr) would
+// block on its write for ever.
+func readBoth(ctx context.Context, outputs ...*output) error {
+	type reader struct {
+		task *spawn.Task
+		done chan error
+	}
+	readers := make([]reader, len(outputs))
+	for i, o := range outputs {
+		done := make(chan error, 1)
+		readers[i] = reader{done: done, task: spawn.Go(ctx, "read an output", func(context.Context) (err error) {
+			defer func() { done <- err }()
+			if _, err = io.Copy(&o.buf, o.r); errors.Is(err, os.ErrClosed) {
+				err = nil
+			}
+			return err
+		})}
+	}
 	var errs []error
-	for _, o := range outputs {
-		if _, err := io.Copy(&o.buf, o.r); err != nil && !errors.Is(err, os.ErrClosed) {
-			errs = append(errs, err)
-		}
+	for _, r := range readers {
+		// The copy ends when its pipe does (every writer has exited, or the reads are closed after the grace): the
+		// wait is not cut short, so no buffer is read while a copy still writes into it.
+		errs = append(errs, <-r.done, taskErr(ctx, r.task))
 	}
 	return errors.Join(errs...)
 }

@@ -65,6 +65,16 @@ func TestRunLongCapturesOutputAndTheExit(t *testing.T) {
 	}
 }
 
+// A command that writes much more than a pipe holds to stderr, before it writes anything to stdout and ends, finishes:
+// the two pipes are drained at the same time (a server logs to stderr for as long as it runs).
+func TestRunLongDrainsBothOutputsAtOnce(t *testing.T) {
+	c, _ := makeCommand(t, "head -c 1048576 /dev/zero >&2; echo done", time.Hour)
+	res, err := RunLong(t.Context(), c)
+	if err != nil || string(res.Stdout) != "done\n" || len(res.Stderr) != 1<<20 {
+		t.Fatalf("stdout %q, %d bytes of stderr, %v", res.Stdout, len(res.Stderr), err)
+	}
+}
+
 // grandchild reads the process id a recipe wrote, proving a process outlived the command's own.
 func grandchild(t *testing.T, dir string) int {
 	t.Helper()
