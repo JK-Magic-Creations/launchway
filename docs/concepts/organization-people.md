@@ -51,7 +51,7 @@ sequenceDiagram
 
 ## What it is not
 
-It does not invite further members, grant roles other than Owner and Viewer, or erase a person; those are on [Identity and access](next/identity-and-access.md). Passwords are not offered: a person signs in with passkeys only. The operator's own sign-in is on [Operator access](operator-access.md).
+It does not invite further members, grant roles other than Owner and Viewer, or erase a person at once (a person with no membership left is removed a day later); those are on [Identity and access](next/identity-and-access.md). Passwords are not offered: a person signs in with passkeys only. The operator's own sign-in is on [Operator access](operator-access.md).
 
 ## Go deeper
 

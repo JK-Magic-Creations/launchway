@@ -36,4 +36,4 @@ To suspend or resume, `POST /v1/operator/organizations/{id}/suspend` or `/resume
 
 ## Done when
 
-The Organization is `active`, the first Owner has the link, and `GET /v1/operator/organizations/{id}` is all the operator sees of it: its members are not on any operator route.
+The Organization is `active`, the first Owner has the link, and `GET /v1/operator/organizations/{id}` is all the operator sees of it: its members are not on any operator route, except the member ids of its Owners, which `POST /v1/operator/organizations/{id}/owners` shows after a step-up so the host can issue a recovery code, recorded in the trail and in the Organization's ledger.

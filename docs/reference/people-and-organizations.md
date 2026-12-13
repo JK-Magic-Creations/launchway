@@ -22,6 +22,7 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 | `createOrganization` | `POST /v1/operator/organizations` | `organization.manage` | 300 s | `kernel/orgs/contract.yaml` |
 | `getOrganization` | `GET /v1/operator/organizations/{id}` | `organization.read` | none | `kernel/orgs/contract.yaml` |
 | `getOrganizationDeletion` | `GET /v1/operator/organizations/{id}/deletion` | `organization.read` | none | `kernel/orgs/contract.yaml` |
+| `listOrganizationOwners` | `POST /v1/operator/organizations/{id}/owners` | `organization.manage` | 300 s | `kernel/orgs/contract.yaml` |
 | `listOrganizations` | `GET /v1/operator/organizations` | `organization.read` | none | `kernel/orgs/contract.yaml` |
 | `reissueOwnerInvitation` | `POST /v1/operator/organizations/{id}/invitation` | `organization.manage` | 300 s | `kernel/orgs/contract.yaml` |
 | `resumeOrganization` | `POST /v1/operator/organizations/{id}/resume` | `organization.manage` | 300 s | `kernel/orgs/contract.yaml` |
@@ -56,6 +57,8 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 |---|---|---|---|
 | `__Host-lw_operator` | An operator's session | Routes with credential `operator` | `access.SessionCookie` |
 | `__Host-lw_session` | A person's session, bound to one Organization and member | Routes with credential `person` | `access.PersonCookie` |
+| `__Host-lw_ceremony` | An operator's ceremony under way | The operator's ceremony routes | `access.CeremonyCookie` |
+| `__Host-lw_person_ceremony` | A person's ceremony under way | The person's ceremony routes | `access.PersonCeremonyCookie` |
 
 ## Roles and permissions
 
@@ -84,17 +87,18 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 
 | Kind | Written when | Source |
 |---|---|---|
-| `access.invitation.accepted` | An invitation is used | `kernel/access/people.go` |
+| `access.invitation.accepted` | An invitation is used; names the operator signed in in the same browser, if any | `kernel/access/people.go` |
 | `access.invitation.issued` | An operator issues an invitation | `kernel/access/people.go` |
 | `access.member.created` | A member is made | `kernel/access/people.go` |
 | `access.member.passkey_added` | A person registers a passkey | `kernel/access/people.go` |
 | `access.member.passkey_removed` | A person removes a passkey, or a recovery removes them | `kernel/access/people.go` |
-| `access.member.recovered` | A person recovery code is used | `kernel/access/people.go` |
+| `access.member.recovered` | A person recovery code is used, in every Organization of the person | `kernel/access/people.go` |
 | `access.member.role_changed` | A member's role changes | `kernel/access/people.go` |
 | `access.member.session_ended` | A person session bound to the Organization ends | `kernel/access/people.go` |
 | `access.member.session_started` | A person session starts | `kernel/access/people.go` |
 | `access.member.signed_in` | A member signs in | `kernel/access/people.go` |
 | `access.member.stepped_up` | A member steps up | `kernel/access/people.go` |
+| `access.owners.listed` | An operator is shown the member ids of the Owners | `kernel/access/people.go` |
 | `orgs.organization.created` | An operator creates the Organization | `kernel/orgs/orgs.go` |
 | `orgs.organization.resumed` | An operator resumes it | `kernel/orgs/orgs.go` |
 | `orgs.organization.suspended` | An operator suspends it | `kernel/orgs/orgs.go` |
@@ -103,12 +107,22 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 
 | Command | Flags | Prints | Source |
 |---|---|---|---|
-| `recovery-code` | `-organization SLUG -member ID -reason TEXT`, with the flags of `setup-code` | One line starting with `lwc_`, a person recovery code for 10 minutes | `cmd/server/host.go` |
+| `recovery-code` | `-organization SLUG`, then `-member ID` or `-owner` (only when the Organization has exactly one Owner), `-reason REASON` and optionally `-note TEXT`, with the flags of `setup-code` | One line starting with `lwp_`, a person recovery code for 10 minutes | `cmd/server/host.go` |
+
+## Recovery reasons
+
+| Reason | Source |
+|---|---|
+| `compromised_passkey` | `access.RecoveryReasons` |
+| `lost_passkeys` | `access.RecoveryReasons` |
+| `other` | `access.RecoveryReasons` |
 
 ## Constants
 
 | Constant | Value | Source |
 |---|---|---|
 | `InvitationLife` | 72 hours | `kernel/access/people.go` |
+| `InvitationTries` | 50 wrong tries in all | `kernel/access/people.go` |
+| `UnattachedFor` | 24 hours | `kernel/access/feed.go` |
 | `RightsBudget` | 4 MiB | `kernel/access/rights.go` |
 | `eraseBatch` | 500 sessions | `kernel/access/participant.go` |
