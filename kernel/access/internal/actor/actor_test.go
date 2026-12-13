@@ -1,0 +1,38 @@
+package actor_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/actor"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+)
+
+// A member acts in their own name and session; a queued notice is delivered in the operator's name it was queued in, or else the
+// system's.
+func TestTheActorsAreTheOnesNamed(t *testing.T) {
+	member, session, operator := uuid.New(), uuid.New(), uuid.New()
+	for name, c := range map[string]struct {
+		got  entry.Actor
+		want entry.Actor
+	}{
+		"a member":    {got: of(t, actor.Member(t.Context(), member, session)), want: entry.Actor{Kind: entry.ActorPerson, Ref: member, Via: entry.ViaSession, TokenRef: session}},
+		"an operator": {got: of(t, actor.Queued(t.Context(), operator)), want: entry.Actor{Kind: entry.ActorOperator, Ref: operator, Via: entry.ViaSession}},
+		"the system":  {got: of(t, actor.Queued(t.Context(), uuid.Nil)), want: entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob}},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: %+v, want %+v", name, c.got, c.want)
+		}
+	}
+}
+
+func of(t *testing.T, ctx context.Context) entry.Actor {
+	t.Helper()
+	a, ok := entry.ActorFrom(ctx)
+	if !ok {
+		t.Fatal("no actor")
+	}
+	return a
+}

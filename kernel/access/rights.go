@@ -4,7 +4,6 @@ import (
 	"container/list"
 	"context"
 	"errors"
-	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -229,11 +228,4 @@ func (c *cache) dropMember(k memberKey) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.rights.dropMember(k)
-}
-
-// dropOrg forgets what this server knew of an Organization's sessions and rights, after a change it made.
-func (c *cache) dropOrg(org uuid.UUID) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.dropOrgLocked(org, mark{txid: math.MaxInt64, at: c.clock.Now()})
 }

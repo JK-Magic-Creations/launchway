@@ -597,7 +597,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: invitation_start
-      x-launchway-sets-cookies: [__Host-lw_ceremony]
+      x-launchway-sets-cookies: [__Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited]
       requestBody:
         required: true
@@ -633,7 +633,7 @@ paths:
     post:
       operationId: finishInvitation
       summary: Finish accepting an invitation and sign in
-      description: "Verifies the registration the browser made for the acceptance its cookie names and, in one transaction, uses the invitation, makes the person with the passkey and the member with the invitation's role, and starts the member's session. The ceremony is used whatever the outcome."
+      description: "Verifies the registration the browser made for the acceptance its cookie names and, in one transaction, uses the invitation, makes the person with the passkey and the member with the invitation's role, and starts the member's session. When the same browser holds an operator's session, the ledger's entry of the acceptance names that operator. The ceremony is used whatever the outcome."
       tags: [access]
       x-launchway-class: ceremony
       x-launchway-scope: global
@@ -641,11 +641,12 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: invitation_finish
-      x-launchway-sets-cookies: [__Host-lw_session, __Host-lw_ceremony]
+      x-launchway-sets-cookies: [__Host-lw_session, __Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited, conflict]
       parameters:
-        - $ref: "#/components/parameters/CeremonyCookie"
+        - $ref: "#/components/parameters/PersonCeremonyCookie"
         - $ref: "#/components/parameters/PersonCookie"
+        - $ref: "#/components/parameters/SessionCookie"
       requestBody:
         required: true
         content:
@@ -681,7 +682,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: member_sign_in_start
-      x-launchway-sets-cookies: [__Host-lw_ceremony]
+      x-launchway-sets-cookies: [__Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited]
       requestBody:
         required: true
@@ -722,10 +723,10 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: member_sign_in_finish
-      x-launchway-sets-cookies: [__Host-lw_session, __Host-lw_ceremony]
+      x-launchway-sets-cookies: [__Host-lw_session, __Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited]
       parameters:
-        - $ref: "#/components/parameters/CeremonyCookie"
+        - $ref: "#/components/parameters/PersonCeremonyCookie"
         - $ref: "#/components/parameters/PersonCookie"
       requestBody:
         required: true
@@ -752,7 +753,7 @@ paths:
     post:
       operationId: startMemberRecovery
       summary: Start registering a person's new passkey with a host code
-      description: "Checks a recovery code the host printed for a member and starts the registration of the person's new passkey. A code that is wrong, used, voided or expired is refused the same way. Wrong tries never void it."
+      description: "Checks a recovery code the host printed for a member and starts the registration of the person's new passkey. A code that is wrong, used, voided or expired is refused the same way. Wrong tries never void it, and slow only that code: each person has their own."
       tags: [access]
       x-launchway-class: ceremony
       x-launchway-scope: global
@@ -760,7 +761,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: member_recovery_start
-      x-launchway-sets-cookies: [__Host-lw_ceremony]
+      x-launchway-sets-cookies: [__Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited]
       requestBody:
         required: true
@@ -769,7 +770,7 @@ paths:
             schema:
               $ref: "#/components/schemas/SetupCode"
             example:
-              code: lwc_abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567-ab
+              code: lwp_agik-dmwd-2r7f-7cu3-bqos-4p2k-lmaa-caqd-aqcq-mbyi-befa-wdan-byhq
       responses:
         "200":
           description: "The registration started."
@@ -804,10 +805,10 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: member_recovery_finish
-      x-launchway-sets-cookies: [__Host-lw_session, __Host-lw_ceremony]
+      x-launchway-sets-cookies: [__Host-lw_session, __Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited, conflict]
       parameters:
-        - $ref: "#/components/parameters/CeremonyCookie"
+        - $ref: "#/components/parameters/PersonCeremonyCookie"
         - $ref: "#/components/parameters/PersonCookie"
       requestBody:
         required: true
@@ -1275,7 +1276,16 @@ components:
       name: __Host-lw_ceremony
       in: cookie
       required: false
-      description: "The cookie that binds a ceremony to the browser that started it."
+      description: "The cookie that binds an operator's ceremony to the browser that started it."
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_-]{64}$"
+        maxLength: 64
+    PersonCeremonyCookie:
+      name: __Host-lw_person_ceremony
+      in: cookie
+      required: false
+      description: "The cookie that binds a person's ceremony to the browser that started it, apart from an operator's, so one never cancels the other."
       schema:
         type: string
         pattern: "^[A-Za-z0-9_-]{64}$"

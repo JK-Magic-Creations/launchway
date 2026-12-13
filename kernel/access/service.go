@@ -49,6 +49,8 @@ const (
 const (
 	SessionCookie  = "__Host-lw_operator"
 	CeremonyCookie = "__Host-lw_ceremony"
+	// PersonCeremonyCookie binds a person's ceremony to the browser, apart from an operator's: starting one never cancels the other.
+	PersonCeremonyCookie = "__Host-lw_person_ceremony"
 )
 
 // CSRFHeader is the header a request that changes something must carry, with its Origin the installation's: a page of another
@@ -96,6 +98,9 @@ type Config struct {
 	Organizations Organizations
 	// Permissions is the contract's catalogue: the roles that hold each permission.
 	Permissions []contract.Permission
+	// NoticeKinds are the kinds of the entries queued for an Organization's ledger that this part delivers (Notify): its own,
+	// which it adds itself, and those of the operators' part on Organizations.
+	NoticeKinds []entry.Spec
 }
 
 // Recorder writes an entry in an Organization's ledger, in its transaction (the records part).
@@ -135,12 +140,14 @@ type Service struct {
 	orgs        Organizations
 	// holds says, for each role, the permissions it holds in an Organization.
 	holds map[string]map[string]bool
+	// noticeKinds are the kinds of the notices this part delivers.
+	noticeKinds []entry.Spec
 }
 
 // columns are the sealed columns of the identity part.
 type columns struct {
-	session, code, ceremony, handle, ceremonyHandle                                           crypt.Column
-	personSession, personCode, personCeremony, personHandle, personCeremonyHandle, invitation crypt.Column
+	session, code, ceremony, handle, ceremonyHandle                                                           crypt.Column
+	personSession, personCode, personCeremony, personHandle, personCeremonyHandle, invitation, personCodeNote crypt.Column
 }
 
 // New makes the identity part.
@@ -160,7 +167,7 @@ func New(cfg Config) (*Service, error) {
 		{&cols.session, "kernel.sessions", "verifier_sealed"}, {&cols.code, "kernel.host_codes", "verifier_sealed"},
 		{&cols.ceremony, "kernel.ceremonies", "binding_sealed"}, {&cols.handle, "kernel.operators", "handle_sealed"},
 		{&cols.ceremonyHandle, "kernel.ceremonies", "handle_sealed"},
-		{&cols.personSession, "kernel.person_sessions", "verifier_sealed"}, {&cols.personCode, "kernel.person_codes", "verifier_sealed"},
+		{&cols.personSession, "kernel.person_sessions", "verifier_sealed"}, {&cols.personCode, "kernel.person_codes", "verifier_sealed"}, {&cols.personCodeNote, "kernel.person_codes", "note_sealed"},
 		{&cols.personCeremony, "kernel.person_ceremonies", "binding_sealed"}, {&cols.personHandle, "kernel.people", "handle_sealed"},
 		{&cols.personCeremonyHandle, "kernel.person_ceremonies", "handle_sealed"}, {&cols.invitation, "kernel.invitations", "verifier_sealed"},
 	} {
@@ -176,7 +183,7 @@ func New(cfg Config) (*Service, error) {
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
 		polled: cfg.Polled, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
 		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations,
-		holds: map[string]map[string]bool{},
+		holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
 	for _, p := range cfg.Permissions {
 		if p.Held != contract.HeldInOrganization {

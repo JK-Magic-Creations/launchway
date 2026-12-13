@@ -1,12 +1,16 @@
 package access_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -454,13 +458,15 @@ func (w *world) addMember(s *server, scope tenancy.Scope, role string) string {
 	return token
 }
 
-// A suspended Organization is read and not changed, and its members still sign in; one being deleted serves nobody, and the end
-// of its deletion ends every session bound to it and removes its memberships.
+// A suspended Organization is read and not changed, and its members still sign in; once its deletion begins, every server stops
+// serving its sessions within 2 seconds (the warning commits with the step), and the end of its deletion ends every session bound
+// to it and removes its memberships.
 func TestASuspendedOrganizationIsReadAndADeletedOneEndsItsSessions(t *testing.T) {
 	w := newWorld(t)
-	s := w.server()
+	s, other := w.server(), w.server()
 	s.run()
-	w.tick(s)
+	other.run()
+	w.tick(s, other)
 	a := webauthntest.New(origin, "launchway.test")
 	scope, owner, p := s.owner("acme", a)
 	_, me := s.memberMe(owner)
@@ -478,13 +484,19 @@ func TestASuspendedOrganizationIsReadAndADeletedOneEndsItsSessions(t *testing.T)
 	if r := s.memberSignIn(newBrowser("192.0.2.90"), "acme", a, p); r.status != 204 {
 		t.Errorf("sign in to a suspended Organization: %d %s", r.status, r.body)
 	}
-	if _, err := w.cell.BeginDeletion(t.Context(), org); err != nil {
+	if status, _ := other.memberMe(owner); status != 200 {
+		t.Fatalf("the other server does not know the session: %d", status)
+	}
+	if _, err := w.cell.BeginDeletionAlso(t.Context(), org, func(ctx context.Context, tx tenancy.Tx, o tenancy.Organization) error {
+		return s.svc.OrganizationGoneIn(ctx, tx, o.ID())
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.svc.OrganizationGone(t.Context(), org); err != nil {
-		t.Fatal(err)
+	w.tick(s, other)
+	w.tick(s, other)
+	if status, _ := other.memberMe(owner); status != 401 {
+		t.Errorf("a server served a session of an Organization being deleted 2 seconds after: %d", status)
 	}
-	w.tick(s)
 	if r := s.memberSignIn(newBrowser("192.0.2.91"), "acme", a, p); r.status != 401 {
 		t.Errorf("sign in to an Organization being deleted: %d", r.status)
 	}
@@ -540,7 +552,16 @@ func TestAPersonRecoveryCodeReplacesThePasskeysAndEndsTheSessions(t *testing.T) 
 	a := webauthntest.New(origin, "launchway.test")
 	scope, owner, p := s.owner("acme", a)
 	_, me := s.memberMe(owner)
-	code, err := s.svc.IssuePersonRecoveryCode(t.Context(), scope.Organization().ID(), me.Member, "lost the phone")
+	beta := s.org("beta")
+	person, err := s.svc.PersonOf(t.Context(), scope.Organization().ID(), me.Member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	there, err := s.svc.JoinForTest(t.Context(), person, beta.Organization().ID(), access.RoleViewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := s.svc.IssuePersonRecoveryCode(t.Context(), scope.Organization().ID(), me.Member, access.RecoveryLostPasskeys, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -570,6 +591,71 @@ func TestAPersonRecoveryCodeReplacesThePasskeysAndEndsTheSessions(t *testing.T) 
 	}
 	if n := w.ledgerKinds(scope)[access.KindMemberRecovered]; n != 1 {
 		t.Errorf("%d recoveries recorded", n)
+	}
+	w.tick(s)
+	w.recoveryNamesOnlyTheMemberThere(beta, there, scope.Organization().ID(), me.Member)
+}
+
+// Each person has their own recovery code: one person's new code voids none of another's, and wrong tries of one person's code
+// slow that code only, never another holder's.
+func TestRecoveryCodesArePerPersonAndWrongTriesSlowOnlyTheirOwn(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	issue := func(slug string) string {
+		t.Helper()
+		scope, b, _ := s.owner(slug, webauthntest.New(origin, "launchway.test"))
+		_, me := s.memberMe(b)
+		code, err := s.svc.IssuePersonRecoveryCode(t.Context(), scope.Organization().ID(), me.Member, access.RecoveryCompromisedPasskey, "a note")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code
+	}
+	beta, acme := issue("beta"), issue("acme")
+	wrong := access.WrongSecretFor(acme)
+	for i := range access.CodeTriesBurst + 2 {
+		if r := s.do(newBrowser(fmt.Sprintf("198.51.100.%d", i+1)), "POST", "/v1/access/member/recovery/start", map[string]string{"code": wrong}); r.status == 200 {
+			t.Fatalf("a wrong try was taken: %d", r.status)
+		}
+	}
+	if r := s.do(newBrowser("203.0.113.1"), "POST", "/v1/access/member/recovery/start", map[string]string{"code": acme}); r.status == 200 {
+		t.Errorf("the code tried wrong is not slowed: %d", r.status)
+	}
+	if r := s.do(newBrowser("203.0.113.2"), "POST", "/v1/access/member/recovery/start", map[string]string{"code": beta}); r.status != 200 {
+		t.Errorf("another person's code: %d %s", r.status, r.body)
+	}
+	for _, e := range w.trail() {
+		if bytes.Contains(e.Facts, []byte("a note")) {
+			t.Errorf("the sealed note is in the trail: %s", e.Facts)
+		}
+	}
+	for name, reason := range map[string]string{"a reason off the list": "lost the phone", "no reason": ""} {
+		if _, err := s.svc.IssuePersonRecoveryCode(t.Context(), uuid.New(), uuid.New(), reason, ""); !errors.Is(err, access.ErrReason) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// recoveryNamesOnlyTheMemberThere checks the other Organization's ledger has the recovery once, about its own member, in the
+// system's name, and nothing that names the person, the Organization the code was for or its member.
+func (w *world) recoveryNamesOnlyTheMemberThere(scope tenancy.Scope, member, otherOrg, otherMember uuid.UUID) {
+	w.t.Helper()
+	n := 0
+	for _, r := range w.ledger(scope) {
+		if r.Kind != access.KindMemberRecovered {
+			continue
+		}
+		n++
+		raw, err := json.Marshal(r)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		if r.Target.ID != member || r.Actor.Kind != entry.ActorSystem || bytes.Contains(raw, []byte(otherOrg.String())) || bytes.Contains(raw, []byte(otherMember.String())) {
+			w.t.Errorf("the recovery in the other Organization: %s", raw)
+		}
+	}
+	if n != 1 {
+		w.t.Errorf("%d recoveries recorded in the other Organization", n)
 	}
 }
 
@@ -659,5 +745,279 @@ func TestAMemberAddsAPasskeyAndRemovesTheFirst(t *testing.T) {
 	}
 	if r := s.memberSignIn(newBrowser("192.0.2.112"), "acme", second, p2); r.status != 204 {
 		t.Errorf("the new passkey: %d %s", r.status, r.body)
+	}
+}
+
+// deleteOrganization deletes the Organization to its end.
+func (w *world) deleteOrganization(org uuid.UUID) {
+	w.t.Helper()
+	if _, err := w.cell.BeginDeletion(w.t.Context(), org); err != nil {
+		w.t.Fatal(err)
+	}
+	for done := false; !done; {
+		var err error
+		if done, err = wall.SweepBatches(w.t.Context(), w.cell, org, 100); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+}
+
+// A person who is a member of no Organization any more is removed, with their passkeys, sessions and codes, a day after their
+// last membership went, and recorded in the installation's trail; a membership that arrives within the day keeps them.
+func TestAPersonWithNoMembershipIsRemovedADayLater(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
+	_, me := s.memberMe(owner)
+	person, err := s.svc.PersonOf(t.Context(), scope.Organization().ID(), me.Member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beta, gamma := s.org("beta"), s.org("gamma")
+	for _, o := range []tenancy.Scope{beta, gamma} {
+		if _, err = s.svc.JoinForTest(t.Context(), person, o.Organization().ID(), access.RoleViewer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = s.svc.IssuePersonRecoveryCode(t.Context(), scope.Organization().ID(), me.Member, access.RecoveryOther, ""); err != nil {
+		t.Fatal(err)
+	}
+	kept := func(after time.Duration, want bool) {
+		t.Helper()
+		w.clk.Advance(after)
+		if rerr := s.svc.RemoveUnattached(t.Context()); rerr != nil {
+			t.Fatal(rerr)
+		}
+		if found, ferr := s.svc.PersonExists(t.Context(), person); ferr != nil || found != want {
+			t.Fatalf("%s on: kept %v, want %v (%v)", after, found, want, ferr)
+		}
+	}
+	day := 24 * time.Hour
+	w.deleteOrganization(scope.Organization().ID())
+	w.deleteOrganization(beta.Organization().ID())
+	kept(day+time.Hour, true)
+	w.deleteOrganization(gamma.Organization().ID())
+	kept(day-time.Hour, true)
+	delta := s.org("delta")
+	if _, err = s.svc.JoinForTest(t.Context(), person, delta.Organization().ID(), access.RoleViewer); err != nil {
+		t.Fatal(err)
+	}
+	kept(2*time.Hour, true)
+	w.deleteOrganization(delta.Organization().ID())
+	kept(day-time.Minute, true)
+	kept(time.Minute, false)
+	removed := 0
+	for _, e := range w.trail() {
+		if e.Kind == access.KindPeopleRemoved {
+			removed++
+		}
+	}
+	if removed != 1 {
+		t.Errorf("%d removals in the trail", removed)
+	}
+}
+
+// A person's ceremony and an operator's have a cookie each: an operator's sign-in started in the same browser does not cancel a
+// member's sign-in under way.
+func TestAnOperatorsCeremonyDoesNotCancelAPersonsInTheSameBrowser(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	_, _, p := s.owner("acme", a)
+	b := newBrowser("192.0.2.140")
+	start := s.do(b, "POST", "/v1/access/member/sign-in/start", map[string]string{"organization": "acme"})
+	if start.status != 200 {
+		t.Fatalf("start: %d %s", start.status, start.body)
+	}
+	if r := s.do(b, "POST", "/v1/access/sign-in/start", map[string]any{}); r.status != 200 {
+		t.Fatalf("an operator's start: %d %s", r.status, r.body)
+	}
+	as, err := a.Assert(request(t, start), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := s.do(b, "POST", "/v1/access/member/sign-in/finish", map[string]any{"credential": as}); r.status != 204 {
+		t.Errorf("the member's sign-in after an operator's start: %d %s", r.status, r.body)
+	}
+}
+
+// A member's sign-in whose assertion names another user handle than the passkey's person is refused, though its signature is
+// sound: the handle is not signed, so it is checked against the person's.
+func TestAMemberSignInWithAnotherUserHandleIsRefused(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	_, _, p := s.owner("acme", a)
+	b := newBrowser("192.0.2.141")
+	start := s.do(b, "POST", "/v1/access/member/sign-in/start", map[string]string{"organization": "acme"})
+	as, err := a.Assert(request(t, start), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	as.Response.UserHandle = base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
+	if r := s.do(b, "POST", "/v1/access/member/sign-in/finish", map[string]any{"credential": as}); r.status != 401 {
+		t.Errorf("another user handle: %d %s", r.status, r.body)
+	}
+	if r := s.memberSignIn(newBrowser("192.0.2.142"), "acme", a, p); r.status != 204 {
+		t.Errorf("the passkey with its own handle: %d %s", r.status, r.body)
+	}
+}
+
+// A person's session is bound to its Organization: a member of two Organizations, signed in to one, holds no right in the other,
+// even with the member id of the other.
+func TestTheAuthorizerHoldsASessionToItsOrganization(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
+	_, me := s.memberMe(owner)
+	person, err := s.svc.PersonOf(t.Context(), scope.Organization().ID(), me.Member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beta := s.org("beta")
+	there, err := s.svc.JoinForTest(t.Context(), person, beta.Organization().ID(), access.RoleOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(bound tenancy.Scope) error {
+		p := api.Principal{ID: there, Kind: entry.ActorPerson, Via: entry.ViaSession, TokenRef: uuid.New(), Organization: bound.Organization().ID().String(), AuthTime: w.clk.Now()}
+		return s.svc.Authorize(t.Context(), api.AuthzRequest{Principal: p, OperationID: "listMembers", Method: "GET", Permission: "member.read", Organization: beta.Organization()})
+	}
+	if err = ask(beta); err != nil {
+		t.Fatalf("a session bound to the Organization: %v", err)
+	}
+	if err = ask(scope); !errors.Is(err, api.ErrDenied) {
+		t.Errorf("a session bound to another Organization: %v", err)
+	}
+}
+
+// Two finishes of one invitation at the same time make one member: the other is refused.
+func TestTwoFinishesOfOneInvitationAtOnceMakeOneMember(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope := s.org("acme")
+	text := s.invite(scope)
+	type started struct {
+		b   *browser
+		reg any
+	}
+	var two []started
+	for i := range 2 {
+		b := newBrowser(fmt.Sprintf("192.0.2.%d", 150+i))
+		start := s.do(b, "POST", "/v1/access/invitations/start", map[string]string{"invitation": text})
+		if start.status != 200 {
+			t.Fatalf("start: %d %s", start.status, start.body)
+		}
+		challenge, handle := creation(t, start)
+		_, reg, err := webauthntest.New(origin, "launchway.test").Register(challenge, handle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		two = append(two, started{b: b, reg: reg})
+	}
+	statuses := make([]int, len(two))
+	var wg sync.WaitGroup
+	for i, st := range two {
+		wg.Go(func() {
+			statuses[i] = s.do(st.b, "POST", "/v1/access/invitations/finish", map[string]any{"credential": st.reg}).status
+		})
+	}
+	wg.Wait()
+	slices.Sort(statuses)
+	if statuses[0] != 204 || statuses[1] != 401 {
+		t.Errorf("the finishes: %v", statuses)
+	}
+	if n := s.svc.MembershipsOf(t.Context(), scope.Organization().ID()); n != 1 {
+		t.Errorf("%d members", n)
+	}
+}
+
+// An invitation takes InvitationTries wrong tries in all, from any addresses, and its right secret still works before the last;
+// after it even the right secret is refused.
+func TestAnInvitationTakesABoundedNumberOfWrongTriesInAll(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	text := s.invite(s.org("acme"))
+	wrong := access.WrongInvitationSecret(text)
+	for i := range access.InvitationTries - 1 {
+		b := newBrowser(fmt.Sprintf("198.51.%d.%d", i/200, i%200+1))
+		if r := s.do(b, "POST", "/v1/access/invitations/start", map[string]string{"invitation": wrong}); r.status != 401 {
+			t.Fatalf("a wrong try: %d", r.status)
+		}
+	}
+	if r := s.do(newBrowser("203.0.113.8"), "POST", "/v1/access/invitations/start", map[string]string{"invitation": text}); r.status != 200 {
+		t.Fatalf("the right secret before the cap: %d %s", r.status, r.body)
+	}
+	if r := s.do(newBrowser("203.0.113.10"), "POST", "/v1/access/invitations/start", map[string]string{"invitation": wrong}); r.status != 401 {
+		t.Fatalf("the last wrong try: %d", r.status)
+	}
+	if r := s.do(newBrowser("203.0.113.9"), "POST", "/v1/access/invitations/start", map[string]string{"invitation": text}); r.status != 401 {
+		t.Errorf("the right secret after the cap: %d %s", r.status, r.body)
+	}
+}
+
+// An operator who accepts an invitation in a browser where they are signed in is named in the ledger's entry of the acceptance;
+// an acceptance from a browser with no operator's session names none.
+func TestAnOperatorWhoAcceptsAnInvitationThemselvesIsNamed(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	b := newBrowser("192.0.2.160")
+	s.setup(b, webauthntest.New(origin, "launchway.test"))
+	_, me := s.me(b)
+	named := func(scope tenancy.Scope) []any {
+		t.Helper()
+		var out []any
+		for _, r := range w.ledger(scope) {
+			if r.Kind == access.KindInvitationAccepted {
+				var facts map[string]any
+				if err := json.Unmarshal(r.Facts, &facts); err != nil {
+					t.Fatal(err)
+				}
+				out = append(out, facts["operator"])
+			}
+		}
+		return out
+	}
+	acme, beta := s.org("acme"), s.org("beta")
+	if p, r := s.accept(b, webauthntest.New(origin, "launchway.test"), s.invite(acme)); p == nil {
+		t.Fatalf("accept: %d %s", r.status, r.body)
+	}
+	if got := named(acme); len(got) != 1 || got[0] != me.Operator.String() {
+		t.Errorf("an operator's acceptance names: %v", got)
+	}
+	if p, r := s.accept(newBrowser("192.0.2.161"), webauthntest.New(origin, "launchway.test"), s.invite(beta)); p == nil {
+		t.Fatalf("accept: %d %s", r.status, r.body)
+	}
+	if got := named(beta); len(got) != 1 || got[0] != nil {
+		t.Errorf("an acceptance with no operator names: %v", got)
+	}
+}
+
+// A session of one Organization that a sign-in to another replaces in the same browser ends, and the first Organization's ledger
+// says so, through a notice in the transaction of the sign-in.
+func TestASessionReplacedFromAnotherOrganizationIsRecordedInItsOwn(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	scope, b, p := s.owner("acme", a)
+	_, me := s.memberMe(b)
+	person, err := s.svc.PersonOf(t.Context(), scope.Organization().ID(), me.Member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beta := s.org("beta")
+	if _, err = s.svc.JoinForTest(t.Context(), person, beta.Organization().ID(), access.RoleViewer); err != nil {
+		t.Fatal(err)
+	}
+	ended := func() int { return w.ledgerKinds(scope)[access.KindMemberSessionEnded] }
+	before := ended()
+	if r := s.memberSignIn(b, "beta", a, p); r.status != 204 {
+		t.Fatalf("sign in to the other Organization: %d %s", r.status, r.body)
+	}
+	if err = s.svc.DeliverNotices(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := ended() - before; n != 1 {
+		t.Errorf("%d ends recorded in the first Organization", n)
 	}
 }

@@ -132,3 +132,49 @@ func parseCode(text string) ([]byte, bool) {
 func inCodeAlphabet(c byte) bool {
 	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '-' || c == ' ' || c == '\t'
 }
+
+// personCodePrefix starts a person's recovery code, which carries the code's id: a code is found by its id, so the tries of one
+// person's code never touch another's.
+const personCodePrefix = "lwp_"
+
+// newPersonCode makes a person's recovery code for the row id: its secret and the text the host prints.
+func newPersonCode(id uuid.UUID) ([]byte, string, error) {
+	secret, err := newSecret(codeBytes)
+	if err != nil {
+		return nil, "", err
+	}
+	return secret, personCodeText(id, secret), nil
+}
+
+// personCodeText is the text of a person's recovery code: its prefix, then the id and the secret in groups of four.
+func personCodeText(id uuid.UUID, secret []byte) string {
+	plain := codeEncoding().EncodeToString(append(append([]byte{}, id[:]...), secret...))
+	var groups []string
+	for i := 0; i < len(plain); i += 4 {
+		groups = append(groups, plain[i:min(i+4, len(plain))])
+	}
+	return personCodePrefix + strings.Join(groups, "-")
+}
+
+// parsePersonCode reads a person's recovery code in its one spelling: the id and the secret.
+func parsePersonCode(text string) (uuid.UUID, []byte, bool) {
+	for i := range len(text) {
+		if !inCodeAlphabet(text[i]) {
+			return uuid.Nil, nil, false
+		}
+	}
+	body, ok := strings.CutPrefix(strings.ToLower(strings.Trim(text, " \t")), personCodePrefix)
+	if !ok {
+		return uuid.Nil, nil, false
+	}
+	body = strings.NewReplacer("-", "", " ", "").Replace(body)
+	raw, err := codeEncoding().DecodeString(body)
+	if err != nil || len(raw) != 16+codeBytes || codeEncoding().EncodeToString(raw) != body {
+		return uuid.Nil, nil, false
+	}
+	id, err := uuid.FromBytes(raw[:16])
+	if err != nil || id == uuid.Nil {
+		return uuid.Nil, nil, false
+	}
+	return id, raw[16:], true
+}

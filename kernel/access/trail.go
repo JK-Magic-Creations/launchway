@@ -28,6 +28,8 @@ const (
 	KindSessionRevoked  = "access.session.revoked"
 	KindSteppedUp       = "access.session.stepped_up"
 	KindKeyMade         = "access.directory_key.made"
+	KindOwnersShown     = "access.owners.listed"
+	KindPeopleRemoved   = "access.people.removed"
 )
 
 // Kinds are every kind the identity part writes.
@@ -35,7 +37,7 @@ func Kinds() []string {
 	return []string{
 		KindCodeIssued, KindCodeAccepted, KindCodeRefused, KindCodeUsed, KindOperatorCreated, KindPasskeyAdded, KindPasskeyRemoved,
 		KindSignedIn, KindSignInRefused, KindRefusalsCounted, KindSessionStarted, KindSessionEnded, KindSessionRevoked, KindSteppedUp,
-		KindKeyMade,
+		KindKeyMade, KindOwnersShown, KindPeopleRemoved,
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/actor"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -26,6 +27,10 @@ const (
 	PersonCookie = "__Host-lw_session"
 	// InvitationLife is how long an invitation can be accepted.
 	InvitationLife = 72 * time.Hour
+	// InvitationTries is how many wrong tries an invitation takes in all, from any address: past them it is refused uncompared,
+	// even with its secret, and the operator issues a new one. With a 256-bit secret no guess comes near; the cap bounds the work
+	// one link costs.
+	InvitationTries = 50
 )
 
 // The built-in roles a member can hold today. The contract names the others (BuiltInRoles); they are held by nobody until the
@@ -76,6 +81,7 @@ const (
 	KindMemberSession      entry.Kind = "access.member.session_started"
 	KindMemberSessionEnded entry.Kind = "access.member.session_ended"
 	KindMemberSteppedUp    entry.Kind = "access.member.stepped_up"
+	KindOwnersListed       entry.Kind = "access.owners.listed"
 )
 
 // LedgerKinds are the kinds the identity part writes in an Organization's ledger.
@@ -84,7 +90,7 @@ func LedgerKinds() []entry.Spec {
 	text := func(n string) entry.Field { return entry.Field{Name: n, Type: entry.FieldString, Max: 40} }
 	return []entry.Spec{
 		{Kind: KindInvitationIssued, Explain: "An invitation to become a member with a role was issued; any earlier one still live was voided.", Fields: []entry.Field{id("invitation"), text("role"), text("purpose"), {Name: "voided_previous", Type: entry.FieldBool}, {Name: "expires_at", Type: entry.FieldTime}}},
-		{Kind: KindInvitationAccepted, Explain: "An invitation was accepted and used: the member it made is the actor.", Fields: []entry.Field{id("invitation")}},
+		{Kind: KindInvitationAccepted, Explain: "An invitation was accepted and used: the member it made is the actor; operator, when present, is an operator signed in in the same browser, who accepted it themselves.", Fields: []entry.Field{id("invitation"), id("operator")}},
 		{Kind: KindMemberCreated, Explain: "A member was made, with a role.", Fields: []entry.Field{text("role"), text("origin")}},
 		{Kind: KindMemberRoleChanged, Explain: "A member was given another role.", Fields: []entry.Field{text("from"), text("to")}},
 		{Kind: KindMemberSignedIn, Explain: "A member signed in with a passkey.", Fields: []entry.Field{id("session")}},
@@ -93,8 +99,21 @@ func LedgerKinds() []entry.Spec {
 		{Kind: KindMemberPasskeyGone, Explain: "A member's person removed one of their passkeys.", Fields: []entry.Field{{Name: "remaining", Type: entry.FieldInt}}},
 		{Kind: KindMemberSession, Explain: "A session of a member started.", Fields: []entry.Field{id("session")}},
 		{Kind: KindMemberSessionEnded, Explain: "A session of a member ended: signed out, revoked or replaced.", Fields: []entry.Field{id("session"), text("reason")}},
+		{Kind: KindOwnersListed, Explain: "An operator was shown the member ids of the Organization's Owners, and nothing else about its members, to help an Owner who lost every passkey.", Fields: []entry.Field{{Name: "owners", Type: entry.FieldInt}}},
 		{Kind: KindMemberSteppedUp, Explain: "A member used a passkey again in a session, which started a new session in its place.", Fields: []entry.Field{id("session"), id("previous_session")}},
 	}
+}
+
+// noticeSpecs are the kinds of the identity part that reach an Organization's ledger through a notice: a recovery and a session
+// that ended, done through another Organization, and the operator's look at the Owners.
+func noticeSpecs() []entry.Spec {
+	var out []entry.Spec
+	for _, k := range LedgerKinds() {
+		if k.Kind == KindMemberRecovered || k.Kind == KindMemberSessionEnded || k.Kind == KindOwnersListed {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // DeclareKinds declares the kinds the identity part writes in an Organization's ledger.
@@ -108,13 +127,15 @@ var (
 	ErrLastOwner = errors.New("access: the last Owner cannot be given another role")
 	// ErrRole: the role is not one a member can hold.
 	ErrRole = errors.New("access: no such role")
+	// ErrNotSoleOwner: a recovery code for the Owner of an Organization is issued only when it has exactly one Owner.
+	ErrNotSoleOwner = errors.New("access: the Organization does not have exactly one Owner; name the member with -member")
 	// ErrNoMember: a recovery code names a member that does not exist.
 	ErrNoMember = errors.New("access: there is no such member")
 )
 
 // asMember is the context of work done by a member: the ledger names them, by the member id only.
 func asMember(ctx context.Context, member, session uuid.UUID) context.Context {
-	return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorPerson, Ref: member, Via: entry.ViaSession, TokenRef: session})
+	return actor.Member(ctx, member, session)
 }
 
 // inOrg runs fn in a transaction of the directory's door bound to the Organization, and records in its ledger the entries fn
@@ -252,11 +273,12 @@ func (s *Service) checkInvitation(ctx context.Context, text string) (checkedInvi
 		org, id, secret = uuid.Nil, uuid.Nil, make([]byte, secretBytes)
 	}
 	var out checkedInvitation
+	var refused error
 	ran := false
-	err := s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
+	err := s.door.Org(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
 		ran = true
 		var cerr error
-		out, cerr = s.checkIn(ctx, tx, scope, id, secret)
+		out, refused, cerr = s.checkIn(ctx, tx, scope, id, secret)
 		return cerr
 	})
 	if !ran {
@@ -266,34 +288,44 @@ func (s *Service) checkInvitation(ctx context.Context, text string) (checkedInvi
 	if !ok {
 		return checkedInvitation{}, errRefused
 	}
+	if err == nil && refused != nil {
+		return checkedInvitation{}, refused
+	}
 	return out, gone(err)
 }
 
-// checkIn checks an invitation in the transaction of its Organization.
-func (s *Service) checkIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, secret []byte) (checkedInvitation, error) {
+// checkIn checks an invitation in the transaction of its Organization. A wrong secret is counted against the invitation and
+// refused: the refusal comes back apart from the error, so the count commits.
+func (s *Service) checkIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, secret []byte) (out checkedInvitation, refused, err error) {
 	org := scope.Organization().ID()
 	q := memberdb.New(tx)
 	row, err := q.ReadInvitation(ctx, memberdb.ReadInvitationParams{OrgID: org, ID: id})
 	if tenancy.IsNoRows(err) {
 		sameVerifier(verifier(purposeInvitation, secret), s.dummyVerifier)
-		return checkedInvitation{}, errRefused
+		return checkedInvitation{}, errRefused, nil
 	}
 	if err != nil {
-		return checkedInvitation{}, err
+		return checkedInvitation{}, nil, err
 	}
 	plain, err := s.keys.Open(ctx, tx, scope, s.cols.invitation, row.ID, row.VerifierSealed)
 	if err != nil {
-		return checkedInvitation{}, err
+		return checkedInvitation{}, nil, err
 	}
-	if !sameVerifier(verifier(purposeInvitation, secret), plain) || !row.Live.Valid || !s.clock.Now().Before(row.ExpiresAt) {
-		return checkedInvitation{}, errRefused
+	right := sameVerifier(verifier(purposeInvitation, secret), plain)
+	if !right && row.Live.Valid && row.Attempts < InvitationTries {
+		if err = q.CountInvitationAttempt(ctx, memberdb.CountInvitationAttemptParams{OrgID: org, ID: row.ID}); err != nil {
+			return checkedInvitation{}, nil, err
+		}
+	}
+	if !right || !row.Live.Valid || row.Attempts >= InvitationTries || !s.clock.Now().Before(row.ExpiresAt) {
+		return checkedInvitation{}, errRefused, nil
 	}
 	if row.Purpose == purposeFirstOwner {
 		if n, cerr := q.CountMembers(ctx, org); cerr != nil || n > 0 {
-			return checkedInvitation{}, errors.Join(errRefused, cerr)
+			return checkedInvitation{}, errors.Join(errRefused, cerr), nil
 		}
 	}
-	return checkedInvitation{org: org, id: row.ID, role: row.Role}, nil
+	return checkedInvitation{org: org, id: row.ID, role: row.Role}, nil, nil
 }
 
 // StartAcceptance checks an invitation's text, sent once by the page that opened its link, and starts the registration of the
@@ -331,12 +363,14 @@ func (s *Service) StartAcceptance(ctx context.Context, address, text string) (St
 // FinishAcceptance verifies the registration of an acceptance the browser's cookie names and, in one transaction of the
 // Organization, uses the invitation, makes the person with the passkey, makes the member with the invitation's role and starts
 // the person's session in the Organization. It returns the session cookie's token. old is the token of a person's session the
-// browser already holds, which ends.
-func (s *Service) FinishAcceptance(ctx context.Context, cookie string, reg RegistrationJSON, old string) (string, error) {
+// browser already holds, which ends. operator, when not the zero id, is the operator whose valid session the same browser
+// holds: the ledger's entry of the acceptance names them, as an operator who accepted an invitation themselves. An operator
+// who accepts from a browser where they are not signed in is not seen.
+func (s *Service) FinishAcceptance(ctx context.Context, cookie string, reg RegistrationJSON, old string, operator uuid.UUID) (string, error) {
 	c, err := s.takePersonCeremony(ctx, personAccept, cookie, uuid.Nil)
 	var token string
 	if err == nil {
-		token, err = s.accept(ctx, c, reg, old)
+		token, err = s.accept(ctx, c, reg, old, operator)
 	}
 	if isRefusal(err) {
 		s.refuse(ctx, "invitation_finish")
@@ -344,7 +378,7 @@ func (s *Service) FinishAcceptance(ctx context.Context, cookie string, reg Regis
 	return token, err
 }
 
-func (s *Service) accept(ctx context.Context, c personCeremonyRow, reg RegistrationJSON, old string) (string, error) {
+func (s *Service) accept(ctx context.Context, c personCeremonyRow, reg RegistrationJSON, old string, operator uuid.UUID) (string, error) {
 	cred, err := s.verifyRegistration(c.challenge, reg)
 	if err != nil {
 		return "", err
@@ -360,7 +394,7 @@ func (s *Service) accept(ctx context.Context, c personCeremonyRow, reg Registrat
 	var token string
 	err = s.inOrg(ctx, c.org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		var st personStarted
-		entries, aerr := s.acceptIn(ctx, tx, c, cred, person, member, old, &st)
+		entries, aerr := s.acceptIn(ctx, tx, c, cred, person, member, old, operator, &st)
 		token = st.token
 		return asMember(ctx, member, st.session), entries, aerr
 	})
@@ -369,7 +403,7 @@ func (s *Service) accept(ctx context.Context, c personCeremonyRow, reg Registrat
 
 // acceptIn uses the invitation and makes the person, the passkey, the member, the membership and the session, in the transaction
 // of the Organization.
-func (s *Service) acceptIn(ctx context.Context, tx tenancy.Tx, c personCeremonyRow, cred webauthn.Credential, person, member uuid.UUID, old string, st *personStarted) ([]entry.Entry, error) {
+func (s *Service) acceptIn(ctx context.Context, tx tenancy.Tx, c personCeremonyRow, cred webauthn.Credential, person, member uuid.UUID, old string, operator uuid.UUID, st *personStarted) ([]entry.Entry, error) {
 	mq, q := memberdb.New(tx), accessdb.New(tx)
 	row, err := s.useInvitation(ctx, mq, c, member)
 	if err != nil {
@@ -395,8 +429,12 @@ func (s *Service) acceptIn(ctx context.Context, tx tenancy.Tx, c personCeremonyR
 	if *st, err = s.startPersonSession(ctx, tx, person, c.org, member, s.clock.Now(), old); err != nil {
 		return nil, err
 	}
+	accepted := map[string]any{"invitation": c.invitation}
+	if operator != uuid.Nil {
+		accepted["operator"] = operator
+	}
 	return append([]entry.Entry{
-		{Kind: KindInvitationAccepted, Target: entry.Ref{Kind: "invitation", ID: c.invitation}, Facts: map[string]any{"invitation": c.invitation}},
+		{Kind: KindInvitationAccepted, Target: entry.Ref{Kind: "invitation", ID: c.invitation}, Facts: accepted},
 		{Kind: KindMemberCreated, Target: memberRef(member), Facts: map[string]any{"role": row.Role, "origin": row.Purpose}},
 		withTarget(added, memberRef(member)),
 	}, st.entries...), nil
@@ -620,8 +658,11 @@ func (s *Service) startPersonSession(ctx context.Context, tx tenancy.Tx, person,
 				if err = s.endPersonSession(ctx, tx, row.PersonID, row.ID, endRotated); err != nil {
 					return personStarted{}, err
 				}
+				ended := entry.Entry{Kind: KindMemberSessionEnded, Target: memberRef(row.MemberID), Facts: map[string]any{"session": row.ID, "reason": endRotated}}
 				if row.OrganizationID == org {
-					out.entries = append(out.entries, entry.Entry{Kind: KindMemberSessionEnded, Target: memberRef(row.MemberID), Facts: map[string]any{"session": row.ID, "reason": endRotated}})
+					out.entries = append(out.entries, ended)
+				} else if err = s.Notify(ctx, tx, Notice{Org: row.OrganizationID, Kind: ended.Kind, Target: ended.Target, Facts: ended.Facts}); err != nil {
+					return personStarted{}, err
 				}
 			}
 		}

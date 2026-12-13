@@ -18,9 +18,10 @@ const eraseBatch = 500
 
 // Participant is the identity part's share of deleting an Organization: it ends every session bound to the Organization (the feed
 // tells every server at once) and removes the memberships that tie people to its members. The members and invitations are the
-// Organization's own rows and go with them. It refuses no deletion. A person whose last membership goes keeps their passkeys: the
-// erasure of a person is a step of its own, not yet built. It is listed after the key service, so the keys are gone first. It is
-// made before the identity part, because the cell it is given to is made first.
+// Organization's own rows and go with them. It refuses no deletion. A person left a member of no Organization is marked, and the
+// sweep removes the person with their passkeys, sessions and codes UnattachedFor later, unless a membership arrives first. It is
+// listed after the key service, so the keys are gone first. It is made before the identity part, because the cell it is given to
+// is made first.
 func Participant(clk clock.Clock) tenancy.Participant { return participant{clk} }
 
 type participant struct{ clock clock.Clock }
@@ -40,33 +41,24 @@ func (p participant) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error
 		if err != nil {
 			return err
 		}
-		row, err := uuid.NewV7()
-		if err != nil {
-			return err
-		}
-		if err = q.InsertPersonFeedRow(ctx, accessdb.InsertPersonFeedRowParams{ID: row, Kind: feedOrganization, OrganizationID: &org}); err != nil {
-			return err
-		}
 		if ended > 0 {
-			return nil
+			return writeFeed(ctx, tx, accessdb.InsertPersonFeedRowParams{Kind: feedOrganization, OrganizationID: &org})
 		}
-		removed, err := q.DeleteOrganizationMemberships(ctx, accessdb.DeleteOrganizationMembershipsParams{OrganizationID: org, RowLimit: eraseBatch})
-		done = err == nil && removed == 0
+		people, err := q.DeleteOrganizationMemberships(ctx, accessdb.DeleteOrganizationMembershipsParams{OrganizationID: org, RowLimit: eraseBatch})
+		if err != nil || len(people) == 0 {
+			done = err == nil
+			return err
+		}
+		_, err = q.MarkUnattached(ctx, accessdb.MarkUnattachedParams{Ids: people, Now: p.clock.Now()})
 		return err
 	})
 	return done, err
 }
 
-// OrganizationGone tells every server, through the feed, that an Organization's deletion has begun: within two seconds no server
-// answers from memory for a session bound to it or a right in it, and the database then refuses them (its door serves no
-// Organization being deleted). The deletion's participant ends the sessions for good. The operators' part calls it once a
-// deletion has begun; calling it again is not an error.
-func (s *Service) OrganizationGone(ctx context.Context, org uuid.UUID) error {
-	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
-		return writeFeed(ctx, tx, accessdb.InsertPersonFeedRowParams{Kind: feedOrganization, OrganizationID: &org})
-	})
-	if err == nil {
-		s.cache.dropOrg(org)
-	}
-	return err
+// OrganizationGoneIn tells every server, through the feed, that an Organization's deletion has begun, in the transaction tx of
+// that step: within two seconds of its commit no server answers from memory for a session bound to it or a right in it, and the
+// database then refuses them (its door serves no Organization being deleted). The deletion's participant ends the sessions for
+// good.
+func (*Service) OrganizationGoneIn(ctx context.Context, tx tenancy.Tx, org uuid.UUID) error {
+	return writeFeed(ctx, tx, accessdb.InsertPersonFeedRowParams{Kind: feedOrganization, OrganizationID: &org})
 }

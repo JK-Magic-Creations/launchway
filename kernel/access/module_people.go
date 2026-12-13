@@ -81,7 +81,7 @@ func ceremonyStarted[T any](call *api.Call, st Started, err error, pick func(Sta
 	if err != nil {
 		return zero, answer(err)
 	}
-	if err = call.SetCookie(CeremonyCookie, st.Cookie, CeremonyLife); err != nil {
+	if err = call.SetCookie(PersonCeremonyCookie, st.Cookie, CeremonyLife); err != nil {
 		return zero, err
 	}
 	return *pick(st), nil
@@ -96,7 +96,7 @@ func memberSignedIn(call *api.Call, token string, err error) (api.None, error) {
 		return api.None{}, answer(err)
 	}
 	call.SetStatus(204)
-	return api.None{}, errors.Join(call.SetCookie(PersonCookie, token, SessionLife), call.SetCookie(CeremonyCookie, "", 0))
+	return api.None{}, errors.Join(call.SetCookie(PersonCookie, token, SessionLife), call.SetCookie(PersonCeremonyCookie, "", 0))
 }
 
 func (s *Service) startInvitation(ctx context.Context, call *api.Call, in InvitationText) (CreationOptions, error) {
@@ -105,9 +105,10 @@ func (s *Service) startInvitation(ctx context.Context, call *api.Call, in Invita
 }
 
 func (s *Service) finishInvitation(ctx context.Context, call *api.Call, in RegistrationRequest) (api.None, error) {
-	cookie, _ := call.Cookie(CeremonyCookie)
+	cookie, _ := call.Cookie(PersonCeremonyCookie)
 	old, _ := call.Cookie(PersonCookie)
-	token, err := s.FinishAcceptance(ctx, cookie, in.Credential, old)
+	operator, _ := call.Cookie(SessionCookie)
+	token, err := s.FinishAcceptance(ctx, cookie, in.Credential, old, s.operatorOf(ctx, operator))
 	return memberSignedIn(call, token, err)
 }
 
@@ -117,7 +118,7 @@ func (s *Service) startMemberSignIn(ctx context.Context, call *api.Call, in Memb
 }
 
 func (s *Service) finishMemberSignIn(ctx context.Context, call *api.Call, in AssertionRequest) (api.None, error) {
-	cookie, _ := call.Cookie(CeremonyCookie)
+	cookie, _ := call.Cookie(PersonCeremonyCookie)
 	old, _ := call.Cookie(PersonCookie)
 	token, err := s.FinishMemberSignIn(ctx, cookie, in.Credential, old)
 	return memberSignedIn(call, token, err)
@@ -129,7 +130,7 @@ func (s *Service) startMemberRecovery(ctx context.Context, call *api.Call, in Se
 }
 
 func (s *Service) finishMemberRecovery(ctx context.Context, call *api.Call, in RegistrationRequest) (api.None, error) {
-	cookie, _ := call.Cookie(CeremonyCookie)
+	cookie, _ := call.Cookie(PersonCeremonyCookie)
 	old, _ := call.Cookie(PersonCookie)
 	token, err := s.FinishMemberRecovery(ctx, cookie, in.Credential, old)
 	return memberSignedIn(call, token, err)

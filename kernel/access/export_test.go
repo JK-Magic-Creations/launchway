@@ -210,3 +210,67 @@ func (s *Service) MembershipsOf(ctx context.Context, org uuid.UUID) int64 {
 	}
 	return n
 }
+
+// PersonOf is the person the member of the Organization is.
+func (s *Service) PersonOf(ctx context.Context, org, member uuid.UUID) (uuid.UUID, error) {
+	var person uuid.UUID
+	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		person, err = accessdb.New(tx).GetMember(ctx, accessdb.GetMemberParams{OrganizationID: org, MemberID: member})
+		return err
+	})
+	return person, err
+}
+
+// PersonExists says whether the person is still kept.
+func (s *Service) PersonExists(ctx context.Context, person uuid.UUID) (bool, error) {
+	found := true
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := accessdb.New(tx).LockPerson(ctx, person)
+		if tenancy.IsNoRows(err) {
+			found = false
+			return nil
+		}
+		return err
+	})
+	return found, err
+}
+
+// JoinForTest makes the person also a member of the Organization to, with the role, recorded, and returns the member it is
+// there: a person in two Organizations, while only first Owners can be invited.
+func (s *Service) JoinForTest(ctx context.Context, person, to uuid.UUID, role string) (uuid.UUID, error) {
+	member := uuid.New()
+	err := s.inOrg(ctx, to, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		if err := memberdb.New(tx).InsertMember(ctx, memberdb.InsertMemberParams{OrgID: to, ID: member, Role: role, Origin: purposeFirstOwner}); err != nil {
+			return ctx, nil, err
+		}
+		if err := accessdb.New(tx).InsertMembership(ctx, accessdb.InsertMembershipParams{PersonID: person, OrganizationID: to, MemberID: member}); err != nil {
+			return ctx, nil, err
+		}
+		return asMember(ctx, member, uuid.Nil), []entry.Entry{{Kind: KindMemberCreated, Target: memberRef(member), Facts: map[string]any{"role": role, "origin": purposeFirstOwner}}}, nil
+	})
+	return member, err
+}
+
+// QueueOnlyForTest commits a notice for the Organization's ledger and delivers nothing, as a server that stopped right after the
+// commit of a change would.
+func (s *Service) QueueOnlyForTest(ctx context.Context, n Notice) error {
+	return s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error { return s.Notify(ctx, tx, n) })
+}
+
+// WrongSecretFor is the text of a person's recovery code with the id of code and another secret: a wrong try of that code.
+func WrongSecretFor(code string) string {
+	id, _, ok := parsePersonCode(code)
+	if !ok {
+		return ""
+	}
+	return personCodeText(id, make([]byte, codeBytes))
+}
+
+// WrongInvitationSecret is the text of the same invitation with another secret: a wrong try of it.
+func WrongInvitationSecret(text string) string {
+	org, id, _, ok := parseInvitation(text)
+	if !ok {
+		return ""
+	}
+	return invitationText(org, id, make([]byte, secretBytes))
+}

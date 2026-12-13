@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"errors"
 	"math"
 	"sync"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
@@ -379,7 +381,7 @@ func readPersonFeed(ctx context.Context, q *accessdb.Queries, afterTxid int64) (
 // lastID is the greatest id: a read after (txid, lastID) starts with the next transaction.
 func lastID() uuid.UUID { return uuid.Max }
 
-// Run reads the feed every second, and once a minute writes the count of refused ceremonies and sweeps what has expired, until
+// Run reads the feed and delivers the notices queued for the ledgers of Organizations every second, and once a minute writes the count of refused ceremonies and sweeps what has expired, until
 // ctx ends. Every server runs it.
 func (s *Service) Run(ctx context.Context) error {
 	beats := 0
@@ -387,6 +389,9 @@ func (s *Service) Run(ctx context.Context) error {
 		err := s.Poll(ctx)
 		if err != nil {
 			s.log.WarnContext(ctx, "access: the feed of ended sessions could not be read", "error", err)
+		}
+		if derr := s.DeliverNotices(ctx); derr != nil {
+			s.log.WarnContext(ctx, "access: notices for the ledgers of Organizations could not be delivered", "error", derr)
 		}
 		if s.polled != nil {
 			s.polled(err)
@@ -400,9 +405,64 @@ func (s *Service) Run(ctx context.Context) error {
 	})
 }
 
+// UnattachedFor is how long a person who is a member of no Organization is kept: their passkeys, sessions and recovery codes,
+// and the person, are removed this long after their last membership went, unless a membership arrives first. A day lets a
+// membership be made again, by a new invitation, without the person registering anew; erasing a person at once, as its own
+// operation, is not built yet.
+const UnattachedFor = 24 * time.Hour
+
+// peopleBatch is how many people one sweep removes at most.
+const peopleBatch = 100
+
+// errNobody ends a removal of people that found nobody: nothing changed, so nothing is recorded.
+var errNobody = errors.New("access: nobody to remove")
+
 // Sweep removes the rows of the feed older than an hour, the ceremonies an hour after they expired, the codes a day after they
-// were made, and the sessions a day after they ended.
+// were made, the sessions a day after they ended, and the people a member of no Organization for UnattachedFor.
 func (s *Service) Sweep(ctx context.Context) error {
+	return errors.Join(s.sweepRows(ctx), s.RemoveUnattached(ctx))
+}
+
+// RemoveUnattached removes, with their passkeys, sessions and codes, at most peopleBatch people who have been a member of no
+// Organization for UnattachedFor, recorded in the installation's trail in the transaction that removes them.
+func (s *Service) RemoveUnattached(ctx context.Context) error {
+	err := s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		q := accessdb.New(tx)
+		ids, err := q.ListUnattachedPeople(ctx, accessdb.ListUnattachedPeopleParams{Before: s.clock.Now().Add(-UnattachedFor), RowLimit: peopleBatch})
+		if err != nil {
+			return nil, err
+		}
+		if len(ids) == 0 {
+			return nil, errNobody
+		}
+		for _, id := range ids {
+			if err = removePerson(ctx, q, id); err != nil {
+				return nil, err
+			}
+		}
+		return []directory.Entry{{Kind: KindPeopleRemoved, Facts: map[string]any{"people": int64(len(ids)), "after": UnattachedFor.String()}}}, nil
+	})
+	if errors.Is(err, errNobody) {
+		return nil
+	}
+	return err
+}
+
+func removePerson(ctx context.Context, q *accessdb.Queries, id uuid.UUID) error {
+	if _, err := q.DeletePersonKeys(ctx, id); err != nil {
+		return err
+	}
+	if _, err := q.DeletePersonSessions(ctx, id); err != nil {
+		return err
+	}
+	if _, err := q.DeletePersonCodes(ctx, id); err != nil {
+		return err
+	}
+	_, err := q.DeletePerson(ctx, id)
+	return err
+}
+
+func (s *Service) sweepRows(ctx context.Context) error {
 	return s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q := accessdb.New(tx)
 		for _, f := range []func(context.Context) (int64, error){

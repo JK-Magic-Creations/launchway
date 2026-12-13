@@ -1,0 +1,26 @@
+// Package actor is the one place of the identity part that names who acts for the ledger: a member a passkey ceremony has just
+// verified, before any session exists, and, when a queued notice is delivered, the name it was queued in. An architecture rule
+// (actor-context in quality/rules.json) keeps entry.WithActor to this package within the identity part.
+package actor
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+)
+
+// Member is the context of work done by a member: the ledger names them by the member id only.
+func Member(ctx context.Context, member, session uuid.UUID) context.Context {
+	return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorPerson, Ref: member, Via: entry.ViaSession, TokenRef: session})
+}
+
+// Queued is the context of the delivery of a notice to an Organization's ledger: the name the notice was queued in, an operator's
+// when operator is not the zero id, else the system's.
+func Queued(ctx context.Context, operator uuid.UUID) context.Context {
+	if operator != uuid.Nil {
+		return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorOperator, Ref: operator, Via: entry.ViaSession})
+	}
+	return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob})
+}

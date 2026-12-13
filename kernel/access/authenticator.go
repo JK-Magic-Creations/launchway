@@ -201,3 +201,19 @@ func oneCookie(r *http.Request, name string) (string, bool) {
 	}
 	return found[0], true
 }
+
+// operatorOf is the operator whose session the token is, valid now, or the zero id: it reads, changes nothing and tells nothing.
+func (s *Service) operatorOf(ctx context.Context, token string) uuid.UUID {
+	id, secret, ok := parseToken(token)
+	if !ok {
+		return uuid.Nil
+	}
+	e, err := s.session(ctx, id, false)
+	if err != nil || !sameVerifier(verifier(purposeSession, secret), e.verifier) {
+		return uuid.Nil
+	}
+	if now := s.clock.Now(); !now.Before(e.expiresAt) || now.Sub(e.lastSeen) >= SessionIdle {
+		return uuid.Nil
+	}
+	return e.operator
+}

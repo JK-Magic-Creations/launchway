@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
@@ -148,26 +150,40 @@ func valueOf(id *uuid.UUID) uuid.UUID {
 	return *id
 }
 
+// The reasons a host gives for a person's recovery code: a closed list, so the trail holds no words about a person. A note in the
+// host's own words, when one is given, is kept sealed with the code and goes when the code does.
+const (
+	RecoveryLostPasskeys       = "lost_passkeys"
+	RecoveryCompromisedPasskey = "compromised_passkey"
+	RecoveryOther              = "other"
+)
+
+// RecoveryReasons lists the reasons a person's recovery code takes.
+func RecoveryReasons() []string {
+	return []string{RecoveryLostPasskeys, RecoveryCompromisedPasskey, RecoveryOther}
+}
+
 // IssuePersonRecoveryCode makes a code that lets the person who is the member of the Organization register a new passkey: the
-// way back for a person who lost every passkey on an installation with no other way to reach them. reason says why, in 1 to 200
-// characters. The issue is recorded in the installation's trail, as the system's; the code's use is recorded in the
-// Organization's ledger.
-func (s *Service) IssuePersonRecoveryCode(ctx context.Context, org, member uuid.UUID, reason string) (string, error) {
-	if n := utf8.RuneCountInString(reason); n < 1 || n > 200 || !utf8.ValidString(reason) {
+// way back for a person who lost every passkey on an installation with no other way to reach them. reason is one of
+// RecoveryReasons; note, which may be empty, is at most 200 characters, sealed. The code voids the person's earlier live code
+// only: each person has their own. The issue is recorded in the installation's trail, as the system's; the code's use is
+// recorded in the ledger of every Organization the person is a member of.
+func (s *Service) IssuePersonRecoveryCode(ctx context.Context, org, member uuid.UUID, reason, note string) (string, error) {
+	if n := utf8.RuneCountInString(note); !slices.Contains(RecoveryReasons(), reason) || n > 200 || !utf8.ValidString(note) {
 		return "", ErrReason
 	}
 	if err := s.Provision(ctx); err != nil {
 		return "", err
 	}
-	secret, text, err := newCode()
-	if err != nil {
-		return "", err
-	}
-	defer clear(secret)
 	id, err := newRowID()
 	if err != nil {
 		return "", err
 	}
+	secret, text, err := newPersonCode(id)
+	if err != nil {
+		return "", err
+	}
+	defer clear(secret)
 	now := s.clock.Now()
 	err = s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 		q := accessdb.New(tx)
@@ -182,11 +198,17 @@ func (s *Service) IssuePersonRecoveryCode(ctx context.Context, org, member uuid.
 		if serr != nil {
 			return nil, serr
 		}
-		voided, verr := q.VoidLivePersonCodes(ctx, now)
+		var sealedNote crypt.Sealed
+		if note != "" {
+			if sealedNote, serr = s.seal(ctx, tx, s.cols.personCodeNote, id, []byte(note)); serr != nil {
+				return nil, serr
+			}
+		}
+		voided, verr := q.VoidLivePersonCodes(ctx, accessdb.VoidLivePersonCodesParams{PersonID: person, Now: now})
 		if verr != nil {
 			return nil, verr
 		}
-		if ierr := q.InsertPersonCode(ctx, accessdb.InsertPersonCodeParams{ID: id, PersonID: person, OrganizationID: org, VerifierSealed: sealed, ExpiresAt: now.Add(CodeLife)}); ierr != nil {
+		if ierr := q.InsertPersonCode(ctx, accessdb.InsertPersonCodeParams{ID: id, PersonID: person, OrganizationID: org, VerifierSealed: sealed, ExpiresAt: now.Add(CodeLife), Reason: reason, NoteSealed: sealedNote}); ierr != nil {
 			return nil, ierr
 		}
 		return []directory.Entry{{Kind: KindCodeIssued, Facts: map[string]any{
@@ -226,8 +248,14 @@ func (s *Service) StartMemberRecovery(ctx context.Context, address, typed string
 // back apart from the error, with the entry that records it, so the count commits. A right one starts the registration.
 func (s *Service) recoveryIn(ctx context.Context, tx tenancy.Tx, typed string) (st Started, entries []directory.Entry, refused, err error) {
 	q := accessdb.New(tx)
-	row, err := q.GetLivePersonCode(ctx)
+	codeID, secret, ok := parsePersonCode(typed)
+	if !ok {
+		return Started{}, nil, nil, errRefused
+	}
+	row, err := q.GetLivePersonCode(ctx, codeID)
 	if tenancy.IsNoRows(err) {
+		// The same work with the directory's key as a code that exists: whether an id is a live code is not told by the time.
+		sameVerifier(verifier(purposePersonCode, secret), s.dummyVerifier)
 		return Started{}, nil, nil, errRefused
 	}
 	if err != nil {
@@ -241,11 +269,7 @@ func (s *Service) recoveryIn(ctx context.Context, tx tenancy.Tx, typed string) (
 	if err != nil {
 		return Started{}, nil, nil, err
 	}
-	secret, ok := parseCode(typed)
-	if !ok {
-		secret = make([]byte, codeBytes)
-	}
-	if !sameVerifier(verifier(purposePersonCode, secret), plain) || !ok {
+	if !sameVerifier(verifier(purposePersonCode, secret), plain) {
 		if err = q.CountPersonCodeAttempt(ctx, row.ID); err != nil {
 			return Started{}, nil, nil, err
 		}
@@ -302,8 +326,8 @@ func (s *Service) recoverMember(ctx context.Context, c personCeremonyRow, reg Re
 func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremonyRow, cred webauthn.Credential, old string) (uuid.UUID, personStarted, []entry.Entry, error) {
 	q := accessdb.New(tx)
 	now := s.clock.Now()
-	row, err := q.GetLivePersonCode(ctx)
-	if err != nil || row.ID != c.code {
+	row, err := q.GetLivePersonCode(ctx, c.code)
+	if err != nil {
 		return uuid.Nil, personStarted{}, nil, errors.Join(errRefused, err)
 	}
 	if n, uerr := q.UsePersonCode(ctx, accessdb.UsePersonCodeParams{ID: c.code, Now: now}); uerr != nil || n != 1 {
@@ -333,8 +357,31 @@ func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremony
 	if err != nil {
 		return uuid.Nil, personStarted{}, nil, err
 	}
-	recovered := entry.Entry{Kind: KindMemberRecovered, Target: memberRef(member), Facts: map[string]any{"passkeys_removed": int64(len(removed)), "sessions_ended": ended}}
+	facts := map[string]any{"passkeys_removed": int64(len(removed)), "sessions_ended": ended}
+	if err = s.noticeElsewhere(ctx, tx, person, c.org, facts); err != nil {
+		return uuid.Nil, personStarted{}, nil, err
+	}
+	recovered := entry.Entry{Kind: KindMemberRecovered, Target: memberRef(member), Facts: facts}
 	return member, st, append([]entry.Entry{recovered, withTarget(added, memberRef(member))}, st.entries...), nil
+}
+
+// noticeElsewhere queues, in the recovery's transaction, the recovery for the ledger of every other Organization the person is a
+// member of: each names the member by that Organization's own member id, and says nothing of the person, of the Organization the
+// code was for, or of any other.
+func (s *Service) noticeElsewhere(ctx context.Context, tx tenancy.Tx, person, here uuid.UUID, facts map[string]any) error {
+	ms, err := accessdb.New(tx).ListPersonMemberships(ctx, person)
+	if err != nil {
+		return err
+	}
+	for _, m := range ms {
+		if m.OrganizationID == here {
+			continue
+		}
+		if err = s.Notify(ctx, tx, Notice{Org: m.OrganizationID, Kind: KindMemberRecovered, Target: memberRef(m.MemberID), Facts: facts}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Member is the caller as a member of an Organization: who, in which Organization, in which session.
@@ -603,4 +650,53 @@ func (s *Service) Me(ctx context.Context, m Member) (MemberInfo, error) {
 		return MemberInfo{}, err
 	}
 	return MemberInfo{ID: m.Member, Role: role, State: "active"}, nil
+}
+
+// Owners returns the member ids of the Organization's Owners, and nothing else about its members: what an operator needs to issue
+// a recovery code for an Owner who lost every passkey, as no name exists to show. Showing them is recorded in the installation's
+// trail, in the context's name, with the notice for the Organization's ledger in the same transaction.
+func (s *Service) Owners(ctx context.Context, org uuid.UUID) ([]uuid.UUID, error) {
+	owners, err := s.owners(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	n := int64(len(owners))
+	err = s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		if nerr := s.Notify(ctx, tx, Notice{Org: org, Kind: KindOwnersListed, Target: entry.Ref{Kind: "organization", ID: org}, Facts: map[string]any{"owners": n}}); nerr != nil {
+			return nil, nerr
+		}
+		shown := directory.Entry{Kind: KindOwnersShown, Facts: map[string]any{"organization": org.String(), "owners": n}}
+		if a, ok := entry.ActorFrom(ctx); ok && a.Kind == entry.ActorOperator {
+			shown.Operator = a.Ref
+		}
+		return []directory.Entry{shown}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if derr := s.DeliverNotices(ctx); derr != nil {
+		s.log.WarnContext(ctx, "access: the notices for the ledgers were not delivered now; the loop delivers them", "error", derr)
+	}
+	return owners, nil
+}
+
+// SoleOwner is the member id of the Organization's one Owner; ErrNotSoleOwner when it has more than one, or none.
+func (s *Service) SoleOwner(ctx context.Context, org uuid.UUID) (uuid.UUID, error) {
+	owners, err := s.owners(ctx, org)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if len(owners) != 1 {
+		return uuid.Nil, ErrNotSoleOwner
+	}
+	return owners[0], nil
+}
+
+func (s *Service) owners(ctx context.Context, org uuid.UUID) ([]uuid.UUID, error) {
+	var owners []uuid.UUID
+	err := s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (err error) {
+		owners, err = memberdb.New(tx).ListOwners(ctx, org)
+		return err
+	})
+	return owners, err
 }
