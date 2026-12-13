@@ -202,7 +202,7 @@ erDiagram
 
 *Figure: ten walled tables; relations are held by statements, not foreign keys, so the deletion sweep never waits on a row another table needs.*
 
-All ten tables start every key with `org_id` and are registered with `kernel.wall`; none is global. Migration `0017_blob.sql` declares the class of every table and column: `blob_objects` and `blob_sessions` are customer content, because they carry the digest of the content (sealed, with a blind index for the lookup of BLOB-11); the others are operational. No file name, content type or free text a customer wrote is stored. Check constraints hold the states of an object, the digest states (`none`, `asserted`, `verified`, `mismatch`, with a sealed digest exactly when the state is not `none`), the shape of a blind index, and the holder kinds (`customer`, `platform`).
+All ten tables start every key with `org_id` and are registered with `kernel.wall`; none is global. Migration `0018_blob.sql` declares the class of every table and column: `blob_objects` and `blob_sessions` are customer content, because they carry the digest of the content (sealed, with a blind index for the lookup of BLOB-11); the others are operational. No file name, content type or free text a customer wrote is stored. Check constraints hold the states of an object, the digest states (`none`, `asserted`, `verified`, `mismatch`, with a sealed digest exactly when the state is not `none`), the shape of a blind index, and the holder kinds (`customer`, `platform`).
 
 ## Failure modes
 
@@ -249,7 +249,7 @@ The [reference](../../reference/blob.md) lists every default.
 
 ## Verification
 
-The gates that hold this page true are `arch` (the home of each construct, the migration check of `0017_blob.sql`), `generated` (the queries and the data inventory), and `test`. Integration tests run against PostgreSQL and the filesystem store, with the S3 service of `fakes3` in process; the fake refuses what the protocol refuses about checksums and conditional writes. `TestTheStoreKeepsTheRulesOfARealService` runs the same suite against a real S3-compatible service when `LAUNCHWAY_TEST_S3` names one, and fails, rather than skip, when `LAUNCHWAY_TEST_S3_REQUIRED` is 1 and none is named.
+The gates that hold this page true are `arch` (the home of each construct, the migration check of `0018_blob.sql`), `generated` (the queries and the data inventory), and `test`. Integration tests run against PostgreSQL and the filesystem store, with the S3 service of `fakes3` in process; the fake refuses what the protocol refuses about checksums and conditional writes. `TestTheStoreKeepsTheRulesOfARealService` runs the same suite against a real S3-compatible service when `LAUNCHWAY_TEST_S3` names one, and fails, rather than skip, when `LAUNCHWAY_TEST_S3_REQUIRED` is 1 and none is named.
 
 ## Known limits
 
