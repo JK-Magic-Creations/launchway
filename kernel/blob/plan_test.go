@@ -2,8 +2,8 @@ package blob_test
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -84,9 +84,11 @@ func seedRow(ctx context.Context, q *blobdb.Queries, org uuid.UUID, i int, kinds
 	if i%2 == 0 {
 		// Half the objects can be found by their content, in one of a few scopes.
 		bidx := make([]byte, 33)
-		binary.BigEndian.PutUint32(bidx[1:], id.ID())
+		if i > 0 { // the first is all zeros, which the plan's lookup names
+			copy(bidx[1:], strconv.Itoa(i))
+		}
 		p.ContentCheck, p.ContentDigestSealed, p.ContentDigestBidx = "verified", crypttest.Envelope(), bidx
-		p.ContentScope = call.Ptr(uuid.NewSHA1(org, id[:1]))
+		p.ContentScope = call.Ptr(uuid.NewSHA1(org, []byte(strconv.Itoa(i%7))))
 	}
 	if err := q.InsertObject(ctx, p); err != nil {
 		return uuid.Nil, err
@@ -212,7 +214,7 @@ func planCases(org, object, session uuid.UUID, now time.Time) []planCase {
 		{"isSuspended", "isSuspended", []string{o}, 0, 5},
 		{"nextAsserted", "nextAsserted", []string{o, fmt.Sprint(planBatch)}, 0, 500},
 		{"nextExpired", "nextExpired", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
-		{"findByContent", "findByContent", []string{o, lit(uuid.NewSHA1(org, []byte{0})), "ARRAY['\\x" + strings.Repeat("00", 33) + "'::bytea]"}, 1, 5},
+		{"findByContent", "findByContent", []string{o, lit(uuid.NewSHA1(org, []byte("0"))), "ARRAY['\\x" + strings.Repeat("00", 33) + "'::bytea]"}, 1, 5},
 		{"verifyObject", "verifyObject", []string{o, ob}, 0, 0},
 		{"quarantineObject", "quarantineObject", []string{at, o, ob}, 0, 0},
 		{"restoreObject", "restoreObject", []string{o, ob, at}, 0, 0},
