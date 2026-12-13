@@ -145,7 +145,7 @@ func erasedRelation(name string) bool {
 // The statements of the erase login's world, run as the application login: an Organization (named by its id, $1) in a state
 // ($2), with two entries in its ledger and one sealed side row, written bound to it.
 const (
-	makeOrganization = `INSERT INTO kernel.organizations (id, slug, name, home_cell) VALUES ($1::text::uuid, 'o' || replace($1::text, '-', ''), 'An Organization', 'c1')`
+	makeOrganization = `INSERT INTO kernel.organizations (id, slug, home_cell) VALUES ($1::text::uuid, 'o' || replace($1::text, '-', ''), 'c1')`
 	stepOrganization = `UPDATE kernel.organizations SET state = $2::text WHERE id = $1::text::uuid`
 	writeLedger      = `
 WITH bound AS (SELECT set_config('launchway.org', $1::text, true))
@@ -154,7 +154,7 @@ SELECT $1::text::uuid, gen_random_uuid(), now(), 'a.b', 'succeeded', 'system', '
 FROM bound, generate_series(1, 2)`
 	writePrivate = `
 WITH bound AS (SELECT set_config('launchway.org', $1::text, true))
-INSERT INTO kernel.record_private (org_id, id, fields_sealed) SELECT $1::text::uuid, gen_random_uuid(), sha256('x') FROM bound`
+INSERT INTO kernel.record_private (org_id, id, fields_sealed) SELECT $1::text::uuid, gen_random_uuid(), decode('010100000001' || repeat('00', 56), 'hex') FROM bound`
 	countLedger = `
 WITH bound AS (SELECT set_config('launchway.org', $1::text, true))
 SELECT (SELECT count(*) FROM kernel.record_entries) + (SELECT count(*) FROM kernel.record_private) FROM bound`
@@ -283,7 +283,7 @@ func TestTheEraseLoginTouchesNothingButTheLedger(t *testing.T) {
 	id := w.orgs["deleting"]
 	for _, stmt := range []string{
 		"INSERT INTO kernel.record_entries (org_id, id, happened_at, topic, outcome, actor_kind, via, target_topic, target_id, entry_sum) VALUES ('" + id + "', gen_random_uuid(), now(), 'a.b', 'succeeded', 'system', 'job', 'x', gen_random_uuid(), sha256('x'))",
-		"INSERT INTO kernel.record_private (org_id, id, fields_sealed) VALUES ('" + id + "', gen_random_uuid(), sha256('x'))",
+		"INSERT INTO kernel.record_private (org_id, id, fields_sealed) VALUES ('" + id + "', gen_random_uuid(), decode('010100000001' || repeat('00', 56), 'hex'))",
 		"UPDATE kernel.record_entries SET topic = topic",
 		"UPDATE kernel.record_private SET fields_sealed = fields_sealed",
 		"TRUNCATE kernel.record_entries",

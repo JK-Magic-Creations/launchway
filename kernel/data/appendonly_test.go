@@ -212,7 +212,7 @@ func TestTheApplicationCannotSupplyTheTimeOfTheWritingTransaction(t *testing.T) 
 	app := testlib.AppHandle(t, appURL)
 	const (
 		ledger  = "INSERT INTO kernel.record_entries (org_id, id, txn_at, happened_at, topic, outcome, actor_kind, via, target_topic, target_id, entry_sum) VALUES (gen_random_uuid(), gen_random_uuid(), '2027-03-01', now(), 'a.b', 'succeeded', 'system', 'job', 'x', gen_random_uuid(), sha256('x'))"
-		private = "INSERT INTO kernel.record_private (org_id, id, txn_at, fields_sealed) VALUES (gen_random_uuid(), gen_random_uuid(), '2027-03-01', sha256('x'))"
+		private = "INSERT INTO kernel.record_private (org_id, id, txn_at, fields_sealed) VALUES (gen_random_uuid(), gen_random_uuid(), '2027-03-01', decode('010100000001' || repeat('00', 56), 'hex'))"
 		trail   = "INSERT INTO kernel.cell_entries (id, txn_at, happened_at, cell, topic, actor_kind, entry_sum) VALUES (gen_random_uuid(), '2027-03-01', now(), 'c1', 'a.b', 'system', sha256('x'))"
 		left    = "INSERT INTO kernel.cell_entries (id, happened_at, cell, topic, actor_kind, entry_sum) VALUES (gen_random_uuid(), now(), 'c1', 'a.b', 'system', sha256('x'))"
 	)
