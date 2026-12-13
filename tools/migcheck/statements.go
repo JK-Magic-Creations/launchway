@@ -283,7 +283,7 @@ func (fc *fileCheck) create(raw *pg.RawStmt, s *pg.CreateStmt) {
 	case "u", "t":
 		fc.add(RulePersistence, raw, "%s is UNLOGGED or TEMPORARY: such a table is lost in a crash or a restart and is not replicated; every table is a plain, logged table", key)
 	}
-	if s.IfNotExists && fc.strict() {
+	if s.IfNotExists {
 		fc.add(RuleAlterAction, raw, "IF NOT EXISTS on a new table lets the check take a table that exists for a new one: name a table that does not exist yet")
 	}
 	fc.partition(raw, key, s)
@@ -535,7 +535,7 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 		fc.tightens(raw, key, cmd.Def.GetConstraint(), fresh, "")
 	case pg.AlterTableType_AT_AddColumn:
 		fc.addsInRemoving(raw, "a new column")
-		if cmd.MissingOk && fc.strict() {
+		if cmd.MissingOk {
 			fc.add(RuleAlterAction, raw, "IF NOT EXISTS on a new column lets the check take a column that exists for a new one: name a column that does not exist yet")
 		}
 		if def := cmd.Def.GetColumnDef(); def != nil && !cmd.MissingOk {

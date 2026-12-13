@@ -61,6 +61,22 @@ func TestATriggerOnAnOlderTableAndAReplacedFunctionAreTightenings(t *testing.T) 
 	}
 }
 
+// The baseline spares a foundation file only the rules that protect an older build during a rollout: IF NOT EXISTS on a new table
+// or a new column, which lets the check take one that exists for a new one, is refused at or below it as above it.
+func TestIfNotExistsIsRefusedInAFoundationFileToo(t *testing.T) {
+	rules := Rules{ScopeColumn: "org_id"}
+	for name, sql := range map[string]string{
+		"a table":  "CREATE TABLE IF NOT EXISTS kernel.others (org_id uuid NOT NULL, id uuid NOT NULL, CONSTRAINT others_pkey PRIMARY KEY (org_id, id));",
+		"a column": "ALTER TABLE kernel.things ADD COLUMN IF NOT EXISTS extra text;",
+	} {
+		for _, first := range []int32{appliedThrough(data.KernelName) - 1, appliedThrough(data.KernelName) + 1} {
+			if got := rulesOf(CheckStatements(kernelFiles(t, first, sql), rules)); !slices.Contains(got, RuleAlterAction) {
+				t.Errorf("IF NOT EXISTS on %s in file %d was not refused: %v", name, first+1, got)
+			}
+		}
+	}
+}
+
 // Changes that would break an older build of the kernel, each as the file after the kernel's last one, and each as the first file
 // above the baseline on the files the baseline names: each is refused. The baseline only says which files predate the rules; a
 // file numbered above it is held to them, however many kernel files there are.
