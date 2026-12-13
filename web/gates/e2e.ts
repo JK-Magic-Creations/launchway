@@ -807,6 +807,7 @@ function trailFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
           { example: "default" },
           { example: "default" },
           { example: "older" },
+          { example: "default" },
           "trail_search_not_ready",
         ],
       },
@@ -819,12 +820,15 @@ function trailFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
         }
         await press(page, "Search");
         await arrives(page, origin, `/o/acme/trail?actor=${ex.actor}`, out);
+        await sees(page.locator("h2:focus", { hasText: "Entries" }), "the focus on the results after the search", out);
         const sealed = page.getByRole("listitem").filter({ hasText: "api.call" });
         await sealed.getByText("Details").first().click();
         await sees(sealed.getByText("Sealed"), "the private fields as sealed", out);
         await press(page, "Show older");
         await sees(page.getByText("3 shown: the whole list."), "the older page", out);
         await press(page, "Clear the filter");
+        await arrives(page, origin, "/o/acme/trail", out);
+        await sees(page.locator("h2:focus", { hasText: "Entries" }), "the focus on the results once cleared", out);
         await page.getByRole("combobox", { name: "Kind" }).selectOption("api.denied_count");
         await press(page, "Search");
         await arrives(page, origin, "/o/acme/trail?kind=api.denied_count", out);
