@@ -361,11 +361,3 @@ COMMENT ON COLUMN kernel.org_notices.facts IS 'class=operational; note=ids, kind
 COMMENT ON COLUMN kernel.org_notices.created_at IS 'class=operational; note=the time of the change';
 COMMENT ON COLUMN kernel.org_notices.tries IS 'class=operational; note=the deliveries that failed';
 COMMENT ON COLUMN kernel.org_notices.parked_at IS 'class=operational; note=set when the notice failed too often to be tried again, and kept until an operator acts';
-
--- A change to a person, a passkey or a membership is recorded: the database refuses it in a transaction marked as housekeeping.
-CREATE TRIGGER people_recorded BEFORE INSERT OR UPDATE OR DELETE ON kernel.people
-    FOR EACH ROW EXECUTE FUNCTION kernel.refuse_unrecorded();
-CREATE TRIGGER person_passkeys_recorded BEFORE INSERT OR UPDATE OR DELETE ON kernel.person_passkeys
-    FOR EACH ROW EXECUTE FUNCTION kernel.refuse_unrecorded();
-CREATE TRIGGER memberships_recorded BEFORE INSERT OR UPDATE OR DELETE ON kernel.memberships
-    FOR EACH ROW EXECUTE FUNCTION kernel.refuse_unrecorded();
