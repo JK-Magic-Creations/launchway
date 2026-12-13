@@ -45,7 +45,9 @@ const (
 // Limits are the limits of every gate and trusted step (Layout.Limits replaces them): 8 GiB of memory, which holds
 // what the gate writes too (its directories are on a tmpfs), 8192 tasks, and 1,048,576 inodes of the tmpfs (the
 // database server's files, made while the gate runs, count among them).
-func Limits() sandbox.Limits { return sandbox.Limits{Memory: 8 << 30, Processes: 8192, Inodes: 1 << 20} }
+func Limits() sandbox.Limits {
+	return sandbox.Limits{Memory: 8 << 30, Processes: 8192, Inodes: 1 << 20}
+}
 
 // SourceWrites are the directories of the source that the work of a gate writes into: the web application, where every
 // web gate generates the API contract code and links its packages. Each gate and each trusted step gets a fresh copy

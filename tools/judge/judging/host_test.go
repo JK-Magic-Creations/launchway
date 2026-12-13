@@ -72,17 +72,17 @@ func (h hostSandbox) Run(ctx context.Context, spec sandbox.Spec) (res sandbox.Re
 		return res, runErr
 	}
 	for _, o := range spec.Overlays {
-		if err = prune(o.Upper, o.Lower); err != nil {
+		if err = pruneOverlay(o.Upper, o.Lower); err != nil {
 			return res, err
 		}
 	}
 	return res, nil
 }
 
-// prune takes out of an overlay's upper directory what is the same there as in its lower one, so that, as in a real
+// pruneOverlay takes out of an overlay's upper directory what is the same there as in its lower one, so that, as in a real
 // overlay's, what is left is what the command wrote, made or removed (a file it removed from the lower, which this
 // sandbox lets it write, is left in the upper: a whiteout in a real one).
-func prune(upper, lower string) (err error) {
+func pruneOverlay(upper, lower string) (err error) {
 	up, err := os.OpenRoot(upper)
 	if err != nil {
 		return err

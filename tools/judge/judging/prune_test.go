@@ -1,0 +1,54 @@
+package judging
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+)
+
+// A kept store unused for keepUnused goes; past keepBytes in all, the least lately used go first, never one used
+// within keepRecent; a state directory a killed judge left goes after keepRecent.
+func TestPruneRemovesWhatIsOldAndWhatIsPastTheSize(t *testing.T) {
+	cache := t.TempDir()
+	now := time.Now()
+	store := func(name string, usedAgo time.Duration, size int64) string {
+		dir := filepath.Join(cache, "repos", "r", "tools", name)
+		if err := os.MkdirAll(filepath.Join(dir, "tree"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for file, body := range map[string]string{complete: "", "size": strconv.FormatInt(size, 10), "used": ""} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		at := now.Add(-usedAgo)
+		if err := os.Chtimes(filepath.Join(dir, "used"), at, at); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	old := store("old", keepUnused+time.Hour, 1)
+	lru := store("lru", 3*24*time.Hour, keepBytes/2)
+	mid := store("mid", 2*24*time.Hour, keepBytes/2)
+	fresh := store("fresh", time.Hour, keepBytes)
+	state := filepath.Join(cache, "state.x")
+	if err := os.Mkdir(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(state, now.Add(-2*keepRecent), now.Add(-2*keepRecent)); err != nil {
+		t.Fatal(err)
+	}
+	if err := prune(cache, now); err != nil {
+		t.Fatal(err)
+	}
+	for dir, kept := range map[string]bool{old: false, lru: false, mid: false, fresh: true, state: false} {
+		if _, err := os.Stat(dir); (err == nil) != kept {
+			t.Errorf("%s: kept %v, want %v", filepath.Base(dir), err == nil, kept)
+		}
+	}
+	if err := prune(filepath.Join(cache, "none"), now); err != nil {
+		t.Errorf("a cache that is not there yet: %v", err)
+	}
+}

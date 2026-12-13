@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/export"
@@ -239,7 +241,7 @@ func cachedTree(dir, scratch string, build func(tree string) error) (string, err
 	if got != string(want) {
 		return "", fmt.Errorf("%w: %s", ErrCacheChanged, dir)
 	}
-	return tree, nil
+	return tree, markUsed(dir, tree)
 }
 
 // trustedSteps builds the gate tools and the warm build cache from the rules revision (kept, keyed by what they are
@@ -303,7 +305,12 @@ func (j *judgement) ownTools(ctx context.Context) (string, error) {
 	if err != nil || ownKey == mainKey {
 		return j.setup.store, err
 	}
-	j.o.say("the change's own tools, from its own pins and lock (a sandboxed step with the network, for this run alone)")
+	j.o.say("the change's own tools, from its own pins and lock (a sandboxed step with the network, for this run alone); they differ from main's in:")
+	changes, err := j.toolChanges(ctx)
+	if err != nil {
+		return "", err
+	}
+	j.o.lines([]byte(joinLines(changes)))
 	store, mods := filepath.Join(j.scratch, "own-tools"), filepath.Join(j.scratch, "own-tools-gomod")
 	for _, d := range []string{store, mods} {
 		if err = os.Mkdir(d, 0o700); err != nil {
@@ -311,6 +318,50 @@ func (j *judgement) ownTools(ctx context.Context) (string, error) {
 		}
 	}
 	return store, j.trusted(j.tree(j.headAll)).Tools(ctx, store, mods)
+}
+
+// toolChanges names, pin by pin (pinChanges), what differs between main and the change in the files the tools are made
+// from.
+func (j *judgement) toolChanges(ctx context.Context) ([]string, error) {
+	in := func(p string) bool {
+		return slices.ContainsFunc(ToolInputs(), func(k string) bool { return p == k || strings.HasPrefix(p, k+"/") })
+	}
+	objects := func(entries []export.Entry) map[string]string {
+		out := map[string]string{}
+		for _, e := range entries {
+			if in(e.Path) {
+				out[e.Path] = e.Object
+			}
+		}
+		return out
+	}
+	base, head := objects(j.revAll(j.rulesrev)), objects(j.headAll)
+	paths := slices.Sorted(maps.Keys(base))
+	for p := range head {
+		if _, ok := base[p]; !ok {
+			paths = append(paths, p)
+		}
+	}
+	slices.Sort(paths)
+	var out []string
+	for _, p := range paths {
+		if base[p] == head[p] {
+			continue
+		}
+		var text [2][]byte
+		for i, object := range []string{base[p], head[p]} {
+			if object == "" {
+				continue
+			}
+			blob, err := j.repo.Blob(ctx, object)
+			if err != nil {
+				return nil, err
+			}
+			text[i] = blob
+		}
+		out = append(out, pinChanges(p, text[0], text[1])...)
+	}
+	return out, nil
 }
 
 // revAll is every file of a revision.
