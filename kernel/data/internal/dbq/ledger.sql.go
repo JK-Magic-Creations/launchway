@@ -11,6 +11,79 @@ import (
 	"github.com/google/uuid"
 )
 
+const indexDefinition = `-- name: IndexDefinition :many
+SELECT tn.nspname::text AS table_schema, t.relname::text AS table_name, (ic.relkind = 'I')::boolean AS is_partitioned,
+       i.indisvalid AS is_valid, i.indisunique AS is_unique, (i.indpred IS NOT NULL)::boolean AS has_predicate,
+       (i.indexprs IS NOT NULL)::boolean AS has_expressions, am.amname::text AS method,
+       (i.indnkeyatts = i.indnatts
+        AND NOT EXISTS (SELECT 1 FROM unnest(i.indoption::int2[]) AS o (flags) WHERE o.flags <> 0)
+        AND NOT EXISTS (SELECT 1 FROM unnest(i.indclass::oid[]) AS k (class_oid)
+                        JOIN pg_catalog.pg_opclass oc ON oc.oid = k.class_oid WHERE NOT oc.opcdefault))::boolean AS is_plain,
+       ARRAY(SELECT a.attname::text
+             FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k (attnum, place)
+             JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+             ORDER BY k.place)::text[] AS columns
+FROM pg_catalog.pg_index i
+JOIN pg_catalog.pg_class ic ON ic.oid = i.indexrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = ic.relnamespace
+JOIN pg_catalog.pg_class t ON t.oid = i.indrelid
+JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
+JOIN pg_catalog.pg_am am ON am.oid = ic.relam
+WHERE n.nspname = $1::text AND ic.relname = $2::text
+`
+
+type IndexDefinitionParams struct {
+	SchemaName string
+	IndexName  string
+}
+
+type IndexDefinitionRow struct {
+	TableSchema    string
+	TableName      string
+	IsPartitioned  bool
+	IsValid        bool
+	IsUnique       bool
+	HasPredicate   bool
+	HasExpressions bool
+	Method         string
+	IsPlain        bool
+	Columns        []string
+}
+
+// What the runner compares of an index of a schema before it skips building it: the table it is on, whether it is the index
+// of a partitioned table, valid, unique, has a predicate or expressions, its method, whether every key is ascending with the
+// default operator class and none is an INCLUDE column, and its key columns in order. No row when there is no such index.
+func (q *Queries) IndexDefinition(ctx context.Context, arg IndexDefinitionParams) ([]IndexDefinitionRow, error) {
+	rows, err := q.db.Query(ctx, indexDefinition, arg.SchemaName, arg.IndexName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IndexDefinitionRow{}
+	for rows.Next() {
+		var i IndexDefinitionRow
+		if err := rows.Scan(
+			&i.TableSchema,
+			&i.TableName,
+			&i.IsPartitioned,
+			&i.IsValid,
+			&i.IsUnique,
+			&i.HasPredicate,
+			&i.HasExpressions,
+			&i.Method,
+			&i.IsPlain,
+			&i.Columns,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertApplied = `-- name: InsertApplied :exec
 INSERT INTO kernel.schema_migrations (id, source, version, name, checksum, is_transactional, duration_ms)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -147,6 +220,63 @@ func (q *Queries) MissingLogins(ctx context.Context, logins []string) ([]string,
 	return items, nil
 }
 
+const partitionsOf = `-- name: PartitionsOf :many
+SELECT pn.nspname::text AS schema_name, p.relname::text AS table_name, p.relkind::text AS kind,
+       COALESCE((SELECT ci.relname
+                 FROM pg_catalog.pg_inherits ih
+                 JOIN pg_catalog.pg_index ix ON ix.indexrelid = ih.inhrelid
+                 JOIN pg_catalog.pg_class ci ON ci.oid = ih.inhrelid
+                 JOIN pg_catalog.pg_class pi ON pi.oid = ih.inhparent
+                 WHERE ix.indrelid = p.oid AND pi.relname = $1::text AND pi.relnamespace = t.relnamespace), '')::text AS attached_index
+FROM pg_catalog.pg_class t
+JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
+JOIN pg_catalog.pg_inherits h ON h.inhparent = t.oid
+JOIN pg_catalog.pg_class p ON p.oid = h.inhrelid
+JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace
+WHERE tn.nspname = $2::text AND t.relname = $3::text
+ORDER BY p.relname
+`
+
+type PartitionsOfParams struct {
+	IndexName  string
+	SchemaName string
+	TableName  string
+}
+
+type PartitionsOfRow struct {
+	SchemaName    string
+	TableName     string
+	Kind          string
+	AttachedIndex string
+}
+
+// The partitions of a partitioned table of a schema, each with the name of its index that is attached to the table's index
+// of the given name (” for none).
+func (q *Queries) PartitionsOf(ctx context.Context, arg PartitionsOfParams) ([]PartitionsOfRow, error) {
+	rows, err := q.db.Query(ctx, partitionsOf, arg.IndexName, arg.SchemaName, arg.TableName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PartitionsOfRow{}
+	for rows.Next() {
+		var i PartitionsOfRow
+		if err := rows.Scan(
+			&i.SchemaName,
+			&i.TableName,
+			&i.Kind,
+			&i.AttachedIndex,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const sessionLogin = `-- name: SessionLogin :one
 WITH RECURSIVE session AS (
     SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls, r.rolreplication FROM pg_catalog.pg_roles r WHERE r.rolname = session_user
@@ -194,6 +324,39 @@ func (q *Queries) SessionLogin(ctx context.Context, allowedPredefined []string) 
 		&i.ReachesPrivilegedRole,
 	)
 	return i, err
+}
+
+const tableKind = `-- name: TableKind :many
+SELECT c.relkind::text AS kind
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = $1::text AND c.relname = $2::text
+`
+
+type TableKindParams struct {
+	SchemaName string
+	TableName  string
+}
+
+// The kind of a table of a schema, as pg_class.relkind (r a table, p a partitioned table): no row when there is none.
+func (q *Queries) TableKind(ctx context.Context, arg TableKindParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, tableKind, arg.SchemaName, arg.TableName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var kind string
+		if err := rows.Scan(&kind); err != nil {
+			return nil, err
+		}
+		items = append(items, kind)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const tableRights = `-- name: TableRights :many

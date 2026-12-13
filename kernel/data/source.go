@@ -29,8 +29,9 @@ var ErrInvalidMigration = errors.New("data: invalid migration")
 // Source is the set of migrations one part of the program contributes: the kernel, and later each module, which
 // registers its own source the same way (see KernelSource). A source is a directory of plain .sql files named
 // NNNN_what_it_does.sql, numbered from 1 without gaps; a file named NNNN_what_it_does.notx.sql runs outside a
-// transaction (for CREATE INDEX CONCURRENTLY) and holds one statement. Sources are kept apart in the ledger, so
-// two parts never share a number.
+// transaction (for CREATE INDEX CONCURRENTLY) and holds one statement; a file named NNNN_what_it_does.partitioned.sql
+// holds one CREATE INDEX on a partitioned table, which the runner builds partition by partition (see Migrate). Sources are
+// kept apart in the ledger, so two parts never share a number.
 type Source struct {
 	// Name is the name of the part, in lower-case words joined by underscores. The tables of a module live in a
 	// database schema of the same name.
@@ -50,14 +51,19 @@ type Migration struct {
 	Version       int32
 	Name          string
 	Transactional bool
-	SQL           string
-	Checksum      string
+	// Partitioned marks a file that holds one index on a partitioned table, built by the runner partition by partition.
+	Partitioned bool
+	SQL         string
+	Checksum    string
 }
 
 // File is the name of the file, without its directory.
 func (m Migration) File() string {
 	suffix := ".sql"
-	if !m.Transactional {
+	switch {
+	case m.Partitioned:
+		suffix = ".partitioned.sql"
+	case !m.Transactional:
 		suffix = ".notx.sql"
 	}
 	return fmt.Sprintf("%04d_%s%s", m.Version, m.Name, suffix)
@@ -65,7 +71,7 @@ func (m Migration) File() string {
 
 func sourceName() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`) }
 func fileName() *regexp.Regexp {
-	return regexp.MustCompile(`^(\d{4})_([a-z][a-z0-9_]*?)(\.notx)?\.sql$`)
+	return regexp.MustCompile(`^(\d{4})_([a-z][a-z0-9_]*?)(\.notx|\.partitioned)?\.sql$`)
 }
 
 // Load reads and checks the migrations of the sources. The order does not depend on the order the caller gives the
@@ -132,7 +138,7 @@ func loadSource(src Source) ([]Migration, error) {
 func readMigration(src Source, dir string, e fs.DirEntry) (Migration, error) {
 	parts := fileName().FindStringSubmatch(e.Name())
 	if e.IsDir() || parts == nil {
-		return Migration{}, fmt.Errorf("%w: source %s: %s is not a migration file (NNNN_name.sql or NNNN_name.notx.sql)", ErrInvalidMigration, src.Name, e.Name())
+		return Migration{}, fmt.Errorf("%w: source %s: %s is not a migration file (NNNN_name.sql, NNNN_name.notx.sql or NNNN_name.partitioned.sql)", ErrInvalidMigration, src.Name, e.Name())
 	}
 	body, err := fs.ReadFile(src.FS, dir+"/"+e.Name())
 	if err != nil {
@@ -145,9 +151,14 @@ func readMigration(src Source, dir string, e fs.DirEntry) (Migration, error) {
 	if err != nil || version < 1 {
 		return Migration{}, fmt.Errorf("%w: source %s: %s has no number from 1", ErrInvalidMigration, src.Name, e.Name())
 	}
+	if parts[3] == ".partitioned" {
+		if _, err := parsePartitionedIndex(string(body)); err != nil {
+			return Migration{}, fmt.Errorf("%w: source %s: %s: %w", ErrInvalidMigration, src.Name, e.Name(), err)
+		}
+	}
 	sum := sha256.Sum256(body)
 	return Migration{Source: src.Name, Version: int32(version), Name: parts[2], Transactional: parts[3] == "",
-		SQL: string(body), Checksum: hex.EncodeToString(sum[:])}, nil
+		Partitioned: parts[3] == ".partitioned", SQL: string(body), Checksum: hex.EncodeToString(sum[:])}, nil
 }
 
 // Fingerprint is one hash of a list of migrations: it changes when any file does, is added or removed.

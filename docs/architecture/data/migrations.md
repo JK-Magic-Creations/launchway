@@ -30,7 +30,8 @@ Out of scope: the SQL of the runner ([Migration runner](../../internals/data/mig
 | MIG-12 | Before the lock is taken or anything is changed, the run refuses an owner login that is a superuser, bypasses row-level security or can replicate, or that is a member, directly or through any chain of roles and whether or not it inherits the role, of such a role or of a predefined role other than `pg_read_all_data`, `pg_write_all_data` and `pg_maintain` | Code (`requireOwner`, `ErrOwnerTooPowerful`) | `TestMigrateRefusesAnOwnerThatCanBypassRowSecurity`, `TestMigrateAcceptsAnOwnerThatCannotBypassRowSecurity` |
 | MIG-6 | A transactional file, its schema creation, its rights and its ledger row commit together or not at all | Database (one transaction) | `TestAFailedMigrationLeavesNothingOfItselfBehind` |
 | MIG-7 | No invalid index survives a migration | Code (`InvalidIndexes`, `ErrInvalidIndex`) | `TestAFailedConcurrentIndexIsFoundAndRefused`, `TestATransactionalFileThatLeavesAnInvalidIndexIsRolledBack`, `TestAnInvalidIndexIsFoundWhateverTheFileSaysAboutIt` |
-| MIG-8 | Each source holds files `NNNN_name.sql` or `NNNN_name.notx.sql`, numbered from 1 without gaps or repeats, none empty | Code (`Load`, `ErrInvalidMigration`) | `TestMigrateRefusesFilesThatBreakTheRules` |
+| MIG-14 | A `.partitioned.sql` file is recorded only when the index of its partitioned table is valid, with an attached index of the same definition on every partition; a run stopped after any step is finished by the next; a step is skipped only when the index there is verified to be the same, never by its name | Code (`applyPartitioned`, `ErrIndexMismatch`, `ErrInvalidIndex`) | `TestAnIndexOnAPartitionedTableIsBuiltOnEveryPartitionAndAttached`, `TestARunStoppedAfterAnyStepIsFinishedByTheNextRun`, `TestAnIndexOfTheSameNameAndAnotherDefinitionIsRefused`, `TestAPartitionMadeDuringTheRunIsCovered` |
+| MIG-8 | Each source holds files `NNNN_name.sql`, `NNNN_name.notx.sql` or `NNNN_name.partitioned.sql`, numbered from 1 without gaps or repeats, none empty | Code (`Load`, `ErrInvalidMigration`) | `TestMigrateRefusesFilesThatBreakTheRules` |
 | MIG-9 | A migration holds only the statements the check lists, in their checked form | Gate `arch` (`tools/migcheck`) | `TestTheRepositoryMigrationsFollowTheConventions`, `TestEachStatementRuleRefusesItsFixtures` |
 | MIG-10 | The rights on a schema come from one fixed script after each migration, and no migration grants anything | Code (`setup/grants.sql`); check rule `unlisted-statement` | `TestReadLoginReadsAndCannotWrite`, `TestEachStatementRuleRefusesItsFixtures` |
 | MIG-11 | `CheckSchema` returns `ErrBehind` unless the ledger holds every expanding migration the build has, with the checksums the build has, and `ErrAhead` when it holds a removing migration the build does not know; expanding migrations ahead of the build, and removing ones of the build not yet applied (with nothing after them in their source), are accepted and named. The server calls it at start, in its readiness check and in `-check` | Code (`CheckSchema`, `ErrBehind`, `ErrAhead`) | `TestCheckSchemaRefusesASchemaBehindOrChanged`, `TestCheckSchemaRefusesARemovingMigrationAheadOfTheBuild`, `TestCheckSchemaAcceptsExpandingMigrationsAheadAndNamesThem`, `TestCheckSchemaLetsRemovingMigrationsWaitButNotWhatFollowsThem`, `TestTheServerRefusesASchemaBehindTheBuild`, `TestTheServerRefusesARemovingMigrationItDoesNotKnow` |
@@ -77,7 +78,7 @@ stateDiagram-v2
 1. `Load` reads the kernel source and every registered source and checks names, numbers and content.
 2. `Migrate` connects as the owner login with `statement_timeout` and `idle_in_transaction_session_timeout` at 0 and `lock_timeout` set to `MigrateConfig.LockTimeout`.
 3. It takes the advisory lock, reads the ledger and calls `plan` in strict mode.
-4. For each pending file it runs the schema script, the file and the grants script in one transaction, checks for invalid indexes, inserts the ledger row, and commits. A file named `.notx.sql` runs outside a transaction and its ledger row follows.
+4. For each pending file it runs the schema script, the file and the grants script in one transaction, checks for invalid indexes, inserts the ledger row, and commits. A file named `.notx.sql` runs outside a transaction and its ledger row follows. A file named `.partitioned.sql` holds one `CREATE INDEX` on a partitioned table, which the runner builds as an index on the table made with `ONLY`, an index built `CONCURRENTLY` on each partition and attached to it, and its ledger row follows once the index is valid ([Migration runner](../../internals/data/migration-runner.md#algorithm)).
 5. A statement that waits longer than the lock timeout fails with `55P03`; the file is tried again up to `LockRetries` times after a growing wait.
 
 ### Rules for a migration
@@ -139,6 +140,8 @@ The constraints on `kernel.schema_migrations` are `schema_migrations_source_vers
 | A file breaks the naming or numbering rules | Nothing changes | `ErrInvalidMigration` | `TestMigrateRefusesFilesThatBreakTheRules` |
 | A statement waits for a lock past `LockTimeout` | The file is tried again with back-off | `ErrLockTimeout` after `LockRetries` | `TestAMigrationWaitsForALockAndTriesAgain`, `TestAMigrationGivesUpWhenTheLockIsNeverFree` |
 | A concurrent index build fails and leaves an invalid index | The next run drops it and builds again; a file that leaves one behind fails | `ErrInvalidIndex` | `TestAFailedConcurrentIndexIsDroppedAndBuiltAgainOnTheNextRun` |
+| A `.partitioned.sql` run stops after a step, or gives up on a lock | Nothing is recorded; the next run skips the steps done, after checking them, and drops and builds again a partition's invalid index | `ErrLockTimeout`, or the error that stopped it | `TestARunStoppedAfterAnyStepIsFinishedByTheNextRun`, `TestEveryStepGivesUpOnALockAndTheNextRunRebuildsWhatWasLeft` |
+| An index of the name a `.partitioned.sql` file builds exists with another definition | Nothing more is built | `ErrIndexMismatch` | `TestAnIndexOfTheSameNameAndAnotherDefinitionIsRefused` |
 | The context ends during a run | The run stops at once | `ErrCanceled` | `TestACancelledRunStopsAtOnce` |
 | The schema lacks a migration the build has | The server does not start, and names both versions | `ErrBehind` | `TestCheckSchemaRefusesASchemaBehindOrChanged`, `TestTheServerRefusesASchemaBehindTheBuild` |
 | The schema holds a removing migration the build does not know | The server does not start, and names it | `ErrAhead` | `TestCheckSchemaRefusesARemovingMigrationAheadOfTheBuild`, `TestTheServerRefusesARemovingMigrationItDoesNotKnow` |
@@ -153,7 +156,7 @@ The constraints on `kernel.schema_migrations` are `schema_migrations_source_vers
 | Wait between retries | 100 ms doubling to 2 s, jittered | `applyMigration` |
 | Poll for the runner lock | 200 ms | `lockPoll` |
 | Source name | `^[a-z][a-z0-9_]{0,39}$` | `sourceName` in `kernel/data/source.go` |
-| File name | `^(\d{4})_([a-z][a-z0-9_]*?)(\.notx)?\.sql$` | `fileName` |
+| File name | `^(\d{4})_([a-z][a-z0-9_]*?)(\.notx\|\.partitioned)?\.sql$` | `fileName` |
 | Name of any object | 63 bytes | rule `identifier` |
 
 ## Trade-offs

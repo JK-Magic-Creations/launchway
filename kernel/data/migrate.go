@@ -68,6 +68,10 @@ type MigrateConfig struct {
 	// serves; the run after the rollout leaves it false. A database that holds no migration yet is new, no older build runs on
 	// it, and every file is applied either way.
 	HoldRemoving bool
+
+	// step, when set, is called after each statement the runner makes for a .partitioned.sql file, with what it did; an error
+	// stops the run there, as a crash would. Only the tests of this package set it.
+	step func(what string) error
 }
 
 // Applied is what a run of the migrations did: the files it applied, in order, and the ones it held back (HoldRemoving).
@@ -85,7 +89,8 @@ func (c MigrateConfig) retries() int {
 
 // Migrate applies the migrations the ledger does not hold yet: first the kernel's, then each source in the order
 // given, each file in the order of its number, each in a transaction of its own together with its row in the
-// ledger (a file named .notx.sql runs outside one, and its row follows). It returns the migrations it applied.
+// ledger (a file named .notx.sql runs outside one, and its row follows; a file named .partitioned.sql is built partition by
+// partition, see applyPartitioned, and its row follows once the index is valid). It returns the migrations it applied.
 //
 // It refuses, before it changes anything, to run as a login other than the owner (ErrNotOwner), when one of the logins it is
 // configured with does not exist (ErrMissingLogin), when an applied
@@ -119,6 +124,7 @@ func migrate(ctx context.Context, cfg MigrateConfig, files []Migration) (done, h
 		return nil, nil, ErrNoClock
 	}
 	sc.clock = cfg.Clock
+	sc.step = cfg.step
 	cc := pc.ConnConfig
 	// A migration may run for a long time: only the wait for a lock is bounded, and the idle limit does not apply.
 	cc.RuntimeParams["statement_timeout"] = "0"
@@ -275,6 +281,7 @@ func readLedger(ctx context.Context, q *dbq.Queries) ([]applied, error) {
 // scripts are the statements the runner adds around the migrations of a source, rendered once.
 type scripts struct {
 	clock  clock.Clock
+	step   func(what string) error
 	logins setup.Logins
 	create map[string]string // the statement that makes the schema of a source
 	grants map[string]string // the statements that set the rights on it
@@ -306,6 +313,9 @@ func newScripts(l setup.Logins, files []Migration) (*scripts, error) {
 
 // applyMigration runs one migration, and records it.
 func applyMigration(ctx context.Context, conn *pgx.Conn, m Migration, sc *scripts, retries int) error {
+	if m.Partitioned {
+		return applyPartitioned(ctx, conn, m, sc, retries)
+	}
 	if !m.Transactional {
 		return applyOutsideTransaction(ctx, conn, m, sc)
 	}

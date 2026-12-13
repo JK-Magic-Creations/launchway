@@ -22,18 +22,19 @@ question: "How do migrations run, and what stops two runners?"
 | `readLedger` | `migrate.go` | Reads `kernel.schema_migrations` when it exists |
 | `newScripts` | `migrate.go` | Renders the schema, grants and ledger scripts for each source |
 | `applyMigration`, `applyInTransaction`, `applyOutsideTransaction`, `dropInvalid`, `record` | `migrate.go` | Apply one file |
+| `applyPartitioned`, `parsePartitionedIndex`, `childIndexName` | `kernel/data/partitioned.go` | Build the index of a `.partitioned.sql` file partition by partition |
 | `Apply`, `holdRemoving` | `migrate.go` | The run that reports what it applied, and holds the removing files before a rollout |
 | `Pool.CheckSchema`, `judgeSchema` | `schema.go` | Start-up and readiness check against the ledger |
 | `plan` | `kernel/data/plan.go` | Compares files and ledger |
 | `Load`, `loadSource`, `readMigration`, `Fingerprint` | `kernel/data/source.go` | Read, validate and hash files |
-| `dbq` queries | `kernel/data/queries/ledger.sql` | `LedgerExists`, `ListApplied`, `InsertApplied`, `TryLockMigrations`, `UnlockMigrations`, `SessionLogin`, `InvalidIndexes` |
+| `dbq` queries | `kernel/data/queries/ledger.sql` | `LedgerExists`, `ListApplied`, `InsertApplied`, `TryLockMigrations`, `UnlockMigrations`, `SessionLogin`, `InvalidIndexes`, `TableKind`, `IndexDefinition`, `PartitionsOf` |
 
 ## Algorithm
 
 `Migrate(ctx, cfg, sources...)` returns the migrations it applied.
 
 1. `Load` the kernel source and the given sources. The kernel comes first, the rest sorted by name; a source name must match `^[a-z][a-z0-9_]{0,39}$` and appear once.
-2. `loadSource` reads the `migrations` directory (or `Source.Dir`) of each source. Each name must match `^(\d{4})_([a-z][a-z0-9_]*?)(\.notx)?\.sql$`, no file may be empty, and the numbers must run 1, 2, 3 without a gap or repeat. The checksum is the SHA-256 of the file, in hex.
+2. `loadSource` reads the `migrations` directory (or `Source.Dir`) of each source. Each name must match `^(\d{4})_([a-z][a-z0-9_]*?)(\.notx|\.partitioned)?\.sql$`, no file may be empty, a `.partitioned.sql` file must be in the one form `parsePartitionedIndex` reads, and the numbers must run 1, 2, 3 without a gap or repeat. The checksum is the SHA-256 of the file, in hex.
 3. Render the scripts for each source with `newScripts`. For the kernel source the ledger script is added to its grants script.
 4. Return `ErrNoClock` when `Clock` is nil.
 5. Connect with `statement_timeout = 0`, `idle_in_transaction_session_timeout = 0` and `lock_timeout` from `LockTimeout`.
@@ -59,6 +60,20 @@ question: "How do migrations run, and what stops two runners?"
 5. `COMMIT`.
 
 `applyOutsideTransaction` (a `.notx.sql` file): drop every invalid index in the source's schema with `drop_index.sql`, run the file, read the invalid indexes again (any gives `ErrInvalidIndex`), then `record`. The ledger row therefore follows the file; a crash between them leaves the file applied and the row missing, and the next run repeats the file, which the migration check requires to be `IF NOT EXISTS`.
+
+`applyPartitioned` (a `.partitioned.sql` file) builds one index on a partitioned table, which PostgreSQL cannot build `CONCURRENTLY` in one statement:
+
+1. `parsePartitionedIndex` reads the file. It accepts exactly `CREATE INDEX name ON schema.table (column, ...)`: the keywords in any case, plain lower-case names that are never quoted, the source's own schema, plain columns, an optional semicolon and comments that start with `--`. Anything else, including `UNIQUE`, `CONCURRENTLY`, `IF NOT EXISTS`, `ONLY`, `USING`, `WHERE`, `INCLUDE`, an expression, a sort order, a quote or a block comment, is `ErrInvalidMigration` when the files are read. The runner never runs the file's text. It builds every statement from the parsed names and from the catalogue, and the driver quotes each name (`pgx.Identifier.Sanitize`).
+2. `TableKind` must say the table is partitioned (`ErrNotPartitioned` otherwise).
+3. The index of the partitioned table: `IndexDefinition` looks it up by name. When it is missing, `CREATE INDEX name ON ONLY schema.table USING btree (columns)` makes it, invalid and empty. When it exists, it must be the file's index: on that table, an index of a partitioned table, not unique, no predicate, no expression, `btree`, every key ascending with the default operator class, no `INCLUDE` column, and the same key columns in the same order. Any difference is `ErrIndexMismatch`. An invalid one is kept and completed.
+4. `PartitionsOf` lists the partitions, each with the name of its index attached to the parent index. A partition that is itself partitioned is `ErrNotPartitioned`. For each partition with none attached, the runner names the partition's index with `childIndexName`, checks any index of that name the same way (on that partition, not an index of a partitioned table), drops it `CONCURRENTLY` when it is invalid, builds it with `CREATE INDEX CONCURRENTLY child ON schema.partition USING btree (columns)` when it is missing, and runs `ALTER INDEX schema.name ATTACH PARTITION schema.child`.
+5. It lists the partitions again, and repeats step 4 until none is left without an attached index. A partition made after the parent index exists gets its own index from PostgreSQL. A partition found uncovered twice in one run is `ErrIndexMismatch`.
+6. The parent index must then be valid, read from the catalogue. PostgreSQL marks it valid when the last partition's index is attached. A partition detached while it had no index leaves the parent invalid with every remaining partition attached, so the runner attaches one partition's index again, which makes PostgreSQL check it once more. Still invalid is `ErrInvalidIndex`, and the file is not recorded.
+7. `record`.
+
+`childIndexName(partition, index)` is the partition's name, `_`, the index's name, cut to 54 bytes on a character boundary, then `_` and eight hexadecimal digits of the SHA-256 of the two names. It is the same on every run, at most 63 bytes, and differs for different pairs even where the plain names joined or cut are the same (`TestTheNameOfAPartitionsIndexIsShortStableAndDistinct`).
+
+The rule that drops every invalid index before a `.notx.sql` file and fails on any left after it does not apply to this kind: its end condition is a valid parent index.
 
 `CheckSchema` loads the same files and reads the ledger in a read-only `Unbound` transaction. A ledger row with no file is ahead of the build: an expanding one is named in `SchemaState.Ahead` and accepted, so a build can run on a schema a newer build expanded; a removing one returns `ErrAhead`. It then calls `plan` with `strict` false for the rows it knows. A pending removing file is named in `SchemaState.Waiting` and accepted, because the run after the rollout applies it; a pending expanding file, or one that follows a waiting removing file in its source, returns `ErrBehind`. Every message names the source, the build's highest version and the database's.
 
@@ -93,10 +108,14 @@ sequenceDiagram
 | Runner lock | Session advisory lock `migrateLockKey` (`0x6c77_6d69_6772_6174`) through `pg_try_advisory_lock` | `pg_advisory_unlock` at the end of the run, or the connection's end |
 | Each transactional file | The locks its statements take | `COMMIT` |
 | Each statement of a file | Waits at most `lock_timeout` | `55P03` and a retry of the whole transaction |
+| `.partitioned.sql`: `CREATE INDEX ... ON ONLY` | `SHARE` on the partitioned table (it waits for writes in progress and blocks new ones while it runs), `ACCESS EXCLUSIVE` on the new index | The statement's end; it reads no rows |
+| `.partitioned.sql`: `CREATE INDEX CONCURRENTLY` on a partition | `SHARE UPDATE EXCLUSIVE` on that partition; reads and writes go on; it waits for transactions older than the build | The statement's end |
+| `.partitioned.sql`: `ALTER INDEX ... ATTACH PARTITION` | `SHARE UPDATE EXCLUSIVE` on the parent index, `ACCESS EXCLUSIVE` on the partition's index (a query of that partition waits), `ACCESS SHARE` on the two tables | The statement's end; it reads no rows |
+| `.partitioned.sql`: `DROP INDEX CONCURRENTLY` of an invalid partition index | `SHARE UPDATE EXCLUSIVE` on that partition; it waits for transactions that use the table | The statement's end |
 
 The runner polls instead of calling `pg_advisory_lock`. A waiting statement holds a snapshot, and a concurrent index build in the runner that holds the lock waits for older snapshots, so the two would wait for each other (comment on `TryLockMigrations`).
 
-A transactional file whose statement hits the lock timeout is rolled back and tried again, up to `retries` more times (11 runs by default), waiting `wait.Backoff(attempt, 100 ms, 2 s)` with jitter. A `.notx.sql` file is not retried.
+A transactional file whose statement hits the lock timeout is rolled back and tried again, up to `retries` more times (11 runs by default), waiting `wait.Backoff(attempt, 100 ms, 2 s)` with jitter. A `.notx.sql` file is not retried. A `.partitioned.sql` file whose statement hits the lock timeout is run again from step 2, with the same retries and waits: every step finished is skipped, and a partition's index left invalid by a build that gave up is dropped and built again.
 
 ## Concurrent cases
 
@@ -105,6 +124,8 @@ A transactional file whose statement hits the lock timeout is rolled back and tr
 | Two runners start together | One takes the lock and applies; the other waits, finds the ledger complete and applies nothing | `TestTwoRunnersMigrateOnceBetweenThem` |
 | A statement waits on another transaction's lock | Rolled back, tried again | `TestAMigrationWaitsForALockAndTriesAgain` |
 | The lock is never free | Fails after the retries with `ErrLockTimeout` | `TestAMigrationGivesUpWhenTheLockIsNeverFree` |
+| A transaction holds a write on the partitioned table or a partition while a `.partitioned.sql` file runs | The statement waiting for it gives up after `lock_timeout` and the run is tried again; after the retries, `ErrLockTimeout`, and the next run finishes | `TestEveryStepGivesUpOnALockAndTheNextRunRebuildsWhatWasLeft` |
+| A partition is made or attached while a `.partitioned.sql` file runs | It carries the index, and the runner's next reading finds it covered | `TestAPartitionMadeDuringTheRunIsCovered` |
 | The context ends | The run stops at once | `TestACancelledRunStopsAtOnce` |
 | `CheckSchema` runs while a rollout migrates | Expanding migrations ahead of the build pass and are named; a removing one ahead returns `ErrAhead`; a schema behind returns `ErrBehind` | `TestCheckSchemaAcceptsExpandingMigrationsAheadAndNamesThem`, `TestCheckSchemaRefusesARemovingMigrationAheadOfTheBuild`, `TestCheckSchemaRefusesASchemaBehindOrChanged` |
 
@@ -122,7 +143,8 @@ A transactional file whose statement hits the lock timeout is rolled back and tr
 | `DefaultMigrateLockRetries` | 10 | `migrate.go` |
 | Back-off between retries | 100 ms to 2 s | `applyMigration` |
 | Source name | `^[a-z][a-z0-9_]{0,39}$` | `source.go` |
-| File name | `^(\d{4})_([a-z][a-z0-9_]*?)(\.notx)?\.sql$` | `source.go` |
+| File name | `^(\d{4})_([a-z][a-z0-9_]*?)(\.notx\|\.partitioned)?\.sql$` | `source.go` |
+| Name of a partition's index | partition and index names cut to 54 bytes, `_`, 8 hexadecimal digits | `childIndexName` |
 
 ## Errors
 
@@ -137,10 +159,12 @@ A transactional file whose statement hits the lock timeout is rolled back and tr
 | `ErrBehind` | `CheckSchema` finds a pending expanding file |
 | `ErrAhead` | `CheckSchema` finds a removing migration the build does not know |
 | `ErrInvalidMigration` | A source or file breaks the naming, numbering or content rules, or a source is registered twice |
-| `ErrInvalidIndex` | An invalid index remains after a file |
+| `ErrInvalidIndex` | An invalid index remains after a file, or the parent index of a `.partitioned.sql` file is not valid at its end |
+| `ErrIndexMismatch` | An index of the name a `.partitioned.sql` file builds, or of a partition's derived name, has another definition |
+| `ErrNotPartitioned` | The table of a `.partitioned.sql` file is not partitioned, or a partition of it is |
 | `ErrNoClock` | `MigrateConfig.Clock` is nil |
 | `ErrLockTimeout`, `ErrCanceled`, `ErrDeadline` | From `classify`; see [Transaction handle](transaction-handle.md#errors) |
 
 ## Tests
 
-`kernel/data/migrate_test.go` runs against a real PostgreSQL with fixture directories under `kernel/data/testdata`. The tests: `TestMigrateAppliesTheKernelFirstThenEachSourceInOrderAndOnlyOnce`, `TestMigrateRunsOnlyAsTheOwnerLogin`, `TestMigrateRefusesAChangedPastMigration`, `TestMigrateRefusesAMissingPastMigration`, `TestMigrateRefusesFilesThatBreakTheRules`, `TestAFailedMigrationLeavesNothingOfItselfBehind`, `TestAFailedConcurrentIndexIsFoundAndRefused`, `TestAFailedConcurrentIndexIsDroppedAndBuiltAgainOnTheNextRun`, `TestAnInvalidIndexIsFoundWhateverTheFileSaysAboutIt` and `TestATransactionalFileThatLeavesAnInvalidIndexIsRolledBack`. `plan_test.go` covers `plan` and `Fingerprint` without a database: `TestPlanReturnsWhatIsNotAppliedInOrder`, `TestPlanRefusesAMigrationAddedBehindTheLedger`, `TestPlanLetsALaterSchemaBeAheadOnlyWhenNotStrict`, `TestFingerprintChangesWithAnyFile`. `source_test.go` has `TestLoadOrdersSourcesByNameWithTheKernelFirst`.
+`kernel/data/migrate_test.go` runs against a real PostgreSQL with fixture directories under `kernel/data/testdata`. The tests: `TestMigrateAppliesTheKernelFirstThenEachSourceInOrderAndOnlyOnce`, `TestMigrateRunsOnlyAsTheOwnerLogin`, `TestMigrateRefusesAChangedPastMigration`, `TestMigrateRefusesAMissingPastMigration`, `TestMigrateRefusesFilesThatBreakTheRules`, `TestAFailedMigrationLeavesNothingOfItselfBehind`, `TestAFailedConcurrentIndexIsFoundAndRefused`, `TestAFailedConcurrentIndexIsDroppedAndBuiltAgainOnTheNextRun`, `TestAnInvalidIndexIsFoundWhateverTheFileSaysAboutIt` and `TestATransactionalFileThatLeavesAnInvalidIndexIsRolledBack`. `plan_test.go` covers `plan` and `Fingerprint` without a database: `TestPlanReturnsWhatIsNotAppliedInOrder`, `TestPlanRefusesAMigrationAddedBehindTheLedger`, `TestPlanLetsALaterSchemaBeAheadOnlyWhenNotStrict`, `TestFingerprintChangesWithAnyFile`. `source_test.go` has `TestLoadOrdersSourcesByNameWithTheKernelFirst`. `partitioned_test.go` runs the `.partitioned.sql` kind against a real PostgreSQL: `TestAnIndexOnAPartitionedTableIsBuiltOnEveryPartitionAndAttached` (a partition with rows, a detached partition, a name that needs quoting, no default partition, a partition made later), `TestARunStoppedAfterAnyStepIsFinishedByTheNextRun` (a stop after each of the seven steps, then a run to a valid index), `TestPartitionsDetachedAfterAStoppedRunLeaveAValidIndex`, `TestEveryStepGivesUpOnALockAndTheNextRunRebuildsWhatWasLeft`, `TestAnIndexOfTheSameNameAndAnotherDefinitionIsRefused`, `TestAPartitionMadeDuringTheRunIsCovered`, `TestAnIndexOnATableThatIsNotPartitionedIsRefused`, `TestAPartitionedFileHoldsOneIndexOfPlainColumns` and `TestTheNameOfAPartitionsIndexIsShortStableAndDistinct`.

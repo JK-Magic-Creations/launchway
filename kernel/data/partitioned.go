@@ -1,0 +1,273 @@
+package data
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+)
+
+// ErrIndexMismatch means an index of the name a .partitioned.sql file builds, or of the name the runner gives a partition's
+// index, exists with another definition (another table, other columns or order, unique, a predicate, expressions, another
+// method or operator class). The runner never skips a step on a name alone; the index is the operator's to look at.
+var ErrIndexMismatch = errors.New("data: an index of that name exists with another definition")
+
+// ErrNotPartitioned means a .partitioned.sql file names a table that is not partitioned, or a partition of it is itself
+// partitioned.
+var ErrNotPartitioned = errors.New("data: the table of a .partitioned.sql file is not partitioned one level deep")
+
+// maxIdentifier is the longest name PostgreSQL keeps, in bytes: a longer one is cut short without an error.
+const maxIdentifier = 63
+
+// partitionedIndex is the one statement of a .partitioned.sql file: CREATE INDEX name ON schema.table (column, ...).
+type partitionedIndex struct {
+	name, schema, table string
+	columns             []string
+}
+
+// partitionedForm is the one form of the statement of a .partitioned.sql file, matched against its words joined by single
+// spaces: the keywords in any case, plain lower-case names (never quoted, so the name the runner reads is the name PostgreSQL
+// would), the schema always named, plain columns, an optional semicolon.
+func partitionedForm() *regexp.Regexp {
+	const name = `[a-z_][a-z0-9_]*`
+	return regexp.MustCompile(`^(?i:create) (?i:index) (` + name + `) (?i:on) (` + name + `) \. (` + name + `) \( (` + name + `(?: , ` + name + `)*) \)(?: ;)?$`)
+}
+
+// partitionedWords splits the text into words, the marks ( ) , . ; and comments that start with two dashes; any other character
+// (a quote, a block comment, an operator) stands alone, and the form then refuses it.
+func partitionedWords() *regexp.Regexp {
+	return regexp.MustCompile(`--[^\n]*|[(),.;]|[A-Za-z0-9_]+|\S`)
+}
+
+// parsePartitionedIndex reads the one statement of a .partitioned.sql file. The runner builds its statements from what it
+// reads here and from the catalogue, never from the text of the file; so it reads only one form and refuses every other.
+func parsePartitionedIndex(sql string) (partitionedIndex, error) {
+	words := slices.DeleteFunc(partitionedWords().FindAllString(sql, -1), func(w string) bool { return strings.HasPrefix(w, "--") })
+	m := partitionedForm().FindStringSubmatch(strings.Join(words, " "))
+	if m == nil {
+		return partitionedIndex{}, errors.New("a .partitioned.sql file holds exactly CREATE INDEX name ON schema.table (column, ...), with plain lower-case names and no other statement")
+	}
+	ix := partitionedIndex{name: m[1], schema: m[2], table: m[3], columns: strings.Split(m[4], " , ")}
+	for _, n := range append([]string{ix.name, ix.schema, ix.table}, ix.columns...) {
+		if len(n) > maxIdentifier {
+			return partitionedIndex{}, fmt.Errorf("the name %s is longer than the %d bytes PostgreSQL keeps", n, maxIdentifier)
+		}
+	}
+	return ix, nil
+}
+
+// childIndexName is the name the runner gives the index it builds on a partition for the index of the partitioned table: the
+// partition's name and the index's, cut to fit, and eight hexadecimal digits of a hash of the two, so the name is the same on
+// every run, never longer than PostgreSQL keeps, and different for different pairs even where the names cut are the same.
+func childIndexName(partition, index string) string {
+	sum := sha256.Sum256([]byte(partition + "\x00" + index))
+	suffix := "_" + hex.EncodeToString(sum[:4])
+	base := partition + "_" + index
+	limit := maxIdentifier - len(suffix)
+	if len(base) > limit {
+		base = base[:limit]
+		for !utf8.ValidString(base) {
+			base = base[:len(base)-1]
+		}
+	}
+	return base + suffix
+}
+
+// quoted is a schema-qualified name, each part quoted by the driver.
+func quoted(parts ...string) string { return pgx.Identifier(parts).Sanitize() }
+
+// keyList is the columns of an index, each quoted by the driver, between parentheses.
+func keyList(columns []string) string {
+	q := make([]string, len(columns))
+	for i, c := range columns {
+		q[i] = quoted(c)
+	}
+	return "(" + strings.Join(q, ", ") + ")"
+}
+
+// partitioned builds the index of one .partitioned.sql file.
+type partitioned struct {
+	conn *pgx.Conn
+	q    *dbq.Queries
+	ix   partitionedIndex
+	step func(what string) error
+}
+
+// applyPartitioned builds the index of a .partitioned.sql file and records the file once the index of the partitioned table is
+// valid. The steps are: the index of the partitioned table, made with ONLY (it holds no rows and is invalid until every
+// partition's index is attached); then, for each partition that has no index attached to it, an index built CONCURRENTLY with
+// the same keys, then attached; then the partitions are read again, until none is left without one (a partition made after the
+// index of the partitioned table exists gets its own index from PostgreSQL). A step already done is skipped only when the index
+// there is verified to be the same as the file's; one of the same name and another definition is ErrIndexMismatch. An invalid
+// index left on a partition by a build that stopped half way is dropped concurrently and built again. A run that waited too
+// long for a lock is tried again from the start, every step it finished being skipped.
+func applyPartitioned(ctx context.Context, conn *pgx.Conn, m Migration, sc *scripts, retries int) error {
+	ix, err := parsePartitionedIndex(m.SQL)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidMigration, err)
+	}
+	if ix.schema != m.Source {
+		return fmt.Errorf("%w: the index is on %s.%s, outside the schema %s of its source", ErrInvalidMigration, ix.schema, ix.table, m.Source)
+	}
+	start := sc.clock.Now()
+	p := &partitioned{conn: conn, q: dbq.New(conn), ix: ix, step: sc.step}
+	for attempt := 1; ; attempt++ {
+		err = p.build(ctx)
+		if sqlState(err) != codeLockTimeout || attempt > retries {
+			break
+		}
+		if werr := wait.For(ctx, "a lock held by another transaction to be released", wait.Jitter(wait.Backoff(attempt, 100*time.Millisecond, 2*time.Second))); werr != nil {
+			return classify(ctx, werr)
+		}
+	}
+	if err != nil {
+		return classify(ctx, err)
+	}
+	return classify(ctx, record(ctx, conn, m, sc.clock.Now().Sub(start)))
+}
+
+// exec runs one statement the runner made, then the step hook a test may set.
+func (p *partitioned) exec(ctx context.Context, what, sql string) error {
+	if _, err := p.conn.Exec(ctx, sql, pgx.QueryExecModeSimpleProtocol); err != nil {
+		return err
+	}
+	if p.step != nil {
+		return p.step(what)
+	}
+	return nil
+}
+
+func (p *partitioned) build(ctx context.Context) error {
+	kinds, err := p.q.TableKind(ctx, dbq.TableKindParams{SchemaName: p.ix.schema, TableName: p.ix.table})
+	if err != nil {
+		return err
+	}
+	if len(kinds) != 1 || kinds[0] != "p" {
+		return fmt.Errorf("%w: %s.%s", ErrNotPartitioned, p.ix.schema, p.ix.table)
+	}
+	parent, err := p.verified(ctx, p.ix.schema, p.ix.name, p.ix.table, true)
+	if err != nil {
+		return err
+	}
+	if parent == nil {
+		if err = p.exec(ctx, "parent", "CREATE INDEX "+quoted(p.ix.name)+" ON ONLY "+quoted(p.ix.schema, p.ix.table)+" USING btree "+keyList(p.ix.columns)); err != nil {
+			return err
+		}
+	}
+	if err = p.cover(ctx); err != nil {
+		return err
+	}
+	return p.complete(ctx)
+}
+
+// cover builds and attaches an index on every partition that has none attached, reading the partitions again until none is
+// left: one made during the run is found on the next reading.
+func (p *partitioned) cover(ctx context.Context) error {
+	done := map[string]bool{}
+	for {
+		parts, err := p.partitions(ctx)
+		if err != nil {
+			return err
+		}
+		left := slices.DeleteFunc(parts, func(r dbq.PartitionsOfRow) bool { return r.AttachedIndex != "" })
+		if len(left) == 0 {
+			return nil
+		}
+		for _, part := range left {
+			key := part.SchemaName + "." + part.TableName
+			if done[key] {
+				return fmt.Errorf("%w: the index attached to %s is gone", ErrIndexMismatch, key)
+			}
+			done[key] = true
+			if err = p.partition(ctx, part); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (p *partitioned) partitions(ctx context.Context) ([]dbq.PartitionsOfRow, error) {
+	parts, err := p.q.PartitionsOf(ctx, dbq.PartitionsOfParams{IndexName: p.ix.name, SchemaName: p.ix.schema, TableName: p.ix.table})
+	if err != nil {
+		return nil, err
+	}
+	for _, part := range parts {
+		if part.Kind != "r" {
+			return nil, fmt.Errorf("%w: the partition %s.%s is not a plain table", ErrNotPartitioned, part.SchemaName, part.TableName)
+		}
+	}
+	return parts, nil
+}
+
+// partition builds the index of one partition, unless a valid one of the same definition is there, and attaches it.
+func (p *partitioned) partition(ctx context.Context, part dbq.PartitionsOfRow) error {
+	child := childIndexName(part.TableName, p.ix.name)
+	have, err := p.verified(ctx, part.SchemaName, child, part.TableName, false)
+	if err != nil {
+		return err
+	}
+	if have != nil && !have.IsValid {
+		if err = p.exec(ctx, "drop "+part.TableName, "DROP INDEX CONCURRENTLY "+quoted(part.SchemaName, child)); err != nil {
+			return err
+		}
+		have = nil
+	}
+	if have == nil {
+		if err = p.exec(ctx, "build "+part.TableName, "CREATE INDEX CONCURRENTLY "+quoted(child)+" ON "+quoted(part.SchemaName, part.TableName)+" USING btree "+keyList(p.ix.columns)); err != nil {
+			return err
+		}
+	}
+	return p.exec(ctx, "attach "+part.TableName, "ALTER INDEX "+quoted(p.ix.schema, p.ix.name)+" ATTACH PARTITION "+quoted(part.SchemaName, child))
+}
+
+// verified is the index of the name in the schema, or nil when there is none, checked to be the file's index on the table:
+// the index of the partitioned table itself when parent is set. Any difference is ErrIndexMismatch.
+func (p *partitioned) verified(ctx context.Context, schema, name, table string, parent bool) (*dbq.IndexDefinitionRow, error) {
+	rows, err := p.q.IndexDefinition(ctx, dbq.IndexDefinitionParams{SchemaName: schema, IndexName: name})
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	d := rows[0]
+	if d.TableSchema != schema || d.TableName != table || d.IsPartitioned != parent || d.IsUnique || d.HasPredicate ||
+		d.HasExpressions || d.Method != "btree" || !d.IsPlain || !slices.Equal(d.Columns, p.ix.columns) {
+		return nil, fmt.Errorf("%w: %s.%s", ErrIndexMismatch, schema, name)
+	}
+	return &d, nil
+}
+
+// complete checks, from the catalogue, that the index of the partitioned table is valid. PostgreSQL marks it valid when the
+// last partition's index is attached; a partition detached while it had none leaves every remaining one attached and the
+// index still invalid, so one attachment is made again, which makes PostgreSQL check the index once more.
+func (p *partitioned) complete(ctx context.Context) error {
+	for again := false; ; again = true {
+		rows, err := p.q.IndexDefinition(ctx, dbq.IndexDefinitionParams{SchemaName: p.ix.schema, IndexName: p.ix.name})
+		if err != nil {
+			return err
+		}
+		if len(rows) == 1 && rows[0].IsValid {
+			return nil
+		}
+		parts, err := p.partitions(ctx)
+		if err != nil {
+			return err
+		}
+		if again || len(parts) == 0 {
+			return fmt.Errorf("%w: %s.%s", ErrInvalidIndex, p.ix.schema, p.ix.name)
+		}
+		part := parts[0]
+		if err = p.exec(ctx, "attach "+part.TableName, "ALTER INDEX "+quoted(p.ix.schema, p.ix.name)+" ATTACH PARTITION "+quoted(part.SchemaName, part.AttachedIndex)); err != nil {
+			return err
+		}
+	}
+}
