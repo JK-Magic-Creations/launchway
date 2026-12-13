@@ -80,8 +80,9 @@ type TxOptions struct {
 	Unbound bool
 	// MaxDuration, when more than zero, is the longest the transaction may last from its first statement: the database ends
 	// the session that holds it longer (transaction_timeout), whatever the transaction waits for. It does not cover the wait for
-	// a commit to become visible. Zero leaves transaction_timeout as the setup stored it on the login (LongestTransaction). It is a
-	// whole number of milliseconds, and at most LongestTransaction (ErrPastLongestTransaction).
+	// a commit to become visible. Zero, or more than the limit the setup stored on the login, is the login's limit: every
+	// transaction sets one for itself, whatever the session says. It is a whole number of milliseconds, and at most
+	// LongestTransaction (ErrPastLongestTransaction).
 	MaxDuration time.Duration
 }
 

@@ -105,8 +105,12 @@ type Pool struct {
 	stop    context.CancelFunc
 }
 
-// limits are the three timeouts, in milliseconds, as set at the start of every transaction.
-type limits struct{ statement, lock, idle string }
+// limits are the three timeouts, in milliseconds, as set at the start of every transaction, and the longest a transaction may
+// last: the limit stored on the pool's login, read when the pool opened (checkLongestTransaction).
+type limits struct {
+	statement, lock, idle string
+	longest               time.Duration
+}
 
 // OrgSetting is the name of the session setting the row-level policy of every walled table reads: the Organization a
 // transaction is bound to. The wall function of the ledger migration, the catalogue check of the migration gate and
@@ -114,18 +118,25 @@ type limits struct{ statement, lock, idle string }
 const OrgSetting = "launchway.org"
 
 // apply sets the timeouts for the rest of the transaction and, in the same round trip, reads the Organization setting: it must be
-// empty, or the connection carries a binding from outside a transaction. A most of more than zero is set as transaction_timeout;
-// with none, transaction_timeout is left as the setup stored it on the login. The database keeps a running limit when a shorter
-// one is set inside the transaction, so the running one is first turned off: the new one counts from this, the transaction's
-// first statement, and is at most LongestTransaction (InTx refuses a longer one).
+// empty, or the connection carries a binding from outside a transaction. transaction_timeout is always set, for the transaction
+// only: the login's limit (LongestTransaction at most), or the transaction's most when that is shorter; so a session setting left
+// on the connection (raw SQL that lifted the limit for the session) never carries into a transaction of the pool. The same
+// statement puts the session's own value back to the login's limit, at no cost of its own; the limit of the transaction does
+// not rest on it. The database keeps a running limit when a shorter one is set inside the transaction, so the running one is
+// first turned off: the limit counts from this, the transaction's first statement.
 func (l limits) apply(ctx context.Context, tx pgx.Tx, most time.Duration) error {
 	var bound string
-	longest := ""
-	if most > 0 {
-		longest = strconv.FormatInt(max(most.Milliseconds(), 1), 10)
+	longest := l.longest
+	if longest <= 0 || longest > LongestTransaction {
+		longest = LongestTransaction
 	}
-	err := tx.QueryRow(ctx, "SELECT set_config('statement_timeout', $1, true) || set_config('lock_timeout', $2, true) || set_config('idle_in_transaction_session_timeout', $3, true) || CASE WHEN $5::text = '' THEN '' ELSE set_config('transaction_timeout', '0', true) || set_config('transaction_timeout', $5, true) END, coalesce(current_setting($4, true), '')",
-		l.statement, l.lock, l.idle, OrgSetting, longest).Scan(new(string), &bound)
+	limit := longest
+	if most > 0 && most < limit {
+		limit = most
+	}
+	ms := func(d time.Duration) string { return strconv.FormatInt(max(d.Milliseconds(), 1), 10) }
+	err := tx.QueryRow(ctx, "SELECT set_config('statement_timeout', $1, true) || set_config('lock_timeout', $2, true) || set_config('idle_in_transaction_session_timeout', $3, true) || set_config('transaction_timeout', $6, false) || set_config('transaction_timeout', '0', true) || set_config('transaction_timeout', $5, true), coalesce(current_setting($4, true), '')",
+		l.statement, l.lock, l.idle, OrgSetting, ms(limit), ms(longest)).Scan(new(string), &bound)
 	if err != nil {
 		return err
 	}
@@ -182,12 +193,15 @@ func open(ctx context.Context, cfg Config, erase bool, check func(ctx context.Co
 		pool.Close()
 		return nil, classify(ctx, fmt.Errorf("data: database does not answer: %w", err))
 	}
-	if err := errors.Join(check(ctx, pool), checkLongestTransaction(ctx, pool)); err != nil {
+	longest, lerr := checkLongestTransaction(ctx, pool)
+	if err := errors.Join(check(ctx, pool), lerr); err != nil {
 		pool.Close()
 		return nil, classify(ctx, err)
 	}
+	l := cfg.limits()
+	l.longest = longest
 	life, stop := context.WithCancel(ctx)
-	return &Pool{pool: pool, erase: erase, limits: cfg.limits(), idle: orDefault(cfg.IdleInTxTimeout, DefaultIdleInTxTimeout), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace), life: life, stop: stop}, nil
+	return &Pool{pool: pool, erase: erase, limits: l, idle: orDefault(cfg.IdleInTxTimeout, DefaultIdleInTxTimeout), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace), life: life, stop: stop}, nil
 }
 
 // Erase reports whether the pool connects as the erase login (OpenErase).

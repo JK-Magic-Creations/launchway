@@ -288,9 +288,9 @@ func TestMaxDurationIsSetAsTheTransactionTimeout(t *testing.T) {
 	}
 }
 
-// A transaction opened without a longest duration leaves the transaction_timeout the session, the role or the database set: the
-// data layer never sets it to zero over a limit an administrator chose.
-func TestNoMaxDurationLeavesTheTransactionTimeoutAsItWas(t *testing.T) {
+// Every transaction sets its own transaction_timeout: the login's limit, or its MaxDuration when shorter. A session setting left
+// on a pooled connection (raw SQL that lifted the limit, say) does not carry into the next transaction.
+func TestASessionsLimitLeftOnAPooledConnectionDoesNotCarry(t *testing.T) {
 	pool := openPool(t, data.Config{MaxConns: 1})
 	read := func(opts data.TxOptions) string {
 		var v string
@@ -302,15 +302,15 @@ func TestNoMaxDurationLeavesTheTransactionTimeoutAsItWas(t *testing.T) {
 		}
 		return v
 	}
-	// The pool's one connection is given a limit of its own, as an administrator's setting of the role would give it.
+	// The pool's one connection is left with the limit lifted for the whole session.
 	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
-		return tx.QueryRow(ctx, "SELECT set_config('transaction_timeout', '7s', false)").Scan(new(string))
+		return tx.QueryRow(ctx, "SELECT set_config('transaction_timeout', '0', false)").Scan(new(string))
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v := read(data.TxOptions{Unbound: true}); v != "7s" {
-		t.Errorf("without MaxDuration transaction_timeout is %s, want the session's 7s", v)
+	if v := read(data.TxOptions{Unbound: true}); v != "1min" {
+		t.Errorf("without MaxDuration transaction_timeout is %s, want the login's 1min", v)
 	}
 	if v := read(data.TxOptions{Unbound: true, MaxDuration: 2 * time.Second}); v != "2s" {
 		t.Errorf("with MaxDuration 2s transaction_timeout is %s", v)

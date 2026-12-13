@@ -118,3 +118,41 @@ func TestTheLoginsLimitEndsATransactionThatHoldsOnPastIt(t *testing.T) {
 		t.Fatalf("a transaction past the login's limit ended with %v, want ErrTransactionTimeout", err)
 	}
 }
+
+// A transaction is held to the login's limit whatever the session says and whatever longer MaxDuration it asks for: a session
+// left with the limit lifted on the pool's one connection does not carry, and a transaction that holds on past the limit is
+// ended. The login here keeps half a second, as above.
+func TestTheLoginsLimitHoldsAfterASessionLiftedIt(t *testing.T) {
+	db := testlib.Database(t, fixture.Source())
+	admin := pgPool(t, testlib.NeedPostgres(t))
+	probe := testlib.ProbeLogin(t, db, testlib.LoginPlain)
+	login, database := probe.Config().ConnConfig.User, probe.Config().ConnConfig.Database
+	if _, err := admin.Exec(t.Context(), "ALTER ROLE "+login+" IN DATABASE "+database+" SET transaction_timeout = '500ms'"); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := data.Open(t.Context(), data.Config{URL: probe.Config().ConnString(), MaxConns: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var v string
+	err = pool.InTx(t.Context(), data.TxOptions{Unbound: true, MaxDuration: 2 * time.Second}, func(ctx context.Context, tx data.DBTX) error {
+		return tx.QueryRow(ctx, "SELECT current_setting('transaction_timeout')").Scan(&v)
+	})
+	if err != nil || v != "500ms" {
+		t.Fatalf("a MaxDuration longer than the login's limit: %s, %v", v, err)
+	}
+	err = pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
+		return tx.QueryRow(ctx, "SELECT set_config('transaction_timeout', '0', false)").Scan(new(string))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
+		_, e := tx.Exec(ctx, "select pg_sleep(5)")
+		return e
+	})
+	if !errors.Is(err, data.ErrTransactionTimeout) {
+		t.Fatalf("a transaction past the login's limit, after the session lifted it, ended with %v, want ErrTransactionTimeout", err)
+	}
+}

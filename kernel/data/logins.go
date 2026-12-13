@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
 )
@@ -69,14 +70,15 @@ func pinnedSettings() []string {
 }
 
 // checkLongestTransaction refuses a session whose transaction_timeout is not the one stored on its login (by the user or the
-// user in this database: not one the address or the server's defaults gave) or is longer than LongestTransaction.
-func checkLongestTransaction(ctx context.Context, db DBTX) error {
+// user in this database: not one the address or the server's defaults gave) or is longer than LongestTransaction, and returns it:
+// the limit every transaction of the pool sets for itself (limits.apply).
+func checkLongestTransaction(ctx context.Context, db DBTX) (time.Duration, error) {
 	limit, err := dbq.New(db).TransactionLimit(ctx)
 	if err != nil {
-		return fmt.Errorf("data: read the longest transaction: %w", err)
+		return 0, fmt.Errorf("data: read the longest transaction: %w", err)
 	}
 	if limit.Ms <= 0 || limit.Ms > LongestTransaction.Milliseconds() || (limit.Source != "user" && limit.Source != "database user") {
-		return fmt.Errorf("%w: %d ms from %s, want at most %s stored on the login", ErrNoLongestTransaction, limit.Ms, limit.Source, LongestTransaction)
+		return 0, fmt.Errorf("%w: %d ms from %s, want at most %s stored on the login", ErrNoLongestTransaction, limit.Ms, limit.Source, LongestTransaction)
 	}
-	return nil
+	return time.Duration(limit.Ms) * time.Millisecond, nil
 }
