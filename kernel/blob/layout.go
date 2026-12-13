@@ -9,7 +9,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
 )
 
-// The sizes of the sealed format; docs/blob.md has the byte layout.
+// The sizes of the sealed format; docs/internals/blob/index.md has the byte layout.
 const (
 	// ChunkSize is the plaintext of one chunk of a sealed object.
 	ChunkSize = 64 << 10

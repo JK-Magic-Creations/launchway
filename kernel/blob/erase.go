@@ -20,10 +20,12 @@ import (
 //     start or commit; every change that was running has committed.
 //   - Every call of the sweep asks Erase before it deletes a row. Erase notes that the erasure began and when it is due, and works
 //     in bounded batches: it ends every upload session at its store and deletes every object from its store, and then the rows.
-//     It says it is done when no session and no object is left.
+//     When no session and no object is left it removes, a page at a time, what the stores still hold under the Organization's
+//     prefix that no row names. It finds what to remove by its rows and by listing, never by opening sealed bytes, so it needs no
+//     key. It says it is done when nothing is left.
 //
-// The keys of the Organization are destroyed by a participant of their own listed before this one (KeysParticipant), so that the
-// keys are gone before any byte is.
+// The keys of the Organization are destroyed first by the key service's participant (crypt.Service.Participant, which the cell
+// holds to the first place), so the content is unreadable before any byte is removed.
 //
 // What the quota and the jobs of the Organization held is not given back: the Organization is going away, and the sweep deletes
 // those rows. A retention period does not stop an erasure; a hold refuses the deletion before it begins.

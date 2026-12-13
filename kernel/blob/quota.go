@@ -12,7 +12,7 @@ import (
 )
 
 // The quota of an Organization is a limit on bytes and on objects, kept so that no request waits for another and no number of
-// requests at once can pass the limit. docs/blob.md has the argument; in short:
+// requests at once can pass the limit. docs/internals/blob/index.md has the argument; in short:
 //
 //   - What the Organization may still take is split over SliceCount rows (the slices). A request takes what it needs from the
 //     slices it can lock without waiting (SKIP LOCKED), in one statement, all or nothing, and records where it took from on its
