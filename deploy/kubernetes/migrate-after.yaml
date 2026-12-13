@@ -25,12 +25,35 @@ spec:
         fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        # migrate refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
+        # group: this copies the owner's address, owner-only, into memory.
+        - name: secrets
+          image: docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
+          command: ["install", "-m", "0600", "/run/secrets/launchway/owner-database-url", "/run/keys/"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 16Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/launchway
+              readOnly: true
+            - name: keys
+              mountPath: /run/keys
       containers:
         - name: migrate
           image: registry.invalid/launchway-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
           args:
             - migrate
-            - -owner-database-url-file=/run/secrets/launchway/owner-database-url
+            - -owner-database-url-file=/run/keys/owner-database-url
             - -owner-login=$(OWNER_LOGIN)
             - -app-login=$(APP_LOGIN)
             - -read-login=$(READ_LOGIN)
@@ -70,11 +93,18 @@ spec:
             limits:
               memory: 256Mi
           volumeMounts:
-            - name: secrets
-              mountPath: /run/secrets/launchway
+            - name: keys
+              mountPath: /run/keys
               readOnly: true
       volumes:
         - name: secrets
           secret:
             secretName: launchway-migrate
-            defaultMode: 0400
+            defaultMode: 0440
+            items:
+              - key: owner-database-url
+                path: owner-database-url
+        - name: keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi

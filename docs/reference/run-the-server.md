@@ -20,8 +20,8 @@ The server is one program, `cmd/server`. It serves the programming interface und
 | PostgreSQL 17 with four logins: owner, application, read, erase | The database's administrator makes them; none may be a superuser or bypass row-level security | Refuses to start; `migrate` refuses an owner that is too powerful |
 | `access.sql` and `database.sql` run once, before the first migration | `server database-script` prints them for the four login names | `migrate` refuses a login that is missing |
 | The migrations of this build | `server migrate`, as the owner login, before the server starts | Refuses to start, naming the versions of the build and of the database |
-| A file holding the database address as the application login, and one as the erase login | A secret | Refuses to start; refuses the owner login |
-| A file holding the cursor key, at least 32 bytes of random data | A secret | Refuses to start |
+| A file holding the database address as the application login, and one as the erase login, each a plain file readable by its owner only | A secret, copied owner-only (the Kubernetes manifests do this) | Refuses to start; refuses the owner login; refuses a file others can read |
+| A file holding the cursor key, at least 32 bytes of random data, readable by its owner only | A secret, copied owner-only | Refuses to start |
 | A keyring file, readable by its owner only: `{"keys": {"<ref>": "<64 hex digits>"}}` | A secret, copied owner-only (the Kubernetes manifests do this) | Refuses to start; refuses a file others can read; refuses a keyring without `-key-ref` |
 | A blob store: a directory every server sees, or an S3-compatible bucket | A volume, or a bucket and a file with its access key | Refuses to start; refuses a store that fails its self-check |
 | The built web application and `web/security-headers.json` | The image carries both | Refuses to start |
@@ -36,7 +36,7 @@ The server is one program, `cmd/server`. It serves the programming interface und
 5. Start the server. On Kubernetes: `deploy/kubernetes/config.yaml` and `server.yaml`, with the image named by its digest.
 6. After the rollout, when no server of the older build is left, run the removing migrations: `server migrate ... -removing`. On Kubernetes this is `deploy/kubernetes/migrate-after.yaml`.
 
-The Kubernetes manifests expect a Secret `launchway-server` with the keys `database-url`, `erase-database-url`, `cursor-key` and `keyring`, a Secret `launchway-migrate` with the key `owner-database-url`, and a ReadWriteMany volume claim `launchway-blobs` (or the `-blob-s3` flags in place of `-blob-dir`). They hold no Ingress: put the installation's own gateway in front, with TLS.
+The Kubernetes manifests expect a Secret `launchway-server` with the keys `database-url`, `erase-database-url`, `cursor-key` and `keyring`, a Secret `launchway-migrate` with the key `owner-database-url`, and a ReadWriteMany volume claim `launchway-blobs` (or the `-blob-s3` flags in place of `-blob-dir`). Only the init container of each pod mounts its secret, and only the keys it needs; it copies them owner-only into memory, which the server or the migrate job mounts. They hold no Ingress: put the installation's own gateway in front, with TLS.
 
 ## What it checks at start
 

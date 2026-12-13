@@ -33,11 +33,19 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
-        # The keyring must be readable by its owner only, and a secret volume a non-root user can read is readable by its group too:
-        # this copies it, owner-only, into memory the server alone mounts.
-        - name: keyring
+        # The server refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by
+        # its group: this copies the four files the server needs, owner-only, into memory. The server never mounts the secret.
+        - name: secrets
           image: docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
-          command: ["install", "-m", "0600", "/run/secrets/launchway/keyring", "/run/keys/keyring"]
+          command:
+            - install
+            - -m
+            - "0600"
+            - /run/secrets/launchway/database-url
+            - /run/secrets/launchway/erase-database-url
+            - /run/secrets/launchway/cursor-key
+            - /run/secrets/launchway/keyring
+            - /run/keys/
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -61,10 +69,10 @@ spec:
           args:
             - -listen=0.0.0.0:8080
             - -cell=$(CELL)
-            - -database-url-file=/run/secrets/launchway/database-url
-            - -erase-database-url-file=/run/secrets/launchway/erase-database-url
+            - -database-url-file=/run/keys/database-url
+            - -erase-database-url-file=/run/keys/erase-database-url
             - -erase-login=$(ERASE_LOGIN)
-            - -cursor-key-file=/run/secrets/launchway/cursor-key
+            - -cursor-key-file=/run/keys/cursor-key
             - -keyring-file=/run/keys/keyring
             - -key-ref=primary
             - -web-dir=/srv/web
@@ -116,9 +124,6 @@ spec:
             limits:
               memory: 512Mi
           volumeMounts:
-            - name: secrets
-              mountPath: /run/secrets/launchway
-              readOnly: true
             - name: keys
               mountPath: /run/keys
               readOnly: true
@@ -128,7 +133,16 @@ spec:
         - name: secrets
           secret:
             secretName: launchway-server
-            defaultMode: 0400
+            defaultMode: 0440
+            items:
+              - key: database-url
+                path: database-url
+              - key: erase-database-url
+                path: erase-database-url
+              - key: cursor-key
+                path: cursor-key
+              - key: keyring
+                path: keyring
         - name: keys
           emptyDir:
             medium: Memory

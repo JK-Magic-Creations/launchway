@@ -40,10 +40,17 @@ type (
 		} `yaml:"securityContext"`
 		InitContainers []container `yaml:"initContainers"`
 		Containers     []container `yaml:"containers"`
-		Volumes        []struct {
-			Name     string         `yaml:"name"`
-			HostPath map[string]any `yaml:"hostPath"`
-		} `yaml:"volumes"`
+		Volumes        []volume    `yaml:"volumes"`
+	}
+	volume struct {
+		Name     string         `yaml:"name"`
+		HostPath map[string]any `yaml:"hostPath"`
+		Secret   *struct {
+			SecretName string `yaml:"secretName"`
+			Items      []struct {
+				Key string `yaml:"key"`
+			} `yaml:"items"`
+		} `yaml:"secret"`
 	}
 	container struct {
 		Name  string   `yaml:"name"`
@@ -66,6 +73,9 @@ type (
 			Requests map[string]string `yaml:"requests"`
 			Limits   map[string]string `yaml:"limits"`
 		} `yaml:"resources"`
+		Mounts []struct {
+			Name string `yaml:"name"`
+		} `yaml:"volumeMounts"`
 		Readiness *probe `yaml:"readinessProbe"`
 		Liveness  *probe `yaml:"livenessProbe"`
 		Startup   *probe `yaml:"startupProbe"`
@@ -243,5 +253,72 @@ func TestTheServerImageRunsAsAUserThatIsNotRoot(t *testing.T) {
 	last := text[strings.LastIndex(text, "\nFROM "):]
 	if !regexp.MustCompile(`\nUSER [1-9][0-9]*:[1-9][0-9]*\n`).MatchString(last) {
 		t.Error("the last stage does not run as a numbered user that is not root")
+	}
+}
+
+// secretKeys are the keys of the secrets a pod's volumes hold, by volume name.
+func secretKeys(p podSpec) map[string][]string {
+	out := map[string][]string{}
+	for _, v := range p.Volumes {
+		if v.Secret == nil {
+			continue
+		}
+		keys := []string{}
+		for _, it := range v.Secret.Items {
+			keys = append(keys, v.Secret.SecretName+"/"+it.Key)
+		}
+		out[v.Name] = keys
+	}
+	return out
+}
+
+func TestOnlyTheCopyingStepSeesASecretAndOnlyTheKeysItNeeds(t *testing.T) {
+	ms := readManifests(t)
+	want := map[string][]string{
+		"Deployment/launchway-server":    {"launchway-server/database-url", "launchway-server/erase-database-url", "launchway-server/cursor-key", "launchway-server/keyring"},
+		"Job/launchway-migrate":          {"launchway-migrate/owner-database-url"},
+		"Job/launchway-migrate-removing": {"launchway-migrate/owner-database-url"},
+	}
+	for name, keys := range want {
+		pod := ms[name].Spec.Template.Spec
+		secrets := secretKeys(pod)
+		var all []string
+		for _, k := range secrets {
+			if len(k) == 0 {
+				t.Errorf("%s mounts a whole secret: name the items it needs", name)
+			}
+			all = append(all, k...)
+		}
+		if strings.Join(all, ",") != strings.Join(keys, ",") {
+			t.Errorf("%s holds the secret keys %v, it needs %v", name, all, keys)
+		}
+		for _, c := range pod.Containers {
+			for _, m := range c.Mounts {
+				if _, ok := secrets[m.Name]; ok {
+					t.Errorf("%s/%s mounts a secret volume, which its group can read: only the step that copies it owner-only may", name, c.Name)
+				}
+			}
+		}
+	}
+}
+
+func TestThePathsTheDeploymentFilesNameExist(t *testing.T) {
+	root := testlib.Root(t)
+	path := regexp.MustCompile(`\b(?:docs|deploy|web|cmd|kernel|scripts|api)/[A-Za-z0-9_./-]*[A-Za-z0-9_-]\.(?:md|yaml|json|go|sh|ts|sql)\b`)
+	found := 0
+	err := fs.WalkDir(os.DirFS(root), "deploy", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		for _, p := range path.FindAllString(string(repoFile(t, name)), -1) {
+			found++
+			if _, err := fs.Stat(os.DirFS(root), p); err != nil {
+				t.Errorf("%s names %s, which does not exist", name, p)
+			}
+		}
+		return nil
+	})
+	if err != nil || found == 0 {
+		t.Fatalf("no paths read: %v", err)
 	}
 }
