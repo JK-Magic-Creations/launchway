@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -240,14 +241,24 @@ func TestAnAuthenticationThatPassesIsRefusedForAnythingElse(t *testing.T) {
 	}
 }
 
-// The relying party is an https origin with nothing but a host and a port, and its RP ID is its host.
+// The relying party is an https origin with nothing but a host and a port, and its RP ID is its host. The host is a lower-case
+// DNS name whose last label starts with a letter (so no browser reads it as an address), and the port is written as a browser
+// writes it. For local development, https://localhost with a port is accepted.
 func TestARelyingPartyIsAnHTTPSOriginAndItsHost(t *testing.T) {
+	for _, good := range []string{"https://localhost:8443", "https://localhost", "https://xn--bcher-kva.example", "https://a-b.c1.example:1"} {
+		if _, err := NewRelyingParty(good); err != nil {
+			t.Errorf("%q: %v", good, err)
+		}
+	}
 	rp, err := NewRelyingParty("https://launchway.example.com:8443")
 	if err != nil || rp.ID != "launchway.example.com" || rp.Origin != "https://launchway.example.com:8443" {
 		t.Errorf("%+v %v", rp, err)
 	}
 	for _, bad := range []string{"", "http://example.org", "https://example.org/", "https://example.org/x", "https://user@example.org", "https://Example.org", "https://example.org?x", "https://", "example.org", "https://example.org#a",
-		"https://example.org:443", "https://example.org.", "https://192.0.2.1", "https://[2001:db8::1]", "https://[2001:db8::1]:8443"} {
+		"https://example.org:443", "https://example.org.", "https://192.0.2.1", "https://[2001:db8::1]", "https://[2001:db8::1]:8443",
+		"https://example.org:0443", "https://example.org:", "https://example.org:99999", "https://example.org:0", "https://a..b",
+		"https://1.2.3", "https://0x7f.1", "https://example.123", "https://_", "https://-a.example", "https://a-.example",
+		"https://exa_mple.org", "https://" + strings.Repeat("a", 64) + ".example"} {
 		if _, err := NewRelyingParty(bad); !errors.Is(err, ErrRelyingParty) {
 			t.Errorf("%q: %v", bad, err)
 		}

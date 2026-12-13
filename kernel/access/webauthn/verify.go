@@ -12,7 +12,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/url"
 	"strings"
 	"unicode/utf8"
@@ -50,24 +49,58 @@ type RelyingParty struct {
 // not its host.
 var ErrRelyingParty = errors.New("webauthn: the origin or the RP ID is not accepted")
 
-// NewRelyingParty makes the relying party of an origin such as https://launchway.example.com: the RP ID is its host.
+// NewRelyingParty makes the relying party of an origin such as https://launchway.example.com: the RP ID is its host. The origin
+// must be the one spelling a browser sends: https, a lower-case DNS name whose last label starts with a letter (so no browser
+// reads it as an IPv4 address), no trailing dot, and either no port or one from 1 to 65535 written without leading zeros and
+// other than 443. https://localhost, with or without a port, is such a name, for local development.
 func NewRelyingParty(origin string) (RelyingParty, error) {
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || u.Opaque != "" {
 		return RelyingParty{}, ErrRelyingParty
 	}
-	host := u.Hostname()
-	if u.String() != origin || !oneSpelling(host, u.Port()) {
+	host, port, hasPort := strings.Cut(u.Host, ":")
+	if u.String() != origin || !dnsName(host) || hasPort && !browserPort(port) {
 		return RelyingParty{}, ErrRelyingParty
 	}
 	return RelyingParty{ID: host, Origin: origin}, nil
 }
 
-// oneSpelling says whether a host and port are the one spelling of an origin a browser sends: a lower-case name, no default
-// port, no trailing dot, and a name rather than an address (an IP address is no RP ID).
-func oneSpelling(host, port string) bool {
-	return host != "" && strings.ToLower(host) == host && port != "443" && !strings.HasSuffix(host, ".") &&
-		net.ParseIP(host) == nil && !strings.Contains(host, ":")
+// dnsName says whether a host is a lower-case DNS name of letters, digits and inner hyphens, in labels of 1 to 63 characters, at
+// most 253 in all, whose last label starts with a letter.
+func dnsName(host string) bool {
+	if host == "" || len(host) > 253 {
+		return false
+	}
+	labels := strings.Split(host, ".")
+	for _, l := range labels {
+		if len(l) == 0 || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return false
+		}
+		for i := range len(l) {
+			c := l[i]
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+				return false
+			}
+		}
+	}
+	last := labels[len(labels)-1]
+	return last[0] >= 'a' && last[0] <= 'z'
+}
+
+// browserPort says whether a port is written as a browser writes it in an origin: 1 to 65535, no leading zero, and not 443,
+// which a browser leaves out.
+func browserPort(port string) bool {
+	if port == "" || len(port) > 5 || port[0] == '0' {
+		return false
+	}
+	n := 0
+	for i := range len(port) {
+		if port[i] < '0' || port[i] > '9' {
+			return false
+		}
+		n = n*10 + int(port[i]-'0')
+	}
+	return n <= 65535 && n != 443
 }
 
 // Registration is what a browser sends back from navigator.credentials.create.
