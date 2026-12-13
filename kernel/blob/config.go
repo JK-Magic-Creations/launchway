@@ -1,0 +1,168 @@
+package blob
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// Enqueuer is the part of the job queue this part uses.
+type Enqueuer interface {
+	Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payload any, opts ...jobs.Option) (jobs.JobID, error)
+}
+
+// Config is what the part is made with.
+type Config struct {
+	// Stores are the registered stores. Required.
+	Stores *Stores
+	// Sealer makes the keys of the objects. Nil is allowed, and then no kind that must be encrypted can be stored.
+	Sealer Sealer
+	// PlatformDoor says whether a call came through the platform's door; with none, no platform hold can be placed or lifted.
+	PlatformDoor PlatformDoor
+	// Auditor records the changes. Required.
+	Auditor Auditor
+	// Reporter is told of operational events that cannot be recorded in a transaction (an erasure past its deadline). Optional.
+	Reporter Reporter
+	// Queue runs the part's jobs. Required.
+	Queue Enqueuer
+	// Clock is the part's clock: the times written to the tables, the lifetime of a URL and of a session. Required.
+	Clock clock.Clock
+	// Kinds are the declarations; empty means DefaultKinds.
+	Kinds []KindDecl
+	// PartSize is the part size of an upload that does not choose; zero means DefaultPartSize.
+	PartSize int64
+	// MinPartSize is the smallest part (other than the last) of a multipart object; zero means what S3-compatible stores need,
+	// store.MinPartSize.
+	MinPartSize int64
+	// MaxObjectsPerOrg is the cap on the number of objects of an Organization; zero means DefaultMaxObjects.
+	MaxObjectsPerOrg int64
+	// MaxBufferedBytes is how many bytes of sealed parts of hosted-sealed uploads may be in memory at once, across all
+	// Organizations; zero means DefaultMaxBufferedBytes. A request that finds no room is told ErrBusy.
+	MaxBufferedBytes int64
+	// MaxPartSize is the largest part of any upload, and MaxHostedPartSize the largest part of an upload the control plane seals
+	// (which is held in memory while it is sealed); MaxObjectSize is the largest object. Zero means the defaults. They are checked
+	// when the session is made, and again by the stores, which refuse a part above what an object store takes.
+	MaxPartSize, MaxHostedPartSize, MaxObjectSize int64
+	// SessionTTL is how long an upload session lives unless the request asks for less; zero means DefaultSessionTTL.
+	SessionTTL time.Duration
+	// GrantTTL is how long a signed URL lives unless the request asks for less; zero means DefaultGrantTTL.
+	GrantTTL time.Duration
+	// ErasureDeadline is how long after an Organization's deletion begins its bytes may still be in the stores; zero means
+	// DefaultErasureDeadline. The keys are destroyed at once; the deadline is recorded, and an erasure that is overdue is an
+	// operational event (ActionErasureOverdue, told to the Reporter) at each call of the erasure.
+	ErasureDeadline time.Duration
+	// StoreTimeout bounds a call to a store that moves no bulk bytes; zero means DefaultStoreTimeout.
+	StoreTimeout time.Duration
+	// CompletePerGiB is the time added to StoreTimeout for each gibibyte of an object when its upload is completed; zero means
+	// DefaultCompletePerGiB.
+	CompletePerGiB time.Duration
+	// SweepInterval is how often the sweep of an Organization looks for what the event-driven jobs missed; zero means
+	// DefaultSweepInterval.
+	SweepInterval time.Duration
+	// ReconcileInterval is how often the stores are compared with the rows, and ReconcileMinAge how old an object at a store must
+	// be before it can be called an orphan (younger ones may be an upload whose rows are about to be written); zero means the defaults.
+	ReconcileInterval, ReconcileMinAge time.Duration
+	// PartTimeout bounds the move of one part; zero means DefaultPartTimeout.
+	PartTimeout time.Duration
+}
+
+// The defaults and bounds.
+const (
+	DefaultMaxObjects        = 10_000_000
+	DefaultMaxBufferedBytes  = 256 << 20
+	DefaultMaxPartSize       = 256 << 20
+	DefaultMaxHostedPartSize = 16 << 20
+	DefaultMaxObjectSize     = 1 << 40
+	DefaultSessionTTL        = 24 * time.Hour
+	MaxSessionTTL            = 7 * 24 * time.Hour
+	DefaultGrantTTL          = 5 * time.Minute
+	MaxGrantTTL              = time.Hour
+	DefaultErasureDeadline   = 30 * 24 * time.Hour
+	// MaxSweepInterval keeps the promise that the bytes of a deleted object are gone within its undo window and a day: the sweep
+	// that finds what a lost job left runs at least this often.
+	MaxSweepInterval         = 12 * time.Hour
+	DefaultStoreTimeout      = 30 * time.Second
+	DefaultSweepInterval     = time.Hour
+	DefaultReconcileInterval = 24 * time.Hour
+	DefaultReconcileMinAge   = 2 * time.Hour
+	DefaultCompletePerGiB    = 30 * time.Second
+	DefaultPartTimeout       = 10 * time.Minute
+	// MaxPage is the most a listing returns.
+	MaxPage = 500
+	// SliceCount is how many slices an Organization's quota is split into.
+	SliceCount = 8
+)
+
+func (c *Config) defaults() {
+	if len(c.Kinds) == 0 {
+		c.Kinds = DefaultKinds()
+	}
+	set := func(d *time.Duration, v time.Duration) {
+		if *d == 0 {
+			*d = v
+		}
+	}
+	set(&c.SessionTTL, DefaultSessionTTL)
+	set(&c.GrantTTL, DefaultGrantTTL)
+	set(&c.ErasureDeadline, DefaultErasureDeadline)
+	set(&c.StoreTimeout, DefaultStoreTimeout)
+	set(&c.PartTimeout, DefaultPartTimeout)
+	set(&c.CompletePerGiB, DefaultCompletePerGiB)
+	set(&c.SweepInterval, DefaultSweepInterval)
+	set(&c.ReconcileInterval, DefaultReconcileInterval)
+	set(&c.ReconcileMinAge, DefaultReconcileMinAge)
+	if c.MinPartSize == 0 {
+		c.MinPartSize = store.MinPartSize
+	}
+	if c.PartSize == 0 {
+		c.PartSize = DefaultPartSize
+	}
+	if c.MaxObjectsPerOrg == 0 {
+		c.MaxObjectsPerOrg = DefaultMaxObjects
+	}
+	for _, d := range []struct {
+		v   *int64
+		def int64
+	}{{&c.MaxBufferedBytes, DefaultMaxBufferedBytes}, {&c.MaxPartSize, DefaultMaxPartSize},
+		{&c.MaxHostedPartSize, DefaultMaxHostedPartSize}, {&c.MaxObjectSize, DefaultMaxObjectSize}} {
+		if *d.v == 0 {
+			*d.v = d.def
+		}
+	}
+}
+
+func (c *Config) validate() error {
+	switch {
+	case c.Stores == nil || c.Auditor == nil || c.Queue == nil || c.Clock == nil:
+		return fmt.Errorf("%w: Stores, Auditor, Queue and Clock are required", ErrInvalid)
+	case c.PartSize%ChunkSize != 0 || c.PartSize < c.MinPartSize || c.MinPartSize < ChunkSize:
+		return fmt.Errorf("%w: the part size %d must be a multiple of %d and at least the minimum part size %d", ErrInvalid, c.PartSize, ChunkSize, c.MinPartSize)
+	case c.SessionTTL < time.Minute || c.SessionTTL > MaxSessionTTL:
+		return fmt.Errorf("%w: the session lifetime %v is outside 1 minute .. %v", ErrInvalid, c.SessionTTL, MaxSessionTTL)
+	case c.GrantTTL < time.Second || c.GrantTTL > MaxGrantTTL:
+		return fmt.Errorf("%w: the URL lifetime %v is outside 1 second .. %v", ErrInvalid, c.GrantTTL, MaxGrantTTL)
+	case c.SweepInterval < time.Minute || c.SweepInterval > MaxSweepInterval:
+		return fmt.Errorf("%w: the sweep interval %v is outside 1 minute .. %v (bytes are gone within the undo window and a day only if the sweep is that frequent)", ErrInvalid, c.SweepInterval, MaxSweepInterval)
+	case c.ErasureDeadline < time.Hour:
+		return fmt.Errorf("%w: the erasure deadline %v is under an hour", ErrInvalid, c.ErasureDeadline)
+	}
+	return c.validateLimits()
+}
+
+// validateLimits checks the sizes against each other: a part fits a hosted part, a hosted part fits the buffer budget and the
+// store's limit, an object holds a part.
+func (c *Config) validateLimits() error {
+	if c.MaxObjectsPerOrg < 1 || c.MaxBufferedBytes < c.MaxHostedPartSize+HeaderSize+TagSize || c.MaxHostedPartSize < c.PartSize ||
+		c.MaxPartSize < c.MaxHostedPartSize || c.MaxPartSize > store.MaxPartBytes || c.MaxObjectSize < c.MaxPartSize {
+		return fmt.Errorf("%w: the limits must be positive and satisfy part size <= hosted part limit <= part limit <= %d, part limit <= object limit, and one hosted part must fit the buffer budget", ErrInvalid, store.MaxPartBytes)
+	}
+	return nil
+}
+
+var errNilConfig = errors.New("blob: nil configuration")

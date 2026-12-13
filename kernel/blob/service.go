@@ -1,0 +1,202 @@
+package blob
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// Service is the blob part. It holds no state of an Organization: everything it knows is in the database and the stores.
+type Service struct {
+	health health
+	cfg    Config
+	kinds  kinds
+	// buffered is how many bytes the buffers of parts being sealed hold now.
+	buffered atomic.Int64
+	// uses is the book of reads whose last-use times are not yet written.
+	uses useBook
+}
+
+// New makes the part. It refuses a configuration that cannot work (see Config).
+func New(cfg *Config) (*Service, error) {
+	if cfg == nil {
+		return nil, errNilConfig
+	}
+	c := *cfg
+	c.defaults()
+	if err := c.validate(); err != nil {
+		return nil, err
+	}
+	k, err := newKinds(c.Kinds)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{cfg: c, kinds: k}, nil
+}
+
+// now is the part's time.
+func (s *Service) now() time.Time { return s.cfg.Clock.Now() }
+
+// tx runs fn in a transaction bound to the Organization of the scope. ro says it only reads.
+func (*Service) tx(ctx context.Context, scope tenancy.Scope, ro bool, fn func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error) error {
+	return tenancy.InOrg(ctx, scope, tenancy.Options{ReadOnly: ro}, func(ctx context.Context, tx tenancy.Tx) error {
+		return fn(ctx, blobdb.New(tx), tx)
+	})
+}
+
+// notFound turns the database's "no row" into ErrNotFound.
+func notFound(err error) error {
+	if tenancy.IsNoRows(err) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// audit writes the record of a change, in the transaction of the change.
+func (s *Service) audit(ctx context.Context, tx tenancy.Tx, org uuid.UUID, e AuditEvent) error {
+	if e.Actor == "" {
+		e.Actor = actorOf(ctx)
+	}
+	if err := s.cfg.Auditor.Record(ctx, tx, org, e); err != nil {
+		return fmt.Errorf("%w: %w", ErrNoAudit, err)
+	}
+	return nil
+}
+
+// enqueue adds a job to the transaction.
+func (s *Service) enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payload any, opts ...jobOption) error {
+	_, err := s.cfg.Queue.Enqueue(ctx, tx, scope, kind, payload, append(opts, unlimitedAttempts())...)
+	return err
+}
+
+// storeKey is where the bytes of an object are: made of the Organization, the declared kind and the id of the object, and of
+// nothing a caller says.
+func storeKey(org uuid.UUID, kind string, id uuid.UUID) string {
+	h := fmt.Sprintf("%x", id[:])
+	return fmt.Sprintf("%s/%s/%s/%s", org, kind, h[len(h)-2:], h)
+}
+
+// newID makes an id for a row.
+func newID() (uuid.UUID, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("making an id: %w", err)
+	}
+	return id, nil
+}
+
+// storeCall runs one call to a store with a deadline.
+func storeCall[T any](ctx context.Context, d time.Duration, fn func(ctx context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	return fn(ctx)
+}
+
+// storeDo is storeCall for a call that returns only an error.
+func storeDo(ctx context.Context, d time.Duration, fn func(ctx context.Context) error) error {
+	_, err := storeCall(ctx, d, func(ctx context.Context) (struct{}, error) { return struct{}{}, fn(ctx) })
+	return err
+}
+
+// Holder is the record that refers to an object: a kind of record and its id.
+type Holder struct {
+	Name string
+	ID   uuid.UUID
+}
+
+func (h Holder) valid() error {
+	if h.ID == uuid.Nil || len(h.Name) == 0 || len(h.Name) > 64 {
+		return fmt.Errorf("%w: a holder needs a name of 1-64 characters and an id", ErrInvalid)
+	}
+	return nil
+}
+
+var errBadState = errors.New("blob: the row is in a state this code does not know")
+
+// errorsIs is errors.Is.
+func errorsIs(err, target error) bool { return errors.Is(err, target) }
+
+// idPayload is the payload of the jobs that work on one object or session.
+type idPayload struct {
+	ID uuid.UUID `json:"id"`
+}
+
+// The kinds of job.
+const (
+	jobFold      = "blob.fold"
+	jobExpire    = "blob.expire"
+	jobCollect   = "blob.collect"
+	jobRemove    = "blob.remove"
+	jobSweep     = "blob.sweep"
+	jobRecheck   = "blob.recheck"
+	jobReconcile = "blob.reconcile"
+	jobVerify    = "blob.verify"
+)
+
+// The states of an object (the column).
+const (
+	objLive       = "live"
+	objTombstoned = "tombstoned"
+	objRemoving   = "removing"
+)
+
+// RunJob runs one of the part's jobs directly, for the Organization of the scope: what an operator does to push a stuck job, and
+// what the tests do to run the work at a moment of their choosing. The job server runs the same code from the queue.
+func (s *Service) RunJob(ctx context.Context, scope tenancy.Scope, kind string, payload []byte) error {
+	switch kind {
+	case jobFold:
+		return s.fold(ctx, scope)
+	case jobCollect:
+		return s.collect(ctx, scope)
+	case jobSweep:
+		return s.sweep(ctx, scope)
+	case jobRecheck:
+		return s.recheck(ctx, scope, payload)
+	case jobReconcile:
+		return s.reconcile(ctx, scope, payload)
+	case jobVerify:
+		return s.verifyJob(ctx, scope)
+	case jobExpire, jobRemove:
+		var p idPayload
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return fmt.Errorf("%w: reading the payload: %w", ErrInvalid, err)
+		}
+		if kind == jobExpire {
+			return s.expire(ctx, scope, p.ID)
+		}
+		return s.remove(ctx, scope, p.ID)
+	}
+	return fmt.Errorf("%w: %q is not a job of this part", ErrInvalid, kind)
+}
+
+// The names of the jobs, for RunJob.
+const (
+	JobFold      = jobFold
+	JobExpire    = jobExpire
+	JobCollect   = jobCollect
+	JobRemove    = jobRemove
+	JobSweep     = jobSweep
+	JobRecheck   = jobRecheck
+	JobReconcile = jobReconcile
+	JobVerify    = jobVerify
+)
+
+// StoreKey is the key of an object's bytes in its store: a function of the Organization, the kind and the id of the object, so a
+// store behind the customer's agent, which holds the bytes under the key it is given, and a test that plays a store, can say where
+// an object is without asking.
+func StoreKey(org uuid.UUID, kind string, id uuid.UUID) string { return storeKey(org, kind, id) }
+
+// The states of the digest of the plaintext content of an object.
+const (
+	digestNone     = "none"
+	digestAsserted = "asserted"
+	digestVerified = "verified"
+)
