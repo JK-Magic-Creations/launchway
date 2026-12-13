@@ -65,15 +65,15 @@ func newSkewed(t *testing.T) skewed {
 	return s
 }
 
-func lit(s string) string            { return "'" + s + "'" }
-func ts(at time.Time) string         { return lit(at.Format(time.RFC3339Nano)) + "::timestamptz" }
-func uid(id uuid.UUID) string        { return lit(id.String()) + "::uuid" }
-func (s skewed) top() string         { return uid(uuid.Max) }
-func (s skewed) orgLit() string      { return uid(s.org) }
-func (s skewed) window() []string    { return []string{ts(s.from), ts(s.until)} }
-func recordsDir() string             { return "kernel/records/internal/recordsdb" }
-func (s skewed) page() string        { return fmt.Sprint(records.DefaultPageSize + 1) }
-func (s skewed) maxDiscarded() int64 { return int64(records.DefaultPageSize + 1) }
+func lit(s string) string          { return "'" + s + "'" }
+func ts(at time.Time) string       { return lit(at.Format(time.RFC3339Nano)) + "::timestamptz" }
+func uid(id uuid.UUID) string      { return lit(id.String()) + "::uuid" }
+func (skewed) top() string         { return uid(uuid.Max) }
+func (s skewed) orgLit() string    { return uid(s.org) }
+func (s skewed) window() []string  { return []string{ts(s.from), ts(s.until)} }
+func recordsDir() string           { return "kernel/records/internal/recordsdb" }
+func (skewed) page() string        { return fmt.Sprint(records.DefaultPageSize + 1) }
+func (skewed) maxDiscarded() int64 { return int64(records.DefaultPageSize + 1) }
 
 // A search by kind, actor or thing reads its page from the index that starts with the Organization and that filter, whatever the
 // value: a rare one (one entry, in the oldest month), one that no entry has, and the one most entries have. No plan walks the key
