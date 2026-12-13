@@ -137,8 +137,11 @@ func (s *Service) Notices(ctx context.Context) (NoticeBacklog, error) {
 		if err != nil {
 			return err
 		}
-		b = NoticeBacklog{Waiting: row.Waiting, Oldest: max(now.Sub(row.Oldest), 0), Parked: row.Parked}
-		b.Late = b.Waiting > 0 && b.Oldest >= NoticeLateAfter
+		b = NoticeBacklog{Waiting: row.Waiting, Parked: row.Parked}
+		if b.Waiting > 0 {
+			b.Oldest = max(now.Sub(row.Oldest), 0)
+			b.Late = b.Oldest >= NoticeLateAfter
+		}
 		return nil
 	})
 	return b, err
