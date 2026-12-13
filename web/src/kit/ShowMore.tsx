@@ -10,21 +10,16 @@ export function ShowMore({
   reading,
   failed,
   onMore,
-  what,
 }: {
   readonly shown: number;
   readonly more: boolean;
   readonly reading: boolean;
   readonly failed: ApiError | null;
   readonly onMore: () => void;
-  /** What the list holds, in the plural: "Organizations". */
-  readonly what: string;
 }) {
   return (
     <div className="actions">
-      <p className="muted">
-        {more ? `${shown} ${what} shown, and more after them.` : `All ${shown} ${what} are shown.`}
-      </p>
+      <p className="muted">{more ? `${shown} shown, and more after them.` : `${shown} shown: the whole list.`}</p>
       {more ? (
         <Button onClick={onMore} busy={reading}>
           Show more

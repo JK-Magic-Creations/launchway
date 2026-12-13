@@ -199,3 +199,7 @@ main:focus {
 .side-identity {
   margin-bottom: var(--sp-3);
 }
+
+.side-identity .button {
+  text-align: start;
+}

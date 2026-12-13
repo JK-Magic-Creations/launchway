@@ -44,11 +44,11 @@ describe("the Organizations page", () => {
     expect(row.querySelector("a")?.getAttribute("href")).toBe(`/operator/organizations/${orgId}`);
     expect(within(row).getByText("Active", { selector: ".pill" })).toBeTruthy();
     expect(row.querySelector("details")?.open).toBe(false);
-    expect(screen.getByText("1 Organizations shown, and more after them.")).toBeTruthy();
+    expect(screen.getByText("1 shown, and more after them.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     const beta = (await screen.findByRole("link", { name: "beta" })).closest("li") as HTMLElement;
     expect(within(beta).getByText("Suspended", { selector: ".pill" })).toBeTruthy();
-    expect(screen.getByText("All 2 Organizations are shown.")).toBeTruthy();
+    expect(screen.getByText("2 shown: the whole list.")).toBeTruthy();
     expect(sent.filter((s) => s.route.includes("/v1/operator/organizations")).map((s) => s.route)).toEqual([
       "GET /v1/operator/organizations?limit=50",
       `GET /v1/operator/organizations?after=${orgId}&limit=50`,

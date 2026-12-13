@@ -101,7 +101,7 @@ function ChangeRole({
       onChanged(role);
     });
   return (
-    <fieldset className="confirm role-change" ref={choices}>
+    <fieldset className="confirm quiet" ref={choices}>
       <legend>{`Role of member ${member.id}`}</legend>
       <SelectField label="Role" value={role} choices={roles} onChange={setRole} />
       <p>Every server uses the new role within two seconds. You may be asked to use your passkey first.</p>
@@ -233,7 +233,6 @@ function List({
         reading={list.reading}
         failed={list.failed}
         onMore={list.readMore}
-        what="members"
       />
     </>
   );

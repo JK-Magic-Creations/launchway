@@ -105,14 +105,12 @@ describe("useKeyset", () => {
 describe("ShowMore", () => {
   it("says how many are shown, and offers more only when there are", () => {
     const onMore = vi.fn();
-    const { rerender } = render(
-      <ShowMore shown={3} more={true} reading={false} failed={null} onMore={onMore} what="rows" />,
-    );
-    expect(screen.getByText("3 rows shown, and more after them.")).toBeTruthy();
+    const { rerender } = render(<ShowMore shown={3} more={true} reading={false} failed={null} onMore={onMore} />);
+    expect(screen.getByText("3 shown, and more after them.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     expect(onMore).toHaveBeenCalledOnce();
-    rerender(<ShowMore shown={4} more={false} reading={false} failed={null} onMore={onMore} what="rows" />);
-    expect(screen.getByText("All 4 rows are shown.")).toBeTruthy();
+    rerender(<ShowMore shown={4} more={false} reading={false} failed={null} onMore={onMore} />);
+    expect(screen.getByText("4 shown: the whole list.")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 });

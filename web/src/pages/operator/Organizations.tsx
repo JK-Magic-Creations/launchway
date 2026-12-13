@@ -121,7 +121,6 @@ function List({ filter }: { readonly filter: Filter }) {
         reading={list.reading}
         failed={list.failed}
         onMore={list.readMore}
-        what="Organizations"
       />
     </>
   );

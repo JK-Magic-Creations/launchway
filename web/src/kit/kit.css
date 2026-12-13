@@ -467,6 +467,11 @@ tbody tr:last-child td {
   margin: 0;
 }
 
+.confirm.quiet {
+  border-color: var(--line);
+  background: var(--sheet-2);
+}
+
 .command {
   margin: var(--sp-3) 0;
   padding: var(--sp-3) var(--sp-4);
