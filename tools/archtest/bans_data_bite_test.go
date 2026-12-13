@@ -335,4 +335,23 @@ var recordsFixtures = []dataFixture{
 	tf("a kind made from a constant", "modules/m/a.go", kinds("entry.Kind(done)"), "", entryFixture),
 	tf("a kind that is a constant", "modules/m/a.go", kinds("\"x.done\""), "", entryFixture),
 	tf("the records part reads a stored kind back", "kernel/records/a.go", kinds("entry.Kind(s)"), "", entryFixture),
+	tf("a kind made through an alias of its type", "modules/m/a.go", aliased, "records-kinds", entryFixture),
+	tf("a kind made by a generic conversion", "modules/m/a.go", generic("conv[entry.Kind](s)"), "records-kinds", entryFixture),
+	tf("a kind made by a generic conversion through an alias", "modules/m/a.go", generic("conv[K](s)"), "records-kinds", entryFixture),
+	tf("a kind made by a generic conversion it infers", "modules/m/a.go", inferred, "records-kinds", entryFixture),
+	tf("a generic that cannot convert text, given kinds", "modules/m/a.go", generic("first([]entry.Kind{done})"), "", entryFixture),
 }
+
+// aliased makes a kind from text through an alias of the kind's type.
+var aliased = head + "import \"example.test/fx/kernel/records/entry\"\n\ntype K = entry.Kind\n\nfunc f(s string) entry.Kind { return K(s) }\n"
+
+// generic makes a kind from the expression, with a generic conversion of text and a generic that only compares in reach.
+func generic(expr string) string {
+	return head + "import \"example.test/fx/kernel/records/entry\"\n\ntype K = entry.Kind\n\nconst done entry.Kind = \"x.done\"\n\n" +
+		"func conv[T ~string](s string) T { return T(s) }\n\nfunc first[E comparable](l []E) E { return l[0] }\n\n" +
+		"func f(s string) entry.Kind { _ = s; return " + expr + " }\n"
+}
+
+// inferred makes a kind with a generic conversion whose type argument is inferred from a pointer to a kind.
+var inferred = head + "import \"example.test/fx/kernel/records/entry\"\n\nfunc set[T ~string](p *T, s string) { *p = T(s) }\n\n" +
+	"func f(s string) entry.Kind { var k entry.Kind; set(&k, s); return k }\n"

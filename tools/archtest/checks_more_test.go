@@ -314,24 +314,79 @@ func blankAt(x *ast.AssignStmt, isTarget func(ast.Expr) bool) bool {
 func checkConversion(s *source, r rule) []hit {
 	var out []hit
 	ast.Inspect(s.file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok || len(call.Args) != 1 {
-			return true
-		}
-		tv := s.info.Types[call.Fun]
-		if !tv.IsType() {
-			return true
-		}
-		named, ok := tv.Type.(*types.Named)
-		if !ok || !slices.Contains(r.Targets, s.keyOf(named.Obj())) {
-			return true
-		}
-		if arg, has := s.info.Types[call.Args[0]]; !has || arg.Value == nil {
-			out = append(out, hit{call.Pos(), "a conversion of text that is not a constant to " + named.Obj().Name()})
+		switch x := n.(type) {
+		case *ast.CallExpr:
+			if h, ok := conversionHit(s, r, x); ok {
+				out = append(out, h)
+			}
+		case *ast.Ident:
+			if h, ok := genericHit(s, r, x); ok {
+				out = append(out, h)
+			}
 		}
 		return true
 	})
 	return out
+}
+
+// conversionTarget is the target type t names, seen through any alias, or "" when t is not one of the rule's targets.
+func conversionTarget(s *source, r rule, t types.Type) string {
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok || !slices.Contains(r.Targets, s.keyOf(named.Obj())) {
+		return ""
+	}
+	return named.Obj().Name()
+}
+
+// conversionHit is a conversion to a target type, named directly or through an alias, of a value that is not a constant.
+func conversionHit(s *source, r rule, call *ast.CallExpr) (hit, bool) {
+	if len(call.Args) != 1 {
+		return hit{}, false
+	}
+	tv := s.info.Types[call.Fun]
+	if !tv.IsType() {
+		return hit{}, false
+	}
+	name := conversionTarget(s, r, tv.Type)
+	if name == "" {
+		return hit{}, false
+	}
+	if arg, has := s.info.Types[call.Args[0]]; has && arg.Value != nil {
+		return hit{}, false
+	}
+	return hit{call.Pos(), "a conversion of text that is not a constant to " + name}, true
+}
+
+// genericHit is a generic function or type instantiated, explicitly or by inference, with a target type for a type parameter that
+// text converts to: the generic code can make a value of the target from any text, out of sight of the conversion check. A type
+// parameter text cannot convert to (comparable, any) is not one.
+func genericHit(s *source, r rule, id *ast.Ident) (hit, bool) {
+	inst, ok := s.info.Instances[id]
+	if !ok {
+		return hit{}, false
+	}
+	params := typeParamsOf(s.info.Uses[id])
+	for i := 0; i < inst.TypeArgs.Len() && params != nil && i < params.Len(); i++ {
+		name := conversionTarget(s, r, inst.TypeArgs.At(i))
+		if name != "" && types.ConvertibleTo(types.Typ[types.String], params.At(i)) {
+			return hit{id.Pos(), "a generic that converts text, given " + name}, true
+		}
+	}
+	return hit{}, false
+}
+
+// typeParamsOf are the type parameters of a generic function or type.
+func typeParamsOf(obj types.Object) *types.TypeParamList {
+	if obj == nil {
+		return nil
+	}
+	switch t := types.Unalias(obj.Type()).(type) {
+	case *types.Signature:
+		return t.TypeParams()
+	case *types.Named:
+		return t.TypeParams()
+	}
+	return nil
 }
 
 // checkEmptyTable refuses a loop over a table with no cases: a literal with no elements, or a variable that
