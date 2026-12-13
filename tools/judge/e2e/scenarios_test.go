@@ -17,6 +17,46 @@ func commitAll(t *testing.T, repo, message string) {
 	git(t, repo, "commit", "-q", "-m", message)
 }
 
+// pinnedMakefile is the lite fixture's Makefile with tools made from a pin and a web lock: fetched only with the
+// network, and only when the lock's package matches the integrity the lock records for it.
+const pinnedMakefile = "KEY := $(shell cat tools/pin web/package-lock.json | cksum | cut -d' ' -f1)\n" +
+	"tools: bin/tools/stamp-$(KEY)\n" +
+	"bin/tools/stamp-$(KEY):\n" +
+	"\t@sh scripts/fetch.sh $@\n" +
+	"warm: tools\n" +
+	"\t@mkdir -p \"$$GOCACHE\" && echo seeded > \"$$GOCACHE/seed\"\n" +
+	"gates:\n" +
+	"\t@echo first second\n" +
+	"first: tools\n" +
+	"\t@sh scripts/first.sh\n" +
+	"second: tools\n" +
+	"\t@sh scripts/second.sh\n" +
+	"check: tools\n" +
+	"\t@sh scripts/gate.sh\n"
+
+// fetchScript stands for a download: it needs an interface besides the loopback one.
+const fetchScript = "set -e\n" +
+	"[ \"$(grep -c : /proc/net/dev)\" -gt 1 ] || { echo 'tools: no network to fetch the pinned tools' >&2; exit 1; }\n" +
+	"set -- \"$1\" $(cat web/package-lock.json)\n" +
+	"[ \"$3\" = \"sum-$2\" ] || { echo 'tools: web/package-lock.json: a package does not match its integrity' >&2; exit 1; }\n" +
+	"mkdir -p bin/tools/bin && printf 'true\\n' > bin/tools/bin/checker && touch \"$1\"\n"
+
+// pinChanges are changes of what the tools are made from: the change's own run needs the tools of its own pins and
+// lock, which only the network brings.
+func pinChanges() []scenario {
+	base := map[string]*string{"Makefile": text(pinnedMakefile), "scripts/fetch.sh": text(fetchScript), "tools/pin": text("1\n"),
+		"web/package-lock.json": text("1 sum-1\n"),
+		"quality/rules.json": text(strings.Replace(fixtureRules, `"Makefile",`, `"Makefile",
+    "web/package-lock.json",`, 1))}
+	return []scenario{
+		{name: "pins/a tool bump", base: base, files: map[string]string{"tools/pin": "2\n"}, code: 3, wants: []string{ownerNeeded, "| tools/pin"}},
+		{name: "pins/a web package bump", base: base, files: map[string]string{"web/package-lock.json": "2 sum-2\n"}, code: 3,
+			wants: []string{ownerNeeded, "| web/package-lock.json"}},
+		{name: "pins/a tampered lock", base: base, files: map[string]string{"web/package-lock.json": "2 sum-3\n"}, code: 1,
+			wants: []string{"does not match its integrity"}, nots: []string{ownerNeeded}},
+	}
+}
+
 func protectedPaths() []scenario {
 	return []scenario{
 		{name: "protected", files: map[string]string{".launchway/p.yaml": "image: b\n", "app.txt": "two\n"}, code: 3,

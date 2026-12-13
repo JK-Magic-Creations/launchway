@@ -317,3 +317,19 @@ func TestAFailingGitCommand(t *testing.T) {
 		t.Fatal("a directory that is no repository opened")
 	}
 }
+
+// A repository is known by the root commits of a revision's history: the one commit with no parent here, whichever
+// revision of it is asked about.
+func TestRootsAreTheCommitsWithNoParent(t *testing.T) {
+	r, dir, base, head := open(t)
+	want := strings.TrimSpace(git(t, dir, "rev-list", "--max-parents=0", "HEAD"))
+	for _, rev := range []string{base, head} {
+		roots, err := r.Roots(t.Context(), rev)
+		if err != nil || !slices.Equal(roots, []string{want}) {
+			t.Fatalf("roots of %s: %q %v, want %q", rev, roots, err, want)
+		}
+	}
+	if _, err := r.Roots(t.Context(), "refs/heads/none"); err == nil {
+		t.Fatal("the roots of a revision that is not there")
+	}
+}

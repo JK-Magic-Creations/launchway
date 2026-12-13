@@ -20,6 +20,7 @@ type runSpec struct {
 	entries   []export.Entry
 	gates     []string
 	own       bool
+	tools     string // the tool store of the run: main's when ""
 	expected  []gate.Expected
 	reference string
 }
@@ -44,9 +45,13 @@ func needsDatabase(entries []export.Entry) bool {
 // the first one that changed something the judge trusts. A run whose tree has database tests gets a server of its
 // own, stopped when the run ends.
 func (j *judgement) runGates(ctx context.Context, s runSpec) (results []gate.Result, err error) {
+	tools := s.tools
+	if tools == "" {
+		tools = j.setup.store
+	}
 	r := &gate.Runner{
 		Sandbox: j.sb, Tree: j.tree(s.entries), ModFiles: j.tree(j.modFiles()), Work: j.work,
-		Layout: gate.Layout{GoRoot: j.setup.goroot, Tools: j.setup.store, BuildWarm: j.setup.warm, Modules: j.setup.modules,
+		Layout: gate.Layout{GoRoot: j.setup.goroot, Tools: tools, BuildWarm: j.setup.warm, Modules: j.setup.modules,
 			Objects: j.repo.Objects(), Proxy: j.c.Proxy, NetworkEnv: j.c.NetworkEnv, Limits: j.c.GateLimits},
 		Env: []string{"JUDGE_COMMIT=" + j.head}, Expected: s.expected, Reference: s.reference, OwnTools: s.own, After: j.after,
 	}
@@ -161,15 +166,24 @@ func (j *judgement) ownRun(ctx context.Context) error {
 	if !j.bootstrap && (len(j.changed) == 0 || j.outcome.FailKind == verdict.Integrity) {
 		return nil
 	}
-	gates := j.setup.gates
+	gates, store := j.setup.gates, j.setup.store
 	if !j.bootstrap {
 		var err error
-		if gates, err = j.trusted(j.tree(j.headAll)).Gates(ctx, j.setup.store, false); err != nil {
+		if store, err = j.ownTools(ctx); err != nil {
+			if step, ok := errors.AsType[*gate.StepError](err); ok {
+				j.o.say("the change's own tools could not be made:")
+				j.o.lines(tail(step.Output, 40))
+				j.outcome.Own = verdict.OwnFail
+				return nil
+			}
+			return err
+		}
+		if gates, err = j.trusted(j.tree(j.headAll)).Gates(ctx, store, false); err != nil {
 			return err
 		}
 	}
 	j.o.say("the change's own gates (information, but they must pass too):")
-	results, err := j.runGates(ctx, runSpec{entries: j.headAll, gates: gates, own: true})
+	results, err := j.runGates(ctx, runSpec{entries: j.headAll, gates: gates, own: true, tools: store})
 	if err != nil {
 		return err
 	}

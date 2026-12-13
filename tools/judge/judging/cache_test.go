@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -149,8 +150,8 @@ func TestTheToolModulesAreTheRunsOwn(t *testing.T) {
 func TestTwoRepositoriesShareNoCache(t *testing.T) {
 	testlib.NeedTool(t, "make")
 	cache := newCache(t)
-	for range 2 {
-		repo := fixture(t, nil)
+	for i := range 2 {
+		repo := fixture(t, map[string]string{"app.txt": strconv.Itoa(i) + "\n"})
 		commit(t, repo, map[string]string{"app.txt": "two\n"})
 		if status, out, _ := judgeWith(t, repo, cache); status != 0 {
 			t.Fatalf("status %d, want 0:\n%s", status, out)
@@ -213,5 +214,59 @@ func TestEverySandboxWritesOnlyInTheScratchDirectory(t *testing.T) {
 	}
 	if left, err := os.ReadDir(scratch); err != nil || len(left) != 0 {
 		t.Errorf("the scratch directory holds %d entries after the judge: %v", len(left), err)
+	}
+}
+
+// steps are the trusted steps that built a store (make tools or make warm) among specs.
+func storeBuilds(specs []sandbox.Spec) int {
+	n := 0
+	for _, s := range specs {
+		if s.Program == "make" && (slices.Contains(s.Args, "tools") || slices.Contains(s.Args, "warm")) && !slices.Contains(s.Args, "-n") {
+			n++
+		}
+	}
+	return n
+}
+
+// What the judge keeps for later runs belongs to the repository, whatever checkout of it is judged: a clone in another
+// directory, or the same one moved, uses the stores already made.
+func TestTheKeptStoresFollowTheRepositoryNotItsPath(t *testing.T) {
+	testlib.NeedTool(t, "make")
+	cache := newCache(t)
+	repo := fixture(t, nil)
+	commit(t, repo, map[string]string{"app.txt": "two\n"})
+	if status, out, specs := judgeWith(t, repo, cache); status != 0 || storeBuilds(specs) != 2 {
+		t.Fatalf("status %d with %d store builds, want 0 with 2:\n%s", status, storeBuilds(specs), out)
+	}
+	moved := filepath.Join(t.TempDir(), "elsewhere")
+	if err := os.Rename(repo, moved); err != nil {
+		t.Fatal(err)
+	}
+	status, out, specs := judgeWith(t, moved, cache)
+	if status != 0 || storeBuilds(specs) != 0 {
+		t.Fatalf("the moved checkout: status %d with %d store builds, want 0 with none:\n%s", status, storeBuilds(specs), out)
+	}
+	if repos, err := os.ReadDir(filepath.Join(cache, "repos")); err != nil || len(repos) != 1 {
+		t.Fatalf("got %d directories of repositories, want 1: %v", len(repos), err)
+	}
+}
+
+// The gate tools are built from the kernel's packages too: a base whose kernel changed gets a new store.
+func TestAToolStoreIsKeyedByTheKernel(t *testing.T) {
+	testlib.NeedTool(t, "make")
+	cache := newCache(t)
+	repo := fixture(t, map[string]string{"kernel/k.go": "package kernel\n"})
+	for i, src := range []string{"", "package kernel\n\nconst K = 2\n"} {
+		if src != "" {
+			commit(t, repo, map[string]string{"kernel/k.go": src})
+			git(t, repo, "branch", "-f", "main", "HEAD")
+		}
+		if status, out, _ := judgeWith(t, repo, cache); status != 0 {
+			t.Fatalf("run %d: status %d, want 0:\n%s", i, status, out)
+		}
+	}
+	stores, err := filepath.Glob(filepath.Join(cache, "repos", "*", "tools", "*"))
+	if err != nil || len(stores) != 2 {
+		t.Fatalf("got the tool stores %q, want one for each kernel: %v", stores, err)
 	}
 }

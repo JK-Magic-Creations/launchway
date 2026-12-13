@@ -107,11 +107,17 @@ func (j *judgement) toolchain(ctx context.Context) error {
 	return toolchain.Check(j.setup.goroot, j.setup.pin)
 }
 
-// cacheKey names a directory of the cache by the release and the objects the rules revision has at the paths.
-func (j *judgement) cacheKey(ctx context.Context, paths ...string) (string, error) {
+// toolInputs are what `make tools` builds the tool store from: the Makefile and its scripts, the pins and the gate
+// tools' sources with the kernel packages they import, the module files and the web packages' lock.
+func toolInputs() []string {
+	return []string{"Makefile", "scripts", "tools", "kernel", "go.mod", "go.sum", "web/package.json", "web/package-lock.json"}
+}
+
+// cacheKey names a directory of the cache by the release and the objects the revision has at the paths.
+func (j *judgement) cacheKey(ctx context.Context, rev string, paths ...string) (string, error) {
 	parts := []string{j.setup.pin.Release, j.setup.pin.Tree}
 	for _, p := range paths {
-		id, ok, err := j.repo.Object(ctx, j.rulesrev, p)
+		id, ok, err := j.repo.Object(ctx, rev, p)
 		if err != nil {
 			return "", err
 		}
@@ -158,20 +164,18 @@ func cached(dir string, build func(tmp string) error) error {
 var ErrCacheChanged = errors.New("a directory of the judge's cache changed since it was made")
 
 // kept is where the judge keeps what its trusted steps make, for later runs: a directory per repository, so that no
-// repository's steps make what another's runs trust. In the bootstrap the change's own Makefile runs those steps, so
+// repository's steps make what another's runs trust. A repository is known by the root commits of the base's history,
+// so every checkout of it, wherever it is, shares one. In the bootstrap the change's own Makefile runs those steps, so
 // what they make is the run's alone and goes with its state.
-func (j *judgement) kept() (string, error) {
+func (j *judgement) kept(ctx context.Context) (string, error) {
 	if j.bootstrap {
 		return filepath.Join(j.state, "kept"), nil
 	}
-	dir, err := filepath.Abs(j.c.Dir)
+	roots, err := j.repo.Roots(ctx, j.rulesrev)
 	if err != nil {
 		return "", err
 	}
-	if dir, err = filepath.EvalSymlinks(dir); err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256([]byte(dir))
+	sum := sha256.Sum256([]byte(strings.Join(roots, "\n")))
 	return filepath.Join(j.c.Cache, "repos", hex.EncodeToString(sum[:16])), nil
 }
 
@@ -229,7 +233,7 @@ func cachedTree(dir, scratch string, build func(tree string) error) (string, err
 // the proxy and are checked against go.sum, or the checksum database, as they are extracted.
 func (j *judgement) trustedSteps(ctx context.Context) error {
 	t := j.trusted(j.tree(j.revAll(j.rulesrev)))
-	kept, err := j.kept()
+	kept, err := j.kept(ctx)
 	if err != nil {
 		return err
 	}
@@ -237,7 +241,7 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 	if err = os.Mkdir(toolsMods, 0o700); err != nil {
 		return err
 	}
-	key, err := j.cacheKey(ctx, "Makefile", "scripts", "tools", "go.mod", "go.sum", "web/package.json", "web/package-lock.json")
+	key, err := j.cacheKey(ctx, j.rulesrev, toolInputs()...)
 	if err != nil {
 		return err
 	}
@@ -252,7 +256,7 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 	if j.setup.gates, err = t.Gates(ctx, j.setup.store, false); err != nil {
 		return err
 	}
-	warmKey, err := j.cacheKey(ctx, "Makefile", "go.mod", "go.sum")
+	warmKey, err := j.cacheKey(ctx, j.rulesrev, "Makefile", "go.mod", "go.sum")
 	if err != nil {
 		return err
 	}
@@ -268,6 +272,30 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 		return err
 	}
 	return t.Modules(ctx, j.tree(j.modFiles()), j.setup.modules)
+}
+
+// ownTools is the tool store of the change's own run. A change that builds its tools from the same files as main
+// uses main's store. One that pins other tools or locks other packages gets a store of its own, built as main's is: by
+// the change's `make tools`, in a sandbox with the network, which fetches what the change's pins and lock name and
+// checks it by content against them (go.sum and the checksum database, the lock's hashes). That store is the run's
+// alone, under its scratch directory with a module cache of its own; it is never kept, and never mixed with main's.
+func (j *judgement) ownTools(ctx context.Context) (string, error) {
+	mainKey, err := j.cacheKey(ctx, j.rulesrev, toolInputs()...)
+	if err != nil {
+		return "", err
+	}
+	ownKey, err := j.cacheKey(ctx, j.head, toolInputs()...)
+	if err != nil || ownKey == mainKey {
+		return j.setup.store, err
+	}
+	j.o.say("the change's own tools, from its own pins and lock (a sandboxed step with the network, for this run alone)")
+	store, mods := filepath.Join(j.scratch, "own-tools"), filepath.Join(j.scratch, "own-tools-gomod")
+	for _, d := range []string{store, mods} {
+		if err = os.Mkdir(d, 0o700); err != nil {
+			return "", err
+		}
+	}
+	return store, j.trusted(j.tree(j.headAll)).Tools(ctx, store, mods)
 }
 
 // revAll is every file of a revision.

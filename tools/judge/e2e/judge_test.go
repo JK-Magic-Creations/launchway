@@ -45,7 +45,7 @@ func extended() string {
 // TestJudge runs every scenario of the lite fixture, side by side, against one build of the judge.
 func TestJudge(t *testing.T) {
 	j := build(t)
-	all := [][]scenario{basics(), ownGateFiles(), refusals(), protectedPaths(), duringTheRun(), leftovers(t), despiteEdges(), probes(t), hostile()}
+	all := [][]scenario{basics(), ownGateFiles(), refusals(), protectedPaths(), pinChanges(), duringTheRun(), leftovers(t), despiteEdges(), probes(t), hostile()}
 	for _, group := range all {
 		for _, s := range group {
 			t.Run(s.name, func(t *testing.T) {

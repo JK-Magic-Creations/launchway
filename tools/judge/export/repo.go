@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -84,6 +85,17 @@ func (r *Repo) Object(ctx context.Context, rev, path string) (string, bool, erro
 		return "", false, nil
 	}
 	return strings.TrimSpace(string(out)), err == nil, err
+}
+
+// Roots are the commits with no parent that rev descends from, sorted: what identifies the repository's history.
+func (r *Repo) Roots(ctx context.Context, rev string) ([]string, error) {
+	out, _, err := r.do(ctx, nil, "rev-list", "--max-parents=0", rev)
+	if err != nil {
+		return nil, err
+	}
+	roots := strings.Fields(string(out))
+	slices.Sort(roots)
+	return roots, nil
 }
 
 // Diff is the full diff of the paths between two revisions: renames found, every byte as text, no external program, no

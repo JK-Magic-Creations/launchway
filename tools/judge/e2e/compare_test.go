@@ -51,7 +51,7 @@ func sameAndDiffering() map[string]scenario {
 // sameScenarios are the scenarios both judges must end with the same status.
 func sameScenarios() map[string]scenario {
 	same := map[string]scenario{}
-	for _, group := range [][]scenario{basics(), ownGateFiles(), protectedPaths(), despiteEdges(), hostile()} {
+	for _, group := range [][]scenario{basics(), ownGateFiles(), protectedPaths(), pinChanges(), despiteEdges(), hostile()} {
 		for _, s := range group {
 			same[s.name] = s
 		}
