@@ -363,6 +363,13 @@ var importFixtures = []treeFixture{
 		"kernel/a/a.go": "package a\n", "kernel/a/a_test.go": imports(fx + "/internal/testlib"),
 		"internal/testlib/t.go": "package testlib\n"},
 		""},
+	{"product imports the helper that says who is acting", map[string]string{
+		"kernel/a/a.go": imports(fx + "/internal/testlib/actortest"), "internal/testlib/actortest/a.go": "package actortest\n"},
+		"test helpers are for test files only"},
+	{"a test imports the helper that says who is acting", map[string]string{
+		"kernel/a/a.go": "package a\n", "kernel/a/a_test.go": imports(fx + "/internal/testlib/actortest"),
+		"internal/testlib/actortest/a.go": "package actortest\n"},
+		""},
 }
 
 var fixtureRules = ruleFile{CoverageFloor: 80, Licenses: []string{"MIT"}, Layers: []string{"kernel", "modules", "cmd", "tools", "internal/testlib"}}

@@ -190,7 +190,7 @@ func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 		"tenancy-admin":      {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "internal/testlib", "internal/testlib/wall", "internal/testlib/wall/example"},
 		"global-work":        {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "internal/testlib", "internal/testlib/wall"},
 		"scope-from-context": {"kernel/tenancy", "internal/testlib"},
-		"actor-context":      {"kernel/jobs/operate"},
+		"actor-context":      {"kernel/jobs/operate", "internal/testlib/actortest"},
 		"records-kinds":      {"kernel/records"},
 	}
 	seen := 0

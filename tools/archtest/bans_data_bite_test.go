@@ -327,6 +327,7 @@ var recordsFixtures = []dataFixture{
 	tf("the records part says who is acting", "kernel/records/a.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "actor-context", entryFixture),
 	tf("the request path, which has no home yet", "kernel/api/a.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "actor-context", entryFixture),
 	tf("the jobs server says a job is acting", "kernel/jobs/operate/a.go", stamps("entry.WithCall(entry.WithActor(ctx, entry.Actor{}), entry.Call{})"), "", entryFixture),
+	tf("the test helper says who is acting", "internal/testlib/actortest/a.go", stamps("entry.WithCall(entry.WithActor(ctx, entry.Actor{}), entry.Call{})"), "", entryFixture),
 	tf("a test of the records part says who is acting", "kernel/records/a_test.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "", entryFixture),
 	tf("a test of the entry package says which request is served", "kernel/records/entry/a_test.go", stamps("entry.WithCall(ctx, entry.Call{})"), "", entryFixture),
 	tf("a test of the tenancy part says who is acting", "kernel/tenancy/a_test.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "", entryFixture),
