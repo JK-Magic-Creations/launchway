@@ -327,46 +327,54 @@ func TestRunnerStopsAtTheFirstTouch(t *testing.T) {
 // The directories of the source that a gate's work writes into (gate.SourceWrites) are a fresh copy for each gate and
 // each trusted step, over the export; the rest of the source stays read-only. What a gate wrote there at a protected
 // path is found after it, and what it wrote elsewhere in the copy is its own.
-func TestAGateWritesOnlyItsCopyOfTheWritableDirectories(t *testing.T) {
-	if got := gate.SourceWrites(); !slices.Equal(got, []string{"web"}) {
-		t.Fatalf("the writable directories of the source are %q; a change of the list is reviewed here", got)
-	}
-	tree := files()
-	tree["web/package.json"], tree["web/gates/format.ts"], tree["web/src/app.ts"] = "{}\n", "x\n", "y\n"
-	upper := func(spec sandbox.Spec) string {
-		for _, o := range spec.Overlays {
-			if o.Target == gate.SourceDir+"/web" {
-				return o.Upper
-			}
+// webUpper is the upper directory of the copy of web/ that spec has, or "".
+func webUpper(spec sandbox.Spec) string {
+	for _, o := range spec.Overlays {
+		if o.Target == gate.SourceDir+"/web" {
+			return o.Upper
 		}
-		return ""
 	}
-	writes := map[string]string{
-		"first":  "node_modules",
-		"second": "src/api/contract.gen.ts",
-		"third":  "gates/format.ts",
-		"fourth": "public/",
-	}
-	f := &fake{act: func(spec sandbox.Spec, _ func(string) string) (sandbox.Result, error) {
-		dir := upper(spec)
+	return ""
+}
+
+// writeInWeb is a gate that writes, in its copy of web/, the path that writes names for it (a directory made empty
+// when the path ends in a slash), and fails when it has no copy.
+func writeInWeb(writes map[string]string) func(sandbox.Spec, func(string) string) (sandbox.Result, error) {
+	return func(spec sandbox.Spec, _ func(string) string) (sandbox.Result, error) {
+		dir := webUpper(spec)
 		if !isMake(spec) {
 			return sandbox.Result{}, nil
 		}
 		if dir == "" {
 			return sandbox.Result{ExitCode: 1, Stderr: []byte("no copy of web")}, nil
 		}
-		if name := spec.Args[len(spec.Args)-1]; isMake(spec) && writes[name] != "" {
-			p := filepath.Join(dir, filepath.FromSlash(writes[name]))
-			if strings.HasSuffix(writes[name], "/") { // a protected directory made empty
-				return sandbox.Result{}, os.Mkdir(p, 0o750)
-			}
-			if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-				return sandbox.Result{}, err
-			}
-			return sandbox.Result{}, os.WriteFile(p, []byte("written\n"), 0o600)
+		w := writes[spec.Args[len(spec.Args)-1]]
+		if w == "" {
+			return sandbox.Result{}, nil
 		}
-		return sandbox.Result{}, nil
-	}}
+		p := filepath.Join(dir, filepath.FromSlash(w))
+		if strings.HasSuffix(w, "/") {
+			return sandbox.Result{}, os.Mkdir(p, 0o750)
+		}
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			return sandbox.Result{}, err
+		}
+		return sandbox.Result{}, os.WriteFile(p, []byte("written\n"), 0o600)
+	}
+}
+
+func TestAGateWritesOnlyItsCopyOfTheWritableDirectories(t *testing.T) {
+	if got := gate.SourceWrites(); !slices.Equal(got, []string{"web"}) {
+		t.Fatalf("the writable directories of the source are %q; a change of the list is reviewed here", got)
+	}
+	tree := files()
+	tree["web/package.json"], tree["web/gates/format.ts"], tree["web/src/app.ts"] = "{}\n", "x\n", "y\n"
+	f := &fake{act: writeInWeb(map[string]string{
+		"first":  "node_modules",
+		"second": "src/api/contract.gen.ts",
+		"third":  "gates/format.ts",
+		"fourth": "public/",
+	})}
 	r := runner(t, f)
 	r.Tree = func(_ context.Context, dir string) error { return writeFiles(dir, tree) }
 	r.Protected = append(protected(), "web/package.json", "web/gates/", "web/public/")
@@ -387,7 +395,7 @@ func TestAGateWritesOnlyItsCopyOfTheWritableDirectories(t *testing.T) {
 		t.Fatalf("an emptied protected directory: %+v %v", results, err)
 	}
 	for _, s := range f.specs {
-		if dir := upper(s); dir == "" && s.Program == "make" {
+		if dir := webUpper(s); dir == "" && s.Program == "make" {
 			t.Errorf("%v ran with no copy of web", s.Args)
 		}
 	}
@@ -395,6 +403,34 @@ func TestAGateWritesOnlyItsCopyOfTheWritableDirectories(t *testing.T) {
 	f.specs = nil
 	if err := tr.Tools(t.Context(), t.TempDir(), t.TempDir()); err != nil {
 		t.Fatalf("a trusted step with no copy of web: %v", err)
+	}
+}
+
+// The web packages of the tool store are a fresh writable copy for each gate (vite writes its temporary files beside
+// them); the rest of the store stays read-only, and a store with no web packages gets no copy.
+func TestAGateHasAWritableCopyOfTheWebPackages(t *testing.T) {
+	f := &fake{}
+	r := runner(t, f)
+	if _, err := r.Run(t.Context(), []string{"first"}); err != nil {
+		t.Fatal(err)
+	}
+	packages := filepath.Join(r.Layout.Tools, "web", "node_modules")
+	if err := os.MkdirAll(packages, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Run(t.Context(), []string{"second"}); err != nil {
+		t.Fatal(err)
+	}
+	var copies []string
+	for _, s := range f.specs {
+		for _, o := range s.Overlays {
+			if o.Target == gate.SourceDir+"/bin/tools/web/node_modules" && o.Lower == packages {
+				copies = append(copies, s.Args[len(s.Args)-1])
+			}
+		}
+	}
+	if !slices.Equal(copies, []string{"second"}) {
+		t.Fatalf("the gates with a copy of the web packages: %q, want only the one whose store has them", copies)
 	}
 }
 

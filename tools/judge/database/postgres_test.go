@@ -204,8 +204,8 @@ func TestAServerPastALimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		if err := stop(t.Context()); err != nil {
+	defer func() { // the stop may report the limit again
+		if err := stop(t.Context()); err != nil && !errors.Is(err, database.ErrServerLimit) {
 			t.Error(err)
 		}
 	}()

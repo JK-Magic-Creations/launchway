@@ -59,7 +59,7 @@ func (t Trusted) step(ctx context.Context, program string, args []string, networ
 	if err != nil {
 		return sandbox.Result{}, err
 	}
-	if err := t.Tree(ctx, d.src); err != nil {
+	if err = t.Tree(ctx, d.src); err != nil {
 		return sandbox.Result{}, err
 	}
 	copies, err := sourceCopies(d)

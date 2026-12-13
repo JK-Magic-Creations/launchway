@@ -211,6 +211,22 @@ func writtenIn(upper, prefix string, isProtected func(string) bool) (found strin
 	return found
 }
 
+// webPackages is a fresh writable copy of the web packages of the tool store, when it has them: vite writes its
+// temporary files beside the packages it runs from. The rest of the store stays read-only (a gate runs gate tools after
+// the change's code). What a gate writes in the copy is its own and is thrown away with it.
+func webPackages(d dirs, tools string) ([]sandbox.Overlay, error) {
+	lower := filepath.Join(tools, "web", "node_modules")
+	info, err := os.Lstat(lower)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir() {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	o, err := overlay(d.root, "web-packages", lower, SourceDir+"/bin/tools/web/node_modules")
+	return []sandbox.Overlay{o}, err
+}
+
 // Gate runs one gate and the checks after it.
 func (r *Runner) Gate(ctx context.Context, name string) (res Result, err error) {
 	d, err := r.newDirs(name)
@@ -274,7 +290,9 @@ func (r *Runner) gateSpec(d dirs, name string) (sandbox.Spec, sandbox.Overlay, e
 	spec.Overlays = append([]sandbox.Overlay{build, mods}, copies...)
 	if !r.OwnTools {
 		spec.Mounts = append(spec.Mounts, sandbox.Mount{Source: r.Layout.Tools, Target: SourceDir + "/bin/tools", Access: sandbox.ReadOnly})
-		return spec, mods, nil
+		packages, packagesErr := webPackages(d, r.Layout.Tools)
+		spec.Overlays = append(spec.Overlays, packages...)
+		return spec, mods, packagesErr
 	}
 	tools, err := overlay(d.root, "tools", r.Layout.Tools, SourceDir+"/bin/tools")
 	spec.Overlays = append(spec.Overlays, tools)

@@ -88,9 +88,9 @@ func link(view string, spec sandbox.Spec) error {
 			return err
 		}
 		if p.lower != "" {
-			real, realErr := filepath.EvalSymlinks(at)
+			resolved, resolvedErr := filepath.EvalSymlinks(at)
 			lower, lowerErr := filepath.EvalSymlinks(p.lower)
-			if realErr == nil && lowerErr == nil && real == lower {
+			if resolvedErr == nil && lowerErr == nil && resolved == lower {
 				continue
 			}
 		}
