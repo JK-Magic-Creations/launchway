@@ -181,6 +181,16 @@ func Paginate[T any](p PageRequest, rows []T, position func(T) []string) ([]T, *
 	return page, &token, nil
 }
 
+// Next makes the cursor of the next page from the position after the last row the page read, for a list whose page may end before
+// it is full (one that bounds how many rows a page looks at, not only how many it holds). Paginate does this for the usual list.
+func (p PageRequest) Next(position []string) (*string, error) {
+	token, err := p.codec.Encode(p.scope, position)
+	if err != nil {
+		return nil, internal().WithCause(err)
+	}
+	return &token, nil
+}
+
 // filterOf is the text a cursor binds the filters to: every query parameter except the paging ones, sorted.
 func filterOf(query map[string]string) string {
 	var parts []string

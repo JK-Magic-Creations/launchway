@@ -18,6 +18,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
@@ -354,6 +355,18 @@ func everyPause(p wait.Pacer) func(ctx context.Context, d time.Duration) error {
 // globalKind is the kind of the entry of the installation's trail for the global operation id: "api." and the id in lower-case
 // words joined by underscores (createThing is api.create_thing). The lint holds an id to lower-case letters and digits with
 // capitals between words, so the kind is always in the grammar of a kind.
+// GlobalKinds are the kinds of entry of the installation's trail that the routes of the contract write: one for each global route
+// that changes something, named after its operation, with its summary.
+func GlobalKinds(doc *contract.Document) []tenancy.TrailKind {
+	var out []tenancy.TrailKind
+	for _, op := range doc.Operations() {
+		if op.Scope == "global" && !op.Safe() {
+			out = append(out, tenancy.TrailKind{Kind: globalKind(op.ID), Explain: "An operator called " + op.ID + ": " + op.Summary + "."})
+		}
+	}
+	return out
+}
+
 func globalKind(id string) string {
 	var b strings.Builder
 	b.WriteString("api.")

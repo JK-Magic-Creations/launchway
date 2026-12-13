@@ -22,6 +22,9 @@ const (
 	KindDenied entry.Kind = "api.denied"
 	// KindDeniedCount is the number of denials of one caller and operation in one window that were not recorded one by one.
 	KindDeniedCount entry.Kind = "api.denied_count"
+	// KindRead is one read of an operation whose reads are recorded (x-launchway-recorded-read): the Organization's trail, or the
+	// private fields of one of its entries.
+	KindRead entry.Kind = "api.read"
 )
 
 // Kinds are the kinds of entry the API part declares.
@@ -31,6 +34,7 @@ func Kinds() []entry.Spec {
 		{Kind: KindDeniedCount, Explain: "A caller was refused an operation more times in one minute than are recorded one by one.", Fields: []entry.Field{
 			{Name: "count", Type: entry.FieldInt}, {Name: "from", Type: entry.FieldTime}, {Name: "until", Type: entry.FieldTime},
 		}},
+		{Kind: KindRead, Explain: "A caller read records of the Organization whose reading is itself recorded, such as its audit trail."},
 	}
 }
 

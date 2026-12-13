@@ -74,7 +74,23 @@ func (p *pipe) execute(ctx context.Context) *response {
 		// lock timeout (unavailable, retry); it is never reported as an answer about the key, which cannot be known.
 		return p.s.problem(p.rq, asProblem(err, true))
 	}
+	if p.rt.op.RecordedRead {
+		if err = p.recordRead(ctx, call); err != nil {
+			return p.s.problem(p.rq, asProblem(err, true))
+		}
+	}
 	return out
+}
+
+// recordRead writes the entry of a recorded read, after the read and before its answer is sent, in a transaction of its own (the
+// read's was read-only). When the entry cannot be written the caller is not answered with what was read: a read the trail does
+// not show is not served.
+func (p *pipe) recordRead(ctx context.Context, call *Call) error {
+	target := call.read
+	if target.ID == uuid.Nil {
+		target = entry.TargetOfCall(p.org.ID())
+	}
+	return door.Record(ctx, p.scope, p.s.cfg.Recorder, *p.caller(), entry.Entry{Kind: KindRead, Target: target})
 }
 
 // invoke calls the handler and makes the answer from what it returned.
