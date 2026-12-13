@@ -26,7 +26,7 @@ The operations are in `kernel/records/trail/contract.yaml`, merged into `api/ope
 | `getInstallationTrailEntry` | `GET /v1/installation/trail/{entry}` | `cell.read`, and the caller is an operator | `trail.read` in the installation's trail | `forbidden`, `not_found`, `trail_archived` |
 | `listInstallationTrailKinds` | `GET /v1/installation/trail-kinds` | `cell.read`, and the caller is an operator | No | `forbidden` |
 
-A recorded read is written in the read's own transaction. **Windowed**: the first 20 reads of a caller and operation in a minute are entries `api.read`; the rest of the minute is one entry `api.read_count` with `count`, `from` and `until`, written when the caller's next minute begins, once a minute, or when the server stops. **Each**: every read is an entry. The facts of `api.read` are what was searched: `filter_kind`, `filter_actor`, `filter_target` or `filter_request`, `from`, `until` and `limit`.
+A recorded read is written in the read's own transaction. **Windowed**: the first 20 reads of a caller and operation in a minute are entries `api.read`; the rest of the minute is one entry `api.read_count` with `count`, `from` and `until`, written when the caller's next minute begins, once a minute, or when the server stops. **Each**: every read is an entry. The facts of `api.read` are what was searched, in ids and declared values only: `filter_kind` (a declared kind), `filter_actor`, `filter_target` or `filter_request` (ids), `from`, `until` and `limit`. Nothing a caller wrote is kept.
 
 A caller who lacks the permission in an Organization gets `not_found`, the answer for an Organization that does not exist. A caller who is not an operator gets `forbidden` from the installation's operations, whatever the `Authorizer` says: the tenancy part refuses the read too (`tenancy.ErrNotOperator`). A read that cannot be recorded is not answered.
 
@@ -39,7 +39,7 @@ A caller who lacks the permission in an Organization gets `not_found`, the answe
 | `kind` | both lists | A declared kind (`listAuditKinds`, `listInstallationTrailKinds`); another is `invalid_request` | None |
 | `actor` | `listAuditTrail` | The id of a principal | None |
 | `target` | `listAuditTrail` | The id of the thing an entry is about | None |
-| `request` | `listAuditTrail` | A request id (the `X-Request-Id` of an answer) or a job's id, up to 128 characters | None |
+| `request` | `listAuditTrail` | A request id (the `X-Request-Id` of an answer) or a job's id, a UUID; anything else is `invalid_request` | None |
 | `organization`, `operator` | `listInstallationTrail` | The id of an Organization the work was about; the id of the operator who did it | None |
 | `limit` | both lists | 1 to 200 | 50 |
 | `cursor` | both lists | The `next_cursor` of the page before | None |
@@ -75,19 +75,21 @@ An `InstallationEntry` has `id`, `time`, `recorded_at`, `cell`, `kind`, `actor` 
 
 ## Bounds of a page
 
-| Read | Most rows read by one page | Index | Source |
+| Read | Most rows read by one request | Index | Source |
 |---|---|---|---|
-| The trail | `limit` + 1 | The key `(org_id, id, txn_at)` | `kernel/records/read.go` |
-| One kind, actor or target | `limit` + 1, whatever the value; rows thrown away no more than `limit` + 1 | `record_entries_topic_idx`, `record_entries_actor_ref_idx`, `record_entries_target_id_idx`, each `(org_id, filter, id)`: the statement writes the value as a range of one and orders by the filter first, so no other plan is cheaper | `kernel/records/queries/entries.sql` |
-| One request | 2000 entries (`records.ScanSize`) | The key | `kernel/records/read.go` |
-| The installation's trail | 2000 entries (`tenancy.TrailScanSize`) | The key `(id, txn_at)` | `kernel/tenancy/internal/core/trail.go` |
+| The trail | 4,030: 2000 entries of the stretch, the page of them, and one more for each month looked in | The key `(org_id, id, txn_at)` | `kernel/records/read.go` |
+| One kind, actor or target | 4,030, whatever the value, the window and the statistics | `record_entries_topic_idx`, `record_entries_actor_ref_idx`, `record_entries_target_id_idx`, each `(org_id, filter, id)` | `kernel/records/queries/entries.sql` |
+| One request | 4,030 | The key | `kernel/records/read.go` |
+| The installation's trail | 2000 entries of the key (`tenancy.TrailScanSize`) | The key `(id, txn_at)` | `kernel/tenancy/internal/core/trail.go` |
 | One entry, its private fields | One row, in the months the id allows | The key | `kernel/records/read.go`, `kernel/records/private.go` |
 
-A page of a request, or of the installation's trail, may hold fewer entries than `limit`, or none, and still carry a `next_cursor`. A search whose window ends inside a month also passes over that month's entries of the filter after its end.
+Each page of a search reads a stretch of at most 2000 entries (`records.ScanSize`) of one index, between the cursor's position and the lowest id the window allows, then the page of that stretch in the window. The planner is held to the indexes for those two statements, so the bound does not depend on statistics or on the plan. A page may hold fewer entries than `limit`, or none, and still carry a `next_cursor`; the next page always starts below the last, so paging always ends: at most one request per 2000 entries of the filter between the window's start less a day and its end plus a day, one per page of what it finds, and one more.
 
 ## Boundaries
 
 - An entry of a transaction that commits after a page was read, with an id older than that page's position, is not in the paging that read it; a new first page shows it.
 - An entry is read by its id in the months its id allows; an entry written by a clock more than a day behind can be listed but not read by its id.
+- A window finds an entry whose id was made from a day before its start to a day after its end: an entry of a transaction that ran longer than a day, or of a writer whose clock was more than a day off, may be missed by a window that does not reach its id's time.
+- Each server counts its own first 20 reads of a caller in a minute; a count not yet written is lost if the server stops without writing it.
 - The server signs cursors with one key; changing the key ends every open cursor.
 - `sum` is shown and is not yet a proof: nothing seals the ledger. Every statement also runs under the data layer's statement timeout and the route class's time.
