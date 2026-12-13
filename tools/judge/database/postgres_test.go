@@ -53,26 +53,31 @@ func (f *fake) Run(ctx context.Context, spec sandbox.Spec) (sandbox.Result, erro
 		return sandbox.Result{}, err
 	}
 	if name == "postgres" && len(spec.Args) > 0 && spec.Args[0] == "-D" {
-		if f.serverEnds {
-			return sandbox.Result{ExitCode: 1, Stderr: []byte("FATAL: no shared memory")}, nil
-		}
-		// The server writes its state into postmaster.pid as it starts: first starting, then ready.
-		for _, state := range []string{"starting", "ready"} {
-			if state == "ready" && f.breachAtStart != "" {
-				return sandbox.Result{ExitCode: -1, Breach: f.breachAtStart}, nil
-			}
-			if err := os.WriteFile(filepath.Join(spec.Mounts[0].Source, "postmaster.pid"), []byte("1\n/judge/pgdata\n0\n5432\n/judge/db\n\n0 0\n"+state+"\n"), 0o600); err != nil {
-				return sandbox.Result{}, err
-			}
-		}
-		select {
-		case limit := <-f.breach:
-			return sandbox.Result{ExitCode: -1, Breach: limit}, nil
-		case <-ctx.Done():
-			return sandbox.Result{ExitCode: -1}, ctx.Err()
-		}
+		return f.serve(ctx, spec)
 	}
 	return f.answers[name], nil
+}
+
+// serve is the server program: it starts, then runs until its context ends or the test makes it go past a limit.
+func (f *fake) serve(ctx context.Context, spec sandbox.Spec) (sandbox.Result, error) {
+	if f.serverEnds {
+		return sandbox.Result{ExitCode: 1, Stderr: []byte("FATAL: no shared memory")}, nil
+	}
+	// The server writes its state into postmaster.pid as it starts: first starting, then ready.
+	for _, state := range []string{"starting", "ready"} {
+		if state == "ready" && f.breachAtStart != "" {
+			return sandbox.Result{ExitCode: -1, Breach: f.breachAtStart}, nil
+		}
+		if err := os.WriteFile(filepath.Join(spec.Mounts[0].Source, "postmaster.pid"), []byte("1\n/judge/pgdata\n0\n5432\n/judge/db\n\n0 0\n"+state+"\n"), 0o600); err != nil {
+			return sandbox.Result{}, err
+		}
+	}
+	select {
+	case limit := <-f.breach:
+		return sandbox.Result{ExitCode: -1, Breach: limit}, nil
+	case <-ctx.Done():
+		return sandbox.Result{ExitCode: -1}, ctx.Err()
+	}
 }
 
 func good() *fake {
