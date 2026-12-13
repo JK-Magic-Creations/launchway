@@ -106,18 +106,31 @@ function headers(contract: Obj, response: unknown): Record<string, string> {
   return out;
 }
 
-function example(contract: Obj, response: unknown, status: number): Reply {
+// example is the answer a response declares: its example, or, when it names several, the one named (by default "default").
+// A name the response does not declare is refused, as an undeclared answer is.
+function example(contract: Obj, response: unknown, status: number, name = "default"): Reply {
   const r = component(contract, "responses", response);
   const content = member(r, "content");
   for (const [type, media] of Object.entries(isObj(content) ? content : {})) {
-    return { status, type, body: member(media, "example"), headers: headers(contract, r) };
+    const named = member(media, "examples");
+    if (!isObj(named)) {
+      if (name !== "default") {
+        throw new Error(`the scenario names the example ${name}, which a response with one example does not have`);
+      }
+      return { status, type, body: member(media, "example"), headers: headers(contract, r) };
+    }
+    const chosen = member(named, name);
+    if (!isObj(chosen)) {
+      throw new Error(`the scenario names the example ${name}, which its contract does not declare`);
+    }
+    return { status, type, body: member(chosen, "value"), headers: headers(contract, r) };
   }
   return { status, type: "", body: undefined, headers: headers(contract, r) };
 }
 
-/** What a scenario makes an operation answer instead of its success: a declared status, or an error code the operation
- * declares. A list is answered in turn, and the success after it. */
-type Answer = number | string;
+/** What a scenario makes an operation answer instead of its usual success: a declared status, an error code the operation
+ * declares, or another example its success declares by name. A list is answered in turn, and the success after it. */
+type Answer = number | string | { readonly example: string };
 
 /** A scenario: what operations answer instead of their success. */
 export type Scenario = Readonly<Record<string, Answer | readonly Answer[]>>;
@@ -156,18 +169,21 @@ function refusal(contract: Obj, code: string): Reply {
   return { status, type: "application/problem+json", body, headers: {} };
 }
 
-function success(contract: Obj, route: Route): Reply {
+function success(contract: Obj, route: Route, name = "default"): Reply {
   if (route.id === "getContract") {
     return { status: 200, type: "application/json", body: contract, headers: {} };
   }
   const responses = member(route.op, "responses");
   const status = Object.keys(isObj(responses) ? responses : {}).find((s) => s.startsWith("2")) ?? "200";
-  return example(contract, member(responses, status), Number(status));
+  return example(contract, member(responses, status), Number(status), name);
 }
 
 function answer(contract: Obj, route: Route, a: Answer): Reply {
   if (typeof a === "string") {
     return problem(contract, route, a);
+  }
+  if (typeof a === "object") {
+    return success(contract, route, a.example);
   }
   const declared = member(member(route.op, "responses"), String(a));
   if (declared === undefined) {

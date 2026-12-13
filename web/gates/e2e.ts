@@ -224,8 +224,11 @@ function examples(): {
       (o, k) => (typeof o === "object" && o !== null ? (o as Record<string | number, unknown>)[k] : undefined),
       v,
     );
-  const ok = (p: string, m: string) =>
-    at(c, "paths", p, m, "responses", "200", "content", "application/json", "example");
+  // A response's example, or the one named default when it names several, as the test server answers.
+  const ok = (p: string, m: string) => {
+    const media = at(c, "paths", p, m, "responses", "200", "content", "application/json");
+    return at(media, "example") ?? at(media, "examples", "default", "value");
+  };
   const rpId = at(ok("/v1/access/setup/start", "post"), "rp", "id");
   const user = at(ok("/v1/access/setup/start", "post"), "user", "id");
   const allowed = at(ok("/v1/access/step-up/start", "post"), "options", "allowCredentials", 0, "id");
@@ -994,9 +997,9 @@ async function ceremonies(dist: string): Promise<string[]> {
 }
 
 // refusedScenario proves that the test server refuses to answer what the contract does not declare.
-async function refusedScenario(): Promise<string[]> {
+async function refusedScenario(scenario: Scenario = { getReadiness: "conflict" }): Promise<string[]> {
   try {
-    const s = await serve(fixture("e2e/clean"), { getReadiness: "conflict" });
+    const s = await serve(fixture("e2e/clean"), scenario);
     await s.close();
     return [];
   } catch (err) {
@@ -1057,6 +1060,11 @@ try {
         name: "a scenario the contract does not declare",
         findings: refusedScenario,
         want: /getReadiness answer conflict, which its contract does not declare/,
+      },
+      {
+        name: "a named example of a response that has one example",
+        findings: () => refusedScenario({ getReadiness: { example: "empty" } }),
+        want: /names the example empty, which a response with one example does not have/,
       },
       {
         name: "a change sent without the header against forged requests",
