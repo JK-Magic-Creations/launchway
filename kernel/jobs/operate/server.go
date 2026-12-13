@@ -36,6 +36,10 @@ type Running struct {
 	// await waits for a task for as long as the server lives (the context Start was given), however short the time Stop was
 	// given: a job whose handler was cancelled must still be handed back before Stop returns.
 	await func(*spawn.Task) error
+	// finish is the end of a stop, on the life of the server (the context Start was given), not the stop's: after a deadline, it
+	// waits for the cancelled schedule runs to write that they ended; then for the workers to hand their jobs back; then it takes
+	// this server's row away. Each wait on the database is bounded by handBackTime.
+	finish func(late bool)
 
 	mu    sync.Mutex // guards picks and held and cellTasks
 	picks []uuid.UUID
@@ -122,6 +126,25 @@ func (q *Queue) Start(ctx context.Context) (*Running, error) {
 	work, stopWork := context.WithCancel(ctx)
 	r.stopClaims, r.stopWork = stopClaims, stopWork
 	r.await = func(t *spawn.Task) error { return t.Wait(ctx) }
+	r.finish = func(late bool) {
+		if late {
+			runs, cancel := context.WithTimeout(ctx, handBackTime)
+			for _, t := range r.cellTasks() {
+				if err := t.Wait(runs); err != nil {
+					break
+				}
+			}
+			cancel()
+		}
+		for _, t := range r.tasks {
+			if err := r.await(t); err != nil && !errors.Is(err, context.Canceled) {
+				r.q.obs.Error("stop", err)
+			}
+		}
+		forget, cancel := context.WithTimeout(ctx, handBackTime)
+		defer cancel()
+		r.q.forgetServer(forget)
+	}
 	for range q.cfg.Concurrency {
 		r.tasks = append(r.tasks, spawn.Go(claims, "jobs.worker", func(c context.Context) error { return r.worker(c, ctx, work) }))
 	}
@@ -137,6 +160,10 @@ func (q *Queue) Start(ctx context.Context) (*Running, error) {
 	r.tasks = append(r.tasks, spawn.Go(claims, "jobs.watch", func(c context.Context) error { return r.watch(c, ctx, work) }))
 	return r, nil
 }
+
+// handBackTime bounds what a stop does after its deadline: waiting for the cancelled runs to end and write so, handing back the
+// leases and taking this server's row away.
+const handBackTime = 5 * time.Second
 
 // foldWorkers is how many tasks of one server fold the counts: they take the Organizations that changed in turn. The first
 // baseFoldWorkers always run; the others only while a pass has just found it could not empty the backlog in its budget, so the
@@ -173,8 +200,10 @@ func (r *Running) fold(ctx context.Context, extra bool) error {
 }
 
 // Stop stops the server gracefully: it stops claiming, lets the jobs that are running finish until ctx ends, then cancels
-// those still running (their work is rolled back) and hands their leases back, and lets go of its singletons. It returns when
-// everything has ended; its error is ctx's when the jobs did not finish in time.
+// those still running (their work is rolled back) and hands their leases back, and lets go of its singletons. The hand-back, the
+// record that a cancelled schedule run ended and the removal of this server's row run after ctx has ended, so they run on the life
+// of the server given to Start, bounded by handBackTime. It returns when everything has ended; its error is ctx's when the jobs did
+// not finish in time.
 func (r *Running) Stop(ctx context.Context) error {
 	r.stopClaims()
 	r.mu.Lock()
@@ -200,15 +229,10 @@ func (r *Running) Stop(ctx context.Context) error {
 	if late != nil {
 		r.stopWork()
 	}
-	for _, t := range r.tasks {
-		if err := r.await(t); err != nil && !errors.Is(err, context.Canceled) {
-			r.q.obs.Error("stop", err)
-		}
-	}
-	r.q.forgetServer(ctx)
+	r.finish(late != nil)
 	r.stopWork()
 	if n := r.cellRuns.Load(); n > 0 {
-		// Work of the cell that ignores its context is not waited for: Stop is bounded by its deadline whatever a run does.
+		// Work of the cell that ignores its context is not waited for past handBackTime: Stop is bounded whatever a run does.
 		r.q.obs.Error("stop", fmt.Errorf("%w: %d runs of the cell's work are still going", ErrIgnoredStop, n))
 	}
 	return late

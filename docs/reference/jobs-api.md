@@ -107,7 +107,7 @@ Each takes the caller's transaction `tx` and the `scope` of its Organization, an
 | `NewRegistry() *Registry` | An empty registry |
 | `NewQueue(cfg Config) (*Queue, error)` | Seals the registry and refuses a `Concurrency` that does not fit the pool or a kind in a transaction whose timeout is not below `TxLimit` |
 | `Queue.Start(ctx) (*Running, error)` | Starts workers and tasks; `ErrStarted` on a second call |
-| `Running.Stop(ctx) error` | Stops claims, waits until `ctx` ends, cancels the rest, and removes the server's row |
+| `Running.Stop(ctx) error` | Stops claims, waits until `ctx` ends, cancels the rest, then (at most 5 seconds more, on the context given to `Start`) waits for them to end, writes that cancelled schedule runs ended, hands back the leases and removes the server's row |
 | `SweepDeletions(reg, cell, period) error` | Registers the schedule `tenancy.sweep` (`SweepName`) that deletes the rows of Organizations being deleted |
 | `Registry.Every(name, period, run CellFunc) error` | A schedule of the cell |
 | `Registry.Singleton(name, run CellFunc) error` | Work that one server runs at a time |

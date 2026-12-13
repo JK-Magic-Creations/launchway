@@ -468,3 +468,48 @@ func TestASingletonThatShowsNoProgressIsCancelledAndNotRenewedAndAnotherServerTa
 	r1.settle(t)
 	r2.settle(t)
 }
+
+// A schedule run that is still going when the stop's deadline ends is cancelled; the stop still writes that it ended, so another
+// server fires the schedule at its next time, and takes this server's row away, though the stop's own context has ended.
+func TestARunCancelledAtTheStopsDeadlineIsFinishedAndTheServerIsForgotten(t *testing.T) {
+	entered := make(chan struct{}, 4)
+	var runs atomic.Int64
+	w := newWorld(t, func(w *world) {
+		if err := w.reg.Every("tick", time.Minute, func(ctx context.Context, _ Lease) error {
+			if runs.Add(1) == 1 {
+				entered <- struct{}{}
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}, nil)
+	life, endLife := context.WithCancel(t.Context())
+	defer endLife()
+	r, err := w.q.Start(life)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.clock.Advance(time.Minute + time.Second)
+	<-entered
+	ended, cancel := context.WithCancel(t.Context())
+	cancel() // the deadline has passed
+	if err = r.Stop(ended); !errors.Is(err, context.Canceled) {
+		t.Errorf("Stop returned %v, want its context's end", err)
+	}
+	endLife()
+	if n := serverRows(t, w); n != 0 {
+		t.Errorf("the stopped server left %d rows", n)
+	}
+	other := w.runner(w.another("other", nil))
+	w.clock.Advance(time.Minute)
+	if err = other.fireSchedules(t.Context(), t.Context(), t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	other.settle(t)
+	if runs.Load() != 2 {
+		t.Errorf("the schedule ran %d times: the cancelled run was not written down as ended", runs.Load())
+	}
+}
