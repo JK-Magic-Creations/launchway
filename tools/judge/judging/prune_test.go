@@ -80,3 +80,20 @@ func TestPruneNowTakesTheTimeFromTheFileSystem(t *testing.T) {
 		t.Fatal("a cache that is not there was pruned")
 	}
 }
+
+// Judges that share a cache prune it side by side.
+func TestPruneNowSideBySide(t *testing.T) {
+	cache := t.TempDir()
+	errs := make(chan error, 8)
+	for range 8 {
+		go func() { errs <- pruneNow(cache) }()
+	}
+	for range 8 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if left, err := os.ReadDir(cache); err != nil || len(left) != 0 {
+		t.Fatalf("left in the cache: %v %v", left, err)
+	}
+}

@@ -66,12 +66,12 @@ func prune(cache string, now time.Time) error {
 // pruneNow prunes the cache as of now by the clock that dates the files in it: the time a file written now is dated
 // (the file is removed again).
 func pruneNow(cache string) error {
-	mark := filepath.Join(cache, "now")
-	if err := os.WriteFile(mark, nil, 0o600); err != nil {
+	mark, err := os.CreateTemp(cache, "now.") // each judge its own: judges share a cache
+	if err != nil {
 		return err
 	}
-	info, err := os.Stat(mark)
-	if err = errors.Join(err, os.Remove(mark)); err != nil {
+	info, err := mark.Stat()
+	if err = errors.Join(err, mark.Close(), os.Remove(mark.Name())); err != nil {
 		return err
 	}
 	return prune(cache, info.ModTime())
