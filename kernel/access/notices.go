@@ -1,7 +1,6 @@
 package access
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/actor"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/notice"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -147,28 +146,7 @@ func (s *Service) Notices(ctx context.Context) (NoticeBacklog, error) {
 
 func (s *Service) deliver(ctx context.Context, id, org uuid.UUID) error {
 	err := s.door.Org(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
-		n, err := accessdb.New(tx).TakeOrgNotice(ctx, id)
-		if tenancy.IsNoRows(err) {
-			return nil // another server delivered it
-		}
-		if err != nil {
-			return err
-		}
-		spec, ok := s.noticeKind(n.Kind)
-		if !ok {
-			return ErrNoticeKind
-		}
-		facts, err := readFacts(n.Facts, spec)
-		if err != nil {
-			return err
-		}
-		facts["changed_at"] = n.CreatedAt
-		operator := uuid.Nil
-		if n.ActorKind == string(entry.ActorOperator) && n.ActorRef != nil {
-			operator = *n.ActorRef
-		}
-		as := actor.Queued(ctx, operator)
-		return s.rec.Record(as, tx, scope, entry.Entry{Kind: spec.Kind, Target: entry.Ref{Kind: n.TargetKind, ID: n.TargetID}, Facts: facts})
+		return notice.Deliver(ctx, tx, scope, s.rec, id, s.noticeKind)
 	})
 	if errors.Is(err, tenancy.ErrGone) || errors.Is(err, tenancy.ErrNotFound) {
 		return s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
@@ -180,46 +158,4 @@ func (s *Service) deliver(ctx context.Context, id, org uuid.UUID) error {
 		})
 	}
 	return err
-}
-
-// readFacts reads the facts of a notice back as the kind declares them: a whole number as an int64, an id as a uuid.UUID and a time
-// as a time.Time, as they were given.
-func readFacts(raw []byte, spec entry.Spec) (map[string]any, error) {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	var facts map[string]any
-	if err := d.Decode(&facts); err != nil {
-		return nil, err
-	}
-	for _, f := range spec.Fields {
-		if v, ok := facts[f.Name]; ok {
-			typed, err := factOf(f.Type, v)
-			if err != nil {
-				return nil, err
-			}
-			facts[f.Name] = typed
-		}
-	}
-	return facts, nil
-}
-
-// factOf is a fact read back from JSON as the type its kind declares.
-func factOf(t entry.FieldType, v any) (any, error) {
-	switch t {
-	case entry.FieldInt:
-		if n, ok := v.(json.Number); ok {
-			return n.Int64()
-		}
-	case entry.FieldUUID:
-		if text, ok := v.(string); ok {
-			return uuid.Parse(text)
-		}
-	case entry.FieldTime:
-		if text, ok := v.(string); ok {
-			return time.Parse(time.RFC3339Nano, text)
-		}
-	default:
-		return v, nil
-	}
-	return nil, ErrNoticeKind
 }

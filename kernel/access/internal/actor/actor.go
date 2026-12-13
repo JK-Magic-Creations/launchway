@@ -1,6 +1,7 @@
 // Package actor is the one place of the identity part that names who acts for the ledger: a member a passkey ceremony has just
 // verified, before any session exists, and, when a queued notice is delivered, the name it was queued in. An architecture rule
-// (actor-context in quality/rules.json) keeps entry.WithActor to this package within the identity part.
+// (actor-context in quality/rules.json) keeps entry.WithActor to this package within the identity part, and another (actor-queued)
+// keeps Queued to the delivery of notices, kernel/access/internal/notice, which names only the name stored with a queued notice.
 package actor
 
 import (
