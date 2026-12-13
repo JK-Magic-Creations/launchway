@@ -58,6 +58,7 @@ const developingItems = [
     { text: "Add a query", link: '/development/add-a-query' },
     { text: "Add a job kind", link: '/development/add-a-job-kind' },
     { text: "Add an API operation", link: '/development/add-an-api-operation' },
+    { text: "Add a web page", link: '/development/add-a-web-page' },
     { text: "Add a rule or a gate", link: '/development/add-a-rule-or-gate' },
     { text: "The review standard", link: '/development/review-standard' },
     { text: "Commit conventions", link: '/development/commits' },

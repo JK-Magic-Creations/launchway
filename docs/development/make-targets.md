@@ -89,24 +89,21 @@ The gate tools `doccheck`, `covercheck`, `lintfilter`, `protect` and `walltable`
 | `GATE_RESULT_FILE` | The file a gate writes `skipped` to when it did not need to run. | `scripts/check.sh` |
 | `NAME`, `PORT`, `POSTGRES_IMAGE`, `CONTAINER_ENGINE` | The container name, listening socket, image and engine (`podman` or `docker`) of the test server. | `scripts/ci/test-postgres.sh` |
 | `DOCS_CHROME` | The path of a Chromium used to draw the diagrams of this site. | `docs/tools/render-diagrams.mjs` |
+| `WEB_CHROME` | The path of a Chromium for the browser gate `web-e2e` (branch `web0`); without it, the one `playwright-core` finds in its browser directory. | `web/gates/e2e.ts` |
 
 ## In development
 
-These targets exist on the branch `web-gates`, not on `main`. They are in the `GATES` list of that branch before `test`. See [Web gates](gates/web-gates.md).
+These targets exist on the branch `web0`, not on `main`. They are in the `GATES` list of that branch before `test`. Each runs `sh scripts/web/gate.sh NAME`. See [Web gates](gates/web-gates.md).
 
 | Target | What it does |
 |---|---|
-| `web-install` | Installs the packages of `web` and `docs` from the lock files and checks them. |
-| `web-format`, `web-lint`, `web-typecheck` | Format, lint and type checks of `web/src`. |
-| `web-build` | The production build and its contents. |
-| `web-security` | Advisories, licenses, unsafe HTML, frames, trusted types. |
-| `web-secrets` | The secret scan for the web tree. |
-| `web-architecture` | Import boundaries of `web/src`. |
-| `web-ratchets` | Ratchet files against the merge base. |
-| `web-test` | Unit tests with coverage. |
-| `web-e2e-1`, `web-e2e-2`, `web-e2e-3` | Browser tests in three shards. |
-| `web-accessibility-1`, `web-accessibility-2` | Accessibility checks in two shards. |
-| `web-performance` | Request and size budgets. |
-| `web-e2e`, `web-accessibility`, `web-advisories` | Not gates: the runs of all shards at once and the advisory snapshot refresh. |
+| `web-format` | The formatter's check of `web/`. |
+| `web-lint` | The linter, with its accessibility rules, and the refusal of any comment that switches a check off. |
+| `web-types` | The strict type check. |
+| `web-unused` | Files and exports nothing uses. |
+| `web-test` | The unit tests, with the coverage floor for every file. |
+| `web-build` | The production build, what it holds, the security policy, and a report of the size of each file. |
+| `web-dependencies` | Exact versions, the registry, hashes, licenses and advisories of the packages. |
+| `web-e2e` | The built application in a browser: accessibility, errors, other origins, the keyboard path. Uses `WEB_CHROME` when set. |
 
 The branch `docs-current` adds the gate `docs-current` after `docs`: it fails when a change to code does not change the pages of its area. It is in development.

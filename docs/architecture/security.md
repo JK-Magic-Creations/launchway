@@ -12,7 +12,7 @@ question: "What are the threats, the trust boundaries and the defense at each?"
 **Up:** [Security model](../concepts/security-model.md)  
 **Down:** [Web security](web/security.md)
 
-The column "Where" names the branch that holds the control. `main` is the main branch. The branches `api` and `web-gates` hold code that is reviewed and not merged.
+The column "Where" names the branch that holds the control. `main` is the main branch. The branch `web0` holds code that is in review and not merged.
 
 ## Assets
 
@@ -47,24 +47,20 @@ Each row names an attacker position, the control that answers the threat, and a 
 | A stored answer of an idempotency key is read from the database or a backup. | Anyone with a copy of the database. | The answer and the request's fingerprint are sealed under the Organization's key; the caller is a reference, not a name. | `TestTheStoredAnswerOfAKeyIsSealed` | `main` |
 | Credential guessing and request floods. | An unauthenticated client. | Limits per address before anyone is known, per caller and per Organization; a backstop for addresses whose credentials are refused; caps on requests in flight. | `TestRequestsFromOneAddressAreLimitedBeforeAnyoneIsKnown`, `TestAnAddressWhoseCredentialsAreRefusedTooOftenIsNotAskedAgain`, `TestTheServerShedsRequestsPastTheCapsInsteadOfQueueingThem`, `TestRefusedCredentialsAreNeverLeftUncountedWhenTheTablesAreFull` | `main` |
 | A forged cursor or a replayed idempotency key. | An authenticated caller. | Cursors are signed and expire; a key belongs to its caller and Organization. | `TestATamperedOrExpiredCursorIsRefused`, `TestAKeyBelongsToTheCallerAndTheOrganization` | `main` |
-| Script injected into the web page. | Any text that reaches the page. | `quality/web/csp.json` sets no inline script or style, trusted types with one policy and `default-src 'none'`, and the terminal runs in a frame with an opaque origin and `connect-src 'none'`. The policy is enforced only by the preview server of the browser gates; no deployed server sends it. | Gates `web-build`, `web-security`, `web-e2e` and `web-accessibility` (a policy violation fails the page view). | `web-gates` |
+| Script injected into the web page. | Any text that reaches the page. | `web/security-headers.json` sets `default-src 'none'`, only `'self'` sources, no inline script or style, and Trusted Types with no policy. The policy is sent only by the test server of the browser gate; the server of the repository does not serve the application yet. | Gates `web-build` (the policy and the page) and `web-e2e` (a violation fails the page view). | `web0` |
 
 ## Trust boundaries
 
 ```mermaid
-%% alt: Each crossing between the browser, the terminal frame, the server, PostgreSQL and a Station is labeled with what crosses it.
+%% alt: Each crossing between the browser, the server, PostgreSQL and a Station is labeled with what crosses it.
 flowchart LR
   B["browser: main document"]
-  F["terminal frame: opaque origin"]
   S["kernel/api"]
   D["kernel/tenancy, kernel/data"]
   P[("PostgreSQL")]
   MG["Migrate"]
-  NET["network"]
   ST["Station (next)"]
   B -- "HTTP + credential" --> S
-  B -- "MessageChannel, transferred once" --> F
-  F -. "refused: connect-src 'none'" .-> NET
   S -- "InOrg(scope), through door.Org" --> D
   D -- "application login or read login" --> P
   MG -- "owner login" --> P
@@ -72,12 +68,11 @@ flowchart LR
   ST -- "outbound session (next)" --> S
 ```
 
-*Figure: Every crossing of a trust boundary is a labeled call or login, and the page's own network access is refused.*
+*Figure: Every crossing of a trust boundary is a labeled call or login.*
 
 | Crossing | What crosses | Control | Where |
 |---|---|---|---|
-| Browser to server | HTTP request with a credential | Authentication, authorization, limits; the page's `connect-src 'self'`. | `api`, `web-gates` |
-| Page to terminal frame | A `MessageChannel` transferred once | The frame has `sandbox="allow-scripts"` only, so no cookies, storage or page access. | `web-gates` |
+| Browser to server | HTTP request with a credential | Authentication, authorization, limits; the page's `connect-src 'self'`. | `main`, `web0` |
 | Server to database | The application login, or the read login for read-only work | `CheckApplicationLogin` at start; `org_wall` on every row. | `main` |
 | Deletion sweep to database | The erase login, for the ledger of an Organization being deleted | `OpenErase` refuses any other login with `ErrNotErase` and holds it to `CheckApplicationLogin`; its grants allow reading and deleting the ledger only; `org_wall` and the trigger `kernel.ledger_erasable` hold its deletes to the bound Organization while it is being deleted. | `main` |
 | Migration runner to database | The owner login | `Migrate` refuses any other login with `ErrNotOwner` and an owner that can switch row-level security off with `ErrOwnerTooPowerful`; nothing else uses the owner login. | `main` |

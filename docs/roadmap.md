@@ -22,7 +22,7 @@ The status of a part is one of **Exists** (on the main branch, covered by the ch
 | [Encryption at rest](concepts/encryption-at-rest.md) | Exists | Secrets and customer content sealed under a key of each Organization. |
 | [Data classification](concepts/data-classification.md) | Exists | Every column declares its class; the build refuses a protected value in the clear. |
 | [API](concepts/api.md) | Exists | One contract, one error shape, idempotency and the ledger entry in the effect's transaction. |
-| [Web application](concepts/web-app.md) | In development | A dashboard of cards, Projects, repository pages and pull requests, on preview data. |
+| [Web application](concepts/web-app.md) | In development | The frame, the generated client and the pages that show the server's state and contract. |
 
 ## Next
 

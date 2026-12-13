@@ -1,8 +1,7 @@
 ---
 title: "Product model"
 level: concepts
-status: in-development
-branch: web-gates
+status: exists
 question: "What are Organization, Project, repository, pull request, Flight, Launch, Clearance, Station and cell?"
 ---
 
@@ -13,7 +12,7 @@ question: "What are Organization, Project, repository, pull request, Flight, Lau
 **Up:** [Concepts](index.md)  
 **Down:** [Organizations and isolation](tenancy.md) · [Scale model](scale-model.md) · [Stations](next/stations.md) · [Architecture](../architecture/index.md)
 
-This page names the objects of the platform and says which of them exist as code. Two exist: the **Organization**, which owns every row, and the **cell**, which holds Organizations. The others are named by the web application, which is in development, and have no stored form.
+This page names the objects of the platform and says which of them exist as code. Two exist: the **Organization**, which owns every row, and the **cell**, which holds Organizations. The others are names only and have no stored form yet.
 
 ## Ownership
 
@@ -30,15 +29,15 @@ erDiagram
   REPOSITORY ||--o{ PULL_REQUEST : "receives"
 ```
 
-*Figure: ownership runs from the cell to the Organization to its Projects; only the Organization is stored, and the web application names the rest.*
+*Figure: ownership runs from the cell to the Organization to its Projects; only the Organization is stored; the rest are names only.*
 
 ## Code
 
-A **Project** is a folder of repositories inside an Organization. A **repository** is one Git repository. A **pull request** is a proposed change to a repository that is reviewed before it is merged. The web application shows these objects on preview data; nothing stores them.
+A **Project** is a folder of repositories inside an Organization. A **repository** is one Git repository. A **pull request** is a proposed change to a repository that is reviewed before it is merged. Nothing stores or shows them yet.
 
 ## Delivery
 
-A **pipeline** is the set of steps a person defines to build, test and deliver the code of a repository. A **Flight** is one run of a pipeline. A **Launch** is a deployment of a built version to an environment. A **Clearance** is an approval the platform requires before something proceeds: a Flight step, a Launch, or a change to a protected pipeline definition. The web application names all of them, and no server code implements them. What a pipeline definition is, and who controls it, is stated on [your pipeline is yours](your-pipeline-is-yours.md) and [protected pipeline definitions](protected-pipeline-definitions.md).
+A **pipeline** is the set of steps a person defines to build, test and deliver the code of a repository. A **Flight** is one run of a pipeline. A **Launch** is a deployment of a built version to an environment. A **Clearance** is an approval the platform requires before something proceeds: a Flight step, a Launch, or a change to a protected pipeline definition. No code implements them yet. What a pipeline definition is, and who controls it, is stated on [your pipeline is yours](your-pipeline-is-yours.md) and [protected pipeline definitions](protected-pipeline-definitions.md).
 
 ## Execution
 
@@ -50,8 +49,8 @@ A **Station** is the program that runs on the Organization's side and connects o
 |---|---|---|
 | Organization | Stored, with a lifecycle | [Organizations and isolation](tenancy.md) |
 | Cell | A deployment unit the stored Organization names | [Scale model](scale-model.md) |
-| Project, repository, pull request | Names in the web application | [Web application](web-app.md) |
-| Pipeline, Flight, Launch, Clearance | Names in the web application | None |
+| Project, repository, pull request | Names only; nothing stores them yet | None |
+| Pipeline, Flight, Launch, Clearance | Names only; nothing stores them yet | None |
 | Station | Design only | [Stations](next/stations.md) |
 
 ## Go deeper

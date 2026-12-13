@@ -240,5 +240,5 @@ The tests that need a sandbox take the refusal path where none exists; they are 
 - `.launchway/pipeline.yaml` names the plain `golang` image, which holds no `bwrap`. In the pipeline the sandbox probe fails, so a change that would end in status 3 or 4 ends in status 1. The image of `deploy/images/kernel-ci/Containerfile` holds `bwrap`; the pipeline file does not name it.
 - Where no container engine is available, the isolation of the test database depends on the environment: each run needs a database of its own.
 - The judge does not run `judge-e2e`, which is a daily gate and not in the list the judge runs. It tests the judge once a day on `main`; the judge itself runs on every change.
-- The judge does not run the web gates, which are in development: its image has no Node or browser, so each web gate reports `skipped under the judge`, and the pipeline runs them in steps of their own.
+- The web gates are in development. Once they are on `main`, the judge runs them like every gate of `main`: the Node they pin is downloaded, but the judge's image has no browser, so `web-e2e` cannot pass under the judge until it has one.
 - The judge cannot protect the file that runs it. The runner must take the pipeline file and the script from the target branch.

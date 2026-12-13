@@ -275,12 +275,6 @@ A path of this project's repository whose change needs approval before it is acc
 
 See [Developing Launchway](development/gates/judge-threat-model.md)
 
-### Ratchet
-
-In development. A recorded count or list that this project's web checks let a change lower and never raise. A development term.
-
-See [Developing Launchway](development/gates/web-gates.md)
-
 ### Wall suite
 
 The test this project requires of every module that adds tables, to show that no query crosses Organizations. A development term.

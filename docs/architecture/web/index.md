@@ -2,175 +2,140 @@
 title: "Web application"
 level: architecture
 status: in-development
-branch: web-gates
-question: "How is the web application structured, and how does a screen get data?"
+branch: web0
+question: "How is the web application structured, and how does a page get data?"
 ---
 
 # Web application
 
-**Question.** How is the web application structured, and how does a screen get data?
+**Question.** How is the web application structured, and how does a page get data?
 
 **Up:** [Web application](../../concepts/web-app.md)  
-**Down:** [Web structure](../../internals/web/structure.md) · [Repository layout](../../development/repository-layout.md)
+**Down:** [Web structure](../../internals/web/structure.md) · [Web security](security.md) · [Add a web page](../../development/add-a-web-page.md)
 
 ## Problem and scope
 
-The web application is the one place a person sees and changes what Launchway does: repositories, pipelines, runs, deployments, approvals and settings. It is a single-page application served as static files. This page describes how its source is divided, how a route becomes a screen, and how a screen gets its data. [Web security](security.md) describes what code in the page can do.
+The platform needs a browser interface that shows the server's real state, that modules can add pages to without changing the core, and that holds the same standard as the server: no invented data, every error explained, every page usable by keyboard and screen reader.
 
-**In scope.** `web/src`, `web/index.html`, `web/terminal-frame.html`, `web/contract/widgets.json`.
-
-**Out of scope.** A server for the application's data. Every request the application makes goes to a preview server inside the page; see [Known limits](#known-limits).
-
-**Stack.** React 19.3.1, TypeScript 5.9.3, Vite 7.3.8, Vitest 5.1.1. The terminal uses `@xterm/xterm` 6.0.0 with its fit addon. The versions are from `web/package.json`.
+In scope: the frame of the application, the registry of pages, the client of the API, the kit of interface parts and the pages of the core. Out of scope: the security policy ([Web security](security.md)) and the gates ([Web gates](../../development/gates/web-gates.md)).
 
 ## Invariants
 
 | Id | Property | Enforced by | Test |
 |---|---|---|---|
-| WEB-1 | A file outside `src/pages/NAME/` imports inside it only through `index`, `shared` or `common`; a top-level page file imports no other top-level page. Existing exceptions are listed by pair in `architecture-known.json` and may not grow | `scripts/web/architecture.mjs` | gate `web-architecture` |
-| WEB-2 | `src/kit`, `components`, `dash`, `api`, `styles`, `a11y`, `graph` and `explorer` import no page | `scripts/web/architecture.mjs` | gate `web-architecture` |
-| WEB-3 | Only files named `*Api.ts`, `api.ts`, and the folders `src/api` and `src/devserver` call `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` or `sendBeacon`; the two raw primitives of `src/api/rawApi.ts` are imported by API modules only, and an exported function of an API module has no parameter named `url`, `uri`, `address` or `endpoint` | `scripts/web/architecture.mjs` | gate `web-architecture` |
-| WEB-4 | `src/devserver` is imported by `src/main.tsx`, tests and `src/test` only, and `main.tsx` names it once, behind `if (previewOn())` | `scripts/web/architecture.mjs` | gate `web-architecture` |
-| WEB-5 | No computed `import()` or `require` | `scripts/web/architecture.mjs` | gate `web-architecture` |
-| WEB-6 | Every page is placed in a section, and an address that names no page finds none | `locate` in `src/nav/model.ts` | `src/nav/model.test.ts`: "places every existing page in a section", "knows no page for a made-up address" |
-| WEB-7 | A card never shows data read for another context: a read that finishes after the context changed is discarded | `useWidget` in `src/dash/Shell.tsx` | `src/dash/Shell.test.tsx`: "reads again when its context changes, and does not show the answer for the old one" |
-| WEB-8 | A card whose read fails says so and offers to read again, and keeps what it showed before when a later read fails | `src/dash/Shell.tsx` | `Shell.test.tsx`: "says it could not be loaded, with the reason, and Try again reads again", "keeps what it had, and says so, when a later read fails" |
-| WEB-9 | Each card definition is a file of `src/dash/widgets` and its id is the file's name; `web/contract/widgets.json` is what the definitions say | `src/dash/registry.ts`, `src/dash/catalog.ts` | `src/dash/registry.test.ts`: "holds every file of widgets/, by an id that is the name of its file"; `src/dash/catalog.test.ts`: "is what the definitions in src/dash/widgets say" |
-| WEB-10 | A page that is not built opens a page that says so, and a card that is not built reads nothing | `isReal` in `src/shell/unbuilt.ts`, `useWidget` | `src/nav/model.test.ts`: "marks the pages that are not built yet"; `src/dash/comingLater.test.tsx`: "says it is coming later, with no number, and reads nothing" |
-| WEB-11 | Every route of `web/e2e/routes.mjs`, except the Learn routes when the documentation is not built, in dark and light, with normal and hostile data, answers with no console message, failed request, other-origin request, unanswered preview call or policy violation | `scripts/web/e2e.mjs` | gates `web-e2e-1`, `web-e2e-2`, `web-e2e-3` |
-| WEB-12 | Every route has no violation of the Web Content Accessibility Guidelines 2.0, 2.1 or 2.2 at level A or AA that axe reports, can be reached and left by keyboard, and every dialog traps focus and gives it back | `scripts/web/a11y.mjs` | gates `web-accessibility-1`, `web-accessibility-2` |
+| WEB-1 | A call to the server names an operation of the contract; its method, address and parameters come from the client generated from `api/openapi.yaml`. No address of an operation is written by hand. | `call` in `web/src/api/http.ts` | `web/src/api/http.test.ts` |
+| WEB-2 | An answer other than the operation's success becomes an `ApiError` with a kind for its status, the problem's code, detail and violations, the `Retry-After` seconds, and the request id. | `web/src/api/http.ts` | `web/src/api/http.test.ts` |
+| WEB-3 | A page is shown only when its access rule holds for the caller's permissions, and the permissions come from the server only. Until the API reports them, the caller holds none and only public pages are shown or opened. | `web/src/app/access.ts` | `web/src/app/access.test.tsx` |
+| WEB-4 | Two pages with the same address, from the core or any module, stop the application when it starts. | `defineModule`, `compose` in `web/src/app/define.ts` | `web/src/app/app.test.tsx` |
+| WEB-5 | The bundle holds no test, no gate, no fixture, no development package and no text of the contract's examples. | gate `web-build` | its fixtures |
+| WEB-6 | A page that fails while it draws is replaced by the failure page; the frame and navigation stay. | `ErrorBoundary` in `web/src/app/ErrorBoundary.tsx` | `web/src/app/app.test.tsx` |
+| WEB-7 | Every page the links reach, and the page of an unknown address, has no automated accessibility violation at level A or AA in four views, and logs no error. | gate `web-e2e` | its fixtures |
 
 ## Components
 
-| Part | Path | Responsibility |
+| Component | Path | Responsibility |
 |---|---|---|
-| Entry | `src/main.tsx`, `src/App.tsx` | Installs the preview server, applies the theme, loads the vocabulary, renders |
-| Router | `src/router.ts`, `src/nav/model.ts`, `src/nav/pages.tsx` | History-based routing; the page table; lazy loading |
-| Shell | `src/shell`, `src/nav` | Sidebar, tabs, trail, page frame, pages that are not built |
-| Pages | `src/pages` | One folder per area; the screens |
-| Cards | `src/dash` | The home screen's configurable cards: contract, registry, shell, widgets |
-| Kit | `src/kit`, `src/components`, `src/styles` | Controls, layout, styles, the safe-HTML component |
-| API | `src/api.ts`, `src/api/`, `src/*Api.ts` | Typed functions over `fetch` and `EventSource` |
-| Preview server | `src/devserver` | In-page answers to every request the application makes |
-| Terminal | `src/terminal`, `terminal-frame.html` | The terminal frame and its protocol |
-| Accessibility | `src/a11y` | Focus, dialogs, announcements |
+| The client | `web/src/api/http.ts`, `web/src/api/problem.ts` | `call(operationId, input, signal)`: the one fetch; problem documents read into `ApiError`. |
+| The generated contract | `web/src/api/contract.gen.ts` (not committed) | The schemas as types, each operation's input and result types, and each operation's method, address, parameters, answer kind, idempotency and time limit. |
+| The registry | `web/src/app/define.ts`, `web/src/app/modules.ts` | `defineModule` and `compose`; the pages of the core and of every `modules/NAME/web/index.ts`, found when the application is built. |
+| Access | `web/src/app/access.ts` | `useNavigation`, `usePage`: the pages the caller may see. |
+| The frame | `web/src/app/App.tsx`, `web/src/app/Layout.tsx`, `web/src/app/shell.css` | Header, navigation, content, skip link, color choice, focus after a move. |
+| The router | `web/src/app/router.ts`, `web/src/kit/Link.tsx` | The address, from the browser's history; a link moves without a reload. |
+| Reading | `web/src/app/useRead.ts` | Loading, done or failed; the read is canceled when the page leaves. |
+| The kit | `web/src/kit/` | Design tokens and the parts the pages use. |
+| The pages of the core | `web/src/pages/` | Home, This installation, Sign in, Not found, the failure page. |
 
-```mermaid
-%% alt: Pages import the kit and the API but not each other; the kit and the API import no page; only main imports the preview server.
-flowchart LR
-  M["src/main.tsx"] -- "once, behind previewOn" --> D["src/devserver"]
-  M -- "renders" --> A["src/App.tsx"]
-  A -- "locate, lazy import" --> N["src/nav"]
-  N -- "index only" --> P["src/pages/NAME"]
-  P -- "imports" --> K["src/kit, src/components"]
-  P -- "calls" --> API["src/api"]
-  K -. "never imports" .-> P
-  API -- "fetch" --> D
-```
-
-*Figure: imports run downward; a check refuses an edge from the kit or the API back to a page, and any import of the preview server except `main.tsx`.*
+| Page | Address | Reads |
+|---|---|---|
+| Home | `/` | `getHealth`, `getReadiness`, `getContract`: the state of the server, each with its request id. |
+| This installation | `/installation` | `getContract`: the title, version and operations of the contract the server serves. |
+| Sign in | `/sign-in` | Nothing. It says that the platform does not offer sign-in yet. It has no form. |
+| Not found | any other address | Nothing. |
+| The failure page | in place of a page that failed | Nothing. |
 
 ## Mechanism
 
-### From address to screen
-
-`usePath` follows the History API. `locate(path)` finds the first entry of the table `PAGES` whose pattern matches, and returns the entry and the parameters. A path under `/work` is matched as one page whose name is the rest of the address. An address in `MOVED` is replaced by its new address with its query kept. A path with no entry shows the not-found page.
-
-`PageFor` in `src/nav/pages.tsx` then decides:
-
-1. If `isReal(pattern, params)` is false, it renders `ComingPage`, which says what the area will show and links to what exists. `modulesBuilt()` turns every page real, and is false until a connected server says its modules exist.
-2. Otherwise it renders the page of the pattern. Each page is a lazy import (`lz`), so its code is a chunk loaded when the route is first visited.
-
-A section is one of eleven (`SectionId`): home, projects, work, pipelines, images, deployments, traffic, changes, activity, library, settings. The sidebar, the tabs and the trail come from the section and the page entry.
-
-### How a screen gets data
-
 ```mermaid
-%% alt: A page calls a typed API function, which calls fetch; the preview server answers inside the page, and a real server would answer over the network.
+%% alt: A page calls an operation by id; the client builds the request from the generated contract and turns a problem into an error.
 sequenceDiagram
   participant P as page
-  participant A as src/*Api.ts
-  participant F as window.fetch
-  participant D as devserver router
-  P->>A: typed function (no address)
-  A->>F: call(method, path, body)
-  F->>D: same-origin /api or /auth path: dispatch
-  D-->>F: JSON, or an error with a code
-  F-->>A: Response
-  A-->>P: typed value, or ApiError
+  participant C as client
+  participant S as server
+  P->>C: call(operationId, input)
+  C->>S: method and address from the contract, same origin, no redirect, no cache
+  alt success status
+    S-->>C: document, X-Request-Id
+    C-->>P: data and request id
+  else problem
+    S-->>C: problem document, X-Request-Id
+    C-->>P: ApiError with kind, code, detail, violations, request id
+  end
 ```
 
-*Figure: a page never names an address; the API module does, and the preview server answers in the same shape a server would.*
+*Figure: the page never builds an address; the client takes it from the contract.*
 
-`call` in `src/api.ts` sends the request with `credentials: "same-origin"` and the header `X-Launchway-CSRF: 1` for every method but `GET`, and `X-Launchway-Background: 1` for a read the page repeats on its own. A `401` dispatches the window event `launchway:signed-out`. An error body is `{error, code, problems, fields}`, and `ApiError` carries them. `openStream` and `getRaw` in `src/api/rawApi.ts` are the only raw primitives, and only API modules call them.
+1. The build finds the core's pages and every module's web package and composes one list of pages. An address claimed twice stops the application.
+2. The frame reads the address, finds the page the caller may open (or shows Not found), sets the tab's title, and moves focus to the page's heading after a move.
+3. A page reads with `useRead`. A read that fails with an `ApiError` is shown by `ErrorState`; any other error reaches the failure page.
+4. `call` sends the request with the page's credentials to its own origin, refuses redirects, asks for no cache, and gives up after the operation's time limit plus two seconds. An operation that takes an idempotency key gets a new one unless the caller gives one.
 
-### Cards
-
-A card is a definition made with `defineWidget`: an id, title, the question it answers, sizes, the levels it appears at, controls, how it shows rows (list, number or body), and a `load` function. The registry holds every file of `src/dash/widgets` by its file name. `web/contract/widgets.json` is the list of definitions in a form a server can read; `npm run widgets:catalog` regenerates it, and `catalog.test.ts` fails when it is out of date.
-
-The shell `useWidget` gives a card its state.
-
-```mermaid
-%% alt: A card is coming later, loading, ready, empty, failed or stale; a change of context returns it to loading and discards the old answer.
-stateDiagram-v2
-  [*] --> coming_later: widget not built
-  [*] --> loading: context set
-  loading --> ready: rows read
-  loading --> empty: no rows
-  loading --> failed: read fails
-  ready --> stale: later read fails
-  stale --> ready: read succeeds
-  failed --> loading: Try again
-  ready --> loading: context changes
-  empty --> loading: context changes
-  stale --> loading: context changes
-```
-
-*Figure: each state shows different text; the card reads again when its context changes and never shows data read for the old context.*
-
-A card shows 3 rows when small, 5 when medium and 8 when large, with "Show N more" up to 20. Reads are shared: `once(key, ask, maxAge)` returns a call made within `maxAge` for the same key (3000 ms; 500 ms for a repeated read), so several cards that need the same data make one request. An action that changes data calls `forget()`, and every card that depends on it reads again. A card with `live` topics reads again on those notices and polls every `every` ms (30 s by default) while the live channel is down.
+| Status | Kind | Shown as |
+|---|---|---|
+| 400 | `invalid` | The request was not valid |
+| 401 | `unauthenticated` | You are not signed in |
+| 403 | `forbidden` | You may not do this |
+| 404, 410 | `not_found` | Not found |
+| 408, 504, or the time limit passed | `timeout` | The server took too long to answer |
+| 409 | `conflict` | It changed since you read it |
+| 422 | `unprocessable` | The server refused the request, with the fields |
+| 429 | `rate_limited` | Too many requests, with when to try again |
+| 503 | `unavailable` | The server cannot take requests now |
+| any other | `failed` | Something went wrong on the server |
+| no answer | `no_answer` | The server did not answer |
 
 ## Data model
 
-The application stores almost nothing. The browser holds the theme and the preview role in local storage and the route in the address. All other state is the answer of a call or the in-page store of the preview server (`src/devserver/store.ts`), which starts again when the page loads or the preview role changes.
+None. The application stores nothing but the color choice, in the browser's local storage under `launchway.theme`.
 
 ## Failure modes
 
-| Situation | What a person sees | Test |
-|---|---|---|
-| A card's read fails | "This could not be loaded." with the reason and a Try again button | `Shell.test.tsx`: "says it could not be loaded, with the reason, and Try again reads again" |
-| A card's later read fails | The earlier rows stay, marked as not up to date | `Shell.test.tsx`: "keeps what it had, and says so, when a later read fails" |
-| A card's data is for another context | Nothing from the old context | `Shell.test.tsx`: "reads again when its context changes, and does not show the answer for the old one" |
-| The session ends (`401`) | The window event `launchway:signed-out`, which `src/App.tsx` handles | none |
-| An area is not built | A page that says what will be there | `nav/model.test.ts`: "marks the pages that are not built yet" |
-| The preview has no answer for a call | `404` with the code `not_in_preview`; the browser gate fails | `scripts/web/e2e.mjs` |
-| A page throws while loading in a gate | The gate fails on the page error | `scripts/web/e2e.mjs` |
+| Situation | What happens |
+|---|---|
+| The server does not answer | Each read shows "The server did not answer"; Home says the server did not answer the health check. |
+| The server is not ready | Home says so and shows the problem with its request id. |
+| A page throws while it draws | The failure page replaces it; the frame stays. |
+| An answer is not a problem document | The error has the status's kind and no code or detail. |
 
 ## Limits
 
 | Limit | Value | Source |
 |---|---|---|
-| Layout widths checked | 360, 768, 1280, 1920 pixels | `web/e2e/layout.mjs` |
-| Card rows | 3, 5, 8; at most 20 | `src/dash/Shell.tsx` |
+| Time of a call | the operation's `timeout-ms` plus 2 seconds | `web/src/api/http.ts` |
+| Width at which the navigation folds | 48rem | `web/src/app/shell.css` |
 
 ## Trade-offs
 
-**Lazy pages, one chunk per route.**
-- *Rejected:* one bundle.
-- *Why:* the initial JavaScript is the cost every visit pays; a page's code loads when it is first opened.
-- *Cost accepted:* a first visit to a route loads one more file, so the request budget counts requests per route.
+**A client generated at build time.**
+Rejected: a client written by hand, or one generated and committed.
+Why: a written address drifts from the contract; a committed file can be edited by hand. The generator runs before every gate.
+Cost: the generator reads only the parts of the schema language the contract uses, and refuses the rest.
 
-**A preview server in the page.**
-- *Rejected:* a mock server process for the gates.
-- *Why:* the gates, the tests and a person opening the built files all see the same data with nothing to start.
-- *Cost accepted:* the preview must answer every call the application makes, and the gates fail when it does not.
+**Modules found when the application is built.**
+Rejected: loading a module's pages at run time.
+Why: nothing is fetched from anywhere at run time, and the bundle is checked as a whole.
+Cost: a module's pages need a new build.
+
+**No permission is guessed.**
+Rejected: showing pages and hiding them when the server refuses.
+Why: the server is the one source of who may do what.
+Cost: until the API reports permissions, only public pages exist.
 
 ## Verification
 
-WEB-1 to WEB-12 are held by the checks listed on [Web gates](../../development/gates/web-gates.md).
+The unit tests under `web/src` hold WEB-1 to WEB-4 and WEB-6, with every file at or above the coverage floor. The gates `web-build` and `web-e2e` hold WEB-5 and WEB-7.
 
 ## Known limits
 
-- **The application does not call the API framework.** Its API modules address paths that begin with `/api/v1` and `/auth`, expect error bodies of the form `{error, code, problems, fields}`, and are answered by the preview server. The [API framework](../api/index.md) serves paths that begin with `/v1` and answers with problem documents. No code adapts one to the other.
-- **Several areas are marked "coming later".** Their pages say so and read nothing; `modulesBuilt()` is false by default.
-- **The preview data is the only data.** `previewOn()` returns true unless a server is connected, and `main.tsx` installs the preview server on that condition.
+- The server of the repository does not serve the application yet; the browser gate uses a test server that answers with the contract's examples.
+- The contract has no operation that reports a caller's permissions, so only public pages exist.
+- Sign-in, the in-application documentation and the pages of the platform's objects are not built.

@@ -2,188 +2,126 @@
 title: "Web gates: architecture"
 level: architecture
 status: in-development
-branch: web-gates
-question: "What do the web gates refuse, and what is a ratchet?"
+branch: web0
+question: "What do the web gates refuse, and how does each one prove that it refuses?"
 ---
 
 # Web gates: architecture
 
-**Question.** What do the web gates refuse, and what is a ratchet?
+**Question.** What do the web gates refuse, and how does each one prove that it refuses?
 
 **Up:** [Gates](index.md)  
-**Down:** [Gates reference](../../gates.md) · [Make targets](../make-targets.md)
+**Down:** [Gates reference](../../gates.md) · [Make targets](../make-targets.md) · [Web application](../../architecture/web/index.md)
 
-This page describes the gates on the branch `web-gates`. They are not on `main`. The gates of `main` are in [Gates](index.md).
+This page describes the web gates of the branch `web0`. They are not on `main` yet.
 
 ## Problem and scope
 
-The Go gates do not read the web application. The web gates apply the same rules to it: one list, exact versions, no ignored findings, and a verdict that does not depend on who ran it.
+The Go gates do not read the web application. The web gates apply the same rules to it: one list of gates, exact versions, no tolerated finding, and a verdict that does not depend on who ran it. There is no baseline, no suppression comment, no allow-list and no switched-off rule: a finding is fixed in the code.
 
-The one difference is existing debt. A web application with findings needs a way to record what is wrong now without allowing more. A **ratchet** is a number or a list in `quality/web/ratchets/` that the gates may lower and never raise. A security finding is never a ratchet: unsafe HTML, network origins, advisories, secrets, `eval` and violations of the content security policy are zero and enforced without a list.
-
-In scope: the gates, their ratchets and their inputs. Out of scope: the content security policy directives and the page architecture of the web application.
+In scope: the eight gates, the program behind each one, the fixtures that prove each one bites, and their inputs. Out of scope: the content security policy itself ([Web security](../../architecture/web/security.md)) and the structure of the application ([Web application](../../architecture/web/index.md)).
 
 ## Invariants
 
 | Id | Property | Enforced by | Test |
 |---|---|---|---|
-| DEV-W1 | The folder `quality/web/ratchets` holds exactly four files, each named by exact path in the architecture test; a fifth file, or a missing one, fails. | gate `arch` | `TestWebRatchetsAreExactlyTheFolder`, `TestNoToleratedListsInRepository` (`tools/archtest/nolists_test.go`) |
-| DEV-W2 | A ceiling that is measured above its recorded value fails; a ceiling that is more than its slack below the measured value fails as stale. A ceiling's slack is 0 unless the caller passes one. | `Report.ceiling` in `scripts/web/lib.mjs` | not tested by a named test |
-| DEV-W3 | Against the merge base with `main`, no number rises, no floor falls and no list gains an entry. | `web-ratchets` (`scripts/web/shrink-only-compare.mjs`) | `scripts/web/shrink-only-compare.test.mjs` |
-| DEV-W4 | The web gates run from the same `Makefile` list as the Go gates and the pipeline runs every one of them. | gate `arch` | `TestPipelineMatchesTheMakefileInRepository` |
-| DEV-W5 | Under the judge a web gate is shown as `skipped under the judge`; it never passes silently, and where `LAUNCHWAY_JUDGE` is set but the sandbox is absent, the gate fails. | `scripts/web/run.sh` | `TestWebGateRefusesToSkipOutsideTheJudge`, `TestWebGateSkipsInTheJudgesSandboxAndSaysSo`, `TestCheckTableNamesAGateSkippedUnderTheJudge` (`tools/gates/webrun_test.go`) |
-| DEV-W6 | The installed packages are the ones the lock file names: exact versions, integrity hashes, the public registry address, reviewed install scripts, a clean install that does not change the lock file. | `web-install` (`scripts/web/install.mjs`) | not tested by a named test |
-| DEV-W7 | Debt only falls: lint suppressions, page-to-page imports, double assertions, raw controls, bundle sizes and coverage floors may not move the wrong way compared with `main`. | `scripts/web/shrink-only-compare.mjs` | gate `web-ratchets`; `scripts/web/shrink-only-compare.test.mjs` |
+| DEV-W1 | The web gates are in the one `GATES` list of the `Makefile`, before `test`, and the pipeline runs every one of them. | gate `arch` | `TestPipelineMatchesTheMakefileInRepository` |
+| DEV-W2 | Each web gate first runs its fixtures: every fixture that must be refused is refused with the expected finding, and every clean fixture passes. Only then does it check the application. A gate whose fixtures do not behave fails. | `gate` in `web/gates/lib.ts` | the fixtures under `web/gates/fixtures` |
+| DEV-W3 | No comment, setting or file switches a check off: no lint or type suppression, no coverage exclusion, no double assertion through `unknown`, no rule set to `off`. | `web-lint` | fixtures `lint/lint-comment`, `lint/type-comment`, `lint/double-assertion` |
+| DEV-W4 | Every package is at one exact version, from `https://registry.npmjs.org/`, with a `sha512` hash, under a license that `quality/rules.json` lists, with no known advisory, and no install script runs. | `web-dependencies`, `scripts/web/gate.sh` | fixtures `dependencies/*` |
+| DEV-W5 | The bundle holds only product code: no test, no gate, no fixture, no development package and no text of the contract's examples. | `web-build` | fixtures `build/*` |
+| DEV-W6 | The files and gate configuration of the web application are protected paths. | gate `arch` | `TestProtectedSetHoldsInRepository` |
 
 ## Components
 
 | Component | Path | Responsibility |
 |---|---|---|
-| The programs | `scripts/web/*.mjs` | One program per gate, run by `scripts/web/run.sh`. |
-| The report class | `scripts/web/lib.mjs` | `Report`, `ceiling`, `floor`, `nonZero`; the exit status. |
-| The ratchets | `quality/web/ratchets/{baselines,architecture-known,eslint-suppressions,identities}.json` | Counts, floors, known imports, suppressions and inline-disable identities. |
-| The policy files | `quality/web/` | Node version, performance budget, shard counts, advisory snapshot, install-script reviews, license reviews, unsafe HTML sinks, network origins, content security policy. |
-| Browser tools | `playwright-core` 1.65.1, `axe-core` 4.14.1 | The browser gates drive the pages with `playwright-core` and report accessibility violations with `axe-core` (versions from `web/package.json`). |
-| The pipeline steps | `.launchway/pipeline.yaml` | One step per gate group; the browser steps use the Playwright image. |
+| The runner | `scripts/web/gate.sh` | Finds the pinned Node, installs the locked packages into `bin/web`, and runs `web/gates/NAME.ts`. |
+| Node | `scripts/web/install-node.sh` | Downloads the pinned Node release and checks its SHA-256, when the Node on `PATH` is not that release. |
+| The gate library | `web/gates/lib.ts` | `gate` (fixtures, then the check), `fixture` (a scratch copy of a fixture), `run`, `tool`. |
+| The client generator | `web/gates/contract.ts` | Writes `web/src/api/contract.gen.ts` from `api/openapi.yaml` before every gate that needs it. |
+| The fixtures | `web/gates/fixtures/GATE/NAME` | Small projects, each file stored with the suffix `.fixture` so that no tool reads it in place. |
+| The test server | `web/gates/serve.ts` | Serves the built application with the security headers, and the contract's examples for the operations. |
+| The pipeline steps | `.launchway/pipeline.yaml` | Step `web` (image `node`) runs seven gates; step `web-browser` (image `playwright`) runs `web-e2e`. |
 
-| Gate (Make target) | What it refuses |
-|---|---|
-| `web-install` | An install that differs from the lock file; see DEV-W6. |
-| `web-format` | Trailing space, carriage return, missing or extra final newline, byte-order mark, tab indentation, conflict marker; each count is a ceiling. |
-| `web-lint` | Lint findings; each ESLint suppression is a ratcheted identity, and an unused one is an error. |
-| `web-typecheck` | Type errors; each double assertion and each type directive is a ratcheted identity. |
-| `web-build` | A build with a warning; a source map; a network origin not named in `network-allow.json`; an inline script or style in `index.html`; a content security policy that allows inline code or `eval`. |
-| `web-security` | An advisory that applies, a forbidden license, an unsafe HTML sink outside `unsafe-html.json`, a frame other than the terminal frame and the report frame, a Trusted Types policy name that differs from `csp.json`. |
-| `web-secrets` | A secret in the history, by `scripts/web/secrets.sh`. |
-| `web-architecture` | A page that imports another page's internals, a layer that imports `src/pages`, a network call outside an `api` module, a dynamic import. |
-| `web-ratchets` | A ratchet that loosened against the merge base. |
-| `web-test` | A test file that did not run, a skipped or retried test, coverage below the floor of a directory. |
-| `web-e2e-1`, `web-e2e-2`, `web-e2e-3` | A failing browser test; the tests are split into three shards. |
-| `web-accessibility-1`, `web-accessibility-2` | An accessibility violation in a page or dialog; two shards. |
-| `web-performance` | A page that exceeds the request or size budget in `perf-budget.json`. |
+| Gate | What it refuses | Fixtures that must be refused |
+|---|---|---|
+| `web-format` | A file that the formatter would change. | `format/bad` |
+| `web-lint` | Any finding of the linter at any level (every recommended rule, every accessibility rule, the React and test rules, and the stricter rules of `web/biome.json`); a suppression comment, a type-check directive, a coverage exclusion, a double assertion through `unknown`. | `lint/no-alt`, `lint/non-null`, `lint/focused-test`, `lint/lint-comment`, `lint/type-comment`, `lint/double-assertion` |
+| `web-types` | A type error under the strict settings of `web/tsconfig.json`. | `types/wrong-type`, `types/unchecked-index` |
+| `web-unused` | A file that no entry reaches (only tests, or nothing), and an export that no other file that is not a test imports. | `unused/dead` |
+| `web-test` | A failing test, a focused test, and any file below the coverage floor of `quality/rules.json` (80) in statements, branches, functions or lines, judged file by file. | `test/failing`, `test/focused`, `test/uncovered` |
+| `web-build` | A bundled module that is not product code; a contract example's text in the output; a source map; inline script, inline style or an event attribute in `index.html`; a policy source other than `'self'` and `'none'`. It prints the size of every file it ships, as a report and never as a limit. | `build/test-in-bundle`, `build/dev-package`, `build/example-data`, `build/inline-script`, two policies |
+| `web-dependencies` | A version range, `overrides` or similar keys, an install script, a lock file that disagrees with `package.json`, a package from elsewhere than the registry, a package without a `sha512` hash, a license not listed, and any advisory `npm audit` reports. | `dependencies/range`, `dependencies/source`, `dependencies/integrity`, `dependencies/license`, `dependencies/vulnerable` |
+| `web-e2e` | In a browser, in four views (wide and narrow, light and dark), on every page the links reach and on an unknown address: an accessibility violation that `axe-core` finds against the Web Content Accessibility Guidelines 2.2 at levels A and AA, a console error or warning, a page error, a failed request, a request to another origin, an unexpected error status. It also checks the keyboard path (skip link, focus on the heading after a move), the not-ready state of the server and the request id in an error. | `e2e/inline-script`, `e2e/console-error`, `e2e/no-alt`, `e2e/other-origin` |
 
 ```mermaid
-%% alt: Web gates read the lock file and the ratchets; the ratchet comparison reads the merge base with main.
+%% alt: Each web gate proves its fixtures first, then checks the application; the generator writes the client before the checks.
 flowchart LR
-  L["web/package-lock.json"] -- "exact versions, hashes" --> I["web-install"]
-  Q["quality/web policy files"] -- "budgets, origins, sinks" --> G["web gates"]
-  I -- "installed packages" --> G
-  K["quality/web/ratchets"] -- "ceilings, floors, lists" --> G
-  K -- "working tree" --> C["web-ratchets"]
-  M["merge base with main"] -- "same files" --> C
-  C -- "refuses a raised ceiling or a longer list" --> R["verdict"]
-  G -- "exit status" --> R
+  M["make web-GATE"] --> S["scripts/web/gate.sh"]
+  S -- "pinned Node, locked packages" --> P["web/gates/GATE.ts"]
+  C["api/openapi.yaml"] -- "generator" --> G["src/api/contract.gen.ts"]
+  P -- "fixtures first" --> F["refused or passed as they should"]
+  F -- "then" --> A["the application"]
+  G --> A
+  A -- "findings" --> V["exit status"]
 ```
 
-*Figure: the ratchet files are read twice, by the gate that measures and by the comparison with the merge base.*
+*Figure: a gate that cannot show it refuses its fixtures fails before it judges the application.*
 
 ## Mechanism
 
-```mermaid
-%% alt: A ceiling ratchet moves between at baseline, below within slack, above, and below by more than slack.
-stateDiagram-v2
-  [*] --> AtBaseline: web-gate init writes the measured value
-  AtBaseline --> Above: measured value rises
-  Above --> Failed: ceiling check
-  Failed --> AtBaseline: the cause is fixed
-  AtBaseline --> BelowInSlack: measured value falls by no more than the slack
-  BelowInSlack --> AtBaseline: the next run passes
-  AtBaseline --> Stale: measured value falls by more than the slack
-  Stale --> Failed: ceiling check
-  Failed --> AtBaseline: WEB_UPDATE=1 lowers the record
-```
-
-*Figure: a record that is too high fails as stale, so a gain is written down and cannot be spent later.*
-
-1. `scripts/web/run.sh` skips a gate in two cases: the repository has no `web/` directory and no `quality/web/ratchets/baselines.json`, or the gate runs inside the judge's run in the sandbox, where it reports `skipped under the judge`. It also refuses to run when the Node major version differs from `quality/web/node-version`.
-2. The program measures. `Report.ceiling` compares the measure with the record: above fails; below by more than the slack fails as stale. `Report.floor` is the same for a value that may only rise.
-3. `WEB_UPDATE=1` lowers a ceiling (or raises a floor) to the measured value. The `init` action creates a missing record and never raises one.
-4. `web-ratchets` compares the files with the merge base of `HEAD` and `main` (override `WEB_BASE_REF`). Numbers are ceilings except under `coverage.`, `test.files`, `e2e.routes` and `a11y.dialogs_tested`, which are floors. A list may not gain an entry (counted per entry); a comment is not compared.
-5. An identity names an inline suppression as `file`, symbol, tag and the first 8 characters of the SHA-1 of the line (with the next code line for a `disable-next-line`). A moved suppression keeps its identity; a new one has none and fails.
+1. `scripts/web/gate.sh NAME` uses the Node on `PATH` when it is exactly the pinned release, and otherwise the pinned download in `bin/`. It installs the packages of `web/package-lock.json` with `npm ci --ignore-scripts` into `bin/web` when the lock file, `package.json` or the Node release changed, and links `web/node_modules` to it.
+2. The gate program generates the client from the contract, then copies each fixture into a scratch directory with the gate configuration of `web/` and judges it. A fixture that must be refused names the finding it expects.
+3. The program judges the application and prints every finding. It exits 1 on any finding.
 
 ## Data model
 
-| File | Content |
-|---|---|
-| `baselines.json` | Counts and floors of the format, lint, type, coverage, bundle and performance gates. |
-| `architecture-known.json` | The page-to-page imports that exist; the list may only shrink. |
-| `eslint-suppressions.json` | Bulk suppressions by file and rule. |
-| `identities.json` | Identities of inline lint disables, double assertions, type directives and raw form controls. |
+None. The gates keep no state between runs. Their inputs are `web/`, `api/openapi.yaml`, `quality/rules.json` (`licenses`, `coverage_floor`) and the `Makefile` (the list of gate programs that `web-unused` counts as entries).
 
 ## Failure modes
 
-| Situation | What happens | Message | Test |
-|---|---|---|---|
-| A web gate runs inside the judge | It reports `skipped under the judge`. | `skipped under the judge` | `TestWebGateSkipsInTheJudgesSandboxAndSaysSo` |
-| `LAUNCHWAY_JUDGE` is set with no sandbox | The gate fails. | `refusing to skip` | `TestWebGateRefusesToSkipOutsideTheJudge` |
-| The advisory snapshot is older than 30 days, or its fingerprint differs from the lock files | `web-security` fails. | the finding names the age or the file | `scripts/web/advisories.test.mjs` |
-| The package registry mirror is not set in a pipeline run | `web-install` fails. | names `npm_registry` | not tested |
-| The installed Node differs from the pinned major | The gate fails. | names both versions | not tested |
+| Situation | What happens | Message |
+|---|---|---|
+| A fixture is not refused, or a clean fixture is refused | The gate fails before it judges the application. | `the gate does not bite` |
+| No Chromium is found | `web-e2e` fails; it downloads none. | names `WEB_CHROME` |
+| The registry cannot be reached | `npm ci` or `npm audit` fails, and the gate with it. | the output of `npm` |
+| The pinned Node cannot be downloaded or its hash differs | The gate fails. | names the release and the hash |
 
 ## Limits
 
 | Limit | Value | Source |
 |---|---|---|
-| Age of the advisory snapshot | 30 days against the latest of the commit date, the tip of `main` and the run start | `MAX_AGE_DAYS` in `scripts/web/advisories.mjs` |
-| Requests of a page at load | home 21, repository 51, pull request 30 | `quality/web/perf-budget.json` |
-| Size of a lazy chunk, gzipped | 100000 bytes | `lazy_chunk_gz_max` in `quality/web/perf-budget.json` |
-| Margin on the bundle size | 2 percent | `bundle_margin_pct` in `quality/web/perf-budget.json` |
-| Shards | 3 for browser tests, 2 for accessibility | `quality/web/shards.json` |
-| Slack of a floor | 5 points, with a margin of 1 | defaults of `Report.floor` in `scripts/web/lib.mjs` |
-| Slack of a ceiling | 0 | default of `Report.ceiling` in `scripts/web/lib.mjs` |
-| Initial JavaScript, raw and gzip | 477,134 and 147,938 bytes | `quality/web/ratchets/baselines.json`, `bundle` |
-| Total JavaScript, raw and gzip | 2,698,727 and 858,491 bytes | `baselines.json` |
-| Initial CSS, raw and gzip | 140,693 and 27,156 bytes | `baselines.json` |
-| Slack above a baseline | 2 percent for JavaScript, 3 percent for CSS and known chunks | `perf-budget.json` `bundle_margin_pct` (JavaScript); `scripts/web/perf.mjs` (CSS and known chunks) |
-| A lazy chunk without a baseline | 100,000 bytes gzip | `perf-budget.json` |
-| Routes the browser gates walk | At least 51 (`e2e.routes`) | `baselines.json` |
-| Dialogs the keyboard check opens | At least 16 (`a11y.dialogs_tested`) | `baselines.json` |
-| Step timeouts | `web-install` 15m, `web-tests` 30m, each browser shard 20m | `.launchway/pipeline.yaml` on the branch |
+| Node release | 26.15.0 | `scripts/web/install-node.sh` |
+| Coverage floor, per file | 80 percent of statements, branches, functions and lines | `coverage_floor` in `quality/rules.json` |
+| Cognitive complexity of a function | 15 | the linter's default |
+| Views of the browser gate | 1280 by 800 and 390 by 844, each light and dark | `web/gates/e2e.ts` |
 
 ## Trade-offs
 
-**Ratchets instead of a clean start.**
-Rejected: a baseline that the gates ignore.
-Why: a gate that ignores a list can be satisfied by adding to the list. A ratchet is compared with `main`, so adding to it fails.
-Cost: four files of recorded debt, which only an [owner](../../glossary.md#owner)-approved exemption in the architecture test names.
+**One linter for lint and format.**
+Rejected: the common lint stack with a separate formatter.
+Why: its packages carry licenses the rules file does not list, and its accessibility plugin did not support its current release. One tool with accessibility rules built in is fewer packages and one configuration.
+Cost: rules that tool does not have are not checked.
 
-**Debt as identities, not counts.**
-Rejected: a total that may not rise.
-Why: with a total, a person fixes one suppression and adds another; an identity (file, enclosing symbol, kind, line hash) makes the new one a failure.
-Cost: an edited line that holds a listed escape hatch counts as new.
+**Fixtures before the check.**
+Rejected: trusting that a gate works because it passes.
+Why: a gate that passes because it checks nothing looks the same as one that passes because the code is clean.
+Cost: every gate runs its fixtures each time, which adds seconds.
 
-**Stale records fail.**
-Rejected: letting a record that is higher than the measure pass.
-Why: the difference is room for a later regression.
-Cost: a gain from a fix needs one commit that lowers the record.
-
-**Skipped under the judge.**
-Rejected: installing Node and a browser into the judge image.
-Why: the judge image holds the Go gates only; the pipeline runs every web gate in its own step.
-Cost: the judge's verdict does not cover the web application. The table says so on every run.
+**A test server, not the real server, for the browser gate.**
+Rejected: starting the composed server.
+Why: the server of the repository does not serve the application yet, and it needs migrations that no command runs yet.
+Cost: the browser gate sees the contract's examples, not a real server's answers.
 
 ## Verification
 
-The checks that hold the invariants WEB-1 to WEB-12 of the [web application](../../architecture/web/index.md#invariants) are these.
-
-| Gate | Checks |
-|---|---|
-| `web-format`, `web-lint`, `web-typecheck` | Format, lint (with a ratchet on suppressions), types |
-| `web-build` | The build has no warnings and meets [Web security](../../architecture/web/security.md) |
-| `web-architecture` | WEB-1 to WEB-5 |
-| `web-ratchets` | DEV-W7 |
-| `web-test` | Vitest; per-folder coverage floors |
-| `web-e2e-1`, `web-e2e-2`, `web-e2e-3` | WEB-11 |
-| `web-accessibility-1`, `web-accessibility-2` | WEB-12 |
-| `web-performance` | Bundle ceilings, request budget, lab scenes |
-
-The shards of the browser gates come from `quality/web/shards.json` (3 for end-to-end, 2 for accessibility). `web-architecture` checks that each shard is a make target with `WEB_SHARD=K/N`, is in the gate list, and has its own pipeline step.
-
-The tests of DEV-W5 are Go tests in `tools/gates`. The Node tests under `scripts/web` (`advisories`, `harness`, `identity`, `protected`, `shrink-only-compare`) check the advisory ranges, the test harness, the identity hash, the protected files and the ratchet comparison. The result of each gate on the real application is the result of its step.
+Each gate's fixtures are its own test: the gate fails when one of them does not behave. The pipeline runs `web-format`, `web-lint`, `web-types`, `web-unused`, `web-test`, `web-build` and `web-dependencies` in the step `web`, and `web-e2e` in the step `web-browser`. The step `test` waits for both.
 
 ## Known limits
 
-- The content security policy file `quality/web/csp.json` is read by the web gates. No server of the repository sends it as a header.
-- The judge does not run the web gates. See [The judge](judge.md#known-limits).
-- Time to first paint, style recalculations and script time are printed but not asserted.
-- A ratchet records debt; it does not reduce it. The records fall only when a change lowers them.
+- The judge runs the gates of `main` in its own image, which has Node only by download and no browser. Once the web gates are on `main`, `web-e2e` cannot pass under the judge until the judge's image has a browser. See [The judge](judge.md#known-limits).
+- The image of the step `web-browser` has the browser and Node 26.13.1 but no `make`, so the step cannot run `make web-e2e` as it is. The step needs an image with `make`, the pinned Node and the browser.
+- `web-dependencies` and the package install need the public registry; `npm audit` asks it for advisories on every run.
+- A module's web package (`modules/NAME/web`) is bundled and type-checked, but the format, lint and coverage checks read only `web/`. They must be extended when the first module adds a web package.
+- The browser gate checks against the contract's examples, not a running server.

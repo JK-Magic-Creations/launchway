@@ -27,7 +27,7 @@ Callers: a person runs `make check`; each pipeline step runs one or more gate ta
 | DEV-G1 | `make check`, `make gates` and the judge use one list, `GATES`; `make check` runs only `sh scripts/check.sh $(GATES)` and the judge reads its list from `make gates`. | gate `arch` | `TestTheJudgeAndMakeCheckRunTheSameListOfGates` (`tools/archtest/gatelist_test.go`) |
 | DEV-G2 | The pipeline runs every gate and no other target; a step runs only `make` targets and the environment script; the `test` step waits for every gate step, which is every step but `judge`; no key lets a step fail quietly; every image is pinned by digest; every tool version is exact. | gate `arch` | `TestPipelineMatchesTheMakefileInRepository` (`tools/archtest/pipeline_test.go`) |
 | DEV-G3 | Every ban in `quality/rules.json` has a fixture that it refuses. | gate `arch` | `TestEveryRuleHasAFixtureThatIsRefused` (`tools/archtest/bans_bite_test.go`) |
-| DEV-G4 | Except the four ratchet files of the web gates, which may only shrink (DEV-W1, DEV-W3 on [Web gates](web-gates.md)), no file, setting or command makes a finding tolerated: no baseline, allow-list, ignore or exemption file, no `\|\| true`, no `set +e`, no disabled shell check, no unknown key in the rules file or the lint configuration. | gate `arch` | `TestNoToleratedListsInRepository` (`tools/archtest/nolists_test.go`), `TestRulesFileRefusesTolerance` (`tools/archtest/rules_test.go`) |
+| DEV-G4 | No file, setting or command makes a finding tolerated: no baseline, allow-list, ignore or exemption file, no `\|\| true`, no `set +e`, no disabled shell check, no unknown key in the rules file or the lint configuration. | gate `arch` | `TestNoToleratedListsInRepository` (`tools/archtest/nolists_test.go`), `TestRulesFileRefusesTolerance` (`tools/archtest/rules_test.go`) |
 | DEV-G5 | Each helper home pins its exported surface in a test, and each such test file is a protected path. | gate `arch`, gate `test` | `TestSurfaceIsPinned` in each of `kernel/clock`, `kernel/httpclient`, `kernel/invariant`, `kernel/proc`, `kernel/spawn`, `kernel/wait`; `TestProtectedSetHoldsInRepository` (`tools/archtest/protected_test.go`) |
 | DEV-G6 | No package has statement coverage below `coverage_floor` of `quality/rules.json`; a package whose tests pass and print no coverage line fails. | gate `test`, gate `arch` | `TestCheck`, `TestRunRefusesBelowTheFloor` (`tools/covercheck`) |
 | DEV-G7 | The committed query code equals what `sqlc` generates from the query files, and the call tables of the wall suite equal what `tools/walltable` writes. | gate `generated` | `TestGeneratedGateAcceptsCurrentCodeAndRefusesStaleCode` (`tools/gates/generated_test.go`) |
@@ -89,7 +89,7 @@ sequenceDiagram
 5. A gate may write `skipped` into `GATE_RESULT_FILE`; the table then shows `skipped` instead of `ok`. A gate that fails is never shown as skipped.
 6. After the last gate the script prints one table and exits 1 when any gate failed, naming the failed gates on standard error.
 
-The gates are, in run order: `fmt`, `vet`, `tidy`, `generated`, `arch`, `lint`, `lint-shell`, `docs`, `vulncheck`, `licenses`, `secrets`, `test`. The daily gates `judge-e2e` and `real-store` are in their own list (`DAILY_GATES`) and runs once a day on `main` through `make daily`, not on a change (`TestTheDailyGateIsNotInThePerChangeList`). In development, [web gates](web-gates.md) add sixteen gates before `test`, and the `docs-current` gate follows `docs`.
+The gates are, in run order: `fmt`, `vet`, `tidy`, `generated`, `arch`, `lint`, `lint-shell`, `docs`, `vulncheck`, `licenses`, `secrets`, `test`. The daily gates `judge-e2e` and `real-store` are in their own list (`DAILY_GATES`) and run once a day on `main` through `make daily`, not on a change (`TestTheDailyGateIsNotInThePerChangeList`). In development, [web gates](web-gates.md) add eight gates before `test`, and the `docs-current` gate follows `docs`.
 
 | Gate in development | Branch | Refuses |
 |---|---|---|
@@ -142,7 +142,7 @@ Cost: a pipeline step can run only `make` targets and the environment script, so
 **No tolerated findings.**
 Rejected: a baseline of existing findings that the gates ignore.
 Why: a list that the gate reads is a list the change under test can extend (DEV-G4).
-Cost: a rule that is wrong blocks every change until the rule or its tool is fixed. The web gates record existing debt as ratchets that may only shrink; see [Web gates](web-gates.md).
+Cost: a rule that is wrong blocks every change until the rule or its tool is fixed.
 
 **Exact tool versions.**
 Rejected: tools installed at a moving version.

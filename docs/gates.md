@@ -193,5 +193,5 @@ The settings of the hosting side that the judge's protection relies on are in [C
 
 | Gate | Branch | Source |
 |---|---|---|
-| The sixteen web gates | `web-gates` | [Web gates](development/gates/web-gates.md) |
+| The eight web gates | `web0` | [Web gates](development/gates/web-gates.md) |
 | `docs-current` | `docs-current` | `scripts/quality/docs-current.sh`, `tools/doccurrent`, `docs/areas.json` |

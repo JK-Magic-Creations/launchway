@@ -28,7 +28,7 @@ These requirements apply to this project's own pipeline only; the platform place
 | A cache written by a pull-request run is never restored into a judge run or a run of `main`. | A cache is an input that a change can write. The judge step has no cache, and the other steps use `fallback: none`. | the pipeline file |
 | Egress from the step is limited to the module and tool sources the gates need. | The judge does not close the network of a run. | [Judge threat model](gates/judge-threat-model.md#known-limits) |
 | The `pull_request` trigger is present in the pipeline file of the default branch. | The judge runs for a pull request only when the base's pipeline file asks for it. | `on` in the pipeline file |
-| For the web gates (in development), the project sets `npm_registry` to a package registry mirror. | An empty value fails a pipeline run of `web-install`. | [Web gates](gates/web-gates.md) |
+| For the web gates (in development), the steps reach `https://registry.npmjs.org/`, and `https://nodejs.org/` when the image's Node is not the pinned release. | `npm ci` installs from the lock file and `npm audit` asks the registry for advisories on every run. | [Web gates](gates/web-gates.md) |
 
 ## What the pipeline provides
 
