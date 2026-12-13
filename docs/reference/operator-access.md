@@ -42,7 +42,7 @@ The tables list the operations of `kernel/access/contract.yaml`, the cookies and
 | `__Host-lw_operator` | cookie | The session; 64 characters; lives at most 12 hours | `SessionCookie` |
 | `Origin` | header | Must equal `-public-origin` on a request that changes something | `Service.sameOrigin` |
 | `Sec-Fetch-Site` | header | When sent, must be `same-origin` on a request that changes something | `Service.sameOrigin` |
-| `X-Launchway-CSRF` | header | Must be `1` on a request that changes something with the session cookie; ignored with other credentials | `CSRFHeader` |
+| `X-Launchway-CSRF` | header | Must be `1` on a request that changes something with the session cookie, which is the only credential today | `CSRFHeader` |
 
 ## Host commands
 

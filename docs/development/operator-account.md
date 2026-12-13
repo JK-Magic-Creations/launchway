@@ -35,6 +35,7 @@ Each passkey is a row too, with when it was added and last used, and a pill: **S
 | The passkey request was closed or refused | The browser's prompt was closed, or the device refused. | Try again. Nothing was changed. |
 | This device or key already holds a passkey here | The device has a passkey for this operator. | Use another device or a security key. |
 | This security key did not say whose passkey it holds | The key answered without the account its passkey belongs to, which the server needs. | Use another passkey, or register this key again. |
+| Not signed out: the sign-out was refused from this address | The session is still live; the server takes a sign-out only from the installation's own address. | Open the installation at that address and sign out there. |
 | This change was refused from this address | The session is good, but the server takes changes only from the address the installation was set up with. | Open the installation at that address. |
 | Your confirmation did not count for this change | The server asked again after the passkey check. | Try the change again. |
 | This browser cannot use passkeys here | The browser has no passkey support, or the address is not secure. | Use a current browser at the installation's `https` address. |

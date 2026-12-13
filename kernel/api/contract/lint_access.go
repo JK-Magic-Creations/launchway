@@ -82,12 +82,12 @@ func (l *linter) access(id string, op Operation) {
 const CSRFHeader = "X-Launchway-CSRF"
 
 // csrf holds every route that needs authentication and changes something to the header against requests forged by another
-// site, which the server requires when the caller is authenticated by a session cookie: declared, with the one value 1,
-// required only where a session is the only credential the route accepts and optional elsewhere. The contract does not yet say
-// which credentials a route accepts, so the rule knows only that a route of an Organization accepts other credentials too and
-// must leave the header optional; outside any Organization it allows both, because the identity part's routes accept only the
-// session (required) and other global routes may accept other credentials (optional). The declaration of credentials per route
-// will make this exact.
+// site, which the server requires when the caller is authenticated by a session cookie: declared, with the one value 1. A route
+// of an Organization leaves it optional, so that a credential other than the session need not send it once one exists; the
+// identity part's routes require it. The contract does not yet say which credentials a route accepts, so outside any
+// Organization the rule accepts both, and a route there that accepts only the session cookie can declare the header optional
+// unrefused. This gap closes when routes declare the credentials they accept: the rule will then require the header exactly
+// where the session cookie is the only one.
 func (l *linter) csrf(id string, op Operation) {
 	if op.Auth != "required" || op.Safe() {
 		return
@@ -97,7 +97,7 @@ func (l *linter) csrf(id string, op Operation) {
 	if !ok || getString(p.Schema, "type") != "string" || len(values) != 1 || values[0] != "1" {
 		l.add(id, "csrf", "a route that needs authentication and changes something declares the header %s with the one value 1", CSRFHeader)
 	} else if p.Required && op.Scope != "global" {
-		l.add(id, "csrf", "a route of an Organization accepts other credentials, which do not send %s: it is optional there", CSRFHeader)
+		l.add(id, "csrf", "a route of an Organization declares %s optional, so that a credential other than the session need not send it", CSRFHeader)
 	}
 }
 

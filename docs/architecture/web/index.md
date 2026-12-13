@@ -125,7 +125,7 @@ None. The application stores nothing but the color choice, in the browser's loca
 | A page throws while it draws | The failure page replaces it; the frame stays. |
 | An answer is not a problem document | The error has the status's kind and no code or detail. |
 | The session ends (an hour idle, twelve hours, ended elsewhere) | The next call answers 401; the frame goes to sign-in with the path back and says the session ended. A 401 on sign-in itself sends nowhere, so there is no loop. Another page of the installation in the same browser notices at once, through a broadcast, or when it is shown again. |
-| The server refuses a change as forged (wrong `Origin`, or no header against forged requests) | It answers 401, as for an ended session. The page reads the session once: still signed in, it says the change was refused from this address and why that happens, and stays. |
+| The server refuses a change as forged (wrong `Origin`, or no header against forged requests) | It answers 401, as for an ended session. The page reads the session once: still signed in, it says the change was refused from this address and why that happens, and stays. A sign-out refused this way says the session is still live and is to be ended from the installation's own address; only a session the server no longer names is cleared from the page. |
 | The browser refuses or closes the passkey prompt | The page says so in plain words, and that nothing was changed. |
 | The browser cannot use passkeys (no secure context, no support) | The sign-in and first-run pages say so and offer no button. |
 | Tries are slowed (429) | The page says so, and when to try again from `Retry-After`. |

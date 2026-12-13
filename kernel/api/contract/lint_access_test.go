@@ -130,13 +130,13 @@ func TestOnlyTheIdentityFragmentMayDeclareACeremonyOrACookie(t *testing.T) {
 	}
 }
 
-// A route of an Organization accepts other credentials besides a session, so it declares the header against forged requests as
-// optional: leaving it out or requiring it is refused.
+// A route of an Organization declares the header against forged requests optional, so that a credential other than the session
+// need not send it once one exists: leaving it out or requiring it is refused.
 func TestARouteOfAnOrganizationDeclaresTheHeaderAgainstForgedRequestsAsOptional(t *testing.T) {
 	optional := "        - $ref: \"#/components/parameters/CSRFWithSession\"\n"
 	for _, m := range []struct{ name, from, to string }{
 		{name: "an Organization's route that changes something without the header", from: optional, to: ""},
-		{name: "an Organization's route that requires the header of other credentials", from: optional, to: "        - $ref: \"#/components/parameters/CSRF\"\n"},
+		{name: "an Organization's route that requires the header", from: optional, to: "        - $ref: \"#/components/parameters/CSRF\"\n"},
 	} {
 		frag := things(t)
 		text := strings.Replace(string(frag.Data), m.from, m.to, 1)
