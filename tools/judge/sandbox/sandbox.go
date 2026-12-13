@@ -14,7 +14,9 @@
 //   - with Network false the command has a network namespace of its own with a loopback interface and nothing
 //     else;
 //   - the command can write only the mounts the Spec marks writable and the upper directory of each overlay.
-//     There is no shared temporary directory: a command has the one its Spec mounts and names in TMPDIR.
+//     There is no shared temporary directory: a command has the one its Spec mounts and names in TMPDIR;
+//   - the command and everything it starts are held to the Spec's Limits of memory, processes and disk: past one,
+//     every process of the sandbox is ended at once and the Result names the breach.
 package sandbox
 
 import (
@@ -76,6 +78,8 @@ type Spec struct {
 	User int
 	// Timeout is how long the command may run before every process of the sandbox is killed.
 	Timeout time.Duration
+	// Limits bound the memory, the processes and the disk of the sandbox; all three must be set.
+	Limits Limits
 }
 
 // Result is what the command printed and how it ended.
@@ -84,6 +88,9 @@ type Result struct {
 	Stderr []byte
 	// ExitCode is the command's exit status. A command that was killed has a negative code.
 	ExitCode int
+	// Breach names the limit the command went past (BreachMemory, BreachProcesses or BreachDisk), or is "". A
+	// command with a breach was ended, and failed whatever its exit status.
+	Breach string
 }
 
 // Sandbox runs a Spec. An error means the sandbox could not run the command to its end (it could not start, or it

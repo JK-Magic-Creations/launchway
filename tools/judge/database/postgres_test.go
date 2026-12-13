@@ -22,8 +22,10 @@ type fake struct {
 	answers map[string]sandbox.Result
 	errs    map[string]error
 	seenPW  string
-	// serverEnds makes the server end at once, as one that fails to start does.
+	// serverEnds makes the server end at once, as one that fails to start does; breach makes it end, once ready,
+	// past that limit.
 	serverEnds bool
+	breach     string
 }
 
 func (f *fake) Run(ctx context.Context, spec sandbox.Spec) (sandbox.Result, error) {
@@ -56,6 +58,9 @@ func (f *fake) Run(ctx context.Context, spec sandbox.Spec) (sandbox.Result, erro
 			if err := os.WriteFile(filepath.Join(spec.Mounts[0].Source, "postmaster.pid"), []byte("1\n/judge/pgdata\n0\n5432\n/judge/db\n\n0 0\n"+state+"\n"), 0o600); err != nil {
 				return sandbox.Result{}, err
 			}
+		}
+		if f.breach != "" {
+			return sandbox.Result{ExitCode: -1, Breach: f.breach}, nil
 		}
 		<-ctx.Done()
 		return sandbox.Result{ExitCode: -1}, ctx.Err()
@@ -185,6 +190,35 @@ func TestTheServerMustBeThePinnedRelease(t *testing.T) {
 		f := good()
 		if _, _, err := c.p(f).Start(t.Context(), t.TempDir(), "/judge/db"); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+}
+
+// Every program of the server runs with the server's limits; a server that goes past one ends, and its Running says so.
+func TestAServerPastALimit(t *testing.T) {
+	f := good()
+	f.breach = sandbox.BreachMemory
+	r := root(t, users)
+	p := database.Postgres{Sandbox: f, Root: r, Pin: pinOf(t, r, "17.12")}
+	srv, stop, err := p.Start(t.Context(), t.TempDir(), "/judge/db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := stop(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	if srv.Running == nil {
+		t.Fatal("the server has no Running")
+	}
+	<-srv.Running.Done()
+	if cause := context.Cause(srv.Running); !errors.Is(cause, database.ErrServerLimit) {
+		t.Fatalf("the cause: %v", cause)
+	}
+	for _, s := range f.specs {
+		if s.Limits != database.Limits() {
+			t.Errorf("%s ran with the limits %+v", s.Program, s.Limits)
 		}
 	}
 }

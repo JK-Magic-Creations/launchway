@@ -41,6 +41,10 @@ const (
 	DatabaseIn = "/judge/db"
 )
 
+// Limits are the limits of every gate and trusted step (Layout.Limits replaces them): 8 GiB of memory, 8192 tasks, and
+// 32 GiB written. The test gate of this repository needs a fraction of each.
+func Limits() sandbox.Limits { return sandbox.Limits{Memory: 8 << 30, Processes: 8192, Disk: 32 << 30} }
+
 // Tree writes a fresh export of a revision into an empty directory.
 type Tree func(ctx context.Context, dir string) error
 
@@ -57,10 +61,12 @@ type Result struct {
 	Modules string
 	// Other is any other integrity finding of the checks after the gate (Runner.After), or is empty.
 	Other string
+	// Breach names the limit the gate went past (sandbox.Breach...), or is empty; such a gate was ended.
+	Breach string
 }
 
-// Failed says whether the gate's own exit status was a failure.
-func (r Result) Failed() bool { return r.Status != 0 }
+// Failed says whether the gate failed: its exit status, or a limit it went past.
+func (r Result) Failed() bool { return r.Status != 0 || r.Breach != "" }
 
 // Integrity says whether the gate changed something the judge trusts.
 func (r Result) Integrity() bool { return r.Touched != "" || r.Modules != "" || r.Other != "" }
@@ -89,6 +95,14 @@ type Runner struct {
 	After func(ctx context.Context) string
 }
 
+// limits are the layout's limits, or the gates' own.
+func (l Layout) limits() sandbox.Limits {
+	if l.Limits != (sandbox.Limits{}) {
+		return l.Limits
+	}
+	return Limits()
+}
+
 // Layout is where the trusted inputs of a gate are on the host.
 type Layout struct {
 	GoRoot    string
@@ -101,6 +115,8 @@ type Layout struct {
 	// NetworkEnv is added to the environment of the gates that have the network: the proxy and certificate variables
 	// the judge was given (NetworkVars). A gate with no network has no use for them.
 	NetworkEnv []string
+	// Limits replace the gates' Limits when set (a test sets small ones).
+	Limits sandbox.Limits
 }
 
 // Expected is one protected file as the base has it: its path and mode. Its content is in the judge's reference

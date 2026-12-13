@@ -33,6 +33,13 @@ var ErrUnavailable = errors.New("the judge runs the pinned PostgreSQL server as 
 // ErrVersion is a server whose files are not those of the pinned image, or whose programs are not the pinned release.
 var ErrVersion = errors.New("the PostgreSQL files are not those of the pinned image")
 
+// ErrServerLimit is a server that went past one of its limits and was ended.
+var ErrServerLimit = errors.New("the run's database server went past its limit and was ended")
+
+// Limits are the limits of the server and its programs: 3 GiB of memory, 1024 tasks and 4 GiB written, those of the
+// pipeline's test service.
+func Limits() sandbox.Limits { return sandbox.Limits{Memory: 3 << 30, Processes: 1024, Disk: 4 << 30} }
+
 // ErrStart is a server that did not start.
 var ErrStart = errors.New("the run's database server did not start")
 
@@ -146,7 +153,7 @@ func FilesHash(root string) (string, error) {
 
 func (p Postgres) spec(program string, args []string, mounts []sandbox.Mount, timeout time.Duration) sandbox.Spec {
 	return sandbox.Spec{Program: programs + program, Args: args, System: p.Root, User: p.uid, Dir: "/", Mounts: mounts, Timeout: timeout,
-		Env: []string{"PATH=/usr/local/bin:/usr/bin:/bin", "LC_ALL=C", "HOME=" + dataIn}}
+		Env: []string{"PATH=/usr/local/bin:/usr/bin:/bin", "LC_ALL=C", "HOME=" + dataIn}, Limits: Limits()}
 }
 
 // Check requires the files of the pinned image (their hash) and runs the server's programs once to require the pinned
@@ -216,7 +223,7 @@ func (p Postgres) Start(ctx context.Context, dir, socketInside string) (Server, 
 	}
 	u := url.URL{Scheme: "postgres", User: url.UserPassword(Login, pw), Path: "/postgres",
 		RawQuery: url.Values{"host": {socketInside}, "sslmode": {"disable"}}.Encode()}
-	return Server{Socket: sock, URL: u.String()}, stop, nil
+	return Server{Socket: sock, URL: u.String(), Running: running}, stop, nil
 }
 
 // initdb makes the data directory with scram authentication for every role, and removes the password file after.
@@ -248,6 +255,10 @@ func (p Postgres) serve(ctx context.Context, dir, data, sock string) (func(conte
 	spec := p.spec("postgres", args, mounts, proc.LongMaxTimeout)
 	task := spawn.Go(serverCtx, "database server", func(ctx context.Context) error {
 		res, err := p.Sandbox.Run(ctx, spec)
+		if res.Breach != "" {
+			ended(fmt.Errorf("%w: it went past its %s limit", ErrServerLimit, res.Breach))
+			return err
+		}
 		ended(fmt.Errorf("%w: the server ended: %s", ErrStart, strings.TrimSpace(string(res.Stderr))))
 		return err
 	})
@@ -296,7 +307,9 @@ func ready(running context.Context, data string) (err error) {
 	})
 	defer func() {
 		cancel()
-		err = errors.Join(err, closer.Wait(running))
+		if waitErr := closer.Wait(running); waitErr != nil && running.Err() == nil {
+			err = errors.Join(err, waitErr)
+		}
 	}()
 	buf := make([]byte, 4096)
 	for {

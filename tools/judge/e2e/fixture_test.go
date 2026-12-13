@@ -155,6 +155,7 @@ func lite(t *testing.T, edits map[string]*string) string {
 type judge struct {
 	binary string
 	cache  string
+	cgroup string // the delegated cgroup the judge's sandboxes get their limits under
 }
 
 // build builds the judge and makes its cache. Both go when the test and all its subtests have finished.
@@ -178,7 +179,7 @@ func build(t *testing.T) judge {
 	if err != nil || res.ExitCode != 0 {
 		t.Fatalf("the judge does not build: exit %d %v\n%s", res.ExitCode, err, res.Stderr)
 	}
-	return judge{binary: binary, cache: cache}
+	return judge{binary: binary, cache: cache, cgroup: delegated(t).Parent}
 }
 
 // result is what a run of the judge did.
@@ -195,7 +196,7 @@ func (j judge) run(t *testing.T, repo string, env []string, flags ...string) res
 		base = append(base, "XDG_RUNTIME_DIR="+dir)
 	}
 	res, err := proc.Run(t.Context(), proc.Command{
-		Program: j.binary, Args: append(append([]string{"-cache", j.cache}, flags...), "refs/heads/main"), Dir: repo,
+		Program: j.binary, Args: append(append([]string{"-cache", j.cache, "-cgroup", j.cgroup}, flags...), "refs/heads/main"), Dir: repo,
 		Env: append(base, env...), Timeout: proc.MaxTimeout,
 	})
 	if err != nil && res.ExitCode <= 0 {

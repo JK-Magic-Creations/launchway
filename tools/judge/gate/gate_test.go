@@ -233,6 +233,48 @@ func TestTheNetworkVariablesReachOnlyTheStepsWithTheNetwork(t *testing.T) {
 	}
 }
 
+// Every gate, check and trusted step runs with the limits; a gate that went past one failed, whatever its exit status,
+// and its output says which limit.
+func TestAGatePastALimitFails(t *testing.T) {
+	f := &fake{act: func(spec sandbox.Spec, _ func(string) string) (sandbox.Result, error) {
+		if isMake(spec) && spec.Args[len(spec.Args)-1] == "first" {
+			return sandbox.Result{Stdout: []byte("allocating\n"), Breach: sandbox.BreachMemory}, nil
+		}
+		return sandbox.Result{}, nil
+	}}
+	r := runner(t, f)
+	results, err := r.Run(t.Context(), []string{"first", "second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !results[0].Failed() || !strings.Contains(string(results[0].Output), "went past its memory limit") || results[1].Failed() {
+		t.Fatalf("results %+v", results)
+	}
+	tr := gate.Trusted{Sandbox: f, Tree: func(_ context.Context, dir string) error { return writeFiles(dir, files()) }, Work: t.TempDir(), GoRoot: t.TempDir()}
+	if err := tr.Tools(t.Context(), t.TempDir(), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range f.specs {
+		if s.Limits != gate.Limits() {
+			t.Errorf("%s %v ran with the limits %+v", s.Program, s.Args, s.Limits)
+		}
+	}
+	f.act = func(sandbox.Spec, func(string) string) (sandbox.Result, error) {
+		return sandbox.Result{Breach: sandbox.BreachDisk}, nil
+	}
+	if err := tr.Tools(t.Context(), t.TempDir(), t.TempDir()); !errors.Is(err, gate.ErrTrusted) {
+		t.Fatalf("a trusted step past a limit: %v", err)
+	}
+	small := sandbox.Limits{Memory: 1, Processes: 1, Disk: 1}
+	r.Layout.Limits, f.specs = small, nil
+	if _, err := r.Run(t.Context(), []string{"second"}); err != nil {
+		t.Fatal(err)
+	}
+	if f.specs[0].Limits != small {
+		t.Errorf("the layout's limits were not used: %+v", f.specs[0].Limits)
+	}
+}
+
 func TestOnlyTheDeclaredGatesHaveTheNetwork(t *testing.T) {
 	if got := gate.NetworkGates(); !slices.Equal(got, []string{"test", "vulncheck"}) {
 		t.Fatalf("the gates with the network changed: %q", got)

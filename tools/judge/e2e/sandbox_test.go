@@ -18,10 +18,13 @@ import (
 
 const sandboxPath = "PATH=/usr/bin:/bin"
 
+// roomy are limits no test command comes near.
+var roomy = sandbox.Limits{Memory: 2 << 30, Processes: 1024, Disk: 1 << 30}
+
 func realBwrap(t *testing.T) sandbox.Bwrap {
 	t.Helper()
 	testlib.NeedTool(t, "bwrap")
-	b, err := sandbox.Probe(t.Context(), "bwrap", t.TempDir())
+	b, err := sandbox.Probe(t.Context(), "bwrap", t.TempDir(), delegated(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +42,9 @@ func inSandbox(t *testing.T, spec sandbox.Spec) sandbox.Result {
 	}
 	if spec.Dir == "" {
 		spec.Dir = "/"
+	}
+	if spec.Limits == (sandbox.Limits{}) {
+		spec.Limits = roomy
 	}
 	res, err := realBwrap(t).Run(t.Context(), spec)
 	if err != nil {
@@ -64,7 +70,7 @@ func TestSandboxNothingOutlivesTheCommand(t *testing.T) {
 
 func TestSandboxATimeoutEndsEverything(t *testing.T) {
 	dir := testlib.WriteTree(t, map[string]string{"Makefile": "all:\n\tsetsid sleep 600 & sleep 600\n"})
-	spec := sandbox.Spec{Program: "make", Args: []string{"-s"}, Dir: "/w", Env: []string{sandboxPath}, Timeout: 2 * time.Second,
+	spec := sandbox.Spec{Program: "make", Args: []string{"-s"}, Dir: "/w", Env: []string{sandboxPath}, Timeout: 2 * time.Second, Limits: roomy,
 		Mounts: []sandbox.Mount{{Source: dir, Target: "/w", Access: sandbox.ReadOnly}}}
 	_, err := realBwrap(t).Run(t.Context(), spec)
 	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, sandbox.ErrEscaped) {
@@ -164,7 +170,7 @@ func TestSandboxAFailingCommandIsAResult(t *testing.T) {
 	if res.ExitCode != 1 {
 		t.Fatalf("got %+v", res)
 	}
-	if _, err := realBwrap(t).Run(t.Context(), sandbox.Spec{Program: "true", Env: []string{sandboxPath}, Dir: "/", Timeout: time.Hour,
+	if _, err := realBwrap(t).Run(t.Context(), sandbox.Spec{Program: "true", Env: []string{sandboxPath}, Dir: "/", Timeout: time.Hour, Limits: roomy,
 		Mounts: []sandbox.Mount{{Source: "/nonexistent", Target: "/x"}}}); !errors.Is(err, sandbox.ErrSandbox) {
 		t.Fatalf("a sandbox that cannot start: %v", err)
 	}

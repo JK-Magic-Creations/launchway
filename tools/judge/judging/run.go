@@ -47,6 +47,11 @@ type Config struct {
 	NetworkEnv []string
 	// Bwrap is the sandbox program.
 	Bwrap string
+	// Cgroup is the cgroup v2 directory under which each sandbox gets a cgroup with its limits, or "self" for the
+	// judge's own (sandbox.Delegated).
+	Cgroup string
+	// GateLimits replace the limits of the gates and trusted steps when set (gate.Limits otherwise).
+	GateLimits sandbox.Limits
 	// Postgres is the root file system of the pinned PostgreSQL image, whose programs run each run's database
 	// server; "" for none. The programs must report the release that the judged tree pins.
 	Postgres string
@@ -58,7 +63,11 @@ func Judge(ctx, stop context.Context, c Config, stdout, stderr io.Writer) int {
 	o := newOutput(stdout, stderr)
 	d := deps{
 		sandbox: func(ctx context.Context, scratch string) (sandbox.Sandbox, error) {
-			return sandbox.Probe(ctx, c.Bwrap, scratch)
+			cgroups, err := sandbox.Delegated(c.Cgroup)
+			if err != nil {
+				return nil, err
+			}
+			return sandbox.Probe(ctx, c.Bwrap, scratch, cgroups)
 		},
 		database: func(sb sandbox.Sandbox, pin database.Pin) database.Starter {
 			return database.Postgres{Sandbox: sb, Root: c.Postgres, Pin: pin}

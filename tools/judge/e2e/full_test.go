@@ -52,7 +52,7 @@ func TestJudgeFullGateList(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := judging.Config{BaseRef: "refs/heads/main", Dir: repo, Cache: cache, GoRoot: "/usr/local/go",
-		Archives: filepath.Join(caches, "launchway-judge", "toolchain-dl"), Bwrap: "bwrap", Postgres: postgresRoot(t)}
+		Archives: filepath.Join(caches, "launchway-judge", "toolchain-dl"), Bwrap: "bwrap", Postgres: postgresRoot(t), Cgroup: delegated(t).Parent}
 	status := judging.Judge(t.Context(), stop, c, &out, &out)
 	gates := strings.Count("\n"+out.String(), "\n== ")
 	if status != 0 || !strings.Contains(out.String(), "\n== test\n") {

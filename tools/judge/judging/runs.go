@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/jk-magic-creations/launchway-kernel/tools/internal/report"
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/database"
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/export"
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/gate"
@@ -46,7 +47,7 @@ func (j *judgement) runGates(ctx context.Context, s runSpec) (results []gate.Res
 	r := &gate.Runner{
 		Sandbox: j.sb, Tree: j.tree(s.entries), ModFiles: j.tree(j.modFiles()), Work: j.work,
 		Layout: gate.Layout{GoRoot: j.setup.goroot, Tools: j.setup.store, BuildWarm: j.setup.warm, Modules: j.setup.modules,
-			Objects: j.repo.Objects(), Proxy: j.c.Proxy, NetworkEnv: j.c.NetworkEnv},
+			Objects: j.repo.Objects(), Proxy: j.c.Proxy, NetworkEnv: j.c.NetworkEnv, Limits: j.c.GateLimits},
 		Env: []string{"JUDGE_COMMIT=" + j.head}, Expected: s.expected, Reference: s.reference, OwnTools: s.own, After: j.after,
 	}
 	if s.reference != "" {
@@ -86,8 +87,22 @@ func (j *judgement) runGates(ctx context.Context, s runSpec) (results []gate.Res
 		if res.Integrity() {
 			break
 		}
+		if ended := serverEnded(srv); ended != nil {
+			results = append(results, *ended)
+			j.o.lines(ended.Output)
+			break
+		}
 	}
 	return results, nil
+}
+
+// serverEnded is a failed result for a run whose database server ended while its gates ran (past a limit, or for
+// any other reason), or nil.
+func serverEnded(srv database.Server) *gate.Result {
+	if srv.Running == nil || srv.Running.Err() == nil {
+		return nil
+	}
+	return &gate.Result{Gate: "the run's database server", Status: 1, Output: []byte("judge: " + report.Text(context.Cause(srv.Running)) + "\n")}
 }
 
 // integrity is the reason for an integrity failure of a gate's result, or "".

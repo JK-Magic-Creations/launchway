@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -17,7 +19,7 @@ import (
 const path = "PATH=/usr/bin:/bin"
 
 func TestProbeFailsClosed(t *testing.T) {
-	if _, err := sandbox.Probe(t.Context(), "/nonexistent/bwrap", t.TempDir()); !errors.Is(err, sandbox.ErrMissing) {
+	if _, err := sandbox.Probe(t.Context(), "/nonexistent/bwrap", t.TempDir(), &fakeLimiter{}); !errors.Is(err, sandbox.ErrMissing) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -100,7 +102,7 @@ func TestTheProbe(t *testing.T) {
 		{"bubblewrap 0.11.0", true, false},
 	}
 	for _, c := range cases {
-		b, err := sandbox.Probe(t.Context(), fakeBwrap(t, c.version, c.fails), t.TempDir())
+		b, err := sandbox.Probe(t.Context(), fakeBwrap(t, c.version, c.fails), t.TempDir(), &fakeLimiter{})
 		if (err == nil) != c.ok || err != nil && !errors.Is(err, sandbox.ErrMissing) {
 			t.Errorf("%q fails=%v: %v", c.version, c.fails, err)
 		}
@@ -113,21 +115,21 @@ func TestTheProbe(t *testing.T) {
 // A command's exit status is its result; a sandbox that could not start it, a mount it cannot make and a timeout
 // are errors.
 func TestRunReportsHowTheCommandEnded(t *testing.T) {
-	b := sandbox.Bwrap{Program: fakeBwrap(t, "bubblewrap 0.11.0", false)}
-	res, err := b.Run(t.Context(), sandbox.Spec{Program: "sh", Args: []string{"-c", "echo out; echo err >&2; exit 3"}, Env: []string{path}, Dir: "/", Timeout: time.Minute})
+	b := sandbox.Bwrap{Program: fakeBwrap(t, "bubblewrap 0.11.0", false), Limiter: &fakeLimiter{}}
+	res, err := b.Run(t.Context(), sandbox.Spec{Program: "sh", Args: []string{"-c", "echo out; echo err >&2; exit 3"}, Env: []string{path}, Dir: "/", Timeout: time.Minute, Limits: someLimits})
 	if err != nil || res.ExitCode != 3 || string(res.Stdout) != "out\n" || string(res.Stderr) != "err\n" {
 		t.Fatalf("%+v %v", res, err)
 	}
-	broken := sandbox.Bwrap{Program: fakeBwrap(t, "bubblewrap 0.11.0", true)}
-	if _, err = broken.Run(t.Context(), sandbox.Spec{Program: "true", Env: []string{path}, Dir: "/", Timeout: time.Minute}); !errors.Is(err, sandbox.ErrSandbox) {
+	broken := sandbox.Bwrap{Program: fakeBwrap(t, "bubblewrap 0.11.0", true), Limiter: &fakeLimiter{}}
+	if _, err = broken.Run(t.Context(), sandbox.Spec{Program: "true", Env: []string{path}, Dir: "/", Timeout: time.Minute, Limits: someLimits}); !errors.Is(err, sandbox.ErrSandbox) {
 		t.Fatalf("a sandbox that cannot start: %v", err)
 	}
-	if _, err = b.Run(t.Context(), sandbox.Spec{Program: "true", Dir: "rel"}); !errors.Is(err, sandbox.ErrMount) {
+	if _, err = b.Run(t.Context(), sandbox.Spec{Program: "true", Dir: "rel", Limits: someLimits}); !errors.Is(err, sandbox.ErrMount) {
 		t.Fatalf("a bad spec: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err = b.Run(ctx, sandbox.Spec{Program: "true", Env: []string{path}, Dir: "/", Timeout: time.Minute}); err == nil {
+	if _, err = b.Run(ctx, sandbox.Spec{Program: "true", Env: []string{path}, Dir: "/", Timeout: time.Minute, Limits: someLimits}); err == nil {
 		t.Fatal("a run whose context had ended succeeded")
 	}
 }
@@ -157,5 +159,104 @@ func TestMountPointsAndRemoval(t *testing.T) {
 	}
 	if err := sandbox.MakeMountPoints(sandbox.Spec{Program: "x", Dir: "/", Mounts: []sandbox.Mount{{Source: "rel", Target: "/x"}}}); !errors.Is(err, sandbox.ErrMount) {
 		t.Fatalf("a bad mount: %v", err)
+	}
+}
+
+// fakeLimiter hands out places that hold nothing: Kill writes to a FIFO, when there is one, which a command waits on.
+type fakeLimiter struct {
+	breach string
+	fifo   string
+	held   *fakeHeld
+}
+
+func (f *fakeLimiter) Hold(l sandbox.Limits) (sandbox.Held, error) {
+	f.held = &fakeHeld{limits: l, breach: f.breach, fifo: f.fifo}
+	return f.held, nil
+}
+
+type fakeHeld struct {
+	mu       sync.Mutex
+	limits   sandbox.Limits
+	breach   string
+	fifo     string
+	killed   int
+	released bool
+}
+
+func (*fakeHeld) Cgroup() string { return "" }
+
+func (h *fakeHeld) Kill() error {
+	h.mu.Lock()
+	h.killed++
+	first := h.killed == 1
+	h.mu.Unlock()
+	if !first || h.fifo == "" {
+		return nil
+	}
+	root, err := os.OpenRoot(filepath.Dir(h.fifo))
+	if err != nil {
+		return err
+	}
+	return errors.Join(root.WriteFile(filepath.Base(h.fifo), []byte("killed\n"), 0o600), root.Close())
+}
+
+func (h *fakeHeld) Breach() (string, error) { return h.breach, nil }
+
+func (h *fakeHeld) Release(context.Context) error {
+	h.mu.Lock()
+	h.released = true
+	h.mu.Unlock()
+	return nil
+}
+
+var someLimits = sandbox.Limits{Memory: 1 << 30, Processes: 100, Disk: 1 << 30}
+
+// Every sandbox has its three limits, and a Bwrap with no way to hold it to them runs nothing.
+func TestEverySandboxHasItsLimits(t *testing.T) {
+	spec := sandbox.Spec{Program: "true", Env: []string{path}, Dir: "/", Timeout: time.Minute}
+	b := sandbox.Bwrap{Program: fakeBwrap(t, "bubblewrap 0.11.0", false), Limiter: &fakeLimiter{}}
+	for _, l := range []sandbox.Limits{{}, {Memory: 1, Processes: 1}, {Memory: 1, Disk: 1}, {Processes: 1, Disk: 1}} {
+		spec.Limits = l
+		if _, err := b.Run(t.Context(), spec); !errors.Is(err, sandbox.ErrNoLimits) {
+			t.Errorf("%+v: %v", l, err)
+		}
+	}
+	spec.Limits = someLimits
+	b.Limiter = nil
+	if _, err := b.Run(t.Context(), spec); !errors.Is(err, sandbox.ErrNoCgroup) {
+		t.Errorf("no limiter: %v", err)
+	}
+}
+
+// A command that went past a limit has the breach as its result, not an error, whatever its exit status; its place is
+// released after the run.
+func TestABreachIsTheResult(t *testing.T) {
+	l := &fakeLimiter{breach: sandbox.BreachMemory}
+	b := sandbox.Bwrap{Program: fakeBwrap(t, "bubblewrap 0.11.0", false), Limiter: l}
+	res, err := b.Run(t.Context(), sandbox.Spec{Program: "true", Env: []string{path}, Dir: "/", Timeout: time.Minute, Limits: someLimits})
+	if err != nil || res.Breach != sandbox.BreachMemory {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if l.held == nil || l.held.limits != someLimits || !l.held.released {
+		t.Fatalf("the place of the sandbox: %+v", l.held)
+	}
+}
+
+// What a command writes under its writable mounts is measured while it runs; past the disk limit its sandbox is ended
+// (here the fake's kill ends the command's wait) and the result names the disk.
+func TestTheDiskWrittenIsWatched(t *testing.T) {
+	out, fifos := t.TempDir(), t.TempDir()
+	fifo := filepath.Join(fifos, "kill")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := &fakeLimiter{fifo: fifo}
+	b := sandbox.Bwrap{Program: fakeBwrap(t, "bubblewrap 0.11.0", false), Limiter: l}
+	spec := sandbox.Spec{Program: "sh", Args: []string{"-c", "head -c 5000 /dev/zero > " + out + "/x; cat " + fifo}, Env: []string{path}, Dir: "/",
+		Timeout: time.Minute, Limits: sandbox.Limits{Memory: 1 << 30, Processes: 100, Disk: 1000},
+		Mounts: []sandbox.Mount{{Source: out, Target: "/out", Access: sandbox.Writable}}}
+	res, err := b.Run(t.Context(), spec)
+	if err != nil || res.Breach != sandbox.BreachDisk || string(res.Stdout) != "killed\n" {
+		t.Fatalf("%+v %v", res, err)
 	}
 }

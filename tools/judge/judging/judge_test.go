@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,14 +108,22 @@ func fixture(t *testing.T, edits map[string]string) string {
 	return dir
 }
 
-// fakeDB starts no server: it hands out addresses, or fails.
-type fakeDB struct{ err error }
+// fakeDB starts no server: it hands out addresses, or fails, or hands out one whose server has ended past a limit.
+type fakeDB struct {
+	err   error
+	ended bool
+}
 
-func (f fakeDB) Start(_ context.Context, dir, _ string) (database.Server, func(context.Context) error, error) {
+func (f fakeDB) Start(ctx context.Context, dir, _ string) (database.Server, func(context.Context) error, error) {
 	if f.err != nil {
 		return database.Server{}, nil, f.err
 	}
-	return database.Server{Socket: dir, URL: "postgres:///p?host=%2Fjudge%2Fdb"}, func(context.Context) error { return nil }, nil
+	running, end := context.WithCancelCause(ctx)
+	if f.ended {
+		end(fmt.Errorf("%w: it went past its memory limit", database.ErrServerLimit))
+	}
+	stop := func(context.Context) error { end(nil); return nil }
+	return database.Server{Socket: dir, URL: "postgres:///p?host=%2Fjudge%2Fdb", Running: running}, stop, nil
 }
 
 var errNoServer = errors.New("no server here")
@@ -157,6 +166,9 @@ func units() []unit {
 		{name: "no pinned Go", noGo: true, change: map[string]string{"app.txt": "two\n"}, want: 1, contains: []string{"judge: "}},
 		{name: "a server that does not start", base: map[string]string{"scripts/ci/test-postgres.sh": "x\n", "tools/postgres.pins": pins}, change: map[string]string{"app.txt": "two\n"},
 			db: fakeDB{err: errNoServer}, want: 1, contains: []string{"no server here"}},
+		{name: "a server that went past its limit", base: map[string]string{"scripts/ci/test-postgres.sh": "x\n", "tools/postgres.pins": pins},
+			change: map[string]string{"app.txt": "two\n"}, db: fakeDB{ended: true}, want: 1,
+			contains: []string{"the run's database server went past its limit and was ended: it went past its memory limit", "FAIL"}},
 		{name: "database tests with no pinned server", base: map[string]string{"scripts/ci/test-postgres.sh": "x\n"}, change: map[string]string{"app.txt": "two\n"},
 			db: fakeDB{}, want: 1, contains: []string{"no tools/postgres.pins"}},
 	}

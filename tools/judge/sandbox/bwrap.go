@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // ErrMissing is a machine where the sandbox cannot run. The judge stops; it never runs a gate without the sandbox.
@@ -32,8 +34,13 @@ var ErrEscaped = errors.New("a process of the sandbox outlived it")
 // ErrMount is a Spec whose mounts the sandbox cannot make.
 var ErrMount = errors.New("a mount of the sandbox is not valid")
 
-// probeTimeout is the deadline of the probe's commands, which return at once.
-const probeTimeout = time.Minute
+// probeTimeout is the deadline of the probe's commands, which return at once; the probe's sandbox has small limits.
+const (
+	probeTimeout   = time.Minute
+	probeMemory    = 256 << 20
+	probeProcesses = 64
+	probeDisk      = 1 << 20
+)
 
 func versionLine() *regexp.Regexp { return regexp.MustCompile(`^bubblewrap (\d+)\.(\d+)`) }
 
@@ -47,11 +54,13 @@ func SystemDirs() []string {
 type Bwrap struct {
 	// Program is the bwrap program: a path, or a name looked up on the judge's search path.
 	Program string
+	// Limiter holds each sandbox to its Spec's Limits; a Bwrap without one runs nothing.
+	Limiter Limiter
 }
 
 // Probe checks that bubblewrap is there, new enough, and can make the namespaces and an overlay, by running a command
-// in a sandbox. Any failure is ErrMissing.
-func Probe(ctx context.Context, program, scratch string) (Bwrap, error) {
+// in a sandbox held to limits by l. Any failure of bubblewrap is ErrMissing; of the limits, the Limiter's error.
+func Probe(ctx context.Context, program, scratch string, l Limiter) (Bwrap, error) {
 	res, err := proc.Run(ctx, proc.Command{Program: program, Args: []string{"--version"}, Env: []string{}, Timeout: probeTimeout})
 	if err != nil {
 		return Bwrap{}, errors.Join(ErrMissing, err)
@@ -65,8 +74,11 @@ func Probe(ctx context.Context, program, scratch string) (Bwrap, error) {
 	if majorErr != nil || minorErr != nil || major == 0 && minor < 8 {
 		return Bwrap{}, fmt.Errorf("%w: version %s.%s is too old for overlay mounts", ErrMissing, m[1], m[2])
 	}
-	b := Bwrap{Program: program}
+	b := Bwrap{Program: program, Limiter: l}
 	if err = b.trial(ctx, scratch); err != nil {
+		if errors.Is(err, ErrNoCgroup) || errors.Is(err, ErrCgroupBusy) {
+			return Bwrap{}, err
+		}
 		return Bwrap{}, errors.Join(ErrMissing, err)
 	}
 	return b, nil
@@ -84,15 +96,23 @@ func (b Bwrap) trial(ctx context.Context, scratch string) error {
 			return errors.Join(err, RemoveAll(dir))
 		}
 	}
-	res, err := b.Run(ctx, Spec{Program: "true", Env: []string{"PATH=/usr/bin:/bin"}, Dir: "/", Overlays: []Overlay{o}, Timeout: probeTimeout})
+	res, err := b.Run(ctx, Spec{Program: "true", Env: []string{"PATH=/usr/bin:/bin"}, Dir: "/", Overlays: []Overlay{o}, Timeout: probeTimeout,
+		Limits: Limits{Memory: probeMemory, Processes: probeProcesses, Disk: probeDisk}})
 	if err == nil && res.ExitCode != 0 {
 		err = fmt.Errorf("%w: %s", ErrSandbox, bytes.TrimSpace(res.Stderr))
 	}
 	return errors.Join(err, RemoveAll(dir))
 }
 
-// Run runs the Spec in a new sandbox and returns when every process of it has ended.
-func (b Bwrap) Run(ctx context.Context, spec Spec) (Result, error) {
+// Run runs the Spec in a new sandbox, held to its Limits, and returns when every process of it has ended.
+func (b Bwrap) Run(ctx context.Context, spec Spec) (res Result, err error) {
+	l := spec.Limits
+	if l.Memory <= 0 || l.Processes <= 0 || l.Disk <= 0 {
+		return Result{}, ErrNoLimits
+	}
+	if b.Limiter == nil {
+		return Result{}, ErrNoCgroup
+	}
 	args, err := Args(spec)
 	if err != nil {
 		return Result{}, err
@@ -100,8 +120,39 @@ func (b Bwrap) Run(ctx context.Context, spec Spec) (Result, error) {
 	if err = MakeMountPoints(spec); err != nil {
 		return Result{}, err
 	}
-	res, err := proc.RunLong(ctx, proc.Command{Program: b.Program, Args: args, Env: spec.Env, Timeout: spec.Timeout})
-	out := Result{Stdout: res.Stdout, Stderr: res.Stderr, ExitCode: res.ExitCode}
+	held, err := b.Limiter.Hold(l)
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { err = errors.Join(err, held.Release(ctx)) }()
+	var disk diskWatch
+	watching, stopWatching := context.WithCancel(ctx)
+	watch := spawn.Go(watching, "watch the disk of a sandbox", func(ctx context.Context) error {
+		return disk.run(ctx, wait.Real(), writable(spec), l.Disk, held.Kill)
+	})
+	got, runErr := proc.RunLong(ctx, proc.Command{Program: b.Program, Args: args, Env: spec.Env, Timeout: spec.Timeout, Cgroup: held.Cgroup()})
+	stopWatching()
+	if watchErr := watch.Wait(ctx); watchErr != nil && ctx.Err() == nil {
+		return Result{}, watchErr
+	}
+	out := Result{Stdout: got.Stdout, Stderr: got.Stderr, ExitCode: got.ExitCode}
+	breach, err := held.Breach()
+	if err != nil {
+		return out, err
+	}
+	if disk.broke() {
+		breach = BreachDisk
+	}
+	if breach != "" {
+		// Ended at its limit: the breach is the result, whatever the command's status or the error of its end.
+		out.Breach = breach
+		return out, nil
+	}
+	return outcome(out, runErr)
+}
+
+// outcome sorts how a command that broke no limit ended into a result or an error.
+func outcome(out Result, err error) (Result, error) {
 	switch {
 	case err == nil:
 		return out, nil
@@ -109,13 +160,28 @@ func (b Bwrap) Run(ctx context.Context, spec Spec) (Result, error) {
 		return out, errors.Join(ErrEscaped, err)
 	case errors.Is(err, proc.ErrOutputLimit):
 		return out, err
-	case res.ExitCode > 0 && bytes.HasPrefix(res.Stderr, []byte("bwrap: ")):
-		return out, fmt.Errorf("%w: %s", ErrSandbox, bytes.TrimSpace(res.Stderr))
-	case res.ExitCode > 0 && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled):
+	case out.ExitCode > 0 && bytes.HasPrefix(out.Stderr, []byte("bwrap: ")):
+		return out, fmt.Errorf("%w: %s", ErrSandbox, bytes.TrimSpace(out.Stderr))
+	case out.ExitCode > 0 && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled):
 		// The command ran and exited with a non-zero status: a result, not an error.
 		return out, nil
 	}
 	return out, err
+}
+
+// writable are the host directories a command can write: its writable mounts and the upper directories of its
+// overlays.
+func writable(spec Spec) []string {
+	var out []string
+	for _, m := range spec.Mounts {
+		if m.Access == Writable {
+			out = append(out, m.Source)
+		}
+	}
+	for _, o := range spec.Overlays {
+		out = append(out, o.Upper)
+	}
+	return out
 }
 
 // point is one mount of a Spec, a bind or an overlay, in the order the sandbox makes them.

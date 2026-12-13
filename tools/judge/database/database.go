@@ -20,6 +20,9 @@ type Server struct {
 	// URL is the address a gate uses, with the run's login and password, naming the socket directory as the
 	// gate sees it.
 	URL string
+	// Running ends when the server ends; its cause says why (a limit it went past, or how it ended). Nil for a
+	// server that cannot end on its own.
+	Running context.Context
 }
 
 // Starter starts a server for one run. Stop ends it and removes everything it held; it is safe to call more than once.

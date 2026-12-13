@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/judging"
 )
 
 func TestArgumentsAreRefusedWithTheUsage(t *testing.T) {
@@ -18,12 +21,14 @@ func TestArgumentsAreRefusedWithTheUsage(t *testing.T) {
 
 func TestTheFlagsReachTheJudge(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "none")
-	c, err := parse([]string{"-protected-changed", "-cache", "/c", "-proxy", missing, "-bwrap", "/b", "-postgres", "/p", "refs/heads/main"}, &bytes.Buffer{})
+	c, err := parse([]string{"-protected-changed", "-cache", "/c", "-proxy", missing, "-bwrap", "/b", "-postgres", "/p", "-cgroup", "self", "refs/heads/main"}, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.Probe || c.Cache != "/c" || c.Proxy != "" || c.Bwrap != "/b" || c.Postgres != "/p" || c.BaseRef != "refs/heads/main" || c.Dir == "" {
-		t.Fatalf("%+v", c)
+	want := judging.Config{Probe: true, Cache: "/c", Bwrap: "/b", Postgres: "/p", Cgroup: "self", BaseRef: "refs/heads/main",
+		Dir: c.Dir, GoRoot: c.GoRoot, Archives: c.Archives}
+	if !reflect.DeepEqual(c, want) || c.Dir == "" {
+		t.Fatalf("%+v, want %+v", c, want)
 	}
 	proxy := t.TempDir()
 	if c, err = parse([]string{"-proxy", proxy, "refs/heads/main"}, &bytes.Buffer{}); err != nil || c.Proxy != proxy {

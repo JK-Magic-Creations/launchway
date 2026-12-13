@@ -49,7 +49,7 @@ func (j *judgement) tree(entries []export.Entry) gate.Tree {
 
 func (j *judgement) trusted(tree gate.Tree) gate.Trusted {
 	return gate.Trusted{Sandbox: j.sb, Tree: tree, Work: j.work, GoRoot: j.setup.goroot, Proxy: j.c.Proxy, Objects: j.repo.Objects(),
-		NetworkEnv: j.c.NetworkEnv}
+		NetworkEnv: j.c.NetworkEnv, Limits: j.c.GateLimits}
 }
 
 // prepare makes the toolchain, the gate tools, the gate list, the warm build cache and the module cache: everything

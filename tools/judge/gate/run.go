@@ -136,7 +136,10 @@ func (r *Runner) Gate(ctx context.Context, name string) (res Result, err error) 
 	if err != nil {
 		return Result{}, err
 	}
-	res = Result{Gate: name, Status: out.ExitCode, Output: append(out.Stdout, out.Stderr...)}
+	res = Result{Gate: name, Status: out.ExitCode, Output: append(out.Stdout, out.Stderr...), Breach: out.Breach}
+	if out.Breach != "" {
+		res.Output = append(res.Output, []byte("\njudge: the gate went past its "+out.Breach+" limit and was ended\n")...)
+	}
 	if r.Reference != "" {
 		if res.Touched = Intact(d.src, r.Reference, r.Expected, r.Protected); res.Touched != "" {
 			return res, nil
@@ -154,7 +157,7 @@ func (r *Runner) Gate(ctx context.Context, name string) (res Result, err error) 
 func (r *Runner) gateSpec(d dirs, name string) (sandbox.Spec, sandbox.Overlay, error) {
 	spec := sandbox.Spec{
 		Program: "make", Args: makeArgs(name), Dir: SourceDir, Env: append(append(Env(NeedsNetwork(name), r.Layout.Proxy != ""), r.Env...), networkEnv(NeedsNetwork(name), r.Layout.NetworkEnv)...),
-		Network: NeedsNetwork(name), Timeout: Deadline,
+		Network: NeedsNetwork(name), Timeout: Deadline, Limits: r.Layout.limits(),
 		Mounts: append([]sandbox.Mount{
 			{Source: d.src, Target: SourceDir, Access: sandbox.ReadOnly},
 			{Source: d.bin, Target: SourceDir + "/bin", Access: sandbox.Writable},
@@ -222,7 +225,7 @@ func (r *Runner) verifyModules(ctx context.Context, d dirs, mods sandbox.Overlay
 	}
 	mods.Work = work
 	spec := sandbox.Spec{
-		Program: "go", Args: []string{"mod", "verify"}, Dir: SourceDir, Env: Env(false, r.Layout.Proxy != ""), Timeout: Deadline,
+		Program: "go", Args: []string{"mod", "verify"}, Dir: SourceDir, Env: Env(false, r.Layout.Proxy != ""), Timeout: Deadline, Limits: r.Layout.limits(),
 		Mounts:   append([]sandbox.Mount{{Source: src, Target: SourceDir, Access: sandbox.ReadOnly}}, r.commonMounts(check)...),
 		Overlays: []sandbox.Overlay{mods},
 	}
@@ -230,8 +233,8 @@ func (r *Runner) verifyModules(ctx context.Context, d dirs, mods sandbox.Overlay
 	if err != nil {
 		return "", err
 	}
-	if out.ExitCode != 0 {
-		return strings.TrimSpace(string(append(out.Stdout, out.Stderr...))), nil
+	if out.ExitCode != 0 || out.Breach != "" {
+		return strings.TrimSpace(string(append(out.Stdout, out.Stderr...)) + " " + out.Breach), nil
 	}
 	return "", nil
 }

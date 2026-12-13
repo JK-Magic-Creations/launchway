@@ -47,6 +47,8 @@ type Trusted struct {
 	// Env is added to the environment of every step; NetworkEnv to that of the steps with the network.
 	Env        []string
 	NetworkEnv []string
+	// Limits replace the steps' Limits when set.
+	Limits sandbox.Limits
 }
 
 // step runs one command over a fresh export of the tree.
@@ -62,6 +64,7 @@ func (t Trusted) step(ctx context.Context, program string, args []string, networ
 	}
 	spec := sandbox.Spec{
 		Program: program, Args: args, Dir: SourceDir, Env: append(append(Env(network, t.Proxy != ""), t.Env...), networkEnv(network, t.NetworkEnv)...), Network: network, Timeout: Deadline,
+		Limits: Layout{Limits: t.Limits}.limits(),
 		Mounts: append(append([]sandbox.Mount{
 			{Source: d.src, Target: SourceDir, Access: sandbox.ReadOnly},
 			{Source: d.bin, Target: SourceDir + "/bin", Access: sandbox.Writable},
@@ -79,8 +82,8 @@ func failed(step string, res sandbox.Result, err error) error {
 	if err != nil {
 		return err
 	}
-	if res.ExitCode != 0 {
-		return &StepError{Step: step, Output: append(res.Stdout, res.Stderr...)}
+	if res.ExitCode != 0 || res.Breach != "" {
+		return &StepError{Step: step, Output: append(append(res.Stdout, res.Stderr...), res.Breach...)}
 	}
 	return nil
 }
@@ -106,6 +109,9 @@ func (t Trusted) Gates(ctx context.Context, store string, network bool) ([]strin
 	if err != nil {
 		return nil, err
 	}
+	if res.Breach != "" {
+		return nil, failed("make gates", res, nil)
+	}
 	if res.ExitCode != 0 {
 		return nil, nil
 	}
@@ -120,8 +126,11 @@ func (t Trusted) Gates(ctx context.Context, store string, network bool) ([]strin
 func (t Trusted) Warm(ctx context.Context, store, warm, modules string) error {
 	mounts := append(cacheMounts(warm, modules), sandbox.Mount{Source: store, Target: SourceDir + "/bin/tools", Access: sandbox.ReadOnly})
 	probe, err := t.step(ctx, "make", makeArgs("-n", "warm"), false, mounts, nil)
-	if err != nil || probe.ExitCode != 0 {
-		return err
+	if err != nil || probe.Breach != "" {
+		return errors.Join(err, failed("make -n warm", probe, nil))
+	}
+	if probe.ExitCode != 0 {
+		return nil
 	}
 	res, err := t.step(ctx, "make", makeArgs("warm"), true, mounts, nil)
 	return failed("make warm", res, err)

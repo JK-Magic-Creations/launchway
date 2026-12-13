@@ -62,6 +62,7 @@ func parse(args []string, errOut io.Writer) (judging.Config, error) {
 	fs.StringVar(&c.Archives, "archives", filepath.Join(caches, "launchway-judge", "toolchain-dl"), "the directory of official Go archives")
 	fs.StringVar(&c.Proxy, "proxy", filepath.Join(home, "go", "pkg", "mod", "cache", "download"), "the module download cache the gates read")
 	fs.StringVar(&c.Bwrap, "bwrap", "bwrap", "the bubblewrap program")
+	fs.StringVar(&c.Cgroup, "cgroup", "", "the cgroup v2 directory under which each sandbox gets its limits; self for the judge's own, when it is its only process")
 	fs.Func("network-env", "NAME=VALUE for the steps with the network, one per flag, for "+strings.Join(gate.NetworkVars(), ", "),
 		func(v string) error {
 			name, _, ok := strings.Cut(v, "=")
