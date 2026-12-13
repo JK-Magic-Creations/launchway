@@ -43,8 +43,16 @@ func TestAKindInATransactionIsRefusedATimeoutThePoolCouldNotHold(t *testing.T) {
 }
 
 func TestAHandlerIdleInItsTransactionPastThePoolsLimitFailsWithBackOffAndAttemptsBounded(t *testing.T) {
+	for _, transport := range testlib.Transports() {
+		t.Run(string(transport), func(t *testing.T) { handlerIdleInItsTransaction(t, transport) })
+	}
+}
+
+// handlerIdleInItsTransaction is the test above over one transport: the database's reason reaches the job's record
+// on a Unix socket as on TCP.
+func handlerIdleInItsTransaction(t *testing.T, transport testlib.Transport) {
 	var runs atomic.Int64
-	w := newWorldIn(t, wall.Pool{IdleInTx: 300 * time.Millisecond}, func(w *world) {
+	w := newWorldIn(t, wall.Pool{IdleInTx: 300 * time.Millisecond, Transport: transport}, func(w *world) {
 		watch := testlib.Watch(t, w.url)
 		register(t, w, "idle", func(ctx context.Context, tx tenancy.Tx, lease Lease, _ []byte) error {
 			runs.Add(1)
