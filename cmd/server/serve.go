@@ -336,18 +336,18 @@ type parts struct {
 	orgs    *orgs.Service
 }
 
-// ledger builds the ledger with the kinds of every part and module (refused when fewer than three months of it are left ahead,
+// ledger builds the registry of kinds and the ledger with the kinds of every part and module (refused when fewer than three months of it are left ahead,
 // warned when few are) and the end check of units of work, read from the cell's catalogue.
-func ledger(ctx context.Context, log *slog.Logger, clk clock.Clock, cell *admin.Cell, set *module.Set) (*records.Recorder, *work.Checker, error) {
+func ledger(ctx context.Context, log *slog.Logger, clk clock.Clock, cell *admin.Cell, set *module.Set) (*entry.Registry, *records.Recorder, *work.Checker, error) {
 	reg := entry.NewRegistry()
 	if err := errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg), set.DeclareKinds(reg)); err != nil {
-		return nil, nil, fmt.Errorf("the kinds of the ledger: %w", err)
+		return nil, nil, nil, fmt.Errorf("the kinds of the ledger: %w", err)
 	}
 	rec, err := records.New(ctx, reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
 		return admin.Housekeep(ctx, cell, fn)
 	}, entry.WithClock(clk))
 	if err != nil {
-		return nil, nil, fmt.Errorf("the ledger: %w", err)
+		return nil, nil, nil, fmt.Errorf("the ledger: %w", err)
 	}
 	if h := rec.Horizon(); h.Warn {
 		log.LogAttrs(ctx, slog.LevelWarn, "the ledger has few months left ahead", slog.Any("horizon", h))
@@ -357,9 +357,9 @@ func ledger(ctx context.Context, log *slog.Logger, clk clock.Clock, cell *admin.
 		units, err = work.NewChecker(ctx, tx, set.Bookkeeping())
 		return err
 	}); err != nil {
-		return nil, nil, fmt.Errorf("the end check of units of work: %w", err)
+		return nil, nil, nil, fmt.Errorf("the end check of units of work: %w", err)
 	}
-	return rec, units, nil
+	return reg, rec, units, nil
 }
 
 // participantsFunc lists the participants of deletion from the key service and the blob store's participant.
@@ -392,7 +392,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, fmt.Errorf("the cell: %w", err)
 	}
-	rec, units, err := ledger(ctx, log, clk, cell, set)
+	reg, rec, units, err := ledger(ctx, log, clk, cell, set)
 	if err != nil {
 		return nil, err
 	}
