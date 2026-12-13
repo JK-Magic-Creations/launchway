@@ -142,8 +142,8 @@ func unitFunctions(ctx context.Context, q *workdb.Queries) ([]string, error) {
 		bad = append(bad, "the functions of the check at commit")
 	}
 	for _, f := range functions {
-		if f.Body != bodies[f.Name] || f.Language != "plpgsql" || f.Arguments != "" || f.Result != "trigger" ||
-			f.Config != "search_path=pg_catalog" || f.Definer || !f.Owned {
+		if f.Body != bodies[f.Name] || f.Language != "plpgsql" || f.Arguments != 0 || f.Result != "trigger" ||
+			f.Config != "{search_path=pg_catalog}" || f.Definer || !f.Owned {
 			bad = append(bad, "kernel."+f.Name)
 		}
 	}

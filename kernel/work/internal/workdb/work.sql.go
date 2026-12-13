@@ -97,8 +97,8 @@ func (q *Queries) Policies(ctx context.Context) ([]string, error) {
 
 const unitFunctions = `-- name: UnitFunctions :many
 SELECT p.proname::text AS name, p.prosrc::text AS body, l.lanname::text AS language,
-       pg_catalog.pg_get_function_identity_arguments(p.oid)::text AS arguments, pg_catalog.format_type(p.prorettype, NULL)::text AS result,
-       coalesce(pg_catalog.array_to_string(p.proconfig, ','), '')::text AS config, p.prosecdef AS definer, (p.proowner = n.nspowner)::boolean AS owned
+       p.pronargs::integer AS arguments, pg_catalog.format_type(p.prorettype, NULL)::text AS result,
+       coalesce(p.proconfig::text, '')::text AS config, p.prosecdef AS definer, (p.proowner = n.nspowner)::boolean AS owned
 FROM pg_catalog.pg_proc p
 JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
 JOIN pg_catalog.pg_language l ON l.oid = p.prolang
@@ -110,7 +110,7 @@ type UnitFunctionsRow struct {
 	Name      string
 	Body      string
 	Language  string
-	Arguments string
+	Arguments int32
 	Result    string
 	Config    string
 	Definer   bool
@@ -118,7 +118,7 @@ type UnitFunctionsRow struct {
 }
 
 // The functions of the mark and of the check at commit as the database holds them, every function of those names in the kernel's
-// schema: the body, the language, the arguments and the result, the settings it runs with (its search path), whether it runs with
+// schema: the body, the language, how many arguments it takes and its result, the settings it runs with (its search path), whether it runs with
 // its owner's rights, and whether its owner is the owner of the kernel's schema.
 func (q *Queries) UnitFunctions(ctx context.Context) ([]UnitFunctionsRow, error) {
 	rows, err := q.db.Query(ctx, unitFunctions)
