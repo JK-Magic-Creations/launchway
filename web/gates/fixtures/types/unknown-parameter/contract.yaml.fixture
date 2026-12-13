@@ -1,0 +1,28 @@
+openapi: 3.1.0
+info: {title: A contract with a parameter in an unknown place, version: "1"}
+x-launchway-classes:
+  default: {timeout-ms: 1000}
+x-launchway-errors:
+  unauthenticated: {title: Not signed in, status: 401, description: No session.}
+components:
+  schemas: {}
+  parameters:
+    Session:
+      name: lw_session
+      in: matrix
+      required: true
+      schema: {type: string}
+paths:
+  /v1/finish:
+    post:
+      operationId: finish
+      x-launchway-class: default
+      x-launchway-idempotency: none
+      parameters:
+        - $ref: "#/components/parameters/Session"
+        - name: X-Example
+          in: header
+          required: true
+          schema: {type: string, enum: ["1"]}
+      responses:
+        "204": {description: Done.}

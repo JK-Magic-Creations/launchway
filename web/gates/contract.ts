@@ -211,8 +211,8 @@ function body(op: Obj, where: string): string {
 
 const methods = ["get", "put", "post", "delete", "patch"] as const;
 
-// render returns the text of the generated module for the contract given as YAML.
-function render(yamlText: string): string {
+/** render returns the text of the generated module for the contract given as YAML. */
+export function render(yamlText: string): string {
   const contract = obj(parse(yamlText) as Json, "the document");
   const components = obj(contract.components, "components");
   const schemas = obj(components.schemas, "components.schemas");
