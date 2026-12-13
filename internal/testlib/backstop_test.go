@@ -111,6 +111,46 @@ func TestTheBackstopFindsTheMalformedRowsOfARealTableWithNoMarker(t *testing.T) 
 	}
 }
 
+// A partitioned table is judged once, through its parent, whose statement reads every partition: a value of the wrong shape in one
+// partition is found and named by the parent, and no partition is judged as a table of its own.
+func TestTheBackstopJudgesAPartitionedTableThroughItsParent(t *testing.T) {
+	url := DatabaseURL(t, data.Source{Name: "probe", FS: os.DirFS("testdata/sealedparts")})
+	b := NewBackstop(t, url)
+	counting := &countingHandle{DBTX: b.handle}
+	b.handle = counting
+	found := b.Scan(t.Context())
+	sent := counting.n
+	got := strings.Join(found, "\n")
+	if want := "probe.parts.body_sealed is a sealed column that holds bytes which are not an envelope in 1 rows"; !strings.Contains(got, want) {
+		t.Errorf("the scan did not find %q in:\n%s", want, got)
+	}
+	if strings.Contains(got, "probe.parts_") {
+		t.Errorf("the scan judged a partition as a table of its own:\n%s", got)
+	}
+	columns, err := b.columns(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables := map[string]bool{}
+	for _, c := range columns {
+		if _, part := partitionOf[c.Schema+"."+c.Table]; part {
+			t.Errorf("the catalogue lists the partition %s.%s", c.Schema, c.Table)
+		}
+		if sealed, wrapped := isProtected(c.Column); c.declaredKind() != "" || sealed || wrapped {
+			tables[c.Schema+"."+c.Table] = true
+		}
+	}
+	if !tables["probe.parts"] {
+		t.Error("the catalogue does not list the partitioned table")
+	}
+	if want := 1 + len(tables); sent != want {
+		t.Errorf("the scan sent %d statements for %d tables with protected columns, want %d", sent, len(tables), want)
+	}
+}
+
+// partitionOf names the partitions of the partitioned probe table.
+var partitionOf = map[string]string{"probe.parts_2027_01": "probe.parts", "probe.parts_2027_02": "probe.parts", "probe.parts_2027_03": "probe.parts"}
+
 // countingHandle counts the statements sent through it.
 type countingHandle struct {
 	walldb.DBTX
