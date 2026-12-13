@@ -39,7 +39,7 @@ func TestTheEntriesAreWrittenInTheMonthsGiven(t *testing.T) {
 		{ID: ledgerfix.IDAt(at, 9), TxnAt: at.AddDate(0, 1, 0), Kind: "api.denied", Facts: []byte(`{"n":1}`)},
 	}, ledgerfix.Private{ID: ledgerfix.IDAt(at, 1), TxnAt: at, Subject: operator, Sealed: sealedShape()})
 	var page records.Page
-	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (rerr error) {
+	err := wall.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (rerr error) {
 		page, rerr = records.Read(ctx, tx, scope, records.Query{From: at, Until: at.AddDate(0, 2, 0)})
 		return rerr
 	})
@@ -75,7 +75,7 @@ func TestTheEntriesWrittenInBulkAreEachTheirOwnAndStepThroughTime(t *testing.T) 
 	ledgerfix.WriteBulk(t, url, scope.Organization().ID(), ledgerfix.Bulk{Count: 3, Start: at, Step: time.Minute, Kinds: []string{"api.denied", "api.call"}, Actor: actor})
 	ledgerfix.WriteBulk(t, url, scope.Organization().ID(), ledgerfix.Bulk{Count: 1, Start: at.Add(time.Hour), Request: "req-1"})
 	var page records.Page
-	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (rerr error) {
+	err := wall.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (rerr error) {
 		page, rerr = records.Read(ctx, tx, scope, records.Query{From: at, Until: at.AddDate(0, 1, 0)})
 		return rerr
 	})

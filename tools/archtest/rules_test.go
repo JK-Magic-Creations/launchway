@@ -200,7 +200,7 @@ func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 		"work-mint":                   {"kernel/api/internal/door", "kernel/jobs/operate", "kernel/work", "internal/testlib/worktest"},
 		"unit-kernel":                 {"kernel/work", "kernel/blob", "kernel/jobs"},
 		"call-platform":               {"kernel/api"},
-		"part-call":                   {"kernel/api", "kernel/access"},
+		"part-call":                   {"kernel/api", "kernel/access", "kernel/records/trail"},
 		"registry-kernel":             {"kernel/api", "kernel/module"},
 		"module-escape":               {},
 		"unit-keep":                   {"kernel/work", "kernel/api"},

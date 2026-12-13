@@ -85,9 +85,9 @@ func (m Module) Register(r *api.Registry) error {
 		return ErrConfig
 	}
 	return errors.Join(
-		api.HandleOrg(r, "listAuditTrail", m.list),
-		api.HandleOrg(r, "getAuditTrailEntry", m.get),
-		api.HandleOrg(r, "openAuditTrailEntryPrivate", m.openPrivate),
+		api.HandlePart(r, "listAuditTrail", m.list),
+		api.HandlePart(r, "getAuditTrailEntry", m.get),
+		api.HandlePart(r, "openAuditTrailEntryPrivate", m.openPrivate),
 		api.HandleOrg(r, "listAuditKinds", m.kinds),
 		api.Handle(r, "listInstallationTrail", m.listInstallation),
 		api.Handle(r, "getInstallationTrailEntry", m.getInstallation),
@@ -192,7 +192,7 @@ type InstallationActor struct {
 	Ref  *uuid.UUID `json:"ref,omitempty"`
 }
 
-func (m Module) list(ctx context.Context, call *api.OrgCall, _ api.None) (EntryPage, error) {
+func (m Module) list(ctx context.Context, call *api.PartCall, _ api.None) (EntryPage, error) {
 	page, err := call.Page()
 	if err != nil {
 		return EntryPage{}, err
@@ -380,7 +380,7 @@ func after(page api.PageRequest) (*records.Position, error) {
 	return nil, api.NewError("invalid_cursor", "The cursor is not valid for this list. Start again from the first page.")
 }
 
-func (Module) get(ctx context.Context, call *api.OrgCall, _ api.None) (Entry, error) {
+func (Module) get(ctx context.Context, call *api.PartCall, _ api.None) (Entry, error) {
 	row, err := entryRow(ctx, call)
 	if err != nil {
 		return Entry{}, err
@@ -390,7 +390,7 @@ func (Module) get(ctx context.Context, call *api.OrgCall, _ api.None) (Entry, er
 }
 
 // entryRow reads the entry the path names, in the months it can be in.
-func entryRow(ctx context.Context, call *api.OrgCall) (entry.Row, error) {
+func entryRow(ctx context.Context, call *api.PartCall) (entry.Row, error) {
 	id, err := uuid.Parse(call.Path("entry"))
 	if err != nil {
 		return entry.Row{}, notFound()
@@ -403,7 +403,7 @@ func entryRow(ctx context.Context, call *api.OrgCall) (entry.Row, error) {
 	return row, err
 }
 
-func (m Module) openPrivate(ctx context.Context, call *api.OrgCall, _ api.None) (Private, error) {
+func (m Module) openPrivate(ctx context.Context, call *api.PartCall, _ api.None) (Private, error) {
 	row, err := entryRow(ctx, call)
 	if err != nil {
 		return Private{}, err

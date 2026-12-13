@@ -67,5 +67,7 @@ var kernelOnlyFixtures = []dataFixture{
 	tf("a module binds with the kernel parts' form", "modules/m/a.go", body("_ = api.HandlePart(nil, \"m.x\", nil)", "example.test/fx/kernel/api"), "part-call", apiFixture),
 	tf("a kernel part outside the composition takes the kernel parts' form", "kernel/blob/a.go", body("var _ func(*api.PartCall) error", "example.test/fx/kernel/api"), "part-call", apiFixture),
 	tf("the identity part binds with the kernel parts' form", "kernel/access/a.go", body("_ = api.HandlePart(nil, \"access.x\", nil)", "example.test/fx/kernel/api"), "", apiFixture),
+	tf("the trail binds with the kernel parts' form", "kernel/records/trail/a.go", body("_ = api.HandlePart(nil, \"trail.x\", nil)", "example.test/fx/kernel/api"), "", apiFixture),
+	tf("the rest of the records part takes the kernel parts' form", "kernel/records/a.go", body("var _ func(*api.PartCall) error", "example.test/fx/kernel/api"), "part-call", apiFixture),
 	tf("the module part binds a module's registry", "kernel/module/a.go", body("_ = api.RegistryFor(nil, \"m\")", "example.test/fx/kernel/api"), "", apiFixture),
 }

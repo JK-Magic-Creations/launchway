@@ -136,7 +136,7 @@ func newWorld(t *testing.T, tweaks ...func(*trail.Config)) *world {
 		t.Fatal(err)
 	}
 	catalog := func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
-		return tenancy.InOrg(ctx, w.acme, tenancy.Options{ReadOnly: true}, fn)
+		return wall.InOrg(ctx, w.acme, tenancy.Options{ReadOnly: true}, fn)
 	}
 	rec, err := records.New(t.Context(), w.reg, catalog, entry.WithClock(w.clk))
 	if err != nil {
@@ -156,7 +156,7 @@ func newWorld(t *testing.T, tweaks ...func(*trail.Config)) *world {
 	}
 	srv, err := api.NewServer(t.Context(), api.Config{
 		Modules: []api.Module{mod}, Organizations: api.CellOrganizations(cell), Platform: api.CellPlatform(cell),
-		Authenticator: bearer{}, Authorizer: w.authz, Recorder: rec, Crypt: w.keys, Clock: w.clk, Metrics: watch{w.denials},
+		Authenticator: bearer{}, Authorizer: w.authz, Recorder: rec, Units: wall.Checker(t, cell), Crypt: w.keys, Clock: w.clk, Metrics: watch{w.denials},
 		Logger: slog.New(slog.NewJSONHandler(lockedWriter{w.logMu, w.logs}, &slog.HandlerOptions{Level: slog.LevelDebug})), CursorKeys: [][]byte{bytes.Repeat([]byte("c"), 32)},
 	})
 	if err != nil {
@@ -290,7 +290,7 @@ func (w *world) recordedReads(scope tenancy.Scope) []entry.Row {
 func (w *world) entriesOf(scope tenancy.Scope, kind entry.Kind) []entry.Row {
 	w.t.Helper()
 	var out []entry.Row
-	err := tenancy.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+	err := wall.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
 		from, until := records.SearchWindow(time.Now())
 		p, err := records.Read(ctx, tx, scope, records.Query{Kind: kind, From: from, Until: until, Limit: records.MaxPageSize})
 		for i := len(p.Rows) - 1; i >= 0; i-- {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
@@ -253,7 +254,7 @@ func sealed(w *world, scope tenancy.Scope, at time.Time, n uint32, fields string
 		w.t.Fatal(err)
 	}
 	var box crypt.Sealed
-	err = tenancy.InOrg(w.t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (serr error) {
+	err = wall.InOrg(w.t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (serr error) {
 		box, serr = w.keys.Seal(ctx, tx, scope, col, id, plain)
 		return serr
 	})
@@ -461,7 +462,7 @@ func TestASearchWhoseIndexIsNotBuiltIsRefusedAndTheOthersServed(t *testing.T) {
 		t.Errorf("by actor: %v", got)
 	}
 	var ready records.Searches
-	err := tenancy.InOrg(t.Context(), w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (cerr error) {
+	err := wall.InOrg(t.Context(), w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (cerr error) {
 		ready, cerr = records.CheckSearches(ctx, tx)
 		return cerr
 	})
@@ -469,7 +470,7 @@ func TestASearchWhoseIndexIsNotBuiltIsRefusedAndTheOthersServed(t *testing.T) {
 		t.Errorf("a database migrated to the end: %+v, %v", ready, err)
 	}
 	testlib.DropIndex(t, w.url, "kernel."+records.RequestIndex)
-	err = tenancy.InOrg(t.Context(), w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (cerr error) {
+	err = wall.InOrg(t.Context(), w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (cerr error) {
 		ready, cerr = records.CheckSearches(ctx, tx)
 		return cerr
 	})
@@ -480,7 +481,7 @@ func TestASearchWhoseIndexIsNotBuiltIsRefusedAndTheOthersServed(t *testing.T) {
 	// to indexes is ever left without its own.
 	for _, index := range []string{records.ActorIndex, records.InstallationTimeIndex} {
 		testlib.DropIndex(t, w.url, "kernel."+index)
-		err = tenancy.InOrg(t.Context(), w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (cerr error) {
+		err = wall.InOrg(t.Context(), w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (cerr error) {
 			_, cerr = records.CheckSearches(ctx, tx)
 			return cerr
 		})
