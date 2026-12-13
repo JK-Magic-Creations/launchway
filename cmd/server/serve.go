@@ -24,6 +24,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/orgs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/profile"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
@@ -235,13 +237,17 @@ func fail(errOut io.Writer, msg string, err error) int {
 	return 1
 }
 
-func printContract(out, errOut io.Writer) int {
+// fragments are the contract's fragments besides the core: the modules', the identity part's and the operators' Organizations.
+func fragments() []contract.Fragment {
 	frags := []contract.Fragment{}
 	for _, m := range modules() {
 		frags = append(frags, m.Contract())
 	}
-	frags = append(frags, access.Fragment())
-	doc, err := contract.Merge(api.CoreContract(), frags...)
+	return append(frags, access.Fragment(), orgs.Fragment())
+}
+
+func printContract(out, errOut io.Writer) int {
+	doc, err := contract.Merge(api.CoreContract(), fragments()...)
 	if err != nil {
 		return fail(errOut, "server: contract", err)
 	}
@@ -287,11 +293,11 @@ func parseProxies(list string) ([]netip.Prefix, error) {
 }
 
 // participants are the parts that take part in the deletion of an Organization, in the order they erase: the key service first,
-// because destroying an Organization's keys is what makes the rest of what it kept unreadable, then the blob store's bytes. The
+// because destroying an Organization's keys is what makes the rest of what it kept unreadable, then the blob store's bytes, then the identity part's people. The
 // ledger's rows go last, with the Organization's rows, through the erase login (admin.Config.ErasePool). The cell refuses a list
 // that does not start with the key service (admin.ErrBadParticipant), and so does compose (errNoKeyParticipant).
 func participants(keys *crypt.Service, store tenancy.Participant) []tenancy.Participant {
-	return []tenancy.Participant{keys.Participant(), store}
+	return []tenancy.Participant{keys.Participant(), store, access.Participant(clock.Real())}
 }
 
 // parts are the pieces of the server that serve builds from the configuration, before it listens.
@@ -304,6 +310,7 @@ type parts struct {
 	queue  *operate.Queue
 	blob   *blob.Service
 	access *access.Service
+	orgs   *orgs.Service
 }
 
 // participantsFunc lists the participants of deletion from the key service and the blob store's participant.
@@ -332,7 +339,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 		return nil, fmt.Errorf("the cell: %w", err)
 	}
 	reg := entry.NewRegistry()
-	if err = errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg)); err != nil {
+	if err = errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg)); err != nil {
 		return nil, fmt.Errorf("the kinds of the ledger: %w", err)
 	}
 	rec, err := records.New(ctx, reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
@@ -365,11 +372,23 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err = checkStores(ctx, log, svc); err != nil {
 		return nil, err
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys)
+	doc, err := contract.Merge(api.CoreContract(), fragments()...)
+	if err != nil {
+		return nil, fmt.Errorf("the contract: %w", err)
+	}
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions()})
 	if err != nil {
 		return nil, err
 	}
-	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, queue: queue, blob: svc, access: ids}, nil
+	profiles, err := profile.New(keys)
+	if err != nil {
+		return nil, err
+	}
+	ops, err := orgs.New(orgs.Config{Cell: cell, Keys: keys, Profiles: profiles, Access: ids, Recorder: rec, Origin: a.origin})
+	if err != nil {
+		return nil, fmt.Errorf("the operators' Organizations: %w", err)
+	}
+	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, queue: queue, blob: svc, access: ids, orgs: ops}, nil
 }
 
 // registerJobs registers what the job queue runs: the API part's jobs, the blob part's, the sweep that carries on the deletion of
@@ -455,7 +474,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
 	authn, authz := w.hooks(p.access)
 	srv, err := api.NewServer(base, api.Config{
-		Modules: modules(), Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
+		Modules: append(modules(), p.orgs), Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web,
 		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted,
 	})

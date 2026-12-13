@@ -14,6 +14,8 @@ tags:
     name: platform
   - description: The operators of the installation, their passkeys and their sessions. An operator signs in with a passkey only; the first one registers with a one-time code the host prints.
     name: access
+  - description: 'What an operator does to the Organizations of the installation: create, list, read, suspend, resume and delete them. An operator never sees an Organization''s name, members or content.'
+    name: organizations
   - description: The example module, to see that the server and the contract work.
     name: ping
 paths:
@@ -47,6 +49,114 @@ paths:
       x-launchway-idempotency: none
       x-launchway-permission: installation.read
       x-launchway-scope: global
+  /v1/access/invitations/finish:
+    post:
+      tags:
+        - access
+      operationId: finishInvitation
+      summary: Finish accepting an invitation and sign in
+      description: Verifies the registration the browser made for the acceptance its cookie names and, in one transaction, uses the invitation, makes the person with the passkey and the member with the invitation's role, and starts the member's session. The ceremony is used whatever the outcome.
+      parameters:
+        - $ref: '#/components/parameters/CeremonyCookie'
+        - $ref: '#/components/parameters/PersonCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationRequest'
+            example:
+              credential:
+                type: public-key
+                id: 3q2-7w
+                rawId: 3q2-7w
+                response:
+                  attestationObject: oA
+                  clientDataJSON: e30
+      responses:
+        "204":
+          description: The person is a member and signed in.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: invitation_finish
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+        - conflict
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_session
+        - __Host-lw_ceremony
+  /v1/access/invitations/start:
+    post:
+      tags:
+        - access
+      operationId: startInvitation
+      summary: Start accepting an invitation
+      description: 'Checks an invitation, sent once in the body by the page that opened its link (the link carries it after #, which no request sends), and starts the registration of the passkey of the person who accepts it. The answer sets the cookie that binds the registration to this browser; after this only that cookie travels. An invitation that is wrong, used, voided or expired, or for a first Owner once the Organization has one, is refused the same way. Wrong tries never void it. Each address has five tries, then one every ten seconds.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationText'
+            example:
+              invitation: lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+      responses:
+        "200":
+          description: The registration started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreationOptions'
+              example:
+                attestation: none
+                authenticatorSelection:
+                  requireResidentKey: true
+                  residentKey: required
+                  userVerification: required
+                challenge: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                excludeCredentials: []
+                pubKeyCredParams:
+                  - type: public-key
+                    alg: -8
+                  - type: public-key
+                    alg: -7
+                  - type: public-key
+                    alg: -257
+                rp:
+                  name: Launchway
+                  id: launchway.example.com
+                timeout: 300000
+                user:
+                  name: member
+                  displayName: Launchway member
+                  id: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: invitation_start
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_ceremony
   /v1/access/me:
     get:
       tags:
@@ -77,6 +187,595 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-permission: operator.account
+      x-launchway-scope: global
+  /v1/access/member/me:
+    get:
+      tags:
+        - access
+      operationId: getMemberMe
+      summary: Say who the member is
+      description: 'Returns the caller''s member, its Organization and role, the session, and when a passkey last proved who they are. A person is never named: only their member in this Organization.'
+      responses:
+        "200":
+          description: The caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberMe'
+              example:
+                authenticated_at: "2026-01-02T03:04:05Z"
+                member: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                passkeys: 2
+                role: owner
+                session: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-launchway-auth: required
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+  /v1/access/member/passkeys:
+    get:
+      tags:
+        - access
+      operationId: listMemberPasskeys
+      summary: List the member's passkeys
+      description: Returns the passkeys of the caller's person, oldest first, at most a hundred, never their keys or credential ids.
+      responses:
+        "200":
+          description: The passkeys.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyList'
+              example:
+                passkeys:
+                  - aaguid: 00000000-0000-0000-0000-000000000000
+                    algorithm: -7
+                    backed_up: true
+                    backup_eligible: true
+                    created_at: "2026-01-02T03:04:05Z"
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a63
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-launchway-auth: required
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+  /v1/access/member/passkeys/finish:
+    post:
+      tags:
+        - access
+      operationId: finishMemberPasskey
+      summary: Finish registering another passkey of the member
+      description: Verifies the registration of the ceremony the caller's session started and stores the passkey. It needs a passkey assertion of the last five minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CeremonyRegistration'
+            example:
+              ceremony: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+              credential:
+                type: public-key
+                id: 3q2-7w
+                rawId: 3q2-7w
+                response:
+                  attestationObject: oA
+                  clientDataJSON: e30
+      responses:
+        "204":
+          description: The passkey is registered.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+        - conflict
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+      x-launchway-step-up: 300
+  /v1/access/member/passkeys/start:
+    post:
+      tags:
+        - access
+      operationId: startMemberPasskey
+      summary: Start registering another passkey of the member
+      description: Starts the registration of another passkey of the caller's person, bound to the caller's session. It needs a passkey assertion of the last five minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: The registration started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartedCreation'
+              example:
+                ceremony: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+                options:
+                  attestation: none
+                  authenticatorSelection:
+                    requireResidentKey: true
+                    residentKey: required
+                    userVerification: required
+                  challenge: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  excludeCredentials: []
+                  pubKeyCredParams:
+                    - type: public-key
+                      alg: -8
+                    - type: public-key
+                      alg: -7
+                    - type: public-key
+                      alg: -257
+                  rp:
+                    name: Launchway
+                    id: launchway.example.com
+                  timeout: 300000
+                  user:
+                    name: member
+                    displayName: Launchway member
+                    id: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+      x-launchway-step-up: 300
+  /v1/access/member/passkeys/{passkey}:
+    delete:
+      tags:
+        - access
+      operationId: removeMemberPasskey
+      summary: Remove one of the member's passkeys
+      description: Removes a passkey of the caller's person, never the last one. It needs a passkey assertion of the last five minutes.
+      parameters:
+        - $ref: '#/components/parameters/Passkey'
+      responses:
+        "204":
+          description: The passkey is removed.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+        - conflict
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+      x-launchway-step-up: 300
+  /v1/access/member/recovery/finish:
+    post:
+      tags:
+        - access
+      operationId: finishMemberRecovery
+      summary: Finish registering a person's new passkey and sign in
+      description: Verifies the registration the browser made for the recovery its cookie names, uses the code, removes every passkey the person had, ends every session of the person, stores the new passkey and starts a session of the member.
+      parameters:
+        - $ref: '#/components/parameters/CeremonyCookie'
+        - $ref: '#/components/parameters/PersonCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationRequest'
+            example:
+              credential:
+                type: public-key
+                id: 3q2-7w
+                rawId: 3q2-7w
+                response:
+                  attestationObject: oA
+                  clientDataJSON: e30
+      responses:
+        "204":
+          description: The passkey is registered and the member signed in.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: member_recovery_finish
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+        - conflict
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_session
+        - __Host-lw_ceremony
+  /v1/access/member/recovery/start:
+    post:
+      tags:
+        - access
+      operationId: startMemberRecovery
+      summary: Start registering a person's new passkey with a host code
+      description: Checks a recovery code the host printed for a member and starts the registration of the person's new passkey. A code that is wrong, used, voided or expired is refused the same way. Wrong tries never void it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetupCode'
+            example:
+              code: lwc_abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567-ab
+      responses:
+        "200":
+          description: The registration started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreationOptions'
+              example:
+                attestation: none
+                authenticatorSelection:
+                  requireResidentKey: true
+                  residentKey: required
+                  userVerification: required
+                challenge: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                excludeCredentials: []
+                pubKeyCredParams:
+                  - type: public-key
+                    alg: -8
+                  - type: public-key
+                    alg: -7
+                  - type: public-key
+                    alg: -257
+                rp:
+                  name: Launchway
+                  id: launchway.example.com
+                timeout: 300000
+                user:
+                  name: member
+                  displayName: Launchway member
+                  id: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: member_recovery_start
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_ceremony
+  /v1/access/member/sessions:
+    get:
+      tags:
+        - access
+      operationId: listMemberSessions
+      summary: List the member's sessions
+      description: Returns the caller's sessions in this Organization that have not ended, newest first, at most a hundred, never their secrets.
+      responses:
+        "200":
+          description: The sessions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionList'
+              example:
+                sessions:
+                  - authenticated_at: "2026-01-02T03:04:05Z"
+                    created_at: "2026-01-02T03:04:05Z"
+                    current: true
+                    expires_at: "2026-01-02T15:04:05Z"
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    last_seen_at: "2026-01-02T03:10:00Z"
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-launchway-auth: required
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+  /v1/access/member/sessions/{session}:
+    delete:
+      tags:
+        - access
+      operationId: revokeMemberSession
+      summary: Revoke one of the member's sessions
+      description: Ends a session of the caller in this Organization, which may be the one it calls from, on every server within two seconds. Any other session is not found.
+      parameters:
+        - $ref: '#/components/parameters/Session'
+      responses:
+        "204":
+          description: The session ended.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+  /v1/access/member/sign-in/finish:
+    post:
+      tags:
+        - access
+      operationId: finishMemberSignIn
+      summary: Finish a sign-in to an Organization
+      description: Verifies the passkey's answer for the sign-in the browser's cookie names and starts a session of the person's member in the Organization. A passkey that does not exist, a person who is no member and an Organization that does not exist or is being deleted are refused the same way.
+      parameters:
+        - $ref: '#/components/parameters/CeremonyCookie'
+        - $ref: '#/components/parameters/PersonCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssertionRequest'
+            example:
+              credential:
+                type: public-key
+                id: 3q2-7w
+                rawId: 3q2-7w
+                response:
+                  authenticatorData: oA
+                  clientDataJSON: e30
+                  signature: oA
+                  userHandle: oA
+      responses:
+        "204":
+          description: The member signed in.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: member_sign_in_finish
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_session
+        - __Host-lw_ceremony
+  /v1/access/member/sign-in/start:
+    post:
+      tags:
+        - access
+      operationId: startMemberSignIn
+      summary: Start a sign-in to an Organization
+      description: Starts a sign-in with a passkey the browser lets the person pick, to the Organization with the slug. No name is asked, and the answer is the same whether or not the Organization exists. It sets the cookie that binds the sign-in to this browser.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberSignIn'
+            example:
+              organization: acme
+      responses:
+        "200":
+          description: The sign-in started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestOptions'
+              example:
+                allowCredentials: []
+                challenge: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                rpId: launchway.example.com
+                timeout: 300000
+                userVerification: required
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: member_sign_in_start
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_ceremony
+  /v1/access/member/sign-out:
+    post:
+      tags:
+        - access
+      operationId: signOutMember
+      summary: Sign a member out
+      description: Ends the caller's session on every server within two seconds and clears its cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "204":
+          description: Signed out.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_session
+  /v1/access/member/step-up/finish:
+    post:
+      tags:
+        - access
+      operationId: finishMemberStepUp
+      summary: Finish proving who the member is again
+      description: Verifies the passkey's answer for the step-up the caller's session started, ends that session and starts a new one whose proof is now; the cookie is replaced.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CeremonyAssertion'
+            example:
+              ceremony: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+              credential:
+                type: public-key
+                id: 3q2-7w
+                rawId: 3q2-7w
+                response:
+                  authenticatorData: oA
+                  clientDataJSON: e30
+                  signature: oA
+                  userHandle: oA
+      responses:
+        "204":
+          description: The session was renewed.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+      x-launchway-idempotency: none
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_session
+  /v1/access/member/step-up/start:
+    post:
+      tags:
+        - access
+      operationId: startMemberStepUp
+      summary: Start proving who the member is again
+      description: Starts a passkey assertion bound to the caller's session, which an operation marked as needing a recent passkey asks for.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: The assertion started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartedRequest'
+              example:
+                ceremony: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+                options:
+                  allowCredentials:
+                    - type: public-key
+                      id: 3q2-7w
+                  challenge: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  rpId: launchway.example.com
+                  timeout: 300000
+                  userVerification: required
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+      x-launchway-idempotency: none
       x-launchway-scope: global
   /v1/access/passkeys:
     get:
@@ -721,6 +1420,412 @@ paths:
       x-launchway-error-codes: []
       x-launchway-idempotency: none
       x-launchway-scope: global
+  /v1/operator/organizations:
+    get:
+      tags:
+        - organizations
+      operationId: listOrganizations
+      summary: List the Organizations
+      description: Returns a page of the Organizations of the installation, in the order they were made, with a cursor for the next page. A state keeps only the Organizations in it.
+      parameters:
+        - description: The next of the previous page. Leave it out for the first page.
+          name: after
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+        - description: Only the Organizations in this state.
+          name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - active
+              - suspended
+              - deleting
+              - deleted
+        - description: The most Organizations a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+      responses:
+        "200":
+          description: A page of Organizations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPage'
+              example:
+                items:
+                  - created_at: "2026-01-02T03:04:05Z"
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    slug: acme
+                    state: active
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+      x-launchway-idempotency: none
+      x-launchway-permission: organization.read
+      x-launchway-scope: global
+    post:
+      tags:
+        - organizations
+      operationId: createOrganization
+      summary: Create an Organization
+      description: 'Creates an Organization with its slug, its display name and its keys, and returns the link of its first Owner''s invitation, once: it is never kept and cannot be shown again (issue another instead). The key makes a retry safe for a day: the same key and slug return the same Organization and a new link (the earlier one stops working). It needs a passkey assertion of the last five minutes.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewOrganization'
+            example:
+              name: Acme
+              key: 7f3c2a90-create-acme
+              slug: acme
+      responses:
+        "201":
+          description: The Organization was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedOrganization'
+              example:
+                invitation:
+                  expires_at: "2026-01-05T03:04:05Z"
+                  link: https://launchway.example.com/join#lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+                organization:
+                  created_at: "2026-01-02T03:04:05Z"
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                  slug: acme
+                  state: active
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - conflict
+        - already_exists
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: organization.manage
+      x-launchway-scope: global
+      x-launchway-step-up: 300
+  /v1/operator/organizations/{id}:
+    get:
+      tags:
+        - organizations
+      operationId: getOrganization
+      summary: Read an Organization
+      description: Returns the id, slug, state and time of creation of an Organization, in any state.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationID'
+      responses:
+        "200":
+          description: The Organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationInfo'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                slug: acme
+                state: active
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: organization.read
+      x-launchway-scope: global
+  /v1/operator/organizations/{id}/deletion:
+    get:
+      tags:
+        - organizations
+      operationId: getOrganizationDeletion
+      summary: Follow the deletion of an Organization
+      description: Says whether the deletion of an Organization is done. An Organization whose deletion has not begun is a conflict.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationID'
+      responses:
+        "200":
+          description: How far the deletion is.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletionStatus'
+              example:
+                done: true
+                organization:
+                  created_at: "2026-01-02T03:04:05Z"
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                  slug: acme
+                  state: deleted
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+        - conflict
+      x-launchway-idempotency: none
+      x-launchway-permission: organization.read
+      x-launchway-scope: global
+    post:
+      tags:
+        - organizations
+      operationId: beginOrganizationDeletion
+      summary: Begin deleting an Organization
+      description: 'Begins the deletion of an Organization: it stops being served at once, every session of its members ends, and the sweep then destroys its keys and removes what it kept. A part that refuses is answered deletion_refused and nothing changes. There is no undo. It needs a passkey assertion of the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/OrganizationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeletionRequest'
+            example:
+              slug: acme
+      responses:
+        "202":
+          description: The deletion began.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletionStatus'
+              example:
+                done: false
+                organization:
+                  created_at: "2026-01-02T03:04:05Z"
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                  slug: acme
+                  state: deleting
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+        - conflict
+        - deletion_refused
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: organization.manage
+      x-launchway-scope: global
+      x-launchway-step-up: 300
+  /v1/operator/organizations/{id}/invitation:
+    post:
+      tags:
+        - organizations
+      operationId: reissueOwnerInvitation
+      summary: Issue the first Owner's invitation again
+      description: Voids the first Owner's invitation and issues a new one, while the Organization has no member, and returns its link once. The Organization's ledger says so. It needs a passkey assertion of the last five minutes.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrgEmpty'
+            example: {}
+      responses:
+        "201":
+          description: The invitation was issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationLink'
+              example:
+                expires_at: "2026-01-05T03:04:05Z"
+                link: https://launchway.example.com/join#lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+        - has_members
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: organization.manage
+      x-launchway-scope: global
+      x-launchway-step-up: 300
+  /v1/operator/organizations/{id}/resume:
+    post:
+      tags:
+        - organizations
+      operationId: resumeOrganization
+      summary: Resume an Organization
+      description: Makes a suspended Organization active again, for a reason of the list. The Organization's ledger says so. It needs a passkey assertion of the last five minutes.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepReason'
+            example:
+              reason: resolved
+      responses:
+        "200":
+          description: The Organization is active.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationInfo'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                slug: acme
+                state: active
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+        - conflict
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: organization.manage
+      x-launchway-scope: global
+      x-launchway-step-up: 300
+  /v1/operator/organizations/{id}/suspend:
+    post:
+      tags:
+        - organizations
+      operationId: suspendOrganization
+      summary: Suspend an Organization
+      description: 'Suspends an Organization for a reason of the list: it can be read and not changed, and its members can still sign in and out. The Organization''s ledger says so. It needs a passkey assertion of the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/OrganizationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepReason'
+            example:
+              reason: billing
+      responses:
+        "200":
+          description: The Organization is suspended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationInfo'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                slug: acme
+                state: suspended
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+        - conflict
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: organization.manage
+      x-launchway-scope: global
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/echo:
     post:
       tags:
@@ -764,6 +1869,110 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-permission: ping.write
       x-launchway-scope: organization
+  /v1/organizations/{organization}/members:
+    get:
+      tags:
+        - access
+      operationId: listMembers
+      summary: List the members of an Organization
+      description: 'Returns a page of the members of the Organization in the order of their ids, with a cursor for the next page: each with its role, never the person.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most members a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of members.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberPage'
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                    joined_at: "2026-01-02T03:04:05Z"
+                    origin: first_owner
+                    role: owner
+                    state: active
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: member.read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/members/{member}/role:
+    put:
+      tags:
+        - access
+      operationId: changeMemberRole
+      summary: Give a member another role
+      description: Gives a member of the Organization another role. The last Owner cannot be given another role. Every server uses the new role within two seconds. It needs a passkey assertion of the last five minutes.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Member'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleChange'
+            example:
+              role: viewer
+      responses:
+        "204":
+          description: The member has the role.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - conflict
+        - organization_suspended
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: member.manage
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/watch:
     get:
       tags:
@@ -960,6 +2169,14 @@ components:
         type: string
         maxLength: 200
       example: '"3f7a9c1e0b6d2a44"'
+    Member:
+      description: The id of a member.
+      name: member
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     Organization:
       description: The slug of the Organization the call is for.
       name: organization
@@ -970,6 +2187,14 @@ components:
         maxLength: 40
         pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
       example: acme
+    OrganizationID:
+      description: The id of an Organization.
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     Passkey:
       description: The id of a passkey.
       name: passkey
@@ -978,6 +2203,15 @@ components:
       schema:
         type: string
         format: uuid
+    PersonCookie:
+      description: A person's session the browser already holds, which ends when a new one starts.
+      name: __Host-lw_session
+      in: cookie
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+        pattern: ^[A-Za-z0-9_-]{64}$
     Session:
       description: The id of a session.
       name: session
@@ -1262,6 +2496,17 @@ components:
           format: uuid
         credential:
           $ref: '#/components/schemas/RegistrationCredential'
+    CreatedOrganization:
+      description: An Organization that was created, and its first Owner's invitation.
+      required:
+        - organization
+      type: object
+      additionalProperties: false
+      properties:
+        invitation:
+          $ref: '#/components/schemas/InvitationLink'
+        organization:
+          $ref: '#/components/schemas/OrganizationInfo'
     CreationOptions:
       description: The options of a passkey registration, in the JSON form of WebAuthn, for navigator.credentials.create.
       required:
@@ -1390,6 +2635,30 @@ components:
             - public-key
         id:
           $ref: '#/components/schemas/Base64URL'
+    DeletionRequest:
+      description: The slug of the Organization to delete, typed again so a wrong id deletes nothing.
+      required:
+        - slug
+      type: object
+      additionalProperties: false
+      properties:
+        slug:
+          description: The slug of the Organization the path names.
+          type: string
+          maxLength: 40
+    DeletionStatus:
+      description: How far the deletion of an Organization is.
+      required:
+        - organization
+        - done
+      type: object
+      additionalProperties: false
+      properties:
+        done:
+          description: Whether the Organization is deleted.
+          type: boolean
+        organization:
+          $ref: '#/components/schemas/OrganizationInfo'
     Echo:
       description: The message that was sent.
       required:
@@ -1452,6 +2721,34 @@ components:
           description: How many operators the installation has.
           type: integer
           minimum: 0
+    InvitationLink:
+      description: 'A first Owner''s invitation: give the link to the person who will be the Owner, by a way only they read. The answer of a creation leaves it out on a retry once the Organization has a member.'
+      required:
+        - link
+        - expires_at
+      type: object
+      additionalProperties: false
+      properties:
+        expires_at:
+          description: When it stops working.
+          type: string
+          format: date-time
+        link:
+          description: The link, shown once.
+          type: string
+          maxLength: 400
+    InvitationText:
+      description: 'An invitation, as its link carries it after #.'
+      required:
+        - invitation
+      type: object
+      additionalProperties: false
+      properties:
+        invitation:
+          description: 'The invitation: lwi_ and 86 characters.'
+          type: string
+          maxLength: 90
+          pattern: ^lwi_[A-Za-z0-9_-]{86}$
     Me:
       description: The caller.
       required:
@@ -1473,6 +2770,185 @@ components:
           description: The session the request came with.
           type: string
           format: uuid
+    MemberInfo:
+      description: 'A member of an Organization: never the person.'
+      required:
+        - id
+        - role
+        - state
+        - origin
+        - joined_at
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          description: The member.
+          type: string
+          format: uuid
+        joined_at:
+          description: When it became a member.
+          type: string
+          format: date-time
+        origin:
+          description: How it became a member.
+          type: string
+          enum:
+            - first_owner
+        role:
+          description: Its role.
+          type: string
+          enum:
+            - owner
+            - viewer
+        state:
+          description: Its state.
+          type: string
+          enum:
+            - active
+    MemberMe:
+      description: The caller, as the member of an Organization.
+      required:
+        - member
+        - organization
+        - role
+        - session
+        - authenticated_at
+        - passkeys
+      type: object
+      additionalProperties: false
+      properties:
+        authenticated_at:
+          description: When a passkey last proved who the member is in this session.
+          type: string
+          format: date-time
+        member:
+          description: The member.
+          type: string
+          format: uuid
+        organization:
+          description: The Organization the session is bound to.
+          type: string
+          format: uuid
+        passkeys:
+          description: 'How many passkeys the person holds. With one, losing it locks the person out: a client asks for a second before it calls the setup finished.'
+          type: integer
+          maximum: 100
+          minimum: 0
+        role:
+          description: The member's role.
+          type: string
+          enum:
+            - owner
+            - viewer
+        session:
+          description: The session the request came with.
+          type: string
+          format: uuid
+    MemberPage:
+      description: A page of members.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The members, in the order of their ids.
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberInfo'
+          maxItems: 100
+        next_cursor:
+          description: The cursor of the next page; left out on the last.
+          type: string
+          maxLength: 1024
+    MemberSignIn:
+      description: The Organization a sign-in is for.
+      required:
+        - organization
+      type: object
+      additionalProperties: false
+      properties:
+        organization:
+          description: The slug of the Organization.
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+    NewOrganization:
+      description: An Organization to create.
+      required:
+        - slug
+        - name
+        - key
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: 'Its display name, sealed under its own key: 1 to 100 characters.'
+          type: string
+          maxLength: 400
+          minLength: 1
+        key:
+          description: 'The idempotency key of the create: a retry with the same key returns the same Organization.'
+          type: string
+          maxLength: 80
+          pattern: ^[A-Za-z0-9_.-]{8,80}$
+        slug:
+          description: 'Its slug: lower-case words joined by dashes, never changed.'
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+    OrgEmpty:
+      description: No fields.
+      type: object
+      additionalProperties: false
+    OrganizationInfo:
+      description: An Organization as an operator sees it.
+      required:
+        - id
+        - slug
+        - state
+        - created_at
+      type: object
+      additionalProperties: false
+      properties:
+        created_at:
+          description: When it was created.
+          type: string
+          format: date-time
+        id:
+          description: Its id.
+          type: string
+          format: uuid
+        slug:
+          description: Its slug.
+          type: string
+          maxLength: 40
+        state:
+          description: Its state.
+          type: string
+          enum:
+            - active
+            - suspended
+            - deleting
+            - deleted
+    OrganizationPage:
+      description: A page of Organizations.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The Organizations, in the order they were made.
+          type: array
+          items:
+            $ref: '#/components/schemas/OrganizationInfo'
+          maxItems: 100
+        next:
+          description: The after of the next page; left out on the last.
+          type: string
+          format: uuid
+          maxLength: 36
     PasskeyInfo:
       description: A passkey, never its key or credential id.
       required:
@@ -1655,6 +3131,19 @@ components:
           type: string
           enum:
             - required
+    RoleChange:
+      description: A role to give.
+      required:
+        - role
+      type: object
+      additionalProperties: false
+      properties:
+        role:
+          description: The role.
+          type: string
+          enum:
+            - owner
+            - viewer
     SessionInfo:
       description: A session, never its secret.
       required:
@@ -1743,6 +3232,24 @@ components:
           format: uuid
         options:
           $ref: '#/components/schemas/RequestOptions'
+    StepReason:
+      description: Why an Organization is suspended or resumed.
+      required:
+        - reason
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          description: The reason, from a closed list.
+          type: string
+          enum:
+            - billing
+            - abuse
+            - security
+            - legal
+            - owner_request
+            - maintenance
+            - resolved
     Violation:
       description: One place where a request did not fit the contract.
       required:
@@ -1808,6 +3315,10 @@ x-launchway-errors:
     description: The change cannot be made because of the state of the object or because a concurrent change won. Read the object again and decide.
     title: The request conflicts with the current state
     status: 409
+  deletion_refused:
+    description: A part that keeps something of the Organization refused its deletion now; the detail says which and why. Nothing changed.
+    title: The deletion was refused
+    status: 409
   forbidden:
     description: 'The caller is known and is not allowed to call this operation. A route inside an Organization never answers this: a caller who may not use an Organization is told it does not exist.'
     title: The caller may not do this
@@ -1817,6 +3328,10 @@ x-launchway-errors:
     title: The Organization is being deleted or is deleted
     status: 410
     universal: true
+  has_members:
+    description: A first Owner's invitation is issued only while the Organization has no member.
+    title: The Organization has members
+    status: 409
   idempotency_key_reuse:
     description: The same Idempotency-Key was sent with a different operation, path or body. A key names one request.
     title: The idempotency key was used for another request
@@ -1933,8 +3448,31 @@ x-launchway-permissions:
   installation.read:
     description: 'Lets an operator read the state of the installation: its cell and how many operators it has.'
     held: installation
+  member.manage:
+    description: Lets a member give the Organization's members other roles.
+    held: organization
+    roles:
+      - owner
+      - people_admin
+  member.read:
+    description: Lets a member list the members of the Organization and their roles.
+    held: organization
+    roles:
+      - viewer
+      - reporter
+      - developer
+      - maintainer
+      - owner
+      - people_admin
+      - auditor
   operator.account:
     description: 'Lets an operator see and change their own account: who they are, their sessions and their passkeys.'
+    held: installation
+  organization.manage:
+    description: Lets an operator create, suspend, resume and delete Organizations, and issue a first Owner's invitation again.
+    held: installation
+  organization.read:
+    description: Lets an operator list the Organizations of the installation and read the id, slug, state and times of one.
     held: installation
   ping.read:
     description: Lets a member ask who they are and watch the Organization's test events.

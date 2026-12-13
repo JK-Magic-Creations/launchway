@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
@@ -36,9 +37,20 @@ func keyService(log *slog.Logger, clk clock.Clock, a serveArgs) (*crypt.Service,
 	return keys, err
 }
 
-// identity is the identity part of the cell: the operators, their passkeys and sessions.
-func identity(log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service, pacer wait.Pacer) (*access.Service, error) {
-	svc, err := access.New(access.Config{Door: directory.New(cell), Keys: keys, Origin: a.origin, Cell: a.cell, Clock: clk, Pacer: pacer, Logger: log})
+// identityParts are what the identity part needs of the server to serve members: the ledger, the Organizations by slug and the
+// contract's catalogue of permissions. The host's commands give none: they serve no request.
+type identityParts struct {
+	rec         access.Recorder
+	orgs        access.Organizations
+	permissions []contract.Permission
+}
+
+// identity is the identity part of the cell: the operators and the people, their passkeys and sessions, and the members.
+func identity(log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service, pacer wait.Pacer, ip identityParts) (*access.Service, error) {
+	svc, err := access.New(access.Config{
+		Door: directory.New(cell), Keys: keys, Origin: a.origin, Cell: a.cell, Clock: clk, Pacer: pacer, Logger: log,
+		Recorder: ip.rec, Organizations: ip.orgs, Permissions: ip.permissions,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("the identity part (is -public-origin https://host?): %w", err)
 	}
@@ -47,8 +59,8 @@ func identity(log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, 
 
 // startIdentity builds the identity part and makes the directory's key if there is none: a key service that cannot be reached
 // stops the start.
-func startIdentity(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service) (*access.Service, error) {
-	ids, err := identity(log, clk, a, cell, keys, wait.Real())
+func startIdentity(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service, ip identityParts) (*access.Service, error) {
+	ids, err := identity(log, clk, a, cell, keys, wait.Real(), ip)
 	if err != nil {
 		return nil, err
 	}
