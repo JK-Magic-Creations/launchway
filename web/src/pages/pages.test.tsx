@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { About } from "./About.tsx";
-import { core } from "./core.ts";
 import { Crash } from "./Crash.tsx";
 import { Home } from "./Home.tsx";
 import { NotFound } from "./NotFound.tsx";
@@ -159,7 +158,7 @@ describe("the other pages", () => {
   it("SignIn says sign-in is not offered yet, with no form", () => {
     const { container } = render(<SignIn />);
     expect(screen.getByRole("heading", { level: 1, name: "Sign in" })).toBeTruthy();
-    expect(screen.getByText(/does not offer sign-in yet/)).toBeTruthy();
+    expect(screen.getByText(/does not offer sign-in\./)).toBeTruthy();
     expect(container.querySelectorAll("form, input")).toHaveLength(0);
   });
 
@@ -175,12 +174,10 @@ describe("the other pages", () => {
     expect(screen.getByText("boom")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Load the page again" }));
     expect(reload).toHaveBeenCalledOnce();
-    rerender(<Crash error="plain words" />);
+    rerender(<Crash error="plain words" whole={true} />);
     expect(screen.getByText("plain words")).toBeTruthy();
-  });
-
-  it("the core's pages are all public", () => {
-    expect(core.pages.every((p) => p.access === "public")).toBe(true);
+    expect(screen.getByRole("heading", { level: 1, name: "The application failed" })).toBeTruthy();
+    expect(screen.queryByText(/The rest of the application still works/)).toBeNull();
   });
 });
 
@@ -190,6 +187,21 @@ describe("main", () => {
     document.body.innerHTML = '<div id="root"></div>';
     await import("../main.tsx");
     await waitFor(() => expect(document.querySelector("#root h1")?.textContent).toBe("Home"));
+  });
+
+  it("shows the failure page alone when the frame itself fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.resetModules();
+    vi.doMock("../app/App.tsx", () => ({
+      App: () => {
+        throw new Error("the frame broke");
+      },
+    }));
+    document.body.innerHTML = '<div id="root"></div>';
+    await import("../main.tsx");
+    await waitFor(() => expect(document.querySelector("#root h1")?.textContent).toBe("The application failed"));
+    expect(document.querySelector("#root main.crashed")).not.toBeNull();
+    vi.doUnmock("../app/App.tsx");
   });
 
   it("stops at once on a page that has no root element", async () => {

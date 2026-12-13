@@ -5,7 +5,6 @@ export function Button({
   children,
   onClick,
   kind = "secondary",
-  busy = false,
   label,
   expanded,
   controls,
@@ -13,7 +12,6 @@ export function Button({
   readonly children: ReactNode;
   readonly onClick: () => void;
   readonly kind?: "primary" | "secondary" | "quiet";
-  readonly busy?: boolean;
   /** A name for screen readers, when the visible text is an icon or does not say enough. */
   readonly label?: string;
   /** For a button that shows and hides a region: whether it is shown, and the region's id. */
@@ -25,8 +23,6 @@ export function Button({
       type="button"
       className={`button ${kind}`}
       onClick={onClick}
-      disabled={busy}
-      aria-busy={busy}
       aria-label={label}
       aria-expanded={expanded}
       aria-controls={controls}

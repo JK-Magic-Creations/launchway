@@ -1,18 +1,16 @@
 import { useId } from "react";
 
-/** TextField is one line of text with its label, always visible, and an optional hint read with it. */
-export function TextField({
+/** SearchField is a box for words to search with, with its label, always visible, and an optional hint read with it. */
+export function SearchField({
   label,
   value,
   onChange,
   hint,
-  type = "text",
 }: {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly hint?: string;
-  readonly type?: "text" | "search";
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -26,7 +24,7 @@ export function TextField({
       )}
       <input
         id={id}
-        type={type}
+        type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-describedby={hint === undefined ? undefined : hintId}

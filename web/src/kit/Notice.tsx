@@ -4,11 +4,11 @@ import { Button } from "./Button.tsx";
  * timer, so it can be read at any pace. A screen reader announces it when it appears. */
 export function Notice({
   children,
-  tone = "info",
+  tone,
   onDismiss,
 }: {
   readonly children: string;
-  readonly tone?: "info" | "ok" | "bad";
+  readonly tone: "ok" | "bad";
   readonly onDismiss: () => void;
 }) {
   return (

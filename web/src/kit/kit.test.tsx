@@ -10,7 +10,7 @@ import { Loading } from "./Loading.tsx";
 import { Notice } from "./Notice.tsx";
 import { PageHeader } from "./PageHeader.tsx";
 import { Table } from "./Table.tsx";
-import { TextField } from "./TextField.tsx";
+import { SearchField } from "./SearchField.tsx";
 
 function apiError(fields: Partial<ConstructorParameters<typeof ApiError>[0]> = {}): ApiError {
   return new ApiError({
@@ -40,17 +40,6 @@ describe("Button", () => {
     expect(b.getAttribute("aria-controls")).toBe("m");
     fireEvent.click(b);
     expect(onClick).toHaveBeenCalledOnce();
-  });
-
-  it("cannot be pressed while busy", () => {
-    render(
-      <Button onClick={vi.fn()} busy={true}>
-        Save
-      </Button>,
-    );
-    const b = screen.getByRole("button", { name: "Save" });
-    expect(b).toHaveProperty("disabled", true);
-    expect(b.getAttribute("aria-busy")).toBe("true");
   });
 });
 
@@ -86,10 +75,10 @@ describe("Link", () => {
   });
 });
 
-describe("TextField", () => {
+describe("SearchField", () => {
   it("has a visible label and reports each change", () => {
     const onChange = vi.fn();
-    render(<TextField label="Find" value="" onChange={onChange} hint="Words of the summary" type="search" />);
+    render(<SearchField label="Find" value="" onChange={onChange} hint="Words of the summary" />);
     const input = screen.getByLabelText("Find");
     expect(input.getAttribute("type")).toBe("search");
     expect(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
@@ -100,7 +89,7 @@ describe("TextField", () => {
   });
 
   it("has no description without a hint", () => {
-    render(<TextField label="Name" value="a" onChange={vi.fn()} />);
+    render(<SearchField label="Name" value="a" onChange={vi.fn()} />);
     expect(screen.getByLabelText("Name").getAttribute("aria-describedby")).toBeNull();
   });
 });

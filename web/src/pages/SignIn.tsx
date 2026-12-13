@@ -8,8 +8,7 @@ export function SignIn() {
       <PageHeader title="Sign in" lead="You are signed out." />
       <section className="section">
         <p>
-          This server does not offer sign-in yet. Signing in, with a passkey, arrives with the identity part of the
-          platform. Until then every page shown here is public, and nothing here acts in anyone's name.
+          This server does not offer sign-in. Every page shown here is public, and nothing here acts in anyone's name.
         </p>
         <p>
           <Link to="/">Go to Home</Link>

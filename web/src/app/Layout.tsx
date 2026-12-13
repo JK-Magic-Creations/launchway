@@ -2,14 +2,14 @@ import { type ReactNode, useId, useState } from "react";
 import { Button } from "../kit/Button.tsx";
 import { Icon } from "../kit/Icon.tsx";
 import { Link } from "../kit/Link.tsx";
-import { useNavigation } from "./access.ts";
+import { navigation } from "./registry.ts";
 import { applyTheme, nextTheme, savedTheme, type Theme } from "./theme.ts";
 
 const themeWords: Readonly<Record<Theme, string>> = { system: "System colors", light: "Light", dark: "Dark" };
 
 /** Layout is the frame of every page: the navigation, the header and the content. */
 export function Layout({ path, children }: { readonly path: string; readonly children: ReactNode }) {
-  const nav = useNavigation();
+  const nav = navigation;
   // On a narrow screen the navigation is opened by the menu button, on the page where it was pressed; moving to another page
   // closes it.
   const [openOn, setOpenOn] = useState<string | null>(null);
@@ -59,8 +59,8 @@ export function Layout({ path, children }: { readonly path: string; readonly chi
           {nav.map((p) => (
             <li key={p.path}>
               <Link to={p.path} current={p.path === path}>
-                {p.nav === undefined ? null : <Icon name={p.nav.icon} />}
-                <span>{p.nav?.label}</span>
+                <Icon name={p.nav.icon} />
+                <span>{p.nav.label}</span>
               </Link>
             </li>
           ))}

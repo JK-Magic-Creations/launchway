@@ -17,7 +17,6 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     target: "es2024",
   },
-  server: { fs: { allow: [import.meta.dirname, path.join(repo, "modules")] } },
   test: {
     environment: "happy-dom",
     include: ["src/**/*.test.{ts,tsx}"],

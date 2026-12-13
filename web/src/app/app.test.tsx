@@ -2,11 +2,11 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-li
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/http.ts";
 import { navigationEvent } from "../kit/Link.tsx";
-import { useNavigation, usePage } from "./access.ts";
 import { App } from "./App.tsx";
-import { compose, defineModule } from "./define.ts";
+import { definePages } from "./define.ts";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
-import { pages } from "./modules.ts";
+import { pages } from "../pages/core.ts";
+import { navigation, pageAt } from "./registry.ts";
 import { usePath } from "./router.ts";
 import { applyTheme, nextTheme, savedTheme } from "./theme.ts";
 import { useRead } from "./useRead.ts";
@@ -17,46 +17,27 @@ function quietServer(): void {
   vi.stubGlobal("fetch", () => new Promise<Response>(() => undefined));
 }
 
-describe("defineModule and compose", () => {
-  it("accept pages with distinct addresses", () => {
-    const m = defineModule({ name: "m", pages: [{ path: "/a", title: "A", access: "public", component: Blank }] });
-    expect(compose([m]).map((p) => p.path)).toEqual(["/a"]);
+describe("definePages", () => {
+  it("accepts pages with distinct addresses", () => {
+    expect(definePages([{ path: "/a", title: "A", component: Blank }]).map((p) => p.path)).toEqual(["/a"]);
   });
 
-  it("refuse an address without a slash", () => {
-    expect(() =>
-      defineModule({ name: "m", pages: [{ path: "a", title: "A", access: "public", component: Blank }] }),
-    ).toThrow("does not begin with a slash");
+  it("refuses an address without a slash", () => {
+    expect(() => definePages([{ path: "a", title: "A", component: Blank }])).toThrow("does not begin with a slash");
   });
 
-  it("refuse an address used twice in a part", () => {
-    const page = { path: "/a", title: "A", access: "public", component: Blank } as const;
-    expect(() => defineModule({ name: "m", pages: [page, page] })).toThrow("two pages have the address /a");
-  });
-
-  it("refuse an address two parts claim", () => {
-    const page = { path: "/a", title: "A", access: "public", component: Blank } as const;
-    expect(() =>
-      compose([
-        { name: "one", pages: [page] },
-        { name: "two", pages: [page] },
-      ]),
-    ).toThrow("claimed by one and by two");
-  });
-
-  it("hold the core's pages", () => {
-    expect(pages.map((p) => p.path)).toEqual(["/", "/installation", "/sign-in"]);
+  it("refuses an address used twice", () => {
+    const page = { path: "/a", title: "A", component: Blank };
+    expect(() => definePages([page, page])).toThrow("two pages have the address /a");
   });
 });
 
-describe("access", () => {
-  it("lists the navigation in its order and finds a page by address", () => {
-    expect(renderHook(() => useNavigation()).result.current.map((p) => p.nav?.label)).toEqual([
-      "Home",
-      "This installation",
-    ]);
-    expect(renderHook(() => usePage("/sign-in")).result.current?.title).toBe("Sign in");
-    expect(renderHook(() => usePage("/nowhere")).result.current).toBeUndefined();
+describe("the registry", () => {
+  it("holds the pages, lists the navigation in its order and finds a page by address", () => {
+    expect(pages.map((p) => p.path)).toEqual(["/", "/installation", "/sign-in"]);
+    expect(navigation.map((p) => p.nav.label)).toEqual(["Home", "This installation"]);
+    expect(pageAt("/sign-in")?.title).toBe("Sign in");
+    expect(pageAt("/nowhere")).toBeUndefined();
   });
 });
 

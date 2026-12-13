@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Crash } from "../pages/Crash.tsx";
 import { NotFound } from "../pages/NotFound.tsx";
-import { usePage } from "./access.ts";
+import { pageAt } from "./registry.ts";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Layout } from "./Layout.tsx";
 import { usePath } from "./router.ts";
@@ -10,7 +10,7 @@ import { usePath } from "./router.ts";
  * the new page's heading, so a screen reader reads where it arrived. */
 export function App() {
   const path = usePath();
-  const page = usePage(path);
+  const page = pageAt(path);
   const focused = useRef(path);
   const title = page === undefined ? "Not found" : page.title;
 

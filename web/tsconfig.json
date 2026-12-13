@@ -25,5 +25,5 @@
     "skipLibCheck": false,
     "noEmit": true
   },
-  "include": ["src", "gates", "vite.config.ts", "../modules/*/web"]
+  "include": ["src", "gates", "vite.config.ts"]
 }

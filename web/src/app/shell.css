@@ -154,3 +154,10 @@ main:focus {
     padding: var(--sp-4);
   }
 }
+
+/* The whole application failed: its frame is gone, so the failure page stands alone. */
+.crashed {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: var(--sp-6) var(--sp-4);
+}

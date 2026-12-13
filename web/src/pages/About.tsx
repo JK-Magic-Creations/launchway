@@ -5,7 +5,7 @@ import { ErrorState } from "../kit/ErrorState.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { PageHeader } from "../kit/PageHeader.tsx";
 import { type Column, Table } from "../kit/Table.tsx";
-import { TextField } from "../kit/TextField.tsx";
+import { SearchField } from "../kit/SearchField.tsx";
 import { useRead } from "../app/useRead.ts";
 import { type Offered, offered } from "./operations.ts";
 import { contractInfo } from "./server.ts";
@@ -72,7 +72,7 @@ export function About() {
       <section aria-labelledby={headingId} className="section">
         <h2 id={headingId}>Programming interface</h2>
         <p>{info === null ? "The contract names no title or version." : `${info.title}, version ${info.version}.`}</p>
-        <TextField label="Find an operation" type="search" value={filter} onChange={setFilter} />
+        <SearchField label="Find an operation" value={filter} onChange={setFilter} />
         {shown.length === 0 ? (
           <EmptyState title="No operation matches">
             {all.length === 0 ? "The contract lists no operation." : "Try fewer or other words."}
