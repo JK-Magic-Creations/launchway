@@ -18,6 +18,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -188,9 +189,17 @@ func readyChecks(pool, erase *data.Pool, schema *schemaWatch, p *parts) []api.Re
 }
 
 // report is the answer of -check: the schema, then each check of readiness, one line each. It fails when one fails.
-func report(ctx context.Context, out io.Writer, state data.SchemaState, checks []api.ReadyCheck) error {
+func report(ctx context.Context, out io.Writer, state data.SchemaState, rec *records.Recorder, checks []api.ReadyCheck) error {
 	lines := []string{"schema: " + state.String()}
 	var failed error
+	switch h, err := rec.CheckHorizon(ctx); {
+	case err == nil || errors.Is(err, records.ErrHorizon):
+		lines = append(lines, fmt.Sprintf("ledger: months ahead end %s (%s), warn %t", h.End.UTC().Format(time.DateOnly), h.Table, h.Warn))
+		failed = err
+	default:
+		lines = append(lines, "FAILED ledger")
+		failed = fmt.Errorf("ledger: %w", err)
+	}
 	for _, c := range checks {
 		if err := c.Check(ctx); err != nil {
 			failed = errors.Join(failed, fmt.Errorf("%s: %w", c.Name, err))

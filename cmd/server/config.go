@@ -26,6 +26,8 @@ type moreArgs struct {
 	store               storeArgs
 	// check validates the configuration and every connection, reports, and exits without listening.
 	check bool
+	// probeListen is the address of the probe port (probe.go), for the installation's monitoring only; empty is none.
+	probeListen string
 }
 
 // storeArgs say where the blob store is: a directory, or a bucket of an S3-compatible object store.
@@ -40,6 +42,7 @@ func (m *moreArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&m.webDir, "web-dir", "", "the directory of the built web application (index.html and assets/)")
 	fs.StringVar(&m.headersFile, "web-headers-file", "", "the file of the headers the web application is served with (web/security-headers.json)")
 	fs.BoolVar(&m.check, "check", false, "check the configuration and every connection, report, and exit without serving")
+	fs.StringVar(&m.probeListen, "probe-listen", "", "the address of the probe port, which tells the installation's monitoring each check, the schema and the ledger's months; never expose it")
 	fs.StringVar(&m.store.dir, "blob-dir", "", "a directory that is the blob store (a volume of its own)")
 	fs.StringVar(&m.store.region, "blob-region", "", "the region the blob store is in, for placement policies")
 	fs.StringVar(&m.store.endpoint, "blob-s3-endpoint", "", "the address of an S3-compatible object store, https://host[:port]")

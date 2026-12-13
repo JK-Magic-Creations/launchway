@@ -68,6 +68,9 @@ spec:
           image: registry.invalid/launchway-server@sha256:0000000000000000000000000000000000000000000000000000000000000000
           args:
             - -listen=0.0.0.0:8080
+            # The probe port tells the installation's monitoring each check, the schema and the ledger's months. The Service does not
+            # carry it: allow only the monitoring to reach it, in the installation's network policy.
+            - -probe-listen=0.0.0.0:8081
             - -cell=$(CELL)
             - -database-url-file=/run/keys/database-url
             - -erase-database-url-file=/run/keys/erase-database-url
@@ -93,6 +96,8 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            - name: probe
+              containerPort: 8081
               protocol: TCP
           startupProbe:
             httpGet:

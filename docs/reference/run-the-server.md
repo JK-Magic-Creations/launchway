@@ -56,7 +56,7 @@ In this order, and it refuses to start at the first that fails, naming it:
 | Path or event | Behaviour |
 |---|---|
 | `/v1/health` | 200 while the process serves; asks nothing. |
-| `/v1/ready` | 200 when both logins answer, the schema still fits, the key service wraps and unwraps, and the blob store passed its self-check; else 503. The answer is kept for 2 seconds. |
+| `/v1/ready` | 200 when both logins answer, the schema still fits, the key service wraps and unwraps, and the blob store passed its self-check; else 503. The answer is kept for 2 seconds, and says only the status. |
 | `/v1/...` | The API, with its own headers (`x-launchway-headers` of the contract). |
 | `/`, `/index.html` | The page, `Cache-Control: no-store`. |
 | `/assets/<name>-<hash>.<ext>` | Kept for good (`immutable`). A missing asset is a 404, never the page. |
@@ -65,6 +65,19 @@ In this order, and it refuses to start at the first that fails, naming it:
 | Each minute | One server sweeps the Organizations being deleted. |
 | Each day | One server checks the ledger's months ahead, and warns when few are left. |
 | `SIGTERM` | In order: stops taking connections and lets the requests in flight finish (20 seconds at most); stops claiming jobs and lets the running ones finish (25 seconds at most), then cancels those still running and hands their leases back, and exits non-zero; closes the database pools last. The Kubernetes manifests give the pod 60 seconds. |
+
+The probe port (`-probe-listen`, port 8081 in the manifests) is for the installation's monitoring, never the public: the public readiness check leaves out what would tell a stranger about the installation. `GET /ready` there answers with the same status code as `/v1/ready`, and a body:
+
+| Field | Meaning |
+|---|---|
+| `status` | `ready` or `unavailable` |
+| `checks` | Each readiness check: `name`, `ok` |
+| `schema.versions` | By source: the newest migration of the build and of the database |
+| `schema.ahead` | Expanding migrations a newer build applied |
+| `schema.waiting` | This build's removing migrations waiting for the run after the rollout |
+| `horizon` | Where the ledger's months end (`end`, `table`); `warn` under six months, `short` under three. Absent when the catalogue cannot be read |
+
+The ledger's months do not decide the status: every server of the cell would go unready at once. A short horizon is for the operator to act on, as the daily warning is.
 
 The log is JSON on standard error. It holds no address, key or secret.
 

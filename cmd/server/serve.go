@@ -82,6 +82,8 @@ type wiring struct {
 	jobs func(*operate.Registry) error
 	// jobsGrace, when set, replaces jobsGrace.
 	jobsGrace time.Duration
+	// probe, when set, is told the address of the probe port once it listens.
+	probe func(string)
 	// stage, when set, is told each step of the stop as it begins ("jobs").
 	stage func(string)
 }
@@ -414,9 +416,20 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		return fmt.Errorf("build the server: %w", err)
 	}
 	if a.more.check {
-		return report(ctx, out, state, append([]api.ReadyCheck{{Name: "listen", Check: canListen(a.listen)}}, ready...))
+		checks := []api.ReadyCheck{{Name: "listen", Check: canListen(a.listen)}}
+		if a.more.probeListen != "" {
+			checks = append(checks, api.ReadyCheck{Name: "probe-listen", Check: canListen(a.more.probeListen)})
+		}
+		return report(ctx, out, state, p.rec, append(checks, ready...))
 	}
-	return serveUntilStopped(ctx, base, log, srv, p, a.listen, w)
+	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, log: log}, w.probe)
+	if err != nil {
+		return err
+	}
+	err = serveUntilStopped(ctx, base, log, srv, p, a.listen, w)
+	grace, cancel := context.WithTimeout(base, shutdownGrace)
+	defer cancel()
+	return errors.Join(err, stopProbe(grace))
 }
 
 // run2 serves until ctx ends, then stops in order, each step bounded: it stops taking connections and lets the requests in flight

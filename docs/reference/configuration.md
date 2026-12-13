@@ -180,7 +180,8 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-blob-s3-allow-networks` | empty | Private networks, in CIDR form separated by commas, the object store may be reached in; others are refused. |
 | `-blob-region` | empty | The region of the blob store, for placement policies. |
 | `-trusted-proxies` | empty | Networks in CIDR form, separated by commas, whose `X-Forwarded-For` is believed. |
-| `-check` | false | Check the configuration and every connection, print the schema and each readiness check, and exit: 0 when all pass. |
+| `-check` | false | Check the configuration and every connection, print the schema, the ledger's months ahead and each readiness check (including that the listen addresses are free), and exit: 0 when all pass, non-zero on any failure. |
+| `-probe-listen` | none | The address of the probe port, for the installation's monitoring only (see [Run the server](run-the-server.md)). |
 
 The server checks the schema first: a schema behind the build, or one holding a removing migration the build does not know, refuses the start and names the versions; expanding migrations ahead of the build, and removing ones waiting for the run after the rollout, are accepted, named in a warning and in `-check`. It then builds the key service (checked by wrapping and unwrapping a key), the cell with the key service first and the blob store second among the parts that take part in the deletion of an Organization, the ledger, which refuses to start with fewer than three months of partitions left ahead, the blob part, and the job queue, which runs the API part's and the blob part's jobs, the sweep of deleted Organizations each minute and the check of the ledger's months each day. Every blob store must pass its self-check; then the server listens.
 
