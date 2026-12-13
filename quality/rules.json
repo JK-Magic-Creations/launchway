@@ -170,7 +170,19 @@
         "dir": "kernel/blob/queries",
         "out": "kernel/blob/internal/blobdb",
         "kind": "system",
-        "reason": "the blob part keeps the facts about the objects of one Organization (the objects, uploads, parts, references, holds, placements and the quota) in tables of the kernel's own schema behind the wall (the queries of a module may not name one); every statement names the Organization, and its call table is kept by hand beside the tests, since the generated one would sit in non-test code"
+        "reason": "the blob part keeps the facts about the objects of one Organization (the objects, uploads, parts, references, holds, placements and the quota) in tables of the kernel's own schema behind the wall (the queries of a module may not name one); every statement names the Organization, and its call table is kept by hand beside the tests, since the generated one would sit in non-test code",
+        "tables": [
+          {"table": "kernel.blob_candidates", "ops": ["select", "insert", "delete"], "reason": "removals the jobs pick up: recorded, read and taken by the part"},
+          {"table": "kernel.blob_holds", "ops": ["select", "insert", "update", "delete"], "reason": "holds placed, read, released and removed with their object"},
+          {"table": "kernel.blob_objects", "ops": ["select", "insert", "update", "delete"], "reason": "the objects of the Organization: made at a commit, read, changed through their lifecycle and erased"},
+          {"table": "kernel.blob_parts", "ops": ["select", "insert", "update", "delete"], "reason": "the parts of an upload: claimed, read, given their ETag and removed with their session"},
+          {"table": "kernel.blob_placements", "ops": ["select", "insert", "update"], "reason": "where each kind is stored: set, read and moved to a new generation; never deleted but by the sweep"},
+          {"table": "kernel.blob_quota_changes", "ops": ["select", "insert", "delete"], "reason": "the insert-only log of quota changes: written, read and folded away"},
+          {"table": "kernel.blob_quota_slices", "ops": ["select", "insert", "update"], "reason": "the slices of the quota: made once, read and reserved from; never deleted but by the sweep"},
+          {"table": "kernel.blob_quota_totals", "ops": ["select", "insert", "update"], "reason": "the totals of the quota and the start of an erasure: made once, read and updated; never deleted but by the sweep"},
+          {"table": "kernel.blob_refs", "ops": ["select", "insert", "delete"], "reason": "the references that keep an object: added, read and removed"},
+          {"table": "kernel.blob_sessions", "ops": ["select", "insert", "update", "delete"], "reason": "upload sessions: opened, read, changed through their states and erased"}
+        ]
       },
       {
         "dir": "kernel/tenancy/queries",

@@ -87,7 +87,7 @@ Details that table does not give:
 
 The classification adds its own rules to the same run: the declaration rules, the query rules `sealed-query`, `sealed-override` and `operational-flow`, and the catalog rule `class-catalogue`. They are in [The classification checks](../internals/classification/checks.md).
 
-Directory kinds, from `quality/rules.json` `query_dirs`: `system` (catalog reads and the migration lock), `tenancy` (the system's plus `pg_advisory_xact_lock`, `hashtextextended`, `set_config`, `kernel.sweep_batch`, `kernel.bind_for_write`) and `fixture` (the test fixture's own list). An application directory gets none of those.
+Directory kinds, from `quality/rules.json` `query_dirs`: `system` (catalog reads and the migration lock), `tenancy` (the system's plus `pg_advisory_xact_lock`, `hashtextextended`, `set_config`, `kernel.sweep_batch`, `kernel.bind_for_write`) and `fixture` (the test fixture's own list). An application directory gets none of those. A directory of the `idempotency` kind lists the tables it may use and the statements it may run on each (`tables`), and a `system` directory may list them too and is then held to the list (the blob part's does): a query that names another table, or does more to one, is refused.
 
 ## State machine
 

@@ -58,8 +58,9 @@ type QueryDir struct {
 	Out    string `json:"out"`
 	Kind   string `json:"kind"`
 	Reason string `json:"reason"`
-	// Tables is the allow-list of a directory of the "idempotency" kind: the only tables its queries may name, each with what
-	// they may do to it. A query that names another table, or does more to one, is refused.
+	// Tables is the allow-list of a directory of the "idempotency" kind, and of a "system" directory that gives one: the only
+	// tables its queries may name, each with what they may do to it. A query that names another table, or does more to one, is
+	// refused.
 	Tables []QueryTable `json:"tables"`
 }
 
@@ -219,16 +220,16 @@ func (d QueryDir) validate() error {
 	return nil
 }
 
-// validateTables reads the allow-list of tables: a directory of the "idempotency" kind has one, and no other kind has.
+// validateTables reads the allow-list of tables: a directory of the "idempotency" kind has one, a directory of the "system" kind may
+// have one and is then held to it, and no other kind has one.
 func (d QueryDir) validateTables() error {
-	if d.Kind != "idempotency" {
-		if len(d.Tables) > 0 {
-			return fmt.Errorf("query directory %s has a list of tables, which only the idempotency kind has", d.Dir)
-		}
-		return nil
-	}
-	if len(d.Tables) == 0 {
+	switch {
+	case d.Kind == "idempotency" && len(d.Tables) == 0:
 		return fmt.Errorf("query directory %s of kind idempotency needs the list of the tables it may use", d.Dir)
+	case d.Kind != "idempotency" && d.Kind != "system" && len(d.Tables) > 0:
+		return fmt.Errorf("query directory %s has a list of tables, which only the idempotency and system kinds have", d.Dir)
+	case d.Tables != nil && len(d.Tables) == 0:
+		return fmt.Errorf("query directory %s has an empty list of tables", d.Dir)
 	}
 	for _, t := range d.Tables {
 		if !qualifiedName().MatchString(t.Table) || t.Reason == "" || len(t.Ops) == 0 {

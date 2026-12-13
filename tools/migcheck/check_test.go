@@ -477,8 +477,8 @@ func TestTheExemptionListsAreExactlyThese(t *testing.T) {
 			tables = append(tables, d.Dir+" "+tb.Table+" "+strings.Join(tb.Ops, ","))
 		}
 	}
-	if want := []string{"kernel/api/queries kernel.idempotency_keys select,insert,update,delete"}; !slices.Equal(tables, want) {
-		t.Errorf("the tables the API part may use changed: %v, was %v: a change here is a design decision", tables, want)
+	if want := []string{"kernel/api/queries kernel.idempotency_keys select,insert,update,delete", "kernel/blob/queries kernel.blob_candidates select,insert,delete", "kernel/blob/queries kernel.blob_holds select,insert,update,delete", "kernel/blob/queries kernel.blob_objects select,insert,update,delete", "kernel/blob/queries kernel.blob_parts select,insert,update,delete", "kernel/blob/queries kernel.blob_placements select,insert,update", "kernel/blob/queries kernel.blob_quota_changes select,insert,delete", "kernel/blob/queries kernel.blob_quota_slices select,insert,update", "kernel/blob/queries kernel.blob_quota_totals select,insert,update", "kernel/blob/queries kernel.blob_refs select,insert,delete", "kernel/blob/queries kernel.blob_sessions select,insert,update,delete"}; !slices.Equal(tables, want) {
+		t.Errorf("the tables the API and blob parts may use changed: %v, was %v: a change here is a design decision", tables, want)
 	}
 	var unscoped []string
 	for _, u := range rules.UnscopedIndexes {
@@ -600,7 +600,7 @@ func TestNoQueryNamesTheRetiredAuditOutbox(t *testing.T) {
 	}
 }
 
-// A directory of the idempotency kind must list its tables, and no other kind may.
+// A directory of the idempotency kind must list its tables, a system directory may, and no other kind may; a list is never empty.
 func TestTheListOfTablesOfADirectoryIsRequiredWhereItBelongs(t *testing.T) {
 	base := `{"migrations": {"scope_column": "org_id", "global_tables": [], "query_dirs": [{"dir": "kernel/api/queries", "out": "kernel/api/internal/apidb", "kind": "idempotency", "reason": "x"%s}]}}`
 	for name, tail := range map[string]string{
@@ -618,5 +618,12 @@ func TestTheListOfTablesOfADirectoryIsRequiredWhereItBelongs(t *testing.T) {
 	other := `{"migrations": {"scope_column": "org_id", "global_tables": [], "query_dirs": [{"dir": "internal/testlib/fixture/queries", "out": "internal/testlib/fixture/fixturedb", "kind": "fixture", "reason": "x", "tables": [{"table": "kernel.organizations", "ops": ["select"], "reason": "x"}]}]}}`
 	if _, err := ParseRules("rules.json", []byte(other)); err == nil {
 		t.Error("a list of tables on a directory of another kind was accepted")
+	}
+	system := `{"migrations": {"scope_column": "org_id", "global_tables": [], "query_dirs": [{"dir": "kernel/blob/queries", "out": "kernel/blob/internal/blobdb", "kind": "system", "reason": "x"%s}]}}`
+	if _, err := ParseRules("rules.json", []byte(fmt.Sprintf(system, `, "tables": [{"table": "kernel.blob_objects", "ops": ["select"], "reason": "x"}]`))); err != nil {
+		t.Errorf("a system directory with a list of tables: %v", err)
+	}
+	if _, err := ParseRules("rules.json", []byte(fmt.Sprintf(system, `, "tables": []`))); err == nil {
+		t.Error("a system directory with an empty list of tables was accepted")
 	}
 }
