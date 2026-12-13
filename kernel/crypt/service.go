@@ -34,6 +34,9 @@ type Config struct {
 	Provider KeyProvider
 	// Store keeps the wrapped keys. Required.
 	Store KeyStore
+	// Directory keeps the wrapped keys of the directory, which seal the values that belong to no Organization (SealDirectory).
+	// Optional: a service without one refuses the directory's calls with ErrNotConfigured.
+	Directory DirectoryKeyStore
 	// Refs says which key-encryption key wraps an Organization's next key. Required.
 	Refs RefPolicy
 	// Clock times the cache. Required: the real clock is chosen where the program is wired.
@@ -55,6 +58,7 @@ type Config struct {
 type Service struct {
 	provider KeyProvider
 	store    KeyStore
+	dir      DirectoryKeyStore
 	refs     RefPolicy
 	log      *slog.Logger
 	cache    *cache
@@ -79,14 +83,14 @@ func New(cfg Config) (*Service, error) {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Service{provider: cfg.Provider, store: cfg.Store, refs: cfg.Refs, log: logger, cache: newCache(cfg.Clock, cfg.CacheOrgs, cfg.CacheTTL), timeout: cfg.ProviderTimeout}, nil
+	return &Service{provider: cfg.Provider, store: cfg.Store, dir: cfg.Directory, refs: cfg.Refs, log: logger, cache: newCache(cfg.Clock, cfg.CacheOrgs, cfg.CacheTTL), timeout: cfg.ProviderTimeout}, nil
 }
 
 // Seal seals plaintext for one column of one row of the Organization of scope, under the Organization's active data key. tx is
 // the transaction the caller is in: it is used only when the keys are not in memory. The row is the row's id: a value is sealed
 // for the row it will be stored in, and for no other.
 func (s *Service) Seal(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, col Column, row uuid.UUID, plaintext []byte) (Sealed, error) {
-	b := Binding{Org: scope.Organization().ID(), Column: col, Row: row}
+	b := Binding{Org: scopeOrg(scope), Column: col, Row: row}
 	if !b.valid() || !strings.HasSuffix(col.name, "_sealed") {
 		return Sealed{}, ErrInvalid
 	}
@@ -112,7 +116,7 @@ func (s *Service) Seal(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 // Open returns the plaintext of a value sealed for this Organization, column and row. A value that is whole but was made for
 // another Organization, column or row does not open: ErrCannotOpen.
 func (s *Service) Open(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, col Column, row uuid.UUID, sealed Sealed) ([]byte, error) {
-	b := Binding{Org: scope.Organization().ID(), Column: col, Row: row}
+	b := Binding{Org: scopeOrg(scope), Column: col, Row: row}
 	if !b.valid() || !strings.HasSuffix(col.name, "_sealed") || sealed.IsZero() {
 		return nil, ErrInvalid
 	}
@@ -132,7 +136,7 @@ const BlindLen = 1 + sha256.Size
 // without the database ever holding the value (docs/crypt.md says what it still leaks). The caller normalises the value
 // (case, spaces) before it asks, the same way when it stores and when it looks up.
 func (s *Service) Blind(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, col Column, value []byte) ([]byte, error) {
-	org := scope.Organization().ID()
+	org := scopeOrg(scope)
 	if org == uuid.Nil || col.IsZero() || !strings.HasSuffix(col.name, "_bidx") {
 		return nil, ErrInvalid
 	}
@@ -147,7 +151,7 @@ func (s *Service) Blind(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 // BlindCandidates is Blind for a lookup: one value for every version of the index key the Organization still has that can have
 // made an index, newest first, to be matched with `= ANY($1)`. Normally that is one value.
 func (s *Service) BlindCandidates(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, col Column, value []byte) ([][]byte, error) {
-	org := scope.Organization().ID()
+	org := scopeOrg(scope)
 	if org == uuid.Nil || col.IsZero() || !strings.HasSuffix(col.name, "_bidx") {
 		return nil, ErrInvalid
 	}
@@ -260,11 +264,21 @@ func (s *Service) entry(ctx context.Context, tx tenancy.Tx, org uuid.UUID) (*org
 // shred, and its rows would show keys that are destroyed. The entry's life is counted from before the read, so that it ends at
 // most a TTL after any change the read could have missed.
 func (s *Service) load(ctx context.Context, tx tenancy.Tx, org uuid.UUID) (*orgKeys, error) {
-	if !tenancy.ReadsCommitted(ctx) {
-		return nil, ErrSnapshot
-	}
 	now := s.cache.clock.Now()
-	recs, err := s.store.List(ctx, tx, org)
+	var recs []KeyRecord
+	var err error
+	switch {
+	case org == DirectoryID() && s.dir == nil:
+		return nil, ErrNotConfigured
+	case org == DirectoryID():
+		// The directory's keys are never destroyed, so a transaction that keeps an older snapshot cannot see a key that is
+		// gone: it is read in whatever transaction the caller is in.
+		recs, err = s.dir.List(ctx, tx)
+	case !tenancy.ReadsCommitted(ctx):
+		return nil, ErrSnapshot
+	default:
+		recs, err = s.store.List(ctx, tx, org)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +335,7 @@ func (s *Service) providerUnwrap(ctx context.Context, ref KeyRef, wrapped, bound
 // that keeps one snapshot can seal and open for that long after Warm returns. Retired versions are unwrapped when a value names
 // them, not here.
 func (s *Service) Warm(ctx context.Context, scope tenancy.Scope) error {
-	org := scope.Organization().ID()
+	org := scopeOrg(scope)
 	if org == uuid.Nil {
 		return ErrInvalid
 	}

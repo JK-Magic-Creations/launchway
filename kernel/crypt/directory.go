@@ -1,0 +1,118 @@
+package crypt
+
+import (
+	"context"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// DirectoryID is the id a value of the directory is bound to in place of an Organization's: the maximum uuid, which no
+// Organization has (their ids are made as version 7). The directory is what belongs to the installation and to no Organization:
+// the identity part's operators, their sessions and the codes the host issues. Its keys are kept apart (kernel.directory_keys),
+// made, wrapped and opened with the same envelope, provider and reference policy as an Organization's, and a value sealed for the
+// directory opens for no Organization, nor the other way round (the id is part of what the envelope is bound to).
+func DirectoryID() uuid.UUID { return uuid.Max }
+
+// scopeOrg is the id of the scope's Organization, and the nil id for the directory's: a scope can never name the directory.
+func scopeOrg(scope tenancy.Scope) uuid.UUID {
+	id := scope.Organization().ID()
+	if id == DirectoryID() {
+		return uuid.Nil
+	}
+	return id
+}
+
+// DirectoryKeyStore keeps the wrapped keys of the directory in the table kernel.directory_keys, which belongs to the installation.
+// Its methods run in a transaction bound to no Organization, which only the identity part's door opens.
+type DirectoryKeyStore interface {
+	// List returns every key of the directory, at most MaxKeys, by purpose and version.
+	List(ctx context.Context, tx tenancy.Tx) ([]KeyRecord, error)
+	// Insert adds a key as the active one of its purpose and version, and says whether it did: false means another caller made
+	// that version first.
+	Insert(ctx context.Context, tx tenancy.Tx, rec KeyRecord) (bool, error)
+}
+
+// GlobalDoor runs fn in a transaction bound to no Organization; the identity part hands one to ProvisionDirectory, since this part
+// opens no such transaction itself.
+type GlobalDoor func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error
+
+// ProvisionDirectory makes the directory's data key, if it has none. It is safe to call again and from many servers at once. It
+// reads in one transaction (read), wraps the new key with no transaction open, and stores it in a second (write).
+func (s *Service) ProvisionDirectory(ctx context.Context, read, write GlobalDoor) error {
+	if s.dir == nil {
+		return ErrNotConfigured
+	}
+	var recs []KeyRecord
+	if err := read(ctx, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		recs, err = s.dir.List(ctx, tx)
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, r := range recs {
+		if r.Purpose == PurposeData {
+			return nil
+		}
+	}
+	pk, err := s.prepare(ctx, DirectoryID(), PurposeData, 1)
+	if err != nil {
+		return err
+	}
+	err = write(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		_, ierr := s.dir.Insert(ctx, tx, pk.record())
+		return ierr
+	})
+	s.cache.expire(DirectoryID())
+	return err
+}
+
+// SealDirectory seals plaintext for one column of one row of a table of the directory, under the directory's active data key. tx
+// is the transaction the caller is in, used only when the keys are not in memory.
+func (s *Service) SealDirectory(ctx context.Context, tx tenancy.Tx, col Column, row uuid.UUID, plaintext []byte) (Sealed, error) {
+	b := Binding{Org: DirectoryID(), Column: col, Row: row}
+	if s.dir == nil {
+		return Sealed{}, ErrNotConfigured
+	}
+	if !b.valid() || !strings.HasSuffix(col.name, "_sealed") {
+		return Sealed{}, ErrInvalid
+	}
+	if len(plaintext) > MaxPlaintext {
+		return Sealed{}, ErrTooLarge
+	}
+	key, version, err := s.activeKey(ctx, tx, DirectoryID(), PurposeData)
+	if err != nil {
+		return Sealed{}, err
+	}
+	defer clear(key[:])
+	salt, err := randomSalt()
+	if err != nil {
+		return Sealed{}, err
+	}
+	env, err := sealBytes(&key, version, salt, plaintext, b.associatedData())
+	if err != nil {
+		return Sealed{}, err
+	}
+	return Sealed{b: env}, nil
+}
+
+// OpenDirectory returns the plaintext of a value sealed for the directory, this column and this row. A value made for another
+// column, row or Organization does not open: ErrCannotOpen. The key service being unreachable is ErrKeyUnavailable: nothing is
+// opened without it.
+func (s *Service) OpenDirectory(ctx context.Context, tx tenancy.Tx, col Column, row uuid.UUID, sealed Sealed) ([]byte, error) {
+	b := Binding{Org: DirectoryID(), Column: col, Row: row}
+	if s.dir == nil {
+		return nil, ErrNotConfigured
+	}
+	if !b.valid() || !strings.HasSuffix(col.name, "_sealed") || sealed.IsZero() {
+		return nil, ErrInvalid
+	}
+	key, err := s.keyOfVersion(ctx, tx, DirectoryID(), PurposeData, sealed.KeyVersion())
+	if err != nil {
+		return nil, err
+	}
+	defer clear(key[:])
+	return openBytes(&key, sealed.b, b.associatedData())
+}

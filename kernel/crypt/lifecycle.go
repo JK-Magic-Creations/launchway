@@ -36,7 +36,7 @@ func (s *Service) readKeys(ctx context.Context, scope tenancy.Scope, org uuid.UU
 // servers at once: the second finds the keys the first made. An Organization whose keys were destroyed stays without them
 // (ErrDestroyed).
 func (s *Service) Provision(ctx context.Context, scope tenancy.Scope) error {
-	org := scope.Organization().ID()
+	org := scopeOrg(scope)
 	if org == uuid.Nil {
 		return ErrInvalid
 	}
@@ -84,7 +84,7 @@ func (s *Service) Provision(ctx context.Context, scope tenancy.Scope) error {
 // what it sealed. Rotating the index key makes every blind index stale: do it only together with rebuilding them. When another
 // server rotates at the same moment, one of the two gets ErrConflict.
 func (s *Service) Rotate(ctx context.Context, scope tenancy.Scope, p Purpose) error {
-	org := scope.Organization().ID()
+	org := scopeOrg(scope)
 	if org == uuid.Nil || (p != PurposeData && p != PurposeIndex) {
 		return ErrInvalid
 	}
@@ -189,7 +189,7 @@ func (s *Service) prepare(ctx context.Context, org uuid.UUID, p Purpose, version
 // replaced: the data keys themselves, and so every sealed value, stay as they are. The old reference must still unwrap while
 // it runs. A key already under the right reference is left alone, so the run can be repeated and resumed.
 func (s *Service) Rewrap(ctx context.Context, scope tenancy.Scope) (int, error) {
-	org := scope.Organization().ID()
+	org := scopeOrg(scope)
 	if org == uuid.Nil {
 		return 0, ErrInvalid
 	}
@@ -258,7 +258,7 @@ func (s *Service) rewrapOne(ctx context.Context, org uuid.UUID, r KeyRecord, ref
 // server, and the key participant erases before every other. A copy of the table kept in a backup can still be unwrapped for as long as the key-encryption key lives:
 // shredding is complete when the backups of the keys have expired, or the reference is revoked.
 func (s *Service) Shred(ctx context.Context, scope tenancy.Scope) error {
-	org := scope.Organization().ID()
+	org := scopeOrg(scope)
 	if org == uuid.Nil {
 		return ErrInvalid
 	}
