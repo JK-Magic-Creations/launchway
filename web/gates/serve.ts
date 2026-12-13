@@ -4,9 +4,12 @@
 // answer one of its declared error statuses instead, with that response's example, or one of the error codes the operation
 // declares, with the problem document the server builds for it from the contract's catalog. The browser gate can change the
 // scenario while the server runs, as a real server's answers change with its state. Nothing it answers comes from anywhere but
-// the contract: a scenario the contract does not declare for an operation is refused when it is set, and a request without a
-// header the operation requires is refused and recorded. The server of this repository does not serve the application yet;
-// this stands in only for the browser gate, until the composed server can be started by it.
+// the contract: a scenario the contract does not declare for an operation is refused when it is set. A request is checked as
+// the server checks it, and one the server would refuse is refused and recorded: a change that needs a session must come
+// from the page's own origin with the header against forged requests (the server answers 401, as it does for an ended
+// session), and its path, headers, cookies and body must be what the operation declares (400). The server of this repository
+// does not serve the application yet; this stands in only for the browser gate, until the composed server can be started by
+// it.
 import { randomUUID } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -50,7 +53,13 @@ const types: Readonly<Record<string, string>> = {
   ".svg": "image/svg+xml",
 };
 
-type Route = { readonly id: string; readonly method: string; readonly pattern: RegExp; readonly op: Obj };
+type Route = {
+  readonly id: string;
+  readonly method: string;
+  readonly pattern: RegExp;
+  readonly names: readonly string[];
+  readonly op: Obj;
+};
 
 function routes(contract: Obj): Route[] {
   const out: Route[] = [];
@@ -59,8 +68,9 @@ function routes(contract: Obj): Route[] {
     for (const [method, op] of Object.entries(isObj(item) ? item : {})) {
       const id = member(op, "operationId");
       if (isObj(op) && typeof id === "string") {
-        const pattern = new RegExp(`^${p.replace(/\{[^}]+\}/g, "[^/]+")}$`);
-        out.push({ id, method: method.toUpperCase(), pattern, op });
+        const pattern = new RegExp(`^${p.replace(/\{[^}]+\}/g, "([^/]+)")}$`);
+        const names = [...p.matchAll(/\{([^}]+)\}/g)].map((m) => m[1] ?? "");
+        out.push({ id, method: method.toUpperCase(), pattern, names, op });
       }
     }
   }
@@ -161,16 +171,224 @@ function answer(contract: Obj, route: Route, a: Answer): Reply {
   return example(contract, declared, a);
 }
 
-// required are the headers an operation requires, each with the values its schema allows (none listed: any).
-function required(contract: Obj, op: Obj): { readonly name: string; readonly values: readonly unknown[] | null }[] {
+// parameters are an operation's parameters, each read from its component.
+function parameters(contract: Obj, op: Obj): Obj[] {
   const params = member(op, "parameters");
-  return (Array.isArray(params) ? params : [])
-    .map((p) => component(contract, "parameters", p))
-    .filter((p) => member(p, "in") === "header" && member(p, "required") === true)
-    .map((p) => {
-      const values = member(member(p, "schema"), "enum");
-      return { name: String(member(p, "name")), values: Array.isArray(values) ? values : null };
-    });
+  return (Array.isArray(params) ? params : []).map((p) => component(contract, "parameters", p)).filter(isObj);
+}
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function typeOf(v: unknown): string {
+  if (v === null) {
+    return "null";
+  }
+  if (Array.isArray(v)) {
+    return "array";
+  }
+  if (typeof v === "number") {
+    return Number.isInteger(v) ? "integer" : "number";
+  }
+  return typeof v;
+}
+
+function typeFits(declared: unknown, v: unknown): boolean {
+  const kinds = Array.isArray(declared) ? declared : [declared];
+  const actual = typeOf(v);
+  return kinds.some((k) => k === actual || (k === "number" && actual === "integer"));
+}
+
+function checkString(schema: Obj, v: string, at: string, out: string[]): void {
+  const min = member(schema, "minLength");
+  const max = member(schema, "maxLength");
+  const pattern = member(schema, "pattern");
+  if (typeof min === "number" && v.length < min) {
+    out.push(`${at} is shorter than ${min}`);
+  }
+  if (typeof max === "number" && v.length > max) {
+    out.push(`${at} is longer than ${max}`);
+  }
+  if (typeof pattern === "string" && !new RegExp(pattern, "u").test(v)) {
+    out.push(`${at} does not match ${pattern}`);
+  }
+  if (member(schema, "format") === "uuid" && !uuid.test(v)) {
+    out.push(`${at} is not a UUID`);
+  }
+}
+
+function checkNumber(schema: Obj, v: number, at: string, out: string[]): void {
+  const min = member(schema, "minimum");
+  const max = member(schema, "maximum");
+  if (typeof min === "number" && v < min) {
+    out.push(`${at} is less than ${min}`);
+  }
+  if (typeof max === "number" && v > max) {
+    out.push(`${at} is more than ${max}`);
+  }
+}
+
+function checkArray(contract: Obj, schema: Obj, v: readonly unknown[], at: string, out: string[]): void {
+  const min = member(schema, "minItems");
+  const max = member(schema, "maxItems");
+  if (typeof min === "number" && v.length < min) {
+    out.push(`${at} has fewer than ${min} items`);
+  }
+  if (typeof max === "number" && v.length > max) {
+    out.push(`${at} has more than ${max} items`);
+  }
+  v.forEach((item, i) => {
+    check(contract, member(schema, "items"), item, `${at}/${i}`, out);
+  });
+}
+
+function checkObject(contract: Obj, schema: Obj, v: Obj, at: string, out: string[]): void {
+  const props = member(schema, "properties");
+  const known = isObj(props) ? props : {};
+  const needed = member(schema, "required");
+  for (const name of Array.isArray(needed) ? needed : []) {
+    if (!(String(name) in v)) {
+      out.push(`${at}/${String(name)} is missing`);
+    }
+  }
+  const extra = member(schema, "additionalProperties");
+  for (const [name, value] of Object.entries(v)) {
+    if (name in known) {
+      check(contract, known[name], value, `${at}/${name}`, out);
+    } else if (extra === false) {
+      out.push(`${at}/${name} is not a member the contract declares`);
+    } else if (isObj(extra)) {
+      check(contract, extra, value, `${at}/${name}`, out);
+    }
+  }
+}
+
+/** check finds where a value breaks its schema, with the keywords the contract uses; a format other than uuid is not
+ * checked, as nothing in the page depends on it. */
+function check(contract: Obj, raw: unknown, v: unknown, at: string, out: string[]): void {
+  const schema = component(contract, "schemas", raw);
+  if (!isObj(schema)) {
+    return;
+  }
+  const declared = member(schema, "type");
+  if (declared !== undefined && !typeFits(declared, v)) {
+    out.push(`${at} is ${typeOf(v)}, not ${JSON.stringify(declared)}`);
+    return;
+  }
+  const allowed = member(schema, "enum");
+  if (Array.isArray(allowed) && !allowed.includes(v)) {
+    out.push(`${at} is not one of ${JSON.stringify(allowed)}`);
+  }
+  if (typeof v === "string") {
+    checkString(schema, v, at, out);
+  } else if (typeof v === "number") {
+    checkNumber(schema, v, at, out);
+  } else if (Array.isArray(v)) {
+    checkArray(contract, schema, v, at, out);
+  } else if (isObj(v)) {
+    checkObject(contract, schema, v, at, out);
+  }
+}
+
+function cookies(req: IncomingMessage): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const pair of (req.headers.cookie ?? "").split(";")) {
+    const i = pair.indexOf("=");
+    if (i > 0) {
+      out.set(pair.slice(0, i).trim(), pair.slice(i + 1).trim());
+    }
+  }
+  return out;
+}
+
+/** The parts of a request the stand-in checks. */
+type Sent = { readonly req: IncomingMessage; readonly url: URL; readonly body: string };
+
+// forged finds why the server would refuse a change that needs a session as forged: it must come from the installation's
+// own origin, by the browser's account too when it gives one, with the header against forged requests.
+function forged(route: Route, sent: Sent): string | null {
+  const safe = ["GET", "HEAD", "OPTIONS"].includes(route.method);
+  if (safe || member(route.op, "x-launchway-auth") !== "required") {
+    return null;
+  }
+  const own = `http://${sent.req.headers.host ?? ""}`;
+  const site = sent.req.headers["sec-fetch-site"];
+  if (sent.req.headers.origin !== own) {
+    return `came from the origin ${String(sent.req.headers.origin)}, not ${own}`;
+  }
+  if (site !== undefined && site !== "same-origin") {
+    return `was sent by the browser as ${String(site)}, not same-origin`;
+  }
+  if (sent.req.headers["x-launchway-csrf"] !== "1") {
+    return "was sent without the header X-Launchway-CSRF: 1";
+  }
+  return null;
+}
+
+// paramValue is what a request carries for a parameter, or undefined.
+function paramValue(route: Route, p: Obj, sent: Sent): string | undefined {
+  const name = String(member(p, "name"));
+  switch (member(p, "in")) {
+    case "header": {
+      const h = sent.req.headers[name.toLowerCase()];
+      return Array.isArray(h) ? h.join(",") : h;
+    }
+    case "cookie":
+      return cookies(sent.req).get(name);
+    case "query":
+      return sent.url.searchParams.get(name) ?? undefined;
+    default: {
+      const i = route.names.indexOf(name);
+      const v = route.pattern.exec(sent.url.pathname)?.[i + 1];
+      return i < 0 || v === undefined ? undefined : decodeURIComponent(v);
+    }
+  }
+}
+
+// badParameters finds where a request's parameters break what its operation declares.
+function badParameters(contract: Obj, route: Route, sent: Sent, out: string[]): void {
+  for (const p of parameters(contract, route.op)) {
+    const where = `the ${String(member(p, "in"))} parameter ${String(member(p, "name"))}`;
+    const v = paramValue(route, p, sent);
+    if (v === undefined) {
+      if (member(p, "required") === true) {
+        out.push(`${where} is missing`);
+      }
+      continue;
+    }
+    const schema = component(contract, "schemas", member(p, "schema"));
+    check(contract, schema, member(schema, "type") === "integer" ? Number(v) : v, where, out);
+  }
+}
+
+// badBody finds where a request's body breaks what its operation declares.
+function badBody(contract: Obj, route: Route, sent: Sent, out: string[]): void {
+  const declared = member(route.op, "requestBody");
+  const body = member(member(declared, "content"), "application/json");
+  if (body === undefined || sent.body === "") {
+    if (body === undefined && sent.body !== "") {
+      out.push("a body was sent to an operation that takes none");
+    }
+    if (body !== undefined && member(declared, "required") === true) {
+      out.push("the body is missing");
+    }
+    return;
+  }
+  if (!String(sent.req.headers["content-type"] ?? "").startsWith("application/json")) {
+    out.push("the body is not sent as application/json");
+  }
+  try {
+    check(contract, member(body, "schema"), JSON.parse(sent.body), "the body", out);
+  } catch {
+    out.push("the body is not JSON");
+  }
+}
+
+// malformed finds where a request breaks what its operation declares: its parameters and its body.
+function malformed(contract: Obj, route: Route, sent: Sent): string[] {
+  const out: string[] = [];
+  badParameters(contract, route, sent, out);
+  badBody(contract, route, sent, out);
+  return out;
 }
 
 /** What the test server answers: the scenario, checked against the contract when it is set. A single answer is given every
@@ -209,7 +427,35 @@ class Answers {
   }
 }
 
-function api(
+// answerFor checks a request as the server does, then answers it from the scenario.
+function answerFor(contract: Obj, all: readonly Route[], answers: Answers, refused: string[], sent: Sent): Reply {
+  const route = all.find((r) => r.method === sent.req.method && r.pattern.test(sent.url.pathname));
+  if (route === undefined) {
+    return example(contract, { $ref: "#/components/responses/NotFound" }, 404);
+  }
+  const why = forged(route, sent);
+  if (why !== null) {
+    refused.push(`${route.id} ${why}, which the server refuses as forged`);
+    return problem(contract, route, "unauthenticated");
+  }
+  const wrong = malformed(contract, route, sent);
+  if (wrong.length > 0) {
+    refused.push(`${route.id} was sent as its contract does not allow: ${wrong.join("; ")}`);
+    return problem(contract, route, "invalid_request");
+  }
+  return answers.next(route);
+}
+
+function read(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+async function api(
   contract: Obj,
   all: readonly Route[],
   answers: Answers,
@@ -217,26 +463,8 @@ function api(
   req: IncomingMessage,
   res: ServerResponse,
   url: URL,
-): void {
-  const route = all.find((r) => r.method === req.method && r.pattern.test(url.pathname));
-  let r: Reply;
-  if (route === undefined) {
-    r = example(contract, { $ref: "#/components/responses/NotFound" }, 404);
-  } else {
-    const missing = required(contract, route.op).filter(
-      (h) =>
-        req.headers[h.name.toLowerCase()] === undefined ||
-        (h.values !== null && !h.values.includes(req.headers[h.name.toLowerCase()])),
-    );
-    if (missing.length > 0) {
-      refused.push(
-        `${route.id} was sent without the header ${missing.map((h) => h.name).join(", ")} as its contract requires it`,
-      );
-      r = example(contract, { $ref: "#/components/responses/BadRequest" }, 400);
-    } else {
-      r = answers.next(route);
-    }
-  }
+): Promise<void> {
+  const r = answerFor(contract, all, answers, refused, { req, url, body: await read(req) });
   const problemId = member(r.body, "request_id");
   res.setHeader("X-Request-Id", typeof problemId === "string" ? problemId : randomUUID());
   const fixed = member(contract, "x-launchway-headers");
@@ -291,7 +519,11 @@ export async function serve(dist: string, scenario: Scenario = {}): Promise<Runn
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (url.pathname.startsWith("/v1/")) {
-      api(contract, all, answers, refused, req, res, url);
+      api(contract, all, answers, refused, req, res, url).catch((err: unknown) => {
+        refused.push(`the test server failed: ${String(err)}`);
+        res.writeHead(500);
+        res.end();
+      });
     } else {
       file(path.resolve(dist), p, res, url);
     }
