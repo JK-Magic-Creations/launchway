@@ -298,17 +298,35 @@ func (m Module) query(call *api.Call) (records.Query, error) {
 	if named > 1 {
 		return q, invalid("kind", "a search names at most one of kind, actor, target and request")
 	}
+	return q, m.ready(indexOf(q))
+}
+
+// indexOf is the filter a search of an Organization's trail names and the index its read walks.
+func indexOf(q records.Query) (string, string) {
 	switch {
 	case q.Kind != "":
-		return q, m.ready("kind", records.KindIndex)
+		return "kind", records.KindIndex
 	case q.Request != "":
-		return q, m.ready("request", records.RequestIndex)
+		return "request", records.RequestIndex
 	case q.Actor != uuid.Nil:
-		return q, m.ready("actor", records.ActorIndex)
+		return "actor", records.ActorIndex
 	case q.Target != uuid.Nil:
-		return q, m.ready("target", records.TargetIndex)
+		return "target", records.TargetIndex
 	}
-	return q, m.ready("time", records.TimeIndex)
+	return "time", records.TimeIndex
+}
+
+// installationIndexOf is the filter a search of the installation's trail names and the index its read walks.
+func installationIndexOf(q tenancy.TrailQuery) (string, string) {
+	switch {
+	case q.Kind != "":
+		return "kind", records.InstallationKindIndex
+	case q.Organization != uuid.Nil:
+		return "organization", records.InstallationOrganizationIndex
+	case q.Operator != uuid.Nil:
+		return "operator", records.InstallationOperatorIndex
+	}
+	return "time", records.InstallationTimeIndex
 }
 
 // ready refuses a read whose index is not valid now: one the step after an upgrade builds (by kind or by request) is not
@@ -491,15 +509,7 @@ func (m Module) installationFilter(call *api.Call) (tenancy.TrailQuery, error) {
 	if q.Kind != "" && q.Organization != uuid.Nil || q.Kind != "" && q.Operator != uuid.Nil || q.Organization != uuid.Nil && q.Operator != uuid.Nil {
 		return tenancy.TrailQuery{}, invalid("kind", "a search names at most one of kind, organization and operator")
 	}
-	switch {
-	case q.Kind != "":
-		return q, m.ready("kind", records.InstallationKindIndex)
-	case q.Organization != uuid.Nil:
-		return q, m.ready("organization", records.InstallationOrganizationIndex)
-	case q.Operator != uuid.Nil:
-		return q, m.ready("operator", records.InstallationOperatorIndex)
-	}
-	return q, m.ready("time", records.InstallationTimeIndex)
+	return q, m.ready(installationIndexOf(q))
 }
 
 func (m Module) getInstallation(ctx context.Context, call *api.Call, _ api.None) (InstallationEntry, error) {

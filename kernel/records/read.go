@@ -100,9 +100,9 @@ func Read(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, q Query) (Pag
 	month := monthReader(ctx, recordsdb.New(tx), scope.Organization().ID(), q)
 	var rows []recordsdb.ListEntriesRow
 	for need, i := limit+1, 0; need > 0 && i < len(months); i++ {
-		got, err := month(months[i], need)
-		if err != nil {
-			return Page{}, err
+		got, merr := month(months[i], need)
+		if merr != nil {
+			return Page{}, merr
 		}
 		rows = append(rows, got...)
 		for range got { // a month's statement returns at most need rows

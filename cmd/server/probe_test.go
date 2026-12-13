@@ -26,16 +26,13 @@ func TestTheProbePortTellsTheChecksTheSchemaAndTheLedgersMonths(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, body := probeGet(t, r, req)
-	if a.Status != "ready" || len(a.Checks) == 0 || len(a.Schema.Versions) == 0 || a.Horizon == nil || a.Horizon.Table == "" || a.Horizon.End.IsZero() {
+	if !whole(a) {
 		t.Errorf("the probe's answer leaves something out: %s", body)
 	}
 	for _, c := range a.Checks {
 		if !c.OK {
 			t.Errorf("the check %s failed", c.Name)
 		}
-	}
-	if a.TrailIndexes == nil || len(a.TrailIndexes) != 0 {
-		t.Errorf("the indexes of the trails: %s", body)
 	}
 	// The public readiness check says only the status.
 	code, public, _ := r.call(http.MethodGet, "/v1/ready", "", "")
@@ -98,4 +95,11 @@ func TestTheProbePortNamesAnIndexOfTheTrailsLostWhileTheServerRuns(t *testing.T)
 	if code := <-r.done; code != 0 {
 		t.Errorf("the server stopped with %d", code)
 	}
+}
+
+// whole says whether the probe's answer of a server that is ready holds every part: the checks, the schema, the ledger's months
+// and the indexes of the trails, none of them lost.
+func whole(a probeAnswer) bool {
+	return a.Status == "ready" && len(a.Checks) > 0 && len(a.Schema.Versions) > 0 && a.Horizon != nil && a.Horizon.Table != "" &&
+		!a.Horizon.End.IsZero() && a.TrailIndexes != nil && len(a.TrailIndexes) == 0
 }
