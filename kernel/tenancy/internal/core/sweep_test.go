@@ -128,9 +128,9 @@ func TestTheSweepFindsTheTablesFromTheCatalogue(t *testing.T) {
 	for _, tb := range tables.ledger {
 		ledger = append(ledger, tb.Schema+"."+tb.Name)
 	}
-	want := []string{"fixture.widgets", "kernel.jobs", "kernel.org_keys", "kernel.organization_limits", "kernel.organization_profiles"}
+	want := []string{"fixture.widgets", "kernel.idempotency_keys", "kernel.jobs", "kernel.org_keys", "kernel.organization_limits", "kernel.organization_profiles"}
 	if fmt.Sprint(names) != fmt.Sprint(want) {
-		t.Fatalf("the sweep would visit %v, want %v: the kernel's own walled tables (limits, jobs, keys and profiles) and the module's, nothing else", names, want)
+		t.Fatalf("the sweep would visit %v, want %v: the kernel's own walled tables (limits, jobs, keys, profiles and idempotency keys) and the module's, nothing else", names, want)
 	}
 	if want = []string{"kernel.record_entries", "kernel.record_private"}; fmt.Sprint(ledger) != fmt.Sprint(want) {
 		t.Fatalf("the sweep would delete the ledger from %v on the owner login, want %v", ledger, want)

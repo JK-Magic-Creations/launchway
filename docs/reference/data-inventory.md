@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-19 tables and 159 columns.
+20 tables and 168 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 1 |
-| personal | 7 |
-| customer-content | 3 |
-| operational | 148 |
+| personal | 8 |
+| customer-content | 4 |
+| operational | 155 |
 | public | 0 |
 
 ## Tables
@@ -31,6 +31,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 |---|---|---|
 | `kernel.audit_outbox` | operational | the audit events of the kernel global work, waiting to be read and cleared |
 | `kernel.cell_entries` | personal | the installation trail, one entry for each use of global work |
+| `kernel.idempotency_keys` | personal | the first answer to a request a caller named with a key, kept for a day so a retry gets it |
 | `kernel.job_count_changes` | operational | what each statement that changed jobs added to or took from the counts |
 | `kernel.job_counts` | operational | how many jobs each Organization has in each state, folded from the changes |
 | `kernel.job_orgs` | operational | the Organizations that have work, and whose turn it is |
@@ -68,6 +69,15 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.cell_entries` | `subject_org_id` | operational | clear | - | - | - |
 | `kernel.cell_entries` | `facts` | operational | clear | - | - | ids, counts and states only, never an Organization content |
 | `kernel.cell_entries` | `entry_sum` | operational | clear | - | - | - |
+| `kernel.idempotency_keys` | `org_id` | operational | clear | - | - | - |
+| `kernel.idempotency_keys` | `id` | operational | clear | - | - | - |
+| `kernel.idempotency_keys` | `principal_ref` | personal | ref | telling one caller from another in a retried request | `1d` | the uuid the identity part gives the caller, never a name or an address |
+| `kernel.idempotency_keys` | `idem_key` | operational | clear | - | - | a token the caller makes up to name a retry, of letters, digits and four marks, never read as anything else |
+| `kernel.idempotency_keys` | `operation` | operational | clear | - | - | the name of an operation of the API, from the contract |
+| `kernel.idempotency_keys` | `status` | operational | clear | - | - | - |
+| `kernel.idempotency_keys` | `answer_sealed` | customer-content | sealed | answering a retried request as the first was answered | `1d` | the fingerprint of the request with the body, ETag and Location of its answer, sealed under the Organization key with the row id as the row |
+| `kernel.idempotency_keys` | `created_at` | operational | clear | - | - | - |
+| `kernel.idempotency_keys` | `expires_at` | operational | clear | - | - | - |
 | `kernel.job_count_changes` | `id` | operational | clear | - | - | - |
 | `kernel.job_count_changes` | `organization_id` | operational | clear | - | - | - |
 | `kernel.job_count_changes` | `scheduled` | operational | clear | - | - | - |

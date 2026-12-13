@@ -603,6 +603,28 @@ type KernelCellEntry struct {
 	EntrySum []byte
 }
 
+// class=personal; about=the first answer to a request a caller named with a key, kept for a day so a retry gets it
+type KernelIdempotencyKey struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=personal; enc=ref; purpose=telling one caller from another in a retried request; retention=1d; note=the uuid the identity part gives the caller, never a name or an address
+	PrincipalRef uuid.UUID
+	// class=operational; note=a token the caller makes up to name a retry, of letters, digits and four marks, never read as anything else
+	IdemKey string
+	// class=operational; note=the name of an operation of the API, from the contract
+	Operation string
+	// class=operational
+	Status int32
+	// class=customer-content; enc=sealed; purpose=answering a retried request as the first was answered; retention=1d; note=the fingerprint of the request with the body, ETag and Location of its answer, sealed under the Organization key with the row id as the row
+	AnswerSealed crypt.Sealed
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	ExpiresAt time.Time
+}
+
 // class=customer-content; about=background work: what is to run, for which Organization, and how it is going
 type KernelJob struct {
 	// class=operational
