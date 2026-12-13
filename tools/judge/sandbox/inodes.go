@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"syscall"
 	"time"
@@ -19,11 +20,16 @@ const InodePeriod = 250 * time.Millisecond
 // inodes cannot be read.
 var ErrNoInodes = errors.New("the file system a sandbox writes has fewer free inodes than its limit, or they cannot be read")
 
-// freeInodes reads the free inodes of the file system of dir.
+// freeInodes reads the free inodes of the file system of dir. A file system that counts none (a tmpfs mounted with
+// nr_inodes=0, or one that makes inodes as it needs them) has no limit of them to run out of: it reads as the most
+// there can be, so no use of it is past a limit.
 func freeInodes(dir string) (uint64, error) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(dir, &st); err != nil {
 		return 0, err
+	}
+	if st.Files == 0 {
+		return math.MaxUint64, nil
 	}
 	return st.Ffree, nil
 }
