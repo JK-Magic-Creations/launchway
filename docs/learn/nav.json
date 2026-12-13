@@ -69,6 +69,10 @@
           "title": "Audit trail"
         },
         {
+          "slug": "concepts/trail-pages",
+          "title": "Trail pages"
+        },
+        {
           "slug": "concepts/blob",
           "title": "Blob storage"
         },
