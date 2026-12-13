@@ -136,6 +136,14 @@ function problem(contract: Obj, route: Route, code: string): Reply {
       `the scenario makes ${route.id} answer ${code}, whose status ${status} its contract does not declare`,
     );
   }
+  return { ...refusal(contract, code), headers: headers(contract, component(contract, "responses", response)) };
+}
+
+// refusal is the problem document the server sends when it refuses a request before the operation runs, with a universal
+// code, whether or not the operation lists the status.
+function refusal(contract: Obj, code: string): Reply {
+  const spec = member(member(contract, "x-launchway-errors"), code);
+  const status = Number(member(spec, "status"));
   const body = {
     type: `urn:launchway:problem:${code}`,
     title: member(spec, "title"),
@@ -143,12 +151,7 @@ function problem(contract: Obj, route: Route, code: string): Reply {
     code,
     request_id: randomUUID(),
   };
-  return {
-    status,
-    type: "application/problem+json",
-    body,
-    headers: headers(contract, component(contract, "responses", response)),
-  };
+  return { status, type: "application/problem+json", body, headers: {} };
 }
 
 function success(contract: Obj, route: Route): Reply {
@@ -344,9 +347,31 @@ function paramValue(route: Route, p: Obj, sent: Sent): string | undefined {
   }
 }
 
+// badQuery finds a query parameter the operation does not declare, or one sent more than once: the server refuses both.
+function badQuery(declared: readonly Obj[], sent: Sent, out: string[]): void {
+  const names = declared.filter((p) => member(p, "in") === "query").map((p) => String(member(p, "name")));
+  for (const name of new Set(sent.url.searchParams.keys())) {
+    if (!names.includes(name)) {
+      out.push(`the query parameter ${name} is not one the operation declares`);
+    } else if (sent.url.searchParams.getAll(name).length > 1) {
+      out.push(`the query parameter ${name} is sent more than once`);
+    }
+  }
+}
+
+// typed reads a parameter's text as its schema's type: an integer only in plain decimal digits, as the server reads it.
+function typed(schema: unknown, v: string): unknown {
+  if (member(schema, "type") !== "integer") {
+    return v;
+  }
+  return /^-?[0-9]+$/.test(v) ? Number(v) : v;
+}
+
 // badParameters finds where a request's parameters break what its operation declares.
 function badParameters(contract: Obj, route: Route, sent: Sent, out: string[]): void {
-  for (const p of parameters(contract, route.op)) {
+  const declared = parameters(contract, route.op);
+  badQuery(declared, sent, out);
+  for (const p of declared) {
     const where = `the ${String(member(p, "in"))} parameter ${String(member(p, "name"))}`;
     const v = paramValue(route, p, sent);
     if (v === undefined) {
@@ -356,7 +381,7 @@ function badParameters(contract: Obj, route: Route, sent: Sent, out: string[]): 
       continue;
     }
     const schema = component(contract, "schemas", member(p, "schema"));
-    check(contract, schema, member(schema, "type") === "integer" ? Number(v) : v, where, out);
+    check(contract, schema, typed(schema, v), where, out);
   }
 }
 
@@ -436,12 +461,12 @@ function answerFor(contract: Obj, all: readonly Route[], answers: Answers, refus
   const why = forged(route, sent);
   if (why !== null) {
     refused.push(`${route.id} ${why}, which the server refuses as forged`);
-    return problem(contract, route, "unauthenticated");
+    return refusal(contract, "unauthenticated");
   }
   const wrong = malformed(contract, route, sent);
   if (wrong.length > 0) {
     refused.push(`${route.id} was sent as its contract does not allow: ${wrong.join("; ")}`);
-    return problem(contract, route, "invalid_request");
+    return refusal(contract, "invalid_request");
   }
   return answers.next(route);
 }

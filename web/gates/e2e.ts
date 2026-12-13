@@ -663,6 +663,7 @@ async function refusedRequest(route: string, init: (origin: string) => RequestIn
 }
 
 const json = { "Content-Type": "application/json" };
+const watchRoute = "/v1/organizations/acme/watch";
 
 async function fixturePage(browser: Browser, name: string): Promise<string[]> {
   const server = await serve(fixture(name));
@@ -734,6 +735,21 @@ try {
             body: JSON.stringify({ code: 5, extra: true }),
           })),
         want: /startOperatorSetup was sent as its contract does not allow: the body\/code is integer.*the body\/extra is not a member.*answered 400/,
+      },
+      {
+        name: "a query parameter its operation does not declare",
+        findings: () => refusedRequest("/v1/access/passkeys?x=1", () => ({ method: "GET" })),
+        want: /listOperatorPasskeys was sent as its contract does not allow: the query parameter x is not one the operation declares/,
+      },
+      {
+        name: "a query parameter sent twice",
+        findings: () => refusedRequest(`${watchRoute}?count=1&count=2`, () => ({ method: "GET" })),
+        want: /watch was sent as its contract does not allow: the query parameter count is sent more than once/,
+      },
+      {
+        name: "a number in a spelling the server does not read",
+        findings: () => refusedRequest(`${watchRoute}?count=0x10`, () => ({ method: "GET" })),
+        want: /watch was sent as its contract does not allow: the query parameter count is string, not "integer"/,
       },
       {
         name: "a path parameter its operation does not allow",
