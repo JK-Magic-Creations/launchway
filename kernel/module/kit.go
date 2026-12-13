@@ -1,0 +1,225 @@
+package module
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+)
+
+// StartBudget is the time a module's Start may take.
+const StartBudget = 5 * time.Second
+
+// ErrStart means a module did not start: its Start failed or took too long, or what it bound does not match what it declared.
+var ErrStart = errors.New("module: the module did not start")
+
+// Kit is what a module is given when it starts: where it binds the handlers of what its manifest declares. It is the module's own
+// (it binds under the module's name), and is of no use once Start has returned.
+type Kit struct {
+	name    string
+	declare Manifest
+	api     *api.Registry
+	jobs    *jobs.Registry
+	clock   clock.Clock
+	logger  *slog.Logger
+	bound   map[string]bool
+	health  map[string]func(ctx context.Context) error
+	closed  bool
+}
+
+// API is where the module binds the handlers of its operations, with api.HandleOrg (and api.Handle, api.HandleStream): each is
+// bound under the module's name, so its unit of work is the module's.
+func (k *Kit) API() *api.Registry { return k.api }
+
+// Job binds the handler of a kind of job the module declared (not of the long form).
+func (k *Kit) Job(kind string, h jobs.Handler, opts jobs.KindOptions) error {
+	if err := k.declared(kind, false); err != nil {
+		return err
+	}
+	return k.jobs.Register(k.name, kind, h, opts)
+}
+
+// JobLong binds the handler of a kind of job of the long form the module declared.
+func (k *Kit) JobLong(kind string, h jobs.LongHandler, opts jobs.KindOptions) error {
+	if err := k.declared(kind, true); err != nil {
+		return err
+	}
+	return k.jobs.RegisterLong(k.name, kind, h, opts)
+}
+
+func (k *Kit) declared(kind string, long bool) error {
+	if k.closed {
+		return fmt.Errorf("%w: module %s bound kind %s after it started", ErrStart, k.name, kind)
+	}
+	i := slices.IndexFunc(k.declare.Jobs, func(j JobKind) bool { return j.Kind == kind })
+	switch {
+	case i < 0:
+		return fmt.Errorf("%w: module %s binds kind %s, which its manifest does not declare", ErrStart, k.name, kind)
+	case k.declare.Jobs[i].Long != long:
+		return fmt.Errorf("%w: module %s binds kind %s in the other form than its manifest declares", ErrStart, k.name, kind)
+	}
+	k.bound[kind] = true
+	return nil
+}
+
+// Health binds a health check the module declared. A check that fails makes the server not ready.
+func (k *Kit) Health(name string, check func(ctx context.Context) error) error {
+	switch {
+	case k.closed:
+		return fmt.Errorf("%w: module %s bound health check %s after it started", ErrStart, k.name, name)
+	case !slices.Contains(k.declare.Health, name):
+		return fmt.Errorf("%w: module %s binds health check %s, which its manifest does not declare", ErrStart, k.name, name)
+	case check == nil || k.health[name] != nil:
+		return fmt.Errorf("%w: module %s binds health check %s twice or with no check", ErrStart, k.name, name)
+	}
+	k.health[name] = check
+	return nil
+}
+
+// Clock is the kernel's clock.
+func (k *Kit) Clock() clock.Clock { return k.clock }
+
+// Logger is the server's logger, with the module's name.
+func (k *Kit) Logger() *slog.Logger { return k.logger }
+
+// Deps are what the kernel gives the set of modules when they start.
+type Deps struct {
+	// Jobs is the registry of kinds of the server's job queue.
+	Jobs  *jobs.Registry
+	Clock clock.Clock
+	// Logger is the server's logger.
+	Logger *slog.Logger
+	// StartBudget is the time each module's Start may take; zero is StartBudget.
+	StartBudget time.Duration
+}
+
+// Started is a set of modules that started: what the API part serves and the checks of readiness.
+type Started struct {
+	api   []api.Module
+	ready []api.ReadyCheck
+}
+
+// API are the modules as the API part takes them: name, contract part and the handlers each bound.
+func (s *Started) API() []api.Module { return slices.Clone(s.api) }
+
+// Ready are the modules' health checks, named module/check, for the server's readiness.
+func (s *Started) Ready() []api.ReadyCheck { return slices.Clone(s.ready) }
+
+// Start starts the modules in their order, each with its own kit and within StartBudget, and checks that each bound a handler for
+// every kind of job and every health check it declared (the operations of its contract are checked by the API part when the
+// server is made: one with no handler, or a handler of another module, does not start). It returns at the first module that fails.
+func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
+	if d.Jobs == nil || d.Clock == nil || d.Logger == nil {
+		return nil, fmt.Errorf("%w: the kernel gave no job registry, clock or logger", ErrStart)
+	}
+	budget := d.StartBudget
+	if budget <= 0 {
+		budget = StartBudget
+	}
+	out := &Started{}
+	for i, m := range s.mods {
+		man := s.manifests[i]
+		k := &Kit{
+			name: man.Name, declare: man, api: api.NewRegistry().For(man.Name), jobs: d.Jobs, clock: d.Clock,
+			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
+		}
+		sctx, cancel := context.WithTimeout(ctx, budget)
+		err := m.Start(sctx, k)
+		late := sctx.Err() != nil
+		cancel()
+		k.closed = true
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("%w: module %s: %w", ErrStart, man.Name, err)
+		case late:
+			return nil, fmt.Errorf("%w: module %s took more than %s to start", ErrStart, man.Name, budget)
+		}
+		if err = k.complete(); err != nil {
+			return nil, err
+		}
+		out.api = append(out.api, bound{name: man.Name, fragment: contract.Fragment{Name: man.Name, Data: man.Contract}, reg: k.api})
+		for _, h := range man.Health {
+			check := k.health[h]
+			out.ready = append(out.ready, api.ReadyCheck{Name: man.Name + "/" + h, Check: check})
+		}
+	}
+	return out, nil
+}
+
+// complete refuses a module that left a declared kind of job or health check without its handler.
+func (k *Kit) complete() error {
+	for _, j := range k.declare.Jobs {
+		if !k.bound[j.Kind] {
+			return fmt.Errorf("%w: module %s declares kind %s and bound no handler for it", ErrStart, k.name, j.Kind)
+		}
+	}
+	for _, h := range k.declare.Health {
+		if k.health[h] == nil {
+			return fmt.Errorf("%w: module %s declares health check %s and bound no check for it", ErrStart, k.name, h)
+		}
+	}
+	return nil
+}
+
+// bound is a started module as the API part takes it.
+type bound struct {
+	name     string
+	fragment contract.Fragment
+	reg      *api.Registry
+}
+
+func (b bound) Name() string                   { return b.name }
+func (b bound) Contract() contract.Fragment    { return b.fragment }
+func (b bound) Register(r *api.Registry) error { return r.Adopt(b.reg) }
+
+// DeclareKinds declares the modules' kinds of entry in the ledger's catalogue.
+func (s *Set) DeclareKinds(r *entry.Registry) error {
+	for _, m := range s.manifests {
+		if err := r.Declare(m.Name, m.Records...); err != nil {
+			return fmt.Errorf("module %s: %w", m.Name, err)
+		}
+	}
+	return nil
+}
+
+// Bookkeeping is every table declared bookkeeping: the kernel's own (work.KernelBookkeeping) and the modules'. The end check of units of work is
+// made from it (work.NewChecker).
+func (s *Set) Bookkeeping() []work.Bookkeeping {
+	out := work.KernelBookkeeping()
+	for _, m := range s.manifests {
+		out = append(out, m.Bookkeeping...)
+	}
+	return out
+}
+
+// Participants are the modules' parts in the deletion of an Organization, in the order they erase: a module before every module
+// it needs (the reverse of the start order). The cell puts the key service before them and blob storage after.
+func (s *Set) Participants(clk clock.Clock) []tenancy.Participant {
+	var out []tenancy.Participant
+	for i := len(s.manifests) - 1; i >= 0; i-- {
+		if p := s.manifests[i].Participant; p != nil {
+			out = append(out, work.Participate(s.manifests[i].Name, p, clk))
+		}
+	}
+	return out
+}
+
+// BlobKinds are the modules' kinds of stored object.
+func (s *Set) BlobKinds() []blob.KindDecl {
+	var out []blob.KindDecl
+	for _, m := range s.manifests {
+		out = append(out, m.Blobs...)
+	}
+	return out
+}

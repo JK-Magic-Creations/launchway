@@ -1,0 +1,67 @@
+tags:
+  - name: example
+    description: The example module of the kernel's tests, to show every part of a module at work.
+paths:
+  /v1/organizations/{organization}/example/notes:
+    post:
+      operationId: exampleAddNote
+      summary: Add a note
+      description: Adds a note to the Organization and records that it did, in the same transaction.
+      tags: [example]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExampleNoteRequest"
+            example:
+              body: remember the milk
+      responses:
+        "200":
+          description: The note that was added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExampleNote"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                body: remember the milk
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  schemas:
+    ExampleNoteRequest:
+      type: object
+      description: The note to add.
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          description: The text of the note, one to a thousand characters.
+          minLength: 1
+          maxLength: 1000
+    ExampleNote:
+      type: object
+      description: A note of the Organization.
+      additionalProperties: false
+      required: [id, body]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the note.
+        body:
+          type: string
+          description: The text of the note.

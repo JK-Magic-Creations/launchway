@@ -1,0 +1,76 @@
+package module
+
+import (
+	"context"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+)
+
+// Module is a part of the product: it declares what it brings (Manifest) and binds the handlers of it when the server starts
+// (Start).
+type Module interface {
+	// Manifest says what the module brings. It is plain data, read before the module starts, and the same on every call.
+	Manifest() Manifest
+	// Start binds the module's handlers through the kit: one for every operation of its contract, every kind of job and every
+	// health check it declares, and nothing else. It does no work for an Organization, and returns within StartBudget.
+	Start(ctx context.Context, kit *Kit) error
+}
+
+// Manifest is what a module declares. Every name it declares starts with the module's name: a kind of entry or job with the name
+// and a dot ("notes.added"), a kind of stored object with the name and a dash ("notes-attachment"), a table of bookkeeping is
+// one of the module's own schema, which has the module's name.
+type Manifest struct {
+	// Name is the module's name: lower-case letters and digits, starting with a letter, 2 to 31 of them. It is the name of its
+	// migration source and of the one database schema it owns, and the prefix of every kind it declares. The names of the
+	// kernel's own parts are reserved.
+	Name string
+	// Explain is one sentence that says what the module is for.
+	Explain string
+	// Needs names the modules this one needs: they start before it and are erased after it. The needs of all modules form no
+	// cycle. A module still never imports another (the import rules refuse it); it needs what another declares, such as a kind
+	// of job it enqueues on the other's behalf through its contract.
+	Needs []string
+	// Migrations are the module's tables. Nil when it has none.
+	Migrations *Migrations
+	// Contract is the module's part of the API contract (OpenAPI, YAML). Its operations must each get a handler bound by this
+	// module. Empty when it has none.
+	Contract []byte
+	// Records are the kinds of entry of the ledger the module records.
+	Records []entry.Spec
+	// Jobs are the kinds of job the module runs.
+	Jobs []JobKind
+	// Blobs are the kinds of stored object the module keeps.
+	Blobs []blob.KindDecl
+	// Settings are the settings an Organization may give the module.
+	Settings []Setting
+	// Bookkeeping are the tables of the module's own schema whose rows change as a side effect of work and record nothing (see
+	// work.Bookkeeping). This is the only place a module declares one.
+	Bookkeeping []work.Bookkeeping
+	// Participant is the module's part in the deletion of an Organization. Required when the module has migrations or kinds of
+	// stored object: what it keeps of an Organization must go when the Organization does.
+	Participant work.Participant
+	// Health names the module's health checks, each bound with Kit.Health.
+	Health []string
+}
+
+// JobKind is a kind of job a module declares.
+type JobKind struct {
+	// Kind is the kind's name: the module's name, a dot and lower-case letters, digits, '_' and '-'.
+	Kind string
+	// Explain says what a job of the kind does.
+	Explain string
+	// Long says the kind is of the long form (Kit.JobLong) and not a short one (Kit.Job).
+	Long bool
+}
+
+// Setting is a setting an Organization may give a module. The kernel keeps the declaration; where the values live comes later.
+type Setting struct {
+	// Name is the setting's name: lower-case letters, digits and '_', starting with a letter.
+	Name string
+	// Explain says what the setting changes.
+	Explain string
+	// Class says how sensitive a value is: the classes of stored data (blob.Class).
+	Class blob.Class
+}
