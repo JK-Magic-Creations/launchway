@@ -56,10 +56,13 @@ The tables list the operations of `kernel/access/contract.yaml`, the cookies and
 | Name | Value | Source |
 |---|---|---|
 | `CeremonyLife` | 5 minutes | `kernel/access/service.go` |
-| `CodeAttempts` | 5 | `kernel/access/service.go` |
 | `CodeLife` | 10 minutes | `kernel/access/service.go` |
+| `CodeTriesBurst` | 10 | `kernel/access/service.go` |
+| `CodeTryEvery` | 1 second | `kernel/access/service.go` |
 | `fallbackPlaces` | 16 | `kernel/access/feed.go` |
-| `feedOverlap` | 6 seconds | `kernel/access/feed.go` |
+| `feedPage` | 1000 rows | `kernel/access/feed.go` |
+| `feedPages` | 10 | `kernel/access/feed.go` |
+| `maxAge` | 30 seconds | `kernel/access/feed.go` |
 | `pollEvery` | 1 second | `kernel/access/feed.go` |
 | `refusalsEach` | 20 a minute | `kernel/access/trail.go` |
 | `SessionIdle` | 1 hour | `kernel/access/service.go` |

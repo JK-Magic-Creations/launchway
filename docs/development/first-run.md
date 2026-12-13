@@ -17,12 +17,12 @@ The server refuses every request that needs authentication until the first opera
 ## Steps
 
 1. Start the server with its public origin, the `https` address browsers reach it at: add `-public-origin https://launchway.example.com` to the flags of [Configuration](../reference/configuration.md). The origin's host is the passkey's RP ID; a passkey made for one origin does not work for another.
-2. On the host, print a code with the same database, keyring and origin files as the server: `server setup-code -database-url-file FILE -keyring-file FILE -key-ref REF -public-origin https://launchway.example.com`. It prints one line that starts with `lwc_`. The code lives 10 minutes (`CodeLife`), works once, and a new `setup-code` voids it.
+2. On the host, print a code with the same database, keyring and origin files as the server: `server setup-code -database-url-file FILE -keyring-file FILE -key-ref REF -public-origin https://launchway.example.com`. It prints one line that starts with `lwc_`, and nothing else. The code lives 10 minutes (`CodeLife`), works once, and a new `setup-code` replaces it. Wrong tries from anywhere do not void it: after 10 they are slowed to one a second. Run the command in a shell on the host that you watch yourself, not in a job whose output a log keeps, and carry the code to the browser yourself: whoever reads it within its 10 minutes can use it.
 3. In a browser at the origin, call `POST /v1/access/setup/start` with `{"code": "lwc_..."}`, pass the options it returns to `navigator.credentials.create`, and send the result to `POST /v1/access/setup/finish`. The browser keeps the session cookie `__Host-lw_operator`.
 4. Check the sign-in: `GET /v1/access/me` names the operator, and `GET /v1/access/installation` answers `operators: 1`.
 5. Add a second passkey on another device (`POST /v1/access/passkeys/start` and `/finish`): with one passkey, losing it needs the recovery command.
 
-If every passkey is lost, run `server recovery-code -operator ID -reason "..."` with the same flags as step 2. The reason is kept in the installation's trail; the code registers a new passkey for that operator and ends every session they had.
+If every passkey is lost, run `server recovery-code -operator ID -reason "..."` with the same flags as step 2. The reason is kept in the installation's trail; the code registers a new passkey for that operator, ends every session they had and removes every passkey they had, so a stolen one signs in no more. Add a second passkey again afterwards.
 
 ## What the gates check
 

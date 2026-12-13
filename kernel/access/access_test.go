@@ -111,7 +111,7 @@ func TestTheSessionCookieIsHostOnlySecureHTTPOnlyAndStrict(t *testing.T) {
 
 // A host code is used once: the setup it started cannot be started again with it, a new code voids the old one, a code is
 // refused once it expires, and the fifth wrong try voids it.
-func TestAHostCodeIsUsedOnceAndVoidedByANewCodeByTimeAndByWrongTries(t *testing.T) {
+func TestAHostCodeIsUsedOnceReplacedByANewCodeEndedByTimeAndSlowedByWrongTries(t *testing.T) {
 	t.Run("used once", func(t *testing.T) {
 		w := newWorld(t)
 		s := w.server()

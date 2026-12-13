@@ -24,9 +24,9 @@ An installation that ships with a default password, or lets an environment varia
 | Guarantee | Meaning | Held by |
 |---|---|---|
 | Nobody gets in by default | With no operator, every route that needs authentication answers 401; no flag, variable or header authenticates | [IAM-2, IAM-20](../architecture/access/index.md#invariants) |
-| The host proves the first operator | Only who can run a command on the host, with the database's address and the keyring, gets a code; it lives 10 minutes and works once | [IAM-3, IAM-4](../architecture/access/index.md#invariants) |
+| The host proves the first operator | Only who can run a command on the host, with the database's address and the keyring, gets a code; it lives 10 minutes and works once; wrong tries slow it but cannot void it, and recovery with it removes the lost passkeys | [IAM-3, IAM-4](../architecture/access/index.md#invariants) |
 | Passkeys only, user verified | A sign-in needs a passkey of this origin, with a PIN or biometric check | [IAM-6](../architecture/access/index.md#invariants) |
-| Sessions end | After an hour idle, twelve hours in all, on sign-out, and within 2 seconds of a revoke on every server | [IAM-9, IAM-13](../architecture/access/index.md#invariants) |
+| Sessions end | After an hour idle, twelve hours in all, on sign-out, and on every server within 2 seconds of the commit of a revoke; an open stream at its next re-check | [IAM-9, IAM-13](../architecture/access/index.md#invariants) |
 | Dangerous changes ask again | Adding or removing a passkey needs a passkey assertion of the last five minutes | [IAM-12](../architecture/access/index.md#invariants) |
 | Everything is recorded | Every sign-in, refusal, code, passkey change and session end is in the installation's trail | [IAM-16, IAM-18](../architecture/access/index.md#invariants) |
 
