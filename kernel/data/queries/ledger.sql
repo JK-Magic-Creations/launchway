@@ -130,6 +130,14 @@ JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
 JOIN pg_catalog.pg_am am ON am.oid = ic.relam
 WHERE n.nspname = @schema_name::text AND ic.relname = @index_name::text;
 
+-- name: PartitionCount :one
+-- How many partitions a partitioned table of a schema has, a partition being detached among them.
+SELECT count(*)::bigint
+FROM pg_catalog.pg_class t
+JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
+JOIN pg_catalog.pg_inherits h ON h.inhparent = t.oid
+WHERE tn.nspname = @schema_name::text AND t.relname = @table_name::text;
+
 -- name: PartitionsOf :many
 -- The partitions of a partitioned table of a schema, each with the name of its index that is attached to the table's index
 -- of the given name ('' for none). A partition being detached (a concurrent detach that stopped half way) is left out: the

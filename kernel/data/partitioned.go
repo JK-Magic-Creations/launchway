@@ -251,6 +251,45 @@ func (p *partitioned) detached(ctx context.Context, part dbq.PartitionsOfRow, ch
 	return p.concurrently(ctx, "drop "+part.TableName, "DROP INDEX CONCURRENTLY IF EXISTS "+quoted(part.SchemaName, child))
 }
 
+// whole makes the index of the partitioned table again, without ONLY, when the table has no partition left, under a lock that
+// keeps one from being made meanwhile, and says whether it did. An index made with ONLY while the table had partitions stays
+// invalid once they are all gone, as there is no partition's index left to attach to it (one made with ONLY on a table that has no
+// partition is valid at once); made whole on a table with no partition, it is valid and builds nothing. What it made is
+// checked as every step's is: valid by complete, and verified on the next run.
+func (p *partitioned) whole(ctx context.Context) (made bool, err error) {
+	tx, err := p.conn.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		if !made {
+			err = errors.Join(err, rollback(ctx, tx))
+		}
+	}()
+	// The lock a DROP INDEX takes, and one making or attaching a partition waits for.
+	if _, err = tx.Exec(ctx, "LOCK TABLE "+quoted(p.ix.schema, p.ix.table)+" IN ACCESS EXCLUSIVE MODE"); err != nil {
+		return false, err
+	}
+	n, err := dbq.New(tx).PartitionCount(ctx, dbq.PartitionCountParams{SchemaName: p.ix.schema, TableName: p.ix.table})
+	if err != nil || n > 0 {
+		return false, err
+	}
+	if _, err = tx.Exec(ctx, "DROP INDEX "+quoted(p.ix.schema, p.ix.name)); err != nil {
+		return false, err
+	}
+	if _, err = tx.Exec(ctx, "CREATE INDEX "+quoted(p.ix.name)+" ON "+quoted(p.ix.schema, p.ix.table)+" USING btree "+keyList(p.ix.columns)); err != nil {
+		return false, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	made = true
+	if p.step != nil {
+		return true, p.step("whole")
+	}
+	return true, nil
+}
+
 // liftLockTimeout and putLockTimeout set the session's lock timeout around a concurrent step.
 const (
 	liftLockTimeout = "SELECT set_config('lock_timeout', '0', false)"
@@ -261,15 +300,18 @@ const (
 // for every transaction older than it, anywhere in the database, and blocks no other session while it waits: under the lock
 // timeout a long transaction elsewhere (a backup, say) would make it give up, leave an invalid index and build it again from the
 // start, as often as it is tried. Its one blocking lock, on the table, is the share update exclusive lock that ordinary reads
-// and writes do not conflict with.
+// and writes do not conflict with. When the lock timeout cannot be put back (the run's context ended during the step), the
+// connection is closed: no later statement runs on a session left without a lock timeout.
 func (p *partitioned) concurrently(ctx context.Context, what, sql string) (err error) {
 	if _, err = p.conn.Exec(ctx, liftLockTimeout); err != nil {
 		return err
 	}
 	defer func() {
-		if _, perr := p.conn.Exec(ctx, putLockTimeout, p.lockTimeout); err == nil {
-			err = perr
+		_, perr := p.conn.Exec(ctx, putLockTimeout, p.lockTimeout)
+		if perr == nil {
+			return
 		}
+		err = errors.Join(err, perr, p.conn.Close(ctx))
 	}()
 	return p.exec(ctx, what, sql)
 }
@@ -291,7 +333,8 @@ func (p *partitioned) verified(ctx context.Context, schema, name, table string, 
 
 // complete checks, from the catalogue, that the index of the partitioned table is valid. PostgreSQL marks it valid when the
 // last partition's index is attached; a partition detached while it had none leaves every remaining one attached and the
-// index still invalid, so one attachment is made again, which makes PostgreSQL check the index once more.
+// index still invalid, so one attachment is made again, which makes PostgreSQL check the index once more. With no partition
+// left at all, there is nothing to attach: the index is made again whole (whole). Either way it is checked once more.
 func (p *partitioned) complete(ctx context.Context) error {
 	for again := false; ; again = true {
 		rows, err := p.q.IndexDefinition(ctx, dbq.IndexDefinitionParams{SchemaName: p.ix.schema, IndexName: p.ix.name})
@@ -301,12 +344,18 @@ func (p *partitioned) complete(ctx context.Context) error {
 		if len(rows) == 1 && rows[0].IsValid {
 			return nil
 		}
+		if again {
+			return fmt.Errorf("%w: %s.%s", ErrInvalidIndex, p.ix.schema, p.ix.name)
+		}
 		parts, err := p.partitions(ctx)
 		if err != nil {
 			return err
 		}
-		if again || len(parts) == 0 {
-			return fmt.Errorf("%w: %s.%s", ErrInvalidIndex, p.ix.schema, p.ix.name)
+		if len(parts) == 0 {
+			if _, err = p.whole(ctx); err != nil {
+				return err
+			}
+			continue
 		}
 		part := parts[0]
 		if err = p.exec(ctx, "attach "+part.TableName, "ALTER INDEX "+quoted(p.ix.schema, p.ix.name)+" ATTACH PARTITION "+quoted(part.SchemaName, part.AttachedIndex)); err != nil {

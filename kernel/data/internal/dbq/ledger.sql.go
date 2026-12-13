@@ -220,6 +220,27 @@ func (q *Queries) MissingLogins(ctx context.Context, logins []string) ([]string,
 	return items, nil
 }
 
+const partitionCount = `-- name: PartitionCount :one
+SELECT count(*)::bigint
+FROM pg_catalog.pg_class t
+JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
+JOIN pg_catalog.pg_inherits h ON h.inhparent = t.oid
+WHERE tn.nspname = $1::text AND t.relname = $2::text
+`
+
+type PartitionCountParams struct {
+	SchemaName string
+	TableName  string
+}
+
+// How many partitions a partitioned table of a schema has, a partition being detached among them.
+func (q *Queries) PartitionCount(ctx context.Context, arg PartitionCountParams) (int64, error) {
+	row := q.db.QueryRow(ctx, partitionCount, arg.SchemaName, arg.TableName)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const partitionsOf = `-- name: PartitionsOf :many
 SELECT pn.nspname::text AS schema_name, p.relname::text AS table_name, p.relkind::text AS kind,
        COALESCE((SELECT ci.relname

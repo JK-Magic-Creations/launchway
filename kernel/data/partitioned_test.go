@@ -570,7 +570,7 @@ func pendingDetach(t *testing.T, pool *pgxpool.Pool, table, partition string) {
 	})
 	for cancelled := false; !cancelled; {
 		if err = pool.QueryRow(t.Context(), `SELECT count(pg_cancel_backend(pid)) > 0 FROM pg_stat_activity
-		    WHERE query LIKE 'ALTER TABLE % DETACH PARTITION % CONCURRENTLY' AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`).Scan(&cancelled); err != nil {
+		    WHERE datname = current_database() AND query LIKE 'ALTER TABLE % DETACH PARTITION % CONCURRENTLY' AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`).Scan(&cancelled); err != nil {
 			t.Fatal(err)
 		}
 		if err = wait.For(t.Context(), "the detach to wait for the reader", 20*time.Millisecond); err != nil {
@@ -582,16 +582,102 @@ func pendingDetach(t *testing.T, pool *pgxpool.Pool, table, partition string) {
 	}
 }
 
-// buildWaiting returns once a concurrent build of an index waits on a lock.
+// buildWaiting returns once a concurrent build of an index waits on a lock, in this database: others share the instance.
 func buildWaiting(ctx context.Context, pool *pgxpool.Pool) error {
 	for {
 		var waiting bool
 		if err := pool.QueryRow(ctx, `SELECT count(*) > 0 FROM pg_stat_activity
-		    WHERE query LIKE 'CREATE INDEX CONCURRENTLY%' AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`).Scan(&waiting); err != nil || waiting {
+		    WHERE datname = current_database() AND query LIKE 'CREATE INDEX CONCURRENTLY%' AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`).Scan(&waiting); err != nil || waiting {
 			return err
 		}
 		if err := wait.For(ctx, "the build to wait for the write", 20*time.Millisecond); err != nil {
 			return err
 		}
 	}
+}
+
+// A concurrent step puts the session's lock timeout back when it ends; when the run's context ends during the step, so that it
+// cannot be put back, the connection is closed, and no later statement runs on a session left without a lock timeout.
+func TestAConcurrentStepPutsTheLockTimeoutBackOrClosesTheSession(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), partSource("probe", false)); err != nil {
+		t.Fatal(err)
+	}
+	connect := func() *pgx.Conn {
+		cc, err := pgx.ParseConfig(url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cc.RuntimeParams["lock_timeout"] = "1234"
+		conn, err := pgx.ConnectConfig(t.Context(), cc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if cerr := conn.Close(context.Background()); cerr != nil {
+				t.Error(cerr)
+			}
+		})
+		return conn
+	}
+	conn := connect()
+	if err := data.Concurrently(t.Context(), conn, "1234", `CREATE INDEX CONCURRENTLY probe_a ON probe.events_2026_01 (name)`, nil); err != nil {
+		t.Fatal(err)
+	}
+	var lock string
+	if err := conn.QueryRow(t.Context(), `SHOW lock_timeout`).Scan(&lock); err != nil || lock != "1234ms" {
+		t.Fatalf("the lock timeout after the step: %q, %v", lock, err)
+	}
+	cut := connect()
+	ctx, cancel := context.WithCancel(t.Context())
+	err := data.Concurrently(ctx, cut, "1234", `CREATE INDEX CONCURRENTLY probe_b ON probe.events_2026_01 (name)`, func(string) error {
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || !cut.IsClosed() {
+		t.Fatalf("a step whose context ended: %v, the session closed %t", err, cut.IsClosed())
+	}
+}
+
+// An index on a partitioned table that has no partition ends valid. Made with ONLY on a table with none, it is valid at
+// once, and a partition made afterwards carries it. Made with ONLY by an earlier run while the table had partitions, all gone
+// since, it would stay invalid, as there is no partition's index to attach to it: it is made again whole, and is valid.
+func TestAnIndexOnAPartitionedTableWithNoPartitionIsValid(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	pool := pgPoolOf(t, url)
+	detachAll := func(schema string) {
+		for _, month := range []string{"01", "02", "03"} {
+			exec(t, pool, `ALTER TABLE `+schema+`.events DETACH PARTITION `+schema+`.events_2026_`+month)
+		}
+	}
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), partSource("probe", false), partSource("probe_s", false)); err != nil {
+		t.Fatal(err)
+	}
+	detachAll("probe")
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), partSource("probe", true), partSource("probe_s", false)); err != nil {
+		t.Fatalf("the index on a table with no partition: %v", err)
+	}
+	requireComplete(t, pool, url, "probe")
+	exec(t, pool, `CREATE TABLE probe.events_2026_06 PARTITION OF probe.events FOR VALUES FROM ('2026-06-01 00:00:00+00') TO ('2026-07-01 00:00:00+00')`)
+	if got := covered(t, pool, "probe")["events_2026_06"]; got == "" {
+		t.Fatal("a partition made after the index does not carry it")
+	}
+	// The run stopped once the index was made with ONLY; then every partition went.
+	stopped := data.WithSteps(ownerConfig(url), func(what string) error {
+		if what == "parent" {
+			return errors.New("stopped")
+		}
+		return nil
+	})
+	if _, err := data.Migrate(t.Context(), stopped, partSource("probe", true), partSource("probe_s", true)); err == nil {
+		t.Fatal("the stop was not seen")
+	}
+	detachAll("probe_s")
+	if s := indexOf(t, pool, "probe_s", "events_name_idx"); !s.exists || s.valid {
+		t.Fatalf("the case is not the one under test: %+v", s)
+	}
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), partSource("probe", true), partSource("probe_s", true)); err != nil {
+		t.Fatalf("the index left with ONLY on a table with no partition: %v", err)
+	}
+	requireComplete(t, pool, url, "probe_s")
 }
