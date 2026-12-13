@@ -1,0 +1,573 @@
+package access_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// org makes an Organization with its keys.
+func (s *server) org(slug string) tenancy.Scope {
+	s.t.Helper()
+	scope := wall.NewOrganization(s.t, s.cell, slug)
+	crypttest.Provision(s.t, s.keys, scope)
+	return scope
+}
+
+// asOperator is the context of an operator's request.
+func asOperator(t *testing.T) context.Context {
+	t.Helper()
+	return actortest.Operator(t.Context(), uuid.New(), uuid.New())
+}
+
+// invite issues the first Owner's invitation of the Organization, as an operator, and returns its text.
+func (s *server) invite(scope tenancy.Scope) string {
+	s.t.Helper()
+	inv, err := s.svc.IssueFirstOwnerInvitation(asOperator(s.t), scope.Organization().ID())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return inv.Link
+}
+
+// accept accepts the invitation in the browser with a new passkey of the authenticator; it returns the passkey, or nil and the
+// answer of the step that refused.
+func (s *server) accept(b *browser, a *webauthntest.Authenticator, text string) (*webauthntest.Passkey, reply) {
+	s.t.Helper()
+	start := s.do(b, "POST", "/v1/access/invitations/start", map[string]string{"invitation": text})
+	if start.status != 200 {
+		return nil, start
+	}
+	challenge, handle := creation(s.t, start)
+	p, reg, err := a.Register(challenge, handle)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	finish := s.do(b, "POST", "/v1/access/invitations/finish", map[string]any{"credential": reg})
+	if finish.status != 204 {
+		return nil, finish
+	}
+	return p, finish
+}
+
+// owner makes an Organization and its first Owner, signed in in a new browser.
+func (s *server) owner(slug string, a *webauthntest.Authenticator) (tenancy.Scope, *browser, *webauthntest.Passkey) {
+	s.t.Helper()
+	scope := s.org(slug)
+	b := newBrowser("192.0.2.10")
+	p, r := s.accept(b, a, s.invite(scope))
+	if p == nil {
+		s.t.Fatalf("accept: %d %s", r.status, r.body)
+	}
+	return scope, b, p
+}
+
+// memberSignIn signs in to the Organization with the passkey and returns the answer of the last step.
+func (s *server) memberSignIn(b *browser, slug string, a *webauthntest.Authenticator, p *webauthntest.Passkey) reply {
+	s.t.Helper()
+	start := s.do(b, "POST", "/v1/access/member/sign-in/start", map[string]string{"organization": slug})
+	if start.status != 200 {
+		s.t.Fatalf("start the sign-in: %d %s", start.status, start.body)
+	}
+	as, err := a.Assert(request(s.t, start), p)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return s.do(b, "POST", "/v1/access/member/sign-in/finish", map[string]any{"credential": as})
+}
+
+// memberMe asks who the browser's member is.
+func (s *server) memberMe(b *browser) (int, access.MemberMe) {
+	s.t.Helper()
+	got := s.do(b, "GET", "/v1/access/member/me", nil)
+	var m access.MemberMe
+	if got.status == 200 {
+		if err := json.Unmarshal(got.body, &m); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	return got.status, m
+}
+
+// stepUp proves the member's passkey again.
+func (s *server) memberStepUp(b *browser, a *webauthntest.Authenticator, p *webauthntest.Passkey) {
+	s.t.Helper()
+	start := s.do(b, "POST", "/v1/access/member/step-up/start", map[string]any{})
+	if start.status != 200 {
+		s.t.Fatalf("start the step-up: %d %s", start.status, start.body)
+	}
+	var st access.StartedRequest
+	if err := json.Unmarshal(start.body, &st); err != nil {
+		s.t.Fatal(err)
+	}
+	as, err := a.Assert(st.Options.Challenge, p)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if got := s.do(b, "POST", "/v1/access/member/step-up/finish", map[string]any{"ceremony": st.Ceremony, "credential": as}); got.status != 204 {
+		s.t.Fatalf("finish the step-up: %d %s", got.status, got.body)
+	}
+}
+
+// ledger is the kinds of the committed entries of the Organization, oldest first.
+func (w *world) ledger(scope tenancy.Scope) []entry.Row {
+	w.t.Helper()
+	var out []entry.Row
+	err := tenancy.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		out, err = records.List(ctx, tx, scope, records.Query{Limit: records.MaxPageSize})
+		return err
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return out
+}
+
+func (w *world) ledgerKinds(scope tenancy.Scope) map[entry.Kind]int {
+	out := map[entry.Kind]int{}
+	for _, r := range w.ledger(scope) {
+		out[r.Kind]++
+	}
+	return out
+}
+
+// The invitation's link is accepted once: the person, the passkey, the Owner and the session are made in one transaction and
+// recorded in the Organization's ledger in the member's name; the same link again is refused.
+func TestAnInvitationMakesTheFirstOwnerOnce(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	scope := s.org("acme")
+	text := s.invite(scope)
+	b := newBrowser("192.0.2.10")
+	if p, r := s.accept(b, a, text); p == nil {
+		t.Fatalf("accept: %d %s", r.status, r.body)
+	}
+	status, me := s.memberMe(b)
+	if status != 200 || me.Role != access.RoleOwner || me.Organization != scope.Organization().ID() || me.Passkeys != 1 {
+		t.Fatalf("me: %d %+v", status, me)
+	}
+	again := newBrowser("192.0.2.11")
+	if p, r := s.accept(again, webauthntest.New(origin, "launchway.test"), text); p != nil || r.status != 401 {
+		t.Errorf("the link again: %d %s", r.status, r.body)
+	}
+	kinds := w.ledgerKinds(scope)
+	for _, k := range []entry.Kind{access.KindInvitationIssued, access.KindInvitationAccepted, access.KindMemberCreated, access.KindMemberPasskeyAdded, access.KindMemberSession} {
+		if kinds[k] != 1 {
+			t.Errorf("the ledger has %d of %s: %v", kinds[k], k, kinds)
+		}
+	}
+	for _, r := range w.ledger(scope) {
+		if r.Kind == access.KindMemberCreated && (r.Actor.Kind != entry.ActorPerson || r.Actor.Ref != me.Member) {
+			t.Errorf("the member's creation is recorded as %+v", r.Actor)
+		}
+	}
+}
+
+// An invitation that expired, one that is wrong, and one whose Organization does not exist are refused the same way; a wrong one
+// leaves the right one usable; each address has five tries, then one every ten seconds.
+func TestAnInvitationIsRefusedTheSameWayWhateverIsWrong(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope := s.org("acme")
+	text := s.invite(scope)
+	wrong := text[:len(text)-2] + flip(text[len(text)-2:])
+	other := s.invite(s.org("other"))
+	other = other[:5] + flip(other[5:7]) + other[7:]
+	b := newBrowser("192.0.2.20")
+	var bodies []string
+	for _, bad := range []string{wrong, other, "lwi_" + strings.Repeat("A", 86)} {
+		r := s.do(b, "POST", "/v1/access/invitations/start", map[string]string{"invitation": bad})
+		if r.status != 401 {
+			t.Fatalf("%s: %d %s", bad, r.status, r.body)
+		}
+		bodies = append(bodies, r.code(t))
+	}
+	if bodies[0] != bodies[1] || bodies[1] != bodies[2] {
+		t.Errorf("the refusals differ: %v", bodies)
+	}
+	// Two tries are left to this address; the sixth is refused without a comparison, even the right link.
+	for range 2 {
+		if r := s.do(b, "POST", "/v1/access/invitations/start", map[string]string{"invitation": wrong}); r.status != 401 {
+			t.Fatalf("a wrong try: %d", r.status)
+		}
+	}
+	if r := s.do(b, "POST", "/v1/access/invitations/start", map[string]string{"invitation": text}); r.status != 401 {
+		t.Errorf("a sixth try from the address: %d", r.status)
+	}
+	if p, r := s.accept(newBrowser("192.0.2.21"), webauthntest.New(origin, "launchway.test"), text); p == nil {
+		t.Errorf("the right link from another address: %d %s", r.status, r.body)
+	}
+	late := s.invite(s.org("late"))
+	w.clk.Advance(access.InvitationLife)
+	if p, r := s.accept(newBrowser("192.0.2.22"), webauthntest.New(origin, "launchway.test"), late); p != nil || r.status != 401 {
+		t.Errorf("an expired invitation: %d", r.status)
+	}
+}
+
+func flip(s string) string {
+	out := []byte(s)
+	for i := range out {
+		if out[i] == 'A' {
+			out[i] = 'B'
+		} else {
+			out[i] = 'A'
+		}
+	}
+	return string(out)
+}
+
+// The secret of an invitation reaches neither the log, nor the installation's trail, nor an Organization's ledger.
+func TestTheSecretOfAnInvitationIsNeverWrittenDown(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope := s.org("acme")
+	text := s.invite(scope)
+	b := newBrowser("192.0.2.30")
+	s.do(b, "POST", "/v1/access/invitations/start", map[string]string{"invitation": text[:len(text)-1] + "x"})
+	if p, r := s.accept(b, webauthntest.New(origin, "launchway.test"), text); p == nil {
+		t.Fatalf("accept: %d %s", r.status, r.body)
+	}
+	secret := strings.TrimPrefix(text, "lwi_")[43:]
+	facts := []string{w.logs.String()}
+	for _, e := range w.trail() {
+		facts = append(facts, string(mustJSON(t, e)))
+	}
+	for _, r := range w.ledger(scope) {
+		facts = append(facts, string(r.Facts))
+	}
+	if contains(secret, facts...) || contains(text, facts...) {
+		t.Error("the invitation's secret was written down")
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// An operator issues the first Owner's invitation again while the Organization has no member: the earlier link stops working;
+// once it has one, no invitation is issued.
+func TestAFirstOwnersInvitationIsVoidedByTheNextAndNoneOnceThereIsAMember(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope := s.org("acme")
+	first := s.invite(scope)
+	second := s.invite(scope)
+	if p, r := s.accept(newBrowser("192.0.2.40"), webauthntest.New(origin, "launchway.test"), first); p != nil || r.status != 401 {
+		t.Errorf("the voided link: %d", r.status)
+	}
+	if p, r := s.accept(newBrowser("192.0.2.41"), webauthntest.New(origin, "launchway.test"), second); p == nil {
+		t.Fatalf("the new link: %d %s", r.status, r.body)
+	}
+	if _, err := s.svc.IssueFirstOwnerInvitation(asOperator(t), scope.Organization().ID()); !errors.Is(err, access.ErrHasMembers) {
+		t.Errorf("with a member: %v", err)
+	}
+	if n := w.ledgerKinds(scope)[access.KindInvitationIssued]; n != 2 {
+		t.Errorf("%d invitations recorded", n)
+	}
+}
+
+// A route for operators reads only the operator's cookie and a route for people only the person's: the other one, or both at once,
+// never lets a caller in as the other kind, and a refusal is the same answer as no cookie at all.
+func TestEachRouteReadsOnlyTheCookieOfItsKind(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	s.run()
+	w.tick(s)
+	a := webauthntest.New(origin, "launchway.test")
+	op := newBrowser("192.0.2.50")
+	s.setup(op, a)
+	_, person, _ := s.owner("acme", a)
+	none := s.do(newBrowser("192.0.2.51"), "GET", "/v1/access/me", nil)
+	onlyPerson := s.do(person, "GET", "/v1/access/me", nil)
+	if onlyPerson.status != 401 || onlyPerson.code(t) != none.code(t) {
+		t.Errorf("an operator's route with a person's cookie: %d %s", onlyPerson.status, onlyPerson.body)
+	}
+	noneMember := s.do(newBrowser("192.0.2.52"), "GET", "/v1/access/member/me", nil)
+	onlyOperator := s.do(op, "GET", "/v1/access/member/me", nil)
+	if onlyOperator.status != 401 || onlyOperator.code(t) != noneMember.code(t) {
+		t.Errorf("a person's route with an operator's cookie: %d %s", onlyOperator.status, onlyOperator.body)
+	}
+	// The person's cookie under the operator's name, and the reverse, once this server holds both sessions in memory: a session of
+	// the other kind is no session.
+	s.me(op)
+	s.memberMe(person)
+	swapped := newBrowser("192.0.2.53")
+	swapped.cookies[access.SessionCookie] = person.cookies[access.PersonCookie]
+	swapped.cookies[access.PersonCookie] = op.cookies[access.SessionCookie]
+	if status, _ := s.me(swapped); status != 401 {
+		t.Errorf("a person's session as an operator's cookie: %d", status)
+	}
+	if status, _ := s.memberMe(swapped); status != 401 {
+		t.Errorf("an operator's session as a person's cookie: %d", status)
+	}
+	both := newBrowser("192.0.2.54")
+	both.cookies[access.SessionCookie] = op.cookies[access.SessionCookie]
+	both.cookies[access.PersonCookie] = person.cookies[access.PersonCookie]
+	if status, me := s.me(both); status != 200 || me.Operator == uuid.Nil {
+		t.Errorf("both cookies on an operator's route: %d", status)
+	}
+	if status, me := s.memberMe(both); status != 200 || me.Role != access.RoleOwner {
+		t.Errorf("both cookies on a person's route: %d", status)
+	}
+}
+
+// A member signs in to their Organization only: a passkey that does not exist, a person who is no member and an Organization that
+// does not exist are refused the same way, after the same steps.
+func TestAMemberSignsInToTheirOrganizationOnly(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	_, _, p := s.owner("acme", a)
+	s.owner("other", webauthntest.New(origin, "launchway.test"))
+	if r := s.memberSignIn(newBrowser("192.0.2.60"), "acme", a, p); r.status != 204 {
+		t.Fatalf("the member's own Organization: %d %s", r.status, r.body)
+	}
+	stranger := webauthntest.New(origin, "launchway.test")
+	ghost, _, err := stranger.Register(b64(make([]byte, 32)), make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codes []string
+	for name, try := range map[string]func() reply{
+		"another Organization": func() reply { return s.memberSignIn(newBrowser("192.0.2.61"), "other", a, p) },
+		"no such Organization": func() reply { return s.memberSignIn(newBrowser("192.0.2.62"), "nowhere", a, p) },
+		"no such passkey":      func() reply { return s.memberSignIn(newBrowser("192.0.2.63"), "acme", stranger, ghost) },
+	} {
+		r := try()
+		if r.status != 401 {
+			t.Errorf("%s: %d %s", name, r.status, r.body)
+		}
+		codes = append(codes, r.code(t))
+	}
+	if codes[0] != codes[1] || codes[1] != codes[2] {
+		t.Errorf("the refusals differ: %v", codes)
+	}
+}
+
+// A member's session reaches its own Organization only, and a route there only when its role holds the route's permission; an
+// operator reaches no route of an Organization.
+func TestTheAuthorizerHoldsAPersonToTheirOrganizationAndRole(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	op := newBrowser("192.0.2.70")
+	s.setup(op, a)
+	acme, owner, _ := s.owner("acme", a)
+	s.owner("other", webauthntest.New(origin, "launchway.test"))
+	if r := s.do(owner, "GET", "/v1/organizations/acme/members", nil); r.status != 200 {
+		t.Errorf("the Owner lists the members: %d %s", r.status, r.body)
+	}
+	if r := s.do(owner, "GET", "/v1/organizations/other/members", nil); r.status != 404 {
+		t.Errorf("another Organization: %d", r.status)
+	}
+	if r := s.do(op, "GET", "/v1/organizations/acme/members", nil); r.status != 401 {
+		t.Errorf("an operator in an Organization: %d", r.status)
+	}
+	p := api.Principal{ID: uuid.New(), Kind: entry.ActorOperator, Via: entry.ViaSession, TokenRef: uuid.New()}
+	if err := s.svc.Authorize(t.Context(), api.AuthzRequest{Principal: p, Permission: "operator.account"}); err != nil {
+		t.Errorf("an operator on an operator's route: %v", err)
+	}
+	person := p
+	person.Kind = entry.ActorPerson
+	for name, req := range map[string]api.AuthzRequest{
+		"an operator's route with no permission": {Principal: p},
+		"a person on an operator's route":        {Principal: person, Permission: "operator.account"},
+		"an operator in an Organization":         {Principal: p, Permission: "member.read", Organization: acme.Organization()},
+		"a token":                                {Principal: api.Principal{ID: p.ID, Kind: entry.ActorOperator, Via: entry.ViaToken, TokenRef: p.TokenRef}, Permission: "operator.account"},
+		"no session":                             {Principal: api.Principal{ID: p.ID, Kind: entry.ActorOperator, Via: entry.ViaSession}, Permission: "operator.account"},
+	} {
+		if err := s.svc.Authorize(t.Context(), req); !errors.Is(err, api.ErrDenied) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A change of a member's role reaches every server: one that read the old role answers with the new one once it has read the
+// feed, and the last Owner keeps the role.
+func TestARoleChangeReachesEveryServerAndTheLastOwnerStays(t *testing.T) {
+	w := newWorld(t)
+	one, two := w.server(), w.server()
+	one.run()
+	two.run()
+	w.tick(one, two)
+	a := webauthntest.New(origin, "launchway.test")
+	scope, owner, p := one.owner("acme", a)
+	status, me := one.memberMe(owner)
+	if status != 200 {
+		t.Fatal(status)
+	}
+	one.memberStepUp(owner, a, p)
+	if r := one.do(owner, "PUT", "/v1/organizations/acme/members/"+me.Member.String()+"/role", map[string]string{"role": "viewer"}); r.status != 409 {
+		t.Errorf("the last Owner made a viewer: %d %s", r.status, r.body)
+	}
+	second := newBrowser("192.0.2.81")
+	// Only a first Owner is invited today: the second member is made by the test.
+	other := w.addMember(one, scope, access.RoleOwner)
+	second.cookies[access.PersonCookie] = other
+	if r := two.do(second, "GET", "/v1/organizations/acme/members", nil); r.status != 200 {
+		t.Fatalf("the second Owner on the other server: %d %s", r.status, r.body)
+	}
+	_, theirs := two.memberMe(second)
+	if r := one.do(owner, "PUT", "/v1/organizations/acme/members/"+theirs.Member.String()+"/role", map[string]string{"role": "viewer"}); r.status != 204 {
+		t.Fatalf("make the second a viewer: %d %s", r.status, r.body)
+	}
+	w.tick(one, two)
+	if r := two.do(second, "PUT", "/v1/organizations/acme/members/"+me.Member.String()+"/role", map[string]string{"role": "viewer"}); r.status != 404 {
+		t.Errorf("a viewer changes a role on the server that knew them as an Owner: %d %s", r.status, r.body)
+	}
+	if n := w.ledgerKinds(scope)[access.KindMemberRoleChanged]; n != 1 {
+		t.Errorf("%d role changes recorded", n)
+	}
+}
+
+// addMember makes another member of the Organization with the role, signed in, and returns its session's cookie.
+func (w *world) addMember(s *server, scope tenancy.Scope, role string) string {
+	w.t.Helper()
+	token, err := s.svc.AddMemberForTest(w.t.Context(), scope.Organization().ID(), role)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return token
+}
+
+// A suspended Organization is read and not changed, and its members still sign in; one being deleted serves nobody, and the end
+// of its deletion ends every session bound to it and removes its memberships.
+func TestASuspendedOrganizationIsReadAndADeletedOneEndsItsSessions(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	s.run()
+	w.tick(s)
+	a := webauthntest.New(origin, "launchway.test")
+	scope, owner, p := s.owner("acme", a)
+	_, me := s.memberMe(owner)
+	org := scope.Organization().ID()
+	if _, err := w.cell.Suspend(t.Context(), org); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.do(owner, "GET", "/v1/organizations/acme/members", nil); r.status != 200 {
+		t.Errorf("read a suspended Organization: %d", r.status)
+	}
+	s.memberStepUp(owner, a, p)
+	if r := s.do(owner, "PUT", "/v1/organizations/acme/members/"+me.Member.String()+"/role", map[string]string{"role": "owner"}); r.code(t) != "organization_suspended" {
+		t.Errorf("change a suspended Organization: %d %s", r.status, r.body)
+	}
+	if r := s.memberSignIn(newBrowser("192.0.2.90"), "acme", a, p); r.status != 204 {
+		t.Errorf("sign in to a suspended Organization: %d %s", r.status, r.body)
+	}
+	if _, err := w.cell.BeginDeletion(t.Context(), org); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.svc.OrganizationGone(t.Context(), org); err != nil {
+		t.Fatal(err)
+	}
+	w.tick(s)
+	if r := s.memberSignIn(newBrowser("192.0.2.91"), "acme", a, p); r.status != 401 {
+		t.Errorf("sign in to an Organization being deleted: %d", r.status)
+	}
+	if status, _ := s.memberMe(owner); status != 401 {
+		t.Errorf("a session of an Organization being deleted: %d", status)
+	}
+	if r := s.do(owner, "GET", "/v1/access/member/passkeys", nil); r.status != 401 {
+		t.Errorf("the account of a member of an Organization being deleted: %d", r.status)
+	}
+	for done := false; !done; {
+		var err error
+		if done, err = wall.SweepBatches(t.Context(), w.cell, org, 100); err != nil {
+			t.Fatalf("the sweep: %v", err)
+		}
+	}
+	if n := s.svc.LiveSessionsOf(t.Context(), org); n != 0 {
+		t.Errorf("%d sessions left", n)
+	}
+	if n := s.svc.MembershipsOf(t.Context(), org); n != 0 {
+		t.Errorf("%d memberships left", n)
+	}
+}
+
+// A person never removes their last passkey, and a change of their passkeys needs a recent step-up.
+func TestAMembersLastPasskeyStays(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	_, owner, p := s.owner("acme", a)
+	w.clk.Advance(10 * time.Minute)
+	list := s.do(owner, "GET", "/v1/access/member/passkeys", nil)
+	var keys access.PasskeyList
+	if err := json.Unmarshal(list.body, &keys); err != nil || len(keys.Passkeys) != 1 {
+		t.Fatalf("%d %s", list.status, list.body)
+	}
+	path := "/v1/access/member/passkeys/" + keys.Passkeys[0].ID.String()
+	if r := s.do(owner, http.MethodDelete, path, nil); r.code(t) != "step_up_required" {
+		t.Errorf("without a step-up: %d %s", r.status, r.body)
+	}
+	s.memberStepUp(owner, a, p)
+	if r := s.do(owner, http.MethodDelete, path, nil); r.status != 409 {
+		t.Errorf("the last passkey: %d %s", r.status, r.body)
+	}
+}
+
+// A recovery code the host issues for a member lets the person register a new passkey: every earlier passkey and session of the
+// person ends, and the Organization's ledger says so.
+func TestAPersonRecoveryCodeReplacesThePasskeysAndEndsTheSessions(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	s.run()
+	w.tick(s)
+	a := webauthntest.New(origin, "launchway.test")
+	scope, owner, p := s.owner("acme", a)
+	_, me := s.memberMe(owner)
+	code, err := s.svc.IssuePersonRecoveryCode(t.Context(), scope.Organization().ID(), me.Member, "lost the phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newBrowser("192.0.2.95")
+	start := s.do(b, "POST", "/v1/access/member/recovery/start", map[string]string{"code": code})
+	if start.status != 200 {
+		t.Fatalf("%d %s", start.status, start.body)
+	}
+	challenge, handle := creation(t, start)
+	fresh := webauthntest.New(origin, "launchway.test")
+	np, reg, err := fresh.Register(challenge, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := s.do(b, "POST", "/v1/access/member/recovery/finish", map[string]any{"credential": reg}); r.status != 204 {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	w.tick(s)
+	if status, _ := s.memberMe(owner); status != 401 {
+		t.Errorf("the old session: %d", status)
+	}
+	if r := s.memberSignIn(newBrowser("192.0.2.96"), "acme", a, p); r.status != 401 {
+		t.Errorf("the old passkey: %d", r.status)
+	}
+	if r := s.memberSignIn(newBrowser("192.0.2.97"), "acme", fresh, np); r.status != 204 {
+		t.Errorf("the new passkey: %d", r.status)
+	}
+	if n := w.ledgerKinds(scope)[access.KindMemberRecovered]; n != 1 {
+		t.Errorf("%d recoveries recorded", n)
+	}
+}

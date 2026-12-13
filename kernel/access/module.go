@@ -138,6 +138,7 @@ func (s *Service) Register(r *api.Registry) error {
 		api.Handle(r, "startOperatorPasskey", s.startPasskey),
 		api.Handle(r, "finishOperatorPasskey", s.finishPasskey),
 		api.Handle(r, "removeOperatorPasskey", s.removePasskey),
+		s.registerPeople(r),
 	)
 }
 
@@ -155,6 +156,10 @@ func answer(err error) error {
 		return api.NewError("conflict", "This passkey is registered already.")
 	case errors.Is(err, ErrLastPasskey):
 		return api.NewError("conflict", "The last passkey cannot be removed: register another one first.")
+	case errors.Is(err, ErrLastOwner):
+		return api.NewError("conflict", "The last Owner cannot be given another role: make another member an Owner first.")
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrRole):
+		return api.NewError("not_found", "There is no such object.")
 	case errors.Is(err, crypt.ErrKeyUnavailable), errors.Is(err, crypt.ErrNotConfigured):
 		return api.NewError("unavailable", "The key service is unavailable, so no operator can sign in now. Try again.").WithRetryAfter(1).WithCause(err)
 	}

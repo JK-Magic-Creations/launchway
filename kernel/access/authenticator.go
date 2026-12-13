@@ -18,16 +18,23 @@ import (
 // The API answers it 503 with Retry-After: 1.
 var ErrBusy = errors.New("access: the session could not be checked now")
 
-// Authenticate is the API's Authenticator: a request is an operator's only through a valid session cookie. A request whose
-// method can change something must also come from the installation's own pages: its Origin is the installation's origin and it
-// carries the CSRF header (with the SameSite=Strict cookie, the three defences against a request forged by another site). Any
-// refusal is api.ErrUnauthenticated, the same whatever the reason.
+// Authenticate is the API's Authenticator. A route accepts one kind of credential, which the contract declares: an operator's
+// route reads only the operator's session cookie (SessionCookie), a person's route only the person's (PersonCookie), and a
+// request is the caller's only through a valid one. A request whose method can change something must also come from the
+// installation's own pages: its Origin is the installation's origin and it carries the CSRF header (with the SameSite=Strict
+// cookie, the three defences against a request forged by another site). Any refusal is api.ErrUnauthenticated, the same whatever
+// the reason and whichever cookies were sent.
 func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Principal, error) {
-	id, secret, ok := s.credential(ctx, r, api.CredentialOperator, SessionCookie)
+	person := api.Credential(ctx) == api.CredentialPerson
+	name := SessionCookie
+	if person {
+		name = PersonCookie
+	}
+	id, secret, ok := s.credential(ctx, r, api.Credential(ctx), name)
 	if !ok {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
-	e, err := s.session(ctx, id)
+	e, err := s.session(ctx, id, person)
 	switch {
 	case errors.Is(err, errSessionGone):
 		// The same comparison as for a session that exists, against a verifier no session has.
@@ -46,7 +53,7 @@ func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Princi
 	if now.Sub(e.lastSeen) >= SessionIdle {
 		// The memory may be behind another server: the database's last request decides.
 		s.cache.dropSessionQuiet(id)
-		if e, err = s.session(ctx, id); err != nil || now.Sub(e.lastSeen) >= SessionIdle {
+		if e, err = s.session(ctx, id, person); err != nil || now.Sub(e.lastSeen) >= SessionIdle {
 			if err != nil && !errors.Is(err, errSessionGone) {
 				return api.Principal{}, err
 			}
@@ -54,15 +61,19 @@ func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Princi
 		}
 	}
 	if s.cache.seen(id, now) {
-		s.storeSeen(ctx, id, now)
+		s.storeSeen(ctx, id, now, person)
+	}
+	if person {
+		// The ledger and every decision name the member, never the person: the person's id would tie the member to their others.
+		return api.Principal{ID: e.member, Kind: entry.ActorPerson, Via: entry.ViaSession, TokenRef: id, Organization: e.org.String(), AuthTime: e.authAt}, nil
 	}
 	return api.Principal{ID: e.operator, Kind: entry.ActorOperator, Via: entry.ViaSession, TokenRef: id, AuthTime: e.authAt}, nil
 }
 
 // credential reads the session token of a route that accepts the kind of credential given, from its one cookie: a route that
-// accepts another kind reads nothing, and a request that changes something must come from the installation's pages.
+// accepts another kind (or none) reads nothing, and a request that changes something must come from the installation's pages.
 func (s *Service) credential(ctx context.Context, r *http.Request, kind, name string) (uuid.UUID, []byte, bool) {
-	if api.Credential(ctx) != kind {
+	if kind != api.CredentialOperator && kind != api.CredentialPerson || api.Credential(ctx) != kind {
 		return uuid.Nil, nil, false
 	}
 	cookie, ok := oneCookie(r, name)
@@ -72,9 +83,13 @@ func (s *Service) credential(ctx context.Context, r *http.Request, kind, name st
 	return parseToken(cookie)
 }
 
-// session finds a session: in memory while it is trusted and young, else in the database through the capped reads.
-func (s *Service) session(ctx context.Context, id uuid.UUID) (cached, error) {
+// session finds a session of an operator, or of a person: in memory while it is trusted and young, else in the database through
+// the capped reads. A session of the other kind is not found.
+func (s *Service) session(ctx context.Context, id uuid.UUID, person bool) (cached, error) {
 	if e, ok := s.cache.get(id); ok {
+		if e.person != person {
+			return cached{}, errSessionGone
+		}
 		return e, nil
 	}
 	release, ok := s.fallback.take(ctx)
@@ -89,6 +104,11 @@ func (s *Service) session(ctx context.Context, id uuid.UUID) (cached, error) {
 		q := accessdb.New(tx)
 		horizon, err := q.FeedHorizon(ctx)
 		if err != nil {
+			return err
+		}
+		if person {
+			e, err = s.readPersonSession(ctx, tx, id)
+			e.readAt, e.readXmin = readAt, horizon.Xmin
 			return err
 		}
 		row, err := q.GetSession(ctx, id)
@@ -117,10 +137,35 @@ func (s *Service) session(ctx context.Context, id uuid.UUID) (cached, error) {
 	return e, nil
 }
 
+// readPersonSession reads a person's session in the caller's read, with the same work for one that does not exist.
+func (s *Service) readPersonSession(ctx context.Context, tx tenancy.Tx, id uuid.UUID) (cached, error) {
+	row, err := accessdb.New(tx).GetPersonSession(ctx, id)
+	if tenancy.IsNoRows(err) || err == nil && (row.EndedAt != nil || row.PersonState != "active") {
+		if _, serr := s.seal(ctx, tx, s.cols.personSession, id, s.dummyVerifier); serr != nil {
+			return cached{}, serr
+		}
+		return cached{}, errSessionGone
+	}
+	if err != nil {
+		return cached{}, err
+	}
+	plain, err := s.open(ctx, tx, s.cols.personSession, row.ID, row.VerifierSealed)
+	if err != nil {
+		return cached{}, err
+	}
+	return cached{
+		operator: row.PersonID, person: true, org: row.OrganizationID, member: row.MemberID, verifier: plain, authAt: row.AuthenticatedAt,
+		expiresAt: row.ExpiresAt, lastSeen: row.LastSeenAt, lastStored: row.LastSeenAt,
+	}, nil
+}
+
 // storeSeen tells the database the session was used, so the idle time is judged the same on every server. A failure is logged:
 // the request was allowed, and the next one tries again.
-func (s *Service) storeSeen(ctx context.Context, id uuid.UUID, now time.Time) {
+func (s *Service) storeSeen(ctx context.Context, id uuid.UUID, now time.Time, person bool) {
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		if person {
+			return accessdb.New(tx).SeePersonSession(ctx, accessdb.SeePersonSessionParams{ID: id, Now: now})
+		}
 		return accessdb.New(tx).SeeSession(ctx, accessdb.SeeSessionParams{ID: id, Now: now})
 	})
 	if err != nil {
@@ -155,15 +200,4 @@ func oneCookie(r *http.Request, name string) (string, bool) {
 		return "", false
 	}
 	return found[0], true
-}
-
-// Authorize is the API's Authorizer for an installation whose only callers are operators: an operator signed in with a session
-// may call the routes that are not inside an Organization; nothing else is allowed. The routes of an Organization wait for the
-// Organization's own members and roles.
-func (*Service) Authorize(_ context.Context, req api.AuthzRequest) error {
-	p := req.Principal
-	if !p.Operator() || p.Via != entry.ViaSession || p.TokenRef == uuid.Nil || !req.Organization.IsZero() {
-		return api.ErrDenied
-	}
-	return nil
 }

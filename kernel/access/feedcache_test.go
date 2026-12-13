@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
 
@@ -29,7 +28,7 @@ func TestASessionTheFeedEndedIsNotKeptByARead(t *testing.T) {
 	c, clk := memory(t)
 	id, operator := uuid.New(), uuid.New()
 	epoch := c.begin()
-	c.apply([]accessdb.ReadFeedRow{{ID: uuid.New(), Txid: 120, Kind: feedSession, SessionID: &id}}, 110, clk.Now(), clk.Now(), false)
+	c.apply([]feedRow{{id: uuid.New(), txid: 120, kind: feedSession, session: &id}}, 110, clk.Now(), clk.Now(), false)
 	c.put(id, sessionOf(operator, clk, 105), epoch)
 	if _, ok := c.get(id); ok {
 		t.Error("a session the feed ended was kept")
@@ -41,7 +40,7 @@ func TestASessionTheFeedEndedIsNotKeptByARead(t *testing.T) {
 func TestASessionOfAnEndedOperatorIsKeptOnlyByAReadThatSawTheEnd(t *testing.T) {
 	c, clk := memory(t)
 	operator := uuid.New()
-	c.apply([]accessdb.ReadFeedRow{{ID: uuid.New(), Txid: 120, Kind: feedOperator, OperatorID: &operator}}, 110, clk.Now(), clk.Now(), false)
+	c.apply([]feedRow{{id: uuid.New(), txid: 120, kind: feedOperator, holder: &operator}}, 110, clk.Now(), clk.Now(), false)
 	before, after := uuid.New(), uuid.New()
 	epoch := c.begin()
 	c.put(before, sessionOf(operator, clk, 120), epoch)

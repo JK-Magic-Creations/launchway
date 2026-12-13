@@ -8,6 +8,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 )
@@ -153,4 +155,58 @@ func (s *Service) SignInHeld(ctx context.Context, challenge []byte, a AssertionJ
 		return append([]directory.Entry{used}, st.entries...), nil
 	})
 	return commit, func() string { return out }
+}
+
+// AddMemberForTest makes a person with no passkey, a member of the Organization with the role and a session of it, recorded, and
+// returns the session's token: the second member a test needs while only a first Owner can be invited.
+func (s *Service) AddMemberForTest(ctx context.Context, org uuid.UUID, role string) (string, error) {
+	person, member := uuid.New(), uuid.New()
+	var token string
+	err := s.inOrg(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		handle, err := s.seal(ctx, tx, s.cols.personHandle, person, make([]byte, handleBytes))
+		if err != nil {
+			return ctx, nil, err
+		}
+		q, mq := accessdb.New(tx), memberdb.New(tx)
+		if err = q.InsertPerson(ctx, accessdb.InsertPersonParams{ID: person, HandleSealed: handle}); err != nil {
+			return ctx, nil, err
+		}
+		if err = mq.InsertMember(ctx, memberdb.InsertMemberParams{OrgID: org, ID: member, Role: role, Origin: purposeFirstOwner}); err != nil {
+			return ctx, nil, err
+		}
+		if err = q.InsertMembership(ctx, accessdb.InsertMembershipParams{PersonID: person, OrganizationID: org, MemberID: member}); err != nil {
+			return ctx, nil, err
+		}
+		st, err := s.startPersonSession(ctx, tx, person, org, member, s.clock.Now(), "")
+		if err != nil {
+			return ctx, nil, err
+		}
+		token = st.token
+		return asMember(ctx, member, st.session), append([]entry.Entry{{Kind: KindMemberCreated, Target: memberRef(member), Facts: map[string]any{"role": role, "origin": purposeFirstOwner}}}, st.entries...), nil
+	})
+	return token, err
+}
+
+// LiveSessionsOf counts the sessions bound to the Organization that have not ended.
+func (s *Service) LiveSessionsOf(ctx context.Context, org uuid.UUID) int64 {
+	var n int64
+	if err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		n, err = accessdb.New(tx).CountOrganizationSessions(ctx, org)
+		return err
+	}); err != nil {
+		return -1
+	}
+	return n
+}
+
+// MembershipsOf counts the memberships of the Organization.
+func (s *Service) MembershipsOf(ctx context.Context, org uuid.UUID) int64 {
+	var n int64
+	if err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		n, err = accessdb.New(tx).CountOrganizationMemberships(ctx, org)
+		return err
+	}); err != nil {
+		return -1
+	}
+	return n
 }

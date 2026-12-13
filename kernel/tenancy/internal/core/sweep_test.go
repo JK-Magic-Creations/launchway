@@ -163,9 +163,10 @@ func TestTheSweepFindsTheTablesFromTheCatalogue(t *testing.T) {
 	}
 	want := []string{"fixture.widgets", "kernel.blob_candidates", "kernel.blob_holds", "kernel.blob_objects", "kernel.blob_parts",
 		"kernel.blob_placements", "kernel.blob_quota_changes", "kernel.blob_quota_slices", "kernel.blob_quota_totals", "kernel.blob_refs",
-		"kernel.blob_sessions", "kernel.idempotency_keys", "kernel.jobs", "kernel.org_keys", "kernel.organization_limits", "kernel.organization_profiles"}
+		"kernel.blob_sessions", "kernel.idempotency_keys", "kernel.invitations", "kernel.jobs", "kernel.members", "kernel.org_keys",
+		"kernel.organization_limits", "kernel.organization_profiles"}
 	if fmt.Sprint(names) != fmt.Sprint(want) {
-		t.Fatalf("the sweep would visit %v, want %v: the kernel's own walled tables (limits, jobs, keys, profiles, idempotency keys and blob storage) and the module's, nothing else", names, want)
+		t.Fatalf("the sweep would visit %v, want %v: the kernel's own walled tables (limits, jobs, keys, profiles, members, invitations, idempotency keys and blob storage) and the module's, nothing else", names, want)
 	}
 	if want = []string{"kernel.record_entries", "kernel.record_private"}; fmt.Sprint(ledger) != fmt.Sprint(want) {
 		t.Fatalf("the sweep would delete the ledger from %v on the owner login, want %v", ledger, want)

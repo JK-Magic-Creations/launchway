@@ -24,10 +24,13 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
@@ -89,6 +92,8 @@ func (l *lockedBuffer) String() string {
 type server struct {
 	t        *testing.T
 	svc      *access.Service
+	keys     *crypt.Service
+	cell     *wall.Cell
 	srv      *api.Server
 	provider *switchable
 	pacer    *wait.FakePacer
@@ -105,15 +110,40 @@ type world struct {
 	logs     *lockedBuffer
 	// url is the address of the cell's database, for a test that watches its sessions.
 	url string
+	// cell is the cell, for a test that suspends or deletes an Organization; rec is the ledger of the Organizations.
+	cell *wall.Cell
+	rec  *records.Recorder
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	cell, url := wall.NewCellAt(t)
+	clk := clock.NewFake(time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC))
+	cell, url := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{access.Participant(clk)}, Erase: true})
+	reg := entry.NewRegistry()
+	if err := errors.Join(api.DeclareKinds(reg), access.DeclareKinds(reg)); err != nil {
+		t.Fatal(err)
+	}
+	catalog := wall.NewOrganization(t, cell, "catalog")
+	rec, err := records.New(t.Context(), reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
+		return tenancy.InOrg(ctx, catalog, tenancy.Options{ReadOnly: true}, fn)
+	}, entry.WithClock(clk))
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &world{
 		t: t, door: directory.New(cell), orgs: api.CellOrganizations(cell), platform: api.CellPlatform(cell),
-		clk: clock.NewFake(time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC)), logs: &lockedBuffer{}, url: url,
+		clk: clk, logs: &lockedBuffer{}, url: url, cell: cell, rec: rec,
 	}
+}
+
+// permissions is the catalogue of the contract the servers of a world serve.
+func permissions(t *testing.T) []contract.Permission {
+	t.Helper()
+	doc, err := contract.Merge(api.CoreContract(), access.Fragment())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc.Permissions()
 }
 
 // server starts a server of the installation.
@@ -126,7 +156,7 @@ func (w *world) server() *server {
 	polls := make(chan error, 1)
 	svc, err := access.New(access.Config{
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
-		Polled: func(err error) { polls <- err },
+		Polled: func(err error) { polls <- err }, Recorder: w.rec, Organizations: w.orgs, Permissions: permissions(w.t),
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -134,18 +164,14 @@ func (w *world) server() *server {
 	if err = svc.Provision(w.t.Context()); err != nil {
 		w.t.Fatal(err)
 	}
-	rec := entry.Memory()
-	if err = api.DeclareKinds(rec.Registry()); err != nil {
-		w.t.Fatal(err)
-	}
 	srv, err := api.NewServer(w.t.Context(), api.Config{
 		Identity: svc, Authenticator: svc, Authorizer: svc, Organizations: w.orgs, Platform: w.platform,
-		Recorder: rec, Crypt: keys, Clock: w.clk, Logger: log, DenialPacer: wait.NewFakePacer(), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
+		Recorder: w.rec, Crypt: keys, Clock: w.clk, Logger: log, DenialPacer: wait.NewFakePacer(), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 	})
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return &server{t: w.t, svc: svc, srv: srv, provider: provider, pacer: pacer, polls: polls}
+	return &server{t: w.t, svc: svc, keys: keys, cell: w.cell, srv: srv, provider: provider, pacer: pacer, polls: polls}
 }
 
 // run starts the server's reading of the feed, which ends with the test.

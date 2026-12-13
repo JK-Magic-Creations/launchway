@@ -16,8 +16,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 )
 
 // With no operator, the API lets nobody in; after the setup the first operator can ask who they are and read the installation's
@@ -969,24 +967,5 @@ func TestTheCookieIsReadOnceAndStrictly(t *testing.T) {
 	bad.cookies[access.SessionCookie] = string(tampered)
 	if status, _ := s.me(bad); status != 401 {
 		t.Errorf("a changed secret: %d", status)
-	}
-}
-
-// The Authorizer lets in an operator signed in with a session, on the routes outside any Organization, and nobody else.
-func TestTheAuthorizerAllowsOnlyAnOperatorsSessionOutsideOrganizations(t *testing.T) {
-	w := newWorld(t)
-	s := w.server()
-	op := api.Principal{ID: uuid.New(), Kind: entry.ActorOperator, Via: entry.ViaSession, TokenRef: uuid.New()}
-	if err := s.svc.Authorize(t.Context(), api.AuthzRequest{Principal: op}); err != nil {
-		t.Errorf("an operator's session: %v", err)
-	}
-	person, token, unbound := op, op, op
-	person.Kind = entry.ActorPerson
-	token.Via = entry.ViaToken
-	unbound.TokenRef = uuid.Nil
-	for name, p := range map[string]api.Principal{"a person": person, "a token": token, "no session": unbound} {
-		if err := s.svc.Authorize(t.Context(), api.AuthzRequest{Principal: p}); !errors.Is(err, api.ErrDenied) {
-			t.Errorf("%s: %v", name, err)
-		}
 	}
 }

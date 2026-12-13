@@ -44,7 +44,12 @@ const (
 
 // cached is a session as a server keeps it.
 type cached struct {
+	// operator is the holder of the session: the operator's id, or the person's when person is set; a person's session is bound to
+	// the Organization org, as the member member.
 	operator   uuid.UUID
+	person     bool
+	org        uuid.UUID
+	member     uuid.UUID
 	verifier   []byte
 	authAt     time.Time
 	expiresAt  time.Time
@@ -71,6 +76,10 @@ type cache struct {
 	// that may not have seen the row is not kept.
 	ended    map[uuid.UUID]mark
 	endedOps map[uuid.UUID]mark
+	// endedOrgs are the Organizations the people's feed said changed: their sessions and rights read before are not kept.
+	endedOrgs map[uuid.UUID]mark
+	// rights are the members' rights this server has read, within a budget of bytes.
+	rights *rights
 	// applied are the rows read since the cursor, which a read at or above the cursor finds again.
 	applied map[uuid.UUID]int64
 	// cursor is the xmin of the last good read's snapshot (read is false before the first); goodAt the server's time just
@@ -83,7 +92,10 @@ type cache struct {
 }
 
 func newCache(clk clock.Clock) *cache {
-	return &cache{clock: clk, sessions: map[uuid.UUID]*cached{}, ended: map[uuid.UUID]mark{}, endedOps: map[uuid.UUID]mark{}, applied: map[uuid.UUID]int64{}}
+	return &cache{
+		clock: clk, sessions: map[uuid.UUID]*cached{}, ended: map[uuid.UUID]mark{}, endedOps: map[uuid.UUID]mark{}, endedOrgs: map[uuid.UUID]mark{},
+		applied: map[uuid.UUID]int64{}, rights: newRights(RightsBudget),
+	}
 }
 
 // trustedLocked says whether the memory may answer: the last good read of the feed started less than trustedFor ago.
@@ -122,6 +134,9 @@ func (c *cache) put(id uuid.UUID, e cached, epoch uint64) {
 		return
 	}
 	if m, gone := c.endedOps[e.operator]; gone && m.txid >= e.readXmin {
+		return
+	}
+	if m, gone := c.endedOrgs[e.org]; e.person && gone && m.txid >= e.readXmin {
 		return
 	}
 	c.sessions[id] = &e
@@ -175,6 +190,7 @@ func (c *cache) dropSessionQuiet(id uuid.UUID) {
 // emptyLocked forgets every session.
 func (c *cache) emptyLocked() {
 	c.sessions = map[uuid.UUID]*cached{}
+	c.rights.empty()
 	c.epoch++
 }
 
@@ -188,38 +204,63 @@ func (c *cache) after() (int64, bool) {
 // apply takes in a good read of the feed: the rows, its snapshot's xmin and the database's time, the server's time just before
 // it, and whether more rows were left than it read. The first read only sets the cursor and empties the memory: what was read
 // from the database before it may predate a row below its xmin, which no read finds.
-func (c *cache) apply(rows []accessdb.ReadFeedRow, xmin int64, dbNow, startedAt time.Time, overflow bool) {
+func (c *cache) apply(rows []feedRow, xmin int64, dbNow, startedAt time.Time, overflow bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.read || overflow {
 		c.emptyLocked()
 	}
 	for _, r := range rows {
-		if _, done := c.applied[r.ID]; !done {
-			c.applied[r.ID] = r.Txid
-			c.applyRowLocked(r, mark{txid: r.Txid, at: dbNow})
+		if _, done := c.applied[r.id]; !done {
+			c.applied[r.id] = r.txid
+			c.applyRowLocked(r, mark{txid: r.txid, at: dbNow})
 		}
 	}
 	c.forgetLocked(xmin, dbNow)
 	c.cursor, c.read, c.goodAt = xmin, true, startedAt
 }
 
-// applyRowLocked drops what one feed row ends and remembers it.
-func (c *cache) applyRowLocked(r accessdb.ReadFeedRow, at mark) {
+// feedRow is a row of either feed: the operators' (kernel.access_feed) or the people's (kernel.person_feed).
+type feedRow struct {
+	id                           uuid.UUID
+	txid                         int64
+	kind                         string
+	session, holder, org, member *uuid.UUID
+}
+
+// applyRowLocked drops what one feed row ends or changes, and remembers it.
+func (c *cache) applyRowLocked(r feedRow, at mark) {
 	switch {
-	case r.Kind == feedSession && r.SessionID != nil:
-		delete(c.sessions, *r.SessionID)
-		c.ended[*r.SessionID] = at
-	case r.Kind == feedOperator && r.OperatorID != nil:
+	case r.kind == feedSession && r.session != nil:
+		delete(c.sessions, *r.session)
+		c.ended[*r.session] = at
+	case (r.kind == feedOperator || r.kind == feedPerson) && r.holder != nil:
 		for id, e := range c.sessions {
-			if e.operator == *r.OperatorID {
+			if e.operator == *r.holder {
 				delete(c.sessions, id)
 			}
 		}
-		if prev, ok := c.endedOps[*r.OperatorID]; !ok || at.txid > prev.txid {
-			c.endedOps[*r.OperatorID] = at
+		if prev, ok := c.endedOps[*r.holder]; !ok || at.txid > prev.txid {
+			c.endedOps[*r.holder] = at
+		}
+	case r.kind == feedOrganization && r.org != nil:
+		c.dropOrgLocked(*r.org, at)
+	case r.kind == feedMember && r.org != nil && r.member != nil:
+		c.rights.dropMember(memberKey{org: *r.org, member: *r.member})
+	}
+}
+
+// dropOrgLocked drops what the memory holds of an Organization the people's feed said changed: its members' sessions and rights.
+func (c *cache) dropOrgLocked(org uuid.UUID, at mark) {
+	for id, e := range c.sessions {
+		if e.person && e.org == org {
+			delete(c.sessions, id)
 		}
 	}
+	if prev, ok := c.endedOrgs[org]; !ok || at.txid > prev.txid {
+		c.endedOrgs[org] = at
+	}
+	c.rights.dropOrg(org)
 }
 
 // forgetLocked forgets the rows no later read can return again, and what the feed said once no session it ended can still
@@ -240,6 +281,11 @@ func (c *cache) forgetLocked(xmin int64, dbNow time.Time) {
 			delete(c.endedOps, id)
 		}
 	}
+	for id, m := range c.endedOrgs {
+		if dbNow.Sub(m.at) > SessionLife {
+			delete(c.endedOrgs, id)
+		}
+	}
 }
 
 // failed notes a read of the feed that failed; past staleAfter the memory is emptied.
@@ -256,7 +302,7 @@ func (s *Service) Poll(ctx context.Context) error {
 	startedAt := s.clock.Now()
 	afterTxid, read := s.cache.after()
 	var (
-		rows     []accessdb.ReadFeedRow
+		rows     []feedRow
 		horizon  accessdb.FeedHorizonRow
 		overflow bool
 	)
@@ -269,20 +315,15 @@ func (s *Service) Poll(ctx context.Context) error {
 		if !read {
 			return nil
 		}
-		after := accessdb.ReadFeedParams{AfterTxid: afterTxid, AfterID: lastID(), RowLimit: feedPage}
-		for range feedPages {
-			page, err := q.ReadFeed(ctx, after)
-			if err != nil {
-				return err
-			}
-			rows = append(rows, page...)
-			if len(page) < feedPage {
-				return nil
-			}
-			last := page[len(page)-1]
-			after.AfterTxid, after.AfterID = last.Txid, last.ID
+		ops, full, err := readOperatorFeed(ctx, q, afterTxid)
+		if err != nil {
+			return err
 		}
-		overflow = true
+		people, fullPeople, err := readPersonFeed(ctx, q, afterTxid)
+		if err != nil {
+			return err
+		}
+		rows, overflow = append(ops, people...), full || fullPeople
 		return nil
 	})
 	if err != nil {
@@ -291,6 +332,48 @@ func (s *Service) Poll(ctx context.Context) error {
 	}
 	s.cache.apply(rows, horizon.Xmin, horizon.Now, startedAt, overflow)
 	return nil
+}
+
+// readOperatorFeed reads the operators' feed from the key on, at most feedPages pages; full says rows were left.
+func readOperatorFeed(ctx context.Context, q *accessdb.Queries, afterTxid int64) ([]feedRow, bool, error) {
+	var out []feedRow
+	after := accessdb.ReadFeedParams{AfterTxid: afterTxid, AfterID: lastID(), RowLimit: feedPage}
+	for range feedPages {
+		page, err := q.ReadFeed(ctx, after)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, r := range page {
+			out = append(out, feedRow{id: r.ID, txid: r.Txid, kind: r.Kind, session: r.SessionID, holder: r.OperatorID})
+		}
+		if len(page) < feedPage {
+			return out, false, nil
+		}
+		last := page[len(page)-1]
+		after.AfterTxid, after.AfterID = last.Txid, last.ID
+	}
+	return out, true, nil
+}
+
+// readPersonFeed reads the people's feed from the key on, at most feedPages pages; full says rows were left.
+func readPersonFeed(ctx context.Context, q *accessdb.Queries, afterTxid int64) ([]feedRow, bool, error) {
+	var out []feedRow
+	after := accessdb.ReadPersonFeedParams{AfterTxid: afterTxid, AfterID: lastID(), RowLimit: feedPage}
+	for range feedPages {
+		page, err := q.ReadPersonFeed(ctx, after)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, r := range page {
+			out = append(out, feedRow{id: r.ID, txid: r.Txid, kind: r.Kind, session: r.SessionID, holder: r.PersonID, org: r.OrganizationID, member: r.MemberID})
+		}
+		if len(page) < feedPage {
+			return out, false, nil
+		}
+		last := page[len(page)-1]
+		after.AfterTxid, after.AfterID = last.Txid, last.ID
+	}
+	return out, true, nil
 }
 
 // lastID is the greatest id: a read after (txid, lastID) starts with the next transaction.
@@ -322,7 +405,9 @@ func (s *Service) Run(ctx context.Context) error {
 func (s *Service) Sweep(ctx context.Context) error {
 	return s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q := accessdb.New(tx)
-		for _, f := range []func(context.Context) (int64, error){q.SweepFeed, q.SweepCeremonies, q.SweepCodes, q.SweepSessions} {
+		for _, f := range []func(context.Context) (int64, error){
+			q.SweepFeed, q.SweepCeremonies, q.SweepCodes, q.SweepSessions, q.SweepPersonFeed, q.SweepPersonCeremonies, q.SweepPersonCodes, q.SweepPersonSessions,
+		} {
 			if _, err := f(ctx); err != nil {
 				return err
 			}

@@ -24,7 +24,10 @@ const MaxStepUpSeconds = 900
 // caller cannot be authenticated before they have signed in, and the first operator has no credential before setup. The list is
 // closed: a new step is a change to the identity part and to this list together.
 func CeremonySteps() []string {
-	return []string{"setup_start", "setup_finish", "sign_in_start", "sign_in_finish"}
+	return []string{
+		"setup_start", "setup_finish", "sign_in_start", "sign_in_finish", "invitation_start", "invitation_finish",
+		"member_sign_in_start", "member_sign_in_finish", "member_recovery_start", "member_recovery_finish",
+	}
 }
 
 // cookieName is the grammar of a cookie the contract may name: the __Host- prefix, so the browser holds it to this origin, to a

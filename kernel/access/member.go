@@ -1,0 +1,606 @@
+package access
+
+import (
+	"context"
+	"errors"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
+)
+
+// personCeremony is what a person's ceremony is started with.
+type personCeremony struct {
+	kind                           string
+	session, org, invitation, code uuid.UUID
+	handle                         []byte
+}
+
+// personCeremonyRow is a person's ceremony that was taken: used once, by the browser or the session it is bound to.
+type personCeremonyRow struct {
+	id, org, invitation, code uuid.UUID
+	challenge, handle         []byte
+}
+
+// newPersonCeremony starts a person's ceremony in the caller's transaction and returns its id, its challenge and, for one bound
+// to a browser, the cookie's token.
+func (s *Service) newPersonCeremony(ctx context.Context, tx tenancy.Tx, c personCeremony) (uuid.UUID, []byte, string, error) {
+	id, secret, token, err := newToken()
+	if err != nil {
+		return uuid.Nil, nil, "", err
+	}
+	defer clear(secret)
+	challenge, err := newSecret(challengeBytes)
+	if err != nil {
+		return uuid.Nil, nil, "", err
+	}
+	p := accessdb.InsertPersonCeremonyParams{ID: id, Kind: c.kind, Challenge: challenge, ExpiresAt: s.clock.Now().Add(CeremonyLife)}
+	if c.session == uuid.Nil {
+		if p.BindingSealed, err = s.seal(ctx, tx, s.cols.personCeremony, id, verifier(purposeCeremony, secret)); err != nil {
+			return uuid.Nil, nil, "", err
+		}
+	} else {
+		p.SessionID, token = &c.session, ""
+	}
+	if c.handle != nil {
+		if p.HandleSealed, err = s.seal(ctx, tx, s.cols.personCeremonyHandle, id, c.handle); err != nil {
+			return uuid.Nil, nil, "", err
+		}
+	}
+	for _, v := range []struct {
+		id *uuid.UUID
+		to **uuid.UUID
+	}{{&c.org, &p.OrganizationID}, {&c.invitation, &p.InvitationID}, {&c.code, &p.CodeID}} {
+		if *v.id != uuid.Nil {
+			*v.to = v.id
+		}
+	}
+	return id, challenge, token, accessdb.New(tx).InsertPersonCeremony(ctx, p)
+}
+
+// takePersonCeremony finds the ceremony the browser's cookie (or the session) names, checks its binding, kind and time, and uses
+// it in a transaction of its own: whatever happens after, it is never used again. Any failure is errRefused.
+func (s *Service) takePersonCeremony(ctx context.Context, kind, cookie string, session uuid.UUID, ceremony ...uuid.UUID) (personCeremonyRow, error) {
+	var id uuid.UUID
+	var secret []byte
+	if cookie != "" {
+		var ok bool
+		if id, secret, ok = parseToken(cookie); !ok {
+			return personCeremonyRow{}, errRefused
+		}
+	} else if len(ceremony) == 1 {
+		id = ceremony[0]
+	}
+	var out personCeremonyRow
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		var terr error
+		out, terr = s.takeIn(ctx, tx, kind, id, cookie != "", secret, session)
+		return terr
+	})
+	if errors.Is(err, errUsed) {
+		return personCeremonyRow{}, errRefused
+	}
+	return out, err
+}
+
+// takeIn checks and uses a person's ceremony in the caller's transaction. A ceremony bound to a browser is checked against the
+// cookie's secret, one bound to a session against the session.
+func (s *Service) takeIn(ctx context.Context, tx tenancy.Tx, kind string, id uuid.UUID, byCookie bool, secret []byte, session uuid.UUID) (personCeremonyRow, error) {
+	q := accessdb.New(tx)
+	row, err := q.GetPersonCeremony(ctx, id)
+	if tenancy.IsNoRows(err) {
+		return personCeremonyRow{}, errRefused
+	}
+	if err != nil {
+		return personCeremonyRow{}, err
+	}
+	if err = s.bound(ctx, tx, row, byCookie, secret, session); err != nil {
+		return personCeremonyRow{}, err
+	}
+	now := s.clock.Now()
+	if n, uerr := q.UsePersonCeremony(ctx, accessdb.UsePersonCeremonyParams{ID: row.ID, Now: now}); uerr != nil || n != 1 {
+		return personCeremonyRow{}, errors.Join(errRefused, uerr)
+	}
+	if row.Kind != kind || !now.Before(row.ExpiresAt) {
+		return personCeremonyRow{}, errUsed
+	}
+	out := personCeremonyRow{id: row.ID, challenge: row.Challenge, org: valueOf(row.OrganizationID), invitation: valueOf(row.InvitationID), code: valueOf(row.CodeID)}
+	if !row.HandleSealed.IsZero() {
+		if out.handle, err = s.open(ctx, tx, s.cols.personCeremonyHandle, row.ID, row.HandleSealed); err != nil {
+			return personCeremonyRow{}, err
+		}
+	}
+	return out, nil
+}
+
+// bound checks that a ceremony is the one the browser's cookie or the caller's session holds.
+func (s *Service) bound(ctx context.Context, tx tenancy.Tx, row accessdb.GetPersonCeremonyRow, byCookie bool, secret []byte, session uuid.UUID) error {
+	if !byCookie {
+		if row.SessionID == nil || session == uuid.Nil || *row.SessionID != session {
+			return errRefused
+		}
+		return nil
+	}
+	if row.BindingSealed.IsZero() {
+		return errRefused
+	}
+	plain, err := s.open(ctx, tx, s.cols.personCeremony, row.ID, row.BindingSealed)
+	if err != nil {
+		return err
+	}
+	if !sameVerifier(verifier(purposeCeremony, secret), plain) {
+		return errRefused
+	}
+	return nil
+}
+
+func valueOf(id *uuid.UUID) uuid.UUID {
+	if id == nil {
+		return uuid.Nil
+	}
+	return *id
+}
+
+// IssuePersonRecoveryCode makes a code that lets the person who is the member of the Organization register a new passkey: the
+// way back for a person who lost every passkey on an installation with no other way to reach them. reason says why, in 1 to 200
+// characters. The issue is recorded in the installation's trail, as the system's; the code's use is recorded in the
+// Organization's ledger.
+func (s *Service) IssuePersonRecoveryCode(ctx context.Context, org, member uuid.UUID, reason string) (string, error) {
+	if n := utf8.RuneCountInString(reason); n < 1 || n > 200 || !utf8.ValidString(reason) {
+		return "", ErrReason
+	}
+	if err := s.Provision(ctx); err != nil {
+		return "", err
+	}
+	secret, text, err := newCode()
+	if err != nil {
+		return "", err
+	}
+	defer clear(secret)
+	id, err := newRowID()
+	if err != nil {
+		return "", err
+	}
+	now := s.clock.Now()
+	err = s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		q := accessdb.New(tx)
+		person, gerr := q.GetMember(ctx, accessdb.GetMemberParams{OrganizationID: org, MemberID: member})
+		if tenancy.IsNoRows(gerr) {
+			return nil, ErrNoMember
+		}
+		if gerr != nil {
+			return nil, gerr
+		}
+		sealed, serr := s.seal(ctx, tx, s.cols.personCode, id, verifier(purposePersonCode, secret))
+		if serr != nil {
+			return nil, serr
+		}
+		voided, verr := q.VoidLivePersonCodes(ctx, now)
+		if verr != nil {
+			return nil, verr
+		}
+		if ierr := q.InsertPersonCode(ctx, accessdb.InsertPersonCodeParams{ID: id, PersonID: person, OrganizationID: org, VerifierSealed: sealed, ExpiresAt: now.Add(CodeLife)}); ierr != nil {
+			return nil, ierr
+		}
+		return []directory.Entry{{Kind: KindCodeIssued, Facts: map[string]any{
+			"code": id.String(), "purpose": purposePersonRecall, "organization": org.String(), "member": member.String(), "reason": reason, "voided_live_code": voided > 0,
+		}}}, nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return text, nil
+}
+
+// StartMemberRecovery checks a person's recovery code and starts the registration of the person's new passkey, bound to the
+// browser. A try counts against its address and, when wrong, against the code, which it never voids.
+func (s *Service) StartMemberRecovery(ctx context.Context, address, typed string) (Started, error) {
+	if !s.codeTries.take(address, s.clock.Now()) {
+		s.refuse(ctx, "member_recovery_start")
+		return Started{}, errRefused
+	}
+	var out Started
+	var refusedErr error
+	err := s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		st, entries, refused, rerr := s.recoveryIn(ctx, tx, typed)
+		out, refusedErr = st, refused
+		return entries, rerr
+	})
+	if err == nil && refusedErr != nil {
+		err = refusedErr
+	}
+	if isRefusal(err) {
+		s.refuse(ctx, "member_recovery_start")
+	}
+	return out, err
+}
+
+// recoveryIn checks the live code of a person in the caller's transaction. A wrong one is counted and refused: the refusal comes
+// back apart from the error, with the entry that records it, so the count commits. A right one starts the registration.
+func (s *Service) recoveryIn(ctx context.Context, tx tenancy.Tx, typed string) (st Started, entries []directory.Entry, refused, err error) {
+	q := accessdb.New(tx)
+	row, err := q.GetLivePersonCode(ctx)
+	if tenancy.IsNoRows(err) {
+		return Started{}, nil, nil, errRefused
+	}
+	if err != nil {
+		return Started{}, nil, nil, err
+	}
+	now := s.clock.Now()
+	if int64(row.Attempts) >= triesAllowed(row.ExpiresAt.Add(-CodeLife), now) {
+		return Started{}, nil, nil, errRefused
+	}
+	plain, err := s.open(ctx, tx, s.cols.personCode, row.ID, row.VerifierSealed)
+	if err != nil {
+		return Started{}, nil, nil, err
+	}
+	secret, ok := parseCode(typed)
+	if !ok {
+		secret = make([]byte, codeBytes)
+	}
+	if !sameVerifier(verifier(purposePersonCode, secret), plain) || !ok {
+		if err = q.CountPersonCodeAttempt(ctx, row.ID); err != nil {
+			return Started{}, nil, nil, err
+		}
+		return Started{}, []directory.Entry{{Kind: KindCodeRefused, Facts: map[string]any{"code": row.ID.String(), "attempts": int64(row.Attempts) + 1}}}, errRefused, nil
+	}
+	if !now.Before(row.ExpiresAt) {
+		return Started{}, nil, nil, errRefused
+	}
+	handle, err := s.personHandle(ctx, tx, row.PersonID)
+	if err != nil {
+		return Started{}, nil, nil, err
+	}
+	id, challenge, cookie, err := s.newPersonCeremony(ctx, tx, personCeremony{kind: personRecover, org: row.OrganizationID, code: row.ID, handle: handle})
+	if err != nil {
+		return Started{}, nil, nil, err
+	}
+	o := s.creationOptions(challenge, handle, nil)
+	o.User.Name, o.User.DisplayName = "member", "Launchway member"
+	return Started{Ceremony: id, Cookie: cookie, Create: &o}, []directory.Entry{{Kind: KindCodeAccepted, Facts: map[string]any{"code": row.ID.String(), "purpose": purposePersonRecall}}}, nil, nil
+}
+
+// FinishMemberRecovery verifies the registration of a recovery the browser's cookie names and, in one transaction of the
+// Organization, uses the code, removes every passkey the person had, ends every session of the person (in any Organization),
+// stores the new passkey and starts a session of the member. The removal comes first: a sign-in in flight holds its passkey's
+// row, so the removal waits for it, and the end of the sessions then sees the session it started.
+func (s *Service) FinishMemberRecovery(ctx context.Context, cookie string, reg RegistrationJSON, old string) (string, error) {
+	c, err := s.takePersonCeremony(ctx, personRecover, cookie, uuid.Nil)
+	var token string
+	if err == nil {
+		token, err = s.recoverMember(ctx, c, reg, old)
+	}
+	if isRefusal(err) {
+		s.refuse(ctx, "member_recovery_finish")
+	}
+	return token, err
+}
+
+func (s *Service) recoverMember(ctx context.Context, c personCeremonyRow, reg RegistrationJSON, old string) (string, error) {
+	cred, err := s.verifyRegistration(c.challenge, reg)
+	if err != nil {
+		return "", err
+	}
+	var token string
+	err = s.inOrg(ctx, c.org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		member, st, entries, rerr := s.recoverIn(ctx, tx, c, cred, old)
+		token = st.token
+		return asMember(ctx, member, st.session), entries, rerr
+	})
+	return token, gone(err)
+}
+
+// recoverIn uses the code, removes the person's passkeys, ends their sessions, stores the new passkey and starts a session of the
+// member, in the transaction of the Organization.
+func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremonyRow, cred webauthn.Credential, old string) (uuid.UUID, personStarted, []entry.Entry, error) {
+	q := accessdb.New(tx)
+	now := s.clock.Now()
+	row, err := q.GetLivePersonCode(ctx)
+	if err != nil || row.ID != c.code {
+		return uuid.Nil, personStarted{}, nil, errors.Join(errRefused, err)
+	}
+	if n, uerr := q.UsePersonCode(ctx, accessdb.UsePersonCodeParams{ID: c.code, Now: now}); uerr != nil || n != 1 {
+		return uuid.Nil, personStarted{}, nil, errors.Join(errRefused, uerr)
+	}
+	person := row.PersonID
+	if _, err = q.LockPerson(ctx, person); err != nil {
+		return uuid.Nil, personStarted{}, nil, errors.Join(errRefused, err)
+	}
+	removed, err := q.DeletePersonKeys(ctx, person)
+	if err != nil {
+		return uuid.Nil, personStarted{}, nil, err
+	}
+	ended, err := s.endPersonSessions(ctx, tx, person, endRecovery)
+	if err != nil {
+		return uuid.Nil, personStarted{}, nil, err
+	}
+	added, err := addPersonPasskey(ctx, tx, person, cred)
+	if err != nil {
+		return uuid.Nil, personStarted{}, nil, err
+	}
+	member, err := memberOf(ctx, tx, person, c.org)
+	if err != nil {
+		return uuid.Nil, personStarted{}, nil, err
+	}
+	st, err := s.startPersonSession(ctx, tx, person, c.org, member, now, old)
+	if err != nil {
+		return uuid.Nil, personStarted{}, nil, err
+	}
+	recovered := entry.Entry{Kind: KindMemberRecovered, Target: memberRef(member), Facts: map[string]any{"passkeys_removed": int64(len(removed)), "sessions_ended": ended}}
+	return member, st, append([]entry.Entry{recovered, withTarget(added, memberRef(member))}, st.entries...), nil
+}
+
+// Member is the caller as a member of an Organization: who, in which Organization, in which session.
+type Member struct {
+	Person, Org, Member, Session uuid.UUID
+	AuthTime                     time.Time
+}
+
+// memberOfCall is the member a person's session makes the caller: read from the session (memory or database).
+func (s *Service) memberOfCall(ctx context.Context, session uuid.UUID) (Member, error) {
+	e, err := s.session(ctx, session, true)
+	if err != nil {
+		return Member{}, err
+	}
+	return Member{Person: e.operator, Org: e.org, Member: e.member, Session: session, AuthTime: e.authAt}, nil
+}
+
+// SignOutMember ends the caller's session.
+func (s *Service) SignOutMember(ctx context.Context, m Member) error {
+	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		if err := s.endPersonSession(ctx, tx, m.Person, m.Session, endSignedOut); err != nil {
+			return ctx, nil, err
+		}
+		return ctx, []entry.Entry{{Kind: KindMemberSessionEnded, Target: memberRef(m.Member), Facts: map[string]any{"session": m.Session, "reason": endSignedOut}}}, nil
+	})
+}
+
+// RevokeMemberSession ends a session of the caller in the same Organization, which may be the one it calls from. A session of
+// another person, or bound to another Organization, is ErrNotFound.
+func (s *Service) RevokeMemberSession(ctx context.Context, m Member, session uuid.UUID) error {
+	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		row, err := accessdb.New(tx).GetPersonSession(ctx, session)
+		if tenancy.IsNoRows(err) || err == nil && (row.PersonID != m.Person || row.OrganizationID != m.Org) {
+			return ctx, nil, ErrNotFound
+		}
+		if err != nil {
+			return ctx, nil, err
+		}
+		if err = s.endPersonSession(ctx, tx, m.Person, session, endRevoked); err != nil {
+			return ctx, nil, err
+		}
+		return ctx, []entry.Entry{{Kind: KindMemberSessionEnded, Target: memberRef(m.Member), Facts: map[string]any{"session": session, "reason": endRevoked}}}, nil
+	})
+}
+
+// MemberSessions lists the caller's sessions in the same Organization that have not ended, newest first.
+func (s *Service) MemberSessions(ctx context.Context, m Member) ([]SessionInfo, error) {
+	now := s.clock.Now()
+	var out []SessionInfo
+	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		rows, err := accessdb.New(tx).ListPersonSessions(ctx, accessdb.ListPersonSessionsParams{PersonID: m.Person, Now: now, IdleSince: now.Add(-SessionIdle - seenEvery)})
+		if err != nil {
+			return err
+		}
+		out = make([]SessionInfo, 0, len(rows))
+		for _, r := range rows {
+			if r.OrganizationID != m.Org {
+				continue
+			}
+			out = append(out, SessionInfo{ID: r.ID, Current: r.ID == m.Session, AuthenticatedAt: r.AuthenticatedAt, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, LastSeenAt: r.LastSeenAt})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// MemberPasskeys lists the passkeys of the caller's person.
+func (s *Service) MemberPasskeys(ctx context.Context, m Member) ([]PasskeyInfo, error) {
+	var out []PasskeyInfo
+	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		rows, err := accessdb.New(tx).ListPersonKeys(ctx, m.Person)
+		if err != nil {
+			return err
+		}
+		out = make([]PasskeyInfo, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, PasskeyInfo{ID: r.ID, Algorithm: int64(r.Algorithm), AAGUID: r.Aaguid, BackupEligible: r.IsBackupEligible, BackedUp: r.IsBackedUp, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// StartMemberStepUp starts a step-up of the caller's session: a passkey of the person, asked again.
+func (s *Service) StartMemberStepUp(ctx context.Context, m Member) (Started, error) {
+	var out Started
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		allow, err := accessdb.New(tx).ListPersonKeyIDs(ctx, m.Person)
+		if err != nil {
+			return err
+		}
+		id, challenge, _, err := s.newPersonCeremony(ctx, tx, personCeremony{kind: personStepUp, session: m.Session})
+		if err != nil {
+			return err
+		}
+		o := s.requestOptions(challenge, allow)
+		out = Started{Ceremony: id, Request: &o}
+		return nil
+	})
+	return out, err
+}
+
+// FinishMemberStepUp verifies the assertion of a step-up the caller's session started, ends that session and starts a new one
+// whose passkey assertion is now, and returns its token.
+func (s *Service) FinishMemberStepUp(ctx context.Context, m Member, ceremony uuid.UUID, a AssertionJSON) (string, error) {
+	c, err := s.takePersonCeremony(ctx, personStepUp, "", m.Session, ceremony)
+	if err != nil {
+		return "", err
+	}
+	var token string
+	err = s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		if _, aerr := s.assertPerson(ctx, tx, c.challenge, a, m.Person); aerr != nil {
+			return ctx, nil, aerr
+		}
+		if eerr := s.endPersonSession(ctx, tx, m.Person, m.Session, endRotated); eerr != nil {
+			return ctx, nil, eerr
+		}
+		st, serr := s.startPersonSession(ctx, tx, m.Person, m.Org, m.Member, s.clock.Now(), "")
+		if serr != nil {
+			return ctx, nil, serr
+		}
+		token = st.token
+		up := entry.Entry{Kind: KindMemberSteppedUp, Target: memberRef(m.Member), Facts: map[string]any{"session": st.session, "previous_session": m.Session}}
+		return asMember(ctx, m.Member, st.session), append([]entry.Entry{up}, st.entries...), nil
+	})
+	return token, err
+}
+
+// StartMemberPasskey starts the registration of another passkey of the caller's person.
+func (s *Service) StartMemberPasskey(ctx context.Context, m Member) (Started, error) {
+	var out Started
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		handle, err := s.personHandle(ctx, tx, m.Person)
+		if err != nil {
+			return err
+		}
+		exclude, err := accessdb.New(tx).ListPersonKeyIDs(ctx, m.Person)
+		if err != nil {
+			return err
+		}
+		id, challenge, _, err := s.newPersonCeremony(ctx, tx, personCeremony{kind: personAddPasskey, session: m.Session, handle: handle})
+		if err != nil {
+			return err
+		}
+		o := s.creationOptions(challenge, handle, exclude)
+		o.User.Name, o.User.DisplayName = "member", "Launchway member"
+		out = Started{Ceremony: id, Create: &o}
+		return nil
+	})
+	return out, err
+}
+
+// FinishMemberPasskey verifies the registration of a ceremony the caller's session started and stores the passkey.
+func (s *Service) FinishMemberPasskey(ctx context.Context, m Member, ceremony uuid.UUID, reg RegistrationJSON) error {
+	c, err := s.takePersonCeremony(ctx, personAddPasskey, "", m.Session, ceremony)
+	if err != nil {
+		return err
+	}
+	cred, err := s.verifyRegistration(c.challenge, reg)
+	if err != nil {
+		return err
+	}
+	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		added, aerr := addPersonPasskey(ctx, tx, m.Person, cred)
+		if aerr != nil {
+			return ctx, nil, aerr
+		}
+		added.Target = memberRef(m.Member)
+		return ctx, []entry.Entry{added}, nil
+	})
+}
+
+// RemoveMemberPasskey removes a passkey of the caller's person, never the last: removals of one person's passkeys run one after
+// the other, so two at once cannot leave none.
+func (s *Service) RemoveMemberPasskey(ctx context.Context, m Member, passkey uuid.UUID) error {
+	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		q := accessdb.New(tx)
+		if _, err := q.LockPerson(ctx, m.Person); tenancy.IsNoRows(err) {
+			return ctx, nil, ErrNotFound
+		} else if err != nil {
+			return ctx, nil, err
+		}
+		n, err := q.CountPersonKeys(ctx, m.Person)
+		if err != nil {
+			return ctx, nil, err
+		}
+		gone, err := q.DeletePersonKey(ctx, accessdb.DeletePersonKeyParams{ID: passkey, PersonID: m.Person})
+		switch {
+		case err != nil:
+			return ctx, nil, err
+		case gone != 1:
+			return ctx, nil, ErrNotFound
+		case n <= 1:
+			return ctx, nil, ErrLastPasskey
+		}
+		return ctx, []entry.Entry{{Kind: KindMemberPasskeyGone, Target: memberRef(m.Member), Facts: map[string]any{"remaining": n - 1}}}, nil
+	})
+}
+
+// MemberInfo is a member of an Organization as its members see it: no person, no passkey, no name.
+type MemberInfo struct {
+	ID       uuid.UUID
+	Role     string
+	State    string
+	Origin   string
+	JoinedAt time.Time
+}
+
+// ListMembers lists the members of the Organization the transaction is bound to, in id order after the id given, at most limit.
+func ListMembers(ctx context.Context, tx tenancy.Tx, org, after uuid.UUID, limit int32) ([]MemberInfo, error) {
+	rows, err := memberdb.New(tx).ListMembers(ctx, memberdb.ListMembersParams{OrgID: org, After: after, RowLimit: limit})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]MemberInfo, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, MemberInfo{ID: r.ID, Role: r.Role, State: r.State, Origin: r.Origin, JoinedAt: r.JoinedAt})
+	}
+	return out, nil
+}
+
+// ChangeRole gives a member of the Organization the transaction is bound to another role, in that transaction, and records it in
+// the Organization's ledger in the caller's name. Changes of roles in one Organization run one after the other, so the last Owner
+// is never given another role (ErrLastOwner). Every server drops what it knew of the member's rights through the feed. It says
+// whether anything changed.
+func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member uuid.UUID, role string) (bool, error) {
+	if role != RoleOwner && role != RoleViewer {
+		return false, ErrRole
+	}
+	if s.rec == nil {
+		return false, ErrConfig
+	}
+	org := scope.Organization().ID()
+	q := memberdb.New(tx)
+	owners, err := q.LockOwners(ctx, org)
+	if err != nil {
+		return false, err
+	}
+	row, err := q.GetMember(ctx, memberdb.GetMemberParams{OrgID: org, ID: member})
+	if tenancy.IsNoRows(err) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	if row.Role == role {
+		return false, nil
+	}
+	if row.Role == RoleOwner && len(owners) <= 1 {
+		return false, ErrLastOwner
+	}
+	if _, err = q.SetMemberRole(ctx, memberdb.SetMemberRoleParams{OrgID: org, ID: member, Role: role}); err != nil {
+		return false, err
+	}
+	if err = writeFeed(ctx, tx, accessdb.InsertPersonFeedRowParams{Kind: feedMember, OrganizationID: &org, MemberID: &member}); err != nil {
+		return false, err
+	}
+	s.cache.dropMember(memberKey{org: org, member: member})
+	return true, s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindMemberRoleChanged, Target: memberRef(member), Facts: map[string]any{"from": row.Role, "to": role}})
+}
+
+// Me is the caller's member: its id, role, Organization and when its session last proved a passkey.
+func (s *Service) Me(ctx context.Context, m Member) (MemberInfo, error) {
+	role, err := s.roleOf(ctx, m.Org, m.Member)
+	if err != nil {
+		return MemberInfo{}, err
+	}
+	return MemberInfo{ID: m.Member, Role: role, State: "active"}, nil
+}

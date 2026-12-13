@@ -17,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
@@ -89,6 +90,22 @@ type Config struct {
 	Polled func(err error)
 	// FallbackWait is how long a request waits for a place to read the database while the feed is stale (default 100 ms).
 	FallbackWait time.Duration
+	// Recorder writes the entries about members in an Organization's ledger; Organizations finds an Organization by its slug, for
+	// a member's sign-in. Without them nobody can be a member, and an Organization's routes refuse everyone.
+	Recorder      Recorder
+	Organizations Organizations
+	// Permissions is the contract's catalogue: the roles that hold each permission.
+	Permissions []contract.Permission
+}
+
+// Recorder writes an entry in an Organization's ledger, in its transaction (the records part).
+type Recorder interface {
+	Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e entry.Entry) error
+}
+
+// Organizations finds an Organization by its slug.
+type Organizations interface {
+	Organization(ctx context.Context, slug string) (tenancy.Organization, error)
 }
 
 // Service is the identity part of one server.
@@ -111,13 +128,19 @@ type Service struct {
 	// dummyVerifier is a session verifier no session has, sealed and compared when a request names a session that does not
 	// exist, so it costs what one that exists costs.
 	dummyVerifier []byte
-	// codeTries slows the tries of host codes address by address.
-	codeTries *addressTries
+	// codeTries slows the tries of host codes address by address, and inviteTries the tries of invitations.
+	codeTries   *addressTries
+	inviteTries *addressTries
+	rec         Recorder
+	orgs        Organizations
+	// holds says, for each role, the permissions it holds in an Organization.
+	holds map[string]map[string]bool
 }
 
 // columns are the sealed columns of the identity part.
 type columns struct {
-	session, code, ceremony, handle, ceremonyHandle crypt.Column
+	session, code, ceremony, handle, ceremonyHandle                                           crypt.Column
+	personSession, personCode, personCeremony, personHandle, personCeremonyHandle, invitation crypt.Column
 }
 
 // New makes the identity part.
@@ -137,6 +160,9 @@ func New(cfg Config) (*Service, error) {
 		{&cols.session, "kernel.sessions", "verifier_sealed"}, {&cols.code, "kernel.host_codes", "verifier_sealed"},
 		{&cols.ceremony, "kernel.ceremonies", "binding_sealed"}, {&cols.handle, "kernel.operators", "handle_sealed"},
 		{&cols.ceremonyHandle, "kernel.ceremonies", "handle_sealed"},
+		{&cols.personSession, "kernel.person_sessions", "verifier_sealed"}, {&cols.personCode, "kernel.person_codes", "verifier_sealed"},
+		{&cols.personCeremony, "kernel.person_ceremonies", "binding_sealed"}, {&cols.personHandle, "kernel.people", "handle_sealed"},
+		{&cols.personCeremonyHandle, "kernel.person_ceremonies", "handle_sealed"}, {&cols.invitation, "kernel.invitations", "verifier_sealed"},
 	} {
 		if *c.to, err = crypt.SealedColumn(c.table, c.column); err != nil {
 			return nil, errors.Join(ErrConfig, err)
@@ -149,7 +175,19 @@ func New(cfg Config) (*Service, error) {
 	s := &Service{
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
 		polled: cfg.Polled, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
-		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)),
+		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations,
+		holds: map[string]map[string]bool{},
+	}
+	for _, p := range cfg.Permissions {
+		if p.Held != contract.HeldInOrganization {
+			continue
+		}
+		for _, r := range p.Roles {
+			if s.holds[r] == nil {
+				s.holds[r] = map[string]bool{}
+			}
+			s.holds[r][p.Name] = true
+		}
 	}
 	s.refused.start = cfg.Clock.Now()
 	return s, nil
