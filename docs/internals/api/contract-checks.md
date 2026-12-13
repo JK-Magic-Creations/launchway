@@ -60,7 +60,7 @@ question: "How is the contract built, linted and compared with the last release?
 | `summary`, `description`, `tags` | A summary of at most 80 characters, a description of at least 20, at least one tag |
 | `class` | A declared class |
 | `scope` | `organization` has a `{organization}` path parameter and `x-launchway-auth: required`; `global` has none |
-| `auth` | `required` or `none` |
+| `auth` | `required` or `none`; an operation whose method is not safe is `required`, in an Organization or not |
 | `idempotency` | Only an unsafe Organization route; the header `Idempotency-Key` is declared exactly when the mode is not `none`; a `POST` or `PATCH` Organization route takes a key |
 | `concurrency` | `etag` needs a required `If-Match` header and the codes `precondition_failed` and `precondition_required` |
 | `path-param` | A required string with a pattern, an enum or a format, and a maximum length |

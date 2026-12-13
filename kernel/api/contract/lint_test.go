@@ -29,6 +29,7 @@ func lintMutations() []mutation {
 		{name: "an unknown scope", from: "x-launchway-scope: organization", to: "x-launchway-scope: everywhere", rule: "scope", count: 1},
 		{name: "an unknown authentication", from: "x-launchway-auth: required", to: "x-launchway-auth: maybe", rule: "auth", count: 1},
 		{name: "an organization route open to everyone", from: "x-launchway-auth: required", to: "x-launchway-auth: none", rule: "scope", count: 1},
+		{name: "a global route open to everyone that changes something", core: true, from: "  /v1/health:\n    get:", to: "  /v1/health:\n    post:", rule: "auth"},
 		{name: "an unknown idempotency", from: "x-launchway-idempotency: optional", to: "x-launchway-idempotency: sometimes", rule: "idempotency"},
 		{name: "a key that is taken and not declared", from: "        - $ref: \"#/components/parameters/IdempotencyKey\"\n", to: "", rule: "idempotency"},
 		{name: "a global route with a key", core: true, from: "x-launchway-idempotency: none", to: "x-launchway-idempotency: optional", rule: "idempotency", count: 1},

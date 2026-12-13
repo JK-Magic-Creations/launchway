@@ -27,7 +27,9 @@ func (p *pipe) newCall() *Call {
 		RequestID: p.rq.id, Principal: p.principal, Operation: p.rt.op, values: p.values,
 		codec: p.s.codec, clk: p.s.cfg.Clock, filter: filterOf(p.query), org: p.values["org"],
 	}
-	if p.rt.op.Scope == "global" && !p.rt.op.Safe() && p.s.cfg.Platform != nil {
+	// Only a caller the server authenticated is given the installation: the lint refuses a route that changes something and needs no
+	// authentication, and this holds even for one that slipped by.
+	if p.rt.op.Scope == "global" && !p.rt.op.Safe() && p.s.cfg.Platform != nil && p.principal.valid() {
 		kind := p.rt.globalKind
 		c.platform = func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 			return p.s.cfg.Platform.Work(ctx, kind, p.caller(), fn)

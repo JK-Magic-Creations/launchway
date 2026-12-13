@@ -140,6 +140,10 @@ func (l *linter) classification(id string, op Operation) {
 	if op.Auth != "required" && op.Auth != "none" {
 		l.add(id, "auth", "x-launchway-auth must be required or none")
 	}
+	if op.Auth == "none" && !op.Safe() {
+		// A caller no one authenticated may read what is public; it never changes anything, in an Organization or in the installation.
+		l.add(id, "auth", "a route that changes something needs authentication")
+	}
 	_, hasOrg := op.Param("path", "organization")
 	if op.Scope == "organization" && (!hasOrg || op.Auth != "required") {
 		l.add(id, "scope", "an organization route needs the path parameter {organization} and authentication")
