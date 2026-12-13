@@ -149,6 +149,50 @@ func (q *Queries) FindCreateKey(ctx context.Context, arg FindCreateKeyParams) ([
 	return items, nil
 }
 
+const getCellEntry = `-- name: GetCellEntry :one
+SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
+FROM kernel.cell_entries
+WHERE id = $1 AND txn_at >= $2::timestamptz AND txn_at < $3::timestamptz
+`
+
+type GetCellEntryParams struct {
+	ID      uuid.UUID
+	FromAt  time.Time
+	UntilAt time.Time
+}
+
+type GetCellEntryRow struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Topic        string
+	ActorKind    string
+	OperatorRef  *uuid.UUID
+	SubjectOrgID *uuid.UUID
+	Facts        string
+	EntrySum     []byte
+}
+
+// One entry of the installation's trail by its id, in the months the bounds on txn_at leave.
+func (q *Queries) GetCellEntry(ctx context.Context, arg GetCellEntryParams) (GetCellEntryRow, error) {
+	row := q.db.QueryRow(ctx, getCellEntry, arg.ID, arg.FromAt, arg.UntilAt)
+	var i GetCellEntryRow
+	err := row.Scan(
+		&i.ID,
+		&i.TxnAt,
+		&i.HappenedAt,
+		&i.Cell,
+		&i.Topic,
+		&i.ActorKind,
+		&i.OperatorRef,
+		&i.SubjectOrgID,
+		&i.Facts,
+		&i.EntrySum,
+	)
+	return i, err
+}
+
 const getOrganizationByID = `-- name: GetOrganizationByID :one
 SELECT id, slug, state, previous_state, home_cell, created_at, updated_at, erasers FROM kernel.organizations WHERE id = $1
 `
@@ -355,6 +399,83 @@ func (q *Queries) ListCellEntries(ctx context.Context, arg ListCellEntriesParams
 	items := []ListCellEntriesRow{}
 	for rows.Next() {
 		var i ListCellEntriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TxnAt,
+			&i.HappenedAt,
+			&i.Cell,
+			&i.Topic,
+			&i.ActorKind,
+			&i.OperatorRef,
+			&i.SubjectOrgID,
+			&i.Facts,
+			&i.EntrySum,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCellEntriesNewest = `-- name: ListCellEntriesNewest :many
+SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
+FROM kernel.cell_entries
+WHERE id < $1::uuid AND id >= $2::uuid AND txn_at >= $3::timestamptz AND txn_at < $4::timestamptz
+  AND ($5::text = '' OR topic = $5::text)
+  AND ($6::uuid IS NULL OR subject_org_id = $6::uuid)
+  AND ($7::uuid IS NULL OR operator_ref = $7::uuid)
+ORDER BY id DESC
+LIMIT $8::int
+`
+
+type ListCellEntriesNewestParams struct {
+	BeforeID     uuid.UUID
+	EdgeID       uuid.UUID
+	FromAt       time.Time
+	UntilAt      time.Time
+	Topic        string
+	SubjectOrgID *uuid.UUID
+	OperatorRef  *uuid.UUID
+	PageSize     int32
+}
+
+type ListCellEntriesNewestRow struct {
+	ID           uuid.UUID
+	TxnAt        time.Time
+	HappenedAt   time.Time
+	Cell         string
+	Topic        string
+	ActorKind    string
+	OperatorRef  *uuid.UUID
+	SubjectOrgID *uuid.UUID
+	Facts        string
+	EntrySum     []byte
+}
+
+// The installation's trail, newest first, from just below before_id down to edge_id, with the filters that are given (an empty
+// kind, or a missing Organization or operator, filters nothing).
+func (q *Queries) ListCellEntriesNewest(ctx context.Context, arg ListCellEntriesNewestParams) ([]ListCellEntriesNewestRow, error) {
+	rows, err := q.db.Query(ctx, listCellEntriesNewest,
+		arg.BeforeID,
+		arg.EdgeID,
+		arg.FromAt,
+		arg.UntilAt,
+		arg.Topic,
+		arg.SubjectOrgID,
+		arg.OperatorRef,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCellEntriesNewestRow{}
+	for rows.Next() {
+		var i ListCellEntriesNewestRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.TxnAt,
@@ -618,6 +739,43 @@ func (q *Queries) ReservedSlugs(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const scanCellEdge = `-- name: ScanCellEdge :one
+SELECT coalesce((array_agg(s.id ORDER BY s.id))[1], '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS edge_id, count(*)::int AS scanned
+FROM (
+    SELECT c.id FROM kernel.cell_entries c
+    WHERE c.id < $1::uuid AND c.txn_at >= $2::timestamptz AND c.txn_at < $3::timestamptz
+    ORDER BY c.id DESC
+    LIMIT $4::int
+) s
+`
+
+type ScanCellEdgeParams struct {
+	BeforeID uuid.UUID
+	FromAt   time.Time
+	UntilAt  time.Time
+	ScanSize int32
+}
+
+type ScanCellEdgeRow struct {
+	EdgeID  uuid.UUID
+	Scanned int32
+}
+
+// How far down the installation's trail one page may look: the lowest id of the next scan_size entries below before_id in the
+// window, and how many there are (fewer than scan_size means the window ends there). No index leads with a filter of the trail
+// (it is small: the installation's own work), so a page is bounded by this count, not by how rare its filter is. It reads the key.
+func (q *Queries) ScanCellEdge(ctx context.Context, arg ScanCellEdgeParams) (ScanCellEdgeRow, error) {
+	row := q.db.QueryRow(ctx, scanCellEdge,
+		arg.BeforeID,
+		arg.FromAt,
+		arg.UntilAt,
+		arg.ScanSize,
+	)
+	var i ScanCellEdgeRow
+	err := row.Scan(&i.EdgeID, &i.Scanned)
+	return i, err
 }
 
 const transitionOrganization = `-- name: TransitionOrganization :one

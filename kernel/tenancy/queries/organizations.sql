@@ -133,3 +133,33 @@ FROM kernel.cell_entries WHERE id > @after_id::uuid ORDER BY id LIMIT @page_size
 -- Marks the transaction as housekeeping, which records nothing: the database then refuses any change that must be recorded
 -- (kernel.refuse_unrecorded).
 SELECT set_config('launchway.housekeep', 'on', true);
+
+-- name: ScanCellEdge :one
+-- How far down the installation's trail one page may look: the lowest id of the next scan_size entries below before_id in the
+-- window, and how many there are (fewer than scan_size means the window ends there). No index leads with a filter of the trail
+-- (it is small: the installation's own work), so a page is bounded by this count, not by how rare its filter is. It reads the key.
+SELECT coalesce((array_agg(s.id ORDER BY s.id))[1], '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS edge_id, count(*)::int AS scanned
+FROM (
+    SELECT c.id FROM kernel.cell_entries c
+    WHERE c.id < @before_id::uuid AND c.txn_at >= @from_at::timestamptz AND c.txn_at < @until_at::timestamptz
+    ORDER BY c.id DESC
+    LIMIT @scan_size::int
+) s;
+
+-- name: ListCellEntriesNewest :many
+-- The installation's trail, newest first, from just below before_id down to edge_id, with the filters that are given (an empty
+-- kind, or a missing Organization or operator, filters nothing).
+SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
+FROM kernel.cell_entries
+WHERE id < @before_id::uuid AND id >= @edge_id::uuid AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz
+  AND (@topic::text = '' OR topic = @topic::text)
+  AND (sqlc.narg('subject_org_id')::uuid IS NULL OR subject_org_id = sqlc.narg('subject_org_id')::uuid)
+  AND (sqlc.narg('operator_ref')::uuid IS NULL OR operator_ref = sqlc.narg('operator_ref')::uuid)
+ORDER BY id DESC
+LIMIT @page_size::int;
+
+-- name: GetCellEntry :one
+-- One entry of the installation's trail by its id, in the months the bounds on txn_at leave.
+SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
+FROM kernel.cell_entries
+WHERE id = @id AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz;

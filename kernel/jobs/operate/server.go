@@ -23,6 +23,11 @@ import (
 // bookkeeping that runs over and over and goes through admin.Housekeep, which records nothing.
 const reasonRegister = "jobs.register_schedules"
 
+// TrailKinds are the kinds of entry the job queue writes to the installation's trail.
+func TrailKinds() []tenancy.TrailKind {
+	return []tenancy.TrailKind{{Kind: reasonRegister, Explain: "A server registered the schedules of the installation's jobs."}}
+}
+
 // scheduleRunLimit is the least time a run of a schedule is taken to be going on (three periods, if that is more): a run that
 // outlives it is taken to be lost, and the schedule fires again.
 const scheduleRunLimit = time.Minute

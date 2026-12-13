@@ -7,7 +7,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/canon"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/internal/tenancydb"
 )
 
@@ -136,17 +135,9 @@ func (c *Cell) Trail(ctx context.Context, after uuid.UUID, n int32) ([]TrailEntr
 	}
 	out := make([]TrailEntry, 0, len(rows))
 	for _, r := range rows {
-		e := TrailEntry{ID: r.ID, TxnAt: r.TxnAt, At: r.HappenedAt, Cell: r.Cell, Kind: r.Topic, ActorKind: r.ActorKind, Sum: r.EntrySum}
-		facts, ferr := canon.FromJSON([]byte(r.Facts))
-		if ferr != nil {
-			return nil, ferr
-		}
-		e.Facts = facts
-		if r.OperatorRef != nil {
-			e.OperatorRef = *r.OperatorRef
-		}
-		if r.SubjectOrgID != nil {
-			e.SubjectOrg = *r.SubjectOrgID
+		e, terr := trailEntryOf(r)
+		if terr != nil {
+			return nil, terr
 		}
 		out = append(out, e)
 	}

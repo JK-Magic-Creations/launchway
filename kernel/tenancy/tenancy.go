@@ -46,6 +46,7 @@ package tenancy
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -55,6 +56,32 @@ import (
 // Organization is a verified Organization of one cell, as a module sees it: a name, a slug, a state and an id. A module
 // cannot make one; it receives the Scope of the Organization it works for.
 type Organization = core.Organization
+
+// TrailEntry is one entry of the installation's trail as it is read back.
+type TrailEntry = core.TrailEntry
+
+// TrailQuery asks for one page of the installation's trail, newest first; TrailPage is the page.
+type TrailQuery = core.TrailQuery
+
+// TrailPage is one page of the installation's trail.
+type TrailPage = core.TrailPage
+
+// TrailKind is a kind of entry of the installation's trail and the sentence that explains it.
+type TrailKind = core.TrailKind
+
+// TrailKinds are the kinds of entry the tenancy part writes to the installation's trail.
+func TrailKinds() []TrailKind { return core.TrailKinds() }
+
+// TrailScanSize is the most entries of the installation's trail one page looks at.
+const TrailScanSize = core.TrailScanSize
+
+// InstallationTrail reads the installation's trail for an operator. A Cell is one (kernel/tenancy/admin); the server's wiring
+// hands it to the part that serves the reads, which cannot name a Cell. Every read is recorded in the trail itself, in the
+// operator's name, and refused to any other actor (ErrNotOperator).
+type InstallationTrail interface {
+	ReadTrail(ctx context.Context, q TrailQuery) (TrailPage, error)
+	TrailEntryByID(ctx context.Context, id uuid.UUID, from, until time.Time) (TrailEntry, error)
+}
 
 // CellEntry is one record of the installation's own work, kept in its own trail and not in any Organization's ledger.
 type CellEntry = core.CellEntry
@@ -207,6 +234,11 @@ const (
 	ErrInvalidLimit      = core.ErrInvalidLimit
 	ErrNested            = core.ErrNested
 	ErrDeletionRefused   = core.ErrDeletionRefused
+	// ErrNotOperator is a read of the installation's trail, or other work on the installation, asked for by an actor that is not
+	// an operator (or, for work, the system).
+	ErrNotOperator = core.ErrNotOperator
+	// ErrInvalidTrailQuery is a read of the installation's trail with no window or a page size out of bounds.
+	ErrInvalidTrailQuery = core.ErrInvalidTrailQuery
 )
 
 // IsBusy reports whether the work was refused for want of a connection or a lock, or because the caller's context ended:
