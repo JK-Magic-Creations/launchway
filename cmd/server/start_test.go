@@ -71,7 +71,7 @@ func TestTheCheckNamesTheMigrationsAheadOfTheBuildAndPasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"probe/0001_", "probe/0002_add_note", "ok database", "ok erase-database", "ok schema", "ok key-service", "ok blob-stores", "ledger: months ahead end ", "ok listen", "operators: none yet: run server setup-code"} {
+	for _, want := range []string{"probe/0001_", "probe/0002_add_note", "ok database", "ok erase-database", "ok schema", "ok key-service", "ok blob-stores", "ledger: months ahead end ", "ok listen", "operators: none yet: run server setup-code", "ledger notices: 0 waiting, oldest 0s, 0 parked, warn false"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the check does not say %q:\n%s", want, out)
 		}

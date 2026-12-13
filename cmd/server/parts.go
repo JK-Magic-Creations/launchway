@@ -193,6 +193,8 @@ func report(ctx context.Context, out io.Writer, state data.SchemaState, p *parts
 	lines := []string{"schema: " + state.String()}
 	line, failed := operatorsLine(ctx, p.access)
 	lines = append(lines, line)
+	line, err := noticesLine(ctx, p.access)
+	lines, failed = append(lines, line), errors.Join(failed, err)
 	switch h, err := p.rec.CheckHorizon(ctx); {
 	case err == nil || errors.Is(err, records.ErrHorizon):
 		lines = append(lines, fmt.Sprintf("ledger: months ahead end %s (%s), warn %t", h.End.UTC().Format(time.DateOnly), h.Table, h.Warn))

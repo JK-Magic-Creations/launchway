@@ -95,3 +95,14 @@ func operatorsLine(ctx context.Context, ids *access.Service) (string, error) {
 		return "operators: none yet: run server setup-code on the host and register the first passkey", nil
 	}
 }
+
+// noticesLine is the line of -check about the notices for the ledgers of Organizations not yet delivered: how many wait, how long
+// the oldest has waited, and how many are parked. warn is true when one is parked or late; it is for the operator to look at, and
+// does not fail the check, so a server that brings the fix can still start.
+func noticesLine(ctx context.Context, ids *access.Service) (string, error) {
+	b, err := ids.Notices(ctx)
+	if err != nil {
+		return "FAILED ledger notices", fmt.Errorf("ledger notices: %w", err)
+	}
+	return fmt.Sprintf("ledger notices: %d waiting, oldest %s, %d parked, warn %t", b.Waiting, b.Oldest, b.Parked, b.Late || b.Parked > 0), nil
+}
