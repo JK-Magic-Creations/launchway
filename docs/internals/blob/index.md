@@ -36,7 +36,7 @@ question: "How do the upload, the sealing, the sweep and the erasure of blob sto
 ### The deletion participant
 
 1. `Refuse(ctx, scope)` runs `AnyActiveHold` through `tx` read-only. A count above zero returns `tenancy.Refused(ErrOrganizationHeld)`.
-2. `Erase(ctx, e)` calls `erase`: `noteErasureBegun` runs `MarkErasing` (it changes a row only the first time); `reportOverdueErasure` reads `ErasureDue` (when the erasure began and its deadline) and `erasedIn`, logs a warning when the deadline has passed and bytes are left, and says whether the erasure fence has passed since the erasure began (an Organization with no quota row never had a session, so it has no fence); then up to `eraseRounds` (20) calls of `eraseBatchOnce`.
+2. `Erase(ctx, e)` calls `erase`: `noteErasureBegun` runs `MarkErasing` (it changes a row only the first time); `reportOverdueErasure` reads `ErasureDue` (the deadline, and whether the fence and the deadline have passed, both compared with the database's `now()` in that statement; `MarkErasing` wrote the start with it too) and `erasedIn`, logs a warning when the deadline has passed and bytes are left, and says whether the erasure fence has passed since the erasure began (an Organization with no quota row never had a session, so it has no fence); then up to `eraseRounds` (20) calls of `eraseBatchOnce`.
 3. `eraseBatchOnce` reads up to `eraseBatch` (50) sessions through `NextSessions`; when there are none, up to 50 objects through `NextObjects`. A session is ended by `cleanStore` (abort the upload, delete the key), `DeleteSessionParts` and `EraseSession`. An object is erased by deleting its key at its store, then `DeleteRefsOfObject`, `DeleteHoldsOfObject` and `EraseObject`, in one transaction through `e.InOrg`. When no session and no object is left, `erasePrefixes` deletes one page of keys, aborts one page of uploads and, at a store that keeps temporary files (`store.TemporaryRemover`, the filesystem), removes one page of them, under `<organization id>/` at every store that can list.
 4. `erase` returns done when a batch finds nothing and the fence had passed before that batch began: the pass that found nothing was made after every write that began before the deletion could have landed. Before the fence it returns not done, and the sweep says it waits for `blob`. No step opens a sealed byte or asks the key service.
 
@@ -115,7 +115,7 @@ Every statement of `queries/blob.sql` is served by an index starting with `org_i
 | Chunk size | 64 KiB | `ChunkSize` in `layout.go` |
 | Key commitment | 32 bytes | `crypt.ObjectCommitLen` |
 | Erase batch, rounds | 50, 20 | `eraseBatch`, `eraseRounds` in `erase.go` |
-| Margin of the erasure fence | 1 minute | `fenceMargin` in `config.go` |
+| Margin of the erasure fence | 7 minutes: `MaxStoreSkew` (a tenth of `MaxGrantTTL`, the store clock skew the self-check accepts) and `serverSkew` (1 minute) | `fenceMargin` in `config.go` |
 | Verify batch | 5 | `verifyBatch` in `lifecycle.go` |
 | Collect batch | 100 | `collectBatch` in `jobs.go` |
 | Reconcile page | 200 keys | `reconcilePage` in `reconcile.go` |
@@ -137,7 +137,7 @@ Every statement of `queries/blob.sql` is served by an index starting with `org_i
 |---|---|---|
 | `deletion_participant_test.go` | The sweep waits for blob, holds refuse, a hold and a deletion in either order. | Integration against PostgreSQL |
 | `erasure_test.go` | Keys first, bytes before rows, the prefix emptied, a store that fails, a cell that does not list the part. | Integration |
-| `inflight_test.go` | A store write that lands after the first empty listing is erased after the fence; a crash's temporary file is erased; a signed URL used after the erasure began is refused. | Integration |
+| `inflight_test.go` | A store write that lands after the first empty listing is erased after the fence; a crash's temporary file is erased; a signed URL used after the erasure began is refused; a server whose clock is ahead does not end the erasure before the fence; `New` refuses an erasure deadline not past the fence. | Integration |
 | `policy_test.go` | Lifetimes, undo, last use, verification, scope, holds, dedicated store, sealing. | Integration |
 | `crossorg_test.go` | The wall, and one ledger entry for each change, in the Organization that made it. | Integration |
 | `concurrency_test.go` | Syncs in parallel, slices, recheck, reconciliation by listing. | Integration |

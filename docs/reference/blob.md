@@ -35,7 +35,7 @@ An Organization changes the lifetime and the undo window of one kind with `Place
 |---|---|---|
 | `CompletePerGiB` | 30 seconds for each GiB of an object, added to `StoreTimeout` for its completion | `DefaultCompletePerGiB` in `kernel/blob/config.go` |
 | `ErasureDeadline` | 30 days; must exceed the erasure fence | `DefaultErasureDeadline` in `kernel/blob/config.go` |
-| Erasure fence | 8 hours 34 minutes: the longer of `MaxGrantTTL` plus `PartTimeout` and the completion of a `MaxObjectSize` object, and one minute; not set, derived | `Service.ErasureFence` in `kernel/blob/service.go` |
+| Erasure fence | 8 hours 40 minutes: the longer of `MaxGrantTTL` plus `PartTimeout` and the completion of a `MaxObjectSize` object, and seven minutes for the clocks (`MaxStoreSkew` and one minute); not set, derived; judged by the database's clock | `Service.ErasureFence` in `kernel/blob/service.go` |
 | `GrantTTL` | 5 minutes, at most 1 hour | `DefaultGrantTTL`, `MaxGrantTTL` in `kernel/blob/config.go` |
 | `MaxBufferedBytes` | 256 MiB | `DefaultMaxBufferedBytes` in `kernel/blob/config.go` |
 | `MaxHostedPartSize` | 16 MiB | `DefaultMaxHostedPartSize` in `kernel/blob/config.go` |
