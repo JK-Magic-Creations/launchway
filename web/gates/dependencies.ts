@@ -5,7 +5,7 @@
 //    sha512 integrity hash: no link, no Git or file source. npm checks the hash on every install, and no install runs a script.
 //  - Every package, for development or not, carries a license that quality/rules.json lists (the list the Go gate uses).
 // It needs no network. The advisories are web-audit's.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fixture, gate, rulesPath, webRoot } from "./lib.ts";
 
@@ -98,10 +98,29 @@ function entryFindings(key: string, p: LockEntry): string[] {
   return out;
 }
 
+// installedFindings compares the license each installed package states in its own package.json with the one the lock file
+// records, so that a hand-edited lock cannot name a license the package does not carry. A package installed at another version
+// than the lock names (an install older than the lock) is not compared: the lock is judged before anything is installed from it.
+function installedFindings(dir: string, lock: Lock): string[] {
+  const out: string[] = [];
+  for (const [key, p] of Object.entries(lock.packages ?? {})) {
+    const manifest = path.join(dir, key, "package.json");
+    if (key === "" || !existsSync(manifest)) {
+      continue;
+    }
+    const own = JSON.parse(readFileSync(manifest, "utf8")) as { version?: string; license?: unknown };
+    const license = typeof own.license === "string" ? own.license : JSON.stringify(own.license ?? null);
+    if (own.version === p.version && license !== p.license) {
+      out.push(`${key}: the package says its license is ${license}, the lock file says ${p.license ?? "(none)"}`);
+    }
+  }
+  return out;
+}
+
 function findings(dir: string): string[] {
   const m = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as Manifest;
   const lock = JSON.parse(readFileSync(path.join(dir, "package-lock.json"), "utf8")) as Lock;
-  return [...manifestFindings(m), ...lockFindings(m, lock)];
+  return [...manifestFindings(m), ...lockFindings(m, lock), ...installedFindings(dir, lock)];
 }
 
 await gate(
@@ -126,6 +145,11 @@ await gate(
       name: "a package without an integrity hash",
       findings: () => findings(fixture("dependencies/integrity")),
       want: /no sha512 integrity hash/,
+    },
+    {
+      name: "a lock file that names another license than the package",
+      findings: () => findings(fixture("dependencies/license-differs")),
+      want: /the package says its license is GPL-3.0-only, the lock file says MIT/,
     },
     { name: "a clean lock file", findings: () => findings(fixture("dependencies/clean")), want: null },
   ],

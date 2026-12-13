@@ -232,25 +232,18 @@ steps:
   web:
     description: The web application's format, lint, types, unused code, unit tests and coverage, bundle, dependencies and advisories
     container: node
-    cache:
-      - name: web
-        paths: [bin/tools/web]
-        key: { files: [web/package.json, web/package-lock.json], text: node-26.15.0 }
-        fallback: none
+    # No cache: what the gates run with is installed from the lock file in the step, after the lock is judged, so that no run of
+    # the change's code can write what a later run restores.
     run: |
       make web-format web-lint web-types web-unused web-test web-build web-dependencies web-audit
     resources: { cpu: 2, memory: 3Gi, memory_limit: 6Gi }
     timeout: 20m
 
+  # The gates that need a browser (BROWSER_GATES in the Makefile): not in the judge's list, whose image has no browser, and
+  # blocking all the same; tools/archtest requires this step and that the tests wait for it.
   web-browser:
     description: The built web application in a browser, against the contract's examples, in four views
     container: playwright
-    cache:
-      - name: web
-        paths: [bin/tools/web]
-        key: { files: [web/package.json, web/package-lock.json], text: node-26.15.0 }
-        fallback: none
-        save: never
     # The browser image has no make: the step runs the gate's script, which is all its make target does.
     run: |
       sh scripts/web/gate.sh e2e
