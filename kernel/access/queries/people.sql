@@ -208,10 +208,10 @@ WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.organization_id =
 SELECT count(*) FROM kernel.person_sessions WHERE organization_id = @organization_id AND ended_at IS NULL;
 
 -- name: ListPersonSessions :many
--- The sessions of a person that have not ended or expired, newest first: at most 100.
-SELECT id, organization_id, authenticated_at, created_at, expires_at, last_seen_at
+-- The sessions of a person bound to an Organization that have not ended or expired, newest first: at most 100.
+SELECT id, authenticated_at, created_at, expires_at, last_seen_at
 FROM kernel.person_sessions
-WHERE person_id = @person_id AND ended_at IS NULL AND expires_at > @now AND last_seen_at > @idle_since
+WHERE person_id = @person_id AND organization_id = @organization_id AND ended_at IS NULL AND expires_at > @now AND last_seen_at > @idle_since
 ORDER BY created_at DESC, id
 LIMIT 100;
 

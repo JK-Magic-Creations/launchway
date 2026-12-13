@@ -1098,3 +1098,32 @@ func TestAMemberSignInNeedsAGrowingCounter(t *testing.T) {
 		t.Errorf("a counter that went back: %d", r.status)
 	}
 }
+
+// A member lists the sessions of their person in their Organization, however many the person holds in another.
+func TestAMemberSeesTheirSessionsWhateverTheyHoldElsewhere(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	scope, owner, p := s.owner("acme", a)
+	_, me := s.memberMe(owner)
+	person, err := s.svc.PersonOf(t.Context(), scope.Organization().ID(), me.Member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beta := s.org("beta")
+	if _, err = s.svc.JoinForTest(t.Context(), person, beta.Organization().ID(), access.RoleViewer); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 101 {
+		w.clk.Advance(time.Second) // each newer than the one in acme
+		if r := s.memberSignIn(newBrowser(fmt.Sprintf("198.51.100.%d", i+1)), "beta", a, p); r.status != 204 {
+			t.Fatalf("a sign-in to beta: %d %s", r.status, r.body)
+		}
+	}
+	var list struct {
+		Sessions []access.SessionInfo `json:"sessions"`
+	}
+	if r := s.do(owner, "GET", "/v1/access/member/sessions", nil); r.status != 200 || json.Unmarshal(r.body, &list) != nil || len(list.Sessions) != 1 || !list.Sessions[0].Current {
+		t.Errorf("the sessions in acme: %+v", list.Sessions)
+	}
+}

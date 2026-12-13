@@ -851,31 +851,36 @@ func (q *Queries) ListPersonMemberships(ctx context.Context, personID uuid.UUID)
 }
 
 const listPersonSessions = `-- name: ListPersonSessions :many
-SELECT id, organization_id, authenticated_at, created_at, expires_at, last_seen_at
+SELECT id, authenticated_at, created_at, expires_at, last_seen_at
 FROM kernel.person_sessions
-WHERE person_id = $1 AND ended_at IS NULL AND expires_at > $2 AND last_seen_at > $3
+WHERE person_id = $1 AND organization_id = $2 AND ended_at IS NULL AND expires_at > $3 AND last_seen_at > $4
 ORDER BY created_at DESC, id
 LIMIT 100
 `
 
 type ListPersonSessionsParams struct {
-	PersonID  uuid.UUID
-	Now       time.Time
-	IdleSince time.Time
+	PersonID       uuid.UUID
+	OrganizationID uuid.UUID
+	Now            time.Time
+	IdleSince      time.Time
 }
 
 type ListPersonSessionsRow struct {
 	ID              uuid.UUID
-	OrganizationID  uuid.UUID
 	AuthenticatedAt time.Time
 	CreatedAt       time.Time
 	ExpiresAt       time.Time
 	LastSeenAt      time.Time
 }
 
-// The sessions of a person that have not ended or expired, newest first: at most 100.
+// The sessions of a person bound to an Organization that have not ended or expired, newest first: at most 100.
 func (q *Queries) ListPersonSessions(ctx context.Context, arg ListPersonSessionsParams) ([]ListPersonSessionsRow, error) {
-	rows, err := q.db.Query(ctx, listPersonSessions, arg.PersonID, arg.Now, arg.IdleSince)
+	rows, err := q.db.Query(ctx, listPersonSessions,
+		arg.PersonID,
+		arg.OrganizationID,
+		arg.Now,
+		arg.IdleSince,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -885,7 +890,6 @@ func (q *Queries) ListPersonSessions(ctx context.Context, arg ListPersonSessions
 		var i ListPersonSessionsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.OrganizationID,
 			&i.AuthenticatedAt,
 			&i.CreatedAt,
 			&i.ExpiresAt,

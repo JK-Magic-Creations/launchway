@@ -437,15 +437,14 @@ func (s *Service) MemberSessions(ctx context.Context, m Member) ([]SessionInfo, 
 	now := s.clock.Now()
 	var out []SessionInfo
 	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
-		rows, err := accessdb.New(tx).ListPersonSessions(ctx, accessdb.ListPersonSessionsParams{PersonID: m.Person, Now: now, IdleSince: now.Add(-SessionIdle - seenEvery)})
+		rows, err := accessdb.New(tx).ListPersonSessions(ctx, accessdb.ListPersonSessionsParams{
+			PersonID: m.Person, OrganizationID: m.Org, Now: now, IdleSince: now.Add(-SessionIdle - seenEvery),
+		})
 		if err != nil {
 			return err
 		}
 		out = make([]SessionInfo, 0, len(rows))
 		for _, r := range rows {
-			if r.OrganizationID != m.Org {
-				continue
-			}
 			out = append(out, SessionInfo{ID: r.ID, Current: r.ID == m.Session, AuthenticatedAt: r.AuthenticatedAt, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, LastSeenAt: r.LastSeenAt})
 		}
 		return nil
