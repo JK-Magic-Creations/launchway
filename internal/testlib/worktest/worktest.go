@@ -77,7 +77,7 @@ func (w Units) Do(ctx context.Context, scope tenancy.Scope, readOnly bool, fn fu
 	if _, ok := entry.ActorFrom(ctx); !ok {
 		ctx = actortest.Job(ctx, w.Module+".test", uuid.New()) // no one asked: the system acts, as for a job
 	}
-	return in(ctx, scope, tenancy.Options{ReadOnly: readOnly}, func(ctx context.Context, tx tenancy.Tx) error {
+	return in(ctx, scope, w.Checker.Unit(tenancy.Options{ReadOnly: readOnly}), func(ctx context.Context, tx tenancy.Tx) error {
 		uctx, u, end, err := work.Begin(ctx, work.Start{
 			Scope: scope, Tx: tx, Module: w.Module, ReadOnly: readOnly, Recorder: w.Recorder, Checker: w.Checker, Clock: clk,
 		})

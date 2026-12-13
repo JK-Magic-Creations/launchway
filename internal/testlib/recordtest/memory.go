@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -50,7 +51,8 @@ func (m *MemoryRecorder) FailWith(err error) {
 	m.mu.Unlock()
 }
 
-// Record checks the entry and keeps it with its transaction.
+// Record checks the entry and keeps it with its transaction, and marks the transaction as the row of a real entry does (an entry
+// that ends a call aside, as for the real one): the database refuses at commit a transaction that wrote and recorded nothing.
 func (m *MemoryRecorder) Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e entry.Entry) error {
 	if err := m.failed(); err != nil {
 		return err
@@ -61,6 +63,11 @@ func (m *MemoryRecorder) Record(ctx context.Context, tx tenancy.Tx, scope tenanc
 	row, err := m.maker.Row(ctx, scope.Organization().ID(), e)
 	if err != nil {
 		return err
+	}
+	if e.Kind != entry.CallKind {
+		if err := fixturedb.New(tx).MarkRecorded(ctx); err != nil {
+			return err
+		}
 	}
 	m.mu.Lock()
 	m.pending[tx] = append(m.pending[tx], row)

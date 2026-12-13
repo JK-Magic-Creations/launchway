@@ -162,3 +162,35 @@ func TestAnUnrecordedChangeNamesItsTables(t *testing.T) {
 		t.Errorf("an unrecorded change: %v", err)
 	}
 }
+
+// writer is a module's part in deletion that writes a row, not only deletes, through its erasure's door.
+type writer struct{}
+
+func (writer) Refuse(context.Context, *work.Unit) error { return nil }
+
+func (writer) Erase(ctx context.Context, e *work.Erasure) (bool, error) {
+	err := e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		_, aerr := notesdb.New(tx).AddNote(ctx, notesdb.AddNoteParams{OrgID: e.Organization(), ID: uuid.New(), Body: "written while erased"})
+		return aerr
+	})
+	return false, err
+}
+
+// The erasure's door is checked at its commit like a unit's: a delete while the Organization is being deleted needs no entry, and
+// any other write that recorded nothing does not commit.
+func TestAnErasureThatWritesMoreThanDeletesDoesNotCommit(t *testing.T) {
+	keys := crypttest.New(t)
+	parts := []tenancy.Participant{keys.Participant(), work.Participate(example.Name, writer{}, clock.NewFake(time.Now()))}
+	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: parts}, wall.SourceOf(example.Name, example.Migrations()))
+	scope := wall.NewOrganization(t, cell, "acme")
+	crypttest.Provision(t, keys, scope)
+	op := actortest.Operator(t.Context(), uuid.New(), uuid.New())
+	id := scope.Organization().ID()
+	if _, err := cell.BeginDeletion(op, id); err != nil {
+		t.Fatal(err)
+	}
+	_, err := cell.Sweep(op, id, admin.SweepOptions{})
+	if tables, ok := tenancy.Unrecorded(err); !ok || !slices.Equal(tables, []string{"example.notes"}) {
+		t.Errorf("an erasure that wrote a row: %v", err)
+	}
+}

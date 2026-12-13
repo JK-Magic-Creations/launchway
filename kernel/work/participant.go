@@ -55,7 +55,7 @@ func (e *Erasure) Do(ctx context.Context, fn func(ctx context.Context, tx tenanc
 	if e == nil || e.e == nil {
 		return ErrBadStart
 	}
-	return e.e.InOrg(ctx, tenancy.Options{}, func(ctx context.Context, raw tenancy.Tx) error {
+	return e.e.InOrg(ctx, tenancy.Options{Unit: true}, func(ctx context.Context, raw tenancy.Tx) error {
 		var g gate
 		g.open.Store(true)
 		defer g.shut()

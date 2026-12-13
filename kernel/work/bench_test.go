@@ -50,7 +50,7 @@ func BenchmarkTheEndCheck(b *testing.B) {
 			mu.Unlock()
 		}()
 		for next.Add(1) <= int64(b.N) {
-			err := rec.InOrg(ctx, org, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+			err := rec.InOrg(ctx, org, checker.Unit(tenancy.Options{}), func(ctx context.Context, tx tenancy.Tx) error {
 				uctx, u, end, err := work.Begin(ctx, work.Start{Scope: org, Tx: tx, Module: example.Name, Recorder: rec, Checker: checker, Clock: clock.NewFake(time.Now())})
 				if err != nil {
 					return err

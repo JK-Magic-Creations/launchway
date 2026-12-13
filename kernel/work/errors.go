@@ -1,6 +1,10 @@
 package work
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
 
 // Err is an error of this package. Match it with errors.Is; the text is for people and never read.
 type Err string
@@ -19,8 +23,8 @@ const (
 	ErrReadOnly Err = "work: the unit of work is read-only"
 	// ErrNotYourKind means a unit was asked to record an entry of a kind its module did not declare.
 	ErrNotYourKind Err = "work: the kind of the entry is not one the unit's module declares"
-	// ErrBadStart means a kernel path asked for a unit without what one needs (a transaction, a scope, a module, a clock, and for
-	// a unit that may write a recorder and a checker).
+	// ErrBadStart means a kernel path asked for a unit without what one needs (a transaction bound with the options of a unit, a
+	// scope, a module, a clock, and for a unit that may write a recorder and a checker).
 	ErrBadStart Err = "work: a unit of work cannot be made from this"
 	// ErrBookkeeping means a declaration of bookkeeping that names no table behind the wall, names one twice, or gives no
 	// reason.
@@ -43,3 +47,14 @@ func (e *UnrecordedError) Error() string {
 
 // Is reports that an UnrecordedError is ErrUnrecorded.
 func (*UnrecordedError) Is(target error) bool { return target == ErrUnrecorded }
+
+// AtCommit is the error of a unit's transaction as the path that opened it returns it: the database's refusal of the commit of a
+// transaction that wrote a row behind the wall that needs an entry and recorded nothing (kernel.unit_commit) is an
+// *UnrecordedError naming the tables, as the end check's is; any other error is itself. The end check refuses first, with the
+// same error, when the unit's own code is what wrote; the database refuses what got past it.
+func AtCommit(err error) error {
+	if tables, ok := tenancy.Unrecorded(err); ok {
+		return &UnrecordedError{Tables: tables}
+	}
+	return err
+}

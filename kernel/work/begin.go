@@ -10,7 +10,8 @@ import (
 
 // Start is what a kernel path says about the unit it begins.
 type Start struct {
-	// Scope is the Organization, and Tx the transaction the path opened for it through the tenancy door.
+	// Scope is the Organization, and Tx the transaction the path opened for it through the tenancy door, with the options of a
+	// unit (Checker.Unit), in the context Begin is given.
 	Scope tenancy.Scope
 	Tx    tenancy.Tx
 	// Module owns the work: the module of the operation or of the kind of job.
@@ -23,10 +24,12 @@ type Start struct {
 	Clock    clock.Clock
 }
 
-// End is the kernel path's hold on a unit it began: the module never sees it.
+// End is the kernel path's hold on a unit it began: the module never sees it. It keeps its own copy of whether the unit is
+// read-only, so nothing done to the unit changes what the check does.
 type End struct {
-	u       *Unit
-	checker *Checker
+	u        *Unit
+	checker  *Checker
+	readOnly bool
 }
 
 // Begin makes the unit of the work of a kernel path (the API door, the stream door, the jobs server, and the test helpers that
@@ -41,6 +44,8 @@ func Begin(ctx context.Context, s Start) (context.Context, *Unit, *End, error) {
 		return ctx, nil, nil, ErrBadStart
 	case entry.TallyFrom(ctx).Of(s.Tx):
 		return ctx, nil, nil, ErrBadStart // a second unit in one transaction would count the entries of the first
+	case !tenancy.CheckedUnit(ctx, s.Tx):
+		return ctx, nil, nil, ErrBadStart // the database checks a unit's transaction at its commit only when bound for a unit
 	}
 	return begin(ctx, s)
 }
@@ -56,7 +61,7 @@ func begin(ctx context.Context, s Start) (context.Context, *Unit, *End, error) {
 	u.gate.done = ctx.Done()
 	u.gate.open.Store(true)
 	u.tx = tenancy.Guarded(s.Tx, &u.gate)
-	return entry.WithTally(ctx, tally), u, &End{u: u, checker: s.Checker}, nil
+	return entry.WithTally(ctx, tally), u, &End{u: u, checker: s.Checker, readOnly: s.ReadOnly}, nil
 }
 
 // Close ends the unit: from now on it refuses every use, and every statement through its transaction's handle. The path closes
@@ -78,7 +83,7 @@ func (e *End) Check(ctx context.Context) (changed bool, err error) {
 	if e == nil || e.u == nil {
 		return false, ErrBadStart
 	}
-	if e.u.readOnly {
+	if e.readOnly {
 		return false, nil
 	}
 	if e.u.tally.Wrote() {

@@ -51,7 +51,7 @@ func (w *world) begin(ctx context.Context, readOnly bool, fn func(ctx context.Co
 // beginFor is begin with a unit of the module named.
 func (w *world) beginFor(ctx context.Context, module string, readOnly bool, fn func(ctx context.Context, u *work.Unit) error) (changed bool, err error) {
 	ctx = actortest.Job(ctx, module+".tidy", uuid.New())
-	err = w.rec.InOrg(ctx, w.a, tenancy.Options{ReadOnly: readOnly}, func(ctx context.Context, tx tenancy.Tx) error {
+	err = w.rec.InOrg(ctx, w.a, w.checker.Unit(tenancy.Options{ReadOnly: readOnly}), func(ctx context.Context, tx tenancy.Tx) error {
 		uctx, u, end, berr := work.Begin(ctx, work.Start{Scope: w.a, Tx: tx, Module: module, ReadOnly: readOnly, Recorder: w.rec, Checker: w.checker, Clock: clock.NewFake(time.Now())})
 		if berr != nil {
 			return berr
@@ -138,13 +138,13 @@ func TestAnEntryWrittenOutsideTheCountDoesNotClearTheUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	var changed bool
-	err = tenancy.InOrg(t.Context(), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	err = tenancy.InOrg(t.Context(), w.a, w.checker.Unit(tenancy.Options{}), func(ctx context.Context, tx tenancy.Tx) error {
 		_, u, end, berr := work.Begin(ctx, work.Start{Scope: w.a, Tx: tx, Module: example.Name, Recorder: ledger, Checker: w.checker, Clock: clock.NewFake(time.Now())})
 		if berr != nil {
 			return berr
 		}
 		// ctx, not the unit's: the entry is written and not counted.
-		_, k, kerr := u.Kernel(ctx)
+		_, k, kerr := work.KernelOf(ctx, u)
 		if kerr == nil {
 			kerr = ledger.Record(actortest.Job(ctx, "example.tidy", uuid.New()), k.Tx, k.Scope, entry.Entry{Kind: example.KindNoteAdded, Target: entry.Ref{Kind: "example.note", ID: uuid.New()}})
 		}
@@ -178,7 +178,7 @@ func TestAUnitCannotBeUsedAfterItsWork(t *testing.T) {
 	_, queryErr := notesdb.New(kept.Tx()).ListNotes(ctx, notesdb.ListNotesParams{OrgID: kept.Organization(), PageSize: 1})
 	_, rowErr := notesdb.New(kept.Tx()).GetNote(ctx, notesdb.GetNoteParams{OrgID: kept.Organization(), ID: uuid.New()})
 	recordErr := kept.Record(ctx, entry.Entry{Kind: example.KindNoteAdded, Target: entry.Ref{Kind: "example.note", ID: uuid.New()}})
-	_, _, kernelErr := kept.Kernel(ctx)
+	_, _, kernelErr := work.KernelOf(ctx, kept)
 	for name, err := range map[string]error{"exec": execErr, "query": queryErr, "row": rowErr, "record": recordErr, "kernel": kernelErr, "err": kept.Err()} {
 		if !errors.Is(err, work.ErrUnitEnded) {
 			t.Errorf("%s after the work: %v", name, err)
@@ -217,11 +217,31 @@ func TestAUnitRecordsOnlyItsOwnKindsAndOnlyWhenItMayWrite(t *testing.T) {
 	}
 }
 
-// Begin refuses a start without what a unit needs, and an end check that was not read from the catalogue (the zero Checker
-// knows no table and would pass everything).
+// Begin refuses a start without what a unit needs, an end check that was not read from the catalogue (the zero Checker knows no
+// table and would pass everything), and a transaction not bound with the options of a unit, which the database would not check at
+// its commit.
 func TestBeginRefusesAStartWithoutWhatAUnitNeeds(t *testing.T) {
 	w := newWorld(t)
-	err := tenancy.InOrg(t.Context(), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	for name, opts := range map[string]tenancy.Options{"the kernel's own": {}, "read-only": {ReadOnly: true}} {
+		err := tenancy.InOrg(t.Context(), w.a, opts, func(ctx context.Context, tx tenancy.Tx) error {
+			_, _, _, berr := work.Begin(ctx, work.Start{Scope: w.a, Tx: tx, Module: example.Name, ReadOnly: opts.ReadOnly, Recorder: w.rec, Checker: w.checker, Clock: clock.NewFake(time.Now())})
+			return berr
+		})
+		if !errors.Is(err, work.ErrBadStart) {
+			t.Errorf("a unit begun on a transaction bound as %s: %v", name, err)
+		}
+	}
+	err := w.rec.InOrg(t.Context(), w.a, w.checker.Unit(tenancy.Options{}), func(ctx context.Context, other tenancy.Tx) error {
+		_, _, _, berr := work.Begin(t.Context(), work.Start{Scope: w.a, Tx: other, Module: example.Name, Recorder: w.rec, Checker: w.checker, Clock: clock.NewFake(time.Now())})
+		if !errors.Is(berr, work.ErrBadStart) {
+			t.Errorf("a unit begun with a context that is not its transaction's: %v", berr)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = tenancy.InOrg(t.Context(), w.a, w.checker.Unit(tenancy.Options{}), func(ctx context.Context, tx tenancy.Tx) error {
 		good := work.Start{Scope: w.a, Tx: tx, Module: example.Name, Recorder: w.rec, Checker: w.checker, Clock: clock.NewFake(time.Now())}
 		for name, s := range map[string]work.Start{
 			"no transaction": {Scope: w.a, Module: example.Name, Recorder: w.rec, Checker: w.checker, Clock: clock.NewFake(time.Now())},

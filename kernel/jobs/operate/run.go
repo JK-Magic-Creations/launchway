@@ -132,9 +132,10 @@ func (q *Queue) runOnce(base, handlers context.Context, c *claimed) Outcome {
 
 // runInTransaction runs a handler that works inside the transaction that deletes its job, with the unit of work of the kind's
 // module. The unit ends when the handler returns, and the transaction is checked before the job is deleted: one that wrote a row
-// behind the wall and recorded nothing rolls back (work.ErrUnrecorded) and counts as a failed attempt.
+// behind the wall and recorded nothing rolls back (work.ErrUnrecorded, from the end check or, past it, from the database at the
+// commit: work.AtCommit) and counts as a failed attempt.
 func (q *Queue) runInTransaction(runCtx context.Context, c *claimed, entry kindEntry, lease Lease) error {
-	return tenancy.InOrg(runCtx, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	return work.AtCommit(tenancy.InOrg(runCtx, c.scope, q.cfg.Units.Unit(tenancy.Options{}), func(ctx context.Context, tx tenancy.Tx) error {
 		if err := lease.Fenced(ctx, tx); err != nil {
 			return err
 		}
@@ -151,7 +152,7 @@ func (q *Queue) runInTransaction(runCtx context.Context, c *claimed, entry kindE
 			return herr
 		}
 		return q.complete(ctx, tx, c, entry, stopSchedule)
-	})
+	}))
 }
 
 // inUnit begins the unit of work of a job in its transaction, runs fn with it, ends it, and checks the transaction (work.End). An
@@ -193,7 +194,7 @@ func (q *Queue) runLong(runCtx, jobCtx context.Context, c *claimed, entry kindEn
 	}
 	recCtx, stop := context.WithTimeout(asJob(jobCtx, c.kind, c.id), RecordTimeout)
 	defer stop()
-	return tenancy.InOrg(recCtx, c.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	return work.AtCommit(tenancy.InOrg(recCtx, c.scope, q.cfg.Units.Unit(tenancy.Options{}), func(ctx context.Context, tx tenancy.Tx) error {
 		if err := lease.Fenced(ctx, tx); err != nil {
 			return err
 		}
@@ -204,7 +205,7 @@ func (q *Queue) runLong(runCtx, jobCtx context.Context, c *claimed, entry kindEn
 			}
 		}
 		return q.complete(ctx, tx, c, entry, stopSchedule)
-	})
+	}))
 }
 
 // callLong runs the slow part of a job of the long form, in whichever form it was registered, and returns its record.

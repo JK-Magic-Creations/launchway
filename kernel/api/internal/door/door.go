@@ -44,7 +44,8 @@ type Unit struct {
 // Org runs fn in a transaction bound to the Organization of the scope (read-only when asked), in the caller's name, and hands it
 // the unit of work of the module (work.Begin): fn gives the module the unit, never the scope. When fn returns, the unit ends. When
 // the work is not read-only, the door then checks the transaction (work.End.Check): one that wrote a row behind the wall that is
-// not bookkeeping and recorded nothing is refused and rolls back (work.ErrUnrecorded); one that changed something is ended with
+// not bookkeeping and recorded nothing is refused and rolls back (work.ErrUnrecorded), and the database refuses the commit of one
+// that wrote such a row past the check (work.AtCommit gives the same error); one that changed something is ended with
 // exactly one rec.EndCall before the commit, unless fn says it only replayed a stored answer. Whether something changed is the
 // kernel's finding, never the handler's word: the entry and the change commit together or not at all. Work that fails ends no
 // call. A nil c is work of the server's own that no request asked for, and ends none.
@@ -56,7 +57,7 @@ func Org(ctx context.Context, scope tenancy.Scope, readOnly bool, rec entry.Reco
 	if c != nil {
 		ctx = As(ctx, *c)
 	}
-	return inOrg(rec)(ctx, scope, tenancy.Options{ReadOnly: readOnly}, func(ctx context.Context, tx tenancy.Tx) error {
+	return work.AtCommit(inOrg(rec)(ctx, scope, unit.Checker.Unit(tenancy.Options{ReadOnly: readOnly}), func(ctx context.Context, tx tenancy.Tx) error {
 		uctx, u, end, err := work.Begin(ctx, work.Start{
 			Scope: scope, Tx: tx, Module: unit.Module, ReadOnly: readOnly, Recorder: rec, Checker: unit.Checker, Clock: unit.Clock,
 		})
@@ -73,7 +74,7 @@ func Org(ctx context.Context, scope tenancy.Scope, readOnly bool, rec entry.Reco
 			return err
 		}
 		return rec.EndCall(ctx, tx, scope)
-	})
+	}))
 }
 
 // Record writes one entry in a transaction of its own, bound to the Organization of the scope, in the caller's name: the record of
