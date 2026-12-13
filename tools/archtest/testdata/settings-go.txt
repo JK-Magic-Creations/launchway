@@ -1,0 +1,19 @@
+# The cases of the setting rule for strings built in Go (settings_test.go): "refused" or "passed", a tab, and an expression.
+refused	"SET " + name + " = 0"
+refused	"SET LOCAL " + name + " TO " + fmt.Sprint(value)
+refused	"RESET " + name
+refused	"set session " + name
+refused	"SELECT set_" + "config(" + name + ", '0', true)"
+refused	"SELECT " + "set_config('jit', " + name + ", true)"
+refused	("SET statement" + "_timeout = ") + fmt.Sprint(value)
+refused	fmt.Sprintf("SET %s = %d", name, value)
+refused	fmt.Sprintf("SET LOCAL %s TO %v", name, value)
+refused	fmt.Sprintf("RESET %s", name)
+refused	fmt.Sprintf("SELECT set_config(%q, '0', true)", name)
+refused	fmt.Errorf("SET %s = 0", name)
+passed	"UPDATE things SET name = " + name
+passed	"set aside: " + name
+passed	fmt.Sprintf("set aside: %+v", value)
+passed	fmt.Sprintf("SELECT current_setting(%q)", name)
+passed	"SELECT 1 FROM " + name
+passed	fmt.Sprintf("settings of %s", name)

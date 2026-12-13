@@ -82,7 +82,65 @@ func settingIn(text string) bool {
 	return false
 }
 
-// settingsIn reports whether a file sets a setting: a .sql file as a whole, a Go file in any of its strings.
+// A string built at run time, by concatenation or from a format, is read with each part not known (an operand that is not a
+// string constant, a verb of the format) standing for a name; such a string that begins with SET or RESET, a word and nothing
+// known after it is a setting too, whatever the name.
+var (
+	unknownPart  = "x"
+	formatVerb   = regexp.MustCompile(`%[-+# 0-9.*\[\]]*[a-zA-Z%]`)
+	builtSetting = regexp.MustCompile(`(?is)^(set|reset)\s+((local|session)\s+)?` + unknownPart + `\b`)
+)
+
+// builtIn reports whether a string built at run time from these parts, as above, sets a setting.
+func builtIn(text string) bool {
+	text = strings.TrimSpace(sqlLineComment.ReplaceAllString(text, ""))
+	return settingIn(text) || builtSetting.MatchString(text)
+}
+
+// concatenated is the text of a concatenation, with each operand that is not a string literal standing as an unknown part; ok is
+// false when no operand is a string literal.
+func concatenated(e ast.Expr) (text string, ok bool) {
+	switch x := e.(type) {
+	case *ast.BinaryExpr:
+		if x.Op != token.ADD {
+			return unknownPart, false
+		}
+		l, lok := concatenated(x.X)
+		r, rok := concatenated(x.Y)
+		return l + r, lok || rok
+	case *ast.ParenExpr:
+		return concatenated(x.X)
+	case *ast.BasicLit:
+		if x.Kind == token.STRING {
+			if t, err := strconv.Unquote(x.Value); err == nil {
+				return t, true
+			}
+		}
+	}
+	return unknownPart, false
+}
+
+// formatted is the format of a call of fmt.Sprintf (or another print function of fmt with a format) with its verbs standing as
+// unknown parts; ok is false for any other call.
+func formatted(call *ast.CallExpr) (string, bool) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || len(call.Args) == 0 {
+		return "", false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok || pkg.Name != "fmt" || !strings.HasSuffix(sel.Sel.Name, "f") {
+		return "", false
+	}
+	format := call.Args[0]
+	if strings.HasPrefix(sel.Sel.Name, "F") && len(call.Args) > 1 {
+		format = call.Args[1]
+	}
+	text, ok := concatenated(format)
+	return formatVerb.ReplaceAllString(text, unknownPart), ok
+}
+
+// settingsIn reports whether a file sets a setting: a .sql file as a whole, a Go file in any of its strings, whether a literal,
+// a concatenation or the format of a print function of fmt.
 func settingsIn(rel string, data []byte) (bool, error) {
 	if strings.HasSuffix(rel, ".sql") {
 		return settingIn(string(data)), nil
@@ -93,8 +151,19 @@ func settingsIn(rel string, data []byte) (bool, error) {
 	}
 	found := false
 	ast.Inspect(f, func(n ast.Node) bool {
-		if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-			if text, uerr := strconv.Unquote(lit.Value); uerr == nil && settingIn(text) {
+		switch x := n.(type) {
+		case *ast.BasicLit:
+			if x.Kind == token.STRING {
+				if text, uerr := strconv.Unquote(x.Value); uerr == nil && settingIn(text) {
+					found = true
+				}
+			}
+		case *ast.BinaryExpr:
+			if text, ok := concatenated(x); ok && builtIn(text) {
+				found = true
+			}
+		case *ast.CallExpr:
+			if text, ok := formatted(x); ok && builtIn(text) {
 				found = true
 			}
 		}
@@ -181,9 +250,35 @@ func TestTheSettingRuleRefusesEachFormAndPassesTheRest(t *testing.T) {
 	if err != nil || found {
 		t.Errorf("a comment: %v, %v", found, err)
 	}
+	goCases(t)
 	for rel, want := range map[string]bool{"kernel/a/queries/a.sql": true, "kernel/data/migrations/0001_a.sql": false, "tools/c/testdata/q.sql": false, "kernel/a/a.go": true, "web/a.ts": false} {
 		if got := judgedForSettings(rel); got != want {
 			t.Errorf("%s judged %v, want %v", rel, got, want)
 		}
+	}
+}
+
+// goCases reads the cases of strings built in Go (testdata/settings-go.txt): "refused" or "passed", a tab, and an expression of
+// Go, judged as the value of a variable of a file where name and value are variables of their own.
+func goCases(t *testing.T) {
+	t.Helper()
+	cases, err := os.ReadFile(filepath.Join("testdata", "settings-go.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, line := range strings.Split(string(cases), "\n") {
+		verdict, expr, ok := strings.Cut(line, "\t")
+		if !ok || strings.HasPrefix(line, "#") {
+			continue
+		}
+		n++
+		src := "package a\n\nimport \"fmt\"\n\nvar name, value = \"a\", 1\n\nvar _ = " + expr + "\n"
+		if found, perr := settingsIn("kernel/a/a.go", []byte(src)); perr != nil || found != (verdict == "refused") {
+			t.Errorf("%s: refused %v, %v; want %s", expr, found, perr, verdict)
+		}
+	}
+	if n < 10 {
+		t.Fatalf("read %d cases of testdata/settings-go.txt", n)
 	}
 }
