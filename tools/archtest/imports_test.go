@@ -62,6 +62,9 @@ func importRules(module string) []importRule {
 			"test helpers are for test files only", true, false},
 		{func(p string) bool { return moduleOf(module, p) != "" }, func(_, to string) bool { return in("kernel/data")(to) },
 			"a module gets its transactions from the tenancy part, never from the data layer's pool", false, true},
+		{func(p string) bool { return moduleOf(module, p) != "" },
+			func(_, to string) bool { return in("kernel")(to) && !moduleSurfaceHas(module, to) },
+			"a module imports only the kernel's surface for modules: the parts that run its work for it and hold it to the rules", false, true},
 		{anyPkg, func(from, to string) bool { return in("kernel/data")(to) && !dataImporter(module, from) },
 			"only the tenancy part, the server's wiring, the migration check and the test helpers import the data layer: everything else gets its database handle from the tenancy part", false, true},
 	}
@@ -71,6 +74,23 @@ func importRules(module string) []importRule {
 // module. Growing it is a design decision, and a test names every entry so the growth shows in review.
 func dataImporters() []string {
 	return []string{"kernel/data", "kernel/tenancy", "cmd/server", "tools/migcheck", "internal/testlib"}
+}
+
+// moduleSurface is the closed list of the kernel packages a module may import, relative to the module: the manifest and its
+// start (kernel/module), the unit of work (kernel/work), the parts whose functions take a unit or declare what a module
+// contributes (kernel/api, kernel/jobs, kernel/blob, kernel/records/entry), the transaction type and its errors
+// (kernel/tenancy, whose raw door rule org-door keeps from modules) and the home packages every program uses. A part of the
+// kernel that names any Organization (kernel/tenancy/admin), runs the queue (kernel/jobs/operate), writes the ledger
+// (kernel/records), holds the keys (kernel/crypt) or reaches the database (kernel/data) is not on it. Growing it is a design
+// decision, and a test names every entry so the growth shows in review.
+func moduleSurface() []string {
+	return []string{"kernel/module", "kernel/work", "kernel/api", "kernel/jobs", "kernel/blob", "kernel/records/entry", "kernel/tenancy",
+		"kernel/clock", "kernel/wait", "kernel/spawn", "kernel/invariant", "kernel/httpclient", "kernel/expression"}
+}
+
+// moduleSurfaceHas says whether a package is on the surface: exactly one of the listed packages, never one under it.
+func moduleSurfaceHas(module, pkg string) bool {
+	return slices.Contains(moduleSurface(), strings.TrimPrefix(pkg, module+"/"))
 }
 
 func dataImporter(module, from string) bool {
@@ -345,9 +365,21 @@ var importFixtures = []treeFixture{
 	{"a part that reaches the data layer only through the tenancy part", map[string]string{
 		"kernel/events/e.go": imports(fx + "/kernel/tenancy"), "kernel/tenancy/t.go": imports(fx + "/kernel/data"), "kernel/data/d.go": "package data\n"},
 		""},
-	{"module imports kernel and itself", map[string]string{
-		"modules/m/a.go": imports(fx + "/kernel/k"), "modules/m/b/b.go": imports(fx + "/modules/m"),
-		"kernel/k/k.go": "package k\n"},
+	{"module imports the unit of work and itself", map[string]string{
+		"modules/m/a.go": imports(fx + "/kernel/work"), "modules/m/b/b.go": imports(fx + "/modules/m"),
+		"kernel/work/w.go": "package work\n"},
+		""},
+	{"module imports a kernel part off its surface", map[string]string{
+		"modules/m/a.go": imports(fx + "/kernel/k"), "kernel/k/k.go": "package k\n"},
+		"a module imports only the kernel's surface"},
+	{"module imports the operator's part of the jobs", map[string]string{
+		"modules/m/a.go": imports(fx + "/kernel/jobs/operate"), "kernel/jobs/operate/o.go": "package operate\n"},
+		"a module imports only the kernel's surface"},
+	{"module's test imports the ledger's writer", map[string]string{
+		"modules/m/m.go": "package m\n", "modules/m/m_test.go": imports(fx + "/kernel/records"), "kernel/records/r.go": "package records\n"},
+		"a module imports only the kernel's surface"},
+	{"module reaches a kernel part off its surface through one on it", map[string]string{
+		"modules/m/a.go": imports(fx + "/kernel/work"), "kernel/work/w.go": imports(fx + "/kernel/records"), "kernel/records/r.go": "package records\n"},
 		""},
 	{"the parts of the test helpers import the helper and their generated queries", map[string]string{
 		"internal/testlib/wall/w.go": imports(fx + "/internal/testlib"), "internal/testlib/t.go": "package testlib\n"},
@@ -401,6 +433,13 @@ func runTreeFixtures(t *testing.T, cases []treeFixture) {
 }
 
 func TestImportRulesRefuseViolations(t *testing.T) { runTreeFixtures(t, importFixtures) }
+
+func TestAModulesSurfaceIsExactlyThese(t *testing.T) {
+	want := "kernel/module kernel/work kernel/api kernel/jobs kernel/blob kernel/records/entry kernel/tenancy kernel/clock kernel/wait kernel/spawn kernel/invariant kernel/httpclient kernel/expression"
+	if got := strings.Join(moduleSurface(), " "); got != want {
+		t.Fatalf("the kernel packages a module may import changed: %q, was %q: a change here is a design decision", got, want)
+	}
+}
 
 func TestTheDataLayerHasExactlyTheseImporters(t *testing.T) {
 	want := "kernel/data kernel/tenancy cmd/server tools/migcheck internal/testlib"

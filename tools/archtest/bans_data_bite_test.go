@@ -145,7 +145,7 @@ var tenancyFixtures = []dataFixture{
 	tf("the Organization read from the context for authorisation", "kernel/access/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.OrganizationIDFromContext() }\n", "scope-from-context", tenancyFixture),
 	tf("the Organization read from the context for logs, which has no home yet", "kernel/observe/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.OrganizationIDFromContext() }\n", "scope-from-context", tenancyFixture),
 	tf("the Organization read from the context for the audit trail, which has no home yet", "kernel/events/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.OrganizationIDFromContext() }\n", "scope-from-context", tenancyFixture),
-	tf("another function of the tenancy part", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.InOrg() }\n", "", tenancyFixture),
+	tf("another function of the tenancy part", "kernel/api/internal/door/a.go", head+"import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.InOrg() }\n", "", tenancyFixture),
 	tf("a module that registers migrations and has no test of the wall", "modules/notes/notes.go", migLit, "wall-tested", wallFixture),
 	tf("a module whose test calls wall.Run", "modules/notes/notes.go", migLit, "", overlay(wallFixture, wallTest("wall.Run(t)"))),
 	tf("a module whose test only calls wall.Check", "modules/notes/notes.go", migLit, "wall-tested", overlay(wallFixture, wallTest("wall.Check(t)"))),
@@ -195,12 +195,12 @@ var tenancyFixtures = []dataFixture{
 		overlay(wallFixture, overlay(completeTest(completeBody), entries("missing", "runB")))),
 	tf("a module's table assigned later", "modules/m/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()[:0]\n}\n", "wall-tested", wallFixture),
 	tf("a module's table assigned from the generated call", "modules/m/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()\n}\n", "", wallFixture),
-	tf("a door's function that uses the caller's context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),
-	tf("a door's function that makes a root context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f() {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = context.Background(), inner })\n}\n", "door-context", tenancyFixture),
-	tf("a door's function that makes a todo context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f() {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = context.TODO(), inner })\n}\n", "door-context", tenancyFixture),
+	tf("a door's function that uses the caller's context", "kernel/api/internal/door/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),
+	tf("a door's function that makes a root context", "kernel/api/internal/door/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f() {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = context.Background(), inner })\n}\n", "door-context", tenancyFixture),
+	tf("a door's function that makes a todo context", "kernel/api/internal/door/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f() {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = context.TODO(), inner })\n}\n", "door-context", tenancyFixture),
 	tf("the kernel-work door's function that uses the caller's context", "kernel/jobs/operate/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy/admin\"\n)\n\nfunc f(ctx context.Context) {\n\tadmin.Global(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),
-	tf("a door's function that uses only its own context", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(inner context.Context) { _ = inner })\n\t_ = ctx\n}\n", "", tenancyFixture),
-	tf("a door's function that shadows the outer name with its own parameter", "modules/m/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(ctx context.Context) { _ = ctx })\n}\n", "", tenancyFixture),
+	tf("a door's function that uses only its own context", "kernel/api/internal/door/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(inner context.Context) { _ = inner })\n\t_ = ctx\n}\n", "", tenancyFixture),
+	tf("a door's function that shadows the outer name with its own parameter", "kernel/api/internal/door/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(ctx context.Context) { _ = ctx })\n}\n", "", tenancyFixture),
 	tf("a local function called Global", "modules/m/a.go", head+"func Global() {}\n\nfunc f() { Global() }\n", "", nil),
 }
 
@@ -240,7 +240,7 @@ var jobsFixtures = []dataFixture{
 	tf("read-only global work in the jobs part", "kernel/jobs/operate/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.ReadGlobal() }\n", "", tenancyFixture),
 }
 
-var dataFixtures = slices.Concat(coreDataFixtures, tenancyFixtures, jobsFixtures, operateFixtures, recordsFixtures)
+var dataFixtures = slices.Concat(coreDataFixtures, tenancyFixtures, jobsFixtures, operateFixtures, recordsFixtures, workFixtures)
 
 var coreDataFixtures = []dataFixture{
 	df("a statement run on a struct", "kernel/a/a.go", "import \"context\"\n\ntype db struct{}\n\nfunc (db) Exec(ctx context.Context, sql string, args ...any) error { return nil }\n\nfunc f(ctx context.Context, d db) { _ = d.Exec(ctx, \"x\") }\n", "statement-call"),

@@ -52,7 +52,7 @@ var knownKinds = map[string]bool{
 	"import": true, "ref": true, "errtext": true, "gostmt": true, "comment": true, "dotimport": true,
 	"identwords": true, "init": true, "pkgvar": true, "generated": true, "testmain": true, "noassert": true,
 	"literal": true, "roundtrip": true, "httpclient": true, "ifacemethod": true, "discard": true, "conversion": true, "emptytable": true,
-	"sqltext": true, "embedsql": true, "stmtcall": true, "importonly": true, "reflectcall": true, "unboundopt": true, "kernelimport": true, "walltested": true, "closurectx": true, "everycallback": true,
+	"sqltext": true, "embedsql": true, "stmtcall": true, "importonly": true, "reflectcall": true, "unboundopt": true, "kernelimport": true, "walltested": true, "closurectx": true, "everycallback": true, "unitkeep": true,
 }
 
 var knownScopes = map[string]bool{"code": true, "tests": true, "all": true}
@@ -186,16 +186,22 @@ func TestTheReflectionHomesArePinned(t *testing.T) {
 func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 	want := map[string][]string{
 		"wall-tested":        {"internal/testlib/wall/leaky", "kernel/jobs/operate", "kernel/records", "kernel/api", "kernel/blob"},
-		"jobs-operate":       {"kernel/jobs", "kernel/jobs/operate", "cmd/server"},
+		"jobs-operate":       {"kernel/jobs", "kernel/jobs/operate", "cmd/server", "internal/testlib/moduletest"},
 		"directory-door":     {"kernel/access", "cmd/server"},
 		"directory-org":      {"kernel/access"},
-		"tenancy-admin":      {"kernel/api", "kernel/api/internal/door", "cmd/server", "kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "kernel/orgs", "internal/testlib", "internal/testlib/wall", "internal/testlib/wall/example"},
-		"global-work":        {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "kernel/api/internal/door", "kernel/orgs", "cmd/server", "internal/testlib", "internal/testlib/wall"},
+		"tenancy-admin":      {"kernel/api", "kernel/api/internal/door", "cmd/server", "kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "kernel/orgs", "internal/testlib", "internal/testlib/wall", "internal/testlib/wall/example", "internal/testlib/worktest"},
+		"global-work":        {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "kernel/api/internal/door", "kernel/orgs", "cmd/server", "internal/testlib", "internal/testlib/wall", "internal/testlib/worktest"},
 		"scope-from-context": {"kernel/tenancy", "internal/testlib"},
 		"actor-context":      {"kernel/api/internal/door", "kernel/jobs/operate", "kernel/access/internal/actor", "internal/testlib/actortest"},
 		"actor-queued":       {"kernel/access/internal/notice"},
 		"cell-caller":        {"kernel/records/entry"},
 		"records-kinds":      {"kernel/records"},
+		"org-door":           {"kernel/tenancy", "kernel/api/internal/door", "kernel/jobs/operate", "kernel/work", "kernel/blob", "kernel/crypt", "kernel/records/entry", "internal/testlib", "internal/testlib/wall", "internal/testlib/worktest"},
+		"work-mint":          {"kernel/api/internal/door", "kernel/jobs/operate", "kernel/work", "internal/testlib/worktest"},
+		"unit-kernel":        {"kernel/work", "kernel/blob", "kernel/jobs"},
+		"unit-keep":          {"kernel/work", "kernel/api"},
+		"entry-tally":        {"kernel/work"},
+		"entry-tallied":      {"kernel/records", "kernel/records/entry"},
 	}
 	seen := 0
 	for _, r := range repoRules(t) {

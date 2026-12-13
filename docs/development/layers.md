@@ -57,11 +57,17 @@ A **closed list** names every package that may use a capability. A test or a rul
 | Capability | Members | Pinned by | Where |
 |---|---|---|---|
 | Import `kernel/data` | `kernel/data`, `kernel/tenancy`, `cmd/server`, `tools/migcheck`, `internal/testlib` | `TestTheDataLayerHasExactlyTheseImporters` | `main` |
-| Import `kernel/tenancy/admin` (rule `tenancy-admin`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`, `internal/testlib/wall/example`; `kernel/jobs/operate`; `kernel/api`, `kernel/api/internal/door` and `cmd/server` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main` |
-| Call `admin.Global`, `admin.ReadGlobal` or `admin.Housekeep` (rule `global-work`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`; `kernel/jobs/operate`; `kernel/api/internal/door` (a global route's change); `cmd/server` (the ledger's catalog) | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main` |
+| Import `kernel/tenancy/admin` (rule `tenancy-admin`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`, `internal/testlib/wall/example`, `internal/testlib/worktest`; `kernel/jobs/operate`; `kernel/api`, `kernel/api/internal/door` and `cmd/server`; in tests, `kernel/blob`, `kernel/work` and `internal/testlib/examplemodule` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `module1` |
+| Call `admin.Global`, `admin.ReadGlobal` or `admin.Housekeep` (rule `global-work`) | `kernel/tenancy`, `kernel/tenancy/admin`, `internal/testlib`, `internal/testlib/wall`, `internal/testlib/worktest` (the end check's catalogue); `kernel/jobs/operate`; `kernel/api/internal/door` (a global route's change); `cmd/server` (the ledger's catalog and the end check's) | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main` |
 | Put the actor and the call in the context (rule `actor-context`) | `kernel/api/internal/door`, `kernel/jobs/operate`, the test helper `internal/testlib/actortest` (test files only); in tests, `kernel/records`, `kernel/records/entry`, `kernel/tenancy` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `records` |
 | Make an `entry.Kind` from text that is not a constant (rule `records-kinds`) | `kernel/records` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `records` |
-| Import `kernel/jobs/operate` (rule `jobs-operate`) | `kernel/jobs`, `kernel/jobs/operate`, `cmd/server` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main` |
+| Open a transaction bound to an Organization outside a unit of work (rule `org-door`) | `kernel/tenancy`, `kernel/api/internal/door`, `kernel/jobs/operate`, `kernel/work`, `kernel/blob`, `kernel/crypt`, `kernel/records/entry`, the test helpers `internal/testlib`, `internal/testlib/wall`, `internal/testlib/worktest`; in tests, the kernel parts named in the rule | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `module1` |
+| Make a unit of work (rule `work-mint`) | `kernel/api/internal/door`, `kernel/jobs/operate`, `kernel/work`, `internal/testlib/worktest` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `module1` |
+| Take a unit's raw transaction (rule `unit-kernel`) | `kernel/work`, `kernel/blob`, `kernel/jobs` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `module1` |
+| Keep a unit past its work (rule `unit-keep`) | `kernel/work`, `kernel/api` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `module1` |
+| Make or mark the tally of a unit (rules `entry-tally`, `entry-tallied`) | `kernel/work` makes it; `kernel/records`, `kernel/records/entry` mark it | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `module1` |
+| Be imported by a module (the module surface) | `kernel/module`, `kernel/work`, `kernel/api`, `kernel/jobs`, `kernel/blob`, `kernel/records/entry`, `kernel/tenancy`, `kernel/clock`, `kernel/wait`, `kernel/spawn`, `kernel/invariant`, `kernel/httpclient`, `kernel/expression` | `TestAModulesSurfaceIsExactlyThese` | `module1` |
+| Import `kernel/jobs/operate` (rule `jobs-operate`) | `kernel/jobs`, `kernel/jobs/operate`, `cmd/server`, `internal/testlib/moduletest`; in tests, `kernel/blob` and `internal/testlib/examplemodule` | `TestTheHomesOfTheDoorsOutOfTheWallArePinned` | `main` |
 
 ```mermaid
 %% alt: Only the listed packages reach the data layer and the admin part of tenancy, and a request reaches InOrg only through the door.
@@ -104,7 +110,9 @@ A **home** is the one package allowed to use a banned construct. The table lists
 | `kernel/tenancy`, `kernel/tenancy/admin` | `tenancy-admin`, `global-work`; `kernel/tenancy` also `scope-from-context` |
 | `kernel/tenancy/internal/core` | `unbound-transaction` |
 | `kernel/api` | `tenancy-admin`, `wall-tested` (its call table is kept by hand in a test file) |
-| `kernel/api/internal/door` | `tenancy-admin`, `global-work`, `actor-context` |
+| `kernel/api/internal/door` | `tenancy-admin`, `global-work`, `actor-context`, `org-door`, `work-mint` |
+| `kernel/work` | `org-door`, `work-mint`, `unit-kernel`, `unit-keep`, `entry-tally` |
+| `kernel/blob`, `kernel/jobs` | `unit-kernel`; `kernel/blob` also `org-door` |
 | `cmd/server` | `tenancy-admin`, `global-work`, `jobs-operate` |
 | `kernel/wait` | `sleep`, `timers` |
 | `tools/migcheck` | `unbound-transaction` |
