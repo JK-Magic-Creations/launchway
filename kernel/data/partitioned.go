@@ -229,7 +229,26 @@ func (p *partitioned) partition(ctx context.Context, part dbq.PartitionsOfRow) e
 			return err
 		}
 	}
-	return p.exec(ctx, "attach "+part.TableName, "ALTER INDEX "+quoted(p.ix.schema, p.ix.name)+" ATTACH PARTITION "+quoted(part.SchemaName, child))
+	err = p.exec(ctx, "attach "+part.TableName, "ALTER INDEX "+quoted(p.ix.schema, p.ix.name)+" ATTACH PARTITION "+quoted(part.SchemaName, child))
+	if err == nil {
+		return nil
+	}
+	return p.detached(ctx, part, child, err)
+}
+
+// detached handles an attachment that failed: when the table is no longer a partition (it was detached while its index was
+// built), the index the run built for it is dropped, so the table keeps nothing of the run; otherwise the failure stands.
+func (p *partitioned) detached(ctx context.Context, part dbq.PartitionsOfRow, child string, failure error) error {
+	parts, err := p.partitions(ctx)
+	if err != nil {
+		return errors.Join(failure, err)
+	}
+	if slices.ContainsFunc(parts, func(r dbq.PartitionsOfRow) bool {
+		return r.SchemaName == part.SchemaName && r.TableName == part.TableName
+	}) {
+		return failure
+	}
+	return p.concurrently(ctx, "drop "+part.TableName, "DROP INDEX CONCURRENTLY IF EXISTS "+quoted(part.SchemaName, child))
 }
 
 // liftLockTimeout and putLockTimeout set the session's lock timeout around a concurrent step.

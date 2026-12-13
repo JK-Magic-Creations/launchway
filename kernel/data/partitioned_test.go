@@ -499,3 +499,82 @@ func TestAConcurrentBuildWaitsForALongTransactionPastTheLockTimeout(t *testing.T
 	}
 	requireComplete(t, pool, url, "probe")
 }
+
+// A partition detached while the run builds its index leaves no index behind on the table it became: the attachment finds it
+// gone, and the index the run built for it is dropped.
+func TestAPartitionDetachedDuringItsBuildKeepsNoIndexOfTheRun(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), partSource("probe", false)); err != nil {
+		t.Fatal(err)
+	}
+	pool := pgPoolOf(t, url)
+	detached := false
+	cfg := data.WithSteps(ownerConfig(url), func(what string) error {
+		if what == "build events_2026_02" && !detached {
+			detached = true
+			exec(t, pool, `ALTER TABLE probe.events DETACH PARTITION probe.events_2026_02`)
+		}
+		return nil
+	})
+	if _, err := data.Migrate(t.Context(), cfg, partSource("probe", true)); err != nil || !detached {
+		t.Fatalf("detached %v: %v", detached, err)
+	}
+	requireComplete(t, pool, url, "probe")
+	if s := indexOf(t, pool, "probe", data.ChildIndexName("events_2026_02", "events_name_idx")); s.exists {
+		t.Fatalf("the detached table keeps the run's index: %+v", s)
+	}
+}
+
+// A partition whose concurrent detach stopped half way (pending) is no longer one of the table's partitions to PostgreSQL's
+// index: the run builds nothing on it and the index is valid without it.
+func TestAPartitionBeingDetachedIsSkipped(t *testing.T) {
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), partSource("probe", false)); err != nil {
+		t.Fatal(err)
+	}
+	pool := pgPoolOf(t, url)
+	pendingDetach(t, pool, "probe.events", "probe.events_2026_03")
+	if _, err := data.Migrate(t.Context(), ownerConfig(url), partSource("probe", true)); err != nil {
+		t.Fatal(err)
+	}
+	if s := indexOf(t, pool, "probe", "events_name_idx"); !s.valid {
+		t.Fatalf("the parent index: %+v", s)
+	}
+	if s := indexOf(t, pool, "probe", data.ChildIndexName("events_2026_03", "events_name_idx")); s.exists {
+		t.Fatalf("the partition being detached got an index: %+v", s)
+	}
+}
+
+// pendingDetach leaves a partition detached half way: a concurrent detach waits for a reader of the table that holds its
+// snapshot, and is cancelled while it waits.
+func pendingDetach(t *testing.T, pool *pgxpool.Pool, table, partition string) {
+	t.Helper()
+	reader, err := pool.BeginTx(t.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if rerr := reader.Rollback(context.Background()); rerr != nil {
+			t.Error(rerr)
+		}
+	}()
+	if _, err = reader.Exec(t.Context(), `SELECT count(*) FROM `+table); err != nil {
+		t.Fatal(err)
+	}
+	detach := spawn.Go(t.Context(), "detach concurrently", func(ctx context.Context) error {
+		_, derr := pool.Exec(ctx, `ALTER TABLE `+table+` DETACH PARTITION `+partition+` CONCURRENTLY`)
+		return derr
+	})
+	for cancelled := false; !cancelled; {
+		if err = pool.QueryRow(t.Context(), `SELECT count(pg_cancel_backend(pid)) > 0 FROM pg_stat_activity
+		    WHERE query LIKE 'ALTER TABLE % DETACH PARTITION % CONCURRENTLY' AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`).Scan(&cancelled); err != nil {
+			t.Fatal(err)
+		}
+		if err = wait.For(t.Context(), "the detach to wait for the reader", 20*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = detach.Wait(t.Context()); err == nil {
+		t.Fatal("the detach was not cancelled")
+	}
+}

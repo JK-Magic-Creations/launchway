@@ -233,7 +233,7 @@ JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
 JOIN pg_catalog.pg_inherits h ON h.inhparent = t.oid
 JOIN pg_catalog.pg_class p ON p.oid = h.inhrelid
 JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace
-WHERE tn.nspname = $2::text AND t.relname = $3::text
+WHERE tn.nspname = $2::text AND t.relname = $3::text AND NOT h.inhdetachpending
 ORDER BY p.relname
 `
 
@@ -251,7 +251,8 @@ type PartitionsOfRow struct {
 }
 
 // The partitions of a partitioned table of a schema, each with the name of its index that is attached to the table's index
-// of the given name (” for none).
+// of the given name (” for none). A partition being detached (a concurrent detach that stopped half way) is left out: the
+// index of the table is valid without it, and an index cannot be attached to it.
 func (q *Queries) PartitionsOf(ctx context.Context, arg PartitionsOfParams) ([]PartitionsOfRow, error) {
 	rows, err := q.db.Query(ctx, partitionsOf, arg.IndexName, arg.SchemaName, arg.TableName)
 	if err != nil {

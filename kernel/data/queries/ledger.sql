@@ -132,7 +132,8 @@ WHERE n.nspname = @schema_name::text AND ic.relname = @index_name::text;
 
 -- name: PartitionsOf :many
 -- The partitions of a partitioned table of a schema, each with the name of its index that is attached to the table's index
--- of the given name ('' for none).
+-- of the given name ('' for none). A partition being detached (a concurrent detach that stopped half way) is left out: the
+-- index of the table is valid without it, and an index cannot be attached to it.
 SELECT pn.nspname::text AS schema_name, p.relname::text AS table_name, p.relkind::text AS kind,
        COALESCE((SELECT ci.relname
                  FROM pg_catalog.pg_inherits ih
@@ -145,5 +146,5 @@ JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
 JOIN pg_catalog.pg_inherits h ON h.inhparent = t.oid
 JOIN pg_catalog.pg_class p ON p.oid = h.inhrelid
 JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace
-WHERE tn.nspname = @schema_name::text AND t.relname = @table_name::text
+WHERE tn.nspname = @schema_name::text AND t.relname = @table_name::text AND NOT h.inhdetachpending
 ORDER BY p.relname;
