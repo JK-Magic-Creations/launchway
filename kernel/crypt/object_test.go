@@ -155,3 +155,73 @@ func TestARootKeyGivesTheKeysOfItsObjects(t *testing.T) {
 		t.Error("IsZero")
 	}
 }
+
+// family derives the key family of an object of the Organization, from its active data key or from a version.
+func (w *world) family(scope tenancy.Scope, version uint32, binding []byte) (crypt.ObjectKeyFamily, error) {
+	w.t.Helper()
+	var f crypt.ObjectKeyFamily
+	err := w.in(scope, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		if version == 0 {
+			f, err = w.svc.ObjectKeyFamily(ctx, tx, scope, binding)
+		} else {
+			f, err = w.svc.ObjectKeyFamilyOfVersion(ctx, tx, scope, version, binding)
+		}
+		return err
+	})
+	return f, err
+}
+
+// The members of a family each have a key of their own, the same again for the same member of the same family, and none of them is
+// the key of an object with the family's binding or of a member of another family.
+func TestEachMemberOfAKeyFamilyHasAKeyOfItsOwn(t *testing.T) {
+	w := newWorld(t, nil)
+	w.provision(w.a)
+	w.provision(w.b)
+	f, err := w.family(w.a, 0, []byte("object-1"))
+	if err != nil || f.IsZero() || f.KeyVersion() != 1 {
+		t.Fatalf("the family of an object: %v, zero %v, version %d", err, f.IsZero(), f.KeyVersion())
+	}
+	one, err := f.Key([]byte("member-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := w.family(w.a, 1, []byte("object-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, err := again.Key([]byte("member-1"))
+	if err != nil || same.Commitment() != one.Commitment() || !bytes.Equal(sealed(same, "x"), sealed(one, "x")) || one.KeyVersion() != 1 {
+		t.Fatalf("the same member of the same family gave another key: %v", err)
+	}
+	unrelated(t, w, f, one)
+	if _, err = (crypt.ObjectKeyFamily{}).Key([]byte("member-1")); !errors.Is(err, crypt.ErrInvalid) {
+		t.Errorf("a key of a family never made: %v", err)
+	}
+}
+
+// unrelated checks no other member, object or Organization has the key of the member one of the family f of object-1 of a.
+func unrelated(t *testing.T, w *world, f crypt.ObjectKeyFamily, one crypt.ObjectKey) {
+	t.Helper()
+	object, err := w.objectKey(w.a, []byte("object-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherFamily, err := w.family(w.b, 0, []byte("object-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	others := map[string]func() (crypt.ObjectKey, error){
+		"another member":                     func() (crypt.ObjectKey, error) { return f.Key([]byte("member-2")) },
+		"the object's own key":               func() (crypt.ObjectKey, error) { return object, nil },
+		"the member of another Organization": func() (crypt.ObjectKey, error) { return otherFamily.Key([]byte("member-1")) },
+	}
+	for name, derive := range others {
+		o, derr := derive()
+		if derr != nil {
+			t.Fatal(derr)
+		}
+		if o.Commitment() == one.Commitment() || bytes.Equal(sealed(o, "x"), sealed(one, "x")) {
+			t.Errorf("%s has the key of the member", name)
+		}
+	}
+}
