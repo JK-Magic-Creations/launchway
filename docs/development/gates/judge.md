@@ -252,7 +252,20 @@ It differs from `judge.sh` in two stated ways:
 | A gate that writes into the source fails on the write, where `judge.sh` lets the write happen and then fails the run as an integrity failure (status 1). | The source of a gate is read-only, so a run cannot change a protected file at all, rather than being caught after it did. | A failed write is a failed command: a gate whose work needs the write fails by its own exit status, and the base's gates judge the tree exactly as it was exported. A test (`source-write-fails-the-gate`) holds this. |
 | A change that fails the base's gates only because it extends the protected set reaches the owner (status 4) even when the base cannot build `tools/protect`, where `judge.sh` then says 1. | The comparison of the protected files runs inside the judge, so it always runs. | Status 4 is never merged automatically. A test of every outcome in which the base's gates failed holds that the status is then 1 or 4, never 0 or 3. |
 
-It needs `bwrap` 0.8 or later with unprivileged user namespaces and, for a tree with database tests, the root file system of the pinned PostgreSQL image (no container engine). The unit tests of `tools/judge`, with a fake sandbox and a fake server, are in the `test` gate. The daily gate `judge-go-e2e` runs `tools/judge/e2e` with the real `bwrap` and the real server (`LAUNCHWAY_JUDGE_POSTGRES` names the image's files; the tests fail where it is not set): the sandbox's own tests, the server's, a judge killed outright, the real binary on fixture repositories with its exit status compared to the shell judge's on the same fixtures, and the full gate list of this repository.
+It needs `bwrap` 0.8 or later with unprivileged user namespaces and, for a tree with database tests, the root file system of the pinned PostgreSQL image (no container engine).
+
+### What the pipeline image must hold
+
+The judge runs where the gates run, in the pipeline's Go image, and starts nothing outside it. The image must hold:
+
+| What | Why | How the image gets it |
+|---|---|---|
+| `bubblewrap` 0.8 or later | Every gate and the database server run in a `bwrap` sandbox; without it the judge fails closed. | The distribution's package, installed in the image build (`apt-get install bubblewrap` on the Debian-based Go image). |
+| The root file system of the PostgreSQL image that `.launchway/pipeline.yaml` pins, at a fixed path | The judge runs that image's own `initdb`, `postgres` and their libraries, on that image's files, in a sandbox; it checks that `postgres --version` reports the pinned release and refuses any other. It downloads nothing. | A stage of the image build that copies the whole file system of the pinned image, named by the same digest: `COPY --from=docker.io/library/postgres:<release>-alpine<version>@sha256:<digest> / /opt/judge-postgres/`. The files keep their own C library (musl), so they need nothing from the Go image. |
+| The pinned Go release | The judge copies it as the toolchain of the gates (or reads the official archive from its cache). | The Go image itself. |
+| `git` and `make` | The judge reads the trees from Git; the gates are `make` targets. | Already in the Go image (`git`), or installed with `bubblewrap` (`make`). |
+
+The judge is then run with `-bwrap bwrap -postgres /opt/judge-postgres`; the daily gate `judge-go-e2e` reads the same path from `LAUNCHWAY_JUDGE_POSTGRES`. The runner must allow unprivileged user namespaces. A change of the pinned PostgreSQL release changes the pipeline file and the image together: the judge refuses a server whose release differs from the pin of the tree it judges. The unit tests of `tools/judge`, with a fake sandbox and a fake server, are in the `test` gate. The daily gate `judge-go-e2e` runs `tools/judge/e2e` with the real `bwrap` and the real server (`LAUNCHWAY_JUDGE_POSTGRES` names the image's files; the tests fail where it is not set): the sandbox's own tests, the server's, a judge killed outright, the real binary on fixture repositories with its exit status compared to the shell judge's on the same fixtures, and the full gate list of this repository.
 
 ## Known limits
 
