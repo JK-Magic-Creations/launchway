@@ -719,6 +719,12 @@ func (fc *fileCheck) dropPartitioned(raw *pg.RawStmt, s *pg.DropStmt, key string
 	if s.Concurrent || !fc.m.Transactional {
 		fc.add(RuleDropIndex, raw, "%s is the index of a partitioned table, which cannot be dropped CONCURRENTLY: drop it with DROP INDEX in a removing file, NNNN_contract_name.sql, that runs in a transaction", key)
 	}
+	if s.Behavior == pg.DropBehavior_DROP_CASCADE {
+		fc.add(RuleDropIndex, raw, "%s is dropped with CASCADE, which drops whatever depends on it unseen: drop the index alone", key)
+	}
+	if s.MissingOk {
+		fc.add(RuleDropIndex, raw, "%s is dropped IF EXISTS: the file runs in a transaction and is recorded with it, so a name that is wrong must fail, not pass unseen", key)
+	}
 	delete(fc.st.shape.partIndexes, key)
 }
 
