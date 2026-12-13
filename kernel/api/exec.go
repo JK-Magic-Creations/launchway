@@ -90,11 +90,11 @@ func (p *pipe) recordedRead(ctx context.Context, call *Call) *response {
 	caller := *p.caller()
 	var out *response
 	var ended *window
-	err := door.Read(ctx, p.scope, p.s.cfg.Recorder, caller, func(ctx context.Context, tx tenancy.Tx) error {
+	err := door.ReadUnit(ctx, p.scope, p.s.cfg.Recorder, p.unit(), caller, func(ctx context.Context, u *work.Unit) error {
 		var rerr error
-		if out, rerr = p.invoke(ctx, &OrgCall{Call: call, Scope: p.scope, Tx: tx}, call); rerr != nil {
-			return rerr
-		}
+		out, rerr = p.invoke(ctx, &OrgCall{Call: call, Unit: u, scope: p.scope}, call)
+		return rerr
+	}, func(ctx context.Context, tx tenancy.Tx) error {
 		individual := true
 		if p.rt.op.RecordedRead == contract.RecordedWindowed {
 			individual, ended = p.s.denials.read(p.scope, caller, p.s.cfg.Clock.Now())

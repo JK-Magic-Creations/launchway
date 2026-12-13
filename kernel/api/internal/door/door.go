@@ -96,12 +96,52 @@ func Record(ctx context.Context, scope tenancy.Scope, rec entry.Recorder, c Call
 // a suspended Organization's members may still read, and the record of their read must still be kept. An Organization being
 // deleted is refused by both.
 func Read(ctx context.Context, scope tenancy.Scope, rec entry.Recorder, c Caller, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	return readOn(ctx, scope, rec, c, tenancy.Options{}, fn)
+}
+
+// ErrReadChanged means the handler of a recorded read changed something: it wrote a row or recorded an entry of its own. A read
+// changes nothing; the read is refused and rolls back.
+var ErrReadChanged = errors.New("door: a recorded read changed something")
+
+// ReadUnit is Read for the handler of a recorded read, which is given the unit of work of the module that owns the operation
+// (work.Begin) on a transaction bound for a unit, so the database checks it at its commit like any unit's. read runs the
+// handler; when it returns, the unit ends and its end check runs, before the read's entry is written: a read that wrote a row
+// behind the wall that needs an entry is refused (work.ErrUnrecorded), and one that wrote any other row or recorded an entry of
+// its own is refused as a change (ErrReadChanged). Only then does record write the read's entry, in the same transaction. That
+// entry is a record of the ledger, which would clear the check at commit for any write in the transaction; the end check before
+// it is what keeps it from clearing a write of the handler. A read whose entry is not written (record writes none, as the
+// windowed count of a minute does) wrote nothing behind the wall, and commits with nothing to check.
+func ReadUnit(ctx context.Context, scope tenancy.Scope, rec entry.Recorder, unit Unit, c Caller, read func(ctx context.Context, u *work.Unit) error,
+	record func(ctx context.Context, tx tenancy.Tx) error) error {
+	return work.AtCommit(readOn(ctx, scope, rec, c, unit.Checker.Unit(tenancy.Options{}), func(ctx context.Context, tx tenancy.Tx) error {
+		uctx, u, end, err := work.Begin(ctx, work.Start{Scope: scope, Tx: tx, Module: unit.Module, Recorder: rec, Checker: unit.Checker, Clock: unit.Clock})
+		if err != nil {
+			return err
+		}
+		err = read(uctx, u)
+		end.Close()
+		if err != nil {
+			return err
+		}
+		changed, err := end.Check(ctx)
+		switch {
+		case err != nil:
+			return err
+		case changed:
+			return ErrReadChanged
+		}
+		return record(ctx, tx)
+	}))
+}
+
+// readOn is Read with the options of the transaction.
+func readOn(ctx context.Context, scope tenancy.Scope, rec entry.Recorder, c Caller, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 	if rec == nil {
 		return ErrNoRecorder
 	}
 	ctx = As(ctx, c)
 	ran := false
-	err := inOrg(rec)(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	err := inOrg(rec)(ctx, scope, opts, func(ctx context.Context, tx tenancy.Tx) error {
 		ran = true
 		return fn(ctx, tx)
 	})
@@ -109,9 +149,9 @@ func Read(ctx context.Context, scope tenancy.Scope, rec entry.Recorder, c Caller
 		return err
 	}
 	if a, ok := rec.(around); ok {
-		return a.Around(ctx, admin.Operate, scope, tenancy.Options{}, fn)
+		return a.Around(ctx, admin.Operate, scope, opts, fn)
 	}
-	return admin.Operate(ctx, scope, tenancy.Options{}, fn)
+	return admin.Operate(ctx, scope, opts, fn)
 }
 
 // opener opens a transaction of an Organization: tenancy.InOrg, or another door of the kernel with the same shape.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -123,7 +124,7 @@ func (peekModule) Register(r *api.Registry) error {
 			call.SetReadTarget("peek.thing", id)
 			return peeked{ID: id.String()}, nil
 		}),
-		api.HandleOrg(r, "peekAll", func(_ context.Context, call *api.OrgCall, _ api.None) (peeked, error) {
+		api.HandlePart(r, "peekAll", func(_ context.Context, call *api.PartCall, _ api.None) (peeked, error) {
 			return peeked{ID: call.Scope.Organization().ID().String()}, nil
 		}),
 	)
@@ -226,7 +227,7 @@ func TestARecordedReadThatCannotBeRecordedIsNotAnswered(t *testing.T) {
 
 // sameTx is the memory ledger with one more thing: it keeps the transaction the entry of a recorded read was written in.
 type sameTx struct {
-	*entry.MemoryRecorder
+	*recordtest.MemoryRecorder
 	mu  sync.Mutex
 	got tenancy.Tx
 }
@@ -240,26 +241,27 @@ func (s *sameTx) Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	return s.MemoryRecorder.Record(ctx, tx, scope, e)
 }
 
-// txPeek is the peek module that keeps the transaction its handler was given.
+// txPeek is the peek module that keeps a way to ask whether a transaction is the one its handler's unit of work runs in: the
+// handler holds the unit's guarded handle, never the transaction itself, so the question is the kernel's (tenancy.CheckedUnit).
 type txPeek struct {
 	peekModule
-	mu  *sync.Mutex
-	got *tenancy.Tx
+	mu   *sync.Mutex
+	same *func(tenancy.Tx) bool
 }
 
 func (m txPeek) Register(r *api.Registry) error {
-	keep := func(_ context.Context, call *api.OrgCall, _ api.None) (peeked, error) {
+	keep := func(ctx context.Context, call *api.PartCall, _ api.None) (peeked, error) {
 		m.mu.Lock()
-		*m.got = call.Tx
+		*m.same = func(tx tenancy.Tx) bool { return tenancy.CheckedUnit(ctx, tx) }
 		m.mu.Unlock()
 		return peeked{ID: call.Scope.Organization().ID().String()}, nil
 	}
-	return errors.Join(api.HandleOrg(r, "peekThing", keep), api.HandleOrg(r, "peekAll", keep))
+	return errors.Join(api.HandlePart(r, "peekThing", keep), api.HandlePart(r, "peekAll", keep))
 }
 
 func TestTheEntryOfARecordedReadIsWrittenInTheReadsOwnTransaction(t *testing.T) {
-	var handled tenancy.Tx
-	mod := txPeek{mu: &sync.Mutex{}, got: &handled}
+	var same func(tenancy.Tx) bool
+	mod := txPeek{mu: &sync.Mutex{}, same: &same}
 	rec := &sameTx{}
 	w := newWorld(t, options{modules: []api.Module{mod}, tweak: func(w *world, cfg *api.Config) {
 		rec.MemoryRecorder = w.rec
@@ -272,7 +274,7 @@ func TestTheEntryOfARecordedReadIsWrittenInTheReadsOwnTransaction(t *testing.T) 
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	defer mod.mu.Unlock()
-	if handled == nil || rec.got != handled {
-		t.Errorf("the read ran in %p and its entry was written in %p", handled, rec.got)
+	if same == nil || rec.got == nil || !same(rec.got) {
+		t.Errorf("the entry of the read was written in %p, not in the transaction the read ran in", rec.got)
 	}
 }

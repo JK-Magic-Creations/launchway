@@ -173,7 +173,7 @@ func TestRecordWritesOneEntryInTheCallersName(t *testing.T) {
 // doors is a recorder that counts the doors a read was opened through: the ordinary door of the Organization, and the narrow mode
 // that may write while it is suspended.
 type doors struct {
-	*entry.MemoryRecorder
+	*recordtest.MemoryRecorder
 	ordinary, narrow int
 }
 
@@ -182,7 +182,7 @@ func (d *doors) InOrg(ctx context.Context, scope tenancy.Scope, opts tenancy.Opt
 	return d.MemoryRecorder.InOrg(ctx, scope, opts, fn)
 }
 
-func (d *doors) Around(ctx context.Context, open entry.Opener, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+func (d *doors) Around(ctx context.Context, open func(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 	d.narrow++
 	return d.MemoryRecorder.Around(ctx, open, scope, opts, fn)
 }
@@ -193,7 +193,7 @@ func (d *doors) Around(ctx context.Context, open entry.Opener, scope tenancy.Sco
 func TestAReadUsesTheNarrowModeOnlyForASuspendedOrganization(t *testing.T) {
 	cell := wall.NewCell(t)
 	scope := wall.NewOrganization(t, cell, "acme")
-	d := &doors{MemoryRecorder: entry.Memory()}
+	d := &doors{MemoryRecorder: recordtest.Memory()}
 	runs := 0
 	read := func() error {
 		return door.Read(t.Context(), scope, d, caller("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a63"), func(context.Context, tenancy.Tx) error {
