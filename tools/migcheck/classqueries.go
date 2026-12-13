@@ -2,6 +2,8 @@ package migcheck
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -763,18 +765,25 @@ func scopeOf(own *pg.RangeVar, from []*pg.Node) map[string]bool {
 	return scope
 }
 
-// loadModel reads the migrations of the kernel and of every module of the repository at root, as the runner orders them.
+// loadModel reads the migrations of the kernel (the copy built into this package, which is compiled with the check that runs it)
+// and of every module of the repository at root, as the runner orders them.
 func loadModel(root string) (*Model, error) {
-	model, _, err := loadModelFiles(root)
+	model, _, err := loadModelFiles(root, data.KernelSource())
 	return model, err
 }
 
-func loadModelFiles(root string) (*Model, []data.Migration, error) {
+// loadTreeModel reads every migration from the tree at root, the kernel's included, never a copy built into a program: a program
+// built once and run later (the inventory) would otherwise read migrations as old as itself.
+func loadTreeModel(root string) (*Model, []data.Migration, error) {
+	return loadModelFiles(root, data.Source{Name: data.KernelName, FS: os.DirFS(filepath.Join(root, "kernel", "data"))})
+}
+
+func loadModelFiles(root string, kernel data.Source) (*Model, []data.Migration, error) {
 	sources, err := Discover(root)
 	if err != nil {
 		return nil, nil, err
 	}
-	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
+	files, err := data.Load(append([]data.Source{kernel}, sources...)...)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -23,10 +23,60 @@ func repository(t *testing.T, name string) {
 	if err := os.Rename(filepath.Join(dir, "copied", "rules.json"), filepath.Join(dir, "quality", "rules.json")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.CopyFS(filepath.Join(dir, "kernel", "data", "migrations"), os.DirFS(filepath.Join(testlib.Root(t), "kernel", "data", "migrations"))); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "docs", "reference"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
+}
+
+// The page is made from the migrations in the tree it runs in, the kernel's included: a built tool holds no copy of them, so a
+// change to a migration changes the page without the tool being built again.
+func TestThePageFollowsAChangeToAKernelMigration(t *testing.T) {
+	repository(t, "good")
+	if code, _, errOut := runTool(); code != 0 {
+		t.Fatalf("write: %d %q", code, errOut)
+	}
+	before, err := os.ReadFile("docs/reference/data-inventory.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := root.Close(); cerr != nil {
+			t.Fatal(cerr)
+		}
+	}()
+	const file = "kernel/data/migrations/0016_cell_entries.sql"
+	text, err := root.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const from, to = "saying which operator did the work", "naming the operator who did the work"
+	if !bytes.Contains(text, []byte("purpose="+from)) {
+		t.Fatalf("%s no longer says %q: choose another declaration to change", file, from)
+	}
+	if err = root.WriteFile(file, bytes.Replace(text, []byte(from), []byte(to), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := runTool("-check"); code != 1 || !strings.Contains(errOut, "stale") {
+		t.Fatalf("a page from before the change: %d %q", code, errOut)
+	}
+	if code, _, errOut := runTool(); code != 0 {
+		t.Fatalf("write again: %d %q", code, errOut)
+	}
+	after, err := os.ReadFile("docs/reference/data-inventory.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(before, after) || !strings.Contains(string(after), "| "+to+" |") {
+		t.Error("the page did not follow the changed migration")
+	}
 }
 
 func runTool(args ...string) (int, string, string) {

@@ -14,7 +14,7 @@ const InventoryPath = "docs/reference/data-inventory.md"
 // committed page differs from this text. The migrations of the repository at root are read (the kernel's own and each module's), and
 // the page is not made at all while a declaration breaks a rule.
 func Inventory(root string) (text []byte, problems []Finding, err error) {
-	model, files, err := loadModelFiles(root)
+	model, files, err := loadTreeModel(root)
 	if err != nil {
 		return nil, nil, err
 	}
