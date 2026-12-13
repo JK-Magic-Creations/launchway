@@ -1,4 +1,5 @@
 const format = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const relativeFormat = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
 /** formatTime writes a moment the server sent in the reader's own time zone and words; a value that is not a time is
  * returned as the server sent it. */
@@ -7,7 +8,40 @@ export function formatTime(at: string): string {
   return Number.isNaN(t.getTime()) ? at : format.format(t);
 }
 
-/** Time shows a moment the server sent, in the reader's words, with the exact value kept for machines. */
-export function Time({ at }: { readonly at: string }) {
-  return <time dateTime={at}>{formatTime(at)}</time>;
+const steps: readonly (readonly [Intl.RelativeTimeFormatUnit, number])[] = [
+  ["second", 60],
+  ["minute", 60],
+  ["hour", 24],
+  ["day", 30],
+  ["month", 12],
+];
+
+/** relativeTime writes a moment as a distance from now in the reader's words ("5 minutes ago", "in 3 hours"); a value that is
+ * not a time is returned as the server sent it. */
+function relativeTime(at: string, now: number = Date.now()): string {
+  const t = new Date(at).getTime();
+  if (Number.isNaN(t)) {
+    return at;
+  }
+  let amount = (t - now) / 1000;
+  for (const [unit, next] of steps) {
+    if (Math.abs(amount) < next) {
+      return relativeFormat.format(Math.round(amount), unit);
+    }
+    amount /= next;
+  }
+  return relativeFormat.format(Math.round(amount), "year");
+}
+
+/** Time shows a moment the server sent, in the reader's words, with the exact value kept for machines. A relative time
+ * ("5 minutes ago") shows the exact one when pointed at; a page that shows a relative time also shows the exact one where a
+ * keyboard reaches it. */
+export function Time({ at, relative = false }: { readonly at: string; readonly relative?: boolean }) {
+  return relative ? (
+    <time dateTime={at} title={formatTime(at)}>
+      {relativeTime(at)}
+    </time>
+  ) : (
+    <time dateTime={at}>{formatTime(at)}</time>
+  );
 }

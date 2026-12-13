@@ -10,9 +10,10 @@ import { Link, navigationEvent } from "./Link.tsx";
 import { Loading } from "./Loading.tsx";
 import { Notice } from "./Notice.tsx";
 import { PageHeader } from "./PageHeader.tsx";
+import { Pill } from "./Pill.tsx";
 import { SearchField } from "./SearchField.tsx";
+import { type Secret, SecretField } from "./SecretField.tsx";
 import { Table } from "./Table.tsx";
-import { TextField } from "./TextField.tsx";
 import { Time } from "./Time.tsx";
 
 function apiError(fields: Partial<ConstructorParameters<typeof ApiError>[0]> = {}): ApiError {
@@ -78,27 +79,56 @@ describe("Button, busy, unavailable or sending a form", () => {
   });
 });
 
-describe("TextField", () => {
-  it("reads its hint and its error with the box, and marks it invalid", () => {
-    const onChange = vi.fn();
-    render(
-      <TextField label="Code" value="" onChange={onChange} hint="Starts with lwc_." error="Enter it." secret={true} />,
+describe("SecretField", () => {
+  function field(props: { readonly error?: string } = {}) {
+    const handle: { current: Secret | null } = { current: null };
+    const view = render(
+      <SecretField label="Code" handle={handle} hint="Starts with lwc_." maxLength={80} {...props} />,
     );
-    const input = screen.getByLabelText("Code");
+    return { handle, view, input: screen.getByLabelText("Code") as HTMLInputElement };
+  }
+
+  it("reads what was typed only when asked, and never writes it into the markup", () => {
+    const { handle, input, view } = field();
+    fireEvent.change(input, { target: { value: "lwc_secret-code" } });
+    expect(handle.current?.read()).toBe("lwc_secret-code");
+    expect(input.getAttribute("value")).toBeNull();
+    expect(view.container.innerHTML).not.toContain("lwc_secret");
+    handle.current?.clear();
+    expect(input.value).toBe("");
+  });
+
+  it("empties the box when it leaves", () => {
+    const { input, view } = field();
+    fireEvent.change(input, { target: { value: "lwc_secret-code" } });
+    view.unmount();
+    expect(input.value).toBe("");
+  });
+
+  it("reads its hint and its error with the box, marks it invalid, takes the focus, and asks no browser to remember it", () => {
+    const { handle, input } = field({ error: "Enter it." });
     const described = (input.getAttribute("aria-describedby") ?? "").split(" ");
     expect(described.map((id) => document.getElementById(id)?.textContent)).toEqual(["Starts with lwc_.", "Enter it."]);
     expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(input.getAttribute("autocapitalize")).toBe("off");
-    fireEvent.change(input, { target: { value: "x" } });
-    expect(onChange).toHaveBeenCalledWith("x");
+    expect(input.getAttribute("autocomplete")).toBe("off");
+    expect(input.getAttribute("spellcheck")).toBe("false");
+    handle.current?.focus();
+    expect(document.activeElement).toBe(input);
   });
 
-  it("has neither when it has none, and lets the browser correct an ordinary value", () => {
-    render(<TextField label="Name" value="a" onChange={vi.fn()} />);
-    const input = screen.getByLabelText("Name");
+  it("has neither hint nor error when it has none", () => {
+    const handle: { current: Secret | null } = { current: null };
+    render(<SecretField label="Code" handle={handle} />);
+    const input = screen.getByLabelText("Code");
     expect(input.getAttribute("aria-describedby")).toBeNull();
     expect(input.getAttribute("aria-invalid")).toBeNull();
-    expect(input.getAttribute("spellcheck")).toBeNull();
+  });
+});
+
+describe("Pill", () => {
+  it("says its status in words", () => {
+    render(<Pill tone="ok">Synced</Pill>);
+    expect(screen.getByText("Synced").className).toBe("pill ok");
   });
 });
 
@@ -115,6 +145,29 @@ describe("Dialog", () => {
     fireEvent(d, new Event("cancel", { cancelable: true }));
     expect(onClose).toHaveBeenCalledOnce();
     unmount();
+  });
+});
+
+describe("Time, relative", () => {
+  it.each([
+    ["2026-01-02T11:59:30Z", /30 seconds ago/],
+    ["2026-01-02T11:55:00Z", /5 minutes ago/],
+    ["2026-01-02T15:00:00Z", /in 3 hours/],
+    ["2025-12-30T12:00:00Z", /3 days ago/],
+    ["2025-10-02T12:00:00Z", /3 months ago/],
+    ["2023-01-02T12:00:00Z", /3 years ago/],
+    ["soon", /^soon$/],
+  ])("says how long ago or how soon %s is, in the largest unit that fits", (at, words) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-02T12:00:00Z"));
+    const { container } = render(<Time at={at} relative={true} />);
+    expect(container.textContent).toMatch(words);
+  });
+
+  it("shows the exact time when pointed at", () => {
+    const { container } = render(<Time at="2026-01-02T03:04:05Z" relative={true} />);
+    const t = container.querySelector("time");
+    expect(t?.getAttribute("title")).toMatch(/2026/);
+    expect(t?.getAttribute("datetime")).toBe("2026-01-02T03:04:05Z");
   });
 });
 

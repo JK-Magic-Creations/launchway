@@ -3,8 +3,9 @@ import type { ReactNode } from "react";
 /** A column of a table: its heading, and what a row shows in it. */
 export type Column<Row> = { readonly heading: string; readonly cell: (row: Row) => ReactNode };
 
-/** Table shows rows under column headings, with a caption that names the table for screen readers. On a narrow screen the
- * text of a cell wraps, so neither the table nor the page scrolls sideways. */
+/** Table shows rows under column headings, with a caption that names the table for screen readers. On a narrow screen each
+ * row becomes a stack of its cells, each led by its column's heading, so no column is squeezed to a letter's width and the
+ * page does not scroll sideways. */
 export function Table<Row>({
   caption,
   columns,
@@ -33,7 +34,9 @@ export function Table<Row>({
           {rows.map((row) => (
             <tr key={rowKey(row)}>
               {columns.map((c) => (
-                <td key={c.heading}>{c.cell(row)}</td>
+                <td key={c.heading} data-heading={c.heading}>
+                  {c.cell(row)}
+                </td>
               ))}
             </tr>
           ))}
