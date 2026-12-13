@@ -92,6 +92,9 @@ type Config struct {
 	// DenialPacer paces the writing of the counts of denials that were not recorded one by one (see denials.go); the default is
 	// the machine's clock. A test supplies one it moves.
 	DenialPacer wait.Pacer
+	// Web serves every path outside /v1 (the web application). The server hands such a request to it before anything else, and
+	// never to it a path under /v1. Nil answers those paths as the API answers an unknown route.
+	Web http.Handler
 	// UncheckedResponses switches off the check of every response body against the contract. The check is on by default:
 	// a response that does not fit the contract is answered as an internal error and logged, so the contract cannot lie.
 	UncheckedResponses bool

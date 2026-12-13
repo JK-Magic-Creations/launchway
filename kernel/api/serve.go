@@ -101,11 +101,18 @@ func correlationID(r *http.Request) string {
 // check, then a task that runs authentication, rate limits, parameters, Organization, authorization, the body, idempotency and
 // the handler under the class's timeout and a recover; then the answer is written once, logged, counted and audited.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Web != nil && !apiPath(r.URL.Path) {
+		s.cfg.Web.ServeHTTP(w, r)
+		return
+	}
 	rq := &reqState{id: uuid.NewString(), correlation: correlationID(r), method: r.Method, start: s.cfg.Clock.Now(), hold: &slotHold{}, flight: &slotHold{}}
 	resp := s.respond(w, r, rq)
 	resp.write(w, rq, s.doc.ResponseHeaders())
 	s.after(r, rq, resp)
 }
+
+// apiPath says a path belongs to the API: /v1 and everything under it.
+func apiPath(p string) bool { return p == "/v1" || strings.HasPrefix(p, "/v1/") }
 
 // respond makes the answer for a request.
 func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *response {
