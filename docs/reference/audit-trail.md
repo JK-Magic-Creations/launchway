@@ -110,7 +110,7 @@ Each index is upkeep on every write of an entry. Measured on PostgreSQL 17 in a 
 | The same | Those four and the one by request | about 1,318 ms | about 76,000 |
 | Through `Record`, one entry per statement inside one transaction (`BenchmarkRecordInOneTransaction`) | Either set | 18 to 24 s (180 to 240 µs an entry) | about 4,000 to 5,500 |
 
-In a bulk insert the index by request adds about 2.2 µs an entry, 20 percent of that insert. Through `Record` the difference between the index sets was smaller than the spread between runs; 2.2 µs is 0.9 to 1.2 percent of the time of one entry. The ledger is only written through `Record`. `BenchmarkLedgerBulkInsert` (`kernel/records/edge_test.go`) repeats the bulk measurement, with every index and without the one by request.
+In a bulk insert the index by request adds about 2.2 µs an entry, 20 percent of that insert. Through `Record` the difference between the index sets was smaller than the spread between runs; 2.2 µs is 0.9 to 1.2 percent of the time of one entry. The ledger is only written through `Record`. `BenchmarkLedgerBulkInsert` (`kernel/records/edge_test.go`) repeats the bulk measurement, with every index and without the one by request. Each of its runs adds 10,000 entries to a table that keeps growing, so its figures are higher than those of a fresh copy: on the same laptop, about 20 µs an entry with every index and 18.5 µs without the one by request, a difference of about 1.9 µs (10 percent).
 
 ## Boundaries
 
