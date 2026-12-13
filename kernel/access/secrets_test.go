@@ -13,7 +13,7 @@ import (
 // fails this test, so a new one is a decision made here, in the open.
 func allowedFacts() map[string]bool {
 	return map[string]bool{
-		"code": true, "purpose": true, "voided_live_code": true, "operator": true, "reason": true, "attempts": true, "slowed": true,
+		"code": true, "purpose": true, "voided_live_code": true, "operator": true, "reason": true, "attempts": true,
 		"sessions_ended": true, "origin": true, "passkey": true, "algorithm": true, "backup_eligible": true, "session": true,
 		"previous_session": true, "step": true, "count": true, "window_seconds": true,
 	}

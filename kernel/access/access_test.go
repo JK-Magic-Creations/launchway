@@ -109,8 +109,9 @@ func TestTheSessionCookieIsHostOnlySecureHTTPOnlyAndStrict(t *testing.T) {
 	}
 }
 
-// A host code is used once: the setup it started cannot be started again with it, a new code voids the old one, a code is
-// refused once it expires, and the fifth wrong try voids it.
+// A host code is used once: the setup it started cannot be started again with it, a new code voids the old one, and a code is
+// refused once it expires. Wrong tries never void it: they slow the address that makes them, and all addresses together are held
+// to a cap that keeps guessing hopeless, so an address that floods it does not keep the operator out.
 func TestAHostCodeIsUsedOnceReplacedByANewCodeEndedByTimeAndSlowedByWrongTries(t *testing.T) {
 	t.Run("used once", func(t *testing.T) {
 		w := newWorld(t)
@@ -153,33 +154,73 @@ func TestAHostCodeIsUsedOnceReplacedByANewCodeEndedByTimeAndSlowedByWrongTries(t
 			t.Errorf("an expired code: %d %s", got.status, got.body)
 		}
 	})
-	t.Run("wrong tries slow it and never void it", func(t *testing.T) {
+	t.Run("an address that floods it slows only itself", func(t *testing.T) {
 		w := newWorld(t)
 		s := w.server()
 		code, err := s.svc.IssueSetupCode(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The first character of the body carries 5 bits of the secret, so changing it changes the code.
-		first := len("lwc_")
-		wrong := code[:first] + map[bool]string{true: "b", false: "a"}[code[first] == 'a'] + code[first+1:]
+		wrong := wrongCode(code)
+		attacker := newBrowser("203.0.113.9")
+		// Three wrong tries a second from one address for a minute: more than the address may make, and more than the old
+		// allowance of every address together.
+		// Each try claims another client in X-Forwarded-For: from a peer that is not a trusted proxy the claim is ignored.
+		for i := range 60 {
+			w.clk.Advance(time.Second)
+			for j := range 3 {
+				claim := fmt.Sprintf("198.18.%d.%d", i, j)
+				if got := s.do(attacker, "POST", "/v1/access/setup/start", map[string]string{"code": wrong}, "X-Forwarded-For", claim); got.status != 401 {
+					t.Fatalf("a wrong try: %d %s", got.status, got.body)
+				}
+			}
+		}
+		// The operator, at another address, is not held up by the flood.
+		if got := s.do(newBrowser("192.0.2.25"), "POST", "/v1/access/setup/start", map[string]string{"code": code}); got.status != 200 {
+			t.Errorf("the right code from another address during the flood: %d %s", got.status, got.body)
+		}
+		// The flooding address is slowed: even the right code is not compared from it now.
+		if got := s.do(attacker, "POST", "/v1/access/setup/start", map[string]string{"code": code}); got.status != 401 {
+			t.Errorf("the right code from the flooding address: %d %s", got.status, got.body)
+		}
+		// Only the compared tries are each in the trail: the free ones, then one for each interval of the address in the 59
+		// seconds from the first try to the last.
+		compared := access.CodeTriesFree + int(59*time.Second/access.CodeAddressEvery)
+		if n := w.kinds()[access.KindCodeRefused]; n != compared {
+			t.Errorf("refused tries in the trail: %d, want %d", n, compared)
+		}
+	})
+	t.Run("every address together is held to a cap and never voids it", func(t *testing.T) {
+		w := newWorld(t)
+		s := w.server()
+		code, err := s.svc.IssueSetupCode(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		wrong := wrongCode(code)
 		for i := range access.CodeTriesBurst {
-			b := newBrowser(fmt.Sprintf("198.51.100.%d", i+1))
+			b := newBrowser(fmt.Sprintf("198.51.%d.%d", 100+i/250, 1+i%250))
 			if got := s.do(b, "POST", "/v1/access/setup/start", map[string]string{"code": wrong}); got.status != 401 {
 				t.Fatalf("wrong try %d: %d %s", i, got.status, got.body)
 			}
 		}
-		if got := s.do(newBrowser("192.0.2.25"), "POST", "/v1/access/setup/start", map[string]string{"code": code}); got.status != 401 {
+		if got := s.do(newBrowser("192.0.2.26"), "POST", "/v1/access/setup/start", map[string]string{"code": code}); got.status != 401 {
 			t.Errorf("the right code with every try of the moment taken: %d %s", got.status, got.body)
 		}
 		w.clk.Advance(access.CodeTryEvery)
-		if got := s.do(newBrowser("192.0.2.25"), "POST", "/v1/access/setup/start", map[string]string{"code": code}); got.status != 200 {
+		if got := s.do(newBrowser("192.0.2.26"), "POST", "/v1/access/setup/start", map[string]string{"code": code}); got.status != 200 {
 			t.Errorf("the right code a moment later: %d %s", got.status, got.body)
 		}
-		if n := w.kinds()[access.KindCodeRefused]; n != access.CodeTriesBurst+1 {
-			t.Errorf("refused tries recorded: %d", n)
+		if n := w.kinds()[access.KindCodeRefused]; n != access.CodeTriesBurst {
+			t.Errorf("refused tries in the trail: %d", n)
 		}
 	})
+}
+
+// wrongCode is another code of the same shape: the first character of the body carries 5 bits of the secret.
+func wrongCode(code string) string {
+	first := len("lwc_")
+	return code[:first] + map[bool]string{true: "b", false: "a"}[code[first] == 'a'] + code[first+1:]
 }
 
 // A host code has one spelling: a text with the unused bits of its last character set reads as no code.

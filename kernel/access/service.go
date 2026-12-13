@@ -29,13 +29,16 @@ const (
 	SessionLife = 12 * time.Hour
 	// CeremonyLife is how long a ceremony may take from its start.
 	CeremonyLife = 5 * time.Minute
-	// CodeLife is how long a host code lives. Wrong tries never void it (only a new code, its use or its expiry does); the cell
-	// compares at most CodeTriesBurst tries, then one more for every CodeTryEvery since the code was issued, whatever servers
-	// and addresses they come from. Over a code's life that is at most 10 + 600 = 610 compared tries against 2^128 codes: a
-	// chance below 2 in 10^36 of guessing it.
-	CodeLife       = 10 * time.Minute
-	CodeTriesBurst = 10
-	CodeTryEvery   = time.Second
+	// CodeLife is how long a host code lives. Wrong tries never void it (only a new code, its use or its expiry does). Each
+	// address (an IPv6 address as its /64) has CodeTriesFree tries, then one each CodeAddressEvery, on each server; a try beyond
+	// that is not compared. All addresses together are held to a cap that only bounds guessing: the cell compares at most
+	// CodeTriesBurst tries, then one more for every CodeTryEvery since the code was issued. Over a code's life that is at most
+	// 100 + 60 000 = 60 100 compared tries against 2^128 codes: a chance below 2 in 10^34 of guessing it.
+	CodeLife         = 10 * time.Minute
+	CodeTriesFree    = 5
+	CodeAddressEvery = 10 * time.Second
+	CodeTriesBurst   = 100
+	CodeTryEvery     = 10 * time.Millisecond
 	// seenEvery is how stale the time a session was last seen may be in the database: the idle time is judged on it.
 	seenEvery = time.Minute
 )
@@ -107,6 +110,8 @@ type Service struct {
 	// dummyVerifier is a session verifier no session has, sealed and compared when a request names a session that does not
 	// exist, so it costs what one that exists costs.
 	dummyVerifier []byte
+	// codeTries slows the tries of host codes address by address.
+	codeTries *addressTries
 }
 
 // columns are the sealed columns of the identity part.
@@ -142,7 +147,7 @@ func New(cfg Config) (*Service, error) {
 	}
 	s := &Service{
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
-		polled: cfg.Polled, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(),
+		polled: cfg.Polled, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
 		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)),
 	}
 	s.refused.start = cfg.Clock.Now()

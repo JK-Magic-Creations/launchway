@@ -263,11 +263,17 @@ type Started struct {
 }
 
 // StartSetup checks a host code and starts the registration of the passkey it is for: the first operator's, or a new one of
-// the operator a recovery code names. A code that is wrong, voided, used, expired, or for the first operator once one exists is
-// refused, the same way in every case; a wrong one counts a try.
-func (s *Service) StartSetup(ctx context.Context, code string) (Started, error) {
+// the operator a recovery code names, for a request from address (Call.ClientAddress). A code that is wrong, voided, used,
+// expired, or for the first operator once one exists is refused, the same way in every case; a try counts against its address,
+// and a wrong one against the code.
+func (s *Service) StartSetup(ctx context.Context, address, code string) (Started, error) {
 	var out Started
 	var refusedErr error
+	if !s.codeTries.take(address, s.clock.Now()) {
+		// The address has spent its tries: this one is not compared, and is counted, not recorded, as a refused step.
+		s.refuse(ctx, "setup_start")
+		return Started{}, errRefused
+	}
 	err := s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 		r, entries, err := s.checkCode(ctx, tx, code)
 		if isRefusal(err) && len(entries) > 0 {

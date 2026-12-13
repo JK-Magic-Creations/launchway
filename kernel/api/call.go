@@ -36,7 +36,13 @@ type Call struct {
 	org      string
 	platform func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error
 	cookies  []string
+	address  string
 }
+
+// ClientAddress is the address the request is counted against by the rate limits: the peer of the connection, or, only when that
+// peer is one of Config.TrustedProxies, the client X-Forwarded-For names; an IPv6 address as its /64. A forwarded header from
+// any other peer is ignored.
+func (c *Call) ClientAddress() string { return c.address }
 
 // ErrNoPlatform is what Platform returns on a route that cannot change anything outside an Organization: a safe operation, or a
 // server that was given no Config.Platform.

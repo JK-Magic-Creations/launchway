@@ -107,9 +107,9 @@ type redeemed struct {
 	operator uuid.UUID
 }
 
-// checkCode checks a typed code against the live one, in the caller's transaction, which locks it. A wrong code counts a try and
-// never voids the code; a try beyond what triesAllowed allows by now is not compared. Both return the entries to record and
-// errRefused. A code that is not live, has expired, or is for the
+// checkCode checks a typed code against the live one, in the caller's transaction, which locks it. A wrong code counts a try,
+// never voids the code, and returns its entry to record with errRefused; a try beyond what triesAllowed allows by now is not
+// compared and returns errRefused alone. A code that is not live, has expired, or is for the
 // first operator once an operator exists is refused with nothing to count.
 func (s *Service) checkCode(ctx context.Context, tx tenancy.Tx, typed string) (redeemed, []directory.Entry, error) {
 	q := accessdb.New(tx)
@@ -122,8 +122,9 @@ func (s *Service) checkCode(ctx context.Context, tx tenancy.Tx, typed string) (r
 		return redeemed{}, nil, err
 	}
 	if int64(row.Attempts) >= triesAllowed(row.ExpiresAt.Add(-CodeLife), now) {
-		// The cell has compared all the tries it may by now: this one is not compared, and the code stays live.
-		return redeemed{}, []directory.Entry{{Kind: KindCodeRefused, Facts: map[string]any{"code": row.ID.String(), "attempts": int64(row.Attempts), "slowed": true}}}, errRefused
+		// The cell has compared all the tries it may by now: this one is not compared, the code stays live, and the refusal is
+		// counted with the other refused steps.
+		return redeemed{}, nil, errRefused
 	}
 	plain, err := s.open(ctx, tx, s.cols.code, row.ID, row.VerifierSealed)
 	if err != nil {
@@ -139,7 +140,7 @@ func (s *Service) checkCode(ctx context.Context, tx tenancy.Tx, typed string) (r
 			return redeemed{}, nil, err
 		}
 		tries := int64(row.Attempts) + 1
-		return redeemed{}, []directory.Entry{{Kind: KindCodeRefused, Facts: map[string]any{"code": row.ID.String(), "attempts": tries, "slowed": false}}}, errRefused
+		return redeemed{}, []directory.Entry{{Kind: KindCodeRefused, Facts: map[string]any{"code": row.ID.String(), "attempts": tries}}}, errRefused
 	}
 	if !now.Before(row.ExpiresAt) {
 		return redeemed{}, nil, errRefused

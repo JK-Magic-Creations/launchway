@@ -165,7 +165,7 @@ func answer(err error) error {
 func session(call *api.Call) uuid.UUID { return call.Principal.TokenRef }
 
 func (s *Service) startSetup(ctx context.Context, call *api.Call, in SetupCode) (CreationOptions, error) {
-	st, err := s.StartSetup(ctx, in.Code)
+	st, err := s.StartSetup(ctx, call.ClientAddress(), in.Code)
 	if err != nil {
 		return CreationOptions{}, answer(err)
 	}
