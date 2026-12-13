@@ -63,6 +63,24 @@ Status 3 and status 4 need a sandbox. The judge tests for one with `bwrap --ro-b
 
 The judge also needs `curl` where the Go release in the image is not the pinned one. It then fetches the archive and checks it against `tools/toolchain.pins`.
 
+## The judge in Go
+
+The pipeline runs `judge.sh`, and the requirements above are its own. The judge in Go ([The judge](gates/judge.md#the-judge-in-go-in-development)) needs the following where it runs; the pipeline provides none of it yet.
+
+| Requirement | Why |
+|---|---|
+| `bwrap` 0.8 or later | Every gate, trusted step and database server runs in a `bwrap` sandbox; without one the judge fails closed. |
+| User namespaces the judge's user may create (`user.max_user_namespaces` above 0), under a `seccomp` profile that allows them and mounts | `bwrap` makes its namespaces without privilege. |
+| An unmasked `/proc` | Each sandbox mounts a procfs of its own. |
+| Overlay mounts inside a user namespace (Linux 5.11 or later) | The writable copies of `web/`, of the caches and of the own run's tools are overlays. |
+| A tmpfs the judge's user may write, at `/dev/shm` or the path given with `-scratch`, of 16 GiB or more (a gate may write up to its 8 GiB, the database up to its 4 GiB, and the judge's exports come on top; the full gate list of this repository peaked at 7.6 GiB) | Everything a sandbox writes, and the judge's exports of the trees, are there; the sandbox refuses a writable directory anywhere else. In a container the default `/dev/shm` is too small: mount a memory-backed volume. |
+| A cgroup v2 directory delegated to the judge's user, with the `memory` and `pids` controllers (`-cgroup DIR`), or a cgroup the judge may write and holds alone (`-cgroup self`, the judge started with `exec`) | Each sandbox gets a cgroup of its own with its limits. A cgroup that holds another process too is refused as busy. |
+| The root file system of the PostgreSQL image `tools/postgres.pins` pins, at a fixed path (`-postgres`), readable by the judge's user | A tree with database tests gets a server of its own, run from those files; the judge checks their hash and the release, and refuses any other. |
+| The Go release `go.mod` names: the host's Go when its tree has the hash `tools/toolchain.pins` pins, otherwise the official archive in the judge's archive directory (`-archives`) | The gates run with that toolchain; the judge never downloads it. |
+| `git` and `make` | The judge reads the trees from Git; the gates are `make` targets. |
+| Outbound access for the trusted steps, the change's own tool step and the gates `test`, `vulncheck` and `web-audit`: the Go module proxy and checksum database, the Go vulnerability database, `https://registry.npmjs.org/` and `https://nodejs.org/` | They fetch the pinned tools, the modules and the packages, and ask for advisories. They share the host's network namespace. |
+| Memory: 16 GiB or more for the step (the full gate list of this repository took about 9 GiB at its peak) | A gate runs alone with up to 8 GiB, what it writes included; the run's database server holds up to 4 GiB, its data included, for the whole run of gates. The judge's exports of the trees and the stores it copies take memory on the tmpfs outside the sandboxes' limits. The step's memory limit must be above the sum, or the container is ended before a limit names the gate. |
+
 ## Hosting settings
 
 | Setting | Value |
