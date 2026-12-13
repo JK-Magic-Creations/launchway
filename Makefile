@@ -18,7 +18,11 @@ export GOTOOLCHAIN := $(or $(shell sh scripts/ci/toolchain.sh print),$(error no 
 # One explicit limit for every `go test` of a gate: a hang still fails, but not at a ten-minute default that a loaded machine can reach.
 GO_TEST_TIMEOUT := 30m
 # The web-* gates check the web application under web/; each one is a program in web/gates.
-GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets web-format web-lint web-types web-unused web-test web-build web-dependencies web-audit web-e2e test
+GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets web-format web-lint web-types web-unused web-test web-build web-dependencies web-audit test
+# The gates that need a browser. They are not in GATES, which the judge runs in an image without one; the pipeline runs each in a
+# blocking step of its own, in the pinned browser image, and the test step waits for it (tools/archtest pins both). Locally,
+# `make check-browser` runs them where a browser is present.
+BROWSER_GATES := web-e2e
 # The gates that run once a day on main, not on every change (they take minutes, and the judge already runs on every change; the
 # test of a real object store needs a service the daily run is given).
 DAILY_GATES := judge-e2e real-store
@@ -62,7 +66,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check prepush daily judge tools web-tools toolchain warm gates generate data-inventory kernel-ci-image fuzz timing bench-jobs bench-api fuzz-crypt $(GATES) $(DAILY_GATES)
+.PHONY: help check check-browser prepush daily judge tools web-tools toolchain warm gates generate data-inventory kernel-ci-image fuzz timing bench-jobs bench-api fuzz-crypt $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -78,6 +82,7 @@ kernel-ci-image:
 help:
 	@echo "make check     every gate, with the time each took: $(GATES)"
 	@echo "make prepush   the same as make check"
+	@echo "make check-browser  the gates that need a browser: $(BROWSER_GATES)"
 	@echo "make daily     the daily gates, run once a day on main: $(DAILY_GATES)"
 	@echo "make bench-jobs   the absolute figures of the job queue (jobs a second), against the recorded ones; not part of make check"
 	@echo "make bench-api    the benchmarks of the API framework that are too slow for make check (the rate limiter at a million keys)"
@@ -95,6 +100,9 @@ daily: tools
 	@sh scripts/check.sh $(DAILY_GATES)
 
 prepush: check
+
+check-browser:
+	@sh scripts/check.sh $(BROWSER_GATES)
 
 # The gates, one name each, for the judge: it runs them one at a time and sees each one's exit status itself.
 gates:

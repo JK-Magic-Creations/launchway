@@ -19,6 +19,7 @@ const pipelinePath = ".launchway/pipeline.yaml"
 
 var (
 	gatesLine     = regexp.MustCompile(`(?m)^GATES\s*:=\s*(.+)$`)
+	browserLine   = regexp.MustCompile(`(?m)^BROWSER_GATES\s*:=\s*(.+)$`)
 	targetLine    = regexp.MustCompile(`(?m)^([a-z][a-z0-9-]*):`)
 	versionLine   = regexp.MustCompile(`(?m)^([A-Z_]+_VERSION)\s*:=\s*(\S*)$`)
 	exactVersion  = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
@@ -165,16 +166,35 @@ func imageFindings(name string, step pipelineStep, containers map[string]any) []
 	return nil
 }
 
+// browserGates returns the gates that need a browser (BROWSER_GATES). They are not in GATES, which the judge runs in an image
+// without one, and they are blocking per change all the same: the pipeline must run each in a step of its own image, and the
+// test step waits for that step like any other. A finding names a browser gate that is also in GATES.
+func browserGates(makefile string, gates []string) (browser, out []string) {
+	if m := browserLine.FindStringSubmatch(makefile); m != nil {
+		browser = strings.Fields(m[1])
+	}
+	inGates := map[string]bool{}
+	for _, g := range gates {
+		inGates[g] = true
+	}
+	for _, b := range browser {
+		if inGates[b] {
+			out = append(out, "Makefile: "+b+" is in GATES and BROWSER_GATES; the judge runs GATES in an image without a browser")
+		}
+	}
+	return browser, out
+}
+
 // stepFindings compares what the steps run with the gates, and checks the order.
 func stepFindings(doc pipelineDoc, makefile string) []string {
 	gates, defined := makeTargets(makefile)
+	browser, out := browserGates(makefile, gates)
 	if len(gates) == 0 {
 		return []string{"Makefile: no GATES list found"}
 	}
 	if len(doc.Steps) == 0 {
 		return []string{pipelinePath + ": no steps"}
 	}
-	var out []string
 	run := map[string]bool{}
 	names := make([]string, 0, len(doc.Steps))
 	for name := range doc.Steps {
@@ -197,7 +217,7 @@ func stepFindings(doc pipelineDoc, makefile string) []string {
 			}
 		}
 	}
-	return append(out, gateSetFindings(gates, run)...)
+	return append(out, gateSetFindings(append(append([]string{}, gates...), browser...), run)...)
 }
 
 // judgeStep is the step that runs the judge. It runs the script directly, never a make target: the Makefile
@@ -469,6 +489,8 @@ var pipelineFixtures = []struct {
 	{"a step that runs something else", replace("make test", "go test ./..."), "not a make target"},
 	{"a target that does not exist", replace("make fmt", "make nothing"), "not a make target"},
 	{"a web gate script of no target", replace("make fmt", "sh scripts/web/gate.sh nothing"), "not a make target"},
+	{"a browser gate the pipeline never runs", replace("GATES := fmt test\n", "GATES := fmt test\nBROWSER_GATES := web-e2e\nweb-e2e:\n\tsh scripts/web/gate.sh e2e\n"), "never runs the gate web-e2e"},
+	{"a browser gate in the judge's list", replace("GATES := fmt test\n", "GATES := fmt web-e2e test\nBROWSER_GATES := web-e2e\nweb-e2e:\n\tsh scripts/web/gate.sh e2e\n"), "in GATES and BROWSER_GATES"},
 	{"a gate the pipeline never runs", replace("make fmt", "echo"), "never runs the gate fmt"},
 	{"a target that is not a gate", replace("make fmt", "make fmt tools"), "which is not one of the gates"},
 	{"tests that do not wait", replace("    needs: [format]\n", ""), "does not wait for step format"},
