@@ -50,7 +50,7 @@ The packages allowed to import `kernel/data` are `kernel/tenancy`, `cmd/server`,
 | `Pool.InTx`, `TxOptions` | `kernel/data/tx.go` | Runs a function in one transaction, classifies the end, optionally reruns |
 | handle | `kernel/data/tx.go` | The three methods and the rows type that gives no connection |
 | `CheckApplicationLogin` | `kernel/data/logins.go`, `queries/logins.sql` | Reads the catalog facts of the session login and refuses excess rights |
-| `Migrate`, `VerifySchema`, `Load` | `kernel/data/migrate.go`, `plan.go`, `source.go` | Described on [Migrations](migrations.md) |
+| `Migrate`, `Apply`, `CheckSchema`, `Load` | `kernel/data/migrate.go`, `schema.go`, `plan.go`, `source.go` | Described on [Migrations](migrations.md) |
 | `setup` | `kernel/data/setup/*.sql` | SQL templates that prepare a database for the four logins |
 | `InChunks`, `BulkChunk` | `kernel/data/bulk.go` | Splits a bulk write into chunks of at most 1000 rows |
 | `Violation`, `IsNoRows` | `kernel/data/violation.go` | Classifies a database refusal from its code and fields, never its text |

@@ -173,7 +173,7 @@ Code that runs bound to no Organization takes one of five forms.
 | `admin.Housekeep(ctx, cell, fn)` | Repeated bookkeeping: heartbeats, turns of the round, schedules and singletons, the sweep's listing of the Organizations being deleted, expired keys, the table list of the catalog | None: it changes nothing an auditor asks about, and would fill the trail |
 | `admin.ReadGlobal(ctx, cell, fn)` | A read-only look across Organizations by the jobs part | None |
 | `Cell.unbound` (internal) | `GetByID`, `GetBySlug`, `ForPrincipal` and `Pending`, read-only | None: the lookup is on the path of every request |
-| `data.TxOptions{Unbound: true}` | `VerifySchema` and the migration check, read-only; the migration runner uses its own connection | None |
+| `data.TxOptions{Unbound: true}` | `CheckSchema` and the migration check, read-only; the migration runner uses its own connection | None |
 
 The rule `global-work` limits who may call `admin.Global`, `admin.ReadGlobal` and `admin.Housekeep`, and the reasons in use are in [Tenancy API](../../reference/tenancy-api.md#global-work-reasons). The rule `unbound-transaction` limits who may pass `Unbound`. None of them sees a row of a walled table.
 | TEN-14 | The owner login, which owns every table, is held by the wall too: bound to no Organization it reads no row, changes none and inserts none, and bound to Organization A it reads only A's rows and cannot insert a row of another Organization or move a row to one | Database: forced row-level security | `TestTheOwnerChecksEachFindTheirOwnLooseness`, `TestTheOwnerCannotSwitchRowSecurityOff` (the wall suite, `internal/testlib/wall`; `kernel/data/migrate_test.go`) |

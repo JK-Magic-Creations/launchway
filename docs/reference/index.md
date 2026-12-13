@@ -18,6 +18,7 @@ A reference page holds tables, one row for each identifier, each with its source
 | I need | Page | Source |
 |---|---|---|
 | A configuration field, flag or environment variable and its default | [Configuration](configuration.md) | The configuration structs and `cmd/server`. |
+| What the server needs, the steps to run it, and what it does not do yet | [Run the server](run-the-server.md) | `cmd/server`, `deploy/`. |
 | A numeric limit and where it is defined | [Limits](limits.md) | The constants, migrations and `core.yaml`. |
 | What an error value or a problem code means | [Errors](errors.md) | The error declarations and `kernel/api/core.yaml`. |
 | A table, its columns and whether it is walled | [Schema](schema.md) | The migrations in `kernel/data/migrations`. |

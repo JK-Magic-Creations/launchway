@@ -18,18 +18,18 @@ question: "How do I change the schema?"
 3. Choose the file kind:
    - A change that runs in a transaction: `NNNN_name.sql`.
    - An index on a table made by an earlier file: its own file `NNNN_name.notx.sql` holding the one statement, `CREATE INDEX CONCURRENTLY IF NOT EXISTS`.
-   - Removing a column or constraint, or renaming: `NNNN_contract_name.sql`, in a release after no running build reads the old name.
+   - Removing a column or constraint, renaming, or tightening a rule on columns that already exist (a new constraint on them, `VALIDATE CONSTRAINT`, `SET NOT NULL`): `NNNN_contract_name.sql`, in a release after no running build reads the old name or writes what the rule refuses. Such a file adds nothing, and an expanding file removes and tightens nothing.
 4. Add in steps when the table already has rows. A new column is nullable or has a constant default. A constraint is `NOT VALID` in one file and `VALIDATE CONSTRAINT` in a later one. A `NOT NULL` is a validated `CHECK (col IS NOT NULL)` and then `SET NOT NULL`. A change of type is a new column, a fill, a switch and a contract file. No migration statement writes rows, so the fill runs as application code in batches inside `InOrg`, not as a migration.
 5. Do not write `GRANT`, `CREATE SCHEMA`, `CREATE POLICY` or `CREATE FUNCTION` (the kernel source may hold the last as `quality/rules.json` lists it). The runner makes the schema and sets the rights after each file.
 6. Run the checks: `make arch`. A finding names the rule and the change to make.
 7. Run the tests that migrate: `make test`. The test template database is rebuilt when any migration changes.
-8. Deploy the migration before the build that needs it. `VerifySchema` returns `ErrBehind` when the schema lacks a migration the build has, and accepts a schema ahead of it; no server calls it on `main`.
+8. Deploy the migration before the build that needs it: `server migrate` before the rollout applies the expanding files, and `server migrate -removing` after it applies the removing ones. The server checks the schema at start (`Pool.CheckSchema`): it refuses a schema that lacks an expanding migration the build has (`ErrBehind`) or holds a removing one the build does not know (`ErrAhead`), and accepts, with a warning naming them, expanding migrations ahead of it and removing ones still waiting for the run after the rollout.
 
 ## What the gates check
 
 | Gate | Rule or test | What it refuses |
 |---|---|---|
-| `arch` | Statement rules (32), such as `unlisted-statement`, `schema-qualified`, `own-schema`, `forbidden-type`, `column-default`, `volatile-default`, `add-column-not-null`, `set-not-null`, `constraint-not-valid`, `unique-using-index`, `index-concurrently`, `notx-shape`, `drop`, `rename`, `alter-type`, `security-definer`, `identifier` | A statement or form outside the list, with the safe form in the message |
+| `arch` | Statement rules (34), such as `unlisted-statement`, `schema-qualified`, `own-schema`, `forbidden-type`, `column-default`, `volatile-default`, `add-column-not-null`, `set-not-null`, `constraint-not-valid`, `unique-using-index`, `index-concurrently`, `notx-shape`, `drop`, `rename`, `alter-type`, `security-definer`, `identifier`, `expand-tightens`, `removing-shape` | A statement or form outside the list, with the safe form in the message |
 | `arch` | Catalog rules (20), such as `primary-key-uuid`, `time-column`, `status-check`, `boolean-column`, `scope-column`, `naming`, `unvalidated-constraint`, `foreign-key-index` | A migrated database that breaks the conventions |
 | `test` | `TestMigrateRefusesFilesThatBreakTheRules` | A gap, repeat or bad name in the numbers, an empty file, a source registered twice |
 | `test` | `TestMigrateRefusesAChangedPastMigration`, `TestMigrateRefusesAMissingPastMigration`, `TestPlanRefusesAMigrationAddedBehindTheLedger` | A changed, missing or out-of-order migration |

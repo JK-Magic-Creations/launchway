@@ -33,7 +33,8 @@ Out of scope: the SQL of the runner ([Migration runner](../../internals/data/mig
 | MIG-8 | Each source holds files `NNNN_name.sql` or `NNNN_name.notx.sql`, numbered from 1 without gaps or repeats, none empty | Code (`Load`, `ErrInvalidMigration`) | `TestMigrateRefusesFilesThatBreakTheRules` |
 | MIG-9 | A migration holds only the statements the check lists, in their checked form | Gate `arch` (`tools/migcheck`) | `TestTheRepositoryMigrationsFollowTheConventions`, `TestEachStatementRuleRefusesItsFixtures` |
 | MIG-10 | The rights on a schema come from one fixed script after each migration, and no migration grants anything | Code (`setup/grants.sql`); check rule `unlisted-statement` | `TestReadLoginReadsAndCannotWrite`, `TestEachStatementRuleRefusesItsFixtures` |
-| MIG-11 | `VerifySchema` returns `ErrBehind` unless the ledger holds every migration the build has, with the checksums the build has; a schema ahead of the build is accepted; no server calls it on `main`, because `cmd/server` is a placeholder | Code (`VerifySchema`, `ErrBehind`) | `TestVerifySchemaRefusesASchemaBehindOrChanged`, `TestVerifySchemaAcceptsTheBuildsOwnSchemaAndOneAhead` |
+| MIG-11 | `CheckSchema` returns `ErrBehind` unless the ledger holds every expanding migration the build has, with the checksums the build has, and `ErrAhead` when it holds a removing migration the build does not know; expanding migrations ahead of the build, and removing ones of the build not yet applied (with nothing after them in their source), are accepted and named. The server calls it at start, in its readiness check and in `-check` | Code (`CheckSchema`, `ErrBehind`, `ErrAhead`) | `TestCheckSchemaRefusesASchemaBehindOrChanged`, `TestCheckSchemaRefusesARemovingMigrationAheadOfTheBuild`, `TestCheckSchemaAcceptsExpandingMigrationsAheadAndNamesThem`, `TestCheckSchemaLetsRemovingMigrationsWaitButNotWhatFollowsThem`, `TestTheServerRefusesASchemaBehindTheBuild`, `TestTheServerRefusesARemovingMigrationItDoesNotKnow` |
+| MIG-13 | A run before a rollout (`HoldRemoving`, `server migrate` without `-removing`) applies no removing migration and nothing after one in its source; a database with no migration yet gets every file | Code (`holdRemoving`) | `TestTheRunBeforeARolloutHoldsRemovingMigrationsBack`, `TestMigrateAppliesTheBuildHoldsNothingNewAndIsIdempotent` |
 
 ## Components
 
@@ -41,8 +42,8 @@ Out of scope: the SQL of the runner ([Migration runner](../../internals/data/mig
 |---|---|---|
 | `Source`, `Load`, `Fingerprint` | `kernel/data/source.go` | Reads and validates the files of every source; orders the kernel first, then the others by name |
 | `plan` | `kernel/data/plan.go` | Compares files with the ledger and returns what is pending, or the reason to stop |
-| `Migrate` | `kernel/data/migrate.go` | Locks, plans, applies each pending file as the owner login, records it |
-| `VerifySchema` | `kernel/data/migrate.go` | Start-up check that the schema is not behind the build |
+| `Migrate`, `Apply` | `kernel/data/migrate.go` | Locks, plans, applies each pending file as the owner login, records it; `Apply` reports what it applied and held |
+| `CheckSchema` | `kernel/data/schema.go` | Start-up and readiness check of the schema against the build |
 | `setup` scripts | `kernel/data/setup/*.sql` | `schema.sql` makes a source's schema; `grants.sql` and `ledger.sql` set rights; `drop_index.sql` removes an invalid index |
 | `module.Migrations` | `kernel/module/migrations.go` | What a module hands the kernel: its files, so it never imports the data layer |
 | Migration check | `tools/migcheck` | Reads statements, the migrated catalog and the query files |
@@ -96,6 +97,7 @@ A migration holds only the statements below, in the form shown. A table made by 
 | An index on a table with rows is built `CONCURRENTLY`, alone, `IF NOT EXISTS`, in a `.notx.sql` file | A plain build blocks writes; a rerun after a crash must be safe | `index-concurrently`, `concurrently-needs-notx`, `notx-shape` |
 | An index is dropped `CONCURRENTLY IF EXISTS`, alone, in a `.notx.sql` file | The wait for the lock blocks writes, and a rerun fails without `IF EXISTS` | `drop-index` |
 | A column or constraint is dropped, and a table or column renamed, only in a file named `NNNN_contract_name.sql` | The previous build still reads the old name during a rollout | `drop`, `rename` |
+| An expanding file adds no constraint that reads a column it did not add; a removing file adds nothing and removes or tightens something | A new rule on old columns refuses what the build still running writes, and the removing run comes after the rollout, too late for anything a build needs | `expand-tightens`, `removing-shape` |
 | A change of column type is refused | It rewrites the table under a lock; add a column, fill it, switch, drop the old one | `alter-type` |
 | A table is a plain, logged table; no `INHERITS`, no `LIKE`; a partition has a partitioned parent of the same source | An unlogged table is lost in a crash | `persistence`, `partition` |
 | An index uses `btree`, `gin` or `brin`, with no options, tablespace, collation or operator class, and no `ONLY` on a partitioned table | Those are an operator's choices, and an `ONLY` index stays invalid | `index-method`, `index-option`, `index-only` |
@@ -138,7 +140,8 @@ The constraints on `kernel.schema_migrations` are `schema_migrations_source_vers
 | A statement waits for a lock past `LockTimeout` | The file is tried again with back-off | `ErrLockTimeout` after `LockRetries` | `TestAMigrationWaitsForALockAndTriesAgain`, `TestAMigrationGivesUpWhenTheLockIsNeverFree` |
 | A concurrent index build fails and leaves an invalid index | The next run drops it and builds again; a file that leaves one behind fails | `ErrInvalidIndex` | `TestAFailedConcurrentIndexIsDroppedAndBuiltAgainOnTheNextRun` |
 | The context ends during a run | The run stops at once | `ErrCanceled` | `TestACancelledRunStopsAtOnce` |
-| The schema lacks a migration the build has | `VerifySchema` fails; no server calls it on `main` | `ErrBehind` | `TestVerifySchemaRefusesASchemaBehindOrChanged` |
+| The schema lacks a migration the build has | The server does not start, and names both versions | `ErrBehind` | `TestCheckSchemaRefusesASchemaBehindOrChanged`, `TestTheServerRefusesASchemaBehindTheBuild` |
+| The schema holds a removing migration the build does not know | The server does not start, and names it | `ErrAhead` | `TestCheckSchemaRefusesARemovingMigrationAheadOfTheBuild`, `TestTheServerRefusesARemovingMigrationItDoesNotKnow` |
 | No clock given | The run does not start | `ErrNoClock` | none |
 
 ## Limits
@@ -159,7 +162,7 @@ The constraints on `kernel.schema_migrations` are `schema_migrations_source_vers
 
 **One schema per source, rights by one fixed script.** Rejected: let each migration create its schema and grant rights. No migration writes `GRANT`, `CREATE POLICY` or `CREATE SCHEMA`; `Migrate` makes the schema and runs `grants.sql` after each file. Cost: a right that differs for one table has no home.
 
-**Migrate as a separate step under the owner login.** Rejected: let the server migrate itself. The application login runs no DDL, and `VerifySchema` fails when the schema is behind the build. Cost: the deployment must run the migrations before the server.
+**Migrate as a separate step under the owner login.** Rejected: let the server migrate itself. The application login runs no DDL, and `CheckSchema` fails when the schema is behind the build. Cost: the deployment must run the migrations before the server, and the removing ones after the rollout.
 
 ## Verification
 

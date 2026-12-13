@@ -47,7 +47,7 @@ Each row names an attacker position, the control that answers the threat, and a 
 | A stored answer of an idempotency key is read from the database or a backup. | Anyone with a copy of the database. | The answer and the request's fingerprint are sealed under the Organization's key; the caller is a reference, not a name. | `TestTheStoredAnswerOfAKeyIsSealed` | `main` |
 | Credential guessing and request floods. | An unauthenticated client. | Limits per address before anyone is known, per caller and per Organization; a backstop for addresses whose credentials are refused; caps on requests in flight. | `TestRequestsFromOneAddressAreLimitedBeforeAnyoneIsKnown`, `TestAnAddressWhoseCredentialsAreRefusedTooOftenIsNotAskedAgain`, `TestTheServerShedsRequestsPastTheCapsInsteadOfQueueingThem`, `TestRefusedCredentialsAreNeverLeftUncountedWhenTheTablesAreFull` | `main` |
 | A forged cursor or a replayed idempotency key. | An authenticated caller. | Cursors are signed and expire; a key belongs to its caller and Organization. | `TestATamperedOrExpiredCursorIsRefused`, `TestAKeyBelongsToTheCallerAndTheOrganization` | `main` |
-| Script injected into the web page. | Any text that reaches the page. | `web/security-headers.json` sets `default-src 'none'`, only `'self'` sources, no inline script or style, and Trusted Types with no policy. The policy is sent only by the test server of the browser gate; the server of the repository does not serve the application yet. | Gates `web-build` (the policy and the page) and `web-e2e` (a violation fails the page view). | `main` |
+| Script injected into the web page. | Any text that reaches the page. | `web/security-headers.json` sets `default-src 'none'`, only `'self'` sources, no inline script or style, and Trusted Types with no policy. The server sends it with every file of the application, read from that file at start, and refuses a file that loosens it. | Gates `web-build` (the policy and the page) and `web-e2e` (a violation fails the page view); the tests of `cmd/server` (the headers sent are those of the file). | `main` |
 
 ## Trust boundaries
 
@@ -100,7 +100,6 @@ sequenceDiagram
 
 | Limit | State | Consequence |
 |---|---|---|
-| No server of the repository serves `web/security-headers.json`. | Only the test server of the browser gate sends the policy. | Until a server sends the policy, the policy is proved against the test server and not against a deployment. |
 | Rate limits are in the memory of one server. | The limiter is a token bucket per server (`api`). | A client that spreads requests over servers gets each server's budget. |
 | Organization limits other than `running_jobs` are stored and not enforced (`running_jobs` is read by the job queue). | `storage_bytes` and `requests_per_minute` have a default and a table row; no code reads them. | The API limiter uses its own buckets, not the Organization's `requests_per_minute`. |
 | No Authenticator or Authorizer is implemented. | `kernel/access` holds no code; the seams exist in `api`, and the server of `cmd/server` wires none. | Every request that needs a credential is refused; see [Identity and access](../concepts/next/identity-and-access.md). |

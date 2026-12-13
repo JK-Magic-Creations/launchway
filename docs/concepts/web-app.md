@@ -41,7 +41,7 @@ flowchart LR
 
 | Guarantee | Condition | Held by |
 |---|---|---|
-| The page loads code, styles and images only from its own origin, runs no inline script or style and calls no other origin. | Holds when the server sends the content security policy; the server of the repository does not serve the application yet. | [Web security invariants](../architecture/web/security.md#invariants) |
+| The page loads code, styles and images only from its own origin, runs no inline script or style and calls no other origin. | Holds when the server sends the content security policy, as the server of the repository does from `web/security-headers.json`. | [Web security invariants](../architecture/web/security.md#invariants) |
 | A page shows only what the server answered; the bundle holds no invented data. | None. | [Web invariants](../architecture/web/index.md#invariants) |
 | An error shows what went wrong in words, and the request id when the server gave one. | None. | [Web invariants](../architecture/web/index.md#invariants) |
 | Every page has no accessibility violation that the automated check finds at level A or AA, and can be used by keyboard. | Automated checks do not find every violation. | [Web invariants](../architecture/web/index.md#invariants) |
@@ -50,7 +50,6 @@ flowchart LR
 
 - It signs in only the operator; people's sign-in is not built yet.
 - It does not decide who may do what. That is the server's answer; the page only asks and shows it.
-- The server of the repository does not serve the application yet.
 
 ## Go deeper
 

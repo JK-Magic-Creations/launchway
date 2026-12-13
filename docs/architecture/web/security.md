@@ -87,9 +87,9 @@ Cost: the type looks slightly different on each system.
 
 ## Verification
 
-`web-build` judges the policy file and the built page; `web-e2e` serves the built application with these headers and fails on any violation the browser reports.
+`web-build` judges the policy file and the built page; `web-e2e` serves the built application with these headers and fails on any violation the browser reports. The server reads the same file at start (`-web-headers-file`) and refuses one that allows any source but the page's own origin; its tests (`cmd/server/web_test.go`, and the end-to-end test that starts the built program) fail when a header it sends differs from the file.
 
 ## Known limits
 
-- The server of the repository does not serve the application yet. The headers are sent only by the test server of the browser gate; the part that composes the server must send them.
+- The browser gate runs where there is no database, so it serves the application from its test server, which keeps to the server's rules for files; the server itself is checked against the same file by its own tests.
 - `Strict-Transport-Security` only takes effect over HTTPS.

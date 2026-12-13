@@ -1,0 +1,76 @@
+---
+title: "Run the server"
+level: reference
+status: exists
+question: "What does the server need, in which order are the steps, and what does it not do yet?"
+---
+
+# Run the server
+
+**Question.** What does the server need, in which order are the steps, and what does it not do yet?
+
+**Up:** [Reference](index.md)
+
+The server is one program, `cmd/server`. It serves the programming interface under `/v1` and the built web application on every other path. Its flags are on [Configuration](configuration.md#server-flags). The files to run it on Kubernetes are `deploy/images/server/Containerfile` and `deploy/kubernetes/`.
+
+## What it needs
+
+| Need | Where it comes from | What the server does without it |
+|---|---|---|
+| PostgreSQL 17 with four logins: owner, application, read, erase | The database's administrator makes them; none may be a superuser or bypass row-level security | Refuses to start; `migrate` refuses an owner that is too powerful |
+| `access.sql` and `database.sql` run once, before the first migration | `server database-script` prints them for the four login names | `migrate` refuses a login that is missing |
+| The migrations of this build | `server migrate`, as the owner login, before the server starts | Refuses to start, naming the versions of the build and of the database |
+| A file holding the database address as the application login, and one as the erase login | A secret | Refuses to start; refuses the owner login |
+| A file holding the cursor key, at least 32 bytes of random data | A secret | Refuses to start |
+| A keyring file, readable by its owner only: `{"keys": {"<ref>": "<64 hex digits>"}}` | A secret, copied owner-only (the Kubernetes manifests do this) | Refuses to start; refuses a file others can read; refuses a keyring without `-key-ref` |
+| A blob store: a directory every server sees, or an S3-compatible bucket | A volume, or a bucket and a file with its access key | Refuses to start; refuses a store that fails its self-check |
+| The built web application and `web/security-headers.json` | The image carries both | Refuses to start |
+
+## Steps
+
+1. Make the four logins, then run the scripts as the administrator, on the database:
+   `server database-script -owner-login lw_owner -app-login lw_app -read-login lw_read -erase-login lw_erase > setup.sql`, then run `setup.sql` with `psql`.
+2. Write the secrets: the owner's address (for `migrate` only), the application's and the erase login's addresses, the cursor key and the keyring.
+3. Before each rollout, migrate: `server migrate -owner-database-url-file owner-url -owner-login lw_owner -app-login lw_app -read-login lw_read -erase-login lw_erase`. It prints each file it applied and each it held. On Kubernetes this is `deploy/kubernetes/migrate-before.yaml`.
+4. Check: the server's command line with `-check` added checks everything below, prints the schema and each readiness check, and exits 0 when all pass.
+5. Start the server. On Kubernetes: `deploy/kubernetes/config.yaml` and `server.yaml`, with the image named by its digest.
+6. After the rollout, when no server of the older build is left, run the removing migrations: `server migrate ... -removing`. On Kubernetes this is `deploy/kubernetes/migrate-after.yaml`.
+
+The Kubernetes manifests expect a Secret `launchway-server` with the keys `database-url`, `erase-database-url`, `cursor-key` and `keyring`, a Secret `launchway-migrate` with the key `owner-database-url`, and a ReadWriteMany volume claim `launchway-blobs` (or the `-blob-s3` flags in place of `-blob-dir`). They hold no Ingress: put the installation's own gateway in front, with TLS.
+
+## What it checks at start
+
+In this order, and it refuses to start at the first that fails, naming it:
+
+1. The command line: every required flag, exactly one blob store.
+2. The web directory and the headers file.
+3. The application and erase logins: each pool refuses any other login.
+4. The schema against the build. Behind: refused. A removing migration it does not know: refused. Expanding migrations ahead of it, or removing ones of the build waiting for the run after the rollout: accepted, and named in a warning and in `-check`.
+5. The key service: a key wrapped and unwrapped under `-key-ref`.
+6. The participants in the deletion of an Organization: the key service first.
+7. The ledger: at least three months of partitions ahead.
+8. The blob store: its self-check writes, reads, lists and removes probe objects.
+
+## While it runs
+
+| Path or event | Behaviour |
+|---|---|
+| `/v1/health` | 200 while the process serves; asks nothing. |
+| `/v1/ready` | 200 when both logins answer, the schema still fits, the key service wraps and unwraps, and the blob store passed its self-check; else 503. The answer is kept for 2 seconds. |
+| `/v1/...` | The API, with its own headers (`x-launchway-headers` of the contract). |
+| `/`, `/index.html` | The page, `Cache-Control: no-store`. |
+| `/assets/<name>-<hash>.<ext>` | Kept for good (`immutable`). A missing asset is a 404, never the page. |
+| Any other path | The page when the browser is opening one (`Sec-Fetch-Mode: navigate`, or `Accept: text/html` without it) and the path has no extension; else a 404. |
+| Every web answer | Exactly the headers of `web/security-headers.json`, a fixed content type, compressed with gzip when asked and smaller, an `ETag`, and an `X-Request-Id` that the log line of the request carries. |
+| Each minute | One server sweeps the Organizations being deleted. |
+| Each day | One server checks the ledger's months ahead, and warns when few are left. |
+| `SIGTERM` | Stops taking connections, lets the requests in flight finish (20 seconds at most), then stops the job queue and lets its runs finish, then exits. |
+
+The log is JSON on standard error. It holds no address, key or secret.
+
+## Known limits
+
+- No one can sign in: no authenticator is built in yet. Only the operations that need no credential answer (health, readiness, the contract, ping); every other is refused.
+- The keyring file is the one key provider. Anyone who can read it can unwrap every key of every Organization.
+- The browser gate does not start this server: it runs where there is no database, and uses a test server that keeps to the same rules.
+- The image and the manifests are not built or applied by any gate; a test checks the manifests' security settings, that their command lines are ones the server reads, and that every base image is named by its digest.

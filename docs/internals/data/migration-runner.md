@@ -22,7 +22,8 @@ question: "How do migrations run, and what stops two runners?"
 | `readLedger` | `migrate.go` | Reads `kernel.schema_migrations` when it exists |
 | `newScripts` | `migrate.go` | Renders the schema, grants and ledger scripts for each source |
 | `applyMigration`, `applyInTransaction`, `applyOutsideTransaction`, `dropInvalid`, `record` | `migrate.go` | Apply one file |
-| `Pool.VerifySchema` | `migrate.go` | Start-up check against the ledger |
+| `Apply`, `holdRemoving` | `migrate.go` | The run that reports what it applied, and holds the removing files before a rollout |
+| `Pool.CheckSchema`, `judgeSchema` | `schema.go` | Start-up and readiness check against the ledger |
 | `plan` | `kernel/data/plan.go` | Compares files and ledger |
 | `Load`, `loadSource`, `readMigration`, `Fingerprint` | `kernel/data/source.go` | Read, validate and hash files |
 | `dbq` queries | `kernel/data/queries/ledger.sql` | `LedgerExists`, `ListApplied`, `InsertApplied`, `TryLockMigrations`, `UnlockMigrations`, `SessionLogin`, `InvalidIndexes` |
@@ -59,7 +60,7 @@ question: "How do migrations run, and what stops two runners?"
 
 `applyOutsideTransaction` (a `.notx.sql` file): drop every invalid index in the source's schema with `drop_index.sql`, run the file, read the invalid indexes again (any gives `ErrInvalidIndex`), then `record`. The ledger row therefore follows the file; a crash between them leaves the file applied and the row missing, and the next run repeats the file, which the migration check requires to be `IF NOT EXISTS`.
 
-`VerifySchema` loads the same files and reads the ledger in a read-only `Unbound` transaction. It calls `plan` with `strict` false: a ledger row with no file is ignored, so a build can run on a schema a newer build migrated. A pending file returns `ErrBehind`.
+`CheckSchema` loads the same files and reads the ledger in a read-only `Unbound` transaction. A ledger row with no file is ahead of the build: an expanding one is named in `SchemaState.Ahead` and accepted, so a build can run on a schema a newer build expanded; a removing one returns `ErrAhead`. It then calls `plan` with `strict` false for the rows it knows. A pending removing file is named in `SchemaState.Waiting` and accepted, because the run after the rollout applies it; a pending expanding file, or one that follows a waiting removing file in its source, returns `ErrBehind`. Every message names the source, the build's highest version and the database's.
 
 ## State machine
 
@@ -105,7 +106,7 @@ A transactional file whose statement hits the lock timeout is rolled back and tr
 | A statement waits on another transaction's lock | Rolled back, tried again | `TestAMigrationWaitsForALockAndTriesAgain` |
 | The lock is never free | Fails after the retries with `ErrLockTimeout` | `TestAMigrationGivesUpWhenTheLockIsNeverFree` |
 | The context ends | The run stops at once | `TestACancelledRunStopsAtOnce` |
-| `VerifySchema` runs while a rollout migrates | A schema ahead of the build passes; a schema behind it returns `ErrBehind` | `TestVerifySchemaAcceptsTheBuildsOwnSchemaAndOneAhead`, `TestVerifySchemaRefusesASchemaBehindOrChanged` |
+| `CheckSchema` runs while a rollout migrates | Expanding migrations ahead of the build pass and are named; a removing one ahead returns `ErrAhead`; a schema behind returns `ErrBehind` | `TestCheckSchemaAcceptsExpandingMigrationsAheadAndNamesThem`, `TestCheckSchemaRefusesARemovingMigrationAheadOfTheBuild`, `TestCheckSchemaRefusesASchemaBehindOrChanged` |
 
 ## Complexity and scale
 
@@ -133,7 +134,8 @@ A transactional file whose statement hits the lock timeout is rolled back and tr
 | `ErrChanged` | An applied file has another checksum or name |
 | `ErrMissing` | The ledger has a row with no file (strict only) |
 | `ErrOutOfOrder` | A new file is numbered below an applied one |
-| `ErrBehind` | `VerifySchema` finds a pending file |
+| `ErrBehind` | `CheckSchema` finds a pending expanding file |
+| `ErrAhead` | `CheckSchema` finds a removing migration the build does not know |
 | `ErrInvalidMigration` | A source or file breaks the naming, numbering or content rules, or a source is registered twice |
 | `ErrInvalidIndex` | An invalid index remains after a file |
 | `ErrNoClock` | `MigrateConfig.Clock` is nil |

@@ -155,7 +155,7 @@ The unit tests under `web/src` hold WEB-1 to WEB-4 and WEB-6, with every file at
 
 ## Known limits
 
-- The server of the repository does not serve the application yet; the browser gate uses a test server that answers with the contract's examples.
+- The server of the repository serves the application (`-web-dir`), but the browser gate runs without a database and uses a test server that answers with the contract's examples.
 - No module has pages yet; they arrive with the first module that needs them, under the same gates.
 - People's sign-in, the in-application documentation and the pages of the platform's objects are not built. The operator's pages are the only signed-in pages.
 - A passkey has no name in the contract, so the account shows it by when it was added, when it was last used, whether it is synced and the model the authenticator states.

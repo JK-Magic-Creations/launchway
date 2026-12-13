@@ -310,6 +310,10 @@
           "title": "Configuration"
         },
         {
+          "slug": "reference/run-the-server",
+          "title": "Run the server"
+        },
+        {
           "slug": "reference/limits",
           "title": "Limits"
         },

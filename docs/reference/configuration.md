@@ -157,21 +157,40 @@ No product code reads the environment. The variables that this project's own che
 
 ## Server flags
 
-The flags belong to `cmd/server` (`cmd/server/serve.go`). The server does not start without the ones marked required, and says which is missing; nothing is put in the place of a missing one.
+The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The server does not start without the ones marked required, and says which is missing; nothing is put in the place of a missing one. Every secret is read from a file (a mounted secret), never from a flag or the environment, and none is logged. How to run it is on [Run the server](run-the-server.md).
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `-listen` | `127.0.0.1:8080` | The address to listen on. |
 | `-cell` | `main` | The name of this cell. |
-| `-database-url-file` | none, required | A file holding the database address (the application login). |
+| `-database-url-file` | none, required | A file holding the database address (the application login). The server refuses the owner login. |
 | `-erase-database-url-file` | none, required | A file holding the database address as the erase login, which removes the ledger of a deleted Organization. |
 | `-erase-login` | none, required | The name of the erase login; the pool refuses to open as any other. |
 | `-cursor-key-file` | none, required | A file holding the key that signs cursors, at least 32 bytes. |
-| `-keyring-file` | none, required | A keyring file, readable by its owner only, of the key-encryption keys that wrap the keys of the Organizations and of the directory (the operators' secrets). It is the one key provider built in; no key service is built in yet. |
-| `-key-ref` | none, required | The reference, in the keyring, of the key that wraps new keys. |
-| `-public-origin` | none, required | The installation's public origin, `https://host[:port]`, as browsers reach it: every passkey is bound to its host, and a request that changes something must come from it. |
+| `-keyring-file` | none, required | A keyring file, readable by its owner only, of the key-encryption keys that wrap the keys of the Organizations. It is the one key provider built in. |
+| `-key-ref` | none, required | The reference, in the keyring, of the key that wraps new keys. The server wraps and unwraps a key under it at start and in its readiness check. |
+| `-web-dir` | none, required | The directory of the built web application: `index.html`, an icon and `assets/`. It is read whole at start (at most 10,000 files and 64 MiB); a link, a hidden file or a missing `index.html` refuses the start. |
+| `-web-headers-file` | none, required | `web/security-headers.json`: the headers and caching rules the application is served with. A policy that allows any source but the page's own origin refuses the start. |
+| `-blob-dir` | none | A directory that is the blob store. Exactly one of `-blob-dir` and the `-blob-s3` flags is required. |
+| `-blob-s3-endpoint` | none | The address of an S3-compatible object store. With `-blob-s3-bucket` and `-blob-s3-credentials-file`. |
+| `-blob-s3-bucket` | none | The bucket. |
+| `-blob-s3-region` | empty | The signing region. |
+| `-blob-s3-prefix` | empty | A prefix put before every key in the bucket. |
+| `-blob-s3-credentials-file` | none | A file holding `{"access_key_id": ..., "secret_access_key": ..., "session_token": ...}` (the token is optional). |
+| `-blob-s3-allow-networks` | empty | Private networks, in CIDR form separated by commas, the object store may be reached in; others are refused. |
+| `-blob-region` | empty | The region of the blob store, for placement policies. |
 | `-trusted-proxies` | empty | Networks in CIDR form, separated by commas, whose `X-Forwarded-For` is believed. |
+| `-check` | false | Check the configuration and every connection, print the schema and each readiness check, and exit: 0 when all pass. |
 
-`server contract` prints the merged contract and exits. `server setup-code` and `server recovery-code` print a one-time code for an operator's passkey and exit; their flags are in [Operator access reference](operator-access.md#host-commands).
+The server checks the schema first: a schema behind the build, or one holding a removing migration the build does not know, refuses the start and names the versions; expanding migrations ahead of the build, and removing ones waiting for the run after the rollout, are accepted, named in a warning and in `-check`. It then builds the key service (checked by wrapping and unwrapping a key), the cell with the key service first and the blob store second among the parts that take part in the deletion of an Organization, the ledger, which refuses to start with fewer than three months of partitions left ahead, the blob part, and the job queue, which runs the API part's and the blob part's jobs, the sweep of deleted Organizations each minute and the check of the ledger's months each day. Every blob store must pass its self-check; then the server listens.
 
-The server builds the key service first, then the cell with the key service first among the parts that take part in the deletion of an Organization, then the ledger, which refuses to start with fewer than three months of partitions left ahead and is checked again once a day, then the job queue with the API part's jobs, then the identity part, which makes the directory's key if there is none (a key service that cannot be reached stops the start), and the server last.
+Readiness (`/v1/ready`) passes when the application login and the erase login answer, the schema still fits the build, the key service wraps and unwraps, and every blob store passed its self-check at start. Health (`/v1/health`) asks nothing.
+
+### Commands
+
+| Command | Meaning |
+|---|---|
+| `server migrate -owner-database-url-file F -owner-login O -app-login A -read-login R -erase-login E` | Applies the migrations as the owner login, the only command that holds it, and prints each file it applied and held. Without `-removing` it holds back the removing migrations (`NNNN_contract_name.sql`) and what follows them, for the run after a rollout; a new database gets every file. Running it again applies nothing. |
+| `server migrate ... -removing` | The run after a rollout: applies the removing migrations too. |
+| `server database-script -owner-login O -app-login A -read-login R -erase-login E` | Prints `access.sql` and `database.sql` for the database's administrator to run once, before the first migration. |
+| `server contract` | Prints the merged contract and exits. |
