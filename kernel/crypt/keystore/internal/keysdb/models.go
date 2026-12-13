@@ -27,6 +27,158 @@ type KernelAuditOutbox struct {
 	SubjectID pgtype.UUID
 }
 
+type KernelBlobCandidate struct {
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+	ObjectID  uuid.UUID
+	DueAt     time.Time
+	CreatedAt time.Time
+}
+
+type KernelBlobHold struct {
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	ObjectID   uuid.UUID
+	HoldKey    string
+	HolderKind string
+	Reason     string
+	PlacedAt   time.Time
+	ReleasedAt *time.Time
+}
+
+type KernelBlobObject struct {
+	OrgID              uuid.UUID
+	ID                 uuid.UUID
+	KindName           string
+	State              string
+	Store              string
+	StoreKey           string
+	Size               int64
+	PlainSize          int64
+	Digest             []byte
+	DigestAlg          string
+	PartSize           int64
+	PartCount          int32
+	SealMode           string
+	Envelope           []byte
+	ContentDigest      []byte
+	ContentDigestState string
+	IsCache            bool
+	SourceObjectID     pgtype.UUID
+	SourceNote         pgtype.Text
+	RetentionEndsAt    *time.Time
+	ContentScope       string
+	LastUsedAt         *time.Time
+	ExpiresAt          *time.Time
+	QuarantinedAt      *time.Time
+	CreatedAt          time.Time
+	TombstonedAt       *time.Time
+	RemoveAt           *time.Time
+}
+
+type KernelBlobPart struct {
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	SessionID  uuid.UUID
+	PartNumber int32
+	Size       int64
+	Digest     []byte
+	Etag       string
+	CreatedAt  time.Time
+}
+
+type KernelBlobPlacement struct {
+	OrgID          uuid.UUID
+	ID             uuid.UUID
+	KindName       string
+	Store          string
+	AllowedStores  []string
+	AllowedRegions []string
+	RetentionDays  int32
+	LifetimeDays   pgtype.Int4
+	UndoMs         pgtype.Int8
+	SealMode       string
+	Generation     int64
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type KernelBlobQuotaChange struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	Slice        int16
+	DFreeBytes   int64
+	DFreeObjects int64
+	DUsedBytes   int64
+	DUsedObjects int64
+	DHeldBytes   int64
+	DHeldObjects int64
+	CreatedAt    time.Time
+}
+
+type KernelBlobQuotaSlice struct {
+	OrgID       uuid.UUID
+	ID          uuid.UUID
+	Slice       int16
+	FreeBytes   int64
+	FreeObjects int64
+}
+
+type KernelBlobQuotaTotal struct {
+	OrgID          uuid.UUID
+	ID             uuid.UUID
+	UsedBytes      int64
+	UsedObjects    int64
+	HeldBytes      int64
+	HeldObjects    int64
+	ErasingAt      *time.Time
+	EraseDueAt     *time.Time
+	LimitsSyncedAt *time.Time
+}
+
+type KernelBlobRef struct {
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	ObjectID   uuid.UUID
+	HolderName string
+	HolderID   uuid.UUID
+	CreatedAt  time.Time
+}
+
+type KernelBlobSession struct {
+	OrgID              uuid.UUID
+	ID                 uuid.UUID
+	KindName           string
+	State              string
+	Store              string
+	StoreKey           string
+	UploadToken        pgtype.Text
+	IsMultipart        bool
+	Size               int64
+	PlainSize          int64
+	PartSize           int64
+	PartCount          int32
+	SealMode           string
+	Envelope           []byte
+	ContentDigest      []byte
+	ContentDigestState string
+	IsCache            bool
+	SourceObjectID     pgtype.UUID
+	SourceNote         pgtype.Text
+	HolderName         string
+	HolderID           uuid.UUID
+	RetentionDays      int32
+	LifetimeDays       int32
+	ContentScope       string
+	Slices             []int16
+	SliceBytes         []int64
+	SliceObjects       []int64
+	ClosedReason       pgtype.Text
+	CreatedAt          time.Time
+	ExpiresAt          time.Time
+	FinishedAt         *time.Time
+}
+
 type KernelCellEntries202612 struct {
 	// class=operational
 	ID uuid.UUID

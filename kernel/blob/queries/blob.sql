@@ -1,0 +1,358 @@
+-- The statements of the blob part. Every one runs bound to one Organization and names org_id in every table it reads or writes;
+-- every one is served by an index that starts with org_id, and every one that can return many rows takes a limit. "Now" is
+-- passed in (the part's clock), so a test can hold time still.
+
+-- name: GetPlacement :one
+SELECT id, kind_name, store, allowed_stores, allowed_regions, retention_days, lifetime_days, undo_ms, seal_mode, generation, updated_at
+FROM kernel.blob_placements WHERE org_id = @org_id AND kind_name = @kind_name;
+
+-- name: ListPlacements :many
+SELECT id, kind_name, store, allowed_stores, allowed_regions, retention_days, lifetime_days, undo_ms, seal_mode, generation, updated_at
+FROM kernel.blob_placements WHERE org_id = @org_id ORDER BY kind_name LIMIT 100;
+
+-- name: InsertPlacement :exec
+INSERT INTO kernel.blob_placements (org_id, id, kind_name, store, allowed_stores, allowed_regions, retention_days, lifetime_days, undo_ms, seal_mode, generation, created_at, updated_at)
+VALUES (@org_id, @id, @kind_name, @store, @allowed_stores, @allowed_regions, @retention_days, sqlc.narg('lifetime_days'), sqlc.narg('undo_ms'), @seal_mode, 1, @now, @now);
+
+-- name: UpdatePlacement :execrows
+-- Only when nobody changed it since the caller read it: the generation is the one that was read.
+UPDATE kernel.blob_placements
+SET store = @store, allowed_stores = @allowed_stores, allowed_regions = @allowed_regions, retention_days = @retention_days,
+    lifetime_days = sqlc.narg('lifetime_days'), undo_ms = sqlc.narg('undo_ms'), seal_mode = @seal_mode, generation = generation + 1, updated_at = @now
+WHERE org_id = @org_id AND kind_name = @kind_name AND generation = @generation;
+
+-- name: StoreHoldsLiveObjects :one
+SELECT EXISTS (SELECT 1 FROM kernel.blob_objects WHERE org_id = @org_id AND kind_name = @kind_name AND store = @store AND state = 'live') AS holds;
+
+-- name: InsertSession :exec
+INSERT INTO kernel.blob_sessions (org_id, id, kind_name, state, store, store_key, upload_token, is_multipart, size, plain_size, part_size, part_count,
+    seal_mode, envelope, content_digest, content_digest_state, is_cache, source_object_id, source_note, holder_name, holder_id, retention_days, lifetime_days, content_scope, slices, slice_bytes, slice_objects,
+    created_at, expires_at)
+VALUES (@org_id, @id, @kind_name, 'open', @store, @store_key, sqlc.narg('upload_token'), @is_multipart, @size, @plain_size, @part_size, @part_count,
+    @seal_mode, sqlc.narg('envelope'), sqlc.narg('content_digest'), @content_digest_state, @is_cache, sqlc.narg('source_object_id'), sqlc.narg('source_note'), @holder_name, @holder_id, @retention_days, @lifetime_days, @content_scope,
+    @slices, @slice_bytes, @slice_objects, @now, @expires_at);
+
+-- name: GetSession :one
+SELECT * FROM kernel.blob_sessions WHERE org_id = @org_id AND id = @id;
+
+-- name: SetUploadHandle :execrows
+UPDATE kernel.blob_sessions SET upload_token = @upload_token WHERE org_id = @org_id AND id = @id AND state = 'open' AND upload_token IS NULL;
+
+-- name: CommitSession :execrows
+-- The one statement that makes a session committed: it wins only while the session is open and its time is not up.
+UPDATE kernel.blob_sessions SET state = 'committed', finished_at = @now
+WHERE org_id = @org_id AND id = @id AND state = 'open' AND expires_at > @now;
+
+-- name: ClaimSession :execrows
+-- Takes an open session to abandon it (the uploader gave up, or its time is up). After this a commit cannot win.
+UPDATE kernel.blob_sessions SET state = 'closing', closed_reason = @reason
+WHERE org_id = @org_id AND id = @id AND state = 'open' AND (@reason::text = 'aborted' OR expires_at <= @now);
+
+-- name: FinishSession :execrows
+UPDATE kernel.blob_sessions SET state = 'closed', finished_at = @now WHERE org_id = @org_id AND id = @id AND state = 'closing';
+
+-- name: DeleteSession :execrows
+DELETE FROM kernel.blob_sessions WHERE org_id = @org_id AND id = @id AND state IN ('committed', 'closed');
+
+-- name: DeleteSessionParts :execrows
+DELETE FROM kernel.blob_parts WHERE org_id = @org_id AND session_id = @session_id;
+
+-- name: ClaimPart :execrows
+-- Records the digest of a part, once: the first digest recorded for a part of a session is the one the part has, and a later
+-- claim with another digest finds the row and changes nothing.
+INSERT INTO kernel.blob_parts (org_id, id, session_id, part_number, size, digest, etag, created_at)
+VALUES (@org_id, @id, @session_id, @part_number, @size, @digest, @etag, @now)
+ON CONFLICT (org_id, session_id, part_number) DO NOTHING;
+
+-- name: SetPartETag :execrows
+UPDATE kernel.blob_parts SET etag = @etag
+WHERE org_id = @org_id AND session_id = @session_id AND part_number = @part_number AND digest = @digest;
+
+-- name: ListParts :many
+SELECT part_number, size, digest, etag FROM kernel.blob_parts WHERE org_id = @org_id AND session_id = @session_id ORDER BY part_number LIMIT 10001;
+
+-- name: GetPart :one
+SELECT part_number, size, digest, etag FROM kernel.blob_parts WHERE org_id = @org_id AND session_id = @session_id AND part_number = @part_number;
+
+-- name: InsertObject :exec
+INSERT INTO kernel.blob_objects (org_id, id, kind_name, state, store, store_key, size, plain_size, digest, digest_alg, part_size, part_count, seal_mode,
+    envelope, content_digest, content_digest_state, is_cache, source_object_id, source_note, retention_ends_at, content_scope, last_used_at, expires_at, created_at)
+VALUES (@org_id, @id, @kind_name, 'live', @store, @store_key, @size, @plain_size, @digest, @digest_alg, @part_size, @part_count, @seal_mode,
+    sqlc.narg('envelope'), sqlc.narg('content_digest'), @content_digest_state, @is_cache, sqlc.narg('source_object_id'), sqlc.narg('source_note'), sqlc.narg('retention_ends_at'), @content_scope, @now, sqlc.narg('expires_at'), @now);
+
+-- name: GetObject :one
+SELECT * FROM kernel.blob_objects WHERE org_id = @org_id AND id = @id;
+
+-- name: LockObject :one
+-- The row lock that orders a new reference or hold against a deletion: whoever has it, the other waits for its commit.
+-- SKIP LOCKED: a row another request holds is not waited for; no row back for an object that exists says it is busy.
+SELECT id, kind_name, state, retention_ends_at, source_object_id, quarantined_at FROM kernel.blob_objects WHERE org_id = @org_id AND id = @id FOR UPDATE SKIP LOCKED;
+
+-- name: LockObjectShared :one
+SELECT id, state FROM kernel.blob_objects WHERE org_id = @org_id AND id = @id AND state = 'live' FOR SHARE SKIP LOCKED;
+
+-- name: ListObjects :many
+-- A page of the live objects of a kind, after an id (the zero id for the first page). The envelope is left out: a listing is not for opening.
+SELECT o.org_id, o.id, o.kind_name, o.state, o.store, o.store_key, o.size, o.plain_size, o.digest, o.digest_alg, o.part_size, o.part_count, o.seal_mode,
+  o.content_digest, o.content_digest_state, o.is_cache, o.source_object_id, o.source_note, o.retention_ends_at, o.created_at
+FROM kernel.blob_objects o WHERE o.org_id = @org_id AND o.kind_name = @kind_name AND o.state = 'live' AND o.id > @after
+  AND EXISTS (SELECT 1 FROM kernel.blob_refs r WHERE r.org_id = @org_id AND r.object_id = o.id)
+ORDER BY o.id LIMIT @page_size;
+
+-- name: CountActiveHolds :one
+SELECT count(*)::bigint AS holds FROM (SELECT 1 FROM kernel.blob_holds WHERE org_id = @org_id AND object_id = @object_id AND released_at IS NULL LIMIT 1) h;
+
+-- name: InsertRef :exec
+INSERT INTO kernel.blob_refs (org_id, id, object_id, holder_name, holder_id, created_at)
+VALUES (@org_id, @id, @object_id, @holder_name, @holder_id, @now) ON CONFLICT (org_id, object_id, holder_name, holder_id) DO NOTHING;
+
+-- name: DeleteRef :execrows
+DELETE FROM kernel.blob_refs WHERE org_id = @org_id AND object_id = @object_id AND holder_name = @holder_name AND holder_id = @holder_id;
+
+-- name: DeleteRefsOfObject :execrows
+DELETE FROM kernel.blob_refs WHERE org_id = @org_id AND object_id = @object_id;
+
+-- name: HasRef :one
+SELECT EXISTS (SELECT 1 FROM kernel.blob_refs WHERE org_id = @org_id AND object_id = @object_id) AS has_ref;
+
+-- name: InsertHold :exec
+INSERT INTO kernel.blob_holds (org_id, id, object_id, hold_key, holder_kind, reason, placed_at)
+VALUES (@org_id, @id, @object_id, @hold_key, @holder_kind, @reason, @now) ON CONFLICT (org_id, object_id, hold_key) WHERE released_at IS NULL DO NOTHING;
+
+-- name: ReleaseHold :execrows
+UPDATE kernel.blob_holds SET released_at = @now WHERE org_id = @org_id AND object_id = @object_id AND hold_key = @hold_key AND holder_kind = @holder_kind AND released_at IS NULL;
+
+-- name: InsertCandidate :exec
+INSERT INTO kernel.blob_candidates (org_id, id, object_id, due_at, created_at) VALUES (@org_id, @id, @object_id, @due_at, @now);
+
+-- name: TakeCandidates :many
+-- The candidates that are due, a batch at a time, oldest first, skipping any another server holds.
+WITH taken AS MATERIALIZED (
+    SELECT c.id FROM kernel.blob_candidates c WHERE c.org_id = @org_id AND c.due_at <= @now ORDER BY c.due_at, c.id LIMIT @batch FOR UPDATE SKIP LOCKED
+)
+DELETE FROM kernel.blob_candidates d USING taken t WHERE d.org_id = @org_id AND d.id = t.id RETURNING d.object_id;
+
+-- name: TombstoneObject :one
+-- Called after LockObject and the checks of the references, the holds and the retention. Returns what the quota changes need.
+UPDATE kernel.blob_objects SET state = 'tombstoned', tombstoned_at = @now, remove_at = @remove_at WHERE org_id = @org_id AND id = @id AND state = 'live' RETURNING size;
+
+-- name: ClaimRemoval :one
+-- Takes a tombstoned object whose grace is over, to remove its bytes.
+UPDATE kernel.blob_objects SET state = 'removing' WHERE org_id = @org_id AND id = @id AND state IN ('tombstoned', 'removing') AND remove_at <= @due
+RETURNING store, store_key, size, part_count;
+
+-- name: DeleteObject :execrows
+DELETE FROM kernel.blob_objects WHERE org_id = @org_id AND id = @id AND state = 'removing';
+
+-- name: QuotaIsSet :one
+SELECT count(*)::bigint AS slices FROM kernel.blob_quota_slices WHERE org_id = @org_id;
+
+-- name: InsertSlice :exec
+-- One slice of an Organization's quota the first time it takes any; one already there is left as it is.
+INSERT INTO kernel.blob_quota_slices (org_id, id, slice, free_bytes, free_objects)
+VALUES (@org_id, @id, @slice, @free_bytes, @free_objects) ON CONFLICT (org_id, slice) DO NOTHING;
+
+-- name: InsertTotals :exec
+INSERT INTO kernel.blob_quota_totals (org_id, id, used_bytes, used_objects, held_bytes, held_objects)
+VALUES (@org_id, @id, 0, 0, 0, 0) ON CONFLICT (org_id) DO NOTHING;
+
+-- name: ReserveQuota :many
+-- Takes bytes and objects from the slices it can lock without waiting, all or nothing. A slice another request holds is not
+-- looked at (SKIP LOCKED): the request takes what the others have, and when they do not have enough it says so (fits is false)
+-- and whether it saw every slice (seen against total), which tells "over the limit" from "try again".
+WITH locked AS (
+    SELECT q.id, q.slice, q.free_bytes, q.free_objects FROM kernel.blob_quota_slices q WHERE q.org_id = @org_id FOR UPDATE SKIP LOCKED
+), obj AS (
+    SELECT slice FROM locked WHERE free_objects >= sqlc.arg(objects)::bigint ORDER BY slice LIMIT 1
+), run AS (
+    SELECT id, slice, free_bytes, coalesce(sum(free_bytes) OVER (ORDER BY slice ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)::bigint AS prior FROM locked
+), take AS (
+    SELECT id, slice, least(free_bytes, greatest(sqlc.arg(bytes)::bigint - prior, 0))::bigint AS bytes FROM run
+), verdict AS (
+    SELECT (SELECT coalesce(sum(free_bytes), 0) FROM locked) >= sqlc.arg(bytes)::bigint AND EXISTS (SELECT 1 FROM obj) AS fits,
+           (SELECT count(*) FROM locked)::int4 AS seen
+), moved AS (
+    UPDATE kernel.blob_quota_slices s
+    SET free_bytes = s.free_bytes - t.bytes, free_objects = s.free_objects - CASE WHEN s.slice = (SELECT slice FROM obj) THEN sqlc.arg(objects)::bigint ELSE 0 END
+    FROM take t, verdict v
+    WHERE s.org_id = @org_id AND s.id = t.id AND v.fits AND (t.bytes > 0 OR s.slice = (SELECT slice FROM obj))
+    RETURNING s.slice, t.bytes, CASE WHEN s.slice = (SELECT slice FROM obj) THEN sqlc.arg(objects)::bigint ELSE 0::bigint END AS objects
+)
+SELECT coalesce(v.fits, false)::bool AS fits, v.seen, coalesce(m.slice, -1)::int2 AS slice, coalesce(m.bytes, 0)::bigint AS bytes, coalesce(m.objects, 0)::bigint AS objects
+FROM verdict v LEFT JOIN moved m ON true ORDER BY m.slice;
+
+-- name: InsertChange :exec
+INSERT INTO kernel.blob_quota_changes (org_id, id, slice, d_free_bytes, d_free_objects, d_used_bytes, d_used_objects, d_held_bytes, d_held_objects, created_at)
+VALUES (@org_id, @id, @slice, @d_free_bytes, @d_free_objects, @d_used_bytes, @d_used_objects, @d_held_bytes, @d_held_objects, @now);
+
+-- name: TakeChanges :many
+-- The changes nobody has folded, a batch at a time; they are deleted by this statement, so the fold's transaction either keeps
+-- them all folded or leaves them all for the next.
+WITH taken AS MATERIALIZED (
+    SELECT c.id FROM kernel.blob_quota_changes c WHERE c.org_id = @org_id ORDER BY c.created_at, c.id LIMIT @batch FOR UPDATE SKIP LOCKED
+)
+DELETE FROM kernel.blob_quota_changes d USING taken t WHERE d.org_id = @org_id AND d.id = t.id RETURNING slice, d_free_bytes, d_free_objects, d_used_bytes, d_used_objects, d_held_bytes, d_held_objects;
+
+-- name: ApplyTotals :exec
+UPDATE kernel.blob_quota_totals SET used_bytes = used_bytes + @d_used_bytes, used_objects = used_objects + @d_used_objects,
+    held_bytes = held_bytes + @d_held_bytes, held_objects = held_objects + @d_held_objects
+WHERE org_id = @org_id;
+
+-- name: AddToSlice :execrows
+-- Gives free room to one slice that no request holds at the moment (any slice will do: they are the same pool).
+UPDATE kernel.blob_quota_slices u SET free_bytes = u.free_bytes + @d_free_bytes, free_objects = u.free_objects + @d_free_objects
+WHERE u.org_id = @org_id AND u.id = (SELECT s.id FROM kernel.blob_quota_slices s WHERE s.org_id = @org_id ORDER BY s.slice FOR UPDATE SKIP LOCKED LIMIT 1);
+
+-- name: DebitSlices :one
+-- Takes room back from the slices (the limit went down), no more than they have; returns how much it took.
+WITH locked AS (
+    SELECT q.id, q.slice, q.free_bytes, q.free_objects FROM kernel.blob_quota_slices q WHERE q.org_id = @org_id FOR UPDATE SKIP LOCKED
+), run AS (
+    SELECT id, free_bytes, free_objects, coalesce(sum(free_bytes) OVER (ORDER BY slice ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)::bigint AS prior,
+           coalesce(sum(free_objects) OVER (ORDER BY slice ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)::bigint AS prior_objects FROM locked
+), take AS (
+    SELECT id, least(free_bytes, greatest(sqlc.arg(bytes)::bigint - prior, 0))::bigint AS bytes,
+           least(free_objects, greatest(sqlc.arg(objects)::bigint - prior_objects, 0))::bigint AS objects FROM run
+), moved AS (
+    UPDATE kernel.blob_quota_slices s SET free_bytes = s.free_bytes - t.bytes, free_objects = s.free_objects - t.objects
+    FROM take t WHERE s.org_id = @org_id AND s.id = t.id
+    RETURNING t.bytes, t.objects
+)
+SELECT coalesce(sum(m.bytes), 0)::bigint AS bytes, coalesce(sum(m.objects), 0)::bigint AS objects FROM moved m;
+
+-- name: QuotaState :one
+-- What is free in the slices and what the totals say (after the last fold).
+SELECT coalesce((SELECT sum(s.free_bytes) FROM kernel.blob_quota_slices s WHERE s.org_id = @org_id), 0)::bigint AS free_bytes,
+       coalesce((SELECT sum(s.free_objects) FROM kernel.blob_quota_slices s WHERE s.org_id = @org_id), 0)::bigint AS free_objects,
+       coalesce((SELECT t.used_bytes FROM kernel.blob_quota_totals t WHERE t.org_id = @org_id), 0)::bigint AS used_bytes,
+       coalesce((SELECT t.used_objects FROM kernel.blob_quota_totals t WHERE t.org_id = @org_id), 0)::bigint AS used_objects,
+       coalesce((SELECT t.held_bytes FROM kernel.blob_quota_totals t WHERE t.org_id = @org_id), 0)::bigint AS held_bytes,
+       coalesce((SELECT t.held_objects FROM kernel.blob_quota_totals t WHERE t.org_id = @org_id), 0)::bigint AS held_objects;
+
+-- name: PendingChanges :one
+-- The changes not yet folded, summed (at most a page of them: the fold keeps the pile short).
+SELECT coalesce(sum(c.d_free_bytes), 0)::bigint AS free_bytes, coalesce(sum(c.d_free_objects), 0)::bigint AS free_objects,
+       coalesce(sum(c.d_used_bytes), 0)::bigint AS used_bytes, coalesce(sum(c.d_used_objects), 0)::bigint AS used_objects,
+       coalesce(sum(c.d_held_bytes), 0)::bigint AS held_bytes, coalesce(sum(c.d_held_objects), 0)::bigint AS held_objects,
+       count(*)::bigint AS changes
+FROM (SELECT p.d_free_bytes, p.d_free_objects, p.d_used_bytes, p.d_used_objects, p.d_held_bytes, p.d_held_objects
+      FROM kernel.blob_quota_changes p WHERE p.org_id = @org_id ORDER BY p.created_at LIMIT 1000) c;
+
+-- name: DeleteHoldsOfObject :execrows
+DELETE FROM kernel.blob_holds WHERE org_id = @org_id AND object_id = @object_id;
+
+-- name: MarkErasing :execrows
+-- Notes that the erasure of the Organization has begun and when it is due; it changes a row the first time only, so the caller can tell.
+UPDATE kernel.blob_quota_totals SET erasing_at = @now::timestamptz, erase_due_at = @due::timestamptz WHERE org_id = @org_id AND erasing_at IS NULL;
+
+-- name: AnyActiveHold :one
+-- Ordered by id so that the index of active holds (org_id, id) serves it however many holds the Organization has.
+SELECT count(*)::bigint AS held FROM (SELECT h.id FROM kernel.blob_holds h WHERE h.org_id = @org_id AND h.released_at IS NULL ORDER BY h.id LIMIT 1) h;
+
+-- name: NextSessions :many
+-- The sessions of the Organization that have ended or are about to, oldest end first: what the sweep and the erasure work through.
+SELECT id, state FROM kernel.blob_sessions WHERE org_id = @org_id AND expires_at <= @until ORDER BY expires_at, id LIMIT @batch;
+
+-- name: NextObjects :many
+SELECT id, state, store, store_key, size FROM kernel.blob_objects WHERE org_id = @org_id ORDER BY id LIMIT @batch;
+
+-- name: EraseSession :execrows
+DELETE FROM kernel.blob_sessions WHERE org_id = @org_id AND id = @id;
+
+-- name: EraseObject :execrows
+DELETE FROM kernel.blob_objects WHERE org_id = @org_id AND id = @id;
+
+-- name: NextTombstones :many
+-- Objects whose grace is over, oldest first: what the sweep works through when a removal job was lost or gave up.
+SELECT id, state, size FROM kernel.blob_objects WHERE org_id = @org_id AND state <> 'live' AND remove_at <= @due ORDER BY remove_at, id LIMIT @batch;
+
+-- name: ReserveOneSlice :many
+-- Takes bytes and objects from one slice that has them and that no other request holds, starting the look at a slice of the
+-- caller's choice so requests do not all reach for the same one. Nothing comes back when no single slice can give all of it.
+WITH pick AS (
+    SELECT q.id FROM kernel.blob_quota_slices q
+    WHERE q.org_id = @org_id AND q.free_bytes >= sqlc.arg(bytes)::bigint AND q.free_objects >= sqlc.arg(objects)::bigint
+    ORDER BY ((q.slice - sqlc.arg(start)::int4 + 16) % 16), q.slice
+    LIMIT 1 FOR UPDATE SKIP LOCKED
+)
+UPDATE kernel.blob_quota_slices s
+SET free_bytes = s.free_bytes - sqlc.arg(bytes)::bigint, free_objects = s.free_objects - sqlc.arg(objects)::bigint
+FROM pick p WHERE s.org_id = @org_id AND s.id = p.id
+RETURNING s.slice;
+
+-- name: AddToSliceNumbered :execrows
+-- The fold's second choice when every slice is held: it waits (bounded by the lock timeout of the connection) for one slice.
+UPDATE kernel.blob_quota_slices SET free_bytes = free_bytes + @d_free_bytes, free_objects = free_objects + @d_free_objects
+WHERE org_id = @org_id AND slice = @slice;
+
+-- name: TryLockSetup :one
+-- Takes the lock that serialises the first making of an Organization's quota rows; false when another request holds it.
+SELECT pg_try_advisory_xact_lock(hashtextextended(@org_id::text, 7)) AS locked;
+
+-- name: HasCacheDependents :one
+SELECT EXISTS (SELECT 1 FROM kernel.blob_objects o WHERE o.org_id = @org_id AND o.source_object_id = sqlc.arg(object_id)::uuid AND o.state = 'live') AS has;
+
+-- name: StoreHoldsOpenSessions :one
+SELECT EXISTS (SELECT 1 FROM kernel.blob_sessions s WHERE s.org_id = @org_id AND s.kind_name = @kind_name AND s.store = @store AND s.state IN ('open', 'closing')) AS holds;
+
+-- name: SetContentDigest :execrows
+-- Records the digest of the plaintext this part computed from the bytes it received, unless the uploader declared another.
+UPDATE kernel.blob_sessions SET content_digest = @content_digest, content_digest_state = 'verified'
+WHERE org_id = @org_id AND id = @id AND state = 'open' AND (content_digest IS NULL OR content_digest = @content_digest);
+
+-- name: ExistingIDs :many
+-- Which of the ids are the id of an object or of a session of the Organization: the keys in a store are made from these ids.
+SELECT o.id FROM kernel.blob_objects o WHERE o.org_id = @org_id AND o.id = ANY(sqlc.arg(ids)::uuid[])
+UNION ALL
+SELECT s.id FROM kernel.blob_sessions s WHERE s.org_id = @org_id AND s.id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: ErasureDue :one
+-- When the erasure of the Organization must be finished by; empty when it is not being erased.
+SELECT t.erase_due_at FROM kernel.blob_quota_totals t WHERE t.org_id = @org_id;
+
+-- name: IsSuspended :one
+-- Whether a platform hold is active: the Organization may be read and not written. Ordered by id so the index of platform holds serves it.
+SELECT count(*)::bigint AS suspended FROM (SELECT h.id FROM kernel.blob_holds h WHERE h.org_id = @org_id AND h.released_at IS NULL AND h.holder_kind = 'platform' ORDER BY h.id LIMIT 1) h;
+
+-- name: NextAsserted :many
+-- Objects whose plaintext digest was asserted and not yet checked.
+SELECT id, kind_name, size, plain_size, seal_mode, created_at FROM kernel.blob_objects WHERE org_id = @org_id AND state = 'live' AND content_digest_state = 'asserted' AND seal_mode <> 'client' ORDER BY id LIMIT @batch;
+
+-- name: VerifyObject :execrows
+UPDATE kernel.blob_objects SET content_digest_state = 'verified' WHERE org_id = @org_id AND id = @id AND state = 'live' AND content_digest_state = 'asserted';
+
+-- name: QuarantineObject :execrows
+-- The bytes are not the content that was declared: the object is set apart, readable by no one and deleted by no job.
+UPDATE kernel.blob_objects SET content_digest_state = 'mismatch', quarantined_at = @now WHERE org_id = @org_id AND id = @id AND state = 'live' AND content_digest_state = 'asserted';
+
+-- name: FindByContent :one
+-- An object of the same content in the same scope of the Organization. The scope is always given: there is no lookup that spans scopes.
+SELECT id FROM kernel.blob_objects WHERE org_id = @org_id AND content_scope = @content_scope AND content_digest = @content_digest AND content_digest_state = 'verified' AND state = 'live' ORDER BY id LIMIT 1;
+
+-- name: NextExpired :many
+-- Objects whose lifetime is over and that no hold keeps, the oldest first.
+SELECT o.id, o.kind_name, o.size, o.plain_size, o.expires_at, o.created_at FROM kernel.blob_objects o WHERE o.org_id = @org_id AND o.state = 'live' AND o.expires_at IS NOT NULL AND o.expires_at <= @now AND o.quarantined_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM kernel.blob_holds h WHERE h.org_id = @org_id AND h.object_id = o.id AND h.released_at IS NULL)
+ORDER BY o.expires_at, o.id LIMIT @batch;
+
+-- name: TouchObjects :execrows
+-- Records the use of objects of a kind whose lifetime counts from its last use, and moves their end. Rows another request holds are skipped.
+WITH picked AS (
+    SELECT o.id FROM kernel.blob_objects o WHERE o.org_id = @org_id AND o.id = ANY(sqlc.arg(ids)::uuid[]) AND o.kind_name = @kind_name AND o.state = 'live'
+      AND (o.last_used_at IS NULL OR o.last_used_at < @used_at::timestamptz) FOR UPDATE SKIP LOCKED
+)
+UPDATE kernel.blob_objects u SET last_used_at = @used_at::timestamptz, expires_at = @expires_at::timestamptz
+FROM picked WHERE u.org_id = @org_id AND u.id = picked.id;
+
+-- name: RestoreObject :execrows
+-- Takes a deleted object back while its undo window is open.
+UPDATE kernel.blob_objects SET state = 'live', tombstoned_at = NULL, remove_at = NULL WHERE org_id = @org_id AND id = @id AND state = 'tombstoned' AND remove_at > @now;
+
+-- name: SetExpiry :execrows
+-- Moves the end of the lifetime of a live object (a retention or a dependent that keeps it a while longer).
+UPDATE kernel.blob_objects SET expires_at = @expires_at WHERE org_id = @org_id AND id = @id AND state = 'live';
+
+-- name: TouchTotalsForSync :execrows
+-- The first statement of the sync of the limits: it writes the Organization's totals row, so two syncs cannot both go on from the same
+-- snapshot (the second waits for the first and then fails to serialise, and is run again from the new state).
+UPDATE kernel.blob_quota_totals SET limits_synced_at = @now::timestamptz WHERE org_id = @org_id;
