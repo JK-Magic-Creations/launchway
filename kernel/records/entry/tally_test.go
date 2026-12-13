@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -24,7 +25,7 @@ type valueRecorder struct {
 // A tally is marked only by an entry of its own Recorder, in its own transaction, for its own Organization, of a kind other
 // than the call's own; and only through the context that carries it.
 func TestATallyIsMarkedOnlyByItsOwnEntries(t *testing.T) {
-	rec, other := entry.Memory(), entry.Memory()
+	rec, other := recordtest.Memory(), recordtest.Memory()
 	mine, theirs := &tx{n: 1}, &tx{n: 2}
 	org := uuid.New()
 	cases := map[string]struct {

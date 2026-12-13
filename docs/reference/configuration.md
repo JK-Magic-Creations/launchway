@@ -127,7 +127,7 @@ Only `Logger`, `Clock`, `CursorKeys` and `Recorder` are always required.
 | `MaxInFlight` | 4096 | Requests served at once. |
 | `MaxInFlightPerOrganization` | 256 | Requests of one Organization served at once. |
 | `ReadyCacheFor` | 2 s | How long a readiness answer is reused. |
-| `Recorder` | none, required | The ledger the entry of each change and each denial is written to: `records.New` in the server, `entry.Memory()` in a test. |
+| `Recorder` | none, required | The ledger the entry of each change and each denial is written to: `records.New` in the server, `recordtest.Memory()` (internal/testlib/recordtest) in a test. |
 | `Crypt` | none | The key service that seals the stored answers of idempotency keys; required when an Organization operation takes a key. |
 | `DenialPacer` | `wait.Real()` | The rhythm of the minute after which the counts of denials are written; a test gives a `wait.FakePacer`. |
 | `UncheckedResponses` | false | Switches off the check of each response against the contract. |

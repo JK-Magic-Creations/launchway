@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -54,7 +55,7 @@ func startTime() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) 
 type Units struct {
 	// Module is the module the units are for.
 	Module string
-	// Recorder writes the entries; a *entry.MemoryRecorder keeps them until the transaction ends. Checker is the end check.
+	// Recorder writes the entries; a *recordtest.MemoryRecorder keeps them until the transaction ends. Checker is the end check.
 	Recorder entry.Recorder
 	Checker  *work.Checker
 	// Clock is the kernel's clock; nil is a fake one that stands at a fixed time.
@@ -70,7 +71,7 @@ func (w Units) Do(ctx context.Context, scope tenancy.Scope, readOnly bool, fn fu
 		clk = clock.NewFake(startTime())
 	}
 	in := tenancy.InOrg
-	if m, ok := w.Recorder.(*entry.MemoryRecorder); ok {
+	if m, ok := w.Recorder.(*recordtest.MemoryRecorder); ok {
 		in = m.InOrg
 	}
 	if _, ok := entry.ActorFrom(ctx); !ok {

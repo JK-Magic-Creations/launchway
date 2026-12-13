@@ -30,7 +30,7 @@ type Row struct {
 	// At is when it happened on the writer's clock, to the microsecond, in UTC.
 	At time.Time
 	// TxnAt is the database's time at the start of the writing transaction, which sorts the entry into its month. The database
-	// sets it, so it is zero on a row that has not been written (and on one a MemoryRecorder keeps); the sum does not cover it.
+	// sets it, so it is zero on a row that has not been written (and on one the test double keeps); the sum does not cover it.
 	TxnAt   time.Time
 	Kind    Kind
 	Outcome Outcome

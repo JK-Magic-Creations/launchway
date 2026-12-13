@@ -24,6 +24,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
@@ -358,7 +359,7 @@ type world struct {
 	subs    *subscriber
 	metrics *leakCounter
 	// rec is the ledger of the world, keys its key service and denialPace the clock of the counts of denials.
-	rec        *entry.MemoryRecorder
+	rec        *recordtest.MemoryRecorder
 	keys       *crypt.Service
 	denialPace *wait.FakePacer
 }
@@ -441,7 +442,7 @@ func newWorld(t *testing.T, opts options) *world {
 		}
 		crypttest.Provision(t, keys, admin.OrgScope(org))
 	}
-	rec := entry.Memory()
+	rec := recordtest.Memory()
 	if err := errors.Join(api.DeclareKinds(rec.Registry()), rec.Registry().Declare("things", entry.Spec{Kind: thingCreated, Explain: "A thing was made."}),
 		rec.Registry().Declare("widgets", widgetKinds()...)); err != nil {
 		t.Fatal(err)

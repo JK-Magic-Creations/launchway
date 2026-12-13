@@ -1,13 +1,16 @@
-package entry
+// Package recordtest holds the test double of the ledger's recorder: it checks what the real one checks and keeps the entries
+// in memory. It opens transactions through the raw door to see how they end, so it lives with the test helpers, out of reach of
+// product code.
+package recordtest
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -19,26 +22,26 @@ import (
 // The Recorder cannot see a commit or a rollback from inside the transaction, so a test says how the transaction ended:
 // run the work through InOrg, which does it, or call Settle.
 type MemoryRecorder struct {
-	maker Maker
+	maker entry.Maker
 
 	mu        sync.Mutex
-	committed []Row
-	pending   map[tenancy.Tx][]Row
+	committed []entry.Row
+	pending   map[tenancy.Tx][]entry.Row
 	failure   error
 }
 
 // Memory makes a MemoryRecorder. With no WithRegistry it has a registry of its own (see Registry), which the test declares the
 // kinds of the part under test in, and with no WithClock a fake clock that stands still.
-func Memory(opts ...Option) *MemoryRecorder {
-	s := Resolve(opts...)
+func Memory(opts ...entry.Option) *MemoryRecorder {
+	s := entry.Resolve(opts...)
 	if s.Clock == nil {
 		s.Clock = clock.NewFake(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC))
 	}
-	return &MemoryRecorder{maker: s.Maker(), pending: map[tenancy.Tx][]Row{}}
+	return &MemoryRecorder{maker: s.Maker(), pending: map[tenancy.Tx][]entry.Row{}}
 }
 
 // Registry is the catalogue the Recorder checks against.
-func (m *MemoryRecorder) Registry() *Registry { return m.maker.Registry }
+func (m *MemoryRecorder) Registry() *entry.Registry { return m.maker.Registry }
 
 // FailWith makes every Record and EndCall from now on return err, until it is called with nil.
 func (m *MemoryRecorder) FailWith(err error) {
@@ -48,11 +51,11 @@ func (m *MemoryRecorder) FailWith(err error) {
 }
 
 // Record checks the entry and keeps it with its transaction.
-func (m *MemoryRecorder) Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e Entry) error {
+func (m *MemoryRecorder) Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e entry.Entry) error {
 	if err := m.failed(); err != nil {
 		return err
 	}
-	if err := InTransaction(ctx, tx, scope); err != nil {
+	if err := entry.InTransaction(ctx, tx, scope); err != nil {
 		return err
 	}
 	row, err := m.maker.Row(ctx, scope.Organization().ID(), e)
@@ -62,7 +65,7 @@ func (m *MemoryRecorder) Record(ctx context.Context, tx tenancy.Tx, scope tenanc
 	m.mu.Lock()
 	m.pending[tx] = append(m.pending[tx], row)
 	m.mu.Unlock()
-	Tallied(ctx, m, tx, row.OrgID, row.Kind)
+	entry.Tallied(ctx, m, tx, row.OrgID, row.Kind)
 	return nil
 }
 
@@ -71,10 +74,10 @@ func (m *MemoryRecorder) EndCall(ctx context.Context, tx tenancy.Tx, scope tenan
 	if err := m.failed(); err != nil {
 		return err
 	}
-	if c, ok := CallFrom(ctx); !ok || c.Operation == "" {
-		return ErrNoCall
+	if c, ok := entry.CallFrom(ctx); !ok || c.Operation == "" {
+		return entry.ErrNoCall
 	}
-	return m.Record(ctx, tx, scope, Entry{Kind: CallKind, Target: TargetOfCall(scope.Organization().ID())})
+	return m.Record(ctx, tx, scope, entry.Entry{Kind: entry.CallKind, Target: entry.TargetOfCall(scope.Organization().ID())})
 }
 
 func (m *MemoryRecorder) failed() error {
@@ -94,14 +97,14 @@ func (m *MemoryRecorder) Settle(tx tenancy.Tx, committed bool) {
 }
 
 // Entries are the entries of the transactions that committed, in the order they were recorded.
-func (m *MemoryRecorder) Entries() []Row {
+func (m *MemoryRecorder) Entries() []entry.Row {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return slices.Clone(m.committed)
 }
 
 // Pending are the entries a transaction has recorded and not yet settled.
-func (m *MemoryRecorder) Pending(tx tenancy.Tx) []Row {
+func (m *MemoryRecorder) Pending(tx tenancy.Tx) []entry.Row {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return slices.Clone(m.pending[tx])
@@ -113,11 +116,9 @@ func (m *MemoryRecorder) InOrg(ctx context.Context, scope tenancy.Scope, opts te
 	return m.Around(ctx, tenancy.InOrg, scope, opts, fn)
 }
 
-// Opener opens a transaction of an Organization: tenancy.InOrg, or another door of the kernel with the same shape.
-type Opener func(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error
-
-// Around is InOrg through another door: it runs fn through open and settles its transaction the same way.
-func (m *MemoryRecorder) Around(ctx context.Context, open Opener, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+// Around is InOrg through another door of the kernel with the same shape (the API part's door opens the record of a denial
+// through the kernel's own): it runs fn through open and settles its transaction the same way.
+func (m *MemoryRecorder) Around(ctx context.Context, open func(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 	var seen []tenancy.Tx
 	err := open(ctx, scope, opts, func(ctx context.Context, tx tenancy.Tx) error {
 		m.Settle(tx, false)
@@ -128,19 +129,4 @@ func (m *MemoryRecorder) Around(ctx context.Context, open Opener, scope tenancy.
 		m.Settle(tx, err == nil && i == len(seen)-1)
 	}
 	return err
-}
-
-// InTransaction refuses a call that has no transaction, or whose transaction is not the scope's Organization's. Both Recorders
-// call it first.
-func InTransaction(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
-	if tx == nil {
-		return ErrNotInTx
-	}
-	if err := tenancy.BoundTo(ctx, tx, scope); err != nil {
-		if errors.Is(err, tenancy.ErrWrongOrganization) || errors.Is(err, tenancy.ErrNoScope) {
-			return ErrWrongOrganization
-		}
-		return err
-	}
-	return nil
 }

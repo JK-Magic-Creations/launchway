@@ -86,7 +86,7 @@ type Config struct {
 	ReadyCacheFor time.Duration
 	// Recorder writes the ledger: the door ends every call that can change something with it, in the transaction of the change,
 	// and denials are recorded through it. Required; the kinds it writes for the API part must be declared in its registry
-	// (DeclareKinds) before it is made. Tests use entry.Memory.
+	// (DeclareKinds) before it is made. Tests use recordtest.Memory (internal/testlib/recordtest).
 	Recorder entry.Recorder
 	// Units is the end check of the units of work handlers are given (work.NewChecker): a transaction that wrote a row behind
 	// the wall and recorded nothing does not commit. Required when an operation inside an Organization can change something.

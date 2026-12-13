@@ -18,6 +18,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/examplemodule"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
@@ -66,7 +67,7 @@ func (finished) Backlog(int64, time.Duration, int64)                           {
 type world struct {
 	cell    *admin.Cell
 	scope   tenancy.Scope
-	rec     *entry.MemoryRecorder
+	rec     *recordtest.MemoryRecorder
 	started moduletest.Started
 	units   *work.Checker
 	keys    *crypt.Service
@@ -80,7 +81,7 @@ func newWorld(t *testing.T) *world {
 	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants}, wall.SourceOf(example.Name, example.Migrations()))
 	scope := wall.NewOrganization(t, cell, "acme")
 	crypttest.Provision(t, keys, scope)
-	rec := entry.Memory()
+	rec := recordtest.Memory()
 	if err := errors.Join(api.DeclareKinds(rec.Registry()), started.Set.DeclareKinds(rec.Registry())); err != nil {
 		t.Fatal(err)
 	}

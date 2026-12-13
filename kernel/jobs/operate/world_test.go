@@ -12,6 +12,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
@@ -19,7 +20,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
@@ -163,7 +163,7 @@ func newWorldIn(t *testing.T, size wall.Pool, register func(w *world), tune func
 	if register != nil {
 		register(w)
 	}
-	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Recorder: entry.Memory(), Units: w.units, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: "test-server", Pool: int(size.MaxConns),
+	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Recorder: recordtest.Memory(), Units: w.units, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: "test-server", Pool: int(size.MaxConns),
 		Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
 	if tune != nil {
 		tune(&cfg)
@@ -179,7 +179,7 @@ func newWorldIn(t *testing.T, size wall.Pool, register func(w *world), tune func
 // another makes a second queue on the same cell and registry, as a second server.
 func (w *world) another(name string, tune func(c *Config)) *Queue {
 	w.t.Helper()
-	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Recorder: entry.Memory(), Units: w.units, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: name, Pool: int(w.size.MaxConns), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
+	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Recorder: recordtest.Memory(), Units: w.units, Clock: w.clock, StateClock: w.clock, Observer: w.obs, Server: name, Pool: int(w.size.MaxConns), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond}
 	if tune != nil {
 		tune(&cfg)
 	}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
@@ -48,7 +49,7 @@ func TestTheWatchStreamSaysHelloThenTheTicksThatWereAskedFor(t *testing.T) {
 	srv, err := api.NewServer(t.Context(), api.Config{
 		Modules: moduletest.Start(t, ping.Module{}).API(), Units: worktest.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: anyone{}, Authorizer: everything{},
 		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Recorder: entry.Memory(), Crypt: crypttest.New(t),
+		CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Recorder: recordtest.Memory(), Crypt: crypttest.New(t),
 	})
 	if err != nil {
 		t.Fatal(err)

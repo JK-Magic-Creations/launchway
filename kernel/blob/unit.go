@@ -10,7 +10,7 @@ import (
 
 // The forms below are what a module uses: each works in the transaction of the module's unit of work, and its entries count as
 // the unit's, so the change to the module's own rows and the change to the object commit together and are recorded. The forms
-// that take a Scope are the kernel's (a module cannot use them: rule module-surface).
+// that take a Scope are the kernel's (a module cannot call them: it can hold no Scope, rule scope-type, and they are not on its surface, rule module-surface).
 
 // CommitIn makes the object of a finalized upload in the unit's transaction (see CommitTx).
 func (s *Service) CommitIn(ctx context.Context, u *work.Unit, r *Ready) (Object, error) {

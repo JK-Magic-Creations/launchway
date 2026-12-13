@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
@@ -28,14 +29,14 @@ var reads = work.Bookkeeping{Table: "example.reads", Reason: "a count of reads"}
 type world struct {
 	cell    *admin.Cell
 	a       tenancy.Scope
-	rec     *entry.MemoryRecorder
+	rec     *recordtest.MemoryRecorder
 	checker *work.Checker
 }
 
 func newWorld(t testing.TB) *world {
 	t.Helper()
 	cell := wall.NewCell(t, wall.SourceOf(example.Name, example.Migrations()))
-	rec := entry.Memory()
+	rec := recordtest.Memory()
 	if err := rec.Registry().Declare(example.Name, example.Kinds()...); err != nil {
 		t.Fatal(err)
 	}

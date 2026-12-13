@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
@@ -19,7 +19,7 @@ func TestAServerWhoseWorkersCouldFillThePoolIsRefused(t *testing.T) {
 		workers, pool int
 		ok            bool
 	}{{12, 10, false}, {10, 10, false}, {5, 10, false}, {4, 10, true}, {12, 30, true}, {16, 30, false}} {
-		_, err := NewQueue(Config{Cell: w.cell, Registry: NewRegistry(), Crypt: w.keys, Recorder: entry.Memory(), Units: w.units, Clock: w.clock, Concurrency: c.workers, Pool: c.pool})
+		_, err := NewQueue(Config{Cell: w.cell, Registry: NewRegistry(), Crypt: w.keys, Recorder: recordtest.Memory(), Units: w.units, Clock: w.clock, Concurrency: c.workers, Pool: c.pool})
 		if c.ok != (err == nil) || (!c.ok && !errors.Is(err, ErrInvalid)) {
 			t.Errorf("%d workers on a pool of %d: %v", c.workers, c.pool, err)
 		}

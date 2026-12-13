@@ -10,12 +10,12 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
@@ -87,7 +87,7 @@ func newBenchWorld(b *testing.B, pace time.Duration) *benchWorld {
 
 func (w *benchWorld) queue(name string, tune func(c *Config)) *Queue {
 	w.b.Helper()
-	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Recorder: entry.Memory(), Units: w.units, Clock: clock.NewFake(start), Server: name, Pool: 160, Poll: 5 * time.Millisecond, Tick: 50 * time.Millisecond}
+	cfg := Config{Cell: w.cell, Registry: w.reg, Crypt: w.keys, Recorder: recordtest.Memory(), Units: w.units, Clock: clock.NewFake(start), Server: name, Pool: 160, Poll: 5 * time.Millisecond, Tick: 50 * time.Millisecond}
 	tune(&cfg)
 	q, err := NewQueue(cfg)
 	if err != nil {

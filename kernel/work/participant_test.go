@@ -106,7 +106,7 @@ func TestAUnitAndAJobsReferenceSayWhatTheyAreFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := work.NewRef(w.a, job, "example.tidy", 2)
-	if ref.Organization() != w.a.Organization().ID() || ref.Job() != job || ref.Kind() != "example.tidy" || ref.Attempt() != 2 || ref.Scope().Organization().ID() != w.a.Organization().ID() {
+	if ref.Organization() != w.a.Organization().ID() || ref.Job() != job || ref.Kind() != "example.tidy" || ref.Attempt() != 2 || work.RefScope(ref).Organization().ID() != w.a.Organization().ID() {
 		t.Errorf("the reference: %+v", ref)
 	}
 }

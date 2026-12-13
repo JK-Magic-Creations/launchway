@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -60,7 +60,7 @@ func TestARegistryRefusesWhatItCannotRun(t *testing.T) {
 
 func TestAQueueNeedsItsPartsAndSealsTheRegistry(t *testing.T) {
 	w := newWorld(t, nil, nil)
-	rec := entry.Memory()
+	rec := recordtest.Memory()
 	for name, cfg := range map[string]Config{
 		"no cell":        {Registry: w.reg, Crypt: w.keys, Clock: w.clock, Recorder: rec, Units: w.units},
 		"no registry":    {Cell: w.cell, Crypt: w.keys, Clock: w.clock, Recorder: rec, Units: w.units},

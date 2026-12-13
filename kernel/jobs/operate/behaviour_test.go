@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -248,7 +248,7 @@ func TestAJobOfAnUnknownKindOrVersionIsHandedBackForAnotherServerAndParkedWithAR
 	if err := reg.register("ghost", noteHandler(&runs), KindOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	newer, err := NewQueue(Config{Cell: w.cell, Registry: reg, Crypt: w.keys, Recorder: entry.Memory(), Units: w.units, Clock: w.clock, StateClock: w.clock, Server: "newer", Poll: time.Millisecond})
+	newer, err := NewQueue(Config{Cell: w.cell, Registry: reg, Crypt: w.keys, Recorder: recordtest.Memory(), Units: w.units, Clock: w.clock, StateClock: w.clock, Server: "newer", Poll: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

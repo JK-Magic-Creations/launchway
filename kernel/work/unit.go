@@ -126,7 +126,8 @@ func (u *Unit) Record(ctx context.Context, e entry.Entry) error {
 }
 
 // Kernel is what a part of the kernel needs to do work for a module inside the module's unit: the Scope and the transaction it
-// is bound to. A module cannot use it (rule module-surface: it carries a Scope).
+// is bound to. Only the kernel parts a module calls with its unit take
+// one (rule unit-kernel), and a module can hold no value of the type (rule scope-type: it carries a Scope).
 type Kernel struct {
 	Scope tenancy.Scope
 	Tx    tenancy.Tx

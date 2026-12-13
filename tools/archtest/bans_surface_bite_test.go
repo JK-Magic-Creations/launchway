@@ -1,0 +1,100 @@
+package archtest
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// surfaceFixture is a tree with the shapes a module could reach the raw door through: the Scope type (an alias of the tenancy
+// part's internal one), the raw door and the context that names an Organization, a recorder with a door of its own, the Scope of
+// a job's reference, and the forms of the kernel's parts that take a Scope beside those that take the unit.
+var surfaceFixture = overlay(tenancyFixture, map[string]string{
+	"kernel/tenancy/internal/core/c.go": "package core\n\ntype Scope struct{ id int }\n\ntype Options struct{}\n\ntype Tx interface{ Exec() }\n",
+	"kernel/tenancy/t.go": "package tenancy\n\nimport (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy/internal/core\"\n)\n\n" +
+		"type Scope = core.Scope\n\ntype Options = core.Options\n\ntype Tx = core.Tx\n\n" +
+		"func InOrg(ctx context.Context, s Scope, o Options, fn func(context.Context, Tx) error) error { return nil }\n\n" +
+		"func WithScope(ctx context.Context, s Scope) context.Context { return ctx }\n\nfunc IsNoRows(err error) bool { return false }\n\n" +
+		"func OrganizationIDFromContext() {}\n",
+	"kernel/records/entry/e.go": "package entry\n\nimport (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\n" +
+		"type Entry struct{}\n\ntype MemoryRecorder struct{}\n\nfunc Memory() *MemoryRecorder { return nil }\n\n" +
+		"func (*MemoryRecorder) InOrg(ctx context.Context, s tenancy.Scope, o tenancy.Options, fn func(context.Context, tenancy.Tx) error) error { return nil }\n",
+	"kernel/work/w.go": "package work\n\nimport (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\n" +
+		"type Unit struct{ scope tenancy.Scope }\n\nfunc (*Unit) Organization() int { return 0 }\n\nfunc (*Unit) Tx() tenancy.Tx { return nil }\n\n" +
+		"type Kernel struct {\n\tScope tenancy.Scope\n\tTx    tenancy.Tx\n}\n\nfunc (*Unit) Kernel(ctx context.Context) (Kernel, error) { return Kernel{}, nil }\n\n" +
+		"type Ref struct{ scope tenancy.Scope }\n\nfunc (r Ref) Scope() tenancy.Scope { return r.scope }\n\nfunc (Ref) Kind() string { return \"\" }\n\n" +
+		"func RefScope(r Ref) tenancy.Scope { return r.scope }\n",
+	"kernel/blob/b.go": "package blob\n\nimport (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n\t\"example.test/fx/kernel/work\"\n)\n\n" +
+		"type Service struct{}\n\nfunc (*Service) Open(ctx context.Context, s tenancy.Scope) error { return nil }\n\n" +
+		"func (*Service) CommitIn(ctx context.Context, u *work.Unit) error { return nil }\n",
+	"kernel/jobs/j.go": "package jobs\n\nimport (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n\t\"example.test/fx/kernel/work\"\n)\n\n" +
+		"type Queue struct{}\n\nfunc (*Queue) Cancel(ctx context.Context, tx tenancy.Tx, s tenancy.Scope, id int) (bool, error) { return false, nil }\n\n" +
+		"func (*Queue) EnqueueFor(ctx context.Context, u *work.Unit, kind string) error { return nil }\n\nfunc Enqueue(args ...any) {}\n",
+})
+
+// moduleUses is a file of a module that imports the kernel's parts of the surface fixture and declares the given code.
+func moduleUses(code string) string {
+	return head + "import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/blob\"\n\t\"example.test/fx/kernel/jobs\"\n" +
+		"\t\"example.test/fx/kernel/records/entry\"\n\t\"example.test/fx/kernel/tenancy\"\n\t\"example.test/fx/kernel/work\"\n)\n\n" +
+		"func uses(context.Context, *blob.Service, *jobs.Queue, entry.Entry, *work.Unit) bool { return tenancy.IsNoRows(nil) }\n\n" + code + "\n"
+}
+
+// probe is the code of a module that reaches the raw door with no unit, check or entry, each way the kernel once let it: the
+// recorder's own door on the Scope of a job's reference, that Scope itself, the forms that take a Scope, the context that names
+// one. Every marked line must be refused.
+var probe = moduleUses(`func probe(ctx context.Context, ref work.Ref, u *work.Unit, store *blob.Service, q *jobs.Queue) error {
+	opened := entry.Memory().InOrg(ctx, ref.Scope(), tenancy.Options{}, func(context.Context, tenancy.Tx) error { return nil }) // refused
+	scope := ref.Scope() // refused
+	_ = store.Open(ctx, scope) // refused
+	_, _ = q.Cancel(ctx, u.Tx(), scope, 1) // refused
+	_ = tenancy.WithScope(ctx, scope) // refused
+	_ = work.RefScope(ref) // refused
+	return opened
+}`)
+
+var surfaceFixtures = []dataFixture{
+	tf("a module opens the recorder's door", "modules/m/a.go", moduleUses("func f(ctx context.Context) { _ = entry.Memory() }"), "module-surface", surfaceFixture),
+	tf("a module reads the Scope of a job's reference", "modules/m/a.go", moduleUses("func f(r work.Ref) { _ = r.Scope() }"), "scope-type", surfaceFixture),
+	tf("a module declares a Scope", "modules/m/a.go", moduleUses("func f(s tenancy.Scope) { _ = s }"), "scope-type", surfaceFixture),
+	tf("a module holds a value that carries a Scope", "modules/m/a.go", moduleUses("func f(ctx context.Context, u *work.Unit) { k, _ := u.Kernel(ctx); _ = k.Tx }"), "scope-type", surfaceFixture),
+	tf("a module names the function of the reference's Scope", "modules/m/a.go", moduleUses("var _ = work.RefScope"), "scope-type", surfaceFixture),
+	tf("a module's test reads the Scope of a job's reference", "modules/m/a_test.go", moduleUses("func f(r work.Ref) { _ = r.Scope() }"), "", surfaceFixture),
+	tf("a module uses the forms that take its unit", "modules/m/a.go",
+		moduleUses("func f(ctx context.Context, u *work.Unit, r work.Ref, s *blob.Service, q *jobs.Queue) error {\n\t_ = u.Organization()\n\t_ = r.Kind()\n\t_ = q.EnqueueFor(ctx, u, \"m.x\")\n\treturn s.CommitIn(ctx, u)\n}"),
+		"", surfaceFixture),
+	tf("the example module opens the recorder's door", "internal/testlib/examplemodule/a.go", moduleUses("func f() { _ = entry.Memory() }"), "module-surface", surfaceFixture),
+	tf("the example module's notes read the Scope of a job's reference", "internal/testlib/wall/example/a.go", moduleUses("func f(r work.Ref) { _ = r.Scope() }"), "scope-type", surfaceFixture),
+	tf("a kernel part reads the Scope of a job's reference", "kernel/jobs/a.go", moduleUses("func f(r work.Ref) { _ = work.RefScope(r) }"), "ref-scope", surfaceFixture),
+	tf("the store of objects reads the Scope of a job's reference", "kernel/blob/a.go", moduleUses("func f(r work.Ref) { _ = work.RefScope(r) }"), "", surfaceFixture),
+}
+
+// The code a module once reached the raw door with is refused, every line of it, by the rules of the module's surface and of the
+// Scope type.
+func TestTheProbeOfAModuleThatOpensTheRawDoorIsRefusedOnEveryLine(t *testing.T) {
+	files := map[string]string{"modules/m/probe.go": probe, "internal/testlib/testlib.go": testlibStub}
+	for name, body := range surfaceFixture {
+		files[name] = body
+	}
+	got, err := scanBans(writeTree(t, files), repoRuleFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []int
+	for i, line := range strings.Split(probe, "\n") {
+		if strings.HasSuffix(line, "// refused") {
+			want = append(want, i+1)
+		}
+	}
+	for _, line := range want {
+		at := fmt.Sprintf("modules/m/probe.go:%d: [", line)
+		if !slices.ContainsFunc(got, func(f string) bool {
+			return strings.HasPrefix(f, at+"scope-type]") || strings.HasPrefix(f, at+"module-surface]")
+		}) {
+			t.Errorf("line %d of the probe was not refused: %v", line, got)
+		}
+	}
+	if len(want) != 6 {
+		t.Errorf("the probe marks %d lines", len(want))
+	}
+}

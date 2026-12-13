@@ -11,6 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/canon"
@@ -65,7 +67,7 @@ func (realRecorder) kept(t *testing.T, scope tenancy.Scope) []entry.Row {
 	return out
 }
 
-type memoryRecorder struct{ mem *entry.MemoryRecorder }
+type memoryRecorder struct{ mem *recordtest.MemoryRecorder }
 
 func (d memoryRecorder) run(ctx context.Context, t *testing.T, scope tenancy.Scope, commit bool, steps []step) []string {
 	t.Helper()
@@ -199,7 +201,7 @@ func TestTheMemoryRecorderBehavesLikeTheRealOneForTheSameScript(t *testing.T) {
 					}
 					d = realRecorder{r}
 				} else {
-					mem := entry.Memory(entry.WithRegistry(w.reg), entry.WithClock(clock.NewFake(fakeStart)), entry.WithIDs(ids()))
+					mem := recordtest.Memory(entry.WithRegistry(w.reg), entry.WithClock(clock.NewFake(fakeStart)), entry.WithIDs(ids()))
 					d = memoryRecorder{mem}
 				}
 				results[j] = d.run(c.ctx(t.Context()), t, scope, c.commit, c.steps)

@@ -47,7 +47,7 @@ func (s *Service) Register(reg *jobs.Registry) error {
 }
 
 func (s *Service) runFold(ctx context.Context, ref work.Ref, _ []byte) (jobs.Record, error) {
-	return nil, s.fold(ctx, ref.Scope())
+	return nil, s.fold(ctx, work.RefScope(ref))
 }
 
 func (s *Service) runExpire(ctx context.Context, ref work.Ref, payload []byte) (jobs.Record, error) {
@@ -55,27 +55,27 @@ func (s *Service) runExpire(ctx context.Context, ref work.Ref, payload []byte) (
 	if err := json.Unmarshal(payload, &p); err != nil {
 		return nil, fmt.Errorf("reading the payload: %w", err)
 	}
-	return nil, s.expire(ctx, ref.Scope(), p.ID)
+	return nil, s.expire(ctx, work.RefScope(ref), p.ID)
 }
 
 func (s *Service) runCollect(ctx context.Context, ref work.Ref, _ []byte) (jobs.Record, error) {
-	return nil, s.collect(ctx, ref.Scope())
+	return nil, s.collect(ctx, work.RefScope(ref))
 }
 
 func (s *Service) runSweep(ctx context.Context, ref work.Ref, _ []byte) (jobs.Record, error) {
-	return nil, s.sweep(ctx, ref.Scope())
+	return nil, s.sweep(ctx, work.RefScope(ref))
 }
 
 func (s *Service) runReconcile(ctx context.Context, ref work.Ref, payload []byte) (jobs.Record, error) {
-	return nil, s.reconcile(ctx, ref.Scope(), payload)
+	return nil, s.reconcile(ctx, work.RefScope(ref), payload)
 }
 
 func (s *Service) runVerify(ctx context.Context, ref work.Ref, _ []byte) (jobs.Record, error) {
-	return nil, s.verifyJob(ctx, ref.Scope())
+	return nil, s.verifyJob(ctx, work.RefScope(ref))
 }
 
 func (s *Service) runRecheck(ctx context.Context, ref work.Ref, payload []byte) (jobs.Record, error) {
-	return nil, s.recheck(ctx, ref.Scope(), payload)
+	return nil, s.recheck(ctx, work.RefScope(ref), payload)
 }
 
 func (s *Service) runRemove(ctx context.Context, ref work.Ref, payload []byte) (jobs.Record, error) {
@@ -83,7 +83,7 @@ func (s *Service) runRemove(ctx context.Context, ref work.Ref, payload []byte) (
 	if err := json.Unmarshal(payload, &p); err != nil {
 		return nil, fmt.Errorf("reading the payload: %w", err)
 	}
-	return nil, s.remove(ctx, ref.Scope(), p.ID)
+	return nil, s.remove(ctx, work.RefScope(ref), p.ID)
 }
 
 // expire ends the life of a session whose time is up. An open session is abandoned (see closeSession); one a crash left closing is

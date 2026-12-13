@@ -29,6 +29,16 @@ func moduleOf(module, pkg string) string {
 	return name
 }
 
+// exampleModule says whether a package is one of the example module's.
+func exampleModule(module, pkg string) bool {
+	for _, dir := range exampleModuleDirs() {
+		if within(pkg, module+"/"+dir) {
+			return true
+		}
+	}
+	return false
+}
+
 // importRule says which packages must never be reached, directly or through other packages.
 type importRule struct {
 	// from selects the packages the rule is about; bad says which package from them must not reach.
@@ -65,6 +75,11 @@ func importRules(module string) []importRule {
 		{func(p string) bool { return moduleOf(module, p) != "" },
 			func(_, to string) bool { return in("kernel")(to) && !moduleSurfaceHas(module, to) },
 			"a module imports only the kernel's surface for modules: the parts that run its work for it and hold it to the rules", false, true},
+		// The example module the kernel's tests use lives with the test helpers, and its tests are the kernel's (they make a cell,
+		// keys and a queue): its code, not its tests, is held to a module's imports.
+		{func(p string) bool { return exampleModule(module, p) },
+			func(_, to string) bool { return in("kernel")(to) && !moduleSurfaceHas(module, to) },
+			"the example module imports only the kernel's surface for modules, as a module does", true, true},
 		{anyPkg, func(from, to string) bool { return in("kernel/data")(to) && !dataImporter(module, from) },
 			"only the tenancy part, the server's wiring, the migration check and the test helpers import the data layer: everything else gets its database handle from the tenancy part", false, true},
 	}
@@ -94,6 +109,9 @@ func moduleSurfaceHas(module, pkg string) bool {
 }
 
 func dataImporter(module, from string) bool {
+	if exampleModule(module, from) {
+		return false
+	}
 	for _, d := range dataImporters() {
 		if within(from, module+"/"+d) {
 			return true

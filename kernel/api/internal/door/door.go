@@ -113,20 +113,24 @@ func Read(ctx context.Context, scope tenancy.Scope, rec entry.Recorder, c Caller
 	return admin.Operate(ctx, scope, tenancy.Options{}, fn)
 }
 
-// around is a Recorder that opens the transactions it records in through a door it is given (entry.MemoryRecorder).
+// opener opens a transaction of an Organization: tenancy.InOrg, or another door of the kernel with the same shape.
+type opener = func(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error
+
+// around is a Recorder that opens the transactions it records in through a door it is given (the test double of the recorder,
+// internal/testlib/recordtest).
 type around interface {
-	Around(ctx context.Context, open entry.Opener, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error
+	Around(ctx context.Context, open opener, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error
 }
 
-// opener is a Recorder that must see how the transactions it records in end, and so opens them itself through tenancy.InOrg: the
-// recorder of the tests (entry.MemoryRecorder), which keeps the entries of a transaction that committed and drops the others.
-type opener interface {
+// selfOpener is a Recorder that must see how the transactions it records in end, and so opens them itself through tenancy.InOrg:
+// the test double of the recorder, which keeps the entries of a transaction that committed and drops the others.
+type selfOpener interface {
 	InOrg(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error
 }
 
 // inOrg is how the door opens a transaction of an Organization: tenancy.InOrg, or the recorder's own when it opens them.
 func inOrg(rec entry.Recorder) func(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
-	if o, ok := rec.(opener); ok {
+	if o, ok := rec.(selfOpener); ok {
 		return o.InOrg
 	}
 	return tenancy.InOrg

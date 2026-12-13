@@ -1,10 +1,14 @@
-package entry_test
+package recordtest_test
 
 import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -13,14 +17,14 @@ import (
 
 // memoryWorld is a memory recorder with the blob kind declared, and two Organizations to use it in.
 type memoryWorld struct {
-	mem  *entry.MemoryRecorder
+	mem  *recordtest.MemoryRecorder
 	a, b tenancy.Scope
 }
 
 func newMemoryWorld(t *testing.T) *memoryWorld {
 	t.Helper()
 	cell := wall.NewCell(t)
-	mem := entry.Memory(entry.WithClock(clock.NewFake(start)))
+	mem := recordtest.Memory(entry.WithClock(clock.NewFake(start)))
 	if err := mem.Registry().Declare("blob", entry.Spec{Kind: "blob.object.tombstoned", Explain: "An object was marked for removal.", Fields: []entry.Field{{Name: "bytes", Type: entry.FieldInt}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -123,4 +127,18 @@ func TestTheMemoryRecorderEndsACallWithOneEntry(t *testing.T) {
 	if !errors.Is(err, entry.ErrNoCall) {
 		t.Errorf("a call that changed with no operation: %v", err)
 	}
+}
+
+var (
+	person = uuid.MustParse("0192a3b4-3333-7000-8000-000000000004")
+	thing  = uuid.MustParse("0192a3b4-4444-7000-8000-000000000005")
+	start  = time.Date(2026, 12, 12, 1, 2, 3, 4000, time.UTC)
+)
+
+func actorCtx() context.Context {
+	return entry.WithCall(entry.WithActor(context.Background(), entry.Actor{Kind: entry.ActorPerson, Ref: person, Via: entry.ViaSession}), entry.Call{Operation: "blob.object.delete", Method: "DELETE", Request: "r-1"})
+}
+
+func tombstone(facts map[string]any) entry.Entry {
+	return entry.Entry{Kind: "blob.object.tombstoned", Target: entry.Ref{Kind: "blob.object", ID: thing}, Facts: facts}
 }

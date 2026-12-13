@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 )
 
 // fnModule is a module made of the things fragment and whatever binding a test gives it.
@@ -30,7 +30,7 @@ func (m fnModule) Register(r *api.Registry) error {
 func baseConfig(mods ...api.Module) api.Config {
 	return api.Config{
 		Modules: mods, Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Organizations: nil, Recorder: entry.Memory(),
+		CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Organizations: nil, Recorder: recordtest.Memory(),
 	}
 }
 

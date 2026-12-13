@@ -14,12 +14,12 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/examplemodule"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -42,7 +42,7 @@ func newWorld(t *testing.T) *world {
 		}
 		return admin.OrgScope(o)
 	}
-	rec := entry.Memory()
+	rec := recordtest.Memory()
 	if err := rec.Registry().Declare(example.Name, example.Kinds()...); err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestTheNotesOfADeletedOrganizationAreErasedInBatches(t *testing.T) {
 	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: parts}, wall.SourceOf(example.Name, example.Migrations()))
 	scope := wall.NewOrganization(t, cell, "erased")
 	crypttest.Provision(t, keys, scope)
-	mem := entry.Memory()
+	mem := recordtest.Memory()
 	if err := mem.Registry().Declare(example.Name, example.Kinds()...); err != nil {
 		t.Fatal(err)
 	}

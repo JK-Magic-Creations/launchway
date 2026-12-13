@@ -240,7 +240,7 @@ var jobsFixtures = []dataFixture{
 	tf("read-only global work in the jobs part", "kernel/jobs/operate/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.ReadGlobal() }\n", "", tenancyFixture),
 }
 
-var dataFixtures = slices.Concat(coreDataFixtures, tenancyFixtures, jobsFixtures, operateFixtures, recordsFixtures, workFixtures)
+var dataFixtures = slices.Concat(coreDataFixtures, tenancyFixtures, jobsFixtures, operateFixtures, recordsFixtures, workFixtures, surfaceFixtures)
 
 var coreDataFixtures = []dataFixture{
 	df("a statement run on a struct", "kernel/a/a.go", "import \"context\"\n\ntype db struct{}\n\nfunc (db) Exec(ctx context.Context, sql string, args ...any) error { return nil }\n\nfunc f(ctx context.Context, d db) { _ = d.Exec(ctx, \"x\") }\n", "statement-call"),

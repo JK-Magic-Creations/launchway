@@ -62,7 +62,7 @@ type Spec struct {
 }
 
 // Registry is the catalogue of declared kinds. A part declares its kinds when the program starts; the Recorder freezes it when it
-// is made (a MemoryRecorder at its first entry). Once frozen it never changes again, and is read without a lock.
+// is made (the test double of the recorder at its first entry). Once frozen it never changes again, and is read without a lock.
 type Registry struct {
 	// mu guards kinds while declarations are open. Freeze takes it once, after which kinds is never written and the readers
 	// read it without the lock: frozen is set under mu, so every declaration made before is seen by a reader that sees it set.
@@ -175,7 +175,7 @@ func checkField(f Field) error {
 	return nil
 }
 
-// Freeze ends the declarations. The Recorder freezes the registry when it is made, and a MemoryRecorder at its first entry, so
+// Freeze ends the declarations. The Recorder freezes the registry when it is made, and the test double at its first entry, so
 // what is declared is what is recorded from the start.
 func (r *Registry) Freeze() {
 	if r.frozen.Load() {

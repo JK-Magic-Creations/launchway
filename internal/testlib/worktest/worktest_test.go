@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
@@ -24,7 +25,7 @@ import (
 func TestUnitsAreMadeAndCheckedAsTheKernelDoes(t *testing.T) {
 	cell := wall.NewCell(t, wall.SourceOf(example.Name, example.Migrations()))
 	scope := wall.NewOrganization(t, cell, "acme")
-	mem := entry.Memory()
+	mem := recordtest.Memory()
 	if err := mem.Registry().Declare(example.Name, example.Kinds()...); err != nil {
 		t.Fatal(err)
 	}

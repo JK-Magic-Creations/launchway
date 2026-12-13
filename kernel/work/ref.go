@@ -33,6 +33,6 @@ func (r Ref) Kind() string { return r.kind }
 // Attempt is which try of the job this is, from one.
 func (r Ref) Attempt() int { return r.attempt }
 
-// Scope is the job's Organization for a part of the kernel that does its own work for it (blob storage). A module cannot use
-// it (rule module-surface).
-func (r Ref) Scope() tenancy.Scope { return r.scope }
+// RefScope is the Organization of the job as the kernel names it, for a part of the kernel that does its own work for the job
+// (blob storage). Only those parts call it (rule ref-scope), and a module can hold no value of the type (rule scope-type).
+func RefScope(r Ref) tenancy.Scope { return r.scope }

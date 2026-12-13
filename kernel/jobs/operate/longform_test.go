@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
@@ -37,7 +37,7 @@ func TestAKindInATransactionIsRefusedATimeoutThePoolCouldNotHold(t *testing.T) {
 		t.Errorf("a long run of the long form was refused: %v", err)
 	}
 	// The queue refuses a pool whose idle limit the kind would reach.
-	cfg := Config{Cell: w.cell, Registry: reg, Crypt: w.keys, Recorder: entry.Memory(), Units: w.units, Clock: w.clock, TxLimit: 20 * time.Second}
+	cfg := Config{Cell: w.cell, Registry: reg, Crypt: w.keys, Recorder: recordtest.Memory(), Units: w.units, Clock: w.clock, TxLimit: 20 * time.Second}
 	if _, err := NewQueue(cfg); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a kind that may hold its transaction as long as the pool's idle limit: %v", err)
 	}

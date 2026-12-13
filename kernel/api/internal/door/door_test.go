@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
@@ -30,9 +31,9 @@ func caller(request string) door.Caller {
 // madeKind is the kind of entry the work of these tests records when it changes something.
 const madeKind entry.Kind = "example.thing_made"
 
-func newRecorder(t *testing.T) *entry.MemoryRecorder {
+func newRecorder(t *testing.T) *recordtest.MemoryRecorder {
 	t.Helper()
-	rec := entry.Memory()
+	rec := recordtest.Memory()
 	if err := rec.Registry().Declare("example", entry.Spec{Kind: madeKind, Explain: "A thing was made."}); err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +156,7 @@ func TestOrgFailsTheWorkWhenTheEntryIsRefused(t *testing.T) {
 func TestRecordWritesOneEntryInTheCallersName(t *testing.T) {
 	cell := wall.NewCell(t)
 	scope := wall.NewOrganization(t, cell, "acme")
-	rec := entry.Memory()
+	rec := recordtest.Memory()
 	if err := rec.Registry().Declare("api", entry.Spec{Kind: "api.denied", Explain: "A caller was refused."}); err != nil {
 		t.Fatal(err)
 	}

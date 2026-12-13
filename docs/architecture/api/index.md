@@ -305,7 +305,7 @@ erDiagram
 | Gate or test file | Holds |
 |---|---|
 | `kernel/api/pipeline_test.go`, `hostile_test.go`, `strict_test.go`, `pressure_test.go` | API-4, API-5, API-10, API-11, API-12, API-14, API-15, API-16 against an in-memory world |
-| `kernel/api/orgwall_test.go`, `wall_test.go`, `internal/door/door_test.go`, `caller_test.go`, `denials_test.go`, `deleted_test.go` | API-6, API-7, API-9, API-18, API-19, API-20 against PostgreSQL, with `entry.Memory` as the recorder |
+| `kernel/api/orgwall_test.go`, `wall_test.go`, `internal/door/door_test.go`, `caller_test.go`, `denials_test.go`, `deleted_test.go` | API-6, API-7, API-9, API-18, API-19, API-20 against PostgreSQL, with `recordtest.Memory` (internal/testlib/recordtest) as the recorder |
 | `kernel/api/idempotency_test.go`, `purge_test.go` | API-8 against PostgreSQL |
 | `kernel/api/page_test.go`, `cursor_test.go` | API-13 |
 | `kernel/api/limiter_test.go`, `limiter_bench_test.go` | API-15; the benchmark runs the limiter at a million keys (`make bench-api`) |
