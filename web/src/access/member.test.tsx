@@ -1,5 +1,5 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/http.ts";
 import { fakeServer, problem } from "../api/testing.server.ts";
 import { App } from "../app/App.tsx";
@@ -84,7 +84,44 @@ describe("memberCall", () => {
   });
 });
 
+describe("a change of whose session it is", () => {
+  it("is said to the other pages, as a sign-in or sign-out is", async () => {
+    const posted = vi.spyOn(BroadcastChannel.prototype, "postMessage");
+    fakeServer({ "GET /v1/access/member/me": { status: 200, body: memberMe } });
+    await memberSession.read();
+    posted.mockClear();
+    await memberSession.read();
+    expect(posted).not.toHaveBeenCalled();
+    fakeServer({
+      "GET /v1/access/member/me": {
+        status: 200,
+        body: { ...memberMe, organization: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91" },
+      },
+    });
+    await memberSession.read();
+    expect(posted).toHaveBeenCalledWith("changed");
+  });
+});
+
 describe("step-up for each kind of account", () => {
+  it("never shares a waiting step-up between the operator and a person", async () => {
+    const { result } = renderHook(() => useStepUpFor());
+    let operator: Promise<void> = Promise.resolve();
+    let person: Promise<void> = Promise.resolve();
+    act(() => {
+      operator = askStepUp(undefined, "operator");
+      person = askStepUp(undefined, "member");
+    });
+    expect(result.current).toBe("operator");
+    await act(async () => {
+      settleStepUp(true);
+      await operator;
+    });
+    expect(result.current).toBe("member");
+    act(() => settleStepUp(false));
+    expect(await rejection(person)).toBeInstanceOf(StepUpDeclined);
+  });
+
   it("counts a confirmation only for whose passkey was used", async () => {
     const operator = askStepUp(undefined, "operator");
     settleStepUp(true);

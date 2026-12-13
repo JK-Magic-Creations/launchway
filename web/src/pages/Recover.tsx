@@ -1,7 +1,7 @@
 import { type FormEvent, useRef, useState } from "react";
 import { recoverMember } from "../access/ceremony.ts";
 import { Failure, type Wording } from "../access/Failure.tsx";
-import { memberSession } from "../access/memberSession.ts";
+import { memberSession, rememberOrganization } from "../access/memberSession.ts";
 import { CeremonyProgress } from "../access/progress.tsx";
 import { useCeremony } from "../access/useCeremony.ts";
 import { Button } from "../kit/Button.tsx";
@@ -51,6 +51,7 @@ export function Recover() {
   const [missing, setMissing] = useState(false);
   const [notKept, setNotKept] = useState(false);
   const ceremony = useCeremony();
+  const person = memberSession.useSession();
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -80,6 +81,7 @@ export function Recover() {
         throw err;
       }
       code.current?.clear();
+      rememberOrganization(null);
       const s = await memberSession.read(signal);
       if (s.state === "signed-in") {
         navigate("/account", true);
@@ -99,6 +101,11 @@ export function Recover() {
           lead="Lost every passkey? Paste the recovery code printed for you on the server's host."
         />
       </div>
+      {person.state === "signed-in" ? (
+        <p className="callout">
+          You are signed in to an Organization in this browser already. Recovering ends that session here.
+        </p>
+      ) : null}
       {passkeysAvailable() ? (
         <form onSubmit={submit} noValidate={true}>
           <SecretField

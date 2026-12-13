@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { acceptInvitation } from "../access/ceremony.ts";
 import { Failure } from "../access/Failure.tsx";
-import { memberSession } from "../access/memberSession.ts";
+import { memberSession, rememberOrganization } from "../access/memberSession.ts";
 import { CeremonyProgress } from "../access/progress.tsx";
 import { useCeremony } from "../access/useCeremony.ts";
 import { Button } from "../kit/Button.tsx";
@@ -29,6 +29,7 @@ export function Join() {
   const held = useRef(invitation);
   const [notKept, setNotKept] = useState(false);
   const ceremony = useCeremony();
+  const person = memberSession.useSession();
   useEffect(
     () => () => {
       held.current = null;
@@ -45,6 +46,7 @@ export function Join() {
       setNotKept(false);
       await acceptInvitation(text, step, signal);
       held.current = null;
+      rememberOrganization(null);
       const s = await memberSession.read(signal);
       if (s.state === "signed-in") {
         navigate("/account", true);
@@ -86,6 +88,11 @@ export function Join() {
         here: this device's lock, a phone or a security key. It signs you in, and you sign in with it from then on. No
         name or password is asked.
       </p>
+      {person.state === "signed-in" ? (
+        <p className="callout">
+          You are signed in to an Organization in this browser already. Accepting ends that session here.
+        </p>
+      ) : null}
       {passkeysAvailable() ? (
         <div className="actions">
           <Button kind="primary" onClick={accept} busy={ceremony.step !== null}>

@@ -1,11 +1,12 @@
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId } from "react";
 import { operatorCall } from "../../access/operatorCall.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
 import { useKeyset } from "../../app/useKeyset.ts";
 import { EmptyState } from "../../kit/EmptyState.tsx";
 import { ErrorState } from "../../kit/ErrorState.tsx";
 import { Icon } from "../../kit/Icon.tsx";
-import { Link } from "../../kit/Link.tsx";
+import { Link, navigate } from "../../kit/Link.tsx";
+import { useQuery } from "../../app/router.ts";
 import { Loading } from "../../kit/Loading.tsx";
 import { PageHeader } from "../../kit/PageHeader.tsx";
 import { Pill } from "../../kit/Pill.tsx";
@@ -129,7 +130,11 @@ function List({ filter }: { readonly filter: Filter }) {
 /** Organizations lists the Organizations of the installation, a page at a time in the order they were made, with their state;
  * one state can be chosen. The operator sees each one's slug, state and times, never its name, members or content. */
 export function Organizations() {
-  const [filter, setFilter] = useState<Filter>("all");
+  // The state shown is in the address, so that Back from an Organization's page comes back to it.
+  const asked = useQuery().get("state");
+  const filter = filters.find((f) => f.value === asked)?.value ?? "all";
+  const setFilter = (next: Filter) =>
+    navigate(next === "all" ? "/operator/organizations" : `/operator/organizations?state=${next}`);
   const headingId = useId();
   return (
     <>
@@ -149,7 +154,7 @@ export function Organizations() {
           The Organizations
         </h2>
         <SelectField label="Show" value={filter} choices={filters} onChange={setFilter} />
-        <List key={filter} filter={filter} />
+        <List filter={filter} />
       </section>
     </>
   );

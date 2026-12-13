@@ -59,6 +59,26 @@ describe("useKeyset", () => {
     expect(load.mock.calls.map((c) => c[0])).toEqual([undefined, "c"]);
   });
 
+  it("never shows nor continues rows read with another reader, as before a filter changed", async () => {
+    let answer: (p: Page<string>) => void = () => undefined;
+    const first = vi.fn(
+      (_cursor: string | undefined): Promise<Page<string>> => Promise.resolve({ items: ["old"], next: "c-old" }),
+    );
+    const second = vi.fn(
+      (_cursor: string | undefined): Promise<Page<string>> =>
+        new Promise((r) => {
+          answer = r;
+        }),
+    );
+    const { result, rerender } = renderHook(({ load }) => useKeyset(load), { initialProps: { load: first } });
+    await waitFor(() => expect(result.current.state).toBe("done"));
+    rerender({ load: second });
+    expect(result.current.state).toBe("loading");
+    act(() => answer({ items: ["new"] }));
+    await waitFor(() => expect(result.current.state === "done" && result.current.items).toEqual(["new"]));
+    expect(second.mock.calls.map((c) => c[0])).toEqual([undefined]);
+  });
+
   it("throws on what is not a problem of the server", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     render(

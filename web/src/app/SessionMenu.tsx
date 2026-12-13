@@ -19,46 +19,50 @@ const signOutOf: Readonly<Record<Who, () => Promise<unknown>>> = {
 const storeOf: Readonly<Record<Who, SessionStore<unknown>>> = { operator: operatorSession, member: memberSession };
 const after: Readonly<Record<Who, string>> = { operator: "/sign-in", member: "/organization/sign-in" };
 
-/** SignOut ends one session of this browser: the operator's or the person's. The server answers 401 both for a session that had
- * ended and for a sign-out it refuses as sent from another address, so the session is read again: only a session the server no
- * longer names is signed out here. */
-function SignOut({ who, label }: { readonly who: Who; readonly label: string }) {
+/** refused says why a sign-out the server refused did not sign out, once the session was read again; null when it did. The
+ * server answers 401 both for a session that had ended and for a sign-out it refuses as sent from another address, so only a
+ * session the server no longer names is signed out here. */
+async function refused(err: unknown, who: Who): Promise<"here" | ApiError | null> {
+  if (!(err instanceof ApiError)) {
+    throw err;
+  }
+  const now = err.kind === "unauthenticated" ? (await storeOf[who].read()).state : null;
+  if (now === "signed-out") {
+    return null;
+  }
+  return now === "signed-in" ? "here" : err;
+}
+
+/** SignOut ends sessions of this browser, in order: the operator's, the person's, or both. It stops at the first that did not
+ * end, and says why. */
+function SignOut({ who, label }: { readonly who: readonly Who[]; readonly label: string }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<ApiError | null>(null);
   const [refusedHere, setRefusedHere] = useState(false);
-  const store = storeOf[who];
-
-  // refused says why a sign-out the server refused did not sign out, once the session was read again; null when it did.
-  const refused = async (err: unknown): Promise<"here" | ApiError | null> => {
-    if (!(err instanceof ApiError)) {
-      throw err;
-    }
-    const now = err.kind === "unauthenticated" ? (await store.read()).state : null;
-    if (now === "signed-out") {
-      return null;
-    }
-    return now === "signed-in" ? "here" : err;
-  };
 
   const signOut = async () => {
     setBusy(true);
     setFailed(null);
     setRefusedHere(false);
-    const why = await signOutOf[who]().then(
-      () => null,
-      (err: unknown) => refused(err),
-    );
-    if (why !== null) {
-      setRefusedHere(why === "here");
-      setFailed(why === "here" ? null : why);
-      setBusy(false);
-      return;
+    for (const one of who) {
+      const why = await signOutOf[one]().then(
+        () => null,
+        (err: unknown) => refused(err, one),
+      );
+      if (why !== null) {
+        setRefusedHere(why === "here");
+        setFailed(why === "here" ? null : why);
+        setBusy(false);
+        return;
+      }
+      if (one === "member") {
+        rememberOrganization(null);
+      }
     }
-    if (who === "member") {
-      rememberOrganization(null);
+    navigate(after[who[0] ?? "operator"]);
+    for (const one of who) {
+      storeOf[one].signedOut();
     }
-    navigate(after[who]);
-    store.signedOut();
   };
 
   return (
@@ -99,13 +103,18 @@ export function SessionMenu({ path }: { readonly path: string }) {
 
   return (
     <>
+      {asOperator && asMember ? (
+        <div className="side-identity">
+          <SignOut who={["operator", "member"]} label="Sign out of both" />
+        </div>
+      ) : null}
       {asOperator ? (
         <div className="side-identity">
           <p className="side-who">
             <Icon name="user" />
             <span>Signed in as the operator</span>
           </p>
-          <SignOut who="operator" label="Sign out" />
+          <SignOut who={["operator"]} label={asMember ? "Sign out as the operator" : "Sign out"} />
         </div>
       ) : (
         <Link to="/sign-in" current={path === "/sign-in"}>
@@ -121,7 +130,7 @@ export function SessionMenu({ path }: { readonly path: string }) {
               {roleWords[member.me.role]} of {slug === null ? "an Organization" : slug}
             </span>
           </p>
-          <SignOut who="member" label={asOperator ? "Sign out of the Organization" : "Sign out"} />
+          <SignOut who={["member"]} label={asOperator ? `Sign out of ${slug ?? "the Organization"}` : "Sign out"} />
         </div>
       ) : (
         <Link to="/organization/sign-in" current={path === "/organization/sign-in"}>

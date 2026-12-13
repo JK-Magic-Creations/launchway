@@ -310,6 +310,8 @@ type Flow = {
   readonly scenario: Scenario;
   readonly held?: Held;
   readonly expected?: readonly string[];
+  /** The width of the window, when the flow is about a narrow screen. */
+  readonly width?: number;
   readonly run: (page: Page, server: Server, out: string[]) => Promise<void>;
 };
 
@@ -657,11 +659,28 @@ function organizationFlows(origin: string, ex: ReturnType<typeof examples>): Flo
         await create(page);
         await confirm(page, out);
         await sees(page.getByRole("heading", { name: "acme is created" }), "that it is created", out);
-        await press(page, "Show the link");
-        await sees(page.getByText(`/join#${ex.invitation}`), "the invitation's link", out);
-        await press(page, "Become its Owner");
+        await press(page, "Become its Owner yourself");
+        await sees(
+          page.getByRole("group", { name: "Become its Owner yourself?" }).filter({ hasText: "The invitation is used" }),
+          "what becoming its Owner costs",
+          out,
+        );
+        await press(page, "Use the invitation myself");
         await arrives(page, origin, "/o/acme/members", out);
         await sees(page.getByRole("heading", { level: 1, name: "Members" }), "its members", out);
+      },
+    },
+    {
+      name: "giving the first Owner's link, which takes becoming its Owner away",
+      start: "/operator/organizations/new",
+      scenario: {},
+      run: async (page, _, out) => {
+        await create(page);
+        await press(page, "Show the link");
+        await sees(page.getByText(`/join#${ex.invitation}`), "the invitation's link", out);
+        if ((await page.getByRole("button", { name: "Become its Owner yourself" }).count()) !== 0) {
+          out.push("still offers to become its Owner once the link was shown");
+        }
       },
     },
     {
@@ -905,6 +924,20 @@ function personFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
       },
     },
     {
+      name: "signing out of both, on a narrow screen",
+      start: "/account",
+      scenario: {},
+      width: 360,
+      expected: [me, memberMe],
+      run: async (page, server, out) => {
+        await page.getByRole("button", { name: "Menu" }).click();
+        server.answer(nobody);
+        await press(page, "Sign out of both");
+        await arrives(page, origin, "/sign-in", out);
+        await sees(page.getByRole("heading", { level: 1, name: "Sign in" }), "the sign-in page", out);
+      },
+    },
+    {
       name: "a person signing out",
       start: "/account",
       scenario: {},
@@ -931,7 +964,9 @@ async function ceremonies(dist: string): Promise<string[]> {
   try {
     for (const f of flows(origin, ex)) {
       server.answer(f.scenario);
-      const context = await browser.newContext();
+      const context = await browser.newContext(
+        f.width === undefined ? {} : { viewport: { width: f.width, height: 780 } },
+      );
       const page = await context.newPage();
       const w: Watch = { findings: [], expected: f.expected ?? [] };
       watch(page, origin, w);

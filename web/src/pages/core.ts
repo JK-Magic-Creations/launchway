@@ -47,7 +47,7 @@ export const pages = definePages([
     title: "Your account",
     component: Account,
     access: "operator",
-    nav: { label: "Your account", icon: "key", order: 20, section: "operator" },
+    nav: { label: "Your operator account", icon: "key", order: 20, section: "operator" },
   },
   { path: "/organization", title: "Open your Organization", component: Open, access: "member" },
   { path: "/o/:slug/members", title: "Members", component: Members, access: "member" },
@@ -56,6 +56,6 @@ export const pages = definePages([
     title: "Your account",
     component: MemberAccount,
     access: "member",
-    nav: { label: "Your account", icon: "key", order: 20, section: "organization" },
+    nav: { label: "Your account in the Organization", icon: "key", order: 20, section: "organization" },
   },
 ]);

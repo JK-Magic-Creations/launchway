@@ -38,10 +38,15 @@ export type SessionStore<Me> = {
   readonly signedOut: () => void;
 };
 
-/** sessionStore keeps one kind of session. Every page of this installation open in this browser shares the cookie, so a sign-in
- * or sign-out in one is said to the others on the named channel, which then ask the server. Only that something changed is said,
+/** sessionStore keeps one kind of session. Every page of this installation open in this browser shares the cookie, so a sign-in,
+ * a sign-out, or a session that is now someone else's (identity says whose) in one is said to the others on the named channel,
+ * which then ask the server. Only that something changed is said,
  * never anything of the session. One channel sends and hears, so a page never hears itself. */
-export function sessionStore<Me>(ask: (signal?: AbortSignal) => Promise<Me>, channelName: string): SessionStore<Me> {
+export function sessionStore<Me>(
+  ask: (signal?: AbortSignal) => Promise<Me>,
+  channelName: string,
+  identity: (me: Me) => string,
+): SessionStore<Me> {
   let current: Session<Me> = { state: "unknown" };
   const listeners = new Set<() => void>();
   let channel: BroadcastChannel | null = null;
@@ -65,7 +70,9 @@ export function sessionStore<Me>(ask: (signal?: AbortSignal) => Promise<Me>, cha
     const before = current;
     current = next;
     const known = before.state === "signed-in" || before.state === "signed-out";
-    if (known && (before.state === "signed-in") !== (next.state === "signed-in")) {
+    const other =
+      before.state === "signed-in" && next.state === "signed-in" && identity(before.me) !== identity(next.me);
+    if (other || (known && (before.state === "signed-in") !== (next.state === "signed-in"))) {
       shared()?.postMessage("changed");
     }
     for (const l of listeners) {

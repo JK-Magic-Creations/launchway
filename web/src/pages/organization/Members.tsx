@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Failure, type Wording } from "../../access/Failure.tsx";
-import { memberSession, rememberOrganization } from "../../access/memberSession.ts";
+import {
+  forgetOrganization,
+  memberSession,
+  rememberOrganization,
+  useOrganizationSlug,
+} from "../../access/memberSession.ts";
 import { csrf, memberCall } from "../../access/operatorCall.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
 import { useParam } from "../../app/router.ts";
@@ -8,6 +13,7 @@ import { useAction } from "../../app/useAction.ts";
 import { useKeyset } from "../../app/useKeyset.ts";
 import { Button } from "../../kit/Button.tsx";
 import { EmptyState } from "../../kit/EmptyState.tsx";
+import { FocusHere } from "../../kit/FocusHere.tsx";
 import { Icon } from "../../kit/Icon.tsx";
 import { Link } from "../../kit/Link.tsx";
 import { Loading } from "../../kit/Loading.tsx";
@@ -111,7 +117,11 @@ function ChangeRole({
         </Button>
         <Button onClick={() => setAsking(false)}>Keep it</Button>
       </div>
-      {action.error === null ? null : <Failure error={action.error} wording={roleWording} />}
+      {action.error === null ? null : (
+        <FocusHere>
+          <Failure error={action.error} wording={roleWording} />
+        </FocusHere>
+      )}
     </fieldset>
   );
 }
@@ -193,6 +203,13 @@ function List({
     [slug],
   );
   const list = useKeyset(load);
+  const notFound = list.state === "failed" && list.error.kind === "not_found";
+  useEffect(() => {
+    // A slug the server does not know for this session is not its Organization's: the page asks for it again.
+    if (notFound) {
+      forgetOrganization(slug);
+    }
+  }, [notFound, slug]);
   if (list.state === "loading") {
     return <Loading what="the members" />;
   }
@@ -243,6 +260,7 @@ function List({
 export function Members() {
   const slug = useParam("slug");
   const session = memberSession.useSession();
+  const confirmed = useOrganizationSlug() === slug;
   const [round, setRound] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const headingId = useId();
@@ -255,11 +273,13 @@ export function Members() {
     <>
       <PageHeader
         title="Members"
-        lead={`The members of ${slug} and their roles.`}
+        lead={
+          confirmed ? `The members of ${slug} and their roles.` : "The members of your Organization and their roles."
+        }
         help="A member is a person's place in this Organization: the same person can be a member of several Organizations with the same passkeys, and no Organization sees the others. An Owner gives the roles; the last Owner always keeps theirs. Each change is recorded in the Organization's ledger."
       />
       {notice === null ? null : (
-        <Notice tone="ok" onDismiss={() => setNotice(null)}>
+        <Notice tone="ok" onDismiss={() => setNotice(null)} focus={true}>
           {notice}
         </Notice>
       )}

@@ -1,12 +1,24 @@
-import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Failure, type Wording } from "../../access/Failure.tsx";
 import { csrf, operatorCall } from "../../access/operatorCall.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
+import { ApiError } from "../../api/http.ts";
 import { useParam } from "../../app/router.ts";
 import { useAction } from "../../app/useAction.ts";
 import { useRead } from "../../app/useRead.ts";
 import { Button } from "../../kit/Button.tsx";
 import { EmptyState } from "../../kit/EmptyState.tsx";
+import { FocusHere } from "../../kit/FocusHere.tsx";
 import { ErrorState } from "../../kit/ErrorState.tsx";
 import { Link } from "../../kit/Link.tsx";
 import { Loading } from "../../kit/Loading.tsx";
@@ -59,6 +71,31 @@ const suspendReasons: readonly Choice<Reason>[] = (
 const resumeReasons: readonly Choice<Reason>[] = (["resolved", "billing", "owner_request", "maintenance"] as const).map(
   (r) => ({ value: r, label: reasonWords[r] }),
 );
+
+/** ReadAgain reads the Organization again, from the server, in place of what the page holds. */
+const ReadAgain = createContext<() => void>(() => undefined);
+
+/** Refusal shows why an action did not complete, and takes the focus so that the keyboard goes on from it. When the
+ * Organization changed since the page read it, it offers to read it again. */
+function Refusal({ error, wording }: { readonly error: unknown; readonly wording: Wording }) {
+  const again = useContext(ReadAgain);
+  const changed = error instanceof ApiError && error.kind === "conflict";
+  return (
+    <FocusHere>
+      <Failure
+        error={error}
+        wording={wording}
+        action={
+          changed ? (
+            <div className="actions">
+              <Button onClick={again}>Read it again</Button>
+            </div>
+          ) : null
+        }
+      />
+    </FocusHere>
+  );
+}
 
 /** Summary is what the operator may know of the Organization. */
 function Summary({ organization }: { readonly organization: Info }) {
@@ -125,7 +162,7 @@ function Step({ organization, onChanged }: { readonly organization: Info; readon
           {suspending ? "Suspend the Organization" : "Resume the Organization"}
         </Button>
       </div>
-      {action.error === null ? null : <Failure error={action.error} wording={stateWording} />}
+      {action.error === null ? null : <Refusal error={action.error} wording={stateWording} />}
     </section>
   );
 }
@@ -158,10 +195,32 @@ function Reissue({ organization }: { readonly organization: Info }) {
           </Button>
         </div>
       ) : (
-        <Invitation invitation={issued} slug={organization.slug} />
+        <FocusHere label="The new invitation">
+          <Invitation invitation={issued} slug={organization.slug} />
+        </FocusHere>
       )}
-      {action.error === null ? null : <Failure error={action.error} wording={reissueWording} />}
+      {action.error === null ? null : <Refusal error={action.error} wording={reissueWording} />}
     </section>
+  );
+}
+
+function OwnerList({ slug, owners }: { readonly slug: string; readonly owners: readonly string[] }) {
+  if (owners.length === 0) {
+    return <p>It has no Owner yet: nobody has accepted its first Owner's invitation.</p>;
+  }
+  return (
+    <ul className="rows">
+      {owners.map((id) => (
+        <li key={id} className="row">
+          <p className="row-title">
+            Owner <code>{id}</code>
+          </p>
+          <pre className="command">
+            <code>{`server recovery-code -organization ${slug} -member ${id} -reason lost_passkeys`}</code>
+          </pre>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -193,27 +252,16 @@ function Owners({ organization }: { readonly organization: Info }) {
             Show the Owners' member ids
           </Button>
         </div>
-      ) : owners.length === 0 ? (
-        <p>It has no Owner yet: nobody has accepted its first Owner's invitation.</p>
       ) : (
-        <ul className="rows">
-          {owners.map((id) => (
-            <li key={id} className="row">
-              <p className="row-title">
-                Owner <code>{id}</code>
-              </p>
-              <pre className="command">
-                <code>{`server recovery-code -organization ${organization.slug} -member ${id} -reason lost_passkeys`}</code>
-              </pre>
-            </li>
-          ))}
-        </ul>
+        <FocusHere label="The Owners' member ids">
+          <OwnerList slug={organization.slug} owners={owners} />
+        </FocusHere>
       )}
       <p className="muted">
         The Owner then opens <Link to="/recover">Recover access with a host code</Link>, pastes the code and registers a
         new passkey. The code works once, for ten minutes.
       </p>
-      {action.error === null ? null : <Failure error={action.error} wording={ownersWording} />}
+      {action.error === null ? null : <Refusal error={action.error} wording={ownersWording} />}
     </section>
   );
 }
@@ -225,25 +273,29 @@ function Delete({ organization, onBegun }: { readonly organization: Info; readon
   const action = useAction();
   const headingId = useId();
   const opener = useRef<HTMLDivElement>(null);
+  const question = useRef<HTMLFormElement>(null);
   const asked = useRef(false);
   useEffect(() => {
-    // The focus goes back to the opener when the question is put away.
+    // The focus goes into the question when it opens, and back to the opener when it is put away.
     if (asking) {
       asked.current = true;
+      question.current?.querySelector("input")?.focus();
     } else if (asked.current) {
       opener.current?.querySelector("button")?.focus();
     }
   }, [asking]);
-  const matches = typed.trim() === organization.slug;
+  const slug = typed.trim();
+  const matches = slug === organization.slug;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!matches) {
+    if (slug === "") {
       return;
     }
+    // What was typed is sent: the server deletes only when it is this Organization's slug.
     void action.run(async (signal) => {
       const { data } = await operatorCall(
         "beginOrganizationDeletion",
-        { path: { id: organization.id }, headers: csrf, body: { slug: organization.slug } },
+        { path: { id: organization.id }, headers: csrf, body: { slug } },
         signal,
       );
       onBegun(data.organization);
@@ -257,7 +309,7 @@ function Delete({ organization, onBegun }: { readonly organization: Info; readon
         it kept is removed. There is no undo.
       </p>
       {asking ? (
-        <form className="confirm" onSubmit={submit} noValidate={true}>
+        <form className="confirm" onSubmit={submit} noValidate={true} ref={question}>
           <TextField
             label={`Type ${organization.slug} to confirm`}
             hint="The slug, typed again, so that a wrong Organization is never deleted."
@@ -267,7 +319,7 @@ function Delete({ organization, onBegun }: { readonly organization: Info; readon
             {...(typed !== "" && !matches ? { error: "This is not its slug." } : {})}
           />
           <div className="actions">
-            <Button kind="danger" submit={true} busy={action.busy} disabled={!matches}>
+            <Button kind="danger" submit={true} busy={action.busy} disabled={slug === ""}>
               Delete the Organization
             </Button>
             <Button
@@ -280,7 +332,7 @@ function Delete({ organization, onBegun }: { readonly organization: Info; readon
               Keep it
             </Button>
           </div>
-          {action.error === null ? null : <Failure error={action.error} wording={deleteWording} />}
+          {action.error === null ? null : <Refusal error={action.error} wording={deleteWording} />}
         </form>
       ) : (
         <div className="actions" ref={opener}>
@@ -349,7 +401,7 @@ function Loaded({ first }: { readonly first: Info }) {
         help="Suspending stops its members from changing anything until it is resumed. Deleting ends every session at once and removes everything it kept, with no undo. Every step needs your passkey from the last five minutes and is recorded in the installation's trail; the Organization's ledger records its suspension, resumption and invitations."
       />
       {notice === null ? null : (
-        <Notice tone="ok" onDismiss={() => setNotice(null)}>
+        <Notice tone="ok" onDismiss={() => setNotice(null)} focus={true}>
           {notice}
         </Notice>
       )}
@@ -387,6 +439,15 @@ const readWording: Wording = {
 const uuidForm = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function Read({ id }: { readonly id: string }) {
+  const [round, setRound] = useState(0);
+  return (
+    <ReadAgain.Provider value={() => setRound((r) => r + 1)}>
+      <ReadOnce key={round} id={id} />
+    </ReadAgain.Provider>
+  );
+}
+
+function ReadOnce({ id }: { readonly id: string }) {
   const load = useCallback(
     async (signal: AbortSignal) => (await operatorCall("getOrganization", { path: { id } }, signal)).data,
     [id],

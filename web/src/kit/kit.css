@@ -590,3 +590,13 @@ a.button {
 .auth.guided {
   max-width: 48rem;
 }
+
+.focus-here:focus,
+.notice:focus {
+  outline: none;
+}
+
+.focus-here:focus-visible,
+.notice:focus-visible {
+  outline: 2px solid var(--signal);
+}

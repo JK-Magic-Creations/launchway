@@ -59,7 +59,8 @@ flowchart LR
 
 ## What it does not do
 
-- It signs in only the operator; people's sign-in is not built yet.
+- It offers only what the contract has an operation for. An Organization has one way in for a member, its first Owner's invitation: until its Owners can invite others, accepting that invitation as the operator leaves nobody else a way to join, so the page asks first and says so.
+- It learns the slug of a person's Organization where the person names it, since the server names a session's Organization only by its id; a page loaded afresh asks for it once.
 - It does not decide who may do what. That is the server's answer; the page only asks and shows it.
 
 ## Go deeper

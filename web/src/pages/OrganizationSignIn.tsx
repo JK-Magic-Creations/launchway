@@ -41,6 +41,16 @@ function slugOfPath(path: string | null): string {
   return m?.[1] ?? "";
 }
 
+/** nextFor is where the browser goes after signing in to the Organization of the slug: back to the page that sent it here only
+ * when that page is a person's and, if it names an Organization, names this one; otherwise to this Organization's members. A
+ * path back to another Organization, or to an operator's page, would only meet a refusal. */
+function nextFor(next: string | null, slug: string): string {
+  const path = next?.split(/[?#]/)[0] ?? "";
+  const named = slugOfPath(next);
+  const persons = path === "/account" || path === "/organization" || named !== "";
+  return next !== null && persons && (named === "" || named === slug) ? next : `/o/${slug}/members`;
+}
+
 /** OrganizationSignIn signs a person in to an Organization, named by its slug, with their passkey, and then goes back to the page
  * that sent them here, or to the Organization's members. */
 export function OrganizationSignIn() {
@@ -66,7 +76,7 @@ export function OrganizationSignIn() {
       const s = await memberSession.read(signal);
       if (s.state === "signed-in") {
         rememberOrganization(slug);
-        navigate(next ?? `/o/${slug}/members`, true);
+        navigate(nextFor(next, slug), true);
       } else if (s.state === "signed-out") {
         setNotKept(true);
       }

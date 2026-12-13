@@ -21,7 +21,12 @@ type Keyset<T> =
       readonly readMore: () => void;
     };
 
-type Held<T> = { readonly items: readonly T[]; readonly next: string | undefined };
+/** The rows read, with the reader they were read with: a cursor belongs to the list it came from. */
+type Held<T> = {
+  readonly items: readonly T[];
+  readonly next: string | undefined;
+  readonly from: (cursor: string | undefined, signal: AbortSignal) => Promise<Page<T>>;
+};
 
 /** useKeyset reads the first page of a list when the component appears, and each next page when asked, with the cursor the page
  * before gave: never an offset, so a list that changes meanwhile neither repeats nor skips an item. To read from the start again,
@@ -56,7 +61,7 @@ export function useKeyset<T>(load: (cursor: string | undefined, signal: AbortSig
       try {
         const page = await load(cursor, controller.signal);
         if (!controller.signal.aborted) {
-          setHeld({ items: [...before, ...page.items], next: page.next });
+          setHeld({ items: [...before, ...page.items], next: page.next, from: load });
           setFailed(null);
         }
       } catch (err) {
@@ -73,6 +78,9 @@ export function useKeyset<T>(load: (cursor: string | undefined, signal: AbortSig
   );
 
   useEffect(() => {
+    setError(null);
+    setFailed(null);
+    setReading(false);
     void read(undefined, []);
     return () => stop.current?.abort();
   }, [read]);
@@ -80,7 +88,8 @@ export function useKeyset<T>(load: (cursor: string | undefined, signal: AbortSig
   if (error !== null) {
     return { state: "failed", error };
   }
-  if (held === null) {
+  // Rows read with another reader, as before a filter changed, are never shown nor continued: the list reads from the start.
+  if (held === null || held.from !== load) {
     return { state: "loading" };
   }
   return {

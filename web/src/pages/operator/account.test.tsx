@@ -54,7 +54,7 @@ describe("the account page", () => {
     expect(document.body.textContent).not.toMatch(/cell-1|ES256|EdDSA|ceremony|relying party/);
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("list", { name: "Operator" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Your account" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Your operator account" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("urges a second passkey, and never offers to remove the only one", async () => {

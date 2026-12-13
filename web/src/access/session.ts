@@ -10,6 +10,7 @@ export type Session = AnySession<Schemas["Me"]>;
 export const operatorSession = sessionStore(
   async (signal?: AbortSignal) => (await call("getOperatorMe", {}, signal)).data,
   "launchway.session",
+  (me) => me.operator,
 );
 
 /** useSession follows the operator's session. */

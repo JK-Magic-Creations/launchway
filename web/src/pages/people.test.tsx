@@ -1,4 +1,4 @@
-import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { memberSession, rememberOrganization, useOrganizationSlug } from "../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
@@ -22,6 +22,13 @@ import {
 import { creation, me, requestOptions } from "./testing.operator.ts";
 
 type Routes = Readonly<Record<string, Reply | readonly Reply[]>>;
+
+/** learn signs a person in to the example's Organization and lets the page learn its slug, as a sign-in does. */
+async function learn(slug: string, me: typeof memberMe = memberMe): Promise<void> {
+  fakeServer({ "GET /v1/access/member/me": { status: 200, body: me } });
+  await memberSession.read();
+  rememberOrganization(slug);
+}
 
 async function signedOutPerson(path: string, routes: Routes = {}, authenticator = true) {
   memberSession.signedOut();
@@ -70,6 +77,18 @@ describe("signing in to an Organization", () => {
     fireEvent.change(screen.getByLabelText("Organization"), { target: { value: "acme" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in with a passkey" }));
     await waitFor(() => expect(window.location.pathname).toBe("/account"));
+  });
+
+  it.each([
+    ["another Organization's page", "/o/beta/members"],
+    ["an operator's page", "/operator/account"],
+  ])("goes to the Organization's members, not to %s", async (_, next) => {
+    await signedOutPerson(`/organization/sign-in?${new URLSearchParams({ next }).toString()}`);
+    fakeServer(signIn);
+    render(<OrganizationSignIn />);
+    fireEvent.change(screen.getByLabelText("Organization"), { target: { value: "acme" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with a passkey" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/o/acme/members"));
   });
 
   it("asks for a valid slug before sending anything", async () => {
@@ -281,6 +300,7 @@ function asPerson(path: string, routes: Routes = {}) {
 }
 
 const people = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90";
+const orgId2 = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91";
 const members = (items: readonly unknown[], next?: string): Reply => ({
   status: 200,
   body: next === undefined ? { items } : { items, next_cursor: next },
@@ -362,18 +382,23 @@ describe("the members of an Organization", () => {
     expect(screen.queryByRole("button", { name: /^Change role of/ })).toBeNull();
   });
 
-  it("says a slug of another Organization is not open, the same as one that does not exist", async () => {
+  it("says a slug of another Organization is not open, the same as one that does not exist, and forgets it", async () => {
+    await learn("other");
     asPerson("/o/other/members", { "GET /v1/organizations/other/members?limit=50": problem(404, "not_found") });
+    expect(await screen.findByText("The members of other and their roles.")).toBeTruthy();
     const alert = await screen.findByRole("alert");
+    expect(screen.getByText("The members of your Organization and their roles.")).toBeTruthy();
+    expect(screen.queryByText(/of other/)).toBeNull();
     expect(alert.textContent).toContain("No Organization with this slug is open to you");
     expect(within(alert).getByRole("link", { name: "Name your Organization" }).getAttribute("href")).toBe(
       "/organization",
     );
   });
 
-  it("says an address whose slug is no slug names no Organization, and asks the server nothing", async () => {
-    const sent = asPerson("/o/Not_A_Slug/members");
+  it("says an address whose slug is no slug names no Organization, prints none of it, and asks the server nothing", async () => {
+    const sent = asPerson("/o/Call%20555-0100%20now/members");
     expect(await screen.findByRole("heading", { name: "No Organization has this slug" })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("555-0100");
     expect(sent.some((s) => s.route.includes("/members"))).toBe(false);
   });
 
@@ -404,7 +429,7 @@ describe("opening the Organization", () => {
 
 describe("the person's account", () => {
   it("shows their passkeys and sessions, and the way back in with their member id and slug", async () => {
-    rememberOrganization("acme");
+    await learn("acme");
     asPerson("/account");
     expect(await screen.findByRole("heading", { level: 1, name: "Your account" })).toBeTruthy();
     expect(await screen.findAllByRole("button", { name: /^Remove the passkey added/ })).toHaveLength(2);
@@ -442,7 +467,7 @@ describe("the person's account", () => {
   });
 
   it("signs the person out, and only the person, to the Organization's sign-in, forgetting the slug", async () => {
-    rememberOrganization("acme");
+    await learn("acme");
     window.history.replaceState(null, "", "/account");
     fakeAuthenticator();
     const sent = fakeServer({
@@ -451,7 +476,7 @@ describe("the person's account", () => {
       "POST /v1/access/member/sign-out": { status: 204 },
     });
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sign out of the Organization" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out of acme" }));
     await waitFor(() => expect(window.location.pathname).toBe("/organization/sign-in"));
     fakeServer({ "GET /v1/access/member/me": { status: 200, body: memberMe } });
     await memberSession.read();
@@ -459,6 +484,100 @@ describe("the person's account", () => {
     expect(result.current).toBeNull();
     expect(sent.find((s) => s.route === "POST /v1/access/member/sign-out")?.headers.get("X-Launchway-CSRF")).toBe("1");
     expect(sent.some((s) => s.route === "POST /v1/access/sign-out")).toBe(false);
+  });
+});
+
+describe("both sessions in one browser", () => {
+  const both: Routes = {
+    ...asMember,
+    "GET /v1/access/me": { status: 200, body: me },
+    "POST /v1/access/sign-out": { status: 204 },
+    "POST /v1/access/member/sign-out": { status: 204 },
+  };
+
+  it("names what each sign-out ends, and signs out of both first", async () => {
+    await learn("acme");
+    window.history.replaceState(null, "", "/account");
+    fakeAuthenticator();
+    const sent = fakeServer(both);
+    render(<App />);
+    const foot = await screen.findByRole("button", { name: "Sign out of both" });
+    const names = screen.getAllByRole("button", { name: /^Sign out/ }).map((b) => b.textContent);
+    expect(names).toEqual(["Sign out of both", "Sign out as the operator", "Sign out of acme"]);
+    expect(screen.getByRole("link", { name: "Your operator account" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Your account in the Organization" })).toBeTruthy();
+    fireEvent.click(foot);
+    await waitFor(() => expect(window.location.pathname).toBe("/sign-in"));
+    expect(sent.filter((s) => s.route.endsWith("/sign-out")).map((s) => s.route)).toEqual([
+      "POST /v1/access/sign-out",
+      "POST /v1/access/member/sign-out",
+    ]);
+    expect(memberSession.now().state).toBe("signed-out");
+  });
+
+  it("signs out as the operator only, and keeps the person signed in", async () => {
+    await learn("acme");
+    window.history.replaceState(null, "", "/account");
+    fakeAuthenticator();
+    const sent = fakeServer(both);
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out as the operator" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/sign-in"));
+    expect(sent.some((s) => s.route === "POST /v1/access/member/sign-out")).toBe(false);
+    expect(memberSession.now().state).toBe("signed-in");
+  });
+
+  it("stops at a sign-out that did not end, and says why", async () => {
+    await learn("acme");
+    window.history.replaceState(null, "", "/account");
+    fakeAuthenticator();
+    const sent = fakeServer({ ...both, "POST /v1/access/sign-out": problem(503, "unavailable") });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out of both" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Not signed out");
+    expect(sent.some((s) => s.route === "POST /v1/access/member/sign-out")).toBe(false);
+  });
+});
+
+describe("the slug the page learned", () => {
+  it("is never shown for a session that is now another Organization's", async () => {
+    await learn("acme");
+    const { result } = renderHook(() => useOrganizationSlug());
+    expect(result.current).toBe("acme");
+    fakeServer({ "GET /v1/access/member/me": { status: 200, body: { ...memberMe, organization: orgId2 } } });
+    await act(() => memberSession.read());
+    expect(result.current).toBeNull();
+  });
+
+  it("is learned only for a browser with a person's session", async () => {
+    memberSession.signedOut();
+    rememberOrganization("acme");
+    await learn("acme");
+    memberSession.signedOut();
+    rememberOrganization("beta");
+    fakeServer({ "GET /v1/access/member/me": { status: 200, body: memberMe } });
+    await memberSession.read();
+    const { result } = renderHook(() => useOrganizationSlug());
+    expect(result.current).toBeNull();
+  });
+});
+
+describe("replacing a person's session", () => {
+  it.each([
+    ["joining", `/join#${invitationText}`, Join, "Accepting ends that session here."],
+    ["recovering", "/recover", Recover, "Recovering ends that session here."],
+  ])("says so before %s", async (_, path, Page, words) => {
+    await learn("acme");
+    window.history.replaceState(null, "", path);
+    fakeAuthenticator();
+    render(<Page />);
+    expect(screen.getByText(new RegExp(words))).toBeTruthy();
+  });
+
+  it("says nothing of it for a browser with no person's session", async () => {
+    await signedOutPerson("/recover");
+    render(<Recover />);
+    expect(screen.queryByText(/ends that session here/)).toBeNull();
   });
 });
 
@@ -493,8 +612,8 @@ describe("the first run's second half", () => {
     expect(screen.getByRole("link", { name: "Go to your account" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Acme" } });
     fireEvent.click(screen.getByRole("button", { name: "Create the Organization" }));
-    expect(await screen.findByRole("button", { name: "Become its Owner" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Show the link" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Show the link" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Become its Owner yourself" })).toBeTruthy();
   });
 
   it("goes to the account on an installation that has an Organization", async () => {

@@ -92,8 +92,8 @@ describe("the registry", () => {
       "main Home",
       "operator Organizations",
       "main This installation",
-      "operator Your account",
-      "organization Your account",
+      "operator Your operator account",
+      "organization Your account in the Organization",
     ]);
     expect(pageAt("/sign-in")?.page.title).toBe("Sign in");
     expect(pageAt("/nowhere")).toBeUndefined();

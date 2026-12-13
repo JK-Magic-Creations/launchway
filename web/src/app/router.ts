@@ -16,6 +16,11 @@ export function usePath(): string {
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
 }
 
+/** useQuery returns the query of the address shown now, and follows every change to it. */
+export function useQuery(): URLSearchParams {
+  return new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search));
+}
+
 /** The parts of the address that the shown page's pattern names, given by the frame. */
 export const Params = createContext<Readonly<Record<string, string>>>({});
 

@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { acceptInvitation } from "../../access/ceremony.ts";
 import { Failure, type Wording } from "../../access/Failure.tsx";
 import { memberSession, rememberOrganization } from "../../access/memberSession.ts";
@@ -6,6 +6,7 @@ import { csrf, operatorCall } from "../../access/operatorCall.ts";
 import { CeremonyProgress } from "../../access/progress.tsx";
 import { useCeremony } from "../../access/useCeremony.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
+import { ApiError } from "../../api/http.ts";
 import { useAction } from "../../app/useAction.ts";
 import { Button } from "../../kit/Button.tsx";
 import { Link, navigate } from "../../kit/Link.tsx";
@@ -71,13 +72,16 @@ export function CreateForm({ onCreated }: { readonly onCreated: (created: Create
   const keys = useRef(new Map<string, string>());
   const action = useAction();
   const shownSlug = slugTouched ? slug : slugFrom(name);
-  const nameError = name.trim() === "" ? "Enter the name." : null;
-  const badSlug = slugError(shownSlug);
+  const refused = action.error instanceof ApiError ? action.error.violations : [];
+  // A field the server refused says why on the field itself, until it is changed.
+  const said = (field: string) => refused.find((v) => v.pointer.split("/").at(-1) === field)?.message ?? null;
+  const nameError = name.trim() === "" ? "Enter the name." : said("name");
+  const badSlug = slugError(shownSlug) ?? said("slug");
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setChecked(true);
-    if (nameError !== null || badSlug !== null) {
+    if (name.trim() === "" || slugError(shownSlug) !== null) {
       return;
     }
     void action.run(async (signal) => {
@@ -92,11 +96,14 @@ export function CreateForm({ onCreated }: { readonly onCreated: (created: Create
         label="Name"
         hint="How its people see it. Only its people read it: you do not, once it is created."
         value={name}
-        onChange={setName}
+        onChange={(v) => {
+          setName(v);
+          action.clear();
+        }}
         maxLength={longestName}
         autoComplete="organization"
         spellCheck={true}
-        {...(checked && nameError !== null ? { error: nameError } : {})}
+        {...((checked || refused.length > 0) && nameError !== null ? { error: nameError } : {})}
       />
       <TextField
         label="Slug"
@@ -105,9 +112,10 @@ export function CreateForm({ onCreated }: { readonly onCreated: (created: Create
         onChange={(v) => {
           setSlugTouched(true);
           setSlug(v.trim().toLowerCase());
+          action.clear();
         }}
         maxLength={40}
-        {...(checked && badSlug !== null ? { error: badSlug } : {})}
+        {...((checked || refused.length > 0) && badSlug !== null ? { error: badSlug } : {})}
       />
       <div className="actions">
         <Button kind="primary" submit={true} busy={action.busy}>
@@ -121,10 +129,19 @@ export function CreateForm({ onCreated }: { readonly onCreated: (created: Create
 }
 
 /** BecomeOwner accepts the first Owner's invitation in this browser, for an operator who is also the Organization's Owner: a
- * second passkey, of a person, apart from the operator's own, and a session of its own. Then it opens the Organization. */
+ * second passkey, of a person, apart from the operator's own, and a session of its own. It uses up the only invitation, and no
+ * operation invites anyone else yet, so it is asked for on purpose, after saying so. Then it opens the Organization. */
 function BecomeOwner({ invitation, slug }: { readonly invitation: string; readonly slug: string }) {
+  const [asking, setAsking] = useState(false);
   const ceremony = useCeremony();
+  const person = memberSession.useSession();
   const [notKept, setNotKept] = useState(false);
+  const question = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (asking) {
+      question.current?.focus();
+    }
+  }, [asking]);
   const accept = () =>
     void ceremony.run(async (step, signal) => {
       setNotKept(false);
@@ -138,18 +155,41 @@ function BecomeOwner({ invitation, slug }: { readonly invitation: string; readon
       }
     });
   const at = ceremony.stopped?.at;
-  return (
-    <div className="choice">
-      <h3>I am its Owner</h3>
-      <p>
-        Register a second passkey here, for you as its Owner. Your operator passkey stays apart: the two never stand for
-        each other.
-      </p>
-      {passkeysAvailable() ? (
-        <Button kind="primary" onClick={accept} busy={ceremony.step !== null}>
-          Become its Owner
+  if (!passkeysAvailable()) {
+    return null;
+  }
+  if (!asking) {
+    return (
+      <p className="muted">
+        Are you its Owner yourself?{" "}
+        <Button kind="quiet" onClick={() => setAsking(true)}>
+          Become its Owner yourself
         </Button>
-      ) : null}
+      </p>
+    );
+  }
+  return (
+    <fieldset className="confirm" ref={question} tabIndex={-1}>
+      <legend>Become its Owner yourself?</legend>
+      <ul>
+        <li>
+          You become its Owner, with a second passkey registered here for you as a person. Your operator passkey stays
+          apart.
+        </li>
+        <li>The invitation is used: the link stops working, for anyone you gave it to as well.</li>
+        <li>
+          Nobody else can join it until its Owners can invite members, which this installation does not offer yet.
+        </li>
+        {person.state === "signed-in" ? (
+          <li>You are signed in to an Organization in this browser: that session ends.</li>
+        ) : null}
+      </ul>
+      <div className="actions">
+        <Button kind="danger" onClick={accept} busy={ceremony.step !== null}>
+          Use the invitation myself
+        </Button>
+        <Button onClick={() => setAsking(false)}>Keep it for someone else</Button>
+      </div>
       <CeremonyProgress step={ceremony.step} done={null} />
       {ceremony.stopped === null ? null : (
         <Failure
@@ -166,13 +206,22 @@ function BecomeOwner({ invitation, slug }: { readonly invitation: string; readon
           </p>
         </div>
       ) : null}
-    </div>
+    </fieldset>
   );
 }
 
-/** GiveLink shows the invitation's link, once, for someone else who will be the Owner. */
-function GiveLink({ invitation, slug }: { readonly invitation: InvitationLink; readonly slug: string }) {
-  const [shown, setShown] = useState(false);
+/** GiveLink shows the invitation's link, for the person who will be the Owner. */
+function GiveLink({
+  invitation,
+  slug,
+  shown,
+  onShown,
+}: {
+  readonly invitation: InvitationLink;
+  readonly slug: string;
+  readonly shown: boolean;
+  readonly onShown: () => void;
+}) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const linkId = useId();
   const copy = () => {
@@ -186,11 +235,11 @@ function GiveLink({ invitation, slug }: { readonly invitation: InvitationLink; r
   };
   return (
     <div className="choice">
-      <h3>Someone else is its Owner</h3>
+      <h3>Give the link to its Owner</h3>
       <p>
-        Give them the link by a way only they read, such as a call or an end-to-end encrypted message, and tell them the
-        slug <code>{slug}</code>: they sign in with it later. Whoever opens the link first becomes the Owner. It works
-        once, until <Time at={invitation.expires_at} />.
+        Give it by a way only they read, such as a call or an end-to-end encrypted message, and tell them the slug{" "}
+        <code>{slug}</code>: they sign in with it later. Whoever opens the link first becomes the Owner. It works once,
+        until <Time at={invitation.expires_at} />.
       </p>
       {shown ? (
         <>
@@ -198,31 +247,42 @@ function GiveLink({ invitation, slug }: { readonly invitation: InvitationLink; r
             <code>{invitation.link}</code>
           </p>
           <div className="actions">
-            <Button onClick={copy}>Copy the link</Button>
+            <Button kind="primary" onClick={copy}>
+              Copy the link
+            </Button>
             <p className="muted" role="status">
-              {copied === "yes" ? "Copied." : copied === "no" ? "Not copied: select the link and copy it." : ""}
+              {copied === "yes"
+                ? "Copied. Clear it from the clipboard once it is sent."
+                : copied === "no"
+                  ? "Not copied: select the link and copy it."
+                  : ""}
             </p>
           </div>
           <p className="muted">
-            It is not shown again. If it is lost, or reaches anyone else, issue a new one on the Organization's page:
-            the earlier link stops working.
+            It is not shown again once you leave this page. If it is lost, or reaches anyone else, issue a new one on
+            the Organization's page: the earlier link stops working.
           </p>
         </>
       ) : (
-        <Button onClick={() => setShown(true)}>Show the link</Button>
+        <div className="actions">
+          <Button kind="primary" onClick={onShown}>
+            Show the link
+          </Button>
+        </div>
       )}
     </div>
   );
 }
 
-/** Invitation offers the two ways to hand an Organization to its first Owner: become it here, or give the link to the person
- * who will be. */
+/** Invitation hands an Organization to its first Owner: the link, for the person who will be, first; becoming its Owner in this
+ * browser second, asked for on purpose, and gone once the link was shown, since it would void a link given away. */
 export function Invitation({ invitation, slug }: { readonly invitation: InvitationLink; readonly slug: string }) {
+  const [shown, setShown] = useState(false);
   const secret = invitationOfLink(invitation.link);
   return (
     <div className="choices">
-      {secret === null ? null : <BecomeOwner invitation={secret} slug={slug} />}
-      <GiveLink invitation={invitation} slug={slug} />
+      <GiveLink invitation={invitation} slug={slug} shown={shown} onShown={() => setShown(true)} />
+      {secret === null || shown ? null : <BecomeOwner invitation={secret} slug={slug} />}
     </div>
   );
 }

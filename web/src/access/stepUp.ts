@@ -39,9 +39,17 @@ export function useStepUpFor(): Who | null {
 }
 
 /** askStepUp asks for a passkey again: the operator's, or the signed-in person's. It resolves once it was used, and rejects with
- * StepUpDeclined when the dialog was closed or the caller stopped waiting. While one is asked, a second ask waits for the same
- * answer. */
+ * StepUpDeclined when the dialog was closed or the caller stopped waiting. While one is asked, a second ask for the same kind of
+ * account waits for the same answer; an ask for the other kind waits until it is answered, then opens its own. */
 export function askStepUp(signal?: AbortSignal, who: Who = "operator"): Promise<void> {
+  const other = waiting;
+  if (other !== null && other.who !== who) {
+    // The passkey of one kind of account never confirms for the other: this ask waits for the one open, then asks its own.
+    return other.done.then(
+      () => askStepUp(signal, who),
+      () => askStepUp(signal, who),
+    );
+  }
   if (waiting === null && Date.now() - confirmedAt[who] < fresh) {
     return Promise.resolve();
   }
