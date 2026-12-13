@@ -28,8 +28,17 @@ export function errorTitle(error: ApiError): string {
 
 /** ErrorState shows a call that failed: what happened in plain words, the server's own detail, the fields it refused, when to
  * try again, and the request id, which finds the request in the server's log. action is what the person can do next. */
-export function ErrorState({ error, action }: { readonly error: ApiError; readonly action?: ReactNode }) {
-  const { title, advice } = words[error.kind];
+export function ErrorState({
+  error,
+  action,
+  wording,
+}: {
+  readonly error: ApiError;
+  readonly action?: ReactNode;
+  /** What this failure means where it happened, in place of the words for its kind: a page knows more than the status. */
+  readonly wording?: { readonly title: string; readonly advice: string };
+}) {
+  const { title, advice } = wording ?? words[error.kind];
   return (
     <div className="state error" role="alert">
       <h2>{title}</h2>

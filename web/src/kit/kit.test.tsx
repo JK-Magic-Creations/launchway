@@ -2,6 +2,7 @@ import { createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/http.ts";
 import { Button } from "./Button.tsx";
+import { Dialog } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { ErrorState, errorTitle } from "./ErrorState.tsx";
 import { Icon } from "./Icon.tsx";
@@ -9,8 +10,10 @@ import { Link, navigationEvent } from "./Link.tsx";
 import { Loading } from "./Loading.tsx";
 import { Notice } from "./Notice.tsx";
 import { PageHeader } from "./PageHeader.tsx";
-import { Table } from "./Table.tsx";
 import { SearchField } from "./SearchField.tsx";
+import { Table } from "./Table.tsx";
+import { TextField } from "./TextField.tsx";
+import { Time } from "./Time.tsx";
 
 function apiError(fields: Partial<ConstructorParameters<typeof ApiError>[0]> = {}): ApiError {
   return new ApiError({
@@ -40,6 +43,93 @@ describe("Button", () => {
     expect(b.getAttribute("aria-controls")).toBe("m");
     fireEvent.click(b);
     expect(onClick).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Button, busy, unavailable or sending a form", () => {
+  it("does nothing while busy, and says so", () => {
+    const onClick = vi.fn();
+    render(
+      <Button onClick={onClick} busy={true}>
+        Save
+      </Button>,
+    );
+    const b = screen.getByRole("button", { name: "Save" });
+    expect(b.getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(b);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("can be unavailable, and can send its form", () => {
+    const onSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <Button disabled={true}>Later</Button>
+        <Button submit={true} kind="danger">
+          Send
+        </Button>
+      </form>,
+    );
+    expect(screen.getByRole("button", { name: "Later" })).toHaveProperty("disabled", true);
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(send.className).toBe("button danger");
+    fireEvent.click(send);
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+});
+
+describe("TextField", () => {
+  it("reads its hint and its error with the box, and marks it invalid", () => {
+    const onChange = vi.fn();
+    render(
+      <TextField label="Code" value="" onChange={onChange} hint="Starts with lwc_." error="Enter it." secret={true} />,
+    );
+    const input = screen.getByLabelText("Code");
+    const described = (input.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(described.map((id) => document.getElementById(id)?.textContent)).toEqual(["Starts with lwc_.", "Enter it."]);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("autocapitalize")).toBe("off");
+    fireEvent.change(input, { target: { value: "x" } });
+    expect(onChange).toHaveBeenCalledWith("x");
+  });
+
+  it("has neither when it has none, and lets the browser correct an ordinary value", () => {
+    render(<TextField label="Name" value="a" onChange={vi.fn()} />);
+    const input = screen.getByLabelText("Name");
+    expect(input.getAttribute("aria-describedby")).toBeNull();
+    expect(input.getAttribute("aria-invalid")).toBeNull();
+    expect(input.getAttribute("spellcheck")).toBeNull();
+  });
+});
+
+describe("Dialog", () => {
+  it("opens as a modal named by its title, and closes on Escape", () => {
+    const onClose = vi.fn();
+    const { unmount } = render(
+      <Dialog title="Confirm" onClose={onClose}>
+        <p>Sure?</p>
+      </Dialog>,
+    );
+    const d = screen.getByRole("dialog", { name: "Confirm" });
+    expect(d).toHaveProperty("open", true);
+    fireEvent(d, new Event("cancel", { cancelable: true }));
+    expect(onClose).toHaveBeenCalledOnce();
+    unmount();
+  });
+});
+
+describe("Time", () => {
+  it("keeps the exact moment for machines, and shows what is not a time as sent", () => {
+    const { container } = render(
+      <>
+        <Time at="2026-01-02T03:04:05Z" />
+        <Time at="soon" />
+      </>,
+    );
+    const [t, odd] = container.querySelectorAll("time");
+    expect(t?.getAttribute("datetime")).toBe("2026-01-02T03:04:05Z");
+    expect(t?.textContent).not.toBe("2026-01-02T03:04:05Z");
+    expect(odd?.textContent).toBe("soon");
   });
 });
 

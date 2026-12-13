@@ -231,3 +231,177 @@ th {
 tbody tr:last-child td {
   border-bottom: 0;
 }
+
+.button.danger {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: var(--on-signal);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.field-error {
+  margin: 0;
+  color: var(--bad-ink);
+  font-weight: 600;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: var(--sp-4) 0;
+}
+
+.panel {
+  padding: var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+}
+
+.callout {
+  margin: var(--sp-4) 0;
+  padding: var(--sp-3) var(--sp-4);
+  border-left: 4px solid var(--signal);
+  border-radius: var(--r1);
+  background: var(--signal-wash);
+}
+
+.callout.warn {
+  border-left-color: var(--warn-ink);
+  background: var(--warn-wash);
+}
+
+.callout h3 {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-body);
+}
+
+.callout p {
+  margin: 0;
+}
+
+.progress {
+  color: var(--ink-2);
+}
+
+.progress:empty {
+  display: none;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: minmax(10rem, max-content) 1fr;
+  gap: var(--sp-1) var(--sp-4);
+  margin: var(--sp-3) 0;
+}
+
+.details dt {
+  color: var(--ink-2);
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cards {
+  display: grid;
+  gap: var(--sp-3);
+  margin: var(--sp-4) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet-2);
+}
+
+.card h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-lead);
+}
+
+.tag {
+  padding: 0 var(--sp-2);
+  border-radius: var(--r1);
+  background: var(--ok-wash);
+  color: var(--ok-ink);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.confirm {
+  margin-top: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--bad);
+  border-radius: var(--r2);
+  background: var(--bad-wash);
+}
+
+.confirm p {
+  margin: 0;
+}
+
+.muted {
+  color: var(--ink-2);
+}
+
+.steps {
+  padding-left: var(--sp-5);
+}
+
+.steps li {
+  margin: var(--sp-2) 0;
+}
+
+.command {
+  margin: var(--sp-3) 0;
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r1);
+  background: var(--sheet-2);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.section h2:focus {
+  outline: none;
+}
+
+.section h2:focus-visible {
+  outline: 2px solid var(--signal);
+}
+
+.dialog {
+  max-width: min(32rem, calc(100vw - 2 * var(--sp-4)));
+  padding: var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  color: var(--ink);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
