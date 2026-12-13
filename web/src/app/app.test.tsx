@@ -1,13 +1,13 @@
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/http.ts";
 import { navigationEvent } from "../kit/Link.tsx";
 import { pages } from "../pages/core.ts";
 import { App } from "./App.tsx";
-import { definePages } from "./define.ts";
+import { definePages, match } from "./define.ts";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { navigation, pageAt } from "./registry.ts";
-import { usePath } from "./router.ts";
+import { Params, useParam, usePath } from "./router.ts";
 import { applyTheme, nextTheme, savedTheme } from "./theme.ts";
 import { useRead } from "./useRead.ts";
 
@@ -31,7 +31,37 @@ describe("definePages", () => {
       definePages([
         { path: "/a", title: "A", component: Blank, nav: { label: "A", icon: "key", order: 1, section: "operator" } },
       ]),
-    ).toThrow("the page A is in the operator's navigation and open to anyone");
+    ).toThrow("the page A is in the operator part of the navigation and open to others");
+    expect(() =>
+      definePages([
+        {
+          path: "/a",
+          title: "A",
+          component: Blank,
+          access: "operator",
+          nav: { label: "A", icon: "key", order: 1, section: "organization" },
+        },
+      ]),
+    ).toThrow("the page A is in the organization part of the navigation and open to others");
+  });
+
+  it("refuses a part of an address that is not a name, and a page in the navigation whose address changes", () => {
+    expect(() => definePages([{ path: "/a/:1", title: "A", component: Blank }])).toThrow(
+      "whose part after a colon is not a name",
+    );
+    expect(() => definePages([{ path: "/a/:", title: "A", component: Blank }])).toThrow("not a name");
+    expect(() =>
+      definePages([{ path: "/a/:id", title: "A", component: Blank, nav: { label: "A", icon: "key", order: 1 } }]),
+    ).toThrow("the page A is in the navigation and its address has a part that changes");
+  });
+
+  it("refuses two patterns that match the same addresses", () => {
+    expect(() =>
+      definePages([
+        { path: "/a/:id", title: "A", component: Blank },
+        { path: "/a/:other", title: "B", component: Blank },
+      ]),
+    ).toThrow("two pages have the address /a/:other");
   });
 
   it("refuses an address used twice", () => {
@@ -42,10 +72,77 @@ describe("definePages", () => {
 
 describe("the registry", () => {
   it("holds the pages, lists the navigation in its order and finds a page by address", () => {
-    expect(pages.map((p) => p.path)).toEqual(["/", "/installation", "/sign-in", "/setup", "/operator/account"]);
-    expect(navigation.map((p) => p.nav.label)).toEqual(["Home", "Your account", "This installation"]);
-    expect(pageAt("/sign-in")?.title).toBe("Sign in");
+    expect(pages.map((p) => p.path)).toEqual([
+      "/",
+      "/installation",
+      "/sign-in",
+      "/setup",
+      "/organization/sign-in",
+      "/join",
+      "/recover",
+      "/operator/organizations",
+      "/operator/organizations/new",
+      "/operator/organizations/:id",
+      "/operator/account",
+      "/organization",
+      "/o/:slug/members",
+      "/account",
+    ]);
+    expect(navigation.map((p) => `${p.nav.section ?? "main"} ${p.nav.label}`)).toEqual([
+      "main Home",
+      "operator Organizations",
+      "main This installation",
+      "operator Your account",
+      "organization Your account",
+    ]);
+    expect(pageAt("/sign-in")?.page.title).toBe("Sign in");
     expect(pageAt("/nowhere")).toBeUndefined();
+  });
+
+  it("finds a page by its pattern, with the parts of the address it names, and prefers an address written in full", () => {
+    expect(pageAt("/operator/organizations/new")).toEqual({
+      page: expect.objectContaining({ title: "Create an Organization" }),
+      params: {},
+    });
+    expect(pageAt("/operator/organizations/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b")).toEqual({
+      page: expect.objectContaining({ title: "Organization" }),
+      params: { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b" },
+    });
+    expect(pageAt("/o/acme/members")?.params).toEqual({ slug: "acme" });
+    expect(pageAt("/o/acme/members/more")).toBeUndefined();
+  });
+});
+
+describe("match", () => {
+  it("fills the parts a pattern names, decoded, and refuses a path of another shape", () => {
+    expect(match("/a/:id/b", "/a/x%20y/b")).toEqual({ id: "x y" });
+    expect(match("/a/:id", "/a/")).toBeNull();
+    expect(match("/a/:id", "/a/b/c")).toBeNull();
+    expect(match("/a/:id", "/b/c")).toBeNull();
+    expect(match("/a/:id", "/a/%E0%A4%A")).toBeNull();
+  });
+});
+
+function Shows() {
+  return <p>{useParam("id")}</p>;
+}
+
+describe("useParam", () => {
+  it("gives the part of the address the frame found, and throws for one the page does not have", () => {
+    render(
+      <Params value={{ id: "seven" }}>
+        <Shows />
+      </Params>,
+    );
+    expect(screen.getByText("seven")).toBeTruthy();
+    cleanup();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    render(
+      <ErrorBoundary fallback={(e) => <p>{(e as Error).message}</p>}>
+        <Shows />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText("the address of this page has no part :id")).toBeTruthy();
   });
 });
 
@@ -182,7 +279,7 @@ describe("App", () => {
   it("shows the failure page in place of a page that failed, and keeps the frame", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.stubGlobal("fetch", (url: string) =>
-      url === "/v1/access/me" ? Promise.resolve(new Response(null, { status: 401 })) : Promise.resolve({}),
+      url.startsWith("/v1/access/") ? Promise.resolve(new Response(null, { status: 401 })) : Promise.resolve({}),
     );
     render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: "This page failed" })).toBeTruthy();

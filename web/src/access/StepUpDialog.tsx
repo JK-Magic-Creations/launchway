@@ -1,15 +1,24 @@
 import { useEffect, useRef, useState } from "react";
+import type { Who } from "../app/define.ts";
 import { Button } from "../kit/Button.tsx";
 import { Dialog } from "../kit/Dialog.tsx";
 import type { Step } from "../webauthn/ceremony.ts";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
-import { stepUpOperator } from "./ceremony.ts";
+import { stepUpMember, stepUpOperator } from "./ceremony.ts";
 import { Failure } from "./Failure.tsx";
+import { memberSession } from "./memberSession.ts";
 import { CeremonyProgress } from "./progress.tsx";
-import { recheckSession, useSession } from "./session.ts";
-import { settleStepUp, useStepUpAsked } from "./stepUp.ts";
+import { operatorSession } from "./session.ts";
+import { settleStepUp, useStepUpFor } from "./stepUp.ts";
 
-function Ask() {
+const ceremonyOf: Readonly<Record<Who, (step: (s: Step) => void, signal?: AbortSignal) => Promise<void>>> = {
+  operator: stepUpOperator,
+  member: stepUpMember,
+};
+
+const sessionOf = { operator: operatorSession, member: memberSession } as const;
+
+function Ask({ who }: { readonly who: Who }) {
   const [step, setStep] = useState<Step | null>(null);
   const [error, setError] = useState<unknown>(null);
   const stop = useRef<AbortController | null>(null);
@@ -19,11 +28,11 @@ function Ask() {
     const controller = new AbortController();
     stop.current = controller;
     setError(null);
-    stepUpOperator(setStep, controller.signal).then(
+    ceremonyOf[who](setStep, controller.signal).then(
       () => {
         settleStepUp(true);
         // The session's time of the last passkey changed: what shows it is read again.
-        void recheckSession();
+        void sessionOf[who].recheck();
       },
       (err: unknown) => {
         if (!controller.signal.aborted) {
@@ -60,16 +69,18 @@ function Ask() {
   );
 }
 
-/** StepUpDialog asks the operator to use their passkey again whenever an operation answered that it needs a recent one. A
- * session that ends meanwhile declines it, so the waiting request ends too and the frame can send the browser to sign in. */
+/** StepUpDialog asks for a passkey again whenever an operation answered that it needs a recent one: the operator's or the
+ * signed-in person's, whoever made the call. A session that ends meanwhile declines it, so the waiting request ends too and the
+ * frame can send the browser to sign in. */
 export function StepUpDialog() {
-  const asked = useStepUpAsked();
-  const session = useSession();
-  const ended = session.state === "signed-out";
+  const who = useStepUpFor();
+  const operator = operatorSession.useSession();
+  const member = memberSession.useSession();
+  const ended = (who === "member" ? member : operator).state === "signed-out";
   useEffect(() => {
-    if (asked && ended) {
+    if (who !== null && ended) {
       settleStepUp(false);
     }
-  }, [asked, ended]);
-  return asked && !ended ? <Ask /> : null;
+  }, [who, ended]);
+  return who !== null && !ended ? <Ask who={who} /> : null;
 }

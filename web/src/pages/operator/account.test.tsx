@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { signedOut } from "../../access/session.ts";
+import { operatorSession } from "../../access/session.ts";
 import { answerFrom, fakeServer, problem, type Reply } from "../../api/testing.server.ts";
 import { App } from "../../app/App.tsx";
 import { fakeAuthenticator, refuse } from "../../webauthn/testing.passkeys.ts";
@@ -74,7 +74,7 @@ describe("the account page", () => {
   });
 
   it("draws nothing for a browser that is not signed in", () => {
-    signedOut();
+    operatorSession.signedOut();
     const { container } = render(<Account />);
     expect(container.textContent).toBe("");
   });

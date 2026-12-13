@@ -47,6 +47,20 @@ const drawings = {
       <path d="M10 8l-4 4 4 4M6 12h9" />
     </>
   ),
+  building: (
+    <>
+      <path d="M5 20V4.5a.5.5 0 0 1 .5-.5h8a.5.5 0 0 1 .5.5V20M14 9h4.5a.5.5 0 0 1 .5.5V20M3 20h18" />
+      <path d="M8.5 8h2M8.5 12h2M8.5 16h2" />
+    </>
+  ),
+  people: (
+    <>
+      <circle cx="9" cy="8.5" r="3.3" />
+      <path d="M3 19.5a6 6 0 0 1 12 0M15.5 5.4a3.3 3.3 0 0 1 0 6.2M17.5 14a6 6 0 0 1 3.5 5.5" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  link: <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />,
 } satisfies Record<string, ReactElement>;
 
 export type IconName = keyof typeof drawings;

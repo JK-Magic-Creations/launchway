@@ -1,9 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { addOperatorPasskey } from "../../access/ceremony.ts";
 import { Failure, type Wording } from "../../access/Failure.tsx";
-import { csrf, operatorCall } from "../../access/operatorCall.ts";
 import { CeremonyProgress } from "../../access/progress.tsx";
-import type { Schemas } from "../../api/contract.gen.ts";
 import { useRead } from "../../app/useRead.ts";
 import { Button } from "../../kit/Button.tsx";
 import { EmptyState } from "../../kit/EmptyState.tsx";
@@ -15,8 +12,7 @@ import { Pill } from "../../kit/Pill.tsx";
 import { formatTime, Time } from "../../kit/Time.tsx";
 import type { Step } from "../../webauthn/ceremony.ts";
 import { passkeysAvailable } from "../../webauthn/passkeys.ts";
-
-type Passkey = Schemas["PasskeyInfo"];
+import type { AccountOps, Passkey } from "./ops.ts";
 
 /** statesNoModel tells an authenticator that does not state its model: it sends an identifier of zeros. */
 function statesNoModel(aaguid: string): boolean {
@@ -38,10 +34,6 @@ const addWording: Wording = {
   },
 };
 
-async function readPasskeys(signal: AbortSignal): Promise<readonly Passkey[]> {
-  return (await operatorCall("listOperatorPasskeys", {}, signal)).data.passkeys;
-}
-
 function syncPill(p: Passkey) {
   if (p.backed_up) {
     return <Pill tone="ok">Synced</Pill>;
@@ -56,7 +48,15 @@ function synced(p: Passkey): string {
   return p.backup_eligible ? "Not yet, though it can be" : "No: it stays on this one device or key";
 }
 
-function Remove({ passkey, onRemoved }: { readonly passkey: Passkey; readonly onRemoved: () => void }) {
+function Remove({
+  ops,
+  passkey,
+  onRemoved,
+}: {
+  readonly ops: AccountOps;
+  readonly passkey: Passkey;
+  readonly onRemoved: () => void;
+}) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -81,7 +81,7 @@ function Remove({ passkey, onRemoved }: { readonly passkey: Passkey; readonly on
     setBusy(true);
     setError(null);
     try {
-      await operatorCall("removeOperatorPasskey", { path: { passkey: passkey.id }, headers: csrf }, controller.signal);
+      await ops.remove(passkey.id, controller.signal);
       onRemoved();
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -116,11 +116,13 @@ function Remove({ passkey, onRemoved }: { readonly passkey: Passkey; readonly on
 }
 
 function Row({
+  ops,
   passkey,
   only,
   added,
   onRemoved,
 }: {
+  readonly ops: AccountOps;
   readonly passkey: Passkey;
   readonly only: boolean;
   readonly added: boolean;
@@ -149,7 +151,11 @@ function Row({
           {syncPill(passkey)}
         </div>
         <div className="row-actions">
-          {only ? <p className="muted">Your only passkey</p> : <Remove passkey={passkey} onRemoved={onRemoved} />}
+          {only ? (
+            <p className="muted">Your only passkey</p>
+          ) : (
+            <Remove ops={ops} passkey={passkey} onRemoved={onRemoved} />
+          )}
         </div>
       </div>
       <details className="row-details">
@@ -175,8 +181,16 @@ function Row({
   );
 }
 
-function List({ added, onRemoved }: { readonly added: string | null; readonly onRemoved: () => void }) {
-  const read = useRead(readPasskeys);
+function List({
+  ops,
+  added,
+  onRemoved,
+}: {
+  readonly ops: AccountOps;
+  readonly added: string | null;
+  readonly onRemoved: () => void;
+}) {
+  const read = useRead(ops.passkeys);
   if (read.state === "loading") {
     return <Loading what="your passkeys" />;
   }
@@ -205,14 +219,14 @@ function List({ added, onRemoved }: { readonly added: string | null; readonly on
       ) : null}
       <ul className="rows">
         {keys.map((k) => (
-          <Row key={k.id} passkey={k} only={keys.length === 1} added={k.id === added} onRemoved={onRemoved} />
+          <Row key={k.id} ops={ops} passkey={k} only={keys.length === 1} added={k.id === added} onRemoved={onRemoved} />
         ))}
       </ul>
     </>
   );
 }
 
-function Add({ onAdded }: { readonly onAdded: (id: string) => void }) {
+function Add({ ops, onAdded }: { readonly ops: AccountOps; readonly onAdded: (id: string | null) => void }) {
   const [step, setStep] = useState<Step | null>(null);
   const [error, setError] = useState<unknown>(null);
   const stop = useRef<AbortController | null>(null);
@@ -223,7 +237,7 @@ function Add({ onAdded }: { readonly onAdded: (id: string) => void }) {
     stop.current = controller;
     setError(null);
     try {
-      onAdded(await addOperatorPasskey(setStep, controller.signal));
+      onAdded(await ops.add(setStep, controller.signal));
     } catch (err) {
       if (!controller.signal.aborted) {
         setError(err);
@@ -246,9 +260,9 @@ function Add({ onAdded }: { readonly onAdded: (id: string) => void }) {
   );
 }
 
-/** Passkeys lists the operator's passkeys, adds one, and removes one (never the last). Adding and removing need a passkey used
- * in the last five minutes; the step-up dialog asks for it when the server says so. */
-export function Passkeys() {
+/** Passkeys lists the account's passkeys, adds one, and removes one (never the last). Adding and removing need a passkey used in
+ * the last five minutes; the step-up dialog asks for it when the server says so. */
+export function Passkeys({ ops }: { readonly ops: AccountOps }) {
   const [round, setRound] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
@@ -274,8 +288,14 @@ export function Passkeys() {
           {notice}
         </Notice>
       )}
-      <List key={round} added={added} onRemoved={() => changed("The passkey is removed. It no longer signs in.")} />
+      <List
+        key={round}
+        ops={ops}
+        added={added}
+        onRemoved={() => changed("The passkey is removed. It no longer signs in.")}
+      />
       <Add
+        ops={ops}
         onAdded={(id) => {
           setAdded(id);
           changed("The passkey is added. You can sign in with it now.");

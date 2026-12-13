@@ -1,8 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Failure, type Wording } from "../../access/Failure.tsx";
-import { csrf, operatorCall } from "../../access/operatorCall.ts";
-import type { Schemas } from "../../api/contract.gen.ts";
-import { ApiError } from "../../api/http.ts";
 import { useRead } from "../../app/useRead.ts";
 import { Button } from "../../kit/Button.tsx";
 import { EmptyState } from "../../kit/EmptyState.tsx";
@@ -12,27 +9,11 @@ import { Loading } from "../../kit/Loading.tsx";
 import { Notice } from "../../kit/Notice.tsx";
 import { Pill } from "../../kit/Pill.tsx";
 import { formatTime, Time } from "../../kit/Time.tsx";
-
-type Session = Schemas["SessionInfo"];
+import type { AccountOps, SessionRow as Session } from "./ops.ts";
 
 const wording: Wording = {
   not_found: { title: "That session had ended already", advice: "The server no longer has it." },
 };
-
-async function readSessions(signal: AbortSignal): Promise<readonly Session[]> {
-  return (await operatorCall("listOperatorSessions", {}, signal)).data.sessions;
-}
-
-/** end ends one session; one that had ended already counts as ended. */
-async function end(id: string, signal: AbortSignal): Promise<void> {
-  try {
-    await operatorCall("revokeOperatorSession", { path: { session: id }, headers: csrf }, signal);
-  } catch (err) {
-    if (!(err instanceof ApiError && err.kind === "not_found")) {
-      throw err;
-    }
-  }
-}
 
 function Row({
   session,
@@ -91,8 +72,8 @@ function Row({
 
 type Acting = { readonly busy: string | null; readonly error: unknown };
 
-function List({ onEnded }: { readonly onEnded: (message: string) => void }) {
-  const read = useRead(readSessions);
+function List({ ops, onEnded }: { readonly ops: AccountOps; readonly onEnded: (message: string) => void }) {
+  const read = useRead(ops.sessions);
   const [acting, setActing] = useState<Acting>({ busy: null, error: null });
   const stop = useRef<AbortController | null>(null);
   useEffect(() => () => stop.current?.abort(), []);
@@ -125,14 +106,14 @@ function List({ onEnded }: { readonly onEnded: (message: string) => void }) {
   };
   const endOne = (s: Session) =>
     act(s.id, async (signal) => {
-      await end(s.id, signal);
+      await ops.end(s.id, signal);
       return "The session is ended. That browser is signed out within two seconds.";
     });
   // One at a time, so a refusal stops the rest and is shown; the ones before it are ended.
   const endOthers = () =>
     act("others", async (signal) => {
       for (const s of others) {
-        await end(s.id, signal);
+        await ops.end(s.id, signal);
       }
       return `${others.length === 1 ? "1 other session is" : `${others.length} other sessions are`} ended. Only this browser is signed in.`;
     });
@@ -158,8 +139,8 @@ function List({ onEnded }: { readonly onEnded: (message: string) => void }) {
   );
 }
 
-/** Sessions lists where the operator is signed in, marks this browser, and ends any other one, or all of them. */
-export function Sessions() {
+/** Sessions lists where the account is signed in, marks this browser, and ends any other one, or all of them. */
+export function Sessions({ ops }: { readonly ops: AccountOps }) {
   const [round, setRound] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -181,6 +162,7 @@ export function Sessions() {
       )}
       <List
         key={round}
+        ops={ops}
         onEnded={(message) => {
           setNotice(message);
           setRound((r) => r + 1);

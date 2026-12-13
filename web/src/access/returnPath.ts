@@ -1,9 +1,10 @@
 // The page to come back to after signing in travels in the sign-in page's address, so it is checked like anything a stranger
 // could have written there: only a path of this origin is followed, never another site, and never a sign-in page itself, so
-// signing in cannot send the browser elsewhere or round in a loop.
+// signing in cannot send the browser elsewhere or round in a loop. The pages that sign in, join or recover are not followed
+// either.
 
 const longest = 2048;
-const notAfterSignIn = new Set(["/sign-in", "/setup"]);
+const notAfterSignIn = new Set(["/sign-in", "/setup", "/organization/sign-in", "/join", "/recover"]);
 
 /** returnPath returns the path of this origin that raw names, or null when it names anything else. */
 export function returnPath(raw: string | null): string | null {
@@ -31,8 +32,9 @@ export function returnPath(raw: string | null): string | null {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-/** signInAddress is the address of the sign-in page that comes back to the given path afterwards. */
-export function signInAddress(from: string): string {
+/** signInAddress is the address of the sign-in page, the operator's unless another is named, that comes back to the given path
+ * afterwards. */
+export function signInAddress(from: string, page = "/sign-in"): string {
   const back = returnPath(from);
-  return back === null ? "/sign-in" : `/sign-in?${new URLSearchParams({ next: back }).toString()}`;
+  return back === null ? page : `${page}?${new URLSearchParams({ next: back }).toString()}`;
 }

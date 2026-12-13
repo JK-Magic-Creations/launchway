@@ -1,4 +1,5 @@
 import { type ReactNode, useId, useState } from "react";
+import { memberSession, membersAddress, useOrganizationSlug } from "../access/memberSession.ts";
 import { StepUpDialog } from "../access/StepUpDialog.tsx";
 import { useSession } from "../access/session.ts";
 import { Button } from "../kit/Button.tsx";
@@ -14,13 +15,16 @@ function NavList({
   pages,
   path,
   labelledBy,
+  first,
 }: {
   readonly pages: typeof navigation;
   readonly path: string;
   readonly labelledBy?: string;
+  readonly first?: ReactNode;
 }) {
   return (
     <ul aria-labelledby={labelledBy}>
+      {first}
       {pages.map((p) => (
         <li key={p.path}>
           <Link to={p.path} current={p.path === path}>
@@ -33,8 +37,24 @@ function NavList({
   );
 }
 
+/** The members of the Organization the person is signed in to: its address holds the Organization's slug, so the link goes to
+ * the page that asks for it when this page has not learned it. */
+function MembersLink({ path }: { readonly path: string }) {
+  const to = membersAddress(useOrganizationSlug());
+  const here = path === "/organization" || /^\/o\/[^/]+\/members$/.test(path);
+  return (
+    <li>
+      <Link to={to} current={here}>
+        <Icon name="people" />
+        <span>Members</span>
+      </Link>
+    </li>
+  );
+}
+
 /** Layout is the frame of every page: the navigation, the header and the content. The operator's own part of the navigation
- * is shown, under its own heading, only to a signed-in operator; the step-up dialog is drawn here, over whatever page asked. */
+ * is shown, under its own heading, only to a signed-in operator, and the part of the Organization only to a person signed in to
+ * one; the step-up dialog is drawn here, over whatever page asked. */
 export function Layout({ path, children }: { readonly path: string; readonly children: ReactNode }) {
   const nav = navigation;
   // On a narrow screen the navigation is opened by the menu button, on the page where it was pressed; moving to another page
@@ -45,7 +65,9 @@ export function Layout({ path, children }: { readonly path: string; readonly chi
   const navId = useId();
   const contentId = useId();
   const operatorId = useId();
+  const organizationId = useId();
   const signedIn = useSession().state === "signed-in";
+  const inOrganization = memberSession.useSession().state === "signed-in";
 
   return (
     <div className="frame">
@@ -93,6 +115,20 @@ export function Layout({ path, children }: { readonly path: string; readonly chi
                 <span>Operator</span>
               </h2>
               <NavList pages={nav.filter((p) => p.nav.section === "operator")} path={path} labelledBy={operatorId} />
+            </div>
+          ) : null}
+          {inOrganization ? (
+            <div className="side-section">
+              <h2 id={organizationId} className="side-heading">
+                <Icon name="building" />
+                <span>Organization</span>
+              </h2>
+              <NavList
+                pages={nav.filter((p) => p.nav.section === "organization")}
+                path={path}
+                labelledBy={organizationId}
+                first={<MembersLink path={path} />}
+              />
             </div>
           ) : null}
         </div>

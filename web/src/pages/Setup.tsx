@@ -2,7 +2,9 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { setUpOperator } from "../access/ceremony.ts";
 import { Failure, type Wording } from "../access/Failure.tsx";
 import { CeremonyProgress } from "../access/progress.tsx";
+import { operatorCall } from "../access/operatorCall.ts";
 import { readSession, useSession } from "../access/session.ts";
+import type { Schemas } from "../api/contract.gen.ts";
 import { Button } from "../kit/Button.tsx";
 import { Icon } from "../kit/Icon.tsx";
 import { Link, navigate } from "../kit/Link.tsx";
@@ -10,6 +12,7 @@ import { PageHeader } from "../kit/PageHeader.tsx";
 import { type Secret, SecretField } from "../kit/SecretField.tsx";
 import type { Step } from "../webauthn/ceremony.ts";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
+import { CreateForm, Handover } from "./operator/NewOrganization.tsx";
 
 /** The longest code the contract takes. */
 const longest = 80;
@@ -81,9 +84,49 @@ function Lost() {
   );
 }
 
+/** firstRun says whether the installation has no Organization yet, which is when the operator who just set it up is guided on to
+ * its first one. A failure to ask says nothing about it: the operator goes on to their account, and creates one from there. */
+async function firstRun(signal: AbortSignal): Promise<boolean> {
+  try {
+    return (await operatorCall("listOrganizations", { query: { limit: 1 } }, signal)).data.items.length === 0;
+  } catch (err) {
+    if (signal.aborted) {
+      throw err;
+    }
+    return false;
+  }
+}
+
+/** FirstOrganization is the second half of the first run: the operator creates the installation's first Organization and hands
+ * it to its first Owner, who may be themself, with a second passkey that is a person's and not the operator's. */
+function FirstOrganization() {
+  const [created, setCreated] = useState<Schemas["CreatedOrganization"] | null>(null);
+  return (
+    <div className="auth guided">
+      <div className="auth-head">
+        <Icon name="logo" large={true} />
+        <PageHeader
+          title="Create the first Organization"
+          lead="Your operator passkey is registered and you are signed in. Next, the first Organization: where a team's work lives."
+        />
+      </div>
+      <p className="muted">
+        As the operator you run the installation and stay outside its Organizations. Its first Owner, you or someone
+        else, runs it from the inside with a passkey of their own.
+      </p>
+      {created === null ? <CreateForm onCreated={setCreated} /> : <Handover created={created} />}
+      <p className="auth-foot">
+        {created === null ? "Not now? " : "Done here? "}
+        <Link to="/operator/account">Go to your account</Link>
+      </p>
+    </div>
+  );
+}
+
 /** Setup registers the operator's passkey with a one-time code the host printed: the installation's first, or one that
- * replaces lost ones. It ends signed in. The page never holds the code: it is read from the box when it is sent, and the box
- * is emptied once the code cannot be used again from here. */
+ * replaces lost ones. It ends signed in, and on an installation with no Organization yet it goes on to create the first one. The
+ * page never holds the code: it is read from the box when it is sent, and the box is emptied once the code cannot be used again
+ * from here. */
 export function Setup() {
   const session = useSession();
   const code = useRef<Secret | null>(null);
@@ -91,6 +134,7 @@ export function Setup() {
   const [notKept, setNotKept] = useState(false);
   const [step, setStep] = useState<Step | null>(null);
   const [failure, setFailure] = useState<{ readonly error: unknown; readonly at: Step } | null>(null);
+  const [guided, setGuided] = useState(false);
   const stop = useRef<AbortController | null>(null);
   const reached = useRef<Step>("starting");
   useEffect(() => () => stop.current?.abort(), []);
@@ -122,7 +166,11 @@ export function Setup() {
       code.current?.clear();
       const s = await readSession(controller.signal);
       if (s.state === "signed-in") {
-        navigate("/operator/account", true);
+        if (await firstRun(controller.signal)) {
+          setGuided(true);
+        } else {
+          navigate("/operator/account", true);
+        }
       } else if (s.state === "signed-out") {
         setNotKept(true);
       }
@@ -148,6 +196,9 @@ export function Setup() {
       />
     </div>
   );
+  if (guided) {
+    return <FirstOrganization />;
+  }
   if (session.state === "signed-in" && step === null) {
     return (
       <div className="auth">

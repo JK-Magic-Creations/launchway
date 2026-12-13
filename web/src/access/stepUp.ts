@@ -1,22 +1,23 @@
-// Step-up: an operation that needs a recent passkey answers step_up_required, and the page asks the operator to use their passkey
-// again, then repeats the request. Any code can ask for it; the frame shows the one dialog that answers, and requests made while
-// it is open wait for the same answer.
+// Step-up: an operation that needs a recent passkey answers step_up_required, and the page asks whoever made the call, the
+// operator or the person signed in to an Organization, to use their passkey again, then repeats the request. Any code can ask for
+// it; the frame shows the one dialog that answers, and requests made while it is open wait for the same answer.
 import { useSyncExternalStore } from "react";
+import type { Who } from "../app/define.ts";
 
-/** StepUpDeclined is a step-up the operator closed without using their passkey. Nothing was changed. */
+/** StepUpDeclined is a step-up closed without using a passkey. Nothing was changed. */
 export class StepUpDeclined extends Error {
   constructor() {
-    super("the operator did not confirm with their passkey");
+    super("the passkey was not used to confirm");
     this.name = "StepUpDeclined";
   }
 }
 
-type Waiting = { readonly done: Promise<void>; readonly settle: (confirmed: boolean) => void };
+type Waiting = { readonly who: Who; readonly done: Promise<void>; readonly settle: (confirmed: boolean) => void };
 
 let waiting: Waiting | null = null;
-let confirmedAt = Number.NEGATIVE_INFINITY;
+const confirmedAt: Record<Who, number> = { operator: Number.NEGATIVE_INFINITY, member: Number.NEGATIVE_INFINITY };
 
-/** A request that was already on its way when the operator confirmed may be answered step_up_required just after: it is sent
+/** A request that was already on its way when the passkey was used may be answered step_up_required just after: it is sent
  * again without a second dialog. */
 const fresh = 10_000;
 const listeners = new Set<() => void>();
@@ -32,15 +33,16 @@ function subscribe(onChange: () => void): () => void {
   return () => listeners.delete(onChange);
 }
 
-/** useStepUpAsked says whether a step-up is waiting for the operator. */
-export function useStepUpAsked(): boolean {
-  return useSyncExternalStore(subscribe, () => waiting !== null);
+/** useStepUpFor says whose passkey the waiting step-up asks for, or null when none waits. */
+export function useStepUpFor(): Who | null {
+  return useSyncExternalStore(subscribe, () => waiting?.who ?? null);
 }
 
-/** askStepUp asks the operator to use their passkey again. It resolves once they did, and rejects with StepUpDeclined when they
- * closed the dialog or the caller stopped waiting. */
-export function askStepUp(signal?: AbortSignal): Promise<void> {
-  if (waiting === null && Date.now() - confirmedAt < fresh) {
+/** askStepUp asks for a passkey again: the operator's, or the signed-in person's. It resolves once it was used, and rejects with
+ * StepUpDeclined when the dialog was closed or the caller stopped waiting. While one is asked, a second ask waits for the same
+ * answer. */
+export function askStepUp(signal?: AbortSignal, who: Who = "operator"): Promise<void> {
+  if (waiting === null && Date.now() - confirmedAt[who] < fresh) {
     return Promise.resolve();
   }
   if (waiting === null) {
@@ -48,7 +50,7 @@ export function askStepUp(signal?: AbortSignal): Promise<void> {
     const done = new Promise<void>((resolve, reject) => {
       settle = (confirmed) => (confirmed ? resolve() : reject(new StepUpDeclined()));
     });
-    waiting = { done, settle };
+    waiting = { who, done, settle };
     changed();
   }
   const { done } = waiting;
@@ -66,7 +68,7 @@ export function askStepUp(signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** settleStepUp answers the waiting step-up: confirmed after a passkey proved who the operator is, or declined. */
+/** settleStepUp answers the waiting step-up: confirmed after a passkey proved who is at the browser, or declined. */
 export function settleStepUp(confirmed: boolean): void {
   const w = waiting;
   if (w === null) {
@@ -74,7 +76,7 @@ export function settleStepUp(confirmed: boolean): void {
   }
   waiting = null;
   if (confirmed) {
-    confirmedAt = Date.now();
+    confirmedAt[w.who] = Date.now();
   }
   w.settle(confirmed);
   changed();

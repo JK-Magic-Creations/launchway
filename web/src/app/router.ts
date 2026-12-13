@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { navigationEvent } from "../kit/Link.tsx";
 
 function subscribe(onChange: () => void): () => void {
@@ -14,4 +14,16 @@ function subscribe(onChange: () => void): () => void {
 export function usePath(): string {
   const path = useSyncExternalStore(subscribe, () => window.location.pathname);
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+}
+
+/** The parts of the address that the shown page's pattern names, given by the frame. */
+export const Params = createContext<Readonly<Record<string, string>>>({});
+
+/** useParam returns the part of the address the page's pattern names :name. A page asks only for a part its own pattern has. */
+export function useParam(name: string): string {
+  const value = useContext(Params)[name];
+  if (value === undefined) {
+    throw new Error(`the address of this page has no part :${name}`);
+  }
+  return value;
 }

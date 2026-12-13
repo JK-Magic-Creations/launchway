@@ -195,3 +195,7 @@ main:focus {
   padding: 0 var(--sp-3);
   color: var(--bad-ink);
 }
+
+.side-identity {
+  margin-bottom: var(--sp-3);
+}

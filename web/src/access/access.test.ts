@@ -6,16 +6,11 @@ import type { Step } from "../webauthn/ceremony.ts";
 import { fakeAuthenticator } from "../webauthn/testing.passkeys.ts";
 import { addOperatorPasskey, setUpOperator, signInOperator, stepUpOperator } from "./ceremony.ts";
 import { csrf, operatorCall, RefusedHere } from "./operatorCall.ts";
-import {
-  forgetSession,
-  readSession,
-  recheckSession,
-  sessionEnded,
-  signedOut,
-  useSession,
-  watchSession,
-} from "./session.ts";
-import { askStepUp, StepUpDeclined, settleStepUp, useStepUpAsked } from "./stepUp.ts";
+import { forgetSession, operatorSession, readSession, useSession, watchSession } from "./session.ts";
+import { askStepUp, StepUpDeclined, settleStepUp, useStepUpFor } from "./stepUp.ts";
+
+const { recheck: recheckSession, ended: sessionEnded, signedOut } = operatorSession;
+const useStepUpAsked = () => useStepUpFor() !== null;
 
 const me = {
   operator: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",

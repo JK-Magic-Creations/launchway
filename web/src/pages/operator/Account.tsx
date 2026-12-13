@@ -7,8 +7,9 @@ import { Link } from "../../kit/Link.tsx";
 import { Loading } from "../../kit/Loading.tsx";
 import { PageHeader } from "../../kit/PageHeader.tsx";
 import { Time } from "../../kit/Time.tsx";
-import { Passkeys } from "./Passkeys.tsx";
-import { Sessions } from "./Sessions.tsx";
+import { operatorAccount } from "../account/ops.ts";
+import { Passkeys } from "../account/Passkeys.tsx";
+import { Sessions } from "../account/Sessions.tsx";
 
 async function readInstallation(signal: AbortSignal) {
   return (await operatorCall("getInstallation", {}, signal)).data;
@@ -89,8 +90,8 @@ export function Account() {
         lead="Your passkeys and where you are signed in."
         help="You run this installation and belong to no Organization. Signing in, adding or removing a passkey and ending a session are each recorded in the installation's trail."
       />
-      <Passkeys />
-      <Sessions />
+      <Passkeys ops={operatorAccount} />
+      <Sessions ops={operatorAccount} />
       <Details operator={me.operator} authenticatedAt={me.authenticated_at} />
       <Recovery operator={me.operator} />
     </>

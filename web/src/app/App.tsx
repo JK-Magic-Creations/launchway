@@ -1,44 +1,57 @@
 import { useEffect, useRef, useState } from "react";
-import { OperatorOnly } from "../access/OperatorOnly.tsx";
+import { memberSession } from "../access/memberSession.ts";
 import { forgetSession, readSession, watchSession } from "../access/session.ts";
+import { SignedInOnly } from "../access/SignedInOnly.tsx";
 import { Crash } from "../pages/Crash.tsx";
 import { NotFound } from "../pages/NotFound.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Layout } from "./Layout.tsx";
 import { pageAt } from "./registry.ts";
-import { usePath } from "./router.ts";
+import { Params, usePath } from "./router.ts";
 
-/** useFirstSessionRead asks the server once, when the application starts, whether this browser is signed in, and then watches
- * for a change made elsewhere: another page of the installation, or the page coming back into view. */
+function forgetBoth(): void {
+  forgetSession();
+  memberSession.forget();
+}
+
+/** useFirstSessionRead asks the server once, when the application starts, whether this browser is signed in, as the operator and
+ * as a person in an Organization (two cookies, and neither stands for the other), and then watches for a change made elsewhere:
+ * another page of the installation, or the page coming back into view. */
 function useFirstSessionRead(): void {
-  // Nothing is known of the session before the server answers: no page of the operator's is drawn on an earlier answer.
-  useState(forgetSession);
+  // Nothing is known of either session before the server answers: no signed-in page is drawn on an earlier answer.
+  useState(forgetBoth);
   const [thrown, setThrown] = useState<unknown>(null);
   if (thrown !== null) {
     throw thrown;
   }
   useEffect(() => {
     const stop = new AbortController();
-    readSession(stop.signal).catch((err: unknown) => {
+    const fail = (err: unknown) => {
       if (!stop.signal.aborted) {
         setThrown(err);
       }
-    });
+    };
+    readSession(stop.signal).catch(fail);
+    memberSession.read(stop.signal).catch(fail);
     const unwatch = watchSession();
+    const unwatchMember = memberSession.watch();
     return () => {
       stop.abort();
       unwatch();
+      unwatchMember();
     };
   }, []);
 }
 
+const noParams: Readonly<Record<string, string>> = {};
+
 /** App draws the page at the address inside the frame. When the page changes, the tab's title follows and the focus moves to
- * the new page's heading, so a screen reader reads where it arrived. A page of the operator's is drawn only for a signed-in
- * operator. */
+ * the new page's heading, so a screen reader reads where it arrived. A signed-in page is drawn only for who may open it. */
 export function App() {
   useFirstSessionRead();
   const path = usePath();
-  const page = pageAt(path);
+  const found = pageAt(path);
+  const page = found?.page;
   const focused = useRef(path);
   const title = page === undefined ? "Not found" : page.title;
 
@@ -54,13 +67,15 @@ export function App() {
   return (
     <Layout path={path}>
       <ErrorBoundary key={path} fallback={(error) => <Crash error={error} />}>
-        {page?.access === "operator" ? (
-          <OperatorOnly title={page.title}>
+        <Params value={found?.params ?? noParams}>
+          {page?.access === undefined ? (
             <Shown />
-          </OperatorOnly>
-        ) : (
-          <Shown />
-        )}
+          ) : (
+            <SignedInOnly who={page.access} title={page.title}>
+              <Shown />
+            </SignedInOnly>
+          )}
+        </Params>
       </ErrorBoundary>
     </Layout>
   );

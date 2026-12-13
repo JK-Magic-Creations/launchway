@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { readSession, sessionEnded, signedOut } from "../access/session.ts";
+import { operatorSession, readSession } from "../access/session.ts";
 import { fakeServer, problem } from "../api/testing.server.ts";
 import { fakeAuthenticator, refuse } from "../webauthn/testing.passkeys.ts";
 import { Setup } from "./Setup.tsx";
 import { SignIn } from "./SignIn.tsx";
 import { creation, me, requestOptions } from "./testing.operator.ts";
+
+const { ended: sessionEnded, signedOut } = operatorSession;
 
 const signInOk = {
   "POST /v1/access/sign-in/start": { status: 200, body: requestOptions },

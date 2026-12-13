@@ -75,7 +75,8 @@ a {
   color: var(--ink-2);
 }
 
-.field input {
+.field input,
+.field select {
   min-height: 36px;
   padding: 0 var(--sp-3);
   border: 1px solid var(--control-line);
@@ -253,6 +254,10 @@ tbody tr:last-child td {
   font-weight: 600;
 }
 
+.field select {
+  max-width: 100%;
+}
+
 .field input[aria-invalid="true"] {
   border-color: var(--bad);
 }
@@ -401,6 +406,18 @@ tbody tr:last-child td {
   color: var(--signal-ink);
 }
 
+.pill.warn {
+  border-color: transparent;
+  background: var(--warn-wash);
+  color: var(--warn-ink);
+}
+
+.pill.bad {
+  border-color: transparent;
+  background: var(--bad-wash);
+  color: var(--bad-ink);
+}
+
 .section-head p {
   margin: 0;
 }
@@ -523,4 +540,48 @@ tbody tr:last-child td {
     margin: 0;
     padding: var(--sp-4);
   }
+}
+
+a.button {
+  text-decoration: none;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--sp-4);
+  margin: var(--sp-4) 0;
+}
+
+.choice {
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  min-width: 0;
+}
+
+.choice h3 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-body);
+}
+
+.choice p {
+  margin: 0 0 var(--sp-3);
+}
+
+.panel {
+  margin: var(--sp-4) 0;
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+}
+
+.panel > p {
+  margin: var(--sp-1) 0;
+}
+
+.auth.guided {
+  max-width: 48rem;
 }
