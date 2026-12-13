@@ -134,7 +134,7 @@ type Param = {
 function parameters(op: Obj, components: Obj, where: string): Param[] {
   const list = Array.isArray(op.parameters) ? op.parameters : [];
   const shared = isObj(components.parameters) ? components.parameters : {};
-  return list.map((raw, i) => {
+  return list.flatMap((raw, i) => {
     let p = obj(raw, `${where}.parameters[${i}]`);
     if (typeof p.$ref === "string") {
       const prefix = "#/components/parameters/";
@@ -145,6 +145,10 @@ function parameters(op: Obj, components: Obj, where: string): Param[] {
     }
     const name = str(p.name, `${where}.parameters[${i}].name`);
     const at = str(p.in, `${where}.${name}.in`);
+    // A cookie is the browser's to send: the page can neither read nor set the server's cookies, so a call has no cookie input.
+    if (at === "cookie") {
+      return [];
+    }
     if (at !== "path" && at !== "query" && at !== "header") {
       throw new Error(`contract: ${where} has a parameter in ${at}, which the generator does not know`);
     }
@@ -154,7 +158,7 @@ function parameters(op: Obj, components: Obj, where: string): Param[] {
       required: p.required === true,
       type: typeOf(obj(p.schema, `${where}.${name}.schema`), `${where}.${name}`, "      "),
       description: p.description,
-    };
+    } satisfies Param;
   });
 }
 
