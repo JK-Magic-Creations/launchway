@@ -7,8 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	pg "github.com/pganalyze/pg_query_go/v6"
-
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
@@ -56,44 +54,5 @@ func TestATriggerOnAnOlderTableAndAReplacedFunctionAreTightenings(t *testing.T) 
 	// A trigger on a table the same file makes, and a new function, are additions.
 	if got := rulesOf(CheckStatements(kernelFiles(t, above, kindsFile(t, "fresh")), rules)); len(got) != 0 {
 		t.Errorf("a new table with its trigger was refused: %v", got)
-	}
-}
-
-// checks reads each statement of a file of testdata/kinds: its CHECK, and the defaults of the columns it adds.
-func checks(t *testing.T, name string) (exprs []*pg.Node, rows []map[string]*pg.Node) {
-	t.Helper()
-	tree, err := pg.Parse(kindsFile(t, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, st := range tree.Stmts {
-		row := map[string]*pg.Node{}
-		var expr *pg.Node
-		for _, cmd := range st.Stmt.GetAlterTableStmt().Cmds {
-			def := cmd.GetAlterTableCmd().Def
-			if c := def.GetConstraint(); c != nil {
-				expr = c.RawExpr
-			}
-			col := def.GetColumnDef()
-			for _, c := range col.GetConstraints() {
-				if c.GetConstraint().Contype == pg.ConstrType_CONSTR_DEFAULT {
-					row[col.Colname] = c.GetConstraint().RawExpr
-				}
-			}
-		}
-		exprs, rows = append(exprs, expr), append(rows, row)
-	}
-	return exprs, rows
-}
-
-// A CHECK passes the older build's row when it is true or NULL with each column's default or NULL; what cannot be proved fails.
-func TestTheEvaluationOfACheckProvesOnlyWhatItCan(t *testing.T) {
-	for name, want := range map[string]bool{"passes": true, "fails": false} {
-		exprs, rows := checks(t, name)
-		for i := range exprs {
-			if got := passes(exprs[i], rows[i]); got != want {
-				t.Errorf("%s, statement %d: passes %t", name, i+1, got)
-			}
-		}
 	}
 }

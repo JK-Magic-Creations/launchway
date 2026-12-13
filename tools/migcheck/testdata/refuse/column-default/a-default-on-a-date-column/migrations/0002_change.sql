@@ -1,0 +1,1 @@
+ALTER TABLE probe.things ADD COLUMN due_on date DEFAULT CURRENT_DATE;

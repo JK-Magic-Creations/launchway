@@ -1,0 +1,1 @@
+ALTER TABLE probe.things ADD COLUMN n int4 DEFAULT '05';

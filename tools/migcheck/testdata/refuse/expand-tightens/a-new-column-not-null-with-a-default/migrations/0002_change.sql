@@ -1,0 +1,1 @@
+ALTER TABLE probe.things ADD COLUMN size int4 NOT NULL DEFAULT 0;

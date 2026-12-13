@@ -12,28 +12,24 @@ import (
 // tightens or changes in place what an older build may still use, so it is applied after the rollout, when no such build runs
 // (`server migrate -removing`).
 //
-// What an older build does that a migration can break: it inserts rows without the columns it does not know (they get their
-// default, or NULL), writes the values it always wrote into the columns it knows, and reads every column it knows, with the
-// uniqueness, defaults, NOT NULL, triggers and functions it was written against. So, in an expanding file, on a table an earlier
-// file made:
-//   - a CHECK reads only columns the file adds, and is proved to pass the row the older build inserts: either every column it reads
-//     is nullable without a default and the CHECK is NULL whenever they are, or the CHECK, evaluated with each column's default (or
-//     NULL), is true or NULL; what cannot be proved is a tightening (expand-tightens). A default set later in the file counts;
-//   - a foreign key has a column the file adds, nullable and without a default, which the older build leaves NULL (under MATCH
-//     FULL, every column is such a column) (expand-tightens);
-//   - a unique index is a tightening (expand-tightens): a key column only an earlier file added may be one a build rolled out
-//     since writes, and the check cannot see which files share a release;
-//   - a wall is put only on a table the file makes: a wall on an older table hides its rows from the older build (expand-tightens);
-//   - a trigger on it, and a function an earlier file made, replaced, change in place what the older build's writes do
-//     (expand-tightens);
-//   - no default, index, column or constraint is taken away (drop): an older build relies on it;
-//   - no default of a column the file does not add is set or changed (change-default): the older build's inserts would store
-//     something else.
+// The rule for an expanding file, kept simple enough to be plainly right (it proves nothing about values):
+//   - on a table an earlier file made, and on a new partition of one, no constraint of any kind is added, valid or not: no CHECK,
+//     NOT NULL, unique index, primary key or foreign key, on old columns or new ones (expand-tightens); those go in a removing file;
+//   - a column added to such a table is nullable, and its default, if any, is one of a closed list typed against the column: an
+//     integer literal in the range of int2, int4 or int8, true or false on bool, a string literal on text, '{}' or '[]' on jsonb,
+//     now(), transaction_timestamp() or CURRENT_TIMESTAMP on timestamptz; nothing else, no cast (column-default). A default once
+//     set is not changed or taken away (change-default, drop);
+//   - a new table may carry any constraint, but a foreign key from it to a table whose rows an older build may delete (one an
+//     earlier file made, or a new one with such a key of its own) is ON DELETE CASCADE, or ON DELETE SET NULL on columns that are
+//     nullable and that no CHECK of the table reads, so that the older build's delete still works (expand-tightens);
+//   - an index that is not unique may be built, CONCURRENTLY on a table that has rows;
+//   - a wall is put only on a table the file makes; a trigger on an older table and a replaced function change in place what an
+//     older build's writes do (expand-tightens); no default, index, column or constraint is taken away (drop); no default of a
+//     column the file does not add is set or changed (change-default).
 // A removing file only removes, tightens or changes in place, and does at least one of these (removing-shape).
 //
-// The rules that read the schema of earlier files more strictly than the files already applied were written against hold above
-// appliedThrough: a file at or below it is judged as it was when it was applied, and is never edited (the runner refuses an applied
-// file whose checksum changed, data.ErrChanged).
+// These rules hold above appliedThrough: a file at or below it is judged as it was when it was applied, and is never edited (the
+// runner refuses an applied file whose checksum changed, data.ErrChanged).
 //
 // The check judges each file against the schema the file before it left; it cannot see releases. The operator applies one release
 // at a time: its expanding files before its rollout, its removing files after it. The server refuses to start on a schema that
@@ -56,13 +52,19 @@ func (fc *fileCheck) strict() bool { return fc.m.Version > appliedThrough(fc.m.S
 // colInfo is what the check knows of a column a file adds.
 type colInfo struct {
 	notNull, hasDefault bool
-	// def is the default, when the check can read it.
-	def *pg.Node
+	// typ is the column's type as typedDefault reads it: empty when it has a modifier or array bounds, which no default fits.
+	typ string
 }
 
 // tightens judges a constraint added to a table an earlier file made: a tightening is refused in an expanding file and counted as
 // the work of a removing one. cols are the columns of an inline constraint (one written with its column), else empty.
 func (fc *fileCheck) tightens(raw *pg.RawStmt, key string, con *pg.Constraint, fresh bool, inline string) {
+	if fc.strict() {
+		if fc.protected(key) {
+			fc.tightening(raw, "a constraint added to %s, which an older build writes, can refuse its writes: no constraint is added to such a table in an expanding file", key)
+		}
+		return
+	}
 	if fresh || !fc.existing(key) {
 		return
 	}
@@ -78,13 +80,6 @@ func (fc *fileCheck) constraintSafe(key string, con *pg.Constraint, inline strin
 		return fc.checkSafe(key, con.RawExpr, inline)
 	case pg.ConstrType_CONSTR_FOREIGN:
 		cols := orInline(names(con.FkAttrs), inline)
-		if fc.strict() {
-			// Under MATCH SIMPLE a row with NULL in any of the columns passes; under MATCH FULL only one with NULL in all.
-			if con.FkMatchtype == "f" {
-				return len(cols) > 0 && allNullable(key, cols, fc.added)
-			}
-			return distinctKey(key, cols, fc.added)
-		}
 		return len(cols) > 0 && allAdded(key, cols, fc.added)
 	case pg.ConstrType_CONSTR_UNIQUE:
 		return con.Indexname == "" && !con.NullsNotDistinct && distinctKey(key, orInline(names(con.Keys), inline), fc.added)
@@ -94,9 +89,8 @@ func (fc *fileCheck) constraintSafe(key string, con *pg.Constraint, inline strin
 	return false
 }
 
-// checkSafe says whether a CHECK passes every row an older build writes: each column it reads is added by the file, and a row the
-// older build inserts holds the columns' defaults, which the database checks against every row when the constraint is validated,
-// or NULL, which passes only an expression that is NULL whenever its columns are.
+// checkSafe is the rule for the files applied before appliedThrough: a CHECK reads only columns the file adds, and each has a
+// default or the CHECK is NULL whenever they are.
 func (fc *fileCheck) checkSafe(key string, expr *pg.Node, inline string) bool {
 	if expr == nil {
 		return false
@@ -106,35 +100,14 @@ func (fc *fileCheck) checkSafe(key string, expr *pg.Node, inline string) bool {
 		cols = append(cols, inline)
 	}
 	defaulted := true
-	row := map[string]*pg.Node{}
 	for _, c := range cols {
 		info, ok := fc.added[key+"."+c]
 		if !ok {
 			return false
 		}
 		defaulted = defaulted && info.hasDefault
-		row[c] = info.def
 	}
-	if len(cols) == 0 {
-		return false
-	}
-	if !fc.strict() {
-		return defaulted || nullOnNull(expr)
-	}
-	if allNullable(key, cols, fc.added) && nullOnNull(expr) {
-		return true
-	}
-	return passes(expr, row)
-}
-
-// allNullable says whether every column is added by the file, nullable and without a default: the older build leaves it NULL.
-func allNullable(key string, cols []string, added map[string]colInfo) bool {
-	for _, c := range cols {
-		if info, ok := added[key+"."+c]; !ok || info.notNull || info.hasDefault {
-			return false
-		}
-	}
-	return true
+	return len(cols) > 0 && (defaulted || nullOnNull(expr))
 }
 
 // orInline is cols, or the column a constraint written inline in its definition is on.
@@ -145,7 +118,8 @@ func orInline(cols []string, inline string) []string {
 	return cols
 }
 
-// uniqueIndex judges a unique index built on a table an earlier file made.
+// uniqueIndex judges a unique index built on a table an earlier file made, or a new partition of one: a tightening, except in the
+// files applied before appliedThrough, which kept the rule they were written against.
 func (fc *fileCheck) uniqueIndex(raw *pg.RawStmt, key string, s *pg.IndexStmt) {
 	added := fc.added
 	if !fc.strict() && !fc.m.Transactional {
@@ -161,7 +135,7 @@ func (fc *fileCheck) uniqueIndex(raw *pg.RawStmt, key string, s *pg.IndexStmt) {
 		}
 		cols = append(cols, e.Name)
 	}
-	if !expression && !s.NullsNotDistinct && distinctKey(key, cols, added) && (!fc.strict() || fc.m.Transactional) {
+	if !fc.strict() && !expression && !s.NullsNotDistinct && distinctKey(key, cols, added) {
 		fc.addsInRemoving(raw, "a unique index an older build's rows cannot meet")
 		return
 	}
@@ -212,16 +186,22 @@ func (fc *fileCheck) columnDefault(raw *pg.RawStmt, key string, cmd *pg.AlterTab
 		return
 	}
 	fc.defaultExpr(raw, cmd.Name, cmd.Def, false)
-	if info, ok := fc.added[key+"."+cmd.Name]; ok {
-		info.hasDefault, info.def = true, cmd.Def
-		fc.added[key+"."+cmd.Name] = info
-	}
 	if fc.contract {
 		fc.addsInRemoving(raw, "a default")
 		return
 	}
-	if _, ok := fc.added[key+"."+cmd.Name]; !ok && !fc.fresh[key] {
+	info, added := fc.added[key+"."+cmd.Name]
+	switch {
+	case !added && !fc.fresh[key]:
 		fc.add(RuleChangeDefault, raw, "%s.%s is a column an older build writes: a new default changes what its inserts store. Add a new column with the default instead", key, cmd.Name)
+	case added && fc.strict() && info.hasDefault:
+		fc.add(RuleChangeDefault, raw, "the default of %s.%s was set in this file already: a default once set is not changed in an expanding file", key, cmd.Name)
+	case added && fc.strict():
+		fc.typedDefault(raw, key, cmd.Name, info.typ, cmd.Def)
+	}
+	if added {
+		info.hasDefault = true
+		fc.added[key+"."+cmd.Name] = info
 	}
 }
 
@@ -302,18 +282,28 @@ func (fc *fileCheck) removingDone() {
 	}
 }
 
-// addedColumn records a column a file adds, and judges the constraints written with it as constraints added to the table.
+// addedColumn records a column a file adds, and judges the constraints written with it as constraints added to the table. On a
+// table an older build writes, the column is nullable and its default is one typedDefault accepts.
 func (fc *fileCheck) addedColumn(raw *pg.RawStmt, key string, def *pg.ColumnDef, fresh bool) {
-	info := colInfo{notNull: def.IsNotNull}
+	info := colInfo{notNull: def.IsNotNull, typ: columnType(def.TypeName)}
+	var dflt *pg.Node
 	for _, c := range def.Constraints {
 		switch c.GetConstraint().Contype {
 		case pg.ConstrType_CONSTR_NOTNULL:
 			info.notNull = true
 		case pg.ConstrType_CONSTR_DEFAULT:
-			info.hasDefault, info.def = true, c.GetConstraint().RawExpr
+			info.hasDefault, dflt = true, c.GetConstraint().RawExpr
 		}
 	}
 	fc.added[key+"."+def.Colname] = info
+	if fc.strict() && fc.protected(key) {
+		if info.notNull {
+			fc.tightening(raw, "%s.%s is added NOT NULL to a table an older build writes, which does not write it: add it nullable", key, def.Colname)
+		}
+		if dflt != nil {
+			fc.typedDefault(raw, key, def.Colname, info.typ, dflt)
+		}
+	}
 	for _, c := range def.Constraints {
 		con := c.GetConstraint()
 		switch con.GetContype() {
@@ -322,3 +312,6 @@ func (fc *fileCheck) addedColumn(raw *pg.RawStmt, key string, def *pg.ColumnDef,
 		}
 	}
 }
+
+// protected says whether an older build writes the table: an earlier file made it, or it is a partition this file made of one.
+func (fc *fileCheck) protected(key string) bool { return fc.existing(key) || fc.attached[key] }

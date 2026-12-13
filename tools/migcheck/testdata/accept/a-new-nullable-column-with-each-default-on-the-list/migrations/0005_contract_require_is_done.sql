@@ -1,0 +1,1 @@
+ALTER TABLE probe.things ALTER COLUMN is_done SET NOT NULL;

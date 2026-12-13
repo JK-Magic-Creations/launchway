@@ -1,0 +1,1 @@
+ALTER TABLE probe.things ADD COLUMN x float4 DEFAULT 16777217;

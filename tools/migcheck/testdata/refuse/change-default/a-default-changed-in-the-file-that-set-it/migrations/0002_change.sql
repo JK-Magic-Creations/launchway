@@ -1,0 +1,3 @@
+ALTER TABLE probe.things ADD COLUMN size int4 DEFAULT 1;
+
+ALTER TABLE probe.things ALTER COLUMN size SET DEFAULT 2;

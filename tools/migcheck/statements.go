@@ -74,7 +74,10 @@ type fileCheck struct {
 	st          *state
 	fresh       map[string]bool // tables this file creates: empty, so anything done to them is cheap
 	partitioned map[string]bool // partitioned tables this file creates: the only parents a partition may have
-	contract    bool
+	// attached are the partitions this file makes of a partitioned table an earlier file made: the older build writes them
+	// through it, so they are judged as it is.
+	attached map[string]bool
+	contract bool
 	// added are the columns, as schema.table.column, this file adds to tables an earlier file made.
 	added map[string]colInfo
 	// removes counts what a removing file removes or tightens.
@@ -95,7 +98,7 @@ func CheckStatements(files []data.Migration, rules Rules) []Finding {
 		}
 		st := states[m.Source]
 		fc := &fileCheck{m: m, where: m.Source + "/" + m.File(), sql: m.SQL, schema: m.Source, rules: rules, st: st,
-			fresh: map[string]bool{}, partitioned: map[string]bool{}, added: map[string]colInfo{}, functions: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
+			fresh: map[string]bool{}, partitioned: map[string]bool{}, attached: map[string]bool{}, added: map[string]colInfo{}, functions: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
 		out = append(out, fc.run()...)
 		for t := range fc.fresh {
 			st.tables[t] = true
@@ -137,6 +140,7 @@ func (fc *fileCheck) run() []Finding {
 	for _, raw := range tree.Stmts {
 		fc.statement(raw)
 	}
+	fc.foreignKeys(tree)
 	fc.removingDone()
 	return fc.out
 }
@@ -315,6 +319,12 @@ func (fc *fileCheck) partition(raw *pg.RawStmt, key string, s *pg.CreateStmt) {
 		parent := parentKey(s.InhRelations[0])
 		if !fc.partitioned[parent] && !fc.st.partitioned[parent] {
 			fc.add(RulePartition, raw, "a partition is made of a partitioned table of this source, and %s is not one", parent)
+		}
+		if fc.strict() && fc.existing(parent) {
+			fc.attached[key] = true
+			if len(s.TableElts) > 0 {
+				fc.tightening(raw, "%s is a new partition of %s, which an older build writes through: it takes its columns and constraints from it, and adds none", key, parent)
+			}
 		}
 		if s.Partbound != nil {
 			fc.own(raw, s.InhRelations[0].GetRangeVar())
@@ -499,10 +509,7 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 		}
 		fc.addColumn(raw, key, cmd.Def.GetColumnDef(), !fresh && fc.existing(key))
 	case pg.AlterTableType_AT_SetNotNull:
-		fc.removal()
-		if !fresh && !fc.st.validated[key+"."+cmd.Name] {
-			fc.add(RuleSetNotNull, raw, "SET NOT NULL on %s.%s scans the table under a lock: first ADD CONSTRAINT ... CHECK (%s IS NOT NULL) NOT VALID, then VALIDATE CONSTRAINT in a later file, then SET NOT NULL", key, cmd.Name, cmd.Name)
-		}
+		fc.setNotNull(raw, key, cmd.Name, fresh)
 	case pg.AlterTableType_AT_DropNotNull:
 	case pg.AlterTableType_AT_ColumnDefault:
 		fc.columnDefault(raw, key, cmd)
@@ -514,6 +521,16 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 		}
 	default:
 		fc.add(RuleAlterAction, raw, "this change to a table is not one a migration makes (row-level security comes from kernel.wall, partitions are made with their parent, owners, schemas, storage and triggers are not a migration's to change)")
+	}
+}
+
+// setNotNull reads SET NOT NULL: a tightening on a table an older build writes, and only after a validated proof on one with rows.
+func (fc *fileCheck) setNotNull(raw *pg.RawStmt, key, col string, fresh bool) {
+	if !fc.removal() && fc.strict() && fc.protected(key) {
+		fc.tightening(raw, "SET NOT NULL on %s.%s refuses the older build's writes that leave it NULL: no constraint is added to such a table in an expanding file", key, col)
+	}
+	if !fresh && !fc.st.validated[key+"."+col] {
+		fc.add(RuleSetNotNull, raw, "SET NOT NULL on %s.%s scans the table under a lock: first ADD CONSTRAINT ... CHECK (%s IS NOT NULL) NOT VALID, then VALIDATE CONSTRAINT in a later file, then SET NOT NULL", key, col, col)
 	}
 }
 
@@ -570,7 +587,7 @@ func (fc *fileCheck) index(raw *pg.RawStmt, s *pg.IndexStmt) {
 	if fc.existing(key) && !s.Concurrent {
 		fc.add(RuleIndexConcurrently, raw, "an index built on %s, which has rows, blocks its writes: build it CONCURRENTLY in a .notx.sql file", key)
 	}
-	if s.Unique && fc.existing(key) {
+	if s.Unique && fc.protected(key) {
 		fc.uniqueIndex(raw, key, s)
 		return
 	}

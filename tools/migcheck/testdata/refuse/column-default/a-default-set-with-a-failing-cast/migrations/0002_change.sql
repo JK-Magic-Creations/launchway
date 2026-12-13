@@ -1,0 +1,3 @@
+ALTER TABLE probe.things ADD COLUMN n int4;
+
+ALTER TABLE probe.things ALTER COLUMN n SET DEFAULT 40000::int2;
