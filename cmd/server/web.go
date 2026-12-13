@@ -65,9 +65,6 @@ func requiredDirectives() []string {
 	return []string{"default-src", "script-src", "style-src", "connect-src", "frame-ancestors", "base-uri", "object-src"}
 }
 
-// cacheKeys are the caching rules the file names: the page, the hashed assets, and every other file.
-func cacheKeys() []string { return []string{"index.html", "assets/", "other"} }
-
 // loadPolicy reads and checks the headers file.
 func loadPolicy(file string) (*webPolicy, error) {
 	text, err := os.ReadFile(filepath.Clean(file))
@@ -154,26 +151,51 @@ func (p *webPolicy) validatePolicy() error {
 
 // validateHeaders refuses a header that cannot be sent as written, one that would replace the policy, and headers without nosniff.
 func (p *webPolicy) validateHeaders() error {
+	want := requiredHeaders()
 	for name, value := range p.headers {
-		if !validToken(name) || strings.ContainsAny(value, "\r\n\x00") || http.CanonicalHeaderKey(name) == "Content-Security-Policy" {
+		if !validToken(name) || strings.ContainsAny(value, "\r\n\x00") {
 			return fmt.Errorf("the header %q cannot be sent as written", name)
 		}
+		if w, ok := want[http.CanonicalHeaderKey(name)]; !ok || w != value || name != http.CanonicalHeaderKey(name) {
+			return fmt.Errorf("the header %s: %q is not one the server sends with the application, or not its value", name, value)
+		}
 	}
-	if p.headers["X-Content-Type-Options"] != "nosniff" {
-		return errors.New("the headers do not hold X-Content-Type-Options: nosniff")
+	if len(p.headers) != len(want) {
+		return fmt.Errorf("the headers are exactly %d: %v", len(want), want)
 	}
 	return nil
 }
 
-// validateCache refuses caching rules other than exactly the three the server applies.
+// requiredHeaders are the headers the server sends with every file of the application, besides the policy, and their values. The
+// file must hold exactly these: one that drops, weakens or adds a header refuses the start, so that what is served is what the
+// web gates checked.
+func requiredHeaders() map[string]string {
+	return map[string]string{
+		"X-Content-Type-Options":       "nosniff",
+		"Referrer-Policy":              "no-referrer",
+		"X-Frame-Options":              "DENY",
+		"Cross-Origin-Opener-Policy":   "same-origin",
+		"Cross-Origin-Resource-Policy": "same-origin",
+		"Permissions-Policy":           "camera=(), microphone=(), geolocation=(), payment=(), usb=(), publickey-credentials-get=(self), publickey-credentials-create=(self)",
+		"Strict-Transport-Security":    "max-age=31536000; includeSubDomains",
+	}
+}
+
+// requiredCache are the caching rules: the page is never stored, a hashed asset is kept for good, any other file is asked again.
+func requiredCache() map[string]string {
+	return map[string]string{"index.html": "no-store", "assets/": "public, max-age=31536000, immutable", "other": "no-cache"}
+}
+
+// validateCache refuses caching rules other than exactly the three the server applies, with their values.
 func (p *webPolicy) validateCache() error {
-	for _, k := range cacheKeys() {
-		if v := p.cache[k]; v == "" || strings.ContainsAny(v, "\r\n\x00") {
-			return fmt.Errorf("the caching rule %q is missing", k)
+	want := requiredCache()
+	for k, v := range p.cache {
+		if want[k] != v {
+			return fmt.Errorf("the caching rule %q: %q is not %q", k, v, want[k])
 		}
 	}
-	if len(p.cache) != len(cacheKeys()) {
-		return fmt.Errorf("the caching rules are exactly %v", cacheKeys())
+	if len(p.cache) != len(want) {
+		return fmt.Errorf("the caching rules are exactly %v", want)
 	}
 	return nil
 }

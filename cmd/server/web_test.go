@@ -302,6 +302,15 @@ func TestAHeadersFileThatLoosensThePolicyIsRefused(t *testing.T) {
 		"no rule for assets":   func(p *policyFile) { delete(p.Cache, "assets/") },
 		"an unknown key":       func(p *policyFile) { p.Extra = &yes },
 		"an unknown cache key": func(p *policyFile) { p.Cache["x"] = "no-store" },
+		"no HSTS":              func(p *policyFile) { delete(p.Headers, "Strict-Transport-Security") },
+		"framing allowed":      func(p *policyFile) { p.Headers["X-Frame-Options"] = "SAMEORIGIN" },
+		"an added header":      func(p *policyFile) { p.Headers["Access-Control-Allow-Origin"] = "*" },
+		"a header in lower case": func(p *policyFile) {
+			delete(p.Headers, "Referrer-Policy")
+			p.Headers["referrer-policy"] = "no-referrer"
+		},
+		"a page kept":        func(p *policyFile) { p.Cache["index.html"] = "public, max-age=600" },
+		"assets asked again": func(p *policyFile) { p.Cache["assets/"] = "no-cache" },
 	}
 	for name, change := range cases {
 		var p policyFile
