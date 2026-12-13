@@ -91,6 +91,8 @@ paths:
       x-launchway-concurrency: none
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, conflict, already_exists, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -178,6 +180,7 @@ paths:
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
       parameters:
         - $ref: "#/components/parameters/OrganizationID"
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -225,6 +228,7 @@ paths:
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
       parameters:
         - $ref: "#/components/parameters/OrganizationID"
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -272,6 +276,7 @@ paths:
       x-launchway-error-codes: [forbidden, not_found, conflict, deletion_refused, step_up_required]
       parameters:
         - $ref: "#/components/parameters/OrganizationID"
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -360,6 +365,7 @@ paths:
       x-launchway-error-codes: [forbidden, not_found, has_members, step_up_required]
       parameters:
         - $ref: "#/components/parameters/OrganizationID"
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -404,6 +410,7 @@ paths:
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
       parameters:
         - $ref: "#/components/parameters/OrganizationID"
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:

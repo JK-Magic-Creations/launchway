@@ -94,6 +94,9 @@ func (s *served) do(method, path string, body any) answer {
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")
 	}
+	if method != "GET" {
+		r.Header.Set("X-Launchway-CSRF", "1")
+	}
 	rec := httptest.NewRecorder()
 	s.srv.ServeHTTP(rec, r)
 	res := rec.Result()

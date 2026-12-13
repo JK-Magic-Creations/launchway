@@ -847,6 +847,8 @@ paths:
       x-launchway-concurrency: none
       x-launchway-sets-cookies: [__Host-lw_session]
       x-launchway-error-codes: [forbidden]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -942,6 +944,7 @@ paths:
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
         - $ref: "#/components/parameters/Session"
+        - $ref: "#/components/parameters/CSRF"
       responses:
         "204":
           description: "The session ended."
@@ -966,6 +969,8 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [forbidden]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -1009,6 +1014,8 @@ paths:
       x-launchway-concurrency: none
       x-launchway-sets-cookies: [__Host-lw_session]
       x-launchway-error-codes: [forbidden]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -1077,6 +1084,8 @@ paths:
       x-launchway-concurrency: none
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -1123,6 +1132,8 @@ paths:
       x-launchway-concurrency: none
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, conflict, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -1163,6 +1174,7 @@ paths:
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
       parameters:
         - $ref: "#/components/parameters/Passkey"
+        - $ref: "#/components/parameters/CSRF"
       responses:
         "204":
           description: "The passkey is removed."
@@ -1249,6 +1261,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/Member"
+        - $ref: "#/components/parameters/CSRFWithSession"
       requestBody:
         required: true
         content:

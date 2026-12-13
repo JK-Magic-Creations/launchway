@@ -263,6 +263,8 @@ paths:
       operationId: finishMemberPasskey
       summary: Finish registering another passkey of the member
       description: Verifies the registration of the ceremony the caller's session started and stores the passkey. It needs a passkey assertion of the last five minutes.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -307,6 +309,8 @@ paths:
       operationId: startMemberPasskey
       summary: Start registering another passkey of the member
       description: Starts the registration of another passkey of the caller's person, bound to the caller's session. It needs a passkey assertion of the last five minutes.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -371,6 +375,7 @@ paths:
       description: Removes a passkey of the caller's person, never the last one. It needs a passkey assertion of the last five minutes.
       parameters:
         - $ref: '#/components/parameters/Passkey'
+        - $ref: '#/components/parameters/CSRF'
       responses:
         "204":
           description: The passkey is removed.
@@ -547,6 +552,7 @@ paths:
       description: Ends a session of the caller in this Organization, which may be the one it calls from, on every server within two seconds. Any other session is not found.
       parameters:
         - $ref: '#/components/parameters/Session'
+        - $ref: '#/components/parameters/CSRF'
       responses:
         "204":
           description: The session ended.
@@ -664,6 +670,8 @@ paths:
       operationId: signOutMember
       summary: Sign a member out
       description: Ends the caller's session on every server within two seconds and clears its cookie.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -697,6 +705,8 @@ paths:
       operationId: finishMemberStepUp
       summary: Finish proving who the member is again
       description: Verifies the passkey's answer for the step-up the caller's session started, ends that session and starts a new one whose proof is now; the cookie is replaced.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -740,6 +750,8 @@ paths:
       operationId: startMemberStepUp
       summary: Start proving who the member is again
       description: Starts a passkey assertion bound to the caller's session, which an operation marked as needing a recent passkey asks for.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -1490,6 +1502,8 @@ paths:
       operationId: createOrganization
       summary: Create an Organization
       description: 'Creates an Organization with its slug, its display name and its keys, and returns the link of its first Owner''s invitation, once: it is never kept and cannot be shown again (issue another instead). The key makes a retry safe for a day: the same key and slug return the same Organization and a new link (the earlier one stops working). It needs a passkey assertion of the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -1628,6 +1642,7 @@ paths:
       description: 'Begins the deletion of an Organization: it stops being served at once, every session of its members ends, and the sweep then destroys its keys and removes what it kept. A part that refuses is answered deletion_refused and nothing changes. There is no undo. It needs a passkey assertion of the last five minutes.'
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -1683,6 +1698,7 @@ paths:
       description: Voids the first Owner's invitation and issues a new one, while the Organization has no member, and returns its link once. The Organization's ledger says so. It needs a passkey assertion of the last five minutes.
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -1732,6 +1748,7 @@ paths:
       description: 'Returns the member ids of the Organization''s Owners and nothing else about its members: what the host needs to issue a recovery code for an Owner who lost every passkey. The installation''s trail and the Organization''s ledger both say an operator was shown them. It needs a passkey assertion of the last five minutes.'
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -1781,6 +1798,7 @@ paths:
       description: Makes a suspended Organization active again, for a reason of the list. The Organization's ledger says so. It needs a passkey assertion of the last five minutes.
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -1833,6 +1851,7 @@ paths:
       description: 'Suspends an Organization for a reason of the list: it can be read and not changed, and its members can still sign in and out. The Organization''s ledger says so. It needs a passkey assertion of the last five minutes.'
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
+        - $ref: '#/components/parameters/CSRF'
       requestBody:
         required: true
         content:
@@ -1990,6 +2009,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/CSRFWithSession'
       requestBody:
         required: true
         content:
