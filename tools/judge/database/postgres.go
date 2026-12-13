@@ -3,13 +3,14 @@ package database
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/sandbox"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/toolchain"
 )
 
 // Login is the server's superuser, the login every gate of the run uses.
@@ -28,8 +30,8 @@ const Login = "judge"
 var ErrUnavailable = errors.New("the judge runs the pinned PostgreSQL server as a process of its own, from the files of " +
 	"the pinned image: give their directory with -postgres; the pipeline image must contain them")
 
-// ErrVersion is a server whose programs are not the pinned release.
-var ErrVersion = errors.New("the PostgreSQL programs are not the pinned release")
+// ErrVersion is a server whose files are not those of the pinned image, or whose programs are not the pinned release.
+var ErrVersion = errors.New("the PostgreSQL files are not those of the pinned image")
 
 // ErrStart is a server that did not start.
 var ErrStart = errors.New("the run's database server did not start")
@@ -51,8 +53,8 @@ type Postgres struct {
 	Sandbox sandbox.Sandbox
 	// Root is the pinned image's root file system; its programs are in usr/local/bin.
 	Root string
-	// Pin is the release the judged revision pins, read from Git; the programs must report it.
-	Pin string
+	// Pin is the judged tree's pin, read from Git: the files must have its hash, and the programs report its release.
+	Pin Pin
 	// uid is the id of the image's postgres user, which the server's programs run as (they refuse an unknown user).
 	uid int
 }
@@ -79,13 +81,67 @@ func user(root string) (int, error) {
 	return 0, errors.New("the image has no postgres user")
 }
 
-// PinFrom reads the pinned release from the pipeline file: the version of the postgres image of its test service.
-func PinFrom(pipeline []byte) (string, error) {
-	m := regexp.MustCompile(`postgres:([0-9]+(?:\.[0-9]+)*)-`).FindSubmatch(pipeline)
-	if m == nil {
-		return "", errors.New("the pipeline file names no postgres image with a release")
+// Pin is one line of the pin file: the server's release, the platform, the image the pipeline's test service runs (by
+// digest), and the hash of that image's files as the server's sandbox sees them (FilesHash).
+type Pin struct {
+	Release  string
+	Platform string
+	Image    string
+	Files    string
+}
+
+// PinFile is the file of the judged tree that pins the run's database server.
+const PinFile = "tools/postgres.pins"
+
+// ErrNoPin is a pin file with no line for the platform, or a line that is not of the pin's form.
+var ErrNoPin = errors.New(PinFile + " pins no PostgreSQL server for this platform")
+
+// PinFor reads the line of the pin file for the platform ("linux/amd64"); lines that start with # are comments.
+func PinFor(pins []byte, platform string) (Pin, error) {
+	for line := range strings.Lines(string(pins)) {
+		f := strings.Fields(line)
+		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		if len(f) != 4 || !strings.Contains(f[2], "@sha256:") || len(f[3]) != 64 {
+			return Pin{}, fmt.Errorf("%w: the line %q is not: release platform image@sha256:digest files-hash", ErrNoPin, strings.TrimSpace(line))
+		}
+		if f[1] == platform {
+			return Pin{Release: f[0], Platform: f[1], Image: f[2], Files: f[3]}, nil
+		}
 	}
-	return string(m[1]), nil
+	return Pin{}, fmt.Errorf("%w (%s)", ErrNoPin, platform)
+}
+
+// FilesHash is the hash of what a sandbox whose System is root sees of it: for each system directory, its tree hash
+// (the content of every file and the target of every link, as the toolchain pin is computed), or the target of a
+// link in its place. Modes and owners are not part of it.
+func FilesHash(root string) (string, error) {
+	var lines []string
+	for _, d := range sandbox.SystemDirs() {
+		p := filepath.Join(root, d)
+		info, err := os.Lstat(p)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
+			return "", err
+		case info.Mode()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(p)
+			if err != nil {
+				return "", err
+			}
+			lines = append(lines, d+" -> "+target)
+		case info.IsDir():
+			sum, err := toolchain.TreeHash(p)
+			if err != nil {
+				return "", err
+			}
+			lines = append(lines, d+" "+sum)
+		}
+	}
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(sum[:]), nil
 }
 
 func (p Postgres) spec(program string, args []string, mounts []sandbox.Mount, timeout time.Duration) sandbox.Spec {
@@ -93,7 +149,8 @@ func (p Postgres) spec(program string, args []string, mounts []sandbox.Mount, ti
 		Env: []string{"PATH=/usr/local/bin:/usr/bin:/bin", "LC_ALL=C", "HOME=" + dataIn}}
 }
 
-// Check runs the server's programs once and requires the pinned release.
+// Check requires the files of the pinned image (their hash) and runs the server's programs once to require the pinned
+// release.
 func (p Postgres) Check(ctx context.Context) error {
 	if _, err := os.Stat(filepath.Join(p.Root, programs, "postgres")); p.Root == "" || err != nil {
 		return errors.Join(ErrUnavailable, err)
@@ -103,13 +160,20 @@ func (p Postgres) Check(ctx context.Context) error {
 		return errors.Join(ErrUnavailable, err)
 	}
 	p.uid = uid
+	sum, err := FilesHash(p.Root)
+	if err != nil {
+		return errors.Join(ErrUnavailable, err)
+	}
+	if sum != p.Pin.Files {
+		return fmt.Errorf("%w: the files under %s hash to %s, the pin of %s to %s", ErrVersion, p.Root, sum, p.Pin.Image, p.Pin.Files)
+	}
 	res, err := p.Sandbox.Run(ctx, p.spec("postgres", []string{"--version"}, nil, setupTimeout))
 	if err != nil {
 		return errors.Join(ErrUnavailable, err)
 	}
 	got := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(res.Stdout)), "postgres (PostgreSQL)"))
-	if res.ExitCode != 0 || got != p.Pin {
-		return fmt.Errorf("%w: they report %q, the pin is %s", ErrVersion, strings.TrimSpace(string(res.Stdout)), p.Pin)
+	if res.ExitCode != 0 || got != p.Pin.Release {
+		return fmt.Errorf("%w: they report %q, the pin is %s", ErrVersion, strings.TrimSpace(string(res.Stdout)), p.Pin.Release)
 	}
 	return nil
 }

@@ -6,10 +6,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/database"
@@ -20,8 +22,29 @@ import (
 // tests give the judge. They fail, never skip, where it is not set.
 const postgresRootVar = "LAUNCHWAY_JUDGE_POSTGRES"
 
-// pinned is the release the repository pins, which the image's programs must report.
-const pinned = "17.12"
+// pins is this repository's pin file, which the fixtures carry.
+func pins(t *testing.T) string {
+	t.Helper()
+	r, err := os.OpenRoot(testlib.Root(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := r.ReadFile(database.PinFile)
+	if err = errors.Join(err, r.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// pinned is this repository's pin of the server, for this machine.
+func pinned(t *testing.T) database.Pin {
+	t.Helper()
+	pin, err := database.PinFor([]byte(pins(t)), runtime.GOOS+"/"+runtime.GOARCH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pin
+}
 
 func postgresRoot(t *testing.T) string {
 	t.Helper()
@@ -57,7 +80,7 @@ func login(t *testing.T, root, socket, password string) bool {
 // with the run's password and with no other, and its stop ends it and removes its files.
 func TestDatabaseServerProcess(t *testing.T) {
 	root := postgresRoot(t)
-	p := database.Postgres{Sandbox: realBwrap(t), Root: root, Pin: pinned}
+	p := database.Postgres{Sandbox: realBwrap(t), Root: root, Pin: pinned(t)}
 	dir := filepath.Join(t.TempDir(), "db")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -90,11 +113,17 @@ func TestDatabaseServerProcess(t *testing.T) {
 	}
 }
 
-// A server of another release than the pin is refused before it starts.
+// A server whose files are not those the pin hashes, or whose programs report another release, is refused before it
+// starts.
 func TestDatabaseServerOfAnotherRelease(t *testing.T) {
-	p := database.Postgres{Sandbox: realBwrap(t), Root: postgresRoot(t), Pin: "16.0"}
-	if _, _, err := p.Start(t.Context(), t.TempDir(), "/judge/db"); !errors.Is(err, database.ErrVersion) {
-		t.Fatalf("got %v", err)
+	release, files := pinned(t), pinned(t)
+	release.Release = "16.0"
+	files.Files = strings.Repeat("0", 64)
+	for _, pin := range []database.Pin{release, files} {
+		p := database.Postgres{Sandbox: realBwrap(t), Root: postgresRoot(t), Pin: pin}
+		if _, _, err := p.Start(t.Context(), t.TempDir(), "/judge/db"); !errors.Is(err, database.ErrVersion) {
+			t.Fatalf("%+v: got %v", pin, err)
+		}
 	}
 }
 
@@ -121,7 +150,7 @@ func TestJudgeKilledLeavesNoServer(t *testing.T) {
 		}
 	}
 	repo := lite(t, map[string]*string{"scripts/ci/test-postgres.sh": text("echo a laptop's server\n"),
-		".launchway/pipeline.yaml": text("image: docker.io/library/postgres:" + pinned + "-alpine3.23\n")})
+		database.PinFile: text(pins(t))})
 	// The check of the change says it runs, then waits for ever: the judge is killed while its server is up.
 	change(t, repo, map[string]string{"app-check.sh": "echo up > /judge/proxy/ready\ncat /judge/proxy/hold\n"})
 	fifos, err := os.OpenRoot(proxy)

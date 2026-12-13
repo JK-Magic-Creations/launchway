@@ -43,7 +43,7 @@ func judgeWith(t *testing.T, repo, cache string) (int, string, []sandbox.Spec) {
 		Archives: filepath.Join(caches, "launchway-judge", "toolchain-dl"), Bwrap: "bwrap"}
 	d := deps{stopCtx: t.Context(), sandbox: func(_ context.Context, scratch string) (sandbox.Sandbox, error) {
 		return recorder{hostSandbox: hostSandbox{scratch: scratch}, mu: &sync.Mutex{}, specs: &specs}, nil
-	}, database: func(sandbox.Sandbox, string) database.Starter { return nil }}
+	}, database: func(sandbox.Sandbox, database.Pin) database.Starter { return nil }}
 	var out bytes.Buffer
 	status := judge(t.Context(), c, d, newOutput(&out, &out))
 	return status, out.String(), specs

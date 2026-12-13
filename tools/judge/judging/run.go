@@ -43,6 +43,8 @@ type Config struct {
 	GoRoot, Archives string
 	// Proxy is the user's module download cache, which the gates read as a module proxy; "" for none.
 	Proxy string
+	// NetworkEnv is the proxy and certificate variables (gate.NetworkVars) of the steps that have the network.
+	NetworkEnv []string
 	// Bwrap is the sandbox program.
 	Bwrap string
 	// Postgres is the root file system of the pinned PostgreSQL image, whose programs run each run's database
@@ -58,7 +60,7 @@ func Judge(ctx, stop context.Context, c Config, stdout, stderr io.Writer) int {
 		sandbox: func(ctx context.Context, scratch string) (sandbox.Sandbox, error) {
 			return sandbox.Probe(ctx, c.Bwrap, scratch)
 		},
-		database: func(sb sandbox.Sandbox, pin string) database.Starter {
+		database: func(sb sandbox.Sandbox, pin database.Pin) database.Starter {
 			return database.Postgres{Sandbox: sb, Root: c.Postgres, Pin: pin}
 		},
 		stopCtx: stop,

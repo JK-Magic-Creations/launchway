@@ -18,7 +18,7 @@ import (
 type deps struct {
 	sandbox func(ctx context.Context, scratch string) (sandbox.Sandbox, error)
 	// database is the starter of a run's server, given the judge's sandbox and the release the run's tree pins.
-	database func(sb sandbox.Sandbox, pin string) database.Starter
+	database func(sb sandbox.Sandbox, pin database.Pin) database.Starter
 	// stopCtx is the context a database server is stopped with: one that a judge being stopped has not ended.
 	stopCtx context.Context
 }

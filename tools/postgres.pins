@@ -1,0 +1,6 @@
+# The PostgreSQL server the judge starts for each run that has database tests: release, os/arch, the image the pipeline's test
+# service runs (by digest, the same as .launchway/pipeline.yaml names), and the hash of that image's files as the server's sandbox
+# sees them (the tree hash of each system directory, as the toolchain pin is computed; tools/judge/database FilesHash). The judge
+# reads this file from the tree it judges, through Git, and starts a server only on files with this hash. A new release, or a new
+# platform, is a new line in a change the owner approves, with the image of the pipeline.
+17.12 linux/amd64 docker.io/library/postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5 47ac0c9d38b7f81768c9459b706619ae6969ef39009a1b71640ff607778528e8

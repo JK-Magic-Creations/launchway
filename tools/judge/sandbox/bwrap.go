@@ -37,9 +37,9 @@ const probeTimeout = time.Minute
 
 func versionLine() *regexp.Regexp { return regexp.MustCompile(`^bubblewrap (\d+)\.(\d+)`) }
 
-// systemDirs are the host directories every sandbox sees, read-only: the programs and libraries, and the system's
-// configuration (name resolution, certificates, users).
-func systemDirs() []string {
+// SystemDirs are the host directories every sandbox sees, read-only (or a Spec's System sees in their place): the
+// programs and libraries, and the system's configuration (name resolution, certificates, users).
+func SystemDirs() []string {
 	return []string{"/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64", "/lib32", "/libx32", "/opt"}
 }
 
@@ -183,7 +183,7 @@ func Args(spec Spec) ([]string, error) {
 // usr/bin) the same links.
 func systemArgs(root string) []string {
 	var args []string
-	for _, d := range systemDirs() {
+	for _, d := range SystemDirs() {
 		host := filepath.Join(root, d)
 		if root == "" {
 			host = d

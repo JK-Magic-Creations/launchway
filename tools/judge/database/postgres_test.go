@@ -85,11 +85,22 @@ func root(t *testing.T, passwdFile string) string {
 
 const users = "root:x:0:0::/root:/bin/sh\npostgres:x:70:70::/var/lib/postgresql:/bin/sh\n"
 
+// pinOf is a pin of release for the files of root as they are now.
+func pinOf(t *testing.T, root, release string) database.Pin {
+	t.Helper()
+	sum, err := database.FilesHash(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return database.Pin{Release: release, Platform: "linux/amd64", Image: "postgres@sha256:x", Files: sum}
+}
+
 // A server starts as the image's postgres user, on its own files, with no network, a socket only, scram
 // authentication and a fresh 256-bit password that the URL carries; its stop ends it, and the password file is gone.
 func TestAServerIsTheRunsOwn(t *testing.T) {
 	f := good()
-	p := database.Postgres{Sandbox: f, Root: root(t, users), Pin: "17.12"}
+	r := root(t, users)
+	p := database.Postgres{Sandbox: f, Root: r, Pin: pinOf(t, r, "17.12")}
 	dir := t.TempDir()
 	srv, stop, err := p.Start(t.Context(), dir, "/judge/db")
 	if err != nil {
@@ -143,19 +154,31 @@ func checkSpecs(t *testing.T, f *fake, system string) {
 	}
 }
 
-// A machine without the pinned server's files, or with another release, or an image with no postgres user, is
-// refused before anything runs; a pin that names another release is never accepted.
+// A machine without the pinned server's files, or with files other than the pinned image's, or another release, or an
+// image with no postgres user, is refused before anything runs.
 func TestTheServerMustBeThePinnedRelease(t *testing.T) {
 	cases := map[string]struct {
 		p    func(f *fake) database.Postgres
 		want error
 	}{
-		"no files": {func(f *fake) database.Postgres { return database.Postgres{Sandbox: f, Pin: "17.12"} }, database.ErrUnavailable},
+		"no files": {func(f *fake) database.Postgres {
+			return database.Postgres{Sandbox: f, Pin: database.Pin{Release: "17.12"}}
+		}, database.ErrUnavailable},
 		"another release": {func(f *fake) database.Postgres {
-			return database.Postgres{Sandbox: f, Root: root(t, users), Pin: "17.13"}
+			r := root(t, users)
+			return database.Postgres{Sandbox: f, Root: r, Pin: pinOf(t, r, "17.13")}
+		}, database.ErrVersion},
+		"files that are not the pinned image's": {func(f *fake) database.Postgres {
+			r := root(t, users)
+			pin := pinOf(t, r, "17.12")
+			if err := os.WriteFile(filepath.Join(r, "usr/local/bin/postgres"), []byte("another\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return database.Postgres{Sandbox: f, Root: r, Pin: pin}
 		}, database.ErrVersion},
 		"no postgres user": {func(f *fake) database.Postgres {
-			return database.Postgres{Sandbox: f, Root: root(t, "root:x:0:0::/root:/bin/sh\n"), Pin: "17.12"}
+			r := root(t, "root:x:0:0::/root:/bin/sh\n")
+			return database.Postgres{Sandbox: f, Root: r, Pin: pinOf(t, r, "17.12")}
 		}, database.ErrUnavailable},
 	}
 	for name, c := range cases {
@@ -178,20 +201,51 @@ func TestAServerThatDoesNotStart(t *testing.T) {
 	for name, set := range cases {
 		f := good()
 		set(f)
-		p := database.Postgres{Sandbox: f, Root: root(t, users), Pin: "17.12"}
+		r := root(t, users)
+		p := database.Postgres{Sandbox: f, Root: r, Pin: pinOf(t, r, "17.12")}
 		if _, _, err := p.Start(t.Context(), t.TempDir(), "/judge/db"); err == nil {
 			t.Errorf("%s: started", name)
 		}
 	}
 }
 
-// The pin is the release of the postgres image the pipeline file names.
-func TestThePinIsThePipelinesImage(t *testing.T) {
-	pin, err := database.PinFrom([]byte("services:\n  test-postgres:\n    image: docker.io/library/postgres:17.12-alpine3.23@sha256:57a8\n"))
-	if err != nil || pin != "17.12" {
-		t.Fatalf("%q %v", pin, err)
+// The pin is the line of the pin file for the platform; a line of another form is refused, not skipped.
+func TestThePinIsTheLineOfThePlatform(t *testing.T) {
+	sum := strings.Repeat("a", 64)
+	pins := "# comment\n17.12 linux/arm64 postgres:17.12@sha256:b " + sum + "\n17.12 linux/amd64 postgres:17.12@sha256:a " + sum + "\n"
+	pin, err := database.PinFor([]byte(pins), "linux/amd64")
+	if err != nil || pin != (database.Pin{Release: "17.12", Platform: "linux/amd64", Image: "postgres:17.12@sha256:a", Files: sum}) {
+		t.Fatalf("%+v %v", pin, err)
 	}
-	if _, err := database.PinFrom([]byte("image: postgres:latest\n")); err == nil {
-		t.Fatal("a pipeline with no release gave a pin")
+	for name, text := range map[string]string{"no line": "# only\n", "another platform": "17.12 linux/s390x postgres@sha256:a " + sum + "\n",
+		"a short line": "17.12 linux/amd64 postgres@sha256:a\n", "no digest": "17.12 linux/amd64 postgres:17.12 " + sum + "\n"} {
+		if _, err := database.PinFor([]byte(text), "linux/amd64"); !errors.Is(err, database.ErrNoPin) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The files hash covers what the sandbox sees: a change under a system directory changes it, a change elsewhere in
+// the image does not.
+func TestTheFilesHashIsWhatTheSandboxSees(t *testing.T) {
+	r := root(t, users)
+	before, err := database.FilesHash(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(filepath.Join(r, "var/lib"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(r, "var/lib/x"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if after, hashErr := database.FilesHash(r); hashErr != nil || after != before {
+		t.Fatalf("a file outside the system directories changed the hash: %v", hashErr)
+	}
+	if err = os.Symlink("usr/bin", filepath.Join(r, "bin")); err != nil {
+		t.Fatal(err)
+	}
+	if after, hashErr := database.FilesHash(r); hashErr != nil || after == before {
+		t.Fatalf("a new link of a system directory left the hash as it was: %v", hashErr)
 	}
 }

@@ -46,7 +46,7 @@ func (j *judgement) runGates(ctx context.Context, s runSpec) (results []gate.Res
 	r := &gate.Runner{
 		Sandbox: j.sb, Tree: j.tree(s.entries), ModFiles: j.tree(j.modFiles()), Work: j.work,
 		Layout: gate.Layout{GoRoot: j.setup.goroot, Tools: j.setup.store, BuildWarm: j.setup.warm, Modules: j.setup.modules,
-			Objects: j.repo.Objects(), Proxy: j.c.Proxy},
+			Objects: j.repo.Objects(), Proxy: j.c.Proxy, NetworkEnv: j.c.NetworkEnv},
 		Env: []string{"JUDGE_COMMIT=" + j.head}, Expected: s.expected, Reference: s.reference, OwnTools: s.own, After: j.after,
 	}
 	if s.reference != "" {
@@ -207,18 +207,19 @@ func databaseEnv(srv database.Server) []string {
 	return []string{"LAUNCHWAY_TEST_POSTGRES=" + srv.URL}
 }
 
-// pipelineFile pins, in its test service's image, the release of the run's database server.
-const pipelineFile = ".launchway/pipeline.yaml"
-
-// databasePin is the PostgreSQL release that the run's tree pins, read from its Git objects.
-func (j *judgement) databasePin(ctx context.Context, entries []export.Entry) (string, error) {
-	i := slices.IndexFunc(entries, func(e export.Entry) bool { return e.Path == pipelineFile })
+// databasePin is the pin of the run's database server, read from the run's tree through its Git objects.
+func (j *judgement) databasePin(ctx context.Context, entries []export.Entry) (database.Pin, error) {
+	i := slices.IndexFunc(entries, func(e export.Entry) bool { return e.Path == database.PinFile })
 	if i < 0 {
-		return "", errors.New("the tree has database tests but no " + pipelineFile + " to pin the server's release")
+		return database.Pin{}, errors.New("the tree has database tests but no " + database.PinFile + " to pin the server")
 	}
 	b, err := j.repo.Blob(ctx, entries[i].Object)
 	if err != nil {
-		return "", err
+		return database.Pin{}, err
 	}
-	return database.PinFrom(b)
+	platform, err := toolchain.Platform()
+	if err != nil {
+		return database.Pin{}, err
+	}
+	return database.PinFor(b, platform)
 }

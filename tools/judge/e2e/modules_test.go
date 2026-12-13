@@ -13,6 +13,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
+	"github.com/jk-magic-creations/launchway-kernel/tools/judge/database"
 )
 
 // proxyWithDep is a module proxy, as files, that holds example.invalid/dep v1.0.0.
@@ -124,22 +125,22 @@ func TestJudgeModuleCache(t *testing.T) {
 }
 
 // Every run of gates that needs a database server gets its own, started by the judge with a password it made; the
-// verdict run and the change's own run never share one. Where the machine cannot start one, or its programs are not
-// the pinned release, the judge fails closed.
+// verdict run and the change's own run never share one. Where the machine cannot start one, or its files or programs
+// are not the pinned image's, the judge fails closed.
 func TestJudgeDatabase(t *testing.T) {
 	j := build(t)
 	root := postgresRoot(t)
-	pipeline := "image: docker.io/library/postgres:" + pinned + "-alpine3.23\n"
-	repo := lite(t, map[string]*string{"scripts/ci/test-postgres.sh": text("echo a laptop's server\n"), ".launchway/pipeline.yaml": &pipeline})
+	pinText := pins(t)
+	repo := lite(t, map[string]*string{"scripts/ci/test-postgres.sh": text("echo a laptop's server\n"), database.PinFile: &pinText})
 	change(t, repo, map[string]string{"docs/note.md": "x\n", "app-check.sh": "echo \"DB=$LAUNCHWAY_TEST_POSTGRES\"\n"})
 	for name, c := range map[string]struct {
 		flags []string
 		want  string
 	}{
 		"no server":       {nil, "give their directory with -postgres"},
-		"another release": {[]string{"-postgres", root}, "not the pinned release"},
+		"another release": {[]string{"-postgres", root}, "not those of the pinned image"},
 	} {
-		other := lite(t, map[string]*string{"scripts/ci/test-postgres.sh": text("x\n"), ".launchway/pipeline.yaml": text(strings.Replace(pipeline, pinned, "16.0", 1))})
+		other := lite(t, map[string]*string{"scripts/ci/test-postgres.sh": text("x\n"), database.PinFile: text(strings.Replace(pinText, pinned(t).Release+" ", "16.0 ", 1))})
 		if name == "no server" {
 			other = repo
 		}
