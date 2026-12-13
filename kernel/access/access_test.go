@@ -666,7 +666,11 @@ func TestTwoRemovalsAtOnceLeaveAPasskey(t *testing.T) {
 		t.Fatalf("%d %s", list.status, list.body)
 	}
 	commit := s.svc.RemovePasskeyHeld(t.Context(), me.Operator, second)
-	t.Cleanup(func() { _ = commit() })
+	t.Cleanup(func() {
+		if cerr := commit(); cerr != nil {
+			t.Error(cerr)
+		}
+	})
 	first := keys.Passkeys[0].ID
 	blocked, answer := w.whileWaiting(func() reply { return s.do(b, "DELETE", "/v1/access/passkeys/"+first.String(), nil) })
 	if !blocked {
@@ -705,7 +709,11 @@ func TestACredentialRegisteredTwiceAtOnceIsAConflict(t *testing.T) {
 	challenge := []byte("the challenge of the other registration")
 	held := other.Reregister(base64.RawURLEncoding.EncodeToString(challenge), p)
 	commit := s.svc.AddPasskeyHeld(t.Context(), me.Operator, challenge, toJSON(t, held))
-	t.Cleanup(func() { _ = commit() })
+	t.Cleanup(func() {
+		if cerr := commit(); cerr != nil {
+			t.Error(cerr)
+		}
+	})
 	blocked, answer := w.whileWaiting(func() reply {
 		return s.do(b, "POST", "/v1/access/passkeys/finish", map[string]any{"ceremony": sc.Ceremony, "credential": reg})
 	})

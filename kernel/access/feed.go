@@ -195,32 +195,41 @@ func (c *cache) apply(rows []accessdb.ReadFeedRow, xmin int64, dbNow, startedAt 
 		c.emptyLocked()
 	}
 	for _, r := range rows {
-		if _, done := c.applied[r.ID]; done {
-			continue
-		}
-		c.applied[r.ID] = r.Txid
-		at := mark{txid: r.Txid, at: dbNow}
-		switch {
-		case r.Kind == feedSession && r.SessionID != nil:
-			delete(c.sessions, *r.SessionID)
-			c.ended[*r.SessionID] = at
-		case r.Kind == feedOperator && r.OperatorID != nil:
-			for id, e := range c.sessions {
-				if e.operator == *r.OperatorID {
-					delete(c.sessions, id)
-				}
-			}
-			if prev, ok := c.endedOps[*r.OperatorID]; !ok || at.txid > prev.txid {
-				c.endedOps[*r.OperatorID] = at
-			}
+		if _, done := c.applied[r.ID]; !done {
+			c.applied[r.ID] = r.Txid
+			c.applyRowLocked(r, mark{txid: r.Txid, at: dbNow})
 		}
 	}
+	c.forgetLocked(xmin, dbNow)
+	c.cursor, c.read, c.goodAt = xmin, true, startedAt
+}
+
+// applyRowLocked drops what one feed row ends and remembers it.
+func (c *cache) applyRowLocked(r accessdb.ReadFeedRow, at mark) {
+	switch {
+	case r.Kind == feedSession && r.SessionID != nil:
+		delete(c.sessions, *r.SessionID)
+		c.ended[*r.SessionID] = at
+	case r.Kind == feedOperator && r.OperatorID != nil:
+		for id, e := range c.sessions {
+			if e.operator == *r.OperatorID {
+				delete(c.sessions, id)
+			}
+		}
+		if prev, ok := c.endedOps[*r.OperatorID]; !ok || at.txid > prev.txid {
+			c.endedOps[*r.OperatorID] = at
+		}
+	}
+}
+
+// forgetLocked forgets the rows no later read can return again, and what the feed said once no session it ended can still
+// live: until then it is kept, so a read of the database cannot bring an ended session back.
+func (c *cache) forgetLocked(xmin int64, dbNow time.Time) {
 	for id, txid := range c.applied {
 		if txid < xmin {
 			delete(c.applied, id)
 		}
 	}
-	// What the feed said is kept as long as a session lives, so a read of the database cannot bring an ended session back.
 	for id, m := range c.ended {
 		if dbNow.Sub(m.at) > SessionLife {
 			delete(c.ended, id)
@@ -231,7 +240,6 @@ func (c *cache) apply(rows []accessdb.ReadFeedRow, xmin int64, dbNow, startedAt 
 			delete(c.endedOps, id)
 		}
 	}
-	c.cursor, c.read, c.goodAt = xmin, true, startedAt
 }
 
 // failed notes a read of the feed that failed; past staleAfter the memory is emptied.

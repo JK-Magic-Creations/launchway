@@ -80,7 +80,11 @@ func TestAnEndThatCommitsLateIsReadByEveryServer(t *testing.T) {
 		}
 	}
 	commit := a.svc.EndSessionHeld(t.Context(), one.Operator, one.Session)
-	t.Cleanup(func() { _ = commit() })
+	t.Cleanup(func() {
+		if err := commit(); err != nil {
+			t.Error(err)
+		}
+	})
 	if got := a.do(admin, "DELETE", "/v1/access/sessions/"+two.Session.String(), nil); got.status != 204 {
 		t.Fatalf("a later end: %d %s", got.status, got.body)
 	}

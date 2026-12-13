@@ -372,23 +372,11 @@ func (s *Service) finishSetup(ctx context.Context, c ceremonyRow, reg Registrati
 		case operr != nil:
 			return nil, operr
 		default:
-			ended, eerr := s.endAll(ctx, tx, c.operator, uuid.Nil, endRecovery)
-			if eerr != nil {
-				return nil, eerr
+			recovered, rerr := s.recoverOperator(ctx, tx, c)
+			if rerr != nil {
+				return nil, rerr
 			}
-			entries = append(entries, directory.Entry{Kind: KindCodeUsed, Operator: c.operator, Facts: map[string]any{"code": c.hostCode.String(), "purpose": purposeRecovery, "sessions_ended": ended}})
-			// A recovery replaces the passkeys: one that was stolen rather than lost signs in no more. The operator adds others
-			// once signed in again.
-			if _, lerr := q.LockOperator(ctx, c.operator); lerr != nil {
-				return nil, lerr
-			}
-			removed, derr := q.DeleteOperatorKeys(ctx, c.operator)
-			if derr != nil {
-				return nil, derr
-			}
-			for _, id := range removed {
-				entries = append(entries, directory.Entry{Kind: KindPasskeyRemoved, Operator: c.operator, Facts: map[string]any{"passkey": id.String(), "reason": endRecovery}})
-			}
+			entries = recovered
 		}
 		_, added, aerr := addPasskey(ctx, tx, c.operator, cred)
 		if aerr != nil {
@@ -402,6 +390,28 @@ func (s *Service) finishSetup(ctx context.Context, c ceremonyRow, reg Registrati
 		return append(append(entries, added), started.entries...), nil
 	})
 	return token, err
+}
+
+// recoverOperator ends every session of the operator a recovery code names and removes every passkey they had: one that was stolen
+// rather than lost signs in no more. The operator adds others once signed in again.
+func (s *Service) recoverOperator(ctx context.Context, tx tenancy.Tx, c ceremonyRow) ([]directory.Entry, error) {
+	q := accessdb.New(tx)
+	ended, err := s.endAll(ctx, tx, c.operator, uuid.Nil, endRecovery)
+	if err != nil {
+		return nil, err
+	}
+	entries := []directory.Entry{{Kind: KindCodeUsed, Operator: c.operator, Facts: map[string]any{"code": c.hostCode.String(), "purpose": purposeRecovery, "sessions_ended": ended}}}
+	if _, err = q.LockOperator(ctx, c.operator); err != nil {
+		return nil, err
+	}
+	removed, err := q.DeleteOperatorKeys(ctx, c.operator)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range removed {
+		entries = append(entries, directory.Entry{Kind: KindPasskeyRemoved, Operator: c.operator, Facts: map[string]any{"passkey": id.String(), "reason": endRecovery}})
+	}
+	return entries, nil
 }
 
 // verifyRegistration reads the browser's registration and verifies it against the challenge.

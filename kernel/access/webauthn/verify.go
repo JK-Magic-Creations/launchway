@@ -57,15 +57,17 @@ func NewRelyingParty(origin string) (RelyingParty, error) {
 		return RelyingParty{}, ErrRelyingParty
 	}
 	host := u.Hostname()
-	if host == "" || strings.ToLower(host) != host || u.String() != origin {
-		return RelyingParty{}, ErrRelyingParty
-	}
-	// One spelling of the origin a browser sends: no default port, no trailing dot, and a name rather than an address (an IP
-	// address is no RP ID).
-	if u.Port() == "443" || strings.HasSuffix(host, ".") || net.ParseIP(host) != nil || strings.Contains(host, ":") {
+	if u.String() != origin || !oneSpelling(host, u.Port()) {
 		return RelyingParty{}, ErrRelyingParty
 	}
 	return RelyingParty{ID: host, Origin: origin}, nil
+}
+
+// oneSpelling says whether a host and port are the one spelling of an origin a browser sends: a lower-case name, no default
+// port, no trailing dot, and a name rather than an address (an IP address is no RP ID).
+func oneSpelling(host, port string) bool {
+	return host != "" && strings.ToLower(host) == host && port != "443" && !strings.HasSuffix(host, ".") &&
+		net.ParseIP(host) == nil && !strings.Contains(host, ":")
 }
 
 // Registration is what a browser sends back from navigator.credentials.create.

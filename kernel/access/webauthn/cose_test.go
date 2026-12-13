@@ -15,7 +15,10 @@ func okp(x []byte) []byte {
 // An Ed25519 key is accepted only in the one encoding of its point and only when the point is not of small order: a key of
 // small order lets a signature verify for any message, and a second encoding is a second credential for one key.
 func TestAnEd25519KeyIsCanonicalAndNotOfSmallOrder(t *testing.T) {
-	pub := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey)
+	pub, ok := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey)
+	if !ok {
+		t.Fatal("not an Ed25519 key")
+	}
 	if _, err := ParsePublicKey(okp(pub)); err != nil {
 		t.Fatalf("a key of the generator's group: %v", err)
 	}
