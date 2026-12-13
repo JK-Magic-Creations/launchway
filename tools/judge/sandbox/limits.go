@@ -29,7 +29,7 @@ type Limits struct {
 	// Inodes, when above 0, is the most inodes the sandbox may use, from its start, of the file systems it writes
 	// (files, directories and links made there): the inodes of a tmpfs are a count of their own, which a command could
 	// use up with little memory. A sandbox does not start where fewer are free.
-	Inodes int64
+	Inodes uint64
 }
 
 // The limits a sandbox can break, as Result.Breach names them.

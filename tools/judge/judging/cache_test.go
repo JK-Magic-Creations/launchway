@@ -292,7 +292,15 @@ func TestHostProgramsComeFromTheSystemDirectories(t *testing.T) {
 	testlib.NeedTool(t, "make")
 	hostile := t.TempDir()
 	marker := filepath.Join(hostile, "ran")
-	if err := os.WriteFile(filepath.Join(hostile, "git"), []byte("#!/bin/sh\ntouch "+marker+"\nexit 1\n"), 0o700); err != nil {
+	script := filepath.Join(hostile, "git")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch "+marker+"\nexit 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Chmod(script, info.Mode().Perm()|0o100); err != nil {
 		t.Fatal(err)
 	}
 	repo := fixture(t, nil)

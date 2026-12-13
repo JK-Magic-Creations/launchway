@@ -15,8 +15,6 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // ErrMissing is a machine where the sandbox cannot run. The judge stops; it never runs a gate without the sandbox.
@@ -131,24 +129,14 @@ func (b Bwrap) Run(ctx context.Context, spec Spec) (res Result, err error) {
 	if err != nil {
 		return Result{}, err
 	}
-	var inodes *inodeWatch
-	if l.Inodes > 0 && len(writable(spec)) > 0 {
-		if inodes, err = newInodeWatch(writable(spec), l.Inodes, freeInodes); err != nil {
-			return Result{}, errors.Join(err, filter.Close())
-		}
+	inodes, stopInodes, err := watchInodes(ctx, spec, held.Kill)
+	if err != nil {
+		return Result{}, errors.Join(err, filter.Close())
 	}
-	watching, stopWatching := context.WithCancel(ctx)
-	watch := spawn.Go(watching, "watch the inodes of a sandbox", func(ctx context.Context) error {
-		if inodes == nil {
-			return nil
-		}
-		return inodes.run(ctx, wait.Real(), held.Kill)
-	})
 	got, runErr := proc.RunLong(ctx, proc.Command{Program: b.Program, Args: args, Env: spec.Env, Timeout: spec.Timeout,
 		Cgroup: held.Cgroup(), Files: []*os.File{filter}})
-	stopWatching()
 	runErr = errors.Join(runErr, filter.Close())
-	if watchErr := watch.Wait(ctx); watchErr != nil && ctx.Err() == nil {
+	if watchErr := stopInodes(); watchErr != nil {
 		return Result{}, watchErr
 	}
 	out := Result{Stdout: got.Stdout, Stderr: got.Stderr, ExitCode: got.ExitCode}

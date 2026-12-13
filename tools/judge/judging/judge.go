@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/database"
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/export"
@@ -57,10 +56,10 @@ func judge(ctx context.Context, c Config, d deps, o *output) (status int) {
 		return o.die("the judge cannot read the trees", err)
 	}
 	git := export.Git{Program: program}
-	if err := os.MkdirAll(c.Cache, 0o700); err != nil {
+	if err = os.MkdirAll(c.Cache, 0o700); err != nil {
 		return o.die("the judge's cache cannot be made", err)
 	}
-	if err := prune(c.Cache, time.Now()); err != nil {
+	if err = pruneNow(c.Cache); err != nil {
 		return o.die("the judge's cache cannot be pruned", err)
 	}
 	state, err := os.MkdirTemp(c.Cache, "state.")

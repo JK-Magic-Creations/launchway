@@ -52,3 +52,31 @@ func TestPruneRemovesWhatIsOldAndWhatIsPastTheSize(t *testing.T) {
 		t.Errorf("a cache that is not there yet: %v", err)
 	}
 }
+
+// The judge prunes as of the time its file system dates a file written now.
+func TestPruneNowTakesTheTimeFromTheFileSystem(t *testing.T) {
+	cache := t.TempDir()
+	state := filepath.Join(cache, "state.x")
+	if err := os.Mkdir(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := pruneNow(cache); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(state); err != nil {
+		t.Fatalf("a state directory made now was pruned: %v", err)
+	}
+	old := time.Unix(0, 0)
+	if err := os.Chtimes(state, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := pruneNow(cache); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(state); err == nil {
+		t.Fatal("an old state directory was kept")
+	}
+	if err := pruneNow(filepath.Join(cache, "none")); err == nil {
+		t.Fatal("a cache that is not there was pruned")
+	}
+}

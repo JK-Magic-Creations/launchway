@@ -38,27 +38,7 @@ func prune(cache string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	var kept []keptStore
-	var errs []error
-	for _, dir := range stores {
-		if strings.HasPrefix(filepath.Base(dir), ".") {
-			continue
-		}
-		s := keptStore{dir: dir}
-		info, statErr := os.Stat(filepath.Join(dir, "used"))
-		if errors.Is(statErr, fs.ErrNotExist) {
-			info, statErr = os.Stat(dir)
-		}
-		if statErr != nil {
-			errs = append(errs, statErr)
-			continue
-		}
-		s.used = info.ModTime()
-		if text, readErr := os.ReadFile(filepath.Join(dir, "size")); readErr == nil {
-			s.size, _ = strconv.ParseInt(strings.TrimSpace(string(text)), 10, 64) // a size that cannot be read counts as 0
-		}
-		kept = append(kept, s)
-	}
+	kept, errs := readStores(stores)
 	slices.SortFunc(kept, func(a, b keptStore) int { return a.used.Compare(b.used) })
 	var total int64
 	for _, s := range kept {
@@ -83,6 +63,64 @@ func prune(cache string, now time.Time) error {
 	return errors.Join(errs...)
 }
 
+// pruneNow prunes the cache as of now by the clock that dates the files in it: the time a file written now is dated.
+func pruneNow(cache string) error {
+	mark := filepath.Join(cache, "now")
+	if err := os.WriteFile(mark, nil, 0o600); err != nil {
+		return err
+	}
+	info, err := os.Stat(mark)
+	if err != nil {
+		return err
+	}
+	return prune(cache, info.ModTime())
+}
+
+// readStores reads when each kept store was last used, and its recorded size (0 when none is recorded).
+func readStores(stores []string) ([]keptStore, []error) {
+	var kept []keptStore
+	var errs []error
+	for _, dir := range stores {
+		if strings.HasPrefix(filepath.Base(dir), ".") {
+			continue
+		}
+		s := keptStore{dir: dir}
+		info, err := os.Stat(filepath.Join(dir, "used"))
+		if errors.Is(err, fs.ErrNotExist) {
+			info, err = os.Stat(dir)
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		s.used = info.ModTime()
+		s.size, err = recordedSize(dir)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		kept = append(kept, s)
+	}
+	return kept, errs
+}
+
+// recordedSize is the size recorded in a kept store, 0 when none is recorded (a store made before sizes were).
+func recordedSize(dir string) (int64, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return 0, err
+	}
+	text, err := root.ReadFile("size")
+	err = errors.Join(err, root.Close())
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(strings.TrimSpace(string(text)), 10, 64)
+}
+
 // removeWhole moves dir aside under a hidden name, then removes it.
 func removeWhole(dir string) error {
 	b := make([]byte, 8)
@@ -98,14 +136,10 @@ func removeWhole(dir string) error {
 	return sandbox.RemoveAll(aside)
 }
 
-// markUsed records that a kept store is in use now, and its size when that is not recorded yet.
+// markUsed records that a kept store is in use now (the time the file "used" is written: opening a file to truncate
+// it marks it changed, even an empty one), and its size when that is not recorded yet.
 func markUsed(dir, tree string) error {
-	now := time.Now()
-	used := filepath.Join(dir, "used")
-	if err := os.WriteFile(used, nil, 0o600); err != nil {
-		return err
-	}
-	if err := os.Chtimes(used, now, now); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "used"), nil, 0o600); err != nil {
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(dir, "size")); err == nil {

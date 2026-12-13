@@ -21,8 +21,10 @@ type callTable struct {
 	x32 bool
 }
 
-// newMountCalls have one number on every architecture.
-var newMountCalls = map[string]uint32{"open_tree": 428, "move_mount": 429, "fsopen": 430, "fsconfig": 431, "fsmount": 432, "fspick": 433, "mount_setattr": 442}
+// newMountCalls are the calls of the new mount interface, which have one number on every architecture.
+func newMountCalls() map[string]uint32 {
+	return map[string]uint32{"open_tree": 428, "move_mount": 429, "fsopen": 430, "fsconfig": 431, "fsmount": 432, "fspick": 433, "mount_setattr": 442}
+}
 
 func tables() map[string]callTable {
 	return map[string]callTable{
@@ -62,8 +64,8 @@ type instruction struct {
 }
 
 // Filter is the program of the filter for an architecture (GOARCH), as `bwrap --seccomp` reads it: every call of
-// the architecture's table, any call of another architecture, and on x86-64 any call of the x32 interface, fail with EPERM; every
-// other call is allowed.
+// the architecture's table, any call of another architecture, and on x86-64 any call of the x32 interface, fail with
+// EPERM; every other call is allowed.
 func Filter(goarch string) ([]byte, error) {
 	table, ok := tables()[goarch]
 	if !ok {
@@ -73,7 +75,7 @@ func Filter(goarch string) ([]byte, error) {
 	for _, nr := range table.calls {
 		numbers = append(numbers, nr)
 	}
-	for _, nr := range newMountCalls {
+	for _, nr := range newMountCalls() {
 		numbers = append(numbers, nr)
 	}
 	prog := []instruction{{code: ldAbsW, k: offArch}, {code: jeqK, k: table.arch}, {code: ldAbsW, k: offNr}}

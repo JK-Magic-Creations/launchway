@@ -344,7 +344,11 @@ func TestRunLongPassesItsFilesFromDescriptorThree(t *testing.T) {
 		if err = w.Close(); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = r.Close() })
+		t.Cleanup(func() {
+			if err := r.Close(); err != nil {
+				t.Error(err)
+			}
+		})
 		files = append(files, r)
 	}
 	c.Files = files

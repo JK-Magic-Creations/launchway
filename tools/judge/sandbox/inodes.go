@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
@@ -44,8 +45,8 @@ type inodeWatch struct {
 }
 
 // newInodeWatch reads the free inodes at the start, and refuses a file system with fewer free than the limit.
-func newInodeWatch(dirs []string, limit int64, read func(string) (uint64, error)) (*inodeWatch, error) {
-	w := &inodeWatch{dirs: dirs, limit: uint64(limit), read: read}
+func newInodeWatch(dirs []string, limit uint64, read func(string) (uint64, error)) (*inodeWatch, error) {
+	w := &inodeWatch{dirs: dirs, limit: limit, read: read}
 	for _, d := range dirs {
 		n, err := read(d)
 		if err != nil {
@@ -73,6 +74,29 @@ func (w *inodeWatch) run(ctx context.Context, p wait.Pacer, over func() error) e
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return errors.Join(err, w.err)
+}
+
+// watchInodes starts the watch of the inodes of a sandbox when its limits have one and it writes somewhere, calling
+// over when it is past them; stop ends the watch and returns its error.
+func watchInodes(ctx context.Context, spec Spec, over func() error) (w *inodeWatch, stop func() error, err error) {
+	dirs := writable(spec)
+	if spec.Limits.Inodes == 0 || len(dirs) == 0 {
+		return nil, func() error { return nil }, nil
+	}
+	if w, err = newInodeWatch(dirs, spec.Limits.Inodes, freeInodes); err != nil {
+		return nil, nil, err
+	}
+	watching, stopWatching := context.WithCancel(ctx)
+	watch := spawn.Go(watching, "watch the inodes of a sandbox", func(ctx context.Context) error {
+		return w.run(ctx, wait.Real(), over)
+	})
+	return w, func() error {
+		stopWatching()
+		if err := watch.Wait(ctx); err != nil && ctx.Err() == nil {
+			return err
+		}
+		return nil
+	}, nil
 }
 
 // check reads once, and calls over the first time a file system is past the limit or cannot be read.
