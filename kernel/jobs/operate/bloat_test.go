@@ -42,32 +42,19 @@ func turnsTaken(t *testing.T, w *world, n int) time.Duration {
 	return databaseTime(t, w).Sub(from)
 }
 
-// A turn costs the same after fifty thousand turns as at the start, though a transaction opened at the start is still open:
-// the table of the round gets no new row version from a turn, so the dead ones that the open transaction keeps do not pile up in
-// front of the scan.
+// A turn costs the same after fifty thousand turns as at the start, though a snapshot taken at the start is still held: the table
+// of the round gets no new row version from a turn, so the dead ones that the old snapshot keeps do not pile up in front of the
+// scan. No transaction of the server's logins outlasts its limit, but a backup, a migration or a replication slot can hold a
+// snapshot that long, so the snapshot is held as the owner.
 func TestATurnOfTheRoundCostsTheSameAfterFiftyThousandTurnsWithATransactionHeldOpen(t *testing.T) {
 	ctx := t.Context()
 	var runs atomic.Int64
-	// The pool lets the open transaction sit idle for the whole run.
-	w := newWorldIn(t, wall.Pool{IdleInTx: 10 * time.Minute}, func(w *world) { register(t, w, "note", noteHandler(&runs), KindOptions{}) }, func(c *Config) { c.StateClock = nil })
+	w := newWorldIn(t, wall.Pool{}, func(w *world) { register(t, w, "note", noteHandler(&runs), KindOptions{}) }, func(c *Config) { c.StateClock = nil })
 	const orgs, jobsEach = 8, 500
 	for i := range orgs {
 		w.enqueueMany(w.org("bloat-"+string(rune('a'+i))), "note", jobsEach)
 	}
-	opened, release := make(chan struct{}), make(chan struct{})
-	scope := w.org("bloat-holder")
-	holder := spawn.Go(t.Context(), "snapshot", func(ctx context.Context) error {
-		// Not read-only: the read pool has its own idle limit.
-		return tenancy.InOrg(ctx, scope, tenancy.Options{Isolation: tenancy.RepeatableRead}, func(ctx context.Context, tx tenancy.Tx) error {
-			if _, err := w.q.Stats(ctx, tx, scope); err != nil {
-				return err
-			}
-			close(opened)
-			<-release
-			return nil
-		})
-	})
-	<-opened
+	release := testlib.HoldSnapshotAsOwner(t, w.url)
 	const segment, segments = 1000, 50
 	turnsTaken(t, w, segment) // warm up
 	watch := testlib.Watch(t, w.url)
@@ -84,10 +71,7 @@ func TestATurnOfTheRoundCostsTheSameAfterFiftyThousandTurnsWithATransactionHeldO
 		}
 	}
 	first, last := slices.Min(segs[:5]), slices.Min(segs[len(segs)-5:])
-	close(release)
-	if err := holder.Wait(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	release()
 	// What the clock above cannot say for certain: a turn does not write the rows of the round (a write of the same values still
 	// makes a new row version). A row changes only when what it says changes, as a backlog drains through a few weights.
 	t.Logf("the round's rows were written in %d of %d segments", written, segments-2)

@@ -640,6 +640,39 @@ func AsOwner(t testing.TB, appURL string, fn func(ctx context.Context, tx data.D
 	}
 }
 
+// HoldSnapshotAsOwner opens a REPEATABLE READ transaction as the owner login on the database of appURL, takes its snapshot and
+// holds it until release is called or the test ends: the oldest snapshot a backup, a migration or a replication slot can keep,
+// which no limit of the logins the server connects as bounds. It never uses the application login.
+func HoldSnapshotAsOwner(t testing.TB, appURL string) (release func()) {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), OwnerURL(t, appURL))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	tx, err := pool.BeginTx(t.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		pool.Close()
+		t.Fatalf("begin as the owner: %v", err)
+	}
+	if _, err = tx.Exec(t.Context(), ddlText("server_time.sql")); err != nil { // the snapshot is held from here
+		pool.Close()
+		t.Fatalf("take the snapshot: %v", err)
+	}
+	var once sync.Once
+	release = func() {
+		once.Do(func() {
+			ctx, cancel := cleanup.Context()
+			defer cancel()
+			if rerr := tx.Rollback(ctx); rerr != nil {
+				t.Errorf("end the held snapshot: %v", rerr)
+			}
+			pool.Close()
+		})
+	}
+	t.Cleanup(release)
+	return release
+}
+
 // OwnerAccess is the owner login on one database, for the tests of what the database refuses the owner. Nothing it does is
 // kept: every attempt runs in a transaction that is rolled back.
 type OwnerAccess struct {

@@ -127,7 +127,7 @@ The tests that hold these are the only description of the scale of the claim pat
 
 - `TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs`: `scaleOrgs` 10,000 Organizations with `scalePerOrg` 100 jobs, 70 ready and 30 waiting, seeded by 8 workers. The 18 statements use no sequential scan and discard at most 200 rows. Several of the 18 are wake and change reads.
 - `TestOneBusyOrganizationIsServedWithFewTripsToTheDatabaseForEachJobByThirtyTwoWorkers`: 20,000 jobs and 32 workers; claims at most `jobs/4`, trips at most `jobs/2`, and `claim_locked` at most `claims/4`.
-- `TestATurnOfTheRoundCostsTheSameAfterFiftyThousandTurnsWithATransactionHeldOpen`: 50 segments of 1,000 turns; the Round's rows are written in at most 12 of the 48 measured segments, and the last five segments take at most `3 × first + 50 ms`.
+- `TestATurnOfTheRoundCostsTheSameAfterFiftyThousandTurnsWithATransactionHeldOpen`: 50 segments of 1,000 turns while the owner login holds a snapshot taken at the start (`testlib.HoldSnapshotAsOwner`: what a backup, a migration or a replication slot can hold; no transaction of the server's logins outlasts its 60 s limit); the Round's rows are written in at most 12 of the 48 measured segments, and the last five segments take at most `3 × first + 50 ms`.
 - `TestAnOrganizationWithALimitOfOneRunsOneJobAfterAnotherAtTheHandlersPace`: 300 jobs, a 3 ms handler, `Poll` of 100 ms and one worker; the worker waits for a poll at most `jobs/20` times and claims at most `jobs + jobs/2` times.
 - `TestPromotingDueOrganizationsReadsThroughAnIndexWithAndWithoutStatistics`.
 

@@ -153,26 +153,25 @@ func TestSettingsAreChangedOnlyByTheNamedHelpers(t *testing.T) {
 }
 
 func TestTheSettingRuleRefusesEachFormAndPassesTheRest(t *testing.T) {
-	for text, want := range map[string]bool{
-		"SELECT set_config('enable_seqscan', 'off', true)":                 true,
-		"select SET_CONFIG ('jit', 'off', false)":                          true,
-		"SET LOCAL statement_timeout = 0":                                  true,
-		"set session transaction_timeout to 0":                             true,
-		"RESET ALL":                                                        true,
-		"ALTER ROLE app SET transaction_timeout = 0":                       true,
-		"alter database db set enable_seqscan = off":                       true,
-		"ALTER SYSTEM SET jit = off":                                       true,
-		"-- name: Plan :exec\nSET plan_cache_mode = force_custom":          true,
-		"SELECT 1; SET LOCAL lock_timeout = 0":                             true,
-		"UPDATE things\nSET name = 'x'":                                    false,
-		"INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 2": false,
-		"SELECT current_setting('statement_timeout')":                      false,
-		"ALTER TABLE t SET (fillfactor = 70)":                              false,
-		"a setting of the planner":                                         false,
-	} {
-		if got := settingIn(text); got != want {
-			t.Errorf("%q: %v, want %v", text, got, want)
+	// The cases are in a file of their own: as strings of Go they would be SQL text in Go, which another rule refuses.
+	cases, err := os.ReadFile(filepath.Join("testdata", "settings.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, line := range strings.Split(string(cases), "\n") {
+		verdict, text, ok := strings.Cut(line, "\t")
+		if !ok || strings.HasPrefix(line, "#") {
+			continue
 		}
+		n++
+		text = strings.ReplaceAll(text, `\n`, "\n")
+		if got := settingIn(text); got != (verdict == "refused") {
+			t.Errorf("%q: refused %v, want %s", text, got, verdict)
+		}
+	}
+	if n < 20 {
+		t.Fatalf("read %d cases of testdata/settings.txt", n)
 	}
 	found, err := settingsIn("kernel/a/a.go", []byte("package a\n\nconst q = `SELECT set_config('jit', 'off', true)`\n"))
 	if err != nil || !found {

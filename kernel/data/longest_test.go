@@ -93,3 +93,28 @@ func TestAPoolOpensOnlyOnALoginHeldToTheLongestTransaction(t *testing.T) {
 		t.Errorf("an address that turns transaction_timeout off: %v", err)
 	}
 }
+
+// The limit stored on the login ends a transaction that holds on past it, though the transaction asked for no MaxDuration: the
+// database ends the session, and InTx reports ErrTransactionTimeout at once, never a hang. The login here keeps half a second, so
+// the test does not wait the minute of the logins the server connects as.
+func TestTheLoginsLimitEndsATransactionThatHoldsOnPastIt(t *testing.T) {
+	db := testlib.Database(t, fixture.Source())
+	admin := pgPool(t, testlib.NeedPostgres(t))
+	probe := testlib.ProbeLogin(t, db, testlib.LoginPlain)
+	login, database := probe.Config().ConnConfig.User, probe.Config().ConnConfig.Database
+	if _, err := admin.Exec(t.Context(), "ALTER ROLE "+login+" IN DATABASE "+database+" SET transaction_timeout = '500ms'"); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := data.Open(t.Context(), data.Config{URL: probe.Config().ConnString()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	err = pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
+		_, e := tx.Exec(ctx, "select pg_sleep(5)")
+		return e
+	})
+	if !errors.Is(err, data.ErrTransactionTimeout) {
+		t.Fatalf("a transaction past the login's limit ended with %v, want ErrTransactionTimeout", err)
+	}
+}

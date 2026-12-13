@@ -1,0 +1,21 @@
+# The cases of the setting rule (settings_test.go): "refused" or "passed", a tab, and a text of SQL; \n is a new line.
+refused	SELECT set_config('enable_seqscan', 'off', true)
+refused	select SET_CONFIG ('jit', 'off', false)
+refused	SET LOCAL statement_timeout = 0
+refused	set session transaction_timeout to 0
+refused	RESET ALL
+refused	RESET transaction_timeout
+refused	SET ROLE lw_owner
+refused	ALTER ROLE app SET transaction_timeout = 0
+refused	alter database db set enable_seqscan = off
+refused	ALTER SYSTEM SET jit = off
+refused	-- name: Plan :exec\nSET plan_cache_mode = force_custom
+refused	SELECT 1; SET LOCAL lock_timeout = 0
+passed	UPDATE things\nSET name = 'x'
+passed	INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 2
+passed	SELECT current_setting('statement_timeout')
+passed	ALTER TABLE t SET (fillfactor = 70)
+passed	a setting of the planner
+passed	set -eu
+passed	set aside: %+v
+passed	reset the counter
