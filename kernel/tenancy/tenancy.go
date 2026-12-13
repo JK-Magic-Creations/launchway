@@ -285,7 +285,9 @@ type WallTrigger = core.WallTrigger
 // WallTriggers are the triggers kernel.wall gives a table behind the wall (data.WallTriggers), RecordMark the ledger's trigger of the
 // record and UnitFunctions the bodies of the functions of the check at commit: what the kernel's start-up check (kernel/work)
 // compares the database with. The kernel's own; no module names them.
-func WallTriggers(table, root string, leaf bool) []WallTrigger { return core.WallTriggers(table, root, leaf) }
+func WallTriggers(table, root string, leaf bool) []WallTrigger {
+	return core.WallTriggers(table, root, leaf)
+}
 
 // RecordMark is the ledger's trigger of the record (data.RecordMark).
 const RecordMark = core.RecordMark

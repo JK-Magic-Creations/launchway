@@ -212,7 +212,7 @@ func (c *Cell) inOrgOn(ctx context.Context, pool *data.Pool, id uuid.UUID, opts 
 		}
 		ctx = withOrganization(withIsolation(markInside(ctx), opts.Isolation), id)
 		if opts.Unit {
-			ctx = context.WithValue(ctx, unitKey{}, Tx(tx))
+			ctx = context.WithValue(ctx, unitKey{}, tx)
 		}
 		return fn(ctx, tx)
 	})
@@ -224,9 +224,9 @@ type bindRow struct{ state, homeCell string }
 // Unrecorded says whether err is the database's refusal of the commit of a unit of work (data.Unrecorded).
 func Unrecorded(err error) (tables []string, ok bool) { return data.Unrecorded(err) }
 
-// WallTriggers, RecordMark and UnitFunctions are the data layer's definitions of the triggers of the wall, of the ledger's record and
-// of the functions of the check at commit, for the kernel's start-up check (kernel/work), which reaches the data layer through this
-// part.
+// WallTriggers is the data layer's definition of the triggers of the wall (as RecordMark and UnitFunctions are those of the
+// ledger's record and of the functions of the check at commit), for the kernel's start-up check (kernel/work), which reaches the
+// data layer through this part.
 func WallTriggers(table, root string, leaf bool) []data.WallTrigger {
 	return data.WallTriggers(table, root, leaf)
 }
