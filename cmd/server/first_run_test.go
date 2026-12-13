@@ -133,6 +133,66 @@ func TestTheFirstOperatorSignsUpWithTheHostsCodeOnTheRealServer(t *testing.T) {
 	if code := run(t.Context(), t.Context(), append([]string{"setup-code"}, s.hostArgs()...), &out, io.Discard, wiring{}); code != 1 || out.Len() != 0 {
 		t.Errorf("a second first-operator code: exit %d, printed %d bytes", code, out.Len())
 	}
+	t.Run("recovery", func(t *testing.T) { recoveryCodes(t, s, r, cookies) })
 	r.stop()
 	<-r.done
+}
+
+// recoveryCodes runs recovery-code as the host would: refused without an operator and a reason, and for an operator who does not
+// exist; for one who does, it prints one code and nothing else.
+func recoveryCodes(t *testing.T, s setup, r *running, cookies map[string]string) {
+	var me access.Me
+	status, body := r.browse(cookies, "GET", "/v1/access/me", nil)
+	if err := json.Unmarshal(body, &me); status != 200 || err != nil {
+		t.Fatalf("who am I: %d %s", status, body)
+	}
+	recovery := func(extra ...string) (int, string) {
+		var out bytes.Buffer
+		code := run(t.Context(), t.Context(), append(append([]string{"recovery-code"}, s.hostArgs()...), extra...), &out, io.Discard, wiring{})
+		return code, out.String()
+	}
+	for name, extra := range map[string][]string{
+		"no operator":      {"-reason", "lost"},
+		"no reason":        {"-operator", me.Operator.String()},
+		"no such operator": {"-operator", "00000000-0000-7000-8000-000000000001", "-reason", "lost"},
+	} {
+		if code, out := recovery(extra...); code == 0 || out != "" {
+			t.Errorf("%s: exit %d, printed %q", name, code, out)
+		}
+	}
+	code, out := recovery("-operator", me.Operator.String(), "-reason", "lost every passkey")
+	if lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n"); code != 0 || len(lines) != 1 || !strings.HasPrefix(lines[0], "lwc_") {
+		t.Errorf("a recovery code: exit %d, printed %d lines", code, len(lines))
+	}
+}
+
+// A host command refuses to run without the database, the keyring or the origin, or with a flag it does not know, and prints
+// nothing.
+func TestTheHostsCommandsRefuseAnIncompleteConfiguration(t *testing.T) {
+	s := newSetup(t)
+	full := s.hostArgs()
+	without := func(flag string) []string {
+		var out []string
+		for i := 0; i+1 < len(full); i += 2 {
+			if full[i] != flag {
+				out = append(out, full[i], full[i+1])
+			}
+		}
+		return out
+	}
+	cases := map[string][]string{
+		"no database":  without("-database-url-file"),
+		"no keyring":   without("-keyring-file"),
+		"no origin":    without("-public-origin"),
+		"unknown flag": append(append([]string{}, full...), "-unknown", "x"),
+		"stray word":   append(append([]string{}, full...), "extra"),
+		"missing file": append(without("-database-url-file"), "-database-url-file", t.TempDir()+"/missing"),
+		"bad key ref":  append(without("-key-ref"), "-key-ref", "unknown"),
+	}
+	for name, args := range cases {
+		var out bytes.Buffer
+		if code := run(t.Context(), t.Context(), append([]string{"setup-code"}, args...), &out, io.Discard, wiring{}); code == 0 || out.Len() != 0 {
+			t.Errorf("%s: exit %d, printed %d bytes", name, code, out.Len())
+		}
+	}
 }
