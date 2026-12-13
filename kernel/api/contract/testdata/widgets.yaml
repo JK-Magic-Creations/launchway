@@ -278,7 +278,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes: [forbidden, rate_limited, unavailable]
       parameters:
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/CSRFWithSession"
       requestBody:
         required: false
         content:

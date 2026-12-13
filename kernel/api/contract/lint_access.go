@@ -82,23 +82,22 @@ func (l *linter) access(id string, op Operation) {
 const CSRFHeader = "X-Launchway-CSRF"
 
 // csrf holds every route that needs authentication and changes something to the header against requests forged by another
-// site, which the server requires when the caller is authenticated by a session cookie: declared, with the one value 1, and
-// required exactly when a session is the only credential the route accepts. Until the contract declares the credentials a route
-// accepts, a route outside any Organization is taken to accept only the operator's session, and a route of an Organization to
-// accept other credentials too, so there the header is optional; the declaration of credentials per route will replace this.
+// site, which the server requires when the caller is authenticated by a session cookie: declared, with the one value 1,
+// required only where a session is the only credential the route accepts and optional elsewhere. The contract does not yet say
+// which credentials a route accepts, so the rule knows only that a route of an Organization accepts other credentials too and
+// must leave the header optional; outside any Organization it allows both, because the identity part's routes accept only the
+// session (required) and other global routes may accept other credentials (optional). The declaration of credentials per route
+// will make this exact.
 func (l *linter) csrf(id string, op Operation) {
 	if op.Auth != "required" || op.Safe() {
 		return
 	}
 	p, ok := op.Param("header", CSRFHeader)
 	values := getList(p.Schema, "enum")
-	sessionOnly := op.Scope == "global"
-	if !ok || p.Required != sessionOnly || getString(p.Schema, "type") != "string" || len(values) != 1 || values[0] != "1" {
-		need := "optional (other credentials do not send it)"
-		if sessionOnly {
-			need = "required (a session is its only credential)"
-		}
-		l.add(id, "csrf", "a route that needs authentication and changes something declares the header %s with the one value 1, %s", CSRFHeader, need)
+	if !ok || getString(p.Schema, "type") != "string" || len(values) != 1 || values[0] != "1" {
+		l.add(id, "csrf", "a route that needs authentication and changes something declares the header %s with the one value 1", CSRFHeader)
+	} else if p.Required && op.Scope != "global" {
+		l.add(id, "csrf", "a route of an Organization accepts other credentials, which do not send %s: it is optional there", CSRFHeader)
 	}
 }
 

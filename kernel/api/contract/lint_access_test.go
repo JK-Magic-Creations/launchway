@@ -2,7 +2,6 @@ package contract_test
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -57,8 +56,8 @@ func TestTheLintRefusesEachWayACeremonyOrAStepUpLeavesItsShape(t *testing.T) {
 		{name: "a cookie without the host prefix", from: "        - name: __Host-test-ceremony\n", to: "        - name: test-ceremony\n", rule: "cookie"},
 		{name: "a cookie read as an unbounded text", from: "            pattern: \"^[A-Za-z0-9_-]{1,100}$\"\n            maxLength: 100\n      requestBody", to: "      requestBody", rule: "cookie"},
 		{name: "a cookie set without the host prefix", from: "[__Host-test-session]", to: "[test-session]", rule: "cookie"},
-		{name: "a route outside any Organization that changes something without the header against forged requests", from: "      parameters:\n        - $ref: \"#/components/parameters/CSRF\"\n      responses:", to: "      responses:", rule: "csrf"},
-		{name: "that header with another value", from: "      parameters:\n        - $ref: \"#/components/parameters/CSRF\"\n      responses:", to: "      parameters:\n        - name: X-Launchway-CSRF\n          in: header\n          required: true\n          description: Not the server's value.\n          schema: {type: string, enum: [\"yes\"]}\n      responses:", rule: "csrf"},
+		{name: "a route outside any Organization that changes something without the header against forged requests", from: "      parameters:\n        - $ref: \"#/components/parameters/CSRFWithSession\"\n      responses:", to: "      responses:", rule: "csrf"},
+		{name: "that header with another value", from: "      parameters:\n        - $ref: \"#/components/parameters/CSRFWithSession\"\n      responses:", to: "      parameters:\n        - name: X-Launchway-CSRF\n          in: header\n          required: true\n          description: Not the server's value.\n          schema: {type: string, enum: [\"yes\"]}\n      responses:", rule: "csrf"},
 	} {
 		frag := accessFragment(t)
 		text := strings.Replace(string(frag.Data), m.from, m.to, 1)
@@ -132,8 +131,8 @@ func TestOnlyTheIdentityFragmentMayDeclareACeremonyOrACookie(t *testing.T) {
 }
 
 // A route of an Organization accepts other credentials besides a session, so it declares the header against forged requests as
-// optional; a route outside any Organization accepts only the operator's session, so it requires it. Each way out is refused.
-func TestTheHeaderAgainstForgedRequestsIsRequiredExactlyWhenASessionIsTheOnlyCredential(t *testing.T) {
+// optional: leaving it out or requiring it is refused.
+func TestARouteOfAnOrganizationDeclaresTheHeaderAgainstForgedRequestsAsOptional(t *testing.T) {
 	optional := "        - $ref: \"#/components/parameters/CSRFWithSession\"\n"
 	for _, m := range []struct{ name, from, to string }{
 		{name: "an Organization's route that changes something without the header", from: optional, to: ""},
@@ -155,11 +154,5 @@ func TestTheHeaderAgainstForgedRequestsIsRequiredExactlyWhenASessionIsTheOnlyCre
 		if !found {
 			t.Errorf("%s: no finding of the rule csrf", m.name)
 		}
-	}
-	frag := accessFragment(t)
-	frag.Data = []byte(strings.Replace(string(frag.Data), "parameters/CSRF\"", "parameters/CSRFWithSession\"", 1))
-	rules := lintRules(t, frag)
-	if !slices.ContainsFunc(rules, func(r string) bool { return strings.HasPrefix(r, "csrf ") }) {
-		t.Errorf("a route outside any Organization with the header optional: no finding of the rule csrf in %v", rules)
 	}
 }
