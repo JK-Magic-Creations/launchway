@@ -2,7 +2,8 @@
 # run as a user that is not root. Build it from the root of the repository:
 #   podman build -f deploy/images/server/Containerfile -t <registry>/launchway-server:<version> .
 # Every base image is named by digest. The web application is built from web/package-lock.json, whose every package npm checks
-# against the hash the lock file records, and no package runs a script. The image holds no shell and no package manager.
+# against the hash the lock file records, and no package runs a script. The image holds no shell and no package manager. Only the
+# paths named below are copied, and .containerignore at the root keeps everything else of the host tree out of the build.
 ARG GO_IMAGE=docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
 ARG NODE_IMAGE=docker.io/library/node:26.15.0-bookworm@sha256:b355f0cc26c413eda7a4e04be3d14a992b5aa37ee2a5d772f626f01f77c47255
 
@@ -10,14 +11,18 @@ FROM ${NODE_IMAGE} AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund --loglevel=error --registry=https://registry.npmjs.org/
-COPY web/ ./
+COPY web/index.html web/vite.config.ts web/tsconfig.json ./
+COPY web/src ./src
+COPY web/public ./public
 RUN node node_modules/vite/bin/vite.js build --logLevel warn --outDir /out/web --emptyOutDir
 
 FROM ${GO_IMAGE} AS server
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN GOTOOLCHAIN=local go mod download && go mod verify
-COPY . .
+COPY cmd ./cmd
+COPY kernel ./kernel
+COPY modules ./modules
 RUN CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath go build -ldflags='-s -w' -o /out/server ./cmd/server
 
 FROM scratch

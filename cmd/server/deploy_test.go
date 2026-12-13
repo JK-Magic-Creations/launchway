@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -320,5 +321,45 @@ func TestThePathsTheDeploymentFilesNameExist(t *testing.T) {
 	})
 	if err != nil || found == 0 {
 		t.Fatalf("no paths read: %v", err)
+	}
+}
+
+func TestAnImageBuildReadsOnlyWhatItsDefinitionCopies(t *testing.T) {
+	lines := strings.Split(strings.TrimSpace(string(repoFile(t, ".containerignore"))), "\n")
+	var allowed []string
+	first := ""
+	for _, l := range lines {
+		l = strings.TrimSpace(l)
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		if first == "" {
+			first = l
+		}
+		if p, ok := strings.CutPrefix(l, "!"); ok {
+			allowed = append(allowed, p)
+		}
+	}
+	if first != "*" {
+		t.Fatal(".containerignore does not leave out everything first")
+	}
+	files, err := fs.Glob(os.DirFS(testlib.Root(t)), "deploy/images/*/Containerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		for _, l := range strings.Split(string(repoFile(t, f)), "\n") {
+			fields := strings.Fields(l)
+			if len(fields) < 3 || fields[0] != "COPY" || strings.HasPrefix(fields[1], "--from=") {
+				continue
+			}
+			for _, src := range fields[1 : len(fields)-1] {
+				if !slices.ContainsFunc(allowed, func(a string) bool {
+					return a == src || a == src+"/" || strings.HasSuffix(a, "/") && strings.HasPrefix(src, a)
+				}) {
+					t.Errorf("%s copies %s, which .containerignore leaves out", f, src)
+				}
+			}
+		}
 	}
 }
