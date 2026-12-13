@@ -1,0 +1,233 @@
+/* The look of the kit's parts. Every color is a token (tokens.css). */
+svg.icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+svg.icon .dot {
+  fill: currentColor;
+  stroke: none;
+}
+
+svg.icon.large {
+  width: 28px;
+  height: 28px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 36px;
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r1);
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--sheet-2);
+}
+
+.button.primary {
+  background: var(--signal);
+  border-color: var(--signal);
+  color: var(--on-signal);
+}
+
+.button.quiet {
+  border-color: transparent;
+  background: transparent;
+  padding: 0 var(--sp-2);
+}
+
+.button:disabled {
+  cursor: progress;
+}
+
+a {
+  color: var(--signal-ink);
+}
+
+.field {
+  display: grid;
+  gap: var(--sp-1);
+  max-width: 28rem;
+  margin: var(--sp-4) 0;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field .hint {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.field input {
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r1);
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+}
+
+.page-header {
+  margin-bottom: var(--sp-5);
+}
+
+.page-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.page-title h1:focus {
+  outline: none;
+}
+
+.page-title h1:focus-visible {
+  outline: 2px solid var(--signal);
+}
+
+.lead {
+  margin: var(--sp-1) 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-lead);
+}
+
+.help {
+  margin-top: var(--sp-3);
+  color: var(--ink-2);
+}
+
+.help summary {
+  cursor: pointer;
+  color: var(--signal-ink);
+}
+
+.state {
+  margin: var(--sp-4) 0;
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+}
+
+.state h2 {
+  margin-bottom: var(--sp-1);
+}
+
+.state p {
+  margin: var(--sp-1) 0;
+}
+
+.state.error {
+  border-color: var(--bad);
+  background: var(--bad-wash);
+}
+
+.state.error h2 {
+  color: var(--bad-ink);
+}
+
+.state.loading {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--ink-2);
+}
+
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line);
+  border-top-color: var(--signal);
+  border-radius: 50%;
+}
+
+/* The spinner turns only for people who have not asked their system for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: spin 0.9s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.request-id code {
+  user-select: all;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin: var(--sp-4) 0;
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r2);
+  background: var(--signal-wash);
+  color: var(--ink);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.notice.ok {
+  background: var(--ok-wash);
+}
+
+.notice.bad {
+  background: var(--warn-wash);
+}
+
+.table-box {
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+th {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}

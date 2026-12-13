@@ -1,0 +1,228 @@
+import { createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/http.ts";
+import { Button } from "./Button.tsx";
+import { EmptyState } from "./EmptyState.tsx";
+import { ErrorState, errorTitle } from "./ErrorState.tsx";
+import { Icon } from "./Icon.tsx";
+import { Link, navigationEvent } from "./Link.tsx";
+import { Loading } from "./Loading.tsx";
+import { Notice } from "./Notice.tsx";
+import { PageHeader } from "./PageHeader.tsx";
+import { Table } from "./Table.tsx";
+import { TextField } from "./TextField.tsx";
+
+function apiError(fields: Partial<ConstructorParameters<typeof ApiError>[0]> = {}): ApiError {
+  return new ApiError({
+    kind: "unavailable",
+    status: 503,
+    code: "unavailable",
+    detail: null,
+    requestId: null,
+    violations: [],
+    retryAfter: null,
+    ...fields,
+  });
+}
+
+describe("Button", () => {
+  it("acts on a click and says what it controls", () => {
+    const onClick = vi.fn();
+    render(
+      <Button onClick={onClick} kind="primary" label="Open the menu" expanded={false} controls="m">
+        Menu
+      </Button>,
+    );
+    const b = screen.getByRole("button", { name: "Open the menu" });
+    expect(b).toHaveProperty("type", "button");
+    expect(b.className).toBe("button primary");
+    expect(b.getAttribute("aria-expanded")).toBe("false");
+    expect(b.getAttribute("aria-controls")).toBe("m");
+    fireEvent.click(b);
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("cannot be pressed while busy", () => {
+    render(
+      <Button onClick={vi.fn()} busy={true}>
+        Save
+      </Button>,
+    );
+    const b = screen.getByRole("button", { name: "Save" });
+    expect(b).toHaveProperty("disabled", true);
+    expect(b.getAttribute("aria-busy")).toBe("true");
+  });
+});
+
+describe("Link", () => {
+  it("moves without a reload on a plain click and marks the current page", () => {
+    const moved = vi.fn();
+    window.addEventListener(navigationEvent, moved);
+    render(
+      <Link to="/installation" current={true} className="x">
+        Installation
+      </Link>,
+    );
+    const a = screen.getByRole("link", { name: "Installation" });
+    expect(a.getAttribute("href")).toBe("/installation");
+    expect(a.getAttribute("aria-current")).toBe("page");
+    fireEvent.click(a);
+    expect(window.location.pathname).toBe("/installation");
+    expect(moved).toHaveBeenCalledOnce();
+    window.removeEventListener(navigationEvent, moved);
+  });
+
+  it("leaves a click with a modifier to the browser", () => {
+    const moved = vi.fn();
+    window.addEventListener(navigationEvent, moved);
+    render(<Link to="/elsewhere">Elsewhere</Link>);
+    const a = screen.getByRole("link", { name: "Elsewhere" });
+    expect(a.getAttribute("aria-current")).toBeNull();
+    const click = createEvent.click(a, { ctrlKey: true });
+    fireEvent(a, click);
+    expect(click.defaultPrevented).toBe(false);
+    expect(moved).not.toHaveBeenCalled();
+    window.removeEventListener(navigationEvent, moved);
+  });
+});
+
+describe("TextField", () => {
+  it("has a visible label and reports each change", () => {
+    const onChange = vi.fn();
+    render(<TextField label="Find" value="" onChange={onChange} hint="Words of the summary" type="search" />);
+    const input = screen.getByLabelText("Find");
+    expect(input.getAttribute("type")).toBe("search");
+    expect(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Words of the summary",
+    );
+    fireEvent.change(input, { target: { value: "ping" } });
+    expect(onChange).toHaveBeenCalledWith("ping");
+  });
+
+  it("has no description without a hint", () => {
+    render(<TextField label="Name" value="a" onChange={vi.fn()} />);
+    expect(screen.getByLabelText("Name").getAttribute("aria-describedby")).toBeNull();
+  });
+});
+
+describe("PageHeader", () => {
+  it("draws the title, the lead, the actions and the help", () => {
+    render(<PageHeader title="Home" lead="The state." actions={<span>act</span>} help="Each check is a request." />);
+    expect(screen.getByRole("heading", { level: 1, name: "Home" }).getAttribute("tabindex")).toBe("-1");
+    expect(screen.getByText("The state.")).toBeTruthy();
+    expect(screen.getByText("act")).toBeTruthy();
+    expect(screen.getByText("About this page")).toBeTruthy();
+    expect(screen.getByText("Each check is a request.")).toBeTruthy();
+  });
+
+  it("draws only the title when that is all it has", () => {
+    const { container } = render(<PageHeader title="Bare" />);
+    expect(container.querySelectorAll("p, details, .page-actions")).toHaveLength(0);
+  });
+});
+
+describe("EmptyState and Loading", () => {
+  it("say why a list is empty", () => {
+    render(<EmptyState title="Nothing here">Try other words.</EmptyState>);
+    expect(screen.getByRole("heading", { name: "Nothing here" })).toBeTruthy();
+    expect(screen.getByText("Try other words.")).toBeTruthy();
+  });
+
+  it("draw only the title without a reason", () => {
+    const { container } = render(<EmptyState title="Nothing" />);
+    expect(container.querySelector("p")).toBeNull();
+  });
+
+  it("announce what is being read", () => {
+    render(<Loading what="the contract" />);
+    expect(screen.getByRole("status").textContent).toBe("Reading the contract…");
+  });
+});
+
+describe("Notice", () => {
+  it("is announced and stays until dismissed", () => {
+    const onDismiss = vi.fn();
+    render(
+      <Notice tone="ok" onDismiss={onDismiss}>
+        Checked.
+      </Notice>,
+    );
+    expect(screen.getByRole("status").className).toBe("notice ok");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss this notice" }));
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Table", () => {
+  it("draws a caption, headings and a row per item", () => {
+    render(
+      <Table
+        caption="Checks"
+        columns={[
+          { heading: "Name", cell: (r: { n: string }) => r.n },
+          { heading: "Length", cell: (r: { n: string }) => r.n.length },
+        ]}
+        rows={[{ n: "ab" }, { n: "cde" }]}
+        rowKey={(r) => r.n}
+      />,
+    );
+    expect(screen.getByRole("table", { name: "Checks" })).toBeTruthy();
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Name", "Length"]);
+    expect(screen.getAllByRole("row")).toHaveLength(3);
+    expect(screen.getByText("cde")).toBeTruthy();
+  });
+});
+
+describe("ErrorState", () => {
+  it("shows the kind in words, the detail, the fields, when to try again and the request id", () => {
+    render(
+      <ErrorState
+        error={apiError({
+          kind: "rate_limited",
+          status: 429,
+          detail: "Too many.",
+          violations: [{ pointer: "/message", message: "too long" }],
+          retryAfter: 30,
+          requestId: "req-42",
+        })}
+        action={<button type="button">Retry</button>}
+      />,
+    );
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Too many requests" })).toBeTruthy();
+    expect(screen.getByText("Too many.")).toBeTruthy();
+    expect(screen.getByRole("listitem").textContent).toBe("/message: too long");
+    expect(screen.getByText("Try again in 30 seconds.")).toBeTruthy();
+    expect(screen.getByText("req-42").tagName).toBe("CODE");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  it("leaves out what the error does not have", () => {
+    const { container } = render(<ErrorState error={apiError({ kind: "no_answer", status: null })} />);
+    expect(container.querySelectorAll("ul, code, .detail")).toHaveLength(0);
+    expect(screen.getByRole("heading").textContent).toBe("The server did not answer");
+  });
+
+  it.each([
+    ["invalid", "The request was not valid"],
+    ["unauthenticated", "You are not signed in"],
+    ["forbidden", "You may not do this"],
+    ["not_found", "Not found"],
+    ["conflict", "It changed since you read it"],
+    ["unprocessable", "The server refused the request"],
+    ["unavailable", "The server cannot take requests now"],
+    ["timeout", "The server took too long to answer"],
+    ["failed", "Something went wrong on the server"],
+  ] as const)("names a %s error %j", (kind, title) => {
+    expect(errorTitle(apiError({ kind }))).toBe(title);
+  });
+});
+
+describe("Icon", () => {
+  it("is hidden from screen readers", () => {
+    const { container } = render(<Icon name="logo" large={true} />);
+    const svg = container.querySelector("svg");
+    expect(svg?.getAttribute("aria-hidden")).toBe("true");
+    expect(svg?.getAttribute("class")).toBe("icon large");
+  });
+});

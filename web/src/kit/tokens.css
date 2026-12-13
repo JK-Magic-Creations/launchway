@@ -1,0 +1,145 @@
+/* The design tokens. Roles, not hues: neutral surfaces, one blue accent ("signal") for what can be acted on, green only for
+   healthy, red only for failed. Light by default; dark follows the system, and data-theme on the root element forces either.
+   Text and signal colors meet WCAG 2.2 AA contrast on every surface they are drawn on, in both themes. */
+:root {
+  --bg: #f3f4f6;
+  --sheet: #ffffff;
+  --sheet-2: #f7f8fa;
+  --line: #e0e3e8;
+  --control-line: #788190;
+  --ink: #171a21;
+  --ink-2: #434a57;
+  --ink-3: #5a6270;
+  --signal: #3e5bd1;
+  --signal-ink: #2c43a6;
+  --signal-wash: #e8ecfa;
+  --on-signal: #ffffff;
+  --ok: #23804a;
+  --ok-wash: #e3f1e8;
+  --ok-ink: #17612f;
+  --bad: #c0302a;
+  --bad-wash: #fce6e3;
+  --bad-ink: #99231e;
+  --warn-wash: #fbecd1;
+  --warn-ink: #7d4806;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1115;
+    --sheet: #171a20;
+    --sheet-2: #1c2027;
+    --line: #2a2f38;
+    --control-line: #6f7785;
+    --ink: #e8eaee;
+    --ink-2: #b0b6c1;
+    --ink-3: #8f97a5;
+    --signal: #8ba2ff;
+    --signal-ink: #aebcff;
+    --signal-wash: #1f2745;
+    --on-signal: #0d1430;
+    --ok: #52c883;
+    --ok-wash: #14301f;
+    --ok-ink: #86dca8;
+    --bad: #ff7d73;
+    --bad-wash: #3a1816;
+    --bad-ink: #ffaba4;
+    --warn-wash: #35260a;
+    --warn-ink: #f6cf86;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0f1115;
+  --sheet: #171a20;
+  --sheet-2: #1c2027;
+  --line: #2a2f38;
+  --control-line: #6f7785;
+  --ink: #e8eaee;
+  --ink-2: #b0b6c1;
+  --ink-3: #8f97a5;
+  --signal: #8ba2ff;
+  --signal-ink: #aebcff;
+  --signal-wash: #1f2745;
+  --on-signal: #0d1430;
+  --ok: #52c883;
+  --ok-wash: #14301f;
+  --ok-ink: #86dca8;
+  --bad: #ff7d73;
+  --bad-wash: #3a1816;
+  --bad-ink: #ffaba4;
+  --warn-wash: #35260a;
+  --warn-ink: #f6cf86;
+  color-scheme: dark;
+}
+
+/* Type, space, shape. A 4 px base. The fonts are the system's own: nothing is downloaded. */
+:root {
+  --font: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+  --mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+  --fs-small: 0.8125rem;
+  --fs-body: 0.875rem;
+  --fs-lead: 1rem;
+  --fs-title: 1.75rem;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --r1: 6px;
+  --r2: 10px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: var(--fs-body) / 1.5 var(--font);
+  min-height: 100vh;
+}
+
+h1,
+h2 {
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+
+h1 {
+  font-size: var(--fs-title);
+  line-height: 1.15;
+}
+
+h2 {
+  font-size: var(--fs-lead);
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+  border-radius: var(--r1);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

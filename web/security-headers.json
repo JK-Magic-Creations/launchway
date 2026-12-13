@@ -1,0 +1,35 @@
+{
+  "comment": "The headers the server sends with the web application, defined once. The server of this repository does not serve the application yet: the part that composes it must send these, and the browser gate's test server sends exactly these. contentSecurityPolicy is sent as the Content-Security-Policy header, each directive with its sources joined by spaces. Every source is 'self' or 'none': no other origin, no inline script or style, no eval. web-build refuses a policy that loosens that, and web-e2e fails on any violation the browser reports.",
+  "contentSecurityPolicy": {
+    "default-src": ["'none'"],
+    "script-src": ["'self'"],
+    "style-src": ["'self'"],
+    "style-src-attr": ["'none'"],
+    "img-src": ["'self'"],
+    "font-src": ["'none'"],
+    "connect-src": ["'self'"],
+    "manifest-src": ["'none'"],
+    "worker-src": ["'none'"],
+    "frame-src": ["'none'"],
+    "frame-ancestors": ["'none'"],
+    "form-action": ["'none'"],
+    "base-uri": ["'none'"],
+    "object-src": ["'none'"],
+    "require-trusted-types-for": ["'script'"],
+    "trusted-types": ["'none'"]
+  },
+  "headers": {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), publickey-credentials-get=(self), publickey-credentials-create=(self)",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+  },
+  "cache": {
+    "index.html": "no-cache",
+    "assets/": "public, max-age=31536000, immutable",
+    "other": "no-cache"
+  }
+}

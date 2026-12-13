@@ -1,0 +1,175 @@
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, call } from "./http.ts";
+
+type Sent = { url: string; init: RequestInit };
+
+function answer(
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): (url: string, init: RequestInit) => Promise<Response> {
+  return () =>
+    Promise.resolve(new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers }));
+}
+
+function server(reply: (url: string, init: RequestInit) => Promise<Response>): Sent[] {
+  const sent: Sent[] = [];
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+    sent.push({ url, init });
+    return reply(url, init);
+  });
+  return sent;
+}
+
+function problem(status: number, code: string, extra: Record<string, unknown> = {}) {
+  return answer(
+    status,
+    { type: `urn:launchway:problem:${code}`, title: code, status, code, request_id: "req-problem", ...extra },
+    { "Content-Type": "application/problem+json", "X-Request-Id": "req-header" },
+  );
+}
+
+async function failure(p: Promise<unknown>): Promise<ApiError> {
+  const err = await p.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  if (!(err instanceof ApiError)) {
+    throw new Error(`expected an ApiError, got ${String(err)}`);
+  }
+  return err;
+}
+
+describe("call", () => {
+  it("sends a read to the page's own origin with its cookies, never cached, never redirected", async () => {
+    const sent = server(answer(200, { status: "ok" }, { "X-Request-Id": "req-1" }));
+    await expect(call("getHealth", {})).resolves.toEqual({ data: { status: "ok" }, requestId: "req-1" });
+    expect(sent).toHaveLength(1);
+    const [{ url, init }] = sent as [Sent];
+    expect(url).toBe("/v1/health");
+    expect(init).toMatchObject({
+      method: "GET",
+      credentials: "same-origin",
+      mode: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+    });
+    const headers = init.headers as Headers;
+    expect(headers.get("Accept")).toBe("application/json, application/problem+json");
+    expect(headers.has("Idempotency-Key")).toBe(false);
+    expect(init.body).toBeUndefined();
+  });
+
+  it("fills the path parameters, escaped, and sends a body with an idempotency key", async () => {
+    const sent = server(answer(200, { message: "hi", organization: "a b", principal: "p" }));
+    await call("echo", { path: { organization: "a b" }, headers: {}, body: { message: "hi" } });
+    const [{ url, init }] = sent as [Sent];
+    expect(url).toBe("/v1/organizations/a%20b/echo");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe('{"message":"hi"}');
+    const headers = init.headers as Headers;
+    expect(headers.get("Content-Type")).toBe("application/json");
+    expect(headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("keeps an idempotency key the caller chose", async () => {
+    const sent = server(answer(200, { message: "hi", organization: "acme", principal: "p" }));
+    await call("echo", {
+      path: { organization: "acme" },
+      headers: { "Idempotency-Key": "chosen-key" },
+      body: { message: "hi" },
+    });
+    const [{ init }] = sent as [Sent];
+    expect((init.headers as Headers).get("Idempotency-Key")).toBe("chosen-key");
+  });
+
+  it.each([
+    [400, "invalid"],
+    [401, "unauthenticated"],
+    [403, "forbidden"],
+    [404, "not_found"],
+    [408, "timeout"],
+    [409, "conflict"],
+    [410, "not_found"],
+    [422, "unprocessable"],
+    [429, "rate_limited"],
+    [500, "failed"],
+    [503, "unavailable"],
+    [504, "timeout"],
+  ] as const)("reads an answer of %i as %s, with the problem's request id", async (status, kind) => {
+    server(problem(status, "x", { detail: "what happened" }));
+    const err = await failure(call("getReadiness", {}));
+    expect(err).toMatchObject({ kind, status, code: "x", detail: "what happened", requestId: "req-problem" });
+    expect(err.message).toBe(`${kind} (${status})`);
+  });
+
+  it("reads the violations and when to try again", async () => {
+    server(
+      answer(
+        429,
+        {
+          type: "t",
+          title: "t",
+          status: 429,
+          code: "rate_limited",
+          request_id: "r",
+          violations: [{ pointer: "/m", message: "long" }],
+        },
+        { "Content-Type": "application/problem+json", "Retry-After": "7" },
+      ),
+    );
+    const err = await failure(call("getReadiness", {}));
+    expect(err.violations).toEqual([{ pointer: "/m", message: "long" }]);
+    expect(err.retryAfter).toBe(7);
+  });
+
+  it("keeps the header's request id when the answer is not a problem document", async () => {
+    server(
+      answer(502, "<html>bad gateway</html>", {
+        "Content-Type": "text/html",
+        "X-Request-Id": "req-h",
+        "Retry-After": "soon",
+      }),
+    );
+    const err = await failure(call("getReadiness", {}));
+    expect(err).toMatchObject({
+      kind: "failed",
+      status: 502,
+      code: null,
+      detail: null,
+      requestId: "req-h",
+      retryAfter: null,
+    });
+  });
+
+  it("reads a problem body that is not JSON as no problem", async () => {
+    server(answer(503, "not json", { "Content-Type": "application/problem+json" }));
+    const err = await failure(call("getReadiness", {}));
+    expect(err).toMatchObject({ kind: "unavailable", code: null, requestId: null });
+  });
+
+  it("refuses a success whose body is not JSON", async () => {
+    server(answer(200, "not json", { "X-Request-Id": "req-2" }));
+    const err = await failure(call("getHealth", {}));
+    expect(err).toMatchObject({ kind: "failed", status: 200, requestId: "req-2" });
+  });
+
+  it("says the server did not answer when the request could not be made", async () => {
+    server(() => Promise.reject(new TypeError("Failed to fetch")));
+    const err = await failure(call("getHealth", {}));
+    expect(err).toMatchObject({ kind: "no_answer", status: null, requestId: null, violations: [], retryAfter: null });
+  });
+
+  it("says the server took too long when the time limit ran out", async () => {
+    server(() => Promise.reject(new DOMException("timed out", "TimeoutError")));
+    expect((await failure(call("getHealth", {}))).kind).toBe("timeout");
+  });
+
+  it("passes on the caller's own stop", async () => {
+    const stop = new AbortController();
+    stop.abort();
+    const reason = new DOMException("stopped", "AbortError");
+    server(() => Promise.reject(reason));
+    await expect(call("getHealth", {}, stop.signal)).rejects.toBe(reason);
+  });
+});

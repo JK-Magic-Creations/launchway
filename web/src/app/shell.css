@@ -1,0 +1,156 @@
+/* The frame: a header across the top, the navigation on the left, the content beside it. On a narrow screen the navigation
+   folds under a menu button. */
+.frame {
+  display: grid;
+  grid-template-columns: 15rem 1fr;
+  grid-template-rows: auto 1fr;
+  grid-template-areas: "top top" "side main";
+  min-height: 100vh;
+}
+
+.skip {
+  position: absolute;
+  left: var(--sp-2);
+  top: -100px;
+  z-index: 10;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--sheet);
+  border-radius: var(--r1);
+}
+
+.skip:focus {
+  top: var(--sp-2);
+}
+
+.top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--sheet);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--ink);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.brand svg {
+  color: var(--signal);
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.menu-button {
+  display: none;
+}
+
+.side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--sp-4) var(--sp-3);
+  border-right: 1px solid var(--line);
+  background: var(--sheet);
+}
+
+.side ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.side a {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r1);
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.side a:hover {
+  background: var(--sheet-2);
+  color: var(--ink);
+}
+
+.side a[aria-current="page"] {
+  background: var(--signal-wash);
+  color: var(--signal-ink);
+  font-weight: 600;
+}
+
+.side-foot {
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+}
+
+main {
+  grid-area: main;
+  min-width: 0;
+  padding: var(--sp-6);
+}
+
+main:focus {
+  outline: none;
+}
+
+.section {
+  margin-bottom: var(--sp-5);
+}
+
+.summary {
+  font-weight: 600;
+}
+
+.summary.ok {
+  color: var(--ok-ink);
+}
+
+.summary.bad {
+  color: var(--bad-ink);
+}
+
+@media (max-width: 48rem) {
+  .frame {
+    grid-template-columns: 1fr;
+    grid-template-areas: "top" "side" "main";
+    grid-template-rows: auto auto 1fr;
+  }
+
+  .menu-button {
+    display: inline;
+  }
+
+  .wide-only {
+    display: none;
+  }
+
+  .side {
+    display: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .side.open {
+    display: flex;
+  }
+
+  main {
+    padding: var(--sp-4);
+  }
+}
