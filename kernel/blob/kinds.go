@@ -18,8 +18,7 @@ const (
 	ClassPublic          Class = "public"
 )
 
-// The kinds of content the platform keeps. A kind that is not declared (DefaultKinds, and quality/blob-kinds.json, which a test
-// holds equal) cannot be used.
+// The kinds of content the platform keeps. A kind that is not declared (DefaultKinds, or the list in Config.Kinds) cannot be used.
 const (
 	KindSource     = "source"
 	KindArtifact   = "artifact"
@@ -30,18 +29,18 @@ const (
 	KindCache = "cache"
 )
 
-// KindDecl is the declaration of one kind. The JSON names are those of quality/blob-kinds.json.
+// KindDecl is the declaration of one kind.
 type KindDecl struct {
-	Kind      string `json:"kind"`
-	Class     Class  `json:"class"`
-	Encrypted bool   `json:"encrypted"`
+	Kind      string
+	Class     Class
+	Encrypted bool
 	// LifetimeDays is how long an object of the kind lives before it is deleted by itself; zero means until someone deletes it.
 	// LifetimeFrom says what the days count from: LifetimeFromCreated (the default) or LifetimeFromLastUse, which a cache uses.
 	// UndoSeconds is how long a deleted object can be taken back before its bytes are removed. These are the defaults of the kind;
 	// each Organization can say otherwise in its placement (Placement.LifetimeDays, Placement.Undo).
-	LifetimeDays int    `json:"lifetime_days"`
-	LifetimeFrom string `json:"lifetime_from"`
-	UndoSeconds  int    `json:"undo_seconds"`
+	LifetimeDays int
+	LifetimeFrom string
+	UndoSeconds  int
 }
 
 // What the days of a lifetime count from.
@@ -55,14 +54,15 @@ const (
 	maxLifetimeDays     = 36500
 )
 
-// DefaultKinds is the declaration of every kind: every one is encrypted and needs a placement. The lifetimes and undo windows are
+// DefaultKinds is the declaration of every kind: every one is customer content (a log carries what a customer's pipeline printed),
+// is encrypted and needs a placement. The lifetimes and undo windows are
 // the owner's decision: logs and artifacts live 90 days, a cache 7 days from its last use, everything else until it is deleted; a
 // deleted object can be taken back for 7 days, a deleted log or cache for an hour.
 func DefaultKinds() []KindDecl {
 	return []KindDecl{
 		{Kind: KindSource, Class: ClassCustomerContent, Encrypted: true, LifetimeFrom: LifetimeFromCreated, UndoSeconds: week},
 		{Kind: KindArtifact, Class: ClassCustomerContent, Encrypted: true, LifetimeDays: 90, LifetimeFrom: LifetimeFromCreated, UndoSeconds: week},
-		{Kind: KindLog, Class: ClassOperational, Encrypted: true, LifetimeDays: 90, LifetimeFrom: LifetimeFromCreated, UndoSeconds: hour},
+		{Kind: KindLog, Class: ClassCustomerContent, Encrypted: true, LifetimeDays: 90, LifetimeFrom: LifetimeFromCreated, UndoSeconds: hour},
 		{Kind: KindPackage, Class: ClassCustomerContent, Encrypted: true, LifetimeFrom: LifetimeFromCreated, UndoSeconds: week},
 		{Kind: KindImageLayer, Class: ClassCustomerContent, Encrypted: true, LifetimeFrom: LifetimeFromCreated, UndoSeconds: week},
 		{Kind: KindCache, Class: ClassCustomerContent, Encrypted: true, LifetimeDays: 7, LifetimeFrom: LifetimeFromLastUse, UndoSeconds: hour},
