@@ -3,10 +3,14 @@
 // dark, wide and narrow (360 pixels, where nothing may make the page scroll sideways), and fails on: a console error or warning, an error in the page, a failed request, a request to another
 // origin, an answer of 400 or more the scenario did not ask for, a content security policy violation, and any WCAG 2.2 AA
 // violation axe-core finds. Then the shell's own behavior is checked: the server's state as the server answers, the request id
-// of a refused request shown, the skip link, the focus after a move, the page for an unknown address. Then the operator's
-// passkey ceremonies run against a virtual authenticator: first run, sign-in and the way back, adding a passkey, step-up,
-// removing one, ending other sessions, a change refused from this address, signing out, a session that ended, and each
-// refusal the contract declares for them. The signed-out sign-in and first-run pages are walked in every view as well.
+// of a refused request shown, the skip link, the focus after a move, the page for an unknown address. Then the passkey
+// ceremonies run against a virtual authenticator. The operator's: first run, sign-in and the way back, adding a passkey,
+// step-up, removing one, ending other sessions, a change refused from this address, signing out, a session that ended, and
+// each refusal the contract declares for them; creating an Organization and becoming its Owner, suspending and resuming it,
+// showing its Owners, issuing its invitation again and deleting it. A person's: joining with an invitation, signing in to an
+// Organization and the way back, recovering with a host code, adding a passkey, giving a role, signing out, and the refusals
+// of each. The signed-out pages (sign-in, first run, the Organization's sign-in, joining, recovering) are walked in every view
+// as well, with neither session.
 //
 // The browser is the one WEB_CHROME names, or else the one the installed playwright-core finds; nothing is downloaded. A
 // machine without a browser fails this gate and says so. The ceremonies need a full Chromium (its headless shell has no
@@ -201,8 +205,8 @@ async function launch(args: readonly string[] = [], channel?: string): Promise<B
   }
 }
 
-// What the ceremonies take from the contract's examples: the relying party, the passkey that step-up allows, and the passkey
-// and the session whose refusals a flow expects. The browser
+// What the ceremonies take from the contract's examples: the relying party, the passkey that step-up allows, the passkey and
+// the session whose refusals a flow expects, an Organization, and the invitation a creation answers. The browser
 // resolves the relying party's host to the test server, and the virtual authenticator holds that passkey, so the examples'
 // options work as they are.
 function examples(): {
@@ -211,6 +215,8 @@ function examples(): {
   readonly user: string;
   readonly passkey: string;
   readonly session: string;
+  readonly organization: string;
+  readonly invitation: string;
 } {
   const c = parse(readFileSync(contractPath, "utf8")) as Record<string, unknown>;
   const at = (v: unknown, ...keys: (string | number)[]): unknown =>
@@ -225,6 +231,21 @@ function examples(): {
   const allowed = at(ok("/v1/access/step-up/start", "post"), "options", "allowCredentials", 0, "id");
   const passkey = at(ok("/v1/access/passkeys", "get"), "passkeys", 0, "id");
   const sessions = at(ok("/v1/access/sessions", "get"), "sessions");
+  const organization = at(ok("/v1/operator/organizations", "get"), "items", 0, "id");
+  const link = at(
+    c,
+    "paths",
+    "/v1/operator/organizations",
+    "post",
+    "responses",
+    "201",
+    "content",
+    "application/json",
+    "example",
+    "invitation",
+    "link",
+  );
+  const invitation = typeof link === "string" ? link.split("#")[1] : undefined;
   const other = Array.isArray(sessions)
     ? at(
         sessions.find((x) => at(x, "current") === false),
@@ -236,13 +257,15 @@ function examples(): {
     typeof allowed !== "string" ||
     typeof user !== "string" ||
     typeof passkey !== "string" ||
-    typeof other !== "string"
+    typeof other !== "string" ||
+    typeof organization !== "string" ||
+    invitation === undefined
   ) {
     throw new Error(
-      "the contract's examples no longer hold a relying party, a user, an allowed passkey, a passkey and another session",
+      "the contract's examples no longer hold a relying party, a user, an allowed passkey, a passkey, another session, an Organization and an invitation",
     );
   }
-  return { rpId, allowed, user, passkey, session: other };
+  return { rpId, allowed, user, passkey, session: other, organization, invitation };
 }
 
 type Held = { readonly holds: boolean; readonly verifies: boolean };
@@ -314,6 +337,11 @@ async function press(page: Page, name: string | RegExp): Promise<void> {
 
 const signedOut: Scenario = { getOperatorMe: "unauthenticated" };
 const me = "/v1/access/me";
+const memberMe = "/v1/access/member/me";
+/** Neither the operator nor a person is signed in. */
+const nobody: Scenario = { ...signedOut, getMemberMe: "unauthenticated" };
+/** A person who is not signed in yet, and will be once a ceremony ends. */
+const personLater: Scenario = { ...signedOut, getMemberMe: ["unauthenticated"] };
 
 async function typeCode(page: Page): Promise<void> {
   await page.getByLabel("Code from the host").fill("  lwc_typed-by-the-browser-gate \n");
@@ -596,6 +624,297 @@ function flows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
       },
     },
     ...refusals(),
+    ...organizationFlows(origin, ex),
+    ...personFlows(origin, ex),
+  ];
+}
+
+// confirm uses the passkey in the step-up dialog.
+async function confirm(page: Page, out: string[]): Promise<void> {
+  const dialog = page.getByRole("dialog", { name: "Confirm it is you" });
+  if (await sees(dialog, "the step-up dialog", out)) {
+    await dialog.getByRole("button", { name: "Use your passkey" }).click();
+  }
+}
+
+async function create(page: Page): Promise<void> {
+  await page.getByLabel("Name").fill("Acme");
+  await press(page, "Create the Organization");
+}
+
+function organizationFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
+  const at = `/operator/organizations/${ex.organization}`;
+  const api = `/v1${at}`;
+  const held = { holds: true, verifies: true };
+  return [
+    {
+      name: "creating an Organization, with step-up, and becoming its Owner",
+      start: "/operator/organizations/new",
+      scenario: { createOrganization: ["step_up_required"] },
+      held,
+      expected: ["/v1/operator/organizations"],
+      run: async (page, _, out) => {
+        await create(page);
+        await confirm(page, out);
+        await sees(page.getByRole("heading", { name: "acme is created" }), "that it is created", out);
+        await press(page, "Show the link");
+        await sees(page.getByText(`/join#${ex.invitation}`), "the invitation's link", out);
+        await press(page, "Become its Owner");
+        await arrives(page, origin, "/o/acme/members", out);
+        await sees(page.getByRole("heading", { level: 1, name: "Members" }), "its members", out);
+      },
+    },
+    {
+      name: "a slug taken",
+      start: "/operator/organizations/new",
+      scenario: { createOrganization: "already_exists" },
+      expected: ["/v1/operator/organizations"],
+      run: async (page, _, out) => {
+        await create(page);
+        await sees(page.getByRole("alert").filter({ hasText: "This slug is taken" }), "why", out);
+      },
+    },
+    {
+      name: "suspending an Organization with step-up, and resuming it",
+      start: at,
+      scenario: { suspendOrganization: ["step_up_required"] },
+      held,
+      expected: [`${api}/suspend`],
+      run: async (page, _, out) => {
+        await press(page, "Suspend the Organization");
+        await confirm(page, out);
+        await sees(page.getByText("The Organization is suspended."), "that it is suspended", out);
+        await press(page, "Resume the Organization");
+        await sees(page.getByText("The Organization is active again."), "that it is active again", out);
+      },
+    },
+    {
+      name: "showing an Organization's Owners, with step-up",
+      start: at,
+      scenario: { listOrganizationOwners: ["step_up_required"] },
+      held,
+      expected: [`${api}/owners`],
+      run: async (page, _, out) => {
+        await press(page, "Show the Owners' member ids");
+        await confirm(page, out);
+        await sees(page.getByText(/^server recovery-code -organization acme -member /), "the host's command", out);
+      },
+    },
+    {
+      name: "a first Owner's invitation once it has a member",
+      start: at,
+      scenario: { reissueOwnerInvitation: "has_members" },
+      expected: [`${api}/invitation`],
+      run: async (page, _, out) => {
+        await press(page, "Issue a new invitation");
+        await sees(page.getByRole("alert").filter({ hasText: "It has a member already" }), "why", out);
+      },
+    },
+    {
+      name: "deleting an Organization once its slug is typed again",
+      start: at,
+      scenario: {},
+      run: async (page, _, out) => {
+        await press(page, "Begin deletion");
+        await page.getByLabel("Type acme to confirm").fill("acme");
+        await press(page, "Delete the Organization");
+        await sees(page.getByText("The deletion has begun."), "that the deletion has begun", out);
+        await sees(page.getByText(/^Deleted: every part erased/), "how far it is", out);
+      },
+    },
+    {
+      name: "a deletion refused",
+      start: at,
+      scenario: { beginOrganizationDeletion: "deletion_refused" },
+      expected: [`${api}/deletion`],
+      run: async (page, _, out) => {
+        await press(page, "Begin deletion");
+        await page.getByLabel("Type acme to confirm").fill("acme");
+        await press(page, "Delete the Organization");
+        await sees(page.getByRole("alert").filter({ hasText: "The deletion was refused" }), "why", out);
+      },
+    },
+  ];
+}
+
+// invitationInPage finds the invitation anywhere the page's markup, its address or its storage would keep it.
+async function invitationInPage(page: Page, invitation: string, out: string[]): Promise<void> {
+  const kept = await page.evaluate(() => [
+    document.documentElement.outerHTML,
+    location.href,
+    JSON.stringify({ ...localStorage }),
+    JSON.stringify({ ...sessionStorage }),
+  ]);
+  if (kept.some((k) => k.includes(invitation))) {
+    out.push("keeps the invitation in the page's markup, address or storage");
+  }
+}
+
+function personFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
+  const held = { holds: true, verifies: true };
+  const join = `/join#${ex.invitation}`;
+  const refused = (
+    name: string,
+    start: string,
+    scenario: Scenario,
+    words: string,
+    expected: string,
+    act: (page: Page) => Promise<void>,
+  ): Flow => ({
+    name,
+    start,
+    scenario: { ...nobody, ...scenario },
+    held,
+    expected: [me, memberMe, expected],
+    run: async (page, _, out) => {
+      await act(page);
+      await sees(page.getByRole("alert").filter({ hasText: words }), `"${words}"`, out);
+    },
+  });
+  const accept = (page: Page) => press(page, "Accept and register a passkey");
+  const signIn = async (page: Page) => {
+    await page.getByRole("textbox", { name: "Organization" }).fill("acme");
+    await press(page, "Sign in with a passkey");
+  };
+  const recover = async (page: Page) => {
+    await page.getByLabel("Recovery code").fill("lwp_typed-by-the-browser-gate");
+    await press(page, "Register a new passkey");
+  };
+  return [
+    {
+      name: "joining an Organization with an invitation",
+      start: join,
+      scenario: personLater,
+      expected: [me, memberMe],
+      run: async (page, _, out) => {
+        await invitationInPage(page, ex.invitation, out);
+        await accept(page);
+        await arrives(page, origin, "/account", out);
+        await sees(page.getByRole("heading", { level: 1, name: "Your account" }), "the person's account", out);
+        await invitationInPage(page, ex.invitation, out);
+      },
+    },
+    refused(
+      "an invitation that cannot be used",
+      join,
+      { startInvitation: "unauthenticated" },
+      "This invitation cannot be used",
+      "/invitations/start",
+      accept,
+    ),
+    refused(
+      "slowed tries at an invitation",
+      join,
+      { startInvitation: "rate_limited" },
+      "Waiting does not void the invitation",
+      "/invitations/start",
+      accept,
+    ),
+    refused(
+      "an invitation's passkey registered already",
+      join,
+      { finishInvitation: "conflict" },
+      "This passkey is registered already",
+      "/invitations/finish",
+      accept,
+    ),
+    {
+      name: "signing in to an Organization, and back to the page that asked for it",
+      start: "/o/acme/members",
+      scenario: personLater,
+      held,
+      expected: [me, memberMe],
+      run: async (page, _, out) => {
+        await arrives(page, origin, "/organization/sign-in?next=%2Fo%2Facme%2Fmembers", out);
+        await press(page, "Sign in with a passkey");
+        await arrives(page, origin, "/o/acme/members", out);
+        await sees(page.getByRole("heading", { level: 1, name: "Members" }), "the members after signing in", out);
+      },
+    },
+    refused(
+      "a sign-in to an Organization refused",
+      "/organization/sign-in",
+      { finishMemberSignIn: "unauthenticated" },
+      "That passkey was not accepted here",
+      "/member/sign-in/finish",
+      signIn,
+    ),
+    refused(
+      "slowed sign-ins to an Organization",
+      "/organization/sign-in",
+      { startMemberSignIn: "rate_limited" },
+      "Too many sign-ins from this address",
+      "/member/sign-in/start",
+      signIn,
+    ),
+    {
+      name: "recovering with a host code",
+      start: "/recover",
+      scenario: personLater,
+      expected: [me, memberMe],
+      run: async (page, _, out) => {
+        await recover(page);
+        await arrives(page, origin, "/account", out);
+      },
+    },
+    refused(
+      "a recovery code refused",
+      "/recover",
+      { startMemberRecovery: "unauthenticated" },
+      "The code was not accepted",
+      "/member/recovery/start",
+      recover,
+    ),
+    {
+      name: "a person adding a passkey",
+      start: "/account",
+      scenario: {},
+      run: async (page, _, out) => {
+        await press(page, "Add a passkey");
+        await sees(
+          page.getByText("The passkey is added. You can sign in with it now."),
+          "that the passkey is added",
+          out,
+        );
+      },
+    },
+    {
+      name: "giving a member a role, with the person's step-up",
+      start: "/o/acme/members",
+      scenario: { changeMemberRole: ["step_up_required"] },
+      held,
+      expected: ["/role"],
+      run: async (page, _, out) => {
+        await press(page, /^Change role of member/);
+        await page.getByLabel("Role", { exact: true }).selectOption("viewer");
+        await press(page, "Give this role");
+        await confirm(page, out);
+        await sees(page.getByText("The member is Viewer now."), "that the role is given", out);
+      },
+    },
+    {
+      name: "the last Owner keeping the role",
+      start: "/o/acme/members",
+      scenario: { changeMemberRole: "conflict" },
+      expected: ["/role"],
+      run: async (page, _, out) => {
+        await press(page, /^Change role of member/);
+        await page.getByLabel("Role", { exact: true }).selectOption("viewer");
+        await press(page, "Give this role");
+        await sees(page.getByRole("alert").filter({ hasText: "The last Owner keeps the role" }), "why", out);
+      },
+    },
+    {
+      name: "a person signing out",
+      start: "/account",
+      scenario: {},
+      expected: [memberMe],
+      run: async (page, server, out) => {
+        server.answer({ getMemberMe: "unauthenticated" });
+        await press(page, "Sign out of the Organization");
+        await arrives(page, origin, "/organization/sign-in", out);
+      },
+    },
   ];
 }
 
@@ -763,10 +1082,15 @@ try {
       const built = await bundle(scratch("e2e-dist"));
       const server = await serve(built.dist);
       try {
-        const walked = await inspect(browser, server.url, ["/", "/no/such/page"]);
+        const walked = await inspect(browser, server.url, ["/", "/no/such/page", "/o/acme/members"]);
         console.log(`web-e2e: walked ${[...walked.seen].join(", ")} in ${views.length} views each`);
-        server.answer(signedOut);
-        const out = await inspect(browser, server.url, ["/sign-in", "/setup"], [me]);
+        server.answer(nobody);
+        const out = await inspect(
+          browser,
+          server.url,
+          ["/sign-in", "/setup", "/organization/sign-in", "/join", "/recover"],
+          [me, memberMe],
+        );
         server.answer({});
         console.log(`web-e2e: walked ${[...out.seen].join(", ")} signed out, in ${views.length} views each`);
         return [

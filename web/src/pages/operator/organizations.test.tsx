@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { answerFrom, fakeServer, problem, type Reply } from "../../api/testing.server.ts";
+import { fakeServer, problem, type Reply } from "../../api/testing.server.ts";
 import { App } from "../../app/App.tsx";
 import { fakeAuthenticator } from "../../webauthn/testing.passkeys.ts";
 import { accept, invitationLink, invitationText, memberMe, organization, orgId } from "../testing.member.ts";
@@ -387,15 +387,19 @@ describe("the page of an Organization", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Begin deletion" }));
   });
 
-  it("offers no step to an Organization being deleted, only how far it is, and nothing more once deleted", async () => {
+  it("offers no step to an Organization being deleted, only how far it is, and checks again after a failure", async () => {
     open(`/operator/organizations/${orgId}`, {
-      ...detail("deleted"),
-      [`GET /v1/operator/organizations/${orgId}/deletion`]: problem(503, "unavailable"),
+      ...detail("deleting"),
+      [`GET /v1/operator/organizations/${orgId}/deletion`]: [
+        problem(503, "unavailable"),
+        { status: 200, body: { organization: organization("deleted"), done: true } },
+      ],
     });
     await screen.findByRole("heading", { level: 1, name: "acme" });
     expect((await screen.findByRole("alert")).textContent).toContain("req-unavailable");
-    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Begin deletion" })).toBeNull();
-    answerFrom(`GET /v1/operator/organizations/${orgId}/deletion`, problem(503, "unavailable"));
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/^Deleted: every part erased/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
   });
 });

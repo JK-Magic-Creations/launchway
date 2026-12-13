@@ -85,7 +85,7 @@ function ChangeRole({
   if (!asking) {
     return (
       <div ref={opener}>
-        <Button onClick={() => setAsking(true)} label={`Change the role of member ${member.id}`}>
+        <Button onClick={() => setAsking(true)} label={`Change role of member ${member.id}`}>
           Change role
         </Button>
       </div>

@@ -318,7 +318,7 @@ describe("the members of an Organization", () => {
       ],
       [route]: { status: 204 },
     });
-    fireEvent.click(await screen.findByRole("button", { name: `Change the role of member ${people}` }));
+    fireEvent.click(await screen.findByRole("button", { name: `Change role of member ${people}` }));
     const question = screen.getByRole("group", { name: `Role of member ${people}` });
     expect(document.activeElement).toBe(within(question).getByLabelText("Role"));
     expect((within(question).getByRole("button", { name: "Give this role" }) as HTMLButtonElement).disabled).toBe(true);
@@ -339,7 +339,7 @@ describe("the members of an Organization", () => {
       "GET /v1/organizations/acme/members?limit=50": members([member(memberMe.member, "owner")]),
       [`PUT /v1/organizations/acme/members/${memberMe.member}/role`]: reply,
     });
-    const opener = await screen.findByRole("button", { name: `Change the role of member ${memberMe.member}` });
+    const opener = await screen.findByRole("button", { name: `Change role of member ${memberMe.member}` });
     fireEvent.click(opener);
     fireEvent.change(screen.getByLabelText("Role"), { target: { value: "viewer" } });
     fireEvent.click(screen.getByRole("button", { name: "Give this role" }));
@@ -359,7 +359,7 @@ describe("the members of an Organization", () => {
     });
     render(<App />);
     await screen.findByRole("heading", { level: 3, name: "You" });
-    expect(screen.queryByRole("button", { name: /^Change the role/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Change role of/ })).toBeNull();
   });
 
   it("says a slug of another Organization is not open, the same as one that does not exist", async () => {

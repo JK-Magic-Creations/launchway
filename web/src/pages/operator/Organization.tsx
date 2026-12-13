@@ -293,7 +293,7 @@ function Delete({ organization, onBegun }: { readonly organization: Info; readon
   );
 }
 
-function DeletionState({ id }: { readonly id: string }) {
+function DeletionState({ id, onAgain }: { readonly id: string; readonly onAgain: () => void }) {
   const load = useCallback(
     async (signal: AbortSignal) => (await operatorCall("getOrganizationDeletion", { path: { id } }, signal)).data,
     [id],
@@ -302,31 +302,33 @@ function DeletionState({ id }: { readonly id: string }) {
   if (read.state === "loading") {
     return <Loading what="how far the deletion is" />;
   }
+  const again = (
+    <div className="actions">
+      <Button onClick={onAgain}>Check again</Button>
+    </div>
+  );
   if (read.state === "failed") {
-    return <ErrorState error={read.error} />;
+    return <ErrorState error={read.error} action={again} />;
+  }
+  if (read.value.done) {
+    return <p>Deleted: every part erased what it kept, and its keys are destroyed.</p>;
   }
   return (
-    <p>
-      {read.value.done
-        ? "Deleted: every part erased what it kept, and its keys are destroyed."
-        : "Under way: nobody can sign in to it, and the sweep is removing what it kept and destroying its keys."}
-    </p>
+    <>
+      <p>Under way: nobody can sign in to it, and the sweep is removing what it kept and destroying its keys.</p>
+      {again}
+    </>
   );
 }
 
-/** Deletion follows a deletion that has begun. */
+/** Deletion follows a deletion that has begun, until it is done. */
 function Deletion({ organization }: { readonly organization: Info }) {
   const [round, setRound] = useState(0);
   const headingId = useId();
   return (
     <section className="panel" aria-labelledby={headingId}>
       <h2 id={headingId}>Deletion</h2>
-      <DeletionState key={round} id={organization.id} />
-      {organization.state === "deleted" ? null : (
-        <div className="actions">
-          <Button onClick={() => setRound((r) => r + 1)}>Check again</Button>
-        </div>
-      )}
+      <DeletionState key={round} id={organization.id} onAgain={() => setRound((r) => r + 1)} />
     </section>
   );
 }
