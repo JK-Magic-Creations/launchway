@@ -218,3 +218,65 @@ func TestAReadUsesTheNarrowModeOnlyForASuspendedOrganization(t *testing.T) {
 		t.Errorf("a read of an Organization being deleted: %v, runs %d", err, runs)
 	}
 }
+
+// readCase is one recorded read given to door.ReadUnit: what its handler does, whether the door then writes the read's entry, the
+// error it must end with, and the number of entries it must leave.
+type readCase struct {
+	name             string
+	note, keep, made bool
+	fail             error
+	record           bool
+	want             error
+	entries          int
+}
+
+// A recorded read runs as a unit of its module and commits with its entry: the entry is written after the handler, once the end
+// of the unit found no change. A read that wrote a row behind the wall (one that needs an entry, or one of bookkeeping) or recorded
+// an entry of its own is refused and leaves nothing, whether or not its entry would have been written; a read that fails leaves
+// nothing; a read whose entry is not written (a windowed read past the first of its minute) commits with none.
+func TestReadUnitCommitsARecordedReadOnlyWithItsEntryAndNoChange(t *testing.T) {
+	cell := wall.NewCell(t, wall.SourceOf(example.Name, example.Migrations()))
+	scope := wall.NewOrganization(t, cell, "acme")
+	unit := door.Unit{Module: "example", Checker: wall.Checker(t, cell, work.Bookkeeping{Table: "example.reads", Reason: "a count"}), Clock: clock.NewFake(time.Now())}
+	boom := errors.New("the read failed")
+	for _, c := range []readCase{
+		{name: "a read", record: true, entries: 1},
+		{name: "a read counted in its window", entries: 0},
+		{name: "a read that wrote a note", note: true, record: true, want: work.ErrUnrecorded},
+		{name: "a counted read that wrote a note", note: true, want: work.ErrUnrecorded},
+		{name: "a read that wrote its bookkeeping", keep: true, record: true, want: door.ErrReadChanged},
+		{name: "a read that recorded an entry of its own", made: true, record: true, want: door.ErrReadChanged},
+		{name: "a read that failed", fail: boom, record: true, want: boom},
+	} {
+		rec := newRecorder(t)
+		err := door.ReadUnit(t.Context(), scope, rec, unit, caller("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64"), func(ctx context.Context, u *work.Unit) error {
+			if c.note {
+				if _, err := notesdb.New(u.Tx()).AddNote(ctx, notesdb.AddNoteParams{OrgID: u.Organization(), ID: uuid.New(), Body: "slipped in"}); err != nil {
+					return err
+				}
+			}
+			if c.keep {
+				if err := notesdb.New(u.Tx()).CountRead(ctx, notesdb.CountReadParams{OrgID: u.Organization(), ID: uuid.New()}); err != nil {
+					return err
+				}
+			}
+			if c.made {
+				if err := u.Record(ctx, entry.Entry{Kind: madeKind, Target: entry.Ref{Kind: "example.thing", ID: uuid.New()}}); err != nil {
+					return err
+				}
+			}
+			return c.fail
+		}, func(ctx context.Context, tx tenancy.Tx) error {
+			if !c.record {
+				return nil
+			}
+			return rec.Record(ctx, tx, scope, entry.Entry{Kind: madeKind, Target: entry.Ref{Kind: "example.thing", ID: uuid.New()}})
+		})
+		if !errors.Is(err, c.want) || (err == nil) != (c.want == nil) || len(rec.Entries()) != c.entries {
+			t.Errorf("%s: %v, %d entries", c.name, err, len(rec.Entries()))
+		}
+	}
+	if err := door.ReadUnit(t.Context(), scope, nil, unit, caller("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a65"), nil, nil); !errors.Is(err, door.ErrNoRecorder) {
+		t.Errorf("a read with no recorder: %v", err)
+	}
+}
