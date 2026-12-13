@@ -4,7 +4,7 @@ package archtest
 var workFixture = overlay(tenancyFixture, map[string]string{
 	"kernel/work/w.go": "package work\n\nimport \"context\"\n\ntype Unit struct{}\n\ntype Ref struct{}\n\ntype Start struct{}\n\ntype Kernel struct{}\n\n" +
 		"func Begin(ctx context.Context, _ Start) (*Unit, error) { return nil, nil }\n\nfunc NewRef() Ref { return Ref{} }\n\n" +
-		"func (*Unit) Kernel(ctx context.Context) (Kernel, error) { return Kernel{}, nil }\n",
+		"func KernelOf(ctx context.Context, u *Unit) (Kernel, error) { return Kernel{}, nil }\n",
 	"kernel/records/entry/e.go": "package entry\n\nimport \"context\"\n\ntype Tally struct{}\n\n" +
 		"func NewTally() *Tally { return nil }\n\nfunc WithTally(ctx context.Context, _ *Tally) context.Context { return ctx }\n\n" +
 		"func Tallied(ctx context.Context) {}\n",
@@ -38,8 +38,8 @@ var workFixtures = []dataFixture{
 	tf("the API part's door makes a unit", "kernel/api/internal/door/a.go", usesWork("func f(ctx context.Context) { _, _ = work.Begin(ctx, work.Start{}) }"), "", workFixture),
 	tf("the jobs server makes a unit and a reference", "kernel/jobs/operate/a.go", usesWork("func f(ctx context.Context) { _, _ = work.Begin(ctx, work.Start{}); _ = work.NewRef() }"), "", workFixture),
 
-	tf("a module takes the unit's raw transaction", "modules/m/a.go", usesWork("func f(ctx context.Context, u *work.Unit) { _, _ = u.Kernel(ctx) }"), "unit-kernel", workFixture),
-	tf("the store of objects takes the unit's raw transaction", "kernel/blob/a.go", usesWork("func f(ctx context.Context, u *work.Unit) { _, _ = u.Kernel(ctx) }"), "", workFixture),
+	tf("a module takes the unit's raw transaction", "modules/m/a.go", usesWork("func f(ctx context.Context, u *work.Unit) { _, _ = work.KernelOf(ctx, u) }"), "unit-kernel", workFixture),
+	tf("the store of objects takes the unit's raw transaction", "kernel/blob/a.go", usesWork("func f(ctx context.Context, u *work.Unit) { _, _ = work.KernelOf(ctx, u) }"), "", workFixture),
 
 	tf("a module keeps a unit in a field", "modules/m/a.go", usesWork("type keeper struct{ u *work.Unit }\n\nfunc use() { _ = keeper{} }"), "unit-keep", workFixture),
 	tf("a module keeps a unit in a field of a slice", "modules/m/a.go", usesWork("type keeper struct{ us []*work.Unit }\n\nfunc use() { _ = keeper{} }"), "unit-keep", workFixture),

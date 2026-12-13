@@ -3,6 +3,7 @@ package archtest
 import (
 	"go/ast"
 	"go/types"
+	"sort"
 	"strings"
 )
 
@@ -27,7 +28,59 @@ func kept(s *source, r rule, what string, results bool) []hit {
 		out = append(out, hiddenIn(s, n, holds, what)...)
 		return true
 	})
+	out = append(out, typeArguments(s, r, what)...)
 	return append(out, packageVarsHolding(s, r, what)...)
+}
+
+// typeArguments is, in a module's code, every instance of a generic (a function or a type) whose type arguments hold a target: a
+// generic wrapper (a box of any type, a function that starts a task with what it is given) holds a value of the type it is
+// instantiated with where no check of the wrapper's own code can see it.
+func typeArguments(s *source, r rule, what string) []hit {
+	if !moduleCode(s.rel) {
+		return nil
+	}
+	var out []hit
+	for id, inst := range s.info.Instances {
+		if id.Pos() < s.file.Pos() || id.Pos() > s.file.End() {
+			continue
+		}
+		for i := range inst.TypeArgs.Len() {
+			if typeHolds(s, inst.TypeArgs.At(i), r.Targets, nil) {
+				out = append(out, hit{id.Pos(), what + " given as the type argument of a generic, which holds it where no check sees"})
+				break
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].pos < out[j].pos })
+	return out
+}
+
+// typeParamHeld says whether a value of type t holds a value of a type parameter: in a generic, any type at all, a unit too.
+func typeParamHeld(t types.Type, seen map[types.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	if seen == nil {
+		seen = map[types.Type]bool{}
+	}
+	seen[t] = true
+	t = types.Unalias(t)
+	if _, ok := t.(*types.TypeParam); ok {
+		return true
+	}
+	if n, ok := t.(*types.Named); ok {
+		for i := range n.TypeArgs().Len() {
+			if typeParamHeld(n.TypeArgs().At(i), seen) {
+				return true
+			}
+		}
+	}
+	for _, in := range inner(t, func(*types.Var) bool { return true }, false) {
+		if typeParamHeld(in, seen) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkModuleKeep is checkUnitKeep in a module's code, the generated queries aside: the transaction handle a unit gives a module
@@ -58,6 +111,9 @@ func spawnedWith(s *source, n ast.Node, holds func(ast.Expr) bool, what string) 
 		}
 		if lit, isLit := arg.(*ast.FuncLit); isLit {
 			ast.Inspect(lit.Body, func(m ast.Node) bool {
+				if id, isID := m.(*ast.Ident); isID && moduleCode(s.rel) && typeParamHeld(s.info.TypeOf(id), nil) {
+					out = append(out, hit{id.Pos(), "a task started with spawn in a module closes over a value of a type parameter, which may be " + what})
+				}
 				if id, isID := m.(*ast.Ident); isID && holds(id) {
 					out = append(out, hit{id.Pos(), "a task started with spawn closes over " + what})
 				}

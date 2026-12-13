@@ -41,5 +41,12 @@ var keepFixtures = []dataFixture{
 	tf("a kernel part starts a task with a function value", "kernel/x/a.go", keeps("func spawned(ctx context.Context, fn func(context.Context) error) error { return spawn.Go(ctx, \"m.x\", fn).Wait() }"), "", keepFixture),
 	tf("a module puts its unit in a field of type any", "modules/m/a.go", keeps("type box struct{ v any }\n\nfunc f(u *work.Unit) { _ = box{v: u} }"), "unit-keep", keepFixture),
 	tf("a module assigns its unit to a value of type any", "modules/m/a.go", keeps("func f(u *work.Unit) { var a any\n\ta = u\n\t_ = a }"), "unit-keep", keepFixture),
+	tf("a module boxes its unit in a generic and starts a task with it", "modules/m/a.go", keeps("type box[T any] struct{ v T }\n\n"+
+		"func later[T any](ctx context.Context, t T, fn func(T)) *spawn.Task {\n\tb := box[T]{v: t}\n\treturn spawn.Go(ctx, \"m.later\", func(context.Context) error { fn(b.v); return nil })\n}\n\n"+
+		"func f(ctx context.Context, u *work.Unit) *spawn.Task { return later(ctx, u, func(*work.Unit) {}) }"), "unit-keep", keepFixture),
+	tf("a module hands its unit to a generic as its type argument", "modules/m/a.go", keeps("func pass[T any](t T) T { return t }\n\nfunc f(u *work.Unit) { _ = pass(u) }"), "unit-keep", keepFixture),
+	tf("a module hands its unit's transaction to a generic as its type argument", "modules/m/a.go", keeps("func pass[T any](t T) T { return t }\n\nfunc f(u *work.Unit) { _ = pass(u.Tx()) }"), "module-keeps-no-transaction", keepFixture),
+	tf("a module's task closes over a value of a type parameter", "modules/m/a.go", keeps("func later[T any](ctx context.Context, t T) *spawn.Task {\n\treturn spawn.Go(ctx, \"m.later\", func(context.Context) error { _ = t; return nil })\n}"), "unit-keep", keepFixture),
+	tf("a module uses a generic with its own values", "modules/m/a.go", keeps("func pass[T any](t T) T { return t }\n\nfunc f() { _ = pass(1) }"), "", keepFixture),
 	tf("a module hands its unit as a value of type any", "modules/m/a.go", keeps("func take(...any) {}\n\nfunc f(u *work.Unit) { take(1, u) }"), "unit-keep", keepFixture),
 }
