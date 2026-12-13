@@ -550,14 +550,6 @@ paths:
           $ref: "#/components/responses/Conflict"
 components:
   parameters:
-    CSRF:
-      name: X-Launchway-CSRF
-      in: header
-      required: true
-      description: Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin.
-      schema:
-        type: string
-        enum: ["1"]
     CeremonyCookie:
       name: __Host-lw_ceremony
       in: cookie

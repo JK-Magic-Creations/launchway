@@ -73,6 +73,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -147,6 +148,8 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
       requestBody:
         required: true
         content:
@@ -179,6 +182,8 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
       responses:
         "204":
           description: The widget was removed.
@@ -272,6 +277,8 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [forbidden, rate_limited, unavailable]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: false
         content:

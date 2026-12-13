@@ -73,6 +73,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -115,6 +116,7 @@ paths:
       x-launchway-concurrency: etag
       x-launchway-error-codes: [precondition_failed, precondition_required, not_found]
       parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
         - name: thing
           in: path

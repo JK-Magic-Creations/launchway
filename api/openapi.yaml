@@ -707,6 +707,7 @@ paths:
       summary: Repeat a message back
       description: Returns the message that was sent, with the Organization and the caller. Send an Idempotency-Key and a retry returns the first answer.
       parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -884,6 +885,15 @@ components:
       name: X-Launchway-CSRF
       in: header
       required: true
+      schema:
+        type: string
+        enum:
+          - "1"
+    CSRFWithSession:
+      description: Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials.
+      name: X-Launchway-CSRF
+      in: header
+      required: false
       schema:
         type: string
         enum:

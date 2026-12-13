@@ -2,6 +2,7 @@ package contract_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -56,6 +57,8 @@ func TestTheLintRefusesEachWayACeremonyOrAStepUpLeavesItsShape(t *testing.T) {
 		{name: "a cookie without the host prefix", from: "        - name: __Host-test-ceremony\n", to: "        - name: test-ceremony\n", rule: "cookie"},
 		{name: "a cookie read as an unbounded text", from: "            pattern: \"^[A-Za-z0-9_-]{1,100}$\"\n            maxLength: 100\n      requestBody", to: "      requestBody", rule: "cookie"},
 		{name: "a cookie set without the host prefix", from: "[__Host-test-session]", to: "[test-session]", rule: "cookie"},
+		{name: "a route outside any Organization that changes something without the header against forged requests", from: "      parameters:\n        - $ref: \"#/components/parameters/CSRF\"\n      responses:", to: "      responses:", rule: "csrf"},
+		{name: "that header with another value", from: "      parameters:\n        - $ref: \"#/components/parameters/CSRF\"\n      responses:", to: "      parameters:\n        - name: X-Launchway-CSRF\n          in: header\n          required: true\n          description: Not the server's value.\n          schema: {type: string, enum: [\"yes\"]}\n      responses:", rule: "csrf"},
 	} {
 		frag := accessFragment(t)
 		text := strings.Replace(string(frag.Data), m.from, m.to, 1)
@@ -125,5 +128,38 @@ func TestOnlyTheIdentityFragmentMayDeclareACeremonyOrACookie(t *testing.T) {
 		if _, err := contract.Merge(core(t), f); !errors.Is(err, contract.ErrMerge) {
 			t.Errorf("a module's fragment with only %s was merged: %v", name, err)
 		}
+	}
+}
+
+// A route of an Organization accepts other credentials besides a session, so it declares the header against forged requests as
+// optional; a route outside any Organization accepts only the operator's session, so it requires it. Each way out is refused.
+func TestTheHeaderAgainstForgedRequestsIsRequiredExactlyWhenASessionIsTheOnlyCredential(t *testing.T) {
+	optional := "        - $ref: \"#/components/parameters/CSRFWithSession\"\n"
+	for _, m := range []struct{ name, from, to string }{
+		{name: "an Organization's route that changes something without the header", from: optional, to: ""},
+		{name: "an Organization's route that requires the header of other credentials", from: optional, to: "        - $ref: \"#/components/parameters/CSRF\"\n"},
+	} {
+		frag := things(t)
+		text := strings.Replace(string(frag.Data), m.from, m.to, 1)
+		if text == string(frag.Data) {
+			t.Fatalf("%s: the mutation changed nothing", m.name)
+		}
+		doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(text)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, f := range doc.Lint() {
+			found = found || f.Rule == "csrf"
+		}
+		if !found {
+			t.Errorf("%s: no finding of the rule csrf", m.name)
+		}
+	}
+	frag := accessFragment(t)
+	frag.Data = []byte(strings.Replace(string(frag.Data), "parameters/CSRF\"", "parameters/CSRFWithSession\"", 1))
+	rules := lintRules(t, frag)
+	if !slices.ContainsFunc(rules, func(r string) bool { return strings.HasPrefix(r, "csrf ") }) {
+		t.Errorf("a route outside any Organization with the header optional: no finding of the rule csrf in %v", rules)
 	}
 }

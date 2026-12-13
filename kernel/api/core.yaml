@@ -280,6 +280,22 @@ components:
         type: integer
         minimum: 1
   parameters:
+    CSRF:
+      name: X-Launchway-CSRF
+      in: header
+      required: true
+      description: Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin.
+      schema:
+        type: string
+        enum: ["1"]
+    CSRFWithSession:
+      name: X-Launchway-CSRF
+      in: header
+      required: false
+      description: Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials.
+      schema:
+        type: string
+        enum: ["1"]
     Organization:
       name: organization
       in: path

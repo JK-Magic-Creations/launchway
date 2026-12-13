@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -51,7 +52,7 @@ const (
 
 // CSRFHeader is the header a request that changes something must carry, with its Origin the installation's: a page of another
 // site cannot send it without the browser asking this server first, which it never allows.
-const CSRFHeader = "X-Launchway-CSRF"
+const CSRFHeader = contract.CSRFHeader
 
 // Errors of the identity part.
 var (

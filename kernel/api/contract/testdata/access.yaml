@@ -55,6 +55,8 @@ paths:
       x-launchway-concurrency: none
       x-launchway-step-up: 300
       x-launchway-error-codes: [step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       responses:
         "204":
           description: Done.

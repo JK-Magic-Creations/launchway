@@ -74,6 +74,32 @@ func (l *linter) access(id string, op Operation) {
 		l.stepUp(id, op)
 	}
 	l.cookies(id, op)
+	l.csrf(id, op)
+}
+
+// CSRFHeader is the header a route that needs authentication and changes something requires, with the one value 1: a form or
+// a script of another site cannot send it without the server's leave.
+const CSRFHeader = "X-Launchway-CSRF"
+
+// csrf holds every route that needs authentication and changes something to the header against requests forged by another
+// site, which the server requires when the caller is authenticated by a session cookie: declared, with the one value 1, and
+// required exactly when a session is the only credential the route accepts. Until the contract declares the credentials a route
+// accepts, a route outside any Organization is taken to accept only the operator's session, and a route of an Organization to
+// accept other credentials too, so there the header is optional; the declaration of credentials per route will replace this.
+func (l *linter) csrf(id string, op Operation) {
+	if op.Auth != "required" || op.Safe() {
+		return
+	}
+	p, ok := op.Param("header", CSRFHeader)
+	values := getList(p.Schema, "enum")
+	sessionOnly := op.Scope == "global"
+	if !ok || p.Required != sessionOnly || getString(p.Schema, "type") != "string" || len(values) != 1 || values[0] != "1" {
+		need := "optional (other credentials do not send it)"
+		if sessionOnly {
+			need = "required (a session is its only credential)"
+		}
+		l.add(id, "csrf", "a route that needs authentication and changes something declares the header %s with the one value 1, %s", CSRFHeader, need)
+	}
 }
 
 // ceremony holds a step of a passkey ceremony to its one shape: a named step, a POST outside any Organization that needs no
