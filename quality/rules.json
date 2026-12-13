@@ -223,7 +223,7 @@
         "kind": "directory",
         "reason": "the identity part keeps the members and the invitations of an Organization in walled tables of the kernel's own schema; every statement names the Organization and runs in a transaction bound to it, and the wall suite runs each against the rows of another Organization; kept apart from the part's global queries so the suite runs every query of the package",
         "tables": [
-          {"table": "kernel.members", "ops": ["select", "insert"], "reason": "made when a person accepts an invitation, read for every decision of the person's rights, listed for the Organization; removed only by the erasure of the Organization"},
+          {"table": "kernel.members", "ops": ["select", "insert", "update"], "reason": "made when a person accepts an invitation, read for every decision of the person's rights, listed for the Organization, and given another role by an Owner; removed only by the erasure of the Organization"},
           {"table": "kernel.invitations", "ops": ["select", "insert", "update"], "reason": "made with the Organization or by an operator, tried, used once or voided; removed only by the erasure of the Organization"}
         ]
       },

@@ -27,7 +27,20 @@ VALUES (@org_id, @id, @purpose, @role, @verifier_sealed, 1, @expires_at);
 -- An invitation of the Organization, locked for the rest of the transaction so two acceptances are taken one after the other.
 SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitations WHERE org_id = @org_id AND id = @id FOR UPDATE;
 
+-- name: ReadInvitation :one
+-- An invitation of the Organization, for the check of its link before the acceptance starts.
+SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitations WHERE org_id = @org_id AND id = @id;
+
 -- name: UseInvitation :execrows
 -- Uses an invitation: it must still be live and not expired.
 UPDATE kernel.invitations SET live = NULL, used_at = @now::timestamptz, member_id = @member_id
 WHERE org_id = @org_id AND id = @id AND live = 1 AND expires_at > @now;
+
+-- name: LockOwners :many
+-- The Owners of the Organization, locked for the rest of the transaction, so changes of roles are made one after the other and
+-- the last Owner is never demoted.
+SELECT id FROM kernel.members WHERE org_id = @org_id AND role = 'owner' ORDER BY id FOR UPDATE;
+
+-- name: SetMemberRole :execrows
+-- Gives a member of the Organization another role.
+UPDATE kernel.members SET role = @role WHERE org_id = @org_id AND id = @id AND role <> @role;

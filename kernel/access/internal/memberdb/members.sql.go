@@ -177,6 +177,84 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 	return items, nil
 }
 
+const lockOwners = `-- name: LockOwners :many
+SELECT id FROM kernel.members WHERE org_id = $1 AND role = 'owner' ORDER BY id FOR UPDATE
+`
+
+// The Owners of the Organization, locked for the rest of the transaction, so changes of roles are made one after the other and
+// the last Owner is never demoted.
+func (q *Queries) LockOwners(ctx context.Context, orgID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockOwners, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readInvitation = `-- name: ReadInvitation :one
+SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitations WHERE org_id = $1 AND id = $2
+`
+
+type ReadInvitationParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type ReadInvitationRow struct {
+	ID             uuid.UUID
+	Purpose        string
+	Role           string
+	VerifierSealed crypt.Sealed
+	Live           pgtype.Int2
+	ExpiresAt      time.Time
+}
+
+// An invitation of the Organization, for the check of its link before the acceptance starts.
+func (q *Queries) ReadInvitation(ctx context.Context, arg ReadInvitationParams) (ReadInvitationRow, error) {
+	row := q.db.QueryRow(ctx, readInvitation, arg.OrgID, arg.ID)
+	var i ReadInvitationRow
+	err := row.Scan(
+		&i.ID,
+		&i.Purpose,
+		&i.Role,
+		&i.VerifierSealed,
+		&i.Live,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const setMemberRole = `-- name: SetMemberRole :execrows
+UPDATE kernel.members SET role = $1 WHERE org_id = $2 AND id = $3 AND role <> $1
+`
+
+type SetMemberRoleParams struct {
+	Role  string
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Gives a member of the Organization another role.
+func (q *Queries) SetMemberRole(ctx context.Context, arg SetMemberRoleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMemberRole, arg.Role, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const useInvitation = `-- name: UseInvitation :execrows
 UPDATE kernel.invitations SET live = NULL, used_at = $1::timestamptz, member_id = $2
 WHERE org_id = $3 AND id = $4 AND live = 1 AND expires_at > $1
