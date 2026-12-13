@@ -106,3 +106,52 @@ func TestRecordWritesOneEntryInTheCallersName(t *testing.T) {
 		t.Errorf("the entries: %+v", got)
 	}
 }
+
+// doors is a recorder that counts the doors a read was opened through: the ordinary door of the Organization, and the narrow mode
+// that may write while it is suspended.
+type doors struct {
+	*entry.MemoryRecorder
+	ordinary, narrow int
+}
+
+func (d *doors) InOrg(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	d.ordinary++
+	return d.MemoryRecorder.InOrg(ctx, scope, opts, fn)
+}
+
+func (d *doors) Around(ctx context.Context, open entry.Opener, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	d.narrow++
+	return d.MemoryRecorder.Around(ctx, open, scope, opts, fn)
+}
+
+// A read of an active Organization runs through its ordinary door only; the narrow mode that may write while an Organization is
+// suspended is used for a suspended one alone, after the ordinary door refused it and before anything ran; one being deleted is
+// refused by both, and the read never runs.
+func TestAReadUsesTheNarrowModeOnlyForASuspendedOrganization(t *testing.T) {
+	cell := wall.NewCell(t)
+	scope := wall.NewOrganization(t, cell, "acme")
+	d := &doors{MemoryRecorder: entry.Memory()}
+	runs := 0
+	read := func() error {
+		return door.Read(t.Context(), scope, d, caller("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a63"), func(context.Context, tenancy.Tx) error {
+			runs++
+			return nil
+		})
+	}
+	if err := read(); err != nil || d.ordinary != 1 || d.narrow != 0 || runs != 1 {
+		t.Fatalf("an active Organization's read: %v, ordinary %d, narrow %d, runs %d", err, d.ordinary, d.narrow, runs)
+	}
+	org := scope.Organization().ID()
+	if _, err := cell.Suspend(t.Context(), org); err != nil {
+		t.Fatal(err)
+	}
+	if err := read(); err != nil || d.ordinary != 2 || d.narrow != 1 || runs != 2 {
+		t.Fatalf("a suspended Organization's read: %v, ordinary %d, narrow %d, runs %d", err, d.ordinary, d.narrow, runs)
+	}
+	if _, err := cell.BeginDeletion(t.Context(), org); err != nil {
+		t.Fatal(err)
+	}
+	if err := read(); !errors.Is(err, tenancy.ErrGone) || runs != 2 {
+		t.Errorf("a read of an Organization being deleted: %v, runs %d", err, runs)
+	}
+}

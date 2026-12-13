@@ -52,9 +52,8 @@ func Org(ctx context.Context, scope tenancy.Scope, readOnly bool, rec entry.Reco
 }
 
 // Record writes one entry in a transaction of its own, bound to the Organization of the scope, in the caller's name: the record of
-// something that changed nothing (a denial), which has no transaction of a change to ride in. It opens the kernel's own door
-// (admin.Operate), so an Organization that is suspended keeps the record; one being deleted takes none (tenancy.ErrGone). fn is
-// the Recorder's, never a caller's.
+// something that changed nothing (a denial), which has no transaction of a change to ride in. It opens the door as Read does, so
+// an Organization that is suspended keeps the record; one being deleted takes none (tenancy.ErrGone).
 func Record(ctx context.Context, scope tenancy.Scope, rec entry.Recorder, c Caller, e entry.Entry) error {
 	if rec == nil {
 		return ErrNoRecorder
@@ -64,21 +63,29 @@ func Record(ctx context.Context, scope tenancy.Scope, rec entry.Recorder, c Call
 	})
 }
 
-// Read runs a read whose reading is recorded: fn in a transaction bound to the Organization of the scope, in the caller's name,
-// opened read-write through the kernel's own door (admin.Operate) so that the entry of the read is written in the read's own
-// transaction, for a suspended Organization too; one being deleted is refused (tenancy.ErrGone). No call is ended: a read changes
-// nothing, and fn writes the read's entry with the Recorder itself.
+// Read runs fn, a read whose record is written in the same transaction, for the caller. The transaction is read-write, so the
+// record can ride in it, and goes through the ordinary door of the Organization (the recorder's InOrg, as Org does), with no power
+// beyond what any write of an active Organization has. Only when that door refuses the Organization as suspended, before fn ran,
+// is fn run through the narrow mode that may write while it is suspended (admin.Operate), for that one Organization's record:
+// a suspended Organization's members may still read, and the record of their read must still be kept. An Organization being
+// deleted is refused by both.
 func Read(ctx context.Context, scope tenancy.Scope, rec entry.Recorder, c Caller, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 	if rec == nil {
 		return ErrNoRecorder
 	}
-	open := entry.Opener(admin.Operate)
-	if a, ok := rec.(around); ok {
-		open = func(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
-			return a.Around(ctx, admin.Operate, scope, opts, fn)
-		}
+	ctx = As(ctx, c)
+	ran := false
+	err := inOrg(rec)(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		ran = true
+		return fn(ctx, tx)
+	})
+	if ran || !errors.Is(err, tenancy.ErrSuspended) {
+		return err
 	}
-	return open(As(ctx, c), scope, tenancy.Options{}, fn)
+	if a, ok := rec.(around); ok {
+		return a.Around(ctx, admin.Operate, scope, tenancy.Options{}, fn)
+	}
+	return admin.Operate(ctx, scope, tenancy.Options{}, fn)
 }
 
 // around is a Recorder that opens the transactions it records in through a door it is given (entry.MemoryRecorder).
