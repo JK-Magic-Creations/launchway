@@ -42,8 +42,12 @@ type problemBody struct {
 }
 
 // problem makes the answer for an error. An error whose code is not in the catalogue, or is not one the operation may answer
-// (declared or universal), is answered as internal_error: the contract is the list of what the server says.
+// (declared or universal), is answered as internal_error: the contract is the list of what the server says. A timeout of a read
+// (a safe method) says it changed nothing.
 func (s *Server) problem(rq *reqState, e *Error) *response {
+	if e.code == "timeout" && safeMethod(rq.method) {
+		e = &Error{code: e.code, detail: timeoutOfARead, retryAfter: e.retryAfter, cause: e.cause}
+	}
 	spec, ok := s.doc.ErrorCode(e.code)
 	if ok && rq.route != nil && !spec.Universal && !containsString(rq.route.op.ErrorCodes, e.code) {
 		ok = false

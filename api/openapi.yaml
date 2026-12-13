@@ -4249,7 +4249,7 @@ x-launchway-errors:
     title: A recent passkey is required
     status: 401
   timeout:
-    description: The server did not finish within the time the route class allows. The change may still complete.
+    description: The server did not finish within the time the route class allows, or a statement ran past its limit. A change may still complete; a read (GET or HEAD) changed nothing, and is narrowed or tried again.
     title: The request took too long to answer
     status: 504
     universal: true

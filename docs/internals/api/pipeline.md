@@ -68,7 +68,7 @@ sequenceDiagram
 | Task returned and a stream was accepted | `Server.stream` takes over the connection |
 | Task returned | The response the pipeline made |
 | `spawn.PanicError` | Log with the stack; `internal_error` |
-| Context deadline | `timeout`, "The change may still complete." |
+| Context deadline | `timeout`: for a change, "The change may still complete."; for a read (GET or HEAD), that it changed nothing, and to narrow it or try again |
 | Anything else (connection ended) | `request_timeout` |
 
 5. **Steps of the pipeline.** `Server.pipeline` runs these in order and returns the first `*Error` as a problem. A stream route replaces the last two steps.

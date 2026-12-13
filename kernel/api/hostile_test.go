@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 )
 
 // raw sends bytes on a plain connection and returns everything the server writes until it closes it or the deadline passes.
@@ -203,6 +205,20 @@ func TestAHandlerThatIgnoresCancellationIsAnsweredWhenTheTimeIsUp(t *testing.T) 
 	close(w.things.release)
 	if again := w.do("GET", whoamiPath, "alice", ""); again.status != 200 {
 		t.Errorf("after the timeout: %d", again.status)
+	}
+}
+
+// A statement that ran past its timeout is a timeout either way, and the answer tells a read from a change: a change may still
+// complete, a read changed nothing and is narrowed or tried again.
+func TestATimeoutOfAReadSaysNothingChanged(t *testing.T) {
+	w := newWorld(t, options{})
+	read := w.do("GET", thingsPath+"?limit=4", "alice", "")
+	if read.status != 504 || read.code(t) != "timeout" || read.problem(t)["detail"] != api.TimeoutOfARead {
+		t.Errorf("a read: %d %s", read.status, read.body)
+	}
+	change := w.do("POST", thingsPath, "alice", `{"name":"slow"}`)
+	if change.status != 504 || change.code(t) != "timeout" || change.problem(t)["detail"] != api.TimeoutOfAChange {
+		t.Errorf("a change: %d %s", change.status, change.body)
 	}
 }
 

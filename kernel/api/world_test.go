@@ -256,9 +256,13 @@ func listThings(_ context.Context, call *api.OrgCall, _ api.None) (thingPage, er
 	if err != nil {
 		return thingPage{}, err
 	}
-	if page.Limit == 3 {
+	switch page.Limit {
+	case 3:
 		// A handler that checks a cursor of its own and finds it wrong.
 		return thingPage{}, fmt.Errorf("a cursor kept in the object: %w", api.ErrCursor)
+	case 4:
+		// A read that ran past its time.
+		return thingPage{}, fmt.Errorf("the list: %w", context.DeadlineExceeded)
 	}
 	all := []thing{}
 	for i, n := range []string{"alpha", "bravo", "charlie", "delta", "echo"} {
@@ -301,6 +305,8 @@ func (m *things) create(_ context.Context, call *api.OrgCall, in newThing) (thin
 		return thing{}, errors.New(`ERROR: relation "secret_table" does not exist (SQLSTATE 42P01)`)
 	case "suspended":
 		return thing{}, tenancy.ErrSuspended
+	case "slow":
+		return thing{}, fmt.Errorf("the change: %w", context.DeadlineExceeded)
 	case "hold":
 		m.started <- struct{}{}
 		<-m.release

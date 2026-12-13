@@ -142,7 +142,7 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *
 		s.cfg.Logger.LogAttrs(ctx, slog.LevelError, "handler panicked", slog.String("request_id", rq.id), slog.String("operation", rt.op.ID), slog.String("stack", string(panicked.Stack)))
 		return s.problem(rq, internal())
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return s.problem(rq, NewError("timeout", "The request took too long. The change may still complete."))
+		return s.problem(rq, NewError("timeout", timeoutOfAChange))
 	}
 	// The connection ended before the request did (the client left, or the read deadline of a slow one passed): nobody is
 	// left to read the answer, and the log says what happened.

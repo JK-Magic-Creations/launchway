@@ -132,6 +132,13 @@ func mapTenancy(err error) *Error {
 	return nil
 }
 
+// The details of a timeout's answer. A change that ran out of time may still complete (its commit may have been sent); a read
+// changed nothing, so it is narrowed or tried again (Server.problem tells them apart by the method).
+const (
+	timeoutOfAChange = "The request took too long. The change may still complete."
+	timeoutOfARead   = "The request took too long and changed nothing. Narrow it (a shorter window, a filter, a smaller page) or try again."
+)
+
 func mapData(err error) *Error {
 	switch {
 	case tenancy.IsConflicting(err):
@@ -139,7 +146,7 @@ func mapData(err error) *Error {
 	case tenancy.IsBusy(err):
 		return NewError("unavailable", "The server is busy. Try again.").WithRetryAfter(1)
 	case tenancy.IsTimeout(err), errors.Is(err, context.DeadlineExceeded):
-		return NewError("timeout", "The request took too long. The change may still complete.")
+		return NewError("timeout", timeoutOfAChange)
 	case tenancy.IsOutcomeUnknown(err):
 		return NewError("outcome_unknown", "The change may or may not have been made. Read before you try again.")
 	}

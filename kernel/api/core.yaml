@@ -198,7 +198,8 @@ x-launchway-errors:
     status: 504
     title: The request took too long to answer
     description: >-
-      The server did not finish within the time the route class allows. The change may still complete.
+      The server did not finish within the time the route class allows, or a statement ran past its limit. A change may still
+      complete; a read (GET or HEAD) changed nothing, and is narrowed or tried again.
     universal: true
 
 paths:
