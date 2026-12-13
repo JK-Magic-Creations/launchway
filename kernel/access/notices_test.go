@@ -13,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 // A notice committed with its change waits when the server stops before delivering it: a server started later delivers it, and
@@ -100,19 +101,8 @@ func TestANoticeThatFailsDoesNotHoldBackTheOthers(t *testing.T) {
 	w := newWorld(t)
 	s := w.server()
 	scope := s.org("acme")
-	org := scope.Organization().ID()
-	ctx := actortest.Operator(t.Context(), uuid.New(), uuid.New())
-	target := entry.Ref{Kind: "organization", ID: org}
-	for range 100 {
-		bad := access.Notice{Org: org, Kind: access.KindOwnersListed, Target: target, Facts: map[string]any{"owners": "x"}}
-		if err := s.svc.QueueOnlyForTest(ctx, bad); err != nil {
-			t.Fatal(err)
-		}
-	}
-	good := access.Notice{Org: org, Kind: access.KindOwnersListed, Target: target, Facts: map[string]any{"owners": int64(1)}}
-	if err := s.svc.QueueOnlyForTest(ctx, good); err != nil {
-		t.Fatal(err)
-	}
+	s.queueOwnersListed(scope, "x", 100)
+	s.queueOwnersListed(scope, int64(1), 1)
 	queued := w.clk.Now()
 	w.clk.Advance(time.Minute)
 	// One more pass than the tries: the first pass takes a batch of 100, so one unreadable notice waits a pass for its first try.
@@ -121,12 +111,7 @@ func TestANoticeThatFailsDoesNotHoldBackTheOthers(t *testing.T) {
 			t.Error("a pass that met unreadable notices reported nothing")
 		}
 	}
-	var found []entry.Row
-	for _, r := range w.ledger(scope) {
-		if r.Kind == access.KindOwnersListed {
-			found = append(found, r)
-		}
-	}
+	found := w.ledgerOf(scope, access.KindOwnersListed)
 	if len(found) != 1 {
 		t.Fatalf("the good notice was recorded %d times", len(found))
 	}
@@ -199,4 +184,29 @@ func TestTheLoopParksANoticeThatFailsAndCountsIt(t *testing.T) {
 	default:
 		t.Error("the loop told its hook nothing in a minute")
 	}
+}
+
+// queueOwnersListed queues n notices of an Owners listing for the Organization's ledger, with owners as their fact, in an
+// operator's name, and delivers none.
+func (s *server) queueOwnersListed(scope tenancy.Scope, owners any, n int) {
+	s.t.Helper()
+	org := scope.Organization().ID()
+	ctx := actortest.Operator(s.t.Context(), uuid.New(), uuid.New())
+	for range n {
+		notice := access.Notice{Org: org, Kind: access.KindOwnersListed, Target: entry.Ref{Kind: "organization", ID: org}, Facts: map[string]any{"owners": owners}}
+		if err := s.svc.QueueOnlyForTest(ctx, notice); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+}
+
+// ledgerOf is the entries of a kind in the Organization's ledger.
+func (w *world) ledgerOf(scope tenancy.Scope, kind entry.Kind) []entry.Row {
+	var found []entry.Row
+	for _, r := range w.ledger(scope) {
+		if r.Kind == kind {
+			found = append(found, r)
+		}
+	}
+	return found
 }
