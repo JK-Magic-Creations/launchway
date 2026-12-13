@@ -158,7 +158,9 @@ func TestAHostCodeIsUsedOnceAndVoidedByANewCodeByTimeAndByWrongTries(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		wrong := code[:len(code)-1] + map[bool]string{true: "b", false: "a"}[strings.HasSuffix(code, "a")]
+		// The first character of the body carries 5 bits of the secret, so changing it changes the code.
+		first := len("lwc_")
+		wrong := code[:first] + map[bool]string{true: "b", false: "a"}[code[first] == 'a'] + code[first+1:]
 		for i := range access.CodeAttempts {
 			if got := s.do(newBrowser("192.0.2.24"), "POST", "/v1/access/setup/start", map[string]string{"code": wrong}); got.status != 401 {
 				t.Fatalf("wrong try %d: %d %s", i, got.status, got.body)
@@ -171,6 +173,27 @@ func TestAHostCodeIsUsedOnceAndVoidedByANewCodeByTimeAndByWrongTries(t *testing.
 			t.Errorf("wrong tries recorded: %d", n)
 		}
 	})
+}
+
+// A host code has one spelling: a text with the unused bits of its last character set reads as no code.
+func TestAHostCodeHasOneSpelling(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	code, err := s.svc.IssueSetupCode(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The last character's 2 unused bits are 0 in the printed code; setting the lowest names the same secret in another
+	// spelling.
+	const alphabet = "abcdefghijklmnopqrstuvwxyz234567"
+	last := strings.IndexByte(alphabet, code[len(code)-1])
+	other := code[:len(code)-1] + string(alphabet[last|1])
+	if got := s.do(newBrowser("192.0.2.26"), "POST", "/v1/access/setup/start", map[string]string{"code": other}); got.status != 401 {
+		t.Errorf("the code with its unused bits set: %d", got.status)
+	}
+	if got := s.do(newBrowser("192.0.2.27"), "POST", "/v1/access/setup/start", map[string]string{"code": code}); got.status != 200 {
+		t.Errorf("the code as printed: %d %s", got.status, got.body)
+	}
 }
 
 // The recovery code is the only way to a new passkey once an operator exists: it is issued for an operator with a reason, which

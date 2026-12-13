@@ -80,7 +80,9 @@ func sameVerifier(a, b []byte) bool {
 	return len(a) == sha256.Size && subtle.ConstantTimeCompare(a, b) == 1
 }
 
-// The host codes: 128 random bits written as "lwc_" and lower-case base32 in groups of four, which a person can type.
+// The host codes: 128 random bits written as "lwc_" and lower-case base32 in groups of four, which a person can type. The
+// decoding is strict: the last character carries 3 bits and 2 unused ones, and a text whose unused bits are set is not a code,
+// so one code has one spelling (up to case, dashes and spaces).
 const (
 	codePrefix = "lwc_"
 	codeBytes  = 16
@@ -113,7 +115,7 @@ func parseCode(text string) ([]byte, bool) {
 	}
 	body = strings.NewReplacer("-", "", " ", "").Replace(body)
 	secret, err := codeEncoding().DecodeString(body)
-	if err != nil || len(secret) != codeBytes {
+	if err != nil || len(secret) != codeBytes || codeEncoding().EncodeToString(secret) != body {
 		return nil, false
 	}
 	return secret, true
