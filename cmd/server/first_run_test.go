@@ -164,6 +164,50 @@ func recoveryCodes(t *testing.T, s setup, r *running, cookies map[string]string)
 	if lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n"); code != 0 || len(lines) != 1 || !strings.HasPrefix(lines[0], "lwc_") {
 		t.Errorf("a recovery code: exit %d, printed %d lines", code, len(lines))
 	}
+	ownerCodes(t, r, cookies, recovery)
+}
+
+// ownerCodes runs recovery-code for the Owner of an Organization named by its slug alone: refused while it has no Owner, and
+// with a member named too; once the first Owner has accepted, it prints one code.
+func ownerCodes(t *testing.T, r *running, cookies map[string]string, recovery func(...string) (int, string)) {
+	status, body := r.browse(cookies, "POST", "/v1/operator/organizations", map[string]string{"slug": "acme", "name": "Acme", "key": "create-acme-1"})
+	var created struct {
+		Invitation struct {
+			Link string `json:"link"`
+		} `json:"invitation"`
+	}
+	if err := json.Unmarshal(body, &created); status != 201 || err != nil {
+		t.Fatalf("create: %d %s", status, body)
+	}
+	owner := []string{"-organization", "acme", "-owner", "-reason", access.RecoveryLostPasskeys}
+	if code, out := recovery(owner...); code == 0 || out != "" {
+		t.Errorf("with no Owner: exit %d, printed %q", code, out)
+	}
+	_, text, _ := strings.Cut(created.Invitation.Link, "#")
+	joined := map[string]string{}
+	status, body = r.browse(joined, "POST", "/v1/access/invitations/start", map[string]string{"invitation": text})
+	var o access.CreationOptions
+	if err := json.Unmarshal(body, &o); status != 200 || err != nil {
+		t.Fatalf("start: %d %s", status, body)
+	}
+	handle, err := base64.RawURLEncoding.DecodeString(o.User.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, reg, err := webauthntest.New(publicOrigin, "launchway.test").Register(o.Challenge, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, body = r.browse(joined, "POST", "/v1/access/invitations/finish", map[string]any{"credential": reg}); status != 204 {
+		t.Fatalf("finish: %d %s", status, body)
+	}
+	if code, out := recovery(append(owner, "-member", "00000000-0000-7000-8000-000000000001")...); code == 0 || out != "" {
+		t.Errorf("-owner with -member: exit %d, printed %q", code, out)
+	}
+	code, out := recovery(owner...)
+	if lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n"); code != 0 || len(lines) != 1 || !strings.HasPrefix(lines[0], "lwp_") {
+		t.Errorf("the Owner's recovery code: exit %d, printed %d lines", code, len(lines))
+	}
 }
 
 // A host command refuses to run without the database, the keyring or the origin, or with a flag it does not know, and prints

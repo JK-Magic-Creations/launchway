@@ -55,10 +55,11 @@ paths:
         - access
       operationId: finishInvitation
       summary: Finish accepting an invitation and sign in
-      description: Verifies the registration the browser made for the acceptance its cookie names and, in one transaction, uses the invitation, makes the person with the passkey and the member with the invitation's role, and starts the member's session. The ceremony is used whatever the outcome.
+      description: Verifies the registration the browser made for the acceptance its cookie names and, in one transaction, uses the invitation, makes the person with the passkey and the member with the invitation's role, and starts the member's session. When the same browser holds an operator's session, the ledger's entry of the acceptance names that operator. The ceremony is used whatever the outcome.
       parameters:
-        - $ref: '#/components/parameters/CeremonyCookie'
+        - $ref: '#/components/parameters/PersonCeremonyCookie'
         - $ref: '#/components/parameters/PersonCookie'
+        - $ref: '#/components/parameters/SessionCookie'
       requestBody:
         required: true
         content:
@@ -95,7 +96,7 @@ paths:
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
-        - __Host-lw_ceremony
+        - __Host-lw_person_ceremony
   /v1/access/invitations/start:
     post:
       tags:
@@ -156,7 +157,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-scope: global
       x-launchway-sets-cookies:
-        - __Host-lw_ceremony
+        - __Host-lw_person_ceremony
   /v1/access/me:
     get:
       tags:
@@ -403,7 +404,7 @@ paths:
       summary: Finish registering a person's new passkey and sign in
       description: Verifies the registration the browser made for the recovery its cookie names, uses the code, removes every passkey the person had, ends every session of the person, stores the new passkey and starts a session of the member.
       parameters:
-        - $ref: '#/components/parameters/CeremonyCookie'
+        - $ref: '#/components/parameters/PersonCeremonyCookie'
         - $ref: '#/components/parameters/PersonCookie'
       requestBody:
         required: true
@@ -441,14 +442,14 @@ paths:
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
-        - __Host-lw_ceremony
+        - __Host-lw_person_ceremony
   /v1/access/member/recovery/start:
     post:
       tags:
         - access
       operationId: startMemberRecovery
       summary: Start registering a person's new passkey with a host code
-      description: Checks a recovery code the host printed for a member and starts the registration of the person's new passkey. A code that is wrong, used, voided or expired is refused the same way. Wrong tries never void it.
+      description: 'Checks a recovery code the host printed for a member and starts the registration of the person''s new passkey. A code that is wrong, used, voided or expired is refused the same way. Wrong tries never void it, and slow only that code: each person has their own.'
       requestBody:
         required: true
         content:
@@ -456,7 +457,7 @@ paths:
             schema:
               $ref: '#/components/schemas/SetupCode'
             example:
-              code: lwc_abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567-ab
+              code: lwp_agik-dmwd-2r7f-7cu3-bqos-4p2k-lmaa-caqd-aqcq-mbyi-befa-wdan-byhq
       responses:
         "200":
           description: The registration started.
@@ -502,7 +503,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-scope: global
       x-launchway-sets-cookies:
-        - __Host-lw_ceremony
+        - __Host-lw_person_ceremony
   /v1/access/member/sessions:
     get:
       tags:
@@ -574,7 +575,7 @@ paths:
       summary: Finish a sign-in to an Organization
       description: Verifies the passkey's answer for the sign-in the browser's cookie names and starts a session of the person's member in the Organization. A passkey that does not exist, a person who is no member and an Organization that does not exist or is being deleted are refused the same way.
       parameters:
-        - $ref: '#/components/parameters/CeremonyCookie'
+        - $ref: '#/components/parameters/PersonCeremonyCookie'
         - $ref: '#/components/parameters/PersonCookie'
       requestBody:
         required: true
@@ -611,7 +612,7 @@ paths:
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
-        - __Host-lw_ceremony
+        - __Host-lw_person_ceremony
   /v1/access/member/sign-in/start:
     post:
       tags:
@@ -655,7 +656,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-scope: global
       x-launchway-sets-cookies:
-        - __Host-lw_ceremony
+        - __Host-lw_person_ceremony
   /v1/access/member/sign-out:
     post:
       tags:
@@ -1722,6 +1723,55 @@ paths:
       x-launchway-permission: organization.manage
       x-launchway-scope: global
       x-launchway-step-up: 300
+  /v1/operator/organizations/{id}/owners:
+    post:
+      tags:
+        - organizations
+      operationId: listOrganizationOwners
+      summary: Show the member ids of an Organization's Owners
+      description: 'Returns the member ids of the Organization''s Owners and nothing else about its members: what the host needs to issue a recovery code for an Owner who lost every passkey. The installation''s trail and the Organization''s ledger both say an operator was shown them. It needs a passkey assertion of the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/OrganizationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrgEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The member ids of the Owners.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerList'
+              example:
+                owners:
+                  - 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+        - conflict
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: organization.manage
+      x-launchway-scope: global
+      x-launchway-step-up: 300
   /v1/operator/organizations/{id}/resume:
     post:
       tags:
@@ -2133,7 +2183,7 @@ components:
         enum:
           - "1"
     CeremonyCookie:
-      description: The cookie that binds a ceremony to the browser that started it.
+      description: The cookie that binds an operator's ceremony to the browser that started it.
       name: __Host-lw_ceremony
       in: cookie
       required: false
@@ -2203,6 +2253,15 @@ components:
       schema:
         type: string
         format: uuid
+    PersonCeremonyCookie:
+      description: The cookie that binds a person's ceremony to the browser that started it, apart from an operator's, so one never cancels the other.
+      name: __Host-lw_person_ceremony
+      in: cookie
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+        pattern: ^[A-Za-z0-9_-]{64}$
     PersonCookie:
       description: A person's session the browser already holds, which ends when a new one starts.
       name: __Host-lw_session
@@ -2949,6 +3008,22 @@ components:
           type: string
           format: uuid
           maxLength: 36
+    OwnerList:
+      description: The member ids of an Organization's Owners, and nothing else about its members.
+      required:
+        - owners
+      type: object
+      additionalProperties: false
+      properties:
+        owners:
+          description: The member ids of the Owners, in the order of their ids.
+          type: array
+          items:
+            description: The member id of an Owner.
+            type: string
+            format: uuid
+            maxLength: 36
+          maxItems: 1000
     PasskeyInfo:
       description: A passkey, never its key or credential id.
       required:

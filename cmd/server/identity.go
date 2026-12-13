@@ -11,6 +11,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/orgs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
@@ -49,7 +50,7 @@ type identityParts struct {
 func identity(log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service, pacer wait.Pacer, ip identityParts) (*access.Service, error) {
 	svc, err := access.New(access.Config{
 		Door: directory.New(cell), Keys: keys, Origin: a.origin, Cell: a.cell, Clock: clk, Pacer: pacer, Logger: log,
-		Recorder: ip.rec, Organizations: ip.orgs, Permissions: ip.permissions,
+		Recorder: ip.rec, Organizations: ip.orgs, Permissions: ip.permissions, NoticeKinds: orgs.NoticeKinds(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("the identity part (is -public-origin https://host?): %w", err)

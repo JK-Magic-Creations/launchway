@@ -17,7 +17,7 @@ import (
 )
 
 // errNoOperatorFlag: a recovery code is issued for an operator named by id, with a reason.
-var errNoOperatorFlag = errors.New("server: recovery-code needs -reason text and either -operator id or -organization slug with -member id")
+var errNoOperatorFlag = errors.New("server: recovery-code needs -reason and either -operator id, or -organization slug with -member id or -owner")
 
 // hostCode is the host's command that prints a one-time code: setup-code for the first operator (refused once one exists) and
 // recovery-code for an operator who lost every passkey. It runs on the host, with the same files as the server, so only who can
@@ -37,7 +37,9 @@ func hostCode(ctx context.Context, which string, args []string, out, errOut io.W
 	operator := fs.String("operator", "", "recovery-code: the id of the operator")
 	org := fs.String("organization", "", "recovery-code: the slug of the Organization of the member")
 	member := fs.String("member", "", "recovery-code: the id of the member whose person lost every passkey")
-	reason := fs.String("reason", "", "recovery-code: why, in at most 200 characters; it is kept in the installation's trail")
+	owner := fs.Bool("owner", false, "recovery-code: the Organization's Owner, when it has exactly one")
+	reason := fs.String("reason", "", "recovery-code: why, kept in the installation's trail: for a member, lost_passkeys, compromised_passkey or other; for an operator, at most 200 characters")
+	note := fs.String("note", "", "recovery-code for a member: an optional note, at most 200 characters, sealed with the code and gone with it")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return fail(errOut, "server: will not run", errUsage)
 	}
@@ -52,11 +54,11 @@ func hostCode(ctx context.Context, which string, args []string, out, errOut io.W
 	var t target
 	if which == "recovery-code" {
 		var err error
-		if t, err = targetOf(*operator, *org, *member); err != nil || *reason == "" {
+		if t, err = targetOf(*operator, *org, *member, *owner); err != nil || *reason == "" {
 			return fail(errOut, "server: will not run", errNoOperatorFlag)
 		}
 	}
-	code, err := issueCode(ctx, a, w, t, *reason, errOut)
+	code, err := issueCode(ctx, a, w, t, *reason, *note, errOut)
 	if err != nil {
 		return fail(errOut, "server: no code was issued", err)
 	}
@@ -66,26 +68,30 @@ func hostCode(ctx context.Context, which string, args []string, out, errOut io.W
 	return 0
 }
 
-// target is whom a recovery code is for: an operator, or a member of an Organization; the zero value is the first operator.
+// target is whom a recovery code is for: an operator, or a member of an Organization, or its one Owner; the zero value is the
+// first operator.
 type target struct {
 	operator, member uuid.UUID
 	org              string
+	owner            bool
 }
 
-// targetOf reads the flags of a recovery code: an operator, or an Organization's slug with a member, never both.
-func targetOf(operator, org, member string) (target, error) {
-	if operator != "" && org == "" && member == "" {
+// targetOf reads the flags of a recovery code: an operator, or an Organization's slug with either a member or -owner; never two.
+func targetOf(operator, org, member string, owner bool) (target, error) {
+	switch {
+	case operator != "" && org == "" && member == "" && !owner:
 		id, err := uuid.Parse(operator)
 		return target{operator: id}, err
-	}
-	if operator == "" && org != "" && member != "" {
+	case operator == "" && org != "" && member != "" && !owner:
 		id, err := uuid.Parse(member)
 		return target{member: id, org: org}, err
+	case operator == "" && org != "" && member == "" && owner:
+		return target{org: org, owner: true}, nil
 	}
 	return target{}, errNoOperatorFlag
 }
 
-func issueCode(ctx context.Context, a serveArgs, w wiring, t target, reason string, errOut io.Writer) (string, error) {
+func issueCode(ctx context.Context, a serveArgs, w wiring, t target, reason, note string, errOut io.Writer) (string, error) {
 	url, err := readSecret(a.dbFile)
 	if err != nil {
 		return "", err
@@ -116,12 +122,18 @@ func issueCode(ctx context.Context, a serveArgs, w wiring, t target, reason stri
 		return "", err
 	}
 	switch {
-	case t.member != uuid.Nil:
+	case t.org != "":
 		o, gerr := cell.GetBySlug(ctx, t.org)
 		if gerr != nil {
 			return "", gerr
 		}
-		return ids.IssuePersonRecoveryCode(ctx, o.ID(), t.member, reason)
+		member := t.member
+		if t.owner {
+			if member, gerr = ids.SoleOwner(ctx, o.ID()); gerr != nil {
+				return "", gerr
+			}
+		}
+		return ids.IssuePersonRecoveryCode(ctx, o.ID(), member, reason, note)
 	case t.operator != uuid.Nil:
 		return ids.IssueRecoveryCode(ctx, t.operator, reason)
 	}

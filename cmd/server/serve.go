@@ -384,7 +384,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	ops, err := orgs.New(orgs.Config{Cell: cell, Keys: keys, Profiles: profiles, Access: ids, Recorder: rec, Origin: a.origin})
+	ops, err := orgs.New(orgs.Config{Cell: cell, Keys: keys, Profiles: profiles, Access: ids, Recorder: rec, Origin: a.origin, Logger: log})
 	if err != nil {
 		return nil, fmt.Errorf("the operators' Organizations: %w", err)
 	}

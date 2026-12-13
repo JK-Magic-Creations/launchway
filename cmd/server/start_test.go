@@ -293,7 +293,7 @@ func TestTheHostsCodeCommandsRefuseASchemaTheBuildDoesNotFit(t *testing.T) {
 			t.Fatal(err)
 		}
 		for which, operator := range map[string]uuid.UUID{"setup-code": uuid.Nil, "recovery-code": uuid.New()} {
-			_, err = issueCode(t.Context(), a, wiring{}, target{operator: operator}, "lost every passkey", io.Discard)
+			_, err = issueCode(t.Context(), a, wiring{}, target{operator: operator}, "lost every passkey", "", io.Discard)
 			if !errors.Is(err, data.ErrBehind) && !errors.Is(err, data.ErrAhead) {
 				t.Errorf("%s on a schema %s: %v", which, name, err)
 			}
