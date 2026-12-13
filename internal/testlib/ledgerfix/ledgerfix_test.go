@@ -10,6 +10,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -64,4 +65,32 @@ func sealedShape() []byte {
 	b := make([]byte, 64)
 	b[0], b[1], b[5] = 1, 1, 1
 	return b
+}
+
+func TestTheEntriesWrittenInBulkAreEachTheirOwnAndStepThroughTime(t *testing.T) {
+	cell, url := wall.NewCellAt(t)
+	scope := wall.NewOrganization(t, cell, "bulk")
+	at := time.Date(2027, 5, 6, 0, 0, 0, 0, time.UTC)
+	actor := uuid.NewSHA1(uuid.NameSpaceURL, []byte("actor"))
+	ledgerfix.WriteBulk(t, url, scope.Organization().ID(), ledgerfix.Bulk{Count: 3, Start: at, Step: time.Minute, Kinds: []string{"api.denied", "api.call"}, Actor: actor})
+	ledgerfix.WriteBulk(t, url, scope.Organization().ID(), ledgerfix.Bulk{Count: 1, Start: at.Add(time.Hour), Request: "req-1"})
+	var page records.Page
+	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (rerr error) {
+		page, rerr = records.Read(ctx, tx, scope, records.Query{From: at, Until: at.AddDate(0, 1, 0)})
+		return rerr
+	})
+	if err != nil || len(page.Rows) != 4 {
+		t.Fatalf("read %d: %v", len(page.Rows), err)
+	}
+	if r := page.Rows[0]; r.Request != "req-1" || r.Kind != "api.call" || r.Actor.Ref == uuid.Nil || r.Actor.Ref == actor {
+		t.Errorf("the entry with a request: %+v", r)
+	}
+	seen := map[uuid.UUID]bool{}
+	for i, r := range page.Rows[1:] {
+		want := at.Add(time.Duration(2-i) * time.Minute)
+		if !r.TxnAt.Equal(want) || r.Actor.Ref != actor || r.Kind != []entry.Kind{"api.denied", "api.call"}[(2-i)%2] || seen[r.ID] {
+			t.Errorf("entry %d: %+v, want it at %v", i, r, want)
+		}
+		seen[r.ID] = true
+	}
 }

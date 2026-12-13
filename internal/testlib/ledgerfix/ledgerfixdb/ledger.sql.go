@@ -61,28 +61,37 @@ func (q *Queries) InsertCellEntryAt(ctx context.Context, arg InsertCellEntryAtPa
 
 const insertEntriesInBulk = `-- name: InsertEntriesInBulk :exec
 INSERT INTO kernel.record_entries (org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, via, request, target_topic, target_id, facts, entry_sum)
-SELECT p.org_id, gen_random_uuid(), p.start_at + g.n * p.step_us * interval '1 microsecond', p.start_at + g.n * p.step_us * interval '1 microsecond', p.kinds[1 + g.n % cardinality(p.kinds)],
-       'succeeded', 'person', coalesce(p.actor_ref, gen_random_uuid()), 'session', coalesce(p.request, gen_random_uuid()::text),
-       'organization', coalesce(p.target_id, gen_random_uuid()), '{}', sha256(int8send(g.n))
-FROM (SELECT $1::uuid AS org_id, $2::timestamptz AS start_at, $3::bigint AS step_us,
-             $4::text[] AS kinds, $5::uuid AS actor_ref, $6::text AS request,
-             $7::uuid AS target_id, $8::int AS count) AS p
+SELECT p.org_id, (p.id_prefix || lpad(to_hex(g.n), 12, '0'))::uuid, p.start_at + g.n * p.step_us * interval '1 microsecond',
+       p.start_at + g.n * p.step_us * interval '1 microsecond', p.kinds[1 + g.n % cardinality(p.kinds)], 'succeeded', 'person',
+       coalesce(p.actor_ref, (p.actor_prefix || lpad(to_hex(g.n), 12, '0'))::uuid), 'session',
+       coalesce(p.request, p.request_prefix || lpad(to_hex(g.n), 12, '0')), 'organization',
+       coalesce(p.target_id, (p.target_prefix || lpad(to_hex(g.n), 12, '0'))::uuid), '{}', p.entry_sum
+FROM (SELECT $1::uuid AS org_id, $2::timestamptz AS start_at, $3::bigint AS step_us, $4::text[] AS kinds,
+             $5::uuid AS actor_ref, $6::text AS request, $7::uuid AS target_id,
+             $8::text AS id_prefix, $9::text AS actor_prefix, $10::text AS request_prefix,
+             $11::text AS target_prefix, $12::bytea AS entry_sum, $13::int AS count) AS p
 CROSS JOIN LATERAL generate_series(0, p.count - 1) AS g (n)
 `
 
 type InsertEntriesInBulkParams struct {
-	OrgID    uuid.UUID
-	StartAt  time.Time
-	StepUs   int64
-	Kinds    []string
-	ActorRef *uuid.UUID
-	Request  *string
-	TargetID *uuid.UUID
-	Count    int32
+	OrgID         uuid.UUID
+	StartAt       time.Time
+	StepUs        int64
+	Kinds         []string
+	ActorRef      *uuid.UUID
+	Request       *string
+	TargetID      *uuid.UUID
+	IDPrefix      string
+	ActorPrefix   string
+	RequestPrefix string
+	TargetPrefix  string
+	EntrySum      []byte
+	Count         int32
 }
 
 // Writes count entries of one Organization in one statement: the n-th (from 0) recorded at start_at plus n steps of step_us
-// microseconds, of the kinds in turn, with a new random actor, thing and request for each unless one is given.
+// microseconds, of the kinds in turn. Its id, and its actor, thing and request unless one is given, are the n-th of a series: a
+// prefix the caller draws (the first 24 characters of a UUID's text) and n in twelve hexadecimal digits.
 func (q *Queries) InsertEntriesInBulk(ctx context.Context, arg InsertEntriesInBulkParams) error {
 	_, err := q.db.Exec(ctx, insertEntriesInBulk,
 		arg.OrgID,
@@ -92,6 +101,11 @@ func (q *Queries) InsertEntriesInBulk(ctx context.Context, arg InsertEntriesInBu
 		arg.ActorRef,
 		arg.Request,
 		arg.TargetID,
+		arg.IDPrefix,
+		arg.ActorPrefix,
+		arg.RequestPrefix,
+		arg.TargetPrefix,
+		arg.EntrySum,
 		arg.Count,
 	)
 	return err

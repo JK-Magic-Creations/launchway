@@ -145,7 +145,11 @@ func WriteBulk(t testing.TB, appURL string, org uuid.UUID, b Bulk) {
 	if len(kinds) == 0 {
 		kinds = []string{"api.call"}
 	}
-	p := ledgerfixdb.InsertEntriesInBulkParams{OrgID: org, StartAt: b.Start, StepUs: b.Step.Microseconds(), Kinds: kinds, Count: b.Count}
+	prefix := func() string { return uuid.NewString()[:24] }
+	p := ledgerfixdb.InsertEntriesInBulkParams{
+		OrgID: org, StartAt: b.Start, StepUs: b.Step.Microseconds(), Kinds: kinds, Count: b.Count,
+		IDPrefix: prefix(), ActorPrefix: prefix(), RequestPrefix: prefix(), TargetPrefix: prefix(), EntrySum: make([]byte, 32),
+	}
 	if b.Actor != uuid.Nil {
 		p.ActorRef = &b.Actor
 	}
