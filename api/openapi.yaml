@@ -1275,14 +1275,12 @@ components:
               type: string
               maxLength: 64
             id:
-              description: The RP ID
+              description: The RP ID, the host of the installation's origin.
               type: string
               maxLength: 253
-              the host of the installation's origin.: null
         timeout:
-          description: How long the ceremony may take
+          description: How long the ceremony may take, in milliseconds.
           type: integer
-          in milliseconds.: null
           maximum: 600000
           minimum: 0
         user:
@@ -1415,10 +1413,9 @@ components:
       additionalProperties: false
       properties:
         aaguid:
-          description: The model of authenticator it says it is
+          description: The model of authenticator it says it is, unverified (no attestation is asked for).
           type: string
           format: uuid
-          unverified (no attestation is asked for).: null
         algorithm:
           description: Its COSE algorithm.
           type: integer
@@ -1576,9 +1573,8 @@ components:
           type: string
           maxLength: 253
         timeout:
-          description: How long the ceremony may take
+          description: How long the ceremony may take, in milliseconds.
           type: integer
-          in milliseconds.: null
           maximum: 600000
           minimum: 0
         userVerification:
@@ -1618,10 +1614,9 @@ components:
           type: string
           format: uuid
         last_seen_at:
-          description: About when it was last used
+          description: About when it was last used, to the minute.
           type: string
           format: date-time
-          to the minute.: null
     SessionList:
       description: Sessions.
       required:
@@ -1656,10 +1651,9 @@ components:
       additionalProperties: false
       properties:
         ceremony:
-          description: The id of the ceremony
+          description: The id of the ceremony, sent back to finish it.
           type: string
           format: uuid
-          sent back to finish it.: null
         options:
           $ref: '#/components/schemas/CreationOptions'
     StartedRequest:
@@ -1671,10 +1665,9 @@ components:
       additionalProperties: false
       properties:
         ceremony:
-          description: The id of the ceremony
+          description: The id of the ceremony, sent back to finish it.
           type: string
           format: uuid
-          sent back to finish it.: null
         options:
           $ref: '#/components/schemas/RequestOptions'
     Violation:
