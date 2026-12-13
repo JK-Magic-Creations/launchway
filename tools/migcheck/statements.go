@@ -843,15 +843,18 @@ const countedTable = "jobs"
 // kernelTriggerShape says whether a trigger is one of the shapes the kernel may make: a guard, the count of the jobs, or the mark of
 // the ledger's record (recordMark).
 func kernelTriggerShape(s *pg.CreateTrigStmt) bool {
-	if s.Relation == nil || s.Relation.Schemaname != data.KernelName || len(s.Funcname) != 2 || s.Funcname[0].GetString_().GetSval() != data.KernelName {
-		return false
-	}
-	if s.Deferrable || s.Initdeferred || s.Constrrel != nil || s.WhenClause != nil {
+	if !kernelsOwn(s) || s.Deferrable || s.Initdeferred || s.Constrrel != nil || s.WhenClause != nil {
 		return false
 	}
 	guard := s.Row && s.Timing == triggerBefore && len(s.TransitionRels) == 0
 	count := !s.Row && s.Timing == triggerAfter && len(s.TransitionRels) > 0 && s.Relation.Relname == countedTable
 	return guard || count || recordMark(s)
+}
+
+// kernelsOwn says whether a trigger is on a table of the kernel's schema and runs a function of it.
+func kernelsOwn(s *pg.CreateTrigStmt) bool {
+	return s.Relation != nil && s.Relation.Schemaname == data.KernelName && len(s.Funcname) == 2 &&
+		s.Funcname[0].GetString_().GetSval() == data.KernelName
 }
 
 // recordMark says whether a trigger is the one mark of the ledger's record: after each statement that inserts into the ledger

@@ -1,6 +1,7 @@
 package migcheck
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,14 +72,14 @@ func TestOnlyTheTwoShapesOfTriggerAreOnesTheKernelMayMake(t *testing.T) {
 // new rows, running kernel.unit_recorded. Any other table, timing, event, function, transition or argument is refused: each file
 // of testdata/record-mark is one trigger, allowed when its name starts with "allow-" and refused when it starts with "refuse-".
 func TestTheMarkOfTheLedgersRecordIsOneExactTrigger(t *testing.T) {
-	dir := filepath.Join("testdata", "record-mark")
-	entries, err := os.ReadDir(dir)
+	dir := os.DirFS(filepath.Join("testdata", "record-mark"))
+	entries, err := fs.ReadDir(dir, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
 	allowed := 0
 	for _, e := range entries {
-		text, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		text, err := fs.ReadFile(dir, e.Name())
 		if err != nil {
 			t.Fatal(err)
 		}

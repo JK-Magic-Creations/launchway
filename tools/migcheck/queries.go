@@ -169,21 +169,45 @@ func settingProblems(where, kind string, n *pg.FuncCall) []Finding {
 	}
 	literal := n.Args[0].GetAConst() != nil && n.Args[0].GetAConst().GetSval() != nil
 	setting := strings.ToLower(n.Args[0].GetAConst().GetSval().GetSval())
-	switch {
-	case name == "kernel.bind_for_write" && setting != data.OrgSetting:
-		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "kernel.bind_for_write is given the name of the binding, " + data.OrgSetting + ", as a literal"}}
-	case name == "set_config" && !literal:
-		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "set_config of a setting named at run time: a setting is named by a literal on the list of the kind of the query"}}
-	case name == "set_config" && !slices.Contains(settableBy(kind), setting):
-		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "set_config of " + setting + ", which a query of this kind may not set: the tenancy part binds an Organization and marks the check at commit, the marks of a unit's writes are set by the triggers of the wall alone"}}
-	case name == "current_setting" && !literal && kind != "fixture":
-		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "current_setting of a setting named at run time: a setting is named by a literal"}}
-	case name == "current_setting" && setting == data.UnitWrittenSetting && kind == "unitcheck":
-		return nil
-	case name == "current_setting" && strings.HasPrefix(setting, "launchway."):
-		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "current_setting reads the binding of the Organization or the mark of a unit's writes: only the policy and the end of a unit read them"}}
+	var message string
+	switch name {
+	case "kernel.bind_for_write":
+		if setting != data.OrgSetting {
+			message = "kernel.bind_for_write is given the name of the binding, " + data.OrgSetting + ", as a literal"
+		}
+	case "set_config":
+		message = setProblem(kind, setting, literal)
+	default:
+		message = readProblem(kind, setting, literal)
 	}
-	return nil
+	if message == "" {
+		return nil
+	}
+	return []Finding{{Rule: RuleQueryCall, Where: where, Message: message}}
+}
+
+// setProblem says why a query of a kind may not give set_config the setting, or nothing when it may.
+func setProblem(kind, setting string, literal bool) string {
+	switch {
+	case !literal:
+		return "set_config of a setting named at run time: a setting is named by a literal on the list of the kind of the query"
+	case !slices.Contains(settableBy(kind), setting):
+		return "set_config of " + setting + ", which a query of this kind may not set: the tenancy part binds an Organization and marks the check at commit, the marks of a unit's writes are set by the triggers of the wall alone"
+	}
+	return ""
+}
+
+// readProblem says why a query of a kind may not read the setting with current_setting, or nothing when it may.
+func readProblem(kind, setting string, literal bool) string {
+	switch {
+	case !literal && kind != "fixture":
+		return "current_setting of a setting named at run time: a setting is named by a literal"
+	case setting == data.UnitWrittenSetting && kind == "unitcheck":
+		return ""
+	case strings.HasPrefix(setting, "launchway."):
+		return "current_setting reads the binding of the Organization or the mark of a unit's writes: only the policy and the end of a unit read them"
+	}
+	return ""
 }
 
 // settableBy lists the settings a query of a kind may give set_config, by their literal names.
