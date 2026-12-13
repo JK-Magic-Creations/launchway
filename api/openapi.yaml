@@ -1486,9 +1486,9 @@ paths:
                         id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0c
                         kind: organization.create
                         organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
-                        recorded_at: "2027-03-01T08:00:00.002000Z"
+                        recorded_at: "2027-03-01T08:00:00.002Z"
                         sum: 2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d
-                        time: "2027-03-01T08:00:00.000000Z"
+                        time: "2027-03-01T08:00:00Z"
                     searchable_from: "2026-04-01T00:00:00Z"
                     settled_before: "2027-03-04T10:16:05Z"
         "400":
@@ -2198,13 +2198,13 @@ paths:
                         id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0e
                         kind: api.call
                         outcome: succeeded
-                        recorded_at: "2027-03-04T09:02:11.398000Z"
+                        recorded_at: "2027-03-04T09:02:11.398Z"
                         request: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a11
                         sum: 0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be
                         target:
                           id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
                           kind: member
-                        time: "2027-03-04T09:02:11.400000Z"
+                        time: "2027-03-04T09:02:11.4Z"
                     next_cursor: eyJrIjoiMDE5M2QxYTItN2M0YS03YjFlLTlkMWEtM2Y4ZjBlMmE0YjBlIn0
                     searchable_from: "2026-04-01T00:00:00Z"
                     settled_before: "2027-03-04T10:16:05Z"
@@ -2229,12 +2229,12 @@ paths:
                         id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0d
                         kind: api.denied_count
                         outcome: denied
-                        recorded_at: "2027-03-03T17:40:00.010000Z"
+                        recorded_at: "2027-03-03T17:40:00.01Z"
                         sum: 4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f
                         target:
                           id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
                           kind: member
-                        time: "2027-03-03T17:40:00.000000Z"
+                        time: "2027-03-03T17:40:00Z"
                     searchable_from: "2026-04-01T00:00:00Z"
                     settled_before: "2027-03-04T10:16:05Z"
         "400":

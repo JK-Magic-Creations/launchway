@@ -122,8 +122,8 @@ paths:
                         has_private: false
                         sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
                       - id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0e
-                        time: "2027-03-04T09:02:11.400000Z"
-                        recorded_at: "2027-03-04T09:02:11.398000Z"
+                        time: "2027-03-04T09:02:11.4Z"
+                        recorded_at: "2027-03-04T09:02:11.398Z"
                         kind: api.call
                         outcome: succeeded
                         actor:
@@ -145,8 +145,8 @@ paths:
                   value:
                     items:
                       - id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0d
-                        time: "2027-03-03T17:40:00.000000Z"
-                        recorded_at: "2027-03-03T17:40:00.010000Z"
+                        time: "2027-03-03T17:40:00Z"
+                        recorded_at: "2027-03-03T17:40:00.01Z"
                         kind: api.denied_count
                         outcome: denied
                         actor:
@@ -383,8 +383,8 @@ paths:
                   value:
                     items:
                       - id: 0193d1a2-7c4a-7b1e-9d1a-3f8f0e2a4b0c
-                        time: "2027-03-01T08:00:00.000000Z"
-                        recorded_at: "2027-03-01T08:00:00.002000Z"
+                        time: "2027-03-01T08:00:00Z"
+                        recorded_at: "2027-03-01T08:00:00.002Z"
                         cell: main
                         kind: organization.create
                         actor:
