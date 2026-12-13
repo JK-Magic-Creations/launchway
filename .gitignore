@@ -6,3 +6,7 @@
 /*.exe
 /*.test
 /*.out
+# The web application: its packages live in bin/web (web/node_modules is a link the gate makes), and the contract code is generated
+# from api/openapi.yaml by every web gate.
+/web/node_modules
+/web/src/api/contract.gen.ts

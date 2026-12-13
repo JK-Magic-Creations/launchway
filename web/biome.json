@@ -1,0 +1,85 @@
+{
+  "files": {
+    "includes": ["src/**", "gates/**", "*.ts", "*.json"]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "trailingCommas": "all",
+      "semicolons": "always"
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "domains": {
+      "react": "recommended",
+      "test": "all"
+    },
+    "rules": {
+      "a11y": {
+        "preset": "all"
+      },
+      "security": {
+        "preset": "recommended",
+        "noBlankTarget": "error",
+        "noDangerouslySetInnerHtml": "error",
+        "noDangerouslySetInnerHtmlWithChildren": "error",
+        "noGlobalEval": "error",
+        "noScriptUrl": "error",
+        "useIframeSandbox": "error"
+      },
+      "complexity": {
+        "preset": "recommended",
+        "noExcessiveCognitiveComplexity": "error",
+        "noUselessStringConcat": "error"
+      },
+      "correctness": {
+        "preset": "recommended",
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error",
+        "noUnusedFunctionParameters": "error",
+        "useImportExtensions": "error",
+        "noUndeclaredDependencies": "error"
+      },
+      "style": {
+        "preset": "recommended",
+        "noNonNullAssertion": "error",
+        "useBlockStatements": "error",
+        "noParameterAssign": "error",
+        "useConst": "error",
+        "noUselessElse": "error",
+        "useDefaultSwitchClause": "error",
+        "noInferrableTypes": "error",
+        "useConsistentArrayType": "error",
+        "noInlineStyles": "error",
+        "useNodejsImportProtocol": "error",
+        "useExportType": "error",
+        "useImportType": "error"
+      },
+      "suspicious": {
+        "preset": "recommended",
+        "noExplicitAny": "error",
+        "noEmptyBlockStatements": "error",
+        "noEvolvingTypes": "error"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": "error"
+          }
+        }
+      }
+    }
+  ]
+}
