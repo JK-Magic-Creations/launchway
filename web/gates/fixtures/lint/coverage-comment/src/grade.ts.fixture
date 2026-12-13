@@ -1,0 +1,7 @@
+export function grade(score: number): string {
+  /* node:coverage ignore next 3 */
+  if (score > 90) {
+    return "high";
+  }
+  return "low";
+}

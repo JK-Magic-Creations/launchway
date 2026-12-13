@@ -2,7 +2,7 @@
 // application it proves that it bites, by judging its fixtures under web/gates/fixtures. A fixture that should be refused and
 // is not, or a clean one that is refused, fails the gate before the real check runs.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -33,8 +33,10 @@ export function tool(relative: string, args: readonly string[], cwd = webRoot, e
   return run(process.execPath, [path.join(webRoot, "node_modules", relative), ...args], cwd, env);
 }
 
+// biome runs the linter and formatter with the configuration of cwd named explicitly, so that no setting of the environment
+// points it at another.
 export function biome(args: readonly string[], cwd = webRoot): Result {
-  return tool("@biomejs/biome/bin/biome", args, cwd);
+  return tool("@biomejs/biome/bin/biome", args, cwd, { BIOME_CONFIG_PATH: path.join(cwd, "biome.json") });
 }
 
 const scratchDirs: string[] = [];
@@ -61,7 +63,9 @@ export function fixture(name: string): string {
   }
   cpSync(path.join(fixtureRoot, name), dir, { recursive: true });
   dropSuffix(dir);
-  symlinkSync(path.join(webRoot, "node_modules"), path.join(dir, "node_modules"));
+  if (!existsSync(path.join(dir, "node_modules"))) {
+    symlinkSync(path.join(webRoot, "node_modules"), path.join(dir, "node_modules"));
+  }
   return dir;
 }
 
