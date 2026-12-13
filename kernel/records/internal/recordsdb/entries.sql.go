@@ -241,14 +241,14 @@ func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]Lis
 const listEntriesOfActor = `-- name: ListEntriesOfActor :many
 SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
-WHERE org_id = $1 AND actor_ref = $2 AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
-ORDER BY id DESC
+WHERE org_id = $1 AND actor_ref >= $2::uuid AND actor_ref <= $2::uuid AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
+ORDER BY actor_ref DESC, id DESC
 LIMIT $6::int
 `
 
 type ListEntriesOfActorParams struct {
 	OrgID    uuid.UUID
-	ActorRef *uuid.UUID
+	ActorRef uuid.UUID
 	BeforeID uuid.UUID
 	FromAt   time.Time
 	UntilAt  time.Time
@@ -277,6 +277,9 @@ type ListEntriesOfActorRow struct {
 }
 
 // One principal's actions, newest first, a page after the last seen.
+// The value is written as a range of one (actor_ref >= and <=) and the order names actor_ref first, so that only the index that starts
+// with (org_id, actor_ref, id) gives the rows in order: any other plan reads every entry of the window and sorts them, which costs
+// more than reading the page from that index whatever the value, so no plan walks the key past entries of other values.
 func (q *Queries) ListEntriesOfActor(ctx context.Context, arg ListEntriesOfActorParams) ([]ListEntriesOfActorRow, error) {
 	rows, err := q.db.Query(ctx, listEntriesOfActor,
 		arg.OrgID,
@@ -326,8 +329,8 @@ func (q *Queries) ListEntriesOfActor(ctx context.Context, arg ListEntriesOfActor
 const listEntriesOfKind = `-- name: ListEntriesOfKind :many
 SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
-WHERE org_id = $1 AND topic = $2 AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
-ORDER BY id DESC
+WHERE org_id = $1 AND topic >= $2::text AND topic <= $2::text AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
+ORDER BY topic DESC, id DESC
 LIMIT $6::int
 `
 
@@ -362,6 +365,9 @@ type ListEntriesOfKindRow struct {
 }
 
 // Every entry of one topic, newest first, a page after the last seen.
+// The value is written as a range of one (topic >= and <=) and the order names topic first, so that only the index that starts
+// with (org_id, topic, id) gives the rows in order: any other plan reads every entry of the window and sorts them, which costs
+// more than reading the page from that index whatever the value, so no plan walks the key past entries of other values.
 func (q *Queries) ListEntriesOfKind(ctx context.Context, arg ListEntriesOfKindParams) ([]ListEntriesOfKindRow, error) {
 	rows, err := q.db.Query(ctx, listEntriesOfKind,
 		arg.OrgID,
@@ -500,8 +506,8 @@ func (q *Queries) ListEntriesOfRequest(ctx context.Context, arg ListEntriesOfReq
 const listEntriesOfTarget = `-- name: ListEntriesOfTarget :many
 SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
-WHERE org_id = $1 AND target_id = $2 AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
-ORDER BY id DESC
+WHERE org_id = $1 AND target_id >= $2::uuid AND target_id <= $2::uuid AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
+ORDER BY target_id DESC, id DESC
 LIMIT $6::int
 `
 
@@ -536,6 +542,9 @@ type ListEntriesOfTargetRow struct {
 }
 
 // One thing's history: every entry about it, newest first, a page after the last seen.
+// The value is written as a range of one (target_id >= and <=) and the order names target_id first, so that only the index that starts
+// with (org_id, target_id, id) gives the rows in order: any other plan reads every entry of the window and sorts them, which costs
+// more than reading the page from that index whatever the value, so no plan walks the key past entries of other values.
 func (q *Queries) ListEntriesOfTarget(ctx context.Context, arg ListEntriesOfTargetParams) ([]ListEntriesOfTargetRow, error) {
 	rows, err := q.db.Query(ctx, listEntriesOfTarget,
 		arg.OrgID,

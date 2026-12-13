@@ -157,7 +157,7 @@ func collectrecordsdbListEntriesRow(dst *[]string, v recordsdb.ListEntriesRow) {
 func makerecordsdbListEntriesOfActorParams(v call.Values) recordsdb.ListEntriesOfActorParams {
 	var out recordsdb.ListEntriesOfActorParams
 	out.OrgID = v.OrgID()
-	out.ActorRef = call.Ptr(v.ID())
+	out.ActorRef = v.ID()
 	out.BeforeID = v.ID()
 	out.PageSize = int32(100)
 	return out
@@ -165,7 +165,7 @@ func makerecordsdbListEntriesOfActorParams(v call.Values) recordsdb.ListEntriesO
 
 func collectrecordsdbListEntriesOfActorParams(dst *[]string, v recordsdb.ListEntriesOfActorParams) {
 	call.ID(dst, v.OrgID)
-	call.IDPtr(dst, v.ActorRef)
+	call.ID(dst, v.ActorRef)
 	call.ID(dst, v.BeforeID)
 }
 

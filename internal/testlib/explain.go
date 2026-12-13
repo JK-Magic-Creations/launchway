@@ -89,6 +89,9 @@ type Plan struct {
 	Indexes []string
 	// Discarded is the number of rows the scans read and threw away by a filter, summed over the plan.
 	Discarded int64
+	// IndexConds are the conditions of every scan of an index, as EXPLAIN writes them ("Index Cond"), one per scan node, in the
+	// order the plan walks them: a test can hold every scan to a condition on a column (the Organization's, say).
+	IndexConds []string
 }
 
 // Analyze refreshes the planner's statistics of a table, as the owner of the database of appURL, so a plan test sees the plan
@@ -170,6 +173,7 @@ type planNode struct {
 	NodeType     string     `json:"Node Type"`
 	Relation     string     `json:"Relation Name"`
 	Index        string     `json:"Index Name"`
+	IndexCond    string     `json:"Index Cond"`
 	ActualRows   float64    `json:"Actual Rows"`
 	Loops        float64    `json:"Actual Loops"`
 	RemovedByFlt float64    `json:"Rows Removed by Filter"`
@@ -190,6 +194,9 @@ func readPlan(t testing.TB, doc []byte) Plan {
 	walk = func(n planNode) {
 		if n.Index != "" && !slices.Contains(p.Indexes, n.Index) {
 			p.Indexes = append(p.Indexes, n.Index)
+		}
+		if n.Index != "" {
+			p.IndexConds = append(p.IndexConds, n.IndexCond)
 		}
 		if n.NodeType == "Seq Scan" {
 			p.SeqScans = append(p.SeqScans, n.Relation)

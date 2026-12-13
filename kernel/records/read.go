@@ -165,7 +165,7 @@ func ofTarget(ctx context.Context, db *recordsdb.Queries, w window, target uuid.
 }
 
 func ofActor(ctx context.Context, db *recordsdb.Queries, w window, actor uuid.UUID) ([]recordsdb.ListEntriesRow, error) {
-	rows, err := db.ListEntriesOfActor(ctx, recordsdb.ListEntriesOfActorParams{OrgID: w.org, ActorRef: &actor, BeforeID: w.before, FromAt: w.from, UntilAt: w.until, PageSize: w.limit})
+	rows, err := db.ListEntriesOfActor(ctx, recordsdb.ListEntriesOfActorParams{OrgID: w.org, ActorRef: actor, BeforeID: w.before, FromAt: w.from, UntilAt: w.until, PageSize: w.limit})
 	return converted(rows, func(r recordsdb.ListEntriesOfActorRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), err
 }
 

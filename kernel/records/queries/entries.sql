@@ -15,26 +15,35 @@ LIMIT @page_size::int;
 
 -- name: ListEntriesOfTarget :many
 -- One thing's history: every entry about it, newest first, a page after the last seen.
+-- The value is written as a range of one (target_id >= and <=) and the order names target_id first, so that only the index that starts
+-- with (org_id, target_id, id) gives the rows in order: any other plan reads every entry of the window and sorts them, which costs
+-- more than reading the page from that index whatever the value, so no plan walks the key past entries of other values.
 SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
-WHERE org_id = @org_id AND target_id = @target_id AND id < @before_id::uuid AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz
-ORDER BY id DESC
+WHERE org_id = @org_id AND target_id >= @target_id::uuid AND target_id <= @target_id::uuid AND id < @before_id::uuid AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz
+ORDER BY target_id DESC, id DESC
 LIMIT @page_size::int;
 
 -- name: ListEntriesOfActor :many
 -- One principal's actions, newest first, a page after the last seen.
+-- The value is written as a range of one (actor_ref >= and <=) and the order names actor_ref first, so that only the index that starts
+-- with (org_id, actor_ref, id) gives the rows in order: any other plan reads every entry of the window and sorts them, which costs
+-- more than reading the page from that index whatever the value, so no plan walks the key past entries of other values.
 SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
-WHERE org_id = @org_id AND actor_ref = @actor_ref AND id < @before_id::uuid AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz
-ORDER BY id DESC
+WHERE org_id = @org_id AND actor_ref >= @actor_ref::uuid AND actor_ref <= @actor_ref::uuid AND id < @before_id::uuid AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz
+ORDER BY actor_ref DESC, id DESC
 LIMIT @page_size::int;
 
 -- name: ListEntriesOfKind :many
 -- Every entry of one topic, newest first, a page after the last seen.
+-- The value is written as a range of one (topic >= and <=) and the order names topic first, so that only the index that starts
+-- with (org_id, topic, id) gives the rows in order: any other plan reads every entry of the window and sorts them, which costs
+-- more than reading the page from that index whatever the value, so no plan walks the key past entries of other values.
 SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
-WHERE org_id = @org_id AND topic = @topic AND id < @before_id::uuid AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz
-ORDER BY id DESC
+WHERE org_id = @org_id AND topic >= @topic::text AND topic <= @topic::text AND id < @before_id::uuid AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz
+ORDER BY topic DESC, id DESC
 LIMIT @page_size::int;
 
 -- name: ListEntriesOfRequest :many
