@@ -328,10 +328,22 @@ describe("the operator's pages and the session", () => {
     expect(sent.find((s) => s.route === "POST /v1/access/sign-out")?.headers.get("X-Launchway-CSRF")).toBe("1");
   });
 
-  it("count a sign-out of a session that had ended as signed out", async () => {
+  it("count a sign-out of a session that had ended as signed out, once the server says so", async () => {
+    const sent = open({ ...account, "POST /v1/access/sign-out": problem(401, "unauthenticated") });
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    answerFrom("GET /v1/access/me", problem(401, "unauthenticated"));
+    await waitFor(() => expect(window.location.pathname).toBe("/sign-in"));
+    expect(sent.filter((r) => r.route === "GET /v1/access/me").length).toBeGreaterThan(1);
+  });
+
+  it("stay signed in, and say the session is still live, when the server refuses the sign-out from this address", async () => {
     open({ ...account, "POST /v1/access/sign-out": problem(401, "unauthenticated") });
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/sign-in"));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("refused from this address");
+    expect(alert.textContent).toContain("still signed in");
+    expect(window.location.pathname).toBe("/operator/account");
+    expect(screen.getByText("Signed in as the operator")).toBeTruthy();
   });
 
   it("stay signed in, and say so, when the sign-out failed", async () => {
