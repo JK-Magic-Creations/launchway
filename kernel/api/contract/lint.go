@@ -48,6 +48,7 @@ func (d *Document) Lint() []Finding {
 	l.ceremoniesOnce()
 	l.references(d.root, "#")
 	l.schemas()
+	l.schemaKeys()
 	sort.SliceStable(l.out, func(i, j int) bool {
 		a, b := l.out[i], l.out[j]
 		if a.Operation != b.Operation {

@@ -74,6 +74,7 @@ question: "How is the contract built, linted and compared with the last release?
 | `stream` | See [Streams](../../architecture/api/streams.md): `GET`, no body, no key, no ETag; 200 `text/event-stream`; declares `rate_limited` and `unavailable`; the bounds of the declared fields |
 | `reference` | Every `$ref` resolves, and no reference loops |
 | `schema-description` | Every schema and property has a description |
+| `schema-key` | Every key of a schema object, at any depth, is a JSON Schema 2020-12 keyword, one OpenAPI 3.1 adds, or an `x-` extension; no key anywhere has a null value, except inside an example, a default, a `const` or an `enum`. This catches a one-line mapping whose unquoted description holds a comma, which YAML reads as an extra key with no value |
 
 ### Handlers against the contract
 
