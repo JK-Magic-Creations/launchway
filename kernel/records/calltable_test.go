@@ -17,14 +17,18 @@ import (
 // recordsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb.
 func recordsCalls() call.Table[recordsdb.Queries] {
 	return call.Table[recordsdb.Queries]{
-		Names: []string{"InsertEntry", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfTarget", "MonthsEnd"},
+		Names: []string{"GetEntry", "GetPrivate", "InsertEntry", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "MonthsEnd", "ScanEdge"},
 		Calls: []call.Call[recordsdb.Queries]{
+			{Name: "GetEntry", Run: runGetEntry},
+			{Name: "GetPrivate", Run: runGetPrivate},
 			{Name: "InsertEntry", Run: runInsertEntry},
 			{Name: "ListEntries", Run: runListEntries},
 			{Name: "ListEntriesOfActor", Run: runListEntriesOfActor},
 			{Name: "ListEntriesOfKind", Run: runListEntriesOfKind},
+			{Name: "ListEntriesOfRequest", Run: runListEntriesOfRequest},
 			{Name: "ListEntriesOfTarget", Run: runListEntriesOfTarget},
 			{Name: "MonthsEnd", Run: runMonthsEnd},
+			{Name: "ScanEdge", Run: runScanEdge},
 		},
 	}
 }
@@ -222,5 +226,64 @@ func runMonthsEnd(ctx context.Context, qr *recordsdb.Queries, v call.Values, tun
 		call.Text(dst, r.TableName)
 		call.Text(dst, r.MonthsEnd.UTC().Format(time.RFC3339))
 	})
+	return out
+}
+
+func runGetEntry(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.GetEntryParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "GetEntry", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.GetEntry(ctx, a1)
+	out.Err = err
+	if err == nil {
+		collectrecordsdbListEntriesRow(&out.Returned, recordsdb.ListEntriesRow(r0))
+	}
+	return out
+}
+
+func runGetPrivate(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.GetPrivateParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "GetPrivate", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.GetPrivate(ctx, a1)
+	out.Err = err
+	if err == nil {
+		call.IDPtr(&out.Returned, r0.SubjectRef)
+		call.Bytes(&out.Returned, r0.FieldsSealed.Bytes())
+	}
+	return out
+}
+
+func runListEntriesOfRequest(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.ListEntriesOfRequestParams{OrgID: v.OrgID(), BeforeID: v.ID(), Request: v.Text(), PageSize: 100}
+	call.Tune(tune, "ListEntriesOfRequest", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.BeforeID)
+	call.Text(&out.Given, a1.Request)
+	r0, err := qr.ListEntriesOfRequest(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r recordsdb.ListEntriesOfRequestRow) {
+		collectrecordsdbListEntriesRow(dst, recordsdb.ListEntriesRow(r))
+	})
+	return out
+}
+
+// runScanEdge returns the lowest id and the count of a stretch of the Organization's trail: both are of the bound Organization's rows only.
+func runScanEdge(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.ScanEdgeParams{OrgID: v.OrgID(), BeforeID: v.ID(), ScanSize: 100}
+	call.Tune(tune, "ScanEdge", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.BeforeID)
+	r0, err := qr.ScanEdge(ctx, a1)
+	out.Err = err
+	if err == nil && r0.Scanned > 0 {
+		call.ID(&out.Returned, r0.EdgeID)
+	}
 	return out
 }

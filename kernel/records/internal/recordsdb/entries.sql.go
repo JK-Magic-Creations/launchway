@@ -10,7 +10,101 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
+
+const getEntry = `-- name: GetEntry :one
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
+FROM kernel.record_entries
+WHERE org_id = $1 AND id = $2 AND txn_at >= $3::timestamptz AND txn_at < $4::timestamptz
+`
+
+type GetEntryParams struct {
+	OrgID   uuid.UUID
+	ID      uuid.UUID
+	FromAt  time.Time
+	UntilAt time.Time
+}
+
+type GetEntryRow struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Topic         string
+	Outcome       string
+	ActorKind     string
+	ActorRef      *uuid.UUID
+	OnBehalfRef   *uuid.UUID
+	Via           string
+	TokenRef      *uuid.UUID
+	Operation     *string
+	Request       *string
+	TargetTopic   string
+	TargetID      uuid.UUID
+	Facts         string
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+// One entry of one Organization by its id. The bounds on txn_at let the database leave out the months that cannot hold it: no
+// transaction began after the entry's id was made, and none is searched before the first month that may be.
+func (q *Queries) GetEntry(ctx context.Context, arg GetEntryParams) (GetEntryRow, error) {
+	row := q.db.QueryRow(ctx, getEntry,
+		arg.OrgID,
+		arg.ID,
+		arg.FromAt,
+		arg.UntilAt,
+	)
+	var i GetEntryRow
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.TxnAt,
+		&i.HappenedAt,
+		&i.Topic,
+		&i.Outcome,
+		&i.ActorKind,
+		&i.ActorRef,
+		&i.OnBehalfRef,
+		&i.Via,
+		&i.TokenRef,
+		&i.Operation,
+		&i.Request,
+		&i.TargetTopic,
+		&i.TargetID,
+		&i.Facts,
+		&i.PrivateCommit,
+		&i.EntrySum,
+	)
+	return i, err
+}
+
+const getPrivate = `-- name: GetPrivate :one
+SELECT subject_ref, fields_sealed
+FROM kernel.record_private
+WHERE org_id = $1 AND id = $2 AND txn_at = $3
+`
+
+type GetPrivateParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	TxnAt time.Time
+}
+
+type GetPrivateRow struct {
+	SubjectRef   *uuid.UUID
+	FieldsSealed crypt.Sealed
+}
+
+// The sealed private fields of one entry, in the entry's month (the side row carries the entry's txn_at), and whose they are.
+func (q *Queries) GetPrivate(ctx context.Context, arg GetPrivateParams) (GetPrivateRow, error) {
+	row := q.db.QueryRow(ctx, getPrivate, arg.OrgID, arg.ID, arg.TxnAt)
+	var i GetPrivateRow
+	err := row.Scan(&i.SubjectRef, &i.FieldsSealed)
+	return i, err
+}
 
 const insertEntry = `-- name: InsertEntry :exec
 INSERT INTO kernel.record_entries (org_id, id, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts, entry_sum)
@@ -61,7 +155,7 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) error 
 }
 
 const listEntries = `-- name: ListEntries :many
-SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1 AND id < $2::uuid AND txn_at >= $3::timestamptz AND txn_at < $4::timestamptz
 ORDER BY id DESC
@@ -77,23 +171,24 @@ type ListEntriesParams struct {
 }
 
 type ListEntriesRow struct {
-	OrgID       uuid.UUID
-	ID          uuid.UUID
-	TxnAt       time.Time
-	HappenedAt  time.Time
-	Topic       string
-	Outcome     string
-	ActorKind   string
-	ActorRef    *uuid.UUID
-	OnBehalfRef *uuid.UUID
-	Via         string
-	TokenRef    *uuid.UUID
-	Operation   *string
-	Request     *string
-	TargetTopic string
-	TargetID    uuid.UUID
-	Facts       string
-	EntrySum    []byte
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Topic         string
+	Outcome       string
+	ActorKind     string
+	ActorRef      *uuid.UUID
+	OnBehalfRef   *uuid.UUID
+	Via           string
+	TokenRef      *uuid.UUID
+	Operation     *string
+	Request       *string
+	TargetTopic   string
+	TargetID      uuid.UUID
+	Facts         string
+	PrivateCommit []byte
+	EntrySum      []byte
 }
 
 // The trail of one Organization, newest first, a page after the last entry seen: the whole trail, by time. The bounds on txn_at
@@ -130,6 +225,7 @@ func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]Lis
 			&i.TargetTopic,
 			&i.TargetID,
 			&i.Facts,
+			&i.PrivateCommit,
 			&i.EntrySum,
 		); err != nil {
 			return nil, err
@@ -143,7 +239,7 @@ func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]Lis
 }
 
 const listEntriesOfActor = `-- name: ListEntriesOfActor :many
-SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1 AND actor_ref = $2 AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
 ORDER BY id DESC
@@ -160,23 +256,24 @@ type ListEntriesOfActorParams struct {
 }
 
 type ListEntriesOfActorRow struct {
-	OrgID       uuid.UUID
-	ID          uuid.UUID
-	TxnAt       time.Time
-	HappenedAt  time.Time
-	Topic       string
-	Outcome     string
-	ActorKind   string
-	ActorRef    *uuid.UUID
-	OnBehalfRef *uuid.UUID
-	Via         string
-	TokenRef    *uuid.UUID
-	Operation   *string
-	Request     *string
-	TargetTopic string
-	TargetID    uuid.UUID
-	Facts       string
-	EntrySum    []byte
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Topic         string
+	Outcome       string
+	ActorKind     string
+	ActorRef      *uuid.UUID
+	OnBehalfRef   *uuid.UUID
+	Via           string
+	TokenRef      *uuid.UUID
+	Operation     *string
+	Request       *string
+	TargetTopic   string
+	TargetID      uuid.UUID
+	Facts         string
+	PrivateCommit []byte
+	EntrySum      []byte
 }
 
 // One principal's actions, newest first, a page after the last seen.
@@ -213,6 +310,7 @@ func (q *Queries) ListEntriesOfActor(ctx context.Context, arg ListEntriesOfActor
 			&i.TargetTopic,
 			&i.TargetID,
 			&i.Facts,
+			&i.PrivateCommit,
 			&i.EntrySum,
 		); err != nil {
 			return nil, err
@@ -226,7 +324,7 @@ func (q *Queries) ListEntriesOfActor(ctx context.Context, arg ListEntriesOfActor
 }
 
 const listEntriesOfKind = `-- name: ListEntriesOfKind :many
-SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1 AND topic = $2 AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
 ORDER BY id DESC
@@ -243,23 +341,24 @@ type ListEntriesOfKindParams struct {
 }
 
 type ListEntriesOfKindRow struct {
-	OrgID       uuid.UUID
-	ID          uuid.UUID
-	TxnAt       time.Time
-	HappenedAt  time.Time
-	Topic       string
-	Outcome     string
-	ActorKind   string
-	ActorRef    *uuid.UUID
-	OnBehalfRef *uuid.UUID
-	Via         string
-	TokenRef    *uuid.UUID
-	Operation   *string
-	Request     *string
-	TargetTopic string
-	TargetID    uuid.UUID
-	Facts       string
-	EntrySum    []byte
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Topic         string
+	Outcome       string
+	ActorKind     string
+	ActorRef      *uuid.UUID
+	OnBehalfRef   *uuid.UUID
+	Via           string
+	TokenRef      *uuid.UUID
+	Operation     *string
+	Request       *string
+	TargetTopic   string
+	TargetID      uuid.UUID
+	Facts         string
+	PrivateCommit []byte
+	EntrySum      []byte
 }
 
 // Every entry of one topic, newest first, a page after the last seen.
@@ -296,6 +395,96 @@ func (q *Queries) ListEntriesOfKind(ctx context.Context, arg ListEntriesOfKindPa
 			&i.TargetTopic,
 			&i.TargetID,
 			&i.Facts,
+			&i.PrivateCommit,
+			&i.EntrySum,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEntriesOfRequest = `-- name: ListEntriesOfRequest :many
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
+FROM kernel.record_entries
+WHERE org_id = $1 AND id < $2::uuid AND id >= $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
+  AND request = $6::text
+ORDER BY id DESC
+LIMIT $7::int
+`
+
+type ListEntriesOfRequestParams struct {
+	OrgID    uuid.UUID
+	BeforeID uuid.UUID
+	EdgeID   uuid.UUID
+	FromAt   time.Time
+	UntilAt  time.Time
+	Request  string
+	PageSize int32
+}
+
+type ListEntriesOfRequestRow struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Topic         string
+	Outcome       string
+	ActorKind     string
+	ActorRef      *uuid.UUID
+	OnBehalfRef   *uuid.UUID
+	Via           string
+	TokenRef      *uuid.UUID
+	Operation     *string
+	Request       *string
+	TargetTopic   string
+	TargetID      uuid.UUID
+	Facts         string
+	PrivateCommit []byte
+	EntrySum      []byte
+}
+
+// Every entry one request wrote, newest first, among the entries from just below before_id down to edge_id (both bounds on the key):
+// no index leads with the request, so a page looks at no more entries than the scan that found edge_id (ScanEdge) counted.
+func (q *Queries) ListEntriesOfRequest(ctx context.Context, arg ListEntriesOfRequestParams) ([]ListEntriesOfRequestRow, error) {
+	rows, err := q.db.Query(ctx, listEntriesOfRequest,
+		arg.OrgID,
+		arg.BeforeID,
+		arg.EdgeID,
+		arg.FromAt,
+		arg.UntilAt,
+		arg.Request,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEntriesOfRequestRow{}
+	for rows.Next() {
+		var i ListEntriesOfRequestRow
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.TxnAt,
+			&i.HappenedAt,
+			&i.Topic,
+			&i.Outcome,
+			&i.ActorKind,
+			&i.ActorRef,
+			&i.OnBehalfRef,
+			&i.Via,
+			&i.TokenRef,
+			&i.Operation,
+			&i.Request,
+			&i.TargetTopic,
+			&i.TargetID,
+			&i.Facts,
+			&i.PrivateCommit,
 			&i.EntrySum,
 		); err != nil {
 			return nil, err
@@ -309,7 +498,7 @@ func (q *Queries) ListEntriesOfKind(ctx context.Context, arg ListEntriesOfKindPa
 }
 
 const listEntriesOfTarget = `-- name: ListEntriesOfTarget :many
-SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1 AND target_id = $2 AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
 ORDER BY id DESC
@@ -326,23 +515,24 @@ type ListEntriesOfTargetParams struct {
 }
 
 type ListEntriesOfTargetRow struct {
-	OrgID       uuid.UUID
-	ID          uuid.UUID
-	TxnAt       time.Time
-	HappenedAt  time.Time
-	Topic       string
-	Outcome     string
-	ActorKind   string
-	ActorRef    *uuid.UUID
-	OnBehalfRef *uuid.UUID
-	Via         string
-	TokenRef    *uuid.UUID
-	Operation   *string
-	Request     *string
-	TargetTopic string
-	TargetID    uuid.UUID
-	Facts       string
-	EntrySum    []byte
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	TxnAt         time.Time
+	HappenedAt    time.Time
+	Topic         string
+	Outcome       string
+	ActorKind     string
+	ActorRef      *uuid.UUID
+	OnBehalfRef   *uuid.UUID
+	Via           string
+	TokenRef      *uuid.UUID
+	Operation     *string
+	Request       *string
+	TargetTopic   string
+	TargetID      uuid.UUID
+	Facts         string
+	PrivateCommit []byte
+	EntrySum      []byte
 }
 
 // One thing's history: every entry about it, newest first, a page after the last seen.
@@ -379,6 +569,7 @@ func (q *Queries) ListEntriesOfTarget(ctx context.Context, arg ListEntriesOfTarg
 			&i.TargetTopic,
 			&i.TargetID,
 			&i.Facts,
+			&i.PrivateCommit,
 			&i.EntrySum,
 		); err != nil {
 			return nil, err
@@ -389,4 +580,42 @@ func (q *Queries) ListEntriesOfTarget(ctx context.Context, arg ListEntriesOfTarg
 		return nil, err
 	}
 	return items, nil
+}
+
+const scanEdge = `-- name: ScanEdge :one
+SELECT coalesce((array_agg(s.id ORDER BY s.id))[1], '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS edge_id, count(*)::int AS scanned
+FROM (
+    SELECT e.id FROM kernel.record_entries e
+    WHERE e.org_id = $1 AND e.id < $2::uuid AND e.txn_at >= $3::timestamptz AND e.txn_at < $4::timestamptz
+    ORDER BY e.id DESC
+    LIMIT $5::int
+) s
+`
+
+type ScanEdgeParams struct {
+	OrgID    uuid.UUID
+	BeforeID uuid.UUID
+	FromAt   time.Time
+	UntilAt  time.Time
+	ScanSize int32
+}
+
+type ScanEdgeRow struct {
+	EdgeID  uuid.UUID
+	Scanned int32
+}
+
+// How far down the trail one page of a filter that no index leads with may look: the lowest id of the next scan_size entries below
+// before_id in the window, and how many there are (fewer than scan_size means the window ends there). It reads the key only.
+func (q *Queries) ScanEdge(ctx context.Context, arg ScanEdgeParams) (ScanEdgeRow, error) {
+	row := q.db.QueryRow(ctx, scanEdge,
+		arg.OrgID,
+		arg.BeforeID,
+		arg.FromAt,
+		arg.UntilAt,
+		arg.ScanSize,
+	)
+	var i ScanEdgeRow
+	err := row.Scan(&i.EdgeID, &i.Scanned)
+	return i, err
 }

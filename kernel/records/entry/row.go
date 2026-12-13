@@ -41,6 +41,9 @@ type Row struct {
 	Target    Ref
 	// Facts is the canonical JSON of the facts.
 	Facts []byte
+	// PrivateCommit is the salted commitment to the entry's private fields (SHA-256 of the salt and their canonical JSON), which
+	// are kept sealed in a side row that can be erased without the entry; empty when the entry has none.
+	PrivateCommit []byte
 	// Sum is the SHA-256 of the canonical entry (see Row.ComputeSum).
 	Sum []byte
 }
@@ -49,8 +52,9 @@ type Row struct {
 // bytes, big-endian) and its bytes, in this order: org_id, id, at (microseconds since the epoch, eight bytes), kind, outcome,
 // actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_kind, target_id, scope_item_id, change_id,
 // decision_id, facts (RFC 8785 canonical JSON) and the private commitment. An id or a text that is absent is the empty field
-// (not sixteen zero bytes), which no present value can be mistaken for. The last four fields are always empty until the
-// sealed side and change control exist; they are in the form already so that the sums written now stay the same when they do.
+// (not sixteen zero bytes), which no present value can be mistaken for. The scope item, the change and the decision are always
+// empty until change control exists, and the private commitment is empty for an entry with no private fields; they are in the
+// form already so that the sums written now stay the same when they are filled.
 func (r Row) ComputeSum() ([]byte, error) {
 	var at bytes.Buffer
 	if err := binary.Write(&at, binary.BigEndian, r.At.UnixMicro()); err != nil {
@@ -64,7 +68,7 @@ func (r Row) ComputeSum() ([]byte, error) {
 		[]byte(r.Target.Kind), r.Target.ID[:],
 		nil, nil, nil, // scope item, change, decision
 		r.Facts,
-		nil, // private commitment
+		r.PrivateCommit,
 	)
 	if err != nil {
 		return nil, err

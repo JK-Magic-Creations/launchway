@@ -43,6 +43,12 @@ func TestTheWallSuitePassesTheLedger(t *testing.T) {
 				p.BeforeID, p.FromAt, p.UntilAt, p.PageSize = lastID, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
 			case *recordsdb.ListEntriesOfKindParams:
 				p.BeforeID, p.FromAt, p.UntilAt, p.PageSize = lastID, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
+			case *recordsdb.ListEntriesOfRequestParams:
+				p.BeforeID, p.EdgeID, p.FromAt, p.UntilAt, p.PageSize = lastID, uuid.Nil, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
+			case *recordsdb.ScanEdgeParams:
+				p.BeforeID, p.FromAt, p.UntilAt, p.ScanSize = lastID, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
+			case *recordsdb.GetEntryParams:
+				p.FromAt, p.UntilAt = time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0)
 			}
 		},
 	})
