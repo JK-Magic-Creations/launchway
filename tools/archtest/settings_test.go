@@ -51,6 +51,9 @@ func settingHelpers() map[string]string {
 		"internal/testlib/probe/stored_search_path.sql":        "a login made to hold a stored search path, which the login check refuses",
 		// The data layer's own tests of these settings.
 		"kernel/data/appendonly_test.go": "a transaction bound by hand, to show the guard of the ledger holds",
+		"kernel/data/commit_test.go":     "the check at commit's own tests: a unit's transaction bound by hand, and the server-side benchmark that clears the marks and runs the check at once",
+		"kernel/data/mark_test.go":       "the mark's own tests: a transaction bound by hand, and a session in replica mode, to show the mark still fires",
+		"kernel/data/early_test.go":      "the check at commit's own tests: SET CONSTRAINTS run early, by name and for all, to show a check run before commit cannot be escaped",
 		"kernel/data/door_test.go":       "a session given a longest duration, to show a transaction keeps it",
 		"kernel/data/erase_test.go":      "the ledger written in a transaction bound by hand",
 		"kernel/data/logins_test.go":     "the read login turning off its own read-only default, to show it gains nothing",
