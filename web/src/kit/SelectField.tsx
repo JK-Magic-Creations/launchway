@@ -4,19 +4,21 @@ import { useId } from "react";
 export type Choice<V extends string> = { readonly value: V; readonly label: string };
 
 /** SelectField is a choice of one value from a short, closed list, with its label always visible and an optional hint read with
- * it. */
+ * it. A choice that cannot be made now says why in its hint. */
 export function SelectField<V extends string>({
   label,
   value,
   choices,
   onChange,
   hint,
+  disabled = false,
 }: {
   readonly label: string;
   readonly value: V;
   readonly choices: readonly Choice<V>[];
   readonly onChange: (value: V) => void;
   readonly hint?: string;
+  readonly disabled?: boolean;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -31,6 +33,7 @@ export function SelectField<V extends string>({
       <select
         id={id}
         value={value}
+        disabled={disabled}
         onChange={(e) => {
           const picked = choices.find((c) => c.value === e.target.value);
           if (picked !== undefined) {

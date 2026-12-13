@@ -1,7 +1,9 @@
 import { useId } from "react";
 
 /** TextField is a box for one line of text that is not secret, with its label always visible, an optional hint and the error that
- * refused what was typed, both read with it. What the box takes is said in the hint, never in a placeholder alone. */
+ * refused what was typed, both read with it. What the box takes is said in the hint, never in a placeholder alone. A box that
+ * cannot be used now says why in its hint, which is read with it. A box of type datetime-local takes a moment in the reader's
+ * own time zone. */
 export function TextField({
   label,
   value,
@@ -11,6 +13,8 @@ export function TextField({
   maxLength,
   autoComplete = "off",
   spellCheck = false,
+  disabled = false,
+  type = "text",
 }: {
   readonly label: string;
   readonly value: string;
@@ -20,6 +24,8 @@ export function TextField({
   readonly maxLength?: number;
   readonly autoComplete?: "off" | "organization";
   readonly spellCheck?: boolean;
+  readonly disabled?: boolean;
+  readonly type?: "text" | "datetime-local";
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -37,8 +43,9 @@ export function TextField({
       )}
       <input
         id={id}
-        type="text"
+        type={type}
         value={value}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         aria-describedby={described.length === 0 ? undefined : described.join(" ")}
         aria-invalid={error === undefined ? undefined : true}

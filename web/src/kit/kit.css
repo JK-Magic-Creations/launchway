@@ -258,6 +258,12 @@ tbody tr:last-child td {
   max-width: 100%;
 }
 
+.field input:disabled,
+.field select:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .field input[aria-invalid="true"] {
   border-color: var(--bad);
 }
@@ -599,4 +605,51 @@ a.button {
 .focus-here:focus-visible,
 .notice:focus-visible {
   outline: 2px solid var(--signal);
+}
+
+/* The search of a trail: one filter at a time inside its fieldset, then the window. */
+.trail-filters {
+  margin: var(--sp-3) 0;
+  padding: var(--sp-2) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+}
+
+.trail-filters legend {
+  padding: 0 var(--sp-1);
+  font-weight: 600;
+}
+
+.trail-filters > .hint {
+  margin: var(--sp-1) 0 0;
+  color: var(--ink-2);
+}
+
+.trail-between {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-4);
+}
+
+.facts,
+.trail-narrow {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trail-narrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+}
+
+@media (max-width: 40rem) {
+  .details {
+    grid-template-columns: 1fr;
+  }
+
+  .details dd {
+    margin-bottom: var(--sp-2);
+  }
 }

@@ -13,7 +13,10 @@ import { PageHeader } from "./PageHeader.tsx";
 import { Pill } from "./Pill.tsx";
 import { SearchField } from "./SearchField.tsx";
 import { type Secret, SecretField } from "./SecretField.tsx";
+import { SelectField } from "./SelectField.tsx";
+import { ShowMore } from "./ShowMore.tsx";
 import { Table } from "./Table.tsx";
+import { TextField } from "./TextField.tsx";
 import { Time } from "./Time.tsx";
 
 function apiError(fields: Partial<ConstructorParameters<typeof ApiError>[0]> = {}): ApiError {
@@ -361,5 +364,50 @@ describe("Icon", () => {
     const svg = container.querySelector("svg");
     expect(svg?.getAttribute("aria-hidden")).toBe("true");
     expect(svg?.getAttribute("class")).toBe("icon large");
+  });
+});
+
+describe("TextField and SelectField, unavailable", () => {
+  it("cannot be used, and say why with the box", () => {
+    render(
+      <>
+        <TextField label="Actor" value="" onChange={vi.fn()} hint="Clear the kind first." disabled={true} />
+        <SelectField
+          label="Kind"
+          value="a"
+          choices={[{ value: "a", label: "A" }]}
+          onChange={vi.fn()}
+          hint="Clear the actor first."
+          disabled={true}
+        />
+        <TextField label="From" value="" onChange={vi.fn()} type="datetime-local" />
+      </>,
+    );
+    const actor = screen.getByRole("textbox", { name: "Actor" }) as HTMLInputElement;
+    expect(actor.disabled).toBe(true);
+    expect(actor.getAttribute("aria-describedby")).not.toBeNull();
+    expect(screen.getByRole("combobox", { name: "Kind" })).toHaveProperty("disabled", true);
+    expect((screen.getByLabelText("From") as HTMLInputElement).type).toBe("datetime-local");
+    expect((screen.getByLabelText("From") as HTMLInputElement).disabled).toBe(false);
+  });
+});
+
+describe("ShowMore, in an order of its own", () => {
+  it("names its next page", () => {
+    const onMore = vi.fn();
+    render(
+      <ShowMore
+        shown={2}
+        more={true}
+        reading={false}
+        failed={null}
+        onMore={onMore}
+        label="Show older"
+        after="older ones"
+      />,
+    );
+    expect(screen.getByText("2 shown, and older ones after them.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show older" }));
+    expect(onMore).toHaveBeenCalledOnce();
   });
 });
