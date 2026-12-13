@@ -161,7 +161,8 @@ func (p Postgres) initdb(ctx context.Context, data, pwDir, pw string) error {
 		return err
 	}
 	mounts := []sandbox.Mount{{Source: data, Target: dataIn, Access: sandbox.Writable}, {Source: pwDir, Target: initIn, Access: sandbox.ReadOnly}}
-	res, err := p.Sandbox.Run(ctx, p.spec("initdb", []string{"-D", dataIn, "-U", Login, "--pwfile=" + initIn + "/pw", "--auth=scram-sha-256"}, mounts, setupTimeout))
+	res, err := p.Sandbox.Run(ctx, p.spec("initdb", []string{"-D", dataIn, "-U", Login, "--pwfile=" + initIn + "/pw", "--auth=scram-sha-256",
+		"--encoding=UTF8", "--locale=en_US.utf8"}, mounts, setupTimeout))
 	err = errors.Join(err, os.RemoveAll(pwDir))
 	if err == nil && res.ExitCode != 0 {
 		err = fmt.Errorf("%w: initdb: %s", ErrStart, strings.TrimSpace(string(res.Stderr)))
@@ -177,8 +178,9 @@ func (p Postgres) serve(ctx context.Context, dir, data, sock string) (func(conte
 	serverCtx, cancel := context.WithCancel(ctx)
 	running, ended := context.WithCancelCause(ctx)
 	mounts := []sandbox.Mount{{Source: data, Target: dataIn, Access: sandbox.Writable}, {Source: sock, Target: socketIn, Access: sandbox.Writable}}
-	spec := p.spec("postgres", []string{"-D", dataIn, "-k", socketIn, "-c", "listen_addresses=", "-c", "cluster_name=" + filepath.Base(dir), "-c", "fsync=off",
-		"-c", "max_connections=500", "-c", "dynamic_shared_memory_type=mmap"}, mounts, proc.LongMaxTimeout)
+	args := append([]string{"-D", dataIn, "-k", socketIn, "-c", "listen_addresses=", "-c", "cluster_name=" + filepath.Base(dir),
+		"-c", "dynamic_shared_memory_type=mmap"}, serverSettings()...)
+	spec := p.spec("postgres", args, mounts, proc.LongMaxTimeout)
 	task := spawn.Go(serverCtx, "database server", func(ctx context.Context) error {
 		res, err := p.Sandbox.Run(ctx, spec)
 		ended(fmt.Errorf("%w: the server ended: %s", ErrStart, strings.TrimSpace(string(res.Stderr))))
@@ -196,6 +198,13 @@ func (p Postgres) serve(ctx context.Context, dir, data, sock string) (func(conte
 		})
 		return stopErr
 	}, running
+}
+
+// serverSettings are the settings of the pipeline's test service (.launchway/pipeline.yaml), so that the tests meet
+// the server they meet there: a server for tests, which never needs to survive a crash.
+func serverSettings() []string {
+	return []string{"-c", "max_connections=500", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off",
+		"-c", "shared_buffers=256MB"}
 }
 
 // statusLine is the line of postmaster.pid where the server writes its state; "ready" once it accepts connections.
