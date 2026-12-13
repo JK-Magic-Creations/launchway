@@ -10,6 +10,7 @@ package orgs
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 
 	"github.com/google/uuid"
@@ -70,13 +71,19 @@ type Config struct {
 	Recorder Recorder
 	// Origin is the installation's public origin: the links of invitations open its page /join.
 	Origin string
+	// Logger is told when a delivery of the notices for the ledgers fails; the identity part's loop delivers them later.
+	Logger *slog.Logger
 }
 
-// People is what the identity part does for this one: issue the first Owner's invitation, and stop the members' sessions once a
-// deletion begins. *access.Service is it.
+// People is what the identity part does for this one: issue the first Owner's invitation; queue, in the transaction of a step, the
+// entry the Organization's ledger receives, and deliver it; tell every server, in the transaction of the step, that a deletion
+// began; and name the Owners. *access.Service is it.
 type People interface {
 	IssueFirstOwnerInvitation(ctx context.Context, org uuid.UUID) (access.Invitation, error)
-	OrganizationGone(ctx context.Context, org uuid.UUID) error
+	Notify(ctx context.Context, tx tenancy.Tx, n access.Notice) error
+	DeliverNotices(ctx context.Context) error
+	OrganizationGoneIn(ctx context.Context, tx tenancy.Tx, org uuid.UUID) error
+	Owners(ctx context.Context, org uuid.UUID) ([]uuid.UUID, error)
 }
 
 // Service is the part.
@@ -87,14 +94,15 @@ type Service struct {
 	access   People
 	rec      Recorder
 	origin   string
+	log      *slog.Logger
 }
 
 // New makes the part.
 func New(cfg Config) (*Service, error) {
-	if cfg.Cell == nil || cfg.Keys == nil || cfg.Profiles == nil || cfg.Access == nil || cfg.Recorder == nil || cfg.Origin == "" {
+	if cfg.Cell == nil || cfg.Keys == nil || cfg.Profiles == nil || cfg.Access == nil || cfg.Recorder == nil || cfg.Origin == "" || cfg.Logger == nil {
 		return nil, ErrConfig
 	}
-	return &Service{cell: cfg.Cell, keys: cfg.Keys, profiles: cfg.Profiles, access: cfg.Access, rec: cfg.Recorder, origin: cfg.Origin}, nil
+	return &Service{cell: cfg.Cell, keys: cfg.Keys, profiles: cfg.Profiles, access: cfg.Access, rec: cfg.Recorder, origin: cfg.Origin, log: cfg.Logger}, nil
 }
 
 // Created is an Organization that was created, and the invitation of its first Owner: its link is shown once and never kept.
@@ -104,15 +112,18 @@ type Created struct {
 	Invitation   access.Invitation
 }
 
-// Create makes an Organization with the slug and the display name, for the operator by, under the idempotency key: its row
-// (recorded in the trail), its keys, its name and the record of its creation in its own ledger, then the first Owner's
-// invitation. A retry with the same key returns the same Organization, finishes what a failed attempt left undone, and issues
-// the invitation again (the earlier link stops working), unless the Organization has a member.
+// Create makes an Organization with the slug and the display name, for the operator by, under the idempotency key: its row,
+// recorded in the trail, with the notice of its creation for its own ledger in the same transaction; then its keys, its name and
+// the first Owner's invitation. A retry with the same key returns the same Organization, queues no second notice, finishes what a
+// failed attempt left undone, and issues the invitation again (the earlier link stops working), unless the Organization has a
+// member.
 func (s *Service) Create(ctx context.Context, by uuid.UUID, slug, name, key string) (Created, error) {
 	if err := profile.ValidateName(name); err != nil {
 		return Created{}, err
 	}
-	org, err := s.cell.Create(ctx, admin.CreateParams{Slug: slug, Key: key, By: by})
+	org, err := s.cell.Create(ctx, admin.CreateParams{Slug: slug, Key: key, By: by, Also: func(ctx context.Context, tx tenancy.Tx, org tenancy.Organization) error {
+		return s.access.Notify(ctx, tx, access.Notice{Org: org.ID(), Kind: KindCreated, Target: orgRef(org), Facts: map[string]any{"slug": org.Slug()}})
+	}})
 	if err != nil {
 		return Created{}, err
 	}
@@ -120,15 +131,12 @@ func (s *Service) Create(ctx context.Context, by uuid.UUID, slug, name, key stri
 	if err = s.keys.Provision(ctx, scope); err != nil {
 		return Created{}, err
 	}
-	err = admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		if serr := s.profiles.SetName(ctx, tx, scope, name); serr != nil {
-			return serr
-		}
-		return s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindCreated, Target: entry.Ref{Kind: "organization", ID: org.ID()}, Facts: map[string]any{"slug": org.Slug()}})
-	})
-	if err != nil {
+	if err = admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return s.profiles.SetName(ctx, tx, scope, name)
+	}); err != nil {
 		return Created{}, err
 	}
+	s.deliver(ctx)
 	inv, err := s.access.IssueFirstOwnerInvitation(ctx, org.ID())
 	if errors.Is(err, access.ErrHasMembers) {
 		return Created{Organization: org}, nil
@@ -154,44 +162,54 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (tenancy.Organization, 
 	return s.cell.GetByID(ctx, id)
 }
 
-// Suspend suspends an Organization for a reason of the list, and tells the Organization in its ledger. Suspending a suspended one
-// is not an error, and tells it again.
+// Suspend suspends an Organization for a reason of the list; the notice for its ledger is queued in the transaction of the step.
+// Suspending a suspended one is not an error, and queues nothing.
 func (s *Service) Suspend(ctx context.Context, id uuid.UUID, reason string) (tenancy.Organization, error) {
-	return s.step(ctx, id, reason, KindSuspended, s.cell.Suspend)
+	return s.step(ctx, id, reason, KindSuspended, s.cell.SuspendAlso)
 }
 
-// Resume resumes a suspended Organization for a reason of the list, and tells the Organization in its ledger.
+// Resume resumes a suspended Organization for a reason of the list, with the notice for its ledger in the same transaction.
 func (s *Service) Resume(ctx context.Context, id uuid.UUID, reason string) (tenancy.Organization, error) {
-	return s.step(ctx, id, reason, KindResumed, s.cell.Resume)
+	return s.step(ctx, id, reason, KindResumed, s.cell.ResumeAlso)
 }
 
-// step changes the state (recorded in the trail in the same transaction), then records the reason in the Organization's ledger.
-// When the second fails, the state has changed and the error says so: the same call again records it, as stepping to the same
-// state is not an error.
-func (s *Service) step(ctx context.Context, id uuid.UUID, reason string, kind entry.Kind, change func(context.Context, uuid.UUID) (tenancy.Organization, error)) (tenancy.Organization, error) {
+// step changes the state, recorded in the trail, and queues the notice for the Organization's ledger, in one transaction; then it
+// delivers the notices. A delivery that fails is done by the next one: the identity part delivers every second.
+func (s *Service) step(ctx context.Context, id uuid.UUID, reason string, kind entry.Kind, change func(context.Context, uuid.UUID, admin.Also) (tenancy.Organization, error)) (tenancy.Organization, error) {
 	if !slices.Contains(Reasons(), reason) {
 		return tenancy.Organization{}, ErrReason
 	}
-	org, err := change(ctx, id)
+	org, err := change(ctx, id, func(ctx context.Context, tx tenancy.Tx, org tenancy.Organization) error {
+		return s.access.Notify(ctx, tx, access.Notice{Org: org.ID(), Kind: kind, Target: orgRef(org), Facts: map[string]any{"reason": reason}})
+	})
 	if err != nil {
 		return tenancy.Organization{}, err
 	}
-	scope := admin.OrgScope(org)
-	err = admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		return s.rec.Record(ctx, tx, scope, entry.Entry{Kind: kind, Target: entry.Ref{Kind: "organization", ID: org.ID()}, Facts: map[string]any{"reason": reason}})
-	})
-	return org, err
+	s.deliver(ctx)
+	return org, nil
 }
 
-// BeginDeletion begins the deletion of an Organization. When a participant refuses, nothing changed and the error wraps
-// tenancy.ErrDeletionRefused with its reason.
-func (s *Service) BeginDeletion(ctx context.Context, id uuid.UUID) (tenancy.Organization, error) {
-	org, err := s.cell.BeginDeletion(ctx, id)
-	if err != nil {
-		return tenancy.Organization{}, err
+// deliver delivers the queued notices now, so the ledger is current when the answer returns; what fails waits for the next
+// delivery, which the identity part runs every second, so the answer does not.
+func (s *Service) deliver(ctx context.Context) {
+	if err := s.access.DeliverNotices(ctx); err != nil {
+		s.log.WarnContext(ctx, "orgs: the notices for the ledgers were not delivered now; the identity part delivers them within a second", "error", err)
 	}
-	// The members' sessions stop at once; the deletion's participant ends them for good.
-	return org, s.access.OrganizationGone(ctx, org.ID())
+}
+
+// NoticeKinds are the kinds of the notices this part queues for an Organization's ledger, which the identity part delivers.
+func NoticeKinds() []entry.Spec { return LedgerKinds() }
+
+func orgRef(org tenancy.Organization) entry.Ref { return entry.Ref{Kind: "organization", ID: org.ID()} }
+
+// BeginDeletion begins the deletion of an Organization and, in the same transaction, tells every server: within two seconds of the
+// commit no server serves a session bound to it from memory. When a participant refuses, nothing changed and the error wraps
+// tenancy.ErrDeletionRefused with its reason. The Organization's ledger receives no notice: it is erased with the Organization,
+// and the installation's trail keeps the step.
+func (s *Service) BeginDeletion(ctx context.Context, id uuid.UUID) (tenancy.Organization, error) {
+	return s.cell.BeginDeletionAlso(ctx, id, func(ctx context.Context, tx tenancy.Tx, org tenancy.Organization) error {
+		return s.access.OrganizationGoneIn(ctx, tx, org.ID())
+	})
 }
 
 // Deletion is the state of an Organization's deletion.
@@ -215,6 +233,16 @@ func (s *Service) DeletionStatus(ctx context.Context, id uuid.UUID) (Deletion, e
 		return Deletion{Organization: org, Done: true}, nil
 	}
 	return Deletion{}, tenancy.ErrInvalidState
+}
+
+// Owners returns the member ids of the Organization's Owners and nothing else about its members, for an operator who helps an
+// Owner who lost every passkey; it is recorded in the installation's trail and in the Organization's ledger.
+func (s *Service) Owners(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+	org, err := s.cell.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.access.Owners(ctx, org.ID())
 }
 
 // ReissueInvitation voids the first Owner's invitation and issues a new one, while the Organization has no member

@@ -77,6 +77,11 @@ type DeletionStatus struct {
 	Done         bool             `json:"done"`
 }
 
+// OwnerList is the member ids of an Organization's Owners.
+type OwnerList struct {
+	Owners []uuid.UUID `json:"owners"`
+}
+
 // OrgEmpty is a body with no fields.
 type OrgEmpty struct{}
 
@@ -91,6 +96,7 @@ func (s *Service) Register(r *api.Registry) error {
 		api.Handle(r, "beginOrganizationDeletion", s.beginDeletion),
 		api.Handle(r, "getOrganizationDeletion", s.deletion),
 		api.Handle(r, "reissueOwnerInvitation", s.reissue),
+		api.Handle(r, "listOrganizationOwners", s.owners),
 	)
 }
 
@@ -246,4 +252,19 @@ func (s *Service) reissue(ctx context.Context, call *api.Call, _ OrgEmpty) (Invi
 	}
 	call.SetStatus(201)
 	return InvitationLink{Link: s.Link(inv), ExpiresAt: inv.ExpiresAt.UTC()}, nil
+}
+
+func (s *Service) owners(ctx context.Context, call *api.Call, _ OrgEmpty) (OwnerList, error) {
+	id, err := idOf(call)
+	if err != nil {
+		return OwnerList{}, err
+	}
+	owners, err := s.Owners(ctx, id)
+	if err != nil {
+		return OwnerList{}, answer(err)
+	}
+	if owners == nil {
+		owners = []uuid.UUID{}
+	}
+	return OwnerList{Owners: owners}, nil
 }

@@ -3,8 +3,10 @@ package orgs_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -43,13 +45,62 @@ func (r *refuser) Refuse(context.Context, tenancy.Scope) error {
 
 func (*refuser) Erase(context.Context, *tenancy.Erasure) (bool, error) { return true, nil }
 
-// people stands for the identity part: it issues an invitation until it is told the Organization has a member, and counts the
-// Organizations it was told are being deleted.
+// people stands for the identity part: it issues an invitation until it is told the Organization has a member, queues the notices
+// it is given and records them in the ledgers when told to deliver, refuses a notice or a deletion's warning while it is told to
+// (as a failure inside the transaction of the change), and counts the Organizations it was told are being deleted.
 type people struct {
 	recorder *records.Recorder
+	cell     *admin.Cell
 	member   atomic.Bool
+	refuse   atomic.Bool
 	issued   atomic.Int32
 	gone     atomic.Int32
+	mu       sync.Mutex
+	queued   []access.Notice
+}
+
+var errRefusedHere = errors.New("refused by the test")
+
+func (p *people) Notify(_ context.Context, _ tenancy.Tx, n access.Notice) error {
+	if p.refuse.Load() {
+		return errRefusedHere
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.queued = append(p.queued, n)
+	return nil
+}
+
+func (p *people) DeliverNotices(ctx context.Context) error {
+	p.mu.Lock()
+	queued := p.queued
+	p.queued = nil
+	p.mu.Unlock()
+	for _, n := range queued {
+		org, err := p.cell.GetByID(ctx, n.Org)
+		if err != nil {
+			return err
+		}
+		scope := admin.OrgScope(org)
+		if err = admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+			return p.recorder.Record(ctx, tx, scope, entry.Entry{Kind: n.Kind, Target: n.Target, Facts: n.Facts})
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *people) OrganizationGoneIn(context.Context, tenancy.Tx, uuid.UUID) error {
+	if p.refuse.Load() {
+		return errRefusedHere
+	}
+	p.gone.Add(1)
+	return nil
+}
+
+func (*people) Owners(_ context.Context, org uuid.UUID) ([]uuid.UUID, error) {
+	return []uuid.UUID{org}, nil
 }
 
 func (p *people) IssueFirstOwnerInvitation(_ context.Context, org uuid.UUID) (access.Invitation, error) {
@@ -58,11 +109,6 @@ func (p *people) IssueFirstOwnerInvitation(_ context.Context, org uuid.UUID) (ac
 	}
 	n := p.issued.Add(1)
 	return access.Invitation{Link: "lwi_" + org.String() + "-" + strconv.Itoa(int(n))}, nil
-}
-
-func (p *people) OrganizationGone(context.Context, uuid.UUID) error {
-	p.gone.Add(1)
-	return nil
 }
 
 type world struct {
@@ -95,12 +141,12 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := &people{recorder: rec}
+	ids := &people{recorder: rec, cell: cell}
 	profiles, err := profile.New(keys)
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc, err := orgs.New(orgs.Config{Cell: cell, Keys: keys, Profiles: profiles, Access: ids, Recorder: rec, Origin: origin})
+	svc, err := orgs.New(orgs.Config{Cell: cell, Keys: keys, Profiles: profiles, Access: ids, Recorder: rec, Origin: origin, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,11 +213,56 @@ func TestAnOperatorCreatesAnOrganizationOnceWithItsInvitation(t *testing.T) {
 		t.Errorf("the key for another slug: %v", err)
 	}
 	kinds := w.kinds(one.Organization)
-	if kinds[orgs.KindCreated] != 2 || w.ids.issued.Load() != 3 {
+	if kinds[orgs.KindCreated] != 1 || w.ids.issued.Load() != 3 {
 		t.Errorf("the ledger: %v, %d invitations", kinds, w.ids.issued.Load())
 	}
 	if n := len(w.trailKinds(first.Organization.ID())); n == 0 {
 		t.Error("the trail does not name the operator's creation")
+	}
+}
+
+// The notice of each change for the Organization's ledger is written in the transaction of the change: when it cannot be, the
+// change is not made, so no change commits without its notice and no notice is lost between the two.
+func TestEveryChangeOfAnOrganizationCommitsWithItsNoticeOrNotAtAll(t *testing.T) {
+	w := newWorld(t)
+	w.ids.refuse.Store(true)
+	if _, err := w.svc.Create(w.ctx, uuid.New(), "acme", "Acme", "create-acme-1"); !errors.Is(err, errRefusedHere) {
+		t.Fatalf("a create whose notice fails: %v", err)
+	}
+	if _, err := w.cell.GetBySlug(t.Context(), "acme"); !errors.Is(err, tenancy.ErrNotFound) {
+		t.Errorf("the Organization was made without its notice: %v", err)
+	}
+	w.ids.refuse.Store(false)
+	c, err := w.svc.Create(w.ctx, uuid.New(), "acme", "Acme", "create-acme-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := c.Organization.ID()
+	w.ids.refuse.Store(true)
+	for name, step := range map[string]func() (tenancy.Organization, error){
+		"suspend":        func() (tenancy.Organization, error) { return w.svc.Suspend(w.ctx, id, "billing") },
+		"begin deletion": func() (tenancy.Organization, error) { return w.svc.BeginDeletion(w.ctx, id) },
+	} {
+		if _, err = step(); !errors.Is(err, errRefusedHere) {
+			t.Errorf("%s whose notice fails: %v", name, err)
+		}
+		if o, gerr := w.svc.Get(w.ctx, id); gerr != nil || o.State() != tenancy.Active {
+			t.Errorf("%s changed the state without its notice: %s %v", name, o.State(), gerr)
+		}
+	}
+	w.ids.refuse.Store(false)
+	if _, err = w.svc.Suspend(w.ctx, id, "billing"); err != nil {
+		t.Fatal(err)
+	}
+	w.ids.refuse.Store(true)
+	if _, err = w.svc.Resume(w.ctx, id, "resolved"); !errors.Is(err, errRefusedHere) {
+		t.Errorf("resume whose notice fails: %v", err)
+	}
+	if o, gerr := w.svc.Get(w.ctx, id); gerr != nil || o.State() != tenancy.Suspended {
+		t.Errorf("resume changed the state without its notice: %s %v", o.State(), gerr)
+	}
+	if kinds := w.kinds(c.Organization); kinds[orgs.KindCreated] != 1 || kinds[orgs.KindSuspended] != 1 || kinds[orgs.KindResumed] != 0 {
+		t.Errorf("the ledger: %v", kinds)
 	}
 }
 

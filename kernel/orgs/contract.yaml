@@ -387,6 +387,49 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/operator/organizations/{id}/owners:
+    post:
+      operationId: listOrganizationOwners
+      summary: Show the member ids of an Organization's Owners
+      description: "Returns the member ids of the Organization's Owners and nothing else about its members: what the host needs to issue a recovery code for an Owner who lost every passkey. The installation's trail and the Organization's ledger both say an operator was shown them. It needs a passkey assertion of the last five minutes."
+      tags: [organizations]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: organization.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/OrganizationID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrgEmpty"
+            example: {}
+      responses:
+        "200":
+          description: "The member ids of the Owners."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OwnerList"
+              example:
+                owners: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 components:
   parameters:
     OrganizationID:
@@ -490,3 +533,14 @@ components:
       properties:
         organization: {$ref: "#/components/schemas/OrganizationInfo"}
         done: {type: boolean, description: "Whether the Organization is deleted."}
+    OwnerList:
+      type: object
+      description: "The member ids of an Organization's Owners, and nothing else about its members."
+      additionalProperties: false
+      required: [owners]
+      properties:
+        owners:
+          type: array
+          description: "The member ids of the Owners, in the order of their ids."
+          maxItems: 1000
+          items: {type: string, format: uuid, description: "The member id of an Owner.", maxLength: 36}

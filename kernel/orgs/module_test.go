@@ -204,6 +204,8 @@ func TestTheOperatorsRoutesChangeTheStateOfAnOrganization(t *testing.T) {
 		{name: "a new invitation", method: "POST", path: path + "/invitation", body: map[string]any{}, status: 201},
 		{name: "a new invitation with a member", method: "POST", path: path + "/invitation", body: map[string]any{}, status: 409, code: "has_members",
 			before: func() { s.ids.member.Store(true) }},
+		{name: "the Owners", method: "POST", path: path + "/owners", body: map[string]any{}, status: 200},
+		{name: "the Owners of no Organization", method: "POST", path: "/v1/operator/organizations/" + uuid.NewString() + "/owners", body: map[string]any{}, status: 404},
 		{name: "the status of a deletion not begun", method: "GET", path: path + "/deletion", status: 409, code: "conflict"},
 		{name: "a deletion with another slug", method: "POST", path: path + "/deletion", body: map[string]string{"slug": "beta"}, status: 400},
 		{name: "a refused deletion", method: "POST", path: path + "/deletion", body: map[string]string{"slug": "acme"}, status: 409, code: "deletion_refused",
