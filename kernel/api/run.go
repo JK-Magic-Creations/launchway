@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -38,10 +39,10 @@ func (s *Server) pipeline(ctx context.Context, r *http.Request, rq *reqState, pa
 		p.values["path:"+k] = v
 	}
 	steps := []func(context.Context) *Error{
-		p.authenticate, p.limitCaller, p.parameters, p.organization, p.limitOrganization, p.readBody, p.checkBody,
+		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.checkBody,
 	}
 	if rq.route.stream != nil {
-		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.parameters, p.organization, p.limitOrganization, p.noBody, p.slots}
+		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.noBody, p.slots}
 	}
 	for _, step := range steps {
 		if e := step(ctx); e != nil {
@@ -55,6 +56,9 @@ func (s *Server) pipeline(ctx context.Context, r *http.Request, rq *reqState, pa
 }
 
 func (p *pipe) authenticate(ctx context.Context) *Error {
+	if p.rt.op.Ceremony != "" {
+		return p.ceremony(ctx)
+	}
 	if p.rt.op.Auth == "none" {
 		return nil
 	}
@@ -108,6 +112,42 @@ func (p *pipe) recordRefusal(ctx context.Context, pair, whole RateKey) *Error {
 	p.s.cfg.Limiter.Allow(ctx, pair)
 	if d := p.s.cfg.Limiter.Allow(ctx, whole); !d.Allowed {
 		return NewError("rate_limited", "Too many credentials were refused. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
+	}
+	return nil
+}
+
+// ceremony is the gate of a step of a passkey ceremony, which is someone proving who they are: it is held to the limits of
+// credentials, because a ceremony that fails is a credential refused. An address that has had too many refused is not served,
+// and every request of a ceremony is counted against its address like a request from nobody; a ceremony that fails is counted
+// as a refusal (see execute).
+func (p *pipe) ceremony(ctx context.Context) *Error {
+	if d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr, Failed: true, Peek: true}); !d.Allowed {
+		return NewError("rate_limited", "Too many credentials were refused. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
+	}
+	d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr})
+	p.rq.noteRate(d)
+	if !d.Allowed {
+		return NewError("rate_limited", "Too many requests from this address. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
+	}
+	return nil
+}
+
+// refusedCeremony counts a step of a ceremony that failed against the refused credentials of its address.
+func (p *pipe) refusedCeremony(ctx context.Context) {
+	p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr, Failed: true})
+}
+
+// stepUp refuses an operation the contract marks with x-launchway-step-up when the caller's last passkey assertion is older than
+// it allows, or the credential carries none. It runs for every such operation, whatever its handler does.
+func (p *pipe) stepUp(_ context.Context) *Error {
+	limit := p.rt.op.StepUp
+	if limit == 0 {
+		return nil
+	}
+	at := p.principal.AuthTime
+	age := p.s.cfg.Clock.Now().Sub(at)
+	if at.IsZero() || age < 0 || age > time.Duration(limit)*time.Second {
+		return NewError("step_up_required", "Use your passkey again, then repeat the request.")
 	}
 	return nil
 }
@@ -198,6 +238,11 @@ func (p *pipe) parameter(par contract.Param) []contract.Violation {
 		if present {
 			p.values["header:"+strings.ToLower(par.Name)] = raw
 		}
+	case "cookie":
+		raw, present = p.cookie(par.Name)
+		if present {
+			p.values["cookie:"+par.Name] = raw
+		}
 	}
 	if !present {
 		if par.Required {
@@ -213,6 +258,17 @@ func (p *pipe) parameter(par contract.Param) []contract.Violation {
 		out[i].Pointer = par.Name + out[i].Pointer
 	}
 	return out
+}
+
+// cookie reads a cookie the request sent once; one sent twice (a second copy planted by a sibling domain, say) is not read.
+func (p *pipe) cookie(name string) (string, bool) {
+	var value string
+	n := 0
+	for _, c := range p.r.CookiesNamed(name) {
+		value = c.Value
+		n++
+	}
+	return value, n == 1 && value != ""
 }
 
 // typed reads the text of a parameter as the type its schema names, so an integer parameter is checked as a number.

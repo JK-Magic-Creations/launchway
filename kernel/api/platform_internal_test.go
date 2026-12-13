@@ -35,7 +35,7 @@ func TestOnlyAnAuthenticatedCallerIsGivenTheInstallation(t *testing.T) {
 		want int
 	}{
 		{"no principal", Principal{}, 0},
-		{"an authenticated operator", Principal{ID: uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a73"), Kind: entry.ActorOperator, Via: entry.ViaToken, Operator: true}, 1},
+		{"an authenticated operator", Principal{ID: uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a73"), Kind: entry.ActorOperator, Via: entry.ViaToken}, 1},
 	} {
 		asked = 0
 		p := &pipe{s: s, rq: &reqState{id: "req-00000001", route: rt}, rt: rt, principal: c.who, values: map[string]string{}}

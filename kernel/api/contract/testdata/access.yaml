@@ -1,0 +1,74 @@
+tags:
+  - name: access
+    description: A made-up identity part that the tests of the lint use.
+paths:
+  /v1/test-access/sign-in:
+    post:
+      operationId: finishTestSignIn
+      summary: Finish a made-up sign-in
+      description: A step of a passkey ceremony that the tests of the lint use, the shape of every ceremony.
+      tags: [access]
+      x-launchway-class: ceremony
+      x-launchway-scope: global
+      x-launchway-auth: none
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-ceremony: sign_in_finish
+      x-launchway-sets-cookies: [__Host-test-session]
+      x-launchway-error-codes: [invalid_request, unauthenticated, rate_limited]
+      parameters:
+        - name: __Host-test-ceremony
+          in: cookie
+          required: false
+          description: The cookie of the ceremony.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,100}$"
+            maxLength: 100
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TestAssertion"
+            example:
+              assertion: abc
+      responses:
+        "204":
+          description: Signed in.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /v1/test-access/danger:
+    delete:
+      operationId: doTestDanger
+      summary: Do something dangerous
+      description: An operation that needs a recent passkey, the shape of every step-up.
+      tags: [access]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [step_up_required]
+      responses:
+        "204":
+          description: Done.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+components:
+  schemas:
+    TestAssertion:
+      type: object
+      description: A made-up assertion.
+      additionalProperties: false
+      required: [assertion]
+      properties:
+        assertion:
+          type: string
+          description: The assertion.
+          maxLength: 100

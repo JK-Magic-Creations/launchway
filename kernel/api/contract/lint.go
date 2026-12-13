@@ -45,6 +45,7 @@ func (d *Document) Lint() []Finding {
 	for _, op := range d.ops {
 		l.operation(op, ids)
 	}
+	l.ceremoniesOnce()
 	l.references(d.root, "#")
 	l.schemas()
 	sort.SliceStable(l.out, func(i, j int) bool {
@@ -111,6 +112,7 @@ func (l *linter) operation(op Operation, ids map[string]bool) {
 	l.list(id, op)
 	l.concurrency(id, op)
 	l.stream(id, op)
+	l.access(id, op)
 }
 
 func (l *linter) texts(id string, op Operation) {
@@ -140,8 +142,9 @@ func (l *linter) classification(id string, op Operation) {
 	if op.Auth != "required" && op.Auth != "none" {
 		l.add(id, "auth", "x-launchway-auth must be required or none")
 	}
-	if op.Auth == "none" && !op.Safe() {
+	if op.Auth == "none" && !op.Safe() && op.Ceremony == "" {
 		// A caller no one authenticated may read what is public; it never changes anything, in an Organization or in the installation.
+		// The one exception is a step of a passkey ceremony, which the rule ceremony holds to its one shape.
 		l.add(id, "auth", "a route that changes something needs authentication")
 	}
 	_, hasOrg := op.Param("path", "organization")

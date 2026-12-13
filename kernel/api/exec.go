@@ -48,6 +48,9 @@ func (p *pipe) execute(ctx context.Context) *response {
 		caller := p.caller()
 		resp, err := p.invoke(door.As(ctx, *caller), &OrgCall{Call: call}, call)
 		if err != nil {
+			if p.rt.op.Ceremony != "" && errors.Is(err, ErrUnauthenticated) {
+				p.refusedCeremony(ctx)
+			}
 			return p.s.problem(p.rq, asProblem(err, false))
 		}
 		return resp
@@ -93,7 +96,7 @@ func (p *pipe) success(call *Call, value any) (*response, error) {
 	if !declared || status < 200 || status > 299 {
 		return nil, internal().WithCause(fmt.Errorf("the handler of %s answered %d, which the contract does not declare", op.ID, status))
 	}
-	resp := &response{status: status, media: "application/json", etag: call.etag, location: call.location}
+	resp := &response{status: status, media: "application/json", etag: call.etag, location: call.location, cookies: call.cookies}
 	if !safeHeader(resp.etag) || !safeHeader(resp.location) {
 		return nil, internal().WithCause(errors.New("the handler set a header value that is not plain"))
 	}

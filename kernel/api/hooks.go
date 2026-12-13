@@ -25,12 +25,17 @@ type Principal struct {
 	OnBehalfOf, TokenRef uuid.UUID
 	// Organization is the id of the one Organization the credential is bound to (an Organization's token, say); empty when it is
 	// bound to none. The server refuses a request for another Organization with the answer for an Organization that does not
-	// exist, whatever the Authorizer would say, unless Operator is set.
+	// exist, whatever the Authorizer would say, unless the caller is an operator.
 	Organization string
-	// Operator says the identity part has marked the caller as one that may act in every Organization its policy lets it
-	// (a person of the platform's operator, not a token of one Organization). Only it lifts the binding above.
-	Operator bool
+	// AuthTime is when the caller last proved who they are with a passkey (a sign-in or a step-up), on the server's clock; the
+	// zero time when the credential carries no such proof. An operation the contract marks with x-launchway-step-up is refused
+	// unless it is recent enough.
+	AuthTime time.Time
 }
+
+// Operator says the caller is an operator of the installation: the one marker of one, its kind. Only an operator may act in
+// every Organization its policy lets it, and only it lifts the binding to one Organization above.
+func (p Principal) Operator() bool { return p.Kind == entry.ActorOperator }
 
 // actor is the principal as the ledger names it.
 func (p Principal) actor() entry.Actor {
@@ -45,7 +50,7 @@ func (p Principal) valid() bool {
 
 // boundElsewhere says whether the credential is bound to an Organization other than org and is not an operator's.
 func (p Principal) boundElsewhere(org tenancy.Organization) bool {
-	return p.Organization != "" && !p.Operator && p.Organization != org.ID().String()
+	return p.Organization != "" && !p.Operator() && p.Organization != org.ID().String()
 }
 
 // IsZero says whether there is no principal.

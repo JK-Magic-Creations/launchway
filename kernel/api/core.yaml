@@ -25,6 +25,9 @@ x-launchway-classes:
   stream:
     max-body-bytes: 0
     timeout-ms: 5000
+  ceremony:
+    max-body-bytes: 65536
+    timeout-ms: 10000
 x-launchway-headers:
   X-Content-Type-Options: nosniff
   Cache-Control: no-store
@@ -52,6 +55,12 @@ x-launchway-errors:
     description: >-
       No credential was sent, or the credential was not accepted.
     universal: true
+
+  step_up_required:
+    status: 401
+    title: A recent passkey is required
+    description: >-
+      The operation changes something that needs the caller to have used their passkey recently, and they have not. Use the passkey again (the step-up ceremony) and repeat the request.
 
   forbidden:
     status: 403

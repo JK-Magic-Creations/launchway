@@ -162,7 +162,7 @@ func TestACredentialBoundToAnOrganizationActsOnlyInIt(t *testing.T) {
 	w.authz.of["root"] = []string{"acme", "globex"}
 	mu.Lock()
 	bound["bob"] = api.Principal{ID: pid("bob"), Kind: entry.ActorPerson, Via: entry.ViaToken, Organization: globexID}
-	bound["root"] = api.Principal{ID: pid("root"), Kind: entry.ActorPerson, Via: entry.ViaToken, Organization: globexID, Operator: true}
+	bound["root"] = api.Principal{ID: pid("root"), Kind: entry.ActorOperator, Via: entry.ViaToken, Organization: globexID}
 	mu.Unlock()
 	if got := w.do("GET", globexWidgets, "bob", ""); got.status != 200 {
 		t.Errorf("bob in the Organization his credential is bound to: %d %s", got.status, got.body)
@@ -314,7 +314,7 @@ func TestAStreamsWriteLeavesExactlyOneEntry(t *testing.T) {
 // the refusal leaves no entry.
 func TestAGlobalWriteIsRecordedInTheNameOfTheOperatorWhoAskedForIt(t *testing.T) {
 	var mu sync.Mutex
-	set := map[string]api.Principal{"ops": {ID: pid("ops"), Kind: entry.ActorOperator, Via: entry.ViaToken, Operator: true}}
+	set := map[string]api.Principal{"ops": {ID: pid("ops"), Kind: entry.ActorOperator, Via: entry.ViaToken}}
 	w := newWalledWorld(t, func(_ *world, cfg *api.Config) {
 		cfg.Authenticator = principals{inner: cfg.Authenticator, mu: &mu, set: set}
 	})

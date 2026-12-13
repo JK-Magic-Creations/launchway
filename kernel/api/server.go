@@ -35,6 +35,10 @@ type Config struct {
 	Core *contract.Fragment
 	// Modules are the modules whose operations the server serves.
 	Modules []Module
+	// Identity is the identity part: its operations are served like a module's, and its fragment is the only one that may declare
+	// a passkey ceremony (the only operations that change something and need no authentication) or a cookie. Leave it nil for a
+	// server without sign-in.
+	Identity Module
 	// Organizations finds the Organization of a route; it is required when the contract has an Organization route.
 	Organizations Organizations
 	// Platform opens the transaction of a global route that changes something (see Call.Platform); it is required when a global
@@ -238,9 +242,16 @@ func buildContract(cfg Config) (*contract.Document, error) {
 	if cfg.Core != nil {
 		core = *cfg.Core
 	}
-	frags := make([]contract.Fragment, 0, len(cfg.Modules))
+	frags := make([]contract.Fragment, 0, len(cfg.Modules)+1)
 	for _, m := range cfg.Modules {
-		frags = append(frags, m.Contract())
+		f := m.Contract()
+		f.Identity = false
+		frags = append(frags, f)
+	}
+	if cfg.Identity != nil {
+		f := cfg.Identity.Contract()
+		f.Identity = true
+		frags = append(frags, f)
 	}
 	doc, err := contract.Merge(core, frags...)
 	if err != nil {

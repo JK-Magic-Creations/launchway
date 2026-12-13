@@ -14,11 +14,13 @@ import (
 
 // response is an answer before it is written: the handler and the framework make one, and only the server writes it, once.
 type response struct {
-	status     int
-	body       []byte
-	media      string
-	etag       string
-	location   string
+	status   int
+	body     []byte
+	media    string
+	etag     string
+	location string
+	// cookies are the Set-Cookie values of the answer, each made by Call.SetCookie.
+	cookies    []string
 	allow      string
 	retryAfter int
 	replayed   bool
@@ -96,6 +98,9 @@ func (resp *response) write(w http.ResponseWriter, rq *reqState, fixed []contrac
 	}
 	if resp.allow != "" {
 		h.Set("Allow", resp.allow)
+	}
+	for _, c := range resp.cookies {
+		h.Add("Set-Cookie", c)
 	}
 	if resp.retryAfter > 0 {
 		h.Set("Retry-After", strconv.Itoa(resp.retryAfter))

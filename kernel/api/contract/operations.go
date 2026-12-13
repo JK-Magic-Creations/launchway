@@ -36,6 +36,16 @@ type Operation struct {
 	List *ListSpec
 	// Stream is set for a long-lived streaming operation (x-launchway-stream); nil for an ordinary request and response.
 	Stream *StreamSpec
+	// Ceremony names the step of a passkey ceremony the operation is (x-launchway-ceremony): one of CeremonySteps, the only
+	// operations that change something and need no authentication. It is "" for every other operation. Only the identity part's
+	// fragment may declare one.
+	Ceremony string
+	// StepUp is how recent, in seconds, the caller's last passkey assertion must be for the operation to run
+	// (x-launchway-step-up); 0 when the operation asks for none.
+	StepUp int
+	// SetsCookies are the cookies the operation may set (x-launchway-sets-cookies); only the identity part's fragment may
+	// declare any, and the server sets their attributes.
+	SetsCookies []string
 }
 
 // StreamSpec says how a streaming operation is served: a session that stays open and sends events (server-sent events).
@@ -192,6 +202,11 @@ func (d *Document) readOperation(method, path string, item, raw node) (Operation
 	if st := getNode(raw, "x-launchway-stream"); st != nil {
 		op.Stream = readStream(st)
 	}
+	op.Ceremony = getString(raw, ceremonyKey)
+	if v, ok := getNumber(raw, stepUpKey); ok && v == float64(int(v)) {
+		op.StepUp = int(v)
+	}
+	op.SetsCookies = getStrings(raw, setsCookiesKey)
 	return op, nil
 }
 

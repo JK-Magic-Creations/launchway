@@ -18,6 +18,10 @@ type Fragment struct {
 	Name string
 	// Data is the YAML text.
 	Data []byte
+	// Identity marks the identity part's fragment, the only one that may declare a passkey ceremony, a cookie parameter or a
+	// cookie to set. The server sets it on the fragment of the part it was given as its identity part and clears it on every
+	// other.
+	Identity bool
 }
 
 // Document is the built contract: the core and the fragments of the modules, merged.
@@ -71,6 +75,9 @@ func Merge(core Fragment, fragments ...Fragment) (*Document, error) {
 		}
 		if where := findKey(tree, openKey, "root"); where != "" {
 			return nil, fmt.Errorf("%w: fragment %s says %s at %s: only the core's list of open responses may (see openResponseReason)", ErrMerge, f.Name, openKey, where)
+		}
+		if where := identityOnly(tree); !f.Identity && where != "" {
+			return nil, fmt.Errorf("%w: fragment %s declares %s: only the identity part's fragment may", ErrMerge, f.Name, where)
 		}
 		if merr := mergeInto(root, tree, f.Name); merr != nil {
 			return nil, merr

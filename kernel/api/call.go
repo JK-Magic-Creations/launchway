@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"errors"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +35,7 @@ type Call struct {
 	filter   string
 	org      string
 	platform func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error
+	cookies  []string
 }
 
 // ErrNoPlatform is what Platform returns on a route that cannot change anything outside an Organization: a safe operation, or a
@@ -88,3 +91,33 @@ func (c *Call) SetETag(etag string) { c.etag = etag }
 
 // SetLocation sets the Location header of the answer, for an operation that creates something.
 func (c *Call) SetLocation(location string) { c.location = location }
+
+// Cookie returns a cookie the contract declares as a parameter of the operation, and says whether the request sent it once. A
+// cookie the contract does not declare is not available to a handler, and only the identity part's operations declare any.
+func (c *Call) Cookie(name string) (string, bool) {
+	v, ok := c.values["cookie:"+name]
+	return v, ok
+}
+
+// ErrCookie is what SetCookie returns for a cookie the operation does not declare (x-launchway-sets-cookies), or a value that is
+// not plain URL-safe text.
+var ErrCookie = errors.New("api: the operation does not set this cookie, or its value is not plain")
+
+// SetCookie sets a cookie the operation declares, for life (zero or less removes it). The server chooses every attribute: the
+// cookie is sent only over a secure connection (Secure), is out of reach of scripts (HttpOnly), is sent only with requests that
+// start on this site (SameSite=Strict), and is the origin's alone (the __Host- name the contract holds it to, the whole path,
+// no Domain). The value is URL-safe base64 text of at most 512 characters.
+func (c *Call) SetCookie(name, value string, life time.Duration) error {
+	if !slices.Contains(c.Operation.SetsCookies, name) || !cookieValue().MatchString(value) {
+		return ErrCookie
+	}
+	seconds := int64(max(life, 0) / time.Second)
+	if seconds == 0 {
+		value = ""
+	}
+	c.cookies = append(c.cookies, name+"="+value+"; Path=/; Max-Age="+strconv.FormatInt(seconds, 10)+"; Secure; HttpOnly; SameSite=Strict")
+	return nil
+}
+
+// cookieValue is the grammar of a value SetCookie sets: URL-safe base64 and dots.
+func cookieValue() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9_.-]{0,512}$`) }
