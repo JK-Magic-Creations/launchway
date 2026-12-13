@@ -297,7 +297,8 @@ func (s *scanned) parseRest(all []string, seen map[string]bool) error {
 	return nil
 }
 
-// moduleFindings reads the root go.mod and refuses a second module, a workspace and replace directives.
+// moduleFindings reads the root go.mod and refuses a second module, a workspace, and every directive but module, go,
+// toolchain, require and tool (replace and exclude get findings of their own).
 func moduleFindings(root string, modFiles []string) (module string, findings []string) {
 	for _, rel := range modFiles {
 		if rel != "go.mod" {
@@ -311,6 +312,19 @@ func moduleFindings(root string, modFiles []string) (module string, findings []s
 	mod, err := modfile.Parse("go.mod", data, nil)
 	if err != nil {
 		return "", append(findings, "go.mod: "+report.Text(err))
+	}
+	for _, stmt := range mod.Syntax.Stmt {
+		var tokens []string
+		switch x := stmt.(type) {
+		case *modfile.Line:
+			tokens = x.Token
+		case *modfile.LineBlock:
+			tokens = x.Token
+		}
+		if len(tokens) > 0 && !slices.Contains([]string{"module", "go", "toolchain", "require", "tool", "replace", "exclude"}, tokens[0]) {
+			findings = append(findings, "go.mod: "+tokens[0]+": only the module, go, toolchain, require and tool directives are allowed: "+
+				"ignore hides packages from the gates while the build still compiles them, and the others change what is built or how")
+		}
 	}
 	for _, r := range mod.Replace {
 		findings = append(findings, fmt.Sprintf("go.mod: replace %s: a replaced dependency is not the code that was reviewed and scanned", r.Old.Path))

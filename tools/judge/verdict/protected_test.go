@@ -126,6 +126,9 @@ func TestRefusedInputs(t *testing.T) {
 		{entry("100644", "x", "app.go"), "module m\n\nexclude a v1.0.0\n", "go.mod has a exclude directive"},
 		{entry("100644", "x", "app.go"), "module m\n\nretract v1.0.0\n", "go.mod has a retract directive"},
 		{entry("100644", "x", "app.go"), "module m\n\ngodebug x=1\n", "go.mod has a godebug directive"},
+		{entry("100644", "x", "app.go"), "module m\n\ngo 1.27.5\n\nignore ./hidden\n", "go.mod has a ignore directive"},
+		{entry("100644", "x", "app.go"), "module m\n\nignore (\n\t./hidden\n)\n", "go.mod has a ignore directive"},
+		{entry("100644", "x", "app.go"), "module m\n\ngo 1.27.5\n\nlater x\n", "go.mod does not parse"},
 	}
 	for _, c := range cases {
 		m := mod
@@ -139,6 +142,10 @@ func TestRefusedInputs(t *testing.T) {
 	}
 	if got := verdict.Refused([]export.Entry{entry("100755", "a", "kernel/a.go"), entry("100644", "b", "docs/a.md")}, mod); got != "" {
 		t.Errorf("a plain tree was refused: %s", got)
+	}
+	allowed := "module m\n\ngo 1.27.5\n\ntoolchain go1.27.5\n\nrequire (\n\ta v1.0.0 // indirect\n)\n\ntool a/cmd\n"
+	if got := verdict.Refused([]export.Entry{entry("100644", "a", "README.md")}, []byte(allowed)); got != "" {
+		t.Errorf("a go.mod with only the allowed directives was refused: %s", got)
 	}
 }
 

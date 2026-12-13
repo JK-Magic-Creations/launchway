@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/mod/modfile"
+
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/export"
 )
 
@@ -195,25 +197,42 @@ func refusedEntry(e export.Entry) string {
 	return ""
 }
 
-func directive() *regexp.Regexp {
-	return regexp.MustCompile(`^[ \t]*(replace|exclude|retract|godebug)([ \t(]|$)`)
+// allowedDirectives are the go.mod directives the repository uses. Any other is refused: replace and exclude change
+// which code is built, retract and godebug change what the toolchain does, and ignore hides packages from `go list`,
+// `go vet` and `go test ./...` while `go build` still compiles them into what imports them.
+func allowedDirectives() []string { return []string{"module", "go", "toolchain", "require", "tool"} }
+
+// modDirective names the first directive of go.mod that is not allowed, or says that go.mod does not parse.
+func modDirective(gomod []byte) string {
+	mod, err := modfile.Parse("go.mod", gomod, nil)
+	if err != nil {
+		return "go.mod does not parse"
+	}
+	for _, stmt := range mod.Syntax.Stmt {
+		var tokens []string
+		switch x := stmt.(type) {
+		case *modfile.Line:
+			tokens = x.Token
+		case *modfile.LineBlock:
+			tokens = x.Token
+		}
+		if len(tokens) > 0 && !slices.Contains(allowedDirectives(), tokens[0]) {
+			return fmt.Sprintf("go.mod has a %s directive", tokens[0])
+		}
+	}
+	return ""
 }
 
 // Refused names the first input that the judge refuses before anything runs, or returns "". The entries are the
 // change's files that no protected path names; gomod is the change's go.mod. Refused: symlinks and submodules (they
 // could point out of the tree), another makefile, the configuration files tools discover without a dot, a go.mod or
 // go.sum below the root, any dot-file or dot-directory (the protected ones are the base's), a directory the gates skip
-// by name, and a replace, exclude, retract or godebug directive.
+// by name, a go.mod that does not parse, and any go.mod directive but module, go, toolchain, require and tool.
 func Refused(other []export.Entry, gomod []byte) string {
 	for _, e := range other {
 		if why := refusedEntry(e); why != "" {
 			return why + ": " + e.Path
 		}
 	}
-	for _, l := range strings.Split(string(gomod), "\n") {
-		if m := directive().FindStringSubmatch(l); m != nil {
-			return fmt.Sprintf("go.mod has a %s directive", m[1])
-		}
-	}
-	return ""
+	return modDirective(gomod)
 }
