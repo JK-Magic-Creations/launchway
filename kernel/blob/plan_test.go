@@ -1,0 +1,254 @@
+package blob_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+const (
+	planRows  = 3000 // per busy Organization, per table: more than an Organization has of anything that is read in a page
+	noiseOrgs = 40   // other Organizations with a few rows each, so the table has the spread of Organizations a cell has
+	queryDir  = "kernel/blob/internal/blobdb"
+	planBatch = 100
+)
+
+func lit(id uuid.UUID) string { return "'" + id.String() + "'::uuid" }
+
+// seedForPlans writes planRows rows of each table that a statement of the part reads by index, for both Organizations, through the
+// part's own statements.
+func seedForPlans(t *testing.T, w *testWorld) (object, session uuid.UUID) {
+	t.Helper()
+	now := w.Clock.Now()
+	kinds := []string{blob.KindSource, blob.KindArtifact, blob.KindLog}
+	scopes := []tenancy.Scope{w.A, w.B}
+	for i := range noiseOrgs {
+		scopes = append(scopes, w.NewOrg(fmt.Sprintf("noise-%d", i)))
+	}
+	for _, scope := range scopes {
+		rows := planRows
+		if scope != w.A && scope != w.B {
+			rows = 50
+		}
+		org := scope.Organization().ID()
+		err := tenancy.InOrg(t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+			q := blobdb.New(tx)
+			var first, second uuid.UUID
+			for i := range rows {
+				id, err := seedRow(ctx, q, org, i, kinds, now)
+				if err != nil {
+					return err
+				}
+				switch i {
+				case 0:
+					first = id
+				case 1:
+					second = id
+				}
+			}
+			if scope == w.A {
+				object, session = first, second
+			}
+			return seedQuota(ctx, q, org, now)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, table := range []string{"blob_objects", "blob_refs", "blob_candidates", "blob_quota_changes", "blob_holds", "blob_sessions", "blob_parts"} {
+		testlib.Analyze(t, w.AppURL, "kernel."+table)
+	}
+	return object, session
+}
+
+// seedRow writes the rows of one object of the plan data: the object, its session and part, a reference, a candidate and a change.
+func seedRow(ctx context.Context, q *blobdb.Queries, org uuid.UUID, i int, kinds []string, now time.Time) (uuid.UUID, error) {
+	id := uuid.New()
+	kind := kinds[i%len(kinds)]
+	expires := now.Add(time.Duration(i) * time.Second)
+	if err := q.InsertObject(ctx, blobdb.InsertObjectParams{OrgID: org, ID: id, KindName: kind, Store: FSStore, StoreKey: fmt.Sprintf("%s/%s/%s", org, kind, id),
+		Size: 100, PlainSize: 80, Digest: make([]byte, 32), DigestAlg: blob.AlgSHA256, PartSize: blob.DefaultPartSize, PartCount: 1, SealMode: blob.SealHosted, Envelope: []byte("e"), ContentDigestState: "none", Now: &now, ExpiresAt: &expires}); err != nil {
+		return uuid.Nil, err
+	}
+	if err := seedMore(ctx, q, org, id, i, kind, now); err != nil {
+		return uuid.Nil, err
+	}
+	if err := q.InsertRef(ctx, blobdb.InsertRefParams{OrgID: org, ID: uuid.New(), ObjectID: id, HolderName: "r", HolderID: id, Now: now}); err != nil {
+		return uuid.Nil, err
+	}
+	if err := q.InsertCandidate(ctx, blobdb.InsertCandidateParams{OrgID: org, ID: uuid.New(), ObjectID: id, DueAt: now.Add(time.Duration(i) * time.Second), Now: now}); err != nil {
+		return uuid.Nil, err
+	}
+	if err := q.InsertChange(ctx, blobdb.InsertChangeParams{OrgID: org, ID: uuid.New(), Slice: int16(i % blob.SliceCount), DUsedBytes: 1, Now: now}); err != nil {
+		return uuid.Nil, err
+	}
+	return id, nil
+}
+
+// seedMore gives each object a session (with a part), and some of them a hold or a tombstone, so the statements over holds, sessions
+// and parts are planned over tables of the size they have in use.
+func seedMore(ctx context.Context, q *blobdb.Queries, org, id uuid.UUID, i int, kind string, now time.Time) error {
+	if err := q.InsertSession(ctx, blobdb.InsertSessionParams{OrgID: org, ID: id, KindName: kind, Store: FSStore, StoreKey: fmt.Sprintf("%s/s/%s", org, id), IsMultipart: true,
+		Size: 100, PlainSize: 100, PartSize: 100, PartCount: 1, SealMode: "none", ContentDigestState: "none", HolderName: "r", HolderID: id, Slices: []int16{0},
+		SliceBytes: []int64{1}, SliceObjects: []int64{1}, Now: now, ExpiresAt: now.Add(time.Duration(i) * time.Second)}); err != nil {
+		return err
+	}
+	if _, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: uuid.New(), SessionID: id, PartNumber: 1, Size: 100, Digest: make([]byte, 32), Etag: "e", Now: now}); err != nil {
+		return err
+	}
+	if i%3 == 1 {
+		if err := q.InsertHold(ctx, blobdb.InsertHoldParams{OrgID: org, ID: uuid.New(), ObjectID: id, HoldKey: "k", HolderKind: "customer", Reason: "r", Now: now}); err != nil {
+			return err
+		}
+	}
+	if i%10 == 5 {
+		at := now.Add(-time.Hour)
+		_, err := q.TombstoneObject(ctx, blobdb.TombstoneObjectParams{OrgID: org, ID: id, Now: &at, RemoveAt: &at})
+		return err
+	}
+	return nil
+}
+
+// seedQuota gives the Organization its slices and totals.
+func seedQuota(ctx context.Context, q *blobdb.Queries, org uuid.UUID, now time.Time) error {
+	for i := range blob.SliceCount {
+		if err := q.InsertSlice(ctx, blobdb.InsertSliceParams{OrgID: org, ID: uuid.New(), Slice: int16(i), FreeBytes: 1 << 30, FreeObjects: 1 << 20}); err != nil {
+			return err
+		}
+	}
+	if err := q.InsertTotals(ctx, blobdb.InsertTotalsParams{OrgID: org, ID: uuid.New()}); err != nil {
+		return err
+	}
+	return q.InsertPlacement(ctx, blobdb.InsertPlacementParams{OrgID: org, ID: uuid.New(), KindName: "plan", Store: FSStore, AllowedStores: []string{FSStore}, AllowedRegions: []string{}, SealMode: "hosted", Now: now})
+}
+
+func tstz(at time.Time) string {
+	return "'" + at.UTC().Format("2006-01-02 15:04:05") + "'::timestamptz"
+}
+
+const zeros = `'\x0000000000000000000000000000000000000000000000000000000000000000'::bytea`
+
+// planCase is one statement and the arguments to plan it with, in the order of its placeholders.
+type planCase struct {
+	name    string
+	query   string
+	args    []string
+	returns int64 // at least this many rows come back or are changed
+	maxJunk int64
+}
+
+// planCases are every statement of the part that reads or changes rows of a table that grows with an Organization's use. The
+// statements that only insert a row have no plan to prove.
+func planCases(org, object, session uuid.UUID, now time.Time) []planCase {
+	o, ob, se := lit(org), lit(object), lit(session)
+	late := tstz(now.Add(24 * time.Hour))
+	at := tstz(now)
+	return []planCase{
+		{"getObject", "getObject", []string{o, ob}, 1, 0},
+		{"listObjects", "listObjects", []string{o, "'source'", lit(uuid.Nil), "50"}, 50, 60},
+		{"storeHoldsLiveObjects", "storeHoldsLiveObjects", []string{o, "'source'", "'fs'"}, 1, 5},
+		{"storeHoldsNoObjects", "storeHoldsLiveObjects", []string{o, "'source'", "'elsewhere'"}, 1, 5},
+		{"storeHoldsOpenSessions", "storeHoldsOpenSessions", []string{o, "'source'", "'fs'"}, 1, 5},
+		{"takeCandidates", "takeCandidates", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
+		{"takeChanges", "takeChanges", []string{o, fmt.Sprint(planBatch)}, planBatch, 500},
+		{"getSession", "getSession", []string{o, se}, 1, 0},
+		{"listParts", "listParts", []string{o, se}, 1, 0},
+		{"getPart", "getPart", []string{o, se, "1"}, 1, 0},
+		{"hasRef", "hasRef", []string{o, ob}, 1, 0},
+		{"hasCacheDependents", "hasCacheDependents", []string{o, ob}, 1, 5},
+		{"countActiveHolds", "countActiveHolds", []string{o, ob}, 1, 5},
+		{"anyActiveHold", "anyActiveHold", []string{o}, 1, 5},
+		{"existingIDs", "existingIDs", []string{o, "ARRAY[" + ob + "," + se + "]"}, 1, 5},
+		{"nextSessions", "nextSessions", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
+		{"nextObjects", "nextObjects", []string{o, fmt.Sprint(planBatch)}, planBatch, 500},
+		{"nextTombstones", "nextTombstones", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
+		{"lockObject", "lockObject", []string{o, ob}, 1, 0},
+		{"lockObjectShared", "lockObjectShared", []string{o, ob}, 1, 0},
+		{"quotaIsSet", "quotaIsSet", []string{o}, 1, 20},
+		{"quotaState", "quotaState", []string{o}, 1, 20},
+		{"pendingChanges", "pendingChanges", []string{o}, 1, 1500},
+		{"reserveOneSlice", "reserveOneSlice", []string{"10", "1", o, "3"}, 1, 20},
+		{"reserveQuota", "reserveQuota", []string{o, "1", "10"}, 1, 20},
+		{"addToSlice", "addToSlice", []string{"1", "1", o}, 0, 20},
+		{"addToSliceNumbered", "addToSliceNumbered", []string{"1", "1", o, "2"}, 0, 20},
+		{"debitSlices", "debitSlices", []string{o, "1", "1"}, 0, 20},
+		{"applyTotals", "applyTotals", []string{"1", "1", "1", "1", o}, 0, 20},
+		{"getPlacement", "getPlacement", []string{o, "'source'"}, 1, 20},
+		{"listPlacements", "listPlacements", []string{o}, 1, 20},
+		{"tombstoneObject", "tombstoneObject", []string{at, at, o, ob}, 1, 0},
+		{"claimSession", "claimSession", []string{"'aborted'", o, se, at}, 0, 0},
+		{"commitSession", "commitSession", []string{at, o, se}, 0, 0},
+		{"finishSession", "finishSession", []string{at, o, se}, 0, 0},
+		{"setUploadHandle", "setUploadHandle", []string{"'t'", o, se}, 0, 0},
+		{"setContentDigest", "setContentDigest", []string{zeros, o, se}, 0, 0},
+		{"setPartETag", "setPartETag", []string{"'e'", o, se, "1", zeros}, 0, 0},
+		{"markErasing", "markErasing", []string{at, late, o}, 0, 5},
+		{"deleteRef", "deleteRef", []string{o, ob, "'r'", ob}, 0, 0},
+		{"deleteRefsOfObject", "deleteRefsOfObject", []string{o, ob}, 0, 0},
+		{"deleteHoldsOfObject", "deleteHoldsOfObject", []string{o, ob}, 0, 5},
+		{"releaseHold", "releaseHold", []string{at, o, ob, "'k'", "'customer'"}, 0, 5},
+		{"erasureDue", "erasureDue", []string{o}, 1, 5},
+		{"isSuspended", "isSuspended", []string{o}, 0, 5},
+		{"nextAsserted", "nextAsserted", []string{o, fmt.Sprint(planBatch)}, 0, 500},
+		{"nextExpired", "nextExpired", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
+		{"findByContent", "findByContent", []string{o, "'s'", zeros}, 0, 5},
+		{"verifyObject", "verifyObject", []string{o, ob}, 0, 0},
+		{"quarantineObject", "quarantineObject", []string{at, o, ob}, 0, 0},
+		{"restoreObject", "restoreObject", []string{o, ob, at}, 0, 0},
+		{"setExpiry", "setExpiry", []string{at, o, ob}, 0, 0},
+		{"touchTotalsForSync", "touchTotalsForSync", []string{at, o}, 0, 5},
+		{"touchObjects", "touchObjects", []string{at, late, o, "ARRAY[" + ob + "]", "'cache'"}, 0, 5},
+		{"deleteSession", "deleteSession", []string{o, se}, 0, 0},
+		{"deleteSessionParts", "deleteSessionParts", []string{o, se}, 0, 0},
+		{"deleteObject", "deleteObject", []string{o, ob}, 0, 0},
+		{"eraseSession", "eraseSession", []string{o, se}, 0, 0},
+		{"eraseObject", "eraseObject", []string{o, ob}, 0, 0},
+		{"claimRemoval", "claimRemoval", []string{o, ob, at}, 0, 0},
+	}
+}
+
+// Every statement that runs in a request, or in a batch of a job, over a table that grows with an Organization's use is served by an
+// index: no table is read from beginning to end, and what a scan reads and throws away is small next to what it returns.
+func TestStatementsOverTablesThatGrowAreServedByIndexes(t *testing.T) {
+	w := buildWorld(t, worldOptions{})
+	w.PlaceAll(w.A, FSStore)
+	object, session := seedForPlans(t, w)
+	org := w.A.Organization().ID()
+	for _, c := range planCases(org, object, session, w.Clock.Now()) {
+		p := testlib.ExplainGenericBound(t, w.AppURL, org.String(), queryDir, c.query, c.args...)
+		if len(p.SeqScans) != 0 {
+			t.Errorf("%s reads %v from beginning to end", c.name, p.SeqScans)
+		}
+		if len(p.Indexes) == 0 {
+			t.Errorf("%s reads no index", c.name)
+		}
+		if p.Returned < c.returns || p.Discarded > c.maxJunk+max(p.Returned, 1)*4 {
+			t.Errorf("%s returned %d rows and threw %d away (indexes %v)", c.name, p.Returned, p.Discarded, p.Indexes)
+		}
+	}
+}
+
+// Every statement of the package has a plan case or is one that only inserts: a statement added without either is found here.
+func TestEveryStatementIsPlannedOrInsertsOnly(t *testing.T) {
+	planned := map[string]bool{}
+	for _, c := range planCases(uuid.Nil, uuid.Nil, uuid.Nil, startTime()) {
+		planned[c.query] = true
+	}
+	inserts := map[string]bool{"insertPlacement": true, "insertSession": true, "insertObject": true, "insertRef": true, "insertCandidate": true, "insertHold": true,
+		"insertSlice": true, "insertTotals": true, "insertChange": true, "claimPart": true, "updatePlacement": true, "tryLockSetup": true}
+	for _, name := range blobCalls().Names {
+		lower := strings.ToLower(name[:1]) + name[1:]
+		if !planned[lower] && !inserts[lower] {
+			t.Errorf("the statement %s has no plan case", name)
+		}
+	}
+}
