@@ -52,6 +52,14 @@ func directoryFunctions() []string {
 	return []string{"pg_current_xact_id", "pg_current_snapshot", "pg_snapshot_xmin"}
 }
 
+// unitcheckFunctions are what only the queries of the end of a unit of work add to the system's: whether the transaction was
+// given an id (it wrote, or locked a row), the counts of rows it wrote in each table so far, the root of a partition, and the one
+// setting without which those counts are not kept. They read the transaction's own state and change nothing.
+func unitcheckFunctions() []string {
+	return []string{"pg_current_xact_id_if_assigned", "pg_stat_get_xact_tuples_inserted", "pg_stat_get_xact_tuples_updated",
+		"pg_stat_get_xact_tuples_deleted", "pg_partition_root", "current_setting"}
+}
+
 // fixtureFunctions are what the queries of the test fixture add: they bind an Organization the way the tenancy part will,
 // take locks and read settings, to prove the data layer's behaviour.
 func fixtureFunctions() []string {

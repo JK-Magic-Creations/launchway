@@ -21,3 +21,47 @@ type ExampleNote struct {
 	// class=operational
 	CreatedAt time.Time
 }
+
+// class=operational; about=how many times each note of the example module was read
+type ExampleRead struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the note that was read
+	ID uuid.UUID
+	// class=operational
+	Reads int64
+}
+
+// class=operational; about=the tags of the notes of the example module
+type ExampleTag struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	NoteID uuid.UUID
+	// class=operational; note=a made up word that a test writes
+	Tag string
+}
+
+type ExampleTags0 struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	NoteID uuid.UUID
+	// class=operational; note=a made up word that a test writes
+	Tag string
+}
+
+type ExampleTags1 struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	NoteID uuid.UUID
+	// class=operational; note=a made up word that a test writes
+	Tag string
+}

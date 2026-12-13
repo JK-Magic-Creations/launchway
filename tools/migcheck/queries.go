@@ -92,6 +92,9 @@ func checkQueryFile(where, dir, body string, rules Rules, model *Model) ([]Findi
 		functions = append(functions, tenancyFunctions()...)
 	case "directory":
 		functions = append(functions, directoryFunctions()...)
+	case "unitcheck":
+		functions = append(functions, systemFunctions()...)
+		functions = append(functions, unitcheckFunctions()...)
 	case "fixture":
 		functions = append(functions, fixtureFunctions()...)
 	}
@@ -129,14 +132,8 @@ func queryClauseProblems(where, dir string, stmt *pg.Node, kind string) []Findin
 			}
 		case *pg.RangeVar:
 			out = append(out, jobTableProblems(where, dir, kind, n)...)
-			if kind != "application" {
-				return
-			}
-			if n.Schemaname == "kernel" {
-				out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: "a table of the kernel is the kernel's own, and some of them (the Organizations) are not behind the wall: a module's query reads its own tables, and asks the kernel through its API for the rest"})
-			}
-			if schema := n.Schemaname; schema == "pg_catalog" || schema == "information_schema" || schema == "pg_toast" || strings.HasPrefix(n.Relname, "pg_") {
-				out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: "the catalogue and the information schema are the server's own: an application query reads its own tables"})
+			if kind == "application" {
+				out = append(out, applicationRelationProblems(where, dir, n)...)
 			}
 		case *pg.FuncCall:
 			if name, _ := callName(n); name == "current_setting" && len(n.Args) > 0 && strings.HasPrefix(strings.ToLower(n.Args[0].GetAConst().GetSval().GetSval()), "launchway.") {
@@ -145,6 +142,32 @@ func queryClauseProblems(where, dir string, stmt *pg.Node, kind string) []Findin
 		}
 	})
 	return out
+}
+
+// applicationRelationProblems refuses a table an application query may not name: the kernel's, another module's, the catalogue.
+func applicationRelationProblems(where, dir string, n *pg.RangeVar) []Finding {
+	var out []Finding
+	if n.Schemaname == "kernel" {
+		out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: "a table of the kernel is the kernel's own, and some of them (the Organizations) are not behind the wall: a module's query reads its own tables, and asks the kernel through its API for the rest"})
+	}
+	if own := ownSchema(dir); own != "." && n.Schemaname != "" && n.Schemaname != "kernel" && n.Schemaname != own && !isCatalogue(n) {
+		out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: "the table " + n.Schemaname + "." + n.Relname + " is not of the schema " + own + " this module owns: a module's query reads and writes its own tables only, and asks another module through its API"})
+	}
+	if isCatalogue(n) || strings.HasPrefix(n.Relname, "pg_") {
+		out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: "the catalogue and the information schema are the server's own: an application query reads its own tables"})
+	}
+	return out
+}
+
+// ownSchema is the schema a module's queries may name: the module's own, whose name is the name of the directory that holds its
+// queries directory (modules/notes/queries owns the schema notes). A queries directory at the root of a tree is no module's (the
+// fixtures of this tool) and is held to nothing here.
+func ownSchema(dir string) string { return path.Base(path.Dir(dir)) }
+
+// isCatalogue says a relation is the server's catalogue or information schema (refused for a module by its own finding).
+func isCatalogue(n *pg.RangeVar) bool {
+	s := n.Schemaname
+	return s == "pg_catalog" || s == "information_schema" || s == "pg_toast"
 }
 
 // isJobTable says a relation is one of the tables of the job queue.

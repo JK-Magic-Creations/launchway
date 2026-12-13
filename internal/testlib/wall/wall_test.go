@@ -37,7 +37,14 @@ func exampleModule(t testing.TB) Module[notesdb.Queries] {
 		Calls:      notesdbcalls.Calls(),
 		Seed: func(ctx context.Context, q *notesdb.Queries, org uuid.UUID, tag string) error {
 			for _, body := range []string{tag + " first note", tag + " second note"} {
-				if _, err := q.AddNote(ctx, notesdb.AddNoteParams{OrgID: org, ID: newV7(t), Body: body}); err != nil {
+				id := newV7(t)
+				if _, err := q.AddNote(ctx, notesdb.AddNoteParams{OrgID: org, ID: id, Body: body}); err != nil {
+					return err
+				}
+				if err := q.CountRead(ctx, notesdb.CountReadParams{OrgID: org, ID: id}); err != nil {
+					return err
+				}
+				if _, err := q.AddTag(ctx, notesdb.AddTagParams{OrgID: org, ID: newV7(t), NoteID: id, Tag: tag}); err != nil {
 					return err
 				}
 			}
@@ -87,7 +94,7 @@ func TestTheSuitePassesTheExampleModuleAndSawEverythingInIt(t *testing.T) {
 	if len(res.Findings) != 0 {
 		t.Fatalf("findings: %v", res.Findings)
 	}
-	if !slices.Equal(res.Tables, []string{"example.notes"}) || !slices.Equal(res.Queries, []string{"AddNote", "GetNote", "ListNotes"}) {
+	if !slices.Equal(res.Tables, []string{"example.notes", "example.reads", "example.tags"}) || !slices.Equal(res.Queries, []string{"AddNote", "AddTag", "CountRead", "DeleteNote", "EraseNotes", "EraseReads", "GetNote", "ListNotes", "ReadsOf", "RenameNote", "TagsOf"}) {
 		t.Fatalf("the suite saw tables %v and queries %v", res.Tables, res.Queries)
 	}
 	Run(t, exampleModule(t))
@@ -205,7 +212,7 @@ func TestTheSuiteRefusesATableSeedLeftEmpty(t *testing.T) {
 	m := exampleModule(t)
 	m.Seed = func(context.Context, *notesdb.Queries, uuid.UUID, string) error { return nil }
 	got := kinds(Check(t, m))
-	if len(got[EmptyTable]) != 2 {
+	if len(got[EmptyTable]) != 6 { // each of the three tables, for each of the two Organizations
 		t.Errorf("a table with no rows for either Organization: %v", got[EmptyTable])
 	}
 }
@@ -264,10 +271,16 @@ func TestABoundPlanSeesTheRowsOfItsOrganizationAndAnUnboundOneSeesNone(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range 3 {
-		if _, err = example.Add(t.Context(), admin.OrgScope(o), "x"); err != nil {
-			t.Fatal(err)
+	err = tenancy.InOrg(t.Context(), admin.OrgScope(o), tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		for range 3 {
+			if _, aerr := notesdb.New(tx).AddNote(ctx, notesdb.AddNoteParams{OrgID: o.ID(), ID: uuid.New(), Body: "x"}); aerr != nil {
+				return aerr
+			}
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	dir := "internal/testlib/wall/example/notesdb"
 	args := []string{"'" + o.ID().String() + "'::uuid", "'00000000-0000-0000-0000-000000000000'::uuid", "10"}

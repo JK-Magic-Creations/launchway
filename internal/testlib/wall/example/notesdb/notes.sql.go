@@ -35,6 +35,114 @@ func (q *Queries) AddNote(ctx context.Context, arg AddNoteParams) (ExampleNote, 
 	return i, err
 }
 
+const addTag = `-- name: AddTag :one
+INSERT INTO example.tags (org_id, id, note_id, tag)
+SELECT n.org_id, $1, n.id, $2 FROM example.notes n WHERE n.org_id = $3 AND n.id = $4
+RETURNING org_id, id, note_id, tag
+`
+
+type AddTagParams struct {
+	ID     uuid.UUID
+	Tag    string
+	OrgID  uuid.UUID
+	NoteID uuid.UUID
+}
+
+// A tag of a note of the Organization: no row when there is no such note.
+func (q *Queries) AddTag(ctx context.Context, arg AddTagParams) (ExampleTag, error) {
+	row := q.db.QueryRow(ctx, addTag,
+		arg.ID,
+		arg.Tag,
+		arg.OrgID,
+		arg.NoteID,
+	)
+	var i ExampleTag
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.NoteID,
+		&i.Tag,
+	)
+	return i, err
+}
+
+const countRead = `-- name: CountRead :exec
+INSERT INTO example.reads (org_id, id)
+VALUES ($1, $2)
+ON CONFLICT (org_id, id) DO UPDATE SET reads = example.reads.reads + 1
+`
+
+type CountReadParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// One more read of a note: the first makes the row.
+func (q *Queries) CountRead(ctx context.Context, arg CountReadParams) error {
+	_, err := q.db.Exec(ctx, countRead, arg.OrgID, arg.ID)
+	return err
+}
+
+const deleteNote = `-- name: DeleteNote :execrows
+DELETE FROM example.notes WHERE org_id = $1 AND id = $2
+`
+
+type DeleteNoteParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Its tags go with it: the foreign key cascades.
+func (q *Queries) DeleteNote(ctx context.Context, arg DeleteNoteParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteNote, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const eraseNotes = `-- name: EraseNotes :execrows
+DELETE FROM example.notes
+WHERE example.notes.org_id = $1::uuid AND example.notes.id IN (
+    SELECT n.id FROM example.notes n WHERE n.org_id = $1::uuid ORDER BY n.id LIMIT $2::int
+)
+`
+
+type EraseNotesParams struct {
+	OrgID uuid.UUID
+	Batch int32
+}
+
+// A batch of an Organization's notes, for its deletion.
+func (q *Queries) EraseNotes(ctx context.Context, arg EraseNotesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseNotes, arg.OrgID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const eraseReads = `-- name: EraseReads :execrows
+DELETE FROM example.reads
+WHERE example.reads.org_id = $1::uuid AND example.reads.id IN (
+    SELECT r.id FROM example.reads r WHERE r.org_id = $1::uuid ORDER BY r.id LIMIT $2::int
+)
+`
+
+type EraseReadsParams struct {
+	OrgID uuid.UUID
+	Batch int32
+}
+
+// A batch of an Organization's counts of reads, for its deletion.
+func (q *Queries) EraseReads(ctx context.Context, arg EraseReadsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseReads, arg.OrgID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getNote = `-- name: GetNote :one
 SELECT org_id, id, body, created_at FROM example.notes WHERE org_id = $1 AND id = $2
 `
@@ -84,6 +192,74 @@ func (q *Queries) ListNotes(ctx context.Context, arg ListNotesParams) ([]Example
 			&i.ID,
 			&i.Body,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readsOf = `-- name: ReadsOf :one
+SELECT reads FROM example.reads WHERE org_id = $1 AND id = $2
+`
+
+type ReadsOfParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+func (q *Queries) ReadsOf(ctx context.Context, arg ReadsOfParams) (int64, error) {
+	row := q.db.QueryRow(ctx, readsOf, arg.OrgID, arg.ID)
+	var reads int64
+	err := row.Scan(&reads)
+	return reads, err
+}
+
+const renameNote = `-- name: RenameNote :execrows
+UPDATE example.notes SET body = $1 WHERE org_id = $2 AND id = $3
+`
+
+type RenameNoteParams struct {
+	Body  string
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+func (q *Queries) RenameNote(ctx context.Context, arg RenameNoteParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renameNote, arg.Body, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const tagsOf = `-- name: TagsOf :many
+SELECT org_id, id, note_id, tag FROM example.tags WHERE org_id = $1 AND note_id = $2 ORDER BY id
+`
+
+type TagsOfParams struct {
+	OrgID  uuid.UUID
+	NoteID uuid.UUID
+}
+
+func (q *Queries) TagsOf(ctx context.Context, arg TagsOfParams) ([]ExampleTag, error) {
+	rows, err := q.db.Query(ctx, tagsOf, arg.OrgID, arg.NoteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExampleTag{}
+	for rows.Next() {
+		var i ExampleTag
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.NoteID,
+			&i.Tag,
 		); err != nil {
 			return nil, err
 		}

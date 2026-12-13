@@ -13,7 +13,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
@@ -22,8 +21,8 @@ import (
 type Module[Q any] struct {
 	// Name is the module's name: its migration source and its one database schema.
 	Name string
-	// Migrations is the module's migrations, as it hands them to the kernel.
-	Migrations module.Migrations
+	// Migrations is the module's migrations, as it hands them to the kernel (a module.Migrations).
+	Migrations Migrations
 	// New wraps a handle in the module's generated queries, usually
 	//   func(tx tenancy.Tx) *notesdb.Queries { return notesdb.New(tx) }
 	New func(tx tenancy.Tx) *Q
@@ -50,8 +49,15 @@ type Module[Q any] struct {
 	Tables []string
 }
 
+// Migrations has the shape of module.Migrations, so a module's value is given as it is. The suite cannot name that type: the
+// module part imports the parts of the kernel whose own tests run the suite.
+type Migrations = struct {
+	FS  fs.FS
+	Dir string
+}
+
 // SourceOf is the migration source of a module, the form the data layer's runner takes.
-func SourceOf(name string, m module.Migrations) data.Source {
+func SourceOf(name string, m Migrations) data.Source {
 	return data.Source{Name: name, FS: m.FS, Dir: m.Dir}
 }
 

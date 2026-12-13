@@ -31,7 +31,7 @@ type Rules struct {
 	// the reason. Modules may not use them.
 	KernelStatements []KernelStatement `json:"kernel_statements"`
 	// QueryDirs lists the directories of query files that may call more than the application's list of functions, each with
-	// its kind ("system": catalogue reads and the migration lock; "tenancy": the system's and the binding of an Organization; "idempotency": the idempotency keys of the API part, a walled table of the kernel's schema read with application functions only; "directory": the identity part's tables of the installation, named in a list and read with application functions only; "fixture": the test fixture) and the reason.
+	// its kind ("system": catalogue reads and the migration lock; "tenancy": the system's and the binding of an Organization; "idempotency": the idempotency keys of the API part, a walled table of the kernel's schema read with application functions only; "directory": the identity part's tables of the installation, named in a list and read with application functions only; "unitcheck": the end of a unit of work, which reads the catalogue and the transaction's own counts of written rows; "fixture": the test fixture) and the reason.
 	QueryDirs []QueryDir `json:"query_dirs"`
 	// WrappedKeyTables lists the tables that may hold a column of wrapped keys (enc=wrapped), each with the reason. The list is
 	// pinned by a test.
@@ -208,8 +208,10 @@ func (d QueryDir) validate() error {
 		homes = []string{"kernel/api/"}
 	case "directory":
 		homes = []string{"kernel/access/"}
+	case "unitcheck":
+		homes = []string{"kernel/work/"}
 	default:
-		return fmt.Errorf("query directory %s has kind %q: system, tenancy, idempotency, directory or fixture", d.Dir, d.Kind)
+		return fmt.Errorf("query directory %s has kind %q: system, tenancy, idempotency, directory, unitcheck or fixture", d.Dir, d.Kind)
 	}
 	if err := d.validateTables(); err != nil {
 		return err

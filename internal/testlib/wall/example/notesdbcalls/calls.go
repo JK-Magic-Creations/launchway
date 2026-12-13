@@ -12,11 +12,19 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb.
 func Calls() call.Table[notesdb.Queries] {
 	return call.Table[notesdb.Queries]{
-		Names: []string{"AddNote", "GetNote", "ListNotes"},
+		Names: []string{"AddNote", "AddTag", "CountRead", "DeleteNote", "EraseNotes", "EraseReads", "GetNote", "ListNotes", "ReadsOf", "RenameNote", "TagsOf"},
 		Calls: []call.Call[notesdb.Queries]{
 			{Name: "AddNote", Run: runAddNote},
+			{Name: "AddTag", Run: runAddTag},
+			{Name: "CountRead", Run: runCountRead},
+			{Name: "DeleteNote", Run: runDeleteNote},
+			{Name: "EraseNotes", Run: runEraseNotes},
+			{Name: "EraseReads", Run: runEraseReads},
 			{Name: "GetNote", Run: runGetNote},
 			{Name: "ListNotes", Run: runListNotes},
+			{Name: "ReadsOf", Run: runReadsOf},
+			{Name: "RenameNote", Run: runRenameNote},
+			{Name: "TagsOf", Run: runTagsOf},
 		},
 	}
 }
@@ -29,6 +37,59 @@ func runAddNote(ctx context.Context, qr *notesdb.Queries, v call.Values, tune ca
 	r0, err := qr.AddNote(ctx, a1)
 	out.Err = err
 	collectnotesdbExampleNote(&out.Returned, r0)
+	return out
+}
+
+func runAddTag(ctx context.Context, qr *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makenotesdbAddTagParams(v)
+	call.Tune(tune, "AddTag", &a1)
+	collectnotesdbAddTagParams(&out.Given, a1)
+	r0, err := qr.AddTag(ctx, a1)
+	out.Err = err
+	collectnotesdbExampleTag(&out.Returned, r0)
+	return out
+}
+
+func runCountRead(ctx context.Context, qr *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makenotesdbCountReadParams(v)
+	call.Tune(tune, "CountRead", &a1)
+	collectnotesdbCountReadParams(&out.Given, a1)
+	out.Err = qr.CountRead(ctx, a1)
+	return out
+}
+
+func runDeleteNote(ctx context.Context, qr *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makenotesdbDeleteNoteParams(v)
+	call.Tune(tune, "DeleteNote", &a1)
+	collectnotesdbDeleteNoteParams(&out.Given, a1)
+	r0, err := qr.DeleteNote(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runEraseNotes(ctx context.Context, qr *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makenotesdbEraseNotesParams(v)
+	call.Tune(tune, "EraseNotes", &a1)
+	collectnotesdbEraseNotesParams(&out.Given, a1)
+	r0, err := qr.EraseNotes(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runEraseReads(ctx context.Context, qr *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makenotesdbEraseReadsParams(v)
+	call.Tune(tune, "EraseReads", &a1)
+	collectnotesdbEraseReadsParams(&out.Given, a1)
+	r0, err := qr.EraseReads(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -54,6 +115,39 @@ func runListNotes(ctx context.Context, qr *notesdb.Queries, v call.Values, tune 
 	return out
 }
 
+func runReadsOf(ctx context.Context, qr *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makenotesdbReadsOfParams(v)
+	call.Tune(tune, "ReadsOf", &a1)
+	collectnotesdbReadsOfParams(&out.Given, a1)
+	r0, err := qr.ReadsOf(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runRenameNote(ctx context.Context, qr *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makenotesdbRenameNoteParams(v)
+	call.Tune(tune, "RenameNote", &a1)
+	collectnotesdbRenameNoteParams(&out.Given, a1)
+	r0, err := qr.RenameNote(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runTagsOf(ctx context.Context, qr *notesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makenotesdbTagsOfParams(v)
+	call.Tune(tune, "TagsOf", &a1)
+	collectnotesdbTagsOfParams(&out.Given, a1)
+	r0, err := qr.TagsOf(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectnotesdbExampleTag)
+	return out
+}
+
 func makenotesdbAddNoteParams(v call.Values) notesdb.AddNoteParams {
 	var out notesdb.AddNoteParams
 	out.OrgID = v.OrgID()
@@ -72,6 +166,75 @@ func collectnotesdbExampleNote(dst *[]string, v notesdb.ExampleNote) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Body)
+}
+
+func makenotesdbAddTagParams(v call.Values) notesdb.AddTagParams {
+	var out notesdb.AddTagParams
+	out.ID = v.ID()
+	out.Tag = v.Text()
+	out.OrgID = v.OrgID()
+	out.NoteID = v.ID()
+	return out
+}
+
+func collectnotesdbAddTagParams(dst *[]string, v notesdb.AddTagParams) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Tag)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.NoteID)
+}
+
+func collectnotesdbExampleTag(dst *[]string, v notesdb.ExampleTag) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.ID(dst, v.NoteID)
+	call.Text(dst, v.Tag)
+}
+
+func makenotesdbCountReadParams(v call.Values) notesdb.CountReadParams {
+	var out notesdb.CountReadParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectnotesdbCountReadParams(dst *[]string, v notesdb.CountReadParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makenotesdbDeleteNoteParams(v call.Values) notesdb.DeleteNoteParams {
+	var out notesdb.DeleteNoteParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectnotesdbDeleteNoteParams(dst *[]string, v notesdb.DeleteNoteParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makenotesdbEraseNotesParams(v call.Values) notesdb.EraseNotesParams {
+	var out notesdb.EraseNotesParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectnotesdbEraseNotesParams(dst *[]string, v notesdb.EraseNotesParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func makenotesdbEraseReadsParams(v call.Values) notesdb.EraseReadsParams {
+	var out notesdb.EraseReadsParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectnotesdbEraseReadsParams(dst *[]string, v notesdb.EraseReadsParams) {
+	call.ID(dst, v.OrgID)
 }
 
 func makenotesdbGetNoteParams(v call.Values) notesdb.GetNoteParams {
@@ -97,4 +260,42 @@ func makenotesdbListNotesParams(v call.Values) notesdb.ListNotesParams {
 func collectnotesdbListNotesParams(dst *[]string, v notesdb.ListNotesParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.AfterID)
+}
+
+func makenotesdbReadsOfParams(v call.Values) notesdb.ReadsOfParams {
+	var out notesdb.ReadsOfParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectnotesdbReadsOfParams(dst *[]string, v notesdb.ReadsOfParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makenotesdbRenameNoteParams(v call.Values) notesdb.RenameNoteParams {
+	var out notesdb.RenameNoteParams
+	out.Body = v.Text()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectnotesdbRenameNoteParams(dst *[]string, v notesdb.RenameNoteParams) {
+	call.Text(dst, v.Body)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makenotesdbTagsOfParams(v call.Values) notesdb.TagsOfParams {
+	var out notesdb.TagsOfParams
+	out.OrgID = v.OrgID()
+	out.NoteID = v.ID()
+	return out
+}
+
+func collectnotesdbTagsOfParams(dst *[]string, v notesdb.TagsOfParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.NoteID)
 }
