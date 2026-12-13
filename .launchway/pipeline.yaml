@@ -47,7 +47,8 @@ containers:
   node:
     image: docker.io/library/node:26.15.0-bookworm@sha256:b355f0cc26c413eda7a4e04be3d14a992b5aa37ee2a5d772f626f01f77c47255
   # The browser smoke test of the web application: Playwright 1.65.1 on Ubuntu noble, by digest, with the Chromium the pinned
-  # playwright-core drives and its system libraries.
+  # playwright-core drives and its system libraries. It has no make, and its Node.js is not the pinned one: the gate's script
+  # installs the pinned Node.js and packages into bin/tools/web.
   playwright:
     image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
   test-postgres:
@@ -229,15 +230,15 @@ steps:
     timeout: 15m
 
   web:
-    description: The web application's format, lint, types, unused code, unit tests and coverage, bundle and dependencies
+    description: The web application's format, lint, types, unused code, unit tests and coverage, bundle, dependencies and advisories
     container: node
     cache:
       - name: web
-        paths: [bin/web]
+        paths: [bin/tools/web]
         key: { files: [web/package.json, web/package-lock.json], text: node-26.15.0 }
         fallback: none
     run: |
-      make web-format web-lint web-types web-unused web-test web-build web-dependencies
+      make web-format web-lint web-types web-unused web-test web-build web-dependencies web-audit
     resources: { cpu: 2, memory: 3Gi, memory_limit: 6Gi }
     timeout: 20m
 
@@ -246,12 +247,13 @@ steps:
     container: playwright
     cache:
       - name: web
-        paths: [bin/web]
+        paths: [bin/tools/web]
         key: { files: [web/package.json, web/package-lock.json], text: node-26.15.0 }
         fallback: none
         save: never
+    # The browser image has no make: the step runs the gate's script, which is all its make target does.
     run: |
-      make web-e2e
+      sh scripts/web/gate.sh e2e
     resources: { cpu: 2, memory: 3Gi, memory_limit: 6Gi }
     timeout: 20m
 

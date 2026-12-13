@@ -334,12 +334,18 @@ func testNeedsEverything(name string, step pipelineStep, all []string) []string 
 	return out
 }
 
-// stepTargets splits a step's script into make targets and anything else. Only the environment script
-// and `make TARGET...` lines are allowed.
+// webGateLine is the one other line a step may run: the script of a web gate, which its make target web-NAME only calls, so that
+// a step can run it in an image without make (the browser image).
+var webGateLine = regexp.MustCompile(`^sh scripts/web/gate\.sh ([a-z0-9-]+)$`)
+
+// stepTargets splits a step's script into make targets and anything else. Only the environment script,
+// `make TARGET...` lines and `sh scripts/web/gate.sh NAME` (the gate web-NAME) are allowed.
 func stepTargets(script string, defined map[string]bool) (targets, bad []string) {
 	for _, line := range strings.Split(script, "\n") {
 		line = strings.TrimSpace(line)
-		switch {
+		switch m := webGateLine.FindStringSubmatch(line); {
+		case m != nil && defined["web-"+m[1]]:
+			targets = append(targets, "web-"+m[1])
 		case line == "" || strings.HasPrefix(line, "#") || line == ". scripts/ci/go-env.sh":
 		case strings.HasPrefix(line, "make "):
 			for _, target := range strings.Fields(line)[1:] {
@@ -462,6 +468,7 @@ var pipelineFixtures = []struct {
 	{"an unpinned image", replace("golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666", "golang:1.27.4"), "not pinned by digest"},
 	{"a step that runs something else", replace("make test", "go test ./..."), "not a make target"},
 	{"a target that does not exist", replace("make fmt", "make nothing"), "not a make target"},
+	{"a web gate script of no target", replace("make fmt", "sh scripts/web/gate.sh nothing"), "not a make target"},
 	{"a gate the pipeline never runs", replace("make fmt", "echo"), "never runs the gate fmt"},
 	{"a target that is not a gate", replace("make fmt", "make fmt tools"), "which is not one of the gates"},
 	{"tests that do not wait", replace("    needs: [format]\n", ""), "does not wait for step format"},
