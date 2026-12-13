@@ -336,6 +336,32 @@ type parts struct {
 	orgs    *orgs.Service
 }
 
+// ledger builds the ledger with the kinds of every part and module (refused when fewer than three months of it are left ahead,
+// warned when few are) and the end check of units of work, read from the cell's catalogue.
+func ledger(ctx context.Context, log *slog.Logger, clk clock.Clock, cell *admin.Cell, set *module.Set) (*records.Recorder, *work.Checker, error) {
+	reg := entry.NewRegistry()
+	if err := errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg), set.DeclareKinds(reg)); err != nil {
+		return nil, nil, fmt.Errorf("the kinds of the ledger: %w", err)
+	}
+	rec, err := records.New(ctx, reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
+		return admin.Housekeep(ctx, cell, fn)
+	}, entry.WithClock(clk))
+	if err != nil {
+		return nil, nil, fmt.Errorf("the ledger: %w", err)
+	}
+	if h := rec.Horizon(); h.Warn {
+		log.LogAttrs(ctx, slog.LevelWarn, "the ledger has few months left ahead", slog.Any("horizon", h))
+	}
+	var units *work.Checker
+	if err = admin.Housekeep(ctx, cell, func(ctx context.Context, tx tenancy.Tx) error {
+		units, err = work.NewChecker(ctx, tx, set.Bookkeeping())
+		return err
+	}); err != nil {
+		return nil, nil, fmt.Errorf("the end check of units of work: %w", err)
+	}
+	return rec, units, nil
+}
+
 // participantsFunc lists the participants of deletion from the key service and the blob store's participant.
 type participantsFunc func(keys *crypt.Service, store tenancy.Participant) []tenancy.Participant
 
@@ -366,25 +392,9 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, fmt.Errorf("the cell: %w", err)
 	}
-	reg := entry.NewRegistry()
-	if err = errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg), set.DeclareKinds(reg)); err != nil {
-		return nil, fmt.Errorf("the kinds of the ledger: %w", err)
-	}
-	rec, err := records.New(ctx, reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
-		return admin.Housekeep(ctx, cell, fn)
-	}, entry.WithClock(clk))
+	rec, units, err := ledger(ctx, log, clk, cell, set)
 	if err != nil {
-		return nil, fmt.Errorf("the ledger: %w", err)
-	}
-	if h := rec.Horizon(); h.Warn {
-		log.LogAttrs(ctx, slog.LevelWarn, "the ledger has few months left ahead", slog.Any("horizon", h))
-	}
-	var units *work.Checker
-	if err = admin.Housekeep(ctx, cell, func(ctx context.Context, tx tenancy.Tx) error {
-		units, err = work.NewChecker(ctx, tx, set.Bookkeeping())
-		return err
-	}); err != nil {
-		return nil, fmt.Errorf("the end check of units of work: %w", err)
+		return nil, err
 	}
 	fwd := &forward{}
 	svc, err := blob.New(&blob.Config{Stores: stores, Cell: cell, Keys: keys, Recorder: rec, Logger: log, Queue: fwd, Clock: clk})
