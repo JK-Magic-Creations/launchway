@@ -66,7 +66,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check check-browser prepush daily judge tools web-tools toolchain warm gates generate data-inventory kernel-ci-image fuzz timing bench-jobs bench-api fuzz-crypt $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: help check check-browser prepush daily judge tools web-tools toolchain warm gates generate data-inventory kernel-ci-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -300,6 +300,12 @@ bench-api: tools
 # The long run of the fuzz target of the envelope parser. It is not a gate: a crash it finds is added to testdata/fuzz as a failing input.
 fuzz-crypt: tools
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -fuzz '^FuzzParse$$' -fuzztime=$(FUZZ_LONG) ./kernel/crypt
+
+# The long runs of the fuzz targets of the passkey readers (canonical CBOR and authenticator data). Not a gate, like fuzz-crypt: the
+# test gate runs their checks on their seeds and on a fixed set of mutations.
+fuzz-webauthn: tools
+	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -fuzz '^FuzzCBOR$$' -fuzztime=$(FUZZ_LONG) ./kernel/access/webauthn
+	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -fuzz '^FuzzAuthData$$' -fuzztime=$(FUZZ_LONG) ./kernel/access/webauthn
 
 test: tools
 	@mkdir -p bin
