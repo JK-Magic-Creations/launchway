@@ -81,7 +81,7 @@ The probe port (`-probe-listen`, port 8081 in the manifests) is for the installa
 | `schema.ahead` | Expanding migrations a newer build applied |
 | `schema.waiting` | This build's removing migrations waiting for the run after the rollout |
 | `horizon` | Where the ledger's months end (`end`, `table`); `warn` under six months, `short` under three. Absent when the catalog cannot be read |
-| `trail_indexes` | The indexes of the trails that were not valid at the last reading of the catalog (every 30 seconds); their reads are refused. Empty when all are valid |
+| `trail_indexes` | The indexes of the trails that were not valid at the last reading of the catalog (every 30 seconds); their reads are refused. Empty when all are valid. While one of the six indexes every read walks is lost, the server also logs an error naming them at every reading, so an alert on error logs fires for as long as it lasts; a search index not yet built by the step after rollout is a warning, logged when it changes |
 
 The ledger's months and the indexes of the trails do not decide the status: every server of the cell would go unready at once. A short horizon is for the operator to act on, as the daily warning is.
 

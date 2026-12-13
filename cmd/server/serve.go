@@ -601,22 +601,25 @@ func trailOf(ctx context.Context, log *slog.Logger, p *parts) (trail.Module, *re
 	return m, watch, err
 }
 
-// searchesSeen logs a reading of the indexes of the trails that changed what is served: a warning naming each index that is not
-// valid (its reads are refused), and a note when all are valid again. A reading that failed is logged and changes nothing.
+// searchesSeen logs a reading of the indexes of the trails. A required index lost (records.Searches.MissingRequired) is an error
+// at every reading, naming each index that is not valid, so that an alert on errors fires for as long as it lasts; a note says
+// once that all are valid again. A search index the step after rollout has not built yet is a warning when the reading changes
+// what is served. A reading that failed is a warning and changes nothing: what was held is logged again as above.
 func searchesSeen(ctx context.Context, log *slog.Logger, before, after records.Searches, err error) {
 	if err != nil {
 		log.LogAttrs(ctx, slog.LevelWarn, "the indexes of the trails could not be read again; the last reading holds", slog.Any("error", err))
-		return
 	}
-	if before == after {
-		return
-	}
-	if after == records.AllSearches() {
+	switch {
+	case len(after.MissingRequired()) > 0:
+		log.LogAttrs(ctx, slog.LevelError, "indexes of the trails are lost: the reads that walk them are refused until they are built and valid again",
+			slog.Any("indexes", after.Missing()))
+	case before == after:
+	case after == records.AllSearches():
 		log.LogAttrs(ctx, slog.LevelInfo, "every index of the trails is valid; every read of the trails is served")
-		return
+	default:
+		log.LogAttrs(ctx, slog.LevelWarn, "searches of the trails that walk these indexes are refused until the step after rollout builds them",
+			slog.Any("indexes", after.Missing()))
 	}
-	log.LogAttrs(ctx, slog.LevelWarn, "reads of the trails that walk these indexes are refused until they are built and valid",
-		slog.Any("indexes", after.Missing()))
 }
 
 // checkHorizon checks the months ahead of the ledger once more and reports a warning or a refusal: the server keeps serving,

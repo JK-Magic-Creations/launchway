@@ -36,6 +36,17 @@ func TestSearchesHoldTheirIndexesAndNameTheOthers(t *testing.T) {
 	}
 }
 
+// The required indexes that are not valid are named apart from the search indexes the step after rollout builds.
+func TestSearchesNameTheRequiredIndexesThatAreNotValid(t *testing.T) {
+	s := records.SearchesOf(records.TimeIndex, records.KindIndex)
+	if got := s.MissingRequired(); slices.Contains(got, records.TimeIndex) || slices.Contains(got, records.RequestIndex) || len(got) != 5 {
+		t.Errorf("missing of the required %v", got)
+	}
+	if got := records.SearchesOf(records.RequiredIndexes()...).MissingRequired(); len(got) != 0 || got == nil {
+		t.Errorf("all required: missing %v", got)
+	}
+}
+
 // The watch reads the indexes when it is made, refuses to be made without one every read walks, and reads them again on each
 // beat: an index dropped after the start is seen at the next one, and a reading that fails keeps what was held.
 func TestTheWatchReadsTheIndexesAtTheStartAndOnEachBeat(t *testing.T) {

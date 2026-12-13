@@ -91,18 +91,24 @@ func (s Searches) Missing() []string {
 	return out
 }
 
-// missing names the required indexes that are not valid; ErrNoIndex names them.
-func (s Searches) missing() error {
-	var out []string
+// MissingRequired names the indexes of RequiredIndexes that are not valid, in a fixed order; none when all are. A running server
+// that reads one here has lost an index it started with: no read that walks it is served.
+func (s Searches) MissingRequired() []string {
+	out := []string{}
 	for _, name := range RequiredIndexes() {
 		if !s.Has(name) {
 			out = append(out, name)
 		}
 	}
-	if len(out) == 0 {
-		return nil
+	return out
+}
+
+// missing is ErrNoIndex naming the required indexes that are not valid, or nil when all are.
+func (s Searches) missing() error {
+	if out := s.MissingRequired(); len(out) > 0 {
+		return fmt.Errorf("%w: %s", ErrNoIndex, strings.Join(out, ", "))
 	}
-	return fmt.Errorf("%w: %s", ErrNoIndex, strings.Join(out, ", "))
+	return nil
 }
 
 // readSearches reads from the catalogue, in the transaction tx, which indexes of the trails are valid.

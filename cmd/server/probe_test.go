@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
@@ -95,6 +97,73 @@ func TestTheProbePortNamesAnIndexOfTheTrailsLostWhileTheServerRuns(t *testing.T)
 	if code := <-r.done; code != 0 {
 		t.Errorf("the server stopped with %d", code)
 	}
+}
+
+// A required index of the trails lost while the server runs is logged as an error at each reading of the catalogue, naming it, for
+// as long as it is lost: an alert on errors fires and keeps firing, while the server stays ready.
+func TestALostIndexOfTheTrailsIsAnErrorAtEachReading(t *testing.T) {
+	pacer := wait.NewFakePacer()
+	logs := &logLines{told: make(chan struct{}, 1)}
+	s := prepared(t)
+	ctx, stop := context.WithCancel(t.Context())
+	r := launchLogging(ctx, t, s, wiring{pacer: pacer}, stop, logs)
+	for pacer.Beats() == 0 {
+		runtime.Gosched()
+	}
+	testlib.DropIndex(t, s.url, "kernel."+records.InstallationTimeIndex)
+	for reading := 1; reading <= 3; reading++ {
+		pacer.Advance(records.SearchCheckEvery)
+		for logs.lost(records.InstallationTimeIndex) < reading {
+			select {
+			case <-logs.told:
+			case <-t.Context().Done():
+				t.Fatalf("reading %d logged no error naming the lost index", reading)
+			}
+		}
+	}
+	r.stop()
+	if code := <-r.done; code != 0 {
+		t.Errorf("the server stopped with %d", code)
+	}
+	if n := logs.lost(records.InstallationTimeIndex); n != 3 {
+		t.Errorf("%d errors naming the lost index for three readings", n)
+	}
+}
+
+// logLines keeps the lines of the server's log, and tells each new one on told (a tick nobody is ready for is dropped).
+type logLines struct {
+	mu    sync.Mutex
+	lines []map[string]any
+	told  chan struct{}
+}
+
+func (l *logLines) Write(p []byte) (int, error) {
+	var line map[string]any
+	if err := json.Unmarshal(p, &line); err != nil {
+		return 0, err
+	}
+	l.mu.Lock()
+	l.lines = append(l.lines, line)
+	l.mu.Unlock()
+	select {
+	case l.told <- struct{}{}:
+	default:
+	}
+	return len(p), nil
+}
+
+// lost counts the lines at the level of an error that name the index among those lost.
+func (l *logLines) lost(index string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, line := range l.lines {
+		names, ok := line["indexes"].([]any)
+		if ok && line["level"] == slog.LevelError.String() && slices.Contains(names, any(index)) {
+			n++
+		}
+	}
+	return n
 }
 
 // whole says whether the probe's answer of a server that is ready holds every part: the checks, the schema, the ledger's months

@@ -140,13 +140,19 @@ func startOn(t *testing.T, s setup, w wiring) *running {
 // launch starts the server of the setup; it stops when ctx ends, which stop does.
 func launch(ctx context.Context, t *testing.T, s setup, w wiring, stop context.CancelFunc) *running {
 	t.Helper()
+	return launchLogging(ctx, t, s, w, stop, io.Discard)
+}
+
+// launchLogging is launch with the server's log written to logs.
+func launchLogging(ctx context.Context, t *testing.T, s setup, w wiring, stop context.CancelFunc, logs io.Writer) *running {
+	t.Helper()
 	ready := make(chan string, 1)
 	w.ready = ready
 	if w.clock == nil {
 		w.clock = clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))
 	}
 	done := make(chan int, 1)
-	go func() { done <- run(ctx, t.Context(), s.args, io.Discard, io.Discard, w) }()
+	go func() { done <- run(ctx, t.Context(), s.args, io.Discard, logs, w) }()
 	select {
 	case addr := <-ready:
 		client, err := httpclient.New(30*time.Second, httpclient.WithAllowedRange(httpclient.Range{Name: "loopback", Prefix: netip.MustParsePrefix("127.0.0.0/8")}))
@@ -555,10 +561,14 @@ func TestTheRunningServerSweepsAnOrganizationThatIsBeingDeleted(t *testing.T) {
 	t.Fatal("the server never swept the Organization that is being deleted")
 }
 
-// A reading of the indexes of the trails is logged only when it changes what is served: a warning when an index is lost, a note
-// when all are valid again, a warning when the catalogue could not be read, and nothing when nothing changed.
-func TestAReadingOfTheTrailsIndexesIsLoggedWhenItChangesWhatIsServed(t *testing.T) {
-	all, lost := records.AllSearches(), records.SearchesOf(records.TimeIndex)
+// A reading of the indexes of the trails that finds a required index lost is an error at each reading, so that an alert on errors
+// fires for as long as it lasts; a note says once when all are valid again. A search index not yet built by the step after
+// rollout is a warning when the reading changes, a failed reading of the catalogue is a warning (with an error for a lost index
+// it still holds), and a reading with all valid that changed nothing says nothing.
+func TestAReadingOfTheTrailsIndexesIsLoggedAsAnErrorWhileARequiredIndexIsLost(t *testing.T) {
+	all := records.AllSearches()
+	lost := records.SearchesOf(records.TimeIndex, records.KindIndex, records.RequestIndex, records.InstallationKindIndex)
+	notBuilt := records.SearchesOf(records.RequiredIndexes()...)
 	for _, c := range []struct {
 		name          string
 		before, after records.Searches
@@ -566,9 +576,13 @@ func TestAReadingOfTheTrailsIndexesIsLoggedWhenItChangesWhatIsServed(t *testing.
 		want          []slog.Level
 	}{
 		{"nothing changed", all, all, nil, nil},
-		{"an index lost", all, lost, nil, []slog.Level{slog.LevelWarn}},
+		{"an index lost", all, lost, nil, []slog.Level{slog.LevelError}},
+		{"an index still lost", lost, lost, nil, []slog.Level{slog.LevelError}},
 		{"all valid again", lost, all, nil, []slog.Level{slog.LevelInfo}},
+		{"a search index not built", all, notBuilt, nil, []slog.Level{slog.LevelWarn}},
+		{"a search index still not built", notBuilt, notBuilt, nil, nil},
 		{"the catalogue not read", all, all, errors.New("down"), []slog.Level{slog.LevelWarn}},
+		{"the catalogue not read, an index lost", lost, lost, errors.New("down"), []slog.Level{slog.LevelWarn, slog.LevelError}},
 	} {
 		var mu sync.Mutex
 		var seen []slog.Level
