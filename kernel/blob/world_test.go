@@ -69,6 +69,8 @@ type worldOptions struct {
 	RealPolicy bool
 	// PoolSize is the size of the cell's pool; zero is the default.
 	PoolSize wall.Pool
+	// NoContentScopes leaves the authority over content scopes out of the part's configuration.
+	NoContentScopes bool
 }
 
 // testWorld is a cell, a service on top of it, the stores and two Organizations.
@@ -103,7 +105,46 @@ type testWorld struct {
 	// A and B are two Organizations.
 	A, B tenancy.Scope
 
+	// Scopes is the authority over content scopes: every scope may be read and written unless the test closes it.
+	Scopes *scopeAuthority
+
 	stores *blob.Stores
+}
+
+// scopeAuthority is a content scope authority whose answers a test sets: closed scopes may be neither read nor written.
+type scopeAuthority struct {
+	mu     sync.Mutex
+	closed map[uuid.UUID]bool
+	asked  int
+}
+
+// Close makes a content scope one the actor may not read or write.
+func (a *scopeAuthority) Close(contentScope uuid.UUID) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.closed[contentScope] = true
+}
+
+// Asked is how many times the part asked.
+func (a *scopeAuthority) Asked() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.asked
+}
+
+func (a *scopeAuthority) may(contentScope uuid.UUID) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.asked++
+	return !a.closed[contentScope]
+}
+
+func (a *scopeAuthority) MayRead(_ context.Context, _ tenancy.Scope, contentScope uuid.UUID) (bool, error) {
+	return a.may(contentScope), nil
+}
+
+func (a *scopeAuthority) MayWrite(_ context.Context, _ tenancy.Scope, contentScope uuid.UUID) (bool, error) {
+	return a.may(contentScope), nil
 }
 
 // Ctx is the context of a request of the world's person: each call is a request of its own.
@@ -182,9 +223,13 @@ func (w *testWorld) makeService(stores *blob.Stores, o worldOptions) {
 	t := w.T
 	t.Helper()
 	reg := operate.NewRegistry()
-	cfg := blob.Config{Stores: stores, Recorder: w.Ledger, Clock: w.Clock, MinPartSize: MinPart, PartSize: MinPart * 4}
+	cfg := blob.Config{Stores: stores, Cell: w.Cell, Recorder: w.Ledger, Clock: w.Clock, MinPartSize: MinPart, PartSize: MinPart * 4}
 	if !o.NoKeys {
 		cfg.Keys = w.Keys
+	}
+	w.Scopes = &scopeAuthority{closed: map[uuid.UUID]bool{}}
+	if !o.NoContentScopes {
+		cfg.ContentScopes = w.Scopes
 	}
 	if !o.RealPolicy {
 		cfg.Kinds = shortUndoKinds()
@@ -221,6 +266,16 @@ func (w *testWorld) makeService(stores *blob.Stores, o worldOptions) {
 			t.Fatalf("the store %s failed its self-check: %v", r.ID, r.Failures)
 		}
 	}
+}
+
+// validConfig is a configuration the part is made with, for a test that changes one thing in it.
+func (w *testWorld) validConfig() blob.Config {
+	w.T.Helper()
+	cfg := blob.Config{Stores: w.stores, Cell: w.Cell, Keys: w.Keys, Recorder: w.Ledger, Queue: &forward{}, Clock: w.Clock}
+	if _, err := blob.New(&cfg); err != nil {
+		w.T.Fatalf("the configuration a test starts from: %v", err)
+	}
+	return cfg
 }
 
 // forward hands the service a queue that is made after it.

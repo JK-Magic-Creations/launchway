@@ -55,6 +55,19 @@ type PlatformDoor interface {
 	AllowPlatform(ctx context.Context) error
 }
 
+// ContentScopes is the authority over content scopes (the repositories content is found again in). The actor of the request is in
+// ctx. A scope the actor may not read, and one that does not exist, are both false: the caller cannot tell them apart. An error is a
+// failure to answer.
+type ContentScopes interface {
+	// MayRead says whether the actor may find and read content in the content scope.
+	MayRead(ctx context.Context, scope tenancy.Scope, contentScope uuid.UUID) (bool, error)
+	// MayWrite says whether the actor may add content to the content scope.
+	MayWrite(ctx context.Context, scope tenancy.Scope, contentScope uuid.UUID) (bool, error)
+}
+
+// errNoContentScopes refuses a content scope when the part was made without an authority over them.
+var errNoContentScopes = fmt.Errorf("%w: content scopes need Config.ContentScopes", ErrInvalid)
+
 // The holders of a hold: the Organization (customer) or the platform.
 const (
 	holderCustomer = "customer"
@@ -421,13 +434,20 @@ func (s *Service) settleDigest(ctx context.Context, scope tenancy.Scope, id uuid
 // ---- content in a scope ----
 
 // FindByContent looks for a live object of the Organization whose plaintext SHA-256 is digest, within one content scope: the
-// repository the caller names, which the caller has already checked it may read. There is no lookup that spans scopes or
-// Organizations: the scope is required and is part of the blind index itself (equal content in two scopes has two unrelated
-// indexes), the statement names the Organization, and only digests this part verified are found, never one that was only
-// asserted. The bool says whether one was found.
+// repository the caller names. The part asks Config.ContentScopes whether the actor may read it, and a scope the actor may not read
+// answers exactly as one where nothing is found, so the answer says nothing about content the actor cannot see. There is no lookup
+// that spans scopes or Organizations: the scope is required and is part of the blind index itself (equal content in two scopes has
+// two unrelated indexes), the statement names the Organization, and only digests this part verified are found, never one that was
+// only asserted. The bool says whether one was found.
 func (s *Service) FindByContent(ctx context.Context, scope tenancy.Scope, contentScope uuid.UUID, digest []byte) (Object, bool, error) {
 	if contentScope == uuid.Nil || len(digest) != sha256.Size {
 		return Object{}, false, fmt.Errorf("%w: a lookup by content names a scope and a SHA-256", ErrInvalid)
+	}
+	if s.cfg.ContentScopes == nil {
+		return Object{}, false, errNoContentScopes
+	}
+	if may, err := s.cfg.ContentScopes.MayRead(ctx, scope, contentScope); err != nil || !may {
+		return Object{}, false, err
 	}
 	var out Object
 	var found bool

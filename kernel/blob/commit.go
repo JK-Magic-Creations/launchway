@@ -290,9 +290,7 @@ func (o Object) ChecksumEquals(d []byte) bool { return bytes.Equal(o.Checksum, d
 // completeTimeout is how long completing an upload of size bytes may take: the fixed bound for a call to a store, and for each
 // gibibyte more, what a store that joins the parts itself (the filesystem copies them) needs, so the time allowed grows with the
 // work and a large object is not cut off by a bound made for a small one.
-func (s *Service) completeTimeout(size int64) time.Duration {
-	return s.cfg.StoreTimeout + time.Duration(size>>30+1)*s.cfg.CompletePerGiB
-}
+func (s *Service) completeTimeout(size int64) time.Duration { return s.cfg.completeTimeout(size) }
 
 // scheduleVerify asks for the check of the digest an uploader asserted, when this part can make it (it cannot read inside an object a
 // client sealed).

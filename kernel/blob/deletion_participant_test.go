@@ -39,6 +39,7 @@ func TestTheSweepWaitsForTheBlobPartAndDeletesNoRowUntilTheBytesAreGone(t *testi
 		if res.Done {
 			break
 		}
+		w.Clock.Advance(w.Svc.ErasureFence())
 	}
 	if n := countFiles(t, w.FSDir); n != 0 {
 		t.Fatalf("%d files of the deleted Organization are left in the store", n)

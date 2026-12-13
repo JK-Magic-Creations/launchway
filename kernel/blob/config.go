@@ -24,12 +24,20 @@ type Enqueuer interface {
 type Config struct {
 	// Stores are the registered stores. Required.
 	Stores *Stores
+	// Cell is the cell the part runs in (admin.Cell), asked when the part is made: the part refuses to start unless the cell lists
+	// its participant of deletion (DeletionParticipant), and the key service's when Keys is set, so a program cannot forget to
+	// list them and delete Organizations whose bytes stay behind. Required.
+	Cell tenancy.Participants
 	// Keys is the key service: the key of each object the part seals is derived from the Organization's data key, the digest of
 	// the plaintext is sealed and blind-indexed under the Organization's keys, and the keys are destroyed first when the Organization
 	// is deleted (its participant). Nil is allowed, and then no kind that must be encrypted can be stored and no digest is kept.
 	Keys *crypt.Service
 	// PlatformDoor says whether a call came through the platform's door; with none, no platform hold can be placed or lifted.
 	PlatformDoor PlatformDoor
+	// ContentScopes says whether the actor of a request may read or add to a content scope (a repository). The part asks it itself,
+	// in FindByContent and in CreateSession when the session names a content scope, so content is never found, nor added to be
+	// found, in a scope the caller cannot see. With none, every content scope is refused.
+	ContentScopes ContentScopes
 	// Recorder writes the entry of every change in the transaction of the change (Kinds). Required.
 	Recorder entry.Recorder
 	// Logger receives the operational events that no transaction can carry: an erasure of a deleted Organization that is past its
@@ -61,7 +69,8 @@ type Config struct {
 	GrantTTL time.Duration
 	// ErasureDeadline is how long after an Organization's deletion begins its bytes may still be in the stores; zero means
 	// DefaultErasureDeadline. The keys are destroyed at once; the deadline is recorded, and an erasure that is overdue is an
-	// operational event (a warning to the Logger) at each call of the erasure.
+	// operational event (a warning to the Logger) at each call of the erasure. It must exceed the erasure fence
+	// (Service.ErasureFence), the time the erasure waits for store writes that began before the deletion.
 	ErasureDeadline time.Duration
 	// StoreTimeout bounds a call to a store that moves no bulk bytes; zero means DefaultStoreTimeout.
 	StoreTimeout time.Duration
@@ -148,8 +157,12 @@ func (c *Config) defaults() {
 
 func (c *Config) validate() error {
 	switch {
-	case c.Stores == nil || c.Recorder == nil || c.Queue == nil || c.Clock == nil:
-		return fmt.Errorf("%w: Stores, Recorder, Queue and Clock are required", ErrInvalid)
+	case c.Stores == nil || c.Recorder == nil || c.Queue == nil || c.Clock == nil || c.Cell == nil:
+		return fmt.Errorf("%w: Stores, Recorder, Queue, Clock and Cell are required", ErrInvalid)
+	case !c.Cell.Participates(ParticipantName):
+		return fmt.Errorf("%w: the cell does not list the participant of deletion %q (DeletionParticipant): an Organization it deleted would leave its bytes", ErrInvalid, ParticipantName)
+	case c.Keys != nil && !c.Cell.Participates(crypt.ParticipantName):
+		return fmt.Errorf("%w: the cell does not list the key service's participant of deletion %q: an Organization it deleted would keep its keys", ErrInvalid, crypt.ParticipantName)
 	case c.PartSize%ChunkSize != 0 || c.PartSize < c.MinPartSize || c.MinPartSize < ChunkSize:
 		return fmt.Errorf("%w: the part size %d must be a multiple of %d and at least the minimum part size %d", ErrInvalid, c.PartSize, ChunkSize, c.MinPartSize)
 	case c.SessionTTL < time.Minute || c.SessionTTL > MaxSessionTTL:
@@ -160,6 +173,8 @@ func (c *Config) validate() error {
 		return fmt.Errorf("%w: the sweep interval %v is outside 1 minute .. %v (bytes are gone within the undo window and a day only if the sweep is that frequent)", ErrInvalid, c.SweepInterval, MaxSweepInterval)
 	case c.ErasureDeadline < time.Hour:
 		return fmt.Errorf("%w: the erasure deadline %v is under an hour", ErrInvalid, c.ErasureDeadline)
+	case c.erasureFence() >= c.ErasureDeadline:
+		return fmt.Errorf("%w: the erasure deadline %v is not past the erasure fence %v", ErrInvalid, c.ErasureDeadline, c.erasureFence())
 	}
 	return c.validateLimits()
 }
@@ -175,3 +190,21 @@ func (c *Config) validateLimits() error {
 }
 
 var errNilConfig = errors.New("blob: nil configuration")
+
+// fenceMargin is added to the longest store write the part can have started, for the clocks of the servers and the store.
+const fenceMargin = time.Minute
+
+// erasureFence is how long after the erasure of an Organization begins a store write that started before it can still land under
+// its prefix: the longer of a part sent by a signed URL issued just before (MaxGrantTTL, which every URL's lifetime is held under,
+// and PartTimeout, the time a part is given to move) and the completion of the largest object (StoreTimeout and CompletePerGiB for
+// each gibibyte of MaxObjectSize), and fenceMargin. The
+// erasure is done only after a pass over every store that begins at least this long after it began finds nothing. With the
+// defaults it is 8 hours 34 minutes.
+func (c *Config) erasureFence() time.Duration {
+	return max(MaxGrantTTL+c.PartTimeout, c.completeTimeout(c.MaxObjectSize)) + fenceMargin
+}
+
+// completeTimeout is the time completing an upload of size bytes is allowed; see Service.completeTimeout.
+func (c *Config) completeTimeout(size int64) time.Duration {
+	return c.StoreTimeout + time.Duration(size>>30+1)*c.CompletePerGiB
+}

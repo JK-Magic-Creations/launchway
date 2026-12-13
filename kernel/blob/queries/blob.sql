@@ -306,8 +306,8 @@ UNION ALL
 SELECT s.id FROM kernel.blob_sessions s WHERE s.org_id = @org_id AND s.id = ANY(sqlc.arg(ids)::uuid[]);
 
 -- name: ErasureDue :one
--- When the erasure of the Organization must be finished by; empty when it is not being erased.
-SELECT t.erase_due_at FROM kernel.blob_quota_totals t WHERE t.org_id = @org_id;
+-- When the erasure of the Organization began and when it must be finished by; empty when it is not being erased.
+SELECT t.erasing_at, t.erase_due_at FROM kernel.blob_quota_totals t WHERE t.org_id = @org_id;
 
 -- name: IsSuspended :one
 -- Whether a platform hold is active: the Organization may be read and not written. Ordered by id so the index of platform holds serves it.

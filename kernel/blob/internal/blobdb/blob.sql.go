@@ -406,15 +406,20 @@ func (q *Queries) EraseSession(ctx context.Context, arg EraseSessionParams) (int
 }
 
 const erasureDue = `-- name: ErasureDue :one
-SELECT t.erase_due_at FROM kernel.blob_quota_totals t WHERE t.org_id = $1
+SELECT t.erasing_at, t.erase_due_at FROM kernel.blob_quota_totals t WHERE t.org_id = $1
 `
 
-// When the erasure of the Organization must be finished by; empty when it is not being erased.
-func (q *Queries) ErasureDue(ctx context.Context, orgID uuid.UUID) (*time.Time, error) {
+type ErasureDueRow struct {
+	ErasingAt  *time.Time
+	EraseDueAt *time.Time
+}
+
+// When the erasure of the Organization began and when it must be finished by; empty when it is not being erased.
+func (q *Queries) ErasureDue(ctx context.Context, orgID uuid.UUID) (ErasureDueRow, error) {
 	row := q.db.QueryRow(ctx, erasureDue, orgID)
-	var erase_due_at *time.Time
-	err := row.Scan(&erase_due_at)
-	return erase_due_at, err
+	var i ErasureDueRow
+	err := row.Scan(&i.ErasingAt, &i.EraseDueAt)
+	return i, err
 }
 
 const existingIDs = `-- name: ExistingIDs :many

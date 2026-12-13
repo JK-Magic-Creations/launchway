@@ -58,7 +58,7 @@ type SessionParams struct {
 	// whole numbers of chunks.
 	PartSize int64
 	// ContentScope is the id of the scope in which the content of this object may be found again by its digest: the repository
-	// it belongs to, which the caller has checked the uploader may write. Nil means the content is not to be found by its digest
+	// it belongs to, which Config.ContentScopes must say the uploader may write. Nil means the content is not to be found by its digest
 	// at all. Two objects with the same digest in different scopes are different objects, and nothing looks across scopes or
 	// Organizations (see FindByContent).
 	ContentScope *uuid.UUID

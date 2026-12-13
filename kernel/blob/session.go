@@ -52,6 +52,9 @@ func (s *Service) sessionOf(r blobdb.KernelBlobSession) (Session, layout, error)
 // transaction, with a job that will clean the session up if nobody commits it. The key of the object's bytes is made here, from
 // the Organization, the kind and a new id.
 func (s *Service) CreateSession(ctx context.Context, scope tenancy.Scope, p SessionParams) (Session, error) {
+	if err := s.mayAddTo(ctx, scope, p.ContentScope); err != nil {
+		return Session{}, err
+	}
 	id, err := newID()
 	if err != nil {
 		return Session{}, err
@@ -101,6 +104,22 @@ func (s *Service) firstLook(ctx context.Context, scope tenancy.Scope, p *Session
 		return nil
 	})
 	return pn, version, err
+}
+
+// mayAddTo refuses a content scope the actor may not add content to, as one that is not there (ErrNotFound); with no authority over
+// content scopes, every one is refused.
+func (s *Service) mayAddTo(ctx context.Context, scope tenancy.Scope, contentScope *uuid.UUID) error {
+	switch {
+	case contentScope == nil:
+		return nil
+	case s.cfg.ContentScopes == nil:
+		return errNoContentScopes
+	}
+	may, err := s.cfg.ContentScopes.MayWrite(ctx, scope, *contentScope)
+	if err == nil && !may {
+		err = fmt.Errorf("%w: the content scope", ErrNotFound)
+	}
+	return err
 }
 
 // createIn is the transaction of CreateSession. A refusal for quota is returned apart from the error, so the caller can commit

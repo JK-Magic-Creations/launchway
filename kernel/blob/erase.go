@@ -22,7 +22,12 @@ import (
 //     in bounded batches: it ends every upload session at its store and deletes every object from its store, and then the rows.
 //     When no session and no object is left it removes, a page at a time, what the stores still hold under the Organization's
 //     prefix that no row names. It finds what to remove by its rows and by listing, never by opening sealed bytes, so it needs no
-//     key. It says it is done when nothing is left.
+//     key.
+//   - A store write that began before the deletion (a part sent through a signed URL, a part the part moves, the completion of an
+//     upload) runs outside any transaction and can land after a listing found the prefix empty. So Erase says it is done only
+//     when a pass over every store that began at least the erasure fence (Service.ErasureFence) after the erasure began finds
+//     nothing left: no write that began before the deletion can land later than that. An Organization that never had its quota
+//     made never had a session, and so never a write in flight: it has no fence to wait for.
 //
 // The keys of the Organization are destroyed first by the key service's participant (crypt.Service.Participant, which the cell
 // holds to the first place), so the content is unreadable before any byte is removed.
@@ -42,7 +47,8 @@ func (s *Service) erase(ctx context.Context, e *tenancy.Erasure) (bool, error) {
 	if err := s.noteErasureBegun(ctx, e); err != nil {
 		return false, err
 	}
-	if err := s.reportOverdueErasure(ctx, e); err != nil {
+	fenced, err := s.reportOverdueErasure(ctx, e)
+	if err != nil {
 		return false, err
 	}
 	for range eraseRounds {
@@ -51,7 +57,9 @@ func (s *Service) erase(ctx context.Context, e *tenancy.Erasure) (bool, error) {
 			return false, err
 		}
 		if n == 0 {
-			return true, nil
+			// The pass that found nothing began after fenced was read: it is the pass after the fence only if the fence had
+			// passed then.
+			return fenced, nil
 		}
 	}
 	return false, nil
@@ -77,16 +85,24 @@ func (s *Service) erasedIn(ctx context.Context, q *blobdb.Queries, org uuid.UUID
 }
 
 // reportOverdueErasure logs a warning when the erasure began, its deadline has passed and bytes are still there. It
-// is raised at every call, so it is not forgotten.
-func (s *Service) reportOverdueErasure(ctx context.Context, e *tenancy.Erasure) error {
-	return e.InOrg(ctx, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+// is raised at every call, so it is not forgotten. It also says whether the erasure fence has passed: whether no store write
+// that began before the deletion can still land.
+func (s *Service) reportOverdueErasure(ctx context.Context, e *tenancy.Erasure) (fenced bool, err error) {
+	err = e.InOrg(ctx, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		q := blobdb.New(tx)
-		due, err := q.ErasureDue(ctx, e.Organization())
-		if tenancy.IsNoRows(err) || err == nil && (due == nil || !s.now().After(*due)) {
+		row, err := q.ErasureDue(ctx, e.Organization())
+		if tenancy.IsNoRows(err) {
+			fenced = true // no quota, so no session and no write was ever in flight
 			return nil
 		}
 		if err != nil {
 			return err
+		}
+		now := s.now()
+		fenced = row.ErasingAt != nil && !now.Before(row.ErasingAt.Add(s.cfg.erasureFence()))
+		due := row.EraseDueAt
+		if due == nil || !now.After(*due) {
+			return nil
 		}
 		done, err := s.erasedIn(ctx, q, e.Organization())
 		if err != nil || done {
@@ -96,6 +112,7 @@ func (s *Service) reportOverdueErasure(ctx context.Context, e *tenancy.Erasure) 
 			slog.String("org", e.Organization().String()), slog.Time("due", due.UTC()))
 		return nil
 	})
+	return fenced, err
 }
 
 // eraseBatchOnce ends a batch of sessions and then, when there is none, deletes a batch of objects. It returns how many it did.
@@ -134,7 +151,7 @@ func (s *Service) eraseBatchOnce(ctx context.Context, e *tenancy.Erasure) (int, 
 
 // erasePrefixes removes what the stores that can list hold under the Organization's prefix, whatever the rows say: bytes written
 // before their row committed, or whose row never did, are not named by any row and would otherwise outlive the Organization. It
-// does one page of objects and one of uploads in progress at each store, and returns how many it removed.
+// does one page of objects, one of uploads in progress and one of temporary files at each store, and returns how many it removed.
 func (s *Service) erasePrefixes(ctx context.Context, org uuid.UUID) (int, error) {
 	prefix := org.String() + "/"
 	removed := 0
@@ -161,6 +178,13 @@ func (s *Service) erasePrefixes(ctx context.Context, org uuid.UUID) (int, error)
 		removed += n
 		if err != nil {
 			return removed, err
+		}
+		if tr, ok := spec.Store.(store.TemporaryRemover); ok {
+			n, err = storeCall(ctx, s.cfg.StoreTimeout, func(ctx context.Context) (int, error) { return tr.RemoveTemporaries(ctx, prefix, eraseBatch) })
+			removed += n
+			if err != nil {
+				return removed, fmt.Errorf("removing the temporary files at the store %q: %w", id, err)
+			}
 		}
 	}
 	return removed, nil

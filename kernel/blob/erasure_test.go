@@ -3,6 +3,7 @@ package blob_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -36,12 +37,16 @@ func fillOrg(t *testing.T, w *testWorld, scope tenancy.Scope) blob.Object {
 	return first
 }
 
-// sweepStep is one call of the sweep of an Organization that is being deleted.
+// sweepStep is one call of the sweep of an Organization that is being deleted. When the sweep is not done, the erasure fence
+// passes before the next call: the blob part says it is done only after it.
 func sweepStep(t *testing.T, w *testWorld, id uuid.UUID) admin.SweepResult {
 	t.Helper()
 	res, err := w.Cell.Sweep(t.Context(), id, admin.SweepOptions{})
 	if err != nil {
 		t.Fatalf("the sweep of the Organization: %+v, %v", res, err)
+	}
+	if !res.Done {
+		w.Clock.Advance(w.Svc.ErasureFence())
 	}
 	return res
 }
@@ -130,15 +135,19 @@ func TestTheKeysAreDestroyedBeforeAnyByteIsRemovedAndTheSweepWaitsForThem(t *tes
 	}
 	// The key service is back: at the moment the keys are destroyed, the bytes are all still there.
 	w.KeysGone.Fail(nil)
-	var filesThen int
-	w.KeysGone.OnDestroy(func(uuid.UUID) { filesThen = countFiles(t, w.FSDir) })
+	filesThen := -1 // the first destruction counts: a later call of the sweep finds the keys gone already
+	w.KeysGone.OnDestroy(func(uuid.UUID) {
+		if filesThen < 0 {
+			filesThen = countFiles(t, w.FSDir)
+		}
+	})
 	for range 20 {
 		if sweepStep(t, w, id).Done {
 			break
 		}
 	}
-	if filesThen == 0 {
-		t.Error("when the keys were destroyed no bytes were left to protect")
+	if filesThen <= 0 {
+		t.Errorf("when the keys were destroyed %d files were left to protect", filesThen)
 	}
 	if !w.KeysGone.Destroyed(id) {
 		t.Error("the keys of the Organization were not destroyed by its deletion")
@@ -243,6 +252,39 @@ func TestEraseIsRepeatable(t *testing.T) {
 	for range 3 {
 		if again := sweepStep(t, w, id); !again.Done {
 			t.Fatalf("a sweep after the Organization was deleted: %+v", again)
+		}
+	}
+}
+
+// listsOnly is a cell that lists only the participants named.
+type listsOnly []string
+
+func (l listsOnly) Participates(name string) bool { return slices.Contains(l, name) }
+
+// The part does not start in a cell that does not list its participant of deletion, nor, when it seals, the key service's: a
+// program that forgot one would delete Organizations and leave their bytes, or their keys.
+func TestThePartDoesNotStartInACellThatDoesNotListItsParticipant(t *testing.T) {
+	w := buildWorld(t, worldOptions{NoCheck: true})
+	for name, c := range map[string]struct {
+		cell tenancy.Participants
+		keys bool
+		ok   bool
+	}{
+		"both listed":          {cell: listsOnly{crypt.ParticipantName, blob.ParticipantName}, keys: true, ok: true},
+		"no blob participant":  {cell: listsOnly{crypt.ParticipantName}, keys: true},
+		"no key participant":   {cell: listsOnly{blob.ParticipantName}, keys: true},
+		"no keys, none needed": {cell: listsOnly{blob.ParticipantName}, ok: true},
+		"none listed":          {cell: listsOnly{}},
+		"no cell":              {},
+	} {
+		cfg := w.validConfig()
+		cfg.Cell = c.cell
+		if !c.keys {
+			cfg.Keys = nil
+		}
+		_, err := blob.New(&cfg)
+		if c.ok != (err == nil) || err != nil && !errors.Is(err, blob.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

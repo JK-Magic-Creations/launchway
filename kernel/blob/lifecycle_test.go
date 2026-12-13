@@ -356,7 +356,9 @@ func TestAKindMustBeDeclaredWithTheClassAndEncryption(t *testing.T) {
 		"a secret in clear":  {{Kind: "x", Class: blob.ClassSecret, Encrypted: false}},
 	} {
 		w := buildWorld(t, worldOptions{})
-		_, err := blob.New(&blob.Config{Stores: &blob.Stores{}, Recorder: w.Ledger, Queue: nil, Clock: w.Clock, Kinds: kinds})
+		cfg := w.validConfig()
+		cfg.Kinds = kinds
+		_, err := blob.New(&cfg)
 		if !errors.Is(err, blob.ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}

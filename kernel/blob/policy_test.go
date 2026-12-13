@@ -159,6 +159,47 @@ func TestContentIsFoundOnlyInItsOwnScopeAndOrganizationAndOnlyOnceVerified(t *te
 	}
 }
 
+// The part asks who may see a content scope itself: a scope the actor may not read answers exactly as one where nothing is found,
+// one it may not write takes no upload, and a part made with no authority over content scopes refuses them all.
+func TestAContentScopeTheActorMayNotReadAnswersAsNothingFound(t *testing.T) {
+	w := policyWorld(t)
+	ctx := w.Ctx()
+	w.PlaceAll(w.A, FSStore)
+	data := content(300_000)
+	d := digestOf(data)
+	uploadAsserting(t, w, w.A, blob.KindSource, data, d, "seen")
+	w.Run(w.A, blob.JobVerify, uuid.Nil)
+	if _, ok, err := w.Svc.FindByContent(ctx, w.A, scopeOf("seen"), d); err != nil || !ok {
+		t.Fatalf("the content in a scope the actor may read: %v, %v", ok, err)
+	}
+	asked := w.Scopes.Asked()
+	w.Scopes.Close(scopeOf("seen"))
+	found, ok, err := w.Svc.FindByContent(ctx, w.A, scopeOf("seen"), d)
+	missing, missingOK, missingErr := w.Svc.FindByContent(ctx, w.A, scopeOf("never-used"), d)
+	if ok || err != nil || !reflect.DeepEqual(found, blob.Object{}) || missingOK || missingErr != nil || !reflect.DeepEqual(found, missing) {
+		t.Errorf("a closed scope answers %+v, %v, %v; a scope with nothing in it %+v, %v, %v", found, ok, err, missing, missingOK, missingErr)
+	}
+	if w.Scopes.Asked() == asked {
+		t.Error("the lookup did not ask who may read the scope")
+	}
+	closed := scopeOf("seen")
+	_, err = w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, ContentScope: &closed, Holder: newHolder()})
+	if !errors.Is(err, blob.ErrNotFound) {
+		t.Errorf("an upload into a scope the actor may not write: %v", err)
+	}
+
+	bare := buildWorld(t, worldOptions{NoContentScopes: true})
+	bare.PlaceAll(bare.A, FSStore)
+	open := scopeOf("seen")
+	if _, _, err := bare.Svc.FindByContent(bare.Ctx(), bare.A, open, d); !errors.Is(err, blob.ErrInvalid) {
+		t.Errorf("a lookup with no authority over content scopes: %v", err)
+	}
+	_, err = bare.Svc.CreateSession(bare.Ctx(), bare.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 10, ContentScope: &open, Holder: newHolder()})
+	if !errors.Is(err, blob.ErrInvalid) {
+		t.Errorf("an upload into a scope with no authority over content scopes: %v", err)
+	}
+}
+
 // ---- lifetimes, uses and undo ----
 
 func TestTheDefaultPolicyOfEveryKindIsTheOwnersAndAPlacementOverridesIt(t *testing.T) {
@@ -351,7 +392,9 @@ func uploadOfKind(t *testing.T, w *testWorld, kind string) (blob.Object, blob.Ho
 
 func TestTheSweepIntervalCannotBeSoLongThatTheDayAfterTheUndoWindowIsMissed(t *testing.T) {
 	w := buildWorld(t, worldOptions{})
-	_, err := blob.New(&blob.Config{Stores: w.stores, Recorder: w.Ledger, Queue: nil, Clock: w.Clock, SweepInterval: 13 * time.Hour})
+	cfg := w.validConfig()
+	cfg.SweepInterval = 13 * time.Hour
+	_, err := blob.New(&cfg)
 	if !errors.Is(err, blob.ErrInvalid) {
 		t.Errorf("a sweep every 13 hours: %v", err)
 	}
@@ -528,7 +571,9 @@ func TestNoSettingTurnsSealingOffAndCustomerContentIsRefusedUnsealed(t *testing.
 	// A kind of customer content declared unencrypted does not load.
 	for _, class := range []blob.Class{blob.ClassCustomerContent, blob.ClassSecret, blob.ClassPersonal} {
 		w := buildWorld(t, worldOptions{NoCheck: true})
-		_, err := blob.New(&blob.Config{Stores: w.stores, Recorder: w.Ledger, Clock: w.Clock, Kinds: []blob.KindDecl{{Kind: "x", Class: class, Encrypted: false}}})
+		cfg := w.validConfig()
+		cfg.Kinds = []blob.KindDecl{{Kind: "x", Class: class, Encrypted: false}}
+		_, err := blob.New(&cfg)
 		if !errors.Is(err, blob.ErrInvalid) {
 			t.Errorf("a %s kind declared unencrypted: %v", class, err)
 		}
