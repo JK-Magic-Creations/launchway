@@ -126,7 +126,6 @@ func buildWorld(t *testing.T, o worldOptions) *testWorld {
 	pool.Participants = []tenancy.Participant{w.KeysGone, lateBlob{w}}
 	pool.Erase = true
 	w.Cell, w.AppURL = wall.NewCellWith(t, pool)
-	w.Ledger = newLedger(t, w.Cell, w.Clock)
 	fs, err := filesystem.New(w.FSDir)
 	if err != nil {
 		t.Fatal(err)
@@ -162,6 +161,7 @@ func buildWorld(t *testing.T, o worldOptions) *testWorld {
 		t.Fatal(err)
 	}
 	w.A, w.B = w.org("blob-a"), w.org("blob-b")
+	w.Ledger = newLedger(t, w.A, w.Clock)
 	stores, err := blob.NewStores(
 		blob.StoreSpec{ID: DedicatedStore, Region: "us", Store: dedicated, DedicatedTo: w.A.Organization().ID()},
 		blob.StoreSpec{ID: FSStore, Region: "us", Store: fsStore},

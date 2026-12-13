@@ -15,7 +15,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // ledger is the recorder of a world: the kernel's own, writing to the Organizations' ledgers in the database, in the transaction of
@@ -29,8 +28,9 @@ type ledger struct {
 }
 
 // newLedger makes the recorder of a world, with the part's kinds declared and entry ids that grow in the order they are made, so
-// the trail of an Organization reads back in the order of its changes.
-func newLedger(t *testing.T, cell *admin.Cell, c clock.Clock) *ledger {
+// the trail of an Organization reads back in the order of its changes. It reads the catalogue (how far the ledger's partitions run)
+// in a transaction of an Organization of the world.
+func newLedger(t *testing.T, catalog tenancy.Scope, c clock.Clock) *ledger {
 	t.Helper()
 	reg := entry.NewRegistry()
 	if err := blob.DeclareKinds(reg); err != nil {
@@ -43,7 +43,7 @@ func newLedger(t *testing.T, cell *admin.Cell, c clock.Clock) *ledger {
 		return id, nil
 	}
 	rec, err := records.New(t.Context(), reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
-		return admin.Housekeep(ctx, cell, fn)
+		return tenancy.InOrg(ctx, catalog, tenancy.Options{ReadOnly: true}, fn)
 	}, entry.WithClock(c), entry.WithIDs(ids))
 	if err != nil {
 		t.Fatal(err)
