@@ -36,17 +36,23 @@ func TestTheWallSuitePassesTheLedger(t *testing.T) {
 			case *recordsdb.InsertEntryParams:
 				*p = insertParams(p.OrgID, p.ID, "probe")
 			case *recordsdb.ListEntriesParams:
-				p.BeforeID, p.FromAt, p.UntilAt, p.PageSize = lastID, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
+				p.BeforeID, p.EdgeID, p.FromAt, p.UntilAt, p.PageSize = lastID, uuid.Nil, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
 			case *recordsdb.ListEntriesOfTargetParams:
-				p.BeforeID, p.FromAt, p.UntilAt, p.PageSize = lastID, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
+				p.BeforeID, p.EdgeID, p.FromAt, p.UntilAt, p.PageSize = lastID, uuid.Nil, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
 			case *recordsdb.ListEntriesOfActorParams:
-				p.BeforeID, p.FromAt, p.UntilAt, p.PageSize = lastID, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
+				p.BeforeID, p.EdgeID, p.FromAt, p.UntilAt, p.PageSize = lastID, uuid.Nil, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
 			case *recordsdb.ListEntriesOfKindParams:
-				p.BeforeID, p.FromAt, p.UntilAt, p.PageSize = lastID, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
+				p.BeforeID, p.EdgeID, p.FromAt, p.UntilAt, p.PageSize = lastID, uuid.Nil, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
 			case *recordsdb.ListEntriesOfRequestParams:
 				p.BeforeID, p.EdgeID, p.FromAt, p.UntilAt, p.PageSize = lastID, uuid.Nil, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
 			case *recordsdb.ScanEdgeParams:
-				p.BeforeID, p.FromAt, p.UntilAt, p.ScanSize = lastID, time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0), 100
+				p.BeforeID, p.LowID, p.ScanSize = lastID, uuid.Nil, 100
+			case *recordsdb.ScanEdgeOfTargetParams:
+				p.BeforeID, p.LowID, p.ScanSize = lastID, uuid.Nil, 100
+			case *recordsdb.ScanEdgeOfActorParams:
+				p.BeforeID, p.LowID, p.ScanSize = lastID, uuid.Nil, 100
+			case *recordsdb.ScanEdgeOfKindParams:
+				p.BeforeID, p.LowID, p.ScanSize = lastID, uuid.Nil, 100
 			case *recordsdb.GetEntryParams:
 				p.FromAt, p.UntilAt = time.Unix(0, 0).UTC(), fakeStart.AddDate(100, 0, 0)
 			}

@@ -1,6 +1,7 @@
 package records
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"time"
@@ -19,9 +20,9 @@ const (
 	MaxPageSize     = 200
 )
 
-// ScanSize is the most entries one page of a filter that no index leads with (the request) looks at: a page of such a filter may
-// hold fewer entries than asked for, or none, and still have a next page, so the cost of a page never depends on how rare the
-// filter is.
+// ScanSize is the most entries of the index one page looks at: of the filter's own index for a kind, an actor or a thing, of the
+// key for the whole trail and for a request (which no index leads with). A page may hold fewer entries than asked for, or none,
+// and still have a next page, so the cost of a page never depends on how rare the filter is or how narrow the window.
 const ScanSize = 2000
 
 // ErrBadQuery means a query that names more than one of target, actor, kind and request.
@@ -79,40 +80,69 @@ func Read(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, q Query) (Pag
 	b := bounds(q)
 	b.org = scope.Organization().ID()
 	db := recordsdb.New(tx)
+	// The planner is held to the indexes for the two statements of the page (see PlanByIndex), and given its choices back after.
+	if err := db.PlanByIndex(ctx); err != nil {
+		return Page{}, err
+	}
+	p, err := readPage(ctx, db, b, q)
+	if err != nil {
+		return Page{}, err
+	}
+	return p, db.PlanFreely(ctx)
+}
+
+// readPage reads one page: the stretch of the filter's index (or of the key), and the page of it in the window.
+func readPage(ctx context.Context, db *recordsdb.Queries, b window, q Query) (Page, error) {
 	if q.Request != "" {
 		return ofRequest(ctx, db, b, q.Request)
 	}
-	fetch := b
-	fetch.limit++ // one more than the page, to know whether there is a next one without counting
-	var rows []recordsdb.ListEntriesRow
+	var st stretch
 	var err error
 	switch {
 	case q.Target != uuid.Nil:
-		rows, err = ofTarget(ctx, db, fetch, q.Target)
+		st, err = ofTarget(ctx, db, b, q.Target)
 	case q.Actor != uuid.Nil:
-		rows, err = ofActor(ctx, db, fetch, q.Actor)
+		st, err = ofActor(ctx, db, b, q.Actor)
 	case q.Kind != "":
-		rows, err = ofKind(ctx, db, fetch, q.Kind)
+		st, err = ofKind(ctx, db, b, q.Kind)
 	default:
-		rows, err = db.ListEntries(ctx, recordsdb.ListEntriesParams{OrgID: b.org, BeforeID: b.before, FromAt: b.from, UntilAt: b.until, PageSize: fetch.limit})
+		st, err = ofAll(ctx, db, b)
 	}
 	if err != nil {
 		return Page{}, err
 	}
+	return st.page(b.limit)
+}
+
+// stretch is what one page read: the rows of the window in the stretch of the index, one more than the page when there are, and
+// how far the stretch went (its lowest id, and how many entries of the index it held).
+type stretch struct {
+	rows    []recordsdb.ListEntriesRow
+	edge    uuid.UUID
+	scanned int32
+}
+
+// page is the page a stretch makes: the rows up to the limit, and where the next page starts: after the last row when there are
+// more rows than the page holds, below the stretch when the stretch was full (a page that may be short, or empty, and still have
+// a next one), nowhere when the stretch reached the bottom of the window. Each next position is below the page's own start, so
+// paging always ends.
+func (st stretch) page(limit int32) (Page, error) {
+	rows := st.rows
 	var next uuid.UUID
-	if len(rows) > int(b.limit) {
-		rows = rows[:b.limit]
+	switch {
+	case len(rows) > int(limit):
+		rows = rows[:limit]
 		next = rows[len(rows)-1].ID
+	case st.scanned >= ScanSize:
+		next = st.edge
 	}
 	out, err := rowsOf(rows)
 	return Page{Rows: out, Next: next}, err
 }
 
-// ofRequest reads a page of what one request wrote: first how far down the trail the page may look (ScanSize entries at most, on
-// the key), then the request's entries in that stretch. When the page is not full and the stretch was, the next page starts below
-// it.
+// ofRequest reads a page of what one request wrote: the stretch of the key, and in it the entries of the request.
 func ofRequest(ctx context.Context, db *recordsdb.Queries, w window, request string) (Page, error) {
-	edge, err := db.ScanEdge(ctx, recordsdb.ScanEdgeParams{OrgID: w.org, BeforeID: w.before, FromAt: w.from, UntilAt: w.until, ScanSize: ScanSize})
+	edge, err := db.ScanEdge(ctx, recordsdb.ScanEdgeParams{OrgID: w.org, BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
 	if err != nil {
 		return Page{}, err
 	}
@@ -122,22 +152,14 @@ func ofRequest(ctx context.Context, db *recordsdb.Queries, w window, request str
 	if err != nil {
 		return Page{}, err
 	}
-	var next uuid.UUID
-	switch {
-	case len(rows) > int(w.limit):
-		rows = rows[:w.limit]
-		next = rows[len(rows)-1].ID
-	case edge.Scanned >= ScanSize:
-		next = edge.EdgeID
-	}
-	out, err := rowsOf(converted(rows, func(r recordsdb.ListEntriesOfRequestRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }))
-	return Page{Rows: out, Next: next}, err
+	st := stretch{rows: converted(rows, func(r recordsdb.ListEntriesOfRequestRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), edge: edge.EdgeID, scanned: edge.Scanned}
+	return st.page(w.limit)
 }
 
 // window is the bounds of a page with their defaults filled in.
 type window struct {
 	org         uuid.UUID
-	before      uuid.UUID
+	before, low uuid.UUID
 	from, until time.Time
 	limit       int32
 }
@@ -156,25 +178,92 @@ func bounds(q Query) window {
 	if q.Limit > 0 {
 		w.limit = min(q.Limit, MaxPageSize)
 	}
+	w.low, w.before = idBounds(w.from, w.until, w.before)
 	return w
 }
 
-func ofTarget(ctx context.Context, db *recordsdb.Queries, w window, target uuid.UUID) ([]recordsdb.ListEntriesRow, error) {
-	rows, err := db.ListEntriesOfTarget(ctx, recordsdb.ListEntriesOfTargetParams{OrgID: w.org, TargetID: target, BeforeID: w.before, FromAt: w.from, UntilAt: w.until, PageSize: w.limit})
-	return converted(rows, func(r recordsdb.ListEntriesOfTargetRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), err
+// idBounds are the bounds on the id of an entry that the window allows, so a stretch starts at the window instead of walking to
+// it. The id of an entry is a UUIDv7 whose first 48 bits are the millisecond its writer made it at, and its transaction began at
+// most skew (a day) after that (the rule a read by id relies on too): an entry of the window has an id from the window's start
+// less a day. Above, an entry's id is made in its transaction, after it began: an entry of the window has an id before the window's
+// end plus a day, unless its transaction ran longer than a day or its writer's clock was more than a day ahead, an entry this read
+// does not find (a boundary the docs state). The upper bound only lowers the position a page starts at.
+func idBounds(from, until time.Time, before uuid.UUID) (low, top uuid.UUID) {
+	low = idAt(from.Add(-skew))
+	top = idAt(until.Add(skew).Add(time.Millisecond))
+	if bytes.Compare(before[:], top[:]) < 0 {
+		top = before
+	}
+	return low, top
 }
 
-func ofActor(ctx context.Context, db *recordsdb.Queries, w window, actor uuid.UUID) ([]recordsdb.ListEntriesRow, error) {
-	rows, err := db.ListEntriesOfActor(ctx, recordsdb.ListEntriesOfActorParams{OrgID: w.org, ActorRef: actor, BeforeID: w.before, FromAt: w.from, UntilAt: w.until, PageSize: w.limit})
-	return converted(rows, func(r recordsdb.ListEntriesOfActorRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), err
+// idAt is the lowest id a UUIDv7 made at the millisecond of at can have: every id made at that millisecond or later is not below it.
+func idAt(at time.Time) uuid.UUID {
+	ms := max(at.UnixMilli(), 0)
+	var id uuid.UUID
+	for i := 5; i >= 0; i-- {
+		id[i] = byte(ms & 0xff)
+		ms >>= 8
+	}
+	return id
 }
 
-func ofKind(ctx context.Context, db *recordsdb.Queries, w window, kind entry.Kind) ([]recordsdb.ListEntriesRow, error) {
-	rows, err := db.ListEntriesOfKind(ctx, recordsdb.ListEntriesOfKindParams{OrgID: w.org, Topic: string(kind), BeforeID: w.before, FromAt: w.from, UntilAt: w.until, PageSize: w.limit})
-	return converted(rows, func(r recordsdb.ListEntriesOfKindRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) }), err
+// edgeOf is how far a stretch went: its lowest id and how many entries of the index it held.
+type edgeOf struct {
+	id      uuid.UUID
+	scanned int32
 }
 
-// converted gives rows of one query's own row type as the common one: the reads all read the same columns.
+// stretchOf reads one page as a stretch: first how far down the filter's index it may look (ScanSize entries of the value at
+// most), then the page of that stretch in the window, one more than the page.
+func stretchOf[R any](edge func() (edgeOf, error), list func(edge uuid.UUID) ([]R, error), conv func(R) recordsdb.ListEntriesRow) (stretch, error) {
+	e, err := edge()
+	if err != nil {
+		return stretch{}, err
+	}
+	rows, err := list(e.id)
+	if err != nil {
+		return stretch{}, err
+	}
+	return stretch{rows: converted(rows, conv), edge: e.id, scanned: e.scanned}, nil
+}
+
+func ofAll(ctx context.Context, db *recordsdb.Queries, w window) (stretch, error) {
+	return stretchOf(func() (edgeOf, error) {
+		r, err := db.ScanEdge(ctx, recordsdb.ScanEdgeParams{OrgID: w.org, BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
+		return edgeOf{r.EdgeID, r.Scanned}, err
+	}, func(edge uuid.UUID) ([]recordsdb.ListEntriesRow, error) {
+		return db.ListEntries(ctx, recordsdb.ListEntriesParams{OrgID: w.org, BeforeID: w.before, EdgeID: edge, FromAt: w.from, UntilAt: w.until, PageSize: w.limit + 1})
+	}, func(r recordsdb.ListEntriesRow) recordsdb.ListEntriesRow { return r })
+}
+
+func ofTarget(ctx context.Context, db *recordsdb.Queries, w window, target uuid.UUID) (stretch, error) {
+	return stretchOf(func() (edgeOf, error) {
+		r, err := db.ScanEdgeOfTarget(ctx, recordsdb.ScanEdgeOfTargetParams{OrgID: w.org, TargetID: target, BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
+		return edgeOf{r.EdgeID, r.Scanned}, err
+	}, func(edge uuid.UUID) ([]recordsdb.ListEntriesOfTargetRow, error) {
+		return db.ListEntriesOfTarget(ctx, recordsdb.ListEntriesOfTargetParams{OrgID: w.org, TargetID: target, BeforeID: w.before, EdgeID: edge, FromAt: w.from, UntilAt: w.until, PageSize: w.limit + 1})
+	}, func(r recordsdb.ListEntriesOfTargetRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) })
+}
+
+func ofActor(ctx context.Context, db *recordsdb.Queries, w window, actor uuid.UUID) (stretch, error) {
+	return stretchOf(func() (edgeOf, error) {
+		r, err := db.ScanEdgeOfActor(ctx, recordsdb.ScanEdgeOfActorParams{OrgID: w.org, ActorRef: actor, BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
+		return edgeOf{r.EdgeID, r.Scanned}, err
+	}, func(edge uuid.UUID) ([]recordsdb.ListEntriesOfActorRow, error) {
+		return db.ListEntriesOfActor(ctx, recordsdb.ListEntriesOfActorParams{OrgID: w.org, ActorRef: actor, BeforeID: w.before, EdgeID: edge, FromAt: w.from, UntilAt: w.until, PageSize: w.limit + 1})
+	}, func(r recordsdb.ListEntriesOfActorRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) })
+}
+
+func ofKind(ctx context.Context, db *recordsdb.Queries, w window, kind entry.Kind) (stretch, error) {
+	return stretchOf(func() (edgeOf, error) {
+		r, err := db.ScanEdgeOfKind(ctx, recordsdb.ScanEdgeOfKindParams{OrgID: w.org, Topic: string(kind), BeforeID: w.before, LowID: w.low, ScanSize: ScanSize})
+		return edgeOf{r.EdgeID, r.Scanned}, err
+	}, func(edge uuid.UUID) ([]recordsdb.ListEntriesOfKindRow, error) {
+		return db.ListEntriesOfKind(ctx, recordsdb.ListEntriesOfKindParams{OrgID: w.org, Topic: string(kind), BeforeID: w.before, EdgeID: edge, FromAt: w.from, UntilAt: w.until, PageSize: w.limit + 1})
+	}, func(r recordsdb.ListEntriesOfKindRow) recordsdb.ListEntriesRow { return recordsdb.ListEntriesRow(r) })
+}
+
 func converted[R any](rows []R, conv func(R) recordsdb.ListEntriesRow) []recordsdb.ListEntriesRow {
 	out := make([]recordsdb.ListEntriesRow, len(rows))
 	for i, r := range rows {

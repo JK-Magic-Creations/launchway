@@ -17,7 +17,7 @@ import (
 // recordsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb.
 func recordsCalls() call.Table[recordsdb.Queries] {
 	return call.Table[recordsdb.Queries]{
-		Names: []string{"GetEntry", "GetPrivate", "InsertEntry", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "MonthsEnd", "ScanEdge"},
+		Names: []string{"GetEntry", "GetPrivate", "InsertEntry", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "MonthsEnd", "PlanByIndex", "PlanFreely", "ScanEdge", "ScanEdgeOfActor", "ScanEdgeOfKind", "ScanEdgeOfTarget"},
 		Calls: []call.Call[recordsdb.Queries]{
 			{Name: "GetEntry", Run: runGetEntry},
 			{Name: "GetPrivate", Run: runGetPrivate},
@@ -28,7 +28,12 @@ func recordsCalls() call.Table[recordsdb.Queries] {
 			{Name: "ListEntriesOfRequest", Run: runListEntriesOfRequest},
 			{Name: "ListEntriesOfTarget", Run: runListEntriesOfTarget},
 			{Name: "MonthsEnd", Run: runMonthsEnd},
+			{Name: "PlanByIndex", Run: runPlanSetting(func(ctx context.Context, qr *recordsdb.Queries) error { return qr.PlanByIndex(ctx) })},
+			{Name: "PlanFreely", Run: runPlanSetting(func(ctx context.Context, qr *recordsdb.Queries) error { return qr.PlanFreely(ctx) })},
 			{Name: "ScanEdge", Run: runScanEdge},
+			{Name: "ScanEdgeOfActor", Run: runScanEdgeOfActor},
+			{Name: "ScanEdgeOfKind", Run: runScanEdgeOfKind},
+			{Name: "ScanEdgeOfTarget", Run: runScanEdgeOfTarget},
 		},
 	}
 }
@@ -286,4 +291,55 @@ func runScanEdge(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune
 		call.ID(&out.Returned, r0.EdgeID)
 	}
 	return out
+}
+
+// edgeOutcome is the outcome of a scan of a stretch: its lowest id, when it held any entry.
+func edgeOutcome(out *call.Outcome, err error, edge uuid.UUID, scanned int32) {
+	out.Err = err
+	if err == nil && scanned > 0 {
+		call.ID(&out.Returned, edge)
+	}
+}
+
+// runScanEdgeOfActor returns the lowest id and the count of a stretch of one actor's entries: of the bound Organization's rows only.
+func runScanEdgeOfActor(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.ScanEdgeOfActorParams{OrgID: v.OrgID(), ActorRef: v.ID(), BeforeID: v.ID(), ScanSize: 100}
+	call.Tune(tune, "ScanEdgeOfActor", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ActorRef)
+	r0, err := qr.ScanEdgeOfActor(ctx, a1)
+	edgeOutcome(&out, err, r0.EdgeID, r0.Scanned)
+	return out
+}
+
+// runScanEdgeOfKind returns the lowest id and the count of a stretch of one kind's entries: of the bound Organization's rows only.
+func runScanEdgeOfKind(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.ScanEdgeOfKindParams{OrgID: v.OrgID(), Topic: v.Text(), BeforeID: v.ID(), ScanSize: 100}
+	call.Tune(tune, "ScanEdgeOfKind", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.Text(&out.Given, a1.Topic)
+	r0, err := qr.ScanEdgeOfKind(ctx, a1)
+	edgeOutcome(&out, err, r0.EdgeID, r0.Scanned)
+	return out
+}
+
+// runScanEdgeOfTarget returns the lowest id and the count of a stretch of one thing's entries: of the bound Organization's rows only.
+func runScanEdgeOfTarget(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.ScanEdgeOfTargetParams{OrgID: v.OrgID(), TargetID: v.ID(), BeforeID: v.ID(), ScanSize: 100}
+	call.Tune(tune, "ScanEdgeOfTarget", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.TargetID)
+	r0, err := qr.ScanEdgeOfTarget(ctx, a1)
+	edgeOutcome(&out, err, r0.EdgeID, r0.Scanned)
+	return out
+}
+
+// runPlanSetting runs a statement that sets the planner of the transaction: it reads no table and returns nothing of anyone.
+func runPlanSetting(run func(ctx context.Context, qr *recordsdb.Queries) error) func(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	return func(ctx context.Context, qr *recordsdb.Queries, _ call.Values, _ call.TuneFunc) call.Outcome {
+		return call.Outcome{Err: run(ctx, qr)}
+	}
 }

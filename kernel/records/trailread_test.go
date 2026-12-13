@@ -467,19 +467,71 @@ func TestTheReadsOfTheTrailReadOnlyTheMonthsOfTheirWindow(t *testing.T) {
 		args        []string
 		want        []string
 	}{
-		{"the default search", "listEntries", []string{orgLit, top, ts(from), ts(until), "51"}, newest},
-		{"one month", "listEntries", []string{orgLit, top, ts(month(2027, 6)), ts(month(2027, 7)), "51"}, june},
-		{"a request, its stretch", "scanEdge", []string{orgLit, top, ts(from), ts(until), "2000"}, newest},
+		{"the default search", "listEntries", []string{orgLit, top, uid(uuid.Nil), ts(from), ts(until), "51"}, newest},
+		{"one month", "listEntries", []string{orgLit, top, uid(uuid.Nil), ts(month(2027, 6)), ts(month(2027, 7)), "51"}, june},
 		{"a request, its entries", "listEntriesOfRequest", []string{orgLit, top, uid(uuid.Nil), ts(month(2027, 6)), ts(month(2027, 7)), lit("req-plan"), "51"}, june},
 		{"an entry by its id", "getEntry", []string{orgLit, uid(inJune), ts(month(2027, 6)), ts(month(2027, 6).Add(48 * time.Hour))}, june},
 		{"its private fields", "getPrivate", []string{orgLit, uid(inJune), ts(month(2027, 6).Add(1500 * time.Minute))}, june},
 	}
 	for _, c := range cases {
-		plan := testlib.ExplainGenericBound(t, w.url, org.String(), dir, c.query, c.args...)
+		plan := testlib.ExplainBound(t, w.url, org.String(), testlib.Generic, dir, "planByIndex", c.query, c.args...)
 		got := monthsOf(t, plan)
 		t.Logf("%-24s months %v, rows %d, discarded %d", c.name, got, plan.Returned, plan.Discarded)
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s read the months %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// pagesOf reads every page of a query to the end and returns the ids in the order read and how many requests it took.
+func pagesOf(t *testing.T, scope tenancy.Scope, q records.Query, most int) ([]uuid.UUID, int) {
+	t.Helper()
+	var got []uuid.UUID
+	for pages := 1; ; pages++ {
+		p := read(t, scope, q)
+		got = append(got, idsOf(p.Rows)...)
+		if p.Next == uuid.Nil {
+			return got, pages
+		}
+		if pages >= most {
+			t.Fatalf("still a next page after %d requests", pages)
+		}
+		if compareIDs(p.Next, q.Before) >= 0 && q.Before != uuid.Nil {
+			t.Fatalf("the next page starts at %v, not below %v", p.Next, q.Before)
+		}
+		q.Before = p.Next
+	}
+}
+
+// A search of one kind in one hour of twenty busy days starts near the hour, not at the newest entry of the kind, and pages to the
+// end within the stated number of requests: one per ScanSize entries of the kind between the hour less a day and the hour plus a
+// day, one per page of what it finds, and one more. Each next page starts below the last.
+func TestANarrowWindowStartsNearItsEntriesAndPagesToTheEndInBoundedRequests(t *testing.T) {
+	w := newWorld(t)
+	start := month(2027, 5)
+	const days = 20
+	var mine []ledgerfix.Entry
+	var want []uuid.UUID
+	from := start.Add(240 * time.Hour)
+	until := from.Add(time.Hour)
+	inMargin := 0
+	for i := range uint32(days * 24 * 60) {
+		at := start.Add(time.Duration(i) * time.Minute)
+		mine = append(mine, ledgerfix.Entry{N: i, TxnAt: at, Kind: "api.busy"})
+		if !at.Before(from) && at.Before(until) {
+			want = append(want, ledgerfix.IDAt(at, i))
+		}
+		if !at.Before(from.Add(-24*time.Hour)) && at.Before(until.Add(24*time.Hour)) {
+			inMargin++
+		}
+	}
+	ledgerfix.Write(t, w.url, w.a.Organization().ID(), mine)
+	slices.Reverse(want)
+	const limit = 50
+	most := (inMargin+records.ScanSize-1)/records.ScanSize + (len(want)+limit-1)/limit + 1
+	got, pages := pagesOf(t, w.a, records.Query{Kind: "api.busy", From: from, Until: until, Limit: limit}, most)
+	t.Logf("%d entries in %d requests (at most %d)", len(got), pages, most)
+	if !slices.Equal(got, want) {
+		t.Errorf("read %d entries, want %d", len(got), len(want))
 	}
 }

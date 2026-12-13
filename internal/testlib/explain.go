@@ -92,7 +92,22 @@ type Plan struct {
 	// IndexConds are the conditions of every scan of an index, as EXPLAIN writes them ("Index Cond"), one per scan node, in the
 	// order the plan walks them: a test can hold every scan to a condition on a column (the Organization's, say).
 	IndexConds []string
+	// Read is the number of rows the scans of tables and indexes produced or threw away, summed over the plan: every row a scan
+	// looked at that a node above could see, whether it kept it or not.
+	Read int64
+	// Sorted is the most rows any one Sort node of the plan was given to sort; zero when nothing is sorted.
+	Sorted int64
 }
+
+// PlanMode is how the probe plans a statement: once for any value (generic), as a prepared statement may, or for the values given
+// (custom), as one run with its values is.
+type PlanMode string
+
+// The modes of a plan.
+const (
+	Generic PlanMode = "generic"
+	Custom  PlanMode = "custom"
+)
 
 // Analyze refreshes the planner's statistics of a table, as the owner of the database of appURL, so a plan test sees the plan
 // the table's real size would give.
@@ -131,7 +146,24 @@ func ExplainGenericBound(t testing.TB, appURL, org, queryDir, constName string, 
 	return explainGeneric(t, appURL, org, GeneratedQuery(t, queryDir, constName), literals)
 }
 
+// ExplainBound is ExplainGenericBound in the mode given (the plan the database makes for the values, or for any value), after the
+// generated statement named setup has run in the same transaction ("" runs none): the statement the code runs before the query
+// to set how its transaction plans, so the probe plans as the code does.
+func ExplainBound(t testing.TB, appURL, org string, mode PlanMode, queryDir, setup, constName string, literals ...string) Plan {
+	t.Helper()
+	statement := GeneratedQuery(t, queryDir, constName)
+	if setup == "" {
+		return explainIn(t, appURL, org, mode, "", statement, literals)
+	}
+	return explainIn(t, appURL, org, mode, GeneratedQuery(t, queryDir, setup), statement, literals)
+}
+
 func explainGeneric(t testing.TB, appURL, org, statement string, literals []string) Plan {
+	t.Helper()
+	return explainIn(t, appURL, org, Generic, "", statement, literals)
+}
+
+func explainIn(t testing.TB, appURL, org string, mode PlanMode, setup, statement string, literals []string) Plan {
 	t.Helper()
 	pool, err := pgxpool.New(t.Context(), appURL)
 	if err != nil {
@@ -147,9 +179,15 @@ func explainGeneric(t testing.TB, appURL, org, statement string, literals []stri
 			t.Errorf("roll back the plan probe: %v", rerr)
 		}
 	}()
-	stmts := []string{explainStatement(t, "generic"), explainStatement(t, "prepare", statement)}
+	if mode != Generic && mode != Custom {
+		t.Fatalf("explain: %q is not a mode of a plan", mode)
+	}
+	stmts := []string{explainStatement(t, string(mode)), explainStatement(t, "prepare", statement)}
 	if org != "" {
 		stmts = append([]string{explainStatement(t, "bind", data.OrgSetting, org)}, stmts...)
+	}
+	if setup != "" {
+		stmts = append([]string{setup}, stmts...)
 	}
 	for _, stmt := range stmts {
 		if _, err = tx.Exec(t.Context(), stmt); err != nil {
@@ -181,6 +219,37 @@ type planNode struct {
 	Plans        []planNode `json:"Plans"`
 }
 
+// scanNodes are the nodes of a plan that read a table or an index.
+var scanNodes = map[string]bool{"Seq Scan": true, "Index Scan": true, "Index Only Scan": true, "Bitmap Heap Scan": true, "Tid Scan": true, "Tid Range Scan": true}
+
+// HoldAnalyze stops autovacuum from analyzing the partitions of a partitioned table of the test's database, so a test can plan
+// against tables the database has no statistics of, for as long as it does not call Analyze itself.
+func HoldAnalyze(t testing.TB, appURL, table string) {
+	t.Helper()
+	parts := strings.Split(table, ".")
+	if len(parts) > 2 || slices.Contains(parts, "") {
+		t.Fatalf("hold analyze: %q is not a table name", table)
+	}
+	pool, err := pgxpool.New(t.Context(), OwnerURL(t, appURL))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	defer pool.Close()
+	rows, err := pool.Query(t.Context(), explainStatement(t, "partitions", pgx.Identifier(parts).Sanitize()))
+	if err != nil {
+		t.Fatalf("the partitions of %s: %v", table, err)
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(names) == 0 {
+		t.Fatalf("the partitions of %s: %d, %v", table, len(names), err)
+	}
+	for _, name := range names {
+		if _, err = pool.Exec(t.Context(), explainStatement(t, "noautovacuum", name)); err != nil {
+			t.Fatalf("hold analyze of %s: %v", name, err)
+		}
+	}
+}
+
 func readPlan(t testing.TB, doc []byte) Plan {
 	t.Helper()
 	var top []struct {
@@ -202,6 +271,14 @@ func readPlan(t testing.TB, doc []byte) Plan {
 			p.SeqScans = append(p.SeqScans, n.Relation)
 		}
 		p.Discarded += int64((n.RemovedByFlt + n.RemovedByRe) * max(n.Loops, 1))
+		if scanNodes[n.NodeType] {
+			p.Read += int64((n.ActualRows + n.RemovedByFlt + n.RemovedByRe) * max(n.Loops, 1))
+		}
+		if n.NodeType == "Sort" {
+			for _, c := range n.Plans {
+				p.Sorted = max(p.Sorted, int64(c.ActualRows*max(c.Loops, 1)))
+			}
+		}
 		for _, c := range n.Plans {
 			walk(c)
 		}

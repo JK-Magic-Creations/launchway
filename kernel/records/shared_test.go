@@ -404,7 +404,7 @@ func TestTheFourReadsUseAnIndexLedByTheOrganizationAndPrunePartitions(t *testing
 	prefix := fmt.Sprintf("record_entries_%04d_%02d_", month.Year(), int(month.Month()))
 	org := w.a.Organization().ID().String()
 	lit := func(s string) string { return "'" + s + "'" }
-	window := []string{lit("ffffffff-ffff-ffff-ffff-ffffffffffff") + "::uuid", lit(month.Format(time.RFC3339)) + "::timestamptz", lit(month.AddDate(0, 1, 0).Format(time.RFC3339)) + "::timestamptz", "50"}
+	window := []string{lit("ffffffff-ffff-ffff-ffff-ffffffffffff") + "::uuid", lit(uuid.Nil.String()) + "::uuid", lit(month.Format(time.RFC3339)) + "::timestamptz", lit(month.AddDate(0, 1, 0).Format(time.RFC3339)) + "::timestamptz", "50"}
 	dir := "kernel/records/internal/recordsdb"
 	cases := []struct {
 		name, query string
@@ -416,7 +416,7 @@ func TestTheFourReadsUseAnIndexLedByTheOrganizationAndPrunePartitions(t *testing
 		{"by kind", "listEntriesOfKind", append([]string{lit(org) + "::uuid", lit(string(tombstoned))}, window...)},
 	}
 	for _, c := range cases {
-		plan := testlib.ExplainGenericBound(t, w.url, org, dir, c.query, c.args...)
+		plan := testlib.ExplainBound(t, w.url, org, testlib.Generic, dir, "planByIndex", c.query, c.args...)
 		t.Logf("%-10s indexes %v, seq scans %v, rows %d, discarded %d", c.name, plan.Indexes, plan.SeqScans, plan.Returned, plan.Discarded)
 		if len(plan.SeqScans) != 0 || len(plan.Indexes) == 0 {
 			t.Errorf("%s: seq scans %v, indexes %v", c.name, plan.SeqScans, plan.Indexes)

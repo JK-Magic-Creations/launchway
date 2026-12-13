@@ -157,14 +157,15 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) error 
 const listEntries = `-- name: ListEntries :many
 SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
-WHERE org_id = $1 AND id < $2::uuid AND txn_at >= $3::timestamptz AND txn_at < $4::timestamptz
+WHERE org_id = $1 AND id < $2::uuid AND id >= $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
 ORDER BY id DESC
-LIMIT $5::int
+LIMIT $6::int
 `
 
 type ListEntriesParams struct {
 	OrgID    uuid.UUID
 	BeforeID uuid.UUID
+	EdgeID   uuid.UUID
 	FromAt   time.Time
 	UntilAt  time.Time
 	PageSize int32
@@ -191,12 +192,14 @@ type ListEntriesRow struct {
 	EntrySum      []byte
 }
 
-// The trail of one Organization, newest first, a page after the last entry seen: the whole trail, by time. The bounds on txn_at
-// let the database leave out the months that cannot hold an answer.
+// The trail of one Organization, newest first: the page of the stretch from just below before_id down to edge_id that ScanEdge
+// found, so a page reads at most scan_size entries of the key whatever the window. The bounds on txn_at let the database leave
+// out the months that cannot hold an answer.
 func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]ListEntriesRow, error) {
 	rows, err := q.db.Query(ctx, listEntries,
 		arg.OrgID,
 		arg.BeforeID,
+		arg.EdgeID,
 		arg.FromAt,
 		arg.UntilAt,
 		arg.PageSize,
@@ -241,15 +244,17 @@ func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]Lis
 const listEntriesOfActor = `-- name: ListEntriesOfActor :many
 SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
-WHERE org_id = $1 AND actor_ref >= $2::uuid AND actor_ref <= $2::uuid AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
+WHERE org_id = $1 AND (actor_ref, id) < ($2::uuid, $3::uuid) AND (actor_ref, id) >= ($2::uuid, $4::uuid)
+  AND txn_at >= $5::timestamptz AND txn_at < $6::timestamptz
 ORDER BY actor_ref DESC, id DESC
-LIMIT $6::int
+LIMIT $7::int
 `
 
 type ListEntriesOfActorParams struct {
 	OrgID    uuid.UUID
 	ActorRef uuid.UUID
 	BeforeID uuid.UUID
+	EdgeID   uuid.UUID
 	FromAt   time.Time
 	UntilAt  time.Time
 	PageSize int32
@@ -276,15 +281,18 @@ type ListEntriesOfActorRow struct {
 	EntrySum      []byte
 }
 
-// One principal's actions, newest first, a page after the last seen.
-// The value is written as a range of one (actor_ref >= and <=) and the order names actor_ref first, so that only the index that starts
-// with (org_id, actor_ref, id) gives the rows in order: any other plan reads every entry of the window and sorts them, which costs
-// more than reading the page from that index whatever the value, so no plan walks the key past entries of other values.
+// One principal's actions, newest first: the page of the stretch from just below before_id down to edge_id that ScanEdgeOfActor found.
+// The value and the bounds on the id are written as two comparisons of rows, (value, id), which the index that starts with
+// (org_id, value, id) starts and stops at, so it reads only the entries of the value between the bounds; nothing in them allows
+// another value. The order names actor_ref first, so that only the index that starts with
+// (org_id, actor_ref, id) gives the rows in order without a sort; the stretch holds at most scan_size entries of the value, so the
+// page reads no more than that, whatever the window.
 func (q *Queries) ListEntriesOfActor(ctx context.Context, arg ListEntriesOfActorParams) ([]ListEntriesOfActorRow, error) {
 	rows, err := q.db.Query(ctx, listEntriesOfActor,
 		arg.OrgID,
 		arg.ActorRef,
 		arg.BeforeID,
+		arg.EdgeID,
 		arg.FromAt,
 		arg.UntilAt,
 		arg.PageSize,
@@ -329,15 +337,17 @@ func (q *Queries) ListEntriesOfActor(ctx context.Context, arg ListEntriesOfActor
 const listEntriesOfKind = `-- name: ListEntriesOfKind :many
 SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
-WHERE org_id = $1 AND topic >= $2::text AND topic <= $2::text AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
+WHERE org_id = $1 AND (topic, id) < ($2::text, $3::uuid) AND (topic, id) >= ($2::text, $4::uuid)
+  AND txn_at >= $5::timestamptz AND txn_at < $6::timestamptz
 ORDER BY topic DESC, id DESC
-LIMIT $6::int
+LIMIT $7::int
 `
 
 type ListEntriesOfKindParams struct {
 	OrgID    uuid.UUID
 	Topic    string
 	BeforeID uuid.UUID
+	EdgeID   uuid.UUID
 	FromAt   time.Time
 	UntilAt  time.Time
 	PageSize int32
@@ -364,15 +374,18 @@ type ListEntriesOfKindRow struct {
 	EntrySum      []byte
 }
 
-// Every entry of one topic, newest first, a page after the last seen.
-// The value is written as a range of one (topic >= and <=) and the order names topic first, so that only the index that starts
-// with (org_id, topic, id) gives the rows in order: any other plan reads every entry of the window and sorts them, which costs
-// more than reading the page from that index whatever the value, so no plan walks the key past entries of other values.
+// Every entry of one topic, newest first: the page of the stretch from just below before_id down to edge_id that ScanEdgeOfKind found.
+// The value and the bounds on the id are written as two comparisons of rows, (value, id), which the index that starts with
+// (org_id, value, id) starts and stops at, so it reads only the entries of the value between the bounds; nothing in them allows
+// another value. The order names topic first, so that only the index that starts with
+// (org_id, topic, id) gives the rows in order without a sort; the stretch holds at most scan_size entries of the value, so the
+// page reads no more than that, whatever the window.
 func (q *Queries) ListEntriesOfKind(ctx context.Context, arg ListEntriesOfKindParams) ([]ListEntriesOfKindRow, error) {
 	rows, err := q.db.Query(ctx, listEntriesOfKind,
 		arg.OrgID,
 		arg.Topic,
 		arg.BeforeID,
+		arg.EdgeID,
 		arg.FromAt,
 		arg.UntilAt,
 		arg.PageSize,
@@ -506,15 +519,17 @@ func (q *Queries) ListEntriesOfRequest(ctx context.Context, arg ListEntriesOfReq
 const listEntriesOfTarget = `-- name: ListEntriesOfTarget :many
 SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
-WHERE org_id = $1 AND target_id >= $2::uuid AND target_id <= $2::uuid AND id < $3::uuid AND txn_at >= $4::timestamptz AND txn_at < $5::timestamptz
+WHERE org_id = $1 AND (target_id, id) < ($2::uuid, $3::uuid) AND (target_id, id) >= ($2::uuid, $4::uuid)
+  AND txn_at >= $5::timestamptz AND txn_at < $6::timestamptz
 ORDER BY target_id DESC, id DESC
-LIMIT $6::int
+LIMIT $7::int
 `
 
 type ListEntriesOfTargetParams struct {
 	OrgID    uuid.UUID
 	TargetID uuid.UUID
 	BeforeID uuid.UUID
+	EdgeID   uuid.UUID
 	FromAt   time.Time
 	UntilAt  time.Time
 	PageSize int32
@@ -541,15 +556,18 @@ type ListEntriesOfTargetRow struct {
 	EntrySum      []byte
 }
 
-// One thing's history: every entry about it, newest first, a page after the last seen.
-// The value is written as a range of one (target_id >= and <=) and the order names target_id first, so that only the index that starts
-// with (org_id, target_id, id) gives the rows in order: any other plan reads every entry of the window and sorts them, which costs
-// more than reading the page from that index whatever the value, so no plan walks the key past entries of other values.
+// One thing's history: every entry about it, newest first: the page of the stretch from just below before_id down to edge_id that ScanEdgeOfTarget found.
+// The value and the bounds on the id are written as two comparisons of rows, (value, id), which the index that starts with
+// (org_id, value, id) starts and stops at, so it reads only the entries of the value between the bounds; nothing in them allows
+// another value. The order names target_id first, so that only the index that starts with
+// (org_id, target_id, id) gives the rows in order without a sort; the stretch holds at most scan_size entries of the value, so the
+// page reads no more than that, whatever the window.
 func (q *Queries) ListEntriesOfTarget(ctx context.Context, arg ListEntriesOfTargetParams) ([]ListEntriesOfTargetRow, error) {
 	rows, err := q.db.Query(ctx, listEntriesOfTarget,
 		arg.OrgID,
 		arg.TargetID,
 		arg.BeforeID,
+		arg.EdgeID,
 		arg.FromAt,
 		arg.UntilAt,
 		arg.PageSize,
@@ -591,21 +609,43 @@ func (q *Queries) ListEntriesOfTarget(ctx context.Context, arg ListEntriesOfTarg
 	return items, nil
 }
 
+const planByIndex = `-- name: PlanByIndex :exec
+SELECT set_config('enable_seqscan', 'off', true), set_config('enable_bitmapscan', 'off', true), set_config('enable_sort', 'off', true)
+`
+
+// Holds the planner of this transaction to the indexes for the reads of the trail that follow: a scan of a whole table, a scan by
+// bitmap and a sort are turned off, so the only plan left for a stretch or a page is the walk of the index its order names, which
+// starts and stops at its bounds. Without it the planner may choose, for a common value with fresh statistics, to read every entry
+// of the months and sort them. It lasts to the end of the transaction or to PlanFreely.
+func (q *Queries) PlanByIndex(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, planByIndex)
+	return err
+}
+
+const planFreely = `-- name: PlanFreely :exec
+SELECT set_config('enable_seqscan', 'on', true), set_config('enable_bitmapscan', 'on', true), set_config('enable_sort', 'on', true)
+`
+
+// Gives the planner of this transaction back its choices after the reads of the trail.
+func (q *Queries) PlanFreely(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, planFreely)
+	return err
+}
+
 const scanEdge = `-- name: ScanEdge :one
 SELECT coalesce((array_agg(s.id ORDER BY s.id))[1], '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS edge_id, count(*)::int AS scanned
 FROM (
     SELECT e.id FROM kernel.record_entries e
-    WHERE e.org_id = $1 AND e.id < $2::uuid AND e.txn_at >= $3::timestamptz AND e.txn_at < $4::timestamptz
+    WHERE e.org_id = $1 AND e.id < $2::uuid AND e.id >= $3::uuid
     ORDER BY e.id DESC
-    LIMIT $5::int
+    LIMIT $4::int
 ) s
 `
 
 type ScanEdgeParams struct {
 	OrgID    uuid.UUID
 	BeforeID uuid.UUID
-	FromAt   time.Time
-	UntilAt  time.Time
+	LowID    uuid.UUID
 	ScanSize int32
 }
 
@@ -614,17 +654,140 @@ type ScanEdgeRow struct {
 	Scanned int32
 }
 
-// How far down the trail one page of a filter that no index leads with may look: the lowest id of the next scan_size entries below
-// before_id in the window, and how many there are (fewer than scan_size means the window ends there). It reads the key only.
+// How far down the key one page may look: the lowest id of the next scan_size entries below before_id and from low_id up, and how
+// many there are (fewer than scan_size means the stretch reaches low_id). It reads the key only, with no condition on anything
+// else, so no entry is read and then thrown away; the bounds on the id come from the window, which the page applies.
 func (q *Queries) ScanEdge(ctx context.Context, arg ScanEdgeParams) (ScanEdgeRow, error) {
 	row := q.db.QueryRow(ctx, scanEdge,
 		arg.OrgID,
 		arg.BeforeID,
-		arg.FromAt,
-		arg.UntilAt,
+		arg.LowID,
 		arg.ScanSize,
 	)
 	var i ScanEdgeRow
+	err := row.Scan(&i.EdgeID, &i.Scanned)
+	return i, err
+}
+
+const scanEdgeOfActor = `-- name: ScanEdgeOfActor :one
+SELECT coalesce((array_agg(s.id ORDER BY s.id))[1], '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS edge_id, count(*)::int AS scanned
+FROM (
+    SELECT e.id FROM kernel.record_entries e
+    WHERE e.org_id = $1 AND (e.actor_ref, e.id) < ($2::uuid, $3::uuid) AND (e.actor_ref, e.id) >= ($2::uuid, $4::uuid)
+    ORDER BY e.actor_ref DESC, e.id DESC
+    LIMIT $5::int
+) s
+`
+
+type ScanEdgeOfActorParams struct {
+	OrgID    uuid.UUID
+	ActorRef uuid.UUID
+	BeforeID uuid.UUID
+	LowID    uuid.UUID
+	ScanSize int32
+}
+
+type ScanEdgeOfActorRow struct {
+	EdgeID  uuid.UUID
+	Scanned int32
+}
+
+// How far down the index of actor_ref one page may look: the lowest id of the next scan_size entries of the value below before_id
+// and from low_id up, and how many there are (fewer than scan_size means the stretch reaches low_id). The two comparisons of rows
+// are where that index starts and stops, so it reads only entries of the value between the bounds, and no condition on anything
+// else, so no entry is read and then thrown away. The bounds on the
+// id come from the window (see records.idBounds); the window itself is applied by the page.
+func (q *Queries) ScanEdgeOfActor(ctx context.Context, arg ScanEdgeOfActorParams) (ScanEdgeOfActorRow, error) {
+	row := q.db.QueryRow(ctx, scanEdgeOfActor,
+		arg.OrgID,
+		arg.ActorRef,
+		arg.BeforeID,
+		arg.LowID,
+		arg.ScanSize,
+	)
+	var i ScanEdgeOfActorRow
+	err := row.Scan(&i.EdgeID, &i.Scanned)
+	return i, err
+}
+
+const scanEdgeOfKind = `-- name: ScanEdgeOfKind :one
+SELECT coalesce((array_agg(s.id ORDER BY s.id))[1], '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS edge_id, count(*)::int AS scanned
+FROM (
+    SELECT e.id FROM kernel.record_entries e
+    WHERE e.org_id = $1 AND (e.topic, e.id) < ($2::text, $3::uuid) AND (e.topic, e.id) >= ($2::text, $4::uuid)
+    ORDER BY e.topic DESC, e.id DESC
+    LIMIT $5::int
+) s
+`
+
+type ScanEdgeOfKindParams struct {
+	OrgID    uuid.UUID
+	Topic    string
+	BeforeID uuid.UUID
+	LowID    uuid.UUID
+	ScanSize int32
+}
+
+type ScanEdgeOfKindRow struct {
+	EdgeID  uuid.UUID
+	Scanned int32
+}
+
+// How far down the index of topic one page may look: the lowest id of the next scan_size entries of the value below before_id
+// and from low_id up, and how many there are (fewer than scan_size means the stretch reaches low_id). The two comparisons of rows
+// are where that index starts and stops, so it reads only entries of the value between the bounds, and no condition on anything
+// else, so no entry is read and then thrown away. The bounds on the
+// id come from the window (see records.idBounds); the window itself is applied by the page.
+func (q *Queries) ScanEdgeOfKind(ctx context.Context, arg ScanEdgeOfKindParams) (ScanEdgeOfKindRow, error) {
+	row := q.db.QueryRow(ctx, scanEdgeOfKind,
+		arg.OrgID,
+		arg.Topic,
+		arg.BeforeID,
+		arg.LowID,
+		arg.ScanSize,
+	)
+	var i ScanEdgeOfKindRow
+	err := row.Scan(&i.EdgeID, &i.Scanned)
+	return i, err
+}
+
+const scanEdgeOfTarget = `-- name: ScanEdgeOfTarget :one
+SELECT coalesce((array_agg(s.id ORDER BY s.id))[1], '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS edge_id, count(*)::int AS scanned
+FROM (
+    SELECT e.id FROM kernel.record_entries e
+    WHERE e.org_id = $1 AND (e.target_id, e.id) < ($2::uuid, $3::uuid) AND (e.target_id, e.id) >= ($2::uuid, $4::uuid)
+    ORDER BY e.target_id DESC, e.id DESC
+    LIMIT $5::int
+) s
+`
+
+type ScanEdgeOfTargetParams struct {
+	OrgID    uuid.UUID
+	TargetID uuid.UUID
+	BeforeID uuid.UUID
+	LowID    uuid.UUID
+	ScanSize int32
+}
+
+type ScanEdgeOfTargetRow struct {
+	EdgeID  uuid.UUID
+	Scanned int32
+}
+
+// How far down the index of target_id one page may look: the lowest id of the next scan_size entries of the value below before_id
+// and from low_id up, and how many there are (fewer than scan_size means the stretch reaches low_id). The two comparisons of rows
+// are where that index starts and stops, so it reads only entries of the value between the bounds, and no condition on anything
+// else, so no entry is read and then thrown away. The bounds on the
+// id come from the window (see records.idBounds); the window itself is applied by the page.
+func (q *Queries) ScanEdgeOfTarget(ctx context.Context, arg ScanEdgeOfTargetParams) (ScanEdgeOfTargetRow, error) {
+	row := q.db.QueryRow(ctx, scanEdgeOfTarget,
+		arg.OrgID,
+		arg.TargetID,
+		arg.BeforeID,
+		arg.LowID,
+		arg.ScanSize,
+	)
+	var i ScanEdgeOfTargetRow
 	err := row.Scan(&i.EdgeID, &i.Scanned)
 	return i, err
 }
