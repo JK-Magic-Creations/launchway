@@ -242,7 +242,7 @@ type ListMarksRow struct {
 
 // Every trigger that runs a function of the mark of a write or of the check at commit (kernel.unit_written, kernel.unit_commit) or
 // carries the name of one, with its whole definition as the database prints it and whether it fires, so the set of a table can be
-// compared with the triggers kernel.wall makes, to the letter.
+// compared with the triggers kernel.wall makes (data.WallTriggers).
 func (q *Queries) ListMarks(ctx context.Context) ([]ListMarksRow, error) {
 	rows, err := q.db.Query(ctx, listMarks)
 	if err != nil {

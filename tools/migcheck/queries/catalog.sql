@@ -118,7 +118,7 @@ ORDER BY 1, 2, 3;
 -- name: ListMarks :many
 -- Every trigger that runs a function of the mark of a write or of the check at commit (kernel.unit_written, kernel.unit_commit) or
 -- carries the name of one, with its whole definition as the database prints it and whether it fires, so the set of a table can be
--- compared with the triggers kernel.wall makes, to the letter.
+-- compared with the triggers kernel.wall makes (data.WallTriggers).
 SELECT g.tgrelid::bigint AS table_oid, g.tgname::text AS trigger_name, pg_catalog.pg_get_triggerdef(g.oid)::text AS definition,
        (g.tgenabled = 'O')::boolean AS fires
 FROM pg_catalog.pg_trigger g
