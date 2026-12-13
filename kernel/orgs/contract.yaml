@@ -1,0 +1,492 @@
+tags:
+  - name: organizations
+    description: "What an operator does to the Organizations of the installation: create, list, read, suspend, resume and delete them. An operator never sees an Organization's name, members or content."
+x-launchway-permissions:
+  organization.read:
+    description: "Lets an operator list the Organizations of the installation and read the id, slug, state and times of one."
+    held: installation
+  organization.manage:
+    description: "Lets an operator create, suspend, resume and delete Organizations, and issue a first Owner's invitation again."
+    held: installation
+x-launchway-errors:
+  deletion_refused:
+    status: 409
+    title: "The deletion was refused"
+    description: >-
+      A part that keeps something of the Organization refused its deletion now; the detail says which and why. Nothing changed.
+  has_members:
+    status: 409
+    title: "The Organization has members"
+    description: >-
+      A first Owner's invitation is issued only while the Organization has no member.
+paths:
+  /v1/operator/organizations:
+    get:
+      operationId: listOrganizations
+      summary: List the Organizations
+      description: "Returns a page of the Organizations of the installation, in the order they were made, with a cursor for the next page. A state keeps only the Organizations in it."
+      tags: [organizations]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: organization.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [forbidden]
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: "The next of the previous page. Leave it out for the first page."
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+        - name: state
+          in: query
+          required: false
+          description: "Only the Organizations in this state."
+          schema:
+            type: string
+            enum: [active, suspended, deleting, deleted]
+        - name: limit
+          in: query
+          required: false
+          description: "The most Organizations a page holds."
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: "A page of Organizations."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    slug: acme
+                    state: active
+                    created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createOrganization
+      summary: Create an Organization
+      description: "Creates an Organization with its slug, its display name and its keys, and returns the link of its first Owner's invitation, once: it is never kept and cannot be shown again (issue another instead). The key makes a retry safe for a day: the same key and slug return the same Organization and a new link (the earlier one stops working). It needs a passkey assertion of the last five minutes."
+      tags: [organizations]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: organization.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [forbidden, conflict, already_exists, step_up_required]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewOrganization"
+            example:
+              slug: acme
+              name: Acme
+              key: 7f3c2a90-create-acme
+      responses:
+        "201":
+          description: "The Organization was created."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedOrganization"
+              example:
+                organization:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                  slug: acme
+                  state: active
+                  created_at: "2026-01-02T03:04:05Z"
+                invitation:
+                  link: "https://launchway.example.com/join#lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw"
+                  expires_at: "2026-01-05T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/operator/organizations/{id}:
+    get:
+      operationId: getOrganization
+      summary: Read an Organization
+      description: "Returns the id, slug, state and time of creation of an Organization, in any state."
+      tags: [organizations]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: organization.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [forbidden, not_found]
+      parameters:
+        - $ref: "#/components/parameters/OrganizationID"
+      responses:
+        "200":
+          description: "The Organization."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationInfo"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                slug: acme
+                state: active
+                created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/operator/organizations/{id}/suspend:
+    post:
+      operationId: suspendOrganization
+      summary: Suspend an Organization
+      description: "Suspends an Organization for a reason of the list: it can be read and not changed, and its members can still sign in and out. The Organization's ledger says so. It needs a passkey assertion of the last five minutes."
+      tags: [organizations]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: organization.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/OrganizationID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StepReason"
+            example:
+              reason: billing
+      responses:
+        "200":
+          description: "The Organization is suspended."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationInfo"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                slug: acme
+                state: suspended
+                created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/operator/organizations/{id}/resume:
+    post:
+      operationId: resumeOrganization
+      summary: Resume an Organization
+      description: "Makes a suspended Organization active again, for a reason of the list. The Organization's ledger says so. It needs a passkey assertion of the last five minutes."
+      tags: [organizations]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: organization.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/OrganizationID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StepReason"
+            example:
+              reason: resolved
+      responses:
+        "200":
+          description: "The Organization is active."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationInfo"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                slug: acme
+                state: active
+                created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/operator/organizations/{id}/deletion:
+    post:
+      operationId: beginOrganizationDeletion
+      summary: Begin deleting an Organization
+      description: "Begins the deletion of an Organization: it stops being served at once, every session of its members ends, and the sweep then destroys its keys and removes what it kept. A part that refuses is answered deletion_refused and nothing changes. There is no undo. It needs a passkey assertion of the last five minutes."
+      tags: [organizations]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: organization.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [forbidden, not_found, conflict, deletion_refused, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/OrganizationID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeletionRequest"
+            example:
+              slug: acme
+      responses:
+        "202":
+          description: "The deletion began."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletionStatus"
+              example:
+                organization:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                  slug: acme
+                  state: deleting
+                  created_at: "2026-01-02T03:04:05Z"
+                done: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      operationId: getOrganizationDeletion
+      summary: Follow the deletion of an Organization
+      description: "Says whether the deletion of an Organization is done. An Organization whose deletion has not begun is a conflict."
+      tags: [organizations]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: organization.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [forbidden, not_found, conflict]
+      parameters:
+        - $ref: "#/components/parameters/OrganizationID"
+      responses:
+        "200":
+          description: "How far the deletion is."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletionStatus"
+              example:
+                organization:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                  slug: acme
+                  state: deleted
+                  created_at: "2026-01-02T03:04:05Z"
+                done: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/operator/organizations/{id}/invitation:
+    post:
+      operationId: reissueOwnerInvitation
+      summary: Issue the first Owner's invitation again
+      description: "Voids the first Owner's invitation and issues a new one, while the Organization has no member, and returns its link once. The Organization's ledger says so. It needs a passkey assertion of the last five minutes."
+      tags: [organizations]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: organization.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [forbidden, not_found, has_members, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/OrganizationID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrgEmpty"
+            example: {}
+      responses:
+        "201":
+          description: "The invitation was issued."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationLink"
+              example:
+                link: "https://launchway.example.com/join#lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw"
+                expires_at: "2026-01-05T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+components:
+  parameters:
+    OrganizationID:
+      name: id
+      in: path
+      required: true
+      description: "The id of an Organization."
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    OrgEmpty:
+      type: object
+      description: "No fields."
+      additionalProperties: false
+    NewOrganization:
+      type: object
+      description: "An Organization to create."
+      additionalProperties: false
+      required: [slug, name, key]
+      properties:
+        slug:
+          type: string
+          description: "Its slug: lower-case words joined by dashes, never changed."
+          pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+          maxLength: 40
+        name:
+          type: string
+          description: "Its display name, sealed under its own key: 1 to 100 characters."
+          minLength: 1
+          maxLength: 400
+        key:
+          type: string
+          description: "The idempotency key of the create: a retry with the same key returns the same Organization."
+          pattern: "^[A-Za-z0-9_.-]{8,80}$"
+          maxLength: 80
+    OrganizationInfo:
+      type: object
+      description: "An Organization as an operator sees it."
+      additionalProperties: false
+      required: [id, slug, state, created_at]
+      properties:
+        id: {type: string, format: uuid, description: "Its id."}
+        slug: {type: string, description: "Its slug.", maxLength: 40}
+        state: {type: string, description: "Its state.", enum: [active, suspended, deleting, deleted]}
+        created_at: {type: string, format: date-time, description: "When it was created."}
+    OrganizationPage:
+      type: object
+      description: "A page of Organizations."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "The Organizations, in the order they were made."
+          maxItems: 100
+          items: {$ref: "#/components/schemas/OrganizationInfo"}
+        next:
+          type: string
+          description: "The after of the next page; left out on the last."
+          format: uuid
+          maxLength: 36
+    InvitationLink:
+      type: object
+      description: "A first Owner's invitation: give the link to the person who will be the Owner, by a way only they read. The answer of a creation leaves it out on a retry once the Organization has a member."
+      additionalProperties: false
+      required: [link, expires_at]
+      properties:
+        link: {type: string, description: "The link, shown once.", maxLength: 400}
+        expires_at: {type: string, format: date-time, description: "When it stops working."}
+    CreatedOrganization:
+      type: object
+      description: "An Organization that was created, and its first Owner's invitation."
+      additionalProperties: false
+      required: [organization]
+      properties:
+        organization: {$ref: "#/components/schemas/OrganizationInfo"}
+        invitation: {$ref: "#/components/schemas/InvitationLink"}
+    StepReason:
+      type: object
+      description: "Why an Organization is suspended or resumed."
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, description: "The reason, from a closed list.", enum: [billing, abuse, security, legal, owner_request, maintenance, resolved]}
+    DeletionRequest:
+      type: object
+      description: "The slug of the Organization to delete, typed again so a wrong id deletes nothing."
+      additionalProperties: false
+      required: [slug]
+      properties:
+        slug:
+          type: string
+          description: "The slug of the Organization the path names."
+          maxLength: 40
+    DeletionStatus:
+      type: object
+      description: "How far the deletion of an Organization is."
+      additionalProperties: false
+      required: [organization, done]
+      properties:
+        organization: {$ref: "#/components/schemas/OrganizationInfo"}
+        done: {type: boolean, description: "Whether the Organization is deleted."}

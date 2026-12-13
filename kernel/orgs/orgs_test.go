@@ -1,0 +1,257 @@
+package orgs_test
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/orgs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/profile"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+)
+
+const origin = "https://launchway.test"
+
+// refuser is a participant of deletions that refuses while it is told to.
+type refuser struct{ on atomic.Bool }
+
+func (*refuser) Name() string { return "holder" }
+
+func (r *refuser) Refuse(context.Context, tenancy.Scope) error {
+	if r.on.Load() {
+		return tenancy.Refused(errors.New("a hold is in place"))
+	}
+	return nil
+}
+
+func (*refuser) Erase(context.Context, *tenancy.Erasure) (bool, error) { return true, nil }
+
+// people stands for the identity part: it issues an invitation until it is told the Organization has a member, and counts the
+// Organizations it was told are being deleted.
+type people struct {
+	recorder *records.Recorder
+	member   atomic.Bool
+	issued   atomic.Int32
+	gone     atomic.Int32
+}
+
+func (p *people) IssueFirstOwnerInvitation(_ context.Context, org uuid.UUID) (access.Invitation, error) {
+	if p.member.Load() {
+		return access.Invitation{}, access.ErrHasMembers
+	}
+	n := p.issued.Add(1)
+	return access.Invitation{Link: "lwi_" + org.String() + "-" + strconv.Itoa(int(n))}, nil
+}
+
+func (p *people) OrganizationGone(context.Context, uuid.UUID) error {
+	p.gone.Add(1)
+	return nil
+}
+
+type world struct {
+	t       *testing.T
+	cell    *admin.Cell
+	svc     *orgs.Service
+	ids     *people
+	holder  *refuser
+	ctx     context.Context
+	catalog tenancy.Scope
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	clk := clock.NewFake(time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC))
+	holder := &refuser{}
+	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{holder}, Erase: true})
+	keys := crypttest.NewWith(t, crypttest.Ring(t), clk, func(c *crypt.Config) { c.Directory = keystore.NewDirectory() })
+	reg := entry.NewRegistry()
+	if err := errors.Join(access.DeclareKinds(reg), orgs.DeclareKinds(reg)); err != nil {
+		t.Fatal(err)
+	}
+	catalog := wall.NewOrganization(t, cell, "catalog")
+	rec, err := records.New(t.Context(), reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
+		return tenancy.InOrg(ctx, catalog, tenancy.Options{ReadOnly: true}, fn)
+	}, entry.WithClock(clk))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := &people{recorder: rec}
+	profiles, err := profile.New(keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := orgs.New(orgs.Config{Cell: cell, Keys: keys, Profiles: profiles, Access: ids, Recorder: rec, Origin: origin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := actortest.Operator(t.Context(), uuid.New(), uuid.New())
+	return &world{t: t, cell: cell, svc: svc, ids: ids, holder: holder, ctx: ctx, catalog: catalog}
+}
+
+// kinds counts the kinds of the committed entries of an Organization's ledger.
+func (w *world) kinds(org tenancy.Organization) map[entry.Kind]int {
+	w.t.Helper()
+	scope := admin.OrgScope(org)
+	out := map[entry.Kind]int{}
+	err := tenancy.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		rows, err := records.List(ctx, tx, scope, records.Query{Limit: records.MaxPageSize})
+		for _, r := range rows {
+			out[r.Kind]++
+		}
+		return err
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return out
+}
+
+// trailKinds counts the kinds of the installation's trail that are about the Organization, in an operator's name.
+func (w *world) trailKinds(org uuid.UUID) map[string]int {
+	w.t.Helper()
+	all, err := w.cell.Trail(w.t.Context(), uuid.Nil, 1000)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	out := map[string]int{}
+	for _, e := range all {
+		if e.SubjectOrg == org && e.ActorKind == string(entry.ActorOperator) {
+			out[e.Kind]++
+		}
+	}
+	return out
+}
+
+// An operator creates an Organization with its keys, its name and its first Owner's invitation, recorded in the trail and in the
+// Organization's ledger; a retry with the key returns the same Organization and a new link, and the key cannot make another.
+func TestAnOperatorCreatesAnOrganizationOnceWithItsInvitation(t *testing.T) {
+	w := newWorld(t)
+	first, err := w.svc.Create(w.ctx, uuid.New(), "acme", "Acme", "create-acme-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := w.svc.Link(first.Invitation)
+	if !strings.HasPrefix(link, origin+"/join#lwi_") {
+		t.Errorf("the link: %s", link)
+	}
+	by := uuid.New()
+	one, err := w.svc.Create(w.ctx, by, "beta", "Beta", "create-beta-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := w.svc.Create(w.ctx, by, "beta", "Beta", "create-beta-1")
+	if err != nil || again.Organization.ID() != one.Organization.ID() || again.Invitation.Link == one.Invitation.Link {
+		t.Errorf("a retry: %v, same Organization %v", err, again.Organization.ID() == one.Organization.ID())
+	}
+	if _, err = w.svc.Create(w.ctx, by, "gamma", "Gamma", "create-beta-1"); !errors.Is(err, tenancy.ErrConflict) {
+		t.Errorf("the key for another slug: %v", err)
+	}
+	kinds := w.kinds(one.Organization)
+	if kinds[orgs.KindCreated] != 2 || w.ids.issued.Load() != 3 {
+		t.Errorf("the ledger: %v, %d invitations", kinds, w.ids.issued.Load())
+	}
+	if n := len(w.trailKinds(first.Organization.ID())); n == 0 {
+		t.Error("the trail does not name the operator's creation")
+	}
+}
+
+// A suspension or a resumption takes a reason from the closed list, refuses any other before anything changes, and tells the
+// Organization in its ledger.
+func TestASuspensionTakesAReasonFromTheListAndTellsTheOrganization(t *testing.T) {
+	w := newWorld(t)
+	c, err := w.svc.Create(w.ctx, uuid.New(), "acme", "Acme", "create-acme-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := c.Organization.ID()
+	if _, err = w.svc.Suspend(w.ctx, id, "because"); !errors.Is(err, orgs.ErrReason) {
+		t.Errorf("a reason off the list: %v", err)
+	}
+	if o, gerr := w.svc.Get(w.ctx, id); gerr != nil || o.State() != tenancy.Active {
+		t.Errorf("after a refused suspension: %s %v", o.State(), gerr)
+	}
+	if o, serr := w.svc.Suspend(w.ctx, id, "billing"); serr != nil || o.State() != tenancy.Suspended {
+		t.Fatalf("suspend: %v", serr)
+	}
+	if o, rerr := w.svc.Resume(w.ctx, id, "resolved"); rerr != nil || o.State() != tenancy.Active {
+		t.Fatalf("resume: %v", rerr)
+	}
+	kinds := w.kinds(c.Organization)
+	if kinds[orgs.KindSuspended] != 1 || kinds[orgs.KindResumed] != 1 {
+		t.Errorf("the ledger: %v", kinds)
+	}
+}
+
+// A deletion a participant refuses changes nothing and says it was refused; one that begins ends the members' sessions, and its
+// status says when it is done.
+func TestADeletionIsRefusedWhileAParticipantRefusesAndFollowedToItsEnd(t *testing.T) {
+	w := newWorld(t)
+	c, err := w.svc.Create(w.ctx, uuid.New(), "acme", "Acme", "create-acme-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := c.Organization.ID()
+	if _, err = w.svc.DeletionStatus(w.ctx, id); !errors.Is(err, tenancy.ErrInvalidState) {
+		t.Errorf("the status of a deletion that has not begun: %v", err)
+	}
+	w.holder.on.Store(true)
+	if _, err = w.svc.BeginDeletion(w.ctx, id); !errors.Is(err, tenancy.ErrDeletionRefused) {
+		t.Fatalf("a refused deletion: %v", err)
+	}
+	if o, gerr := w.svc.Get(w.ctx, id); gerr != nil || o.State() != tenancy.Active {
+		t.Errorf("after a refused deletion: %s %v", o.State(), gerr)
+	}
+	w.holder.on.Store(false)
+	if w.ids.gone.Load() != 0 {
+		t.Error("the members' sessions were stopped for a refused deletion")
+	}
+	if _, err = w.svc.BeginDeletion(w.ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if w.ids.gone.Load() != 1 {
+		t.Error("the members' sessions go on once the deletion has begun")
+	}
+	if d, derr := w.svc.DeletionStatus(w.ctx, id); derr != nil || d.Done {
+		t.Errorf("while deleting: %+v %v", d, derr)
+	}
+	for done := false; !done; {
+		if done, err = wall.SweepBatches(t.Context(), w.cell, id, 100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d, derr := w.svc.DeletionStatus(w.ctx, id); derr != nil || !d.Done {
+		t.Errorf("once deleted: %+v %v", d, derr)
+	}
+}
+
+// The first Owner's invitation is issued again only while the Organization has no member.
+func TestTheFirstOwnersInvitationIsIssuedAgainOnlyWithoutMembers(t *testing.T) {
+	w := newWorld(t)
+	c, err := w.svc.Create(w.ctx, uuid.New(), "acme", "Acme", "create-acme-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = w.svc.ReissueInvitation(w.ctx, c.Organization.ID()); err != nil {
+		t.Errorf("with no member: %v", err)
+	}
+	w.ids.member.Store(true)
+	if _, err = w.svc.ReissueInvitation(w.ctx, c.Organization.ID()); !errors.Is(err, access.ErrHasMembers) {
+		t.Errorf("with a member: %v", err)
+	}
+}
