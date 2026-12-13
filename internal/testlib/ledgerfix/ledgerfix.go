@@ -14,7 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/organizationsfix"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix/ledgerfixdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
@@ -62,7 +62,7 @@ func Write(t testing.TB, appURL string, org uuid.UUID, entries []Entry, private 
 	t.Helper()
 	ids := make([]uuid.UUID, 0, len(entries))
 	testlib.AsOwner(t, appURL, func(ctx context.Context, tx data.DBTX) error {
-		q := organizationsfix.New(tx)
+		q := ledgerfixdb.New(tx)
 		if err := q.BindOrganization(ctx, org.String()); err != nil {
 			return err
 		}
@@ -85,7 +85,7 @@ func Write(t testing.TB, appURL string, org uuid.UUID, entries []Entry, private 
 			if err != nil {
 				return fmt.Errorf("the private fields: %w", err)
 			}
-			if err := q.InsertPrivateAt(ctx, organizationsfix.InsertPrivateAtParams{OrgID: org, ID: p.ID, TxnAt: p.TxnAt, SubjectRef: subject, FieldsSealed: sealed}); err != nil {
+			if err := q.InsertPrivateAt(ctx, ledgerfixdb.InsertPrivateAtParams{OrgID: org, ID: p.ID, TxnAt: p.TxnAt, SubjectRef: subject, FieldsSealed: sealed}); err != nil {
 				return fmt.Errorf("the private fields: %w", err)
 			}
 		}
@@ -94,7 +94,7 @@ func Write(t testing.TB, appURL string, org uuid.UUID, entries []Entry, private 
 	return ids
 }
 
-func insertParams(org, id uuid.UUID, e Entry) organizationsfix.InsertEntryAtParams {
+func insertParams(org, id uuid.UUID, e Entry) ledgerfixdb.InsertEntryAtParams {
 	kind := e.Kind
 	if kind == "" {
 		kind = "api.call"
@@ -110,7 +110,7 @@ func insertParams(org, id uuid.UUID, e Entry) organizationsfix.InsertEntryAtPara
 	if target == uuid.Nil {
 		target = org
 	}
-	p := organizationsfix.InsertEntryAtParams{
+	p := ledgerfixdb.InsertEntryAtParams{
 		OrgID: org, ID: id, TxnAt: e.TxnAt, HappenedAt: e.TxnAt, Topic: kind, ActorKind: "person", ActorRef: &actor, Via: "session",
 		TargetTopic: "organization", TargetID: target, Facts: facts, PrivateCommit: e.PrivateCommit, EntrySum: sum(id),
 	}
@@ -134,11 +134,11 @@ func WriteCell(t testing.TB, appURL string, entries []CellEntry) []uuid.UUID {
 	t.Helper()
 	ids := make([]uuid.UUID, 0, len(entries))
 	testlib.AsOwner(t, appURL, func(ctx context.Context, tx data.DBTX) error {
-		q := organizationsfix.New(tx)
+		q := ledgerfixdb.New(tx)
 		for _, e := range entries {
 			id := IDAt(e.TxnAt, e.N)
 			ids = append(ids, id)
-			p := organizationsfix.InsertCellEntryAtParams{
+			p := ledgerfixdb.InsertCellEntryAtParams{
 				ID: id, TxnAt: e.TxnAt, HappenedAt: e.TxnAt, Cell: "c1", Topic: e.Kind, ActorKind: "system", Facts: []byte("{}"), EntrySum: sum(id),
 			}
 			if e.Operator != uuid.Nil {
