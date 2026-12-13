@@ -144,11 +144,14 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         "403":
           $ref: '#/components/responses/Forbidden'
+        "409":
+          $ref: '#/components/responses/Conflict'
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
         - forbidden
+        - conflict
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-scope: global
@@ -312,7 +315,7 @@ paths:
         - access
       operationId: finishOperatorSetup
       summary: Finish registering a passkey and sign in
-      description: Verifies the registration the browser made for the ceremony its cookie names, stores the passkey, uses the code, and starts a session; with a recovery code every other session of the operator ends. The ceremony is used whatever the outcome.
+      description: Verifies the registration the browser made for the ceremony its cookie names, stores the passkey, uses the code, and starts a session; with a recovery code every session and every other passkey of the operator ends. A credential registered already is a conflict. The ceremony is used whatever the outcome.
       parameters:
         - $ref: '#/components/parameters/CeremonyCookie'
         - $ref: '#/components/parameters/SessionCookie'
@@ -337,6 +340,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         "401":
           $ref: '#/components/responses/Unauthenticated'
+        "409":
+          $ref: '#/components/responses/Conflict'
         "429":
           $ref: '#/components/responses/RateLimited'
       x-launchway-auth: none
@@ -345,6 +350,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes:
         - rate_limited
+        - conflict
       x-launchway-idempotency: none
       x-launchway-scope: global
       x-launchway-sets-cookies:

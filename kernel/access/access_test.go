@@ -203,13 +203,13 @@ func TestAHostCodeHasOneSpelling(t *testing.T) {
 }
 
 // The recovery code is the only way to a new passkey once an operator exists: it is issued for an operator with a reason, which
-// the trail keeps; its use registers a passkey and ends every other session of the operator.
+// the trail keeps; its use registers a passkey, ends every session of the operator and removes the passkeys it replaces.
 func TestARecoveryCodeRegistersAPasskeyAndEndsTheOperatorsSessions(t *testing.T) {
 	w := newWorld(t)
 	s := w.server()
 	a := webauthntest.New(origin, "launchway.test")
 	old := newBrowser("192.0.2.30")
-	s.setup(old, a)
+	lost := s.setup(old, a)
 	_, me := s.me(old)
 	if _, err := s.svc.IssueRecoveryCode(t.Context(), uuid.New(), "lost"); !errors.Is(err, access.ErrNoOperator) {
 		t.Errorf("a recovery code for nobody: %v", err)
@@ -232,6 +232,13 @@ func TestARecoveryCodeRegistersAPasskeyAndEndsTheOperatorsSessions(t *testing.T)
 	}
 	if p == nil {
 		t.Fatal("no passkey")
+	}
+	// The passkey the recovery replaced, lost or stolen, signs in no more.
+	if got := s.signIn(newBrowser("192.0.2.32"), a, lost); got.status != 401 {
+		t.Errorf("the replaced passkey after a recovery: %d", got.status)
+	}
+	if n := w.kinds()[access.KindPasskeyRemoved]; n != 1 {
+		t.Errorf("passkeys removed by the recovery in the trail: %d", n)
 	}
 	var reason bool
 	for _, e := range w.trail() {
@@ -334,22 +341,20 @@ func TestASignInNeedsUserVerificationTheOriginAndAGrowingCounter(t *testing.T) {
 		t.Errorf("a counter that went back: %d", got.status)
 	}
 
-	// The same credential id again is refused, by a recovery's registration as by any.
+	// The same credential id again is a conflict.
 	signedIn := newBrowser("192.0.2.55")
 	p.SetCount(1000)
 	if got := s.signIn(signedIn, a, p); got.status != 204 {
 		t.Fatalf("a sign-in with a counter that grew: %d %s", got.status, got.body)
 	}
-	_, me := s.me(signedIn)
-	code, err := s.svc.IssueRecoveryCode(t.Context(), me.Operator, "test")
-	if err != nil {
-		t.Fatal(err)
+	start := s.do(signedIn, "POST", "/v1/access/passkeys/start", map[string]any{})
+	var sc access.StartedCreation
+	if err := json.Unmarshal(start.body, &sc); err != nil || start.status != 200 {
+		t.Fatalf("%d %s", start.status, start.body)
 	}
-	b := newBrowser("192.0.2.56")
-	start := s.do(b, "POST", "/v1/access/setup/start", map[string]string{"code": code})
-	challenge, _ := creation(t, start)
-	if got := s.do(b, "POST", "/v1/access/setup/finish", map[string]any{"credential": a.Reregister(challenge, p)}); got.status != 401 {
-		t.Errorf("a credential id registered twice: %d", got.status)
+	again := s.do(signedIn, "POST", "/v1/access/passkeys/finish", map[string]any{"ceremony": sc.Ceremony, "credential": a.Reregister(sc.Options.Challenge, p)})
+	if again.status != 409 || again.code(t) != "conflict" {
+		t.Errorf("a credential id registered twice: %d %s", again.status, again.body)
 	}
 }
 
@@ -611,6 +616,90 @@ func TestPasskeyChangesNeedARecentStepUpWhichRotatesTheSession(t *testing.T) {
 		t.Errorf("the last passkey: %d %s", got.status, got.body)
 	}
 	w.expectKinds(map[string]int{access.KindSteppedUp: 1, access.KindPasskeyAdded: 2, access.KindPasskeyRemoved: 1})
+}
+
+// Two removals of an operator's passkeys run one after the other: with two passkeys and both removed at once, one removal waits
+// for the other and then finds the passkey it would remove is the last.
+func TestTwoRemovalsAtOnceLeaveAPasskey(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	b := newBrowser("192.0.2.92")
+	s.setup(b, a)
+	second := s.addPasskey(b)
+	_, me := s.me(b)
+	list := s.do(b, "GET", "/v1/access/passkeys", nil)
+	var keys access.PasskeyList
+	if err := json.Unmarshal(list.body, &keys); err != nil || len(keys.Passkeys) != 2 {
+		t.Fatalf("%d %s", list.status, list.body)
+	}
+	commit := s.svc.RemovePasskeyHeld(t.Context(), me.Operator, second)
+	t.Cleanup(func() { _ = commit() })
+	first := keys.Passkeys[0].ID
+	blocked, answer := w.whileWaiting(func() reply { return s.do(b, "DELETE", "/v1/access/passkeys/"+first.String(), nil) })
+	if !blocked {
+		t.Errorf("the second removal did not wait for the first: %d", answer().status)
+	}
+	if err := commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := answer(); got.status != 409 || got.code(t) != "conflict" {
+		t.Errorf("the removal of what became the last passkey: %d %s", got.status, got.body)
+	}
+}
+
+// A credential registered by two transactions at once is a conflict for the one that commits second, not a failure.
+func TestACredentialRegisteredTwiceAtOnceIsAConflict(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	b := newBrowser("192.0.2.93")
+	s.setup(b, a)
+	_, me := s.me(b)
+	start := s.do(b, "POST", "/v1/access/passkeys/start", map[string]any{})
+	var sc access.StartedCreation
+	if err := json.Unmarshal(start.body, &sc); err != nil || start.status != 200 {
+		t.Fatalf("%d %s", start.status, start.body)
+	}
+	handle, err := decode(sc.Options.User.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := webauthntest.New(origin, "launchway.test")
+	p, reg, err := other.Register(sc.Options.Challenge, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	challenge := []byte("the challenge of the other registration")
+	held := other.Reregister(base64.RawURLEncoding.EncodeToString(challenge), p)
+	commit := s.svc.AddPasskeyHeld(t.Context(), me.Operator, challenge, toJSON(t, held))
+	t.Cleanup(func() { _ = commit() })
+	blocked, answer := w.whileWaiting(func() reply {
+		return s.do(b, "POST", "/v1/access/passkeys/finish", map[string]any{"ceremony": sc.Ceremony, "credential": reg})
+	})
+	if !blocked {
+		t.Fatalf("the second registration did not wait for the first: %d", answer().status)
+	}
+	if err = commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := answer(); got.status != 409 || got.code(t) != "conflict" {
+		t.Errorf("the second registration of one credential: %d %s", got.status, got.body)
+	}
+}
+
+// toJSON is a registration as the identity part reads it from a request.
+func toJSON(t *testing.T, reg webauthntest.Registration) access.RegistrationJSON {
+	t.Helper()
+	raw, err := json.Marshal(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out access.RegistrationJSON
+	if err = json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func decode(s string) ([]byte, error) { return base64.RawURLEncoding.DecodeString(s) }

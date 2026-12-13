@@ -151,6 +151,8 @@ func answer(err error) error {
 		return api.ErrUnauthenticated
 	case errors.Is(err, ErrNotFound):
 		return api.NewError("not_found", "There is no such object.")
+	case errors.Is(err, ErrCredentialRegistered):
+		return api.NewError("conflict", "This passkey is registered already.")
 	case errors.Is(err, ErrLastPasskey):
 		return api.NewError("conflict", "The last passkey cannot be removed: register another one first.")
 	case errors.Is(err, crypt.ErrKeyUnavailable), errors.Is(err, crypt.ErrNotConfigured):

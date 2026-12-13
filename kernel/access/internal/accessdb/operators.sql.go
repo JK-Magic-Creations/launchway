@@ -58,3 +58,15 @@ func (q *Queries) InsertOperator(ctx context.Context, arg InsertOperatorParams) 
 	_, err := q.db.Exec(ctx, insertOperator, arg.ID, arg.Origin, arg.HandleSealed)
 	return err
 }
+
+const lockOperator = `-- name: LockOperator :one
+SELECT id FROM kernel.operators WHERE id = $1 FOR UPDATE
+`
+
+// Locks the operator's row for the rest of the transaction, so changes to the operator's passkeys are made one after the other.
+func (q *Queries) LockOperator(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockOperator, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}

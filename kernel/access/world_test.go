@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
@@ -102,14 +103,16 @@ type world struct {
 	platform api.Platform
 	clk      *clock.Fake
 	logs     *lockedBuffer
+	// url is the address of the cell's database, for a test that watches its sessions.
+	url string
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	cell := wall.NewCell(t)
+	cell, url := wall.NewCellAt(t)
 	return &world{
 		t: t, door: directory.New(cell), orgs: api.CellOrganizations(cell), platform: api.CellPlatform(cell),
-		clk: clock.NewFake(time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC)), logs: &lockedBuffer{},
+		clk: clock.NewFake(time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC)), logs: &lockedBuffer{}, url: url,
 	}
 }
 
@@ -397,4 +400,25 @@ func contains(secret string, texts ...string) bool {
 		}
 	}
 	return false
+}
+
+// whileWaiting runs call in the background and returns its reply once it is held up by a lock (blocked true) or has answered
+// without being held up (blocked false): a test then ends the transaction that holds the lock, or knows the lock was not taken.
+func (w *world) whileWaiting(call func() reply) (blocked bool, answer func() reply) {
+	w.t.Helper()
+	watch := testlib.Watch(w.t, w.url)
+	got := make(chan reply, 1)
+	go func() { got <- call() }()
+	// Each look is a round trip to the database; the test's own deadline ends a request that neither answers nor waits.
+	for {
+		select {
+		case r := <-got:
+			return false, func() reply { return r }
+		default:
+		}
+		if watch.LockWaiting(w.t.Context()) {
+			return true, func() reply { return <-got }
+		}
+		runtime.Gosched()
+	}
 }

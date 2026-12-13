@@ -36,28 +36,26 @@ func (s *Service) AddOperatorUnrecorded(ctx context.Context) error {
 	})
 }
 
-// EndSessionHeld ends a session in a transaction that writes its row of the feed and then waits, not committed, until the
-// returned commit is called: a writer whose commit becomes visible long after it began. It returns once the row is written.
-func (s *Service) EndSessionHeld(ctx context.Context, operator, session uuid.UUID) (commit func() error) {
-	written, hold, result := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+// HoldWrite runs fn in a transaction of the directory's door and then waits, not committed, until the returned commit is
+// called: a writer whose commit becomes visible long after it began, or one that holds its locks while another waits. It returns
+// once fn has run.
+func (s *Service) HoldWrite(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error)) (commit func() error) {
+	ran, hold, result := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
+		var once sync.Once
+		done := func() { once.Do(func() { close(ran) }) }
+		defer done()
 		result <- s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
-			defer func() {
-				select {
-				case <-written:
-				default:
-					close(written)
-				}
-			}()
-			if err := s.endOne(ctx, tx, operator, session, endRevoked); err != nil {
+			entries, err := fn(ctx, tx)
+			done()
+			if err != nil {
 				return nil, err
 			}
-			close(written)
 			<-hold
-			return []directory.Entry{{Kind: KindSessionRevoked, Operator: operator, Facts: map[string]any{"session": session.String()}}}, nil
+			return entries, nil
 		})
 	}()
-	<-written
+	<-ran
 	var once sync.Once
 	var err error
 	return func() error {
@@ -67,6 +65,39 @@ func (s *Service) EndSessionHeld(ctx context.Context, operator, session uuid.UUI
 		})
 		return err
 	}
+}
+
+// EndSessionHeld ends a session in a transaction held open by HoldWrite.
+func (s *Service) EndSessionHeld(ctx context.Context, operator, session uuid.UUID) (commit func() error) {
+	return s.HoldWrite(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		if err := s.endOne(ctx, tx, operator, session, endRevoked); err != nil {
+			return nil, err
+		}
+		return []directory.Entry{{Kind: KindSessionRevoked, Operator: operator, Facts: map[string]any{"session": session.String()}}}, nil
+	})
+}
+
+// RemovePasskeyHeld removes a passkey in a transaction held open by HoldWrite.
+func (s *Service) RemovePasskeyHeld(ctx context.Context, operator, passkey uuid.UUID) (commit func() error) {
+	return s.HoldWrite(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		return removePasskey(ctx, tx, operator, passkey)
+	})
+}
+
+// AddPasskeyHeld registers a passkey for the operator, from a registration of the challenge, in a transaction held open by
+// HoldWrite.
+func (s *Service) AddPasskeyHeld(ctx context.Context, operator uuid.UUID, challenge []byte, reg RegistrationJSON) (commit func() error) {
+	return s.HoldWrite(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		cred, err := s.verifyRegistration(challenge, reg)
+		if err != nil {
+			return nil, err
+		}
+		_, added, err := addPasskey(ctx, tx, operator, cred)
+		if err != nil {
+			return nil, err
+		}
+		return []directory.Entry{added}, nil
+	})
 }
 
 // EndSessionUnfed ends a session and writes no row of the feed, as a writer that bypassed the identity part would.

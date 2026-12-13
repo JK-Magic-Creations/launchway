@@ -377,6 +377,18 @@ func (s *Service) finishSetup(ctx context.Context, c ceremonyRow, reg Registrati
 				return nil, eerr
 			}
 			entries = append(entries, directory.Entry{Kind: KindCodeUsed, Operator: c.operator, Facts: map[string]any{"code": c.hostCode.String(), "purpose": purposeRecovery, "sessions_ended": ended}})
+			// A recovery replaces the passkeys: one that was stolen rather than lost signs in no more. The operator adds others
+			// once signed in again.
+			if _, lerr := q.LockOperator(ctx, c.operator); lerr != nil {
+				return nil, lerr
+			}
+			removed, derr := q.DeleteOperatorKeys(ctx, c.operator)
+			if derr != nil {
+				return nil, derr
+			}
+			for _, id := range removed {
+				entries = append(entries, directory.Entry{Kind: KindPasskeyRemoved, Operator: c.operator, Facts: map[string]any{"passkey": id.String(), "reason": endRecovery}})
+			}
 		}
 		_, added, aerr := addPasskey(ctx, tx, c.operator, cred)
 		if aerr != nil {
@@ -407,11 +419,12 @@ func (s *Service) verifyRegistration(challenge []byte, reg RegistrationJSON) (we
 	return cred, nil
 }
 
-// addPasskey stores a verified credential as a passkey of the operator. A credential id that is registered already is refused.
+// addPasskey stores a verified credential as a passkey of the operator. A credential id that is registered already, or is being
+// registered at the same moment, is ErrCredentialRegistered.
 func addPasskey(ctx context.Context, tx tenancy.Tx, operator uuid.UUID, cred webauthn.Credential) (uuid.UUID, directory.Entry, error) {
 	q := accessdb.New(tx)
 	if _, err := q.GetKeyByID(ctx, cred.ID); err == nil {
-		return uuid.Nil, directory.Entry{}, errRefused
+		return uuid.Nil, directory.Entry{}, ErrCredentialRegistered
 	} else if !tenancy.IsNoRows(err) {
 		return uuid.Nil, directory.Entry{}, err
 	}
@@ -431,6 +444,10 @@ func addPasskey(ctx context.Context, tx tenancy.Tx, operator uuid.UUID, cred web
 		ID: id, OperatorID: operator, Credential: cred.ID, PublicKey: cred.PublicKeyCOSE, Algorithm: alg, SignCount: int64(cred.SignCount),
 		Aaguid: aaguid, IsBackupEligible: cred.BackupEligible, IsBackedUp: cred.BackedUp,
 	})
+	if tenancy.IsDuplicate(err) {
+		// Registered by another transaction at the same moment.
+		return uuid.Nil, directory.Entry{}, ErrCredentialRegistered
+	}
 	if err != nil {
 		return uuid.Nil, directory.Entry{}, err
 	}
@@ -664,6 +681,9 @@ func (s *Service) FinishAddPasskey(ctx context.Context, operator, session, cerem
 	return id, err
 }
 
+// ErrCredentialRegistered means the credential of a registration is a passkey already.
+var ErrCredentialRegistered = errors.New("access: the credential is registered already")
+
 // ErrLastPasskey means the operator's last passkey cannot be removed: there would be no way to sign in.
 var ErrLastPasskey = errors.New("access: the last passkey cannot be removed")
 
@@ -673,22 +693,33 @@ var ErrNotFound = errors.New("access: not found")
 // RemovePasskey removes a passkey of the caller, never the last.
 func (s *Service) RemovePasskey(ctx context.Context, operator, passkey uuid.UUID) error {
 	return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
-		q := accessdb.New(tx)
-		n, err := q.CountKeys(ctx, operator)
-		if err != nil {
-			return nil, err
-		}
-		gone, err := q.DeleteKey(ctx, accessdb.DeleteKeyParams{ID: passkey, OperatorID: operator})
-		switch {
-		case err != nil:
-			return nil, err
-		case gone != 1:
-			return nil, ErrNotFound
-		case n <= 1:
-			return nil, ErrLastPasskey
-		}
-		return []directory.Entry{{Kind: KindPasskeyRemoved, Operator: operator, Facts: map[string]any{"passkey": passkey.String()}}}, nil
+		return removePasskey(ctx, tx, operator, passkey)
 	})
+}
+
+// removePasskey removes the operator's passkey in the caller's transaction, unless it is the last.
+func removePasskey(ctx context.Context, tx tenancy.Tx, operator, passkey uuid.UUID) ([]directory.Entry, error) {
+	q := accessdb.New(tx)
+	// Removals of one operator's passkeys run one after the other, so two at once cannot leave none.
+	if _, err := q.LockOperator(ctx, operator); tenancy.IsNoRows(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	n, err := q.CountKeys(ctx, operator)
+	if err != nil {
+		return nil, err
+	}
+	gone, err := q.DeleteKey(ctx, accessdb.DeleteKeyParams{ID: passkey, OperatorID: operator})
+	switch {
+	case err != nil:
+		return nil, err
+	case gone != 1:
+		return nil, ErrNotFound
+	case n <= 1:
+		return nil, ErrLastPasskey
+	}
+	return []directory.Entry{{Kind: KindPasskeyRemoved, Operator: operator, Facts: map[string]any{"passkey": passkey.String()}}}, nil
 }
 
 // sameBytes compares in constant time.

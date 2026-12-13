@@ -35,3 +35,7 @@ SELECT count(*) FROM kernel.operator_passkeys WHERE operator_id = @operator_id;
 -- name: DeleteKey :execrows
 -- Removes a passkey of the operator; another operator's passkey is not found.
 DELETE FROM kernel.operator_passkeys WHERE id = @id AND operator_id = @operator_id;
+
+-- name: DeleteOperatorKeys :many
+-- Removes every passkey of the operator (a recovery replaces them), and returns their ids.
+DELETE FROM kernel.operator_passkeys WHERE operator_id = @operator_id RETURNING id;

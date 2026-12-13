@@ -42,6 +42,31 @@ func (q *Queries) DeleteKey(ctx context.Context, arg DeleteKeyParams) (int64, er
 	return result.RowsAffected(), nil
 }
 
+const deleteOperatorKeys = `-- name: DeleteOperatorKeys :many
+DELETE FROM kernel.operator_passkeys WHERE operator_id = $1 RETURNING id
+`
+
+// Removes every passkey of the operator (a recovery replaces them), and returns their ids.
+func (q *Queries) DeleteOperatorKeys(ctx context.Context, operatorID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteOperatorKeys, operatorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getKeyByID = `-- name: GetKeyByID :one
 SELECT id, operator_id, public_key, sign_count, is_backup_eligible
 FROM kernel.operator_passkeys
