@@ -80,7 +80,7 @@ The probe port (`-probe-listen`, port 8081 in the manifests) is for the installa
 | `schema.versions` | By source: the newest migration of the build and of the database |
 | `schema.ahead` | Expanding migrations a newer build applied |
 | `schema.waiting` | This build's removing migrations waiting for the run after the rollout |
-| `horizon` | Where the ledger's months end (`end`, `table`); `warn` under six months, `short` under three. Absent when the catalogue cannot be read |
+| `horizon` | Where the ledger's months end (`end`, `table`); `warn` under six months, `short` under three. Absent when the catalog cannot be read |
 
 The ledger's months do not decide the status: every server of the cell would go unready at once. A short horizon is for the operator to act on, as the daily warning is.
 

@@ -53,7 +53,7 @@ Details that table does not give:
   - `IF NOT EXISTS` on `CREATE TABLE` or `ADD COLUMN` is refused, so an existing table or column is never taken for a new one (`alter-action`). On `CREATE INDEX` it is harmless: the check judges an index by its table, not by whether the index is new.
   - The cost is accepted: a few harmless changes, such as a constraint on a column the same release added, wait a release.
   - No default is taken away and no index is dropped (`drop`). No default is set on a column the same file does not add (`change-default`).
-  - A boolean column must end `NOT NULL` and a status column needs its CHECK (catalogue rules). On an older table, those come in removing files after the column is added.
+  - A boolean column must end `NOT NULL` and a status column needs its CHECK (catalog rules). On an older table, those come in removing files after the column is added.
 - A removing file may do each of those as its tightening.
 - These rules hold for kernel files numbered above 0019, the last migration applied before them, and for every file of a module (`appliedThrough` in `tools/migcheck/kinds.go`, its one definition). Those files are never edited: the runner refuses an applied file whose checksum changed (`ErrChanged`).
 - The check judges each file against the schema the file before it left; it cannot see releases. The operator applies one release at a time: its expanding files before its rollout, its removing files after it. The server enforces the outcome at start: it refuses a schema that lacks an expanding file of its build (`ErrBehind`), which is what a removing file held back before the rollout, and the files after it, leave behind, and one that holds a removing file it does not know (`ErrAhead`).
