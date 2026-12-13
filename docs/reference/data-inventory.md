@@ -15,20 +15,21 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-30 tables and 289 columns.
+37 tables and 348 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 1 |
-| personal | 8 |
+| secret | 5 |
+| personal | 10 |
 | customer-content | 7 |
-| operational | 273 |
-| public | 0 |
+| operational | 325 |
+| public | 1 |
 
 ## Tables
 
 | Table | Class | What it is for |
 |---|---|---|
+| `kernel.access_feed` | operational | the sessions that ended, read by every server of the cell to drop them from memory |
 | `kernel.audit_outbox` | operational | the audit events of the kernel global work, waiting to be read and cleared |
 | `kernel.blob_candidates` | operational | objects to look at for collection |
 | `kernel.blob_holds` | operational | the holds that keep objects, or the whole Organization, from being deleted |
@@ -41,6 +42,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.blob_refs` | operational | which record of the Organization refers to which object |
 | `kernel.blob_sessions` | customer-content | uploads in progress and the quota each holds |
 | `kernel.cell_entries` | personal | the installation trail, one entry for each use of global work |
+| `kernel.ceremonies` | secret | the passkey ceremonies under way, each a challenge used once |
+| `kernel.directory_keys` | secret | the wrapped keys that seal the values of the identity part, which belong to no Organization |
+| `kernel.host_codes` | secret | the one-time codes the host issues to make the first operator or to recover one |
 | `kernel.idempotency_keys` | personal | the first answer to a request a caller named with a key, kept for a day so a retry gets it |
 | `kernel.job_count_changes` | operational | what each statement that changed jobs added to or took from the counts |
 | `kernel.job_counts` | operational | how many jobs each Organization has in each state, folded from the changes |
@@ -50,6 +54,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.job_singletons` | operational | the work that exactly one server of the cell does, and who holds it |
 | `kernel.job_wakes` | operational | a note that an Organization has work or that a job at its limit ended |
 | `kernel.jobs` | customer-content | background work: what is to run, for which Organization, and how it is going |
+| `kernel.operator_passkeys` | operational | the passkeys of the operators, each a public key and its signature counter |
+| `kernel.operators` | personal | the operators of the installation, who administer it and are in no Organization |
 | `kernel.org_keys` | secret | the wrapped data keys and index keys of each Organization |
 | `kernel.organization_create_keys` | personal | idempotency keys of requests that create an Organization, kept for a day |
 | `kernel.organization_limits` | operational | a number for each named limit of an Organization |
@@ -59,11 +65,17 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.record_private` | personal | the private fields of an entry, sealed, in a row that can be erased without the entry |
 | `kernel.reserved_slugs` | operational | the words no Organization may take as its address |
 | `kernel.schema_migrations` | operational | the ledger of the migrations that have been applied, with a checksum of each file |
+| `kernel.sessions` | secret | the sessions of the operators |
 
 ## Columns
 
 | Table | Column | Class | Protection | Purpose | Retention | Note |
 |---|---|---|---|---|---|---|
+| `kernel.access_feed` | `id` | operational | clear | - | - | - |
+| `kernel.access_feed` | `txn_at` | operational | clear | - | - | - |
+| `kernel.access_feed` | `kind` | operational | clear | - | - | - |
+| `kernel.access_feed` | `session_id` | operational | clear | - | - | - |
+| `kernel.access_feed` | `operator_id` | operational | clear | - | - | - |
 | `kernel.audit_outbox` | `id` | operational | clear | - | - | - |
 | `kernel.audit_outbox` | `recorded_at` | operational | clear | - | - | - |
 | `kernel.audit_outbox` | `cell` | operational | clear | - | - | - |
@@ -200,6 +212,35 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.cell_entries` | `subject_org_id` | operational | clear | - | - | - |
 | `kernel.cell_entries` | `facts` | operational | clear | - | - | ids, counts and states only, never an Organization content |
 | `kernel.cell_entries` | `entry_sum` | operational | clear | - | - | - |
+| `kernel.ceremonies` | `id` | operational | clear | - | - | - |
+| `kernel.ceremonies` | `kind` | operational | clear | - | - | - |
+| `kernel.ceremonies` | `challenge` | operational | clear | - | - | random bytes sent to the browser to be signed, which sign nothing by themselves |
+| `kernel.ceremonies` | `binding_sealed` | secret | sealed | binding a ceremony to the browser that started it | `1d` | the SHA-256 of the cookie of the ceremony, sealed with the row id as the row |
+| `kernel.ceremonies` | `handle_sealed` | personal | sealed | the user handle a passkey being registered is made for, until the registration ends | `1d` | - |
+| `kernel.ceremonies` | `session_id` | operational | clear | - | - | - |
+| `kernel.ceremonies` | `host_code_id` | operational | clear | - | - | - |
+| `kernel.ceremonies` | `operator_id` | operational | clear | - | - | - |
+| `kernel.ceremonies` | `expires_at` | operational | clear | - | - | - |
+| `kernel.ceremonies` | `used_at` | operational | clear | - | - | - |
+| `kernel.ceremonies` | `created_at` | operational | clear | - | - | - |
+| `kernel.directory_keys` | `id` | operational | clear | - | - | - |
+| `kernel.directory_keys` | `purpose` | operational | clear | - | - | - |
+| `kernel.directory_keys` | `version` | operational | clear | - | - | - |
+| `kernel.directory_keys` | `state` | operational | clear | - | - | - |
+| `kernel.directory_keys` | `kek_ref` | operational | clear | - | - | the name of a key-encryption key at the key service, which holds the key itself |
+| `kernel.directory_keys` | `key_wrapped` | secret | wrapped | - | - | - |
+| `kernel.directory_keys` | `created_at` | operational | clear | - | - | - |
+| `kernel.directory_keys` | `retired_at` | operational | clear | - | - | - |
+| `kernel.host_codes` | `id` | operational | clear | - | - | - |
+| `kernel.host_codes` | `purpose` | operational | clear | - | - | - |
+| `kernel.host_codes` | `operator_id` | operational | clear | - | - | - |
+| `kernel.host_codes` | `verifier_sealed` | secret | sealed | checking a code the host issued | `1d` | the SHA-256 of the code, sealed with the row id as the row |
+| `kernel.host_codes` | `live` | operational | clear | - | - | - |
+| `kernel.host_codes` | `attempts` | operational | clear | - | - | - |
+| `kernel.host_codes` | `expires_at` | operational | clear | - | - | - |
+| `kernel.host_codes` | `used_at` | operational | clear | - | - | - |
+| `kernel.host_codes` | `voided_at` | operational | clear | - | - | - |
+| `kernel.host_codes` | `created_at` | operational | clear | - | - | - |
 | `kernel.idempotency_keys` | `org_id` | operational | clear | - | - | - |
 | `kernel.idempotency_keys` | `id` | operational | clear | - | - | - |
 | `kernel.idempotency_keys` | `principal_ref` | personal | ref | telling one caller from another in a retried request | `1d` | the uuid the identity part gives the caller, never a name or an address |
@@ -280,6 +321,22 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.jobs` | `holds` | operational | clear | - | - | - |
 | `kernel.jobs` | `first_held_at` | operational | clear | - | - | - |
 | `kernel.jobs` | `hold_reason` | operational | clear | - | - | why a job is held back, one of the kernel words |
+| `kernel.operator_passkeys` | `id` | operational | clear | - | - | - |
+| `kernel.operator_passkeys` | `operator_id` | operational | clear | - | - | - |
+| `kernel.operator_passkeys` | `credential` | operational | clear | - | - | the credential id: the random handle the authenticator gave the key, meaningful to this installation only |
+| `kernel.operator_passkeys` | `public_key` | public | clear | - | - | a public key in COSE form |
+| `kernel.operator_passkeys` | `algorithm` | operational | clear | - | - | - |
+| `kernel.operator_passkeys` | `sign_count` | operational | clear | - | - | - |
+| `kernel.operator_passkeys` | `aaguid` | operational | clear | - | - | the model of authenticator as it said, never verified (attestation none) |
+| `kernel.operator_passkeys` | `is_backup_eligible` | operational | clear | - | - | - |
+| `kernel.operator_passkeys` | `is_backed_up` | operational | clear | - | - | - |
+| `kernel.operator_passkeys` | `created_at` | operational | clear | - | - | - |
+| `kernel.operator_passkeys` | `last_used_at` | operational | clear | - | - | - |
+| `kernel.operators` | `id` | operational | clear | - | - | a random id the identity part gives the operator, never a name or an address |
+| `kernel.operators` | `state` | operational | clear | - | - | - |
+| `kernel.operators` | `origin` | operational | clear | - | - | - |
+| `kernel.operators` | `handle_sealed` | personal | sealed | the user handle a passkey carries for its operator, to match a sign-in to the operator | `row-lifetime` | - |
+| `kernel.operators` | `created_at` | operational | clear | - | - | - |
 | `kernel.org_keys` | `org_id` | operational | clear | - | - | - |
 | `kernel.org_keys` | `id` | operational | clear | - | - | - |
 | `kernel.org_keys` | `purpose` | operational | clear | - | - | - |
@@ -353,6 +410,15 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.schema_migrations` | `is_transactional` | operational | clear | - | - | - |
 | `kernel.schema_migrations` | `applied_at` | operational | clear | - | - | - |
 | `kernel.schema_migrations` | `duration_ms` | operational | clear | - | - | - |
+| `kernel.sessions` | `id` | operational | clear | - | - | - |
+| `kernel.sessions` | `operator_id` | operational | clear | - | - | - |
+| `kernel.sessions` | `verifier_sealed` | secret | sealed | checking the secret of a session cookie | `1d` | the SHA-256 of the secret, sealed with the row id as the row |
+| `kernel.sessions` | `authenticated_at` | operational | clear | - | - | - |
+| `kernel.sessions` | `created_at` | operational | clear | - | - | - |
+| `kernel.sessions` | `expires_at` | operational | clear | - | - | - |
+| `kernel.sessions` | `last_seen_at` | operational | clear | - | - | - |
+| `kernel.sessions` | `ended_at` | operational | clear | - | - | - |
+| `kernel.sessions` | `end_reason` | operational | clear | - | - | - |
 
 ## Stores of objects
 
