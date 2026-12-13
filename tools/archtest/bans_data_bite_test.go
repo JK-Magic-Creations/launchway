@@ -359,6 +359,8 @@ var recordsFixtures = []dataFixture{
 	tf("the request path outside its door", "kernel/api/a.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "actor-context", entryFixture),
 	tf("the API part's door says who is acting", "kernel/api/internal/door/a.go", stamps("entry.WithCall(entry.WithActor(ctx, entry.Actor{}), entry.Call{})"), "", entryFixture),
 	tf("a test of the API part says who is acting", "kernel/api/a_test.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "actor-context", entryFixture),
+	tf("the identity part says who is acting outside its actor package", "kernel/access/a.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "actor-context", entryFixture),
+	tf("the identity part's actor package says who is acting", "kernel/access/internal/actor/a.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "", entryFixture),
 	tf("the jobs server says a job is acting", "kernel/jobs/operate/a.go", stamps("entry.WithCall(entry.WithActor(ctx, entry.Actor{}), entry.Call{})"), "", entryFixture),
 	tf("the test helper says who is acting", "internal/testlib/actortest/a.go", stamps("entry.WithCall(entry.WithActor(ctx, entry.Actor{}), entry.Call{})"), "", entryFixture),
 	tf("a test of the records part says who is acting", "kernel/records/a_test.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "", entryFixture),
