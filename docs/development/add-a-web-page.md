@@ -23,10 +23,16 @@ A page is a component, an address, a title and, if it belongs there, a place in 
    ```
 
    Show `Loading` while the state is `loading`, `ErrorState` with the error when it is `failed`, and the answer when it is `done`. Show `EmptyState` when the answer is an empty list, with the reason.
-3. **Use the kit.** `Button`, `Link`, `SearchField`, `Table`, `Notice`, `EmptyState`, `ErrorState`, `Loading`, `PageHeader` and `Icon` are in `web/src/kit`. Colors, spacing and type come from the tokens of `web/src/kit/tokens.css`; a page has no colors of its own and no inline style. If a part the page needs is missing, add it to the kit with its tests.
+3. **Use the kit.** `Button`, `Link`, `SearchField`, `TextField`, `Table`, `Notice`, `Dialog`, `Time`, `EmptyState`, `ErrorState`, `Loading`, `PageHeader` and `Icon` are in `web/src/kit`. Colors, spacing and type come from the tokens of `web/src/kit/tokens.css`; a page has no colors of its own and no inline style. If a part the page needs is missing, add it to the kit with its tests.
 4. **Register the page.** Add it to `web/src/pages/core.ts`, with its address, title and component, and `nav` if it belongs in the navigation. An address that another page already has stops the application when it starts. Pages of modules will be compiled in the same way; they arrive with the first module that has pages.
-5. **Every page is public.** The platform has no sign-in yet, so a page shows nothing that needs one.
-6. **Write the tests** beside the component, with the fetch replaced in the test. Cover the loading, done and failed states, and each branch: `web-test` holds every file to the coverage floor.
+5. **Decide who may open it.** A page is open to anyone unless its definition says `access: "operator"`. An operator's page is drawn only for a signed-in operator, and reads and changes with `operatorCall` instead of `call`, so that a session that ended goes back to sign-in and a step-up is asked when the server wants one. A change sends the header the contract requires:
+
+   ```tsx
+   await operatorCall("revokeOperatorSession", { path: { session: id }, headers: csrf }, signal);
+   ```
+
+   Put the page in the operator's part of the navigation with `nav: { section: "operator", ... }`; a page there that is open to anyone stops the application when it starts. Show a refusal with `Failure`, and give it a `Wording` for the error codes that mean something particular on this page. A passkey ceremony uses the functions of `web/src/access/ceremony.ts` and shows its step with `CeremonyProgress`.
+6. **Write the tests** beside the component, with the fetch replaced by `fakeServer` (`web/src/api/testing.server.ts`) and, for a ceremony, the browser's credentials by `fakeAuthenticator` (`web/src/webauthn/testing.passkeys.ts`). Find elements by role and name, not by class. Cover the loading, done and failed states, and each branch: `web-test` holds every file to the coverage floor.
 7. **Run the gates.** `make web-format web-lint web-types web-unused web-test web-build` and `make check-browser`. The browser gate visits every page a link reaches, in four views, and fails on any accessibility violation it finds.
 
 ## Rules
@@ -38,4 +44,4 @@ A page is a component, an address, a title and, if it belongs there, a place in 
 ## Known limits
 
 - No module has pages yet.
-- No operation reports a caller's permissions yet, so there is no page that needs one.
+- No operation reports a caller's permissions yet; the operator's pages are the only ones behind sign-in.

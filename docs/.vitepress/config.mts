@@ -61,6 +61,7 @@ const developingItems = [
     { text: "Add an API operation", link: '/development/add-an-api-operation' },
     { text: "Add a web page", link: '/development/add-a-web-page' },
     { text: "First run of an installation", link: '/development/first-run' },
+    { text: "The operator's first run and account", link: '/development/operator-account' },
     { text: "Add a rule or a gate", link: '/development/add-a-rule-or-gate' },
     { text: "The review standard", link: '/development/review-standard' },
     { text: "Commit conventions", link: '/development/commits' },

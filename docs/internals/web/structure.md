@@ -19,9 +19,11 @@ question: "How is the web source laid out, and how do pages, reads and errors wo
 | `web/index.html` | The one page: a root element and the module script. No inline code. |
 | `web/src/main.tsx` | Applies the saved colors, loads the style sheets, draws `App`. |
 | `web/src/api/` | `http.ts` (`call`, `ApiError`), `problem.ts` (`readProblem`), and the generated `contract.gen.ts`. |
-| `web/src/app/` | The pages' type and check (`define.ts`), the navigation and lookup (`registry.ts`), the router (`router.ts`), reads (`useRead.ts`), colors (`theme.ts`), the frame (`App.tsx`, `Layout.tsx`, `ErrorBoundary.tsx`, `shell.css`). |
-| `web/src/kit/` | `tokens.css`, `kit.css`, and the parts: `Button`, `Link`, `SearchField`, `PageHeader`, `EmptyState`, `ErrorState`, `Loading`, `Notice`, `Table`, `Icon`. |
-| `web/src/pages/` | The pages of the core and what they read (`server.ts`, `operations.ts`); `core.ts` defines them. |
+| `web/src/app/` | The pages' type and check (`define.ts`), the navigation and lookup (`registry.ts`), the router (`router.ts`), reads (`useRead.ts`), colors (`theme.ts`), the frame (`App.tsx`, `Layout.tsx`, `SessionMenu.tsx`, `ErrorBoundary.tsx`, `shell.css`). |
+| `web/src/webauthn/` | `base64url.ts` (strict, no padding), `passkeys.ts` (`register`, `assert`, `passkeysAvailable`, `PasskeyError` and its words). |
+| `web/src/access/` | The operator's session (`session.ts`), the ceremonies (`ceremony.ts`), calls with the session (`operatorCall.ts`), step-up (`stepUp.ts`, `StepUpDialog.tsx`), the path back (`returnPath.ts`), the guard of an operator's page (`OperatorOnly.tsx`), the wording of a refusal (`Failure.tsx`) and the live region of a ceremony (`progress.tsx`). |
+| `web/src/kit/` | `tokens.css`, `kit.css`, and the parts: `Button`, `Link`, `SearchField`, `TextField`, `PageHeader`, `EmptyState`, `ErrorState`, `Loading`, `Notice`, `Table`, `Dialog`, `Time`, `Icon`. |
+| `web/src/pages/` | The pages of the core and what they read (`server.ts`, `operations.ts`); the first run (`Setup.tsx`), sign-in (`SignIn.tsx`); the operator's pages under `operator/` (`Account.tsx`, `Passkeys.tsx`, `Sessions.tsx`); `core.ts` defines them. |
 | `web/gates/` | The gate programs and their fixtures. Never bundled. |
 | `web/public/icon.svg` | The icon. |
 
@@ -33,6 +35,12 @@ question: "How is the web source laid out, and how do pages, reads and errors wo
 
 **A read.** `useRead(load)` starts `load` with a fresh signal when the component appears and aborts it when it leaves. Its state is `loading`, `done` with the value, or `failed` with an `ApiError`. Any other error is thrown again while drawing, so the error boundary shows the failure page. To read again, a page gives the reading component a new `key`.
 
+**The session.** `session.ts` keeps one value in memory: `unknown`, `signed-in` with the answer of `getOperatorMe`, `signed-out` with why (`not_yet`, `ended`, `signed_out`), or `failed`. `App` reads it once when it starts; `useSession` follows it. `sessionEnded()` is called by `operatorCall` on a 401 that is not `step_up_required`, and `OperatorOnly` then replaces the address with the sign-in page and the path back. The sign-in page sends nobody anywhere on a 401, so an ended session cannot loop.
+
+**A ceremony.** `register(options, signal)` and `assert(options, signal)` turn the contract's options into the browser's (base64url to bytes), call `navigator.credentials`, and turn the answer back. A refusal of the browser becomes a `PasskeyError`: `AbortError` is `cancelled`; `NotAllowedError` is `timed_out` when the time of the options passed and `not_allowed` otherwise; `InvalidStateError` while registering is `already_registered`; `NotSupportedError` and `ConstraintError` are `no_authenticator`; `SecurityError` is `wrong_address`. The message of the browser is never shown. `registerWith` and `assertWith` run start, the authenticator, and finish, and call `step` as each begins.
+
+**Step-up.** `operatorCall(id, input, signal)` is `call` for an operation of the session. On `step_up_required` it calls `askStepUp`, which opens the one `StepUpDialog` of the frame (a second ask while one is open shares it), and sends the call again once if the operator confirmed. Closing the dialog throws `StepUpDeclined`.
+
 **Moving.** `Link` is a real link; a plain click calls `history.pushState` and sends the event `launchway:navigate`. `usePath` follows that event and `popstate`. `App` finds the page, sets `document.title` to `TITLE · Launchway`, and after a move focuses the page's first heading (whose `tabIndex` is -1).
 
 ## Constants
@@ -42,11 +50,13 @@ question: "How is the web source laid out, and how do pages, reads and errors wo
 | Grace added to an operation's time limit | 2000 ms | `graceMs` in `web/src/api/http.ts` |
 | Storage key of the color choice | `launchway.theme` | `web/src/app/theme.ts` |
 | Navigation event | `launchway:navigate` | `web/src/kit/Link.tsx` |
+| Longest path back after sign-in | 2048 characters | `web/src/access/returnPath.ts` |
+| Longest host code the field takes | 80 characters | `web/src/pages/Setup.tsx` |
 
 ## Errors
 
-`ApiError` has `kind`, `status`, `code`, `detail`, `requestId`, `violations` and `retryAfter`. `ErrorState` shows the kind in words, the detail, each violation with its field, when to try again, and the request id in a code element.
+`ApiError` has `kind`, `status`, `code`, `detail`, `requestId`, `violations` and `retryAfter`. `ErrorState` shows the kind in words, the detail, each violation with its field, when to try again, and the request id in a code element. `Failure` takes a `Wording` (an error code of the catalogue to a title and advice) so a page can say what a code means there; the generated `ErrorCode` type keeps the codes those of the catalogue. A `PasskeyError` or `StepUpDeclined` is shown in its own plain words.
 
 ## Tests
 
-Each file of `web/src` has its tests beside it (`*.test.ts`, `*.test.tsx`), run by `web-test` in a simulated document. The fetch is replaced in the tests that read; nothing in `web/src` outside a test file stands in for the server.
+Each file of `web/src` has its tests beside it (`*.test.ts`, `*.test.tsx`), run by `web-test` in a simulated document. The fetch is replaced in the tests that read (`web/src/api/testing.server.ts`), and the browser's credentials in the tests of ceremonies (`web/src/webauthn/testing.passkeys.ts`); files named `testing.*` are for tests only, and nothing else in `web/src` stands in for the server.

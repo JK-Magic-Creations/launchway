@@ -16,7 +16,7 @@ question: "What can code in the page do, and which headers must the server send 
 
 A page that runs code from another origin, or inline code, can be made to act as the person who opened it. The application is built so that a strict policy holds: code, styles and images from its own origin only, no inline code, no eval, no frames, and calls only to its own origin.
 
-In scope: the content security policy, the other security headers, the caching rules, and how the build and the browser gate hold them. Out of scope: authentication and authorization, which are the server's.
+In scope: the content security policy, the other security headers, the caching rules, how the build and the browser gate hold them, and what the page does with the operator's session, the host code and the path back after sign-in. Out of scope: deciding who is signed in and what they may do, which is the server's ([Operator access](../access/index.md)).
 
 ## Invariants
 
@@ -27,6 +27,9 @@ In scope: the content security policy, the other security headers, the caching r
 | WEB-S3 | Served with the policy, no page reports a violation, a request to another origin or a failed request. | gate `web-e2e` | fixtures `e2e/inline-script`, `e2e/other-origin` |
 | WEB-S4 | The application loads no font, script or style from a third party; fonts are the system's. | gate `web-build` (only `'self'` sources), `web-e2e` (no other origin) | as above |
 | WEB-S5 | Every request to the server goes to the page's origin, sends cookies only there, never follows a redirect and is never cached. | `web/src/api/http.ts` | `web/src/api/http.test.ts` |
+| WEB-S6 | The page holds no secret of the session: the session and the ceremony are cookies the server marks `HttpOnly`, and the page never writes a token, a host code or a passkey's answer to the address, the browser's storage, the console or an error. | `web/src/access/`, `web/src/pages/Setup.tsx`; lint rule against the console | `web/src/pages/signin.test.tsx`, gate `web-e2e` |
+| WEB-S7 | Every change sent with the session carries `X-Launchway-CSRF: 1`, as the contract declares. The browser adds `Origin` and `Sec-Fetch-Site`, which the server also checks. | `csrf` in `web/src/access/operatorCall.ts` | `web/src/access/access.test.ts`; the test server refuses a change without it |
+| WEB-S8 | The path back after sign-in cannot leave the origin: it must start with one slash, hold no backslash, whitespace or control character, resolve to the page's own origin, and not be the sign-in or first-run page. | `returnPath` in `web/src/access/returnPath.ts` | `web/src/access/access.test.ts` (hostile values), gate `web-e2e` |
 
 ## Components
 
@@ -57,7 +60,9 @@ The server that serves the application must send these headers with every file o
 | `assets/`, whose names carry a hash of their content | `public, max-age=31536000, immutable` |
 | any other file | `no-cache` |
 
-Trusted Types are required and no policy is allowed, so no code of the page can turn a string into HTML or script. The application writes no HTML from strings.
+Trusted Types are required and no policy is allowed, so no code of the page can turn a string into HTML or script. The application writes no HTML from strings: a title, detail or id from the server is shown as text.
+
+The `Permissions-Policy` lets this origin, and no frame, ask for passkeys. A passkey is bound to the server's relying party, so a copy of the page on another address cannot use it.
 
 ## Failure modes
 
@@ -65,6 +70,8 @@ Trusted Types are required and no policy is allowed, so no code of the page can 
 |---|---|
 | A change adds an inline script, a style attribute or another origin | `web-build` or `web-e2e` fails. |
 | A package injects a style or script at run time | The policy refuses it, the browser reports a violation, and `web-e2e` fails. |
+| A link to sign-in carries `next=https://another.example/` or `next=//another.example` | The path is dropped; after sign-in the page goes to the account. |
+| A page on another site posts to the server with the session cookie | The browser does not send `X-Launchway-CSRF` across sites without the server's leave, and the server refuses the change. |
 
 ## Trade-offs
 
