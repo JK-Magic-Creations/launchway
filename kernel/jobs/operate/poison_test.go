@@ -163,8 +163,10 @@ func TestAJobSealedWithAKeyRotatedOnAnotherServerRunsHere(t *testing.T) {
 	}
 	w.wakeUp(a)
 	w.drain(here)
-	if st := w.stuck(a); len(st) != 0 {
-		t.Fatalf("a valid job was set aside: %+v", st)
+	for _, s := range w.stuck(a) {
+		if s.State == "parked" || s.State == "failed" || s.HeldBy != HeldStale {
+			t.Fatalf("a valid job was set aside: %+v", s)
+		}
 	}
 	w.clock.Advance(w.q.cfg.Hold + time.Second)
 	w.wakeUp(a)
@@ -204,8 +206,13 @@ func TestAKeyServiceThatFailsParksNothingAndTheJobsRunWhenItIsBack(t *testing.T)
 				w.clock.Advance(w.q.cfg.Hold + time.Second)
 				w.wakeUp(a)
 			}
-			if st := w.stuck(a); len(st) != 0 || runs.Load() != 0 {
-				t.Fatalf("with the key service failing: %d runs, set aside %+v", runs.Load(), st)
+			for _, s := range w.stuck(a) {
+				if s.State == "parked" || s.State == "failed" || s.HeldBy == "" {
+					t.Fatalf("with the key service failing, set aside: %+v", s)
+				}
+			}
+			if runs.Load() != 0 {
+				t.Fatalf("%d jobs ran with the key service failing", runs.Load())
 			}
 			if w.obs.errorCount() == errorsBefore {
 				t.Error("the failure of the key service was not reported")
@@ -253,5 +260,112 @@ func TestStuckListsEveryJobWhenAnErrorCannotBeOpened(t *testing.T) {
 			t.Errorf("a job whose error cannot be opened: %+v", s)
 		}
 		testlib.ScanText(t, "the reason shown for it", s.Reason, payloadMarker)
+	}
+}
+
+// hangingKeys is a key service that does not answer: every unwrap waits until its caller gives up. It counts the calls, and those
+// made from inside a transaction (which hold a connection and the Organization's locks while they wait).
+type hangingKeys struct {
+	crypt.KeyProvider
+	scope  tenancy.Scope
+	calls  atomic.Int64
+	inside atomic.Int64
+}
+
+func (h *hangingKeys) Unwrap(ctx context.Context, _ crypt.KeyRef, _, _ []byte) ([]byte, error) {
+	h.calls.Add(1)
+	if errors.Is(tenancy.InOrg(ctx, h.scope, tenancy.Options{ReadOnly: true}, func(context.Context, tenancy.Tx) error { return nil }), tenancy.ErrNested) {
+		h.inside.Add(1)
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// A key service that hangs costs one wait for an Organization in a visit, and that wait is not inside the claim's transaction:
+// warming the keys failed, so the claim holds its jobs back without asking the key service again.
+func TestAHangingKeyServiceCostsOneWaitAVisitAndNoneInsideTheClaim(t *testing.T) {
+	var runs atomic.Int64
+	w := newWorld(t, func(w *world) { register(t, w, "note", noteHandler(&runs), KindOptions{}) }, nil)
+	a := w.org("keys-hang")
+	for range 12 {
+		w.enqueue(a, "note", payloadMarker)
+	}
+	hung := &hangingKeys{KeyProvider: crypttest.Ring(t), scope: a}
+	here := w.another("here", func(c *Config) {
+		c.Crypt = crypttest.NewWith(t, hung, w.clock, func(k *crypt.Config) { k.ProviderTimeout = 20 * time.Millisecond })
+	})
+	for range 3 {
+		visits := w.obs.roundCount("claim")
+		calls := hung.calls.Load()
+		w.drain(here)
+		visits = w.obs.roundCount("claim") - visits
+		if made := hung.calls.Load() - calls; visits == 0 || made > int64(visits) {
+			t.Fatalf("%d calls to the key service in %d visits, want at most one a visit", made, visits)
+		}
+		w.clock.Advance(MaxHoldFactor*w.q.cfg.Hold + time.Second)
+		w.wakeUp(a)
+	}
+	if n := hung.inside.Load(); n != 0 {
+		t.Errorf("%d calls to a hanging key service were made inside the claim's transaction", n)
+	}
+	if runs.Load() != 0 {
+		t.Errorf("%d jobs ran with no key service", runs.Load())
+	}
+}
+
+// A job held back for a fault of the key service is not left to wait unseen: the list of stuck jobs shows it, with the fault (a
+// revoked key is said to be revoked), since when and how many times; the counts show how many are held. Its wait doubles with each
+// hold, it is never parked for it, and it runs when the fault ends.
+func TestHeldJobsAreListedWithTheFaultAndWaitLongerEachTime(t *testing.T) {
+	var runs atomic.Int64
+	w := newWorld(t, func(w *world) { register(t, w, "note", noteHandler(&runs), KindOptions{}) }, nil)
+	a := w.org("keys-revoked")
+	for range 2 {
+		w.enqueue(a, "note", payloadMarker)
+	}
+	keys := &faultyKeys{ring: crypttest.Ring(t)}
+	keys.set(crypt.ErrKeyRevoked)
+	here := w.another("here", func(c *Config) { c.Crypt = keysOn(t, w, keys) })
+	hold := w.q.cfg.Hold
+	held := func(holds int) {
+		t.Helper()
+		st := w.stuck(a)
+		if len(st) != 2 {
+			t.Fatalf("after %d holds the stuck list has %+v, want the 2 held jobs", holds, st)
+		}
+		for _, s := range st {
+			if s.HeldBy != HeldRevoked || s.Holds != holds || s.FirstHeldAt.IsZero() || s.State == "parked" || s.Reason == "" {
+				t.Fatalf("after %d holds: %+v", holds, s)
+			}
+		}
+		if s := w.stats(a); s.Held != 2 {
+			t.Fatalf("the counts show %d held, want 2", s.Held)
+		}
+	}
+	w.drain(here)
+	held(1)
+	for _, step := range []struct {
+		advance time.Duration
+		holds   int
+	}{
+		{hold + time.Second, 2},   // the first wait is Hold
+		{hold + time.Second, 2},   // the second is twice Hold: not yet
+		{hold, 3},                 // now
+		{3*hold + time.Second, 3}, // the third is four times Hold
+		{hold, 4},
+	} {
+		w.clock.Advance(step.advance)
+		w.wakeUp(a)
+		w.drain(here)
+		held(step.holds)
+	}
+	keys.set(nil)
+	w.clock.Advance(MaxHoldFactor*hold + time.Second)
+	w.wakeUp(a)
+	if n := w.drain(here); n != 2 || runs.Load() != 2 {
+		t.Fatalf("ran %d jobs once the key was back, want 2", n)
+	}
+	if st := w.stuck(a); len(st) != 0 {
+		t.Fatalf("left in the stuck list: %+v", st)
 	}
 }

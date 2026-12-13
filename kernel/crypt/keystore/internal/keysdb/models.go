@@ -69,6 +69,12 @@ type KernelJob struct {
 	PayloadSealed crypt.Sealed
 	// class=customer-content; enc=sealed; purpose=telling an operator why the last run failed; retention=row-lifetime; note=the text of the error of a handler, which may hold the customer content it was working on
 	LastErrorSealed crypt.Sealed
+	// class=operational
+	Holds int32
+	// class=operational
+	FirstHeldAt *time.Time
+	// class=operational; note=why a job is held back, one of the kernel words
+	HoldReason pgtype.Text
 }
 
 // class=operational; about=how many jobs each Organization has in each state, folded from the changes

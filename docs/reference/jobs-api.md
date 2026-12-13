@@ -93,8 +93,8 @@ Each takes the caller's transaction `tx` and the `scope` of its Organization, an
 | `EnqueueMany(ctx, tx, scope, kind, payloads, opts...)` | `[]JobID, error` | Adds jobs in chunks of 1,000; does not accept `DedupKey` |
 | `Cancel(ctx, tx, scope, id)` | `bool, error` | Removes a `scheduled` or `pending` job |
 | `Retry(ctx, tx, scope, id)` | `bool, error` | Sets a `failed` or `parked` job to `pending` with `attempts = 0` |
-| `Stats(ctx, tx, scope)` | `Stats, error` | Counts of the Organization's jobs by state, and the age of its oldest ready job |
-| `Stuck(ctx, tx, scope, after, n)` | `[]Stuck, error` | Failed and parked jobs after an id, in id order, at most `n` and at most 500 |
+| `Stats(ctx, tx, scope)` | `Stats, error` | Counts of the Organization's jobs by state, of those held back for a fault of the key service (`Held`), and the age of its oldest ready job |
+| `Stuck(ctx, tx, scope, after, n)` | `[]Stuck, error` | Failed and parked jobs, and those held back for a fault of the key service (with `HeldBy`, `Holds`, `FirstHeldAt`), after an id, in id order, at most `n` and at most 500 |
 | `Subscribe(ctx, tx, scope, kind)` | `error` | Starts the Organization's schedule for the kind, with `DedupKey("every")` |
 | `Unsubscribe(ctx, tx, scope, kind)` | `error` | Ends it |
 
@@ -131,7 +131,8 @@ Each takes the caller's transaction `tx` and the `scope` of its Organization, an
 | `Poll` | 1 s | `DefaultPoll` |
 | `Tick` | 1 s | How often schedules and singletons are looked at |
 | `Retry` | `Base` 2 s, `Limit` 10 minutes | Back-off |
-| `Hold` | 30 s | How long a suspended Organization is left alone, and the delay of a hand-back |
+| `Hold` | 30 s | How long a suspended Organization is left alone, the delay of a hand-back, and the first wait of a job held back for a fault of the key service (doubling with each hold to `MaxHoldFactor`, 16, times `Hold`) |
+| `KeyWait` | 10 s | The longest a claim's transaction waits on the key service for one Organization in one visit |
 | `MaxLeaked` | 3 | `DefaultMaxLeaked` |
 | `Hang` | 5 minutes | `DefaultHang` |
 | `Pool` | 10 | `DefaultPool` |

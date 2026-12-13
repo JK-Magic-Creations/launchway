@@ -167,7 +167,7 @@ WHERE kernel.jobs.org_id = @org_id AND kernel.jobs.id = ANY (ARRAY(
     LIMIT @batch::int
     FOR UPDATE SKIP LOCKED
 ))
-RETURNING id, topic, payload_version, payload_sealed, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority,
+RETURNING id, topic, payload_version, payload_sealed, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority, holds,
           (extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - run_at)) * 1000)::bigint AS waited_ms;
 
 -- name: OrganizationNeeds :one
@@ -257,12 +257,22 @@ WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running';
 
 -- name: HoldJob :execrows
 -- A claimed job whose payload this server cannot open now, for a cause that is not the job's (the key service is down or refuses,
--- or a key was rotated a moment ago on another server), waits the delay and is claimed again: the attempt it began does not count,
--- nor does it count as handed back, and nothing else of the job changes.
+-- or a key was rotated a moment ago on another server), waits and is claimed again: the attempt it began does not count, nor does
+-- it count as handed back. The caller gives the wait (it doubles with each hold); the holds, the time of the first and the cause
+-- (a fixed word) are kept for a person to see.
 UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0),
-    run_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint,
+    run_at = coalesce(sqlc.narg('now')::timestamptz, now())
+        + interval '1 millisecond' * @delay_ms::bigint,
+    holds = holds + 1,
+    first_held_at = coalesce(first_held_at, coalesce(sqlc.narg('now')::timestamptz, now())),
+    hold_reason = substring(@hold_reason::text from 1 for 50),
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
+WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running';
+
+-- name: ClearHold :execrows
+-- A held job whose payload opened at last is held no more.
+UPDATE kernel.jobs SET holds = 0, first_held_at = NULL, hold_reason = NULL
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'running';
 
 -- name: CheckFence :one
@@ -288,9 +298,9 @@ DELETE FROM kernel.jobs WHERE org_id = @org_id AND id = @id AND state IN ('sched
 DELETE FROM kernel.jobs WHERE org_id = @org_id AND topic = @topic AND dedup_key = @dedup_key AND state IN ('scheduled', 'pending');
 
 -- name: ListStuck :many
--- The failed and parked jobs of the Organization, after the given id, in id order.
-SELECT id, topic, state, attempts, last_error_sealed, park_reason, updated_at FROM kernel.jobs
-WHERE org_id = @org_id AND state IN ('failed', 'parked') AND id > @after_id::uuid
+-- The failed and parked jobs of the Organization, and those held back, after the given id, in id order.
+SELECT id, topic, state, attempts, last_error_sealed, park_reason, holds, first_held_at, hold_reason, updated_at FROM kernel.jobs
+WHERE org_id = @org_id AND (state IN ('failed', 'parked') OR holds > 0) AND id > @after_id::uuid
 ORDER BY id
 LIMIT @page_size::int;
 
@@ -302,6 +312,7 @@ SELECT
     count(*) FILTER (WHERE state = 'running')::bigint AS running,
     count(*) FILTER (WHERE state = 'failed')::bigint AS failed,
     count(*) FILTER (WHERE state = 'parked')::bigint AS parked,
+    count(*) FILTER (WHERE holds > 0 AND state IN ('scheduled', 'pending'))::bigint AS held,
     coalesce((extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - min(run_at) FILTER (WHERE state = 'pending'))) * 1000)::bigint, 0)::bigint AS oldest_ready_ms
 FROM kernel.jobs WHERE org_id = @org_id;
 

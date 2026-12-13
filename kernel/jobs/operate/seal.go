@@ -15,13 +15,21 @@ import (
 const ErrNoPayload Err = "jobs: the job has no sealed payload"
 
 // warm reads the Organization's keys and unwraps them outside any transaction when they are not in memory, so that the claim's
-// transaction does not wait for the key service while it holds the Organization's locks. A failure is left for the claim to meet.
-func (q *Queue) warm(ctx context.Context, scope tenancy.Scope) {
-	if !q.crypt.IsWarm(scope.Organization().ID()) {
-		if err := q.crypt.Warm(ctx, scope); err != nil && !errors.Is(err, crypt.ErrDestroyed) {
-			q.obs.Error("read the keys of an Organization", err)
-		}
+// transaction does not wait for the key service while it holds the Organization's locks. A fault of the key service is returned,
+// for the claim to hold its jobs back without asking the key service again; any other failure is left for the claim to meet.
+func (q *Queue) warm(ctx context.Context, scope tenancy.Scope) error {
+	if q.crypt.IsWarm(scope.Organization().ID()) {
+		return nil
 	}
+	err := q.crypt.Warm(ctx, scope)
+	if err == nil || errors.Is(err, crypt.ErrDestroyed) {
+		return nil
+	}
+	q.obs.Error("read the keys of an Organization", err)
+	if _, held := holdOf(err); held {
+		return err
+	}
+	return nil
 }
 
 // openPayload returns the plaintext of a claimed job's payload.

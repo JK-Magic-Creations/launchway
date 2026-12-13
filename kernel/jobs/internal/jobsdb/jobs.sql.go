@@ -164,7 +164,7 @@ WHERE kernel.jobs.org_id = $4 AND kernel.jobs.id = ANY (ARRAY(
     LIMIT $5::int
     FOR UPDATE SKIP LOCKED
 ))
-RETURNING id, topic, payload_version, payload_sealed, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority,
+RETURNING id, topic, payload_version, payload_sealed, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority, holds,
           (extract(epoch FROM (coalesce($1::timestamptz, now()) - run_at)) * 1000)::bigint AS waited_ms
 `
 
@@ -190,6 +190,7 @@ type ClaimJobsRow struct {
 	RunAt          time.Time
 	DedupKey       *string
 	Priority       int32
+	Holds          int32
 	WaitedMs       int64
 }
 
@@ -224,6 +225,7 @@ func (q *Queries) ClaimJobs(ctx context.Context, arg ClaimJobsParams) ([]ClaimJo
 			&i.RunAt,
 			&i.DedupKey,
 			&i.Priority,
+			&i.Holds,
 			&i.WaitedMs,
 		); err != nil {
 			return nil, err
@@ -234,6 +236,26 @@ func (q *Queries) ClaimJobs(ctx context.Context, arg ClaimJobsParams) ([]ClaimJo
 		return nil, err
 	}
 	return items, nil
+}
+
+const clearHold = `-- name: ClearHold :execrows
+UPDATE kernel.jobs SET holds = 0, first_held_at = NULL, hold_reason = NULL
+WHERE org_id = $1 AND id = $2 AND fence = $3 AND state = 'running'
+`
+
+type ClearHoldParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Fence int64
+}
+
+// A held job whose payload opened at last is held no more.
+func (q *Queries) ClearHold(ctx context.Context, arg ClearHoldParams) (int64, error) {
+	result, err := q.db.Exec(ctx, clearHold, arg.OrgID, arg.ID, arg.Fence)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const completeJob = `-- name: CompleteJob :execrows
@@ -517,27 +539,34 @@ func (q *Queries) FindPending(ctx context.Context, arg FindPendingParams) (uuid.
 
 const holdJob = `-- name: HoldJob :execrows
 UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0),
-    run_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint,
+    run_at = coalesce($1::timestamptz, now())
+        + interval '1 millisecond' * $2::bigint,
+    holds = holds + 1,
+    first_held_at = coalesce(first_held_at, coalesce($1::timestamptz, now())),
+    hold_reason = substring($3::text from 1 for 50),
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce($1::timestamptz, now())
-WHERE org_id = $3 AND id = $4 AND fence = $5 AND state = 'running'
+WHERE org_id = $4 AND id = $5 AND fence = $6 AND state = 'running'
 `
 
 type HoldJobParams struct {
-	Now     *time.Time
-	DelayMs int64
-	OrgID   uuid.UUID
-	ID      uuid.UUID
-	Fence   int64
+	Now        *time.Time
+	DelayMs    int64
+	HoldReason string
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	Fence      int64
 }
 
 // A claimed job whose payload this server cannot open now, for a cause that is not the job's (the key service is down or refuses,
-// or a key was rotated a moment ago on another server), waits the delay and is claimed again: the attempt it began does not count,
-// nor does it count as handed back, and nothing else of the job changes.
+// or a key was rotated a moment ago on another server), waits and is claimed again: the attempt it began does not count, nor does
+// it count as handed back. The caller gives the wait (it doubles with each hold); the holds, the time of the first and the cause
+// (a fixed word) are kept for a person to see.
 func (q *Queries) HoldJob(ctx context.Context, arg HoldJobParams) (int64, error) {
 	result, err := q.db.Exec(ctx, holdJob,
 		arg.Now,
 		arg.DelayMs,
+		arg.HoldReason,
 		arg.OrgID,
 		arg.ID,
 		arg.Fence,
@@ -781,8 +810,8 @@ func (q *Queries) ListExpiredLeasesAt(ctx context.Context, arg ListExpiredLeases
 }
 
 const listStuck = `-- name: ListStuck :many
-SELECT id, topic, state, attempts, last_error_sealed, park_reason, updated_at FROM kernel.jobs
-WHERE org_id = $1 AND state IN ('failed', 'parked') AND id > $2::uuid
+SELECT id, topic, state, attempts, last_error_sealed, park_reason, holds, first_held_at, hold_reason, updated_at FROM kernel.jobs
+WHERE org_id = $1 AND (state IN ('failed', 'parked') OR holds > 0) AND id > $2::uuid
 ORDER BY id
 LIMIT $3::int
 `
@@ -800,10 +829,13 @@ type ListStuckRow struct {
 	Attempts        int32
 	LastErrorSealed crypt.Sealed
 	ParkReason      *string
+	Holds           int32
+	FirstHeldAt     *time.Time
+	HoldReason      *string
 	UpdatedAt       time.Time
 }
 
-// The failed and parked jobs of the Organization, after the given id, in id order.
+// The failed and parked jobs of the Organization, and those held back, after the given id, in id order.
 func (q *Queries) ListStuck(ctx context.Context, arg ListStuckParams) ([]ListStuckRow, error) {
 	rows, err := q.db.Query(ctx, listStuck, arg.OrgID, arg.AfterID, arg.PageSize)
 	if err != nil {
@@ -820,6 +852,9 @@ func (q *Queries) ListStuck(ctx context.Context, arg ListStuckParams) ([]ListStu
 			&i.Attempts,
 			&i.LastErrorSealed,
 			&i.ParkReason,
+			&i.Holds,
+			&i.FirstHeldAt,
+			&i.HoldReason,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -941,6 +976,7 @@ SELECT
     count(*) FILTER (WHERE state = 'running')::bigint AS running,
     count(*) FILTER (WHERE state = 'failed')::bigint AS failed,
     count(*) FILTER (WHERE state = 'parked')::bigint AS parked,
+    count(*) FILTER (WHERE holds > 0 AND state IN ('scheduled', 'pending'))::bigint AS held,
     coalesce((extract(epoch FROM (coalesce($1::timestamptz, now()) - min(run_at) FILTER (WHERE state = 'pending'))) * 1000)::bigint, 0)::bigint AS oldest_ready_ms
 FROM kernel.jobs WHERE org_id = $2
 `
@@ -956,6 +992,7 @@ type OrganizationStatsRow struct {
 	Running       int64
 	Failed        int64
 	Parked        int64
+	Held          int64
 	OldestReadyMs int64
 }
 
@@ -969,6 +1006,7 @@ func (q *Queries) OrganizationStats(ctx context.Context, arg OrganizationStatsPa
 		&i.Running,
 		&i.Failed,
 		&i.Parked,
+		&i.Held,
 		&i.OldestReadyMs,
 	)
 	return i, err

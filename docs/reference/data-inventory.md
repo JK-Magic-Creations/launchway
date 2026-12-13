@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-16 tables and 120 columns.
+16 tables and 123 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 1 |
 | personal | 1 |
 | customer-content | 3 |
-| operational | 115 |
+| operational | 118 |
 | public | 0 |
 
 ## Tables
@@ -123,6 +123,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.jobs` | `updated_at` | operational | clear | - | - | - |
 | `kernel.jobs` | `payload_sealed` | customer-content | sealed | giving the handler what it needs to run | `row-lifetime` | sealed under the Organization key with the job id as the row |
 | `kernel.jobs` | `last_error_sealed` | customer-content | sealed | telling an operator why the last run failed | `row-lifetime` | the text of the error of a handler, which may hold the customer content it was working on |
+| `kernel.jobs` | `holds` | operational | clear | - | - | - |
+| `kernel.jobs` | `first_held_at` | operational | clear | - | - | - |
+| `kernel.jobs` | `hold_reason` | operational | clear | - | - | why a job is held back, one of the kernel words |
 | `kernel.org_keys` | `org_id` | operational | clear | - | - | - |
 | `kernel.org_keys` | `id` | operational | clear | - | - | - |
 | `kernel.org_keys` | `purpose` | operational | clear | - | - | - |

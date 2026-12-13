@@ -328,9 +328,11 @@ func (q *Queue) forgetScope(org uuid.UUID) {
 func (q *Queue) visitScope(ctx context.Context, scope tenancy.Scope, want int, again bool) (got []*claimed, locked bool, err error) {
 	org := scope.Organization().ID()
 	q.obs.Round("claim")
-	q.warm(ctx, scope) // the key service is called, when it must be, before the transaction that holds the Organization's locks
+	// The key service is called, when it must be, before the transaction that holds the Organization's locks; when it fails, the
+	// claim holds back what it claims without asking it again.
+	keysDown := q.warm(ctx, scope)
 	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		got, locked, err = q.claimIn(ctx, tx, scope, want, again)
+		got, locked, err = q.claimIn(ctx, tx, scope, want, again, keysDown)
 		return err
 	})
 	switch {
@@ -351,7 +353,7 @@ func (q *Queue) visitScope(ctx context.Context, scope tenancy.Scope, want int, a
 // at a time works on an Organization, and a job being enqueued (whose transaction holds the row shared) is either seen or makes
 // the visit leave the Organization alone; the lock is never waited for. Every lock this visit takes after it is on a row it has
 // already locked or skips (docs/jobs.md lists them).
-func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, want int, again bool) (got []*claimed, locked bool, err error) {
+func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, want int, again bool, keysDown error) (got []*claimed, locked bool, err error) {
 	org := scope.Organization().ID()
 	jq := jobsdb.New(tx)
 	if _, err = jq.LockOrganization(ctx, org); err != nil {
@@ -383,7 +385,7 @@ func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 		return nil, false, err
 	}
 	if room := limit - int64(running); room > 0 {
-		if got, err = q.claimOpened(ctx, jq, tx, scope, int(min(int64(max(want, 1)), room, maxClaimBatch))); err != nil {
+		if got, err = q.claimOpened(ctx, jq, tx, scope, int(min(int64(max(want, 1)), room, maxClaimBatch)), keysDown); err != nil {
 			return nil, false, err
 		}
 		running = clamp32(int(running) + len(got))
@@ -398,87 +400,174 @@ func (q *Queue) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 // for the next visit, so that a queue of such jobs does not hold the Organization's row for long.
 const claimRounds = 4
 
-// claimOpened claims up to want of the Organization's next jobs and opens their payloads. A job whose payload will never open (no
-// payload, a value that was changed or is not for this row, a key version the Organization never had, keys that were destroyed)
-// is parked at once, in this transaction, with the class of the failure and nothing else. A job whose payload this server cannot
-// open now for a cause that is not the job's (the key service is down, does not know the reference, refuses or was revoked, or a
-// key was rotated a moment ago on another server) is held back for the Hold, without using an attempt or a hand-back, and the
-// failure is reported: it is claimed again until the cause passes, and is never parked for it. Either way the claim goes on with
-// the next jobs, so one such job does not hold up the others. Any other failure (the database) is returned, and the visit is tried
-// again.
-func (q *Queue) claimOpened(ctx context.Context, jq *jobsdb.Queries, tx tenancy.Tx, scope tenancy.Scope, want int) ([]*claimed, error) {
+// claimOpened claims up to want of the Organization's next jobs and opens their payloads.
+//
+// A job whose payload will never open (no payload, a value that was changed or is not for this row, a key version the
+// Organization never had, keys that were destroyed) is parked at once, in this transaction, with the class of the failure and
+// nothing else, and the claim goes on with the next jobs: one such job does not hold up the others.
+//
+// A payload this server cannot open now for a cause that is not the job's (the key service is down, does not know the reference,
+// refuses or was revoked, or a key was rotated a moment ago on another server) holds the job back: it is scheduled again after a
+// wait that doubles with each hold, without using an attempt or a hand-back, and it is never parked for it. Such a fault is the
+// Organization's, not the job's, so the first one ends the claim: the jobs of the batch not yet opened are held back with it and no
+// more are claimed. When warming the keys failed so (keysDown), the claim takes one batch of the largest size and holds it back
+// without asking the key service at all. The opening of payloads in one visit waits on the key service for at most KeyWait in all.
+//
+// Any other failure (the database) is returned, and the visit is tried again.
+func (q *Queue) claimOpened(ctx context.Context, jq *jobsdb.Queries, tx tenancy.Tx, scope tenancy.Scope, want int, keysDown error) ([]*claimed, error) {
 	org := scope.Organization().ID()
+	openCtx, cancel := context.WithTimeout(ctx, q.cfg.KeyWait)
+	defer cancel()
 	var got []*claimed
-	held := false
+	if keysDown != nil {
+		want = maxClaimBatch // nothing will run: hold back as many as one claim takes
+	}
 	for range claimRounds {
 		rows, err := jq.ClaimJobs(ctx, jobsdb.ClaimJobsParams{OrgID: org, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds(), LeasedBy: q.name,
 			Batch: clamp32(want - len(got))})
 		if err != nil {
 			return nil, err
 		}
-		setAside := 0
+		parked := 0
 		for _, row := range rows {
-			body, oerr := q.openPayload(ctx, tx, scope, row.ID, row.PayloadSealed)
-			if oerr == nil {
-				got = append(got, &claimed{scope: scope, id: row.ID, kind: row.Topic, version: int(row.PayloadVersion), payload: body, fence: row.Fence,
-					attempt: int(row.Attempts), releases: int(row.Releases), max: int(row.MaxAttempts), timeout: time.Duration(row.TimeoutMs) * time.Millisecond,
-					waited: time.Duration(row.WaitedMs) * time.Millisecond})
+			if keysDown != nil {
+				if err = q.holdBack(ctx, jq, org, row, keysDown); err != nil {
+					return nil, err
+				}
 				continue
 			}
-			switch class, permanent := openFailure(oerr); {
-			case class == "":
-				return nil, oerr
-			case permanent:
-				if _, err = jq.ParkJob(ctx, jobsdb.ParkJobParams{OrgID: org, ID: row.ID, Fence: row.Fence, Now: q.now(), ParkReason: "the payload cannot be opened: " + class}); err != nil {
-					return nil, err
-				}
-				q.obs.Finished(row.Topic, Parked, 0)
+			c, fault, err := q.openOne(ctx, openCtx, jq, tx, scope, row)
+			switch {
+			case err != nil:
+				return nil, err
+			case c != nil:
+				got = append(got, c)
+			case fault != nil:
+				keysDown = fault
 			default:
-				if _, err = jq.HoldJob(ctx, jobsdb.HoldJobParams{OrgID: org, ID: row.ID, Fence: row.Fence, Now: q.now(), DelayMs: q.cfg.Hold.Milliseconds()}); err != nil {
-					return nil, err
-				}
-				q.obs.Error("open the payload of a job, held back", oerr)
-				q.obs.Finished(row.Topic, Released, 0)
-				held = true
+				parked++
 			}
-			setAside++
 		}
-		if setAside == 0 || len(got) >= want {
+		if keysDown != nil {
+			return got, q.wake(ctx, jq, org, false, false, nil, q.cfg.Hold)
+		}
+		if parked == 0 || len(got) >= want {
 			break
-		}
-	}
-	if held {
-		if err := q.wake(ctx, jq, org, false, false, nil, q.cfg.Hold); err != nil {
-			return nil, err
 		}
 	}
 	return got, nil
 }
 
-// openFailure names the class of a failure to open a payload, and says whether it is permanent: a cause in the value or in the
-// Organization's keys that no later attempt can mend. A failure of the key service, or of this server's view of the keys, is a
-// class that is not permanent. Anything else (the database) has no class. The name is a fixed phrase: it holds nothing of the
-// payload or of a key.
-func openFailure(err error) (class string, permanent bool) {
+// openOne opens the payload of one claimed job: it returns the job to run, or parks it (nothing returned), or holds it back and
+// returns the fault of the key service that held it.
+func (q *Queue) openOne(ctx, openCtx context.Context, jq *jobsdb.Queries, tx tenancy.Tx, scope tenancy.Scope, row jobsdb.ClaimJobsRow) (*claimed, error, error) {
+	org := scope.Organization().ID()
+	body, oerr := q.openPayload(openCtx, tx, scope, row.ID, row.PayloadSealed)
+	if oerr != nil && openCtx.Err() != nil && ctx.Err() == nil {
+		oerr = errKeyWait
+	}
+	if oerr == nil {
+		if row.Holds > 0 {
+			if _, err := jq.ClearHold(ctx, jobsdb.ClearHoldParams{OrgID: org, ID: row.ID, Fence: row.Fence}); err != nil {
+				return nil, nil, err
+			}
+		}
+		return &claimed{scope: scope, id: row.ID, kind: row.Topic, version: int(row.PayloadVersion), payload: body, fence: row.Fence,
+			attempt: int(row.Attempts), releases: int(row.Releases), max: int(row.MaxAttempts), timeout: time.Duration(row.TimeoutMs) * time.Millisecond,
+			waited: time.Duration(row.WaitedMs) * time.Millisecond}, nil, nil
+	}
+	class, permanent := openFailure(oerr)
+	switch {
+	case class == "":
+		return nil, nil, oerr
+	case permanent:
+		if _, err := jq.ParkJob(ctx, jobsdb.ParkJobParams{OrgID: org, ID: row.ID, Fence: row.Fence, Now: q.now(), ParkReason: "the payload cannot be opened: " + class}); err != nil {
+			return nil, nil, err
+		}
+		q.obs.Finished(row.Topic, Parked, 0)
+		return nil, nil, nil
+	}
+	q.obs.Error("open the payload of a job; the Organization's jobs are held back", oerr)
+	return nil, oerr, q.holdBack(ctx, jq, org, row, oerr)
+}
+
+// errKeyWait is a claim that has waited on the key service for KeyWait in this visit.
+const errKeyWait Err = "jobs: the key service did not answer within the time a claim waits for it"
+
+// MaxHoldFactor is how far the wait of a held job grows: from Hold, doubling with each hold, to this many times Hold.
+const MaxHoldFactor = 16
+
+// The words that say why a job is held back (Stuck.HeldBy).
+const (
+	HeldStale       = "stale"
+	HeldUnavailable = "unavailable"
+	HeldTimedOut    = "timed-out"
+	HeldUnknownRef  = "unknown-reference"
+	HeldRefused     = "refused"
+	HeldRevoked     = "revoked"
+)
+
+// holdBack holds one claimed job back for a fault of the key service.
+func (q *Queue) holdBack(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, row jobsdb.ClaimJobsRow, fault error) error {
+	word, _ := holdOf(fault)
+	if _, err := jq.HoldJob(ctx, jobsdb.HoldJobParams{OrgID: org, ID: row.ID, Fence: row.Fence, Now: q.now(), DelayMs: q.holdWait(int(row.Holds)).Milliseconds(),
+		HoldReason: word}); err != nil {
+		return err
+	}
+	q.obs.Finished(row.Topic, Released, 0)
+	return nil
+}
+
+// holdWait is the wait of a job held for the time after holds earlier ones: Hold, doubled each time, at most MaxHoldFactor times Hold.
+func (q *Queue) holdWait(holds int) time.Duration {
+	factor := 1
+	for range min(max(holds, 0), 4) {
+		factor *= 2
+	}
+	return min(time.Duration(factor)*q.cfg.Hold, MaxHoldFactor*q.cfg.Hold)
+}
+
+// holdOf names a fault of the key service, or of this server's view of the keys, by its Held word, and says whether it is one.
+func holdOf(err error) (string, bool) {
 	for _, c := range []struct {
-		err       error
-		class     string
-		permanent bool
+		err  error
+		word string
 	}{
-		{ErrNoPayload, "no sealed payload", true},
-		{crypt.ErrCannotOpen, "changed or misplaced", true},
-		{crypt.ErrMalformed, "not a sealed value", true},
-		{crypt.ErrInvalid, "not a sealed value", true},
-		{crypt.ErrDestroyed, "the keys were destroyed", true},
-		{crypt.ErrNoKey, "a key version the Organization never had", true},
-		{crypt.ErrStale, "a key newer than this server has read", false},
-		{crypt.ErrKeyUnavailable, "the key service is unavailable", false},
-		{crypt.ErrUnknownRef, "the key-encryption key is unknown to the key service", false},
-		{crypt.ErrKeyRefused, "the key service would not unwrap the key", false},
-		{crypt.ErrKeyRevoked, "the key-encryption key was revoked", false},
+		{crypt.ErrStale, HeldStale},
+		{errKeyWait, HeldTimedOut},
+		{crypt.ErrKeyUnavailable, HeldUnavailable},
+		{crypt.ErrUnknownRef, HeldUnknownRef},
+		{crypt.ErrKeyRefused, HeldRefused},
+		{crypt.ErrKeyRevoked, HeldRevoked},
 	} {
 		if errors.Is(err, c.err) {
-			return c.class, c.permanent
+			return c.word, true
+		}
+	}
+	return "", false
+}
+
+// openFailure names the class of a failure to open a payload, and says whether it is permanent: a cause in the value or in the
+// Organization's keys that no later attempt can mend. A fault of the key service, or of this server's view of the keys, is a class
+// that is not permanent. Anything else (the database) has no class. The name is a fixed phrase: it holds nothing of the payload or
+// of a key.
+func openFailure(err error) (class string, permanent bool) {
+	if word, held := holdOf(err); held {
+		return "the key service: " + word, false
+	}
+	for _, c := range []struct {
+		err   error
+		class string
+	}{
+		{ErrNoPayload, "no sealed payload"},
+		{crypt.ErrCannotOpen, "changed or misplaced"},
+		{crypt.ErrMalformed, "not a sealed value"},
+		{crypt.ErrInvalid, "not a sealed value"},
+		{crypt.ErrDestroyed, "the keys were destroyed"},
+		{crypt.ErrNoKey, "a key version the Organization never had"},
+	} {
+		if errors.Is(err, c.err) {
+			return c.class, true
 		}
 	}
 	return "", false

@@ -57,6 +57,13 @@ type counter struct {
 	done   chan struct{}
 }
 
+// rounds is how many times the round of the name was told.
+func (c *counter) roundCount(name string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rounds[name]
+}
+
 // errorCount is how many failures were told.
 func (c *counter) errorCount() int {
 	c.mu.Lock()

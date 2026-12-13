@@ -26,6 +26,9 @@ const (
 	DefaultLease       = 30 * time.Second
 	DefaultPoll        = time.Second
 	DefaultConcurrency = 4
+	// DefaultKeyWait is the longest a claim waits on the key service for one Organization in one visit: the key service's own
+	// default timeout for one call.
+	DefaultKeyWait = 10 * time.Second
 	// DefaultHang is how long a singleton may go without showing progress.
 	DefaultHang = 5 * time.Minute
 	// DefaultViewEvery is how often a server tells the Observer how many jobs the cell has in each state.
@@ -79,8 +82,12 @@ type Config struct {
 	Tick time.Duration
 	// Retry is the back-off of a failed job.
 	Retry Retry
-	// Hold is how long an Organization that is suspended is left alone before the next look.
+	// Hold is how long an Organization that is suspended is left alone before the next look, and the first wait of a job held back
+	// for a fault of the key service; that wait doubles with each hold, up to MaxHoldFactor times Hold.
 	Hold time.Duration
+	// KeyWait is the longest a claim's transaction waits on the key service for one Organization in one visit: the payloads it has
+	// not opened by then are held back. Zero is DefaultKeyWait.
+	KeyWait time.Duration
 	// MaxLeaked is how many runs of one kind's handler may ignore their cancellation and still be going before the kind is parked
 	// with a message for the operator; zero is DefaultMaxLeaked.
 	MaxLeaked int
@@ -115,6 +122,7 @@ func (c Config) withDefaults() Config {
 	c.Retry.Base = orDuration(c.Retry.Base, 2*time.Second)
 	c.Retry.Limit = orDuration(c.Retry.Limit, 10*time.Minute)
 	c.Hold = orDuration(c.Hold, 30*time.Second)
+	c.KeyWait = orDuration(c.KeyWait, DefaultKeyWait)
 	c.MaxLeaked = orInt(c.MaxLeaked, DefaultMaxLeaked)
 	c.Hang = orDuration(c.Hang, DefaultHang)
 	c.Pool = orInt(c.Pool, DefaultPool)
@@ -555,12 +563,17 @@ type Stuck struct {
 	Kind     string
 	State    string
 	Attempts int
-	// Reason is the last error of a failed job or the reason a job is parked, bounded in size.
-	Reason    string
-	UpdatedAt time.Time
+	// Reason is the last error of a failed job, the reason a job is parked, or why a job is held back, bounded in size.
+	Reason string
+	// HeldBy is why a job is held back for a fault that is not its own (one of the Held words), or empty; Holds is how many times it
+	// was held and FirstHeldAt when it first was. A held job waits until the fault ends or a person acts: it is never parked for it.
+	HeldBy      string
+	Holds       int
+	FirstHeldAt time.Time
+	UpdatedAt   time.Time
 }
 
-// Stuck lists the failed and parked jobs of the Organization after the given id, in id order, at most n.
+// Stuck lists the failed and parked jobs of the Organization, and those held back, after the given id, in id order, at most n.
 func (q *Queue) Stuck(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after JobID, n int) ([]Stuck, error) {
 	if err := boundTo(ctx, tx, scope); err != nil {
 		return nil, err
@@ -571,8 +584,16 @@ func (q *Queue) Stuck(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, a
 	}
 	out := make([]Stuck, 0, len(rows))
 	for _, r := range rows {
-		s := Stuck{ID: r.ID, Kind: r.Topic, State: r.State, Attempts: int(r.Attempts), UpdatedAt: r.UpdatedAt}
+		s := Stuck{ID: r.ID, Kind: r.Topic, State: r.State, Attempts: int(r.Attempts), UpdatedAt: r.UpdatedAt, Holds: int(r.Holds)}
+		if r.HoldReason != nil {
+			s.HeldBy = *r.HoldReason
+		}
+		if r.FirstHeldAt != nil {
+			s.FirstHeldAt = *r.FirstHeldAt
+		}
 		switch {
+		case r.State != "failed" && r.State != "parked":
+			s.Reason = "held back: " + s.HeldBy
 		case r.ParkReason != nil:
 			s.Reason = *r.ParkReason
 		case !r.LastErrorSealed.IsZero():
@@ -596,7 +617,9 @@ func (q *Queue) Stuck(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, a
 // it is for a person looking, not for a hot path.
 type Stats struct {
 	Scheduled, Pending, Running, Failed, Parked int64
-	OldestReady                                 time.Duration
+	// Held is how many of the scheduled and pending jobs are held back for a fault of the key service.
+	Held        int64
+	OldestReady time.Duration
 }
 
 // Stats reads the Organization's numbers.
@@ -605,7 +628,7 @@ func (q *Queue) Stats(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (
 		return Stats{}, err
 	}
 	r, err := jobsdb.New(tx).OrganizationStats(ctx, jobsdb.OrganizationStatsParams{OrgID: scope.Organization().ID(), Now: q.now()})
-	return Stats{Scheduled: r.Scheduled, Pending: r.Pending, Running: r.Running, Failed: r.Failed, Parked: r.Parked,
+	return Stats{Scheduled: r.Scheduled, Pending: r.Pending, Running: r.Running, Failed: r.Failed, Parked: r.Parked, Held: r.Held,
 		OldestReady: time.Duration(r.OldestReadyMs) * time.Millisecond}, err
 }
 

@@ -36,10 +36,14 @@ func Ring(t testing.TB) *crypt.Keyring {
 const Ref crypt.KeyRef = "test-kek"
 
 // NewWith makes a key service on the database store with the provider and the clock given: a second server, a key service that
-// fails, a clock the test moves.
-func NewWith(t testing.TB, provider crypt.KeyProvider, c clock.Clock) *crypt.Service {
+// fails, a clock the test moves. tune changes the rest of the configuration (a shorter timeout for a key service that hangs).
+func NewWith(t testing.TB, provider crypt.KeyProvider, c clock.Clock, tune ...func(*crypt.Config)) *crypt.Service {
 	t.Helper()
-	svc, err := crypt.New(crypt.Config{Provider: provider, Store: keystore.New(), Refs: crypt.FixedRef(Ref), Clock: c})
+	cfg := crypt.Config{Provider: provider, Store: keystore.New(), Refs: crypt.FixedRef(Ref), Clock: c}
+	for _, f := range tune {
+		f(&cfg)
+	}
+	svc, err := crypt.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
