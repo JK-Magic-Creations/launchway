@@ -16,6 +16,8 @@ var (
 	errNoStore = errors.New("server: no blob store: -blob-dir, or -blob-s3-endpoint with -blob-s3-bucket and -blob-s3-credentials-file, is required")
 	// errTwoStores: both kinds of blob store are named.
 	errTwoStores = errors.New("server: two blob stores: name -blob-dir or the -blob-s3 flags, not both")
+	// errSecretFile: a file of a secret (an address, a key, an access key) is not a plain file readable by its owner only.
+	errSecretFile = errors.New("server: a secret file must be a plain file readable by its owner only")
 )
 
 // moreArgs is the part of the command line added with the web application, the blob store and the check mode.

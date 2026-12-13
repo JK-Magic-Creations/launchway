@@ -204,6 +204,13 @@ func printContract(out, errOut io.Writer) int {
 }
 
 func readSecret(path string) ([]byte, error) {
+	info, err := os.Stat(filepath.Clean(path))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("%w: %s", errSecretFile, path)
+	}
 	text, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)

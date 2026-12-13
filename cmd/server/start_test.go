@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -199,4 +200,62 @@ func TestTheDatabaseScriptNamesEachLogin(t *testing.T) {
 			t.Errorf("the script does not name %s", login)
 		}
 	}
+}
+
+func TestEverySecretFileMustBeReadableByItsOwnerOnly(t *testing.T) {
+	for _, flag := range []string{"-database-url-file", "-erase-database-url-file", "-cursor-key-file"} {
+		s := newSetup(t)
+		file := flagValue(t, s, flag)
+		if err := os.Chmod(file, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := startWith(t, s, "-check"); !errors.Is(err, errSecretFile) {
+			t.Errorf("%s readable by its group: %v", flag, err)
+		}
+	}
+	s := newSetup(t)
+	link := filepath.Join(t.TempDir(), "db")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := startWith(t, s, "-database-url-file", link, "-check"); !errors.Is(err, errSecretFile) {
+		t.Errorf("a directory as a secret: %v", err)
+	}
+}
+
+func TestTheCheckFailsOnWhatServingWouldRefuse(t *testing.T) {
+	s := newSetup(t)
+	short := filepath.Join(t.TempDir(), "cursor")
+	if err := os.WriteFile(short, []byte("short"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := startWith(t, s, "-cursor-key-file", short, "-check"); err == nil {
+		t.Error("the check passed a cursor key the server refuses")
+	}
+	var lc net.ListenConfig
+	taken, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := taken.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	out, err := startWith(t, s, "-listen", taken.Addr().String(), "-check")
+	if err == nil || !strings.Contains(out, "FAILED listen") {
+		t.Errorf("the check passed an address it cannot listen on: %v\n%s", err, out)
+	}
+}
+
+// flagValue is the value of a flag of the setup's command line.
+func flagValue(t *testing.T, s setup, flag string) string {
+	t.Helper()
+	for i := 0; i+1 < len(s.args); i += 2 {
+		if s.args[i] == flag {
+			return s.args[i+1]
+		}
+	}
+	t.Fatalf("the setup has no %s", flag)
+	return ""
 }
