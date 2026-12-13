@@ -50,6 +50,8 @@ type Server struct {
 	mu      sync.Mutex
 	nextID  int
 	reqs    int
+	// versioning is the bucket's versioning state: "" (never turned on), "Enabled" or "Suspended".
+	versioning string
 }
 
 type upload struct {
@@ -65,6 +67,14 @@ type upload struct {
 // New returns a fake with no objects.
 func New(cfg Config) *Server {
 	return &Server{cfg: cfg, objects: map[string][]byte{}, written: map[string]time.Time{}, uploads: map[string]*upload{}}
+}
+
+// SetVersioning sets the bucket's versioning state as the service reports it: "" (never turned on), "Enabled" or "Suspended". The
+// fake keeps no old versions; it only answers what the bucket says.
+func (s *Server) SetVersioning(status string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.versioning = status
 }
 
 // SetHook installs a function that sees every correctly signed request first and may answer it instead (return true).
@@ -190,6 +200,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, key string, body 
 		s.list(w, q)
 	case key == "" && r.Method == http.MethodGet && q.Has("uploads"):
 		s.listUploads(w, q)
+	case key == "" && r.Method == http.MethodGet && q.Has("versioning"):
+		s.reply(w, versioningConfiguration{Status: s.versioning}) // route runs with s.mu held
 	case q.Has("uploads") || q.Has("uploadId"):
 		s.routeUpload(w, r, key, body)
 	default:
@@ -252,6 +264,12 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request, key string) {
 }
 
 // reply writes a document as the answer.
+// versioningConfiguration is the answer to GetBucketVersioning; a bucket whose versioning was never turned on has no status.
+type versioningConfiguration struct {
+	XMLName xml.Name `xml:"VersioningConfiguration"`
+	Status  string   `xml:"Status,omitempty"`
+}
+
 func (s *Server) reply(w http.ResponseWriter, doc any) {
 	b, err := xml.Marshal(doc)
 	if err != nil {

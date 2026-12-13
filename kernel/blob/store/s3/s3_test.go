@@ -418,3 +418,18 @@ func TestIncompleteUploadsAreListedPagedAndOnlyUnderTheirPrefix(t *testing.T) {
 		t.Errorf("the uploads under the prefix: %v, want %v (another prefix that starts the same must not be listed)", got, want)
 	}
 }
+
+// A bucket that keeps versions keeps the bytes of what is deleted (a delete adds a marker), so its own check refuses it: whether the
+// versioning is on or was turned on and suspended. Object lock needs versioning, so a locked bucket is refused as well.
+func TestTheCheckRefusesABucketThatKeepsVersions(t *testing.T) {
+	w := newWorld(t, "", false)
+	if err := w.store.Check(t.Context()); err != nil {
+		t.Fatalf("an unversioned bucket: %v", err)
+	}
+	for _, status := range []string{"Enabled", "Suspended"} {
+		w.fake.SetVersioning(status)
+		if err := w.store.Check(t.Context()); !errors.Is(err, store.ErrKeepsDeleted) {
+			t.Errorf("a bucket whose versioning is %s: %v", status, err)
+		}
+	}
+}

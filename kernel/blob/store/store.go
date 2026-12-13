@@ -35,6 +35,9 @@ var (
 	ErrCannotSign = errors.New("store: this store cannot sign URLs")
 	// ErrPartTooSmall means a part, other than the last, below MinPartSize.
 	ErrPartTooSmall = errors.New("store: a part other than the last is below the minimum size")
+	// ErrKeepsDeleted means the store keeps what is deleted (a bucket that keeps versions, or locks objects): deleting would leave
+	// the bytes, so the store cannot be used.
+	ErrKeepsDeleted = errors.New("store: the store keeps what is deleted")
 )
 
 const (
@@ -106,6 +109,14 @@ type Entry struct {
 // is not reconciled. Temporary and partial objects are not listed.
 type Lister interface {
 	List(ctx context.Context, prefix, after string, limit int) ([]Entry, error)
+}
+
+// TemporaryRemover is a store that keeps temporary files beside its objects while it writes them (the filesystem): a write that
+// stopped half way (a crash) leaves one, which a listing does not show and which may hold a whole object. RemoveTemporaries removes
+// at most limit of those under the prefix (which names a directory: it ends in "/") and returns how many it removed; a write still under way whose temporary file it removed
+// fails. The erasure of an Organization calls it, so nothing under the Organization's prefix survives.
+type TemporaryRemover interface {
+	RemoveTemporaries(ctx context.Context, prefix string, limit int) (int, error)
 }
 
 // Upload is a multipart upload that is not completed or aborted: the key it is for, its ID and when it began.

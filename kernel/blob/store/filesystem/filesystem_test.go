@@ -295,3 +295,119 @@ func TestListPagesTheObjectsOfAPrefixInKeyOrder(t *testing.T) {
 		t.Error("a page of no objects was accepted")
 	}
 }
+
+// endsAt is a context that ends at its n-th question: a call given up while it runs.
+type endsAt struct {
+	context.Context
+	n, asked int
+}
+
+func (e *endsAt) Err() error {
+	e.asked++
+	if e.asked >= e.n {
+		return context.Canceled
+	}
+	return nil
+}
+
+// A completion asks its context when it starts, before each part and once more before it moves the object into place: one given up
+// at any of those leaves no object and no temporary file.
+func TestACompletionGivenUpBeforeTheMoveLeavesNothing(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	key := "o/k/aa/late"
+	data := storetest.Random(t, 4096)
+	parts := 2
+	for n := 1; n <= parts+2; n++ {
+		id, err := s.CreateUpload(ctx, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var list []store.Part
+		for p := 1; p <= parts; p++ {
+			etag, err := s.UploadPart(ctx, key, id, p, bytes.NewReader(data), int64(len(data)), storetest.Digest(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			list = append(list, store.Part{Number: p, ETag: etag})
+		}
+		if err := s.CompleteUpload(&endsAt{Context: ctx, n: n}, key, id, list); !errors.Is(err, context.Canceled) {
+			t.Errorf("a completion given up at question %d: %v", n, err)
+		}
+		if _, err := s.Stat(ctx, key); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("a completion given up at question %d left the object: %v", n, err)
+		}
+		if left := temporaries(t, s); len(left) != 0 {
+			t.Errorf("a completion given up at question %d left %v", n, left)
+		}
+		if err := s.AbortUpload(ctx, key, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// temporaries lists the temporary files under the store's objects.
+func temporaries(t *testing.T, s *Store) []string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(filepath.Join(s.Dir(), objectsDir), func(path string, d os.DirEntry, err error) error {
+		if err == nil && strings.HasPrefix(d.Name(), tmpPrefix) {
+			out = append(out, path)
+		}
+		return err
+	})
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// RemoveTemporaries removes what writes that stopped half way left under a prefix, a page at a time, and nothing else: not the
+// objects, and not the temporary files of another prefix.
+func TestRemoveTemporariesRemovesOnlyTheTemporaryFilesOfThePrefix(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	data := storetest.Random(t, 100)
+	for _, key := range []string{"gone/k/aa/one", "kept/k/aa/one"} {
+		if err := storetest.Put(ctx, s, key, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"gone/k/aa/" + tmpPrefix + "1", "gone/k/bb/" + tmpPrefix + "2", "gone/" + tmpPrefix + "3", "kept/k/aa/" + tmpPrefix + "4"} {
+		full := filepath.Join(s.Dir(), objectsDir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removed := 0
+	for range 5 {
+		n, err := s.RemoveTemporaries(ctx, "gone/", 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n > 2 {
+			t.Fatalf("a page of 2 removed %d", n)
+		}
+		removed += n
+		if n == 0 {
+			break
+		}
+	}
+	if removed != 3 {
+		t.Errorf("%d temporary files removed, want 3", removed)
+	}
+	if left := temporaries(t, s); len(left) != 1 || !strings.Contains(left[0], "kept") {
+		t.Errorf("temporary files left: %v", left)
+	}
+	for _, key := range []string{"gone/k/aa/one", "kept/k/aa/one"} {
+		if _, err := s.Stat(ctx, key); err != nil {
+			t.Errorf("the object %s: %v", key, err)
+		}
+	}
+	if _, err := s.RemoveTemporaries(ctx, "", 2); err == nil {
+		t.Error("the temporary files of the whole store were removed")
+	}
+}

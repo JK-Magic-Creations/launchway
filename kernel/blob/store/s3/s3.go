@@ -164,8 +164,11 @@ func checkBucketName(b string) error {
 // Kind returns "s3".
 func (*Store) Kind() string { return "s3" }
 
-// Check writes, reads back and deletes a small probe object.
+// Check refuses a bucket that keeps versions, and writes, reads back and deletes a small probe object.
 func (s *Store) Check(ctx context.Context) error {
+	if err := s.checkUnversioned(ctx); err != nil {
+		return err
+	}
 	id, err := store.RandomHex(16)
 	if err != nil {
 		return err
@@ -189,6 +192,27 @@ func (s *Store) Check(ctx context.Context) error {
 		return errors.Join(fmt.Errorf("checking the probe object: %w", err), s.Delete(ctx, key))
 	}
 	return s.Delete(ctx, key)
+}
+
+// checkUnversioned refuses a bucket whose versioning is on or suspended (GetBucketVersioning): there a delete only adds a marker and
+// keeps the bytes as an older version, so neither the removal of an object nor the erasure of an Organization would remove them.
+// Object lock can only be turned on with versioning, so a bucket that locks objects is refused too. Deleting every version is not
+// built: such a bucket cannot be used.
+func (s *Store) checkUnversioned(ctx context.Context) error {
+	a, err := s.do(ctx, request{op: "get bucket versioning", method: http.MethodGet, query: sigv4.EncodeQuery("versioning", "")})
+	if err != nil {
+		return fmt.Errorf("asking whether the bucket keeps versions: %w", err)
+	}
+	var res struct {
+		Status string `xml:"Status"`
+	}
+	if derr := decodeXML(a.body, &res); derr != nil {
+		return errors.New("s3 get bucket versioning: the answer is not a versioning configuration")
+	}
+	if res.Status != "" {
+		return fmt.Errorf("%w: the versioning of the bucket is %q (it must never have been turned on)", store.ErrKeepsDeleted, oneLine(res.Status, 32))
+	}
+	return nil
 }
 
 // Put writes a whole object in one request whose signed payload hash is the declared digest, so the object store refuses

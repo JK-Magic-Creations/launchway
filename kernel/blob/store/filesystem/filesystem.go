@@ -123,6 +123,9 @@ func (s *Store) Put(ctx context.Context, key string, body io.Reader, size int64,
 	if err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return errors.Join(fmt.Errorf("put: %w", err), s.root.Remove(tmpName))
+	}
 	if err := s.root.Rename(tmpName, obj); err != nil {
 		return errors.Join(fmt.Errorf("moving the object into place: %w", err), s.root.Remove(tmpName))
 	}
@@ -322,6 +325,15 @@ func (s *Store) CompleteUpload(ctx context.Context, key, uploadID string, parts 
 	if done, aerr := s.alreadyThere(obj, total, sum); done || aerr != nil {
 		return errors.Join(aerr, s.root.Remove(tmpName), s.removeUpload(uploadID))
 	}
+	// The copy may have taken long: the call may have been given up, or the upload aborted (an erasure) meanwhile. Either way the
+	// object must not appear now.
+	if err := s.stillWanted(ctx, obj, key, uploadID); err != nil {
+		rerr := s.root.Remove(tmpName)
+		if errors.Is(err, errCompleted) {
+			return rerr
+		}
+		return errors.Join(err, rerr)
+	}
 	if err := s.root.Rename(tmpName, obj); err != nil {
 		return errors.Join(fmt.Errorf("moving the object into place: %w", err), s.root.Remove(tmpName))
 	}
@@ -329,6 +341,21 @@ func (s *Store) CompleteUpload(ctx context.Context, key, uploadID string, parts 
 		return err
 	}
 	return s.removeUpload(uploadID)
+}
+
+// stillWanted says whether a completion whose parts are joined may move the object into place: its context is live and its upload
+// is still there. An upload that is gone because another server completed it is not an error.
+func (s *Store) stillWanted(ctx context.Context, obj, key, uploadID string) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("complete upload: %w", err)
+	}
+	if err := s.checkUpload(key, uploadID); err != nil {
+		if errors.Is(err, store.ErrNotFound) && s.exists(obj) {
+			return errCompleted
+		}
+		return err
+	}
+	return nil
 }
 
 // join copies the parts, each checked against its ETag, into a temporary file next to the object and returns its name and size.
@@ -598,7 +625,48 @@ func mapNotExist(err error) error {
 
 var _ store.Store = (*Store)(nil)
 
-var _ store.Lister = (*Store)(nil)
+var (
+	_ store.Lister           = (*Store)(nil)
+	_ store.TemporaryRemover = (*Store)(nil)
+)
+
+// RemoveTemporaries removes at most limit temporary files under the prefix: what a write that stopped half way left beside the
+// objects. A write still under way whose temporary file it removes fails when it moves the file into place.
+func (s *Store) RemoveTemporaries(ctx context.Context, prefix string, limit int) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, fmt.Errorf("remove temporaries: %w", err)
+	}
+	if limit < 1 || limit > store.MaxPartNumber {
+		return 0, fmt.Errorf("a page of %d files is not 1..%d", limit, store.MaxPartNumber)
+	}
+	if err := store.ValidateKey(strings.TrimSuffix(prefix, "/")); err != nil {
+		return 0, err
+	}
+	var found []string
+	root := objectsDir + "/" + strings.TrimSuffix(prefix, "/")
+	err := fs.WalkDir(s.root.FS(), root, func(name string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil && isNotExist(err):
+			return fs.SkipAll
+		case err != nil:
+			return err
+		case len(found) >= limit:
+			return fs.SkipAll
+		case !d.IsDir() && strings.HasPrefix(d.Name(), tmpPrefix):
+			found = append(found, name)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("finding the temporary files: %w", err)
+	}
+	for i, name := range found {
+		if err := s.root.Remove(name); err != nil && !isNotExist(err) {
+			return i, fmt.Errorf("removing a temporary file: %w", err)
+		}
+	}
+	return len(found), nil
+}
 
 // List lists the objects whose keys start with prefix, in the order of the keys, after the key given, at most limit of them.
 // Directories before the cursor are not walked, so a page costs what it reads and not the size of the store.
