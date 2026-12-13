@@ -1,56 +1,36 @@
 package migcheck
 
 import (
+	"strings"
+
 	pg "github.com/pganalyze/pg_query_go/v6"
 )
 
-// btreeKeyBytes is the most bytes the columns of a b-tree index on an older table may hold together: under the size of an index
-// row PostgreSQL refuses (2704 bytes), with room for the row's header and the fixed-size columns.
-const btreeKeyBytes = 2000
-
-// fixedSize are the types whose values have a fixed, small size.
-func fixedSize() map[string]bool {
-	return map[string]bool{"uuid": true, "bool": true, "int2": true, "int4": true, "int8": true, "float4": true, "float8": true,
-		"date": true, "timestamptz": true, "interval": true}
+// indexKeyTypes are the types an index on an older table may have as a key or an included column: each value is small and of a
+// fixed size, so no row an older build writes is too large for a b-tree. The column types a migration may use hold no bounded text
+// type, so text, bytea, jsonb, numeric and arrays are never keys there, whatever CHECK they carry.
+func indexKeyTypes() map[string]bool {
+	return map[string]bool{"uuid": true, "bool": true, "int2": true, "int4": true, "int8": true, "date": true, "timestamptz": true}
 }
 
 // olderTableIndex says why an index that is not unique, built on a table an older build writes, could make that build's insert
-// fail, or "": its keys are plain columns, its predicate is a list of tests that cannot raise, and a b-tree's columns are of fixed
-// size or held by a CHECK to a length its rows fit in.
+// fail, or "": it is a b-tree, its keys and included columns are plain columns of a type on indexKeyTypes, and its predicate is a
+// list of tests that cannot raise.
 func (fc *fileCheck) olderTableIndex(key string, s *pg.IndexStmt) string {
-	var cols []string
+	if s.AccessMethod != "" && s.AccessMethod != "btree" {
+		return "is a " + s.AccessMethod + " index, whose entries can be larger than an index row holds"
+	}
 	for _, p := range append(append([]*pg.Node{}, s.IndexParams...), s.IndexIncludingParams...) {
 		e := p.GetIndexElem()
 		if e == nil || e.Name == "" {
 			return "has an expression for a key, which is worked out for every row written"
 		}
-		cols = append(cols, e.Name)
+		if t, ok := fc.st.shape.typeOf(key, e.Name); !ok || t.typmod || !indexKeyTypes()[t.name] {
+			return "has the column " + e.Name + ", which is not of a small fixed-size type (uuid, bool, int2, int4, int8, date, timestamptz), so a value can be too large for the index"
+		}
 	}
 	if s.WhereClause != nil && !fc.safePredicate(key, s.WhereClause) {
 		return "has a predicate other than column IS [NOT] NULL or a column compared with a literal of its own type"
-	}
-	if s.AccessMethod != "" && s.AccessMethod != "btree" {
-		return ""
-	}
-	total := 0
-	for _, c := range cols {
-		t, ok := fc.st.shape.typeOf(key, c)
-		switch {
-		case !ok:
-			return "has a key column " + c + " whose type the check does not know"
-		case fixedSize()[t.name]:
-		case t.name == "numeric" && t.typmod:
-			total += 512
-		default:
-			n, bounded := fc.st.shape.boundOf(key, c)
-			if !bounded {
-				return "has a b-tree key on " + c + ", whose length nothing bounds, so a long value is too large for the index"
-			}
-			total += n
-		}
-	}
-	if total > btreeKeyBytes {
-		return "has b-tree keys whose bounds add up to more than an index row holds"
 	}
 	return ""
 }
@@ -116,12 +96,13 @@ func (fc *fileCheck) follow(s *pg.RenameStmt) {
 	fc.st.shape.renameTable(from, to)
 }
 
-// dropped forgets a dropped column's type and bound, and a dropped constraint's bound or key.
+// dropped forgets a dropped column's type, and a dropped primary key.
 func (s shapes) dropped(key string, cmd *pg.AlterTableCmd) {
 	if cmd.Subtype == pg.AlterTableType_AT_DropConstraint {
-		s.dropConstraint(key, cmd.Name)
+		if _, table, _ := strings.Cut(key, "."); cmd.Name == table+"_pkey" {
+			delete(s.pkeys, key)
+		}
 		return
 	}
 	delete(s.types, key+"."+cmd.Name)
-	delete(s.bounds, key+"."+cmd.Name)
 }

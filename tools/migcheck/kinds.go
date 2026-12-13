@@ -22,8 +22,8 @@ import (
 //   - a new table may carry any constraint, but a foreign key from it to a table whose rows an older build may delete or update
 //     (one an earlier file made, or a new one that cascades from one) references the primary key, ON DELETE CASCADE ON UPDATE
 //     CASCADE (expand-tightens);
-//   - an index that is not unique may be built, CONCURRENTLY on a table that has rows; on an older table its keys are plain
-//     columns, its predicate cannot raise, and a b-tree key is of fixed size or held by a length CHECK (expand-tightens);
+//   - an index that is not unique may be built, CONCURRENTLY on a table that has rows; on an older table it is a b-tree on plain
+//     columns of a small fixed-size type, and its predicate cannot raise (expand-tightens);
 //   - no trigger is made, no function an earlier file made is replaced, and a wall is put only on a table the file makes
 //     (expand-tightens); IF NOT EXISTS on CREATE TABLE or ADD COLUMN is refused (alter-action).
 // A removing file only removes, tightens or changes in place, and does at least one of these (removing-shape).
