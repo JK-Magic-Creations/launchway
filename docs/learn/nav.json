@@ -61,6 +61,10 @@
           "title": "Data classification"
         },
         {
+          "slug": "concepts/modules",
+          "title": "Modules"
+        },
+        {
           "slug": "concepts/ledger",
           "title": "Entry ledger"
         },
@@ -107,10 +111,6 @@
         {
           "slug": "concepts/next/identity-and-access",
           "title": "Identity and access"
-        },
-        {
-          "slug": "concepts/next/modules",
-          "title": "Modules"
         },
         {
           "slug": "concepts/your-pipeline-is-yours",
@@ -182,6 +182,10 @@
         {
           "slug": "architecture/classification/index",
           "title": "Data classification"
+        },
+        {
+          "slug": "architecture/modules/index",
+          "title": "Modules"
         },
         {
           "slug": "architecture/ledger/index",
@@ -275,6 +279,10 @@
           "title": "The classification checks"
         },
         {
+          "slug": "internals/modules/unit-of-work",
+          "title": "The unit of work"
+        },
+        {
           "slug": "internals/ledger/entries",
           "title": "Entries"
         },
@@ -352,6 +360,10 @@
         {
           "slug": "reference/data-inventory",
           "title": "Data inventory"
+        },
+        {
+          "slug": "reference/module-api",
+          "title": "Module API"
         },
         {
           "slug": "reference/ledger-api",
@@ -432,6 +444,10 @@
         "architecture/ledger/index",
         "internals/ledger/entries",
         "reference/ledger-api",
+        "concepts/modules",
+        "architecture/modules/index",
+        "internals/modules/unit-of-work",
+        "reference/module-api",
         "architecture/jobs/index",
         "architecture/jobs/leases-and-fencing",
         "internals/jobs/claim-path",

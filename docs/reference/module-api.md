@@ -1,0 +1,61 @@
+---
+title: "Module API"
+level: reference
+status: in-development
+branch: module1
+question: "Which identifiers do the module and unit-of-work packages export?"
+---
+
+# Module API
+
+**Question.** Which identifiers do the module and unit-of-work packages export?
+
+**Up:** [Modules](../architecture/modules/index.md)
+
+The tables list the exported identifiers of `kernel/module` (in `kernel/module/manifest.go`, `load.go`, `kit.go`, `migrations.go`) and `kernel/work` (in `kernel/work/*.go`), sorted by name.
+
+## kernel/module
+
+| Identifier | Kind | Meaning |
+|---|---|---|
+| `Deps` | struct | What the kernel gives `Set.Start`: `Jobs`, `Clock`, `Logger`, `StartBudget` |
+| `ErrManifest` | error | A manifest, or the set, that `Load` refuses |
+| `ErrStart` | error | A module that did not start, or bound what it did not declare |
+| `JobKind` | struct | A declared kind of job: `Kind`, `Explain`, `Long` |
+| `Kit` | struct | What a module's `Start` binds through: `API`, `Job`, `JobLong`, `Health`, `Clock`, `Logger` |
+| `Load` | function | `Load(mods ...Module) (*Set, error)`: checks the manifests and fixes the order |
+| `Manifest` | struct | `Name`, `Explain`, `Needs`, `Migrations`, `Contract`, `Records`, `Jobs`, `Blobs`, `Settings`, `Bookkeeping`, `Participant`, `Health` |
+| `Migrations` | struct | The migration files of a module: `FS`, `Dir` |
+| `Module` | interface | `Manifest() Manifest`, `Start(ctx, *Kit) error` |
+| `Set` | struct | The loaded modules: `Start`, `Names`, `Manifests`, `Fragments`, `DeclareKinds`, `Bookkeeping`, `Participants`, `BlobKinds` |
+| `Setting` | struct | A declared setting: `Name`, `Explain`, `Class` |
+| `StartBudget` | constant | 5 seconds, the time a module's `Start` may take |
+| `Started` | struct | What the modules bound: `API()`, `Ready()` |
+
+## kernel/work
+
+| Identifier | Kind | Meaning |
+|---|---|---|
+| `Begin` | function | `Begin(ctx, Start) (context.Context, *Unit, *End, error)`: the unit of a kernel path (rule `work-mint`) |
+| `Bookkeeping` | struct | A table exempt from the end check: `Table`, `Reason` |
+| `Checker` | struct | The end check, read from the catalogue: `Tables()` |
+| `End` | struct | The kernel path's hold on a unit: `Close()`, `Check(ctx) (changed bool, err error)` |
+| `Err` | type | The error type of the part; match with `errors.Is` |
+| `ErrBadStart` | error | `Begin` without what a unit needs, or in a unit's transaction |
+| `ErrBookkeeping` | error | A declaration of bookkeeping that is not allowed |
+| `ErrNotCounted` | error | The database does not count the rows a transaction writes |
+| `ErrNotYourKind` | error | `Record` of a kind of another module |
+| `ErrReadOnly` | error | `Record` in a read-only unit |
+| `ErrUnitEnded` | error | A use of a unit, or of its transaction, after its work |
+| `ErrUnrecorded` | error | The transaction wrote a checked table and recorded nothing |
+| `Erasure` | struct | A module's step of the deletion of an Organization: `Organization`, `Now`, `Do` |
+| `Kernel` | struct | The unit's scope and raw transaction, for kernel parts (rule `unit-kernel`) |
+| `KernelBookkeeping` | function | The kernel's own bookkeeping tables |
+| `NewChecker` | function | `NewChecker(ctx, tx, kept) (*Checker, error)` |
+| `NewRef` | function | The name of a job of the long form (rule `work-mint`) |
+| `Participant` | interface | `Refuse(ctx, *Unit) error`, `Erase(ctx, *Erasure) (bool, error)` |
+| `Participate` | function | `Participate(module, Participant, clock.Clock) tenancy.Participant` |
+| `Ref` | struct | A job of the long form: `Organization`, `Job`, `Kind`, `Attempt`, `Scope` |
+| `Start` | struct | What a kernel path says about a unit: `Scope`, `Tx`, `Module`, `ReadOnly`, `Recorder`, `Checker`, `Clock` |
+| `Unit` | struct | `Err`, `Organization`, `Slug`, `Tx`, `ReadOnly`, `Actor`, `Call`, `Module`, `Now`, `Record`, `Kernel` |
+| `UnrecordedError` | struct | `ErrUnrecorded` with the `Tables` that were written and not recorded, sorted |

@@ -31,6 +31,7 @@ const referenceItems = [
   { text: "Data inventory", link: '/reference/data-inventory' },
   { text: "Ledger API", link: '/reference/ledger-api' },
   { text: "Audit trail operations", link: '/reference/audit-trail' },
+  { text: "Module API", link: '/reference/module-api' },
   { text: "Blob storage reference", link: '/reference/blob' },
   { text: "API contract", link: '/reference/api-contract' },
   { text: "Operator access reference", link: '/reference/operator-access' },
@@ -61,6 +62,7 @@ const developingItems = [
     { text: "Add a migration", link: '/development/add-a-migration' },
     { text: "Add a query", link: '/development/add-a-query' },
     { text: "Add a job kind", link: '/development/add-a-job-kind' },
+    { text: "Write a module", link: '/development/write-a-module' },
     { text: "Add an API operation", link: '/development/add-an-api-operation' },
     { text: "Add a web page", link: '/development/add-a-web-page' },
     { text: "First run of an installation", link: '/development/first-run' },
@@ -203,6 +205,7 @@ export default defineConfig({
           { text: "Entry ledger", link: '/concepts/ledger' },
           { text: "Audit trail", link: '/concepts/audit-trail' },
           { text: "Trail pages", link: '/concepts/trail-pages' },
+          { text: "Modules", link: '/concepts/modules' },
           { text: "Blob storage", link: '/concepts/blob' },
           { text: "Web application", link: '/concepts/web-app' },
           { text: "Operator access", link: '/concepts/operator-access' },
@@ -214,7 +217,6 @@ export default defineConfig({
             { text: "Storage placement", link: '/concepts/next/storage-placement' },
             { text: "Records", link: '/concepts/next/records' },
             { text: "Identity and access", link: '/concepts/next/identity-and-access' },
-            { text: "Modules", link: '/concepts/next/modules' },
           ] },
         ],
       }],
@@ -247,6 +249,7 @@ export default defineConfig({
           { text: "Data classification", collapsed: true, items: [
             { text: "Data classification", link: '/architecture/classification/' },
           ] },
+          { text: "Modules", link: '/architecture/modules/' },
           { text: "Entry ledger", collapsed: true, items: [
             { text: "Entry ledger", link: '/architecture/ledger/' },
           ] },
@@ -292,6 +295,9 @@ export default defineConfig({
           ] },
           { text: "Data classification", collapsed: true, items: [
             { text: "The classification checks", link: '/internals/classification/checks' },
+          ] },
+          { text: "Modules", collapsed: true, items: [
+            { text: "The unit of work", link: '/internals/modules/unit-of-work' },
           ] },
           { text: "Entry ledger", collapsed: true, items: [
             { text: "Entries", link: '/internals/ledger/entries' },

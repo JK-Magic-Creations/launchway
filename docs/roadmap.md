@@ -23,6 +23,7 @@ The status of a part is one of **Exists** (on the main branch, covered by the ch
 | [Data classification](concepts/data-classification.md) | Exists | Every column declares its class; the build refuses a protected value in the clear. |
 | [API](concepts/api.md) | Exists | One contract, one error shape, idempotency and the ledger entry in the effect's transaction. |
 | [Web application](concepts/web-app.md) | Exists | The frame, the generated client and the pages that show the server's state and contract. |
+| [Modules](concepts/modules.md) | In development | One manifest for what a feature adds, checked at start, and a unit of work that refuses a change with no entry. |
 
 ## Next
 
@@ -32,7 +33,6 @@ Each item links to the page that states what is fixed.
 - [Storage placement](concepts/next/storage-placement.md): one interface for stored bytes, with a placement chosen per Organization.
 - [Records](concepts/next/records.md): one record store seen as a dependency graph, an inventory and a change ledger.
 - [Identity and access](concepts/next/identity-and-access.md): people, Stations and automated agents under one permission system.
-- [Modules](concepts/next/modules.md): the way a product feature attaches to the platform; the migration part is built.
 - Pipelines and Flights, and delivery (Launches and Clearances): named in the [product model](concepts/product-model.md#delivery); the two pages below state what is fixed about who controls a pipeline.
 - [Your pipeline is yours](concepts/your-pipeline-is-yours.md) and [protected pipeline definitions](concepts/protected-pipeline-definitions.md): what the platform controls in a pipeline and what it leaves to the Organization.
 

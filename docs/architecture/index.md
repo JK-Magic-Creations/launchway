@@ -53,7 +53,7 @@ The status of each part is the status of its area page. A part that is in develo
 | `kernel/data` | Exists | `main` | Pool, transactions, four logins, migrations, generated queries, the migration check. |
 | `kernel/tenancy` | Exists | `main` | Organizations, the wall, the lifecycle, limits, the sweep. |
 | `kernel/clock`, `wait`, `proc`, `httpclient`, `spawn`, `invariant` | Exists | `main` | The home packages of time, waiting, processes, HTTP clients, goroutines and impossible states. |
-| `kernel/module` | Exists | `main` | `Migrations`, the files a module registers. |
+| `kernel/module`, `kernel/work` | In development | `module1` | The manifest, the start of modules, and the unit of work that refuses a change with no entry. |
 | `kernel/expression` | Exists | `main` | The expression language. |
 | `kernel/jobs` | Exists | `main` | The job queue. |
 | `kernel/api`, `modules/ping`, `cmd/server` | Exists | `main` | The contract, the server, one module, the serving command. |

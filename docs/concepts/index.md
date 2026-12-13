@@ -36,6 +36,7 @@ Each part of the platform has one Concepts page: what the part is for, its model
 | [Blob storage](blob.md) | In development | The bytes of each Organization, sealed, under its own prefix, kept for the time its policy says and gone with it. |
 | [Operator access](operator-access.md) | In development | The installation's operators sign in with passkeys, starting from a one-time code the host prints. |
 | [Organizations and their people](organization-people.md) | In development | An operator creates an Organization and invites its first Owner; people sign in to it with passkeys as members with roles. |
+| [Modules](modules.md) | In development | A feature declares what it adds in one manifest, and changes an Organization's data only through a unit of work that refuses a change with no entry. |
 
 ### Next
 
@@ -45,7 +46,6 @@ Each part of the platform has one Concepts page: what the part is for, its model
 | [Storage placement](next/storage-placement.md) | Next | One interface for stored bytes, with a placement chosen per Organization. |
 | [Records](next/records.md) | Next | One record store seen as a dependency graph, an inventory and a change ledger. |
 | [Identity and access](next/identity-and-access.md) | Next | People, Stations and automated agents under one permission system. |
-| [Modules](next/modules.md) | Next | The way a product feature attaches to the platform; the migration part is built. |
 
 Two further parts are named and have no page of their own: **pipelines and Flights**, and **delivery** (Launches and Clearances). The [product model](product-model.md#delivery) defines their terms, and nothing of either is built.
 

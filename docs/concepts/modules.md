@@ -1,45 +1,69 @@
 ---
 title: "Modules"
 level: concepts
-status: next
-question: "How does a product feature attach to the platform?"
+status: in-development
+branch: module1
+question: "How does a product feature attach to the platform, and what holds its changes to the rules?"
 ---
 
 # Modules
 
-**Question.** How does a product feature attach to the platform?
+**Question.** How does a product feature attach to the platform, and what holds its changes to the rules?
 
-Part of this page is built and part is required but not built; each table names which. The mechanism of the required part is not chosen.
+**Up:** [Concepts](index.md) · [Product model](product-model.md)  
+**Down:** [Modules](../architecture/modules/index.md)
 
-**Up:** [Product model](../product-model.md)  
-**Down:** [Add an API operation](../../development/add-an-api-operation.md)
+A **module** is a product feature built on the kernel. It declares everything it adds in one value, its **manifest**: its name, the modules it needs, its migrations, its part of the contract, its kinds of entry, of job and of stored object, its settings, its bookkeeping tables, its part in the deletion of an Organization and its health checks. The kernel reads every manifest before anything runs and refuses a server whose modules it cannot hold to the rules. A module never touches an Organization's data except through a **unit of work**, which the kernel makes for each request, stream or job.
 
-A **module** is a product feature built on the platform's core. The core never depends on a feature; a feature attaches to the core.
+## The problem it solves
 
-## What it is for
+A feature wired to the core by separate code touches many places, and a reviewer cannot see what it adds. A handler given a bare transaction can change an Organization's rows and leave no entry in the ledger, and nothing notices until an audit finds the gap. A handler that keeps its transaction past the request can write after the request has ended. The manifest makes what a module adds one value that is checked at start. The unit of work makes the record of a change a condition of its commit.
 
-A feature needs tables, operations, records, screens and documentation. If each is wired to the core by separate code, a feature touches many places, and a reviewer cannot see what one feature adds. A module brings what it adds through one interface.
+## Guarantees
 
-## What is fixed
-
-| Fixed point | Meaning |
-|---|---|
-| One interface. | A module contributes contract fragments, record kinds, interface cards and documentation pages through one interface. Only the contract fragment and the migrations are built. |
-| A module depends on the core only. | A module never depends on another module or on the data layer. |
-| A module's tables are walled. | A module that adds tables must show that no query crosses Organizations; see [Organizations and isolation](../tenancy.md). |
-
-## What is built
-
-| Part | What it does now | Status |
+| Guarantee | Meaning | Held by |
 |---|---|---|
-| Migrations | A module hands the core the files of its migrations. Its name is the name of the one database schema it owns. | Exists. |
-| Contract fragment | A module contributes an OpenAPI fragment and binds its handlers through the API's module interface. The server merges fragments and refuses a name that is taken. | In development. |
-| An example module | One module, `modules/ping`, shows a fragment and a handler. | Exists. |
+| A module the kernel cannot hold to the rules does not start. | A bad name, an undeclared need, a kind of another module, a gap in the migrations, objects or tables with no part in deletion, or a contract that collides with another module's is refused before anything runs. | [MOD-1](../architecture/modules/index.md#invariants) |
+| What a module declares is bound, and nothing else. | Every kind of job and health check has its handler after start; a handler of something undeclared is refused. | [MOD-3](../architecture/modules/index.md#invariants), [MOD-4](../architecture/modules/index.md#invariants) |
+| A change of an Organization's data is recorded, or it does not commit. | At the end of every unit, a transaction that wrote a row behind the wall, outside a declared bookkeeping table, and recorded no entry is rolled back. | [MOD-5](../architecture/modules/index.md#invariants), [MOD-6](../architecture/modules/index.md#invariants) |
+| A unit lives as long as its work. | After the work returns, or its context ends, every use of the unit and of its transaction is refused. | [MOD-9](../architecture/modules/index.md#invariants), [MOD-15](../architecture/modules/index.md#invariants) |
+| A module reaches only its own data. | Its queries name only its own schema, it records only its own kinds, and it cannot open the raw door of an Organization. | [MOD-10](../architecture/modules/index.md#invariants), [MOD-11](../architecture/modules/index.md#invariants), [MOD-14](../architecture/modules/index.md#invariants) |
 
-Required and not built: a module also contributes record kinds, interface cards and documentation pages through the same interface that carries its contract fragment.
+## How it fits
 
-## What is decided and what is not
+```mermaid
+%% alt: The server loads the manifests, starts each module with a kit, and the API door and the jobs server hand each handler a unit of work whose end checks the transaction.
+flowchart LR
+  SRV["cmd/server"]
+  LOAD["module.Load"]
+  KIT["module.Kit"]
+  MOD["a module"]
+  DOOR["API door"]
+  JOBS["jobs server"]
+  UNIT["work.Unit"]
+  END["work.End.Check"]
+  SRV -- "manifests" --> LOAD
+  LOAD -- "a Kit per module, in order" --> KIT
+  MOD -- "binds handlers through" --> KIT
+  DOOR -- "begins, for a request or stream" --> UNIT
+  JOBS -- "begins, for a job" --> UNIT
+  UNIT -- "handed to the handler of" --> MOD
+  UNIT -- "closed, then checked by" --> END
+```
 
-Decided: the fixed points above, and that the interface which carries the contract fragment is the one that carries the rest.
+*Figure: A module's handlers receive a unit of work from the kernel path that runs them, and the same path checks the unit's transaction before it commits.*
 
-Undecided: the form in which a module declares what it contributes, how a module is packaged and distributed, and how one is turned on and off.
+## What it is not
+
+- It does not turn a module on or off, store a module's settings or apply a module's migrations in the server: the manifest declares them and the kernel checks them; the rest is not built.
+- It does not declare permissions, items, links, subscriptions to events or web packages; those fields are not in the manifest.
+- It does not prove at build time that a unit is never kept past its work in every way: the rule `unit-keep` refuses fields, package variables, channels, goroutines and results that hold one, and the unit refuses every use after its work at run time.
+- It is not the wall: the isolation of one Organization's rows from another's is [Organizations and isolation](tenancy.md).
+
+## Go deeper
+
+- Architecture: [invariants, the end check, failure modes and limits](../architecture/modules/index.md).
+- Internals: [the unit of work and its end check](../internals/modules/unit-of-work.md).
+- Reference: [module API](../reference/module-api.md).
+- How-to: [write a module](../development/write-a-module.md).
+- Related: [Entry ledger](ledger.md), [API](api.md), [Job queue](job-queue.md).

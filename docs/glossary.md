@@ -37,6 +37,12 @@ The transaction-local setting `launchway.org` that names the Organization a tran
 
 See [The wall](architecture/tenancy/wall.md)
 
+### Bookkeeping table
+
+In development. A walled table whose rows change with no entry in the ledger (a count, a stored answer, the ledger itself), declared by the kernel's own list or by a module's manifest, with a reason; the end of a unit of work does not require an entry for it.
+
+See [Modules](architecture/modules/index.md)
+
 ### Cell
 
 One deployment unit of the service with its own PostgreSQL database; every Organization has one home cell, and a cell serves only its own Organizations.
@@ -115,6 +121,12 @@ The time until which a claimed job belongs to its claimant (`lease_expires_at`),
 
 See [Leases and fencing](architecture/jobs/leases-and-fencing.md)
 
+### Manifest
+
+In development. The one value in which a module declares everything it adds: name, needs, migrations, contract, kinds of entry, job and object, settings, bookkeeping tables, its part in deletion and health checks.
+
+See [Module API](reference/module-api.md)
+
 ### Member
 
 A person inside one Organization, known to it by a random id of its own and a role; the person has another member id in each Organization.
@@ -129,9 +141,9 @@ See [Migrations](architecture/data/migrations.md)
 
 ### Module
 
-A product feature built on the platform's core; it never depends on another module or on the data layer. Only its migrations are built so far.
+A product feature built on the platform's core, declared in one manifest; it never depends on another module or on the data layer, and it changes an Organization's data only through a unit of work.
 
-See [Modules](concepts/next/modules.md)
+See [Modules](concepts/modules.md)
 
 ### Organization
 
@@ -240,6 +252,12 @@ See [Expression language](architecture/expressions.md)
 The batched deletion of the rows of an Organization in state `deleting`, table by table, with its own row moved to `deleted` last.
 
 See [Organization lifecycle](architecture/tenancy/lifecycle.md)
+
+### Unit of work
+
+In development. The handle the kernel gives a module's handler for one Organization: it carries the transaction bound to it and records entries, ends with the work, and refuses at its end a transaction that changed a row behind the wall and recorded nothing.
+
+See [The unit of work](internals/modules/unit-of-work.md)
 
 ### Wake
 
