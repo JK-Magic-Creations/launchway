@@ -102,6 +102,9 @@ func TestAnOrganizationReadsItsTrailNewestFirstInPagesOfTheMonthsThatCanBeSearch
 	if !p.SearchableFrom.Equal(month(2027, 2)) || len(p.Items) != 5 || p.NextCursor == nil {
 		t.Fatalf("the first page: %d items, from %v, next %v", len(p.Items), p.SearchableFrom, p.NextCursor)
 	}
+	if !settledNow(p) {
+		t.Errorf("settled before %v", p.SettledBefore)
+	}
 	if e := p.Items[0]; !isNewest(e, s.acme[0]) {
 		t.Errorf("the newest entry reads %+v", e)
 	}
@@ -538,6 +541,9 @@ func TestAnOperatorReadsTheInstallationsTrailAndTheReadIsInIt(t *testing.T) {
 		{N: 3, TxnAt: month(2027, 5), Kind: "organization.resume", Operator: pid("operator"), Organization: org},
 		{N: 4, TxnAt: month(2027, 6), Kind: "organization.list", Operator: pid("no-cell")},
 	})
+	if p := w.get("/v1/installation/trail?limit=1", "operator").page(t); !settledNow(p) {
+		t.Errorf("settled before %v", p.SettledBefore)
+	}
 	all := w.all("/v1/installation/trail?limit=1", "operator")
 	if !slices.Equal(all, []uuid.UUID{ids[3], ids[2], ids[1]}) {
 		t.Errorf("read %v", all)
@@ -572,8 +578,9 @@ func TestAnOperatorReadsTheInstallationsTrailAndTheReadIsInIt(t *testing.T) {
 			t.Errorf("%s: %d %s", name, r.status, r.body)
 		}
 	}
-	// Each read that answered is in the trail, in the operator's name: three pages, four filtered reads and one by id.
-	if reads := w.installationReads(t); reads != 3+4+1 {
+	// Each read that answered is in the trail, in the operator's name: the first page alone, three pages, four filtered reads and
+	// one by id.
+	if reads := w.installationReads(t); reads != 1+3+4+1 {
 		t.Errorf("%d reads of the installation's trail are in it", reads)
 	}
 	var cat trail.Kinds

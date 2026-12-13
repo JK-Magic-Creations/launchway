@@ -99,6 +99,7 @@ type EntryPage struct {
 	Items          []Entry   `json:"items"`
 	NextCursor     *string   `json:"next_cursor,omitempty"`
 	SearchableFrom time.Time `json:"searchable_from"`
+	SettledBefore  time.Time `json:"settled_before"`
 }
 
 // Entry is one entry of the audit trail, without its private fields.
@@ -168,6 +169,7 @@ type InstallationPage struct {
 	Items          []InstallationEntry `json:"items"`
 	NextCursor     *string             `json:"next_cursor,omitempty"`
 	SearchableFrom time.Time           `json:"searchable_from"`
+	SettledBefore  time.Time           `json:"settled_before"`
 }
 
 // InstallationEntry is one entry of the installation's trail.
@@ -210,7 +212,7 @@ func (m Module) list(ctx context.Context, call *api.OrgCall, _ api.None) (EntryP
 	if err != nil {
 		return EntryPage{}, err
 	}
-	out := EntryPage{Items: make([]Entry, 0, len(read.Rows)), SearchableFrom: records.SearchableFrom(call.Now())}
+	out := EntryPage{Items: make([]Entry, 0, len(read.Rows)), SearchableFrom: records.SearchableFrom(call.Now()), SettledBefore: read.SettledBefore}
 	for _, r := range read.Rows {
 		e, cerr := entryOf(r)
 		if cerr != nil {
@@ -433,7 +435,7 @@ func (m Module) listInstallation(ctx context.Context, call *api.Call, _ api.None
 	if err != nil {
 		return InstallationPage{}, err
 	}
-	out := InstallationPage{Items: make([]InstallationEntry, 0, len(read.Entries)), SearchableFrom: records.SearchableFrom(call.Now())}
+	out := InstallationPage{Items: make([]InstallationEntry, 0, len(read.Entries)), SearchableFrom: records.SearchableFrom(call.Now()), SettledBefore: read.SettledBefore}
 	for _, e := range read.Entries {
 		ie, cerr := installationEntryOf(e)
 		if cerr != nil {

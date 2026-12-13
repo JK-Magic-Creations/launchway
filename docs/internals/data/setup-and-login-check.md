@@ -33,7 +33,7 @@ question: "How are the four logins made, and how are the application and erase l
 
 | Script | Run by | Effect |
 |---|---|---|
-| `access.sql` | Administrator, every database | Revokes all database rights from `PUBLIC`; grants `CONNECT` to the four logins and `CREATE` to the owner; sets `statement_timeout` 30 s, `lock_timeout` 5 s and `idle_in_transaction_session_timeout` 30 s on the application, read and erase logins; sets `transaction_timeout` to `setup.LongestTransaction` (60 s) on the application and erase logins, the two that write the ledger; sets `default_transaction_read_only = on` on the read login; revokes the large-object functions (`lo_*`, `loread`, `lowrite`) from `PUBLIC` |
+| `access.sql` | Administrator, every database | Revokes all database rights from `PUBLIC`; grants `CONNECT` to the four logins and `CREATE` to the owner; sets `statement_timeout` 30 s, `lock_timeout` 5 s and `idle_in_transaction_session_timeout` 30 s on the application, read and erase logins; sets `transaction_timeout` to `setup.LongestTransaction` (60 s) on the application, read and erase logins, the three the server connects as; sets `default_transaction_read_only = on` on the read login; revokes the large-object functions (`lo_*`, `loread`, `lowrite`) from `PUBLIC` |
 | `database.sql` | Administrator, once per database | Gives the owner the `public` schema and removes `PUBLIC` from it; revokes default `EXECUTE` on the owner's future functions from `PUBLIC`; creates schema `lw_guard`, function `lw_guard.refuse_ddl()` and the event trigger `lw_refuse_ddl` on `ddl_command_start` |
 | `schema.sql` | `Migrate`, before each file | `CREATE SCHEMA IF NOT EXISTS` for the source's schema, authorized to the owner login |
 | `grants.sql` | `Migrate`, after each file | `USAGE` on the schema to the application and read logins; `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tables and `USAGE`, `SELECT`, `UPDATE` on sequences to the application login; `SELECT` to the read login |
@@ -107,7 +107,7 @@ None. A role changed after `Open` is not seen until the next start.
 | Statement timeout on the logins | 30 s | `access.sql` |
 | Lock timeout on the logins | 5 s | `access.sql` |
 | Idle-in-transaction timeout on the logins | 30 s | `access.sql` |
-| `setup.LongestTransaction` (`data.LongestTransaction`): `transaction_timeout` on the application and erase logins | 60 s | `setup/doc.go`, filled into `access.sql` |
+| `setup.LongestTransaction` (`data.LongestTransaction`): `transaction_timeout` on the application, read and erase logins | 60 s | `setup/doc.go`, filled into `access.sql` |
 | `pinnedFunctions` | `kernel.bind_for_write`, `kernel.sweep_batch` | `logins.go` |
 | `pinnedSettings` | `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`, `transaction_timeout`, `default_transaction_read_only` | `logins.go` |
 | Login name | `^[a-z][a-z0-9_]{0,39}$` | `setup/doc.go` |

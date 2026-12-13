@@ -43,8 +43,8 @@ const (
 	DropIndex = "drop_index.sql"
 )
 
-// LongestTransaction is the longest a transaction of the application and erase logins may last, from its start: access.sql stores
-// it on both logins as transaction_timeout ({{.LongestTransaction}}). Every reader of the ledger relies on it: an entry is stamped
+// LongestTransaction is the longest a transaction of the application, read and erase logins may last, from its start: access.sql
+// stores it on the three as transaction_timeout ({{.LongestTransaction}}). Every reader of the ledger relies on it: an entry is stamped
 // with the start of its transaction, so no entry stamped before a reader's time less this can still appear behind it.
 const LongestTransaction = 60 * time.Second
 

@@ -18,8 +18,11 @@ type Tx = data.DBTX
 
 // HoldToIndexes holds the planner of the transaction to walks of indexes for the reads that follow, to its end
 // (data.HoldToIndexes): for the reads of the trails, each of whose statements has an index that holds all its predicates and
-// its order.
-func HoldToIndexes(ctx context.Context, tx Tx) error { return data.HoldToIndexes(ctx, tx) }
+// its order. It returns the time before which the entries are settled (data.HoldToIndexes).
+func HoldToIndexes(ctx context.Context, tx Tx) (time.Time, error) { return data.HoldToIndexes(ctx, tx) }
+
+// SettleAfter is how long after its time an entry is settled (data.SettleAfter).
+const SettleAfter = data.SettleAfter
 
 // Isolation is how much a transaction sees of the others running beside it. The zero value is ReadCommitted.
 type Isolation int

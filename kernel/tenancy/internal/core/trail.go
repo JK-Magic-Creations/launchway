@@ -49,6 +49,9 @@ type TrailPage struct {
 	Entries []TrailEntry
 	// Next is the position the next page starts below; nil when this page is the last. A page is full unless it is the last.
 	Next *TrailPosition
+	// SettledBefore is the time before which the entries are settled (data.HoldToIndexes): an entry stamped before it is final in
+	// order and membership; at or after it, one of a transaction still open may yet appear.
+	SettledBefore time.Time
 }
 
 // TrailKind is a kind of entry of the installation's trail and what it records, in one sentence: the catalogue a reader renders
@@ -86,9 +89,11 @@ func (c *Cell) ReadTrail(ctx context.Context, q TrailQuery) (TrailPage, error) {
 		return TrailPage{}, ErrInvalidTrailQuery
 	}
 	var rows []tenancydb.ListCellEntriesRow
+	var settled time.Time
 	err := c.global(ctx, reasonTrailRead, uuid.Nil, func(ctx context.Context, tx data.DBTX) error {
-		if err := data.HoldToIndexes(ctx, tx); err != nil {
-			return err
+		var herr error
+		if settled, herr = data.HoldToIndexes(ctx, tx); herr != nil {
+			return herr
 		}
 		month := cellMonth(ctx, tenancydb.New(tx), q)
 		for need, i := q.Limit+1, 0; need > 0 && i < len(q.Months); i++ {
@@ -106,7 +111,7 @@ func (c *Cell) ReadTrail(ctx context.Context, q TrailQuery) (TrailPage, error) {
 	if err != nil {
 		return TrailPage{}, err
 	}
-	var page TrailPage
+	page := TrailPage{SettledBefore: settled}
 	if len(rows) > int(q.Limit) {
 		rows = rows[:q.Limit]
 		last := rows[len(rows)-1]
@@ -194,7 +199,7 @@ func (c *Cell) TrailEntryByID(ctx context.Context, id uuid.UUID, months []TrailM
 	}
 	var row *tenancydb.GetCellEntryRow
 	err := c.global(ctx, reasonTrailRead, uuid.Nil, func(ctx context.Context, tx data.DBTX) error {
-		if err := data.HoldToIndexes(ctx, tx); err != nil {
+		if _, err := data.HoldToIndexes(ctx, tx); err != nil {
 			return err
 		}
 		db := tenancydb.New(tx)

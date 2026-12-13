@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
@@ -17,12 +18,17 @@ import (
 func TestTheHoldBoundsEveryStatementThatFollows(t *testing.T) {
 	pool := openPool(t, data.Config{})
 	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
-		if err := data.HoldToIndexes(ctx, tx); err != nil {
+		settled, err := data.HoldToIndexes(ctx, tx)
+		if err != nil {
 			return err
 		}
 		var v string
-		if err := tx.QueryRow(ctx, "SELECT current_setting('statement_timeout')").Scan(&v); err != nil {
+		var now time.Time
+		if err = tx.QueryRow(ctx, "SELECT current_setting('statement_timeout'), now()").Scan(&v, &now); err != nil {
 			return err
+		}
+		if want := now.Add(-data.LongestTransaction - data.SettleMargin); !settled.Equal(want) {
+			t.Errorf("settled before %v, want %v: the start of the transaction less the longest transaction and the margin", settled, want)
 		}
 		if want := strconv.FormatInt(data.HeldStatementTimeout.Milliseconds()/1000, 10) + "s"; v != want {
 			t.Errorf("after the hold statement_timeout is %s, want %s", v, want)

@@ -231,6 +231,14 @@ type page struct {
 	Items          []trail.Entry `json:"items"`
 	NextCursor     *string       `json:"next_cursor"`
 	SearchableFrom time.Time     `json:"searchable_from"`
+	SettledBefore  time.Time     `json:"settled_before"`
+}
+
+// settledNow says whether a page's settled_before is the database's time less the longest transaction and the margin: the
+// database runs on this host, so its time is this one's, give or take the test's own run.
+func settledNow(p page) bool {
+	want := time.Now().Add(-tenancy.SettleAfter)
+	return p.SettledBefore.After(want.Add(-time.Minute)) && !p.SettledBefore.After(want)
 }
 
 func (r reply) page(t *testing.T) page {

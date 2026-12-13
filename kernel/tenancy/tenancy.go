@@ -46,6 +46,7 @@ package tenancy
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -110,7 +111,12 @@ type Scope = core.Scope
 type Tx = core.Tx
 
 // HoldToIndexes holds the planner of the transaction to walks of indexes for the reads that follow; see core.HoldToIndexes.
-func HoldToIndexes(ctx context.Context, tx Tx) error { return core.HoldToIndexes(ctx, tx) }
+// It returns the time before which the entries are settled: entries stamped before it are final in order and membership.
+func HoldToIndexes(ctx context.Context, tx Tx) (time.Time, error) { return core.HoldToIndexes(ctx, tx) }
+
+// SettleAfter is how long after its time an entry is settled: the longest transaction of the logins that write the ledger, and a
+// margin (data.SettleAfter).
+const SettleAfter = core.SettleAfter
 
 // Options says how InOrg runs a function.
 type Options = core.Options

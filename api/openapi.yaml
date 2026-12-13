@@ -1464,6 +1464,7 @@ paths:
                     sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
                     time: "2027-03-04T10:15:00.123456Z"
                 searchable_from: "2026-04-01T00:00:00Z"
+                settled_before: "2027-03-04T10:16:05Z"
         "400":
           $ref: '#/components/responses/BadRequest'
         "403":
@@ -2152,6 +2153,7 @@ paths:
                       kind: records.entry
                     time: "2027-03-04T10:15:00.123456Z"
                 searchable_from: "2026-04-01T00:00:00Z"
+                settled_before: "2027-03-04T10:16:05Z"
         "400":
           $ref: '#/components/responses/BadRequest'
         "404":
@@ -3066,6 +3068,7 @@ components:
       required:
         - items
         - searchable_from
+        - settled_before
       type: object
       additionalProperties: false
       properties:
@@ -3079,6 +3082,10 @@ components:
           type: string
         searchable_from:
           description: The first moment that can be searched now; the months before it are archived.
+          type: string
+          format: date-time
+        settled_before:
+          description: 'Entries recorded before this moment are final: no other entry will appear among them, and their order will not change. An entry recorded at or after it may still be joined by one recorded earlier, written by work still under way. It is the database''s time less the longest a write may take and a margin, 65 seconds. A copy or a follower of the trail keeps only what is before it, and reads the rest again later.'
           type: string
           format: date-time
     AuditFact:
@@ -3510,6 +3517,7 @@ components:
       required:
         - items
         - searchable_from
+        - settled_before
       type: object
       additionalProperties: false
       properties:
@@ -3523,6 +3531,10 @@ components:
           type: string
         searchable_from:
           description: The first moment that can be searched now; the months before it are archived.
+          type: string
+          format: date-time
+        settled_before:
+          description: 'Entries recorded before this moment are final: no other entry will appear among them, and their order will not change. An entry recorded at or after it may still be joined by one recorded earlier, written by work still under way. It is the database''s time less the longest a write may take and a margin, 65 seconds. A copy or a follower of the trail keeps only what is before it, and reads the rest again later.'
           type: string
           format: date-time
     InvitationLink:

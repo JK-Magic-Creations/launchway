@@ -63,6 +63,9 @@ type Page struct {
 	Rows []entry.Row
 	// Next is the After of the next page; nil when this page is the last. A page is full unless it is the last.
 	Next *Position
+	// SettledBefore is the time before which the entries are settled (tenancy.HoldToIndexes): an entry stamped before it is final
+	// in order and membership; at or after it, one of a transaction still open may yet appear.
+	SettledBefore time.Time
 }
 
 // List reads one page of the trail of the scope's Organization, in the transaction of the caller, and returns its rows.
@@ -90,7 +93,8 @@ func Read(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, q Query) (Pag
 	if q.From.IsZero() || q.Until.IsZero() || len(months) > MaxMonths {
 		return Page{}, ErrBadWindow
 	}
-	if err := tenancy.HoldToIndexes(ctx, tx); err != nil {
+	settled, err := tenancy.HoldToIndexes(ctx, tx)
+	if err != nil {
 		return Page{}, err
 	}
 	month := monthReader(ctx, recordsdb.New(tx), scope.Organization().ID(), q)
@@ -112,7 +116,7 @@ func Read(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, q Query) (Pag
 		next = &Position{At: last.TxnAt.UTC(), ID: last.ID}
 	}
 	out, err := rowsOf(rows)
-	return Page{Rows: out, Next: next}, err
+	return Page{Rows: out, Next: next, SettledBefore: settled}, err
 }
 
 // Month is the part of a window in one month of the ledger, and the cursor a read of it starts below.
@@ -209,7 +213,7 @@ func Get(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, 
 	if from.IsZero() || !until.After(from) || len(Months(from, until, nil)) > MaxMonths {
 		return entry.Row{}, ErrBadWindow
 	}
-	if err := tenancy.HoldToIndexes(ctx, tx); err != nil {
+	if _, err := tenancy.HoldToIndexes(ctx, tx); err != nil {
 		return entry.Row{}, err
 	}
 	r, err := recordsdb.New(tx).GetEntry(ctx, recordsdb.GetEntryParams{OrgID: scope.Organization().ID(), ID: id, FromAt: from, UntilAt: until})

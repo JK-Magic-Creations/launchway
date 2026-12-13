@@ -63,7 +63,7 @@ func CheckApplicationLogin(ctx context.Context, db DBTX) error {
 func pinnedFunctions() []string { return []string{"kernel.bind_for_write", "kernel.sweep_batch"} }
 
 // pinnedSettings are the settings the setup stores: the three limits (the pool sets them again in every transaction), the
-// longest transaction of the logins that write the ledger and the read login's read-only default.
+// longest transaction of the logins the server connects as, and the read login's read-only default.
 func pinnedSettings() []string {
 	return []string{"statement_timeout", "lock_timeout", "idle_in_transaction_session_timeout", "transaction_timeout", "default_transaction_read_only"}
 }

@@ -114,6 +114,7 @@ paths:
                     has_private: false
                     sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
                 searchable_from: "2026-04-01T00:00:00Z"
+                settled_before: "2027-03-04T10:16:05Z"
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":
@@ -311,6 +312,7 @@ paths:
                         value: owner_request
                     sum: 9f2c4be0a1d35e7788f0c1d2e3f4a5b69f2c4be0a1d35e7788f0c1d2e3f4a5b6
                 searchable_from: "2026-04-01T00:00:00Z"
+                settled_before: "2027-03-04T10:16:05Z"
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
@@ -450,7 +452,7 @@ components:
       type: object
       description: A page of the audit trail of an Organization, newest first.
       additionalProperties: false
-      required: [items, searchable_from]
+      required: [items, searchable_from, settled_before]
       properties:
         items:
           type: array
@@ -464,6 +466,14 @@ components:
           type: string
           format: date-time
           description: The first moment that can be searched now; the months before it are archived.
+        settled_before:
+          type: string
+          format: date-time
+          description: >-
+            Entries recorded before this moment are final: no other entry will appear among them, and their order will not change.
+            An entry recorded at or after it may still be joined by one recorded earlier, written by work still under way. It is the
+            database's time less the longest a write may take and a margin, 65 seconds. A copy or a follower of the trail keeps
+            only what is before it, and reads the rest again later.
     AuditEntry:
       type: object
       description: >-
@@ -627,7 +637,7 @@ components:
       type: object
       description: A page of the installation's trail, newest first.
       additionalProperties: false
-      required: [items, searchable_from]
+      required: [items, searchable_from, settled_before]
       properties:
         items:
           type: array
@@ -641,6 +651,14 @@ components:
           type: string
           format: date-time
           description: The first moment that can be searched now; the months before it are archived.
+        settled_before:
+          type: string
+          format: date-time
+          description: >-
+            Entries recorded before this moment are final: no other entry will appear among them, and their order will not change.
+            An entry recorded at or after it may still be joined by one recorded earlier, written by work still under way. It is the
+            database's time less the longest a write may take and a margin, 65 seconds. A copy or a follower of the trail keeps
+            only what is before it, and reads the rest again later.
     InstallationEntry:
       type: object
       description: One entry of the installation's trail.

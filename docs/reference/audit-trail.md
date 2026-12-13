@@ -57,7 +57,7 @@ An entry is read by its id in the thirteen months: nothing about its month is wo
 
 ## Answers
 
-`AuditEntryPage` and `InstallationEntryPage` have `items`, `next_cursor` (left out on the last page) and `searchable_from`.
+`AuditEntryPage` and `InstallationEntryPage` have `items`, `next_cursor` (left out on the last page), `searchable_from` and `settled_before`. `settled_before` is the database's time at the start of the read less 65 seconds: the longest a write may last (60 s, stored on the logins the server connects as) and a margin. Entries recorded before it are final: no other entry will appear among them and their order will not change. An entry recorded at or after it may still be joined by an earlier one, written by work still under way. A copy or a follower of the trail keeps only what is before `settled_before`, and reads the rest again later; the export, when it is built, stops there too.
 
 | `AuditEntry` field | Content |
 |---|---|
