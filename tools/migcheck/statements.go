@@ -172,41 +172,18 @@ func (fc *fileCheck) checkNoTxShape(tree *pg.ParseResult) {
 	}
 }
 
-// checkPartitionedShape holds a .partitioned.sql file to the index the runner builds partition by partition: one CREATE INDEX on a
-// table an earlier file made partitioned, of plain columns in their default order, not unique, with no
-// predicate, written without CONCURRENTLY, IF NOT EXISTS or ONLY, which the runner chooses. The runner reads the same form
-// (data.Load refuses any other). The file is expanding or removing like any other, and the rules of its phase apply to the index:
-// one an older build's insert cannot fail on belongs in an expanding file, any other is a tightening, in a removing one.
+// checkPartitionedShape holds a .partitioned.sql file to a table an earlier file made partitioned. The form of the file, one CREATE
+// INDEX of plain columns in their default order, not unique, with no predicate, written without CONCURRENTLY, IF NOT EXISTS or
+// ONLY, is data.Load's to refuse: the runner reads the same form, and no other reaches the check. The file is expanding or
+// removing like any other, and the rules of its phase apply to the index: one an older build's insert cannot fail on belongs in
+// an expanding file, any other is a tightening, in a removing one.
 func (fc *fileCheck) checkPartitionedShape(tree *pg.ParseResult) {
-	if len(tree.Stmts) != 1 {
-		fc.add(RulePartitionedShape, nil, "a .partitioned.sql file holds exactly one CREATE INDEX (it has %d statements)", len(tree.Stmts))
-		return
-	}
-	raw := tree.Stmts[0]
-	s := raw.Stmt.GetIndexStmt()
-	if s == nil || s.Relation == nil {
-		fc.add(RulePartitionedShape, raw, "a .partitioned.sql file holds only CREATE INDEX name ON schema.table (column, ...)")
-		return
-	}
-	key := s.Relation.Schemaname + "." + s.Relation.Relname
-	if !fc.st.partitioned[key] {
-		fc.add(RulePartitionedShape, raw, "%s is not a partitioned table an earlier file made: a .partitioned.sql file builds an index on such a table; a table that is not partitioned takes CREATE INDEX CONCURRENTLY in a .notx.sql file", key)
-	}
-	if s.Unique || s.WhereClause != nil || s.Concurrent || s.IfNotExists || !s.Relation.Inh || len(s.IndexIncludingParams) > 0 ||
-		(s.AccessMethod != "" && s.AccessMethod != "btree") || !plainKeys(s) {
-		fc.add(RulePartitionedShape, raw, "a .partitioned.sql file builds a b-tree index of plain columns, not unique, with no predicate, and without CONCURRENTLY, IF NOT EXISTS or ONLY: the runner makes those choices")
-	}
-}
-
-// plainKeys says whether every key of an index is a column, in the default order.
-func plainKeys(s *pg.IndexStmt) bool {
-	for _, p := range s.IndexParams {
-		e := p.GetIndexElem()
-		if e == nil || e.Name == "" || e.Ordering != pg.SortByDir_SORTBY_DEFAULT || e.NullsOrdering != pg.SortByNulls_SORTBY_NULLS_DEFAULT {
-			return false
+	for _, raw := range tree.Stmts {
+		r := raw.Stmt.GetIndexStmt().GetRelation()
+		if key := r.GetSchemaname() + "." + r.GetRelname(); !fc.st.partitioned[key] {
+			fc.add(RulePartitionedShape, raw, "%s is not a partitioned table an earlier file made: a .partitioned.sql file builds an index on such a table; a table that is not partitioned takes CREATE INDEX CONCURRENTLY in a .notx.sql file", key)
 		}
 	}
-	return true
 }
 
 // kindName names a kind of statement in words, from the parser's own type name: CreateFunctionStmt is create-function.
