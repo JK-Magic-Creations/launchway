@@ -11,7 +11,7 @@ question: "How do the upload, the sealing, the sweep and the erasure of blob sto
 **Question.** How do the upload, the sealing, the sweep and the erasure of blob storage work, statement by statement?
 
 **Up:** [Blob storage](../../architecture/blob/index.md)  
-**Down:** [Blob storage reference](../../reference/blob.md)
+**Down:** [Growing objects: mechanisms](growing.md) · [Blob storage reference](../../reference/blob.md)
 
 ## Code map
 

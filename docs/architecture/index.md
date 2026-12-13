@@ -140,7 +140,7 @@ sequenceDiagram
 | Tenancy | [Wall](tenancy/wall.md), [Organization lifecycle](tenancy/lifecycle.md) |
 | Expressions | [Expressions](expressions.md) |
 | Job queue | [Jobs](jobs/index.md), [Leases and fencing](jobs/leases-and-fencing.md), [Fairness](jobs/fairness.md) |
-| Blob storage | [Blob storage](blob/index.md) |
+| Blob storage | [Blob storage](blob/index.md), [Growing objects](blob/growing.md) |
 | API framework | [API](api/index.md), [Streams](api/streams.md) |
 | Web application | [Web](web/index.md), [Web security](web/security.md) |
 | Threats and trust boundaries | [Security](security.md) |

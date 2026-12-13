@@ -35,7 +35,18 @@ An Organization changes the lifetime and the undo window of one kind with `Place
 |---|---|---|
 | `CompletePerGiB` | 30 seconds for each GiB of an object, added to `StoreTimeout` for its completion | `DefaultCompletePerGiB` in `kernel/blob/config.go` |
 | `ErasureDeadline` | 30 days; must exceed the erasure fence | `DefaultErasureDeadline` in `kernel/blob/config.go` |
-| Erasure fence | 8 hours 40 minutes: the longer of `MaxGrantTTL` plus `PartTimeout` and the completion of a `MaxObjectSize` object, and seven minutes for the clocks (`MaxStoreSkew` and one minute); not set, derived; judged by the database's clock | `Service.ErasureFence` in `kernel/blob/service.go` |
+| Erasure fence | 8 hours 40 minutes: the longest of `MaxGrantTTL` plus `PartTimeout`, `Grow.CacheTTL` plus `PartTimeout`, and the completion of a `MaxObjectSize` object, and seven minutes for the clocks (`MaxStoreSkew` and one minute); not set, derived; judged by the database's clock | `Service.ErasureFence` in `kernel/blob/service.go` |
+| `Grow.CacheEntries` | 10,000 growing objects a server keeps in memory | `DefaultGrowCacheEntries` in `kernel/blob/config.go` |
+| `Grow.CacheTTL` | 1 minute, at most `MaxGrantTTL`; part of the erasure fence | `DefaultGrowCacheTTL` in `kernel/blob/config.go` |
+| `Grow.ComposeGrace` | 10 minutes | `DefaultComposeGrace` in `kernel/blob/config.go` |
+| `Grow.FollowRecheck` | 2 seconds | `DefaultFollowRecheck` in `kernel/blob/config.go` |
+| `Grow.IdleAfter` | 24 hours | `DefaultIdleAfter` in `kernel/blob/config.go` |
+| `Grow.LeaseTTL` | 2 minutes | `DefaultLeaseTTL` in `kernel/blob/config.go` |
+| `Grow.MaxSegments` | 100,000 | `DefaultMaxSegments` in `kernel/blob/config.go` |
+| `Grow.MaxSegmentSize` | `MaxHostedPartSize` | `kernel/blob/config.go` |
+| `Grow.ReserveStep` | 8 MiB | `DefaultReserveStep` in `kernel/blob/config.go` |
+| `WriterConfig.FlushInterval` | 5 seconds | `DefaultFlushInterval` in `kernel/blob/growwriter.go` |
+| `WriterConfig.PartSize` | 1 MiB, at most `Grow.MaxSegmentSize` | `DefaultWriterPartSize` in `kernel/blob/growwriter.go` |
 | `GrantTTL` | 5 minutes, at most 1 hour | `DefaultGrantTTL`, `MaxGrantTTL` in `kernel/blob/config.go` |
 | `MaxBufferedBytes` | 256 MiB | `DefaultMaxBufferedBytes` in `kernel/blob/config.go` |
 | `MaxHostedPartSize` | 16 MiB | `DefaultMaxHostedPartSize` in `kernel/blob/config.go` |
@@ -54,10 +65,13 @@ An Organization changes the lifetime and the undo window of one kind with `Place
 
 | Error | Raised when | Source |
 |---|---|---|
+| `ErrFenced` | The lease of a growing object is another writer's, or a lease that still runs was asked for. | `kernel/blob/grow.go` |
 | `ErrForbiddenStore` | The placement does not allow the store, or the store is dedicated to another Organization. | `kernel/blob/errors.go` |
 | `ErrHeld` | The object is on a hold. | `kernel/blob/errors.go` |
 | `ErrIncomplete` | An upload is not complete. | `kernel/blob/errors.go` |
 | `ErrIntegrity` | Bytes do not match their digest, or a sealed object does not open. | `kernel/blob/errors.go` |
+| `ErrNotAtEnd`, `*OffsetError` | A part of a growing object does not start where it ends; `Received` says where it does. | `kernel/blob/grow.go` |
+| `ErrNotGrowing` | An append to a growing object that was committed or abandoned. | `kernel/blob/grow.go` |
 | `ErrNoAudit` | The ledger entry of a change could not be written; the change did not happen. | `kernel/blob/errors.go` |
 | `ErrNoKeys` | A kind that must be sealed is used with no key service. | `kernel/blob/errors.go` |
 | `ErrNotPlatform` | A platform hold was placed or lifted outside the platform's door. | `kernel/blob/errors.go` |
@@ -69,7 +83,7 @@ An Organization changes the lifetime and the undo window of one kind with `Place
 
 ## Ledger entries
 
-Each change is an entry in the ledger of the Organization, written in the transaction of the change. The kinds are declared by `DeclareKinds` in `kernel/blob/audit.go`; the facts are ids, sizes, names from code and states, never content or anything a customer named.
+Each change of state is an entry in the ledger of the Organization, written in the transaction of the change; an append to a growing object is not (see [Growing objects](../architecture/blob/growing.md#invariants)). The kinds are declared by `DeclareKinds` in `kernel/blob/audit.go`; the facts are ids, sizes, names from code and states, never content or anything a customer named.
 
 | Kind | Recorded when |
 |---|---|
@@ -96,6 +110,12 @@ Each change is an entry in the ledger of the Organization, written in the transa
 | `blob.placement.set` | The store and the policy of a kind were set. |
 | `blob.url.issued` | A signed address was issued for one request to a store. |
 | `blob.orphan.removed` | Bytes no record named were removed by the reconciliation. |
+| `blob.growing.started` | An object that is written in parts while it is read began, and took its first room from the quota. |
+| `blob.growing.lease_taken` | Another writer took over an object that is written in parts; the last writer can no longer add to it. |
+| `blob.growing.committed` | An object that was written in parts was given its final size; nothing more is added to it. |
+| `blob.growing.composed` | An object that was written in parts was made an ordinary object. |
+| `blob.growing.abandoned` | An object that was written in parts was given up, by its writer or because nobody wrote to it for too long. |
+| `blob.growing.removed` | The parts of an object that was written in parts were removed from its store. |
 
 The erasure of a deleted Organization's bytes writes no entry: the Organization's ledger is erased with it. An erasure past its deadline is a warning to `Config.Logger`; the destruction of its keys is the key service's to record.
 
@@ -104,8 +124,10 @@ The erasure of a deleted Organization's bytes writes no entry: the Organization'
 | Job | Triggered by | Source |
 |---|---|---|
 | `blob.collect` | A released reference. | `kernel/blob/jobs.go` |
+| `blob.compose` | The commit of a growing object; the sweep for one whose job was lost. | `kernel/blob/jobs.go` |
 | `blob.expire` | The end of a session. | `kernel/blob/jobs.go` |
 | `blob.fold` | A change of the quota. | `kernel/blob/jobs.go` |
+| `blob.growing.remove` | A composed growing object, `Grow.ComposeGrace` after it was made. | `kernel/blob/jobs.go` |
 | `blob.reconcile` | Each Organization, every `ReconcileInterval`. | `kernel/blob/jobs.go` |
 | `blob.recheck` | The end of a session. | `kernel/blob/jobs.go` |
 | `blob.remove` | A tombstone, at the end of its undo window. | `kernel/blob/jobs.go` |
