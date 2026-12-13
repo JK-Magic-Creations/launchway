@@ -188,10 +188,11 @@ func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 		"wall-tested":        {"internal/testlib/wall/leaky", "kernel/jobs/operate", "kernel/records", "kernel/api", "kernel/blob"},
 		"jobs-operate":       {"kernel/jobs", "kernel/jobs/operate", "cmd/server"},
 		"directory-door":     {"kernel/access", "cmd/server"},
+		"directory-org":      {"kernel/access"},
 		"tenancy-admin":      {"kernel/api", "kernel/api/internal/door", "cmd/server", "kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "internal/testlib", "internal/testlib/wall", "internal/testlib/wall/example"},
 		"global-work":        {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "kernel/api/internal/door", "cmd/server", "internal/testlib", "internal/testlib/wall"},
 		"scope-from-context": {"kernel/tenancy", "internal/testlib"},
-		"actor-context":      {"kernel/api/internal/door", "kernel/jobs/operate", "internal/testlib/actortest"},
+		"actor-context":      {"kernel/api/internal/door", "kernel/jobs/operate", "kernel/access", "internal/testlib/actortest"},
 		"cell-caller":        {"kernel/records/entry"},
 		"records-kinds":      {"kernel/records"},
 	}

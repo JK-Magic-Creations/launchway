@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -45,6 +46,8 @@ type Options struct {
 	// RerunUpTo states that the function is safe to run again (it holds no state outside the transaction) and how many
 	// more times it may be, after a serialization failure or a deadlock. Zero runs it once.
 	RerunUpTo int
+	// maxDuration, when set, is the longest the transaction may last (the directory's door sets it).
+	maxDuration time.Duration
 }
 
 // mode says what a transaction may do to an Organization in each state: the door serves the Organization (modeServe) or,
@@ -132,9 +135,10 @@ func (c *Cell) inOrgOn(ctx context.Context, pool *data.Pool, id uuid.UUID, opts 
 	}
 	want := id.String()
 	txOpts := data.TxOptions{
-		Isolation: opts.Isolation.level(),
-		ReadOnly:  opts.ReadOnly,
-		RerunUpTo: opts.RerunUpTo,
+		Isolation:   opts.Isolation.level(),
+		ReadOnly:    opts.ReadOnly,
+		RerunUpTo:   opts.RerunUpTo,
+		MaxDuration: opts.maxDuration,
 		Check: func(ctx context.Context, tx data.DBTX) error {
 			got, err := data.BoundOrganization(ctx, tx)
 			if err != nil {

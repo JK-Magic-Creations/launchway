@@ -45,6 +45,15 @@ func (d *Door) Read(ctx context.Context, fn func(ctx context.Context, tx core.Tx
 	return d.cell.DirectoryRead(ctx, fn)
 }
 
+// Org runs fn in a transaction bound to the Organization with this id that lasts at most MaxDuration, for the identity part's work
+// on the Organization's members and invitations; the global tables of people are reached in the same transaction, and fn records
+// what it changes in the Organization's ledger with the Scope it is given. A read (readOnly) or a write is served while the
+// Organization is active or suspended, and refused once its deletion has begun (tenancy.ErrGone). An architecture rule
+// (directory-org in quality/rules.json) keeps its callers to the identity part.
+func (d *Door) Org(ctx context.Context, org uuid.UUID, readOnly bool, fn func(ctx context.Context, tx core.Tx, scope core.Scope) error) error {
+	return d.cell.DirectoryOrg(ctx, org, readOnly, fn)
+}
+
 // ErrNoEntry is what Write returns when fn would record nothing: no entry, or one of no kind. Nothing is changed.
 const ErrNoEntry = core.ErrNoReason
 

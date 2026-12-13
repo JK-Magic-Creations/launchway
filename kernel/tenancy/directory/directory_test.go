@@ -98,3 +98,57 @@ func TestTheDoorIsNotOpenedInsideItself(t *testing.T) {
 		t.Errorf("a door inside the door: %v", err)
 	}
 }
+
+// An Organization's transaction of the door is bound to that Organization and held to the same longest duration; it serves an active or a suspended Organization, for reading and for writing, and refuses one being deleted, one
+// that does not exist, and the nil id.
+func TestAnOrganizationsTransactionServesItWhileActiveOrSuspendedAndNoLonger(t *testing.T) {
+	cell := wall.NewCell(t)
+	door := directory.New(cell)
+	ctx := t.Context()
+	scope := wall.NewOrganization(t, cell, "door-org")
+	org := scope.Organization().ID()
+	check := func(readOnly bool) error {
+		return door.Org(ctx, org, readOnly, func(ctx context.Context, tx data.DBTX, got tenancy.Scope) error {
+			q := fixturedb.New(tx)
+			v, err := q.Setting(ctx, "transaction_timeout")
+			if err != nil || v != "5s" {
+				t.Errorf("transaction_timeout is %s (%v)", v, err)
+			}
+			bound, err := data.BoundOrganization(ctx, tx)
+			if err != nil || bound != org.String() || got.Organization().ID() != org {
+				t.Errorf("bound to %s, scope %s (%v), want %s", bound, got.Organization().ID(), err, org)
+			}
+			return nil
+		})
+	}
+	both := func(state string, want error) {
+		for _, readOnly := range []bool{true, false} {
+			if err := check(readOnly); !errors.Is(err, want) {
+				t.Fatalf("%s, read-only %v: %v, want %v", state, readOnly, err, want)
+			}
+		}
+	}
+	both("active", nil)
+	if _, err := cell.Suspend(ctx, org); err != nil {
+		t.Fatal(err)
+	}
+	both("suspended", nil)
+	if _, err := cell.BeginDeletion(ctx, org); err != nil {
+		t.Fatal(err)
+	}
+	both("being deleted", tenancy.ErrGone)
+	missing, err := uuid.NewV7()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = checkOne(ctx, door, missing); !errors.Is(err, tenancy.ErrNotFound) {
+		t.Errorf("an Organization that does not exist: %v", err)
+	}
+	if err = checkOne(ctx, door, uuid.Nil); !errors.Is(err, tenancy.ErrNoScope) {
+		t.Errorf("the nil id: %v", err)
+	}
+}
+
+func checkOne(ctx context.Context, door *directory.Door, org uuid.UUID) error {
+	return door.Org(ctx, org, true, func(context.Context, data.DBTX, tenancy.Scope) error { return nil })
+}

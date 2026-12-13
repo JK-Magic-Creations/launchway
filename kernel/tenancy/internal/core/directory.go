@@ -90,3 +90,23 @@ func (c *Cell) DirectoryRead(ctx context.Context, fn func(ctx context.Context, t
 		return fn(markInside(ctx), tx)
 	})
 }
+
+// DirectoryOrg runs fn in a transaction bound to the Organization with this id that lasts at most DirectoryMaxDuration: the
+// identity part's work on an Organization's members and invitations, and the ledger entries that record it, together with the
+// global tables of people in the same transaction. A read (readOnly) is served while the Organization is active or suspended; a
+// write too, as the operator's work is (modeOperate), so a member of a suspended Organization can still sign in and out; an
+// Organization being deleted or deleted is refused (ErrGone), one that does not exist ErrNotFound. fn is given the Scope of the
+// Organization for the ledger and the keys.
+func (c *Cell) DirectoryOrg(ctx context.Context, id uuid.UUID, readOnly bool, fn func(ctx context.Context, tx data.DBTX, scope Scope) error) error {
+	if c == nil {
+		return ErrNoCell
+	}
+	if id == uuid.Nil {
+		return ErrNoScope
+	}
+	scope := OrgScope(Organization{cell: c, id: id})
+	opts := Options{ReadOnly: readOnly, maxDuration: DirectoryMaxDuration}
+	return c.inOrg(ctx, id, opts, modeOperate, func(ctx context.Context, tx Tx) error {
+		return fn(ctx, tx, scope)
+	})
+}

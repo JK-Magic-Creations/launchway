@@ -26,7 +26,7 @@ func df(name, path, src, want string, more ...map[string]string) dataFixture {
 // tenancyFixture is a tree with a tenancy package, so the fixtures can use what the rules about it name.
 var tenancyFixture = map[string]string{
 	"kernel/tenancy/t.go":           "package tenancy\n\nfunc InOrg(args ...any) {}\n\nfunc OrganizationIDFromContext() {}\n",
-	"kernel/tenancy/directory/d.go": "package directory\n\ntype Door struct{}\n\nfunc New() *Door { return nil }\n\nfunc (*Door) Write(args ...any) {}\nfunc (*Door) Touch(args ...any) {}\nfunc (*Door) Read(args ...any)  {}\n",
+	"kernel/tenancy/directory/d.go": "package directory\n\ntype Door struct{}\n\nfunc New() *Door { return nil }\n\nfunc (*Door) Write(args ...any) {}\nfunc (*Door) Touch(args ...any) {}\nfunc (*Door) Read(args ...any)  {}\nfunc (*Door) Org(args ...any)   {}\n",
 	"kernel/tenancy/admin/a.go":     "package admin\n\ntype Cell struct{}\n\nfunc (*Cell) GetByID()       {}\nfunc (*Cell) BeginDeletion() {}\nfunc (*Cell) Sweep()         {}\nfunc (*Cell) List()          {}\nfunc (*Cell) SetLimit()      {}\n\nfunc New() *Cell { return nil }\n\nfunc Global(args ...any) {}\n\nfunc ReadGlobal(args ...any) {}\n\nfunc Housekeep(args ...any) {}\n\nfunc Operate(args ...any) {}\n\nfunc OrgScope() {}\n",
 }
 
@@ -227,6 +227,8 @@ var jobsFixtures = []dataFixture{
 	tf("read-only global work in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() any { return admin.ReadGlobal }\n", "tenancy-admin", tenancyFixture),
 	tf("the directory's door in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/tenancy/directory\"\n\nfunc f(d *directory.Door) { d.Write() }\n", "directory-door", tenancyFixture),
 	tf("the directory's door in the request path", "kernel/api/a.go", head+"import \"example.test/fx/kernel/tenancy/directory\"\n\nfunc f(d *directory.Door) { d.Read() }\n", "directory-door", tenancyFixture),
+	tf("an Organization's transaction of the directory's door in the server's wiring", "cmd/server/a.go", head+"import \"example.test/fx/kernel/tenancy/directory\"\n\nfunc f(d *directory.Door) { d.Org() }\n", "directory-org", tenancyFixture),
+	tf("an Organization's transaction of the directory's door in the identity part", "kernel/access/a.go", head+"import \"example.test/fx/kernel/tenancy/directory\"\n\nfunc f(d *directory.Door) { d.Org() }\n", "", tenancyFixture),
 	tf("the directory's door in the key part", "kernel/crypt/a.go", head+"import \"example.test/fx/kernel/tenancy/directory\"\n\nfunc f(d *directory.Door) { d.Touch() }\n", "directory-door", tenancyFixture),
 	tf("the directory's door in a test of a module", "modules/m/a_test.go", head+"import _ \"example.test/fx/kernel/tenancy/directory\"\n", "directory-door", tenancyFixture),
 	tf("the directory's door in the identity part", "kernel/access/a.go", head+"import \"example.test/fx/kernel/tenancy/directory\"\n\nfunc f(d *directory.Door) { d.Write() }\n", "", tenancyFixture),
