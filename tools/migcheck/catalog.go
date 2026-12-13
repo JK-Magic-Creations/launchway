@@ -145,14 +145,20 @@ const (
 	triggerTruncate = 32
 )
 
-// canonicalMarks are the triggers kernel.wall gives a table behind the wall (data.WallTriggers), firing: the four marks of a write
-// and, on a table that holds rows, the deferred check at commit.
-func canonicalMarks(table, root string, leaf bool) []mark {
-	var out []mark
-	for _, w := range data.WallTriggers(table, root, leaf) {
-		out = append(out, mark{name: w.Name, definition: w.Definition, fires: true})
+// marksHeld says whether the triggers of the mark a table has are exactly those kernel.wall gives a table behind the wall
+// (data.WallTriggers), firing, in the order of their names: the four marks of a write and, on a table that holds rows, the deferred
+// check at commit.
+func marksHeld(have []mark, table, root string, leaf bool) bool {
+	want := data.WallTriggers(table, root, leaf)
+	if len(have) != len(want) {
+		return false
 	}
-	return out
+	for i, w := range want {
+		if have[i].name != w.Name || !have[i].fires || !w.Holds(have[i].definition, table, root) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c catalogue) loadColumns(ctx context.Context, q *catq.Queries) error {
@@ -504,8 +510,8 @@ func (tc *tableCheck) marks() {
 	for root.parent != 0 && tc.cat[root.parent] != nil {
 		root = tc.cat[root.parent]
 	}
-	if want := canonicalMarks(tc.t.key(), root.key(), !tc.t.isPartitioned); !slices.Equal(tc.t.marks, want) {
-		tc.add(RuleWallMark, "", "a table behind the wall has exactly the triggers kernel.wall makes, to the letter (%v); this one has %v", want, tc.t.marks)
+	if !marksHeld(tc.t.marks, tc.t.key(), root.key(), !tc.t.isPartitioned) {
+		tc.add(RuleWallMark, "", "a table behind the wall has exactly the triggers kernel.wall makes (data.WallTriggers: the marks to the letter, the check at commit to its digest); this one has %v", tc.t.marks)
 	}
 }
 

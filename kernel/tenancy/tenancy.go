@@ -289,6 +289,11 @@ func WallTriggers(table, root string, leaf bool) []WallTrigger {
 	return core.WallTriggers(table, root, leaf)
 }
 
+// TriggerDigest is the digest the check at commit of a table behind the wall is held to (data.TriggerDigest).
+func TriggerDigest(printed, table, root string) string {
+	return core.TriggerDigest(printed, table, root)
+}
+
 // RecordMark is the ledger's trigger of the record (data.RecordMark).
 const RecordMark = core.RecordMark
 

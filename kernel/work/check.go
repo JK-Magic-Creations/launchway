@@ -103,12 +103,9 @@ func wallState(ctx context.Context, q *workdb.Queries) ([]string, error) {
 	}
 	var bad, policies []string
 	for _, t := range tables {
-		want := []string{}
-		for _, w := range tenancy.WallTriggers(t.Name, t.Root, t.Leaf) {
-			want = append(want, "O "+w.Definition)
-		}
-		if !t.Walled || !slices.Equal(t.Triggers, want) {
+		if held, differs := wallTriggersHeld(t.Name, t.Root, t.Leaf, t.Triggers); !t.Walled || !held {
 			bad = append(bad, t.Name)
+			bad = append(bad, differs...)
 		}
 		if t.Walled {
 			policies = append(policies, tenancy.WallPolicy(t.Name))
@@ -123,6 +120,27 @@ func wallState(ctx context.Context, q *workdb.Queries) ([]string, error) {
 		bad = append(bad, "the policies")
 	}
 	return bad, nil
+}
+
+// wallTriggersHeld says whether the triggers a table has ("<enabled> <definition>", sorted by name) are exactly those kernel.wall
+// gives it, firing. A check at commit that differs from its digest is named with the text the database prints and both digests,
+// so that an operator sees what differs.
+func wallTriggersHeld(table, root string, leaf bool, have []string) (bool, []string) {
+	want := tenancy.WallTriggers(table, root, leaf)
+	held := len(have) == len(want)
+	var differs []string
+	for i := 0; held && i < len(want); i++ {
+		printed, firing := strings.CutPrefix(have[i], "O ")
+		if firing && want[i].Holds(printed, table, root) {
+			continue
+		}
+		held = false
+		if want[i].Digest != "" {
+			differs = append(differs, fmt.Sprintf("%s %s: the database has %q (sha256 %s), the kernel's has sha256 %s",
+				table, want[i].Name, have[i], tenancy.TriggerDigest(printed, table, root), want[i].Digest))
+		}
+	}
+	return held, differs
 }
 
 // unitFunctions lists the functions of the mark and of the check that are not, in every part the start-up check reads, the ones

@@ -231,6 +231,11 @@ func WallTriggers(table, root string, leaf bool) []data.WallTrigger {
 	return data.WallTriggers(table, root, leaf)
 }
 
+// TriggerDigest is data.TriggerDigest.
+func TriggerDigest(printed, table, root string) string {
+	return data.TriggerDigest(printed, table, root)
+}
+
 // RecordMark is data.RecordMark.
 const RecordMark = data.RecordMark
 

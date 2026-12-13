@@ -1,23 +1,53 @@
 package data
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
 )
 
-// WallTrigger is one trigger kernel.wall gives a table behind the wall, as the database prints it (pg_get_triggerdef).
+// WallTrigger is one trigger kernel.wall gives a table behind the wall, as the database prints it (pg_get_triggerdef). A mark of a
+// write is held to its Definition, to the letter. The check at commit is held to its Digest instead: the text of its condition is
+// the one place the kernel's setting of the queued check is written (migration 0033), and no other code spells it out.
 type WallTrigger struct {
-	Name, Definition string
+	Name string
+	// Definition is the text the database prints for a mark of a write; empty for the check at commit.
+	Definition string
+	// Digest is, for the check at commit, the SHA-256 (hex) of the text the database prints with the table written as $table and
+	// the root as $root (UnitCommitDigest); empty for a mark.
+	Digest string
 }
 
-// WallTriggers are the triggers kernel.wall gives a table behind the wall, sorted by name, exactly as the database prints them:
-// table is the table ("schema.table"), root the root of its partition tree (the table itself when it is no partition), and leaf
-// whether it holds rows (a plain table or a partition, not a partitioned table). The four marks of a write run after each statement
-// that inserts, updates, deletes or truncates and name the root; a table that holds rows also has the deferred check at commit,
-// queued by the first row written while no check is queued, naming the root too. The migration check and the start-up check of the kernel both compare what a
-// table has with these, to the letter.
+// Holds says whether printed, the definition the database prints for this trigger on table, whose root is root, is this one.
+func (w WallTrigger) Holds(printed, table, root string) bool {
+	if w.Digest == "" {
+		return printed == w.Definition
+	}
+	return TriggerDigest(printed, table, root) == w.Digest
+}
+
+// TriggerDigest is the SHA-256 (hex) of a definition the database prints for a trigger on table, whose root is root, with the
+// table written as $table and the root as $root: the same for every table behind the wall that holds rows.
+func TriggerDigest(printed, table, root string) string {
+	general := strings.Replace(printed, " ON "+table+" ", " ON $table ", 1)
+	general = strings.Replace(general, "kernel.unit_commit('"+root+"')", "kernel.unit_commit('$root')", 1)
+	sum := sha256.Sum256([]byte(general))
+	return hex.EncodeToString(sum[:])
+}
+
+// UnitCommitDigest is the digest (TriggerDigest) of the check at commit kernel.wall gives a table behind the wall that holds rows,
+// as migration 0033 makes it: a test reads it from a freshly migrated database, so it cannot drift from the migration.
+const UnitCommitDigest = "4f979540fea8f6a926521eb95c311c2a171304aa35bb4d50943ab56515b9e8d2"
+
+// WallTriggers are the triggers kernel.wall gives a table behind the wall, sorted by name: table is the table ("schema.table"),
+// root the root of its partition tree (the table itself when it is no partition), and leaf whether it holds rows (a plain table or
+// a partition, not a partitioned table). The four marks of a write run after each statement that inserts, updates, deletes or
+// truncates and name the root; a table that holds rows also has the deferred check at commit, queued by the first row written
+// while no check is queued, naming the root too. The migration check and the start-up check of the kernel both hold what a table
+// has to these (WallTrigger.Holds).
 func WallTriggers(table, root string, leaf bool) []WallTrigger {
 	mark := func(event, transition string) string {
 		return "CREATE TRIGGER unit_written_" + strings.ToLower(event) + " AFTER " + event + " ON " + table + transition +
@@ -25,9 +55,7 @@ func WallTriggers(table, root string, leaf bool) []WallTrigger {
 	}
 	out := []WallTrigger{}
 	if leaf {
-		out = append(out, WallTrigger{Name: "unit_commit", Definition: "CREATE CONSTRAINT TRIGGER unit_commit AFTER INSERT OR DELETE OR UPDATE ON " +
-			table + " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((COALESCE(current_setting('" + UnitQueuedSetting +
-			"'::text, true), ''::text) <> set_config('" + UnitQueuedSetting + "'::text, 'on'::text, true))) EXECUTE FUNCTION kernel.unit_commit('" + root + "')"})
+		out = append(out, WallTrigger{Name: "unit_commit", Digest: UnitCommitDigest})
 	}
 	return append(out,
 		WallTrigger{Name: "unit_written_delete", Definition: mark("DELETE", " REFERENCING OLD TABLE AS written")},
