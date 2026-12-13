@@ -155,3 +155,24 @@ func TestTwoRepositoriesShareNoCache(t *testing.T) {
 		t.Fatalf("got %d directories of repositories, want 2: %v", len(repos), err)
 	}
 }
+
+// The tool store is keyed by everything `make tools` builds from, the web packages' lock included: a base that locks
+// other web packages gets a new store, never one made from the old lock.
+func TestAToolStoreIsKeyedByTheWebLock(t *testing.T) {
+	testlib.NeedTool(t, "make")
+	cache := newCache(t)
+	repo := fixture(t, map[string]string{"web/package.json": "{}\n", "web/package-lock.json": "{\"one\": 1}\n"})
+	for i, lock := range []string{"", "{\"two\": 2}\n"} {
+		if lock != "" { // main itself locks other packages
+			commit(t, repo, map[string]string{"web/package-lock.json": lock})
+			git(t, repo, "branch", "-f", "main", "HEAD")
+		}
+		if status, out, _ := judgeWith(t, repo, cache); status != 0 {
+			t.Fatalf("run %d: status %d, want 0:\n%s", i, status, out)
+		}
+	}
+	stores, err := filepath.Glob(filepath.Join(cache, "repos", "*", "tools", "*"))
+	if err != nil || len(stores) != 2 {
+		t.Fatalf("got the tool stores %q, want one for each lock: %v", stores, err)
+	}
+}

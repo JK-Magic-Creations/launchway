@@ -62,6 +62,10 @@ func (t Trusted) step(ctx context.Context, program string, args []string, networ
 	if err := t.Tree(ctx, d.src); err != nil {
 		return sandbox.Result{}, err
 	}
+	copies, err := sourceCopies(d)
+	if err != nil {
+		return sandbox.Result{}, err
+	}
 	spec := sandbox.Spec{
 		Program: program, Args: args, Dir: SourceDir, Env: append(append(Env(network, t.Proxy != ""), t.Env...), networkEnv(network, t.NetworkEnv)...), Network: network, Timeout: Deadline,
 		Limits: Layout{Limits: t.Limits}.limits(),
@@ -69,7 +73,7 @@ func (t Trusted) step(ctx context.Context, program string, args []string, networ
 			{Source: d.src, Target: SourceDir, Access: sandbox.ReadOnly},
 			{Source: d.bin, Target: SourceDir + "/bin", Access: sandbox.Writable},
 		}, r.commonMounts(d)...), mounts...),
-		Overlays: overlays,
+		Overlays: append(overlays, copies...),
 	}
 	return t.Sandbox.Run(ctx, spec)
 }

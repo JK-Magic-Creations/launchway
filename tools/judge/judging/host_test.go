@@ -65,18 +65,19 @@ func (h hostSandbox) Run(ctx context.Context, spec sandbox.Spec) (res sandbox.Re
 }
 
 // link makes, under view, each mount point of the Spec a link to its host directory, a parent before what is
-// mounted inside it.
+// mounted inside it. An overlay inside a mount whose host directory is its own lower (a copy of a directory of the
+// source, inside the source) is left as it is: the command writes the lower, which this sandbox does not keep apart.
 func link(view string, spec sandbox.Spec) error {
-	type point struct{ target, host string }
+	type point struct{ target, host, lower string }
 	var points []point
 	for _, m := range spec.Mounts {
-		points = append(points, point{m.Target, m.Source})
+		points = append(points, point{target: m.Target, host: m.Source})
 	}
 	for _, o := range spec.Overlays {
 		if err := os.CopyFS(o.Upper, os.DirFS(o.Lower)); err != nil {
 			return err
 		}
-		points = append(points, point{o.Target, o.Upper})
+		points = append(points, point{target: o.Target, host: o.Upper, lower: o.Lower})
 	}
 	slices.SortStableFunc(points, func(a, b point) int {
 		return strings.Count(filepath.Clean(a.target), "/") - strings.Count(filepath.Clean(b.target), "/")
@@ -85,6 +86,13 @@ func link(view string, spec sandbox.Spec) error {
 		at := filepath.Join(view, p.target)
 		if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
 			return err
+		}
+		if p.lower != "" {
+			real, realErr := filepath.EvalSymlinks(at)
+			lower, lowerErr := filepath.EvalSymlinks(p.lower)
+			if realErr == nil && lowerErr == nil && real == lower {
+				continue
+			}
 		}
 		if err := os.Remove(at); err != nil && !os.IsNotExist(err) {
 			return err

@@ -227,7 +227,7 @@ func (j *judgement) trustedSteps(ctx context.Context) error {
 	if err = os.Mkdir(toolsMods, 0o700); err != nil {
 		return err
 	}
-	key, err := j.cacheKey(ctx, "Makefile", "scripts", "tools", "go.mod", "go.sum")
+	key, err := j.cacheKey(ctx, "Makefile", "scripts", "tools", "go.mod", "go.sum", "web/package.json", "web/package-lock.json")
 	if err != nil {
 		return err
 	}

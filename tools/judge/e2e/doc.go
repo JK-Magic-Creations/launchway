@@ -7,7 +7,7 @@
 // the judge test their logic with fakes in the test gate.
 //
 // Every test of the shell judge has an equivalent here or in a package of the judge. Where the shell test checks a
-// detection that the Go judge makes impossible instead (the source of a gate is read-only, every gate has a fresh
+// detection that the Go judge makes impossible instead (the source of a gate is read-only outside web/, every gate has a fresh
 // tree and fresh caches, and processes live in a process namespace), the equivalent test proves the impossibility.
 //
 //	shell judge test (tools/gates)                                      Go judge test

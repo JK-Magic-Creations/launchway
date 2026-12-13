@@ -276,10 +276,10 @@ func TestAGatePastALimitFails(t *testing.T) {
 }
 
 func TestOnlyTheDeclaredGatesHaveTheNetwork(t *testing.T) {
-	if got := gate.NetworkGates(); !slices.Equal(got, []string{"test", "vulncheck"}) {
+	if got := gate.NetworkGates(); !slices.Equal(got, []string{"test", "vulncheck", "web-audit"}) {
 		t.Fatalf("the gates with the network changed: %q", got)
 	}
-	for _, g := range []string{"fmt", "lint", "arch", "secrets", "licenses", "check", "first"} {
+	for _, g := range []string{"fmt", "lint", "arch", "secrets", "licenses", "check", "first", "web-test", "web-build", "web-dependencies", "web-e2e"} {
 		if gate.NeedsNetwork(g) {
 			t.Errorf("%s has the network", g)
 		}
@@ -321,6 +321,80 @@ func TestRunnerStopsAtTheFirstTouch(t *testing.T) {
 	}
 	if len(results) != 1 || results[0].Touched != "scripts/second.sh" {
 		t.Fatalf("results %+v", results)
+	}
+}
+
+// The directories of the source that a gate's work writes into (gate.SourceWrites) are a fresh copy for each gate and
+// each trusted step, over the export; the rest of the source stays read-only. What a gate wrote there at a protected
+// path is found after it, and what it wrote elsewhere in the copy is its own.
+func TestAGateWritesOnlyItsCopyOfTheWritableDirectories(t *testing.T) {
+	if got := gate.SourceWrites(); !slices.Equal(got, []string{"web"}) {
+		t.Fatalf("the writable directories of the source are %q; a change of the list is reviewed here", got)
+	}
+	tree := files()
+	tree["web/package.json"], tree["web/gates/format.ts"], tree["web/src/app.ts"] = "{}\n", "x\n", "y\n"
+	upper := func(spec sandbox.Spec) string {
+		for _, o := range spec.Overlays {
+			if o.Target == gate.SourceDir+"/web" {
+				return o.Upper
+			}
+		}
+		return ""
+	}
+	writes := map[string]string{
+		"first":  "node_modules",
+		"second": "src/api/contract.gen.ts",
+		"third":  "gates/format.ts",
+		"fourth": "public/",
+	}
+	f := &fake{act: func(spec sandbox.Spec, _ func(string) string) (sandbox.Result, error) {
+		dir := upper(spec)
+		if !isMake(spec) {
+			return sandbox.Result{}, nil
+		}
+		if dir == "" {
+			return sandbox.Result{ExitCode: 1, Stderr: []byte("no copy of web")}, nil
+		}
+		if name := spec.Args[len(spec.Args)-1]; isMake(spec) && writes[name] != "" {
+			p := filepath.Join(dir, filepath.FromSlash(writes[name]))
+			if strings.HasSuffix(writes[name], "/") { // a protected directory made empty
+				return sandbox.Result{}, os.Mkdir(p, 0o750)
+			}
+			if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+				return sandbox.Result{}, err
+			}
+			return sandbox.Result{}, os.WriteFile(p, []byte("written\n"), 0o600)
+		}
+		return sandbox.Result{}, nil
+	}}
+	r := runner(t, f)
+	r.Tree = func(_ context.Context, dir string) error { return writeFiles(dir, tree) }
+	r.Protected = append(protected(), "web/package.json", "web/gates/", "web/public/")
+	r.Expected = append(expected(), gate.Expected{Path: "web/package.json", Mode: "100644"}, gate.Expected{Path: "web/gates/format.ts", Mode: "100644"})
+	ref := reference(t)
+	if err := writeFiles(ref, map[string]string{"web/package.json": "{}\n", "web/gates/format.ts": "x\n", "scripts/run.sh": "run\n"}); err != nil {
+		t.Fatal(err)
+	}
+	r.Reference = ref
+	results, err := r.Run(t.Context(), []string{"first", "second", "third"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 3 || results[0].Integrity() || results[1].Integrity() || results[2].Touched != "web/gates/format.ts" {
+		t.Fatalf("results %+v", results)
+	}
+	if results, err = r.Run(t.Context(), []string{"fourth"}); err != nil || results[0].Touched != "web/public" {
+		t.Fatalf("an emptied protected directory: %+v %v", results, err)
+	}
+	for _, s := range f.specs {
+		if dir := upper(s); dir == "" && s.Program == "make" {
+			t.Errorf("%v ran with no copy of web", s.Args)
+		}
+	}
+	tr := gate.Trusted{Sandbox: f, Tree: func(_ context.Context, dir string) error { return writeFiles(dir, tree) }, Work: t.TempDir(), GoRoot: t.TempDir()}
+	f.specs = nil
+	if err := tr.Tools(t.Context(), t.TempDir(), t.TempDir()); err != nil {
+		t.Fatalf("a trusted step with no copy of web: %v", err)
 	}
 }
 

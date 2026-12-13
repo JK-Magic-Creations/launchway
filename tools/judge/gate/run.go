@@ -19,8 +19,11 @@ const Deadline = 2 * time.Hour
 
 // networkGates is the one table of the gates that have the network. Every other gate has none. The vulnerability
 // check reads the Go vulnerability database online (scripts/security/vulncheck.sh), and the tests of the gates run that
-// check, and fetch the modules it needs, on a fixture (tools/gates).
-func networkGates() map[string]bool { return map[string]bool{"vulncheck": true, "test": true} }
+// check, and fetch the modules it needs, on a fixture (tools/gates). The audit of the web packages reads the registry's
+// advisories (web/gates/audit.ts).
+func networkGates() map[string]bool {
+	return map[string]bool{"vulncheck": true, "test": true, "web-audit": true}
+}
 
 // NetworkGates lists the gates that have the network, sorted.
 func NetworkGates() []string {
@@ -118,6 +121,96 @@ func overlay(root, name, lower, target string) (sandbox.Overlay, error) {
 	return o, nil
 }
 
+// sourceCopies makes a fresh copy (an overlay) of each directory of SourceWrites that the export holds.
+func sourceCopies(d dirs) ([]sandbox.Overlay, error) {
+	var out []sandbox.Overlay
+	for _, w := range SourceWrites() {
+		info, err := os.Lstat(filepath.Join(d.src, w))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			continue
+		}
+		o, err := overlay(d.root, "src-"+w, filepath.Join(d.src, w), SourceDir+"/"+w)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, nil
+}
+
+// Written names the first path that a gate wrote, made or removed in its copies of the directories of SourceWrites (the
+// upper directories of their overlays) that is a protected file of the base, a protected entry, or a protected
+// directory or a path under one. It returns "" when the gate wrote nothing there that is protected.
+func Written(spec sandbox.Spec, expected []Expected, protected []string) string {
+	want := map[string]bool{}
+	for _, e := range expected {
+		want[e.Path] = true
+	}
+	isProtected := func(p string) bool {
+		for _, entry := range protected {
+			if p == entry || strings.HasSuffix(entry, "/") && strings.HasPrefix(p+"/", entry) {
+				return true
+			}
+		}
+		return want[p]
+	}
+	for _, o := range spec.Overlays {
+		prefix, ok := strings.CutPrefix(o.Target, SourceDir+"/")
+		if !ok || !slices.Contains(SourceWrites(), prefix) {
+			continue
+		}
+		if found := writtenIn(o.Upper, prefix, isProtected); found != "" {
+			return found
+		}
+	}
+	return ""
+}
+
+// writtenIn names the first path of upper, as prefix/path, that isProtected holds: a file (or a removal) first, else a
+// directory.
+func writtenIn(upper, prefix string, isProtected func(string) bool) (found string) {
+	root, err := os.OpenRoot(upper)
+	if err != nil {
+		return prefix + " (listing)"
+	}
+	defer func() {
+		if root.Close() != nil && found == "" {
+			found = prefix + " (listing)"
+		}
+	}()
+	var dir string // a protected directory the gate made, emptied or replaced, named when nothing under it is
+	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel := prefix + "/" + p
+		switch {
+		case p == "." || !isProtected(rel):
+		case d.IsDir():
+			if dir == "" {
+				dir = rel
+			}
+		default:
+			found = rel
+			return fs.SkipAll
+		}
+		return nil
+	})
+	if err != nil {
+		return prefix + " (listing)"
+	}
+	if found == "" {
+		found = dir
+	}
+	return found
+}
+
 // Gate runs one gate and the checks after it.
 func (r *Runner) Gate(ctx context.Context, name string) (res Result, err error) {
 	d, err := r.newDirs(name)
@@ -141,7 +234,10 @@ func (r *Runner) Gate(ctx context.Context, name string) (res Result, err error) 
 		res.Output = append(res.Output, []byte("\njudge: the gate went past its "+out.Breach+" limit and was ended\n")...)
 	}
 	if r.Reference != "" {
-		if res.Touched = Intact(d.src, r.Reference, r.Expected, r.Protected); res.Touched != "" {
+		if res.Touched = Intact(d.src, r.Reference, r.Expected, r.Protected); res.Touched == "" {
+			res.Touched = Written(spec, r.Expected, r.Protected)
+		}
+		if res.Touched != "" {
 			return res, nil
 		}
 	}
@@ -171,7 +267,11 @@ func (r *Runner) gateSpec(d dirs, name string) (sandbox.Spec, sandbox.Overlay, e
 	if err != nil {
 		return spec, mods, err
 	}
-	spec.Overlays = []sandbox.Overlay{build, mods}
+	copies, err := sourceCopies(d)
+	if err != nil {
+		return spec, mods, err
+	}
+	spec.Overlays = append([]sandbox.Overlay{build, mods}, copies...)
 	if !r.OwnTools {
 		spec.Mounts = append(spec.Mounts, sandbox.Mount{Source: r.Layout.Tools, Target: SourceDir + "/bin/tools", Access: sandbox.ReadOnly})
 		return spec, mods, nil

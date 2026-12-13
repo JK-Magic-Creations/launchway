@@ -7,7 +7,8 @@
 //  1. the tree is exported from Git into a new directory (never the working directory, never a tree an earlier gate
 //     used), and new, empty directories are made for the gate's home, temporary files, bin directory and cache
 //     overlays;
-//  2. `make GATE` runs in the sandbox with no network, a clean environment (Env), the source read-only except bin/,
+//  2. `make GATE` runs in the sandbox with no network, a clean environment (Env), the source read-only except bin/
+//     and a fresh copy of each directory of SourceWrites,
 //     the gate tools and the Go toolchain read-only, and the build and module caches as overlays over the caches
 //     the trusted step filled: the gate writes its own copy and the judge's caches never change;
 //  3. the judge reads its exit status, then checks, with plain file reads of the gate's tree, that every protected
@@ -44,6 +45,12 @@ const (
 // Limits are the limits of every gate and trusted step (Layout.Limits replaces them): 8 GiB of memory, 8192 tasks, and
 // 32 GiB written. The test gate of this repository needs a fraction of each.
 func Limits() sandbox.Limits { return sandbox.Limits{Memory: 8 << 30, Processes: 8192, Disk: 32 << 30} }
+
+// SourceWrites are the directories of the source that the work of a gate writes into: the web application, where every
+// web gate generates the API contract code and links its packages. Each gate and each trusted step gets a fresh copy
+// of each, over the export; the rest of the source is read-only. After each gate of the verdict run, what it wrote
+// there at a protected path ends the run as an integrity failure.
+func SourceWrites() []string { return []string{"web"} }
 
 // Tree writes a fresh export of a revision into an empty directory.
 type Tree func(ctx context.Context, dir string) error
