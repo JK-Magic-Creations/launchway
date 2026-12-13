@@ -26,7 +26,7 @@ const IdempotencyTTL = 24 * time.Hour
 
 func (p *pipe) newCall() *Call {
 	c := &Call{
-		RequestID: p.rq.id, Principal: p.principal, Operation: p.rt.op, values: p.values,
+		RequestID: p.rq.id, Principal: p.principal, op: p.rt.op, values: p.values,
 		codec: p.s.codec, clk: p.s.cfg.Clock, filter: filterOf(p.query), org: p.values["org"], address: p.rq.addr,
 	}
 	// Only a caller the server authenticated is given the installation: the lint refuses a route that changes something and needs no

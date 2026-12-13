@@ -218,7 +218,7 @@ func TestStartRefusesWhatWasDeclaredAndNotBoundAndTheOtherWayRound(t *testing.T)
 // under another module's name, does not reach the server.
 func TestAModuleCannotServeAnotherModulesOperation(t *testing.T) {
 	thief := plain{man: named("thief").man, start: func(_ context.Context, k *module.Kit) error {
-		return api.HandleOrg(k.API().For("example"), "exampleAddNote", func(context.Context, *api.OrgCall, examplemodule.NoteRequest) (examplemodule.Note, error) {
+		return api.HandleOrg(api.RegistryFor(k.API(), "example"), "exampleAddNote", func(context.Context, *api.OrgCall, examplemodule.NoteRequest) (examplemodule.Note, error) {
 			return examplemodule.Note{}, nil
 		})
 	}}

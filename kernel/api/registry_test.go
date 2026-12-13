@@ -67,7 +67,7 @@ func TestTheServerDoesNotStartWhenTheContractAndTheHandlersDisagree(t *testing.T
 			return api.HandleOrgStream(r, "createThing", func(context.Context, *api.StreamCall, *api.Stream) error { return nil })
 		}, api.MismatchStream, "createThing"},
 		{"an operation bound under another module's name", func(r *api.Registry) error {
-			return api.HandleOrg(r.For("other"), "createThing", orgFn[newThing](thing{}))
+			return api.HandleOrg(api.RegistryFor(r, "other"), "createThing", orgFn[newThing](thing{}))
 		}, api.MismatchOwner, "createThing"},
 	}
 	for _, c := range cases {

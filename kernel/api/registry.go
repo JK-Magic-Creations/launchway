@@ -46,16 +46,18 @@ func NewRegistry() *Registry { return &Registry{bindings: map[string]*binding{},
 // corePart is the name the API part's own handlers are bound under.
 const corePart = "api"
 
-// For returns a view of the Registry that binds handlers to the named module: the unit of work each of them is given is the
-// module's, and records only the module's kinds of entry.
-func (r *Registry) For(module string) *Registry {
+// RegistryFor returns a view of the Registry that binds handlers to the named module: the unit of work each of them is given is the
+// module's, and records only the module's kinds of entry. It, Adopt and Owners are functions, not methods: a module is handed its
+// Registry, and could reach a method it does not name (and bind as another module); the rule registry-kernel keeps them to the
+// kernel.
+func RegistryFor(r *Registry, module string) *Registry {
 	return &Registry{bindings: r.bindings, module: module}
 }
 
-// Adopt binds every handler bound on another Registry (a module's own, made with NewRegistry().For) into this one, under the
-// module that Registry is for. A handler the other Registry holds under another module's name (bound through a view For made of
-// it), or an operation id bound in both, is refused.
-func (r *Registry) Adopt(from *Registry) error {
+// Adopt binds every handler bound on another Registry (a module's own, made with RegistryFor(NewRegistry(), ...)) into r, under the
+// module that Registry is for. A handler the other Registry holds under another module's name (bound through a view RegistryFor
+// made of it), or an operation id bound in both, is refused.
+func Adopt(r, from *Registry) error {
 	for id, b := range from.bindings {
 		if b.module != from.module {
 			return fmt.Errorf("%w: operation %s was bound as module %s on the registry of module %s", ErrRegistry, id, b.module, from.module)
@@ -69,7 +71,7 @@ func (r *Registry) Adopt(from *Registry) error {
 }
 
 // Owners maps each bound operation id to the module that bound it.
-func (r *Registry) Owners() map[string]string {
+func Owners(r *Registry) map[string]string {
 	out := make(map[string]string, len(r.bindings))
 	for id, b := range r.bindings {
 		out[id] = b.module

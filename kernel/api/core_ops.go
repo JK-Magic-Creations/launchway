@@ -25,7 +25,7 @@ func registerAll(reg *Registry, cfg Config, doc *contract.Document) error {
 		modules = append(append([]Module(nil), modules...), cfg.Identity)
 	}
 	for _, m := range modules {
-		if err := m.Register(reg.For(m.Name())); err != nil {
+		if err := m.Register(RegistryFor(reg, m.Name())); err != nil {
 			return fmt.Errorf("%w: module %s: %w", ErrConfig, m.Name(), err)
 		}
 	}

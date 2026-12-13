@@ -26,8 +26,8 @@ type Call struct {
 	RequestID string
 	// Principal is the verified caller; it is the zero value on a route that needs no authentication.
 	Principal Principal
-	// Operation is the operation of the contract that is served.
-	Operation contract.Operation
+	// op is the operation of the contract that is served: the kernel's to read (the cookies it may set, the sorts of its pages).
+	op contract.Operation
 
 	values    map[string]string
 	status    int
@@ -57,14 +57,16 @@ func (c *Call) SetReadTarget(kind string, id uuid.UUID) { c.read = entry.Ref{Kin
 // fact the kind does not declare makes the entry, and so the read, fail.
 func (c *Call) SetReadFacts(facts map[string]any) { c.readFacts = facts }
 
-// ErrNoPlatform is what Platform returns on a route that cannot change anything outside an Organization: a safe operation, or a
+// ErrNoPlatform is what CallPlatform returns on a route that cannot change anything outside an Organization: a safe operation, or a
 // server that was given no Config.Platform.
 var ErrNoPlatform = errors.New("api: this route has no transaction outside an Organization")
 
-// Platform runs fn in a transaction bound to no Organization, for a global route that changes something (an unsafe method). It is
-// the only way a global handler reaches the database. The record of the work, which names the caller and the operation, is written
-// in the same transaction, so the work and its record commit or fail together and the handler cannot leave the record out.
-func (c *Call) Platform(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+// CallPlatform runs fn in a transaction bound to no Organization, for a global route of the kernel that changes something (an unsafe
+// method). It is the only way a global handler reaches the database. The record of the work, which names the caller and the
+// operation, is written in the same transaction, so the work and its record commit or fail together and the handler cannot leave
+// the record out. It is a function, not a method of the call, so that a module handed a call cannot reach it without naming it;
+// the rule call-platform keeps it to the kernel's API part.
+func CallPlatform(ctx context.Context, c *Call, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 	if c.platform == nil {
 		return ErrNoPlatform
 	}
@@ -127,7 +129,7 @@ var ErrCookie = errors.New("api: the operation does not set this cookie, or its 
 // start on this site (SameSite=Strict), and is the origin's alone (the __Host- name the contract holds it to, the whole path,
 // no Domain). The value is URL-safe base64 text of at most 512 characters.
 func (c *Call) SetCookie(name, value string, life time.Duration) error {
-	if !slices.Contains(c.Operation.SetsCookies, name) || !cookieValue().MatchString(value) {
+	if !slices.Contains(c.op.SetsCookies, name) || !cookieValue().MatchString(value) {
 		return ErrCookie
 	}
 	seconds := int64(max(life, 0) / time.Second)

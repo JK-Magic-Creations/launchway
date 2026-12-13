@@ -176,16 +176,25 @@ func (q *Queue) Unsubscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	return q.q.Unsubscribe(ctx, tx, scope, kind)
 }
 
+// Units is the queue as a module uses it: it enqueues a job of the module's own in the transaction of the module's unit of work,
+// and does nothing else. A module is handed Units, never the Queue, whose other forms take a transaction and a Scope and are the
+// kernel's: every exported method of a type a module can reach is on its surface (rule module-surface, and the test that walks
+// what a module reaches).
+type Units struct{ q *Queue }
+
+// Units is the queue as a module uses it.
+func (q *Queue) Units() *Units { return &Units{q: q} }
+
 // EnqueueFor adds a job of kind to the queue of the unit's Organization, in the unit's transaction: it is claimed only when the
 // unit's work commits. A unit enqueues only its own module's kinds (ErrInvalid otherwise), so a module cannot start another's
 // work.
-func (q *Queue) EnqueueFor(ctx context.Context, u *work.Unit, kind string, payload any, opts ...Option) (JobID, error) {
+func (j *Units) EnqueueFor(ctx context.Context, u *work.Unit, kind string, payload any, opts ...Option) (JobID, error) {
 	if !strings.HasPrefix(kind, u.Module()+".") {
 		return JobID{}, fmt.Errorf("%w: kind %q is not of module %q", ErrInvalid, kind, u.Module())
 	}
-	ctx, k, err := u.Kernel(ctx)
+	ctx, k, err := work.KernelOf(ctx, u)
 	if err != nil {
 		return JobID{}, err
 	}
-	return q.q.Enqueue(ctx, k.Tx, k.Scope, kind, payload, opts...)
+	return j.q.q.Enqueue(ctx, k.Tx, k.Scope, kind, payload, opts...)
 }

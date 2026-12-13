@@ -53,8 +53,8 @@ func TestTheModuleBindsEachOperationOnceAndNamesItself(t *testing.T) {
 		t.Errorf("a second registration: %v", err)
 	}
 	for _, op := range []string{"ping", "whoami", "echo", "watch"} {
-		if r.Owners()[op] != "ping" {
-			t.Errorf("operation %s is bound by %q", op, r.Owners()[op])
+		if api.Owners(r)[op] != "ping" {
+			t.Errorf("operation %s is bound by %q", op, api.Owners(r)[op])
 		}
 	}
 }

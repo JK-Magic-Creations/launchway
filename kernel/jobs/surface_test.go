@@ -18,7 +18,7 @@ func wantNames() []string {
 		"DefaultLongTimeout", "DefaultTxTimeout", "MaxHandBacks", "MaxLongTimeout", "MaxPayloadBytes", "MaxTxTimeout", "MinPeriod", "RecordTimeout",
 		"ErrDuplicateName", "ErrInvalid", "ErrLeaseLost", "ErrNotPeriodic", "ErrPayloadTooLarge", "ErrSealed", "ErrStopSchedule", "ErrUnknownKind", "ErrWrongOrganization",
 		"Err", "Handler", "JobID", "KindOptions", "Lease", "LongHandler", "Option", "Queue", "Record", "Registry", "Stats", "Stuck",
-		"Queue.Cancel", "Queue.Enqueue", "Queue.EnqueueFor", "Queue.EnqueueMany", "Queue.Retry", "Queue.Stats", "Queue.Stuck", "Queue.Subscribe", "Queue.Unsubscribe",
+		"Queue.Cancel", "Queue.Enqueue", "Queue.EnqueueMany", "Queue.Units", "Units", "Units.EnqueueFor", "Queue.Retry", "Queue.Stats", "Queue.Stuck", "Queue.Subscribe", "Queue.Unsubscribe",
 		"Registry.EveryOrganization", "Registry.EveryOrganizationAt", "Registry.Register", "Registry.RegisterLong",
 	}
 }

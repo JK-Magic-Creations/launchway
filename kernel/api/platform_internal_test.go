@@ -39,7 +39,7 @@ func TestOnlyAnAuthenticatedCallerIsGivenTheInstallation(t *testing.T) {
 	} {
 		asked = 0
 		p := &pipe{s: s, rq: &reqState{id: "req-00000001", route: rt}, rt: rt, principal: c.who, values: map[string]string{}}
-		err := p.newCall().Platform(t.Context(), noop)
+		err := CallPlatform(t.Context(), p.newCall(), noop)
 		if asked != c.want || (c.want == 0) != errors.Is(err, ErrNoPlatform) {
 			t.Errorf("%s: the platform was asked %d times, %v", c.name, asked, err)
 		}

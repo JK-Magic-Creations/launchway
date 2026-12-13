@@ -140,7 +140,7 @@ func clampInt32(n int) int32 {
 // An invalid or foreign cursor is answered as invalid_cursor. The cursor is bound to the operation, the Organization, the
 // sort and every other query parameter (the filters), so changing any of them starts again from the first page.
 func (c *Call) Page() (PageRequest, error) {
-	spec := c.Operation.List
+	spec := c.op.List
 	if spec == nil {
 		return PageRequest{}, internal()
 	}
@@ -153,7 +153,7 @@ func (c *Call) Page() (PageRequest, error) {
 		sortName = spec.DefaultSort
 	}
 	p := PageRequest{Limit: limit, Sort: sortName, codec: c.codec}
-	p.scope = CursorScope{Operation: c.Operation.ID, Organization: c.org, Sort: sortName, Filter: c.filter}
+	p.scope = CursorScope{Operation: c.op.ID, Organization: c.org, Sort: sortName, Filter: c.filter}
 	token, has := c.Query("cursor")
 	if !has {
 		return p, nil

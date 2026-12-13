@@ -214,7 +214,7 @@ func stampWidgets(ctx context.Context, call *api.StreamCall, st *api.Stream) err
 // pingWidgets changes something outside every Organization, through the one door a global handler has.
 func pingWidgets(ctx context.Context, call *api.Call, _ struct{}) (api.None, error) {
 	call.SetStatus(http.StatusNoContent)
-	err := call.Platform(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+	err := api.CallPlatform(ctx, call, func(ctx context.Context, tx tenancy.Tx) error {
 		_, err := fixturedb.New(tx).CountVisibleWidgets(ctx)
 		return err
 	})

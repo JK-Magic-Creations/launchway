@@ -120,17 +120,20 @@ func (u *Unit) Record(ctx context.Context, e entry.Entry) error {
 }
 
 // Kernel is what a part of the kernel needs to do work for a module inside the module's unit: the Scope and the transaction it
-// is bound to. Only the kernel parts a module calls with its unit take
-// one (rule unit-kernel), and a module can hold no value of the type (rule scope-type: it carries a Scope).
+// is bound to. Only the kernel parts a module calls with its unit take one (KernelOf, rule unit-kernel): a function, not a method,
+// so no interface or constraint of a generic reaches it from a module's code, and rule scope-type refuses a module's code that
+// names the type. The rules hold reviewed code to the interface; what a unit commits is held by the database's check at commit.
 type Kernel struct {
 	Scope tenancy.Scope
 	Tx    tenancy.Tx
 }
 
-// Kernel gives a part of the kernel the unit's Scope and transaction, with a context that counts the entries the part records in
+// KernelOf gives a part of the kernel the unit's Scope and transaction, with a context that counts the entries the part records in
 // it, so that a facade of the kernel (blob storage, the job queue) works in the module's transaction and its entries are seen by
-// the end of the unit. It refuses an ended unit.
-func (u *Unit) Kernel(ctx context.Context) (context.Context, Kernel, error) {
+// the end of the unit. It refuses an ended unit. It is a function, not a method of the unit: a module that is handed a unit can
+// reach its methods without naming them (through a constraint of a generic, or an interface of its own), and it cannot reach a
+// function it does not name, which the rule unit-kernel keeps to the kernel parts a module calls with its unit.
+func KernelOf(ctx context.Context, u *Unit) (context.Context, Kernel, error) {
 	if err := u.alive(); err != nil {
 		return ctx, Kernel{}, err
 	}

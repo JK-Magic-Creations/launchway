@@ -131,7 +131,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 	for i, m := range s.mods {
 		man := s.manifests[i]
 		k := &Kit{
-			name: man.Name, declare: man, api: api.NewRegistry().For(man.Name), jobs: d.Jobs, clock: d.Clock,
+			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, clock: d.Clock,
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
 		}
 		sctx, cancel := context.WithTimeout(ctx, budget)
@@ -181,7 +181,7 @@ type bound struct {
 
 func (b bound) Name() string                   { return b.name }
 func (b bound) Contract() contract.Fragment    { return b.fragment }
-func (b bound) Register(r *api.Registry) error { return r.Adopt(b.reg) }
+func (b bound) Register(r *api.Registry) error { return api.Adopt(r, b.reg) }
 
 // DeclareKinds declares the modules' kinds of entry in the ledger's catalogue.
 func (s *Set) DeclareKinds(r *entry.Registry) error {

@@ -238,10 +238,10 @@ func TestAModuleEnqueuesItsOwnKindsWithItsUnit(t *testing.T) {
 	m := newModule(t)
 	var id JobID
 	err := m.units.Do(t.Context(), m.scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-		if _, err = m.queue.EnqueueFor(ctx, u, "other.note", "x"); !errors.Is(err, ErrInvalid) {
+		if _, err = m.queue.Units().EnqueueFor(ctx, u, "other.note", "x"); !errors.Is(err, ErrInvalid) {
 			t.Errorf("a kind of another module: %v", err)
 		}
-		id, err = m.queue.EnqueueFor(ctx, u, "mod.note", "mine")
+		id, err = m.queue.Units().EnqueueFor(ctx, u, "mod.note", "mine")
 		return err
 	})
 	if err != nil || id == (JobID{}) {

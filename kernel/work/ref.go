@@ -34,5 +34,7 @@ func (r Ref) Kind() string { return r.kind }
 func (r Ref) Attempt() int { return r.attempt }
 
 // RefScope is the Organization of the job as the kernel names it, for a part of the kernel that does its own work for the job
-// (blob storage). Only those parts call it (rule ref-scope), and a module can hold no value of the type (rule scope-type).
+// (blob storage). Only those parts call it (rule ref-scope): it is a function, not a method, so no interface or constraint of a
+// generic reaches it from a module's code. The rule holds reviewed code to the interface; what a module's work commits is held
+// by the database's check at commit, not by this.
 func RefScope(r Ref) tenancy.Scope { return r.scope }
