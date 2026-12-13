@@ -1,0 +1,67 @@
+package ledgerfix_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+func TestIdsAreMadeAtTheTimeGivenAndGrowWithTheNumber(t *testing.T) {
+	at := time.Date(2027, 5, 6, 7, 8, 9, 123_000_000, time.UTC)
+	a, b := ledgerfix.IDAt(at, 1), ledgerfix.IDAt(at, 2)
+	if a.Version() != 7 || a.Variant() != uuid.RFC4122 {
+		t.Fatalf("%s is not a UUIDv7", a)
+	}
+	sec, nsec := a.Time().UnixTime()
+	if !time.Unix(sec, nsec).UTC().Equal(at) {
+		t.Errorf("made at %v", time.Unix(sec, nsec).UTC())
+	}
+	if a.String() >= b.String() {
+		t.Errorf("%s is not below %s", a, b)
+	}
+}
+
+func TestTheEntriesAreWrittenInTheMonthsGiven(t *testing.T) {
+	cell, url := wall.NewCellAt(t)
+	scope := wall.NewOrganization(t, cell, "fix")
+	at := time.Date(2027, 5, 6, 0, 0, 0, 0, time.UTC)
+	operator := uuid.NewSHA1(uuid.NameSpaceURL, []byte("operator"))
+	ids := ledgerfix.Write(t, url, scope.Organization().ID(), []ledgerfix.Entry{
+		{N: 1, TxnAt: at, Request: "req-1", PrivateCommit: make([]byte, 32)},
+		{ID: ledgerfix.IDAt(at, 9), TxnAt: at.AddDate(0, 1, 0), Kind: "api.denied", Facts: []byte(`{"n":1}`)},
+	}, ledgerfix.Private{ID: ledgerfix.IDAt(at, 1), TxnAt: at, Subject: operator, Sealed: sealedShape()})
+	var page records.Page
+	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (rerr error) {
+		page, rerr = records.Read(ctx, tx, scope, records.Query{})
+		return rerr
+	})
+	if err != nil || len(page.Rows) != 2 || page.Rows[0].ID != ids[1] || !page.Rows[0].TxnAt.Equal(at.AddDate(0, 1, 0)) || page.Rows[1].Request != "req-1" {
+		t.Fatalf("read %+v: %v", page.Rows, err)
+	}
+	cellIDs := ledgerfix.WriteCell(t, url, []ledgerfix.CellEntry{{N: 1, TxnAt: at, Kind: "organization.suspend", Operator: operator, Organization: scope.Organization().ID()}})
+	trail, err := cell.Trail(t.Context(), uuid.Nil, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range trail {
+		found = found || (e.ID == cellIDs[0] && e.OperatorRef == operator && e.SubjectOrg == scope.Organization().ID())
+	}
+	if !found {
+		t.Errorf("the cell entry %s is not in the trail", cellIDs[0])
+	}
+}
+
+// sealedShape is bytes of the shape the column takes (a version byte of 1 and enough of them).
+func sealedShape() []byte {
+	b := make([]byte, 64)
+	b[0], b[1], b[5] = 1, 1, 1
+	return b
+}

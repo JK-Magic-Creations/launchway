@@ -623,6 +623,23 @@ func OwnerHandle(t testing.TB, appURL string) data.DBTX {
 	return pool
 }
 
+// AsOwner runs fn in one transaction as the owner login on the database of appURL and commits it when fn returns nil: for the
+// tests that must write what the application cannot (rows in a month of their choosing, say). fn binds the transaction to an
+// Organization itself when the table is walled.
+func AsOwner(t testing.TB, appURL string, fn func(ctx context.Context, tx data.DBTX) error) {
+	t.Helper()
+	ctx := t.Context()
+	pool, err := pgxpool.New(ctx, OwnerURL(t, appURL))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	defer pool.Close()
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return fn(ctx, tx) })
+	if err != nil {
+		t.Fatalf("as the owner: %v", err)
+	}
+}
+
 // OwnerAccess is the owner login on one database, for the tests of what the database refuses the owner. Nothing it does is
 // kept: every attempt runs in a transaction that is rolled back.
 type OwnerAccess struct {
