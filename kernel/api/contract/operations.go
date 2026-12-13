@@ -46,6 +46,12 @@ type Operation struct {
 	// SetsCookies are the cookies the operation may set (x-launchway-sets-cookies); only the identity part's fragment may
 	// declare any, and the server sets their attributes.
 	SetsCookies []string
+	// Permission is the permission the caller needs (x-launchway-permission), in the words <resource>.<verb>, such as audit.read.
+	// The server hands it to the Authorizer with every request of the operation; empty when the operation declares none.
+	Permission string
+	// RecordedRead (x-launchway-recorded-read) says that a read of the operation is itself recorded in the Organization's
+	// ledger: the server writes one entry of who read and what before the answer is sent, and sends no answer when it cannot.
+	RecordedRead bool
 }
 
 // StreamSpec says how a streaming operation is served: a session that stays open and sends events (server-sent events).
@@ -187,6 +193,7 @@ func (d *Document) readOperation(method, path string, item, raw node) (Operation
 		Class: getString(raw, "x-launchway-class"), Scope: getString(raw, "x-launchway-scope"),
 		Auth: getString(raw, "x-launchway-auth"), Idempotency: getString(raw, "x-launchway-idempotency"),
 		Concurrency: getString(raw, "x-launchway-concurrency"), ErrorCodes: getStrings(raw, "x-launchway-error-codes"),
+		Permission: getString(raw, "x-launchway-permission"), RecordedRead: getBool(raw, "x-launchway-recorded-read"),
 		Responses: map[int]Response{},
 	}
 	op.Params = d.readParams(append(getList(item, "parameters"), getList(raw, "parameters")...))

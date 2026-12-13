@@ -17,4 +17,6 @@
 //   - x-launchway-class, x-launchway-scope (organization or global), x-launchway-auth (required or none),
 //     x-launchway-idempotency (none, optional or required), x-launchway-concurrency (none or etag),
 //     x-launchway-error-codes and x-launchway-list (operation): how the operation is served.
+//   - x-launchway-permission (operation): the permission the caller needs, handed to the Authorizer with each request.
+//   - x-launchway-recorded-read (operation, a read inside an Organization): the read itself is recorded in the ledger.
 package contract

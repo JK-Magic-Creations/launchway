@@ -317,7 +317,7 @@ func (p *pipe) authorize(ctx context.Context, org tenancy.Organization, inOrg bo
 	if p.rt.op.Auth == "none" {
 		return nil
 	}
-	err := p.s.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Organization: org})
+	err := p.s.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Permission: p.rt.op.Permission, Organization: org})
 	denied := errors.Is(err, ErrDenied) || (inOrg && (org.IsZero() || p.principal.boundElsewhere(org)))
 	switch {
 	case err != nil && !errors.Is(err, ErrDenied):

@@ -57,6 +57,11 @@ func lintMutations() []mutation {
 		{name: "no default class", core: true, from: "  default:\n    max-body-bytes: 1048576\n    timeout-ms: 15000\n", to: "", rule: "classes"},
 		{name: "OpenAPI 3.0", core: true, from: "openapi: 3.1.0", to: "openapi: 3.0.3", rule: "openapi-version"},
 		{name: "no title", core: true, from: "  title: Launchway API\n", to: "", rule: "info"},
+		{name: "a permission that is not a resource and a verb", from: "      x-launchway-error-codes: [invalid_cursor, not_found]\n", to: "      x-launchway-error-codes: [invalid_cursor, not_found]\n      x-launchway-permission: Things\n", rule: "permission"},
+		{name: "a permission of a route open to everyone", core: true, from: "      operationId: getHealth\n", to: "      operationId: getHealth\n      x-launchway-permission: platform.read\n", rule: "permission"},
+		{name: "a recorded read that changes something", from: "      operationId: createThing\n", to: "      operationId: createThing\n      x-launchway-recorded-read: true\n", rule: "recorded-read"},
+		{name: "a recorded read that is not true", from: "      operationId: listThings\n", to: "      operationId: listThings\n      x-launchway-recorded-read: false\n", rule: "recorded-read"},
+		{name: "a recorded read of the installation", core: true, from: "      operationId: getHealth\n", to: "      operationId: getHealth\n      x-launchway-recorded-read: true\n", rule: "recorded-read"},
 	}
 }
 

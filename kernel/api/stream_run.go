@@ -352,7 +352,7 @@ func (run *streamRun) recheckOrganization() (tenancy.Organization, string) {
 // recheckAccess asks the Authorizer again.
 func (run *streamRun) recheckAccess(org tenancy.Organization) string {
 	p := run.p
-	err := p.s.cfg.Authorizer.Authorize(run.ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Organization: org})
+	err := p.s.cfg.Authorizer.Authorize(run.ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Permission: p.rt.op.Permission, Organization: org})
 	switch {
 	case errors.Is(err, ErrDenied):
 		return ReasonAccessRevoked

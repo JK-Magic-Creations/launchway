@@ -81,6 +81,10 @@ type AuthzRequest struct {
 	// OperationID and Method name what is asked.
 	OperationID string
 	Method      string
+	// Permission is the permission the operation declares (x-launchway-permission), such as audit.read; empty when it declares
+	// none. The contract names it and the Authorizer decides whether the principal holds it, in the Organization of the route, or,
+	// on a global route, in the installation.
+	Permission string
 	// Organization is the Organization the route is for. For a route that is not inside an Organization it is the zero
 	// value; so it is when the Organization named in the path does not exist, and the server then refuses whatever the
 	// Authorizer answers, so that a missing Organization and one the caller may not use are one answer.

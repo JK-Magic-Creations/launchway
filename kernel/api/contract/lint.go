@@ -114,6 +114,8 @@ func (l *linter) operation(op Operation, ids map[string]bool) {
 	l.concurrency(id, op)
 	l.stream(id, op)
 	l.access(id, op)
+	l.permission(id, op)
+	l.recordedRead(id, op)
 }
 
 func (l *linter) texts(id string, op Operation) {
@@ -248,5 +250,39 @@ func (l *linter) queryParams(id string, op Operation) {
 		default:
 			l.add(id, "query-param", "parameter %s must be an integer, a string or a boolean", p.Name)
 		}
+	}
+}
+
+// permissionGrammar is the form of a permission: a resource and a verb, lower-case words joined by dots.
+func permissionGrammar() *regexp.Regexp {
+	return regexp.MustCompile(`^[a-z][a-z0-9_]{0,40}(\.[a-z][a-z0-9_]{0,40}){1,3}$`)
+}
+
+// permission checks the operation's x-launchway-permission: a permission in its grammar, on a route that authenticates its caller.
+func (l *linter) permission(id string, op Operation) {
+	raw := l.doc.rawOperation(op)
+	if _, declared := raw["x-launchway-permission"]; !declared {
+		return
+	}
+	if !permissionGrammar().MatchString(op.Permission) {
+		l.add(id, "permission", "x-launchway-permission must be <resource>.<verb> in lower-case words")
+	}
+	if op.Auth != "required" {
+		l.add(id, "permission", "a route that names a permission needs authentication")
+	}
+}
+
+// recordedRead checks the operation's x-launchway-recorded-read: a read (a safe method) of an Organization that is not a stream.
+func (l *linter) recordedRead(id string, op Operation) {
+	raw := l.doc.rawOperation(op)
+	v, declared := raw["x-launchway-recorded-read"]
+	if !declared {
+		return
+	}
+	if b, ok := v.(bool); !ok || !b {
+		l.add(id, "recorded-read", "x-launchway-recorded-read is true or left out")
+	}
+	if !op.Safe() || op.Scope != "organization" || op.Stream != nil {
+		l.add(id, "recorded-read", "only a read inside an Organization that is not a stream can be a recorded read")
 	}
 }
