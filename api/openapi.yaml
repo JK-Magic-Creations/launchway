@@ -96,6 +96,13 @@ paths:
                     backup_eligible: true
                     created_at: "2026-01-02T03:04:05Z"
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a63
+                  - aaguid: 6c2b3f2e-5d1a-4f8e-9c3b-7a1d2e4f5a66
+                    algorithm: -8
+                    backed_up: false
+                    backup_eligible: false
+                    created_at: "2026-01-02T03:20:00Z"
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a65
+                    last_used_at: "2026-01-02T03:20:00Z"
         "401":
           $ref: '#/components/responses/Unauthenticated'
         "403":
@@ -275,6 +282,12 @@ paths:
                     expires_at: "2026-01-02T15:04:05Z"
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
                     last_seen_at: "2026-01-02T03:10:00Z"
+                  - authenticated_at: "2026-01-01T20:00:00Z"
+                    created_at: "2026-01-01T20:00:00Z"
+                    current: false
+                    expires_at: "2026-01-02T08:00:00Z"
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                    last_seen_at: "2026-01-01T21:30:00Z"
         "401":
           $ref: '#/components/responses/Unauthenticated'
         "403":
