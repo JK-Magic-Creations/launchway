@@ -177,7 +177,7 @@ var (
 	ErrWrongOrganization = errors.New("entry: the transaction is not the scope's Organization's")
 	// ErrNoActor means the context carries no valid actor.
 	ErrNoActor = errors.New("entry: no actor in the context")
-	// ErrNoCall means the context carries no request to end.
+	// ErrNoCall means the context carries no request to end, or one that does not name its operation.
 	ErrNoCall = errors.New("entry: no call in the context")
 	// ErrBadEntry means an entry whose target, outcome or text is not allowed.
 	ErrBadEntry = errors.New("entry: the entry is not allowed")

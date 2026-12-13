@@ -267,6 +267,11 @@ func TestEndCallWritesOneCallEntryWhenTheCallChangedAndNothingWhenItDidNot(t *te
 	if !errors.Is(err, entry.ErrNoCall) {
 		t.Errorf("a call with no call: %v", err)
 	}
+	unnamed := entry.WithCall(noCall, entry.Call{Method: "session", Request: "r-2"})
+	err = tenancy.InOrg(unnamed, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return w.rec.EndCall(ctx, tx, w.a, true) })
+	if !errors.Is(err, entry.ErrNoCall) {
+		t.Errorf("a call with no operation: %v", err)
+	}
 }
 
 func TestTheTrailIsReadByTargetActorKindAndTimeInPages(t *testing.T) {

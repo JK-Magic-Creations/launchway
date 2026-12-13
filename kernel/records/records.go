@@ -108,12 +108,12 @@ func (r refusal) Error() string { return r.word.Error() + ": " + r.cause.Error()
 func (r refusal) Is(target error) bool { return target == r.word }
 
 // EndCall writes one api.call entry when changed is true, about the Organization, from the call in the context, and nothing when
-// it is false.
+// it is false. A context with no call, or a call with no operation, is entry.ErrNoCall: the entry would not say what was done.
 func (r *Recorder) EndCall(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, changed bool) error {
 	if !changed {
 		return nil
 	}
-	if _, ok := entry.CallFrom(ctx); !ok {
+	if c, ok := entry.CallFrom(ctx); !ok || c.Operation == "" {
 		return entry.ErrNoCall
 	}
 	return r.Record(ctx, tx, scope, entry.Entry{Kind: entry.CallKind, Target: entry.TargetOfCall(scope.Organization().ID())})

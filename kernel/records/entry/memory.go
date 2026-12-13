@@ -73,7 +73,7 @@ func (m *MemoryRecorder) EndCall(ctx context.Context, tx tenancy.Tx, scope tenan
 	if !changed {
 		return nil
 	}
-	if _, ok := CallFrom(ctx); !ok {
+	if c, ok := CallFrom(ctx); !ok || c.Operation == "" {
 		return ErrNoCall
 	}
 	return m.Record(ctx, tx, scope, Entry{Kind: CallKind, Target: TargetOfCall(scope.Organization().ID())})

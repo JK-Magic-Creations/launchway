@@ -120,4 +120,9 @@ func TestTheMemoryRecorderEndsACallWithOneEntryOrNone(t *testing.T) {
 	if !errors.Is(err, entry.ErrNoCall) {
 		t.Errorf("a call that changed with no call in the context: %v", err)
 	}
+	unnamed := entry.WithCall(noCall, entry.Call{Method: "session", Request: "r-2"})
+	err = w.mem.InOrg(unnamed, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return w.mem.EndCall(ctx, tx, w.a, true) })
+	if !errors.Is(err, entry.ErrNoCall) {
+		t.Errorf("a call that changed with no operation: %v", err)
+	}
 }
