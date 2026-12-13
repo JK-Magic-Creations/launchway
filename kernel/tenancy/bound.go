@@ -24,6 +24,11 @@ func BoundTo(ctx context.Context, tx Tx, scope Scope) error {
 	return nil
 }
 
+// Guarded returns a handle on tx that sends a statement only while check returns nil, and otherwise returns check's error in
+// place of running it. The kernel hands a module a guarded handle, so a handle kept beyond the work it was given for is refused
+// at its next statement instead of reaching a transaction that belongs to other work or to none.
+func Guarded(tx Tx, check func() error) Tx { return data.Guard(tx, check) }
+
 // AppendOnlyTables names, with their schema, the tables that only ever grow (the data layer's pinned list): the parts that check
 // them read the names from here, since only the tenancy part reaches the data layer.
 func AppendOnlyTables() []string {
