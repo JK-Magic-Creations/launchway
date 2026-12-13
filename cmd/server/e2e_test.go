@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
 )
@@ -69,7 +70,7 @@ func e2eFiles(t *testing.T, app, owner, dist string) (string, []string) {
 	return dir, []string{"-listen", "127.0.0.1:0", "-database-url-file", filepath.Join(dir, "db"),
 		"-erase-database-url-file", filepath.Join(dir, "erase"), "-erase-login", testlib.Logins().Erase,
 		"-cursor-key-file", filepath.Join(dir, "cursor"), "-keyring-file", filepath.Join(dir, "keyring"), "-key-ref", keyRef,
-		"-web-dir", dist, "-web-headers-file", headersFile(t), "-blob-dir", t.TempDir()}
+		"-web-dir", dist, "-web-headers-file", headersFile(t), "-blob-dir", t.TempDir(), "-public-origin", publicOrigin}
 }
 
 // listening reads the server's log until it says where it listens.
@@ -135,7 +136,18 @@ func startBuilt(t *testing.T, bin string, args []string) *served {
 
 func (s *served) fetch(path string, header map[string]string) (int, http.Header, string) {
 	s.t.Helper()
-	req, err := http.NewRequestWithContext(s.t.Context(), http.MethodGet, s.base+path, nil)
+	return s.send(http.MethodGet, path, header, "")
+}
+
+// post sends a JSON body as a browser of the installation's origin does.
+func (s *served) post(path, body string) (int, http.Header, string) {
+	s.t.Helper()
+	return s.send(http.MethodPost, path, map[string]string{"Origin": publicOrigin, access.CSRFHeader: "1", "Content-Type": "application/json"}, body)
+}
+
+func (s *served) send(method, path string, header map[string]string, body string) (int, http.Header, string) {
+	s.t.Helper()
+	req, err := http.NewRequestWithContext(s.t.Context(), method, s.base+path, strings.NewReader(body))
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -146,11 +158,11 @@ func (s *served) fetch(path string, header map[string]string) (int, http.Header,
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	body, err := io.ReadAll(res.Body)
+	text, err := io.ReadAll(res.Body)
 	if err = errors.Join(err, res.Body.Close()); err != nil {
 		s.t.Fatal(err)
 	}
-	return res.StatusCode, res.Header, string(body)
+	return res.StatusCode, res.Header, string(text)
 }
 
 // stop tells the server to stop as an orchestrator does, and fails the test unless it stops cleanly.
@@ -179,6 +191,7 @@ func TestTheBuiltServerMigratesStartsAndServesTheApplicationAndTheAPI(t *testing
 	s := startBuilt(t, bin, args)
 	checkApplication(t, s)
 	checkAPI(t, s)
+	checkFirstRun(t, s, runStep(t, root, root, bin, append([]string{"setup-code"}, hostFlags(args)...)...))
 	s.stop()
 }
 
@@ -220,4 +233,69 @@ func checkAPI(t *testing.T, s *served) {
 	if code, _, _ := s.fetch("/v1/unknown", map[string]string{"Sec-Fetch-Mode": "navigate"}); code != http.StatusNotFound {
 		t.Errorf("an unknown API path: %d", code)
 	}
+}
+
+// hostFlags are the flags of the server's command line the host's code commands read.
+func hostFlags(args []string) []string {
+	var out []string
+	for i := 0; i+1 < len(args); i += 2 {
+		switch args[i] {
+		case "-database-url-file", "-keyring-file", "-key-ref", "-public-origin":
+			out = append(out, args[i], args[i+1])
+		}
+	}
+	return out
+}
+
+// checkFirstRun walks the ceremony routes a caller with no credential reaches, as the contract says they answer: before the first
+// operator nobody is let in; a sign-in starts with options bound to the installation's host and a ceremony cookie; a wrong host
+// code is refused; the host's code starts the registration of the first passkey.
+func checkFirstRun(t *testing.T, s *served, hostOut string) {
+	t.Helper()
+	if code, h, body := s.fetch("/v1/access/me", nil); code != http.StatusUnauthorized || !strings.HasPrefix(h.Get("Content-Type"), "application/problem+json") {
+		t.Errorf("who am I, before any operator: %d %q %s", code, h.Get("Content-Type"), body)
+	}
+	code, h, body := s.post("/v1/access/sign-in/start", "{}")
+	var opts struct {
+		Challenge        string `json:"challenge"`
+		RPID             string `json:"rpId"`
+		UserVerification string `json:"userVerification"`
+	}
+	if err := json.Unmarshal([]byte(body), &opts); err != nil || code != http.StatusOK || opts.Challenge == "" || opts.RPID != "launchway.test" ||
+		opts.UserVerification != "required" || !ceremonyCookie(h) {
+		t.Errorf("start a sign-in: %d %s %v", code, body, err)
+	}
+	if code, _, body = s.post("/v1/access/setup/start", `{"code": "lwc_abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567-ab"}`); code != http.StatusUnauthorized {
+		t.Errorf("a wrong host code: %d %s", code, body)
+	}
+	checkSetupStart(t, s, hostOut)
+}
+
+// checkSetupStart starts the registration of the first passkey with the code the host printed.
+func checkSetupStart(t *testing.T, s *served, hostOut string) {
+	t.Helper()
+	hostCode := strings.TrimSpace(hostOut)
+	if !strings.HasPrefix(hostCode, "lwc_") || strings.Count(hostOut, "\n") != 1 {
+		t.Fatalf("setup-code printed %d lines", strings.Count(hostOut, "\n"))
+	}
+	code, h, body := s.post("/v1/access/setup/start", `{"code": "`+hostCode+`"}`)
+	var created struct {
+		RP struct {
+			ID string `json:"id"`
+		} `json:"rp"`
+		Challenge string `json:"challenge"`
+	}
+	if err := json.Unmarshal([]byte(body), &created); err != nil || code != http.StatusOK || created.RP.ID != "launchway.test" || created.Challenge == "" || !ceremonyCookie(h) {
+		t.Errorf("start the first passkey with the host's code: %d %s %v", code, body, err)
+	}
+}
+
+// ceremonyCookie says whether the answer sets the ceremony's cookie as the contract names it: host-only, secure, not for scripts.
+func ceremonyCookie(h http.Header) bool {
+	for _, c := range (&http.Response{Header: h}).Cookies() {
+		if c.Name == "__Host-lw_ceremony" && c.Secure && c.HttpOnly && c.Path == "/" && c.Domain == "" {
+			return true
+		}
+	}
+	return false
 }

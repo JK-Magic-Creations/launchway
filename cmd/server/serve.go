@@ -20,7 +20,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
@@ -62,8 +61,9 @@ var (
 	// its keys. The cell accepts a list without it; this server does not, because its key service keeps every Organization's keys.
 	errNoKeyParticipant = errors.New("server: the deletion of an Organization must begin with the destruction of its keys")
 	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...] [-check] -database-url-file file " +
-		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref -web-dir dir -web-headers-file file " +
-		"(-blob-dir dir | -blob-s3-endpoint url -blob-s3-bucket name -blob-s3-credentials-file file) | server migrate ... | server database-script ... | server contract")
+		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref -public-origin url -web-dir dir " +
+		"-web-headers-file file (-blob-dir dir | -blob-s3-endpoint url -blob-s3-bucket name -blob-s3-credentials-file file) | server migrate ... | " +
+		"server database-script ... | server contract | server setup-code [host flags] | server recovery-code -operator id -reason text [host flags]")
 )
 
 // wiring is what a test puts in place of the defaults: the identity part authenticates and authorizes unless it says otherwise.
@@ -130,6 +130,9 @@ func run(ctx, base context.Context, args []string, out, errOut io.Writer, w wiri
 	}
 	if len(args) > 0 && (args[0] == "migrate" || args[0] == "database-script") {
 		return command(ctx, args[0], args[1:], out, errOut)
+	}
+	if len(args) > 0 && (args[0] == "setup-code" || args[0] == "recovery-code") {
+		return hostCode(ctx, args[0], args[1:], out, errOut, w)
 	}
 	a, err := configure(args)
 	if err != nil {
@@ -267,6 +270,7 @@ type parts struct {
 	rec    *records.Recorder
 	queue  *operate.Queue
 	blob   *blob.Service
+	access *access.Service
 }
 
 // participantsFunc lists the participants of deletion from the key service and the blob store's participant.
@@ -278,16 +282,12 @@ type participantsFunc func(keys *crypt.Service, store tenancy.Participant) []ten
 // the ledger's months. Last, every blob store is checked by doing; a store that fails refuses the start.
 func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, pool, erase *data.Pool, participantsOf participantsFunc,
 	stores *blob.Stores, w wiring) (*parts, error) {
-	ring, err := crypt.LoadKeyring(a.keyringFile)
+	ring, keys, err := loadKeys(log, clk, a)
 	if err != nil {
-		return nil, fmt.Errorf("the keyring: %w", err)
+		return nil, err
 	}
 	if err = checkKeys(ctx, ring, crypt.KeyRef(a.keyRef)); err != nil {
 		return nil, err
-	}
-	keys, err := crypt.New(crypt.Config{Provider: ring, Store: keystore.New(), Refs: crypt.FixedRef(crypt.KeyRef(a.keyRef)), Clock: clk, Logger: log})
-	if err != nil {
-		return nil, fmt.Errorf("the key service: %w", err)
 	}
 	late := &lateBlob{}
 	list := participantsOf(keys, late)
@@ -332,7 +332,11 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err = checkStores(ctx, log, svc); err != nil {
 		return nil, err
 	}
-	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, queue: queue, blob: svc}, nil
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys)
+	if err != nil {
+		return nil, err
+	}
+	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, queue: queue, blob: svc, access: ids}, nil
 }
 
 // registerJobs registers what the job queue runs: the API part's jobs, the blob part's, the sweep that carries on the deletion of
@@ -415,8 +419,9 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		return err
 	}
 	ready := readyChecks(pool, erase, schema, p)
+	authn, authz := w.hooks(p.access)
 	srv, err := api.NewServer(base, api.Config{
-		Modules: modules(), Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: w.authenticator, Authorizer: w.authorizer,
+		Modules: modules(), Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web,
 		Ready: ready, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted,
 	})
@@ -428,7 +433,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		if a.more.probeListen != "" {
 			checks = append(checks, api.ReadyCheck{Name: "probe-listen", Check: canListen(a.more.probeListen)})
 		}
-		return report(ctx, out, state, p.rec, append(checks, ready...))
+		return report(ctx, out, state, p, append(checks, ready...))
 	}
 	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, log: log}, w.probe)
 	if err != nil {
@@ -451,6 +456,7 @@ func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Ser
 	if err != nil {
 		return fmt.Errorf("start the job queue: %w", err)
 	}
+	stopIdentity := runIdentity(life, p.access)
 	serveErr := listenAndServe(ctx, base, log, srv, listen, w)
 	log.LogAttrs(base, slog.LevelInfo, "stopping: the requests are done; the running jobs have their grace")
 	w.step("jobs")
@@ -465,8 +471,9 @@ func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Ser
 		stopErr = fmt.Errorf("the running jobs did not finish in %s, and were cancelled and handed back: %w", grace, stopErr)
 	}
 	endLife()
+	idErr := stopIdentity(jobsCtx)
 	log.LogAttrs(base, slog.LevelInfo, "stopping: the job queue has stopped; closing the database pools")
-	return errors.Join(serveErr, stopErr)
+	return errors.Join(serveErr, stopErr, idErr)
 }
 
 // canListen checks that the address can be listened on, and lets it go.

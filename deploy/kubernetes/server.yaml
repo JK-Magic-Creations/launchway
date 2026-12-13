@@ -78,6 +78,7 @@ spec:
             - -cursor-key-file=/run/keys/cursor-key
             - -keyring-file=/run/keys/keyring
             - -key-ref=primary
+            - -public-origin=$(PUBLIC_ORIGIN)
             - -web-dir=/srv/web
             - -web-headers-file=/srv/headers/security-headers.json
             - -blob-dir=/var/lib/launchway/blobs
@@ -93,6 +94,11 @@ spec:
                 configMapKeyRef:
                   name: launchway-server
                   key: erase-login
+            - name: PUBLIC_ORIGIN
+              valueFrom:
+                configMapKeyRef:
+                  name: launchway-server
+                  key: public-origin
           ports:
             - name: http
               containerPort: 8080

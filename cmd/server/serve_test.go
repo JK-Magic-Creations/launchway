@@ -89,7 +89,7 @@ func setupOn(t *testing.T, url string) setup {
 	return setup{url: url, keyring: filepath.Join(dir, "keyring"), args: []string{
 		"-listen", "127.0.0.1:0", "-cell", "main", "-database-url-file", filepath.Join(dir, "db"), "-erase-database-url-file", filepath.Join(dir, "erase"),
 		"-erase-login", testlib.EraseLogin, "-cursor-key-file", filepath.Join(dir, "cursor"), "-keyring-file", filepath.Join(dir, "keyring"), "-key-ref", keyRef,
-		"-web-dir", testWebDir(t), "-web-headers-file", headersFile(t), "-blob-dir", t.TempDir(),
+		"-web-dir", testWebDir(t), "-web-headers-file", headersFile(t), "-blob-dir", t.TempDir(), "-public-origin", publicOrigin,
 	}}
 }
 
@@ -264,7 +264,7 @@ func TestTheRealServerRefusesEveryRequestThatNeedsAnAuthenticatorWhenThereIsNone
 func TestTheProgramRefusesAConfigurationThatLacksWhatItNeeds(t *testing.T) {
 	s := setup{args: []string{
 		"-database-url-file", "d", "-erase-database-url-file", "e", "-erase-login", "l", "-cursor-key-file", "c", "-keyring-file", "k", "-key-ref", "r",
-		"-web-dir", "w", "-web-headers-file", "h", "-blob-dir", "b",
+		"-web-dir", "w", "-web-headers-file", "h", "-blob-dir", "b", "-public-origin", publicOrigin,
 	}}
 	if _, err := configure(s.args); err != nil {
 		t.Fatalf("a whole configuration: %v", err)
@@ -279,6 +279,7 @@ func TestTheProgramRefusesAConfigurationThatLacksWhatItNeeds(t *testing.T) {
 		"no cursor key":        {s.without("-cursor-key-file"), errNoCursorKey},
 		"no keyring":           {s.without("-keyring-file"), errNoKeyService},
 		"no key reference":     {s.without("-key-ref"), errNoKeyService},
+		"no public origin":     {s.without("-public-origin"), errNoOrigin},
 		"no web directory":     {s.without("-web-dir"), errNoWeb},
 		"no web headers":       {s.without("-web-headers-file"), errNoWeb},
 		"no blob store":        {s.without("-blob-dir"), errNoStore},

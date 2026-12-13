@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -8,23 +10,30 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
-// keyService is the key service: the keyring file wraps the keys of the Organizations and of the directory (the operators'
-// secrets) under the key -key-ref.
-func keyService(log *slog.Logger, clk clock.Clock, a serveArgs) (*crypt.Service, error) {
+// loadKeys reads the keyring and builds the key service on it: the keyring wraps the keys of the Organizations and of the
+// directory (the operators' secrets) under the key -key-ref.
+func loadKeys(log *slog.Logger, clk clock.Clock, a serveArgs) (*crypt.Keyring, *crypt.Service, error) {
 	ring, err := crypt.LoadKeyring(a.keyringFile)
 	if err != nil {
-		return nil, fmt.Errorf("the keyring: %w", err)
+		return nil, nil, fmt.Errorf("the keyring: %w", err)
 	}
 	keys, err := crypt.New(crypt.Config{Provider: ring, Store: keystore.New(), Directory: keystore.NewDirectory(), Refs: crypt.FixedRef(crypt.KeyRef(a.keyRef)), Clock: clk, Logger: log})
 	if err != nil {
-		return nil, fmt.Errorf("the key service: %w", err)
+		return nil, nil, fmt.Errorf("the key service: %w", err)
 	}
-	return keys, nil
+	return ring, keys, nil
+}
+
+// keyService is the key service alone, for the host's code commands.
+func keyService(log *slog.Logger, clk clock.Clock, a serveArgs) (*crypt.Service, error) {
+	_, keys, err := loadKeys(log, clk, a)
+	return keys, err
 }
 
 // identity is the identity part of the cell: the operators, their passkeys and sessions.
@@ -34,4 +43,42 @@ func identity(log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, 
 		return nil, fmt.Errorf("the identity part (is -public-origin https://host?): %w", err)
 	}
 	return svc, nil
+}
+
+// startIdentity builds the identity part and makes the directory's key if there is none: a key service that cannot be reached
+// stops the start.
+func startIdentity(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service) (*access.Service, error) {
+	ids, err := identity(log, clk, a, cell, keys, wait.Real())
+	if err != nil {
+		return nil, err
+	}
+	if err = ids.Provision(ctx); err != nil {
+		return nil, fmt.Errorf("the key of the operators' secrets: %w", err)
+	}
+	return ids, nil
+}
+
+// runIdentity starts the identity part's own loop on every server: it reads the feed of ended sessions each second, and once a
+// minute counts the refused ceremonies and sweeps what has expired. It ends with life; stop waits for it.
+func runIdentity(life context.Context, ids *access.Service) func(context.Context) error {
+	task := spawn.Go(life, "access-feed", ids.Run)
+	return func(grace context.Context) error {
+		if err := task.Wait(grace); err != nil && !errors.Is(err, context.Canceled) {
+			return err
+		}
+		return nil
+	}
+}
+
+// operatorsLine is the line of -check about the operators: whether the first one is set up, and how to set it up if not.
+func operatorsLine(ctx context.Context, ids *access.Service) (string, error) {
+	has, err := ids.HasOperator(ctx)
+	switch {
+	case err != nil:
+		return "FAILED operators", fmt.Errorf("operators: %w", err)
+	case has:
+		return "operators: set up", nil
+	default:
+		return "operators: none yet: run server setup-code on the host and register the first passkey", nil
+	}
 }

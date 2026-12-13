@@ -32,9 +32,11 @@ The server is one program, `cmd/server`. It serves the programming interface und
    `server database-script -owner-login lw_owner -app-login lw_app -read-login lw_read -erase-login lw_erase > setup.sql`, then run `setup.sql` with `psql`.
 2. Write the secrets: the owner's address (for `migrate` only), the application's and the erase login's addresses, the cursor key and the keyring.
 3. Before each rollout, migrate: `server migrate -owner-database-url-file owner-url -owner-login lw_owner -app-login lw_app -read-login lw_read -erase-login lw_erase`. It prints each file it applied and each it held. On Kubernetes this is `deploy/kubernetes/migrate-before.yaml`.
-4. Check: the server's command line with `-check` added checks everything below, prints the schema and each readiness check, and exits 0 when all pass.
-5. Start the server. On Kubernetes: `deploy/kubernetes/config.yaml` and `server.yaml`, with the image named by its digest.
-6. After the rollout, when no server of the older build is left, run the removing migrations: `server migrate ... -removing -older-builds-stopped`. The second flag is your word that the older build is gone; the command cannot check it, and a removing migration applied while an older server runs breaks its reads and writes. On Kubernetes this is `deploy/kubernetes/migrate-after.yaml`.
+4. Check: the server's command line with `-check` added checks everything below, prints the schema, whether the first operator is set up and each readiness check, and exits 0 when all pass.
+5. Start the server. On Kubernetes: `deploy/kubernetes/config.yaml` (set `public-origin` to the address browsers use) and `server.yaml`, with the image named by its digest.
+6. The first run only: print a one-time code on the host with `server setup-code` and the server's `-database-url-file`, `-keyring-file`, `-key-ref`, `-public-origin` and `-cell`. On Kubernetes, run it in a server pod: `kubectl exec deploy/launchway-server -- /server setup-code -database-url-file=/run/keys/database-url -keyring-file=/run/keys/keyring -key-ref=primary -public-origin=https://...`. The code goes to standard output only.
+7. Open the installation at its public origin, enter the code, and register the first operator's passkey. A second setup code is refused once an operator exists; an operator who lost every passkey gets a `server recovery-code` ([Operator access reference](operator-access.md#host-commands)).
+8. After each later rollout, when no server of the older build is left, run the removing migrations: `server migrate ... -removing -older-builds-stopped`. The second flag is your word that the older build is gone; the command cannot check it, and a removing migration applied while an older server runs breaks its reads and writes. On Kubernetes this is `deploy/kubernetes/migrate-after.yaml`.
 
 The Kubernetes manifests expect a Secret `launchway-server` with the keys `database-url`, `erase-database-url`, `cursor-key` and `keyring`, a Secret `launchway-migrate` with the key `owner-database-url`, and a ReadWriteMany volume claim `launchway-blobs` (or the `-blob-s3` flags in place of `-blob-dir`). Only the init container of each pod mounts its secret, and only the keys it needs; it copies them owner-only into memory, which the server or the migrate job mounts. They hold no Ingress: put the installation's own gateway in front, with TLS.
 
@@ -46,14 +48,15 @@ In this order, and it refuses to start at the first that fails, naming it:
 2. The web directory and the headers file.
 3. The application and erase logins: each pool refuses any other login.
 4. The schema against the build. Behind: refused. A removing migration it does not know: refused. Expanding migrations ahead of it, or removing ones of the build waiting for the run after the rollout: accepted, and named in a warning and in `-check`.
-5. The key service: a key wrapped and unwrapped under `-key-ref`.
+5. The key service: a key wrapped and unwrapped under `-key-ref`, and the public origin, which the identity part refuses unless it is `https://host[:port]`.
 6. The participants in the deletion of an Organization: the key service first.
 7. The ledger: at least three months of partitions ahead.
 8. The blob store: its self-check writes, reads, lists and removes probe objects.
+9. The identity part: the directory's key, made if there is none.
 
 ## While it runs
 
-| Path or event | Behaviour |
+| Path or event | What the server does |
 |---|---|
 | `/v1/health` | 200 while the process serves; asks nothing. |
 | `/v1/ready` | 200 when both logins answer, the schema still fits, the key service wraps and unwraps, and the blob store passed its self-check; else 503. The answer is kept for 2 seconds, and says only the status. |
@@ -62,9 +65,11 @@ In this order, and it refuses to start at the first that fails, naming it:
 | `/assets/<name>-<hash>.<ext>` | Kept for good (`immutable`). A missing asset is a 404, never the page. |
 | Any other path | The page when the browser is opening one (`Sec-Fetch-Mode: navigate`, or `Accept: text/html` without it) and the path has no extension; else a 404. |
 | Every web answer | Exactly the headers of `web/security-headers.json`, a fixed content type, compressed with gzip when asked and smaller, an `ETag`, and an `X-Request-Id` that the log line of the request carries. |
+| `/v1/access/...` | The operators' sign-in: the passkey ceremonies, sessions and passkeys ([Operator access reference](operator-access.md)). Before the first operator, everything but the ceremonies answers 401. |
+| Each second | Every server reads the feed of ended sessions; once a minute it counts refused ceremonies and sweeps expired ceremonies, codes and sessions. |
 | Each minute | One server sweeps the Organizations being deleted. |
 | Each day | One server checks the ledger's months ahead, and warns when few are left. |
-| `SIGTERM` | In order: stops taking connections and lets the requests in flight finish (20 seconds at most); stops claiming jobs and lets the running ones finish (25 seconds at most), then cancels those still running and hands their leases back, and exits non-zero; closes the database pools last. The Kubernetes manifests give the pod 60 seconds. |
+| `SIGTERM` | In order: stops taking connections and lets the requests in flight finish (20 seconds at most); stops claiming jobs and lets the running ones finish (25 seconds at most), then cancels those still running and hands their leases back, and exits non-zero; closes the database pools last. The feed of ended sessions stops with the jobs. The Kubernetes manifests give the pod 60 seconds. |
 
 The probe port (`-probe-listen`, port 8081 in the manifests) is for the installation's monitoring, never the public: the public readiness check leaves out what would tell a stranger about the installation. `GET /ready` there answers with the same status code as `/v1/ready`, and a body:
 
