@@ -37,8 +37,9 @@ import (
 // lacks an expanding file of its build (data.ErrBehind) or holds a removing file it does not know (data.ErrAhead).
 
 // kernelBaseline is the last migration of the kernel's schema before its first release. The files at or below it are the
-// foundation: they are held to every rule of the check but the one that protects an older build running during a rollout (the
-// expanding rule), because before the first release no older build exists. It may move up only until the first release, and it
+// foundation: they are held to every rule of the check but those that protect an older build running during a rollout (what an
+// expanding file may not do, the protected and tightening rules, the keys an older build's rows must meet), because before the
+// first release no older build exists. It may move up only until the first release, and it
 // stops moving at the first release: a test holds it to the baseline RELEASES records for that release, and another to
 // the kernel's last file. It is named here and nowhere else.
 const kernelBaseline int32 = 23

@@ -66,8 +66,8 @@ func TestATriggerOnAnOlderTableAndAReplacedFunctionAreTightenings(t *testing.T) 
 func TestIfNotExistsIsRefusedInAFoundationFileToo(t *testing.T) {
 	rules := Rules{ScopeColumn: "org_id"}
 	for name, sql := range map[string]string{
-		"a table":  "CREATE TABLE IF NOT EXISTS kernel.others (org_id uuid NOT NULL, id uuid NOT NULL, CONSTRAINT others_pkey PRIMARY KEY (org_id, id));",
-		"a column": "ALTER TABLE kernel.things ADD COLUMN IF NOT EXISTS extra text;",
+		"a table":  kindsFile(t, "table-if-not-exists"),
+		"a column": kindsFile(t, "column-if-not-exists"),
 	} {
 		for _, first := range []int32{appliedThrough(data.KernelName) - 1, appliedThrough(data.KernelName) + 1} {
 			if got := rulesOf(CheckStatements(kernelFiles(t, first, sql), rules)); !slices.Contains(got, RuleAlterAction) {
