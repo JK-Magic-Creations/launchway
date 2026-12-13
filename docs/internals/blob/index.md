@@ -36,9 +36,9 @@ question: "How do the upload, the sealing, the sweep and the erasure of blob sto
 ### The deletion participant
 
 1. `Refuse(ctx, scope)` runs `AnyActiveHold` through `tx` read-only. A count above zero returns `tenancy.Refused(ErrOrganizationHeld)`.
-2. `Erase(ctx, e)` calls `erase`: `noteErasureBegun` runs `MarkErasing` (it changes a row only the first time); `reportOverdueErasure` reads `ErasureDue` and `erasedIn` and logs a warning when the deadline has passed and bytes are left; then up to `eraseRounds` (20) calls of `eraseBatchOnce`.
-3. `eraseBatchOnce` reads up to `eraseBatch` (50) sessions through `NextSessions`; when there are none, up to 50 objects through `NextObjects`. A session is ended by `cleanStore` (abort the upload, delete the key), `DeleteSessionParts` and `EraseSession`. An object is erased by deleting its key at its store, then `DeleteRefsOfObject`, `DeleteHoldsOfObject` and `EraseObject`, in one transaction through `e.InOrg`. When no session and no object is left, `erasePrefixes` deletes one page of keys and aborts one page of uploads under `<organization id>/` at every store that can list.
-4. `erase` returns done when a batch finds nothing. No step opens a sealed byte or asks the key service.
+2. `Erase(ctx, e)` calls `erase`: `noteErasureBegun` runs `MarkErasing` (it changes a row only the first time); `reportOverdueErasure` reads `ErasureDue` (when the erasure began and its deadline) and `erasedIn`, logs a warning when the deadline has passed and bytes are left, and says whether the erasure fence has passed since the erasure began (an Organization with no quota row never had a session, so it has no fence); then up to `eraseRounds` (20) calls of `eraseBatchOnce`.
+3. `eraseBatchOnce` reads up to `eraseBatch` (50) sessions through `NextSessions`; when there are none, up to 50 objects through `NextObjects`. A session is ended by `cleanStore` (abort the upload, delete the key), `DeleteSessionParts` and `EraseSession`. An object is erased by deleting its key at its store, then `DeleteRefsOfObject`, `DeleteHoldsOfObject` and `EraseObject`, in one transaction through `e.InOrg`. When no session and no object is left, `erasePrefixes` deletes one page of keys, aborts one page of uploads and, at a store that keeps temporary files (`store.TemporaryRemover`, the filesystem), removes one page of them, under `<organization id>/` at every store that can list.
+4. `erase` returns done when a batch finds nothing and the fence had passed before that batch began: the pass that found nothing was made after every write that began before the deletion could have landed. Before the fence it returns not done, and the sweep says it waits for `blob`. No step opens a sealed byte or asks the key service.
 
 ### The sealed format
 
@@ -101,7 +101,7 @@ sequenceDiagram
 
 *Figure: a hold that commits before the deletion takes its lock is seen by `Refuse`; one that begins after it is refused as gone.*
 
-An upload races an erasure the same way: a session open when the deletion begins cannot commit (`tenancy.ErrGone`), and `Erase` ends it at its store. Bytes the store accepted for it after that are found by `erasePrefixes`, which lists the prefix after the rows are gone.
+An upload races an erasure the same way: a session open when the deletion begins cannot commit (`tenancy.ErrGone`), and `Erase` ends it at its store. Bytes the store accepted for it after that are found by `erasePrefixes`, which lists the prefix after the rows are gone, and again after the erasure fence, which outlasts the longest store write that began before the deletion (`TestAStoreWriteInFlightWhenTheDeletionBeginsIsErasedAfterTheFence`).
 
 ## Complexity and scale
 
@@ -115,6 +115,7 @@ Every statement of `queries/blob.sql` is served by an index starting with `org_i
 | Chunk size | 64 KiB | `ChunkSize` in `layout.go` |
 | Key commitment | 32 bytes | `crypt.ObjectCommitLen` |
 | Erase batch, rounds | 50, 20 | `eraseBatch`, `eraseRounds` in `erase.go` |
+| Margin of the erasure fence | 1 minute | `fenceMargin` in `config.go` |
 | Verify batch | 5 | `verifyBatch` in `lifecycle.go` |
 | Collect batch | 100 | `collectBatch` in `jobs.go` |
 | Reconcile page | 200 keys | `reconcilePage` in `reconcile.go` |
@@ -135,7 +136,8 @@ Every statement of `queries/blob.sql` is served by an index starting with `org_i
 | File | What it proves | Kind |
 |---|---|---|
 | `deletion_participant_test.go` | The sweep waits for blob, holds refuse, a hold and a deletion in either order. | Integration against PostgreSQL |
-| `erasure_test.go` | Keys first, bytes before rows, the prefix emptied, a store that fails. | Integration |
+| `erasure_test.go` | Keys first, bytes before rows, the prefix emptied, a store that fails, a cell that does not list the part. | Integration |
+| `inflight_test.go` | A store write that lands after the first empty listing is erased after the fence; a crash's temporary file is erased; a signed URL used after the erasure began is refused. | Integration |
 | `policy_test.go` | Lifetimes, undo, last use, verification, scope, holds, dedicated store, sealing. | Integration |
 | `crossorg_test.go` | The wall, and one ledger entry for each change, in the Organization that made it. | Integration |
 | `concurrency_test.go` | Syncs in parallel, slices, recheck, reconciliation by listing. | Integration |

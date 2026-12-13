@@ -46,7 +46,7 @@ flowchart LR
 | One Organization cannot reach the bytes or rows of another, and the same bytes are never shared between Organizations. | Every key is made here, every table is behind the wall. | [Invariants](../architecture/blob/index.md#invariants) |
 | Customer content is never stored unsealed. | None: there is no option to change it. | [Invariants](../architecture/blob/index.md#invariants) |
 | A hold keeps an object, and any active hold, the customer's or the platform's, refuses the deletion of the Organization. | The hold is active when the deletion begins. | [Deletion](../architecture/blob/index.md#deleting-an-organization) |
-| When an Organization is deleted its content is unreadable at once, and its bytes go before any row. | The cell lists the key participant first and this part after it. | [Deletion](../architecture/blob/index.md#deleting-an-organization) |
+| When an Organization is deleted the content the platform sealed is unreadable at once, and its bytes go before any row, within hours of the start of the erasure when the stores answer and in any case within 30 days. Content a client sealed is readable only with that client's own key until its bytes go. | The cell lists the key participant first and this part after it; the part does not start otherwise. | [Deletion](../architecture/blob/index.md#deleting-an-organization) |
 | A deleted object's bytes are gone within its undo window and one more day. | The sweep runs at least every 12 hours. | [Lifecycle](../architecture/blob/index.md#lifecycle-of-an-object) |
 | An object whose content differs from the digest its uploader declared is set apart, never silently removed. | The object is not sealed by its client. | [Invariants](../architecture/blob/index.md#invariants) |
 | The quota never over-commits, and no request waits for a quota lock. | None. | [Invariants](../architecture/blob/index.md#invariants) |
@@ -56,7 +56,7 @@ flowchart LR
 - It does not make or hold keys. The key service of [Encryption at rest](encryption-at-rest.md) does.
 - It does not move objects between stores. The check of a move exists; the move does not.
 - It does not scrub stored bytes on a schedule, lock objects in the store, or scope store credentials to one Organization.
-- It does not know who may read a repository: a lookup by content is kept to the scope the calling module names.
+- It does not decide who may read a repository: it asks the authority the program gives it, and a repository the caller may not read looks empty.
 - It does not implement a registry format. The formats are built on top of objects.
 
 ## Go deeper

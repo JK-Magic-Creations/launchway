@@ -33,13 +33,16 @@ An Organization changes the lifetime and the undo window of one kind with `Place
 
 | Setting | Default | Source |
 |---|---|---|
-| `ErasureDeadline` | 30 days | `DefaultErasureDeadline` in `kernel/blob/config.go` |
+| `CompletePerGiB` | 30 seconds for each GiB of an object, added to `StoreTimeout` for its completion | `DefaultCompletePerGiB` in `kernel/blob/config.go` |
+| `ErasureDeadline` | 30 days; must exceed the erasure fence | `DefaultErasureDeadline` in `kernel/blob/config.go` |
+| Erasure fence | 8 hours 34 minutes: the longer of `MaxGrantTTL` plus `PartTimeout` and the completion of a `MaxObjectSize` object, and one minute; not set, derived | `Service.ErasureFence` in `kernel/blob/service.go` |
 | `GrantTTL` | 5 minutes, at most 1 hour | `DefaultGrantTTL`, `MaxGrantTTL` in `kernel/blob/config.go` |
 | `MaxBufferedBytes` | 256 MiB | `DefaultMaxBufferedBytes` in `kernel/blob/config.go` |
 | `MaxHostedPartSize` | 16 MiB | `DefaultMaxHostedPartSize` in `kernel/blob/config.go` |
 | `MaxObjectSize` | 1 TiB | `DefaultMaxObjectSize` in `kernel/blob/config.go` |
 | `MaxObjectsPerOrg` | 10,000,000 | `DefaultMaxObjects` in `kernel/blob/config.go` |
 | `MaxPartSize` | 256 MiB | `DefaultMaxPartSize` in `kernel/blob/config.go` |
+| `PartTimeout` | 10 minutes | `DefaultPartTimeout` in `kernel/blob/config.go` |
 | `PartSize` | 8 MiB | `DefaultPartSize` in `kernel/blob/layout.go` |
 | `ReconcileInterval` | 24 hours | `DefaultReconcileInterval` in `kernel/blob/config.go` |
 | `ReconcileMinAge` | 2 hours | `DefaultReconcileMinAge` in `kernel/blob/config.go` |
