@@ -13,7 +13,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -84,7 +83,7 @@ func (c orgCase) work(ctx context.Context, u *work.Unit) (bool, error) {
 func TestOrgEndsTheCallInItsTransactionAndOnlyThen(t *testing.T) {
 	cell := wall.NewCell(t, wall.SourceOf(example.Name, example.Migrations()))
 	scope := wall.NewOrganization(t, cell, "acme")
-	unit := door.Unit{Module: "example", Checker: worktest.Checker(t, cell, work.Bookkeeping{Table: "example.reads", Reason: "a count"}), Clock: clock.NewFake(time.Now())}
+	unit := door.Unit{Module: "example", Checker: wall.Checker(t, cell, work.Bookkeeping{Table: "example.reads", Reason: "a count"}), Clock: clock.NewFake(time.Now())}
 	boom := errors.New("the work failed")
 	cases := []orgCase{
 		{"a change", false, true, true, false, false, nil, 1},
@@ -135,7 +134,7 @@ func TestOrgEndsTheCallInItsTransactionAndOnlyThen(t *testing.T) {
 func TestOrgFailsTheWorkWhenTheEntryIsRefused(t *testing.T) {
 	cell := wall.NewCell(t)
 	scope := wall.NewOrganization(t, cell, "acme")
-	unit := door.Unit{Module: "example", Checker: worktest.Checker(t, cell), Clock: clock.NewFake(time.Now())}
+	unit := door.Unit{Module: "example", Checker: wall.Checker(t, cell), Clock: clock.NewFake(time.Now())}
 	rec := newRecorder(t)
 	full := errors.New("the ledger refuses")
 	rec.FailWith(full)

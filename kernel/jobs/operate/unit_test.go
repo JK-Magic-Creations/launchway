@@ -4,7 +4,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 )
 
 // Every run is a unit of work with the end check: a handler that changes a row of a table behind the wall that is not
@@ -16,7 +16,7 @@ func TestAJobThatChangesARowAndRecordsNothingFails(t *testing.T) {
 			t.Fatal(err)
 		}
 	}, func(c *Config) {
-		c.Units = worktest.Checker(t, c.Cell) // the notes are not bookkeeping here
+		c.Units = wall.Checker(t, c.Cell) // the notes are not bookkeeping here
 	})
 	a := w.org("unit-a")
 	w.enqueue(a, "note", `"silent"`, MaxAttempts(1))

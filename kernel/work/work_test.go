@@ -14,7 +14,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -40,7 +39,7 @@ func newWorld(t testing.TB) *world {
 	if err := rec.Registry().Declare(example.Name, example.Kinds()...); err != nil {
 		t.Fatal(err)
 	}
-	return &world{cell: cell, a: wall.NewOrganization(t, cell, "acme"), rec: rec, checker: worktest.Checker(t, cell, reads)}
+	return &world{cell: cell, a: wall.NewOrganization(t, cell, "acme"), rec: rec, checker: wall.Checker(t, cell, reads)}
 }
 
 // begin runs fn with a unit of the example module the way a kernel path does, and returns what the end of the unit found.
@@ -133,7 +132,7 @@ func TestAnEntryWrittenOutsideTheCountDoesNotClearTheUnit(t *testing.T) {
 	if err := reg.Declare(example.Name, example.Kinds()...); err != nil {
 		t.Fatal(err)
 	}
-	ledger, err := records.New(t.Context(), reg, worktest.Housekeep(w.cell), entry.WithClock(clock.NewFake(time.Now())))
+	ledger, err := records.New(t.Context(), reg, wall.Housekeep(w.cell), entry.WithClock(clock.NewFake(time.Now())))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +286,7 @@ func TestTheCheckerKnowsTheWalledTablesAndRefusesBadBookkeeping(t *testing.T) {
 		"no reason":                   {{Table: "example.reads"}},
 		"no schema":                   {{Table: "reads", Reason: "x"}},
 	} {
-		if _, err := worktest.NewChecker(t.Context(), w.cell, kept); !errors.Is(err, work.ErrBookkeeping) {
+		if _, err := wall.NewChecker(t.Context(), w.cell, kept); !errors.Is(err, work.ErrBookkeeping) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

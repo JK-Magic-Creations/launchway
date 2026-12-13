@@ -16,7 +16,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/claimdb"
@@ -159,7 +158,7 @@ func newWorldIn(t *testing.T, size wall.Pool, register func(w *world), tune func
 	size.Participants = []tenancy.Participant{w.keys.Participant()}
 	w.cell, w.url = wall.NewCellWith(t, size, wall.SourceOf(example.Name, example.Migrations()))
 	// The jobs server's own tests write notes and record nothing: the notes are bookkeeping here, and every run is still checked.
-	w.units = worktest.Checker(t, w.cell, work.Bookkeeping{Table: "example.notes", Reason: "the notes the jobs server's tests write"})
+	w.units = wall.Checker(t, w.cell, work.Bookkeeping{Table: "example.notes", Reason: "the notes the jobs server's tests write"})
 	if register != nil {
 		register(w)
 	}

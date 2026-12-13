@@ -21,7 +21,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
@@ -174,7 +173,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 		w.t.Fatal(err)
 	}
 	srv, err := api.NewServer(w.t.Context(), api.Config{
-		Identity: svc, Units: worktest.Checker(w.t, w.cell), Authenticator: svc, Authorizer: svc, Organizations: w.orgs, Platform: w.platform,
+		Identity: svc, Units: wall.Checker(w.t, w.cell), Authenticator: svc, Authorizer: svc, Organizations: w.orgs, Platform: w.platform,
 		Recorder: w.rec, Crypt: keys, Clock: w.clk, Logger: log, DenialPacer: wait.NewFakePacer(), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 	})
 	if err != nil {

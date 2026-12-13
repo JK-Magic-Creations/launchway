@@ -15,7 +15,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -35,7 +34,7 @@ func BenchmarkTheEndCheck(b *testing.B) {
 	if err := rec.Registry().Declare(example.Name, example.Kinds()...); err != nil {
 		b.Fatal(err)
 	}
-	checker := worktest.Checker(b, cell, reads)
+	checker := wall.Checker(b, cell, reads)
 	ctx := actortest.Job(b.Context(), "example.tidy", uuid.New())
 	var (
 		mu   sync.Mutex

@@ -19,7 +19,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/sigv4"
@@ -262,7 +261,7 @@ func (w *testWorld) makeService(stores *blob.Stores, o worldOptions) {
 	if err = svc.Register(jobs.RegistryOf(reg)); err != nil {
 		t.Fatal(err)
 	}
-	q, err := operate.NewQueue(operate.Config{Cell: w.Cell, Registry: reg, Clock: w.Clock, StateClock: w.Clock, Crypt: w.Keys, Recorder: w.Ledger, Units: worktest.Checker(t, w.Cell)})
+	q, err := operate.NewQueue(operate.Config{Cell: w.Cell, Registry: reg, Clock: w.Clock, StateClock: w.Clock, Crypt: w.Keys, Recorder: w.Ledger, Units: wall.Checker(t, w.Cell)})
 	if err != nil {
 		t.Fatal(err)
 	}

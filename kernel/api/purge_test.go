@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/apidb"
@@ -62,7 +63,7 @@ func TestExpiredKeysAreRemovedByTheJobAndNeverByARequest(t *testing.T) {
 	}
 	scope := w.orgs.Scope(org)
 	run := api.PurgeExpiredKeys(w.clk)
-	units := worktest.Units{Module: "api", Recorder: w.rec, Checker: worktest.Checker(t, w.cell)}
+	units := worktest.Units{Module: "api", Recorder: w.rec, Checker: wall.Checker(t, w.cell)}
 	err = units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) error { return run(ctx, u, nil) })
 	if err != nil {
 		t.Fatal(err)

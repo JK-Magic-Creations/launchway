@@ -14,7 +14,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -115,7 +114,7 @@ func TestTheCheckerRefusesATableBehindTheWallWithoutItsMark(t *testing.T) {
 		"recordforged": "the triggers outside the wall", "extrapolicy": "the policies", "guardoff": "a trigger turned off",
 	} {
 		cell := wall.NewCell(t, wall.SourceOf(dir, wall.Migrations{FS: os.DirFS("testdata/" + dir)}))
-		_, err := worktest.NewChecker(t.Context(), cell, nil)
+		_, err := wall.NewChecker(t.Context(), cell, nil)
 		var refused *work.NotMarkedError
 		if !errors.As(err, &refused) || !errors.Is(err, work.ErrNotMarked) || !slices.Contains(refused.Differs, differs) {
 			t.Errorf("%s: %v", dir, err)

@@ -89,7 +89,7 @@ func newWorld(t *testing.T) *world {
 	for _, m := range started.Set.Manifests() {
 		bookkeeping = append(bookkeeping, m.Bookkeeping...)
 	}
-	return &world{cell: cell, scope: scope, rec: rec, started: started, units: worktest.Checker(t, cell, bookkeeping...), keys: keys}
+	return &world{cell: cell, scope: scope, rec: rec, started: started, units: wall.Checker(t, cell, bookkeeping...), keys: keys}
 }
 
 // The module's operation is served with the module's unit of work: the note and its entry commit together, and the door ends

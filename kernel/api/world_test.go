@@ -26,7 +26,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
@@ -460,7 +459,7 @@ func newWorld(t *testing.T, opts options) *world {
 	cfg := api.Config{
 		Modules:       append([]api.Module{relay{}, w.things}, opts.modules...),
 		Organizations: w.orgs, Authenticator: bearer{known: w.creds}, Authorizer: w.authz,
-		Auditor: w.audit, Limiter: opts.limiter, Ready: opts.ready, Clock: w.clk, Pause: w.pause, Platform: api.CellPlatform(cell), Recorder: rec, Units: worktest.Checker(t, cell), Crypt: keys, DenialPacer: w.denialPace, StreamGrace: streamGrace, Jobs: w.subs, Metrics: w.metrics,
+		Auditor: w.audit, Limiter: opts.limiter, Ready: opts.ready, Clock: w.clk, Pause: w.pause, Platform: api.CellPlatform(cell), Recorder: rec, Units: wall.Checker(t, cell), Crypt: keys, DenialPacer: w.denialPace, StreamGrace: streamGrace, Jobs: w.subs, Metrics: w.metrics,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 	}
 	if opts.shortTimeout {

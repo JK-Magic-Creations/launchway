@@ -29,7 +29,7 @@ func TestUnitsAreMadeAndCheckedAsTheKernelDoes(t *testing.T) {
 	if err := mem.Registry().Declare(example.Name, example.Kinds()...); err != nil {
 		t.Fatal(err)
 	}
-	units := worktest.Units{Module: example.Name, Recorder: mem, Checker: worktest.Checker(t, cell)}
+	units := worktest.Units{Module: example.Name, Recorder: mem, Checker: wall.Checker(t, cell)}
 	var system, person entry.Actor
 	var at time.Time
 	if err := units.Do(t.Context(), scope, true, func(_ context.Context, u *work.Unit) error {
@@ -60,7 +60,7 @@ func TestUnitsAreMadeAndCheckedAsTheKernelDoes(t *testing.T) {
 	if err := units.Do(t.Context(), scope, false, func(context.Context, *work.Unit) error { return failed }); !errors.Is(err, failed) {
 		t.Errorf("work that failed: %v", err)
 	}
-	ledger, err := records.New(t.Context(), mem.Registry(), worktest.Housekeep(cell), entry.WithClock(clock.NewFake(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))))
+	ledger, err := records.New(t.Context(), mem.Registry(), wall.Housekeep(cell), entry.WithClock(clock.NewFake(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestUnitsAreMadeAndCheckedAsTheKernelDoes(t *testing.T) {
 	if err = onLedger.Do(t.Context(), scope, false, silent); !errors.Is(err, work.ErrUnrecorded) {
 		t.Errorf("a silent change on the ledger: %v", err)
 	}
-	if _, err = worktest.NewChecker(t.Context(), cell, []work.Bookkeeping{{Table: "example.nope", Reason: "x"}}); !errors.Is(err, work.ErrBookkeeping) {
+	if _, err = wall.NewChecker(t.Context(), cell, []work.Bookkeeping{{Table: "example.nope", Reason: "x"}}); !errors.Is(err, work.ErrBookkeeping) {
 		t.Errorf("a declaration of no table: %v", err)
 	}
 	if err = (worktest.Units{Module: example.Name, Recorder: mem}).Do(t.Context(), scope, false, silent); !errors.Is(err, work.ErrBadStart) {

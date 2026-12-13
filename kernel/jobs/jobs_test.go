@@ -73,10 +73,10 @@ func newModule(t *testing.T) *module {
 	if err := m.reg.Register(mod, "other.note", noWork, KindOptions{}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a kind of another module: %v", err)
 	}
-	op, err := operate.NewQueue(operate.Config{Cell: cell, Registry: reg, Crypt: keys, Recorder: recordtest.Memory(), Units: worktest.Checker(t, cell), Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond})
+	op, err := operate.NewQueue(operate.Config{Cell: cell, Registry: reg, Crypt: keys, Recorder: recordtest.Memory(), Units: wall.Checker(t, cell), Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond})
 	m.must(err)
 	m.op, m.queue = op, QueueOf(op)
-	m.units = worktest.Units{Module: mod, Recorder: recordtest.Memory(), Checker: worktest.Checker(t, cell)}
+	m.units = worktest.Units{Module: mod, Recorder: recordtest.Memory(), Checker: wall.Checker(t, cell)}
 	if err = m.reg.Register(mod, "mod.late", noWork, KindOptions{}); !errors.Is(err, ErrSealed) {
 		t.Errorf("a registration after the queue was made: %v", err)
 	}

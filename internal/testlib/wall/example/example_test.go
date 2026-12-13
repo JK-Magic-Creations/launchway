@@ -46,7 +46,7 @@ func newWorld(t *testing.T) *world {
 	if err := rec.Registry().Declare(example.Name, example.Kinds()...); err != nil {
 		t.Fatal(err)
 	}
-	units := worktest.Units{Module: example.Name, Recorder: rec, Checker: worktest.Checker(t, cell, examplemodule.Module{}.Manifest().Bookkeeping...)}
+	units := worktest.Units{Module: example.Name, Recorder: rec, Checker: wall.Checker(t, cell, examplemodule.Module{}.Manifest().Bookkeeping...)}
 	return &world{cell: cell, a: newScope("example-a"), b: newScope("example-b"), units: units}
 }
 
@@ -296,7 +296,7 @@ func TestTheNotesOfADeletedOrganizationAreErasedInBatches(t *testing.T) {
 	if err := mem.Registry().Declare(example.Name, example.Kinds()...); err != nil {
 		t.Fatal(err)
 	}
-	units := worktest.Units{Module: example.Name, Recorder: mem, Checker: worktest.Checker(t, cell, examplemodule.Module{}.Manifest().Bookkeeping...)}
+	units := worktest.Units{Module: example.Name, Recorder: mem, Checker: wall.Checker(t, cell, examplemodule.Module{}.Manifest().Bookkeeping...)}
 	for _, body := range []string{"one", "two", "three"} {
 		err := units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) error {
 			n, err := example.Add(ctx, u, body)

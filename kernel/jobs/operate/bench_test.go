@@ -13,7 +13,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -67,7 +66,7 @@ func newBenchWorld(b *testing.B, pace time.Duration) *benchWorld {
 	b.Helper()
 	w := &benchWorld{b: b, reg: NewRegistry(), pace: pace, keys: crypttest.New(b)}
 	w.cell, _ = wall.NewCellWith(b, wall.Pool{MaxConns: 160, Participants: []tenancy.Participant{w.keys.Participant()}}, wall.SourceOf(example.Name, example.Migrations()))
-	w.units = worktest.Checker(b, w.cell)
+	w.units = wall.Checker(b, w.cell)
 	err := w.reg.register("tick", func(ctx context.Context, _ tenancy.Tx, _ Lease, _ []byte) error {
 		if w.pace > 0 {
 			if werr := wait.For(ctx, "a handler that takes a few milliseconds", w.pace); werr != nil {
