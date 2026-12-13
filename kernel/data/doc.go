@@ -9,7 +9,9 @@
 // transaction: it takes the context first, rolls back when the function fails or panics, retries a serialization
 // failure or a deadlock a bounded number of times (so the function must be safe to run again), and turns the
 // reasons a transaction can end into errors a caller can tell apart: ErrCanceled, ErrDeadline, ErrStatementTimeout,
-// ErrLockTimeout, ErrIdleInTransaction, ErrConflict and ErrReadOnly. Each still wraps the driver's own error.
+// ErrLockTimeout, ErrIdleInTransaction, ErrConflict and ErrReadOnly. Each still wraps the driver's own error. The
+// reason is the same over TCP and over a Unix socket: when the server ends a session, the error message it sent
+// before closing is read even where the client's next write fails first.
 //
 // # The seam for tenancy
 //

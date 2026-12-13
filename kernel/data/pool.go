@@ -68,6 +68,7 @@ func (c Config) poolConfig() (*pgxpool.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("data: database address: %w", err)
 	}
+	pc.ConnConfig.DialFunc = keepLastWords(pc.ConnConfig.DialFunc)
 	pc.MaxConns = DefaultMaxConns
 	if c.MaxConns > 0 {
 		pc.MaxConns = c.MaxConns

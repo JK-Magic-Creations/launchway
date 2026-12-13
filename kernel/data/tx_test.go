@@ -22,7 +22,9 @@ import (
 // openPool opens a Pool on a fresh migrated database, as the application login, with the limits cfg sets.
 func openPool(t testing.TB, cfg data.Config) *data.Pool {
 	t.Helper()
-	cfg.URL = testlib.DatabaseURL(t, fixture.Source())
+	if cfg.URL == "" {
+		cfg.URL = testlib.DatabaseURL(t, fixture.Source())
+	}
 	pool, err := data.Open(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -307,8 +309,20 @@ func TestLockTimeoutEndsAWaitForALock(t *testing.T) {
 	}
 }
 
+// The database ends a transaction left idle past the limit, and the caller is told so, whether the connection is over
+// TCP or a Unix socket (where the next write fails at once, before the server's reason is read).
 func TestIdleInTransactionTimeoutEndsAForgottenTransaction(t *testing.T) {
-	w := newWidgets(t, data.Config{IdleInTxTimeout: 200 * time.Millisecond})
+	base := testlib.DatabaseURL(t, fixture.Source())
+	for _, transport := range testlib.Transports() {
+		t.Run(string(transport), func(t *testing.T) {
+			t.Parallel()
+			idleInTransaction(t, testlib.Over(t, base, transport))
+		})
+	}
+}
+
+func idleInTransaction(t *testing.T, url string) {
+	w := newWidgets(t, data.Config{URL: url, IdleInTxTimeout: 200 * time.Millisecond})
 	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		if _, err := w.bind(ctx, tx); err != nil {
 			return err
