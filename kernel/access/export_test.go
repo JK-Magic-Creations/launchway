@@ -107,3 +107,17 @@ func (s *Service) EndSessionUnfed(ctx context.Context, operator, session uuid.UU
 		return err
 	})
 }
+
+// ErrRefused is the refusal of a ceremony's step.
+var ErrRefused = errRefused
+
+// AssertFor verifies an assertion of the challenge as a step-up of the operator of would, and records the use.
+func (s *Service) AssertFor(ctx context.Context, challenge []byte, a AssertionJSON, of uuid.UUID) error {
+	return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		_, used, err := s.assert(ctx, tx, challenge, a, of)
+		if err != nil {
+			return nil, err
+		}
+		return []directory.Entry{used}, nil
+	})
+}

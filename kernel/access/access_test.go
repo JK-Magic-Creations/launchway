@@ -1,6 +1,7 @@
 package access_test
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -685,6 +686,84 @@ func TestACredentialRegisteredTwiceAtOnceIsAConflict(t *testing.T) {
 	}
 	if got := answer(); got.status != 409 || got.code(t) != "conflict" {
 		t.Errorf("the second registration of one credential: %d %s", got.status, got.body)
+	}
+}
+
+// A recovery code is used once: two setups started with it before either finished cannot both register a passkey.
+func TestARecoveryCodeRegistersOnePasskeyHoweverManySetupsItStarts(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	b := newBrowser("192.0.2.94")
+	s.setup(b, webauthntest.New(origin, "launchway.test"))
+	_, me := s.me(b)
+	code, err := s.svc.IssueRecoveryCode(t.Context(), me.Operator, "lost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, two := newBrowser("192.0.2.95"), newBrowser("192.0.2.96")
+	var regs []webauthntest.Registration
+	for _, br := range []*browser{one, two} {
+		challenge, handle := creation(t, s.do(br, "POST", "/v1/access/setup/start", map[string]string{"code": code}))
+		_, reg, rerr := webauthntest.New(origin, "launchway.test").Register(challenge, handle)
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		regs = append(regs, reg)
+	}
+	if got := s.do(one, "POST", "/v1/access/setup/finish", map[string]any{"credential": regs[0]}); got.status != 204 {
+		t.Fatalf("the first setup: %d %s", got.status, got.body)
+	}
+	if got := s.do(two, "POST", "/v1/access/setup/finish", map[string]any{"credential": regs[1]}); got.status != 401 {
+		t.Errorf("the second setup with a used code: %d %s", got.status, got.body)
+	}
+}
+
+// A sign-in whose user handle is not the operator's is refused, though the passkey and its signature are good.
+func TestASignInNeedsTheOperatorsUserHandle(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	p := s.setup(newBrowser("192.0.2.97"), a)
+	handle := p.UserHandle
+	p.UserHandle = bytes.Repeat([]byte{7}, len(handle))
+	if got := s.signIn(newBrowser("192.0.2.98"), a, p); got.status != 401 {
+		t.Errorf("another user handle: %d", got.status)
+	}
+	p.UserHandle = handle
+	if got := s.signIn(newBrowser("192.0.2.99"), a, p); got.status != 204 {
+		t.Errorf("the operator's user handle: %d %s", got.status, got.body)
+	}
+}
+
+// A step-up is bound to the operator whose session asks for it: an assertion of a passkey that is not that operator's is refused.
+func TestAStepUpTakesOnlyThatOperatorsPasskey(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	a := webauthntest.New(origin, "launchway.test")
+	b := newBrowser("192.0.2.89")
+	p := s.setup(b, a)
+	_, me := s.me(b)
+	challenge := []byte("a challenge of a step-up ceremony")
+	assertion := func() access.AssertionJSON {
+		as, err := a.Assert(base64.RawURLEncoding.EncodeToString(challenge), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(as)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out access.AssertionJSON
+		if err = json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if err := s.svc.AssertFor(t.Context(), challenge, assertion(), uuid.New()); !errors.Is(err, access.ErrRefused) {
+		t.Errorf("a passkey of another operator: %v", err)
+	}
+	if err := s.svc.AssertFor(t.Context(), challenge, assertion(), me.Operator); err != nil {
+		t.Errorf("the operator's own passkey: %v", err)
 	}
 }
 
