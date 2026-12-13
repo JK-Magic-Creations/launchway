@@ -1,0 +1,165 @@
+// Package access is the identity part for the installation's operators: the host's one-time codes, passkeys, sessions, step-up,
+// and the Authenticator and Authorizer the API part asks. An operator is who runs the installation; it is in no Organization.
+// Every value it keeps that would let someone in (the verifier of a session, a code or a ceremony; a user handle) is sealed
+// under the directory's key, and every change it makes is recorded in the installation's trail in its own transaction, through
+// the directory's door (kernel/tenancy/directory), the only way this part reaches its tables.
+package access
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+)
+
+// The lifetimes and bounds of the operator's credentials.
+const (
+	// SessionIdle and SessionLife: a session of an operator ends after an hour without a request, and twelve hours after it
+	// started, whatever happens.
+	SessionIdle = time.Hour
+	SessionLife = 12 * time.Hour
+	// CeremonyLife is how long a ceremony may take from its start.
+	CeremonyLife = 5 * time.Minute
+	// CodeLife is how long a host code lives, and CodeAttempts how many wrong tries void it.
+	CodeLife     = 10 * time.Minute
+	CodeAttempts = 5
+	// seenEvery is how stale the time a session was last seen may be in the database: the idle time is judged on it.
+	seenEvery = time.Minute
+)
+
+// The cookies the identity part sets: the operator's session and the browser's side of a ceremony.
+const (
+	SessionCookie  = "__Host-lw_operator"
+	CeremonyCookie = "__Host-lw_ceremony"
+)
+
+// CSRFHeader is the header a request that changes something must carry, with its Origin the installation's: a page of another
+// site cannot send it without the browser asking this server first, which it never allows.
+const CSRFHeader = "X-Launchway-CSRF"
+
+// Errors of the identity part.
+var (
+	// ErrOperatorExists: a first-operator code is refused once any operator exists; the recovery command is the way back.
+	ErrOperatorExists = errors.New("access: an operator exists; use the recovery command")
+	// ErrNoOperator: a recovery code names an operator that does not exist.
+	ErrNoOperator = errors.New("access: there is no such operator")
+	// ErrReason: a recovery code needs a reason of 1 to 200 characters.
+	ErrReason = errors.New("access: a recovery code needs a reason")
+	// ErrConfig: a service cannot be made from the configuration.
+	ErrConfig = errors.New("access: the service cannot be made")
+	// errRefused: a ceremony failed; it is answered as unauthenticated, whatever the reason.
+	errRefused = errors.New("access: refused")
+)
+
+// Config is what a Service is made from.
+type Config struct {
+	// Door is the directory's door of the cell.
+	Door *directory.Door
+	// Keys seals the identity part's values under the directory's key; the directory's key store must be configured on it.
+	Keys *crypt.Service
+	// Origin is the installation's public origin, such as https://launchway.example.com: the relying party of every passkey (its
+	// host is the RP ID) and the only Origin a request that changes something may come from.
+	Origin string
+	// Cell is the name of the cell, for the installation's state.
+	Cell string
+	// Clock tells the time; Pacer paces the reading of the feed (once a second). Tests give fakes.
+	Clock clock.Clock
+	Pacer wait.Pacer
+	// Logger receives the part's errors; it never receives a secret.
+	Logger *slog.Logger
+	// Polled, when set, is told the outcome of every read of the feed (nil for a good one): for the metrics of the wiring and for
+	// tests that move time by hand.
+	Polled func(err error)
+	// FallbackWait is how long a request waits for a place to read the database while the feed is stale (default 100 ms).
+	FallbackWait time.Duration
+}
+
+// Service is the identity part of one server.
+type Service struct {
+	door     *directory.Door
+	keys     *crypt.Service
+	rp       webauthn.RelyingParty
+	cell     string
+	clock    clock.Clock
+	pacer    wait.Pacer
+	log      *slog.Logger
+	cols     columns
+	cache    *cache
+	fallback *fallback
+	refused  refusals
+	polled   func(error)
+	// dummy is a key no credential has, verified against when a sign-in names a credential that does not exist, so the answer
+	// takes the same work whether it exists or not.
+	dummy []byte
+}
+
+// columns are the sealed columns of the identity part.
+type columns struct {
+	session, code, ceremony, handle, ceremonyHandle crypt.Column
+}
+
+// New makes the identity part.
+func New(cfg Config) (*Service, error) {
+	if cfg.Door == nil || cfg.Keys == nil || cfg.Clock == nil || cfg.Pacer == nil || cfg.Logger == nil {
+		return nil, ErrConfig
+	}
+	rp, err := webauthn.NewRelyingParty(cfg.Origin)
+	if err != nil {
+		return nil, errors.Join(ErrConfig, err)
+	}
+	var cols columns
+	for _, c := range []struct {
+		to            *crypt.Column
+		table, column string
+	}{
+		{&cols.session, "kernel.sessions", "verifier_sealed"}, {&cols.code, "kernel.host_codes", "verifier_sealed"},
+		{&cols.ceremony, "kernel.ceremonies", "binding_sealed"}, {&cols.handle, "kernel.operators", "handle_sealed"},
+		{&cols.ceremonyHandle, "kernel.ceremonies", "handle_sealed"},
+	} {
+		if *c.to, err = crypt.SealedColumn(c.table, c.column); err != nil {
+			return nil, errors.Join(ErrConfig, err)
+		}
+	}
+	waitFor := cfg.FallbackWait
+	if waitFor <= 0 {
+		waitFor = 100 * time.Millisecond
+	}
+	s := &Service{
+		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
+		polled: cfg.Polled, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(),
+	}
+	s.refused.start = cfg.Clock.Now()
+	return s, nil
+}
+
+// Provision makes the directory's key if it has none, recorded in the installation's trail. The host's command that issues the
+// first code calls it; it is safe to call again.
+func (s *Service) Provision(ctx context.Context) error {
+	read := func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+		return s.door.Read(ctx, fn)
+	}
+	write := func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+		return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+			return []directory.Entry{{Kind: KindKeyMade, Facts: map[string]any{"purpose": "data"}}}, fn(ctx, tx)
+		})
+	}
+	return s.keys.ProvisionDirectory(ctx, read, write)
+}
+
+// seal and open seal a verifier or a handle under the directory's key for one column of one row.
+func (s *Service) seal(ctx context.Context, tx tenancy.Tx, col crypt.Column, row uuid.UUID, plain []byte) (crypt.Sealed, error) {
+	return s.keys.SealDirectory(ctx, tx, col, row, plain)
+}
+
+func (s *Service) open(ctx context.Context, tx tenancy.Tx, col crypt.Column, row uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
+	return s.keys.OpenDirectory(ctx, tx, col, row, sealed)
+}

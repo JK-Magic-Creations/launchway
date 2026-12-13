@@ -1,0 +1,806 @@
+tags:
+  - name: access
+    description: The operators of the installation, their passkeys and their sessions. An operator signs in with a passkey only; the first one registers with a one-time code the host prints.
+paths:
+  /v1/access/setup/start:
+    post:
+      operationId: startOperatorSetup
+      summary: Start registering a passkey with a host code
+      description: Checks a one-time code the host printed and starts the registration of a passkey, the first operator's or, with a recovery code, a new one of the operator it names. The answer carries the options for the browser and sets the cookie that binds the registration to this browser. A code that is wrong, used, voided, expired, or for the first operator once one exists is refused the same way; wrong tries count, and the fifth voids the code.
+      tags: [access]
+      x-launchway-class: ceremony
+      x-launchway-scope: global
+      x-launchway-auth: none
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-ceremony: setup_start
+      x-launchway-sets-cookies: [__Host-lw_ceremony]
+      x-launchway-error-codes: [rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupCode"
+            example:
+              code: lwc_abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567-ab
+      responses:
+        "200":
+          description: The registration started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreationOptions"
+              example:
+                rp: {id: launchway.example.com, name: Launchway}
+                user: {id: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, name: operator, displayName: Installation operator}
+                challenge: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                pubKeyCredParams: [{type: public-key, alg: -8}, {type: public-key, alg: -7}, {type: public-key, alg: -257}]
+                timeout: 300000
+                excludeCredentials: []
+                authenticatorSelection: {residentKey: required, requireResidentKey: true, userVerification: required}
+                attestation: none
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /v1/access/setup/finish:
+    post:
+      operationId: finishOperatorSetup
+      summary: Finish registering a passkey and sign in
+      description: Verifies the registration the browser made for the ceremony its cookie names, stores the passkey, uses the code, and starts a session; with a recovery code every other session of the operator ends. The ceremony is used whatever the outcome.
+      tags: [access]
+      x-launchway-class: ceremony
+      x-launchway-scope: global
+      x-launchway-auth: none
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-ceremony: setup_finish
+      x-launchway-sets-cookies: [__Host-lw_operator, __Host-lw_ceremony]
+      x-launchway-error-codes: [rate_limited]
+      parameters:
+        - $ref: "#/components/parameters/CeremonyCookie"
+        - $ref: "#/components/parameters/SessionCookie"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegistrationRequest"
+            example:
+              credential:
+                id: 3q2-7w
+                rawId: 3q2-7w
+                type: public-key
+                response: {clientDataJSON: e30, attestationObject: oA}
+      responses:
+        "204":
+          description: The passkey is registered and the operator signed in.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /v1/access/sign-in/start:
+    post:
+      operationId: startOperatorSignIn
+      summary: Start a sign-in with a passkey
+      description: Starts a sign-in with a passkey the browser lets the operator pick. No name is asked, so the answer is the same whether or not an operator exists. It sets the cookie that binds the sign-in to this browser.
+      tags: [access]
+      x-launchway-class: ceremony
+      x-launchway-scope: global
+      x-launchway-auth: none
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-ceremony: sign_in_start
+      x-launchway-sets-cookies: [__Host-lw_ceremony]
+      x-launchway-error-codes: [rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example: {}
+      responses:
+        "200":
+          description: The sign-in started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestOptions"
+              example:
+                challenge: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                timeout: 300000
+                rpId: launchway.example.com
+                allowCredentials: []
+                userVerification: required
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /v1/access/sign-in/finish:
+    post:
+      operationId: finishOperatorSignIn
+      summary: Finish a sign-in with a passkey
+      description: Verifies the passkey's answer for the sign-in the browser's cookie names and starts a session. A session the browser already held ends. A passkey that does not exist and one whose answer is wrong are refused the same way.
+      tags: [access]
+      x-launchway-class: ceremony
+      x-launchway-scope: global
+      x-launchway-auth: none
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-ceremony: sign_in_finish
+      x-launchway-sets-cookies: [__Host-lw_operator, __Host-lw_ceremony]
+      x-launchway-error-codes: [rate_limited]
+      parameters:
+        - $ref: "#/components/parameters/CeremonyCookie"
+        - $ref: "#/components/parameters/SessionCookie"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssertionRequest"
+            example:
+              credential:
+                id: 3q2-7w
+                rawId: 3q2-7w
+                type: public-key
+                response: {clientDataJSON: e30, authenticatorData: oA, signature: oA, userHandle: oA}
+      responses:
+        "204":
+          description: The operator signed in.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /v1/access/sign-out:
+    post:
+      operationId: signOutOperator
+      summary: Sign out
+      description: Ends the caller's session on every server within two seconds and clears its cookie.
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-sets-cookies: [__Host-lw_operator]
+      x-launchway-error-codes: [forbidden]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example: {}
+      responses:
+        "204":
+          description: Signed out.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/access/me:
+    get:
+      operationId: getOperatorMe
+      summary: Say who the caller is
+      description: Returns the operator the caller's session belongs to, the session, and when a passkey last proved who they are.
+      tags: [access]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [forbidden]
+      responses:
+        "200":
+          description: The caller.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+              example:
+                operator: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                session: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                authenticated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/access/installation:
+    get:
+      operationId: getInstallation
+      summary: Read the state of the installation
+      description: Returns the name of the cell that answered and how many operators the installation has.
+      tags: [access]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [forbidden]
+      responses:
+        "200":
+          description: The state of the installation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Installation"
+              example:
+                cell: cell-1
+                operators: 1
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/access/sessions:
+    get:
+      operationId: listOperatorSessions
+      summary: List the caller's sessions
+      description: Returns the caller's sessions that have not ended, newest first, at most a hundred, never their secrets.
+      tags: [access]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [forbidden]
+      responses:
+        "200":
+          description: The sessions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+              example:
+                sessions:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    current: true
+                    authenticated_at: "2026-01-02T03:04:05Z"
+                    created_at: "2026-01-02T03:04:05Z"
+                    expires_at: "2026-01-02T15:04:05Z"
+                    last_seen_at: "2026-01-02T03:10:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/access/sessions/{session}:
+    delete:
+      operationId: revokeOperatorSession
+      summary: Revoke one of the caller's sessions
+      description: Ends a session of the caller, which may be the one it calls from, on every server within two seconds. A session of another operator is not found.
+      tags: [access]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [forbidden, not_found]
+      parameters:
+        - $ref: "#/components/parameters/Session"
+      responses:
+        "204":
+          description: The session ended.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/access/step-up/start:
+    post:
+      operationId: startOperatorStepUp
+      summary: Start proving who the caller is again
+      description: Starts a passkey assertion bound to the caller's session, which an operation marked as needing a recent passkey asks for.
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [forbidden]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example: {}
+      responses:
+        "200":
+          description: The assertion started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartedRequest"
+              example:
+                ceremony: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+                options:
+                  challenge: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  timeout: 300000
+                  rpId: launchway.example.com
+                  allowCredentials: [{type: public-key, id: 3q2-7w}]
+                  userVerification: required
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/access/step-up/finish:
+    post:
+      operationId: finishOperatorStepUp
+      summary: Finish proving who the caller is again
+      description: Verifies the passkey's answer for the step-up the caller's session started, ends that session and starts a new one whose proof is now; the cookie is replaced.
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-sets-cookies: [__Host-lw_operator]
+      x-launchway-error-codes: [forbidden]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CeremonyAssertion"
+            example:
+              ceremony: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+              credential:
+                id: 3q2-7w
+                rawId: 3q2-7w
+                type: public-key
+                response: {clientDataJSON: e30, authenticatorData: oA, signature: oA, userHandle: oA}
+      responses:
+        "204":
+          description: The session was renewed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/access/passkeys:
+    get:
+      operationId: listOperatorPasskeys
+      summary: List the caller's passkeys
+      description: Returns the caller's passkeys, oldest first, at most a hundred, never their keys or credential ids.
+      tags: [access]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [forbidden]
+      responses:
+        "200":
+          description: The passkeys.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyList"
+              example:
+                passkeys:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a63
+                    algorithm: -7
+                    aaguid: 00000000-0000-0000-0000-000000000000
+                    backup_eligible: true
+                    backed_up: true
+                    created_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/access/passkeys/start:
+    post:
+      operationId: startOperatorPasskey
+      summary: Start registering another passkey
+      description: Starts the registration of another passkey for the caller, bound to the caller's session. It needs a passkey assertion of the last five minutes.
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [forbidden, step_up_required]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example: {}
+      responses:
+        "200":
+          description: The registration started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartedCreation"
+              example:
+                ceremony: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+                options:
+                  rp: {id: launchway.example.com, name: Launchway}
+                  user: {id: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, name: operator, displayName: Installation operator}
+                  challenge: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  pubKeyCredParams: [{type: public-key, alg: -7}]
+                  timeout: 300000
+                  excludeCredentials: [{type: public-key, id: 3q2-7w}]
+                  authenticatorSelection: {residentKey: required, requireResidentKey: true, userVerification: required}
+                  attestation: none
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/access/passkeys/finish:
+    post:
+      operationId: finishOperatorPasskey
+      summary: Finish registering another passkey
+      description: Verifies the registration of the ceremony the caller's session started and stores the passkey. It needs a passkey assertion of the last five minutes.
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [forbidden, step_up_required]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CeremonyRegistration"
+            example:
+              ceremony: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+              credential:
+                id: 3q2-7w
+                rawId: 3q2-7w
+                type: public-key
+                response: {clientDataJSON: e30, attestationObject: oA}
+      responses:
+        "201":
+          description: The passkey is registered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyRef"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a63
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/access/passkeys/{passkey}:
+    delete:
+      operationId: removeOperatorPasskey
+      summary: Remove one of the caller's passkeys
+      description: Removes a passkey of the caller, never the last one. It needs a passkey assertion of the last five minutes.
+      tags: [access]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/Passkey"
+      responses:
+        "204":
+          description: The passkey is removed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+components:
+  parameters:
+    CeremonyCookie:
+      name: __Host-lw_ceremony
+      in: cookie
+      required: false
+      description: The cookie that binds a ceremony to the browser that started it.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_-]{64}$"
+        maxLength: 64
+    SessionCookie:
+      name: __Host-lw_operator
+      in: cookie
+      required: false
+      description: A session the browser already holds, which ends when a new one starts.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_-]{64}$"
+        maxLength: 64
+    Session:
+      name: session
+      in: path
+      required: true
+      description: The id of a session.
+      schema:
+        type: string
+        format: uuid
+    Passkey:
+      name: passkey
+      in: path
+      required: true
+      description: The id of a passkey.
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    Empty:
+      type: object
+      description: No fields.
+      additionalProperties: false
+    Base64URL:
+      type: string
+      description: Bytes in URL-safe base64 with no padding.
+      pattern: "^[A-Za-z0-9_-]*$"
+      maxLength: 21846
+    SetupCode:
+      type: object
+      description: A one-time code the host printed.
+      additionalProperties: false
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: The code as printed; dashes, spaces and case do not matter.
+          minLength: 1
+          maxLength: 80
+    CredentialRef:
+      type: object
+      description: A passkey named in the options of a ceremony.
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type: {type: string, description: Always public-key., enum: [public-key]}
+        id: {$ref: "#/components/schemas/Base64URL"}
+    CreationOptions:
+      type: object
+      description: The options of a passkey registration, in the JSON form of WebAuthn, for navigator.credentials.create.
+      additionalProperties: false
+      required: [rp, user, challenge, pubKeyCredParams, timeout, excludeCredentials, authenticatorSelection, attestation]
+      properties:
+        rp:
+          type: object
+          description: The relying party, this installation.
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id: {type: string, description: The RP ID, the host of the installation's origin., maxLength: 253}
+            name: {type: string, description: The name shown to the operator., maxLength: 64}
+        user:
+          type: object
+          description: The operator the passkey is made for.
+          additionalProperties: false
+          required: [id, name, displayName]
+          properties:
+            id: {$ref: "#/components/schemas/Base64URL"}
+            name: {type: string, description: The name the authenticator shows., maxLength: 64}
+            displayName: {type: string, description: The name the authenticator shows in full., maxLength: 64}
+        challenge: {$ref: "#/components/schemas/Base64URL"}
+        pubKeyCredParams:
+          type: array
+          description: The algorithms accepted, preferred first.
+          maxItems: 3
+          items:
+            type: object
+            description: An algorithm.
+            additionalProperties: false
+            required: [type, alg]
+            properties:
+              type: {type: string, description: Always public-key., enum: [public-key]}
+              alg: {type: integer, description: The COSE algorithm., enum: [-8, -7, -257]}
+        timeout: {type: integer, description: How long the ceremony may take, in milliseconds., minimum: 0, maximum: 600000}
+        excludeCredentials:
+          type: array
+          description: The passkeys the operator has already, which the authenticator does not make again.
+          maxItems: 100
+          items: {$ref: "#/components/schemas/CredentialRef"}
+        authenticatorSelection:
+          type: object
+          description: What the authenticator must do.
+          additionalProperties: false
+          required: [residentKey, requireResidentKey, userVerification]
+          properties:
+            residentKey: {type: string, description: A discoverable passkey is required., enum: [required]}
+            requireResidentKey: {type: boolean, description: A discoverable passkey is required.}
+            userVerification: {type: string, description: The user is verified., enum: [required]}
+        attestation: {type: string, description: No attestation is asked for., enum: [none]}
+    RequestOptions:
+      type: object
+      description: The options of a passkey assertion, in the JSON form of WebAuthn, for navigator.credentials.get.
+      additionalProperties: false
+      required: [challenge, timeout, rpId, allowCredentials, userVerification]
+      properties:
+        challenge: {$ref: "#/components/schemas/Base64URL"}
+        timeout: {type: integer, description: How long the ceremony may take, in milliseconds., minimum: 0, maximum: 600000}
+        rpId: {type: string, description: The RP ID., maxLength: 253}
+        allowCredentials:
+          type: array
+          description: The passkeys that may answer; empty lets the browser offer any of this installation's.
+          maxItems: 100
+          items: {$ref: "#/components/schemas/CredentialRef"}
+        userVerification: {type: string, description: The user is verified., enum: [required]}
+    RegistrationCredential:
+      type: object
+      description: What navigator.credentials.create returned, in the JSON form of WebAuthn.
+      additionalProperties: false
+      required: [id, rawId, type, response]
+      properties:
+        id: {$ref: "#/components/schemas/Base64URL"}
+        rawId: {$ref: "#/components/schemas/Base64URL"}
+        type: {type: string, description: Always public-key., enum: [public-key]}
+        response:
+          type: object
+          description: The authenticator's answer.
+          additionalProperties: false
+          required: [clientDataJSON, attestationObject]
+          properties:
+            clientDataJSON: {$ref: "#/components/schemas/Base64URL"}
+            attestationObject: {$ref: "#/components/schemas/Base64URL"}
+    AssertionCredential:
+      type: object
+      description: What navigator.credentials.get returned, in the JSON form of WebAuthn.
+      additionalProperties: false
+      required: [id, rawId, type, response]
+      properties:
+        id: {$ref: "#/components/schemas/Base64URL"}
+        rawId: {$ref: "#/components/schemas/Base64URL"}
+        type: {type: string, description: Always public-key., enum: [public-key]}
+        response:
+          type: object
+          description: The authenticator's answer.
+          additionalProperties: false
+          required: [clientDataJSON, authenticatorData, signature, userHandle]
+          properties:
+            clientDataJSON: {$ref: "#/components/schemas/Base64URL"}
+            authenticatorData: {$ref: "#/components/schemas/Base64URL"}
+            signature: {$ref: "#/components/schemas/Base64URL"}
+            userHandle: {$ref: "#/components/schemas/Base64URL"}
+    RegistrationRequest:
+      type: object
+      description: A registration to verify.
+      additionalProperties: false
+      required: [credential]
+      properties:
+        credential: {$ref: "#/components/schemas/RegistrationCredential"}
+    AssertionRequest:
+      type: object
+      description: An assertion to verify.
+      additionalProperties: false
+      required: [credential]
+      properties:
+        credential: {$ref: "#/components/schemas/AssertionCredential"}
+    CeremonyAssertion:
+      type: object
+      description: An assertion for a ceremony the caller's session started.
+      additionalProperties: false
+      required: [ceremony, credential]
+      properties:
+        ceremony: {type: string, format: uuid, description: The id of the ceremony.}
+        credential: {$ref: "#/components/schemas/AssertionCredential"}
+    CeremonyRegistration:
+      type: object
+      description: A registration for a ceremony the caller's session started.
+      additionalProperties: false
+      required: [ceremony, credential]
+      properties:
+        ceremony: {type: string, format: uuid, description: The id of the ceremony.}
+        credential: {$ref: "#/components/schemas/RegistrationCredential"}
+    StartedRequest:
+      type: object
+      description: An assertion that started, bound to the caller's session.
+      additionalProperties: false
+      required: [ceremony, options]
+      properties:
+        ceremony: {type: string, format: uuid, description: The id of the ceremony, sent back to finish it.}
+        options: {$ref: "#/components/schemas/RequestOptions"}
+    StartedCreation:
+      type: object
+      description: A registration that started, bound to the caller's session.
+      additionalProperties: false
+      required: [ceremony, options]
+      properties:
+        ceremony: {type: string, format: uuid, description: The id of the ceremony, sent back to finish it.}
+        options: {$ref: "#/components/schemas/CreationOptions"}
+    Me:
+      type: object
+      description: The caller.
+      additionalProperties: false
+      required: [operator, session, authenticated_at]
+      properties:
+        operator: {type: string, format: uuid, description: The operator.}
+        session: {type: string, format: uuid, description: The session the request came with.}
+        authenticated_at: {type: string, format: date-time, description: When a passkey last proved who the operator is in this session.}
+    Installation:
+      type: object
+      description: The state of the installation.
+      additionalProperties: false
+      required: [cell, operators]
+      properties:
+        cell: {type: string, description: The name of the cell that answered., maxLength: 63}
+        operators: {type: integer, description: How many operators the installation has., minimum: 0}
+    SessionInfo:
+      type: object
+      description: A session, never its secret.
+      additionalProperties: false
+      required: [id, current, authenticated_at, created_at, expires_at, last_seen_at]
+      properties:
+        id: {type: string, format: uuid, description: The session.}
+        current: {type: boolean, description: Whether it is the session of this request.}
+        authenticated_at: {type: string, format: date-time, description: When a passkey last proved who the operator is.}
+        created_at: {type: string, format: date-time, description: When it started.}
+        expires_at: {type: string, format: date-time, description: When it ends whatever happens.}
+        last_seen_at: {type: string, format: date-time, description: About when it was last used, to the minute.}
+    SessionList:
+      type: object
+      description: Sessions.
+      additionalProperties: false
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          description: The sessions, newest first.
+          maxItems: 100
+          items: {$ref: "#/components/schemas/SessionInfo"}
+    PasskeyInfo:
+      type: object
+      description: A passkey, never its key or credential id.
+      additionalProperties: false
+      required: [id, algorithm, aaguid, backup_eligible, backed_up, created_at]
+      properties:
+        id: {type: string, format: uuid, description: The passkey.}
+        algorithm: {type: integer, description: Its COSE algorithm., enum: [-8, -7, -257]}
+        aaguid: {type: string, format: uuid, description: The model of authenticator it says it is, unverified (no attestation is asked for).}
+        backup_eligible: {type: boolean, description: Whether it may be synced to other devices.}
+        backed_up: {type: boolean, description: Whether it said it is synced.}
+        created_at: {type: string, format: date-time, description: When it was registered.}
+        last_used_at: {type: string, format: date-time, description: When it last signed in.}
+    PasskeyList:
+      type: object
+      description: Passkeys.
+      additionalProperties: false
+      required: [passkeys]
+      properties:
+        passkeys:
+          type: array
+          description: The passkeys, oldest first.
+          maxItems: 100
+          items: {$ref: "#/components/schemas/PasskeyInfo"}
+    PasskeyRef:
+      type: object
+      description: A passkey that was registered.
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: {type: string, format: uuid, description: The passkey.}
