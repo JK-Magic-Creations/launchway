@@ -116,15 +116,29 @@ type running struct {
 
 func start(t *testing.T, w wiring) *running {
 	t.Helper()
+	ctx, stop := context.WithCancel(t.Context())
+	return launch(ctx, t, prepared(t), w, stop)
+}
+
+// prepared is a setup with the Organization made, and more flags, which replace those of the setup.
+func prepared(t *testing.T, more ...string) setup {
+	t.Helper()
 	s := newSetup(t)
+	s.args = append(s.args, more...)
 	makeOrganization(t, s)
-	return startOn(t, s, w)
+	return s
 }
 
 // startOn starts the server on a setup made before.
 func startOn(t *testing.T, s setup, w wiring) *running {
 	t.Helper()
 	ctx, stop := context.WithCancel(t.Context())
+	return launch(ctx, t, s, w, stop)
+}
+
+// launch starts the server of the setup; it stops when ctx ends, which stop does.
+func launch(ctx context.Context, t *testing.T, s setup, w wiring, stop context.CancelFunc) *running {
+	t.Helper()
 	ready := make(chan string, 1)
 	w.ready = ready
 	if w.clock == nil {

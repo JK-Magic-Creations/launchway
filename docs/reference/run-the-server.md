@@ -64,7 +64,7 @@ In this order, and it refuses to start at the first that fails, naming it:
 | Every web answer | Exactly the headers of `web/security-headers.json`, a fixed content type, compressed with gzip when asked and smaller, an `ETag`, and an `X-Request-Id` that the log line of the request carries. |
 | Each minute | One server sweeps the Organizations being deleted. |
 | Each day | One server checks the ledger's months ahead, and warns when few are left. |
-| `SIGTERM` | Stops taking connections, lets the requests in flight finish (20 seconds at most), then stops the job queue and lets its runs finish, then exits. |
+| `SIGTERM` | In order: stops taking connections and lets the requests in flight finish (20 seconds at most); stops claiming jobs and lets the running ones finish (25 seconds at most), then cancels those still running and hands their leases back, and exits non-zero; closes the database pools last. The Kubernetes manifests give the pod 60 seconds. |
 
 The log is JSON on standard error. It holds no address, key or secret.
 

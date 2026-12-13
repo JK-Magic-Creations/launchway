@@ -33,8 +33,11 @@ import (
 )
 
 const (
-	// shutdownGrace is how long the requests in flight and the running jobs have to finish after the server is told to stop.
+	// shutdownGrace is how long the requests in flight have to finish after the server is told to stop.
 	shutdownGrace = 20 * time.Second
+	// jobsGrace is how long the running jobs then have to finish before they are cancelled and their leases handed back. The two,
+	// and the closing of the pools, fit in the time an orchestrator gives a stopping process (60 seconds in deploy/kubernetes).
+	jobsGrace = 25 * time.Second
 	// horizonEvery is how often the months ahead of the ledger are checked again while the cell runs.
 	horizonEvery = 24 * time.Hour
 )
@@ -75,6 +78,18 @@ type wiring struct {
 	round func(name string)
 	// sweepEvery, when set, replaces how often deleted Organizations are swept (sweepEvery).
 	sweepEvery time.Duration
+	// jobs, when set, registers more work with the job queue (a test's).
+	jobs func(*operate.Registry) error
+	// jobsGrace, when set, replaces jobsGrace.
+	jobsGrace time.Duration
+	// stage, when set, is told each step of the stop as it begins ("jobs").
+	stage func(string)
+}
+
+func (w wiring) step(name string) {
+	if w.stage != nil {
+		w.stage(name)
+	}
 }
 
 // hooks are the authenticator and the authorizer: the identity part's, unless the wiring gives others.
@@ -286,6 +301,11 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err = registerJobs(jobReg, cell, every, clk, log, rec, svc); err != nil {
 		return nil, err
 	}
+	if w.jobs != nil {
+		if err = w.jobs(jobReg); err != nil {
+			return nil, err
+		}
+	}
 	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: jobReg, Crypt: keys, Clock: clk, Observer: jobsLog{log: log, round: w.round}})
 	if err != nil {
 		return nil, fmt.Errorf("the job queue: %w", err)
@@ -378,9 +398,6 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		return err
 	}
 	ready := readyChecks(pool, erase, schema, p)
-	if a.more.check {
-		return report(ctx, out, state, ready)
-	}
 	srv, err := api.NewServer(base, api.Config{
 		Modules: modules(), Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: w.authenticator, Authorizer: w.authorizer,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web,
@@ -389,19 +406,51 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if err != nil {
 		return fmt.Errorf("build the server: %w", err)
 	}
-	// life is the life of the background work: it ends after the requests and the running jobs have had their grace.
-	life, endLife := context.WithCancel(ctx)
+	if a.more.check {
+		return report(ctx, out, state, append([]api.ReadyCheck{{Name: "listen", Check: canListen(a.listen)}}, ready...))
+	}
+	return serveUntilStopped(ctx, base, log, srv, p, a.listen, w)
+}
+
+// run2 serves until ctx ends, then stops in order, each step bounded: it stops taking connections and lets the requests in flight
+// finish (shutdownGrace), then stops claiming jobs and lets the running ones finish (jobsGrace), cancelling and handing back the
+// leases of those still running at the deadline. The job queue lives on base, not ctx, so the signal that ends ctx does not cancel
+// its runs; the pools close last, when serve returns.
+func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Server, p *parts, listen string, w wiring) error {
+	life, endLife := context.WithCancel(base)
 	defer endLife()
 	jobsRun, err := p.queue.Start(life)
 	if err != nil {
 		return fmt.Errorf("start the job queue: %w", err)
 	}
-	serveErr := listenAndServe(ctx, base, log, srv, a.listen, w.ready)
-	grace, cancel := context.WithTimeout(base, shutdownGrace)
+	serveErr := listenAndServe(ctx, base, log, srv, listen, w)
+	log.LogAttrs(base, slog.LevelInfo, "stopping: the requests are done; the running jobs have their grace")
+	w.step("jobs")
+	grace := jobsGrace
+	if w.jobsGrace > 0 {
+		grace = w.jobsGrace
+	}
+	jobsCtx, cancel := context.WithTimeout(base, grace)
 	defer cancel()
-	stopErr := jobsRun.Stop(grace)
+	stopErr := jobsRun.Stop(jobsCtx)
+	if stopErr != nil {
+		stopErr = fmt.Errorf("the running jobs did not finish in %s, and were cancelled and handed back: %w", grace, stopErr)
+	}
 	endLife()
+	log.LogAttrs(base, slog.LevelInfo, "stopping: the job queue has stopped; closing the database pools")
 	return errors.Join(serveErr, stopErr)
+}
+
+// canListen checks that the address can be listened on, and lets it go.
+func canListen(addr string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		var lc net.ListenConfig
+		ln, err := lc.Listen(ctx, "tcp", addr)
+		if err != nil {
+			return err
+		}
+		return ln.Close()
+	}
 }
 
 // checkHorizon checks the months ahead of the ledger once more and reports a warning or a refusal: the server keeps serving,
@@ -416,7 +465,7 @@ func checkHorizon(ctx context.Context, log *slog.Logger, rec *records.Recorder) 
 	}
 }
 
-func listenAndServe(ctx, base context.Context, log *slog.Logger, srv *api.Server, listen string, ready chan<- string) error {
+func listenAndServe(ctx, base context.Context, log *slog.Logger, srv *api.Server, listen string, w wiring) error {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", listen)
 	if err != nil {
@@ -424,12 +473,14 @@ func listenAndServe(ctx, base context.Context, log *slog.Logger, srv *api.Server
 	}
 	task := spawn.Go(ctx, "server", func(context.Context) error { return srv.Serve(ln) })
 	log.LogAttrs(ctx, slog.LevelInfo, "listening", slog.String("address", ln.Addr().String()))
-	if ready != nil {
-		ready <- ln.Addr().String()
+	if w.ready != nil {
+		w.ready <- ln.Addr().String()
 	}
 	if err = task.Wait(ctx); err == nil || !errors.Is(err, context.Canceled) {
 		return err
 	}
+	log.LogAttrs(base, slog.LevelInfo, "stopping: no new connections; the requests in flight have their grace")
+	w.step("requests")
 	grace, cancel := context.WithTimeout(base, shutdownGrace)
 	defer cancel()
 	if err = srv.Shutdown(grace); err != nil {
