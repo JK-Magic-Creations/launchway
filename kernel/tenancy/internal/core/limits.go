@@ -84,6 +84,10 @@ func (c *Cell) SetLimit(ctx context.Context, org Organization, key LimitKey, amo
 			return err
 		}
 		// The entry of the trail is written by this transaction, so it exists if and only if the limit changed.
-		return c.recorder.RecordCell(ctx, tx, c.entry(reasonSetLimit, org.id, map[string]any{"limit": string(key), "amount": amount}))
+		e, err := cellEntryFor(ctx, c.entry(reasonSetLimit, org.id, map[string]any{"limit": string(key), "amount": amount}))
+		if err != nil {
+			return err
+		}
+		return c.recorder.RecordCell(ctx, tx, e)
 	})
 }

@@ -97,6 +97,8 @@ const (
 	ErrInvalidKey     = core.ErrInvalidKey
 	ErrNoReason       = core.ErrNoReason
 	ErrBadParticipant = core.ErrBadParticipant
+	// ErrNotOperator is global work asked for by an actor that is neither the system nor an operator.
+	ErrNotOperator = core.ErrNotOperator
 	// ErrParticipantMissing is the sweep of an Organization whose deletion recorded a participant this server lacks.
 	ErrParticipantMissing = core.ErrParticipantMissing
 	// ErrTrailHasNoMonth is global work that records, refused because the installation's trail has no partition for this month.

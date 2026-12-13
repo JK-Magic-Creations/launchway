@@ -315,6 +315,16 @@ var entryFixture = map[string]string{
 		"func WithActor(ctx context.Context, _ Actor) context.Context { return ctx }\n\nfunc WithCall(ctx context.Context, _ Call) context.Context { return ctx }\n",
 }
 
+// tenancyCallerFixture is a tree with the tenancy part's context of the caller of global work.
+var tenancyCallerFixture = map[string]string{
+	"kernel/tenancy/t.go": "package tenancy\n\nimport \"context\"\n\ntype CellCaller struct{}\n\n" +
+		"func WithCellCaller(ctx context.Context, _ CellCaller) context.Context { return ctx }\n",
+}
+
+// namesCaller is a file that names the caller of global work in the context.
+var namesCaller = head + "import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\n" +
+	"func f(ctx context.Context) context.Context { return tenancy.WithCellCaller(ctx, tenancy.CellCaller{}) }\n"
+
 // stamps is a file that puts an actor, or a call, in the context.
 func stamps(call string) string {
 	return head + "import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/records/entry\"\n)\n\nfunc f(ctx context.Context) context.Context { return " + call + " }\n"
@@ -339,6 +349,9 @@ var recordsFixtures = []dataFixture{
 	tf("a test of the records part says who is acting", "kernel/records/a_test.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "", entryFixture),
 	tf("a test of the entry package says which request is served", "kernel/records/entry/a_test.go", stamps("entry.WithCall(ctx, entry.Call{})"), "", entryFixture),
 	tf("a test of the tenancy part says who is acting", "kernel/tenancy/a_test.go", stamps("entry.WithActor(ctx, entry.Actor{})"), "", entryFixture),
+	tf("the API part names the caller of global work", "kernel/api/internal/door/a.go", namesCaller, "cell-caller", tenancyCallerFixture),
+	tf("a module names the caller of global work", "modules/evil/a.go", namesCaller, "cell-caller", tenancyCallerFixture),
+	tf("the records part names the caller of global work", "kernel/records/entry/a.go", namesCaller, "", tenancyCallerFixture),
 	tf("a kind made from text at run time", "modules/m/a.go", kinds("entry.Kind(s)"), "records-kinds", entryFixture),
 	tf("a kind made from joined text", "kernel/jobs/a.go", kinds("entry.Kind(done + s)"), "records-kinds", entryFixture),
 	tf("a kind made from a constant", "modules/m/a.go", kinds("entry.Kind(done)"), "", entryFixture),

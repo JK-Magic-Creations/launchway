@@ -191,6 +191,7 @@ func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 		"global-work":        {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "kernel/api/internal/door", "cmd/server", "internal/testlib", "internal/testlib/wall"},
 		"scope-from-context": {"kernel/tenancy", "internal/testlib"},
 		"actor-context":      {"kernel/api/internal/door", "kernel/jobs/operate", "internal/testlib/actortest"},
+		"cell-caller":        {"kernel/records/entry"},
 		"records-kinds":      {"kernel/records"},
 	}
 	seen := 0

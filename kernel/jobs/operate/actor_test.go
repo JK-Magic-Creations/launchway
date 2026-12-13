@@ -2,7 +2,10 @@ package operate
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -90,5 +93,46 @@ func TestTheRecordOfALongJobIsTheSystemsByWayOfTheJob(t *testing.T) {
 	})
 	if err != nil || len(got) != 1 || got[0].Actor.Kind != entry.ActorSystem || got[0].Request != id.String() {
 		t.Errorf("the entries of the long job: %+v, %v", got, err)
+	}
+}
+
+// Global work a job asks for is recorded in the installation's trail as the system's by way of that job: its kind as the operation
+// and its id as the request, so the trail says which job asked.
+func TestTheGlobalWorkOfAJobIsRecordedInTheJobsName(t *testing.T) {
+	var globalErr error
+	w := newWorld(t, func(w *world) {
+		long := func(ctx context.Context, _ Lease, _ []byte) (Record, error) {
+			globalErr = admin.Global(ctx, w.cell, "jobs.test_global", func(context.Context, tenancy.Tx) error { return nil })
+			return func(context.Context, tenancy.Tx) error { return nil }, globalErr
+		}
+		if err := w.reg.RegisterLong("global-work", long, KindOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}, nil)
+	a := w.org("actor-global")
+	id := w.enqueue(a, "global-work", `"x"`)
+	if n := w.drain(w.q); n != 1 || globalErr != nil {
+		t.Fatalf("ran %d jobs; the global work: %v", n, globalErr)
+	}
+	trail, err := w.cell.Trail(t.Context(), uuid.Nil, admin.MaxPageSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []map[string]any
+	for _, e := range trail {
+		if e.Kind != "jobs.test_global" {
+			continue
+		}
+		facts := map[string]any{}
+		if err = json.Unmarshal(e.Facts, &facts); err != nil {
+			t.Fatal(err)
+		}
+		if e.ActorKind != "system" || e.OperatorRef != uuid.Nil {
+			t.Errorf("the job's global work is in the name of %q %s", e.ActorKind, e.OperatorRef)
+		}
+		found = append(found, facts)
+	}
+	if len(found) != 1 || found[0]["operation"] != "global-work" || found[0]["request"] != id.String() {
+		t.Errorf("the job's global work left %v", found)
 	}
 }

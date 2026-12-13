@@ -86,14 +86,18 @@ func (c *Cell) global(ctx context.Context, reason string, subject uuid.UUID, fn 
 		return ErrNoReason
 	}
 	return c.pool.InTx(ctx, data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
-		if err := c.recorder.RecordCell(ctx, tx, c.entry(reason, subject, nil)); err != nil {
+		e, err := cellEntryFor(ctx, c.entry(reason, subject, nil))
+		if err != nil {
+			return err
+		}
+		if err = c.recorder.RecordCell(ctx, tx, e); err != nil {
 			return err
 		}
 		return fn(markInside(ctx), tx)
 	})
 }
 
-// entry is the record of one piece of the cell's work, by the cell's own authority.
+// entry is the record of one piece of the cell's work, by the cell's own authority; cellEntryFor names the caller.
 func (c *Cell) entry(kind string, subject uuid.UUID, facts map[string]any) CellEntry {
 	return CellEntry{At: c.clock.Now(), Cell: c.name, Kind: kind, ActorKind: cellActorSystem, SubjectOrg: subject, Facts: facts}
 }

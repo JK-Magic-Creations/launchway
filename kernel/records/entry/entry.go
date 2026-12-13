@@ -100,7 +100,8 @@ type actorKey struct{}
 
 // WithActor returns a context that carries who is acting. Only the code that authenticated the caller calls it.
 func WithActor(ctx context.Context, a Actor) context.Context {
-	return context.WithValue(ctx, actorKey{}, a)
+	ctx = context.WithValue(ctx, actorKey{}, a)
+	return withCellCaller(ctx)
 }
 
 // ActorFrom returns the actor a context carries.
@@ -117,7 +118,16 @@ type callKey struct{}
 
 // WithCall returns a context that carries the request being served.
 func WithCall(ctx context.Context, c Call) context.Context {
-	return context.WithValue(ctx, callKey{}, c)
+	ctx = context.WithValue(ctx, callKey{}, c)
+	return withCellCaller(ctx)
+}
+
+// withCellCaller names, for the installation's trail, the actor and the call the context carries, so the global work done in
+// this context is recorded in the same name as the entries of the ledger.
+func withCellCaller(ctx context.Context) context.Context {
+	a, _ := ActorFrom(ctx)
+	c, _ := CallFrom(ctx)
+	return tenancy.WithCellCaller(ctx, tenancy.CellCaller{Kind: string(a.Kind), Ref: a.Ref, Operation: c.Operation, Request: c.Request})
 }
 
 // CallFrom returns the call a context carries.

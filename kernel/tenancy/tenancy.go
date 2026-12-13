@@ -62,6 +62,15 @@ type CellEntry = core.CellEntry
 // CellRecorder writes the installation's trail in the transaction of the work it records.
 type CellRecorder = core.CellRecorder
 
+// CellCaller is who asked for a piece of the installation's work, as its trail names them; see core.Caller.
+type CellCaller = core.Caller
+
+// WithCellCaller returns a context that names who asks for the installation's work. Only the records part calls it, from
+// entry.WithActor and entry.WithCall (rule cell-caller), so the trail names the caller the ledger names.
+func WithCellCaller(ctx context.Context, c CellCaller) context.Context {
+	return core.WithCaller(ctx, c)
+}
+
 // Scope is what a piece of work acts on, and the one thing InOrg asks for.
 type Scope = core.Scope
 
