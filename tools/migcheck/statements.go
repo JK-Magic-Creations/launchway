@@ -71,7 +71,11 @@ type fileCheck struct {
 	fresh       map[string]bool // tables this file creates: empty, so anything done to them is cheap
 	partitioned map[string]bool // partitioned tables this file creates: the only parents a partition may have
 	contract    bool
-	out         []Finding
+	// added are the columns, as schema.table.column, this file adds to tables an earlier file made.
+	added map[string]bool
+	// removes counts what a removing file removes or tightens.
+	removes int
+	out     []Finding
 }
 
 // CheckStatements reads every migration in order with the PostgreSQL parser and returns what it refuses. A source owns
@@ -85,7 +89,7 @@ func CheckStatements(files []data.Migration, rules Rules) []Finding {
 		}
 		st := states[m.Source]
 		fc := &fileCheck{m: m, where: m.Source + "/" + m.File(), sql: m.SQL, schema: m.Source, rules: rules, st: st,
-			fresh: map[string]bool{}, partitioned: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
+			fresh: map[string]bool{}, partitioned: map[string]bool{}, added: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
 		out = append(out, fc.run()...)
 		for t := range fc.fresh {
 			st.tables[t] = true
@@ -125,6 +129,7 @@ func (fc *fileCheck) run() []Finding {
 	for _, raw := range tree.Stmts {
 		fc.statement(raw)
 	}
+	fc.removingDone()
 	return fc.out
 }
 
@@ -160,10 +165,12 @@ func (fc *fileCheck) statement(raw *pg.RawStmt) {
 	fc.expressions(raw)
 	switch n := raw.Stmt.Node.(type) {
 	case *pg.Node_CreateStmt:
+		fc.addsInRemoving(raw, "a new table")
 		fc.create(raw, n.CreateStmt)
 	case *pg.Node_AlterTableStmt:
 		fc.alterTable(raw, n.AlterTableStmt)
 	case *pg.Node_IndexStmt:
+		fc.addsInRemoving(raw, "a new index")
 		fc.index(raw, n.IndexStmt)
 	case *pg.Node_DropStmt:
 		fc.drop(raw, n.DropStmt)
@@ -172,10 +179,13 @@ func (fc *fileCheck) statement(raw *pg.RawStmt) {
 	case *pg.Node_CommentStmt:
 		fc.comment(raw, n.CommentStmt)
 	case *pg.Node_SelectStmt:
+		fc.addsInRemoving(raw, "the wall of a table")
 		fc.wall(raw, n.SelectStmt)
 	case *pg.Node_CreateFunctionStmt:
+		fc.addsInRemoving(raw, "a function")
 		fc.function(raw, n.CreateFunctionStmt)
 	case *pg.Node_CreateTrigStmt:
+		fc.addsInRemoving(raw, "a trigger")
 		fc.trigger(raw, n.CreateTrigStmt)
 	default:
 		fc.refuse(raw)
@@ -473,12 +483,23 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 	fresh := fc.fresh[key]
 	switch cmd.Subtype {
 	case pg.AlterTableType_AT_ValidateConstraint:
+		if fc.contract {
+			fc.removes++
+		}
 		fc.validate(key, cmd.Name)
 	case pg.AlterTableType_AT_AddConstraint:
 		fc.constraint(raw, key, cmd.Def.GetConstraint(), fresh)
+		fc.tightens(raw, key, cmd.Def.GetConstraint(), fresh)
 	case pg.AlterTableType_AT_AddColumn:
+		fc.addsInRemoving(raw, "a new column")
+		if def := cmd.Def.GetColumnDef(); def != nil {
+			fc.added[key+"."+def.Colname] = true
+		}
 		fc.addColumn(raw, key, cmd.Def.GetColumnDef(), !fresh && fc.existing(key))
 	case pg.AlterTableType_AT_SetNotNull:
+		if fc.contract {
+			fc.removes++
+		}
 		if !fresh && !fc.st.validated[key+"."+cmd.Name] {
 			fc.add(RuleSetNotNull, raw, "SET NOT NULL on %s.%s scans the table under a lock: first ADD CONSTRAINT ... CHECK (%s IS NOT NULL) NOT VALID, then VALIDATE CONSTRAINT in a later file, then SET NOT NULL", key, cmd.Name, cmd.Name)
 		}
@@ -490,7 +511,9 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 	case pg.AlterTableType_AT_AlterColumnType:
 		fc.add(RuleAlterType, raw, "changing the type of %s.%s rewrites the table under a lock: add a new column, fill it in batches, switch, and drop the old one in a contract file", key, cmd.Name)
 	case pg.AlterTableType_AT_DropColumn, pg.AlterTableType_AT_DropConstraint:
-		if !fc.contract {
+		if fc.contract {
+			fc.removes++
+		} else {
 			fc.add(RuleDrop, raw, "a DROP breaks the older build that is still running during a rollout: drop it in a later file named NNNN_contract_name.sql, after no build uses it")
 		}
 	default:
@@ -552,6 +575,9 @@ func (fc *fileCheck) drop(raw *pg.RawStmt, s *pg.DropStmt) {
 		fc.add(RuleDrop, raw, "a migration drops nothing but an index (DROP INDEX CONCURRENTLY IF EXISTS), and a column or constraint in a contract file: tables and schemas are not dropped by a migration")
 		return
 	}
+	if fc.contract {
+		fc.removes++
+	}
 	if !s.Concurrent || !s.MissingOk {
 		fc.add(RuleDropIndex, raw, "an index is dropped CONCURRENTLY and IF EXISTS, alone in a .notx.sql file: it otherwise blocks writes while it waits for its lock, and fails when run again")
 	}
@@ -576,7 +602,11 @@ func (fc *fileCheck) rename(raw *pg.RawStmt, s *pg.RenameStmt) {
 		fc.add(RuleNotAllowed, raw, "rename of this kind of object is not allowed in a migration")
 		return
 	}
-	if fc.contract || (s.Relation != nil && fc.fresh[s.Relation.Schemaname+"."+s.Relation.Relname]) {
+	if fc.contract {
+		fc.removes++
+		return
+	}
+	if s.Relation != nil && fc.fresh[s.Relation.Schemaname+"."+s.Relation.Relname] {
 		return
 	}
 	fc.add(RuleRename, raw, "a rename breaks the older build that is still running during a rollout: add the new name first, copy, and drop the old one in a later NNNN_contract_name.sql")

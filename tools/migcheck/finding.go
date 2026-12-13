@@ -49,6 +49,10 @@ const (
 	RuleIndexOption        = "index-option"
 	RuleIndexOnly          = "index-only"
 	RuleIdentifier         = "identifier"
+	// RuleExpandTightens and RuleRemovingShape hold a file to its kind (kinds.go): an expanding file tightens nothing an older
+	// build writes, and a removing file (NNNN_contract_name.sql) adds nothing and removes or tightens something.
+	RuleExpandTightens = "expand-tightens"
+	RuleRemovingShape  = "removing-shape"
 )
 
 // The rules that read the catalogue of the migrated database.
@@ -117,7 +121,8 @@ func StatementRules() []string {
 		RulePersistence, RulePartition, RuleAlterAction, RuleDrop, RuleRename, RuleAlterType, RuleSetNotNull, RuleAddColumnNotNull,
 		RuleVolatileDefault, RuleConstraintNotValid, RuleUniqueUsingIndex, RuleIndexConcurrently, RuleConcurrentlyNoTx,
 		RuleNoTxShape, RuleDropIndex, RuleIndexMethod, RuleWallForm, RuleSecurityDefiner, RuleCommentTarget, RuleKernelOnly,
-		RuleUnlistedFunction, RuleUnlistedOperator, RuleUnlistedExpression, RuleIndexOption, RuleIndexOnly, RuleIdentifier}
+		RuleUnlistedFunction, RuleUnlistedOperator, RuleUnlistedExpression, RuleIndexOption, RuleIndexOnly, RuleIdentifier,
+		RuleExpandTightens, RuleRemovingShape}
 }
 
 // CatalogueRules lists every rule that reads the catalogue.
