@@ -1,0 +1,31 @@
+{
+  "scope_column": "org_id",
+  "global_tables": [],
+  "query_dirs": [
+    {
+      "dir": "kernel/api/queries",
+      "out": "kernel/api/internal/apidb",
+      "kind": "idempotency",
+      "reason": "x",
+      "tables": [
+        {
+          "table": "kernel.idempotency_keys",
+          "ops": [
+            "select",
+            "insert",
+            "update",
+            "delete"
+          ],
+          "reason": "x"
+        },
+        {
+          "table": "kernel.organization_limits",
+          "ops": [
+            "select"
+          ],
+          "reason": "x"
+        }
+      ]
+    }
+  ]
+}

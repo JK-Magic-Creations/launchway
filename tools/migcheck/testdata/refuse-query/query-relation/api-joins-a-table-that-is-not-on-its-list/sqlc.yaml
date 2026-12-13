@@ -1,0 +1,6 @@
+version: "2"
+sql:
+  - queries: kernel/api/queries
+    gen:
+      go:
+        out: kernel/api/internal/apidb

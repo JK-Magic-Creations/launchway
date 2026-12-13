@@ -471,6 +471,15 @@ func TestTheExemptionListsAreExactlyThese(t *testing.T) {
 	for _, d := range rules.QueryDirs {
 		dirs = append(dirs, d.Dir+" -> "+d.Out+" "+d.Kind)
 	}
+	var tables []string
+	for _, d := range rules.QueryDirs {
+		for _, tb := range d.Tables {
+			tables = append(tables, d.Dir+" "+tb.Table+" "+strings.Join(tb.Ops, ","))
+		}
+	}
+	if want := []string{"kernel/api/queries kernel.idempotency_keys select,insert,update,delete"}; !slices.Equal(tables, want) {
+		t.Errorf("the tables the API part may use changed: %v, was %v: a change here is a design decision", tables, want)
+	}
 	var unscoped []string
 	for _, u := range rules.UnscopedIndexes {
 		unscoped = append(unscoped, u.Index)
@@ -479,7 +488,7 @@ func TestTheExemptionListsAreExactlyThese(t *testing.T) {
 		"indexes that do not lead with the scope column": {unscoped, nil},
 		"global tables":                         {global, {"kernel.organizations", "kernel.reserved_slugs", "kernel.organization_create_keys", "kernel.job_orgs", "kernel.job_counts", "kernel.job_count_changes", "kernel.job_wakes", "kernel.job_servers", "kernel.job_schedules", "kernel.job_singletons", "kernel.audit_outbox", "kernel.cell_entries", "kernel.schema_migrations"}},
 		"kernel statements":                     {kernel, {"table-storage", "create-function", "create-trig"}},
-		"query directories with more functions": {dirs, {"kernel/data/queries -> kernel/data/internal/dbq system", "tools/migcheck/queries -> tools/migcheck/internal/catq system", "kernel/jobs/queries -> kernel/jobs/internal/jobsdb system", "kernel/jobs/claimqueries -> kernel/jobs/internal/claimdb system", "kernel/crypt/keystore/queries -> kernel/crypt/keystore/internal/keysdb system", "kernel/profile/queries -> kernel/profile/internal/profiledb system", "kernel/records/queries -> kernel/records/internal/recordsdb system", "kernel/tenancy/queries -> kernel/tenancy/internal/tenancydb tenancy", "internal/testlib/organizationsfix/queries -> internal/testlib/organizationsfix fixture", "internal/testlib/wall/queries -> internal/testlib/wall/walldb fixture", "internal/testlib/fixture/queries -> internal/testlib/fixture/fixturedb fixture"}},
+		"query directories with more functions": {dirs, {"kernel/data/queries -> kernel/data/internal/dbq system", "tools/migcheck/queries -> tools/migcheck/internal/catq system", "kernel/jobs/queries -> kernel/jobs/internal/jobsdb system", "kernel/jobs/claimqueries -> kernel/jobs/internal/claimdb system", "kernel/crypt/keystore/queries -> kernel/crypt/keystore/internal/keysdb system", "kernel/profile/queries -> kernel/profile/internal/profiledb system", "kernel/records/queries -> kernel/records/internal/recordsdb system", "kernel/api/queries -> kernel/api/internal/apidb idempotency", "kernel/tenancy/queries -> kernel/tenancy/internal/tenancydb tenancy", "internal/testlib/organizationsfix/queries -> internal/testlib/organizationsfix fixture", "internal/testlib/wall/queries -> internal/testlib/wall/walldb fixture", "internal/testlib/fixture/queries -> internal/testlib/fixture/fixturedb fixture"}},
 	} {
 		if !slices.Equal(c[0], c[1]) {
 			t.Errorf("%s changed: %v, was %v: a change here is a design decision", name, c[0], c[1])
@@ -588,5 +597,26 @@ func TestNoQueryNamesTheRetiredAuditOutbox(t *testing.T) {
 				t.Errorf("%s/%s names the retired kernel.audit_outbox", d.Dir, f.Name())
 			}
 		}
+	}
+}
+
+// A directory of the idempotency kind must list its tables, and no other kind may.
+func TestTheListOfTablesOfADirectoryIsRequiredWhereItBelongs(t *testing.T) {
+	base := `{"migrations": {"scope_column": "org_id", "global_tables": [], "query_dirs": [{"dir": "kernel/api/queries", "out": "kernel/api/internal/apidb", "kind": "idempotency", "reason": "x"%s}]}}`
+	for name, tail := range map[string]string{
+		"no list":             "",
+		"an empty list":       `, "tables": []`,
+		"a table with no op":  `, "tables": [{"table": "kernel.idempotency_keys", "ops": [], "reason": "x"}]`,
+		"an unknown op":       `, "tables": [{"table": "kernel.idempotency_keys", "ops": ["truncate"], "reason": "x"}]`,
+		"no reason":           `, "tables": [{"table": "kernel.idempotency_keys", "ops": ["select"], "reason": ""}]`,
+		"an unqualified name": `, "tables": [{"table": "idempotency_keys", "ops": ["select"], "reason": "x"}]`,
+	} {
+		if _, err := ParseRules("rules.json", []byte(fmt.Sprintf(base, tail))); err == nil {
+			t.Errorf("%s: the rules were accepted", name)
+		}
+	}
+	other := `{"migrations": {"scope_column": "org_id", "global_tables": [], "query_dirs": [{"dir": "internal/testlib/fixture/queries", "out": "internal/testlib/fixture/fixturedb", "kind": "fixture", "reason": "x", "tables": [{"table": "kernel.organizations", "ops": ["select"], "reason": "x"}]}]}}`
+	if _, err := ParseRules("rules.json", []byte(other)); err == nil {
+		t.Error("a list of tables on a directory of another kind was accepted")
 	}
 }

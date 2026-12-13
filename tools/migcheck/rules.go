@@ -31,7 +31,7 @@ type Rules struct {
 	// the reason. Modules may not use them.
 	KernelStatements []KernelStatement `json:"kernel_statements"`
 	// QueryDirs lists the directories of query files that may call more than the application's list of functions, each with
-	// its kind ("system": catalogue reads and the migration lock; "tenancy": the system's and the binding of an Organization; "fixture": the test fixture) and the reason.
+	// its kind ("system": catalogue reads and the migration lock; "tenancy": the system's and the binding of an Organization; "idempotency": the idempotency keys of the API part, a walled table of the kernel's schema read with application functions only; "fixture": the test fixture) and the reason.
 	QueryDirs []QueryDir `json:"query_dirs"`
 	// WrappedKeyTables lists the tables that may hold a column of wrapped keys (enc=wrapped), each with the reason. The list is
 	// pinned by a test.
@@ -58,6 +58,16 @@ type QueryDir struct {
 	Out    string `json:"out"`
 	Kind   string `json:"kind"`
 	Reason string `json:"reason"`
+	// Tables is the allow-list of a directory of the "idempotency" kind: the only tables its queries may name, each with what
+	// they may do to it. A query that names another table, or does more to one, is refused.
+	Tables []QueryTable `json:"tables"`
+}
+
+// QueryTable is a table a directory of queries may use, as schema.name, with the statements it may run on it and the reason.
+type QueryTable struct {
+	Table  string   `json:"table"`
+	Ops    []string `json:"ops"`
+	Reason string   `json:"reason"`
 }
 
 func qualifiedName() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`) }
@@ -193,8 +203,13 @@ func (d QueryDir) validate() error {
 		homes = []string{"kernel/crypt/", "kernel/data/", "kernel/jobs/", "kernel/profile/", "kernel/records/", "tools/migcheck/"}
 	case "tenancy":
 		homes = []string{"kernel/tenancy/"}
+	case "idempotency":
+		homes = []string{"kernel/api/"}
 	default:
-		return fmt.Errorf("query directory %s has kind %q: system, tenancy or fixture", d.Dir, d.Kind)
+		return fmt.Errorf("query directory %s has kind %q: system, tenancy, idempotency or fixture", d.Dir, d.Kind)
+	}
+	if err := d.validateTables(); err != nil {
+		return err
 	}
 	for _, p := range []string{d.Dir, d.Out} {
 		if !slices.ContainsFunc(homes, func(h string) bool { return strings.HasPrefix(p, h) }) {
@@ -202,4 +217,38 @@ func (d QueryDir) validate() error {
 		}
 	}
 	return nil
+}
+
+// validateTables reads the allow-list of tables: a directory of the "idempotency" kind has one, and no other kind has.
+func (d QueryDir) validateTables() error {
+	if d.Kind != "idempotency" {
+		if len(d.Tables) > 0 {
+			return fmt.Errorf("query directory %s has a list of tables, which only the idempotency kind has", d.Dir)
+		}
+		return nil
+	}
+	if len(d.Tables) == 0 {
+		return fmt.Errorf("query directory %s of kind idempotency needs the list of the tables it may use", d.Dir)
+	}
+	for _, t := range d.Tables {
+		if !qualifiedName().MatchString(t.Table) || t.Reason == "" || len(t.Ops) == 0 {
+			return fmt.Errorf("query directory %s: a table needs its schema.name, the statements allowed on it and a reason", d.Dir)
+		}
+		for _, op := range t.Ops {
+			if !slices.Contains([]string{"select", "insert", "update", "delete"}, op) {
+				return fmt.Errorf("query directory %s: table %s allows %q, which is not select, insert, update or delete", d.Dir, t.Table, op)
+			}
+		}
+	}
+	return nil
+}
+
+// dirOf returns the entry for a directory of queries, if the rules list it.
+func (r Rules) dirOf(dir string) (QueryDir, bool) {
+	for _, d := range r.QueryDirs {
+		if d.Dir == dir {
+			return d, true
+		}
+	}
+	return QueryDir{}, false
 }

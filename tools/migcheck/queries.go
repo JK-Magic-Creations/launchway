@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	pg "github.com/pganalyze/pg_query_go/v6"
@@ -99,13 +100,16 @@ func checkQueryFile(where, dir, body string, rules Rules, model *Model) ([]Findi
 			out = append(out, Finding{Rule: RuleQueryKind, Where: where, Message: kindName(raw.Stmt) + " is not a query: a query is a SELECT, INSERT, UPDATE or DELETE"})
 			continue
 		}
-		for _, p := range expressionProblems(raw.Stmt, functions, [3]string{RuleQueryCall, RuleQueryOperator, RuleQueryKind}, kind == "application") {
+		for _, p := range expressionProblems(raw.Stmt, functions, [3]string{RuleQueryCall, RuleQueryOperator, RuleQueryKind}, kind == "application" || kind == "idempotency") {
 			out = append(out, Finding{Rule: p.rule, Where: where, Message: p.text})
 		}
 		out = append(out, queryClauseProblems(where, dir, raw.Stmt, kind)...)
 		out = append(out, sealedQueryProblems(where, raw.Stmt, model)...)
 		out = append(out, flowProblems(where, raw.Stmt, model)...)
 		use.merge(protectedUse(raw.Stmt, model))
+		if d, listed := rules.dirOf(dir); listed && len(d.Tables) > 0 {
+			out = append(out, tableProblems(where, raw.Stmt, d)...)
+		}
 	}
 	return out, use
 }
@@ -152,4 +156,57 @@ func jobTableProblems(where, dir, kind string, n *pg.RangeVar) []Finding {
 		return nil
 	}
 	return []Finding{{Rule: RuleQueryRelation, Where: where, Message: "the tables of the job queue belong to the jobs part (kernel/jobs): nothing else reads or writes them, so that every claim, lease and retry goes through one place that keeps the order fair; enqueue a job to have work done"}}
+}
+
+// tableProblems holds a directory that has an allow-list of tables to it: every relation a statement names must be on the list,
+// the table a statement changes must allow that kind of change, and every other one must allow reading. The names a WITH
+// clause makes are not tables.
+func tableProblems(where string, stmt *pg.Node, d QueryDir) []Finding {
+	var out []Finding
+	ctes := map[string]bool{}
+	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
+		if c, ok := m.(*pg.CommonTableExpr); ok {
+			ctes[c.Ctename] = true
+		}
+	})
+	target, op := changedRelation(stmt)
+	allowed := func(rel *pg.RangeVar, want string) {
+		name := rel.Schemaname + "." + rel.Relname
+		if rel.Schemaname == "" && ctes[rel.Relname] {
+			return
+		}
+		for _, t := range d.Tables {
+			if t.Table != name {
+				continue
+			}
+			if !slices.Contains(t.Ops, want) {
+				out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: fmt.Sprintf("%s may not be the subject of a %s here: the list of tables of %s allows %s", name, want, d.Dir, strings.Join(t.Ops, ", "))})
+			}
+			return
+		}
+		out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: fmt.Sprintf("%s is not on the list of tables of %s: this part of the kernel may use only the tables it is given", name, d.Dir)})
+	}
+	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
+		if rel, ok := m.(*pg.RangeVar); ok {
+			if rel == target {
+				allowed(rel, op)
+			} else {
+				allowed(rel, "select")
+			}
+		}
+	})
+	return out
+}
+
+// changedRelation is the table an INSERT, UPDATE or DELETE changes, and which of the three it is; a SELECT changes none.
+func changedRelation(stmt *pg.Node) (*pg.RangeVar, string) {
+	switch n := stmt.Node.(type) {
+	case *pg.Node_InsertStmt:
+		return n.InsertStmt.Relation, "insert"
+	case *pg.Node_UpdateStmt:
+		return n.UpdateStmt.Relation, "update"
+	case *pg.Node_DeleteStmt:
+		return n.DeleteStmt.Relation, "delete"
+	}
+	return nil, "select"
 }
