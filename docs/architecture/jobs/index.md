@@ -210,6 +210,13 @@ The relationships in the figure are by value of the Organization id, not by fore
 | A payload this server cannot open now for a cause that is not the job's: the key service is down, does not know the reference, refuses or was revoked, or a key was rotated a moment ago on another server | The class is reported to the observer (`Error`), and the job counted `released` | Held back in the claim's own transaction (`HoldJob`): `scheduled` again after the `Hold`, the attempt it began not counted and no hand-back counted, so it is never parked for this and runs once the cause passes; the claim goes on with the next job. | None: it waits as long as the cause lasts, one claim each `Hold` | `TestAJobSealedWithAKeyRotatedOnAnotherServerRunsHere`, `TestAKeyServiceThatFailsParksNothingAndTheJobsRunWhenItIsBack` |
 | The error of a failed job cannot be opened any more (its keys destroyed or the key service failing) | `Stuck` shows the class of the failure as the reason | The listing goes on with the other jobs. | | `TestStuckListsEveryJobWhenAnErrorCannotBeOpened` |
 
+A claim is held back, without using up an attempt and without being parked, for one of two reasons, and the two differ in where the job waits:
+
+| Reason | When it is seen | Where the job waits | When it is handed back |
+|---|---|---|---|
+| Its Organization was suspended after the claim committed (LEASE-8) | When the handler is about to start | `running`, with no handler, its lease lapsing: a suspended Organization is never written | By `ReleaseJob` at the first `payOwed` after the resume, one `Tick` later |
+| Its payload cannot be opened now for a cause that is not the job's (the key service, or a key rotated a moment ago on another server) | In the claim's own transaction, while the payload is opened | `scheduled`, by `HoldJob` in that transaction | When the `Hold` has passed, and claimed again until the cause passes |
+
 The retry schedule is in [failure, schedules and singletons](../../internals/jobs/failure-schedules-singletons.md).
 
 ## Limits
@@ -255,6 +262,7 @@ The tests are Go integration tests against PostgreSQL in the repository's test g
 ## Known limits
 
 - Resuming a suspended Organization is noticed within `Config.Hold` (30 s by default), because the tenancy part does not write the jobs' tables and so cannot put the Organization back in the Round.
+- `Stats` and the counts show a claim held back by a suspension (LEASE-8) as `running`: the rows do not say it is held, and the jobs part does not read the Organization's state. An operator who reads a suspended Organization's running jobs is reading claims held back, not handlers at work.
 - Effects outside the database repeat when a job is run again. The job id is the idempotency key (see [Leases and fencing](leases-and-fencing.md#at-least-once-effect-exactly-once)).
 - `EnqueueMany` does not accept `DedupKey`.
 - The time from enqueue to claim has no bound in seconds. It is the sum of a wake sweep (`Poll`, 1 s), the turns of the Round before the Organization's turn, and the visit. The bounds are in batches, claims and sweeps, in the [revisit table](fairness.md#revisit-bounds).

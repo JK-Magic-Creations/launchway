@@ -42,11 +42,10 @@ Two changes are covered: a new ban for the `arch` gate, and a new gate. Both cha
 | `lint-shell` | The new script passes `shellcheck` with no configuration file. |
 | `test` | The gate's tests, and the coverage floor for a new tool. |
 | `docs` | The links in the updated pages. |
-| `judge-e2e` | Runs because a protected path changed. |
 
 ## Done when
 
-- `make check` passes, with `judge-e2e` run.
+- `make check` passes. For a change to the judge or the protected set, also run `make daily` (the daily gate `judge-e2e`) by hand.
 - With the change committed, on a machine where `bwrap` runs, `make judge` exits 3 and its owner view shows only the lines you changed. Without a sandbox it prints the same view and exits 1.
 - The pipeline file names the new target in a step, and no step may fail without stopping the run.
 - [Gates reference](../gates.md) and [Rules](rules.md) list the addition.

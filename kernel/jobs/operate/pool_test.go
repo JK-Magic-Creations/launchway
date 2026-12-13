@@ -59,14 +59,20 @@ func TestARequestFindsAConnectionWhileEveryWorkerHoldsATransaction(t *testing.T)
 	}
 }
 
+// runningEndBound is the longest the test waits for the handlers that were running at a suspension to end and for the claims it caught
+// to be held back: each takes a moment, so minutes is a bound only a job left behind reaches.
+const runningEndBound = 3 * time.Minute
+
 // A state change does not wait for a stream of jobs to end: the change waits for the handlers running now (each holds the
 // Organization's lock only for the few seconds its transaction may last), and the jobs that were to begin after it queue behind it
-// and find the new state.
+// and find the new state. A job claimed just before the change, whose handler had not begun, is held back (LEASE-8): it stays marked
+// running, with no handler, until the Organization is resumed.
 func TestSuspendingAnOrganizationWinsAgainstAContinuousStreamOfJobs(t *testing.T) {
-	var started atomic.Int64
+	var started, ended atomic.Int64
 	w := newWorldIn(t, wall.Pool{MaxConns: 20}, func(w *world) {
 		register(t, w, "slow", func(ctx context.Context, _ tenancy.Tx, _ Lease, _ []byte) error {
 			started.Add(1)
+			defer ended.Add(1)
 			return wait.For(ctx, "a handler's work", 150*time.Millisecond)
 		}, KindOptions{})
 	}, func(c *Config) {
@@ -93,10 +99,19 @@ func TestSuspendingAnOrganizationWinsAgainstAContinuousStreamOfJobs(t *testing.T
 	if atSuspend >= 400 {
 		t.Errorf("the suspension waited for the whole stream: %d of 400 jobs had begun", atSuspend)
 	}
-	// The handlers that were running finish; none that would begin later may find the old state.
-	for w.stats(a).Running > 0 {
-		if err = wait.For(t.Context(), "the running handlers to end", 5*time.Millisecond); err != nil {
-			t.Fatal(err)
+	// The handlers that were running finish, and every row still marked running is a claim this server held back: no handler is
+	// left. The wait is bounded so that a job left behind fails the test in minutes, with what is left, instead of at the timeout of
+	// the whole run.
+	bounded, stop := context.WithTimeout(t.Context(), runningEndBound)
+	defer stop()
+	for {
+		running, held, live := w.stats(a).Running, int64(w.obs.count(Held)), started.Load()-ended.Load()
+		if live == 0 && running == held {
+			break
+		}
+		if err = wait.For(bounded, "the running handlers to end", 5*time.Millisecond); err != nil {
+			t.Fatalf("%s after the suspension: %d handlers still running, %d jobs marked running, %d claims held back: %v",
+				runningEndBound, live, running, held, err)
 		}
 	}
 	if now := started.Load(); now > atSuspend+int64(w.q.cfg.Concurrency) {

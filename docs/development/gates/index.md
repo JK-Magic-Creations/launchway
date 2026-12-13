@@ -83,13 +83,13 @@ sequenceDiagram
 *Figure: a failed gate does not stop the run, so one run shows every failing gate.*
 
 1. `make check` depends on `tools`, which installs the pinned tools into `bin/tools` and builds the gate tools (`GATE_TOOLS` in the `Makefile`).
-2. The recipe is `JUDGE_E2E_WHEN=changed sh scripts/check.sh $(GATES)`.
+2. The recipe is `sh scripts/check.sh $(GATES)`.
 3. `scripts/check.sh` creates a result file and exports its path as `GATE_RESULT_FILE`.
 4. For each gate it runs `make --no-print-directory GATE`, records the status and the seconds taken.
 5. A gate may write `skipped` into `GATE_RESULT_FILE`; the table then shows `skipped` instead of `ok`. A gate that fails is never shown as skipped.
 6. After the last gate the script prints one table and exits 1 when any gate failed, naming the failed gates on standard error.
 
-The gates are, in run order: `fmt`, `vet`, `tidy`, `generated`, `arch`, `lint`, `lint-shell`, `docs`, `vulncheck`, `licenses`, `secrets`, `judge-e2e`, `test`. In development, [web gates](web-gates.md) add sixteen gates before `judge-e2e`, and the `docs-current` gate follows `docs`.
+The gates are, in run order: `fmt`, `vet`, `tidy`, `generated`, `arch`, `lint`, `lint-shell`, `docs`, `vulncheck`, `licenses`, `secrets`, `test`. The daily gate `judge-e2e` is in its own list (`DAILY_GATES`) and runs once a day on `main` through `make daily`, not on a change (`TestTheDailyGateIsNotInThePerChangeList`). In development, [web gates](web-gates.md) add sixteen gates before `test`, and the `docs-current` gate follows `docs`.
 
 | Gate in development | Branch | Refuses |
 |---|---|---|
@@ -130,7 +130,7 @@ None. The gates keep no state between runs. Their inputs are files in the reposi
 | Function length | 70 lines and 45 statements | `funlen` in `.golangci.yml` |
 | Duplicate-code threshold | 100 tokens | `dupl.threshold` in `.golangci.yml` |
 | Memory limit of `govulncheck` | 3 GiB | `scripts/security/vulncheck.sh` |
-| Step timeouts | `judge` 40m, `format` 10m, `generated` 10m, `architecture` 10m, `lint` 20m, `shell` 10m, `docs` 10m, `dependencies` 20m, `secrets` 15m, `judge-test` 40m, `test` 30m | `timeout` of each step in `.launchway/pipeline.yaml` |
+| Step timeouts | `judge` 40m, `format` 10m, `generated` 10m, `architecture` 10m, `lint` 20m, `shell` 10m, `docs` 10m, `dependencies` 20m, `secrets` 15m, `test` 30m | `timeout` of each step in `.launchway/pipeline.yaml` |
 
 ## Trade-offs
 

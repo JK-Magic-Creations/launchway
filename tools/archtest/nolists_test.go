@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,21 +91,31 @@ func qualityFindings(root string) []string {
 	return out
 }
 
-// scannerConfigFindings requires the scanner's configuration to hold only the line that extends the built-in rules.
+// scannerConfigLines is the whole of the scanner's configuration, comments and blank lines apart: the built-in rules, and the one
+// narrowing of the generic rule that stops a lower-case repository path from being read as a credential value. A change to any other
+// line (a path, a file, another rule, a wider pattern) is a list of tolerated findings and is refused here.
+var scannerConfigLines = []string{
+	"[extend]", "useDefault = true", "[[rules]]", `id = "generic-api-key"`, "[[rules.allowlists]]",
+	`description = "a repository path of lower-case words is not a credential value"`, `regexTarget = "secret"`,
+	`regexes = ['''^[a-z]{1,16}(?:/[a-z]{1,16}){2,}$''']`,
+}
+
+// scannerConfigFindings requires the scanner's configuration to be exactly scannerConfigLines.
 func scannerConfigFindings(path string) []string {
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return []string{scannerConfig + ": " + report.Text(err)}
 	}
-	var out []string
-	for n, line := range strings.Split(string(data), "\n") {
-		switch code := strings.TrimSpace(line); {
-		case code == "", strings.HasPrefix(code, "#"), code == "[extend]", code == "useDefault = true":
-		default:
-			out = append(out, fmt.Sprintf("%s:%d: the scanner's configuration may only extend the built-in rules, not add to them: %s", scannerConfig, n+1, code))
+	var got []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if code := strings.TrimSpace(line); code != "" && !strings.HasPrefix(code, "#") {
+			got = append(got, code)
 		}
 	}
-	return out
+	if slices.Equal(got, scannerConfigLines) {
+		return nil
+	}
+	return []string{scannerConfig + ": the scanner's configuration may hold only the built-in rules and the one narrowing of the generic rule, exactly as pinned in this test"}
 }
 
 // contentFindings reads the configuration, the Makefile, the scripts and the pipeline.
@@ -195,7 +206,9 @@ var listFixtures = []struct {
 	{"an ignore file", map[string]string{".trivyignore": ""}, ".trivyignore"},
 	{"a coverage floor per package", map[string]string{"quality/coverage-floor.json": "{}"}, "coverage-floor.json"},
 	{"a secret scanner config", map[string]string{".gitleaks.toml": ""}, ".gitleaks.toml"},
-	{"a scanner configuration that allows a path", map[string]string{"quality/gitleaks.toml": "[extend]\nuseDefault = true\n[allowlist]\npaths = ['a']\n"}, "may only extend"},
+	{"a scanner configuration that allows a path", map[string]string{"quality/gitleaks.toml": "[extend]\nuseDefault = true\n[allowlist]\npaths = ['a']\n"}, "may hold only"},
+	{"a scanner configuration whose pattern is widened", map[string]string{"quality/gitleaks.toml": strings.Replace(strings.Join(scannerConfigLines, "\n"), "{1,16}", "{1,64}", 1) + "\n"}, "may hold only"},
+	{"a scanner configuration that allows a file", map[string]string{"quality/gitleaks.toml": strings.Join(scannerConfigLines, "\n") + "\n[allowlist]\npaths = ['''x''']\n"}, "may hold only"},
 	{"another rules file", map[string]string{"quality/other.json": "{}"}, "quality/other.json"},
 	{"no rules file", map[string]string{"quality/README.md": "x"}, "the one rules file is missing"},
 	{"lint exclusions", map[string]string{".golangci.yml": "linters:\n  exclusions:\n    paths: [x]\n"}, "closed schema"},

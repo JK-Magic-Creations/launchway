@@ -50,6 +50,8 @@ question: "How do retries, schedules and singletons work, statement by statement
 | 4 | 16 s | `scheduled` |
 | 5 | none | `failed` |
 
+A claim whose handler is refused because the Organization was suspended after the claim committed is held back, as LEASE-8 in [leases and fencing](../../architecture/jobs/leases-and-fencing.md) states: it stays `running` with no handler while the suspension lasts, and `payOwed` hands it back with `ReleaseJob` one `Tick` (1 s) after the resume. A server that stops while it holds a claim back forgets it, and the first visit after the resume expires the lapsed lease, which counts the attempt. A claim refused because the Organization is being deleted stays `running` until the sweep deletes its row. A claim is also held back, in another way, when its payload cannot be opened for a cause that is not the job's: the claim's own transaction makes it `scheduled` again with `HoldJob`; the [jobs page](../../architecture/jobs/index.md#failure-modes) sets the two side by side.
+
 `ParkJob` sets `parked` with `park_reason` cut to 500 characters. `DeferJob` sets `scheduled` after `Hold` (30 s), decrements `attempts`, and increments `releases`. When `releases` reaches `MaxHandBacks` (20) the job is parked with a reason that states the number of servers that refused it. `ReleaseJob` sets `pending` and decrements `attempts`. `Retry` sets `pending` with `attempts = 0`.
 
 A kind whose handlers ignore their cancellation leaks goroutines. `runHandler` counts each run that was given up on and has not ended. When `MaxLeaked` (3) runs of one kind are leaked, `runOnce` parks the job with a reason that says the handlers ignored their cancellation (`TestAKindWhoseHandlersIgnoreCancellationIsParkedAfterAFewLeakedRunsWithAMessage`).

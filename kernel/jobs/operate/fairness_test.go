@@ -2,6 +2,7 @@ package operate
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -162,16 +163,113 @@ func TestAJobClaimedJustBeforeSuspensionIsHandedBackWithItsAttemptAndRunsOnce(t 
 		t.Fatalf("runs %d, held %d, failed %d", runs.Load(), w.obs.count(Held), w.obs.count(Failed))
 	}
 	w.q.payOwed(t.Context())
+	// The hand-back is a write, which the suspended Organization refuses: the claim stays running, with no handler, for as long as
+	// the suspension lasts.
+	if s := w.stats(a); s.Running != 1 || s.Pending != 0 {
+		t.Fatalf("while suspended: %d running, %d pending; want the claim still running", s.Running, s.Pending)
+	}
 	if _, err := w.cell.Resume(t.Context(), a.Organization().ID()); err != nil {
 		t.Fatal(err)
 	}
 	w.q.payOwed(t.Context())
+	if s := w.stats(a); s.Running != 0 || s.Pending != 1 {
+		t.Fatalf("after resuming and one payment of what is owed: %d running, %d pending; want the claim handed back", s.Running, s.Pending)
+	}
 	w.clock.Advance(time.Minute)
 	if n := w.drain(w.q); n != 1 || runs.Load() != 1 || len(notes(t, a)) != 1 {
 		t.Errorf("after resuming ran %d jobs, %d runs, %d notes", n, runs.Load(), len(notes(t, a)))
 	}
 	if st := w.stuck(a); len(st) != 0 {
 		t.Errorf("the job is stuck: %+v", st)
+	}
+}
+
+// attemptsSeen is a handler that writes a note and keeps the attempt of each run it was given.
+func attemptsSeen(mu *sync.Mutex, seen *[]int) Handler {
+	return func(ctx context.Context, tx tenancy.Tx, lease Lease, payload []byte) error {
+		mu.Lock()
+		*seen = append(*seen, lease.Attempt)
+		mu.Unlock()
+		return addNote(ctx, tx, lease.Scope, string(payload))
+	}
+}
+
+// A claim held back by a suspension and handed back at the resume runs as the attempt it was claimed as: the hand-back does not use
+// up one of the job's attempts (LEASE-8).
+func TestAClaimHeldBackBySuspensionKeepsItsAttemptWhenHandedBackAtResume(t *testing.T) {
+	var mu sync.Mutex
+	var seen []int
+	w := newWorld(t, func(w *world) { register(t, w, "note", attemptsSeen(&mu, &seen), KindOptions{}) }, func(c *Config) { c.Hold = time.Second })
+	a := w.org("attempt-a")
+	w.enqueue(a, "note", `"a"`)
+	c := claimFrom(t, w.q)
+	if _, err := w.cell.Suspend(t.Context(), a.Organization().ID()); err != nil {
+		t.Fatal(err)
+	}
+	if w.q.execute(t.Context(), t.Context(), c); w.obs.count(Held) != 1 {
+		t.Fatalf("held %d, want 1", w.obs.count(Held))
+	}
+	if _, err := w.cell.Resume(t.Context(), a.Organization().ID()); err != nil {
+		t.Fatal(err)
+	}
+	w.q.payOwed(t.Context())
+	w.clock.Advance(time.Minute)
+	if n := w.drain(w.q); n != 1 {
+		t.Fatalf("ran %d jobs after resuming, want 1", n)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 1 || seen[0] != 1 {
+		t.Errorf("attempts of the runs: %v, want one run as attempt 1", seen)
+	}
+}
+
+// When the server that held a claim back stops while the Organization is suspended, nobody hands the claim back: after the resume
+// the first visit finds its lease ended and expires it, which counts the attempt the claim began, and the job runs as its next
+// attempt. A job with no attempt left is failed instead, without its handler having run (LEASE-8).
+func TestAClaimHeldBackByAServerThatStoppedDuringTheSuspensionIsExpiredAfterTheResume(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		attempts int
+		runs     []int
+	}{{"attempts left", DefaultMaxAttempts, []int{2}}, {"no attempt left", 1, nil}} {
+		t.Run(c.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var seen []int
+			tune := func(c *Config) {
+				c.Hold = time.Second
+				c.Lease = 30 * time.Second
+				c.Retry = Retry{Base: time.Second, Limit: time.Second}
+			}
+			w := newWorld(t, func(w *world) { register(t, w, "note", attemptsSeen(&mu, &seen), KindOptions{}) }, tune)
+			a := w.org("gone-" + strconv.Itoa(c.attempts))
+			w.enqueue(a, "note", `"a"`, MaxAttempts(c.attempts))
+			claim := claimFrom(t, w.q)
+			if _, err := w.cell.Suspend(t.Context(), a.Organization().ID()); err != nil {
+				t.Fatal(err)
+			}
+			// The first server holds the claim back, then stops for good: what it owes is never paid.
+			w.q.execute(t.Context(), t.Context(), claim)
+			if _, err := w.cell.Resume(t.Context(), a.Organization().ID()); err != nil {
+				t.Fatal(err)
+			}
+			second := w.another("second", tune)
+			if n := w.drain(second); n != 0 {
+				t.Fatalf("a claim under a live lease was taken: ran %d", n)
+			}
+			w.clock.Advance(31 * time.Second)
+			w.drain(second) // finds the lease ended
+			w.clock.Advance(2 * time.Second)
+			w.drain(second)
+			mu.Lock()
+			defer mu.Unlock()
+			if len(seen) != len(c.runs) || (len(seen) == 1 && seen[0] != c.runs[0]) {
+				t.Errorf("attempts of the runs: %v, want %v", seen, c.runs)
+			}
+			if s := w.stats(a); s.Running != 0 || s.Failed != int64(1-len(c.runs)) {
+				t.Errorf("after the resume: %+v", s)
+			}
+		})
 	}
 }
 

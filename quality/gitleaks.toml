@@ -1,3 +1,14 @@
-# The only gitleaks configuration: the built-in rules, nothing added, nothing allowed.
+# The only gitleaks configuration: the built-in rules, and one narrowing of one of them.
 [extend]
 useDefault = true
+
+# A repository path (three or more slash-separated lower-case words, none longer than sixteen letters, such as kernel/api/internal/apidb) is
+# not a credential value: the generic rule read one as a key when it followed a word like api on the same line. Nothing else is allowed:
+# not a file, not a directory, not another rule; a value with a digit, a capital or a long random segment is still a finding.
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "a repository path of lower-case words is not a credential value"
+regexTarget = "secret"
+regexes = ['''^[a-z]{1,16}(?:/[a-z]{1,16}){2,}$''']

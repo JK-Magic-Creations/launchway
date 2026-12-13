@@ -11,6 +11,8 @@
 # The shape: the quick gates run side by side, each in a pod of its own; the tests wait for all of them. Every
 # step blocks: there is no on_failure and no step that only reports.
 #
+# The judge's own end-to-end test (make judge-e2e) is not a step: it runs once a day on main (make daily), by the daily job.
+#
 # What a CI runner must provide for the judge is written down in docs/development/ci-runner-requirements.md.
 #
 # TODO (docs): the documentation check covers relative links, anchors and spelling. Links to other sites and a
@@ -219,28 +221,13 @@ steps:
     resources: { cpu: 1, memory: 2Gi }
     timeout: 15m
 
-  judge-test:
-    description: The real judge on a fresh clone, end to end - a README change passes, a protected change needs the owner
-    container: go
-    cache:
-      - name: tools
-        paths: [bin/tools]
-        key: { files: [Makefile, go.mod], text: tools }
-        fallback: none
-        save: never
-    run: |
-      . scripts/ci/go-env.sh
-      make judge-e2e
-    resources: { cpu: 2, cpu_limit: 3, memory: 4Gi, memory_limit: 8Gi }
-    timeout: 40m
-
   # ---- tests ---------------------------------------------------------------------------------------
   # Every test under the race detector, the self-tests that prove each gate refuses a violation, and the coverage
   # floor of 80% for every package. It waits for every quick gate.
   test:
     description: Every test under the race detector, and the coverage floor
     container: go
-    needs: [format, generated, architecture, lint, shell, docs, dependencies, secrets, judge-test]
+    needs: [format, generated, architecture, lint, shell, docs, dependencies, secrets]
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]

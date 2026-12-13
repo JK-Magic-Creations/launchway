@@ -18,7 +18,8 @@ Source: `Makefile`. `make` with no target prints the same help (`.DEFAULT_GOAL :
 | Target | What it does | Source |
 |---|---|---|
 | `help` | Prints the main targets. | `Makefile` |
-| `check` | Installs the tools, then runs every gate in order and prints a table of results and times. A failed gate does not stop the others. `judge-e2e` runs only when a protected path differs from the merge base with `main` (`JUDGE_E2E_WHEN=changed`). | `scripts/check.sh` |
+| `check` | Installs the tools, then runs every gate in order and prints a table of results and times. A failed gate does not stop the others. It does not run `judge-e2e`, which is a daily gate. | `scripts/check.sh` |
+| `daily` | Runs the daily gates (`DAILY_GATES` in the `Makefile`: `judge-e2e`) and prints the same table. The daily job calls it once a day on `main`. | `scripts/check.sh` |
 | `prepush` | The same as `check`. | `Makefile` |
 | `gates` | Prints the gate names on one line, in run order. The judge reads this list. | `Makefile` |
 | `judge` | Runs `scripts/ci/judge.sh refs/heads/main` and prints the script's exit status last, because `make` reports a failed recipe as status 2. | `scripts/ci/judge.sh` |
@@ -49,7 +50,7 @@ Each gate is a target of the same name, in this order.
 | `vulncheck` | `scripts/security/vulncheck.sh` | A reachable known vulnerability. |
 | `licenses` | `scripts/security/licenses.sh` | A dependency with a license that `quality/rules.json` does not list. |
 | `secrets` | `scripts/security/secrets.sh` | A secret in any branch of the history. |
-| `judge-e2e` | `scripts/ci/judge-e2e.sh` | A judge that gives another exit status than expected on one of six changes. |
+| `judge-e2e` (daily) | `scripts/ci/judge-e2e.sh` | A judge that gives another exit status than expected on one of six changes. Run by `make daily`. |
 | `test` | `go test -count=1 -race -cover` over every package except `tools/archtest` and `tools/migcheck`, then `covercheck` | A failing test; a package below the coverage floor. |
 
 ## Pinned tools
@@ -73,7 +74,7 @@ The gate tools `doccheck`, `covercheck`, `lintfilter`, `protect` and `walltable`
 |---|---|---|
 | `GO_TEST_TIMEOUT` | The one limit every `go test` of a gate runs with (`30m`). A hang still fails; go test's own ten-minute default is not used. A test refuses a `go test` line without it. | `Makefile` |
 | `IMAGE` | Name of the image that `kernel-ci-image` builds; default `localhost/kernel-ci:` and the toolchain. | `Makefile` |
-| `JUDGE_E2E_WHEN` | `changed` makes `judge-e2e` run only when a protected path changed. `check` sets it. | `scripts/ci/judge-e2e.sh` |
+| `JUDGE_E2E_WHEN` | `changed` makes `judge-e2e` run only when a protected path changed. Nothing sets it by default. | `scripts/ci/judge-e2e.sh` |
 | `JUDGE_E2E_SCENARIOS` | `basic` runs only the first two scenarios. | `scripts/ci/judge-e2e.sh` |
 | `JUDGE_ENGINE` | `none` makes the judge use no container engine. | `scripts/ci/judge.sh` |
 | `JUDGE_SANDBOX` | `none` makes the judge run without the sandbox. | `scripts/ci/judge.sh` |
@@ -89,7 +90,7 @@ The gate tools `doccheck`, `covercheck`, `lintfilter`, `protect` and `walltable`
 
 ## In development
 
-These targets exist on the branch `web-gates`, not on `main`. They are in the `GATES` list of that branch before `judge-e2e`. See [Web gates](gates/web-gates.md).
+These targets exist on the branch `web-gates`, not on `main`. They are in the `GATES` list of that branch before `test`. See [Web gates](gates/web-gates.md).
 
 | Target | What it does |
 |---|---|
