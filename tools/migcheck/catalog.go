@@ -63,6 +63,19 @@ type table struct {
 	constraints []constraint
 	indexes     []index
 	policies    []policy
+	// marks are the triggers of the mark of a write on the table.
+	marks []mark
+}
+
+// mark is one trigger of the mark of a write on a table: its name, its type bits (the events, the timing and the level, as the
+// catalogue keeps them), the names of its transition tables, its arguments, its function and whether it fires.
+type mark struct {
+	name               string
+	bits               int32
+	oldTable, newTable string
+	arguments          string
+	function           string
+	fires              bool
 }
 
 func (t *table) key() string { return t.schema + "." + t.name }
@@ -109,7 +122,47 @@ func loadCatalogue(ctx context.Context, db catq.DBTX) (catalogue, error) {
 	if err := cat.loadIndexes(ctx, q); err != nil {
 		return nil, err
 	}
-	return cat, cat.loadPolicies(ctx, q)
+	if err := cat.loadPolicies(ctx, q); err != nil {
+		return nil, err
+	}
+	return cat, cat.loadMarks(ctx, q)
+}
+
+func (c catalogue) loadMarks(ctx context.Context, q *catq.Queries) error {
+	rows, err := q.ListMarks(ctx)
+	if err != nil {
+		return fmt.Errorf("read the triggers of the mark: %w", err)
+	}
+	for _, r := range rows {
+		if t := c[r.TableOid]; t != nil {
+			t.marks = append(t.marks, mark{name: r.TriggerName, bits: r.TypeBits, oldTable: r.OldTable, newTable: r.NewTable,
+				arguments: string(r.Arguments), function: r.FunctionName, fires: r.Fires})
+		}
+	}
+	return nil
+}
+
+// The type bits of a trigger, as the catalogue keeps them: one bit for each event; no bit for AFTER or FOR EACH STATEMENT.
+const (
+	triggerInsert   = 4
+	triggerDelete   = 8
+	triggerUpdate   = 16
+	triggerTruncate = 32
+)
+
+// canonicalMarks are the four triggers kernel.wall gives a table behind the wall, by name: after each statement that inserts,
+// updates, deletes or truncates, reading the rows it wrote as the transition table "written" (none for a truncation), running
+// kernel.unit_written with the root of the table's partition tree as its one argument.
+func canonicalMarks(root string) []mark {
+	m := func(name string, bits int32, oldTable, newTable string) mark {
+		return mark{name: name, bits: bits, oldTable: oldTable, newTable: newTable, arguments: root + "\x00", function: "kernel.unit_written", fires: true}
+	}
+	return []mark{
+		m("unit_written_delete", triggerDelete, "written", ""),
+		m("unit_written_insert", triggerInsert, "", "written"),
+		m("unit_written_truncate", triggerTruncate, "", ""),
+		m("unit_written_update", triggerUpdate, "", "written"),
+	}
 }
 
 func (c catalogue) loadColumns(ctx context.Context, q *catq.Queries) error {
@@ -258,7 +311,8 @@ func unlistedObject(o catq.ListObjectsRow, schemas []string) (Finding, bool) {
 	case o.Kind == "schema" && !slices.Contains(schemas, o.SchemaName) && o.SchemaName != "public" && o.SchemaName != "lw_guard":
 		return Finding{Rule: RuleSchemaOwner, Where: o.SchemaName, Message: "this schema belongs to no source: a source owns the one schema named after it"}, true
 	case o.Kind == "schema", o.Kind == "function" && o.SchemaName == "lw_guard", o.Kind == "function" && o.SchemaName == "kernel" && slices.Contains(kernelFunctions(), o.ObjectName),
-		o.Kind == "trigger" && o.SchemaName == "kernel" && slices.Contains(kernelTriggers(), o.ObjectName):
+		o.Kind == "trigger" && o.SchemaName == "kernel" && slices.Contains(kernelTriggers(), o.ObjectName),
+		o.Kind == "trigger" && strings.HasPrefix(o.ObjectName, "unit_written_"): // held to the four kernel.wall makes, table by table
 		return Finding{}, false
 	}
 	return Finding{Rule: RuleUnlistedObject, Where: o.SchemaName + "." + o.ObjectName, Message: fmt.Sprintf("a %s is not something a migration makes", o.Kind)}, true
@@ -271,7 +325,7 @@ func unlistedObject(o catq.ListObjectsRow, schemas []string) (Finding, bool) {
 // must be recorded is made under the mark of housekeeping, on the tables of Organizations, of operators and of people). A new one is a
 // design decision.
 func kernelFunctions() []string {
-	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_inserted", "job_counts_deleted", "job_counts_updated", "ledger_erasable", "refuse_unrecorded"}
+	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_inserted", "job_counts_deleted", "job_counts_updated", "ledger_erasable", "refuse_unrecorded", "unit_written"}
 }
 func kernelTriggers() []string {
 	return []string{"organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_bound", "job_count_changes_bound", "job_wakes_bound", "jobs_counted_on_insert", "jobs_counted_on_update", "jobs_counted_on_delete", "record_entries_erasable", "record_private_erasable", "organizations_recorded", "organization_limits_recorded", "reserved_slugs_recorded", "directory_keys_recorded", "operators_recorded", "operator_passkeys_recorded", "people_recorded", "person_passkeys_recorded", "memberships_recorded"}
@@ -434,6 +488,9 @@ func (tc *tableCheck) scope() {
 		if has {
 			tc.add(RuleGlobalTableNoReason, col, "the table is listed as global in quality/rules.json but has an Organization column: it is one or the other")
 		}
+		if len(tc.t.marks) != 0 {
+			tc.add(RuleWallMark, "", "a table outside the wall carries a trigger of the mark of a write: only kernel.wall gives them, with the wall")
+		}
 		return
 	}
 	switch {
@@ -447,6 +504,19 @@ func (tc *tableCheck) scope() {
 		tc.add(RuleRowSecurity, "", "row-level security must be ENABLED and FORCED on a table of an Organization (the owner is then bound by it too): SELECT kernel.wall('%s')", tc.t.key())
 	}
 	tc.policies()
+	tc.marks()
+}
+
+// marks compares the triggers of the mark of a write on a table behind the wall with the four kernel.wall makes, exactly: a
+// table cannot have its row-level security without them, nor them without it, and none of them can be changed or turned off.
+func (tc *tableCheck) marks() {
+	root := tc.t
+	for root.parent != 0 && tc.cat[root.parent] != nil {
+		root = tc.cat[root.parent]
+	}
+	if want := canonicalMarks(root.key()); !slices.Equal(tc.t.marks, want) {
+		tc.add(RuleWallMark, "", "a table behind the wall has exactly the four triggers of the mark of a write kernel.wall makes (%v); this one has %v", want, tc.t.marks)
+	}
 }
 
 // walledID holds a table of an Organization to the one shape the sweep and the paging rely on: a column id of type uuid, part

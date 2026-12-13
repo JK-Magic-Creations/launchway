@@ -11,8 +11,11 @@ import (
 	"strings"
 
 	pg "github.com/pganalyze/pg_query_go/v6"
+
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"gopkg.in/yaml.v3"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
 // CheckQueries reads the query files of every sqlc entry of the repository at root. Each query is one statement, and
@@ -120,10 +123,17 @@ func checkQueryFile(where, dir, body string, rules Rules, model *Model) ([]Findi
 }
 
 // queryClauseProblems reads what a query reaches besides functions: a SELECT INTO makes a table, a relation of the
-// catalogue or the information schema is the server's own business (only the data layer's bookkeeping reads them), and a
-// current_setting of a setting of the kernel's own namespace reads the binding of the Organization.
+// catalogue or the information schema is the server's own business (only the data layer's bookkeeping reads them), a table of a
+// module's query named without its schema (a common table expression of the query aside) is whatever the search path finds,
+// and a current_setting of a setting of the kernel's own namespace reads the binding of the Organization.
 func queryClauseProblems(where, dir string, stmt *pg.Node, kind string) []Finding {
 	var out []Finding
+	named := map[string]bool{}
+	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
+		if cte, ok := m.(*pg.CommonTableExpr); ok {
+			named[cte.Ctename] = true
+		}
+	})
 	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
 		switch n := m.(type) {
 		case *pg.SelectStmt:
@@ -134,14 +144,38 @@ func queryClauseProblems(where, dir string, stmt *pg.Node, kind string) []Findin
 			out = append(out, jobTableProblems(where, dir, kind, n)...)
 			if kind == "application" {
 				out = append(out, applicationRelationProblems(where, dir, n)...)
+				if n.Schemaname == "" && !named[n.Relname] && ownSchema(dir) != "." {
+					out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: "the table " + n.Relname + " is named without its schema: the search path would choose it, and a module's query names its own tables in full"})
+				}
 			}
 		case *pg.FuncCall:
-			if name, _ := callName(n); name == "current_setting" && len(n.Args) > 0 && strings.HasPrefix(strings.ToLower(n.Args[0].GetAConst().GetSval().GetSval()), "launchway.") {
-				out = append(out, Finding{Rule: RuleQueryCall, Where: where, Message: "current_setting reads the binding of the Organization: only the policy reads it"})
-			}
+			out = append(out, settingProblems(where, kind, n)...)
 		}
 	})
 	return out
+}
+
+// settingProblems refuses a call that reads or sets a setting of the kernel's namespace where it may not. current_setting of one
+// reads the binding of the Organization, which only the policy reads, or the mark of the tables a transaction wrote, which only
+// the end of a unit of work reads (its own one statement). The mark is set by the trigger kernel.wall gives a table and by nothing
+// else: no query names it to set_config, and a name given to set_config as a parameter is the tenancy part's binding only.
+func settingProblems(where, kind string, n *pg.FuncCall) []Finding {
+	name, _ := callName(n)
+	if (name != "current_setting" && name != "set_config") || len(n.Args) == 0 {
+		return nil
+	}
+	setting := strings.ToLower(n.Args[0].GetAConst().GetSval().GetSval())
+	switch {
+	case name == "current_setting" && setting == data.UnitWrittenSetting && kind == "unitcheck":
+		return nil
+	case name == "current_setting" && strings.HasPrefix(setting, "launchway."):
+		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "current_setting reads the binding of the Organization or the mark of a unit's writes: only the policy and the end of a unit read them"}}
+	case name == "set_config" && setting == data.UnitWrittenSetting:
+		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "set_config of the mark of a unit's writes: only the trigger of the wall sets it"}}
+	case name == "set_config" && setting == "" && kind != "tenancy":
+		return []Finding{{Rule: RuleQueryCall, Where: where, Message: "set_config of a setting named at run time: only the tenancy part binds an Organization that way"}}
+	}
+	return nil
 }
 
 // applicationRelationProblems refuses a table an application query may not name: the kernel's, another module's, the catalogue.

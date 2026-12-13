@@ -222,6 +222,61 @@ func (q *Queries) ListIndexes(ctx context.Context) ([]ListIndexesRow, error) {
 	return items, nil
 }
 
+const listMarks = `-- name: ListMarks :many
+SELECT g.tgrelid::bigint AS table_oid, g.tgname::text AS trigger_name, g.tgtype::integer AS type_bits,
+       coalesce(g.tgoldtable::text, '')::text AS old_table, coalesce(g.tgnewtable::text, '')::text AS new_table,
+       g.tgargs AS arguments, (n.nspname || '.' || p.proname)::text AS function_name, (g.tgenabled = 'O')::boolean AS fires
+FROM pg_catalog.pg_trigger g
+JOIN pg_catalog.pg_proc p ON p.oid = g.tgfoid
+JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+WHERE NOT g.tgisinternal
+  AND ((n.nspname = 'kernel' AND p.proname = 'unit_written') OR g.tgname LIKE 'unit\_written\_%')
+ORDER BY 1, 2
+`
+
+type ListMarksRow struct {
+	TableOid     int64
+	TriggerName  string
+	TypeBits     int32
+	OldTable     string
+	NewTable     string
+	Arguments    []byte
+	FunctionName string
+	Fires        bool
+}
+
+// Every trigger that runs the function of the mark of a write (kernel.unit_written) or carries the name of one, with what it is
+// (its type bits, its transition tables, its arguments, its function) and whether it fires, so the set of a table can be compared
+// with the four kernel.wall makes exactly.
+func (q *Queries) ListMarks(ctx context.Context) ([]ListMarksRow, error) {
+	rows, err := q.db.Query(ctx, listMarks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMarksRow{}
+	for rows.Next() {
+		var i ListMarksRow
+		if err := rows.Scan(
+			&i.TableOid,
+			&i.TriggerName,
+			&i.TypeBits,
+			&i.OldTable,
+			&i.NewTable,
+			&i.Arguments,
+			&i.FunctionName,
+			&i.Fires,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listObjects = `-- name: ListObjects :many
 SELECT 'schema'::text AS kind, n.nspname::text AS schema_name, ''::text AS object_name
 FROM pg_catalog.pg_namespace n

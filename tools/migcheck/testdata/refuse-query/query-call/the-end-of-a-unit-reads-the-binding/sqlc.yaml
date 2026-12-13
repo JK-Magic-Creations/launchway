@@ -1,0 +1,6 @@
+version: "2"
+sql:
+  - queries: kernel/work/queries
+    gen:
+      go:
+        out: kernel/work/internal/workdb

@@ -114,3 +114,17 @@ LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = d.objsu
 WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
   AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
 ORDER BY 1, 2, 3;
+
+-- name: ListMarks :many
+-- Every trigger that runs the function of the mark of a write (kernel.unit_written) or carries the name of one, with what it is
+-- (its type bits, its transition tables, its arguments, its function) and whether it fires, so the set of a table can be compared
+-- with the four kernel.wall makes exactly.
+SELECT g.tgrelid::bigint AS table_oid, g.tgname::text AS trigger_name, g.tgtype::integer AS type_bits,
+       coalesce(g.tgoldtable::text, '')::text AS old_table, coalesce(g.tgnewtable::text, '')::text AS new_table,
+       g.tgargs AS arguments, (n.nspname || '.' || p.proname)::text AS function_name, (g.tgenabled = 'O')::boolean AS fires
+FROM pg_catalog.pg_trigger g
+JOIN pg_catalog.pg_proc p ON p.oid = g.tgfoid
+JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+WHERE NOT g.tgisinternal
+  AND ((n.nspname = 'kernel' AND p.proname = 'unit_written') OR g.tgname LIKE 'unit\_written\_%')
+ORDER BY 1, 2;
