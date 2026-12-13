@@ -12,7 +12,7 @@ VALUES (@org_id, @id, @txn_at, @happened_at, @topic, 'succeeded', @actor_kind, s
 -- name: InsertPrivateAt :exec
 -- Writes the sealed side row of an entry, in the entry's month.
 INSERT INTO kernel.record_private (org_id, id, txn_at, subject_ref, fields_sealed)
-VALUES (@org_id, @id, @txn_at, sqlc.narg('subject_ref')::uuid, @sealed::bytea);
+VALUES (@org_id, @id, @txn_at, sqlc.narg('subject_ref')::uuid, @fields_sealed);
 
 -- name: InsertCellEntryAt :exec
 -- Writes an entry of the installation's trail as of a month the test chooses.

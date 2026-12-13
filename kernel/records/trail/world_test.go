@@ -20,7 +20,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/trail"
@@ -131,7 +130,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kinds := append(tenancy.TrailKinds(), operate.TrailKinds()...)
+	kinds := tenancy.TrailKinds()
 	mod, err := trail.New(trail.Config{Registry: w.reg, Opener: w.keys, Installation: cell, InstallationKinds: kinds})
 	if err != nil {
 		t.Fatal(err)

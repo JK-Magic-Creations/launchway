@@ -15,6 +15,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/organizationsfix"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
@@ -80,7 +81,11 @@ func Write(t testing.TB, appURL string, org uuid.UUID, entries []Entry, private 
 			if p.Subject != uuid.Nil {
 				subject = &p.Subject
 			}
-			if err := q.InsertPrivateAt(ctx, organizationsfix.InsertPrivateAtParams{OrgID: org, ID: p.ID, TxnAt: p.TxnAt, SubjectRef: subject, Sealed: p.Sealed}); err != nil {
+			sealed, err := crypt.ParseSealed(p.Sealed)
+			if err != nil {
+				return fmt.Errorf("the private fields: %w", err)
+			}
+			if err := q.InsertPrivateAt(ctx, organizationsfix.InsertPrivateAtParams{OrgID: org, ID: p.ID, TxnAt: p.TxnAt, SubjectRef: subject, FieldsSealed: sealed}); err != nil {
 				return fmt.Errorf("the private fields: %w", err)
 			}
 		}

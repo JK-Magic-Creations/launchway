@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 const bindOrganization = `-- name: BindOrganization :exec
@@ -106,15 +108,15 @@ func (q *Queries) InsertEntryAt(ctx context.Context, arg InsertEntryAtParams) er
 
 const insertPrivateAt = `-- name: InsertPrivateAt :exec
 INSERT INTO kernel.record_private (org_id, id, txn_at, subject_ref, fields_sealed)
-VALUES ($1, $2, $3, $4::uuid, $5::bytea)
+VALUES ($1, $2, $3, $4::uuid, $5)
 `
 
 type InsertPrivateAtParams struct {
-	OrgID      uuid.UUID
-	ID         uuid.UUID
-	TxnAt      time.Time
-	SubjectRef *uuid.UUID
-	Sealed     []byte
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	TxnAt        time.Time
+	SubjectRef   *uuid.UUID
+	FieldsSealed crypt.Sealed
 }
 
 // Writes the sealed side row of an entry, in the entry's month.
@@ -124,7 +126,7 @@ func (q *Queries) InsertPrivateAt(ctx context.Context, arg InsertPrivateAtParams
 		arg.ID,
 		arg.TxnAt,
 		arg.SubjectRef,
-		arg.Sealed,
+		arg.FieldsSealed,
 	)
 	return err
 }
