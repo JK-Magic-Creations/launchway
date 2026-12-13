@@ -307,7 +307,7 @@ describe("Setup", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("This device or key already holds a passkey here");
   });
 
-  it("stays, and says so, when the browser did not keep the session", async () => {
+  it("stays, and says so, when the browser did not keep the session, with the spent code emptied from the box", async () => {
     await signedOutPage();
     fakeAuthenticator();
     fakeServer({ ...setupOk, "GET /v1/access/me": problem(401, "unauthenticated") });
@@ -315,6 +315,7 @@ describe("Setup", () => {
     typeCode("lwc_code");
     pressRegister();
     expect((await screen.findByRole("alert")).textContent).toContain("This browser did not keep the session");
+    expect((screen.getByLabelText("Code from the host") as HTMLInputElement).value).toBe("");
   });
 
   it("explains when this browser cannot use passkeys, and offers no form", async () => {
