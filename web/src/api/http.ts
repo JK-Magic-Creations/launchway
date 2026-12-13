@@ -3,12 +3,12 @@
 // the page's own origin with its cookies, never follows a redirect and is never cached. An answer that is not the operation's
 // success is read as a problem document and thrown as an ApiError that carries its kind and the request id.
 import { type Operations, operations } from "./contract.gen.ts";
-import { type Violation, readProblem } from "./problem.ts";
+import { readProblem, type Violation } from "./problem.ts";
 
 type OperationId = keyof Operations;
 
 /** The operations answered with one JSON document (or nothing); a stream is opened another way. */
-type CallableId = {
+export type CallableId = {
   [K in OperationId]: (typeof operations)[K]["answer"] extends "stream" ? never : K;
 }[OperationId];
 
@@ -16,7 +16,7 @@ type Empty = Record<string, never>;
 type Part = "path" | "query" | "headers";
 
 /** What a call of K sends: the parameters the operation declares, and its body when it takes one. */
-type Input<K extends OperationId> = {
+export type Input<K extends OperationId> = {
   readonly [P in Part as Operations[K][P] extends Empty ? never : P]: Operations[K][P];
 } & (Operations[K]["body"] extends undefined ? Empty : { readonly body: Operations[K]["body"] });
 

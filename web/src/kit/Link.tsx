@@ -3,9 +3,14 @@ import type { MouseEvent, ReactNode } from "react";
 /** The event the shell's router listens for when a link moves to another page of the application. */
 export const navigationEvent = "launchway:navigate";
 
-/** navigate moves to a page of the application without loading the document again. */
-function navigate(to: string): void {
-  window.history.pushState(null, "", to);
+/** navigate moves to a page of the application without loading the document again. With replace, the page moved from is
+ * not kept in the history, so going back does not return to it. */
+export function navigate(to: string, replace = false): void {
+  if (replace) {
+    window.history.replaceState(null, "", to);
+  } else {
+    window.history.pushState(null, "", to);
+  }
   window.dispatchEvent(new Event(navigationEvent));
 }
 
