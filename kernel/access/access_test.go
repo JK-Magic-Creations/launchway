@@ -203,6 +203,37 @@ func TestAHostCodeHasOneSpelling(t *testing.T) {
 	}
 }
 
+// A host code is read in its own alphabet only: ASCII letters in either case, the digits 2 to 7, dashes and spaces. A character
+// that only folds to one of them, such as the Kelvin sign for k, and space that is not ASCII are refused.
+func TestAHostCodeIsReadInItsOwnAlphabetOnly(t *testing.T) {
+	const text = "lwc_kkkk-aaaa-bbbb-cccc-dddd-eeee-ee"
+	secret, ok := access.ParseCode(text)
+	if !ok {
+		t.Fatal("the code as printed is not read")
+	}
+	for name, typed := range map[string]string{
+		"in upper case":          strings.ToUpper(text),
+		"with no dashes":         strings.ReplaceAll(text, "-", ""),
+		"with spaces":            " " + strings.ReplaceAll(text, "-", " ") + "\t",
+		"with spaces and dashes": strings.ReplaceAll(text, "-", " - "),
+	} {
+		if got, ok := access.ParseCode(typed); !ok || !bytes.Equal(got, secret) {
+			t.Errorf("%s: not read as the code", name)
+		}
+	}
+	for name, typed := range map[string]string{
+		"a Kelvin sign for k":          strings.Replace(text, "k", "\u212a", 1),
+		"a no-break space at the end":  text + "\u00a0",
+		"a no-break space in the code": strings.Replace(text, "-", "\u00a0", 1),
+		"a full-width letter":          strings.Replace(text, "a", "\uff41", 1),
+		"a Kelvin sign in upper case":  strings.Replace(strings.ToUpper(text), "K", "\u212a", 1),
+	} {
+		if _, ok := access.ParseCode(typed); ok {
+			t.Errorf("%s: read as a code", name)
+		}
+	}
+}
+
 // The recovery code is the only way to a new passkey once an operator exists: it is issued for an operator with a reason, which
 // the trail keeps; its use registers a passkey, ends every session of the operator and removes the passkeys it replaces.
 func TestARecoveryCodeRegistersAPasskeyAndEndsTheOperatorsSessions(t *testing.T) {

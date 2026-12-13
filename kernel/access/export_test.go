@@ -121,3 +121,6 @@ func (s *Service) AssertFor(ctx context.Context, challenge []byte, a AssertionJS
 		return []directory.Entry{used}, nil
 	})
 }
+
+// ParseCode reads a host code as a person typed it.
+var ParseCode = parseCode

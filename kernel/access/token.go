@@ -107,9 +107,15 @@ func newCode() ([]byte, string, error) {
 }
 
 // parseCode reads a code as a person typed it: the prefix, then the groups, with the dashes and spaces they may or may not have
-// typed, in either case.
+// typed, in either case. Only the code's own alphabet is read: a character that folds to one of its letters (the Kelvin sign
+// to k) or space that is not ASCII is no code.
 func parseCode(text string) ([]byte, bool) {
-	body, ok := strings.CutPrefix(strings.ToLower(strings.TrimSpace(text)), codePrefix)
+	for i := range len(text) {
+		if !inCodeAlphabet(text[i]) {
+			return nil, false
+		}
+	}
+	body, ok := strings.CutPrefix(strings.ToLower(strings.Trim(text, " \t")), codePrefix)
 	if !ok {
 		return nil, false
 	}
@@ -119,4 +125,10 @@ func parseCode(text string) ([]byte, bool) {
 		return nil, false
 	}
 	return secret, true
+}
+
+// inCodeAlphabet says whether a byte can be in a typed host code: an ASCII letter, a digit, the underscore of the prefix, a
+// dash, a space or a tab. The decoding then refuses what is not in the code's own alphabet.
+func inCodeAlphabet(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '-' || c == ' ' || c == '\t'
 }
