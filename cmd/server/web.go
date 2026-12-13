@@ -55,14 +55,16 @@ type webPolicy struct {
 	cache   map[string]string
 }
 
-// The sources a directive of the policy may name: the page's own origin, nothing, and the keyword of require-trusted-types-for. The
-// web gate web-build refuses any other; the server refuses to start with one too, so a file edited after the gates ran cannot loosen
-// what is sent.
-func allowedSources() []string { return []string{"'self'", "'none'", "'script'"} }
-
-// requiredDirectives are the directives the policy must have.
-func requiredDirectives() []string {
-	return []string{"default-src", "script-src", "style-src", "connect-src", "frame-ancestors", "base-uri", "object-src"}
+// requiredPolicy is the content security policy the server sends, directive by directive, with its sources: every source is the
+// page's own origin or nothing. The file must hold exactly these: one that drops a directive, adds one, or names another source
+// refuses the start, so a file edited after the web gates ran cannot change what is sent. The order of the file is kept.
+func requiredPolicy() map[string][]string {
+	none, self := []string{"'none'"}, []string{"'self'"}
+	return map[string][]string{
+		"default-src": none, "script-src": self, "style-src": self, "style-src-attr": none, "img-src": self, "font-src": none,
+		"connect-src": self, "manifest-src": none, "worker-src": none, "frame-src": none, "frame-ancestors": none,
+		"form-action": none, "base-uri": none, "object-src": none, "require-trusted-types-for": {"'script'"}, "trusted-types": none,
+	}
 }
 
 // loadPolicy reads and checks the headers file.
@@ -121,30 +123,25 @@ func (p *webPolicy) validate() error {
 	return errors.Join(p.validatePolicy(), p.validateHeaders(), p.validateCache())
 }
 
-// validatePolicy refuses a policy that allows anything but the page's own origin, or lacks a directive it needs.
+// validatePolicy refuses a policy that is not exactly requiredPolicy: each directive once, with the same sources.
 func (p *webPolicy) validatePolicy() error {
-	seen := map[string]string{}
+	want := requiredPolicy()
+	seen := map[string]bool{}
 	for _, d := range p.csp {
-		if d[1] == "" || !validToken(d[0]) {
-			return fmt.Errorf("the directive %q has no sources or is not a name", d[0])
-		}
-		if _, dup := seen[d[0]]; dup {
+		if seen[d[0]] {
 			return fmt.Errorf("the directive %s is given twice", d[0])
 		}
-		seen[d[0]] = d[1]
-		for _, s := range strings.Fields(d[1]) {
-			if !slices.Contains(allowedSources(), s) || (s == "'script'") != (d[0] == "require-trusted-types-for") {
-				return fmt.Errorf("the directive %s allows %s: only 'self' and 'none' are allowed", d[0], s)
-			}
+		seen[d[0]] = true
+		sources, ok := want[d[0]]
+		if !ok {
+			return fmt.Errorf("the policy has the directive %q, which the server does not send", d[0])
+		}
+		if !slices.Equal(strings.Fields(d[1]), sources) {
+			return fmt.Errorf("the directive %s is %q, not %q", d[0], d[1], strings.Join(sources, " "))
 		}
 	}
-	for _, d := range requiredDirectives() {
-		if _, ok := seen[d]; !ok {
-			return fmt.Errorf("the policy has no %s", d)
-		}
-	}
-	if seen["default-src"] != "'none'" {
-		return errors.New("the policy's default-src is not 'none'")
+	if len(seen) != len(want) {
+		return fmt.Errorf("the policy has %d of the %d directives the server sends", len(seen), len(want))
 	}
 	return nil
 }

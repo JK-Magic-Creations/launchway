@@ -309,8 +309,14 @@ func TestAHeadersFileThatLoosensThePolicyIsRefused(t *testing.T) {
 			delete(p.Headers, "Referrer-Policy")
 			p.Headers["referrer-policy"] = "no-referrer"
 		},
-		"a page kept":        func(p *policyFile) { p.Cache["index.html"] = "public, max-age=600" },
-		"assets asked again": func(p *policyFile) { p.Cache["assets/"] = "no-cache" },
+		"no form-action":            func(p *policyFile) { delete(p.CSP, "form-action") },
+		"no trusted types":          func(p *policyFile) { delete(p.CSP, "trusted-types") },
+		"no trusted types required": func(p *policyFile) { delete(p.CSP, "require-trusted-types-for") },
+		"a none loosened to self":   func(p *policyFile) { p.CSP["frame-src"] = []string{"'self'"} },
+		"a directive added":         func(p *policyFile) { p.CSP["media-src"] = []string{"'none'"} },
+		"a source added":            func(p *policyFile) { p.CSP["img-src"] = []string{"'self'", "'none'"} },
+		"a page kept":               func(p *policyFile) { p.Cache["index.html"] = "public, max-age=600" },
+		"assets asked again":        func(p *policyFile) { p.Cache["assets/"] = "no-cache" },
 	}
 	for name, change := range cases {
 		var p policyFile
