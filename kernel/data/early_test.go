@@ -1,10 +1,11 @@
 package data_test
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -164,28 +165,60 @@ func (m *model) apply(o op) bool {
 	return m.now && m.fire()
 }
 
-// Over random transactions of writes, bookkeeping, entries that end a call, entries, checks made immediate or deferred, save
-// points and roll-backs to them, the database refuses exactly the transactions the rule refuses (model), at the same statement,
-// and commits the others.
+// Over every transaction of up to four steps, and a fixed spread of longer ones, made of writes, bookkeeping, entries that end a
+// call, entries, checks made immediate or deferred, save points and roll-backs to them, the database refuses exactly the
+// transactions the rule refuses (model), at the same statement, and commits the others.
 func TestTheCheckHoldsOverEveryOrderOfStatements(t *testing.T) {
 	pool := testlib.Database(t, probe("mark"))
 	org := uuid.New()
-	r := rand.New(rand.NewPCG(1, 2))
 	seen := map[bool]int{}
-	for range 400 {
-		ops := make([]op, 1+r.IntN(8))
-		for i := range ops {
-			ops[i] = op(r.IntN(int(opCount)))
-		}
+	try := func(ops []op) {
 		got, want := runModelled(t, pool, org, ops)
 		if got != want {
 			t.Errorf("%s: the database says %s, the rule %s", describe(ops), got, want)
 		}
 		seen[strings.HasSuffix(want, ", committed")]++
 	}
-	if seen[true] < 50 || seen[false] < 50 {
+	for n := 1; n <= 4; n++ {
+		for i := range pow(int(opCount), n) {
+			try(sequence(i, n))
+		}
+	}
+	for i := range 200 {
+		try(spread(i))
+	}
+	if seen[true] < 500 || seen[false] < 500 {
 		t.Errorf("the sequences did not try both ends enough: %d committed, %d refused", seen[true], seen[false])
 	}
+}
+
+func pow(b, n int) int {
+	p := 1
+	for range n {
+		p *= b
+	}
+	return p
+}
+
+// sequence is the i-th transaction of n steps, counting in base opCount.
+func sequence(i, n int) []op {
+	ops := make([]op, n)
+	for k := range ops {
+		ops[k] = op(i % int(opCount))
+		i /= int(opCount)
+	}
+	return ops
+}
+
+// spread is the i-th of a fixed set of transactions of five to eight steps, its steps taken from the SHA-256 of i: the same set on
+// every run.
+func spread(i int) []op {
+	sum := sha256.Sum256([]byte(strconv.Itoa(i)))
+	ops := make([]op, 5+int(sum[0])%4)
+	for k := range ops {
+		ops[k] = op(int(sum[k+1]) % int(opCount))
+	}
+	return ops
 }
 
 // runModelled runs the ops in one unit's transaction, and in the model beside it: after a refusal only a roll-back to a save point
