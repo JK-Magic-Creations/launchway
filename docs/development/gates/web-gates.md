@@ -108,7 +108,7 @@ None. The gates keep no state between runs. Their inputs are `web/`, `api/openap
 **One linter for lint and format.**
 Rejected: the common lint stack with a separate formatter.
 Why: its packages carry licenses the rules file does not list, and its accessibility plugin did not support its current release. One tool with accessibility rules built in is fewer packages and one configuration.
-Cost: rules that tool does not have are not checked; it has no rules that need the types (such as a promise left unawaited).
+Cost: rules that tool does not have are not checked; it has no rules that need the types (such as a promise that nothing awaits).
 
 **Fixtures before the check.**
 Rejected: trusting that a gate works because it passes.
