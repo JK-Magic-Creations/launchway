@@ -161,3 +161,37 @@ main:focus {
   margin: 0 auto;
   padding: var(--sp-6) var(--sp-4);
 }
+
+.side-section {
+  margin-top: var(--sp-5);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+}
+
+.side-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  padding: 0 var(--sp-3);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.side-who {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-2);
+  padding: 0 var(--sp-3);
+  color: var(--ink-2);
+}
+
+.side-error {
+  margin: var(--sp-2) 0 0;
+  padding: 0 var(--sp-3);
+  color: var(--bad-ink);
+}

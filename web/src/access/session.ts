@@ -56,6 +56,11 @@ export async function readSession(signal?: AbortSignal): Promise<Session> {
   return current;
 }
 
+/** forgetSession forgets what was known, before the application, starting, asks the server. */
+export function forgetSession(): void {
+  set({ state: "unknown" });
+}
+
 /** sessionEnded records that the server refused the session: it expired, or was ended elsewhere. */
 export function sessionEnded(): void {
   set({ state: "signed-out", why: "ended" });

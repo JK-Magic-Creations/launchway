@@ -1,5 +1,6 @@
 // For tests only: a fake of the server behind fetch. Each route ("METHOD /path") answers its replies in turn, the last one
-// again once they run out; a route with none fails the test. What was sent is recorded.
+// again once they run out; a route with none fails the call. What was sent is recorded, and a test can change what a route
+// answers from then on.
 import { vi } from "vitest";
 
 /** An answer of the fake server. */
@@ -26,10 +27,21 @@ function response(r: Reply): Response {
   return new Response(JSON.stringify(r.body), { status: r.status, headers });
 }
 
+let left = new Map<string, Reply[]>();
+
+function replies(v: Reply | readonly Reply[]): Reply[] {
+  return Array.isArray(v) ? [...v] : [v as Reply];
+}
+
+/** answerFrom changes what a route of the fake server answers from now on, as the real server's state would change. */
+export function answerFrom(route: string, reply: Reply | readonly Reply[]): void {
+  left.set(route, replies(reply));
+}
+
 /** fakeServer puts the fake in place of fetch and returns what it receives. */
 export function fakeServer(routes: Readonly<Record<string, Reply | readonly Reply[]>>): Sent[] {
   const sent: Sent[] = [];
-  const left = new Map(Object.entries(routes).map(([k, v]) => [k, Array.isArray(v) ? [...v] : [v as Reply]]));
+  left = new Map(Object.entries(routes).map(([k, v]) => [k, replies(v)]));
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
     const route = `${init.method ?? "GET"} ${url}`;
     sent.push({

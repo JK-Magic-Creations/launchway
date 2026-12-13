@@ -6,7 +6,6 @@ import { Home } from "./Home.tsx";
 import { NotFound } from "./NotFound.tsx";
 import { offered } from "./operations.ts";
 import { contractInfo } from "./server.ts";
-import { SignIn } from "./SignIn.tsx";
 
 const contract = {
   openapi: "3.1.0",
@@ -155,13 +154,6 @@ describe("the contract readers", () => {
 });
 
 describe("the other pages", () => {
-  it("SignIn says sign-in is not offered yet, with no form", () => {
-    const { container } = render(<SignIn />);
-    expect(screen.getByRole("heading", { level: 1, name: "Sign in" })).toBeTruthy();
-    expect(screen.getByText(/does not offer sign-in\./)).toBeTruthy();
-    expect(container.querySelectorAll("form, input")).toHaveLength(0);
-  });
-
   it("NotFound offers the way home", () => {
     render(<NotFound />);
     expect(screen.getByRole("link", { name: "go to Home" }).getAttribute("href")).toBe("/");

@@ -2,10 +2,10 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-li
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/http.ts";
 import { navigationEvent } from "../kit/Link.tsx";
+import { pages } from "../pages/core.ts";
 import { App } from "./App.tsx";
 import { definePages } from "./define.ts";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
-import { pages } from "../pages/core.ts";
 import { navigation, pageAt } from "./registry.ts";
 import { usePath } from "./router.ts";
 import { applyTheme, nextTheme, savedTheme } from "./theme.ts";
@@ -26,6 +26,14 @@ describe("definePages", () => {
     expect(() => definePages([{ path: "a", title: "A", component: Blank }])).toThrow("does not begin with a slash");
   });
 
+  it("refuses a page in the operator's navigation that anyone may open", () => {
+    expect(() =>
+      definePages([
+        { path: "/a", title: "A", component: Blank, nav: { label: "A", icon: "key", order: 1, section: "operator" } },
+      ]),
+    ).toThrow("the page A is in the operator's navigation and open to anyone");
+  });
+
   it("refuses an address used twice", () => {
     const page = { path: "/a", title: "A", component: Blank };
     expect(() => definePages([page, page])).toThrow("two pages have the address /a");
@@ -34,8 +42,8 @@ describe("definePages", () => {
 
 describe("the registry", () => {
   it("holds the pages, lists the navigation in its order and finds a page by address", () => {
-    expect(pages.map((p) => p.path)).toEqual(["/", "/installation", "/sign-in"]);
-    expect(navigation.map((p) => p.nav.label)).toEqual(["Home", "This installation"]);
+    expect(pages.map((p) => p.path)).toEqual(["/", "/installation", "/sign-in", "/setup", "/operator/account"]);
+    expect(navigation.map((p) => p.nav.label)).toEqual(["Home", "Your account", "This installation"]);
     expect(pageAt("/sign-in")?.title).toBe("Sign in");
     expect(pageAt("/nowhere")).toBeUndefined();
   });
@@ -165,7 +173,7 @@ describe("App", () => {
   it("moves the focus to the heading of a page reached through a link", () => {
     quietServer();
     render(<App />);
-    fireEvent.click(screen.getByRole("link", { name: "Signed out" }));
+    fireEvent.click(screen.getByRole("link", { name: "Sign in" }));
     const heading = screen.getByRole("heading", { level: 1, name: "Sign in" });
     expect(document.activeElement).toBe(heading);
     expect(document.title).toBe("Sign in · Launchway");
@@ -173,13 +181,27 @@ describe("App", () => {
 
   it("shows the failure page in place of a page that failed, and keeps the frame", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    vi.stubGlobal("fetch", () => Promise.resolve({}));
+    vi.stubGlobal("fetch", (url: string) =>
+      url === "/v1/access/me" ? Promise.resolve(new Response(null, { status: 401 })) : Promise.resolve({}),
+    );
     render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: "This page failed" })).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
   });
 
+  it("hands a failure that is not the server's answer, while reading the session, to the boundary", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubGlobal("fetch", () => Promise.resolve({}));
+    render(
+      <ErrorBoundary fallback={() => <p>caught</p>}>
+        <App />
+      </ErrorBoundary>,
+    );
+    expect(await screen.findByText("caught")).toBeTruthy();
+  });
+
   it("shows the not-found page for an unknown address", () => {
+    quietServer();
     window.history.replaceState(null, "", "/nowhere");
     render(<App />);
     expect(screen.getByRole("heading", { level: 1, name: "Page not found" })).toBeTruthy();

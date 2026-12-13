@@ -14,7 +14,7 @@ export type Registration = Schemas["RegistrationCredential"];
 export type Assertion = Schemas["AssertionCredential"];
 
 /** Why a passkey ceremony did not complete. */
-export type PasskeyFailure =
+type PasskeyFailure =
   | "unsupported"
   | "cancelled"
   | "not_allowed"

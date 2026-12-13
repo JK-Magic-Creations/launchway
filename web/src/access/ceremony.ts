@@ -1,6 +1,7 @@
 // A passkey ceremony is three steps: the server starts it and sends options, the browser's authenticator answers, the server
 // finishes it. registerWith and assertWith run those steps for any kind of account and report each step as it begins, so a page
-// can say what is happening; which operations start and finish is the caller's. The operator's ceremonies follow.
+// can say what is happening; which operations start and finish is the caller's. The operator's ceremonies follow; another kind
+// of account adds its own beside them.
 import type { Schemas } from "../api/contract.gen.ts";
 import { call } from "../api/http.ts";
 import { type Assertion, assert, type Registration, register } from "../webauthn/passkeys.ts";
@@ -12,7 +13,7 @@ export type Step = "starting" | "waiting" | "finishing";
 type Started<O, S> = { readonly options: O; readonly state: S };
 
 /** registerWith runs a registration: start, the authenticator makes a passkey, finish. */
-export async function registerWith<S>(
+async function registerWith<S>(
   start: () => Promise<Started<Schemas["CreationOptions"], S>>,
   finish: (credential: Registration, state: S) => Promise<void>,
   step: (s: Step) => void,
@@ -27,7 +28,7 @@ export async function registerWith<S>(
 }
 
 /** assertWith runs an assertion: start, the authenticator answers with a passkey, finish. */
-export async function assertWith<S>(
+async function assertWith<S>(
   start: () => Promise<Started<Schemas["RequestOptions"], S>>,
   finish: (credential: Assertion, state: S) => Promise<void>,
   step: (s: Step) => void,

@@ -13,12 +13,14 @@ export type CallableId = {
 }[OperationId];
 
 type Empty = Record<string, never>;
+/** Nothing more to send: unlike Empty, it leaves room for the parameters beside it. */
+type NoBody = Record<never, never>;
 type Part = "path" | "query" | "headers";
 
 /** What a call of K sends: the parameters the operation declares, and its body when it takes one. */
 export type Input<K extends OperationId> = {
   readonly [P in Part as Operations[K][P] extends Empty ? never : P]: Operations[K][P];
-} & (Operations[K]["body"] extends undefined ? Empty : { readonly body: Operations[K]["body"] });
+} & (Operations[K]["body"] extends undefined ? NoBody : { readonly body: Operations[K]["body"] });
 
 /** An answer: the document, and the id the server gave the request. */
 export type Answer<T> = { readonly data: T; readonly requestId: string | null };
