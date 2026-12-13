@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"errors"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -106,8 +107,9 @@ type redeemed struct {
 	operator uuid.UUID
 }
 
-// checkCode checks a typed code against the live one, in the caller's transaction, which locks it. A wrong code counts a try,
-// and the fifth voids it; it returns the entries to record and errRefused. A code that is not live, has expired, or is for the
+// checkCode checks a typed code against the live one, in the caller's transaction, which locks it. A wrong code counts a try and
+// never voids the code; a try beyond what triesAllowed allows by now is not compared. Both return the entries to record and
+// errRefused. A code that is not live, has expired, or is for the
 // first operator once an operator exists is refused with nothing to count.
 func (s *Service) checkCode(ctx context.Context, tx tenancy.Tx, typed string) (redeemed, []directory.Entry, error) {
 	q := accessdb.New(tx)
@@ -118,6 +120,10 @@ func (s *Service) checkCode(ctx context.Context, tx tenancy.Tx, typed string) (r
 	}
 	if err != nil {
 		return redeemed{}, nil, err
+	}
+	if int64(row.Attempts) >= triesAllowed(row.ExpiresAt.Add(-CodeLife), now) {
+		// The cell has compared all the tries it may by now: this one is not compared, and the code stays live.
+		return redeemed{}, []directory.Entry{{Kind: KindCodeRefused, Facts: map[string]any{"code": row.ID.String(), "attempts": int64(row.Attempts), "slowed": true}}}, errRefused
 	}
 	plain, err := s.open(ctx, tx, s.cols.code, row.ID, row.VerifierSealed)
 	if err != nil {
@@ -133,13 +139,7 @@ func (s *Service) checkCode(ctx context.Context, tx tenancy.Tx, typed string) (r
 			return redeemed{}, nil, err
 		}
 		tries := int64(row.Attempts) + 1
-		void := tries >= CodeAttempts
-		if void {
-			if err = q.VoidCode(ctx, accessdb.VoidCodeParams{ID: row.ID, Now: now}); err != nil {
-				return redeemed{}, nil, err
-			}
-		}
-		return redeemed{}, []directory.Entry{{Kind: KindCodeRefused, Facts: map[string]any{"code": row.ID.String(), "attempts": tries, "voided": void}}}, errRefused
+		return redeemed{}, []directory.Entry{{Kind: KindCodeRefused, Facts: map[string]any{"code": row.ID.String(), "attempts": tries, "slowed": false}}}, errRefused
 	}
 	if !now.Before(row.ExpiresAt) {
 		return redeemed{}, nil, errRefused
@@ -162,3 +162,12 @@ func (s *Service) checkCode(ctx context.Context, tx tenancy.Tx, typed string) (r
 
 // isRefusal says whether an error is a ceremony that failed rather than a failure of the server.
 func isRefusal(err error) bool { return errors.Is(err, errRefused) }
+
+// triesAllowed is how many tries of a code issued at issued the cell compares by now: CodeTriesBurst, and one more for every
+// CodeTryEvery since.
+func triesAllowed(issued, now time.Time) int64 {
+	if now.Before(issued) {
+		return CodeTriesBurst
+	}
+	return CodeTriesBurst + int64(now.Sub(issued)/CodeTryEvery)
+}

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -151,7 +152,7 @@ func TestAHostCodeIsUsedOnceAndVoidedByANewCodeByTimeAndByWrongTries(t *testing.
 			t.Errorf("an expired code: %d %s", got.status, got.body)
 		}
 	})
-	t.Run("wrong tries", func(t *testing.T) {
+	t.Run("wrong tries slow it and never void it", func(t *testing.T) {
 		w := newWorld(t)
 		s := w.server()
 		code, err := s.svc.IssueSetupCode(t.Context())
@@ -161,16 +162,21 @@ func TestAHostCodeIsUsedOnceAndVoidedByANewCodeByTimeAndByWrongTries(t *testing.
 		// The first character of the body carries 5 bits of the secret, so changing it changes the code.
 		first := len("lwc_")
 		wrong := code[:first] + map[bool]string{true: "b", false: "a"}[code[first] == 'a'] + code[first+1:]
-		for i := range access.CodeAttempts {
-			if got := s.do(newBrowser("192.0.2.24"), "POST", "/v1/access/setup/start", map[string]string{"code": wrong}); got.status != 401 {
+		for i := range access.CodeTriesBurst {
+			b := newBrowser(fmt.Sprintf("198.51.100.%d", i+1))
+			if got := s.do(b, "POST", "/v1/access/setup/start", map[string]string{"code": wrong}); got.status != 401 {
 				t.Fatalf("wrong try %d: %d %s", i, got.status, got.body)
 			}
 		}
 		if got := s.do(newBrowser("192.0.2.25"), "POST", "/v1/access/setup/start", map[string]string{"code": code}); got.status != 401 {
-			t.Errorf("the right code after %d wrong tries: %d %s", access.CodeAttempts, got.status, got.body)
+			t.Errorf("the right code with every try of the moment taken: %d %s", got.status, got.body)
 		}
-		if n := w.kinds()[access.KindCodeRefused]; n != access.CodeAttempts {
-			t.Errorf("wrong tries recorded: %d", n)
+		w.clk.Advance(access.CodeTryEvery)
+		if got := s.do(newBrowser("192.0.2.25"), "POST", "/v1/access/setup/start", map[string]string{"code": code}); got.status != 200 {
+			t.Errorf("the right code a moment later: %d %s", got.status, got.body)
+		}
+		if n := w.kinds()[access.KindCodeRefused]; n != access.CodeTriesBurst+1 {
+			t.Errorf("refused tries recorded: %d", n)
 		}
 	})
 }

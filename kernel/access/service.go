@@ -29,9 +29,13 @@ const (
 	SessionLife = 12 * time.Hour
 	// CeremonyLife is how long a ceremony may take from its start.
 	CeremonyLife = 5 * time.Minute
-	// CodeLife is how long a host code lives, and CodeAttempts how many wrong tries void it.
-	CodeLife     = 10 * time.Minute
-	CodeAttempts = 5
+	// CodeLife is how long a host code lives. Wrong tries never void it (only a new code, its use or its expiry does); the cell
+	// compares at most CodeTriesBurst tries, then one more for every CodeTryEvery since the code was issued, whatever servers
+	// and addresses they come from. Over a code's life that is at most 10 + 600 = 610 compared tries against 2^128 codes: a
+	// chance below 2 in 10^36 of guessing it.
+	CodeLife       = 10 * time.Minute
+	CodeTriesBurst = 10
+	CodeTryEvery   = time.Second
 	// seenEvery is how stale the time a session was last seen may be in the database: the idle time is judged on it.
 	seenEvery = time.Minute
 )

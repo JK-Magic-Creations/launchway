@@ -129,7 +129,7 @@ CREATE TABLE kernel.host_codes (
     CONSTRAINT host_codes_purpose_check CHECK (purpose IN ('first_operator', 'operator_recovery')),
     CONSTRAINT host_codes_operator_id_check CHECK ((purpose = 'operator_recovery') = (operator_id IS NOT NULL)),
     CONSTRAINT host_codes_live_check CHECK (live = 1 AND used_at IS NULL AND voided_at IS NULL OR live IS NULL),
-    CONSTRAINT host_codes_attempts_check CHECK (attempts BETWEEN 0 AND 5),
+    CONSTRAINT host_codes_attempts_check CHECK (attempts >= 0),
     CONSTRAINT host_codes_verifier_sealed_check CHECK (octet_length(verifier_sealed) >= 62 AND get_byte(verifier_sealed, 0) = 1)
 );
 

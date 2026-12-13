@@ -15,12 +15,8 @@ WHERE live = 1
 FOR UPDATE;
 
 -- name: CountAttempt :exec
--- A wrong try of the live code; the fifth voids it.
+-- A wrong try of the live code. Wrong tries never void a code: they only slow the next.
 UPDATE kernel.host_codes SET attempts = attempts + 1 WHERE id = @id AND live = 1;
-
--- name: VoidCode :exec
--- Voids a code, used up by wrong tries.
-UPDATE kernel.host_codes SET live = NULL, voided_at = @now::timestamptz WHERE id = @id AND live = 1;
 
 -- name: UseCode :execrows
 -- Uses a code: it must still be the live one and not expired.

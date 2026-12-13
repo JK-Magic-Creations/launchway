@@ -18,7 +18,7 @@ const countAttempt = `-- name: CountAttempt :exec
 UPDATE kernel.host_codes SET attempts = attempts + 1 WHERE id = $1 AND live = 1
 `
 
-// A wrong try of the live code; the fifth voids it.
+// A wrong try of the live code. Wrong tries never void a code: they only slow the next.
 func (q *Queries) CountAttempt(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, countAttempt, id)
 	return err
@@ -96,21 +96,6 @@ func (q *Queries) UseCode(ctx context.Context, arg UseCodeParams) (int64, error)
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const voidCode = `-- name: VoidCode :exec
-UPDATE kernel.host_codes SET live = NULL, voided_at = $1::timestamptz WHERE id = $2 AND live = 1
-`
-
-type VoidCodeParams struct {
-	Now time.Time
-	ID  uuid.UUID
-}
-
-// Voids a code, used up by wrong tries.
-func (q *Queries) VoidCode(ctx context.Context, arg VoidCodeParams) error {
-	_, err := q.db.Exec(ctx, voidCode, arg.Now, arg.ID)
-	return err
 }
 
 const voidLiveCodes = `-- name: VoidLiveCodes :execrows
