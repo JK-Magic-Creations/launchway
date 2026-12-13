@@ -152,20 +152,32 @@ func migrate(ctx context.Context, cfg MigrateConfig, files []Migration) (done, h
 	if err != nil {
 		return nil, nil, err
 	}
-	hold := cfg.HoldRemoving && len(rows) > 0
-	stopped := map[string]bool{}
+	pending, held = holdRemoving(pending, cfg.HoldRemoving && len(rows) > 0)
 	for _, m := range pending {
-		if hold && (stopped[m.Source] || m.Removing()) {
-			stopped[m.Source] = true
-			held = append(held, m)
-			continue
-		}
 		if err = applyMigration(ctx, conn, m, sc, cfg.retries()); err != nil {
 			return done, held, fmt.Errorf("migration %s %s: %w", m.Source, m.File(), err)
 		}
 		done = append(done, m)
 	}
 	return done, held, nil
+}
+
+// holdRemoving splits the pending migrations, when hold is set, into those to apply now and those held for the run after the
+// rollout: each removing migration and, in its source, every one that follows it.
+func holdRemoving(pending []Migration, hold bool) (now, held []Migration) {
+	if !hold {
+		return pending, nil
+	}
+	stopped := map[string]bool{}
+	for _, m := range pending {
+		if stopped[m.Source] || m.Removing() {
+			stopped[m.Source] = true
+			held = append(held, m)
+			continue
+		}
+		now = append(now, m)
+	}
+	return now, held
 }
 
 // lockMigrations takes the runner lock, asking again every so often until it is free or the context ends.

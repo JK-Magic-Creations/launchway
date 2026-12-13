@@ -483,9 +483,7 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 	fresh := fc.fresh[key]
 	switch cmd.Subtype {
 	case pg.AlterTableType_AT_ValidateConstraint:
-		if fc.contract {
-			fc.removes++
-		}
+		fc.removal()
 		fc.validate(key, cmd.Name)
 	case pg.AlterTableType_AT_AddConstraint:
 		fc.constraint(raw, key, cmd.Def.GetConstraint(), fresh)
@@ -497,9 +495,7 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 		}
 		fc.addColumn(raw, key, cmd.Def.GetColumnDef(), !fresh && fc.existing(key))
 	case pg.AlterTableType_AT_SetNotNull:
-		if fc.contract {
-			fc.removes++
-		}
+		fc.removal()
 		if !fresh && !fc.st.validated[key+"."+cmd.Name] {
 			fc.add(RuleSetNotNull, raw, "SET NOT NULL on %s.%s scans the table under a lock: first ADD CONSTRAINT ... CHECK (%s IS NOT NULL) NOT VALID, then VALIDATE CONSTRAINT in a later file, then SET NOT NULL", key, cmd.Name, cmd.Name)
 		}
@@ -511,14 +507,20 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 	case pg.AlterTableType_AT_AlterColumnType:
 		fc.add(RuleAlterType, raw, "changing the type of %s.%s rewrites the table under a lock: add a new column, fill it in batches, switch, and drop the old one in a contract file", key, cmd.Name)
 	case pg.AlterTableType_AT_DropColumn, pg.AlterTableType_AT_DropConstraint:
-		if fc.contract {
-			fc.removes++
-		} else {
+		if !fc.removal() {
 			fc.add(RuleDrop, raw, "a DROP breaks the older build that is still running during a rollout: drop it in a later file named NNNN_contract_name.sql, after no build uses it")
 		}
 	default:
 		fc.add(RuleAlterAction, raw, "this change to a table is not one a migration makes (row-level security comes from kernel.wall, partitions are made with their parent, owners, schemas, storage and triggers are not a migration's to change)")
 	}
+}
+
+// removal counts a change that removes or tightens in a removing (contract) file, and says whether the file is one.
+func (fc *fileCheck) removal() bool {
+	if fc.contract {
+		fc.removes++
+	}
+	return fc.contract
 }
 
 // addColumn reads a column added to a table.
