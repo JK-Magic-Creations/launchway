@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/url"
 	"strings"
 	"unicode/utf8"
@@ -57,6 +58,11 @@ func NewRelyingParty(origin string) (RelyingParty, error) {
 	}
 	host := u.Hostname()
 	if host == "" || strings.ToLower(host) != host || u.String() != origin {
+		return RelyingParty{}, ErrRelyingParty
+	}
+	// One spelling of the origin a browser sends: no default port, no trailing dot, and a name rather than an address (an IP
+	// address is no RP ID).
+	if u.Port() == "443" || strings.HasSuffix(host, ".") || net.ParseIP(host) != nil || strings.Contains(host, ":") {
 		return RelyingParty{}, ErrRelyingParty
 	}
 	return RelyingParty{ID: host, Origin: origin}, nil

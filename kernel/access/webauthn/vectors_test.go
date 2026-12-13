@@ -246,7 +246,8 @@ func TestARelyingPartyIsAnHTTPSOriginAndItsHost(t *testing.T) {
 	if err != nil || rp.ID != "launchway.example.com" || rp.Origin != "https://launchway.example.com:8443" {
 		t.Errorf("%+v %v", rp, err)
 	}
-	for _, bad := range []string{"", "http://example.org", "https://example.org/", "https://example.org/x", "https://user@example.org", "https://Example.org", "https://example.org?x", "https://", "example.org", "https://example.org#a"} {
+	for _, bad := range []string{"", "http://example.org", "https://example.org/", "https://example.org/x", "https://user@example.org", "https://Example.org", "https://example.org?x", "https://", "example.org", "https://example.org#a",
+		"https://example.org:443", "https://example.org.", "https://192.0.2.1", "https://[2001:db8::1]", "https://[2001:db8::1]:8443"} {
 		if _, err := NewRelyingParty(bad); !errors.Is(err, ErrRelyingParty) {
 			t.Errorf("%q: %v", bad, err)
 		}

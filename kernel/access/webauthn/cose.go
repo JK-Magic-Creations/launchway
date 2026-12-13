@@ -1,12 +1,14 @@
 package webauthn
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rsa"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"math/big"
 	"slices"
@@ -90,10 +92,44 @@ func ec2Key(v value) (PublicKey, error) {
 func okpKey(v value) (PublicKey, error) {
 	crv, ok := intAt(v, -1)
 	x, okx := bytesAt(v, -2)
-	if !ok || crv != 6 || !okx || len(x) != ed25519.PublicKeySize {
+	if !ok || crv != 6 || !okx || len(x) != ed25519.PublicKeySize || !canonicalEd25519(x) || smallOrderEd25519(x) {
 		return PublicKey{}, ErrKey
 	}
 	return PublicKey{Alg: AlgEdDSA, ed: ed25519.PublicKey(slices.Clone(x))}, nil
+}
+
+// canonicalEd25519 says whether an Ed25519 public key is the one encoding of its point: its y, the low 255 bits, is below
+// p = 2^255 - 19. The standard library's verification accepts the other encodings of the same point.
+func canonicalEd25519(k []byte) bool {
+	if k[0] < 0xed || k[31]&0x7f != 0x7f {
+		return true
+	}
+	for _, b := range k[1:31] {
+		if b != 0xff {
+			return true
+		}
+	}
+	return false
+}
+
+// smallOrderEd25519 says whether an Ed25519 public key is a point of order 1, 2, 4 or 8, with either sign bit: a key for which a
+// signature can verify for any message. The eight points have these canonical encodings (with x = 0 the sign bit is also
+// refused).
+func smallOrderEd25519(k []byte) bool {
+	y := slices.Clone(k)
+	y[31] &= 0x7f
+	for _, h := range []string{
+		"0100000000000000000000000000000000000000000000000000000000000000",
+		"ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+		"0000000000000000000000000000000000000000000000000000000000000000",
+		"c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+		"26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+	} {
+		if b, err := hex.DecodeString(h); err == nil && bytes.Equal(y, b) {
+			return true
+		}
+	}
+	return false
 }
 
 func rsaKey(v value) (PublicKey, error) {
