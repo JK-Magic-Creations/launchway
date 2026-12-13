@@ -103,3 +103,25 @@ type orderGate struct{ steps *[]string }
 
 func (g *orderGate) Enter() error { *g.steps = append(*g.steps, "enter"); return nil }
 func (g *orderGate) Leave()       { *g.steps = append(*g.steps, "leave") }
+
+// The rows of a guarded statement do not hand out the connection they came on: through it a statement would run outside the gate,
+// and after the transaction, on whatever transaction the pool gave the connection to next.
+func TestTheRowsOfAGuardedHandleHandOutNoConnection(t *testing.T) {
+	rows, err := data.Guard(connTx{}, &checkGate{}).Query(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows.Conn() != nil {
+		t.Error("the rows of a guarded statement handed out their connection")
+	}
+}
+
+// connTx is a transaction handle whose rows hand out a connection, as the driver's do.
+type connTx struct{ data.DBTX }
+
+func (connTx) Query(context.Context, string, ...any) (pgx.Rows, error) { return connRows{}, nil }
+
+// connRows are rows that hand out a connection.
+type connRows struct{ pgx.Rows }
+
+func (connRows) Conn() *pgx.Conn { return &pgx.Conn{} }

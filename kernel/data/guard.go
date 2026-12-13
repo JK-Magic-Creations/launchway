@@ -39,8 +39,18 @@ func (g *guarded) Query(ctx context.Context, sql string, args ...any) (pgx.Rows,
 	}
 	rows, err := g.tx.Query(ctx, sql, args...)
 	g.gate.Leave()
-	return rows, err
+	if rows == nil {
+		return nil, err
+	}
+	return connless{rows}, err
 }
+
+// connless are the rows of a guarded statement without the connection they came on: the driver's rows hand it out (Conn), and
+// through it a statement would run outside the gate, and after the transaction on whatever the pool gave the connection to next.
+type connless struct{ pgx.Rows }
+
+// Conn is no connection.
+func (connless) Conn() *pgx.Conn { return nil }
 
 // QueryRow sends its statement inside the gate: the driver sends it when QueryRow is called, and Scan only reads the answer.
 func (g *guarded) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
