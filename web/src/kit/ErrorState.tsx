@@ -53,7 +53,9 @@ export function ErrorState({
           ))}
         </ul>
       )}
-      {error.retryAfter === null ? null : <p>Try again in {error.retryAfter} seconds.</p>}
+      {error.retryAfter === null ? null : (
+        <p>{error.retryAfter === 1 ? "Try again in a second." : `Try again in ${error.retryAfter} seconds.`}</p>
+      )}
       {error.requestId === null ? null : (
         <p className="request-id">
           Request id: <code>{error.requestId}</code>

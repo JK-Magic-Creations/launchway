@@ -276,6 +276,11 @@ describe("ErrorState", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
+  it("says a wait of one second in words", () => {
+    render(<ErrorState error={apiError({ kind: "rate_limited", status: 429, retryAfter: 1 })} />);
+    expect(screen.getByText("Try again in a second.")).toBeTruthy();
+  });
+
   it("leaves out what the error does not have", () => {
     const { container } = render(<ErrorState error={apiError({ kind: "no_answer", status: null })} />);
     expect(container.querySelectorAll("ul, code, .detail")).toHaveLength(0);
