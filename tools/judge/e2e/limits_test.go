@@ -152,3 +152,14 @@ func TestSandboxWithinItsLimits(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 }
+
+// A command that makes more files than its limit of inodes is ended and the result names the limit, whatever memory
+// it has left: the inodes of a tmpfs are shared by everything on it, and the memory of an empty file is small.
+func TestSandboxInodeLimit(t *testing.T) {
+	res, err := realBwrap(t).Run(t.Context(), sandbox.Spec{Program: "sh", Args: []string{"-c", "cd /out && seq 1 20000 | xargs touch; exec sleep 600"},
+		Env: []string{sandboxPath}, Dir: "/", Timeout: time.Minute, Limits: sandbox.Limits{Memory: 2 << 30, Processes: 64, Inodes: 1000},
+		Mounts: []sandbox.Mount{{Source: writable(t), Target: "/out", Access: sandbox.Writable}}})
+	if err != nil || res.Breach != sandbox.BreachInodes {
+		t.Fatalf("a command that made 20000 files past a limit of 1000 inodes: %+v %v", res, err)
+	}
+}

@@ -122,3 +122,49 @@ func TestTheWaitForAnEmptyCgroup(t *testing.T) {
 		t.Fatal("a cgroup that is not there was released")
 	}
 }
+
+// The watch of inodes ends the sandbox once, when what is used on its file systems since it started is past the limit,
+// and a reading that fails counts as past it.
+func TestTheInodeWatch(t *testing.T) {
+	free := map[string]uint64{"/a": 100, "/b": 50}
+	var fail bool
+	read := func(dir string) (uint64, error) {
+		if fail {
+			return 0, errors.New("no reading")
+		}
+		return free[dir], nil
+	}
+	w, err := newInodeWatch([]string{"/a", "/b"}, 40, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kills := 0
+	over := func() error { kills++; return nil }
+	free["/a"] = 70 // 30 used
+	w.check(over)
+	if w.broke() || kills != 0 {
+		t.Fatal("ended within its limit")
+	}
+	free["/b"] = 5 // 45 used on /b
+	w.check(over)
+	w.check(over)
+	if !w.broke() || kills != 1 {
+		t.Fatalf("past the limit: broke %v, kills %d", w.broke(), kills)
+	}
+	w2, err := newInodeWatch([]string{"/a"}, 40, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fail = true
+	w2.check(over)
+	if !w2.broke() {
+		t.Fatal("a failed reading did not count as past the limit")
+	}
+	if _, err := newInodeWatch([]string{"/a"}, 40, read); !errors.Is(err, ErrNoInodes) {
+		t.Fatalf("a first reading that failed: %v", err)
+	}
+	fail = false
+	if _, err := newInodeWatch([]string{"/b"}, 40, read); !errors.Is(err, ErrNoInodes) {
+		t.Fatalf("fewer free inodes than the limit: %v", err)
+	}
+}

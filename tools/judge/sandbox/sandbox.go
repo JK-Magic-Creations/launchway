@@ -88,7 +88,7 @@ type Result struct {
 	Stderr []byte
 	// ExitCode is the command's exit status. A command that was killed has a negative code.
 	ExitCode int
-	// Breach names the limit the command went past (BreachMemory or BreachProcesses), or is "". A
+	// Breach names the limit the command went past (BreachMemory, BreachProcesses or BreachInodes), or is "". A
 	// command with a breach was ended, and failed whatever its exit status.
 	Breach string
 }
