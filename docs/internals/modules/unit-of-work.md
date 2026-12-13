@@ -63,7 +63,7 @@ stateDiagram-v2
 
 | Step | Transaction | Isolation | Lock taken | Who else can hold it | When held |
 |---|---|---|---|---|---|
-| `NewChecker` | Housekeeping, read of the catalogue | Read committed | None | None | Not applicable |
+| `NewChecker` | Housekeeping, read of the catalog | Read committed | None | None | Not applicable |
 | `Begin`, `Record` | The work's | The work's | None of its own | Not applicable | Not applicable |
 | A statement through the unit's handle | The work's | The work's | The gate's read lock, in the process | `End.Close` (the write lock) | While the statement is sent |
 | `End.Close` | None | Not applicable | The gate's write lock, in the process | The statements in flight | Until they were sent |
@@ -99,7 +99,7 @@ sequenceDiagram
 | The check at commit, per transaction | One queued trigger call, run at `COMMIT`: one read of three settings | `BenchmarkTheCheckAtCommitOnTheServer`, `BenchmarkTheCheckAtCommit` |
 | The check at commit, per row written | The trigger's condition: one read and one write of a setting | `BenchmarkTheCheckAtCommit` |
 | A read | Nothing: no trigger fires on a read | Not applicable |
-| `NewChecker` | Two reads of the catalogue at start | None |
+| `NewChecker` | Two reads of the catalog at start | None |
 
 Measured in the test gate's database (PostgreSQL 17 in a container on a 20-thread laptop shared with other work, reached over the container's forwarded port), with the benchmarks named, `-benchtime` as shown, two runs each, the load average noted where it mattered.
 

@@ -39,7 +39,7 @@ The tables list the exported identifiers of `kernel/module` (in `kernel/module/m
 | `AtCommit` | function | `AtCommit(err) error`: the database's refusal of the commit of a unit's transaction (SQLSTATE `LWU01`) as an `*UnrecordedError`; any other error as itself |
 | `Begin` | function | `Begin(ctx, Start) (context.Context, *Unit, *End, error)`: the unit of a kernel path (rule `work-mint`) |
 | `Bookkeeping` | struct | A table exempt from the end check: `Table`, `Reason` |
-| `Checker` | struct | The end check, read from the catalogue: `Tables()`, `Unit(tenancy.Options) tenancy.Options` (the options of a unit's transaction: checked at commit, with the bookkeeping) |
+| `Checker` | struct | The end check, read from the catalog: `Tables()`, `Unit(tenancy.Options) tenancy.Options` (the options of a unit's transaction: checked at commit, with the bookkeeping) |
 | `End` | struct | The kernel path's hold on a unit: `Close()`, `Check(ctx) (changed bool, err error)` |
 | `Err` | type | The error type of the part; match with `errors.Is` |
 | `ErrBadStart` | error | `Begin` without what a unit needs, in a unit's transaction, or on a transaction not bound with `Checker.Unit` |
