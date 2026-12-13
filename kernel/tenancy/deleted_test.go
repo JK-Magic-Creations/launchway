@@ -95,7 +95,9 @@ func deletionWorld(t *testing.T, withErase bool) (*admin.Cell, *records.Recorder
 	if err = reg.Declare("tenancy", entry.Spec{Kind: farewell, Explain: "An Organization said goodbye."}); err != nil {
 		t.Fatal(err)
 	}
-	rec, err := records.New(reg, entry.WithClock(cfg.Clock))
+	rec, err := records.New(t.Context(), reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
+		return admin.Housekeep(ctx, cell, fn)
+	}, entry.WithClock(cfg.Clock))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -59,16 +59,24 @@ type world struct {
 	a, b   tenancy.Scope
 }
 
+// catalogIn reads the catalogue in a read-only transaction of the scope's Organization: the catalogue is the same from any.
+func catalogIn(scope tenancy.Scope) records.Catalog {
+	return func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+		return tenancy.InOrg(ctx, scope, tenancy.Options{ReadOnly: true}, fn)
+	}
+}
+
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	cell, url := wall.NewCellAt(t, wall.SourceOf(example.Name, example.Migrations()))
 	reg := entry.NewRegistry()
 	declare(t, reg)
-	rec, err := records.New(reg, entry.WithClock(clock.NewFake(fakeStart)), entry.WithIDs(ids()))
+	a, b := wall.NewOrganization(t, cell, "ledger-a"), wall.NewOrganization(t, cell, "ledger-b")
+	rec, err := records.New(t.Context(), reg, catalogIn(a), entry.WithClock(clock.NewFake(fakeStart)), entry.WithIDs(ids()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &world{newOrg: func(t *testing.T, name string) tenancy.Scope { return wall.NewOrganization(t, cell, name) }, url: url, rec: rec, reg: reg, a: wall.NewOrganization(t, cell, "ledger-a"), b: wall.NewOrganization(t, cell, "ledger-b")}
+	return &world{newOrg: func(t *testing.T, name string) tenancy.Scope { return wall.NewOrganization(t, cell, name) }, url: url, rec: rec, reg: reg, a: a, b: b}
 }
 
 func actorCtx(ctx context.Context) context.Context {
@@ -334,13 +342,24 @@ func pagesOfTarget(t *testing.T, w *world) []uuid.UUID {
 }
 
 func TestNewRefusesNoClock(t *testing.T) {
-	if _, err := records.New(entry.NewRegistry()); !errors.Is(err, records.ErrNoClock) {
+	if _, err := records.New(t.Context(), entry.NewRegistry(), noCatalog); !errors.Is(err, records.ErrNoClock) {
 		t.Errorf("got %v", err)
 	}
 }
 
 func TestNewRefusesNoRegistry(t *testing.T) {
-	if _, err := records.New(nil, entry.WithClock(clock.NewFake(fakeStart))); !errors.Is(err, records.ErrNoRegistry) {
+	if _, err := records.New(t.Context(), nil, noCatalog, entry.WithClock(clock.NewFake(fakeStart))); !errors.Is(err, records.ErrNoRegistry) {
 		t.Errorf("got %v", err)
 	}
+}
+
+func TestNewRefusesNoCatalog(t *testing.T) {
+	if _, err := records.New(t.Context(), entry.NewRegistry(), nil, entry.WithClock(clock.NewFake(fakeStart))); !errors.Is(err, records.ErrNoCatalog) {
+		t.Errorf("got %v", err)
+	}
+}
+
+// noCatalog is a catalogue for the tests that are refused before it is read: reading it is an error.
+func noCatalog(context.Context, func(ctx context.Context, tx tenancy.Tx) error) error {
+	return errors.New("the catalogue was read")
 }

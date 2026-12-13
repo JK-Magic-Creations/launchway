@@ -8,9 +8,11 @@ package records
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -21,15 +23,26 @@ var ErrNoRegistry = errors.New("records: no registry of kinds")
 
 // Recorder is the entry.Recorder that writes the ledger of an Organization to kernel.record_entries.
 type Recorder struct {
-	maker entry.Maker
+	maker   entry.Maker
+	clock   clock.Clock
+	catalog Catalog
+	horizon atomic.Pointer[Horizon]
 }
+
+// Catalog runs fn in a transaction in which the catalogue of the database can be read: the program's wiring gives one, a door of
+// the tenancy part (admin.Housekeep, whose function has the same type). The recorder reads through it only where the months of the
+// tables that only grow end (CheckHorizon), never a row.
+type Catalog func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error
+
+// ErrNoCatalog means New was given no way to read the catalogue, so it could not check the months ahead.
+var ErrNoCatalog = errors.New("records: no catalogue to check the months ahead")
 
 // ErrNoClock means New was given no clock.
 var ErrNoClock = errors.New("records: no clock")
 
 // ErrNoPartition means the ledger has no partition for the month the transaction began in: its months ran out. It is a fault of
-// the installation, never of the caller's input (it does not match tenancy.IsRefusedValue), and the start-up check (Horizon)
-// exists so that it is seen months before it can happen.
+// the installation, never of the caller's input (it does not match tenancy.IsRefusedValue), and the check of the months ahead (New,
+// CheckHorizon) exists so that it is seen months before it can happen.
 var ErrNoPartition = errors.New("records: the ledger has no partition for this month")
 
 // ErrNotRecorded means the database refused an entry the writer had already checked: a fault of the records part or of the
@@ -39,18 +52,51 @@ var ErrNotRecorded = errors.New("records: the ledger refused the entry")
 var _ entry.Recorder = (*Recorder)(nil)
 
 // New makes a Recorder over the catalogue of kinds and freezes the catalogue: the kinds declared by then, when the program starts,
-// are the kinds that can be written, and the catalogue is read without a lock from then on. The options say the clock and the source of ids (entry.WithClock,
-// entry.WithIDs); the clock is required (ErrNoClock), because only the program's wiring may choose the real one.
-func New(reg *entry.Registry, opts ...entry.Option) (*Recorder, error) {
+// are the kinds that can be written, and the catalogue is read without a lock from then on. The options say the clock and the
+// source of ids (entry.WithClock, entry.WithIDs); the clock is required (ErrNoClock), because only the program's wiring may choose
+// the real one.
+//
+// Every server gets its Recorder here, so here is where the months ahead are checked, through catalog, at the clock's time
+// (CheckHorizon): with fewer than ReadyMonths left New returns ErrHorizon and no Recorder, so the server cannot start; with fewer
+// than WarnMonths it returns the Recorder, and Horizon says Warn. The records part has no log or metrics of its own, so the
+// program's wiring must report a warning it reads from Horizon after New, and call CheckHorizon again once a day while it runs.
+func New(ctx context.Context, reg *entry.Registry, catalog Catalog, opts ...entry.Option) (*Recorder, error) {
 	if reg == nil {
 		return nil, ErrNoRegistry
+	}
+	if catalog == nil {
+		return nil, ErrNoCatalog
 	}
 	s := entry.Resolve(append(opts, entry.WithRegistry(reg))...)
 	if s.Clock == nil {
 		return nil, ErrNoClock
 	}
+	r := &Recorder{maker: s.Maker(), clock: s.Clock, catalog: catalog}
+	if _, err := r.CheckHorizon(ctx); err != nil {
+		return nil, err
+	}
 	reg.Freeze()
-	return &Recorder{maker: s.Maker()}, nil
+	return r, nil
+}
+
+// Horizon is where the months ahead ended at the last check, by New or CheckHorizon.
+func (r *Recorder) Horizon() Horizon { return *r.horizon.Load() }
+
+// CheckHorizon checks the months ahead again, at the clock's time, through the recorder's catalogue, keeps the answer for Horizon
+// and returns it: ErrHorizon with fewer than ReadyMonths left, Warn with fewer than WarnMonths. The program's wiring calls it once
+// a day while the server runs and reports a warning or a refusal.
+func (r *Recorder) CheckHorizon(ctx context.Context) (Horizon, error) {
+	var h Horizon
+	var herr error
+	err := r.catalog(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		h, herr = CheckHorizon(ctx, tx, r.clock.Now())
+		return nil
+	})
+	if err != nil {
+		return Horizon{}, err
+	}
+	r.horizon.Store(&h)
+	return h, herr
 }
 
 // Record writes the entry in tx, which must be the transaction of the scope's Organization. The actor and the call come from the

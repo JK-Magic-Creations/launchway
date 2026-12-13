@@ -26,7 +26,9 @@ func TestAMonthWithNoPartitionIsTheServersFaultNotBadInput(t *testing.T) {
 	scope := wall.NewOrganization(t, cell, "no-months")
 	reg := entry.NewRegistry()
 	declare(t, reg)
-	rec, err := records.New(reg, entry.WithClock(clock.NewFake(fakeStart)))
+	// The recorder was made while the months ran ahead (on a healthy database); they ran out after.
+	healthy := wall.NewOrganization(t, wall.NewCell(t), "months-ahead")
+	rec, err := records.New(t.Context(), reg, catalogIn(healthy), entry.WithClock(clock.NewFake(fakeStart)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +70,7 @@ func BenchmarkRecord(b *testing.B) {
 	scope := wall.NewOrganization(b, cell, "bench")
 	reg := entry.NewRegistry()
 	declare(b, reg)
-	rec, err := records.New(reg, entry.WithClock(clock.NewFake(fakeStart)))
+	rec, err := records.New(b.Context(), reg, catalogIn(scope), entry.WithClock(clock.NewFake(fakeStart)))
 	if err != nil {
 		b.Fatal(err)
 	}

@@ -36,7 +36,7 @@ A part that changes an Organization's data must leave an entry in the same trans
 | REC-13 | Only the part that authenticated the caller puts the actor and the call in the context; a job's handler runs as the system, by way of its job. | Rule `actor-context`; the jobs server stamps the context before a handler runs. | `TestAJobsEntryIsTheSystemsByWayOfTheJob`, `TestTheRecordOfALongJobIsTheSystemsByWayOfTheJob` |
 | REC-14 | A kind is a constant, never text made at run time, outside the records part. | Rule `records-kinds`. | `TestDataBansRefuseViolationsAndPassCompliantCode` |
 | REC-15 | A row whose month has no partition is the server's fault: it never reads as a refused value. | `records.ErrNoPartition`, `admin.ErrTrailHasNoMonth`, `tenancy.IsNoPartition`. | `TestAMonthWithNoPartitionIsTheServersFaultNotBadInput`, `TestATrailWithNoMonthIsTheServersFaultNotBadInput` |
-| REC-16 | The server is not ready with fewer than three months of partitions ahead, and warns with fewer than six. | `records.CheckHorizon`. | `TestTheServerIsNotReadyWhenTheMonthsAheadRunShort`, `TestATableWithNoMonthIsNotReady` |
+| REC-16 | The server is not ready with fewer than three months of partitions ahead, and warns with fewer than six. | `records.New` runs `CheckHorizon` and returns no Recorder under three months. | `TestNewChecksTheMonthsAheadBeforeItHandsOutARecorder`, `TestTheServerIsNotReadyWhenTheMonthsAheadRunShort`, `TestATableWithNoMonthIsNotReady` |
 | REC-17 | Canonical JSON refuses what it would otherwise change: a repeated key, a lone surrogate, invalid UTF-8 and an integer beyond 2^53. | `canon.FromJSON`. | `TestFromJSONRefusesWhatItWouldOtherwiseChange` |
 | REC-18 | A deleted Organization holds no row, its ledger included. | The sweep deletes the ledger last, on the erase login. | `TestADeletedOrganizationHoldsNoRow` |
 
@@ -63,7 +63,7 @@ The dependency edges are: `kernel/records` imports `entry`, `canon`, `recordsdb`
 5. `recordsdb.InsertEntry` inserts the row in one statement. The database sets `txn_at` and chooses the partition; when no partition takes the month, the error is `ErrNoPartition`.
 6. `EndCall(changed)` does nothing when `changed` is false, and otherwise records one `api.call` entry whose target is the Organization.
 7. Global work for no Organization calls `CellRecorder.RecordCell` in its transaction; `Cell.Trail` reads the entries in id order. Repeated bookkeeping (heartbeats, turns, schedule firing, singleton holds, the catalog read) goes through `admin.Housekeep` and records nothing.
-8. At start-up, and on its periodic check, the server calls `CheckHorizon` with its clock: fewer than six months of partitions ahead sets `Horizon.Warn`; fewer than three is `ErrHorizon` and the server is not ready.
+8. `records.New`, which every server calls to get its Recorder, checks the months ahead with its clock: fewer than three is `ErrHorizon` and no Recorder, so the server cannot start; fewer than six sets `Horizon.Warn` on the Recorder it returns. The records part has no log or metrics surface, and the kernel has no place for a cell-wide daily check yet, so the server's wiring (`cmd/server`, a placeholder today) must report the warning it reads from `Recorder.Horizon` and call `Recorder.CheckHorizon` once a day.
 9. The sweep of an Organization that is being deleted deletes its rows from the ledger last, on the erase login (`Config.ErasePool`); the cell's trail keeps the entry that ends the deletion.
 
 ## Data model

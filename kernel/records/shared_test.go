@@ -193,7 +193,7 @@ func TestTheMemoryRecorderBehavesLikeTheRealOneForTheSameScript(t *testing.T) {
 				scope := w.newOrg(t, fmt.Sprintf("shared-%d-%d", i, j))
 				var d recorderUnderTest
 				if j == 0 {
-					r, err := records.New(w.reg, entry.WithClock(clock.NewFake(fakeStart)), entry.WithIDs(ids()))
+					r, err := records.New(t.Context(), w.reg, catalogIn(w.a), entry.WithClock(clock.NewFake(fakeStart)), entry.WithIDs(ids()))
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -240,7 +240,7 @@ func TestFactsReadBackFromJSONBCanonicalizeToTheBytesThatWereHashed(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := records.New(reg, entry.WithClock(clock.NewFake(fakeStart)), entry.WithIDs(ids()))
+	r, err := records.New(t.Context(), reg, catalogIn(w.a), entry.WithClock(clock.NewFake(fakeStart)), entry.WithIDs(ids()))
 	if err != nil {
 		t.Fatal(err)
 	}

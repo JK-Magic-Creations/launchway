@@ -7,6 +7,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 const jobDone entry.Kind = "jobs.test.done"
@@ -20,7 +21,9 @@ func TestAJobsEntryIsTheSystemsByWayOfTheJob(t *testing.T) {
 	}
 	var recordErr error
 	w := newWorld(t, func(w *world) {
-		rec, err := records.New(reg, entry.WithClock(w.clock))
+		rec, err := records.New(t.Context(), reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
+			return admin.Housekeep(ctx, w.cell, fn)
+		}, entry.WithClock(w.clock))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +62,9 @@ func TestTheRecordOfALongJobIsTheSystemsByWayOfTheJob(t *testing.T) {
 	}
 	var recordErr error
 	w := newWorld(t, func(w *world) {
-		rec, err := records.New(reg, entry.WithClock(w.clock))
+		rec, err := records.New(t.Context(), reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
+			return admin.Housekeep(ctx, w.cell, fn)
+		}, entry.WithClock(w.clock))
 		if err != nil {
 			t.Fatal(err)
 		}

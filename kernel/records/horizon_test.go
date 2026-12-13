@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -77,3 +79,44 @@ func TestTheMigrationsMakeMonthsAtLeastAYearAhead(t *testing.T) {
 		t.Errorf("the months of %s end at %v, less than a year from today: add the next months", h.Table, h.End)
 	}
 }
+
+// Every server gets its Recorder from New, which checks the months ahead at the clock's time: fewer than three months left and
+// there is no Recorder (the server cannot start); fewer than six and there is one, which says Warn; more and it is quiet. A later
+// check, once a day while running, sees the clock move on.
+func TestNewChecksTheMonthsAheadBeforeItHandsOutARecorder(t *testing.T) {
+	cell := wall.NewCell(t)
+	scope := wall.NewOrganization(t, cell, "new-horizon")
+	end := time.Date(2028, 12, 1, 0, 0, 0, 0, time.UTC)
+	newAt := func(now time.Time) (*records.Recorder, *clock.Fake, error) {
+		reg := entry.NewRegistry()
+		c := clock.NewFake(now)
+		rec, err := records.New(t.Context(), reg, catalogIn(scope), entry.WithClock(c))
+		return rec, c, err
+	}
+	if rec, _, err := newAt(end.AddDate(0, -3, 0).Add(time.Second)); !errors.Is(err, records.ErrHorizon) || rec != nil {
+		t.Errorf("under three months ahead: %v, %v", rec, err)
+	}
+	rec, _, err := newAt(end.AddDate(0, -6, 0).Add(time.Second))
+	if err != nil || !rec.Horizon().Warn || !rec.Horizon().End.Equal(end) {
+		t.Fatalf("under six months ahead: %+v, %v", rec, err)
+	}
+	rec, c, err := newAt(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC))
+	if err != nil || rec.Horizon().Warn {
+		t.Fatalf("two years ahead: %+v, %v", rec, err)
+	}
+	c.Set(end.AddDate(0, -5, 0))
+	if h, cerr := rec.CheckHorizon(t.Context()); cerr != nil || !h.Warn || !rec.Horizon().Warn {
+		t.Errorf("the daily check five months before the end: %+v, %v", h, cerr)
+	}
+	c.Set(end.AddDate(0, -2, 0))
+	if _, cerr := rec.CheckHorizon(t.Context()); !errors.Is(cerr, records.ErrHorizon) {
+		t.Errorf("the daily check two months before the end: %v", cerr)
+	}
+	failing := func(context.Context, func(ctx context.Context, tx tenancy.Tx) error) error { return errBroken }
+	if _, err = records.New(t.Context(), entry.NewRegistry(), failing, entry.WithClock(clock.NewFake(end))); !errors.Is(err, errBroken) {
+		t.Errorf("a catalogue that cannot be read: %v", err)
+	}
+}
+
+// errBroken is the error of a catalogue that cannot be read.
+var errBroken = errors.New("the catalogue cannot be read")
