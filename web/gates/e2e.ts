@@ -217,6 +217,7 @@ function examples(): {
   readonly session: string;
   readonly organization: string;
   readonly invitation: string;
+  readonly actor: string;
 } {
   const c = parse(readFileSync(contractPath, "utf8")) as Record<string, unknown>;
   const at = (v: unknown, ...keys: (string | number)[]): unknown =>
@@ -235,6 +236,7 @@ function examples(): {
   const passkey = at(ok("/v1/access/passkeys", "get"), "passkeys", 0, "id");
   const sessions = at(ok("/v1/access/sessions", "get"), "sessions");
   const organization = at(ok("/v1/operator/organizations", "get"), "items", 0, "id");
+  const actor = at(ok("/v1/organizations/{organization}/audit-trail", "get"), "items", 0, "actor", "ref");
   const link = at(
     c,
     "paths",
@@ -262,13 +264,14 @@ function examples(): {
     typeof passkey !== "string" ||
     typeof other !== "string" ||
     typeof organization !== "string" ||
-    invitation === undefined
+    invitation === undefined ||
+    typeof actor !== "string"
   ) {
     throw new Error(
-      "the contract's examples no longer hold a relying party, a user, an allowed passkey, a passkey, another session, an Organization and an invitation",
+      "the contract's examples no longer hold a relying party, a user, an allowed passkey, a passkey, another session, an Organization, an invitation and an actor in the trail",
     );
   }
-  return { rpId, allowed, user, passkey, session: other, organization, invitation };
+  return { rpId, allowed, user, passkey, session: other, organization, invitation, actor };
 }
 
 type Held = { readonly holds: boolean; readonly verifies: boolean };
@@ -652,6 +655,7 @@ function flows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
     ...refusals(),
     ...organizationFlows(origin, ex),
     ...personFlows(origin, ex),
+    ...trailFlows(origin, ex),
   ];
 }
 
@@ -775,6 +779,82 @@ function organizationFlows(origin: string, ex: ReturnType<typeof examples>): Flo
         await page.getByLabel("Type acme to confirm").fill("acme");
         await press(page, "Delete the Organization");
         await sees(page.getByRole("alert").filter({ hasText: "The deletion was refused" }), "why", out);
+      },
+    },
+  ];
+}
+
+// trailFlows walk the two trails: a search by one filter, an entry opened, an older page, and each state a search can end in.
+function trailFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
+  const trail = "/audit-trail?limit=50";
+  const refusedSearch = (name: string, answer: string, words: string, width?: number): Flow => ({
+    name,
+    start: "/o/acme/trail",
+    scenario: { listAuditTrail: answer },
+    expected: [trail],
+    ...(width === undefined ? {} : { width }),
+    run: async (page, _, out) => {
+      await sees(page.getByRole("alert").filter({ hasText: words }), `"${words}"`, out);
+      await sees(page.getByRole("button", { name: "Search" }), "the search, to narrow it", out);
+    },
+  });
+  return [
+    {
+      name: "searching the trail by actor, opening an entry, reading older ones, then a search not ready",
+      start: "/o/acme/trail",
+      scenario: {
+        listAuditTrail: [
+          { example: "default" },
+          { example: "default" },
+          { example: "older" },
+          "trail_search_not_ready",
+        ],
+      },
+      expected: ["/audit-trail?kind=api.denied_count&limit=50"],
+      run: async (page, _, out) => {
+        await sees(page.getByText(/may still be arriving/), "what may still arrive", out);
+        await page.getByRole("textbox", { name: "Actor" }).fill(ex.actor);
+        if (!(await page.getByRole("combobox", { name: "Kind" }).isDisabled())) {
+          out.push("leaves the kind on while the actor is typed");
+        }
+        await press(page, "Search");
+        await arrives(page, origin, `/o/acme/trail?actor=${ex.actor}`, out);
+        const sealed = page.getByRole("listitem").filter({ hasText: "api.call" });
+        await sealed.getByText("Details").first().click();
+        await sees(sealed.getByText("Sealed"), "the private fields as sealed", out);
+        await press(page, "Show older");
+        await sees(page.getByText("3 shown: the whole list."), "the older page", out);
+        await press(page, "Clear the filter");
+        await page.getByRole("combobox", { name: "Kind" }).selectOption("api.denied_count");
+        await press(page, "Search");
+        await arrives(page, origin, "/o/acme/trail?kind=api.denied_count", out);
+        await sees(page.getByRole("alert").filter({ hasText: "This search is not ready yet" }), "why", out);
+      },
+    },
+    refusedSearch("a search whose index is lost", "trail_index_unavailable", "This search cannot be served now"),
+    refusedSearch("a search that took too long, on a narrow screen", "timeout", "Narrow the window", 360),
+    refusedSearch("a trail not open to the person", "not_found", "The trail of this Organization is not open to you"),
+    {
+      name: "a search no entry matches",
+      start: "/o/acme/trail?window=1h",
+      scenario: { listAuditTrail: { example: "empty" } },
+      run: async (page, _, out) => {
+        await sees(page.getByText("No entry matches this search"), "that none matches", out);
+      },
+    },
+    {
+      name: "reading older entries of the installation's trail",
+      start: "/operator/trail",
+      scenario: { listInstallationTrail: [{ example: "default" }, { example: "older" }] },
+      run: async (page, _, out) => {
+        await press(page, "Show older");
+        await sees(page.getByText("2 shown: the whole list."), "the older page", out);
+        await page.getByText("Details").first().click();
+        await sees(
+          page.getByRole("link", { name: "Only the entries about this Organization" }),
+          "the narrower search",
+          out,
+        );
       },
     },
   ];
