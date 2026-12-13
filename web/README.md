@@ -8,5 +8,5 @@ own installation through a client generated from `api/openapi.yaml`.
 - `gates/` the programs of the web gates and their fixtures. They are never built into the application.
 - `security-headers.json` the content security policy and the other headers the server must send with the application.
 
-Run a gate with `make web-format` (and the others: see `docs/development/make-targets.md`). The packages are installed into
-`bin/web` from the lock file, with no install scripts. How to add a page: `docs/development/add-a-web-page.md`.
+Run a gate with `make web-format` (and the others: see `docs/development/make-targets.md`). `make tools` installs the pinned Node.js and
+the locked packages into `bin/tools/web`, with no install scripts. How to add a page: `docs/development/add-a-web-page.md`.

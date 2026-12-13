@@ -4,10 +4,10 @@
 //  - The lock file agrees with package.json, and every package in it comes from the public registry at an https address with a
 //    sha512 integrity hash: no link, no Git or file source. npm checks the hash on every install, and no install runs a script.
 //  - Every package, for development or not, carries a license that quality/rules.json lists (the list the Go gate uses).
-//  - npm audit finds no advisory of any severity for any package. It asks the registry, so it needs the network.
+// It needs no network. The advisories are web-audit's.
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fixture, gate, rulesPath, run, webRoot } from "./lib.ts";
+import { fixture, gate, rulesPath, webRoot } from "./lib.ts";
 
 type Manifest = Record<string, unknown> & {
   dependencies?: Record<string, string>;
@@ -98,25 +98,15 @@ function entryFindings(key: string, p: LockEntry): string[] {
   return out;
 }
 
-function auditFindings(dir: string): string[] {
-  const r = run("npm", ["audit", "--package-lock-only", "--audit-level=low", "--no-fund"], dir);
-  return r.status === 0 ? [] : [`npm audit (exit ${r.status}):\n${r.out.trim()}`];
-}
-
 function findings(dir: string): string[] {
   const m = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as Manifest;
   const lock = JSON.parse(readFileSync(path.join(dir, "package-lock.json"), "utf8")) as Lock;
-  return [...manifestFindings(m), ...lockFindings(m, lock), ...auditFindings(dir)];
+  return [...manifestFindings(m), ...lockFindings(m, lock)];
 }
 
 await gate(
   "web-dependencies",
   [
-    {
-      name: "a package with a known advisory",
-      findings: () => findings(fixture("dependencies/vulnerable")),
-      want: /npm audit/,
-    },
     {
       name: "a license the rules do not list",
       findings: () => findings(fixture("dependencies/license")),
