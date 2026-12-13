@@ -53,14 +53,15 @@ func Begin(ctx context.Context, s Start) (context.Context, *Unit, *End, error) {
 func begin(ctx context.Context, s Start) (context.Context, *Unit, *End, error) {
 	actor, _ := entry.ActorFrom(ctx)
 	call, _ := entry.CallFrom(ctx)
-	tally := entry.NewTally(s.Recorder, s.Tx, s.Scope.Organization().ID())
 	u := &Unit{
-		scope: s.Scope, raw: s.Tx, rec: s.Recorder, tally: tally, clock: s.Clock, actor: actor, call: call,
+		scope: s.Scope, raw: s.Tx, rec: s.Recorder, clock: s.Clock, actor: actor, call: call,
 		module: s.Module, readOnly: s.ReadOnly,
 	}
 	u.gate.done = ctx.Done()
 	u.gate.open.Store(true)
 	u.tx = tenancy.Guarded(s.Tx, &u.gate)
+	tally := entry.NewTally(s.Recorder, s.Tx, u.tx, s.Scope.Organization().ID())
+	u.tally = tally
 	return entry.WithTally(ctx, tally), u, &End{u: u, checker: s.Checker, readOnly: s.ReadOnly}, nil
 }
 

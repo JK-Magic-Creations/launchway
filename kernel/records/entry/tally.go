@@ -20,22 +20,26 @@ import (
 // another Recorder wrote, one written in another transaction (a context kept from an earlier unit on the same connection), or one
 // of another Organization leaves the unit to the full check.
 type Tally struct {
-	rec   Recorder
-	tx    tenancy.Tx
-	org   uuid.UUID
-	wrote atomic.Bool
+	rec    Recorder
+	tx     tenancy.Tx
+	handle tenancy.Tx
+	org    uuid.UUID
+	wrote  atomic.Bool
 }
 
-// NewTally makes the tally of the entries rec writes in the transaction tx for the Organization org.
-func NewTally(rec Recorder, tx tenancy.Tx, org uuid.UUID) *Tally {
-	return &Tally{rec: rec, tx: tx, org: org}
+// NewTally makes the tally of the entries rec writes for the Organization org in the transaction tx, straight or through the
+// unit's guarded handle on it (the form a kernel part is given).
+func NewTally(rec Recorder, tx, handle tenancy.Tx, org uuid.UUID) *Tally {
+	return &Tally{rec: rec, tx: tx, handle: handle, org: org}
 }
 
 // Wrote says whether an entry other than the call's own was written in the transaction.
 func (t *Tally) Wrote() bool { return t != nil && t.wrote.Load() }
 
 // Of says whether the tally is that of the transaction tx: a path asks it before it begins a second unit in a transaction.
-func (t *Tally) Of(tx tenancy.Tx) bool { return t != nil && tx != nil && same(t.tx, tx) }
+func (t *Tally) Of(tx tenancy.Tx) bool {
+	return t != nil && tx != nil && (same(t.tx, tx) || same(t.handle, tx))
+}
 
 type tallyKey struct{}
 
@@ -58,7 +62,7 @@ func TallyFrom(ctx context.Context) *Tally {
 // a context with no tally, or an entry of another Recorder, transaction or Organization than the tally's.
 func Tallied(ctx context.Context, rec Recorder, tx tenancy.Tx, org uuid.UUID, k Kind) {
 	t := TallyFrom(ctx)
-	if t == nil || k == CallKind || tx == nil || org != t.org || !same(t.tx, tx) || !same(t.rec, rec) {
+	if t == nil || k == CallKind || tx == nil || org != t.org || !t.Of(tx) || !same(t.rec, rec) {
 		return
 	}
 	t.wrote.Store(true)
