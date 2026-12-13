@@ -11,6 +11,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/trail"
 )
 
 // hostArgs are the flags of the host's code commands on a setup: the database, the keyring and the origin.
@@ -239,4 +240,35 @@ func TestTheHostsCommandsRefuseAnIncompleteConfiguration(t *testing.T) {
 			t.Errorf("%s: exit %d, printed %d bytes", name, code, out.Len())
 		}
 	}
+}
+
+// An operator signed in with a passkey reads the installation's trail on the real server, and the read is in it, in the
+// operator's name; without a session nobody reads it.
+func TestASignedInOperatorReadsTheInstallationsTrailAndTheReadIsInIt(t *testing.T) {
+	s := newSetup(t)
+	r := startOn(t, s, wiring{})
+	cookies := map[string]string{}
+	if status, body := r.browse(cookies, "GET", "/v1/installation/trail", nil); status != 401 {
+		t.Fatalf("the trail without a session: %d %s", status, body)
+	}
+	r.registerWith(cookies, hostCodeOf(t, s))
+	var me access.Me
+	if status, body := r.browse(cookies, "GET", "/v1/access/me", nil); status != 200 || json.Unmarshal(body, &me) != nil {
+		t.Fatalf("who am I: %d %s", status, body)
+	}
+	if status, body := r.browse(cookies, "GET", "/v1/installation/trail", nil); status != 200 {
+		t.Fatalf("the first read: %d %s", status, body)
+	}
+	// The server's clock is a fake one and the database stamps the entries with its own time, so the window is left open ahead.
+	status, body := r.browse(cookies, "GET", "/v1/installation/trail?kind=trail.read&until=2100-01-01T00:00:00Z", nil)
+	var page trail.InstallationPage
+	if err := json.Unmarshal(body, &page); status != 200 || err != nil || len(page.Items) == 0 {
+		t.Fatalf("the second read: %d %s", status, body)
+	}
+	first := page.Items[len(page.Items)-1]
+	if first.Kind != "trail.read" || first.Actor.Kind != "operator" || first.Actor.Ref == nil || *first.Actor.Ref != me.Operator {
+		t.Errorf("the first read is in the trail as %+v", first)
+	}
+	r.stop()
+	<-r.done
 }

@@ -475,7 +475,7 @@ func (m Module) installationKinds(_ context.Context, call *api.Call, _ api.None)
 // operatorOnly refuses a caller that is not an operator, whatever the Authorizer said: the installation's trail is an operator's
 // alone. The reads themselves are refused by the tenancy part too (tenancy.ErrNotOperator).
 func operatorOnly(call *api.Call) error {
-	if call.Principal.Kind != entry.ActorOperator {
+	if !call.Principal.Operator() {
 		return api.NewError("forbidden", "Only an operator of the installation may read its trail.")
 	}
 	return nil
