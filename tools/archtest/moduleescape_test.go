@@ -118,7 +118,8 @@ var escapeFixtures = []dataFixture{
 var apiFixture = map[string]string{
 	"kernel/api/a.go": "package api\n\ntype Call struct{}\n\ntype Registry struct{}\n\n" +
 		"func CallPlatform(c *Call) error { return nil }\n\nfunc RegistryFor(r *Registry, module string) *Registry { return r }\n\n" +
-		"func Adopt(r, from *Registry) error { return nil }\n\nfunc Owners(r *Registry) map[string]string { return nil }\n",
+		"func Adopt(r, from *Registry) error { return nil }\n\nfunc Owners(r *Registry) map[string]string { return nil }\n\n" +
+		"type OrgCall struct{}\n\ntype PartCall struct{ *OrgCall }\n\nfunc HandlePart(r *Registry, id string, fn func(*PartCall) error) error { return nil }\n",
 }
 
 var kernelOnlyFixtures = []dataFixture{
@@ -126,5 +127,9 @@ var kernelOnlyFixtures = []dataFixture{
 	tf("a module binds as another module", "modules/m/a.go", body("_ = api.RegistryFor(nil, \"other\")", "example.test/fx/kernel/api"), "registry-kernel", apiFixture),
 	tf("a module adopts another registry", "modules/m/a.go", body("_ = api.Adopt(nil, nil)", "example.test/fx/kernel/api"), "registry-kernel", apiFixture),
 	tf("a module lists the owners of the operations", "modules/m/a.go", body("_ = api.Owners(nil)", "example.test/fx/kernel/api"), "registry-kernel", apiFixture),
+	tf("a module's handler takes the kernel parts' form of a call", "modules/m/a.go", body("var _ func(*api.PartCall) error", "example.test/fx/kernel/api"), "part-call", apiFixture),
+	tf("a module binds with the kernel parts' form", "modules/m/a.go", body("_ = api.HandlePart(nil, \"m.x\", nil)", "example.test/fx/kernel/api"), "part-call", apiFixture),
+	tf("a kernel part outside the composition takes the kernel parts' form", "kernel/blob/a.go", body("var _ func(*api.PartCall) error", "example.test/fx/kernel/api"), "part-call", apiFixture),
+	tf("the identity part binds with the kernel parts' form", "kernel/access/a.go", body("_ = api.HandlePart(nil, \"access.x\", nil)", "example.test/fx/kernel/api"), "", apiFixture),
 	tf("the module part binds a module's registry", "kernel/module/a.go", body("_ = api.RegistryFor(nil, \"m\")", "example.test/fx/kernel/api"), "", apiFixture),
 }

@@ -365,3 +365,22 @@ func (w *walledWorld) trailKinds() []string {
 	}
 	return out
 }
+
+// A kernel part's operation (bound with HandlePart, given the transaction and the Scope) is held like a module's: a change it does
+// not record does not commit, and the caller is told the server failed.
+func TestAKernelPartsChangeThatRecordsNothingIsNotCommitted(t *testing.T) {
+	w := newWalledWorld(t, func(_ *world, cfg *api.Config) {
+		for i, m := range cfg.Modules {
+			if _, ok := m.(widgetsModule); ok {
+				cfg.Modules[i] = widgetsModule{asPart: true}
+			}
+		}
+	})
+	got := w.do("PUT", acmeWidgets+"/"+w.acmeIDs[0], "alice", `{"name":"unrecorded"}`)
+	if got.status != 500 || got.code(t) != "internal_error" {
+		t.Errorf("a kernel part's change that recorded nothing: %d %s", got.status, got.body)
+	}
+	if names := strings.Join(w.names(acmeWidgets, "alice"), ","); names != "acme-one,acme-two" {
+		t.Errorf("the change was committed without an entry: %s", names)
+	}
+}

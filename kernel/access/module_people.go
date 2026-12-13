@@ -70,8 +70,8 @@ func (s *Service) registerPeople(r *api.Registry) error {
 		api.Handle(r, "startMemberPasskey", s.startMemberPasskey),
 		api.Handle(r, "finishMemberPasskey", s.finishMemberPasskey),
 		api.Handle(r, "removeMemberPasskey", s.removeMemberPasskey),
-		api.HandleOrg(r, "listMembers", s.listMembers),
-		api.HandleOrg(r, "changeMemberRole", s.changeMemberRole),
+		api.HandlePart(r, "listMembers", s.listMembers),
+		api.HandlePart(r, "changeMemberRole", s.changeMemberRole),
 	)
 }
 
@@ -303,7 +303,7 @@ func (s *Service) removeMemberPasskey(ctx context.Context, call *api.Call, _ api
 	return api.None{}, nil
 }
 
-func (*Service) listMembers(ctx context.Context, call *api.OrgCall, _ api.None) (MemberPage, error) {
+func (*Service) listMembers(ctx context.Context, call *api.PartCall, _ api.None) (MemberPage, error) {
 	page, err := call.Page()
 	if err != nil {
 		return MemberPage{}, err
@@ -329,7 +329,7 @@ func (*Service) listMembers(ctx context.Context, call *api.OrgCall, _ api.None) 
 	return out, nil
 }
 
-func (s *Service) changeMemberRole(ctx context.Context, call *api.OrgCall, in RoleChange) (api.None, error) {
+func (s *Service) changeMemberRole(ctx context.Context, call *api.PartCall, in RoleChange) (api.None, error) {
 	id, err := uuid.Parse(call.Path("member"))
 	if err != nil {
 		return api.None{}, answer(ErrNotFound)

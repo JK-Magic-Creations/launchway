@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -105,6 +106,19 @@ type OrgCall struct {
 	*Call
 	// Unit is the unit of work of the call.
 	Unit *work.Unit
+	// scope is the Organization of the call, which only the kernel parts' form of the call (PartCall) hands out.
+	scope tenancy.Scope
+}
+
+// PartCall is what the handler of a kernel part's operation inside an Organization is given (HandlePart): the call and its unit,
+// and the unit's transaction and the Organization's Scope, which a part of the kernel (the identity part) passes to its own
+// functions. Only the kernel parts the server composes name it (rule part-call); a module's handler gets an OrgCall, which hands
+// out neither. The transaction is the unit's guarded handle: it refuses every statement once the handler returns, and the
+// database checks it at its commit like a module's.
+type PartCall struct {
+	*OrgCall
+	Tx    tenancy.Tx
+	Scope tenancy.Scope
 }
 
 // Handle binds the handler of an operation that is not inside an Organization (x-launchway-scope: global), such as a route
@@ -132,6 +146,18 @@ func HandleOrg[In, Out any](r *Registry, operationID string, fn func(ctx context
 			return nil, err
 		}
 		return fn(ctx, oc, in)
+	}
+	return bind[In, Out](r, operationID, "organization", run)
+}
+
+// HandlePart is HandleOrg for an operation of a kernel part, whose handler is given a PartCall (rule part-call).
+func HandlePart[In, Out any](r *Registry, operationID string, fn func(ctx context.Context, call *PartCall, in In) (Out, error)) error {
+	run := func(ctx context.Context, oc *OrgCall, body []byte, hasBody bool) (any, error) {
+		in, err := decodeInput[In](body, hasBody)
+		if err != nil {
+			return nil, err
+		}
+		return fn(ctx, &PartCall{OrgCall: oc, Tx: oc.Unit.Tx(), Scope: oc.scope}, in)
 	}
 	return bind[In, Out](r, operationID, "organization", run)
 }

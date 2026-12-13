@@ -17,8 +17,9 @@ import (
 )
 
 // widgetsModule keeps its objects in the database (the widgets table of the test fixture), so that the tests of the wall use real
-// stored rows in two Organizations and not a list in memory.
-type widgetsModule struct{}
+// stored rows in two Organizations and not a list in memory. With asPart it renames a widget the way a kernel part would, through
+// the kernel parts' form of the call, and records nothing.
+type widgetsModule struct{ asPart bool }
 
 type widget struct {
 	ID    string `json:"id"`
@@ -47,12 +48,18 @@ func (widgetsModule) Contract() contract.Fragment {
 	return contract.Fragment{Name: "widgets", Data: data}
 }
 
-func (widgetsModule) Register(r *api.Registry) error {
+func (m widgetsModule) Register(r *api.Registry) error {
+	var rename error
+	if m.asPart {
+		rename = api.HandlePart(r, "renameWidget", renameAsPart)
+	} else {
+		rename = api.HandleOrg(r, "renameWidget", renameWidget)
+	}
 	for _, step := range []error{
 		api.HandleOrg(r, "listWidgets", listWidgets),
 		api.HandleOrg(r, "createWidget", createWidget),
 		api.HandleOrg(r, "getWidget", getWidget),
-		api.HandleOrg(r, "renameWidget", renameWidget),
+		rename,
 		api.HandleOrg(r, "deleteWidget", deleteWidget),
 		api.HandleOrgStream(r, "watchWidgets", watchWidgets),
 		api.HandleOrgStream(r, "stampWidgets", stampWidgets),
@@ -149,6 +156,16 @@ func renameWidget(ctx context.Context, call *api.OrgCall, in newWidget) (widget,
 		out.Secret = "s3cret-value"
 	}
 	return out, err
+}
+
+// renameAsPart renames a widget through the transaction and Scope of the kernel parts' form of the call, and records nothing.
+func renameAsPart(ctx context.Context, call *api.PartCall, in newWidget) (widget, error) {
+	id, err := widgetID(call.OrgCall)
+	if err != nil {
+		return widget{}, err
+	}
+	row, err := fixturedb.New(call.Tx).RenameWidget(ctx, fixturedb.RenameWidgetParams{OrgID: call.Scope.Organization().ID(), ID: id, Name: in.Name})
+	return asWidget(row), err
 }
 
 func deleteWidget(ctx context.Context, call *api.OrgCall, _ api.None) (api.None, error) {
