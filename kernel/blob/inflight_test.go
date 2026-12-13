@@ -72,11 +72,11 @@ func TestAStoreWriteInFlightWhenTheDeletionBeginsIsErasedAfterTheFence(t *testin
 	})
 	<-late.entered
 	id := scope.Organization().ID()
-	if _, err = w.Cell.BeginDeletion(t.Context(), id); err != nil {
+	if _, err = w.Cell.BeginDeletion(w.Op(), id); err != nil {
 		close(late.gate)
 		t.Fatal(err)
 	}
-	first, err := w.Cell.Sweep(t.Context(), id, admin.SweepOptions{})
+	first, err := w.Cell.Sweep(w.Op(), id, admin.SweepOptions{})
 	if err != nil {
 		close(late.gate)
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestAStoreWriteInFlightWhenTheDeletionBeginsIsErasedAfterTheFence(t *testin
 	}
 	// Short of the fence the erasure is not done, however often it is called.
 	w.Clock.Advance(w.Svc.ErasureFence() - time.Second)
-	if res, err := w.Cell.Sweep(t.Context(), id, admin.SweepOptions{}); err != nil || res.Done {
+	if res, err := w.Cell.Sweep(w.Op(), id, admin.SweepOptions{}); err != nil || res.Done {
 		t.Errorf("a sweep before the fence: %+v, %v", res, err)
 	}
 	w.Clock.Advance(time.Second)
@@ -149,11 +149,11 @@ func TestASignedUrlUsedAfterTheErasureBeganIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := w.A.Organization().ID()
-	if _, err = w.Cell.BeginDeletion(t.Context(), id); err != nil {
+	if _, err = w.Cell.BeginDeletion(w.Op(), id); err != nil {
 		t.Fatal(err)
 	}
 	// One call of the sweep, with the clock where it was: both URLs are well within their lifetime.
-	if _, err = w.Cell.Sweep(t.Context(), id, admin.SweepOptions{}); err != nil {
+	if _, err = w.Cell.Sweep(w.Op(), id, admin.SweepOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if status, _ := w.Send(down, nil); status < 400 {

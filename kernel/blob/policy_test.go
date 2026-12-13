@@ -410,17 +410,16 @@ func TestTheErasureOfAnOrganizationHasADeadlineAndAnOverdueOneIsAWarning(t *test
 		c.PlatformDoor = testDoor{}
 		c.Logger = slog.New(warnings)
 	}})
-	ctx := w.Ctx()
 	scope := w.NewOrg("overdue")
 	fillOrg(t, w, scope)
 	id := scope.Organization().ID()
-	if _, err := w.Cell.BeginDeletion(ctx, id); err != nil {
+	if _, err := w.Cell.BeginDeletion(w.Op(), id); err != nil {
 		t.Fatal(err)
 	}
 	w.Faulty.Fail("Delete", 1_000_000) // the store is down: the bytes cannot go
 	sweepFails := func() {
 		t.Helper()
-		if _, err := w.Cell.Sweep(ctx, id, admin.SweepOptions{}); err == nil {
+		if _, err := w.Cell.Sweep(w.Op(), id, admin.SweepOptions{}); err == nil {
 			t.Fatal("the sweep went on with the bytes still there")
 		}
 	}
@@ -494,7 +493,7 @@ func TestAPlatformHoldSuspendsTheOrganizationAndOnlyThePlatformCanLiftIt(t *test
 	}); err == nil {
 		t.Error("the Organization lifted a platform hold")
 	}
-	if _, err := w.Cell.BeginDeletion(ctx, w.A.Organization().ID()); !errors.Is(err, blob.ErrOrganizationHeld) {
+	if _, err := w.Cell.BeginDeletion(w.Op(), w.A.Organization().ID()); !errors.Is(err, blob.ErrOrganizationHeld) {
 		t.Errorf("a deletion with a platform hold: %v", err)
 	}
 	if err := tenancy.InOrg(ctx, w.A, tenancy.Options{}, func(c context.Context, tx tenancy.Tx) error {
@@ -520,7 +519,7 @@ func TestACustomerHoldIsPlacedAndLiftedByTheOrganizationAndAnyHoldRefusesDeletio
 	if on, err := w.Svc.Suspended(ctx, scope); err != nil || on {
 		t.Errorf("a customer hold suspended the Organization: %v, %v", on, err)
 	}
-	if _, err := w.Cell.BeginDeletion(ctx, scope.Organization().ID()); !errors.Is(err, blob.ErrOrganizationHeld) {
+	if _, err := w.Cell.BeginDeletion(w.Op(), scope.Organization().ID()); !errors.Is(err, blob.ErrOrganizationHeld) {
 		t.Errorf("deleting an Organization with a customer hold: %v", err)
 	}
 	if err := runIn(w, scope, func(ctx context.Context, tx tenancy.Tx) error {

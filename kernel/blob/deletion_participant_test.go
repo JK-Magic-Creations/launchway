@@ -17,13 +17,13 @@ func TestTheSweepWaitsForTheBlobPartAndDeletesNoRowUntilTheBytesAreGone(t *testi
 	scope := w.NewOrg("deleteme")
 	fillOrg(t, w, scope)
 	id := scope.Organization().ID()
-	if _, err := w.Cell.BeginDeletion(t.Context(), id); err != nil {
+	if _, err := w.Cell.BeginDeletion(w.Op(), id); err != nil {
 		t.Fatal(err)
 	}
 	// Few objects per call: the part erases a bounded amount, so the sweep says who it waits for until the bytes are gone.
 	waited := false
 	for range 40 {
-		res, err := w.Cell.Sweep(t.Context(), id, admin.SweepOptions{})
+		res, err := w.Cell.Sweep(w.Op(), id, admin.SweepOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,7 +64,7 @@ func TestAnActiveHoldOfAnyKindRefusesTheDeletionOfTheOrganizationAndSurvives(t *
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := w.Cell.BeginDeletion(ctx, scope.Organization().ID())
+	_, err := w.Cell.BeginDeletion(w.Op(), scope.Organization().ID())
 	if !errors.Is(err, tenancy.ErrDeletionRefused) || !errors.Is(err, blob.ErrOrganizationHeld) {
 		t.Fatalf("deleting an Organization with an active hold: %v", err)
 	}
@@ -113,14 +113,19 @@ func TestAHoldPlacedWhileTheDeletionBeginsEitherCommitsFirstAndRefusesItOrIsRefu
 		return w.Svc.PlaceHold(txCtx, tx, scope, o.ID, hold("open"))
 	})
 	<-ready
-	deletion := spawn.Go(ctx, "begin-deletion", func(ctx context.Context) error {
+	ended := make(chan struct{})
+	deletion := spawn.Go(w.Op(), "begin-deletion", func(ctx context.Context) error {
+		defer close(ended)
 		_, err := w.Cell.BeginDeletion(ctx, id)
 		return err
 	})
 	// The deletion waits for the Organization's lock, which the open request holds: the database says a session waits.
 	for !watch.LockWaiting(ctx) {
-		if err := ctx.Err(); err != nil {
-			t.Fatal(err)
+		select {
+		case <-ended:
+			close(release)
+			t.Fatalf("the deletion ended while the request held the Organization's lock: %v", deletion.Wait(ctx))
+		default:
 		}
 	}
 	close(release) // the hold commits; the deletion that was waiting for the Organization's lock now sees it
@@ -147,7 +152,7 @@ func TestAHoldPlacedWhileTheDeletionBeginsEitherCommitsFirstAndRefusesItOrIsRefu
 	if err = w.SendParts(ctx, scope, sess, content(100)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = w.Cell.BeginDeletion(ctx, id); err != nil {
+	if _, err = w.Cell.BeginDeletion(w.Op(), id); err != nil {
 		t.Fatal(err)
 	}
 	if err = runIn(w, scope, func(ctx context.Context, tx tenancy.Tx) error {

@@ -25,6 +25,12 @@ func Token(ctx context.Context, service, token, request uuid.UUID) context.Conte
 	return stamp(ctx, entry.Actor{Kind: entry.ActorService, Ref: service, Via: entry.ViaToken, TokenRef: token}, request)
 }
 
+// Operator returns ctx carrying an operator of the installation, signed in with a token, and a call whose request id is request:
+// who may work on the installation as a whole (begin the deletion of an Organization, sweep it).
+func Operator(ctx context.Context, operator, request uuid.UUID) context.Context {
+	return stamp(ctx, entry.Actor{Kind: entry.ActorOperator, Ref: operator, Via: entry.ViaToken}, request)
+}
+
 // Job returns ctx carrying the system acting by way of a job of the kind, whose id is the request: what the job server puts in the
 // context of a handler, for a test that runs a part's job handler without the server.
 func Job(ctx context.Context, kind string, job uuid.UUID) context.Context {

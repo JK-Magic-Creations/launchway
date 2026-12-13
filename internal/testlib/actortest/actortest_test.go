@@ -12,7 +12,7 @@ import (
 
 // Each helper puts the actor the test names, and a call with the request id it names, in the context.
 func TestTheHelpersPutTheActorAndTheCallTheTestNames(t *testing.T) {
-	person, service, token, request := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	person, service, token, operator, request := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	cases := []struct {
 		name string
 		ctx  context.Context
@@ -20,6 +20,7 @@ func TestTheHelpersPutTheActorAndTheCallTheTestNames(t *testing.T) {
 	}{
 		{"user", actortest.User(t.Context(), person, request), entry.Actor{Kind: entry.ActorPerson, Ref: person, Via: entry.ViaSession}},
 		{"token", actortest.Token(t.Context(), service, token, request), entry.Actor{Kind: entry.ActorService, Ref: service, Via: entry.ViaToken, TokenRef: token}},
+		{"operator", actortest.Operator(t.Context(), operator, request), entry.Actor{Kind: entry.ActorOperator, Ref: operator, Via: entry.ViaToken}},
 	}
 	for _, c := range cases {
 		a, ok := entry.ActorFrom(c.ctx)

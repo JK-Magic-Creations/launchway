@@ -92,6 +92,8 @@ type testWorld struct {
 	KeysGone *keysFirst
 	// Person is who acts in the requests of a test (Ctx).
 	Person uuid.UUID
+	// Operator is the operator of the installation who deletes Organizations in a test (Op).
+	Operator uuid.UUID
 	// FS is the filesystem store; FSDir is its directory.
 	FS *filesystem.Store
 	// Faulty wraps the filesystem store when worldOptions.Faulty is set.
@@ -147,6 +149,12 @@ func (a *scopeAuthority) MayWrite(_ context.Context, _ tenancy.Scope, contentSco
 	return a.may(contentScope), nil
 }
 
+// Op is the context of a request of an operator of the installation, who deletes and sweeps Organizations: each call is a request
+// of its own.
+func (w *testWorld) Op() context.Context {
+	return actortest.Operator(w.T.Context(), w.Operator, uuid.New())
+}
+
 // Ctx is the context of a request of the world's person: each call is a request of its own.
 func (w *testWorld) Ctx() context.Context { return actortest.User(w.T.Context(), w.Person, uuid.New()) }
 
@@ -162,7 +170,7 @@ const MinPart = 64 << 10
 // buildWorld makes a world. Placements are not set: a test says where each kind goes (PlaceAll).
 func buildWorld(t *testing.T, o worldOptions) *testWorld {
 	t.Helper()
-	w := &testWorld{T: t, Clock: clock.NewFake(startTime()), FSDir: t.TempDir(), Person: uuid.New()}
+	w := &testWorld{T: t, Clock: clock.NewFake(startTime()), FSDir: t.TempDir(), Person: uuid.New(), Operator: uuid.New()}
 	w.Keys = crypttest.NewWith(t, crypttest.Ring(t), w.Clock)
 	pool := o.PoolSize
 	w.KeysGone = &keysFirst{inner: w.Keys.Participant()}

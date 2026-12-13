@@ -41,7 +41,7 @@ func fillOrg(t *testing.T, w *testWorld, scope tenancy.Scope) blob.Object {
 // passes before the next call: the blob part says it is done only after it.
 func sweepStep(t *testing.T, w *testWorld, id uuid.UUID) admin.SweepResult {
 	t.Helper()
-	res, err := w.Cell.Sweep(t.Context(), id, admin.SweepOptions{})
+	res, err := w.Cell.Sweep(w.Op(), id, admin.SweepOptions{})
 	if err != nil {
 		t.Fatalf("the sweep of the Organization: %+v, %v", res, err)
 	}
@@ -54,7 +54,7 @@ func sweepStep(t *testing.T, w *testWorld, id uuid.UUID) admin.SweepResult {
 func sweepAll(t *testing.T, w *testWorld, scope tenancy.Scope) {
 	t.Helper()
 	id := scope.Organization().ID()
-	if _, err := w.Cell.BeginDeletion(t.Context(), id); err != nil {
+	if _, err := w.Cell.BeginDeletion(w.Op(), id); err != nil {
 		t.Fatal(err)
 	}
 	var res admin.SweepResult
@@ -93,7 +93,7 @@ func TestAnOrganizationBeingDeletedIsNotServedAndItsBytesGoBeforeAnyRow(t *testi
 		t.Fatal("the stored files are not there to be erased")
 	}
 	id := scope.Organization().ID()
-	if _, err := w.Cell.BeginDeletion(ctx, id); err != nil {
+	if _, err := w.Cell.BeginDeletion(w.Op(), id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.Svc.CreateSession(ctx, scope, blob.SessionParams{Kind: blob.KindArtifact, PlainSize: 10, Holder: newHolder()}); !errors.Is(err, tenancy.ErrGone) {
@@ -120,14 +120,13 @@ func TestTheKeysAreDestroyedBeforeAnyByteIsRemovedAndTheSweepWaitsForThem(t *tes
 	w := buildWorld(t, worldOptions{})
 	scope := w.NewOrg("keysfirst")
 	fillOrg(t, w, scope)
-	ctx := w.Ctx()
 	id := scope.Organization().ID()
-	if _, err := w.Cell.BeginDeletion(ctx, id); err != nil {
+	if _, err := w.Cell.BeginDeletion(w.Op(), id); err != nil {
 		t.Fatal(err)
 	}
 	// The key service fails: nothing is removed, and the sweep says why.
 	w.KeysGone.Fail(errors.New("key service down"))
-	if _, err := w.Cell.Sweep(ctx, id, admin.SweepOptions{}); err == nil {
+	if _, err := w.Cell.Sweep(w.Op(), id, admin.SweepOptions{}); err == nil {
 		t.Fatal("the deletion went on with the keys still there")
 	}
 	if n := countFiles(t, w.FSDir); n == 0 {
@@ -159,15 +158,14 @@ func TestTheKeysAreDestroyedBeforeAnyByteIsRemovedAndTheSweepWaitsForThem(t *tes
 
 func TestAStoreThatFailsStopsTheSweepBeforeAnyRowGoesAndItIsRetried(t *testing.T) {
 	w := buildWorld(t, worldOptions{Faulty: true})
-	ctx := w.Ctx()
 	scope := w.NewOrg("storedown")
 	fillOrg(t, w, scope)
 	id := scope.Organization().ID()
-	if _, err := w.Cell.BeginDeletion(ctx, id); err != nil {
+	if _, err := w.Cell.BeginDeletion(w.Op(), id); err != nil {
 		t.Fatal(err)
 	}
 	w.Faulty.Fail("Delete", 1000)
-	if _, err := w.Cell.Sweep(ctx, id, admin.SweepOptions{}); err == nil {
+	if _, err := w.Cell.Sweep(w.Op(), id, admin.SweepOptions{}); err == nil {
 		t.Fatal("the sweep went on with the bytes still at the store")
 	}
 	w.Faulty.Fail("Delete", 0)
@@ -240,7 +238,7 @@ func TestEraseIsRepeatable(t *testing.T) {
 	scope := w.NewOrg("again")
 	fillOrg(t, w, scope)
 	id := scope.Organization().ID()
-	if _, err := w.Cell.BeginDeletion(t.Context(), id); err != nil {
+	if _, err := w.Cell.BeginDeletion(w.Op(), id); err != nil {
 		t.Fatal(err)
 	}
 	var res admin.SweepResult
