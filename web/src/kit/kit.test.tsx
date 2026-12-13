@@ -411,3 +411,14 @@ describe("ShowMore, in an order of its own", () => {
     expect(onMore).toHaveBeenCalledOnce();
   });
 });
+
+describe("Time, exact", () => {
+  it("writes the second and names the zone, with the other zone when pointed at", () => {
+    render(<Time at="2027-03-04T10:15:07Z" exact="utc" />);
+    const t = screen.getByText("Mar 4, 2027, 10:15:07 AM UTC");
+    expect(t.getAttribute("dateTime")).toBe("2027-03-04T10:15:07Z");
+    expect(t.getAttribute("title")).toMatch(/\d:\d\d:07/);
+    render(<Time at="nonsense" exact="local" />);
+    expect(screen.getByText("nonsense").getAttribute("title")).toBe("nonsense");
+  });
+});

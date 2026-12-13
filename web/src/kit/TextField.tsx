@@ -3,7 +3,7 @@ import { useId } from "react";
 /** TextField is a box for one line of text that is not secret, with its label always visible, an optional hint and the error that
  * refused what was typed, both read with it. What the box takes is said in the hint, never in a placeholder alone. A box that
  * cannot be used now says why in its hint, which is read with it. A box of type datetime-local takes a moment in the reader's
- * own time zone. */
+ * own time zone, to the second. */
 export function TextField({
   label,
   value,
@@ -44,6 +44,7 @@ export function TextField({
       <input
         id={id}
         type={type}
+        step={type === "datetime-local" ? 1 : undefined}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
