@@ -142,6 +142,13 @@ func checkParticipants(parts []Participant) error {
 	return nil
 }
 
+// Participates says whether the cell lists a participant of deletion of the name. A part that keeps something outside the rows asks
+// it when it is made and refuses to start without it, so a program that forgot to list the part's participant does not run: an
+// Organization deleted by it would leave what the part keeps behind. A nil cell lists none.
+func (c *Cell) Participates(name string) bool {
+	return c != nil && slices.Contains(c.participantNames(), name)
+}
+
 // participantNames are the names of the cell's participants, in order: what the start of a deletion records.
 func (c *Cell) participantNames() []string {
 	names := make([]string, 0, len(c.participants))

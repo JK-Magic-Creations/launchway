@@ -117,6 +117,24 @@ func TestNewRefusesAParticipantItCannotTell(t *testing.T) {
 	}
 }
 
+// A cell says which participants it lists, by name, and a cell with none lists none.
+func TestACellSaysWhichParticipantsItLists(t *testing.T) {
+	pool := testlib.DataPool(t)
+	cell := cellWith(t, pool, nil, namedOnly{name: "keys"}, namedOnly{name: "bytes"})
+	for name, want := range map[string]bool{"keys": true, "bytes": true, "byte": false, "": false} {
+		if got := cell.Participates(name); got != want {
+			t.Errorf("Participates(%q) = %v", name, got)
+		}
+	}
+	if cellWith(t, pool, nil).Participates("keys") {
+		t.Error("a cell with no participants lists one")
+	}
+	var none *Cell
+	if none.Participates("keys") {
+		t.Error("a nil cell lists a participant")
+	}
+}
+
 // first is a participant that must erase before every other.
 type first struct{ namedOnly }
 

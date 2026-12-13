@@ -19,6 +19,9 @@ import (
 // Cell is one cell of the installation as the tenancy part sees it.
 type Cell = core.Cell
 
+// A Cell is what a part that takes part in deletions is given to ask whether it is listed.
+var _ tenancy.Participants = (*Cell)(nil)
+
 // Config is what a Cell is made from.
 type Config = core.Config
 

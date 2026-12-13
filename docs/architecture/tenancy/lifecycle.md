@@ -150,6 +150,7 @@ A participant follows these rules:
 - The order of the list is the order of erasure, so a participant must not need what an earlier one destroys. Keys go first: a part that needs keys to find what to erase must not rely on them, and erases by what the rows and its store's prefix for the Organization say.
 - A participant that must erase before every other implements `tenancy.First` (the key service's does, under the name `tenancy.FirstName`, which is held to the first place too, so a wrapper keeps the place). `New` refuses a list where it is not first, or where two are, with `ErrBadParticipant`, so a server wired in the wrong order does not start.
 - A part erases by its store's prefix for the Organization as well as by the rows that name what it keeps, so bytes written before their row committed, or whose row never did, do not survive.
+- A part is given its cell as `tenancy.Participants` and asks `Participates` for its own name when it is made: a program that forgot to list it does not start (the blob part does, BLOB-21). The tenancy part does not know which parts there are, so this is each part's check (`TestACellSaysWhichParticipantsItLists`).
 
 `MaxBatches` ends a call early so a job can give the worker back; calling `Sweep` again resumes. The details are on [Sweep](../../internals/tenancy/sweep.md).
 

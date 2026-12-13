@@ -30,6 +30,7 @@ The package a module imports. Match every error with `errors.Is`.
 | `ReadsCommitted(ctx)` | func | Whether the context is the one `InOrg` gave a function whose transaction is at `ReadCommitted`, where each statement sees what was committed before it began |
 | `First` | type | A `Participant` that must erase before every other; a cell refuses a list where it is not first |
 | `FirstName` | const | `crypt`: the name of the participant that destroys an Organization's keys, held to the first place however it is wrapped |
+| `Participants` | type | Interface with `Participates(name string) bool`: what a part that takes part in deletions is given of its cell, to refuse to start when the cell does not list it. `admin.Cell` has it |
 | `WithScope(ctx, scope)` | func | A context that carries the Organization id, for logs and audit only |
 | `OrganizationIDFromContext(ctx)` | func | The id a context carries, and whether it carries one |
 | `IsDuplicate(err)` | func | A unique index or constraint refused the row |
@@ -64,7 +65,7 @@ The package that can name any Organization. Only the tenancy part and the test h
 |---|---|---|
 | `New(Config)` | func | Makes a `Cell`; errors `ErrNoPool`, `ErrNoCell`, `ErrNoClock`, `ErrNoErasePool` (an erase pool that is not on the erase login) |
 | `Config` | type | `Name`, `Pool`, `ReadPool`, `ErasePool`, `Clock`, `Participants`, `CellRecorder` |
-| `Cell` | type | One cell: its name, pools and trail |
+| `Cell` | type | One cell: its name, pools and trail; `Participates(name)` says whether it lists a participant of deletion of that name (a nil cell lists none) |
 | `OrgScope(o)` | func | The `Scope` of an Organization |
 | `Global(ctx, cell, reason, fn)` | func | Runs `fn` bound to no Organization and records the reason |
 | `ReadGlobal(ctx, cell, fn)` | func | Runs `fn` read-only, bound to no Organization, and records nothing |

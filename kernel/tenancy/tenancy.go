@@ -106,6 +106,12 @@ const (
 // sweep deletes a row.
 type Participant = core.Participant
 
+// Participants is what a part that takes part in deletions is given of its cell, to ask whether the cell lists its participant: the
+// cell (admin.Cell) has it. A part that keeps something outside the rows refuses to start when the cell does not list it.
+type Participants interface {
+	Participates(name string) bool
+}
+
 // First is what a participant also implements when it must erase before every other (an Organization's keys); a cell refuses a
 // list where it is not the first. See core.First.
 type First = core.First
