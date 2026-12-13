@@ -208,12 +208,14 @@ judge-go-e2e: tools
 # package (found from sqlc.yaml, not listed here), and checked by the same gate.
 generated: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(STAMPS)/goimports-$(GOIMPORTS_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	sh scripts/quality/generated.sh
+	sh scripts/web/gate.sh generated
 	$(TOOLBIN)/walltable -check
 	$(TOOLBIN)/inventory -check
 
 generate: $(STAMPS)/sqlc-$(SQLC_VERSION)-$(GOTOOLCHAIN) $(STAMPS)/goimports-$(GOIMPORTS_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	sqlc generate
 	sh scripts/quality/format-generated.sh
+	sh scripts/web/gate.sh generate
 	$(TOOLBIN)/walltable
 	$(TOOLBIN)/inventory
 

@@ -3,7 +3,7 @@
 // parameter is left to the browser, and a parameter in an unknown place is refused.
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { generate, render } from "./contract.ts";
+import { render } from "./contract.ts";
 import { failed, fixture, gate, tool, webRoot } from "./lib.ts";
 
 function findings(dir: string): string[] {
@@ -24,7 +24,6 @@ function generated(name: string): string[] {
   }
 }
 
-generate();
 await gate(
   "web-types",
   [

@@ -45,7 +45,7 @@ Each gate is a target of the same name, in this order.
 | `fmt` | `scripts/quality/go-hygiene.sh fmt` | Code that `gofmt` or `goimports` would change. |
 | `vet` | `scripts/quality/go-hygiene.sh vet` | Anything `go vet` reports. |
 | `tidy` | `scripts/quality/go-hygiene.sh tidy` | A `go.mod` or `go.sum` that `go mod tidy` would change. |
-| `generated` | `scripts/quality/generated.sh`, then `walltable -check` | Committed code that differs from what `sqlc` or `walltable` generates. |
+| `generated` | `scripts/quality/generated.sh`, `web/gates/generated.ts`, then `walltable -check` | Committed code that differs from what `sqlc`, the web client generator or `walltable` generates. |
 | `arch` | `go test -count=1 -race -cover ./tools/archtest ./tools/migcheck`, then `covercheck` | A broken rule of [Rules](rules.md), a migration or query that breaks the data conventions, drift between the pipeline and the `Makefile`. |
 | `lint` | `scripts/quality/lint-go.sh` | A finding of `golangci-lint` under `.golangci.yml`. |
 | `lint-shell` | `scripts/quality/lint-shell.sh` | A finding of `shellcheck` at style severity in any script. |

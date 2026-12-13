@@ -3,7 +3,6 @@
 // off: no lint or type suppression, no coverage exclusion, no double assertion that bypasses the types.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { generate } from "./contract.ts";
 import { biome, fixture, gate, webRoot } from "./lib.ts";
 
 function linted(dir: string): string[] {
@@ -74,7 +73,6 @@ function findings(dir: string): string[] {
   return [...configurations(dir), ...linted(dir), ...switchedOff(dir)];
 }
 
-generate();
 await gate(
   "web-lint",
   [

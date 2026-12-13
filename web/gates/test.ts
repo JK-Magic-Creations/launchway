@@ -4,7 +4,6 @@
 // measured is set here, so that no configuration can leave a file out.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { generate } from "./contract.ts";
 import { failed, fixture, gate, rulesPath, tool, webRoot } from "./lib.ts";
 
 const floor = (JSON.parse(readFileSync(rulesPath, "utf8")) as { coverage_floor: number }).coverage_floor;
@@ -44,7 +43,6 @@ function findings(dir: string): string[] {
   return failed(tool("vitest/vitest.mjs", args, dir), "the unit tests");
 }
 
-generate();
 await gate(
   "web-test",
   [

@@ -4,7 +4,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { generate } from "./contract.ts";
 import { fixture, gate, repoRoot, webRoot } from "./lib.ts";
 
 function isTest(file: string): boolean {
@@ -148,7 +147,6 @@ function entries(): string[] {
   return ["src/main.tsx", "vite.config.ts", ...modules, ...gates];
 }
 
-generate();
 await gate(
   "web-unused",
   [

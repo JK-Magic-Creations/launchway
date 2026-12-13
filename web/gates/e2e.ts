@@ -18,7 +18,6 @@ import { createRequire } from "node:module";
 import { type Browser, chromium, type Locator, type Page } from "playwright-core";
 import { parse } from "yaml";
 import { bundle } from "./bundle.ts";
-import { generate } from "./contract.ts";
 import { contractPath, fixture, gate, scratch } from "./lib.ts";
 import { type Scenario, serve } from "./serve.ts";
 
@@ -674,7 +673,6 @@ async function fixturePage(browser: Browser, name: string): Promise<string[]> {
   }
 }
 
-generate();
 const browser = await launch();
 try {
   await gate(

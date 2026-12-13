@@ -52,7 +52,7 @@ make check
 |---|---|
 | `make check`, `make prepush` | Every gate. The two are the same. |
 | `make judge` | The judge against local `main`: the gates of `main` over `main`'s protected files and this change's other files. It prints the script's exit status last (0, 1, 3 or 4). |
-| `make generate` | Rewrites the generated query code and the call tables. |
+| `make generate` | Rewrites the generated query code, the web client of the contract and the call tables. |
 | `make help` | Lists the targets. |
 
 ## The gates in order
@@ -64,7 +64,7 @@ The list is `GATES` in the `Makefile`. The quick gates come first and the tests 
 | `fmt` | `gofmt` or `goimports` would change a file. | |
 | `vet` | `go vet` reports a finding. | |
 | `tidy` | `go mod tidy` would change `go.mod` or `go.sum`. | |
-| `generated` | The committed query code or call tables differ from what `sqlc` and `walltable` generate. | [Add a query](add-a-query.md) |
+| `generated` | The committed query code, web client or call tables differ from what `sqlc`, the client generator and `walltable` generate. | [Add a query](add-a-query.md) |
 | `arch` | `tools/archtest` or `tools/migcheck` fails: import rules, bans, forbidden comments, tolerated lists, the pipeline against the `Makefile`, the migrations. Runs against PostgreSQL. | [Rules](rules.md) |
 | `lint` | `golangci-lint` reports a finding the filter does not remove. | [Gates](../gates.md) |
 | `lint-shell` | `shellcheck` reports a finding in a script. | |

@@ -1,16 +1,16 @@
-// Writes src/api/contract.gen.ts from the contract, api/openapi.yaml: the types of its schemas, and for every operation its
+// Renders src/api/contract.gen.ts, which is committed, from the contract, api/openapi.yaml: the types of its schemas, and for every operation its
 // method, path, parameters, body, answer and time limit. The client calls an operation by its id and nothing else, so no
 // address is written by hand anywhere in the application. A construct of the contract this program does not know stops it:
 // it never guesses a type.
-import { readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parse } from "yaml";
-import { biome, contractPath, webRoot } from "./lib.ts";
+import { biome, contractPath, scratch, webRoot } from "./lib.ts";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Obj = { [key: string]: Json };
 
-const generatedPath = path.join(webRoot, "src", "api", "contract.gen.ts");
+export const generatedPath = path.join(webRoot, "src", "api", "contract.gen.ts");
 
 function isObj(v: Json | undefined): v is Obj {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -220,7 +220,7 @@ export function render(yamlText: string): string {
   const paths = obj(contract.paths, "paths");
 
   let out =
-    "// Generated from api/openapi.yaml by web/gates/contract.ts. Do not edit: the gates write it again before they run.\n\n";
+    "// Generated from api/openapi.yaml by web/gates/contract.ts (make generate). Do not edit: the generated gate fails\n// when it differs from what the contract generates.\n\n";
   out += "/** The schemas of the contract. */\nexport interface Schemas {\n";
   for (const name of Object.keys(schemas).sort()) {
     const schema = obj(schemas[name], `components.schemas.${name}`);
@@ -286,8 +286,32 @@ export function render(yamlText: string): string {
   return out;
 }
 
-// generate writes the module from the contract file and formats it, so that it passes the format and lint gates like any file.
+// formatted is the module for a contract (YAML), formatted by the application's rules so that it passes the format and lint
+// gates like any file. It is formatted in a scratch directory: nothing of the application is written.
+export function formatted(yamlText: string): string {
+  const dir = scratch("contract");
+  cpSync(path.join(webRoot, "biome.json"), path.join(dir, "biome.json"));
+  const file = path.join(dir, "src", "api", "contract.gen.ts");
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, render(yamlText));
+  const r = biome(["format", "--write", file], dir);
+  if (r.status !== 0) {
+    throw new Error(`contract: the formatter failed (exit ${r.status}):\n${r.out.trim()}`);
+  }
+  return readFileSync(file, "utf8");
+}
+
+// generate writes the module of the application's contract (make generate).
 export function generate(): void {
-  writeFileSync(generatedPath, render(readFileSync(contractPath, "utf8")));
-  biome(["format", "--write", generatedPath]);
+  writeFileSync(generatedPath, formatted(readFileSync(contractPath, "utf8")));
+}
+
+// stale returns what is wrong with a committed module: missing, or not what its contract generates.
+export function stale(file: string, yamlText: string): string[] {
+  if (!existsSync(file)) {
+    return [`${path.basename(file)} is missing: run make generate`];
+  }
+  return readFileSync(file, "utf8") === formatted(yamlText)
+    ? []
+    : [`${path.basename(file)} differs from what the contract generates: run make generate`];
 }

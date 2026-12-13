@@ -28,7 +28,7 @@ An operation is a path, a method, a contract entry and a handler. The contract e
    - Set a status other than the default with `call.SetStatus`, and `ETag` or `Location` with `call.SetETag` and `call.SetLocation`.
 6. **Bind it in `Register`.** Add the call to the module's `Register`. An id that is empty or already bound is `ErrRegistry`.
 7. **Make sure the module is run.** `cmd/server` lists the modules in `modules()`.
-8. **Regenerate the committed contract.** Run `go run ./cmd/server contract > api/openapi.yaml` and review the diff.
+8. **Regenerate the committed contract.** Run `go run ./cmd/server contract > api/openapi.yaml`, then `make generate` to write the web client from it (`web/src/api/contract.gen.ts`, committed), and review both diffs.
 9. **Write the tests.** Test the handler with the example and the refusals of its contract, and, if it writes, test that a change leaves its entry: run the server with `entry.Memory()` as its `Recorder`, and give a test of a handler an actor with `internal/testlib/actortest`.
 
 ### For a list

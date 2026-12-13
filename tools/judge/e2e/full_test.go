@@ -3,8 +3,11 @@ package e2e_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,9 +57,56 @@ func TestJudgeFullGateList(t *testing.T) {
 	c := judging.Config{BaseRef: "refs/heads/main", Dir: repo, Cache: cache, GoRoot: "/usr/local/go",
 		Archives: filepath.Join(caches, "launchway-judge", "toolchain-dl"), Bwrap: "bwrap", Postgres: postgresRoot(t), Cgroup: delegated(t).Parent, Scratch: writable(t)}
 	status := judging.Judge(t.Context(), stop, c, &out, &out)
-	gates := strings.Count("\n"+out.String(), "\n== ")
-	if status != 0 || !strings.Contains(out.String(), "\n== test\n") {
-		t.Fatalf("exit %d after %d gates, want a pass of the whole list:\n%s", status, gates, out.String())
+	if problems := fullListProblems(status, out.String(), gateList(t, repo)); len(problems) > 0 {
+		t.Fatalf("%s\n%s", strings.Join(problems, "\n"), out.String())
 	}
-	t.Logf("%d gates passed", gates)
+}
+
+// gateList is the GATES of a checkout's Makefile.
+func gateList(t *testing.T, repo string) []string {
+	t.Helper()
+	root, err := os.OpenRoot(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makefile, err := root.ReadFile("Makefile")
+	if err = errors.Join(err, root.Close()); err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^GATES := (.+)$`).FindSubmatch(makefile)
+	if m == nil {
+		t.Fatal("the Makefile has no GATES")
+	}
+	return strings.Fields(string(m[1]))
+}
+
+// fullListProblems names what keeps a judge's output from being a pass of every gate of the list, each run alone in a
+// fresh copy of the commit: a gate that did not run, each gate that failed by name, and a status other than 0. A gate
+// that passes only after another has written something fails here by name.
+func fullListProblems(status int, out string, gates []string) []string {
+	var problems []string
+	for _, g := range gates {
+		if !strings.Contains("\n"+out, "\n== "+g+"\n") {
+			problems = append(problems, "the gate "+g+" did not run")
+		}
+	}
+	for _, m := range regexp.MustCompile(`the gates of the (?:base|change) that failed[^:\n]*:\s*([^\n]+)`).FindAllStringSubmatch(out, -1) {
+		problems = append(problems, "failed, run alone on a clean copy of the commit: "+strings.TrimSpace(m[1]))
+	}
+	if status != 0 {
+		problems = append(problems, fmt.Sprintf("the judge exited %d, want 0", status))
+	}
+	return problems
+}
+
+func TestFullListProblemsNameTheFailingGate(t *testing.T) {
+	out := "== fmt\nok\n== test\nFAIL\njudge: the gates of the base that failed, by the exit statuses the judge observed: test\n"
+	got := fullListProblems(1, out, []string{"fmt", "test", "docs"})
+	want := []string{"the gate docs did not run", "failed, run alone on a clean copy of the commit: test", "the judge exited 1, want 0"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := fullListProblems(0, "== fmt\n== test\n", []string{"fmt", "test"}); len(got) != 0 {
+		t.Fatalf("a pass: %q", got)
+	}
 }

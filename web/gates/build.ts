@@ -11,7 +11,6 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { parse } from "yaml";
 import { type Built, bundle } from "./bundle.ts";
-import { generate } from "./contract.ts";
 import { contractPath, fixture, gate, scratch, webRoot } from "./lib.ts";
 import { policy } from "./serve.ts";
 
@@ -187,7 +186,6 @@ async function fixtureBuild(name: string): Promise<string[]> {
   return judged(await bundle(path.join(root, "dist"), root), root);
 }
 
-generate();
 await gate(
   "web-build",
   [

@@ -1,0 +1,1469 @@
+// Generated from api/openapi.yaml by web/gates/contract.ts (make generate). Do not edit: the generated gate fails
+// when it differs from what the contract generates.
+
+/** The schemas of the contract. */
+export interface Schemas {
+  /** What navigator.credentials.get returned, in the JSON form of WebAuthn. */
+  readonly AssertionCredential: {
+    /** Always public-key. */
+    readonly type: "public-key";
+    readonly id: Schemas["Base64URL"];
+    readonly rawId: Schemas["Base64URL"];
+    /** The authenticator's answer. */
+    readonly response: {
+      readonly authenticatorData: Schemas["Base64URL"];
+      readonly clientDataJSON: Schemas["Base64URL"];
+      readonly signature: Schemas["Base64URL"];
+      readonly userHandle: Schemas["Base64URL"];
+    };
+  };
+  /** An assertion to verify. */
+  readonly AssertionRequest: {
+    readonly credential: Schemas["AssertionCredential"];
+  };
+  /** Bytes in URL-safe base64 with no padding. */
+  readonly Base64URL: string;
+  /** An assertion for a ceremony the caller's session started. */
+  readonly CeremonyAssertion: {
+    /** The id of the ceremony. */
+    readonly ceremony: string;
+    readonly credential: Schemas["AssertionCredential"];
+  };
+  /** A registration for a ceremony the caller's session started. */
+  readonly CeremonyRegistration: {
+    /** The id of the ceremony. */
+    readonly ceremony: string;
+    readonly credential: Schemas["RegistrationCredential"];
+  };
+  /** An Organization that was created, and its first Owner's invitation. */
+  readonly CreatedOrganization: {
+    readonly invitation?: Schemas["InvitationLink"];
+    readonly organization: Schemas["OrganizationInfo"];
+  };
+  /** The options of a passkey registration, in the JSON form of WebAuthn, for navigator.credentials.create. */
+  readonly CreationOptions: {
+    /** No attestation is asked for. */
+    readonly attestation: "none";
+    /** What the authenticator must do. */
+    readonly authenticatorSelection: {
+      /** A discoverable passkey is required. */
+      readonly requireResidentKey: boolean;
+      /** A discoverable passkey is required. */
+      readonly residentKey: "required";
+      /** The user is verified. */
+      readonly userVerification: "required";
+    };
+    readonly challenge: Schemas["Base64URL"];
+    /** The passkeys the operator has already, which the authenticator does not make again. */
+    readonly excludeCredentials: readonly Schemas["CredentialRef"][];
+    /** The algorithms accepted, preferred first. */
+    readonly pubKeyCredParams: readonly {
+      /** Always public-key. */
+      readonly type: "public-key";
+      /** The COSE algorithm. */
+      readonly alg: -8 | -7 | -257;
+    }[];
+    /** The relying party, this installation. */
+    readonly rp: {
+      /** The name shown to the operator. */
+      readonly name: string;
+      /** The RP ID, the host of the installation's origin. */
+      readonly id: string;
+    };
+    /** How long the ceremony may take, in milliseconds. */
+    readonly timeout: number;
+    /** The operator the passkey is made for. */
+    readonly user: {
+      /** The name the authenticator shows. */
+      readonly name: string;
+      /** The name the authenticator shows in full. */
+      readonly displayName: string;
+      readonly id: Schemas["Base64URL"];
+    };
+  };
+  /** A passkey named in the options of a ceremony. */
+  readonly CredentialRef: {
+    /** Always public-key. */
+    readonly type: "public-key";
+    readonly id: Schemas["Base64URL"];
+  };
+  /** The slug of the Organization to delete, typed again so a wrong id deletes nothing. */
+  readonly DeletionRequest: {
+    /** The slug of the Organization the path names. */
+    readonly slug: string;
+  };
+  /** How far the deletion of an Organization is. */
+  readonly DeletionStatus: {
+    /** Whether the Organization is deleted. */
+    readonly done: boolean;
+    readonly organization: Schemas["OrganizationInfo"];
+  };
+  /** The message that was sent. */
+  readonly Echo: {
+    /** The text that was sent. */
+    readonly message: string;
+    /** The slug of the Organization. */
+    readonly organization: string;
+    /** The id of the caller. */
+    readonly principal: string;
+  };
+  /** The message to repeat. */
+  readonly EchoRequest: {
+    /** The text to repeat, one to two hundred characters. */
+    readonly message: string;
+  };
+  /** No fields. */
+  readonly Empty: Record<string, never>;
+  /** The answer of a health or readiness check. */
+  readonly Health: {
+    /** ok when the check passed. */
+    readonly status: "ok";
+  };
+  /** The state of the installation. */
+  readonly Installation: {
+    /** The name of the cell that answered. */
+    readonly cell: string;
+    /** How many operators the installation has. */
+    readonly operators: number;
+  };
+  /** A first Owner's invitation: give the link to the person who will be the Owner, by a way only they read. The answer of a creation leaves it out on a retry once the Organization has a member. */
+  readonly InvitationLink: {
+    /** When it stops working. */
+    readonly expires_at: string;
+    /** The link, shown once. */
+    readonly link: string;
+  };
+  /** An invitation, as its link carries it after #. */
+  readonly InvitationText: {
+    /** The invitation: lwi_ and 86 characters. */
+    readonly invitation: string;
+  };
+  /** The caller. */
+  readonly Me: {
+    /** When a passkey last proved who the operator is in this session. */
+    readonly authenticated_at: string;
+    /** The operator. */
+    readonly operator: string;
+    /** The session the request came with. */
+    readonly session: string;
+  };
+  /** A member of an Organization: never the person. */
+  readonly MemberInfo: {
+    /** The member. */
+    readonly id: string;
+    /** When it became a member. */
+    readonly joined_at: string;
+    /** How it became a member. */
+    readonly origin: "first_owner";
+    /** Its role. */
+    readonly role: "owner" | "viewer";
+    /** Its state. */
+    readonly state: "active";
+  };
+  /** The caller, as the member of an Organization. */
+  readonly MemberMe: {
+    /** When a passkey last proved who the member is in this session. */
+    readonly authenticated_at: string;
+    /** The member. */
+    readonly member: string;
+    /** The Organization the session is bound to. */
+    readonly organization: string;
+    /** How many passkeys the person holds. With one, losing it locks the person out: a client asks for a second before it calls the setup finished. */
+    readonly passkeys: number;
+    /** The member's role. */
+    readonly role: "owner" | "viewer";
+    /** The session the request came with. */
+    readonly session: string;
+  };
+  /** A page of members. */
+  readonly MemberPage: {
+    /** The members, in the order of their ids. */
+    readonly items: readonly Schemas["MemberInfo"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
+  /** The Organization a sign-in is for. */
+  readonly MemberSignIn: {
+    /** The slug of the Organization. */
+    readonly organization: string;
+  };
+  /** An Organization to create. */
+  readonly NewOrganization: {
+    /** Its display name, sealed under its own key: 1 to 100 characters. */
+    readonly name: string;
+    /** The idempotency key of the create: a retry with the same key returns the same Organization. */
+    readonly key: string;
+    /** Its slug: lower-case words joined by dashes, never changed. */
+    readonly slug: string;
+  };
+  /** No fields. */
+  readonly OrgEmpty: Record<string, never>;
+  /** An Organization as an operator sees it. */
+  readonly OrganizationInfo: {
+    /** When it was created. */
+    readonly created_at: string;
+    /** Its id. */
+    readonly id: string;
+    /** Its slug. */
+    readonly slug: string;
+    /** Its state. */
+    readonly state: "active" | "suspended" | "deleting" | "deleted";
+  };
+  /** A page of Organizations. */
+  readonly OrganizationPage: {
+    /** The Organizations, in the order they were made. */
+    readonly items: readonly Schemas["OrganizationInfo"][];
+    /** The after of the next page; left out on the last. */
+    readonly next?: string;
+  };
+  /** The member ids of an Organization's Owners, and nothing else about its members. */
+  readonly OwnerList: {
+    /** The member ids of the Owners, in the order of their ids. */
+    readonly owners: readonly string[];
+  };
+  /** A passkey, never its key or credential id. */
+  readonly PasskeyInfo: {
+    /** The model of authenticator it says it is, unverified (no attestation is asked for). */
+    readonly aaguid: string;
+    /** Its COSE algorithm. */
+    readonly algorithm: -8 | -7 | -257;
+    /** Whether it said it is synced. */
+    readonly backed_up: boolean;
+    /** Whether it may be synced to other devices. */
+    readonly backup_eligible: boolean;
+    /** When it was registered. */
+    readonly created_at: string;
+    /** The passkey. */
+    readonly id: string;
+    /** When it last signed in. */
+    readonly last_used_at?: string;
+  };
+  /** Passkeys. */
+  readonly PasskeyList: {
+    /** The passkeys, oldest first. */
+    readonly passkeys: readonly Schemas["PasskeyInfo"][];
+  };
+  /** A passkey that was registered. */
+  readonly PasskeyRef: {
+    /** The passkey. */
+    readonly id: string;
+  };
+  /** The answer of ping. */
+  readonly Pong: {
+    /** Always pong. */
+    readonly message: string;
+  };
+  /** A problem document (RFC 9457) with a stable code. */
+  readonly Problem: {
+    /** A URI reference that names the kind of problem; it is stable. */
+    readonly type: string;
+    /** A short summary that does not change between occurrences. */
+    readonly title: string;
+    /** The stable error code to match on; the catalogue is in x-launchway-errors. */
+    readonly code: string;
+    /** What happened this time, in words a person can read. It holds no internal detail. */
+    readonly detail?: string;
+    /** The id of the request, as in the X-Request-Id header. */
+    readonly request_id: string;
+    /** The HTTP status. */
+    readonly status: number;
+    /** Where the request did not fit the contract, when it did not. */
+    readonly violations?: readonly Schemas["Violation"][];
+  };
+  /** What navigator.credentials.create returned, in the JSON form of WebAuthn. */
+  readonly RegistrationCredential: {
+    /** Always public-key. */
+    readonly type: "public-key";
+    readonly id: Schemas["Base64URL"];
+    readonly rawId: Schemas["Base64URL"];
+    /** The authenticator's answer. */
+    readonly response: {
+      readonly attestationObject: Schemas["Base64URL"];
+      readonly clientDataJSON: Schemas["Base64URL"];
+    };
+  };
+  /** A registration to verify. */
+  readonly RegistrationRequest: {
+    readonly credential: Schemas["RegistrationCredential"];
+  };
+  /** The options of a passkey assertion, in the JSON form of WebAuthn, for navigator.credentials.get. */
+  readonly RequestOptions: {
+    /** The passkeys that may answer; empty lets the browser offer any of this installation's. */
+    readonly allowCredentials: readonly Schemas["CredentialRef"][];
+    readonly challenge: Schemas["Base64URL"];
+    /** The RP ID. */
+    readonly rpId: string;
+    /** How long the ceremony may take, in milliseconds. */
+    readonly timeout: number;
+    /** The user is verified. */
+    readonly userVerification: "required";
+  };
+  /** A role to give. */
+  readonly RoleChange: {
+    /** The role. */
+    readonly role: "owner" | "viewer";
+  };
+  /** A session, never its secret. */
+  readonly SessionInfo: {
+    /** When a passkey last proved who the operator is. */
+    readonly authenticated_at: string;
+    /** When it started. */
+    readonly created_at: string;
+    /** Whether it is the session of this request. */
+    readonly current: boolean;
+    /** When it ends whatever happens. */
+    readonly expires_at: string;
+    /** The session. */
+    readonly id: string;
+    /** About when it was last used, to the minute. */
+    readonly last_seen_at: string;
+  };
+  /** Sessions. */
+  readonly SessionList: {
+    /** The sessions, newest first. */
+    readonly sessions: readonly Schemas["SessionInfo"][];
+  };
+  /** A one-time code the host printed. */
+  readonly SetupCode: {
+    /** The code as printed; dashes, spaces and case do not matter. */
+    readonly code: string;
+  };
+  /** A registration that started, bound to the caller's session. */
+  readonly StartedCreation: {
+    /** The id of the ceremony, sent back to finish it. */
+    readonly ceremony: string;
+    readonly options: Schemas["CreationOptions"];
+  };
+  /** An assertion that started, bound to the caller's session. */
+  readonly StartedRequest: {
+    /** The id of the ceremony, sent back to finish it. */
+    readonly ceremony: string;
+    readonly options: Schemas["RequestOptions"];
+  };
+  /** Why an Organization is suspended or resumed. */
+  readonly StepReason: {
+    /** The reason, from a closed list. */
+    readonly reason: "billing" | "abuse" | "security" | "legal" | "owner_request" | "maintenance" | "resolved";
+  };
+  /** One place where a request did not fit the contract. */
+  readonly Violation: {
+    /** What is wrong. It never repeats the value that was sent. */
+    readonly message: string;
+    /** A JSON pointer to the field, or the name of the parameter. */
+    readonly pointer: string;
+  };
+  /** The caller and the Organization of the route. */
+  readonly Whoami: {
+    /** The Organization of the route. */
+    readonly organization: {
+      /** The id of the Organization. */
+      readonly id: string;
+      /** The slug of the Organization. */
+      readonly slug: string;
+    };
+    /** The id of the caller. */
+    readonly principal: string;
+  };
+}
+
+/** The operations of the contract: what each one takes and answers. */
+export interface Operations {
+  /** Read the state of the installation */
+  readonly getInstallation: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["Installation"];
+  };
+  /** Finish accepting an invitation and sign in */
+  readonly finishInvitation: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["RegistrationRequest"];
+    readonly result: undefined;
+  };
+  /** Start accepting an invitation */
+  readonly startInvitation: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["InvitationText"];
+    readonly result: Schemas["CreationOptions"];
+  };
+  /** Say who the caller is */
+  readonly getOperatorMe: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["Me"];
+  };
+  /** Say who the member is */
+  readonly getMemberMe: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["MemberMe"];
+  };
+  /** List the member's passkeys */
+  readonly listMemberPasskeys: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["PasskeyList"];
+  };
+  /** Finish registering another passkey of the member */
+  readonly finishMemberPasskey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["CeremonyRegistration"];
+    readonly result: undefined;
+  };
+  /** Start registering another passkey of the member */
+  readonly startMemberPasskey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["StartedCreation"];
+  };
+  /** Remove one of the member's passkeys */
+  readonly removeMemberPasskey: {
+    readonly path: {
+      /** The id of a passkey. */
+      readonly passkey: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Finish registering a person's new passkey and sign in */
+  readonly finishMemberRecovery: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["RegistrationRequest"];
+    readonly result: undefined;
+  };
+  /** Start registering a person's new passkey with a host code */
+  readonly startMemberRecovery: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["SetupCode"];
+    readonly result: Schemas["CreationOptions"];
+  };
+  /** List the member's sessions */
+  readonly listMemberSessions: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["SessionList"];
+  };
+  /** Revoke one of the member's sessions */
+  readonly revokeMemberSession: {
+    readonly path: {
+      /** The id of a session. */
+      readonly session: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Finish a sign-in to an Organization */
+  readonly finishMemberSignIn: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["AssertionRequest"];
+    readonly result: undefined;
+  };
+  /** Start a sign-in to an Organization */
+  readonly startMemberSignIn: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["MemberSignIn"];
+    readonly result: Schemas["RequestOptions"];
+  };
+  /** Sign a member out */
+  readonly signOutMember: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: undefined;
+  };
+  /** Finish proving who the member is again */
+  readonly finishMemberStepUp: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["CeremonyAssertion"];
+    readonly result: undefined;
+  };
+  /** Start proving who the member is again */
+  readonly startMemberStepUp: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["StartedRequest"];
+  };
+  /** List the caller's passkeys */
+  readonly listOperatorPasskeys: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["PasskeyList"];
+  };
+  /** Finish registering another passkey */
+  readonly finishOperatorPasskey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["CeremonyRegistration"];
+    readonly result: Schemas["PasskeyRef"];
+  };
+  /** Start registering another passkey */
+  readonly startOperatorPasskey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["StartedCreation"];
+  };
+  /** Remove one of the caller's passkeys */
+  readonly removeOperatorPasskey: {
+    readonly path: {
+      /** The id of a passkey. */
+      readonly passkey: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** List the caller's sessions */
+  readonly listOperatorSessions: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["SessionList"];
+  };
+  /** Revoke one of the caller's sessions */
+  readonly revokeOperatorSession: {
+    readonly path: {
+      /** The id of a session. */
+      readonly session: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Finish registering a passkey and sign in */
+  readonly finishOperatorSetup: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["RegistrationRequest"];
+    readonly result: undefined;
+  };
+  /** Start registering a passkey with a host code */
+  readonly startOperatorSetup: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["SetupCode"];
+    readonly result: Schemas["CreationOptions"];
+  };
+  /** Finish a sign-in with a passkey */
+  readonly finishOperatorSignIn: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["AssertionRequest"];
+    readonly result: undefined;
+  };
+  /** Start a sign-in with a passkey */
+  readonly startOperatorSignIn: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["RequestOptions"];
+  };
+  /** Sign out */
+  readonly signOutOperator: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: undefined;
+  };
+  /** Finish proving who the caller is again */
+  readonly finishOperatorStepUp: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["CeremonyAssertion"];
+    readonly result: undefined;
+  };
+  /** Start proving who the caller is again */
+  readonly startOperatorStepUp: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["StartedRequest"];
+  };
+  /** Tell whether the server is running */
+  readonly getHealth: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["Health"];
+  };
+  /** Read this contract */
+  readonly getContract: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Readonly<Record<string, unknown>>;
+  };
+  /** List the Organizations */
+  readonly listOrganizations: {
+    readonly path: Record<string, never>;
+    readonly query: {
+      /** The next of the previous page. Leave it out for the first page. */
+      readonly after?: string;
+      /** Only the Organizations in this state. */
+      readonly state?: "active" | "suspended" | "deleting" | "deleted";
+      /** The most Organizations a page holds. */
+      readonly limit?: number;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["OrganizationPage"];
+  };
+  /** Create an Organization */
+  readonly createOrganization: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["NewOrganization"];
+    readonly result: Schemas["CreatedOrganization"];
+  };
+  /** Read an Organization */
+  readonly getOrganization: {
+    readonly path: {
+      /** The id of an Organization. */
+      readonly id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["OrganizationInfo"];
+  };
+  /** Follow the deletion of an Organization */
+  readonly getOrganizationDeletion: {
+    readonly path: {
+      /** The id of an Organization. */
+      readonly id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DeletionStatus"];
+  };
+  /** Begin deleting an Organization */
+  readonly beginOrganizationDeletion: {
+    readonly path: {
+      /** The id of an Organization. */
+      readonly id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["DeletionRequest"];
+    readonly result: Schemas["DeletionStatus"];
+  };
+  /** Issue the first Owner's invitation again */
+  readonly reissueOwnerInvitation: {
+    readonly path: {
+      /** The id of an Organization. */
+      readonly id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["OrgEmpty"];
+    readonly result: Schemas["InvitationLink"];
+  };
+  /** Show the member ids of an Organization's Owners */
+  readonly listOrganizationOwners: {
+    readonly path: {
+      /** The id of an Organization. */
+      readonly id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["OrgEmpty"];
+    readonly result: Schemas["OwnerList"];
+  };
+  /** Resume an Organization */
+  readonly resumeOrganization: {
+    readonly path: {
+      /** The id of an Organization. */
+      readonly id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["StepReason"];
+    readonly result: Schemas["OrganizationInfo"];
+  };
+  /** Suspend an Organization */
+  readonly suspendOrganization: {
+    readonly path: {
+      /** The id of an Organization. */
+      readonly id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["StepReason"];
+    readonly result: Schemas["OrganizationInfo"];
+  };
+  /** Repeat a message back */
+  readonly echo: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["EchoRequest"];
+    readonly result: Schemas["Echo"];
+  };
+  /** List the members of an Organization */
+  readonly listMembers: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most members a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["MemberPage"];
+  };
+  /** Give a member another role */
+  readonly changeMemberRole: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a member. */
+      readonly member: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["RoleChange"];
+    readonly result: undefined;
+  };
+  /** Open a stream that says hello and counts */
+  readonly watch: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** How many tick events to send after hello, none to twenty. The default is three. */
+      readonly count?: number;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: string;
+  };
+  /** Say who the caller is in an Organization */
+  readonly whoami: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["Whoami"];
+  };
+  /** Check that the server answers */
+  readonly ping: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["Pong"];
+  };
+  /** Tell whether the server can take requests */
+  readonly getReadiness: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["Health"];
+  };
+}
+
+/** How each operation is called. */
+export const operations = {
+  getInstallation: {
+    method: "GET",
+    path: "/v1/access/installation",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  finishInvitation: {
+    method: "POST",
+    path: "/v1/access/invitations/finish",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  startInvitation: {
+    method: "POST",
+    path: "/v1/access/invitations/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  getOperatorMe: {
+    method: "GET",
+    path: "/v1/access/me",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  getMemberMe: {
+    method: "GET",
+    path: "/v1/access/member/me",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  listMemberPasskeys: {
+    method: "GET",
+    path: "/v1/access/member/passkeys",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  finishMemberPasskey: {
+    method: "POST",
+    path: "/v1/access/member/passkeys/finish",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  startMemberPasskey: {
+    method: "POST",
+    path: "/v1/access/member/passkeys/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  removeMemberPasskey: {
+    method: "DELETE",
+    path: "/v1/access/member/passkeys/{passkey}",
+    pathParams: ["passkey"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  finishMemberRecovery: {
+    method: "POST",
+    path: "/v1/access/member/recovery/finish",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  startMemberRecovery: {
+    method: "POST",
+    path: "/v1/access/member/recovery/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  listMemberSessions: {
+    method: "GET",
+    path: "/v1/access/member/sessions",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  revokeMemberSession: {
+    method: "DELETE",
+    path: "/v1/access/member/sessions/{session}",
+    pathParams: ["session"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  finishMemberSignIn: {
+    method: "POST",
+    path: "/v1/access/member/sign-in/finish",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  startMemberSignIn: {
+    method: "POST",
+    path: "/v1/access/member/sign-in/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  signOutMember: {
+    method: "POST",
+    path: "/v1/access/member/sign-out",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  finishMemberStepUp: {
+    method: "POST",
+    path: "/v1/access/member/step-up/finish",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  startMemberStepUp: {
+    method: "POST",
+    path: "/v1/access/member/step-up/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listOperatorPasskeys: {
+    method: "GET",
+    path: "/v1/access/passkeys",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  finishOperatorPasskey: {
+    method: "POST",
+    path: "/v1/access/passkeys/finish",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 201,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  startOperatorPasskey: {
+    method: "POST",
+    path: "/v1/access/passkeys/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  removeOperatorPasskey: {
+    method: "DELETE",
+    path: "/v1/access/passkeys/{passkey}",
+    pathParams: ["passkey"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  listOperatorSessions: {
+    method: "GET",
+    path: "/v1/access/sessions",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  revokeOperatorSession: {
+    method: "DELETE",
+    path: "/v1/access/sessions/{session}",
+    pathParams: ["session"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  finishOperatorSetup: {
+    method: "POST",
+    path: "/v1/access/setup/finish",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  startOperatorSetup: {
+    method: "POST",
+    path: "/v1/access/setup/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  finishOperatorSignIn: {
+    method: "POST",
+    path: "/v1/access/sign-in/finish",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  startOperatorSignIn: {
+    method: "POST",
+    path: "/v1/access/sign-in/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  signOutOperator: {
+    method: "POST",
+    path: "/v1/access/sign-out",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  finishOperatorStepUp: {
+    method: "POST",
+    path: "/v1/access/step-up/finish",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  startOperatorStepUp: {
+    method: "POST",
+    path: "/v1/access/step-up/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  getHealth: {
+    method: "GET",
+    path: "/v1/health",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  getContract: {
+    method: "GET",
+    path: "/v1/openapi.json",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  listOrganizations: {
+    method: "GET",
+    path: "/v1/operator/organizations",
+    pathParams: [],
+    queryParams: ["after", "state", "limit"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  createOrganization: {
+    method: "POST",
+    path: "/v1/operator/organizations",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 201,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  getOrganization: {
+    method: "GET",
+    path: "/v1/operator/organizations/{id}",
+    pathParams: ["id"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  getOrganizationDeletion: {
+    method: "GET",
+    path: "/v1/operator/organizations/{id}/deletion",
+    pathParams: ["id"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  beginOrganizationDeletion: {
+    method: "POST",
+    path: "/v1/operator/organizations/{id}/deletion",
+    pathParams: ["id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 202,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  reissueOwnerInvitation: {
+    method: "POST",
+    path: "/v1/operator/organizations/{id}/invitation",
+    pathParams: ["id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 201,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listOrganizationOwners: {
+    method: "POST",
+    path: "/v1/operator/organizations/{id}/owners",
+    pathParams: ["id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  resumeOrganization: {
+    method: "POST",
+    path: "/v1/operator/organizations/{id}/resume",
+    pathParams: ["id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  suspendOrganization: {
+    method: "POST",
+    path: "/v1/operator/organizations/{id}/suspend",
+    pathParams: ["id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  echo: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/echo",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  listMembers: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/members",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  changeMemberRole: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/members/{member}/role",
+    pathParams: ["organization", "member"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  watch: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/watch",
+    pathParams: ["organization"],
+    queryParams: ["count"],
+    headerParams: [],
+    answer: "stream",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  whoami: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/whoami",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  ping: {
+    method: "GET",
+    path: "/v1/ping",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  getReadiness: {
+    method: "GET",
+    path: "/v1/ready",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+} as const;
+
+/** The stable codes of the problems the server answers: the contract's catalog, x-launchway-errors. */
+export type ErrorCode =
+  | "already_exists"
+  | "conflict"
+  | "deletion_refused"
+  | "forbidden"
+  | "gone"
+  | "has_members"
+  | "idempotency_key_reuse"
+  | "internal_error"
+  | "invalid_cursor"
+  | "invalid_request"
+  | "method_not_allowed"
+  | "not_found"
+  | "organization_suspended"
+  | "outcome_unknown"
+  | "payload_too_large"
+  | "precondition_failed"
+  | "precondition_required"
+  | "rate_limited"
+  | "request_timeout"
+  | "step_up_required"
+  | "timeout"
+  | "unauthenticated"
+  | "unavailable"
+  | "unprocessable"
+  | "unsupported_media_type";
