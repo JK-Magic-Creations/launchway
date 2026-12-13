@@ -42,7 +42,7 @@ import (
 // first release no older build exists. It may move up only until the first release, and it
 // stops moving at the first release: a test holds it to the baseline RELEASES records for that release, and another to
 // the kernel's last file. It is named here and nowhere else.
-const kernelBaseline int32 = 23
+const kernelBaseline int32 = 33
 
 // appliedThrough is the baseline of a source: the kernel's, or none.
 func appliedThrough(source string) int32 {

@@ -61,7 +61,7 @@ func UnitFunctions() (map[string]string, error) {
 }
 
 // unitMigration is the migration that last wrote the functions of the mark and of the check at commit.
-const unitMigration = "migrations/0023_unit_commit.sql"
+const unitMigration = "migrations/0033_unit_commit.sql"
 
 // ErrUnitFunction means the kernel's own migration lacks the body of a function of the mark or of the check at commit.
 var ErrUnitFunction = errors.New("data: a function of the check at commit is missing from its migration")

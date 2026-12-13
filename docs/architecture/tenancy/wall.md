@@ -40,7 +40,7 @@ Out of scope: what a person may do inside an Organization (not built), and limit
 
 | Component | Path | Responsibility |
 |---|---|---|
-| `kernel.wall(target)` | `kernel/data/migrations/0001_ledger_and_wall.sql`, redefined in `0022_unit_written.sql` | Enables and forces row-level security, creates `org_wall` on a table, and gives it the four statement triggers that mark a transaction that wrote it (see [The unit of work](../../internals/modules/unit-of-work.md#algorithm)) |
+| `kernel.wall(target)` | `kernel/data/migrations/0001_ledger_and_wall.sql`, redefined in `0032_unit_written.sql` | Enables and forces row-level security, creates `org_wall` on a table, and gives it the four statement triggers that mark a transaction that wrote it (see [The unit of work](../../internals/modules/unit-of-work.md#algorithm)) |
 | `tenancy.InOrg`, `Scope` | `kernel/tenancy`, `internal/core/door.go` | The only way for a module to get a bound handle |
 | `Cell` | `internal/core/cell.go` | One cell's pools and clock; checks that an Organization's `home_cell` is this cell |
 | `kernel.bind_for_write` | `0004_sweep_batch.sql` | Takes the lock that orders writers against state changes and sets the binding |

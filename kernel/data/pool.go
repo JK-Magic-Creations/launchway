@@ -122,7 +122,7 @@ const OrgSetting = "launchway.org"
 // makes the triggers, the query of the end of a unit and the migration check use this one name; a test ties them to it.
 const UnitWrittenSetting = "launchway.unit_written"
 
-// The other transaction-local settings of the check of a unit at its commit (migration 0021): the tables written that need an
+// The other transaction-local settings of the check of a unit at its commit (migration 0033): the tables written that need an
 // entry, whether an entry was recorded, whether the check is queued, whether the transaction is the kernel's own unrecorded work
 // ("off") and the bookkeeping of its unit of work. Only the functions of that migration and the binding of an Organization set
 // them.
