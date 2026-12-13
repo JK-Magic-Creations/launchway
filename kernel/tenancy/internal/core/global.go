@@ -50,7 +50,9 @@ func ReadGlobal(ctx context.Context, cell *Cell, fn func(ctx context.Context, tx
 // clearing expired idempotency keys. Recorded, each run would add an entry the trail keeps for good, thousands a day for a
 // cell that does nothing; the trail is for changes (an Organization made, suspended, deleted; a schedule registered), and the
 // work those runs set going records its own changes. It runs on the write pool, can read no row of a walled table, and the
-// same architecture rule as Global keeps it to the same few kernel packages.
+// same architecture rule as Global keeps it to the same few kernel packages. The database holds it to bookkeeping: the
+// transaction is marked as housekeeping, and a change that must be recorded (to an Organization, its limits, the reserved
+// words) is refused under the mark (kernel.refuse_unrecorded), as a lack of privilege.
 func Housekeep(ctx context.Context, cell *Cell, fn func(ctx context.Context, tx data.DBTX) error) error {
 	if cell == nil {
 		return ErrNoCell
@@ -65,6 +67,9 @@ func (c *Cell) housekeep(ctx context.Context, readOnly bool, fn func(ctx context
 		return ErrNested
 	}
 	return c.pool.InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: readOnly}, func(ctx context.Context, tx data.DBTX) error {
+		if err := tenancydb.New(tx).MarkHousekeeping(ctx); err != nil {
+			return err
+		}
 		return fn(markInside(ctx), tx)
 	})
 }

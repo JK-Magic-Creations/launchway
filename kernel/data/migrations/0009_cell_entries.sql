@@ -49,3 +49,31 @@ CREATE TABLE kernel.cell_entries_2028_08 PARTITION OF kernel.cell_entries FOR VA
 CREATE TABLE kernel.cell_entries_2028_09 PARTITION OF kernel.cell_entries FOR VALUES FROM ('2028-09-01 00:00:00+00') TO ('2028-10-01 00:00:00+00');
 CREATE TABLE kernel.cell_entries_2028_10 PARTITION OF kernel.cell_entries FOR VALUES FROM ('2028-10-01 00:00:00+00') TO ('2028-11-01 00:00:00+00');
 CREATE TABLE kernel.cell_entries_2028_11 PARTITION OF kernel.cell_entries FOR VALUES FROM ('2028-11-01 00:00:00+00') TO ('2028-12-01 00:00:00+00');
+
+-- The guard of the door that records nothing. Housekeeping (heartbeats, turns, clearing expired keys) runs in a transaction that
+-- writes no entry, and the tenancy part marks such a transaction with the transaction-local setting launchway.housekeep. A change
+-- that must be recorded (to an Organization, its limits, the reserved words) is refused under that mark, whoever runs it, so
+-- nothing but bookkeeping can pass through that door unrecorded.
+CREATE FUNCTION kernel.refuse_unrecorded() RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog
+AS $unrecorded$
+BEGIN
+    IF current_setting('launchway.housekeep', true) = 'on' THEN
+        RAISE EXCEPTION 'a change to % is recorded, and housekeeping records nothing', TG_TABLE_NAME
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END
+$unrecorded$;
+
+CREATE TRIGGER organizations_recorded BEFORE INSERT OR UPDATE OR DELETE ON kernel.organizations
+    FOR EACH ROW EXECUTE FUNCTION kernel.refuse_unrecorded();
+CREATE TRIGGER organization_limits_recorded BEFORE INSERT OR UPDATE OR DELETE ON kernel.organization_limits
+    FOR EACH ROW EXECUTE FUNCTION kernel.refuse_unrecorded();
+CREATE TRIGGER reserved_slugs_recorded BEFORE INSERT OR UPDATE OR DELETE ON kernel.reserved_slugs
+    FOR EACH ROW EXECUTE FUNCTION kernel.refuse_unrecorded();

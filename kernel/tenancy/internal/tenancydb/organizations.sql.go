@@ -569,6 +569,17 @@ func (q *Queries) LockOrganizationForChange(ctx context.Context, id uuid.UUID) e
 	return err
 }
 
+const markHousekeeping = `-- name: MarkHousekeeping :exec
+SELECT set_config('launchway.housekeep', 'on', true)
+`
+
+// Marks the transaction as housekeeping, which records nothing: the database then refuses any change that must be recorded
+// (kernel.refuse_unrecorded).
+func (q *Queries) MarkHousekeeping(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, markHousekeeping)
+	return err
+}
+
 const reserveSlug = `-- name: ReserveSlug :exec
 INSERT INTO kernel.reserved_slugs (id, word, reason) VALUES ($1, $2, $3) ON CONFLICT (word) DO NOTHING
 `

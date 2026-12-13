@@ -128,3 +128,8 @@ VALUES (@id, @happened_at, @cell, @topic, @actor_kind, sqlc.narg('operator_ref')
 -- The installation's trail after one id, oldest first by id (ids are time-ordered): for the operator's own tools and the tests.
 SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
 FROM kernel.cell_entries WHERE id > @after_id::uuid ORDER BY id LIMIT @page_size::int;
+
+-- name: MarkHousekeeping :exec
+-- Marks the transaction as housekeeping, which records nothing: the database then refuses any change that must be recorded
+-- (kernel.refuse_unrecorded).
+SELECT set_config('launchway.housekeep', 'on', true);

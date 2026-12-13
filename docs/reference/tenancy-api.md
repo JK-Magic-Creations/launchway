@@ -68,7 +68,7 @@ The package that can name any Organization. Only the tenancy part and the test h
 | `OrgScope(o)` | func | The `Scope` of an Organization |
 | `Global(ctx, cell, reason, fn)` | func | Runs `fn` bound to no Organization and records the reason |
 | `ReadGlobal(ctx, cell, fn)` | func | Runs `fn` read-only, bound to no Organization, and records nothing |
-| `Housekeep(ctx, cell, fn)` | func | Runs `fn` bound to no Organization and records nothing: repeated bookkeeping only |
+| `Housekeep(ctx, cell, fn)` | func | Runs `fn` bound to no Organization and records nothing: repeated bookkeeping only. The database refuses, in its transaction, any change to an Organization, its limits or the reserved words |
 | `ValidateSlug` | func | Says why a slug is refused |
 | `CanStep(from, to)` | func | Whether the line of states allows the step |
 | `States()` | func | The four states |
