@@ -57,8 +57,8 @@ func rightsOf(t *testing.T, url, login, table string) []dbq.TableRightsRow {
 
 // rightsProblems reads what a login may do to a table of the growing kind and to each partition of it, and says what is wrong: the
 // application and the owner may select and insert and nothing else, the application naming every column but txn_at, the read
-// login may select only, and the erase login may select and delete on the tables the list marks erased and nothing at all on the
-// others.
+// login may select only, and the erase login may delete on the tables the list marks erased, reading only the key of a row, and
+// has nothing at all on the others.
 func rightsProblems(t *testing.T, url, table string) []string {
 	t.Helper()
 	var out []string
@@ -77,13 +77,13 @@ type growRights struct{ sel, insert, del bool }
 
 // rightsAsTheyShouldBe says whether a login's rights on a relation of a table that only grows are the ones it should have: the
 // application and the owner select and insert (the application never naming txn_at), the read login selects, and the erase login
-// selects and deletes on the erased tables and has nothing on the others.
+// deletes on the erased tables (reading the key of a row only, which the tests of the erase login hold) and has nothing on the others.
 func rightsAsTheyShouldBe(login string, r dbq.TableRightsRow) bool {
 	want := map[string]growRights{
 		testlib.AppLogin:   {sel: true, insert: true},
 		testlib.OwnerLogin: {sel: true, insert: true},
 		testlib.ReadLogin:  {sel: true},
-		testlib.EraseLogin: {sel: erased(r.TableName), del: erased(r.TableName)},
+		testlib.EraseLogin: {del: erased(r.TableName)},
 	}[login]
 	got := growRights{sel: r.CanSelect, insert: r.CanInsertRows, del: r.CanDelete}
 	return got == want && !r.CanUpdate && !r.CanTruncate && (login != testlib.AppLogin || !r.CanInsertTxnAt)

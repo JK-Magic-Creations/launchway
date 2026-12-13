@@ -49,8 +49,9 @@ type Logins struct {
 	App string
 	// Read only reads rows.
 	Read string
-	// Erase deletes the ledger of an Organization that is being deleted, and nothing else: it may read and delete the rows of
-	// the tables AppendOnly marks erased, read the state of the Organization it is bound to, and run the sweep's one statement.
+	// Erase deletes the ledger of an Organization that is being deleted, and nothing else: it may delete the rows of the tables
+	// AppendOnly marks erased, reading only the key of a row; read the id, state and cell of the Organizations (binding reads
+	// them); and run the sweep's one statement.
 	Erase string
 }
 

@@ -176,9 +176,9 @@ SELECT kernel.wall('kernel.record_private_2028_11');
 -- The guard of the ledger's erasure: a row is deleted only while its Organization is being deleted. The erase login is the only
 -- login with the right to delete here, and row-level security holds it to the Organization its transaction is bound to; this
 -- guard holds it, in the database, to an Organization in the state 'deleting', so a delete of the ledger of a live, suspended or
--- already deleted Organization is refused whoever runs it. It reads the state with the rights of the one who deletes, under
--- row-level security: a session sees no state but its bound Organization's. A trigger on the partitioned table is made on every
--- partition, those made later included.
+-- already deleted Organization is refused whoever runs it. It reads the state with the rights of the one who deletes; the table of
+-- Organizations is not walled, so it reads the state of the row's own Organization whatever the session is bound to. A trigger on
+-- the partitioned table is made on every partition, those made later included.
 CREATE FUNCTION kernel.ledger_erasable() RETURNS trigger
 LANGUAGE plpgsql
 SECURITY INVOKER

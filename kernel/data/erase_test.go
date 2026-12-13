@@ -24,11 +24,10 @@ SELECT n.nspname || '.' || c.relname,
 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f') AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'`
 
-// organizationColumns are the columns of the table of Organizations the erase login may read, the ones binding a transaction
-// reads; the read reaches the bound Organization alone.
-const organizationColumns = `
+// readableColumns are the columns of a relation ($2) a login ($1) may read.
+const readableColumns = `
 SELECT a.attname FROM pg_catalog.pg_attribute a
-WHERE a.attrelid = 'kernel.organizations'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+WHERE a.attrelid = $2::text::regclass AND a.attnum > 0 AND NOT a.attisdropped
   AND has_column_privilege($1, a.attrelid, a.attnum, 'SELECT') ORDER BY a.attname`
 
 // relationRights is what the erase login may do to one relation.
@@ -55,8 +54,13 @@ func TestTheEraseLoginHoldsOnlyTheRightsOnTheLedger(t *testing.T) {
 	if ledger < 50 {
 		t.Errorf("the erase login may delete from %d relations of the ledger, want the two tables and two years of months of each", ledger)
 	}
-	if got := strings.Join(eraseColumnsOf(t, handle), ","); got != "home_cell,id,state" {
+	if got := strings.Join(columnsOf(t, handle, testlib.EraseLogin, "kernel.organizations"), ","); got != "home_cell,id,state" {
 		t.Errorf("the erase login reads the columns %s of the table of Organizations, want home_cell, id and state", got)
+	}
+	for _, r := range eraseRightsOf(t, handle) {
+		if got := strings.Join(columnsOf(t, handle, testlib.EraseLogin, r.name), ","); erasedRelation(r.name) && got != "id,org_id,txn_at" {
+			t.Errorf("the erase login reads the columns %s of %s, want only the Organization, the id and the month", got, r.name)
+		}
 	}
 }
 
@@ -66,8 +70,8 @@ func (r relationRights) problem() string {
 	case r.writes():
 		return "may write other than by deleting"
 	case erasedRelation(r.name):
-		if !r.sel || !r.del {
-			return "may not read and delete"
+		if r.sel || !r.colSel || !r.del {
+			return "may not delete, or may read more than the key of"
 		}
 	case r.name == "kernel.organizations":
 		if r.sel || r.del || !r.colSel {
@@ -106,10 +110,10 @@ func eraseRightsOf(t *testing.T, handle pgxdata.DBTX) []relationRights {
 	return all
 }
 
-// eraseColumnsOf reads the columns of the table of Organizations the erase login may read.
-func eraseColumnsOf(t *testing.T, handle pgxdata.DBTX) []string {
+// columnsOf reads the columns of a relation a login may read.
+func columnsOf(t *testing.T, handle pgxdata.DBTX, login, relation string) []string {
 	t.Helper()
-	rows, err := handle.Query(t.Context(), organizationColumns, testlib.EraseLogin)
+	rows, err := handle.Query(t.Context(), readableColumns, login, relation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +279,7 @@ func TestTheEraseLoginErasesOnlyTheBoundOrganizationBeingDeleted(t *testing.T) {
 // or empty a table of the ledger, and it cannot read or write the installation's trail, a module's table, the migration ledger,
 // the columns of the table of Organizations it has no need of, or run the door for writers.
 func TestTheEraseLoginTouchesNothingButTheLedger(t *testing.T) {
-	w := newEraseWorld(t, "deleting")
+	w := newEraseWorld(t, "deleting", "active")
 	id := w.orgs["deleting"]
 	for _, stmt := range []string{
 		"INSERT INTO kernel.record_entries (org_id, id, happened_at, topic, outcome, actor_kind, via, target_topic, target_id, entry_sum) VALUES ('" + id + "', gen_random_uuid(), now(), 'a.b', 'succeeded', 'system', 'job', 'x', gen_random_uuid(), sha256('x'))",
@@ -296,6 +300,36 @@ func TestTheEraseLoginTouchesNothingButTheLedger(t *testing.T) {
 	} {
 		if _, err := w.try(t, "deleting", stmt); !testlib.RefusedByPolicy(err) {
 			t.Errorf("%s: %s", stmt, testlib.Describe(err))
+		}
+	}
+}
+
+// The erase login reads nothing of the ledger but the key of a row: bound to an Organization being deleted or to a live one, a read
+// of any other column (the facts, the actor, the topic, the sum, the sealed fields), of every column, or of a column of a month's
+// partition read directly, is refused.
+func TestTheEraseLoginReadsNothingOfTheLedgerButItsKey(t *testing.T) {
+	w := newEraseWorld(t, "deleting", "active")
+	handle := testlib.AppHandle(t, testlib.DatabaseURL(t, fixture.Source()))
+	var stmts []string
+	for _, table := range []string{"kernel.record_entries", "kernel.record_private", "kernel.record_entries_2027_01"} {
+		stmts = append(stmts, "SELECT * FROM "+table)
+		for _, column := range columnsOf(t, handle, testlib.AppLogin, table) {
+			if column != "org_id" && column != "id" && column != "txn_at" {
+				stmts = append(stmts, "SELECT "+column+" FROM "+table)
+			}
+		}
+	}
+	if len(stmts) < 25 {
+		t.Fatalf("only %d reads were tried", len(stmts))
+	}
+	for name := range w.orgs {
+		for _, stmt := range stmts {
+			if _, err := w.try(t, name, stmt); !testlib.RefusedByPolicy(err) {
+				t.Errorf("%s, bound to the Organization %s: %s", stmt, name, testlib.Describe(err))
+			}
+		}
+		if n, err := w.try(t, name, "SELECT org_id, id, txn_at FROM kernel.record_entries"); err != nil || n != 2 {
+			t.Errorf("the key of the bound Organization's entries: %d rows, %s", n, testlib.Describe(err))
 		}
 	}
 }
