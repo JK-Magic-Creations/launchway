@@ -65,6 +65,10 @@
           "title": "Entry ledger"
         },
         {
+          "slug": "concepts/audit-trail",
+          "title": "Audit trail"
+        },
+        {
           "slug": "concepts/blob",
           "title": "Blob storage"
         },
@@ -348,6 +352,10 @@
         {
           "slug": "reference/ledger-api",
           "title": "Ledger API"
+        },
+        {
+          "slug": "reference/audit-trail",
+          "title": "Audit trail operations"
         },
         {
           "slug": "reference/blob",
