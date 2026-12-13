@@ -26,6 +26,7 @@
     "kernel/spawn/",
     "kernel/wait/",
     "api/released.yaml",
+    "RELEASES",
     "api/approved-breaks.json",
     "docs/gates.md",
     "web/package.json",

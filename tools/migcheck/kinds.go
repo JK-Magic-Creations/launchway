@@ -28,18 +28,25 @@ import (
 //     (expand-tightens); IF NOT EXISTS on CREATE TABLE or ADD COLUMN is refused (alter-action).
 // A removing file only removes, tightens or changes in place, and does at least one of these (removing-shape).
 //
-// These rules hold above appliedThrough: a file at or below it is judged as it was when it was applied, and is never edited (the
-// runner refuses an applied file whose checksum changed, data.ErrChanged).
+// These rules hold above the baseline (appliedThrough): a file at or below it is foundation schema, written before the first
+// release, and is held to every other rule; an applied file is never edited (the runner refuses an applied file whose checksum
+// changed, data.ErrChanged).
 //
 // The check judges each file against the schema the file before it left; it cannot see releases. The operator applies one release
 // at a time: its expanding files before its rollout, its removing files after it. The server refuses to start on a schema that
 // lacks an expanding file of its build (data.ErrBehind) or holds a removing file it does not know (data.ErrAhead).
 
-// appliedThrough is the last migration of a source that was applied before the stricter rules: kernel 0019. It is named here
-// and nowhere else.
+// kernelBaseline is the last migration of the kernel's schema before its first release. The files at or below it are the
+// foundation: they are held to every rule of the check but the one that protects an older build running during a rollout (the
+// expanding rule), because before the first release no older build exists. It may move up only until the first release, and it
+// stops moving at the first release: a test holds it to the baseline RELEASES records for that release, and another to
+// the kernel's last file. It is named here and nowhere else.
+const kernelBaseline int32 = 21
+
+// appliedThrough is the baseline of a source: the kernel's, or none.
 func appliedThrough(source string) int32 {
 	if source == data.KernelName {
-		return 19
+		return kernelBaseline
 	}
 	return 0
 }

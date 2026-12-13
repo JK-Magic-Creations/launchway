@@ -1,0 +1,3 @@
+# The releases of the platform, oldest first, one line each: "<version> kernel-baseline=<n>", where n is the kernel's migration
+# baseline (tools/migcheck, kernelBaseline) when the release was cut. No line yet: nothing has been released. From the first line on,
+# the baseline is frozen at the value the first line records.
