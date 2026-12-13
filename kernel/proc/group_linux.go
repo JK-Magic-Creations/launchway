@@ -4,6 +4,8 @@ package proc
 
 import (
 	"errors"
+	"io"
+	"os"
 	"syscall"
 )
 
@@ -21,4 +23,28 @@ func (*groupAttrs) kill(pid int) error {
 		return err
 	}
 	return nil
+}
+
+// noCgroup is what inCgroup returns when there is no cgroup to close.
+type noCgroup struct{}
+
+func (noCgroup) Close() error { return nil }
+
+// inCgroup makes the process start in the cgroup directory dir (clone3 with CLONE_INTO_CGROUP), when dir is set. The
+// returned directory must stay open until the process has started.
+func (a *groupAttrs) inCgroup(dir string) (io.Closer, error) {
+	if dir == "" {
+		return noCgroup{}, nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	f, err := root.Open(".")
+	if err = errors.Join(err, root.Close()); err != nil {
+		return nil, err
+	}
+	a.sys.UseCgroupFD = true
+	a.sys.CgroupFD = int(f.Fd())
+	return f, nil
 }

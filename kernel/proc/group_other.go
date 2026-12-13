@@ -2,7 +2,10 @@
 
 package proc
 
-import "syscall"
+import (
+	"io"
+	"syscall"
+)
 
 // groupAttrs are not available here: RunLong refuses with ErrNoGroup.
 type groupAttrs struct{ sys *syscall.SysProcAttr }
@@ -10,3 +13,5 @@ type groupAttrs struct{ sys *syscall.SysProcAttr }
 func groupAttr() (*groupAttrs, error) { return nil, ErrNoGroup }
 
 func (*groupAttrs) kill(int) error { return nil }
+
+func (*groupAttrs) inCgroup(string) (io.Closer, error) { return nil, ErrNoGroup }

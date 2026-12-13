@@ -314,3 +314,17 @@ func exitsWithin(t *testing.T, pidfd int, d time.Duration) bool {
 		return n > 0
 	}
 }
+
+// Run cannot start a command in a cgroup and says so; RunLong starts it there or not at all: a directory that is not a
+// cgroup is refused when the command starts.
+func TestACommandStartsInItsCgroupOrNotAtAll(t *testing.T) {
+	c, _ := makeCommand(t, "echo started", time.Hour)
+	c.Cgroup = t.TempDir()
+	if _, err := Run(t.Context(), c); !errors.Is(err, ErrCgroup) {
+		t.Fatalf("Run with a cgroup: %v", err)
+	}
+	res, err := runBounded(t, c, false)
+	if err == nil || strings.Contains(string(res.Stdout), "started") {
+		t.Fatalf("a command started in a directory that is not a cgroup: %q %v", res.Stdout, err)
+	}
+}

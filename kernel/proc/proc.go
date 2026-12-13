@@ -39,6 +39,8 @@ var (
 	ErrShellInput = errors.New("proc: a shell command needs exactly one of a script and a file")
 	// ErrShellFile is returned by Shell for a file that is not a relative path inside Dir.
 	ErrShellFile = errors.New("proc: a script file must be a relative path inside the directory")
+	// ErrCgroup is a Command with a Cgroup given to Run, which cannot start a process in one; RunLong can.
+	ErrCgroup = errors.New("proc: only RunLong starts a command in a cgroup")
 )
 
 // MaxTimeout is the longest any command may run; a longer timeout is cut to it, by Run and by Shell.
@@ -74,6 +76,9 @@ type Command struct {
 	Dir string
 	// Timeout is how long the process may run.
 	Timeout time.Duration
+	// Cgroup, for RunLong only, is a cgroup v2 directory the process starts in (and everything it starts stays in): the
+	// caller's limits of memory and processes hold from its first instruction. Run refuses it.
+	Cgroup string
 }
 
 // Result is what a finished process printed.
@@ -133,6 +138,9 @@ func runsText(program, path string, args []string) bool {
 func Run(ctx context.Context, c Command) (Result, error) {
 	if err := check(c); err != nil {
 		return Result{}, err
+	}
+	if c.Cgroup != "" {
+		return Result{}, ErrCgroup
 	}
 	path, err := exec.LookPath(c.Program)
 	if err != nil {

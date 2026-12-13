@@ -119,9 +119,13 @@ func startGroup(parent context.Context, c Command, path string, attr *groupAttrs
 	}
 	cmd := &exec.Cmd{Path: path, Args: append([]string{c.Program}, c.Args...), Env: c.Env, Dir: c.Dir,
 		Stdout: stdout.w, Stderr: stderr.w, SysProcAttr: attr.sys}
+	cgroup, err := attr.inCgroup(c.Cgroup)
+	if err != nil {
+		return Result{}, errors.Join(err, stdout.r.Close(), stdout.w.Close(), stderr.r.Close(), stderr.w.Close())
+	}
 	startErr := cmd.Start()
 	// The child holds its own copies of the write ends; the reads end when every holder has exited.
-	closeErr := errors.Join(stdout.w.Close(), stderr.w.Close())
+	closeErr := errors.Join(stdout.w.Close(), stderr.w.Close(), cgroup.Close())
 	if startErr != nil {
 		return Result{}, errors.Join(fmt.Errorf("start %s: %w", c.Program, startErr), closeErr, stdout.r.Close(), stderr.r.Close())
 	}

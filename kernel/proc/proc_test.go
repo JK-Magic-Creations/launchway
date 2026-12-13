@@ -171,8 +171,8 @@ func TestRunReportsAMissingProgram(t *testing.T) {
 
 func TestSurfaceIsPinned(t *testing.T) {
 	testlib.PinSurface(t, ".", []string{
-		"Command", "Command.Args", "Command.Dir", "Command.Env", "Command.Program", "Command.Timeout",
-		"ErrNoEnv", "ErrNoGroup", "ErrNoProgram", "ErrNoTimeout", "ErrOutputHeld", "ErrOutputLimit", "ErrShell", "ErrShellFile", "ErrShellInput", "LongMaxOutput", "LongMaxTimeout", "MaxTimeout",
+		"Command", "Command.Args", "Command.Cgroup", "Command.Dir", "Command.Env", "Command.Program", "Command.Timeout",
+		"ErrCgroup", "ErrNoEnv", "ErrNoGroup", "ErrNoProgram", "ErrNoTimeout", "ErrOutputHeld", "ErrOutputLimit", "ErrShell", "ErrShellFile", "ErrShellInput", "LongMaxOutput", "LongMaxTimeout", "MaxTimeout",
 		"Result", "Result.ExitCode", "Result.Stderr", "Result.Stdout", "Run", "RunLong", "Script",
 		"Shell", "ShellCommand", "ShellCommand.Dir", "ShellCommand.Env", "ShellCommand.File", "ShellCommand.Script", "ShellCommand.Timeout",
 	})
