@@ -88,6 +88,20 @@ type wiring struct {
 	stage func(string)
 }
 
+func (w wiring) sweepInterval() time.Duration {
+	if w.sweepEvery > 0 {
+		return w.sweepEvery
+	}
+	return sweepEvery
+}
+
+func (w wiring) moreJobs(reg *operate.Registry) error {
+	if w.jobs == nil {
+		return nil
+	}
+	return w.jobs(reg)
+}
+
 func (w wiring) step(name string) {
 	if w.stage != nil {
 		w.stage(name)
@@ -303,17 +317,11 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 		return nil, fmt.Errorf("the blob part: %w", err)
 	}
 	jobReg := operate.NewRegistry()
-	every := sweepEvery
-	if w.sweepEvery > 0 {
-		every = w.sweepEvery
-	}
-	if err = registerJobs(jobReg, cell, every, clk, log, rec, svc); err != nil {
+	if err = registerJobs(jobReg, cell, w.sweepInterval(), clk, log, rec, svc); err != nil {
 		return nil, err
 	}
-	if w.jobs != nil {
-		if err = w.jobs(jobReg); err != nil {
-			return nil, err
-		}
+	if err = w.moreJobs(jobReg); err != nil {
+		return nil, err
 	}
 	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: jobReg, Crypt: keys, Clock: clk, Observer: jobsLog{log: log, round: w.round}})
 	if err != nil {

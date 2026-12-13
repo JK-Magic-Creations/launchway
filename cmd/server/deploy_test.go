@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -324,42 +323,35 @@ func TestThePathsTheDeploymentFilesNameExist(t *testing.T) {
 	}
 }
 
-func TestAnImageBuildReadsOnlyWhatItsDefinitionCopies(t *testing.T) {
-	lines := strings.Split(strings.TrimSpace(string(repoFile(t, ".containerignore"))), "\n")
-	var allowed []string
-	first := ""
-	for _, l := range lines {
-		l = strings.TrimSpace(l)
-		if l == "" || strings.HasPrefix(l, "#") {
-			continue
-		}
-		if first == "" {
-			first = l
-		}
-		if p, ok := strings.CutPrefix(l, "!"); ok {
-			allowed = append(allowed, p)
-		}
+func TestTheServerImageIsBuiltFromTheCommittedTreeAlone(t *testing.T) {
+	target := regexp.MustCompile(`(?m)^server-image:\n((?:\t.*\n)+)`).FindStringSubmatch(string(repoFile(t, "Makefile")))
+	if target == nil {
+		t.Fatal("the Makefile has no server-image target")
 	}
-	if first != "*" {
-		t.Fatal(".containerignore does not leave out everything first")
+	recipe := target[1]
+	if !strings.Contains(recipe, "git archive --format=tar HEAD") || !strings.Contains(recipe, "deploy/images/server/Containerfile") ||
+		strings.Contains(recipe, "Containerfile -t $(SERVER_IMAGE) .") || !strings.HasSuffix(strings.TrimSpace(recipe), "bin/server-image") {
+		t.Errorf("the server image is not built from the export of HEAD:\n%s", recipe)
 	}
-	files, err := fs.Glob(os.DirFS(testlib.Root(t)), "deploy/images/*/Containerfile")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range files {
-		for _, l := range strings.Split(string(repoFile(t, f)), "\n") {
-			fields := strings.Fields(l)
-			if len(fields) < 3 || fields[0] != "COPY" || strings.HasPrefix(fields[1], "--from=") {
-				continue
-			}
-			for _, src := range fields[1 : len(fields)-1] {
-				if !slices.ContainsFunc(allowed, func(a string) bool {
-					return a == src || a == src+"/" || strings.HasSuffix(a, "/") && strings.HasPrefix(src, a)
-				}) {
-					t.Errorf("%s copies %s, which .containerignore leaves out", f, src)
-				}
-			}
+	root := os.DirFS(testlib.Root(t))
+	for _, src := range copiedPaths(string(repoFile(t, "deploy/images/server/Containerfile"))) {
+		if strings.HasPrefix(src, "bin/") || strings.Contains(src, "node_modules") || src == "." {
+			t.Errorf("the server image copies %s", src)
+		}
+		if _, err := fs.Stat(root, src); err != nil {
+			t.Errorf("the server image copies %s, which does not exist", src)
 		}
 	}
+}
+
+// copiedPaths are the sources of an image definition's COPY lines that read the build context.
+func copiedPaths(containerfile string) []string {
+	var out []string
+	for _, l := range strings.Split(containerfile, "\n") {
+		fields := strings.Fields(l)
+		if len(fields) >= 3 && fields[0] == "COPY" && !strings.HasPrefix(fields[1], "--from=") {
+			out = append(out, fields[1:len(fields)-1]...)
+		}
+	}
+	return out
 }

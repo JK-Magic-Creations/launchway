@@ -66,7 +66,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -78,6 +78,14 @@ kernel-ci-image:
 		--build-arg GITLEAKS_VERSION=$(GITLEAKS_VERSION) --build-arg GOIMPORTS_VERSION=$(GOIMPORTS_VERSION) \
 		--build-arg MISSPELL_VERSION=$(MISSPELL_VERSION) --build-arg SQLC_VERSION=$(SQLC_VERSION) \
 		--build-arg SHELLCHECK_VERSION=$(SHELLCHECK_VERSION) .
+
+# The image of the server, from the committed tree of HEAD alone: what is not committed never enters the build.
+SERVER_IMAGE ?= localhost/launchway-server:dev
+server-image:
+	rm -rf bin/server-image && mkdir -p bin/server-image
+	git archive --format=tar HEAD > bin/server-image.tar
+	tar -x -f bin/server-image.tar -C bin/server-image
+	podman build -f deploy/images/server/Containerfile -t $(SERVER_IMAGE) bin/server-image
 
 help:
 	@echo "make check     every gate, with the time each took: $(GATES)"

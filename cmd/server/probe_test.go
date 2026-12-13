@@ -19,18 +19,7 @@ func TestTheProbePortTellsTheChecksTheSchemaAndTheLedgersMonths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := r.client.Do(t.Context(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err := io.ReadAll(res.Body)
-	if cerr := res.Body.Close(); err != nil || cerr != nil {
-		t.Fatal(err, cerr)
-	}
-	var a probeAnswer
-	if err := json.Unmarshal(body, &a); err != nil || res.StatusCode != http.StatusOK {
-		t.Fatalf("%d %s %v", res.StatusCode, body, err)
-	}
+	a, body := probeGet(t, r, req)
 	if a.Status != "ready" || len(a.Checks) == 0 || len(a.Schema.Versions) == 0 || a.Horizon == nil || a.Horizon.Table == "" || a.Horizon.End.IsZero() {
 		t.Errorf("the probe's answer leaves something out: %s", body)
 	}
@@ -48,4 +37,22 @@ func TestTheProbePortTellsTheChecksTheSchemaAndTheLedgersMonths(t *testing.T) {
 	if code := <-r.done; code != 0 {
 		t.Errorf("the server stopped with %d", code)
 	}
+}
+
+// probeGet sends req to the probe port and reads its answer, which must be 200.
+func probeGet(t *testing.T, r *running, req *http.Request) (probeAnswer, []byte) {
+	t.Helper()
+	res, err := r.client.Do(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(res.Body)
+	if cerr := res.Body.Close(); err != nil || cerr != nil {
+		t.Fatal(err, cerr)
+	}
+	var a probeAnswer
+	if err = json.Unmarshal(body, &a); err != nil || res.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s %v", res.StatusCode, body, err)
+	}
+	return a, body
 }

@@ -1,9 +1,9 @@
 # The image of the server: one static program, the built web application and the headers it is served with, on an empty base,
-# run as a user that is not root. Build it from the root of the repository:
-#   podman build -f deploy/images/server/Containerfile -t <registry>/launchway-server:<version> .
+# run as a user that is not root. Build it with `make server-image`, whose build context is the committed tree of HEAD alone, so
+# nothing of the working tree that is not committed (installed packages, build output, local settings, keys) can enter it.
 # Every base image is named by digest. The web application is built from web/package-lock.json, whose every package npm checks
 # against the hash the lock file records, and no package runs a script. The image holds no shell and no package manager. Only the
-# paths named below are copied, and .containerignore at the root keeps everything else of the host tree out of the build.
+# paths named below are copied from that tree.
 ARG GO_IMAGE=docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
 ARG NODE_IMAGE=docker.io/library/node:26.15.0-bookworm@sha256:b355f0cc26c413eda7a4e04be3d14a992b5aa37ee2a5d772f626f01f77c47255
 

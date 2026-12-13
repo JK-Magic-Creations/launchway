@@ -207,7 +207,12 @@ func TestEverySecretFileMustBeReadableByItsOwnerOnly(t *testing.T) {
 	for _, flag := range []string{"-database-url-file", "-erase-database-url-file", "-cursor-key-file"} {
 		s := newSetup(t)
 		file := flagValue(t, s, flag)
-		if err := os.Chmod(file, 0o640); err != nil {
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The file as written, and readable by its group too.
+		if err = os.Chmod(file, info.Mode().Perm()|0o040); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := startWith(t, s, "-check"); !errors.Is(err, errSecretFile) {
@@ -239,8 +244,8 @@ func TestTheCheckFailsOnWhatServingWouldRefuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		if err := taken.Close(); err != nil {
-			t.Error(err)
+		if cerr := taken.Close(); cerr != nil {
+			t.Error(cerr)
 		}
 	}()
 	out, err := startWith(t, s, "-listen", taken.Addr().String(), "-check")

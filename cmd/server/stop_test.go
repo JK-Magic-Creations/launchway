@@ -129,8 +129,8 @@ func TestASignalLetsARequestInFlightFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		if err := res.Body.Close(); err != nil {
-			t.Error(err)
+		if cerr := res.Body.Close(); cerr != nil {
+			t.Error(cerr)
 		}
 	}()
 	first := make([]byte, 1)
@@ -141,9 +141,9 @@ func TestASignalLetsARequestInFlightFinish(t *testing.T) {
 	if step := <-steps; step != "requests" {
 		t.Fatalf("the first step of the stop is %q", step)
 	}
-	rest, err := io.ReadAll(res.Body)
-	if err != nil || len(rest)+1 != len(big) {
-		t.Fatalf("the answer in flight was cut short: %d of %d bytes, %v", len(rest)+1, len(big), err)
+	rest, rerr := io.ReadAll(res.Body)
+	if rerr != nil || len(rest)+1 != len(big) {
+		t.Fatalf("the answer in flight was cut short: %d of %d bytes, %v", len(rest)+1, len(big), rerr)
 	}
 	if step := <-steps; step != "jobs" {
 		t.Fatalf("the second step of the stop is %q", step)

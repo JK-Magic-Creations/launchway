@@ -11,7 +11,7 @@ question: "What does the server need, in which order are the steps, and what doe
 
 **Up:** [Reference](index.md)
 
-The server is one program, `cmd/server`. It serves the programming interface under `/v1` and the built web application on every other path. Its flags are on [Configuration](configuration.md#server-flags). The files to run it on Kubernetes are `deploy/images/server/Containerfile` and `deploy/kubernetes/`.
+The server is one program, `cmd/server`. It serves the programming interface under `/v1` and the built web application on every other path. Its flags are on [Configuration](configuration.md#server-flags). The files to run it on Kubernetes are `deploy/images/server/Containerfile` and `deploy/kubernetes/`. `make server-image` builds the image from the committed tree alone.
 
 ## What it needs
 
