@@ -1,6 +1,18 @@
 tags:
   - name: widgets
     description: Objects kept in the database, which the tests of the wall use.
+x-launchway-permissions:
+  widget.read:
+    description: "Lets a member read the widgets of the Organization."
+    held: organization
+    roles: [viewer, developer, maintainer, owner]
+  widget.write:
+    description: "Lets a member make, change and remove the widgets of the Organization."
+    held: organization
+    roles: [developer, maintainer, owner]
+  widget.ping:
+    description: "Lets an operator of the installation call the test's own route outside any Organization."
+    held: installation
 paths:
   /v1/organizations/{organization}/widgets:
     get:
@@ -11,6 +23,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: widget.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [invalid_cursor, not_found]
@@ -69,6 +82,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: widget.write
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
@@ -121,6 +135,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: widget.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found]
@@ -145,6 +160,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: widget.write
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found]
@@ -179,6 +195,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: widget.write
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found]
@@ -198,6 +215,7 @@ paths:
       x-launchway-class: stream
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: widget.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found, rate_limited, unavailable]
@@ -236,6 +254,7 @@ paths:
       x-launchway-class: stream
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: widget.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found, rate_limited, unavailable]
@@ -274,6 +293,8 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: widget.ping
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [forbidden, rate_limited, unavailable]

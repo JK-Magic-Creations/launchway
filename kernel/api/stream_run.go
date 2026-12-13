@@ -58,11 +58,13 @@ func (p *pipe) streamKeys() []RateKey {
 
 // streamRun is one open stream.
 type streamRun struct {
-	s        *Server
-	p        *pipe
-	w        http.ResponseWriter
-	rc       *http.ResponseController
-	ctx      context.Context
+	s   *Server
+	p   *pipe
+	w   http.ResponseWriter
+	rc  *http.ResponseController
+	ctx context.Context
+	// authCtx is ctx with the kind of credential the route accepts, for asking the Authenticator again.
+	authCtx  context.Context
 	st       *Stream
 	opened   time.Time
 	lastSent time.Time
@@ -92,7 +94,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rq *reqState, p 
 	defer cancel(nil)
 	spec := p.rt.stream
 	run := &streamRun{
-		s: s, p: p, w: w, rc: rc, ctx: ctx, st: newStream(ctx, cancel, spec, s.cfg.Clock), opened: s.cfg.Clock.Now(),
+		s: s, p: p, w: w, rc: rc, ctx: ctx, authCtx: withCredential(ctx, p.rt.op.Credential), st: newStream(ctx, cancel, spec, s.cfg.Clock), opened: s.cfg.Clock.Now(),
 		finished: make(chan error, 1), handlerDone: make(chan struct{}), ticks: make(chan struct{}),
 	}
 	run.lastSent, run.lastTest, run.verified = run.opened, run.opened, run.opened
@@ -321,7 +323,7 @@ func (run *streamRun) recheck() string {
 // recheckIdentity asks whether the credential is still accepted, and is still the same caller's, bound the same way.
 func (run *streamRun) recheckIdentity() string {
 	p := run.p
-	who, err := p.s.cfg.Authenticator.Authenticate(run.ctx, p.r)
+	who, err := p.s.cfg.Authenticator.Authenticate(run.authCtx, p.r)
 	switch {
 	case errors.Is(err, ErrUnauthenticated) || err == nil && (who.IsZero() || who != p.principal):
 		return ReasonIdentityRevoked

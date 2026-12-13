@@ -79,7 +79,7 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 			return NewError("rate_limited", "Too many credentials were refused. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
 		}
 	}
-	who, err := p.s.cfg.Authenticator.Authenticate(ctx, p.r)
+	who, err := p.s.cfg.Authenticator.Authenticate(withCredential(ctx, p.rt.op.Credential), p.r)
 	switch {
 	case errors.Is(err, ErrUnauthenticated) || err == nil && who.IsZero():
 		if e := p.recordRefusal(ctx, pair, whole); e != nil {

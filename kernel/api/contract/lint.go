@@ -46,6 +46,7 @@ func (d *Document) Lint() []Finding {
 		l.operation(op, ids)
 	}
 	l.ceremoniesOnce()
+	l.catalogue()
 	l.references(d.root, "#")
 	l.schemas()
 	l.schemaKeys()
@@ -115,6 +116,7 @@ func (l *linter) operation(op Operation, ids map[string]bool) {
 	l.stream(id, op)
 	l.access(id, op)
 	l.permission(id, op)
+	l.credential(id, op)
 	l.recordedRead(id, op)
 }
 

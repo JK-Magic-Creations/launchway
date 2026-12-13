@@ -46,7 +46,7 @@ var ErrDocument = errors.New("contract: the document is malformed")
 
 // fragmentKeys are the top-level keys a module's fragment may set.
 func fragmentKeys() []string {
-	return []string{"paths", "components", "x-launchway-errors", "tags"}
+	return []string{"paths", "components", "x-launchway-errors", permissionsKey, "tags"}
 }
 
 // Parse reads one complete document.
@@ -96,6 +96,9 @@ func mergeInto(root, tree node, name string) error {
 		return err
 	}
 	if err := mergeNamed(root, tree, "x-launchway-errors", name); err != nil {
+		return err
+	}
+	if err := mergeNamed(root, tree, permissionsKey, name); err != nil {
 		return err
 	}
 	if err := mergeComponents(root, tree, name); err != nil {

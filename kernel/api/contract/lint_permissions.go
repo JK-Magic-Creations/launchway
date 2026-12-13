@@ -1,0 +1,167 @@
+package contract
+
+import (
+	"slices"
+	"strings"
+)
+
+// The keys of the contract that say who may call an operation.
+const (
+	permissionsKey = "x-launchway-permissions"
+	permissionKey  = "x-launchway-permission"
+	acceptsKey     = "x-launchway-credential"
+)
+
+// The kinds of credential a route outside any Organization accepts: an operator's session or a person's. A route accepts one kind
+// only, so a credential of the other kind is refused as no credential at all.
+const (
+	CredentialOperator = "operator"
+	CredentialPerson   = "person"
+)
+
+// Where a permission of the catalogue is held: in an Organization, by its members through their roles; or in the installation,
+// by its operators.
+const (
+	HeldInOrganization = "organization"
+	HeldInInstallation = "installation"
+)
+
+// RoleOwner is the built-in role that holds every permission of an Organization.
+const RoleOwner = "owner"
+
+// BuiltInRoles are the roles every Organization has. The list is closed: a permission names the built-in roles that hold it, from
+// this list, and a new role is a change to the identity part and to this list together.
+func BuiltInRoles() []string {
+	return []string{"viewer", "reporter", "developer", "maintainer", RoleOwner, "people_admin", "billing", "auditor"}
+}
+
+// Permission is one entry of the catalogue of permissions.
+type Permission struct {
+	// Name is <resource>.<verb>, such as audit.read.
+	Name string
+	// Description says what the permission allows.
+	Description string
+	// Held is where it is held: HeldInOrganization or HeldInInstallation.
+	Held string
+	// Roles are the built-in roles that hold it, for one held in an Organization (Owner always among them); none for one held in
+	// the installation, which only operators hold.
+	Roles []string
+}
+
+// Permissions returns the catalogue, by name.
+func (d *Document) Permissions() []Permission {
+	all := getNode(d.root, permissionsKey)
+	out := make([]Permission, 0, len(all))
+	for _, name := range sortedKeys(all) {
+		e := getNode(all, name)
+		out = append(out, Permission{Name: name, Description: getString(e, "description"), Held: getString(e, "held"), Roles: getStrings(e, "roles")})
+	}
+	return out
+}
+
+// Permission returns the entry of the catalogue with this name.
+func (d *Document) Permission(name string) (Permission, bool) {
+	for _, p := range d.Permissions() {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return Permission{}, false
+}
+
+// catalogue checks each entry of the catalogue: a name in the grammar, a description, where it is held, and the built-in roles that
+// hold it: Owner and others of the closed list for one held in an Organization, none for one held in the installation.
+func (l *linter) catalogue() {
+	all := getNode(l.doc.root, permissionsKey)
+	for _, name := range sortedKeys(all) {
+		e, ok := all[name].(node)
+		if !ok {
+			l.add("", "permissions", "permission %s is an object", name)
+			continue
+		}
+		l.catalogueEntry(name, e)
+	}
+}
+
+// catalogueEntry checks one entry of the catalogue.
+func (l *linter) catalogueEntry(name string, e node) {
+	for _, k := range sortedKeys(e) {
+		if k != "description" && k != "held" && k != "roles" {
+			l.add("", "permissions", "permission %s has the key %s; an entry has description, held and roles", name, k)
+		}
+	}
+	p := Permission{Name: name, Description: getString(e, "description"), Held: getString(e, "held"), Roles: getStrings(e, "roles")}
+	if !permissionGrammar().MatchString(name) {
+		l.add("", "permissions", "permission %s must be <resource>.<verb> in lower-case words", name)
+	}
+	if len(p.Description) < 20 {
+		l.add("", "permissions", "permission %s needs a description of at least 20 characters", name)
+	}
+	switch p.Held {
+	case HeldInOrganization:
+		if !slices.Contains(p.Roles, RoleOwner) {
+			l.add("", "permissions", "permission %s is held in an Organization, and Owner holds it", name)
+		}
+	case HeldInInstallation:
+		if len(getList(e, "roles")) != 0 {
+			l.add("", "permissions", "permission %s is held in the installation, by operators only, so no role of an Organization holds it", name)
+		}
+	default:
+		l.add("", "permissions", "permission %s is held in the %s or the %s", name, HeldInOrganization, HeldInInstallation)
+	}
+	for _, r := range getList(e, "roles") {
+		s, isText := r.(string)
+		if !isText || !slices.Contains(BuiltInRoles(), s) {
+			l.add("", "permissions", "permission %s names a role that is not one of %s", name, strings.Join(BuiltInRoles(), ", "))
+		}
+	}
+}
+
+// credential holds x-launchway-credential to its one place: every route outside any Organization that needs authentication names
+// the one kind of credential it accepts; a route inside an Organization accepts a person's and may say only that; a route open to
+// all names none.
+func (l *linter) credential(id string, op Operation) {
+	raw := l.doc.rawOperation(op)
+	_, declared := raw[acceptsKey]
+	switch {
+	case op.Auth != "required" && declared:
+		l.add(id, "credential", "a route open to all accepts no credential")
+	case op.Auth != "required":
+	case op.Scope == "organization" && op.Credential != CredentialPerson:
+		l.add(id, "credential", "a route inside an Organization accepts a %s's credential", CredentialPerson)
+	case op.Credential != CredentialOperator && op.Credential != CredentialPerson:
+		l.add(id, "credential", "a route outside any Organization that needs authentication says %s: %s or %s", acceptsKey, CredentialOperator, CredentialPerson)
+	}
+	l.held(id, op)
+}
+
+// held requires the permission an authenticated route needs and holds it to where it is held: a route inside an Organization names
+// a permission held in an Organization; an operator's route names one held in the installation; a person's route outside any
+// Organization is the person's own account and names none.
+func (l *linter) held(id string, op Operation) {
+	if op.Auth != "required" {
+		return
+	}
+	want := ""
+	switch {
+	case op.Scope == "organization":
+		want = HeldInOrganization
+	case op.Credential == CredentialOperator:
+		want = HeldInInstallation
+	}
+	if want == "" {
+		if op.Permission != "" {
+			l.add(id, "permission", "a person's route outside any Organization is their own account and names no permission")
+		}
+		return
+	}
+	p, ok := l.doc.Permission(op.Permission)
+	switch {
+	case op.Permission == "":
+		l.add(id, "permission", "the route needs %s, a permission held in the %s", permissionKey, want)
+	case !ok:
+		l.add(id, "permission", "permission %s is not in the catalogue (%s)", op.Permission, permissionsKey)
+	case p.Held != want:
+		l.add(id, "permission", "permission %s is held in the %s; this route needs one held in the %s", op.Permission, p.Held, want)
+	}
+}

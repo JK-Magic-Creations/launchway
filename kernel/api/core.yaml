@@ -35,6 +35,18 @@ x-launchway-headers:
   Content-Security-Policy: "default-src 'none'; frame-ancestors 'none'"
   Referrer-Policy: no-referrer
   Strict-Transport-Security: max-age=31536000; includeSubDomains
+x-launchway-permissions:
+  audit.read:
+    description: "Lets a member search the Organization's audit trail; each search is itself recorded."
+    held: organization
+    roles: [owner, auditor]
+  audit.export:
+    description: "Lets a member open the private fields of an entry of the Organization's audit trail, and export the trail."
+    held: organization
+    roles: [owner, auditor]
+  cell.read:
+    description: "Lets an operator read the installation's own trail: what was done to the cell and its Organizations."
+    held: installation
 x-launchway-errors:
   invalid_request:
     status: 400

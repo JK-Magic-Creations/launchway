@@ -52,6 +52,9 @@ type Operation struct {
 	// RecordedRead (x-launchway-recorded-read) says that a read of the operation is itself recorded in the Organization's
 	// ledger: the server writes one entry of who read and what before the answer is sent, and sends no answer when it cannot.
 	RecordedRead bool
+	// Credential is the kind of credential the operation accepts: on a route outside any Organization that needs authentication,
+	// x-launchway-credential (operator or person); on a route inside an Organization, a person's. Empty for a route open to all.
+	Credential string
 }
 
 // StreamSpec says how a streaming operation is served: a session that stays open and sends events (server-sent events).
@@ -214,6 +217,10 @@ func (d *Document) readOperation(method, path string, item, raw node) (Operation
 		op.StepUp = int(v)
 	}
 	op.SetsCookies = getStrings(raw, setsCookiesKey)
+	op.Credential = getString(raw, acceptsKey)
+	if op.Scope == "organization" && op.Auth == "required" && op.Credential == "" {
+		op.Credential = CredentialPerson
+	}
 	return op, nil
 }
 

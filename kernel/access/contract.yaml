@@ -1,6 +1,13 @@
 tags:
   - name: access
     description: The operators of the installation, their passkeys and their sessions. An operator signs in with a passkey only; the first one registers with a one-time code the host prints.
+x-launchway-permissions:
+  installation.read:
+    description: "Lets an operator read the state of the installation: its cell and how many operators it has."
+    held: installation
+  operator.account:
+    description: "Lets an operator see and change their own account: who they are, their sessions and their passkeys."
+    held: installation
 paths:
   /v1/access/setup/start:
     post:
@@ -173,6 +180,8 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-sets-cookies: [__Host-lw_operator]
@@ -204,6 +213,8 @@ paths:
       x-launchway-class: quick
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [forbidden]
@@ -231,6 +242,8 @@ paths:
       x-launchway-class: quick
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: installation.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [forbidden]
@@ -257,6 +270,8 @@ paths:
       x-launchway-class: quick
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [forbidden]
@@ -294,6 +309,8 @@ paths:
       x-launchway-class: quick
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [forbidden, not_found]
@@ -320,6 +337,8 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [forbidden]
@@ -362,6 +381,8 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-sets-cookies: [__Host-lw_operator]
@@ -399,6 +420,8 @@ paths:
       x-launchway-class: quick
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [forbidden]
@@ -437,6 +460,8 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-step-up: 300
@@ -483,6 +508,8 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-step-up: 300
@@ -528,6 +555,8 @@ paths:
       x-launchway-class: quick
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-step-up: 300

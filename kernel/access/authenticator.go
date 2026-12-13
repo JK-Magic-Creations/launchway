@@ -23,14 +23,7 @@ var ErrBusy = errors.New("access: the session could not be checked now")
 // carries the CSRF header (with the SameSite=Strict cookie, the three defences against a request forged by another site). Any
 // refusal is api.ErrUnauthenticated, the same whatever the reason.
 func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Principal, error) {
-	cookie, ok := oneCookie(r, SessionCookie)
-	if !ok {
-		return api.Principal{}, api.ErrUnauthenticated
-	}
-	if !safeMethod(r.Method) && !s.sameOrigin(r) {
-		return api.Principal{}, api.ErrUnauthenticated
-	}
-	id, secret, ok := parseToken(cookie)
+	id, secret, ok := s.credential(ctx, r, api.CredentialOperator, SessionCookie)
 	if !ok {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
@@ -64,6 +57,19 @@ func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Princi
 		s.storeSeen(ctx, id, now)
 	}
 	return api.Principal{ID: e.operator, Kind: entry.ActorOperator, Via: entry.ViaSession, TokenRef: id, AuthTime: e.authAt}, nil
+}
+
+// credential reads the session token of a route that accepts the kind of credential given, from its one cookie: a route that
+// accepts another kind reads nothing, and a request that changes something must come from the installation's pages.
+func (s *Service) credential(ctx context.Context, r *http.Request, kind, name string) (uuid.UUID, []byte, bool) {
+	if api.Credential(ctx) != kind {
+		return uuid.Nil, nil, false
+	}
+	cookie, ok := oneCookie(r, name)
+	if !ok || !safeMethod(r.Method) && !s.sameOrigin(r) {
+		return uuid.Nil, nil, false
+	}
+	return parseToken(cookie)
 }
 
 // session finds a session: in memory while it is trusted and young, else in the database through the capped reads.

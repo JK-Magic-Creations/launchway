@@ -1,6 +1,15 @@
 tags:
   - name: ping
     description: The example module, to see that the server and the contract work.
+x-launchway-permissions:
+  ping.read:
+    description: "Lets a member ask who they are and watch the Organization's test events."
+    held: organization
+    roles: [viewer, developer, maintainer, owner]
+  ping.write:
+    description: "Lets a member send the Organization's test echo."
+    held: organization
+    roles: [developer, maintainer, owner]
 paths:
   /v1/ping:
     get:
@@ -32,6 +41,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: ping.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found]
@@ -62,6 +72,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: ping.write
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found, organization_suspended]
@@ -101,6 +112,7 @@ paths:
       x-launchway-class: stream
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: ping.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found, rate_limited, unavailable]

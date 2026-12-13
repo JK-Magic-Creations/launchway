@@ -1,6 +1,15 @@
 tags:
   - name: things
     description: A small made-up resource that the tests of the API framework use.
+x-launchway-permissions:
+  thing.read:
+    description: "Lets a member read the things of the Organization."
+    held: organization
+    roles: [viewer, developer, maintainer, owner]
+  thing.write:
+    description: "Lets a member make and change the things of the Organization."
+    held: organization
+    roles: [developer, maintainer, owner]
 paths:
   /v1/organizations/{organization}/things:
     get:
@@ -11,6 +20,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: thing.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [invalid_cursor, not_found]
@@ -69,6 +79,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: thing.write
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
@@ -112,6 +123,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: thing.write
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
       x-launchway-error-codes: [precondition_failed, precondition_required, not_found]
@@ -160,6 +172,7 @@ paths:
       x-launchway-class: stream
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-permission: thing.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found, rate_limited, unavailable]

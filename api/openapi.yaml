@@ -41,9 +41,11 @@ paths:
       x-launchway-auth: required
       x-launchway-class: quick
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-permission: installation.read
       x-launchway-scope: global
   /v1/access/me:
     get:
@@ -70,9 +72,11 @@ paths:
       x-launchway-auth: required
       x-launchway-class: quick
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-permission: operator.account
       x-launchway-scope: global
   /v1/access/passkeys:
     get:
@@ -110,9 +114,11 @@ paths:
       x-launchway-auth: required
       x-launchway-class: quick
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-permission: operator.account
       x-launchway-scope: global
   /v1/access/passkeys/finish:
     post:
@@ -158,11 +164,13 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-error-codes:
         - forbidden
         - conflict
         - step_up_required
       x-launchway-idempotency: none
+      x-launchway-permission: operator.account
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/access/passkeys/start:
@@ -224,10 +232,12 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-error-codes:
         - forbidden
         - step_up_required
       x-launchway-idempotency: none
+      x-launchway-permission: operator.account
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/access/passkeys/{passkey}:
@@ -256,12 +266,14 @@ paths:
       x-launchway-auth: required
       x-launchway-class: quick
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-error-codes:
         - forbidden
         - not_found
         - conflict
         - step_up_required
       x-launchway-idempotency: none
+      x-launchway-permission: operator.account
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/access/sessions:
@@ -299,9 +311,11 @@ paths:
       x-launchway-auth: required
       x-launchway-class: quick
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-permission: operator.account
       x-launchway-scope: global
   /v1/access/sessions/{session}:
     delete:
@@ -327,10 +341,12 @@ paths:
       x-launchway-auth: required
       x-launchway-class: quick
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-error-codes:
         - forbidden
         - not_found
       x-launchway-idempotency: none
+      x-launchway-permission: operator.account
       x-launchway-scope: global
   /v1/access/setup/finish:
     post:
@@ -557,9 +573,11 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-permission: operator.account
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_operator
@@ -601,9 +619,11 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-permission: operator.account
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_operator
@@ -649,9 +669,11 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-credential: operator
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-permission: operator.account
       x-launchway-scope: global
   /v1/health:
     get:
@@ -740,6 +762,7 @@ paths:
         - not_found
         - organization_suspended
       x-launchway-idempotency: optional
+      x-launchway-permission: ping.write
       x-launchway-scope: organization
   /v1/organizations/{organization}/watch:
     get:
@@ -787,6 +810,7 @@ paths:
         - rate_limited
         - unavailable
       x-launchway-idempotency: none
+      x-launchway-permission: ping.read
       x-launchway-scope: organization
       x-launchway-stream:
         buffer-events: 64
@@ -830,6 +854,7 @@ paths:
       x-launchway-error-codes:
         - not_found
       x-launchway-idempotency: none
+      x-launchway-permission: ping.read
       x-launchway-scope: organization
   /v1/ping:
     get:
@@ -1889,3 +1914,40 @@ x-launchway-headers:
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
+x-launchway-permissions:
+  audit.export:
+    description: Lets a member open the private fields of an entry of the Organization's audit trail, and export the trail.
+    held: organization
+    roles:
+      - owner
+      - auditor
+  audit.read:
+    description: Lets a member search the Organization's audit trail; each search is itself recorded.
+    held: organization
+    roles:
+      - owner
+      - auditor
+  cell.read:
+    description: 'Lets an operator read the installation''s own trail: what was done to the cell and its Organizations.'
+    held: installation
+  installation.read:
+    description: 'Lets an operator read the state of the installation: its cell and how many operators it has.'
+    held: installation
+  operator.account:
+    description: 'Lets an operator see and change their own account: who they are, their sessions and their passkeys.'
+    held: installation
+  ping.read:
+    description: Lets a member ask who they are and watch the Organization's test events.
+    held: organization
+    roles:
+      - viewer
+      - developer
+      - maintainer
+      - owner
+  ping.write:
+    description: Lets a member send the Organization's test echo.
+    held: organization
+    roles:
+      - developer
+      - maintainer
+      - owner
