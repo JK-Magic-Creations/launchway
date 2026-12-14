@@ -1,13 +1,14 @@
 -- name: EnqueueItem :exec
 -- A new item queued for a pool of the Organization, claimable from now.
-INSERT INTO kernel.station_items (org_id, id, pool_id, kind, subject, labels, due_at, max_attempts)
-VALUES (@org_id, @id, @pool_id, @kind, @subject, @labels, @now, @max_attempts);
+INSERT INTO kernel.station_items (org_id, id, pool_id, topic, subject, labels, due_at, max_attempts)
+VALUES (@org_id, @id, @pool_id, @topic, @subject, @labels, @now, @max_attempts);
 
 -- name: ClaimItems :many
 -- The claim of a Station, in one statement: at most want items of the Station's pool whose labels the Station's cover, queued or
 -- with a lease that has ended, oldest due first, skipping the rows another transaction holds. Each gets a fence one larger and a
 -- lease to lease_until; an item whose lease ended with no claim left is failed as lost in the same statement, under a larger
--- fence, and returned with state failed so the caller drops it. A revoked Station claims nothing.
+-- fence, and returned with state failed so the caller drops it. A revoked Station claims nothing, and neither does one whose row
+-- a revocation holds at that moment (the Station's row is locked with the items, and skipped alike).
 UPDATE kernel.station_items i SET
     fence = i.fence + 1,
     state = CASE WHEN c.lost THEN 'failed' ELSE 'leased' END,
@@ -25,10 +26,10 @@ FROM (
         AND q.labels <@ s.labels
     ORDER BY q.due_at
     LIMIT @want
-    FOR UPDATE OF q SKIP LOCKED
+    FOR UPDATE SKIP LOCKED
 ) c
 WHERE i.org_id = c.org_id AND i.id = c.id
-RETURNING i.id, i.kind, i.subject, i.state, i.fence, i.attempts, i.lease_expires_at;
+RETURNING i.id, i.topic, i.subject, i.state, i.fence, i.attempts, i.lease_expires_at;
 
 -- name: RenewLease :one
 -- Extends the lease of an item the Station holds under this fence. The fence is the judge, not the time: a lease that ended and
@@ -56,7 +57,7 @@ WHERE org_id = @org_id AND state = 'leased' AND station_id = @station_id AND due
 
 -- name: GetItem :one
 -- An item of the Organization: its state, holder, fence and result.
-SELECT id, pool_id, kind, subject, state, fence, station_id, lease_expires_at, attempts, max_attempts, outcome, result_code, finished_at
+SELECT id, pool_id, topic, subject, state, fence, station_id, lease_expires_at, attempts, max_attempts, outcome, result_code, finished_at
 FROM kernel.station_items WHERE org_id = @org_id AND id = @id;
 
 -- name: SweepFinished :execrows

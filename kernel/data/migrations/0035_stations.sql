@@ -42,7 +42,6 @@ CREATE TABLE kernel.station_join_codes (
     CONSTRAINT station_join_codes_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT station_join_codes_pool_id_fkey FOREIGN KEY (org_id, pool_id) REFERENCES kernel.station_pools (org_id, id) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT station_join_codes_uses_left_check CHECK (uses_left >= 0),
-    CONSTRAINT station_join_codes_labels_check CHECK (cardinality(labels) <= 32),
     CONSTRAINT station_join_codes_verifier_sealed_check CHECK (octet_length(verifier_sealed) >= 62 AND get_byte(verifier_sealed, 0) = 1)
 );
 
@@ -77,8 +76,7 @@ CREATE TABLE kernel.stations (
     CONSTRAINT stations_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT stations_pool_id_fkey FOREIGN KEY (org_id, pool_id) REFERENCES kernel.station_pools (org_id, id) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT stations_public_key_check CHECK (octet_length(public_key) = 32),
-    CONSTRAINT stations_key_version_check CHECK (key_version >= 1),
-    CONSTRAINT stations_labels_check CHECK (cardinality(labels) <= 32)
+    CONSTRAINT stations_key_version_check CHECK (key_version >= 1)
 );
 
 CREATE INDEX stations_org_id_pool_id_idx ON kernel.stations (org_id, pool_id, id);
@@ -118,13 +116,13 @@ COMMENT ON COLUMN kernel.station_seen.seen_at IS 'class=operational';
 -- station_id under fence until lease_expires_at, and claimable again by another Station once due_at, which equals the lease's end,
 -- has passed), succeeded and failed (finished once, by the holder named in station_id; kept until the sweep removes them). attempts counts the claims, less the ones
 -- handed back; a lease that ends when attempts has reached max_attempts fails the item as lost instead of offering it again. The
--- item names what it is for only by a kind and a subject, the id of a row of the code that queued it, and its result is a code:
+-- item names what it is for only by a topic and a subject, the id of a row of the code that queued it, and its result is a code:
 -- nothing an item holds is the customer's content.
 CREATE TABLE kernel.station_items (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
     pool_id uuid NOT NULL,
-    kind text NOT NULL,
+    topic text NOT NULL,
     subject uuid NOT NULL,
     labels text[] NOT NULL,
     state text NOT NULL DEFAULT 'queued',
@@ -139,8 +137,7 @@ CREATE TABLE kernel.station_items (
     created_at timestamptz NOT NULL DEFAULT now(),
     finished_at timestamptz,
     CONSTRAINT station_items_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT station_items_kind_check CHECK (length(kind) BETWEEN 1 AND 64 AND kind ~ '^[a-z][a-z0-9_.-]*$'),
-    CONSTRAINT station_items_labels_check CHECK (cardinality(labels) <= 32),
+    CONSTRAINT station_items_topic_check CHECK (length(topic) BETWEEN 1 AND 64 AND topic ~ '^[a-z][a-z0-9_.-]*$'),
     CONSTRAINT station_items_state_check CHECK (state IN ('queued', 'leased', 'succeeded', 'failed')),
     CONSTRAINT station_items_fence_check CHECK (fence >= 0),
     CONSTRAINT station_items_attempts_check CHECK (attempts >= 0 AND max_attempts >= 1),
@@ -162,7 +159,7 @@ COMMENT ON TABLE kernel.station_items IS 'class=operational; about=the work queu
 COMMENT ON COLUMN kernel.station_items.org_id IS 'class=operational';
 COMMENT ON COLUMN kernel.station_items.id IS 'class=operational';
 COMMENT ON COLUMN kernel.station_items.pool_id IS 'class=operational';
-COMMENT ON COLUMN kernel.station_items.kind IS 'class=operational; note=a kind the code that queues the item declares';
+COMMENT ON COLUMN kernel.station_items.topic IS 'class=operational; note=what the work is, a code the code that queues the item declares';
 COMMENT ON COLUMN kernel.station_items.subject IS 'class=operational; note=the id of a row of the code that queued the item';
 COMMENT ON COLUMN kernel.station_items.labels IS 'class=operational; note=the capability labels a Station must have to claim the item';
 COMMENT ON COLUMN kernel.station_items.state IS 'class=operational';

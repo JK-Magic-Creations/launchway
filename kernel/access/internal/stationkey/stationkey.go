@@ -58,7 +58,8 @@ var (
 	ErrLifetime  = errors.New("stationkey: the assertion is valid for longer than the server allows")
 )
 
-var b64 = base64.RawURLEncoding
+// b64 is the encoding of every part of an assertion, a key and a proof.
+func b64() *base64.Encoding { return base64.RawURLEncoding }
 
 // header is the one JWS header an assertion has.
 const header = `{"alg":"EdDSA","typ":"JWT"}`
@@ -72,8 +73,8 @@ func Sign(key ed25519.PrivateKey, c Claims) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	signed := b64.EncodeToString([]byte(header)) + "." + b64.EncodeToString(body)
-	return signed + "." + b64.EncodeToString(ed25519.Sign(key, []byte(signed))), nil
+	signed := b64().EncodeToString([]byte(header)) + "." + b64().EncodeToString(body)
+	return signed + "." + b64().EncodeToString(ed25519.Sign(key, []byte(signed))), nil
 }
 
 // New makes an assertion of a Station for an operation, valid from now for life, with a new unique id.
@@ -96,11 +97,11 @@ func Peek(token string) (Claims, uuid.UUID, uuid.UUID, error) {
 	if len(token) > maxToken || len(parts) != 3 {
 		return c, uuid.Nil, uuid.Nil, ErrMalformed
 	}
-	h, err := b64.Strict().DecodeString(parts[0])
+	h, err := b64().Strict().DecodeString(parts[0])
 	if err != nil || string(h) != header {
 		return c, uuid.Nil, uuid.Nil, ErrMalformed
 	}
-	body, err := b64.Strict().DecodeString(parts[1])
+	body, err := b64().Strict().DecodeString(parts[1])
 	if err != nil || json.Unmarshal(body, &c) != nil {
 		return c, uuid.Nil, uuid.Nil, ErrMalformed
 	}
@@ -120,7 +121,7 @@ func Verify(token string, key ed25519.PublicKey, audience string, now time.Time,
 		return c, err
 	}
 	i := strings.LastIndex(token, ".")
-	sig, err := b64.Strict().DecodeString(token[i+1:])
+	sig, err := b64().Strict().DecodeString(token[i+1:])
 	if err != nil || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, []byte(token[:i]), sig) {
 		return c, ErrSignature
 	}
@@ -147,18 +148,18 @@ func Random(n int) (string, error) {
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	return b64.EncodeToString(b), nil
+	return b64().EncodeToString(b), nil
 }
 
 // EncodeKey and DecodeKey write and read a public key: 32 bytes of URL-safe base64.
-func EncodeKey(k ed25519.PublicKey) string { return b64.EncodeToString(k) }
+func EncodeKey(k ed25519.PublicKey) string { return b64().EncodeToString(k) }
 
 // ErrKey is a public key that is not 32 bytes of URL-safe base64.
 var ErrKey = errors.New("stationkey: the public key is not 32 bytes of URL-safe base64")
 
 // DecodeKey reads a public key.
 func DecodeKey(s string) (ed25519.PublicKey, error) {
-	b, err := b64.Strict().DecodeString(s)
+	b, err := b64().Strict().DecodeString(s)
 	if err != nil || len(b) != ed25519.PublicKeySize {
 		return nil, ErrKey
 	}
@@ -168,27 +169,27 @@ func DecodeKey(s string) (ed25519.PublicKey, error) {
 // JoinProof shows, when joining, that the Station holds the private key of the public key it registers. It signs the join code,
 // so the proof is good for no other join.
 func JoinProof(key ed25519.PrivateKey, code string) string {
-	return b64.EncodeToString(ed25519.Sign(key, proofMessage("join", code, EncodeKey(key.Public().(ed25519.PublicKey)))))
+	return b64().EncodeToString(ed25519.Sign(key, proofMessage("join", code, EncodeKey(key.Public().(ed25519.PublicKey)))))
 }
 
 // VerifyJoinProof checks a JoinProof.
 func VerifyJoinProof(key ed25519.PublicKey, code, proof string) bool {
-	sig, err := b64.Strict().DecodeString(proof)
+	sig, err := b64().Strict().DecodeString(proof)
 	return err == nil && len(key) == ed25519.PublicKeySize && ed25519.Verify(key, proofMessage("join", code, EncodeKey(key)), sig)
 }
 
 // RotateProof shows, when rotating, that the Station holds the new key: it signs the assertion the old key signed.
 func RotateProof(newKey ed25519.PrivateKey, assertion string) string {
-	return b64.EncodeToString(ed25519.Sign(newKey, proofMessage("rotate", assertion, EncodeKey(newKey.Public().(ed25519.PublicKey)))))
+	return b64().EncodeToString(ed25519.Sign(newKey, proofMessage("rotate", assertion, EncodeKey(newKey.Public().(ed25519.PublicKey)))))
 }
 
 // VerifyRotateProof checks a RotateProof.
 func VerifyRotateProof(newKey ed25519.PublicKey, assertion, proof string) bool {
-	sig, err := b64.Strict().DecodeString(proof)
+	sig, err := b64().Strict().DecodeString(proof)
 	return err == nil && len(newKey) == ed25519.PublicKeySize && ed25519.Verify(newKey, proofMessage("rotate", assertion, EncodeKey(newKey)), sig)
 }
 
 func proofMessage(kind, bound, key string) []byte {
 	sum := sha256.Sum256([]byte(bound))
-	return []byte("launchway-station-" + kind + "\n" + b64.EncodeToString(sum[:]) + "\n" + key)
+	return []byte("launchway-station-" + kind + "\n" + b64().EncodeToString(sum[:]) + "\n" + key)
 }

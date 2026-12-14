@@ -30,10 +30,10 @@ FROM (
         AND q.labels <@ s.labels
     ORDER BY q.due_at
     LIMIT $5
-    FOR UPDATE OF q SKIP LOCKED
+    FOR UPDATE SKIP LOCKED
 ) c
 WHERE i.org_id = c.org_id AND i.id = c.id
-RETURNING i.id, i.kind, i.subject, i.state, i.fence, i.attempts, i.lease_expires_at
+RETURNING i.id, i.topic, i.subject, i.state, i.fence, i.attempts, i.lease_expires_at
 `
 
 type ClaimItemsParams struct {
@@ -46,7 +46,7 @@ type ClaimItemsParams struct {
 
 type ClaimItemsRow struct {
 	ID             uuid.UUID
-	Kind           string
+	Topic          string
 	Subject        uuid.UUID
 	State          string
 	Fence          int64
@@ -57,7 +57,8 @@ type ClaimItemsRow struct {
 // The claim of a Station, in one statement: at most want items of the Station's pool whose labels the Station's cover, queued or
 // with a lease that has ended, oldest due first, skipping the rows another transaction holds. Each gets a fence one larger and a
 // lease to lease_until; an item whose lease ended with no claim left is failed as lost in the same statement, under a larger
-// fence, and returned with state failed so the caller drops it. A revoked Station claims nothing.
+// fence, and returned with state failed so the caller drops it. A revoked Station claims nothing, and neither does one whose row
+// a revocation holds at that moment (the Station's row is locked with the items, and skipped alike).
 func (q *Queries) ClaimItems(ctx context.Context, arg ClaimItemsParams) ([]ClaimItemsRow, error) {
 	rows, err := q.db.Query(ctx, claimItems,
 		arg.StationID,
@@ -75,7 +76,7 @@ func (q *Queries) ClaimItems(ctx context.Context, arg ClaimItemsParams) ([]Claim
 		var i ClaimItemsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Kind,
+			&i.Topic,
 			&i.Subject,
 			&i.State,
 			&i.Fence,
@@ -93,7 +94,7 @@ func (q *Queries) ClaimItems(ctx context.Context, arg ClaimItemsParams) ([]Claim
 }
 
 const enqueueItem = `-- name: EnqueueItem :exec
-INSERT INTO kernel.station_items (org_id, id, pool_id, kind, subject, labels, due_at, max_attempts)
+INSERT INTO kernel.station_items (org_id, id, pool_id, topic, subject, labels, due_at, max_attempts)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
@@ -101,7 +102,7 @@ type EnqueueItemParams struct {
 	OrgID       uuid.UUID
 	ID          uuid.UUID
 	PoolID      uuid.UUID
-	Kind        string
+	Topic       string
 	Subject     uuid.UUID
 	Labels      []string
 	Now         time.Time
@@ -114,7 +115,7 @@ func (q *Queries) EnqueueItem(ctx context.Context, arg EnqueueItemParams) error 
 		arg.OrgID,
 		arg.ID,
 		arg.PoolID,
-		arg.Kind,
+		arg.Topic,
 		arg.Subject,
 		arg.Labels,
 		arg.Now,
@@ -157,7 +158,7 @@ func (q *Queries) FinishItem(ctx context.Context, arg FinishItemParams) (int64, 
 }
 
 const getItem = `-- name: GetItem :one
-SELECT id, pool_id, kind, subject, state, fence, station_id, lease_expires_at, attempts, max_attempts, outcome, result_code, finished_at
+SELECT id, pool_id, topic, subject, state, fence, station_id, lease_expires_at, attempts, max_attempts, outcome, result_code, finished_at
 FROM kernel.station_items WHERE org_id = $1 AND id = $2
 `
 
@@ -169,7 +170,7 @@ type GetItemParams struct {
 type GetItemRow struct {
 	ID             uuid.UUID
 	PoolID         uuid.UUID
-	Kind           string
+	Topic          string
 	Subject        uuid.UUID
 	State          string
 	Fence          int64
@@ -189,7 +190,7 @@ func (q *Queries) GetItem(ctx context.Context, arg GetItemParams) (GetItemRow, e
 	err := row.Scan(
 		&i.ID,
 		&i.PoolID,
-		&i.Kind,
+		&i.Topic,
 		&i.Subject,
 		&i.State,
 		&i.Fence,

@@ -3155,8 +3155,8 @@ type KernelStationItem struct {
 	ID uuid.UUID
 	// class=operational
 	PoolID uuid.UUID
-	// class=operational; note=a kind the code that queues the item declares
-	Kind string
+	// class=operational; note=what the work is, a code the code that queues the item declares
+	Topic string
 	// class=operational; note=the id of a row of the code that queued the item
 	Subject uuid.UUID
 	// class=operational; note=the capability labels a Station must have to claim the item

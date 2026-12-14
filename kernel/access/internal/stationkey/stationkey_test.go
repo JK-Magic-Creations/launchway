@@ -65,7 +65,7 @@ func TestAnAssertionIsRefusedForAnotherKeyOperationTimeLifeOrAlgorithm(t *testin
 	if _, err = Verify(long, pk, "claimStationItems", now, limits); !errors.Is(err, ErrLifetime) {
 		t.Fatalf("long: %v", err)
 	}
-	none := b64.EncodeToString([]byte(`{"alg":"none"}`)) + "." + parts[1] + "."
+	none := b64().EncodeToString([]byte(`{"alg":"none"}`)) + "." + parts[1] + "."
 	for _, bad := range []string{none, "", "a.b", strings.Repeat("a", maxToken+1), parts[0] + ".e30." + parts[2]} {
 		if _, err = Verify(bad, pk, "claimStationItems", now, limits); !errors.Is(err, ErrMalformed) {
 			t.Fatalf("%q: %v", bad, err)

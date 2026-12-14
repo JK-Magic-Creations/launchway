@@ -197,7 +197,7 @@ func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	}
 	org := scope.Organization().ID()
 	if err = itemdb.New(tx).EnqueueItem(ctx, itemdb.EnqueueItemParams{
-		OrgID: org, ID: id, PoolID: it.Pool, Kind: it.Kind, Subject: it.Subject, Labels: labels, Now: q.clock.Now(), MaxAttempts: clamp32(attempts),
+		OrgID: org, ID: id, PoolID: it.Pool, Topic: it.Kind, Subject: it.Subject, Labels: labels, Now: q.clock.Now(), MaxAttempts: clamp32(attempts),
 	}); err != nil {
 		return uuid.Nil, err
 	}
@@ -238,7 +238,7 @@ func (q *Queue) Claim(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, s
 		if r.State != "leased" || r.LeaseExpiresAt == nil {
 			continue
 		}
-		out = append(out, Claim{Item: r.ID, Kind: r.Kind, Subject: r.Subject, Fence: r.Fence, Attempt: int(r.Attempts), LeaseExpires: *r.LeaseExpiresAt})
+		out = append(out, Claim{Item: r.ID, Kind: r.Topic, Subject: r.Subject, Fence: r.Fence, Attempt: int(r.Attempts), LeaseExpires: *r.LeaseExpiresAt})
 	}
 	return out, nil
 }
@@ -300,7 +300,7 @@ func (q *Queue) Finish(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 		return Finished{Replayed: true}, nil
 	}
 	return Finished{}, q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemFinished, Target: entry.Ref{Kind: "station_item", ID: item}, Facts: map[string]any{
-		"item": item, "item_kind": row.Kind, "item_subject": row.Subject, "result": outcome, "result_code": code, "fence": fence,
+		"item": item, "item_kind": row.Topic, "item_subject": row.Subject, "result": outcome, "result_code": code, "fence": fence,
 	}})
 }
 
@@ -344,7 +344,7 @@ func (q *Queue) Get(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, ite
 	if err != nil {
 		return State{}, err
 	}
-	s := State{Item: r.ID, Kind: r.Kind, Subject: r.Subject, State: r.State, Fence: r.Fence, Attempts: int(r.Attempts), FinishedAt: r.FinishedAt}
+	s := State{Item: r.ID, Kind: r.Topic, Subject: r.Subject, State: r.State, Fence: r.Fence, Attempts: int(r.Attempts), FinishedAt: r.FinishedAt}
 	if r.Outcome != nil {
 		s.Outcome = *r.Outcome
 	}

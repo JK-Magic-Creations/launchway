@@ -32,7 +32,7 @@ type station struct {
 	joined access.Joined
 }
 
-func newStationKey(t *testing.T) *station {
+func newStationKey(t testing.TB) *station {
 	t.Helper()
 	pub, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -74,7 +74,7 @@ func (s *server) poolAndCode(t *testing.T, scope tenancy.Scope, name string, lab
 // joins counts the joins of the tests, so each comes from its own address: the address's tries are not what they test.
 var joins atomic.Int64
 
-func (s *server) join(t *testing.T, st *station, code string) error {
+func (s *server) join(t testing.TB, st *station, code string) error {
 	t.Helper()
 	n := joins.Add(1)
 	j, err := s.svc.Join(t.Context(), fmt.Sprintf("198.51.%d.%d", n/250%250, n%250), code, stationkey.EncodeKey(st.pub), stationkey.JoinProof(st.key, code))
@@ -531,6 +531,8 @@ func TestEightStationsClaimingAtOnceTakeEachItemOnce(t *testing.T) {
 	})
 	var mu sync.Mutex
 	seen := map[uuid.UUID]int{}
+	var claimed []uuid.UUID
+	twice := 0
 	var wg sync.WaitGroup
 	for _, st := range claimers {
 		wg.Add(1)
@@ -559,7 +561,10 @@ func TestEightStationsClaimingAtOnceTakeEachItemOnce(t *testing.T) {
 				}
 				mu.Lock()
 				for _, c := range got {
-					seen[c.Item]++
+					if seen[c.Item]++; seen[c.Item] > 1 {
+						twice++
+					}
+					claimed = append(claimed, c.Item)
 				}
 				mu.Unlock()
 			}
@@ -569,13 +574,11 @@ func TestEightStationsClaimingAtOnceTakeEachItemOnce(t *testing.T) {
 	if len(seen) != items {
 		t.Fatalf("%d items claimed of %d", len(seen), items)
 	}
-	for id, n := range seen {
-		if n != 1 {
-			t.Fatalf("item %s claimed %d times", id, n)
-		}
+	if twice != 0 || len(claimed) != items {
+		t.Fatalf("%d claims of %d items, %d of an item claimed before", len(claimed), items, twice)
 	}
 	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
-		for id := range seen {
+		for _, id := range claimed {
 			st, err := a.queue.Get(ctx, tx, scope, id)
 			if err != nil {
 				return err
