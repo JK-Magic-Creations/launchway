@@ -132,6 +132,12 @@ func TestAStationJoinsOnceForEachUseOfItsCodeAcrossServers(t *testing.T) {
 	if first.joined.Pool != pool.ID || first.joined.Organization != scope.Organization().ID() || len(first.joined.Labels) != 2 || first.joined.Station == second.joined.Station {
 		t.Fatalf("joined %+v and %+v", first.joined, second.joined)
 	}
+	joinsRecorded(t, w, scope, first, second)
+}
+
+// joinsRecorded checks the ledger of a pool, a code and two joins, each join in its Station's name.
+func joinsRecorded(t *testing.T, w *world, scope tenancy.Scope, first, second *station) {
+	t.Helper()
 	kinds := w.ledgerKinds(scope)
 	if kinds[access.KindStationPoolCreated] != 1 || kinds[access.KindStationCodeIssued] != 1 || kinds[access.KindStationJoined] != 2 {
 		t.Fatalf("ledger %v", kinds)
@@ -141,6 +147,14 @@ func TestAStationJoinsOnceForEachUseOfItsCodeAcrossServers(t *testing.T) {
 			t.Fatalf("the join is recorded as %+v", r.Actor)
 		}
 	}
+}
+
+// A join code that is not one a server issued, cut or changed, is refused.
+func TestAMalformedJoinCodeIsRefused(t *testing.T) {
+	w := newWorld(t)
+	a := w.server()
+	scope := a.org("acme")
+	_, code := a.poolAndCode(t, scope, "builders", nil, 5)
 	for _, bad := range []string{"", "lwj_", code.Code + "x", "lwj_" + code.Code[4:len(code.Code)-2] + "AA"} {
 		if err := a.join(t, newStationKey(t), bad); err == nil {
 			t.Fatalf("the code %q was accepted", bad)
@@ -148,106 +162,153 @@ func TestAStationJoinsOnceForEachUseOfItsCodeAcrossServers(t *testing.T) {
 	}
 }
 
-// A Station's signed request is its principal on any server: once, for its own method and path, within its times, under its current
-// key. A Station that names another Station's id, or its own id in another Organization, is refused; a revoked Station is refused on
-// every server; after a rotation the old key is refused and the new one accepted.
-func TestAStationsSignedRequestIsItsOwnOnceAndEndsWithRevocationOrRotation(t *testing.T) {
+// signedWorld is two servers, an Organization with two joined Stations, and another Organization.
+type signedWorld struct {
+	w        *world
+	a, b     *server
+	scope    tenancy.Scope
+	otherOrg tenancy.Scope
+	st, peer *station
+	now      time.Time
+}
+
+func newSignedWorld(t *testing.T) *signedWorld {
+	t.Helper()
 	w := newWorld(t)
-	a, b := w.server(), w.server()
-	scope := a.org("acme")
-	otherOrg := a.org("globex")
-	_, code := a.poolAndCode(t, scope, "builders", nil, 2)
-	st, peer := newStationKey(t), newStationKey(t)
-	if err := a.join(t, st, code.Code); err != nil {
-		t.Fatal(err)
+	sw := &signedWorld{w: w, a: w.server(), b: w.server()}
+	sw.scope, sw.otherOrg = sw.a.org("acme"), sw.a.org("globex")
+	_, code := sw.a.poolAndCode(t, sw.scope, "builders", nil, 2)
+	sw.st, sw.peer = newStationKey(t), newStationKey(t)
+	for _, st := range []*station{sw.st, sw.peer} {
+		if err := sw.a.join(t, st, code.Code); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := a.join(t, peer, code.Code); err != nil {
-		t.Fatal(err)
+	sw.now = w.clk.Now()
+	return sw
+}
+
+// principal is the Station's principal from one signed request on the second server.
+func (sw *signedWorld) principal(t *testing.T) api.Principal {
+	t.Helper()
+	p, ok := sw.b.authenticates(t, sw.st.signed(t, "POST", "/x", sw.now))
+	if !ok {
+		t.Fatal("the Station's request was refused")
 	}
-	now := w.clk.Now()
-	r := st.signed(t, "POST", "/v1/organizations/acme/station-items/claim", now)
+	return p
+}
+
+// A Station's signed request is its principal on any server: once, for its own method and path, within its times. A Station that
+// names another Station's id, or its own id in another Organization, is refused.
+func TestAStationsSignedRequestIsItsOwnOnceForItsPathAndTime(t *testing.T) {
+	sw := newSignedWorld(t)
+	st, a, b := sw.st, sw.a, sw.b
+	r := st.signed(t, "POST", "/v1/organizations/acme/station-items/claim", sw.now)
 	p, ok := b.authenticates(t, r)
-	if !ok || p.ID != st.joined.Station || p.Kind != entry.ActorStation || p.Via != entry.ViaStation || p.Organization != scope.Organization().ID().String() || p.TokenRef == uuid.Nil {
+	if !ok || p.ID != st.joined.Station || p.Kind != entry.ActorStation || p.Via != entry.ViaStation || p.Organization != sw.scope.Organization().ID().String() || p.TokenRef == uuid.Nil {
 		t.Fatalf("principal %+v %v", p, ok)
 	}
 	if _, ok = b.authenticates(t, r); ok {
 		t.Fatal("an assertion was accepted twice")
 	}
-	moved := st.signed(t, "POST", "/v1/organizations/acme/station-items/claim", now)
+	moved := st.signed(t, "POST", "/v1/organizations/acme/station-items/claim", sw.now)
 	moved.URL.Path = "/v1/organizations/acme/stations"
-	if _, ok = a.authenticates(t, moved); ok {
-		t.Fatal("an assertion for one path was accepted at another")
-	}
-	if _, ok = a.authenticates(t, st.signed(t, "POST", "/x", now.Add(-10*time.Minute))); ok {
-		t.Fatal("an old assertion was accepted")
-	}
-	// Another Station's id, signed with this Station's key: refused.
-	forged := &station{pub: st.pub, key: st.key, joined: peer.joined}
-	if _, ok = a.authenticates(t, forged.signed(t, "POST", "/x", now)); ok {
-		t.Fatal("a Station signed in another's name")
-	}
-	// This Station's id in another Organization: refused, as if no such Station existed.
+	forged := &station{pub: st.pub, key: st.key, joined: sw.peer.joined}
 	elsewhere := &station{pub: st.pub, key: st.key, joined: st.joined}
-	elsewhere.joined.Organization = otherOrg.Organization().ID()
-	if _, ok = a.authenticates(t, elsewhere.signed(t, "POST", "/x", now)); ok {
-		t.Fatal("a Station was accepted in another Organization")
+	elsewhere.joined.Organization = sw.otherOrg.Organization().ID()
+	for name, req := range map[string]*http.Request{
+		"for another path":          moved,
+		"too old":                   st.signed(t, "POST", "/x", sw.now.Add(-10*time.Minute)),
+		"in another Station's name": forged.signed(t, "POST", "/x", sw.now),
+		"in another Organization":   elsewhere.signed(t, "POST", "/x", sw.now),
+	} {
+		if _, ok = a.authenticates(t, req); ok {
+			t.Errorf("a request %s was accepted", name)
+		}
 	}
-	if err := access.AuthorizeStation(p, api.AuthzRequest{Principal: p, Organization: otherOrg.Organization(), Permission: access.PermissionStationWork}); !errors.Is(err, api.ErrDenied) {
-		t.Fatalf("a Station was allowed in another Organization: %v", err)
-	}
-	if err := access.AuthorizeStation(p, api.AuthzRequest{Principal: p, Organization: scope.Organization(), Permission: "audit.read"}); !errors.Is(err, api.ErrDenied) {
-		t.Fatalf("a Station was allowed a member's permission: %v", err)
-	}
-	if err := access.AuthorizeStation(p, api.AuthzRequest{Principal: p, Organization: scope.Organization(), Permission: access.PermissionStationWork}); err != nil {
-		t.Fatalf("a Station was refused its own work: %v", err)
-	}
+}
 
-	// Rotation: the old key's assertion names the new key, and the new key signs that assertion.
+// A Station is allowed only its own work, and only in its own Organization.
+func TestAStationIsAllowedOnlyItsOwnWorkInItsOwnOrganization(t *testing.T) {
+	sw := newSignedWorld(t)
+	p := sw.principal(t)
+	for _, c := range []struct {
+		org        tenancy.Scope
+		permission string
+		allowed    bool
+	}{
+		{sw.otherOrg, access.PermissionStationWork, false}, {sw.scope, "audit.read", false}, {sw.scope, access.PermissionStationWork, true},
+	} {
+		err := access.AuthorizeStation(p, api.AuthzRequest{Principal: p, Organization: c.org.Organization(), Permission: c.permission})
+		if c.allowed != (err == nil) || (err != nil && !errors.Is(err, api.ErrDenied)) {
+			t.Errorf("%s in %v: %v", c.permission, c.org.Organization().ID(), err)
+		}
+	}
+}
+
+// After a rotation the old key is refused and the new one accepted, on every server; a rotation proved by the old key alone is
+// refused.
+func TestAStationsRotationEndsItsOldKey(t *testing.T) {
+	sw := newSignedWorld(t)
+	st, p := sw.st, sw.principal(t)
 	newPub, newKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rot, err := stationkey.Sign(st.key, stationkey.Claims{Issuer: st.joined.Station.String(), Subject: st.joined.Station.String(), Organization: scope.Organization().ID().String(), KeyVersion: 1, Audience: "POST /rotate", IssuedAt: now.Unix(), Expires: now.Unix() + 30, ID: "rotate-1", NewKey: stationkey.EncodeKey(newPub)})
+	rot, err := stationkey.Sign(st.key, stationkey.Claims{Issuer: st.joined.Station.String(), Subject: st.joined.Station.String(), Organization: sw.scope.Organization().ID().String(), KeyVersion: 1, Audience: "POST /rotate", IssuedAt: sw.now.Unix(), Expires: sw.now.Unix() + 30, ID: "rotate-1", NewKey: stationkey.EncodeKey(newPub)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var version int32
-	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
-		if _, rerr := a.svc.RotateStationKey(ctx, tx, scope, p, rot, stationkey.RotateProof(st.key, rot)); rerr == nil {
+	write(t, sw.scope, func(ctx context.Context, tx tenancy.Tx) error {
+		if _, rerr := sw.a.svc.RotateStationKey(ctx, tx, sw.scope, p, rot, stationkey.RotateProof(st.key, rot)); rerr == nil {
 			t.Error("a rotation proved by the old key alone was accepted")
 		}
 		var rerr error
-		version, rerr = a.svc.RotateStationKey(ctx, tx, scope, p, rot, stationkey.RotateProof(newKey, rot))
+		version, rerr = sw.a.svc.RotateStationKey(ctx, tx, sw.scope, p, rot, stationkey.RotateProof(newKey, rot))
 		return rerr
 	})
 	if version != 2 {
 		t.Fatalf("version %d", version)
 	}
-	if _, ok = b.authenticates(t, st.signed(t, "POST", "/x", now)); ok {
+	if _, ok := sw.b.authenticates(t, st.signed(t, "POST", "/x", sw.now)); ok {
 		t.Fatal("an assertion under the old key was accepted after the rotation")
 	}
 	st.key, st.pub, st.joined.KeyVersion = newKey, newPub, 2
-	if _, ok = b.authenticates(t, st.signed(t, "POST", "/x", now)); !ok {
+	if _, ok := sw.b.authenticates(t, st.signed(t, "POST", "/x", sw.now)); !ok {
 		t.Fatal("the new key was refused")
 	}
+	if n := sw.w.ledgerKinds(sw.scope)[access.KindStationKeyRotated]; n != 1 {
+		t.Fatalf("%d rotations recorded", n)
+	}
+}
 
-	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
-		return a.svc.RevokeStation(ctx, tx, scope, st.joined.Station)
+// A revoked Station is refused on every server, and still listed, as revoked.
+func TestARevokedStationIsRefusedOnEveryServer(t *testing.T) {
+	sw := newSignedWorld(t)
+	st := sw.st
+	write(t, sw.scope, func(ctx context.Context, tx tenancy.Tx) error {
+		return sw.a.svc.RevokeStation(ctx, tx, sw.scope, st.joined.Station)
 	})
-	if _, ok = b.authenticates(t, st.signed(t, "POST", "/x", now)); ok {
+	if _, ok := sw.b.authenticates(t, st.signed(t, "POST", "/x", sw.now)); ok {
 		t.Fatal("a revoked Station was accepted on another server")
 	}
-	kinds := w.ledgerKinds(scope)
-	if kinds[access.KindStationKeyRotated] != 1 || kinds[access.KindStationRevoked] != 1 {
-		t.Fatalf("ledger %v", kinds)
+	if n := sw.w.ledgerKinds(sw.scope)[access.KindStationRevoked]; n != 1 {
+		t.Fatalf("%d revocations recorded", n)
 	}
 	var list []access.StationInfo
-	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
+	write(t, sw.scope, func(ctx context.Context, tx tenancy.Tx) error {
 		var lerr error
-		list, lerr = access.ListStations(ctx, tx, scope, st.joined.Pool, uuid.Nil, 10)
+		list, lerr = access.ListStations(ctx, tx, sw.scope, st.joined.Pool, uuid.Nil, 10)
 		return lerr
 	})
-	if len(list) != 2 {
+	revoked := 0
+	for _, s := range list {
+		if s.RevokedAt != nil {
+			revoked++
+		}
+	}
+	if len(list) != 2 || revoked != 1 {
 		t.Fatalf("listed %+v", list)
 	}
 }
@@ -293,7 +354,7 @@ func TestAJoinCodeIsRefusedVoidedExpiredOrOutsideItsLimits(t *testing.T) {
 }
 
 // claimer is a Station that joined, for the queue's tests.
-func (s *server) claimer(t *testing.T, scope tenancy.Scope, code string) uuid.UUID {
+func (s *server) claimer(t *testing.T, code string) uuid.UUID {
 	t.Helper()
 	st := newStationKey(t)
 	if err := s.join(t, st, code); err != nil {
@@ -349,7 +410,7 @@ func TestAStationPausedPastItsLeaseCannotWriteAndAFinishTakesEffectOnce(t *testi
 	a := w.server()
 	scope := a.org("acme")
 	pool, code := a.poolAndCode(t, scope, "builders", nil, 2)
-	first, second := a.claimer(t, scope, code.Code), a.claimer(t, scope, code.Code)
+	first, second := a.claimer(t, code.Code), a.claimer(t, code.Code)
 	item := a.enqueue(t, scope, pool.ID)
 
 	got := a.claim(t, scope, first, 5)
@@ -368,6 +429,13 @@ func TestAStationPausedPastItsLeaseCannotWriteAndAFinishTakesEffectOnce(t *testi
 	if len(taken) != 1 || taken[0].Fence != 2 || taken[0].Attempt != 2 {
 		t.Fatalf("taken %+v", taken)
 	}
+	oldHolderRefused(t, a, scope, first, item)
+	finishOnce(t, w, a, scope, second, item)
+}
+
+// oldHolderRefused checks that every write of a Station whose lease was taken is refused by the fence.
+func oldHolderRefused(t *testing.T, a *server, scope tenancy.Scope, first, item uuid.UUID) {
+	t.Helper()
 	for name, fn := range map[string]func(ctx context.Context, tx tenancy.Tx) error{
 		"renew": func(ctx context.Context, tx tenancy.Tx) error {
 			_, err := a.queue.Renew(ctx, tx, scope, first, item, 1)
@@ -384,6 +452,12 @@ func TestAStationPausedPastItsLeaseCannotWriteAndAFinishTakesEffectOnce(t *testi
 			t.Errorf("%s by the old holder: %v", name, err)
 		}
 	}
+}
+
+// finishOnce checks that the holder's finish under fence 2 takes effect once: a repeat is a replay, another result a conflict, an
+// unknown outcome refused, and one entry records it.
+func finishOnce(t *testing.T, w *world, a *server, scope tenancy.Scope, second, item uuid.UUID) {
+	t.Helper()
 	var replay stations.Finished
 	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
 		if _, err := a.queue.Finish(ctx, tx, scope, second, item, 2, stations.OutcomeSucceeded, "ok"); err != nil {
@@ -430,12 +504,12 @@ func TestAStationIsOfferedOnlyItsPoolsItemsItsLabelsCover(t *testing.T) {
 		gpuCode, err = a.svc.IssueJoinCode(ctx, tx, scope, pool.ID, []string{"gpu", "linux"}, 1, 0)
 		return err
 	})
-	cpu, gpu, deployer := a.claimer(t, scope, plain.Code), a.claimer(t, scope, gpuCode.Code), a.claimer(t, scope, otherCode.Code)
+	cpu, gpu, deployer := a.claimer(t, plain.Code), a.claimer(t, gpuCode.Code), a.claimer(t, otherCode.Code)
 	needsGPU := a.enqueue(t, scope, pool.ID, "gpu")
-	any := a.enqueue(t, scope, pool.ID)
+	plainItem := a.enqueue(t, scope, pool.ID)
 	elsewhere := a.enqueue(t, scope, other.ID)
 
-	if got := a.claim(t, scope, cpu, 10); len(got) != 1 || got[0].Item != any {
+	if got := a.claim(t, scope, cpu, 10); len(got) != 1 || got[0].Item != plainItem {
 		t.Fatalf("the Station without the label claimed %+v", got)
 	}
 	if got := a.claim(t, scope, gpu, 10); len(got) != 1 || got[0].Item != needsGPU {
@@ -445,7 +519,7 @@ func TestAStationIsOfferedOnlyItsPoolsItemsItsLabelsCover(t *testing.T) {
 	if got := a.claim(t, scope, deployer, 10); len(got) != 1 || got[0].Item != elsewhere {
 		t.Fatalf("the other pool's Station claimed %+v", got)
 	}
-	spare := a.claimer(t, scope, plain.Code)
+	spare := a.claimer(t, plain.Code)
 	if got := a.claim(t, scope, spare, 10); len(got) != 0 {
 		t.Fatalf("a Station without the label took the revoked one's item: %+v", got)
 	}
@@ -454,7 +528,7 @@ func TestAStationIsOfferedOnlyItsPoolsItemsItsLabelsCover(t *testing.T) {
 		gpuCode = c
 		return err
 	})
-	again := a.claimer(t, scope, gpuCode.Code)
+	again := a.claimer(t, gpuCode.Code)
 	if got := a.claim(t, scope, again, 10); len(got) != 1 || got[0].Item != needsGPU || got[0].Fence != 2 {
 		t.Fatalf("the revoked Station's item was not claimable at once: %+v", got)
 	}
@@ -469,7 +543,7 @@ func TestAnItemLostTooOftenFailsAndOneHandedBackIsNotCounted(t *testing.T) {
 	a := w.server()
 	scope := a.org("acme")
 	pool, code := a.poolAndCode(t, scope, "builders", nil, 1)
-	st := a.claimer(t, scope, code.Code)
+	st := a.claimer(t, code.Code)
 	var item uuid.UUID
 	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
@@ -518,7 +592,7 @@ func TestEightStationsClaimingAtOnceTakeEachItemOnce(t *testing.T) {
 	pool, code := a.poolAndCode(t, scope, "builders", nil, 8)
 	var claimers []uuid.UUID
 	for range 8 {
-		claimers = append(claimers, a.claimer(t, scope, code.Code))
+		claimers = append(claimers, a.claimer(t, code.Code))
 	}
 	const items = 400
 	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
@@ -529,51 +603,7 @@ func TestEightStationsClaimingAtOnceTakeEachItemOnce(t *testing.T) {
 		}
 		return nil
 	})
-	var mu sync.Mutex
-	seen := map[uuid.UUID]int{}
-	var claimed []uuid.UUID
-	twice := 0
-	var wg sync.WaitGroup
-	for _, st := range claimers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				var got []stations.Claim
-				err := wall.InOrg(asMemberOf(t), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-					var err error
-					if got, err = a.queue.Claim(ctx, tx, scope, st, 7); err != nil {
-						return err
-					}
-					for _, c := range got {
-						if _, err = a.queue.Finish(ctx, tx, scope, st, c.Item, c.Fence, stations.OutcomeSucceeded, "ok"); err != nil {
-							return err
-						}
-					}
-					return nil
-				})
-				if err != nil {
-					t.Error(err)
-					return
-				}
-				if len(got) == 0 {
-					return
-				}
-				mu.Lock()
-				for _, c := range got {
-					if seen[c.Item]++; seen[c.Item] > 1 {
-						twice++
-					}
-					claimed = append(claimed, c.Item)
-				}
-				mu.Unlock()
-			}
-		}()
-	}
-	wg.Wait()
-	if len(seen) != items {
-		t.Fatalf("%d items claimed of %d", len(seen), items)
-	}
+	claimed, twice := drain(t, a, scope, claimers, 7)
 	if twice != 0 || len(claimed) != items {
 		t.Fatalf("%d claims of %d items, %d of an item claimed before", len(claimed), items, twice)
 	}
@@ -591,6 +621,56 @@ func TestEightStationsClaimingAtOnceTakeEachItemOnce(t *testing.T) {
 	})
 }
 
+// drain has the Stations claim at once, each in a loop of claim-and-finish transactions of want items, until none is left. It
+// returns every item claimed, in no order, and how many claims took an item already claimed.
+func drain(tb testing.TB, a *server, scope tenancy.Scope, claimers []uuid.UUID, want int) (claimed []uuid.UUID, twice int) {
+	var mu sync.Mutex
+	seen := map[uuid.UUID]int{}
+	var wg sync.WaitGroup
+	for _, st := range claimers {
+		wg.Go(func() {
+			for {
+				got, err := claimAndFinish(tb, a, scope, st, want)
+				if err != nil {
+					tb.Error(err)
+					return
+				}
+				if len(got) == 0 {
+					return
+				}
+				mu.Lock()
+				for _, c := range got {
+					if seen[c.Item]++; seen[c.Item] > 1 {
+						twice++
+					}
+					claimed = append(claimed, c.Item)
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	return claimed, twice
+}
+
+// claimAndFinish claims up to want items for the Station and finishes each, in one transaction.
+func claimAndFinish(tb testing.TB, a *server, scope tenancy.Scope, st uuid.UUID, want int) ([]stations.Claim, error) {
+	var got []stations.Claim
+	err := wall.InOrg(asMemberOf(tb), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		if got, err = a.queue.Claim(ctx, tx, scope, st, want); err != nil {
+			return err
+		}
+		for _, c := range got {
+			if _, err = a.queue.Finish(ctx, tx, scope, st, c.Item, c.Fence, stations.OutcomeSucceeded, "ok"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return got, err
+}
+
 // One Organization's Station never claims, renews or finishes another's items, even by naming their ids and fences: the queue reads
 // and writes only rows of the transaction's own Organization.
 func TestAStationOfOneOrganizationNeverReachesAnothersItems(t *testing.T) {
@@ -599,7 +679,7 @@ func TestAStationOfOneOrganizationNeverReachesAnothersItems(t *testing.T) {
 	acme, globex := a.org("acme"), a.org("globex")
 	acmePool, acmeCode := a.poolAndCode(t, acme, "builders", nil, 1)
 	_, globexCode := a.poolAndCode(t, globex, "builders", nil, 1)
-	acmeStation, globexStation := a.claimer(t, acme, acmeCode.Code), a.claimer(t, globex, globexCode.Code)
+	acmeStation, globexStation := a.claimer(t, acmeCode.Code), a.claimer(t, globexCode.Code)
 	item := a.enqueue(t, acme, acmePool.ID)
 	if got := a.claim(t, globex, globexStation, 10); len(got) != 0 {
 		t.Fatalf("another Organization's Station claimed %+v", got)

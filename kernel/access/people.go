@@ -187,17 +187,28 @@ const (
 )
 
 func invitationText(org, id uuid.UUID, secret []byte) string {
-	raw := append(append(append([]byte{}, org[:]...), id[:]...), secret...)
-	return invitationPrefix + base64.RawURLEncoding.EncodeToString(raw)
+	return secretText(invitationPrefix, org, id, secret)
 }
 
 func parseInvitation(text string) (org, id uuid.UUID, secret []byte, ok bool) {
-	body, found := strings.CutPrefix(text, invitationPrefix)
-	if !found || len(body) != base64.RawURLEncoding.EncodedLen(invitationBytes) {
+	return parseSecretText(text, invitationPrefix, invitationBytes)
+}
+
+// secretText is the text of a secret handed out once (an invitation, a join code): its prefix, then the Organization, the id and
+// the secret, in URL-safe base64.
+func secretText(prefix string, org, id uuid.UUID, secret []byte) string {
+	raw := append(append(append([]byte{}, org[:]...), id[:]...), secret...)
+	return prefix + base64.RawURLEncoding.EncodeToString(raw)
+}
+
+// parseSecretText reads a secretText of size bytes; ok is false for any text not of that shape.
+func parseSecretText(text, prefix string, size int) (org, id uuid.UUID, secret []byte, ok bool) {
+	body, found := strings.CutPrefix(text, prefix)
+	if !found || len(body) != base64.RawURLEncoding.EncodedLen(size) {
 		return uuid.Nil, uuid.Nil, nil, false
 	}
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(body)
-	if err != nil || len(raw) != invitationBytes {
+	if err != nil || len(raw) != size {
 		return uuid.Nil, uuid.Nil, nil, false
 	}
 	org, err1 := uuid.FromBytes(raw[:16])

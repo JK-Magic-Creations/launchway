@@ -148,11 +148,11 @@ var (
 
 // Labels checks and orders a set of labels: each of lower-case letters, digits, dots, dashes and equals signs, at most max of
 // them; duplicates are dropped. The order is the canonical one, so two equal sets are equal slices.
-func Labels(in []string, max int) ([]string, bool) {
+func Labels(in []string, limit int) ([]string, bool) {
 	out := slices.Clone(in)
 	slices.Sort(out)
 	out = slices.Compact(out)
-	if len(out) > max {
+	if len(out) > limit {
 		return nil, false
 	}
 	for _, l := range out {
@@ -291,17 +291,23 @@ func (q *Queue) Finish(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 		return Finished{}, err
 	}
 	if n == 0 {
-		switch {
-		case row.Fence != fence || row.StationID == nil || *row.StationID != station || row.FinishedAt == nil:
-			return Finished{}, ErrFence
-		case row.Outcome == nil || *row.Outcome != outcome || row.ResultCode == nil || *row.ResultCode != code:
-			return Finished{}, ErrConflict
-		}
-		return Finished{Replayed: true}, nil
+		return finishedBefore(row, station, fence, outcome, code)
 	}
 	return Finished{}, q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemFinished, Target: entry.Ref{Kind: "station_item", ID: item}, Facts: map[string]any{
 		"item": item, "item_kind": row.Topic, "item_subject": row.Subject, "result": outcome, "result_code": code, "fence": fence,
 	}})
+}
+
+// finishedBefore judges a finish that changed nothing: a repeat of the finish that stands is Replayed, another result under its
+// fence is ErrConflict, and anything else is ErrFence.
+func finishedBefore(row itemdb.GetItemRow, station uuid.UUID, fence int64, outcome, code string) (Finished, error) {
+	switch {
+	case row.Fence != fence || row.StationID == nil || *row.StationID != station || row.FinishedAt == nil:
+		return Finished{}, ErrFence
+	case row.Outcome == nil || *row.Outcome != outcome || row.ResultCode == nil || *row.ResultCode != code:
+		return Finished{}, ErrConflict
+	}
+	return Finished{Replayed: true}, nil
 }
 
 // Release hands back an item the Station holds under fence: queued again from now, its claim not counted.
@@ -336,7 +342,7 @@ type State struct {
 }
 
 // Get reads an item of the Organization.
-func (q *Queue) Get(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, item uuid.UUID) (State, error) {
+func (*Queue) Get(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, item uuid.UUID) (State, error) {
 	r, err := itemdb.New(tx).GetItem(ctx, itemdb.GetItemParams{OrgID: scope.Organization().ID(), ID: item})
 	if tenancy.IsNoRows(err) {
 		return State{}, ErrNotFound

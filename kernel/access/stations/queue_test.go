@@ -257,29 +257,43 @@ func TestTheQueueTakesItsSettingsAndRefusesWhatIsNotValid(t *testing.T) {
 	}
 }
 
-// The queue's operations end to end in one Organization: a claim with nothing to want, a renewal, a hand-back, a Station's items
-// made claimable at once, the last time a Station was seen written once a period, and the sweep of finished items.
-func TestTheQueueClaimsRenewsHandsBackAndSweeps(t *testing.T) {
-	f := newFixture(t)
-	st := f.station("linux")
+// enqueue queues an item for the fixture's pool with the labels given.
+func (f *fixture) enqueue(labels ...string) uuid.UUID {
+	f.t.Helper()
 	var item uuid.UUID
 	f.do(func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		item, err = f.q.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool, Kind: "test.step", Subject: uuid.New(), Labels: []string{"linux"}})
+		item, err = f.q.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool, Kind: "test.step", Subject: uuid.New(), Labels: labels})
 		return err
 	})
+	return item
+}
+
+// claim claims up to want items for the Station.
+func (f *fixture) claim(st uuid.UUID, want int) []stations.Claim {
+	f.t.Helper()
+	var claims []stations.Claim
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		claims, err = f.q.Claim(ctx, tx, f.scope, st, want)
+		return err
+	})
+	return claims
+}
+
+// A queued item wakes its waiters; a claim of none takes nothing; a claim of more than the setting takes what there is under a
+// lease of the setting; a renewal extends it from now; a hand-back queues it again, not counted.
+func TestTheQueueClaimsRenewsAndHandsBack(t *testing.T) {
+	f := newFixture(t)
+	st := f.station("linux")
+	item := f.enqueue("linux")
 	if f.woken != 1 {
 		t.Fatalf("woken %d", f.woken)
 	}
-	var claims []stations.Claim
-	f.do(func(ctx context.Context, tx tenancy.Tx) error {
-		none, err := f.q.Claim(ctx, tx, f.scope, st, 0)
-		if err != nil || len(none) != 0 {
-			t.Errorf("a claim of none: %v %v", none, err)
-		}
-		claims, err = f.q.Claim(ctx, tx, f.scope, st, 1000)
-		return err
-	})
+	if none := f.claim(st, 0); len(none) != 0 {
+		t.Fatalf("a claim of none: %v", none)
+	}
+	claims := f.claim(st, 1000)
 	if len(claims) != 1 || claims[0].Item != item || claims[0].Kind != "test.step" || !claims[0].LeaseExpires.Equal(wallStart.Add(stations.Defaults().Lease)) {
 		t.Fatalf("claims %+v", claims)
 	}
@@ -297,11 +311,15 @@ func TestTheQueueClaimsRenewsHandsBackAndSweeps(t *testing.T) {
 	if s := f.get(item); s.State != "queued" || s.Attempts != 0 {
 		t.Fatalf("handed back %+v", s)
 	}
-	f.do(func(ctx context.Context, tx tenancy.Tx) error {
-		var err error
-		claims, err = f.q.Claim(ctx, tx, f.scope, st, 1)
-		return err
-	})
+}
+
+// A Station's items are made claimable at once by another, under a larger fence; that Station's finish is recorded once; writes
+// under no fence or of no item are refused; the time seen is written; a finished item is swept after its retention.
+func TestTheQueueReleasesAStationsItemsFinishesAndSweeps(t *testing.T) {
+	f := newFixture(t)
+	st, other := f.station("linux"), f.station("linux")
+	item := f.enqueue("linux")
+	claims := f.claim(st, 1)
 	f.do(func(ctx context.Context, tx tenancy.Tx) error {
 		n, err := f.q.ReleaseStation(ctx, tx, f.scope, st)
 		if n != 1 {
@@ -309,38 +327,37 @@ func TestTheQueueClaimsRenewsHandsBackAndSweeps(t *testing.T) {
 		}
 		return err
 	})
-	other := f.station("linux")
+	got := f.claim(other, 1)
+	if len(got) != 1 || got[0].Fence != claims[0].Fence+1 {
+		t.Fatalf("after the release %+v", got)
+	}
 	f.do(func(ctx context.Context, tx tenancy.Tx) error {
-		got, err := f.q.Claim(ctx, tx, f.scope, other, 1)
-		if len(got) != 1 || got[0].Fence != claims[0].Fence+1 {
-			t.Errorf("after the release %+v", got)
-		}
-		if err != nil {
-			return err
-		}
-		_, err = f.q.Finish(ctx, tx, f.scope, other, item, got[0].Fence, stations.OutcomeFailed, "exit.1")
+		_, err := f.q.Finish(ctx, tx, f.scope, other, item, got[0].Fence, stations.OutcomeFailed, "exit.1")
 		return err
 	})
 	if len(f.rec.entries) != 1 || f.rec.entries[0].Kind != stations.KindItemFinished {
 		t.Fatalf("entries %+v", f.rec.entries)
 	}
-	if err := f.try(func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := f.q.Renew(ctx, tx, f.scope, other, item, 99)
-		return err
-	}); !errors.Is(err, stations.ErrFence) {
-		t.Fatalf("a renewal under no fence: %v", err)
-	}
-	if err := f.try(func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := f.q.Finish(ctx, tx, f.scope, other, uuid.New(), 1, stations.OutcomeFailed, "x")
-		return err
-	}); !errors.Is(err, stations.ErrFence) {
-		t.Fatalf("a finish of no item: %v", err)
-	}
-	if err := f.try(func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := f.q.Get(ctx, tx, f.scope, uuid.New())
-		return err
-	}); !errors.Is(err, stations.ErrNotFound) {
-		t.Fatalf("no item: %v", err)
+	for name, c := range map[string]struct {
+		fn   func(ctx context.Context, tx tenancy.Tx) error
+		want error
+	}{
+		"a renewal under no fence": {func(ctx context.Context, tx tenancy.Tx) error {
+			_, err := f.q.Renew(ctx, tx, f.scope, other, item, 99)
+			return err
+		}, stations.ErrFence},
+		"a finish of no item": {func(ctx context.Context, tx tenancy.Tx) error {
+			_, err := f.q.Finish(ctx, tx, f.scope, other, uuid.New(), 1, stations.OutcomeFailed, "x")
+			return err
+		}, stations.ErrFence},
+		"a read of no item": {func(ctx context.Context, tx tenancy.Tx) error {
+			_, err := f.q.Get(ctx, tx, f.scope, uuid.New())
+			return err
+		}, stations.ErrNotFound},
+	} {
+		if err := f.try(c.fn); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 	for range 2 {
 		f.do(func(ctx context.Context, tx tenancy.Tx) error { return f.q.Seen(ctx, tx, f.scope, other) })

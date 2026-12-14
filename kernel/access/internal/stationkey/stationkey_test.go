@@ -13,11 +13,27 @@ import (
 
 var limits = Limits{MaxLife: 60 * time.Second, MaxSkew: 2 * time.Minute}
 
-func TestAnAssertionIsRefusedForAnotherKeyOperationTimeLifeOrAlgorithm(t *testing.T) {
+// keyPair is a fresh Ed25519 key pair.
+func keyPair(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
+	t.Helper()
 	pk, k, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return pk, k
+}
+
+func signed(t *testing.T, k ed25519.PrivateKey, c Claims) string {
+	t.Helper()
+	a, err := Sign(k, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func TestAnAssertionIsAcceptedForItsKeyOperationAndTime(t *testing.T) {
+	pk, k := keyPair(t)
 	org, station := uuid.New(), uuid.New()
 	now := time.Unix(1_800_000_000, 0)
 	a, err := New(k, org, station, 1, "claimStationItems", now, limits.MaxLife)
@@ -31,48 +47,47 @@ func TestAnAssertionIsRefusedForAnotherKeyOperationTimeLifeOrAlgorithm(t *testin
 	if _, gotOrg, gotStation, perr := Peek(a); perr != nil || gotOrg != org || gotStation != station {
 		t.Fatalf("peek: %v %v %v", gotOrg, gotStation, perr)
 	}
-	if _, err = Verify(a, pk, "finishStationItem", now, limits); !errors.Is(err, ErrAudience) {
-		t.Fatalf("audience: %v", err)
+	if until := KeepUntil(c, limits); !until.Equal(time.Unix(c.Expires, 0).Add(limits.MaxSkew)) {
+		t.Fatalf("keep until %v", until)
 	}
-	other, otherKey, err := ed25519.GenerateKey(rand.Reader)
+}
+
+func TestAnAssertionIsRefusedForAnotherKeyOperationTimeLifeOrAlgorithm(t *testing.T) {
+	pk, k := keyPair(t)
+	other, otherKey := keyPair(t)
+	org, station := uuid.New(), uuid.New()
+	now := time.Unix(1_800_000_000, 0)
+	a, err := New(k, org, station, 1, "claimStationItems", now, limits.MaxLife)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if _, err = Verify(a, other, "claimStationItems", now, limits); !errors.Is(err, ErrSignature) {
-		t.Fatalf("other key: %v", err)
-	}
-	if _, err = Verify(a, pk, "claimStationItems", now.Add(5*time.Minute), limits); !errors.Is(err, ErrSkew) {
-		t.Fatalf("late: %v", err)
-	}
-	if _, err = Verify(a, pk, "claimStationItems", now.Add(-5*time.Minute), limits); !errors.Is(err, ErrSkew) {
-		t.Fatalf("early: %v", err)
 	}
 	parts := strings.Split(a, ".")
 	forged := Claims{Issuer: uuid.NewString(), Organization: org.String(), KeyVersion: 1, Audience: "claimStationItems", IssuedAt: now.Unix(), Expires: now.Unix() + 30, ID: "j"}
 	forged.Subject = forged.Issuer
-	fake, err := Sign(otherKey, forged)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tampered := parts[0] + "." + strings.Split(fake, ".")[1] + "." + parts[2]
-	if _, err = Verify(tampered, pk, "claimStationItems", now, limits); !errors.Is(err, ErrSignature) {
-		t.Fatalf("tampered: %v", err)
-	}
-	long, err := Sign(k, Claims{Issuer: station.String(), Subject: station.String(), Organization: org.String(), KeyVersion: 1, Audience: "claimStationItems", IssuedAt: now.Unix(), Expires: now.Add(time.Hour).Unix(), ID: "j"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = Verify(long, pk, "claimStationItems", now, limits); !errors.Is(err, ErrLifetime) {
-		t.Fatalf("long: %v", err)
-	}
+	tampered := parts[0] + "." + strings.Split(signed(t, otherKey, forged), ".")[1] + "." + parts[2]
+	long := signed(t, k, Claims{Issuer: station.String(), Subject: station.String(), Organization: org.String(), KeyVersion: 1, Audience: "claimStationItems", IssuedAt: now.Unix(), Expires: now.Add(time.Hour).Unix(), ID: "j"})
 	none := b64().EncodeToString([]byte(`{"alg":"none"}`)) + "." + parts[1] + "."
-	for _, bad := range []string{none, "", "a.b", strings.Repeat("a", maxToken+1), parts[0] + ".e30." + parts[2]} {
-		if _, err = Verify(bad, pk, "claimStationItems", now, limits); !errors.Is(err, ErrMalformed) {
-			t.Fatalf("%q: %v", bad, err)
+	for _, c := range []struct {
+		name, token, audience string
+		key                   ed25519.PublicKey
+		at                    time.Time
+		want                  error
+	}{
+		{"another operation", a, "finishStationItem", pk, now, ErrAudience},
+		{"another key", a, "claimStationItems", other, now, ErrSignature},
+		{"late", a, "claimStationItems", pk, now.Add(5 * time.Minute), ErrSkew},
+		{"early", a, "claimStationItems", pk, now.Add(-5 * time.Minute), ErrSkew},
+		{"tampered", tampered, "claimStationItems", pk, now, ErrSignature},
+		{"too long a life", long, "claimStationItems", pk, now, ErrLifetime},
+		{"no algorithm", none, "claimStationItems", pk, now, ErrMalformed},
+		{"empty", "", "claimStationItems", pk, now, ErrMalformed},
+		{"two parts", "a.b", "claimStationItems", pk, now, ErrMalformed},
+		{"too long", strings.Repeat("a", maxToken+1), "claimStationItems", pk, now, ErrMalformed},
+		{"empty claims", parts[0] + ".e30." + parts[2], "claimStationItems", pk, now, ErrMalformed},
+	} {
+		if _, err := Verify(c.token, c.key, c.audience, c.at, limits); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
-	}
-	if until := KeepUntil(c, limits); !until.Equal(time.Unix(c.Expires, 0).Add(limits.MaxSkew)) {
-		t.Fatalf("keep until %v", until)
 	}
 }
 

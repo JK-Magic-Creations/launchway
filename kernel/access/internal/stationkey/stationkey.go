@@ -169,7 +169,12 @@ func DecodeKey(s string) (ed25519.PublicKey, error) {
 // JoinProof shows, when joining, that the Station holds the private key of the public key it registers. It signs the join code,
 // so the proof is good for no other join.
 func JoinProof(key ed25519.PrivateKey, code string) string {
-	return b64().EncodeToString(ed25519.Sign(key, proofMessage("join", code, EncodeKey(key.Public().(ed25519.PublicKey)))))
+	return b64().EncodeToString(ed25519.Sign(key, proofMessage("join", code, EncodeKey(publicOf(key)))))
+}
+
+// publicOf is the public half of a private key: an Ed25519 private key ends with it.
+func publicOf(key ed25519.PrivateKey) ed25519.PublicKey {
+	return ed25519.PublicKey(key[ed25519.SeedSize:])
 }
 
 // VerifyJoinProof checks a JoinProof.
@@ -180,7 +185,7 @@ func VerifyJoinProof(key ed25519.PublicKey, code, proof string) bool {
 
 // RotateProof shows, when rotating, that the Station holds the new key: it signs the assertion the old key signed.
 func RotateProof(newKey ed25519.PrivateKey, assertion string) string {
-	return b64().EncodeToString(ed25519.Sign(newKey, proofMessage("rotate", assertion, EncodeKey(newKey.Public().(ed25519.PublicKey)))))
+	return b64().EncodeToString(ed25519.Sign(newKey, proofMessage("rotate", assertion, EncodeKey(publicOf(newKey)))))
 }
 
 // VerifyRotateProof checks a RotateProof.

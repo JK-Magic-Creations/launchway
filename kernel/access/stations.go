@@ -11,10 +11,11 @@ package access
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
+	"math"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -117,7 +118,7 @@ type replays struct {
 	max  int
 }
 
-func newReplays(max int) *replays { return &replays{seen: map[string]time.Time{}, max: max} }
+func newReplays(limit int) *replays { return &replays{seen: map[string]time.Time{}, max: limit} }
 
 // take says whether the id is new, and remembers it until until. A full memory first forgets the ids that expired; still full, it
 // refuses.
@@ -206,7 +207,7 @@ func (s *Service) IssueJoinCode(ctx context.Context, tx tenancy.Tx, scope tenanc
 		life = l.JoinCodeLife
 	}
 	labels, ok := stations.Labels(labels, l.MaxLabels)
-	if !ok || uses < 1 || uses > l.MaxJoinUses || life < time.Minute || life > l.MaxJoinCodeLife {
+	if !ok || uses < 1 || uses > l.MaxJoinUses || uses > math.MaxInt32 || life < time.Minute || life > l.MaxJoinCodeLife {
 		return JoinCode{}, ErrStationRequest
 	}
 	org := scope.Organization().ID()
@@ -226,11 +227,10 @@ func (s *Service) IssueJoinCode(ctx context.Context, tx tenancy.Tx, scope tenanc
 		return JoinCode{}, err
 	}
 	expires := s.clock.Now().Add(life)
-	if err = q.InsertJoinCode(ctx, stationdb.InsertJoinCodeParams{OrgID: org, ID: id, PoolID: pool, VerifierSealed: sealed, Labels: labels, UsesLeft: int32(min(uses, l.MaxJoinUses, 1<<30)), ExpiresAt: expires}); err != nil {
+	if err = q.InsertJoinCode(ctx, stationdb.InsertJoinCodeParams{OrgID: org, ID: id, PoolID: pool, VerifierSealed: sealed, Labels: labels, UsesLeft: int32(uses), ExpiresAt: expires}); err != nil {
 		return JoinCode{}, err
 	}
-	raw := append(append(append([]byte{}, org[:]...), id[:]...), secret...)
-	code := JoinCode{ID: id, Code: joinCodePrefix + base64.RawURLEncoding.EncodeToString(raw), ExpiresAt: expires}
+	code := JoinCode{ID: id, Code: secretText(joinCodePrefix, org, id, secret), ExpiresAt: expires}
 	return code, s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationCodeIssued, Target: entry.Ref{Kind: "station_code", ID: id}, Facts: map[string]any{
 		"code": id, "pool": pool, "uses": int64(uses), "labels": int64(len(labels)), "expires_at": expires,
 	}})
@@ -249,20 +249,7 @@ func (s *Service) VoidJoinCode(ctx context.Context, tx tenancy.Tx, scope tenancy
 }
 
 func parseJoinCode(text string) (org, id uuid.UUID, secret []byte, ok bool) {
-	body, found := strings.CutPrefix(text, joinCodePrefix)
-	if !found || len(body) != base64.RawURLEncoding.EncodedLen(joinCodeBytes) {
-		return uuid.Nil, uuid.Nil, nil, false
-	}
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(body)
-	if err != nil || len(raw) != joinCodeBytes {
-		return uuid.Nil, uuid.Nil, nil, false
-	}
-	org, err1 := uuid.FromBytes(raw[:16])
-	id, err2 := uuid.FromBytes(raw[16:32])
-	if err1 != nil || err2 != nil || org == uuid.Nil || id == uuid.Nil {
-		return uuid.Nil, uuid.Nil, nil, false
-	}
-	return org, id, raw[32:], true
+	return parseSecretText(text, joinCodePrefix, joinCodeBytes)
 }
 
 // Joined is the identity a Station received.
@@ -464,7 +451,7 @@ func (s *Service) authenticateStation(ctx context.Context, r *http.Request) (api
 
 // stationKeyRef names the key a Station signed with, for the ledger: never the key, a stable id of the Station's key version.
 func stationKeyRef(station uuid.UUID, version int32) uuid.UUID {
-	return uuid.NewSHA1(station, []byte{byte(version >> 24), byte(version >> 16), byte(version >> 8), byte(version)})
+	return uuid.NewSHA1(station, strconv.AppendInt(nil, int64(version), 10))
 }
 
 // PermissionStationWork is the permission of the operations a Station calls: held by Stations only, never by a role.
