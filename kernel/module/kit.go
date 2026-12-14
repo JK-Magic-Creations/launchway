@@ -13,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -31,6 +32,7 @@ type Kit struct {
 	declare  Manifest
 	api      *api.Registry
 	jobs     *jobs.Registry
+	places   *projects.Units
 	clock    clock.Clock
 	logger   *slog.Logger
 	bound    map[string]bool
@@ -91,6 +93,10 @@ func (k *Kit) Health(name string, check func(ctx context.Context) error) error {
 // Settings are the module's settings, read at run time in a unit of work of the module. The module keeps them from its start.
 func (k *Kit) Settings() *Settings { return k.settings }
 
+// Projects is the register of resources: where the module places, moves and removes the resources of the kinds it declared,
+// with its unit of work. Nil for a module that declared none.
+func (k *Kit) Projects() *projects.Units { return k.places }
+
 // Clock is the kernel's clock.
 func (k *Kit) Clock() clock.Clock { return k.clock }
 
@@ -104,6 +110,9 @@ type Deps struct {
 	Clock clock.Clock
 	// Logger is the server's logger.
 	Logger *slog.Logger
+	// Projects is the register of resources, given to the modules that declare kinds of resource; a set with such a module does not
+	// start without it.
+	Projects *projects.Units
 	// StartBudget is the time each module's Start may take; zero is StartBudget.
 	StartBudget time.Duration
 }
@@ -134,8 +143,15 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 	out := &Started{}
 	for i, m := range s.mods {
 		man := s.manifests[i]
+		if len(man.Resources) > 0 && d.Projects == nil {
+			return nil, fmt.Errorf("%w: module %s declares kinds of resource and the kernel gave no register of them", ErrStart, man.Name)
+		}
+		var places *projects.Units
+		if len(man.Resources) > 0 {
+			places = d.Projects
+		}
 		k := &Kit{
-			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, clock: d.Clock,
+			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, clock: d.Clock, places: places,
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
 			settings: s.Settings(man.Name),
 		}
@@ -215,6 +231,17 @@ func (s *Set) Participants(clk clock.Clock) []tenancy.Participant {
 	for i := len(s.manifests) - 1; i >= 0; i-- {
 		if p := s.manifests[i].Participant; p != nil {
 			out = append(out, work.Participate(s.manifests[i].Name, p, clk))
+		}
+	}
+	return out
+}
+
+// ResourceKinds are the modules' kinds of resource, by module.
+func (s *Set) ResourceKinds() map[string][]projects.KindDecl {
+	out := map[string][]projects.KindDecl{}
+	for _, m := range s.manifests {
+		if len(m.Resources) > 0 {
+			out[m.Name] = slices.Clone(m.Resources)
 		}
 	}
 	return out

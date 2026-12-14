@@ -166,18 +166,18 @@ func (q *Queries) DeleteProject(ctx context.Context, arg DeleteProjectParams) (i
 }
 
 const deleteResource = `-- name: DeleteResource :execrows
-DELETE FROM kernel.resources WHERE org_id = $1 AND id = $2 AND kind = $3
+DELETE FROM kernel.resources WHERE org_id = $1 AND id = $2 AND kind_name = $3
 `
 
 type DeleteResourceParams struct {
-	OrgID uuid.UUID
-	ID    uuid.UUID
-	Kind  string
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+	KindName string
 }
 
 // Removes a resource of a kind from the register: its module removed it.
 func (q *Queries) DeleteResource(ctx context.Context, arg DeleteResourceParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteResource, arg.OrgID, arg.ID, arg.Kind)
+	result, err := q.db.Exec(ctx, deleteResource, arg.OrgID, arg.ID, arg.KindName)
 	if err != nil {
 		return 0, err
 	}
@@ -344,7 +344,7 @@ func (q *Queries) GetProjectByPath(ctx context.Context, arg GetProjectByPathPara
 }
 
 const getResource = `-- name: GetResource :one
-SELECT id, kind, project_id, visibility, created_at, updated_at FROM kernel.resources WHERE org_id = $1 AND id = $2
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources WHERE org_id = $1 AND id = $2
 `
 
 type GetResourceParams struct {
@@ -354,7 +354,7 @@ type GetResourceParams struct {
 
 type GetResourceRow struct {
 	ID         uuid.UUID
-	Kind       string
+	KindName   string
 	ProjectID  uuid.UUID
 	Visibility string
 	CreatedAt  time.Time
@@ -367,7 +367,7 @@ func (q *Queries) GetResource(ctx context.Context, arg GetResourceParams) (GetRe
 	var i GetResourceRow
 	err := row.Scan(
 		&i.ID,
-		&i.Kind,
+		&i.KindName,
 		&i.ProjectID,
 		&i.Visibility,
 		&i.CreatedAt,
@@ -492,14 +492,14 @@ func (q *Queries) InsertProject(ctx context.Context, arg InsertProjectParams) er
 }
 
 const insertResource = `-- name: InsertResource :exec
-INSERT INTO kernel.resources (org_id, id, kind, project_id, visibility, created_at, updated_at)
+INSERT INTO kernel.resources (org_id, id, kind_name, project_id, visibility, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $6::timestamptz)
 `
 
 type InsertResourceParams struct {
 	OrgID      uuid.UUID
 	ID         uuid.UUID
-	Kind       string
+	KindName   string
 	ProjectID  uuid.UUID
 	Visibility string
 	Now        time.Time
@@ -510,7 +510,7 @@ func (q *Queries) InsertResource(ctx context.Context, arg InsertResourceParams) 
 	_, err := q.db.Exec(ctx, insertResource,
 		arg.OrgID,
 		arg.ID,
-		arg.Kind,
+		arg.KindName,
 		arg.ProjectID,
 		arg.Visibility,
 		arg.Now,
@@ -654,21 +654,21 @@ func (q *Queries) ListProjectRange(ctx context.Context, arg ListProjectRangePara
 }
 
 const listResources = `-- name: ListResources :many
-SELECT id, kind, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = $1 AND project_id = $2 AND kind = $3 AND id > $4 ORDER BY id LIMIT $5
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 ORDER BY id LIMIT $5
 `
 
 type ListResourcesParams struct {
 	OrgID     uuid.UUID
 	ProjectID uuid.UUID
-	Kind      string
+	KindName  string
 	After     uuid.UUID
 	RowLimit  int32
 }
 
 type ListResourcesRow struct {
 	ID         uuid.UUID
-	Kind       string
+	KindName   string
 	ProjectID  uuid.UUID
 	Visibility string
 	CreatedAt  time.Time
@@ -680,7 +680,7 @@ func (q *Queries) ListResources(ctx context.Context, arg ListResourcesParams) ([
 	rows, err := q.db.Query(ctx, listResources,
 		arg.OrgID,
 		arg.ProjectID,
-		arg.Kind,
+		arg.KindName,
 		arg.After,
 		arg.RowLimit,
 	)
@@ -693,7 +693,7 @@ func (q *Queries) ListResources(ctx context.Context, arg ListResourcesParams) ([
 		var i ListResourcesRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Kind,
+			&i.KindName,
 			&i.ProjectID,
 			&i.Visibility,
 			&i.CreatedAt,
@@ -891,7 +891,7 @@ func (q *Queries) MoveDescendants(ctx context.Context, arg MoveDescendantsParams
 }
 
 const moveResource = `-- name: MoveResource :execrows
-UPDATE kernel.resources SET project_id = $1, updated_at = $2::timestamptz WHERE org_id = $3 AND id = $4 AND kind = $5
+UPDATE kernel.resources SET project_id = $1, updated_at = $2::timestamptz WHERE org_id = $3 AND id = $4 AND kind_name = $5
 `
 
 type MoveResourceParams struct {
@@ -899,7 +899,7 @@ type MoveResourceParams struct {
 	Now       time.Time
 	OrgID     uuid.UUID
 	ID        uuid.UUID
-	Kind      string
+	KindName  string
 }
 
 // Moves a resource of a kind to another Project.
@@ -909,7 +909,7 @@ func (q *Queries) MoveResource(ctx context.Context, arg MoveResourceParams) (int
 		arg.Now,
 		arg.OrgID,
 		arg.ID,
-		arg.Kind,
+		arg.KindName,
 	)
 	if err != nil {
 		return 0, err
@@ -948,7 +948,7 @@ func (q *Queries) SetProjectState(ctx context.Context, arg SetProjectStateParams
 }
 
 const setResourceVisibility = `-- name: SetResourceVisibility :execrows
-UPDATE kernel.resources SET visibility = $1, updated_at = $2::timestamptz WHERE org_id = $3 AND id = $4 AND kind = $5
+UPDATE kernel.resources SET visibility = $1, updated_at = $2::timestamptz WHERE org_id = $3 AND id = $4 AND kind_name = $5
 `
 
 type SetResourceVisibilityParams struct {
@@ -956,7 +956,7 @@ type SetResourceVisibilityParams struct {
 	Now        time.Time
 	OrgID      uuid.UUID
 	ID         uuid.UUID
-	Kind       string
+	KindName   string
 }
 
 // Sets who may read a resource beyond its grants.
@@ -966,7 +966,7 @@ func (q *Queries) SetResourceVisibility(ctx context.Context, arg SetResourceVisi
 		arg.Now,
 		arg.OrgID,
 		arg.ID,
-		arg.Kind,
+		arg.KindName,
 	)
 	if err != nil {
 		return 0, err

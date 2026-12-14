@@ -3148,7 +3148,7 @@ type KernelResource struct {
 	// class=operational; note=the id the module gives the resource
 	ID uuid.UUID
 	// class=operational
-	Kind string
+	KindName string
 	// class=operational
 	ProjectID uuid.UUID
 	// class=operational

@@ -116,26 +116,26 @@ COMMENT ON COLUMN kernel.project_settings.updated_at IS 'class=operational';
 CREATE TABLE kernel.resources (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
-    kind text NOT NULL,
+    kind_name text NOT NULL,
     project_id uuid NOT NULL,
     visibility text NOT NULL DEFAULT 'private',
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT resources_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT resources_project_id_fkey FOREIGN KEY (org_id, project_id) REFERENCES kernel.projects (org_id, id),
-    CONSTRAINT resources_kind_check CHECK (kind ~ '^[a-z][a-z0-9]{1,30}\.[a-z][a-z0-9_]{0,39}$'),
+    CONSTRAINT resources_kind_name_check CHECK (kind_name ~ '^[a-z][a-z0-9]{1,30}\.[a-z][a-z0-9_]{0,39}$'),
     CONSTRAINT resources_visibility_check CHECK (visibility IN ('private', 'organization', 'public'))
 );
 
 -- The resources of a Project, by kind and id: the list of a Project, and whether a Project holds anything.
-CREATE INDEX resources_org_id_project_id_kind_id_idx ON kernel.resources (org_id, project_id, kind, id);
+CREATE INDEX resources_org_id_project_id_kind_name_id_idx ON kernel.resources (org_id, project_id, kind_name, id);
 
 SELECT kernel.wall('kernel.resources');
 
 COMMENT ON TABLE kernel.resources IS 'class=operational; about=which Project each resource of a module lives in, and who may read it beyond its grants';
 COMMENT ON COLUMN kernel.resources.org_id IS 'class=operational';
 COMMENT ON COLUMN kernel.resources.id IS 'class=operational; note=the id the module gives the resource';
-COMMENT ON COLUMN kernel.resources.kind IS 'class=operational';
+COMMENT ON COLUMN kernel.resources.kind_name IS 'class=operational';
 COMMENT ON COLUMN kernel.resources.project_id IS 'class=operational';
 COMMENT ON COLUMN kernel.resources.visibility IS 'class=operational';
 COMMENT ON COLUMN kernel.resources.created_at IS 'class=operational';

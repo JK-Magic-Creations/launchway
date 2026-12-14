@@ -1,0 +1,110 @@
+package projects
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+)
+
+// Units is the part as a module uses it: the forms that take the module's unit of work, and nothing else. A module names its kinds
+// of resource by their short names (the manifest's KindDecl.Name); the part adds the module's name, so a module never reaches a
+// kind it did not declare. The forms that take a Scope are the kernel's (rule module-surface).
+type Units struct{ s *Service }
+
+// Units is the part as a module uses it.
+func (s *Service) Units() *Units { return &Units{s: s} }
+
+// writable refuses a unit that may only read.
+func writable(u *work.Unit) error {
+	if u.ReadOnly() {
+		return work.ErrReadOnly
+	}
+	return nil
+}
+
+// PlaceIn registers a resource of the module in a Project, in the unit's transaction (see Service.Place). The default Project of
+// the unit's Organization is DefaultID(u.Organization()).
+func (p *Units) PlaceIn(ctx context.Context, u *work.Unit, kind string, id, project uuid.UUID, visibility string) (Resource, error) {
+	if err := writable(u); err != nil {
+		return Resource{}, err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return Resource{}, err
+	}
+	return p.s.Place(ctx, k.Tx, k.Scope, u.Module(), kind, id, project, visibility)
+}
+
+// MoveIn moves a resource of the module to another Project, in the unit's transaction (see Service.MoveResource).
+func (p *Units) MoveIn(ctx context.Context, u *work.Unit, kind string, id, project uuid.UUID) (Resource, error) {
+	if err := writable(u); err != nil {
+		return Resource{}, err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return Resource{}, err
+	}
+	return p.s.MoveResource(ctx, k.Tx, k.Scope, u.Module(), kind, id, project)
+}
+
+// SetVisibilityIn changes who may read a resource of the module beyond its grants, in the unit's transaction (see
+// Service.SetVisibility).
+func (p *Units) SetVisibilityIn(ctx context.Context, u *work.Unit, kind string, id uuid.UUID, visibility string) (Resource, error) {
+	if err := writable(u); err != nil {
+		return Resource{}, err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return Resource{}, err
+	}
+	return p.s.SetVisibility(ctx, k.Tx, k.Scope, u.Module(), kind, id, visibility)
+}
+
+// RemoveIn takes a resource of the module out of the register, in the unit's transaction (see Service.Remove).
+func (p *Units) RemoveIn(ctx context.Context, u *work.Unit, kind string, id uuid.UUID) error {
+	if err := writable(u); err != nil {
+		return err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return err
+	}
+	return p.s.Remove(ctx, k.Tx, k.Scope, u.Module(), kind, id)
+}
+
+// ResourceIn returns a resource of the module by its id: where it lives and its visibility. A resource of another module's kind
+// is not found.
+func (p *Units) ResourceIn(ctx context.Context, u *work.Unit, kind string, id uuid.UUID) (Resource, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return Resource{}, err
+	}
+	r, err := p.s.Resource(ctx, k.Tx, k.Scope, id)
+	if err != nil {
+		return Resource{}, err
+	}
+	if r.Kind != FullKind(u.Module(), kind) {
+		return Resource{}, ErrNotFound
+	}
+	return r, nil
+}
+
+// ProjectIn returns a Project of the unit's Organization, in the unit's transaction.
+func (p *Units) ProjectIn(ctx context.Context, u *work.Unit, id uuid.UUID) (Project, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return Project{}, err
+	}
+	return p.s.Get(ctx, k.Tx, k.Scope, id)
+}
+
+// ResolveIn returns the Project at a path of the unit's Organization, old paths included (see Service.Resolve).
+func (p *Units) ResolveIn(ctx context.Context, u *work.Unit, path string) (Project, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return Project{}, err
+	}
+	return p.s.Resolve(ctx, k.Tx, k.Scope, path)
+}

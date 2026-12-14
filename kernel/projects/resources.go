@@ -78,7 +78,7 @@ type Resource struct {
 }
 
 func resource(r projectsdb.GetResourceRow) Resource {
-	return Resource{ID: r.ID, Kind: r.Kind, Project: r.ProjectID, Visibility: r.Visibility, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}
+	return Resource{ID: r.ID, Kind: r.KindName, Project: r.ProjectID, Visibility: r.Visibility, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}
 }
 
 // validVisibility says whether v is one of the three.
@@ -140,7 +140,7 @@ func (s *Service) owned(ctx context.Context, q *projectsdb.Queries, org uuid.UUI
 	if tenancy.IsNoRows(err) {
 		return r, "", ErrNotFound
 	}
-	if err == nil && r.Kind != full {
+	if err == nil && r.KindName != full {
 		return r, "", ErrKind
 	}
 	return r, full, err
@@ -161,7 +161,7 @@ func (s *Service) Place(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 		return Resource{}, err
 	}
 	now := s.now()
-	err := q.InsertResource(ctx, projectsdb.InsertResourceParams{OrgID: org, ID: id, Kind: full, ProjectID: project, Visibility: visibility, Now: now})
+	err := q.InsertResource(ctx, projectsdb.InsertResourceParams{OrgID: org, ID: id, KindName: full, ProjectID: project, Visibility: visibility, Now: now})
 	switch {
 	case tenancy.IsDuplicate(err):
 		return Resource{}, ErrTaken
@@ -203,7 +203,7 @@ func (s *Service) MoveResource(ctx context.Context, tx tenancy.Tx, scope tenancy
 		return Resource{}, err
 	}
 	now := s.now()
-	if _, err = q.MoveResource(ctx, projectsdb.MoveResourceParams{ProjectID: to, Now: now, OrgID: org, ID: id, Kind: full}); err != nil {
+	if _, err = q.MoveResource(ctx, projectsdb.MoveResourceParams{ProjectID: to, Now: now, OrgID: org, ID: id, KindName: full}); err != nil {
 		return Resource{}, err
 	}
 	from := r.ProjectID
@@ -229,7 +229,7 @@ func (s *Service) SetVisibility(ctx context.Context, tx tenancy.Tx, scope tenanc
 		return Resource{}, err
 	}
 	now := s.now()
-	if _, err = q.SetResourceVisibility(ctx, projectsdb.SetResourceVisibilityParams{Visibility: visibility, Now: now, OrgID: org, ID: id, Kind: full}); err != nil {
+	if _, err = q.SetResourceVisibility(ctx, projectsdb.SetResourceVisibilityParams{Visibility: visibility, Now: now, OrgID: org, ID: id, KindName: full}); err != nil {
 		return Resource{}, err
 	}
 	from := r.Visibility
@@ -246,7 +246,7 @@ func (s *Service) Remove(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	if err != nil {
 		return err
 	}
-	if _, err = q.DeleteResource(ctx, projectsdb.DeleteResourceParams{OrgID: org, ID: id, Kind: full}); err != nil {
+	if _, err = q.DeleteResource(ctx, projectsdb.DeleteResourceParams{OrgID: org, ID: id, KindName: full}); err != nil {
 		return err
 	}
 	return s.record(ctx, tx, scope, KindResourceRemoved, entry.Ref{Kind: full, ID: id}, map[string]any{"project_id": r.ProjectID})
@@ -263,7 +263,7 @@ func (s *Service) Resource(ctx context.Context, tx tenancy.Tx, scope tenancy.Sco
 
 // Resources returns the resources of a kind (full) in a Project whose ids sort after after, at most limit.
 func (s *Service) Resources(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, kind string, after uuid.UUID, limit int) ([]Resource, error) {
-	rows, err := projectsdb.New(tx).ListResources(ctx, projectsdb.ListResourcesParams{OrgID: scope.Organization().ID(), ProjectID: project, Kind: kind, After: after, RowLimit: s.limit(limit)})
+	rows, err := projectsdb.New(tx).ListResources(ctx, projectsdb.ListResourcesParams{OrgID: scope.Organization().ID(), ProjectID: project, KindName: kind, After: after, RowLimit: s.limit(limit)})
 	if err != nil {
 		return nil, err
 	}

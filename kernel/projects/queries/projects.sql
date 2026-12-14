@@ -130,29 +130,29 @@ WHERE kernel.project_settings.version = @version;
 
 -- name: GetResource :one
 -- A resource of the Organization, by the module's id.
-SELECT id, kind, project_id, visibility, created_at, updated_at FROM kernel.resources WHERE org_id = @org_id AND id = @id;
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources WHERE org_id = @org_id AND id = @id;
 
 -- name: InsertResource :exec
 -- A resource of a module, placed in a Project.
-INSERT INTO kernel.resources (org_id, id, kind, project_id, visibility, created_at, updated_at)
-VALUES (@org_id, @id, @kind, @project_id, @visibility, @now::timestamptz, @now::timestamptz);
+INSERT INTO kernel.resources (org_id, id, kind_name, project_id, visibility, created_at, updated_at)
+VALUES (@org_id, @id, @kind_name, @project_id, @visibility, @now::timestamptz, @now::timestamptz);
 
 -- name: MoveResource :execrows
 -- Moves a resource of a kind to another Project.
-UPDATE kernel.resources SET project_id = @project_id, updated_at = @now::timestamptz WHERE org_id = @org_id AND id = @id AND kind = @kind;
+UPDATE kernel.resources SET project_id = @project_id, updated_at = @now::timestamptz WHERE org_id = @org_id AND id = @id AND kind_name = @kind_name;
 
 -- name: SetResourceVisibility :execrows
 -- Sets who may read a resource beyond its grants.
-UPDATE kernel.resources SET visibility = @visibility, updated_at = @now::timestamptz WHERE org_id = @org_id AND id = @id AND kind = @kind;
+UPDATE kernel.resources SET visibility = @visibility, updated_at = @now::timestamptz WHERE org_id = @org_id AND id = @id AND kind_name = @kind_name;
 
 -- name: DeleteResource :execrows
 -- Removes a resource of a kind from the register: its module removed it.
-DELETE FROM kernel.resources WHERE org_id = @org_id AND id = @id AND kind = @kind;
+DELETE FROM kernel.resources WHERE org_id = @org_id AND id = @id AND kind_name = @kind_name;
 
 -- name: ListResources :many
 -- The resources of a kind in a Project after an id, in the order of their ids: at most row_limit.
-SELECT id, kind, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = @org_id AND project_id = @project_id AND kind = @kind AND id > @after ORDER BY id LIMIT @row_limit;
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after ORDER BY id LIMIT @row_limit;
 
 -- name: LockAncestors :many
 -- The Projects named (a Project and those above it), each locked against a change for the rest of the transaction, with their

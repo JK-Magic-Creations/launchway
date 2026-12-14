@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/examplemodule"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
@@ -17,6 +18,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
@@ -92,6 +94,13 @@ func TestLoadRefusesAManifestItCannotHoldTheModuleTo(t *testing.T) {
 		})},
 		"objects and no part in erase": {with("notes", func(m *module.Manifest) { m.Blobs = []blob.KindDecl{{Kind: "notes-pdf", Class: blob.ClassPublic}} })},
 		"tables and no part in erase":  {with("notes", func(m *module.Manifest) { m.Migrations = migrationsOf("0001_notes.sql") })},
+		"a kind of resource badly named": {with("notes", func(m *module.Manifest) {
+			m.Resources = []projects.KindDecl{{Name: "Note", Explain: "x"}}
+		})},
+		"a kind of resource twice": {with("notes", func(m *module.Manifest) {
+			m.Resources = []projects.KindDecl{{Name: "note", Explain: "x"}, {Name: "note", Explain: "y"}}
+		})},
+		"a kind of resource unexplained": {with("notes", func(m *module.Manifest) { m.Resources = []projects.KindDecl{{Name: "note"}} })},
 		"a gap in the migrations": {with("notes", func(m *module.Manifest) {
 			m.Migrations = migrationsOf("0001_a.sql", "0003_c.sql")
 			m.Participant = noErase{}
@@ -178,6 +187,9 @@ func TestStartRefusesWhatWasDeclaredAndNotBoundAndTheOtherWayRound(t *testing.T)
 		}},
 		"a health check not declared": {man: named("notes").man, start: func(_ context.Context, k *module.Kit) error { return k.Health("db", healthy) }},
 		"a start that fails":          {man: named("notes").man, start: func(context.Context, *module.Kit) error { return errors.New("no") }},
+		"resources and no register of them": {man: with("notes", func(m *module.Manifest) {
+			m.Resources = []projects.KindDecl{{Name: "note", Explain: "A note."}}
+		}).man},
 		"a start that runs out of time": {man: named("notes").man, start: func(ctx context.Context, _ *module.Kit) error {
 			<-ctx.Done()
 			return nil
@@ -238,7 +250,9 @@ func TestAModuleCannotServeAnotherModulesOperation(t *testing.T) {
 // What the kernel builds from the set: the kinds of entry, the bookkeeping (the kernel's and the modules'), the kinds of object
 // and the parts of the contract.
 func TestTheSetGivesTheKernelWhatTheModulesDeclare(t *testing.T) {
-	set, err := module.Load(examplemodule.Module{}, named("notes"))
+	set, err := module.Load(examplemodule.Module{}, with("notes", func(m *module.Manifest) {
+		m.Resources = []projects.KindDecl{{Name: "note", Explain: "A note."}}
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,10 +273,39 @@ func TestTheSetGivesTheKernelWhatTheModulesDeclare(t *testing.T) {
 	if kinds := set.BlobKinds(); len(kinds) != 1 || kinds[0].Kind != examplemodule.KindAttachment {
 		t.Errorf("the kinds of object: %+v", kinds)
 	}
+	if kinds := set.ResourceKinds(); len(kinds) != 1 || len(kinds["notes"]) != 1 || kinds["notes"][0].Name != "note" {
+		t.Errorf("the kinds of resource: %+v", kinds)
+	}
 	if frags := set.Fragments(); len(frags) != 1 || frags[0].Name != "example" {
 		t.Errorf("the parts of the contract: %+v", frags)
 	}
 	if mans := set.Manifests(); len(mans) != 2 {
 		t.Errorf("the manifests: %d", len(mans))
+	}
+}
+
+// A module that declares kinds of resource is given the register, through which it places them in Projects.
+func TestAModuleWithResourcesIsGivenTheRegister(t *testing.T) {
+	svc, err := projects.New(projects.Config{Recorder: recordtest.Memory(), Clock: clock.NewFake(time.Now())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *projects.Units
+	m := plain{man: with("notes", func(m *module.Manifest) { m.Resources = []projects.KindDecl{{Name: "note", Explain: "A note."}} }).man,
+		start: func(_ context.Context, k *module.Kit) error {
+			got = k.Projects()
+			return nil
+		}}
+	set, err := module.Load(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := deps()
+	d.Projects = svc.Units()
+	if _, err = set.Start(t.Context(), d); err != nil {
+		t.Fatal(err)
+	}
+	if got != d.Projects {
+		t.Error("the module was not given the register")
 	}
 }

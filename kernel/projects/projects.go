@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -94,6 +95,23 @@ type KindDecl struct {
 // kindName is the grammar of KindDecl.Name; the migration holds the full kind to the same (resources_kind_check).
 var kindName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 
+// CheckKinds checks the kinds of resource one module declares: each named in the grammar, explained, and declared once.
+func CheckKinds(decls []KindDecl) error {
+	seen := map[string]bool{}
+	for _, d := range decls {
+		switch {
+		case !kindName.MatchString(d.Name):
+			return fmt.Errorf("the kind of resource %q is not a lower-case name of at most 40", d.Name)
+		case strings.TrimSpace(d.Explain) == "":
+			return fmt.Errorf("the kind of resource %s says nothing of what it is", d.Name)
+		case seen[d.Name]:
+			return fmt.Errorf("the kind of resource %s is declared twice", d.Name)
+		}
+		seen[d.Name] = true
+	}
+	return nil
+}
+
 // FullKind is the name of a module's kind of resource as the register keeps it.
 func FullKind(module, name string) string { return module + "." + name }
 
@@ -163,18 +181,12 @@ func New(cfg Config) (*Service, error) {
 	}
 	kinds := map[string]map[string]bool{}
 	for module, decls := range cfg.Kinds {
+		if err := CheckKinds(decls); err != nil {
+			return nil, fmt.Errorf("%w: module %s: %w", ErrConfig, module, err)
+		}
+		kinds[module] = map[string]bool{}
 		for _, d := range decls {
-			if !kindName.MatchString(d.Name) || d.Explain == "" {
-				return nil, fmt.Errorf("%w: the kind %q of module %s", ErrConfig, d.Name, module)
-			}
-			full := FullKind(module, d.Name)
-			if kinds[module] == nil {
-				kinds[module] = map[string]bool{}
-			}
-			if kinds[module][full] {
-				return nil, fmt.Errorf("%w: the kind %s is declared twice", ErrConfig, full)
-			}
-			kinds[module][full] = true
+			kinds[module][FullKind(module, d.Name)] = true
 		}
 	}
 	return &Service{rec: cfg.Recorder, clock: cfg.Clock, kinds: kinds, lim: lim}, nil

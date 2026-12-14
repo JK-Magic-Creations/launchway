@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
@@ -43,6 +44,9 @@ type Manifest struct {
 	Jobs []JobKind
 	// Blobs are the kinds of stored object the module keeps.
 	Blobs []blob.KindDecl
+	// Resources are the kinds of resource the module places in Projects (a repository, a pipeline): each lives in one Project,
+	// and is placed, moved and removed with Kit.Projects in the module's unit of work.
+	Resources []projects.KindDecl
 	// Settings are the settings an Organization may give the module.
 	Settings []Setting
 	// Bookkeeping are the tables of the module's own schema whose rows change as a side effect of work and record nothing (see

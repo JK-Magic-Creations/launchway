@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 )
 
@@ -95,7 +96,7 @@ func checkManifest(m Manifest) error {
 	case (m.Migrations != nil || len(m.Blobs) > 0) && m.Participant == nil:
 		return bad("it keeps data of Organizations and has no part in their deletion (Participant)")
 	}
-	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkBlobs, checkSettings, checkBookkeeping, checkHealth} {
+	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkBlobs, checkResources, checkSettings, checkBookkeeping, checkHealth} {
 		if err := check(m); err != nil {
 			return fmt.Errorf("%w: module %s: %w", ErrManifest, m.Name, err)
 		}
@@ -181,6 +182,13 @@ func checkBlobs(m Manifest) error {
 	}
 	if err := blob.CheckKinds(m.Blobs); err != nil {
 		return fmt.Errorf("its kinds of stored object: %w", err)
+	}
+	return nil
+}
+
+func checkResources(m Manifest) error {
+	if err := projects.CheckKinds(m.Resources); err != nil {
+		return fmt.Errorf("its kinds of resource: %w", err)
 	}
 	return nil
 }
